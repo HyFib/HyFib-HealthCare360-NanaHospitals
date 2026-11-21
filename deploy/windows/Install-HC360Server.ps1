@@ -565,7 +565,11 @@ function Get-SecondaryBackupCheck {
     $fault = $null
     if ($ending) {
         if ($null -eq $LocalNames) { $LocalNames = @(Get-ThisMachineNames) }
-        $backupDir = if ($Before['HealthCare360:Backup:Directory']) { [string] $Before['HealthCare360:Backup:Directory'] } else { $DataDir.TrimEnd('\', '/') + '\backups' }
+        # The backups' own folder as the service has it: its machine environment variable wins over the settings file, as for the second copy.
+        $backupDir = Get-HC360Variable 'HealthCare360:Backup:Directory' $Lookup
+        if ($null -eq $backupDir) {
+            $backupDir = if ($Before['HealthCare360:Backup:Directory']) { [string] $Before['HealthCare360:Backup:Directory'] } else { $DataDir.TrimEnd('\', '/') + '\backups' }
+        }
         $uncHost = Get-UncHost $ending
         if (-not (Get-VolumeKey $ending)) {
             $fault = "The second copy of the backups, '$ending' ($where), is not a full path (a drive letter, or \\server\share): the service would read it from its own folder."

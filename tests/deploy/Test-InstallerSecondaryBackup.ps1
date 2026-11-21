@@ -123,6 +123,10 @@ try {
     Assert (Test-Install '' @{ SecondaryBackupDir = 'c:\hc360-copy' }).Refused 'whatever its case'
     Assert (Test-Install '' @{ SecondaryBackupDir = 'D:\HC360-Copy' } 'D:\HC360').Refused 'and on the data folder of another drive too'
     Assert (Test-Install '{ "HealthCare360": { "Backup": { "Directory": "E:\\backups" } } }' @{ SecondaryBackupDir = 'E:\copy' }).Refused 'and on the disk of the backup folder set'
+    $machineVariables['HC360_HealthCare360__Backup__Directory'] = 'D:\backups'
+    Assert (Test-Install $withoutNas @{ SecondaryBackupDir = 'D:\copy' }).Refused 'and on the disk of the backup folder the machine environment variable sets, which the service uses over the file'
+    Assert (-not (Test-Install $withoutNas @{ SecondaryBackupDir = 'E:\copy' }).Refused) 'while another disk than that one passes'
+    $machineVariables.Clear()
 
     Write-Host 'A re-run or an upgrade that already has the setting'
     $outcome = Test-Install $withNas @{}

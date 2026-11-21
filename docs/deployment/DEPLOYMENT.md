@@ -177,7 +177,8 @@ prominent warning (again at the end) and writes an Application event log entry (
 server, told to IT on-call, until a second copy is set. The two parameters contradict each other; with a second copy
 already set, `-NoSecondaryBackup` changes nothing and the installer says so. The second copy must be a full path (a
 drive letter, or `\\server\share`) on another disk or a share: a blank or relative path, a folder on the server's own
-disk, and a share on this computer itself
+disk (the disk of the data folder, or of the backups' own folder, `HealthCare360:Backup:Directory`, read from the machine's
+`HC360_HealthCare360__Backup__Directory` variable first, as the service reads it), and a share on this computer itself
 (`\\localhost\...`, `\\127.0.0.1\...`, its own name, or one of its own addresses, such as `\\192.168.1.10\...` on the
 server at that address) are refused as no second copy; a device path such as `\\?\D:\copy` counts as its drive. Spaces around the folder are removed before it is checked
 and stored. The installer also accepts the folder set as the *machine's* `HC360_HealthCare360__Backup__SecondaryDirectory`
