@@ -325,6 +325,22 @@ describe('links the hospital sends', () => {
     expect(requests.some((request) => request.url.includes('/public/feedback/'))).toBe(false);
   });
 
+  it('asks who is joining by a video consultation link, never filled in with the patient, before the device check', async () => {
+    // The link works for whoever it reaches: the doctor admits or declines each person waiting by the name they give.
+    const history = openAt(`/portal/telehealth/${SESSION_ID}?t=${TOKEN}`);
+
+    expect(await screen.findByRole('heading', { name: 'Who is joining?' }, SLOW)).toBeInTheDocument();
+    await waitFor(() => expect(history.location.search).toBe(''));
+    const name = screen.getByRole('textbox', { name: /Your name/ });
+    expect(name).toHaveValue('');
+
+    await userEvent.type(name, 'Ravi (son)');
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByRole('heading', { name: 'Check your camera and microphone' }, SLOW)).toBeInTheDocument();
+    expect(sessionStorage.getItem(`hc360:portal:tele-name:${SESSION_ID}`)).toBe('Ravi (son)');
+  });
+
   it('asks before stopping campaign messages, and hides the token', async () => {
     const history = openAt(`/portal/unsubscribe/${TOKEN}`);
     const confirm = await screen.findByRole('button', { name: 'Stop these messages' }, SLOW);

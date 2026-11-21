@@ -205,6 +205,50 @@ export class TelehealthCall {
     await hub.invoke('Admit', this.options.sessionId, participantId ?? null);
   }
 
+  /**
+   * Admits each of the people named, one by one ("Admit everyone", after the doctor confirmed the list): never someone
+   * who joined after the list was shown. Someone who left meanwhile is passed over; it fails only when nobody was admitted.
+   */
+  async admitEach(participantIds: readonly string[]): Promise<void> {
+    let failure: unknown = null;
+    let admitted = 0;
+    for (const participantId of participantIds) {
+      try {
+        await this.admit(participantId);
+        admitted++;
+      } catch (error) {
+        failure = error;
+      }
+    }
+    if (admitted === 0 && failure !== null) {
+      throw failure;
+    }
+  }
+
+  /**
+   * Turns away someone in the waiting room, such as a person a forwarded link reached: their screen is told, and joining
+   * again puts them back in the waiting room as a new person. Only while they still wait: someone admitted meanwhile, on
+   * another screen, stays in the call.
+   */
+  async decline(participantId: string): Promise<void> {
+    const hub = this.requireHub();
+    await hub.invoke('Decline', this.options.sessionId, participantId, false);
+    this.update({ waiting: this.state.waiting.filter((w) => w.participantId !== participantId) });
+  }
+
+  /**
+   * Removes a guest from the call, such as one admitted by mistake: every connection of theirs leaves it, their screen is
+   * told, and their browser no longer comes straight back in; only admitting them again does.
+   */
+  async removeFromCall(participantId: string): Promise<void> {
+    const hub = this.requireHub();
+    await hub.invoke('Decline', this.options.sessionId, participantId, true);
+    // The removal holds once the server has answered, so the video link to them closes now: the room's participantLeft
+    // may never come (with several servers, while the backplane is away), and until it did they would go on seeing and
+    // hearing the doctor.
+    this.leftCall(participantId, this.generation);
+  }
+
   async sendChat(text: string): Promise<void> {
     const clean = text.trim();
     if (!clean) {
@@ -385,8 +429,12 @@ export class TelehealthCall {
         if (!live()) {
           return;
         }
+        // The same browser joining again takes over its entry: it stays where it was in the queue.
+        const known = this.state.waiting.some((w) => w.participantId === participant.participantId);
         this.update({
-          waiting: [...this.state.waiting.filter((w) => w.participantId !== participant.participantId), participant],
+          waiting: known
+            ? this.state.waiting.map((w) => (w.participantId === participant.participantId ? participant : w))
+            : [...this.state.waiting, participant],
         });
         notifyDesktop();
       }),
@@ -405,18 +453,17 @@ export class TelehealthCall {
           name: participant.name,
           role: participant.role,
         });
+        // The server's list of who is admitted (the session's) now has this seat.
+        this.options.onSessionChanged?.();
       }),
-      hub.on<{ participantId: string }>('participantLeft', (participant) => {
-        if (live() && participant.participantId === this.remoteId) {
-          this.closePeer();
-          this.update({
-            remote: null,
-            remoteStream: null,
-            remoteAudioOnly: false,
-            peer: 'idle',
-            quality: null,
-            poorStreak: 0,
-          });
+      hub.on<{ participantId: string; role: TelehealthRole }>('participantLeft', (participant) => {
+        if (!live()) {
+          return;
+        }
+        this.leftCall(participant.participantId, generation);
+        if (participant.role !== 'Clinician') {
+          // A drop leaves the patient admitted, now out of the call: the screen reads the server's list again.
+          this.options.onSessionChanged?.();
         }
       }),
       hub.on<SignalPayload>(
@@ -682,6 +729,29 @@ export class TelehealthCall {
     }
   }
 
+  /**
+   * A person left the call (dropped, or the doctor removed them): the video link to them, if it is theirs, closes. Someone
+   * else may still be in the call (the doctor removed a guest admitted by mistake, and the patient stayed): the video goes
+   * back to them. A patient who dropped is no longer in it, so nothing happens then.
+   */
+  private leftCall(participantId: string, generation: number): void {
+    if (participantId !== this.remoteId) {
+      return;
+    }
+    this.closePeer();
+    this.update({
+      remote: null,
+      remoteStream: null,
+      remoteAudioOnly: false,
+      peer: 'idle',
+      quality: null,
+      poorStreak: 0,
+    });
+    if (this.state.sessionStatus === 'InProgress') {
+      void this.reconnectToPatient(generation);
+    }
+  }
+
   private closePeer(): void {
     const pc = this.pc;
     this.pc = null;
@@ -859,9 +929,13 @@ async function freshAccessToken(): Promise<string | null> {
   return accessToken;
 }
 
-/** Desktop toast when a patient enters the waiting room while HC360 is in the background (no patient details shown). */
+/**
+ * Desktop toast when someone enters the waiting room while HC360 is in the background. It names nobody and does not say
+ * it is the patient: the link works for whoever it reaches, so it may be someone it was forwarded to, whom the doctor
+ * sees by the name they gave on the call screen.
+ */
 function notifyDesktop(): void {
   if (bridge.isDesktop && document.visibilityState !== 'visible') {
-    void bridge.notify('Patient waiting', 'A patient is in the waiting room for your video consultation.').catch(noop);
+    void bridge.notify('Waiting room', 'Someone is in the waiting room for your video consultation.').catch(noop);
   }
 }

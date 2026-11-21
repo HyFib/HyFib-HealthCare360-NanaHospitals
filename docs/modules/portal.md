@@ -176,7 +176,7 @@ The paths below are router paths. In the address bar they sit under `/portal`.
 | `{portal.baseUrl}/portal/unsubscribe/{token}` | `/unsubscribe/{token}` | Same as the personal feedback link |
 | `{portal.baseUrl}/portal/link/{token}` | `/link/{token}` | Same as the personal feedback link, and forgotten once the patient has signed in |
 | `{portal.baseUrl}/portal/doctors/{practitionerId}` | `/doctors/{practitionerId}` | No token |
-| `{portal.baseUrl}/portal/telehealth/{sessionId}?t={token}` | `/telehealth/{sessionId}` | Moved from `?t=` to this tab's session storage. The address bar keeps the session id only |
+| `{portal.baseUrl}/portal/telehealth/{sessionId}?t={token}` | `/telehealth/{sessionId}` | Moved from `?t=` to this tab's session storage. The address bar keeps the session id only. The re-join credential the hub gives this tab, and the name the guest gave, are kept beside it in session storage, never in the address |
 | `{portal.baseUrl}/portal/verify/prescription/{token}` | `/verify/prescription/{token}` | Stays: a printed QR code is meant to be shared, and the answer holds no personal data |
 | `{portal.baseUrl}/portal/verify/{kind}/{code}` | `/verify/{kind}/{code}` | Same as the prescription check |
 
@@ -224,10 +224,24 @@ The hospital can turn the patient portal or video consultations off ([features.m
 ## Video consultations
 
 The page uses `createHubClient('/hubs/telehealth', …)` from `@hc360/core` (the official SignalR client). A signed-in
-patient calls `JoinAsPatient(sessionId)`, and a link holder calls `JoinAsGuest(sessionId, token)`. Both then use `Leave`,
-`SendAnswer`, `SendIceCandidate`, `SendChat`, `ChangeMediaMode` and `ReportQuality`. The page listens for `admitted`,
-`participantJoined`, `participantLeft`, `offer`, `answer`, `iceCandidate`, `chatMessage`, `mediaModeChanged`,
-`sessionUpdated` and `sessionEnded`.
+patient calls `JoinAsPatient(sessionId)`, and a link holder calls `JoinAsGuest(sessionId, token, rejoinToken, name)`. Both
+then use `Leave`, `SendAnswer`, `SendIceCandidate`, `SendChat`, `ChangeMediaMode` and `ReportQuality`. The page listens
+for `admitted`, `declined`, `participantJoined`, `participantLeft`, `offer`, `answer`, `iceCandidate`, `chatMessage`,
+`mediaModeChanged`, `sessionUpdated` and `sessionEnded`.
+
+The link works for whoever it reaches, so the guest page first asks who is joining (`GuestNameStep`,
+`modules/video/guestName.ts`): the joiner's own name, required, 2 to 60 characters, by the rule the hub applies
+(VirtualCare `TelehealthGuestName`), never filled in with the patient's. The doctor sees each person waiting by that
+name, and the guest is shown it instead of the patient's. It is asked once in a tab: kept in this tab's session storage,
+it is sent with every join, the automatic reconnect included. A guest goes straight back into a running call after a
+drop only with the re-join credential the hub gave its browser (`modules/video/rejoin.ts`): the answer to each guest
+join carries it (`rejoinToken`), the page keeps it in this tab's session storage (never in the address), presents it on
+its next join, the automatic reconnect included, and forgets it when the consultation ends or the doctor declines or
+removes the device. Without it (a new tab, a forwarded link) the guest waits for the doctor again. A guest the doctor
+declines (`declined`) sees that the doctor did not let this device in; one removed from the call (`declined` with
+`removed`) sees that the doctor removed this device; both are asked to call the hospital if they are the patient, and
+the screen keeps nothing of the call. Too many failed joins with a link refuse new joins for 15 minutes ("Too many
+attempts", VirtualCare `GuestJoinLimiter`); a guest already admitted comes back with its credential all the same.
 
 The signalling contract with the staff console (`modules/video/PatientCall.ts`):
 
@@ -235,6 +249,10 @@ The signalling contract with the staff console (`modules/video/PatientCall.ts`):
   the polite peer. The patient never offers; it answers every offer.
 * Offers and answers carry raw SDP text. ICE candidates carry JSON of `RTCIceCandidateInit`.
 * An offer from a new doctor connection, or after this side joined again, gets a fresh `RTCPeerConnection`.
+* Only the doctor's signalling is taken. The hub sends each offer, answer and ICE candidate as `{ from, role, data }`,
+  with the sender's role from its seat, and the page ignores anything whose `role` is not `Clinician`, so nobody else
+  on the patient's side (a person admitted by mistake) can link to this browser and see or hear the patient. The hub
+  sends another patient-side connection's signalling only to the doctor anyway.
 * After a hub reconnect the page joins again, and the doctor then sends a fresh offer. Told to catch up without
   reconnecting (`resync`: with several servers, Redis was away), it calls `Refresh` instead: it goes into the call if
   the doctor admitted the patient meanwhile, ends it if the consultation ended, and shows the messages it missed.

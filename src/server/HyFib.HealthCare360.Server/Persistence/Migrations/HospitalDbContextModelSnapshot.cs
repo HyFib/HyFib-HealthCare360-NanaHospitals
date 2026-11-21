@@ -49564,6 +49564,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("numeric(5,2)")
                         .HasColumnName("max_packet_loss_percent");
 
+                    b.Property<string>("RejoinTokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("rejoin_token_hash");
+
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(64)

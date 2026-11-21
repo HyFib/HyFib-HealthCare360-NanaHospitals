@@ -58,6 +58,7 @@ const JOIN_PROBLEM: Record<JoinProblem, MessageKey> = {
   notLinked: 'video.join.notLinked',
   signIn: 'video.join.signIn',
   tooMany: 'video.join.tooMany',
+  guestName: 'video.join.guestName',
   other: 'video.join.network',
 };
 
@@ -789,15 +790,27 @@ function Ended({ state, onRejoin, actions }: { state: PatientCallState; onRejoin
   const message: MessageKey =
     reason === 'left'
       ? 'video.ended.left'
-      : reason === 'Cancelled'
-        ? 'video.ended.cancelled'
-        : reason === 'Missed'
-          ? 'video.ended.missed'
-          : 'video.ended.body';
+      : reason === 'declined'
+        ? 'video.ended.declined'
+        : reason === 'removed'
+          ? 'video.ended.removed'
+          : reason === 'Cancelled'
+            ? 'video.ended.cancelled'
+            : reason === 'Missed'
+              ? 'video.ended.missed'
+              : 'video.ended.body';
+  const title: MessageKey =
+    reason === 'left'
+      ? 'video.ended.left'
+      : reason === 'declined'
+        ? 'video.ended.declinedTitle'
+        : reason === 'removed'
+          ? 'video.ended.removedTitle'
+          : 'video.ended.title';
   return (
     <div className={styles.card}>
       {reason === 'Completed' && <CheckmarkCircleRegular className={styles.endedIcon} aria-hidden />}
-      <h2 className={styles.waitingTitle}>{reason === 'left' ? t('video.ended.left') : t('video.ended.title')}</h2>
+      <h2 className={styles.waitingTitle}>{t(title)}</h2>
       <p className={styles.muted} role="status">
         {t(message)}
       </p>
