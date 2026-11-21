@@ -14021,6 +14021,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("dose");
 
+                    b.Property<Guid?>("DrugItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("drug_item_id");
+
                     b.Property<string>("DrugName")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -14038,6 +14042,14 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<Guid>("FacilityId")
                         .HasColumnType("uuid")
                         .HasColumnName("facility_id");
+
+                    b.Property<DateTimeOffset?>("FirstDoseDueBy")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_dose_due_by");
+
+                    b.Property<bool>("FollowsRejection")
+                        .HasColumnType("boolean")
+                        .HasColumnName("follows_rejection");
 
                     b.Property<string>("Group")
                         .IsRequired()
@@ -14072,6 +14084,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("prescribed_by_name");
+
+                    b.Property<Guid?>("PrescribedByPractitionerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("prescribed_by_practitioner_id");
 
                     b.Property<Guid?>("PrescribedByUserId")
                         .HasColumnType("uuid")
@@ -14145,6 +14161,23 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("xid")
                         .HasColumnName("xmin");
 
+                    b.Property<Guid?>("VisitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("visit_id");
+
+                    b.Property<Guid?>("WardOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ward_order_id");
+
+                    b.Property<DateTimeOffset?>("WithdrawnAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("withdrawn_at");
+
+                    b.Property<string>("WithdrawnReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("withdrawn_reason");
+
                     b.HasKey("Id")
                         .HasName("pk_antimicrobial_approvals");
 
@@ -14160,6 +14193,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.HasIndex("PrescriptionLineId")
                         .IsUnique()
                         .HasDatabaseName("ix_antimicrobial_approvals_prescription_line_id");
+
+                    b.HasIndex("WardOrderId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_antimicrobial_approvals_ward_order_id");
 
                     b.HasIndex("FacilityId", "Status")
                         .HasDatabaseName("ix_antimicrobial_approvals_facility_id_status");

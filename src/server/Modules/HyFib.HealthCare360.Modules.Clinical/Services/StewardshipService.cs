@@ -2,6 +2,8 @@ using HyFib.HealthCare360.Modules.Clinical.Domain.Stewardship;
 using HyFib.HealthCare360.Modules.Clinical.Features.Stewardship;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
+using HyFib.HealthCare360.Modules.SupplyChain.Domain;
+using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Settings;
@@ -30,13 +32,14 @@ internal sealed class StewardshipService(HospitalDbContext db, PatientAccessGuar
         if (mine)
         {
             var me = currentUser.UserId;
-            query = query.Where(a => a.PrescribedByUserId == me);
+            var practitioner = currentUser.PractitionerId;
+            query = query.Where(a => a.PrescribedByUserId == me || (practitioner != null && a.PrescribedByPractitionerId == practitioner));
         }
 
         query = queue switch
         {
             ApprovalQueue.Pending => query.Where(a => a.Status == ApprovalStatus.Pending),
-            ApprovalQueue.ReviewDue => query.Where(a => a.Status != ApprovalStatus.Rejected && a.ReviewDecision == null
+            ApprovalQueue.ReviewDue => query.Where(a => a.Status != ApprovalStatus.Rejected && a.Status != ApprovalStatus.Withdrawn && a.ReviewDecision == null
                                                         && (a.CultureReleasedAt != null || a.PrescribedAt <= now - AntimicrobialApproval.ReviewAt)),
             _ => query.Where(a => a.PrescribedAt >= now.AddDays(-30)),
         };
@@ -54,7 +57,7 @@ internal sealed class StewardshipService(HospitalDbContext db, PatientAccessGuar
             return Error.NotFound("Antibiotic approval", id);
         }
 
-        if (approval.PrescribedByUserId != currentUser.UserId)
+        if (!approval.IsPrescriber(currentUser.UserId, currentUser.PractitionerId))
         {
             return Error.Forbidden("ams.not_prescriber", "The prescribing doctor gives the justification.");
         }
@@ -73,7 +76,7 @@ internal sealed class StewardshipService(HospitalDbContext db, PatientAccessGuar
         }
 
         db.SetExpectedVersion(approval, request.Version);
-        var decided = approval.Decide(request.Approve, request.Days, request.Notes, currentUser.UserId, Me, time.GetUtcNow());
+        var decided = approval.Decide(request.Approve, request.Days, request.Notes, currentUser.UserId, Me, time.GetUtcNow(), currentUser.PractitionerId);
         return decided.IsFailure ? decided.Error! : await SaveAsync(approval, ct);
     }
 
@@ -86,7 +89,7 @@ internal sealed class StewardshipService(HospitalDbContext db, PatientAccessGuar
             return Error.NotFound("Antibiotic approval", id);
         }
 
-        if (!steward && approval.PrescribedByUserId != currentUser.UserId)
+        if (!steward && !approval.IsPrescriber(currentUser.UserId, currentUser.PractitionerId))
         {
             return Error.Forbidden("ams.not_prescriber", "The prescribing doctor or the stewardship team reviews the course.");
         }
@@ -108,9 +111,11 @@ internal sealed class StewardshipService(HospitalDbContext db, PatientAccessGuar
             from, to,
             [.. Enum.GetValues<AwareGroup>().Select(g => approvals.Where(a => a.Group == g).ToList())
                 .Select((list, i) => new StewardshipGroupCount((AwareGroup)i, list.Count, list.Count(a => a.Status == ApprovalStatus.Approved),
-                    list.Count(a => a.Status == ApprovalStatus.Rejected), list.Count(a => a.Status == ApprovalStatus.Pending)))],
+                    list.Count(a => a.Status == ApprovalStatus.Rejected), list.Count(a => a.Status == ApprovalStatus.Pending),
+                    list.Count(a => a.Status == ApprovalStatus.Withdrawn)))],
             hours.Count == 0 ? null : Math.Round(hours.Count % 2 == 1 ? hours[hours.Count / 2] : (hours[(hours.Count / 2) - 1] + hours[hours.Count / 2]) / 2, 1),
-            approvals.Count(a => (a.DecidedAt ?? now) > a.ApprovalDueBy),
+            // Late from the request's own time: a window carried over from another request makes no request late.
+            approvals.Count(a => a.DecidedLate(now)),
             justified.Count == 0 ? null : (int)Math.Round(100.0 * justified.Count(a => a.CultureSent == true) / justified.Count),
             approvals.Count(a => a.ReviewDecision is not null),
             Enum.GetValues<StewardshipDecision>().ToDictionary(d => d, d => approvals.Count(a => a.ReviewDecision == d)));
@@ -138,10 +143,11 @@ internal sealed class StewardshipService(HospitalDbContext db, PatientAccessGuar
             var hidden = p is { IsVip: true } && !openable.Contains(p.Id);
             return new AntimicrobialApprovalDto(
                 a.Id, a.PatientId, hidden ? PatientNames.Restricted(p!.FullName) : p?.FullName ?? string.Empty, hidden ? Restricted : p?.Uhid ?? string.Empty,
-                a.PrescriptionNumber, a.AdmissionId is not null, a.DrugName, a.Antimicrobial, a.Group, a.Dose, a.Route, a.DurationDays, a.PrescribedByName,
+                a.PrescriptionNumber, a.AdmissionId is not null, a.IsWardOrder, a.DrugName, a.Antimicrobial, a.Group, a.Dose, a.Route, a.DurationDays, a.PrescribedByName,
                 a.PrescribedAt, a.Site, a.Indication, a.Empirical, a.CultureSent, a.Status, a.ApprovalDueBy, a.ApprovalOverdue(now), a.DecidedByName,
                 a.DecidedAt, a.ApprovedDays, a.DecisionNotes, a.Organism, a.Susceptibility, a.CultureReleasedAt, a.ReviewDue(now), a.ReviewDecision,
-                a.ReviewedByName, a.ReviewedAt, a.ReviewNotes, a.PrescribedByUserId is not null && a.PrescribedByUserId == currentUser.UserId, a.Version);
+                a.ReviewedByName, a.ReviewedAt, a.ReviewNotes, a.IsPrescriber(currentUser.UserId, currentUser.PractitionerId), a.Version,
+                a.WithdrawnAt, a.WithdrawnReason);
         }).ToList();
     }
 }
@@ -153,10 +159,14 @@ internal sealed class StewardshipService(HospitalDbContext db, PatientAccessGuar
 internal sealed class AntimicrobialApprovalOpener(
     HospitalDbContext db, ISettingsService settings, IOutbox outbox, ICurrentUser currentUser) : IDomainEventHandler<PrescriptionSigned>
 {
+    /// <summary>The antibiotics the hospital added to the restricted list (<c>ams.restricted.extra</c>).</summary>
+    internal static async Task<string[]> ExtraRestrictedAsync(ISettingsService settings, Guid facilityId, CancellationToken cancellationToken) =>
+        (await settings.GetAsync<string?>(StewardshipService.ExtraRestrictedSetting, facilityId, cancellationToken) ?? string.Empty)
+            .Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
     public async Task HandleAsync(PrescriptionSigned signed, CancellationToken cancellationToken)
     {
-        var extra = (await settings.GetAsync<string?>(StewardshipService.ExtraRestrictedSetting, signed.FacilityId, cancellationToken) ?? string.Empty)
-            .Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var extra = await ExtraRestrictedAsync(settings, signed.FacilityId, cancellationToken);
         var lineIds = signed.Lines.Select(l => l.LineId).ToList();
         var known = await db.Set<AntimicrobialApproval>().Where(a => lineIds.Contains(a.PrescriptionLineId)).Select(a => a.PrescriptionLineId)
             .ToListAsync(cancellationToken);
@@ -168,6 +178,7 @@ internal sealed class AntimicrobialApprovalOpener(
                 continue;
             }
 
+            var carry = await FirstDoseWindow.CarriedAsync(db, signed.PatientId, signed.AdmissionId, signed.VisitId, antimicrobial.Name, signed.SignedAt, cancellationToken);
             db.Add(new AntimicrobialApproval
             {
                 FacilityId = signed.FacilityId,
@@ -176,6 +187,7 @@ internal sealed class AntimicrobialApprovalOpener(
                 PrescriptionNumber = signed.PrescriptionNumber,
                 PrescriptionLineId = line.LineId,
                 AdmissionId = signed.AdmissionId,
+                VisitId = signed.VisitId,
                 DrugName = line.DrugName,
                 Antimicrobial = antimicrobial.Name,
                 Group = antimicrobial.Group,
@@ -185,6 +197,8 @@ internal sealed class AntimicrobialApprovalOpener(
                 PrescribedByUserId = currentUser.UserId,
                 PrescribedByName = currentUser.DisplayName ?? currentUser.UserName ?? "Doctor",
                 PrescribedAt = signed.SignedAt,
+                FirstDoseDueBy = carry?.DueBy,
+                FollowsRejection = carry?.AfterRejection ?? false,
             });
             opened.Add($"{line.DrugName} ({antimicrobial.Group})");
         }
@@ -210,7 +224,7 @@ public sealed class AntimicrobialCultureReview(HospitalDbContext db, IOutbox out
         DateTimeOffset releasedAt, CancellationToken ct)
     {
         var running = await db.Set<AntimicrobialApproval>()
-            .Where(a => a.PatientId == patientId && a.Status != ApprovalStatus.Rejected && a.ReviewDecision == null
+            .Where(a => a.PatientId == patientId && a.Status != ApprovalStatus.Rejected && a.Status != ApprovalStatus.Withdrawn && a.ReviewDecision == null
                         && a.PrescribedAt >= releasedAt.AddDays(-30))
             .ToListAsync(ct);
         foreach (var approval in running)
@@ -229,8 +243,91 @@ public sealed class AntimicrobialCultureReview(HospitalDbContext db, IOutbox out
     }
 }
 
-/// <summary>The pharmacy's question before it issues medicines: may these prescription lines go out now?</summary>
-internal sealed class AntimicrobialStewardship(HospitalDbContext db, TimeProvider time) : IAntimicrobialStewardship
+/// <summary>
+/// Where the first doses' window of a new request ends. It is decided where requests are raised, for a prescription's line and
+/// a ward order alike, from the patient's other requests for the same antibiotic in the same stay
+/// (<see cref="AntimicrobialApproval.CarriedFirstDoses"/>): stopping an order and writing it again, or writing a second one
+/// alongside it, does not start the 24 hours again; a request of another stay, one more than 7 days old, or one withdrawn
+/// when its line ended, does not take them away.
+/// </summary>
+internal static class FirstDoseWindow
+{
+    public static async Task<FirstDoseCarry?> CarriedAsync(
+        HospitalDbContext db, Guid patientId, Guid? admissionId, Guid? visitId, string antimicrobial, DateTimeOffset prescribedAt, CancellationToken ct)
+    {
+        var query = db.Set<AntimicrobialApproval>().AsNoTracking().Where(a => a.PatientId == patientId && a.Antimicrobial == antimicrobial);
+        if (admissionId is { } admission)
+        {
+            query = query.Where(a => a.AdmissionId == admission);
+        }
+        else if (visitId is { } visit)
+        {
+            query = query.Where(a => a.AdmissionId == null && a.VisitId == visit);
+        }
+        else
+        {
+            return null;
+        }
+
+        var since = prescribedAt - AntimicrobialApproval.CarryOver;
+        var saved = await query
+            .Where(a => (a.Status == ApprovalStatus.Pending && a.PrescribedAt >= since)
+                        || (a.Status == ApprovalStatus.Rejected && (a.DecidedAt ?? a.PrescribedAt) >= since))
+            .ToListAsync(ct);
+
+        // Requests raised earlier in the same save are not in the database yet, and one changed in it (withdrawn) is read as it
+        // now stands, not as the database still has it.
+        var tracked = db.Set<AntimicrobialApproval>().Local.Where(a => a.PatientId == patientId && a.Antimicrobial == antimicrobial).ToList();
+        return AntimicrobialApproval.CarriedFirstDoses([.. saved.Where(a => tracked.All(t => t.Id != a.Id)), .. tracked], admissionId, visitId, prescribedAt);
+    }
+}
+
+/// <summary>
+/// Pending requests withdrawn because their line ended before the team decided: a ward order stopped, a prescription cancelled,
+/// a stay ended. Each is audited (<c>ams.request_withdrawn</c>), in the caller's own save.
+/// </summary>
+internal static class StewardshipWithdrawals
+{
+    public const string AuditAction = "ams.request_withdrawn";
+
+    /// <summary>Withdraws the requests still pending among <paramref name="requests"/>; how many it withdrew.</summary>
+    public static int Withdraw(IEnumerable<AntimicrobialApproval> requests, string reason, DateTimeOffset now, IAuditLogger audit)
+    {
+        var withdrawn = 0;
+        foreach (var approval in requests)
+        {
+            if (!approval.Withdraw(reason, now))
+            {
+                continue;
+            }
+
+            withdrawn++;
+            audit.Add(new AuditEntry(AuditCategories.Clinical, AuditAction,
+                $"{approval.DrugName} ({approval.Antimicrobial}, {approval.Group}): stewardship request withdrawn undecided: {approval.WithdrawnReason}")
+            {
+                PatientId = approval.PatientId,
+                EntityType = nameof(AntimicrobialApproval),
+                EntityId = approval.Id.ToString(),
+                Details = new { approval.PrescriptionId, approval.PrescriptionLineId, approval.WardOrderId, approval.AdmissionId, approval.PrescribedAt },
+            });
+        }
+
+        return withdrawn;
+    }
+}
+
+/// <summary>
+/// Stewardship as the other modules ask it (<see cref="IAntimicrobialStewardship"/>): the pharmacy before it issues, for a
+/// prescription's lines or to a patient's ward; the ward when it raises the request of a ward order, withdraws it when the
+/// line stops, shows the request that covers a chart line, and charts a dose. A ward order's request is the one a prescription
+/// line's is: the same restricted list, the same <see cref="AntimicrobialApproval"/> and queue, marked as a ward order, with
+/// the same 24 hours for the first doses. A line without a request of its own (one the pharmacy made on the chart, a dose
+/// with no order, or a line whose request was withdrawn) is judged on the patient and the antibiotic: an approved request for
+/// it in force, or a pending one inside its first 24 hours. An approved request is judged by the same rule everywhere: in
+/// force, within the days approved and not stopped at its review.
+/// </summary>
+internal sealed class AntimicrobialStewardship(HospitalDbContext db, TimeProvider time, ISettingsService settings, IOutbox outbox, IAuditLogger audit)
+    : IAntimicrobialStewardship
 {
     public async Task<string?> IssueRefusalAsync(IReadOnlyCollection<Guid> prescriptionLineIds, CancellationToken cancellationToken)
     {
@@ -239,11 +336,256 @@ internal sealed class AntimicrobialStewardship(HospitalDbContext db, TimeProvide
             return null;
         }
 
+        // Approved ones too: an approval goes on covering the line only while it is in force.
         var approvals = await db.Set<AntimicrobialApproval>().AsNoTracking()
-            .Where(a => prescriptionLineIds.Contains(a.PrescriptionLineId) && a.Status != ApprovalStatus.Approved)
+            .Where(a => prescriptionLineIds.Contains(a.PrescriptionLineId))
             .ToListAsync(cancellationToken);
         var now = time.GetUtcNow();
         return approvals.Select(a => a.IssueRefusal(now)).FirstOrDefault(r => r is not null);
+    }
+
+    public async Task<WardAntimicrobialRequest?> RequestForWardOrderAsync(WardAntimicrobialOrder order, CancellationToken cancellationToken)
+    {
+        var antimicrobial = await RestrictedAsync(order.FacilityId, order.DrugItemId, order.GenericName, order.DrugName, cancellationToken);
+        if (antimicrobial is null)
+        {
+            return null;
+        }
+
+        var carry = await FirstDoseWindow.CarriedAsync(db, order.PatientId, order.AdmissionId, null, antimicrobial.Name, order.OrderedAt, cancellationToken);
+        var approval = AntimicrobialApproval.ForWardOrder(order, antimicrobial, carry);
+        db.Add(approval);
+        outbox.Enqueue(StewardshipService.AlertType, new StewardshipAlert(
+            order.FacilityId, "Restricted antibiotic waiting for approval",
+            $"{order.DrugName} ({antimicrobial.Group}) ordered on the ward chart by {order.PrescribedByName}: approve or reject within 24 hours.", "/ams"),
+            order.FacilityId, expiresIn: TimeSpan.FromDays(1));
+        return ToRequest(approval, time.GetUtcNow());
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, WardAntimicrobialRequest>> RequestsForMedicinesAsync(
+        IReadOnlyCollection<WardMedicineRef> medicines, CancellationToken cancellationToken)
+    {
+        var lines = medicines.Where(m => m.OrderId is not null).ToList();
+        if (lines.Count == 0)
+        {
+            return new Dictionary<Guid, WardAntimicrobialRequest>();
+        }
+
+        var patients = lines.Select(m => m.PatientId).Distinct().ToList();
+        var approvals = await db.Set<AntimicrobialApproval>().AsNoTracking().Where(a => patients.Contains(a.PatientId)).ToListAsync(cancellationToken);
+        var now = time.GetUtcNow();
+        var found = new Dictionary<Guid, WardAntimicrobialRequest>();
+        var unmatched = new List<WardMedicineRef>();
+        foreach (var line in lines)
+        {
+            if (Own(approvals, line) is not { } own)
+            {
+                unmatched.Add(line);
+            }
+            else
+            {
+                // A withdrawn request covers nothing: the line is judged on the patient and the antibiotic, as one with none.
+                found[line.OrderId!.Value] = ToRequest(own, now, own.Status == ApprovalStatus.Withdrawn
+                    ? PatientRefusal(approvals.Where(a => a.PatientId == line.PatientId && a.Antimicrobial == own.Antimicrobial).ToList(), own.Group, line.DrugName, now)
+                    : own.ChartingRefusal(now));
+            }
+        }
+
+        // A line with no request of its own is covered by the patient's best request for the same antibiotic.
+        var masters = await MasterNamesAsync([.. unmatched.Where(m => m.DrugItemId is not null).Select(m => m.DrugItemId!.Value)], cancellationToken);
+        foreach (var line in unmatched)
+        {
+            var antimicrobial = Aware.Find(line.DrugItemId is { } itemId ? masters.GetValueOrDefault(itemId) : null) ?? Aware.Find(line.GenericName) ?? Aware.Find(line.DrugName);
+            if (antimicrobial is null)
+            {
+                continue;
+            }
+
+            var mine = approvals.Where(a => a.PatientId == line.PatientId && a.Antimicrobial == antimicrobial.Name).ToList();
+            if (BestRequest(mine, now) is { } best)
+            {
+                found[line.OrderId!.Value] = ToRequest(best, now, PatientRefusal(mine, antimicrobial.Group, line.DrugName, now));
+            }
+        }
+
+        return found;
+    }
+
+    public async Task<bool> CoversAsync(WardMedicineRef medicine, CancellationToken cancellationToken)
+    {
+        var keys = Keys(medicine);
+        if (keys.Count > 0 && await db.Set<AntimicrobialApproval>().AsNoTracking()
+                .AnyAsync(a => a.PatientId == medicine.PatientId && keys.Contains(a.PrescriptionLineId), cancellationToken))
+        {
+            return true;
+        }
+
+        return await RestrictedAsync(medicine.FacilityId, medicine.DrugItemId, medicine.GenericName, medicine.DrugName, cancellationToken) is not null;
+    }
+
+    public async Task<string?> DoseRefusalAsync(WardMedicineRef medicine, DateTimeOffset at, CancellationToken cancellationToken)
+    {
+        // A request of the order's own (a ward order's is keyed by the order, a prescription's by its line) decides, unless it
+        // was withdrawn: then the line is judged on the patient and the antibiotic, as one with no request.
+        var keys = Keys(medicine);
+        var own = keys.Count == 0
+            ? null
+            : await db.Set<AntimicrobialApproval>().AsNoTracking()
+                .Where(a => a.PatientId == medicine.PatientId && keys.Contains(a.PrescriptionLineId))
+                .FirstOrDefaultAsync(cancellationToken);
+        if (own is not null && own.Status != ApprovalStatus.Withdrawn)
+        {
+            return own.ChartingRefusal(at);
+        }
+
+        string name;
+        AwareGroup group;
+        if (own is not null)
+        {
+            (name, group) = (own.Antimicrobial, own.Group);
+        }
+        else if (await RestrictedAsync(medicine.FacilityId, medicine.DrugItemId, medicine.GenericName, medicine.DrugName, cancellationToken) is { } antimicrobial)
+        {
+            (name, group) = (antimicrobial.Name, antimicrobial.Group);
+        }
+        else
+        {
+            return null;
+        }
+
+        var mine = await db.Set<AntimicrobialApproval>().AsNoTracking()
+            .Where(a => a.PatientId == medicine.PatientId && a.Antimicrobial == name)
+            .ToListAsync(cancellationToken);
+        return PatientRefusal(mine, group, medicine.DrugName, at);
+    }
+
+    public async Task WithdrawForStoppedLineAsync(Guid orderId, Guid? prescriptionLineId, string reason, CancellationToken cancellationToken)
+    {
+        // A ward order's request is keyed by the order (its PrescriptionLineId), a prescription's by its line.
+        var keys = new[] { (Guid?)orderId, prescriptionLineId }.OfType<Guid>().ToList();
+        var pending = await db.Set<AntimicrobialApproval>()
+            .Where(a => keys.Contains(a.PrescriptionLineId) && a.Status == ApprovalStatus.Pending)
+            .ToListAsync(cancellationToken);
+        StewardshipWithdrawals.Withdraw(pending, reason, time.GetUtcNow(), audit);
+    }
+
+    public async Task<string?> WardIssueRefusalAsync(
+        Guid facilityId, Guid patientId, IReadOnlyCollection<WardIssueItem> items, CancellationToken cancellationToken)
+    {
+        if (items.Count == 0)
+        {
+            return null;
+        }
+
+        var extra = await AntimicrobialApprovalOpener.ExtraRestrictedAsync(settings, facilityId, cancellationToken);
+        var restricted = RestrictedItems(items, extra);
+        if (restricted.Count == 0)
+        {
+            return null;
+        }
+
+        var names = restricted.Select(x => x.Antimicrobial.Name).Distinct().ToList();
+        var approvals = await db.Set<AntimicrobialApproval>().AsNoTracking()
+            .Where(a => a.PatientId == patientId && names.Contains(a.Antimicrobial))
+            .ToListAsync(cancellationToken);
+        var now = time.GetUtcNow();
+        return restricted
+            .Select(x => PatientRefusal(approvals.Where(a => a.Antimicrobial == x.Antimicrobial.Name).ToList(), x.Antimicrobial.Group, x.Item.Name, now))
+            .FirstOrDefault(r => r is not null);
+    }
+
+    /// <summary>The items that are a restricted antibiotic, with the antibiotic: matched on the drug master's generic name, else the item's name.</summary>
+    internal static List<(WardIssueItem Item, Antimicrobial Antimicrobial)> RestrictedItems(IEnumerable<WardIssueItem> items, IReadOnlyCollection<string> extra) =>
+    [
+        .. items
+            .Select(i => (Item: i, Antimicrobial: Aware.Find(i.GenericName) ?? Aware.Find(i.Name)))
+            .Where(x => x.Antimicrobial is not null && Aware.IsRestricted(x.Antimicrobial, extra))
+            .Select(x => (x.Item, x.Antimicrobial!)),
+    ];
+
+    /// <summary>
+    /// Why the patient's requests for an antibiotic do not cover giving it at <paramref name="at"/>; null when they do: one
+    /// approved and in force, or one waiting for the team with its first 24 hours still running. A withdrawn one covers
+    /// nothing. The reason given is the latest request's: rejected, waited too long, or an approval that has ended.
+    /// </summary>
+    internal static string? PatientRefusal(IReadOnlyCollection<AntimicrobialApproval> requests, AwareGroup group, string drugName, DateTimeOffset at)
+    {
+        if (requests.Any(a => a.InForce(at)) || requests.Any(a => a.FirstDosesOpen(at)))
+        {
+            return null;
+        }
+
+        return requests.Where(a => a.Status != ApprovalStatus.Withdrawn).OrderByDescending(a => a.PrescribedAt).FirstOrDefault() switch
+        {
+            { Status: ApprovalStatus.Rejected } rejected => rejected.RejectedRefusal(),
+            { Status: ApprovalStatus.Approved } ended => ended.EndedRefusal(),
+            { } waiting => waiting.OverdueRefusal(),
+            null => $"{drugName} is a restricted antibiotic ({group}) and the patient has no stewardship approval for it. The doctor orders it on the chart, so that the stewardship team can approve it; only first doses go without.",
+        };
+    }
+
+    /// <summary>
+    /// The request to show for a patient's antibiotic: an approved one in force, else one waiting, else the latest decided
+    /// (rejected, or an approval that has ended), else a withdrawn one.
+    /// </summary>
+    private static AntimicrobialApproval? BestRequest(IReadOnlyCollection<AntimicrobialApproval> requests, DateTimeOffset now) =>
+        requests.FirstOrDefault(a => a.InForce(now))
+        ?? requests.Where(a => a.Status == ApprovalStatus.Pending).OrderBy(a => a.PrescribedAt).FirstOrDefault()
+        ?? requests.Where(a => a.Status != ApprovalStatus.Withdrawn).OrderByDescending(a => a.DecidedAt ?? a.PrescribedAt).FirstOrDefault()
+        ?? requests.OrderByDescending(a => a.WithdrawnAt ?? a.PrescribedAt).FirstOrDefault();
+
+    /// <summary>The line's own request: its ward order's, or its prescription line's.</summary>
+    private static AntimicrobialApproval? Own(IEnumerable<AntimicrobialApproval> approvals, WardMedicineRef line) =>
+        approvals.FirstOrDefault(a => a.PatientId == line.PatientId && (a.PrescriptionLineId == line.OrderId || (line.PrescriptionLineId is { } id && a.PrescriptionLineId == id)));
+
+    /// <summary>What a request of the line's own is keyed by: the order (a ward order's), and the prescription line it came from.</summary>
+    private static List<Guid> Keys(WardMedicineRef medicine) => [.. new[] { medicine.OrderId, medicine.PrescriptionLineId }.OfType<Guid>()];
+
+    /// <summary>The antibiotic of a medicine when it is on the restricted list (the AWaRe list and <c>ams.restricted.extra</c>); null otherwise.</summary>
+    private async Task<Antimicrobial?> RestrictedAsync(Guid facilityId, Guid? drugItemId, string? genericName, string drugName, CancellationToken ct)
+    {
+        var master = drugItemId is { } itemId ? (await MasterNamesAsync([itemId], ct)).GetValueOrDefault(itemId) : null;
+        var antimicrobial = Aware.Find(master) ?? Aware.Find(genericName) ?? Aware.Find(drugName);
+        return antimicrobial is not null && Aware.IsRestricted(antimicrobial, await AntimicrobialApprovalOpener.ExtraRestrictedAsync(settings, facilityId, ct))
+            ? antimicrobial
+            : null;
+    }
+
+    private async Task<Dictionary<Guid, string?>> MasterNamesAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken ct) =>
+        itemIds.Count == 0
+            ? []
+            : await db.Set<Item>().AsNoTracking().Where(i => itemIds.Contains(i.Id)).Select(i => new { i.Id, i.GenericName }).ToDictionaryAsync(i => i.Id, i => i.GenericName, ct);
+
+    private static WardAntimicrobialRequest ToRequest(AntimicrobialApproval a, DateTimeOffset now, string? doseRefusal = null) => new(
+        a.Id, a.Antimicrobial, a.Group.ToString(), a.Status.ToString(), a.ApprovalDueBy, a.ApprovalOverdue(now), a.ReviewDue(now), a.Site is not null, a.DecisionNotes,
+        doseRefusal);
+}
+
+/// <summary>
+/// A pending request ends with the prescription or the stay it was raised in: a cancelled prescription withdraws its lines'
+/// pending requests, and a discharge (or an admission cancelled in error) the stay's, ward orders' and prescriptions' alike.
+/// Runs in the raising module's transaction; audited. A ward order stopped on the chart withdraws its own
+/// (<see cref="IAntimicrobialStewardship.WithdrawForStoppedLineAsync"/>).
+/// </summary>
+internal sealed class AntimicrobialApprovalCloser(HospitalDbContext db, IAuditLogger audit, TimeProvider time)
+    : IDomainEventHandler<PrescriptionCancelled>, IDomainEventHandler<PatientDischarged>, IDomainEventHandler<AdmissionCancelled>
+{
+    public Task HandleAsync(PrescriptionCancelled cancelled, CancellationToken cancellationToken) =>
+        WithdrawAsync(a => a.PrescriptionId == cancelled.PrescriptionId, $"Prescription cancelled: {cancelled.Reason}", cancellationToken);
+
+    public Task HandleAsync(PatientDischarged discharged, CancellationToken cancellationToken) =>
+        WithdrawAsync(a => a.AdmissionId == discharged.AdmissionId, "Patient discharged", cancellationToken);
+
+    public Task HandleAsync(AdmissionCancelled cancelled, CancellationToken cancellationToken) =>
+        WithdrawAsync(a => a.AdmissionId == cancelled.AdmissionId, $"Admission cancelled: {cancelled.Reason}", cancellationToken);
+
+    private async Task WithdrawAsync(System.Linq.Expressions.Expression<Func<AntimicrobialApproval, bool>> which, string reason, CancellationToken ct)
+    {
+        var pending = await db.Set<AntimicrobialApproval>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(which)
+            .Where(a => a.Status == ApprovalStatus.Pending)
+            .ToListAsync(ct);
+        StewardshipWithdrawals.Withdraw(pending, reason, time.GetUtcNow(), audit);
     }
 }
 

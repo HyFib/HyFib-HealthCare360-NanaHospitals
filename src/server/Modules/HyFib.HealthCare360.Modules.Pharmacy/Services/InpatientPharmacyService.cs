@@ -292,6 +292,14 @@ public sealed class InpatientPharmacyService(
             return Error.Rule("ams.approval_required", refusal);
         }
 
+        // And on the patient and the antibiotic, whatever the issue is against (an indent with no order, a direct issue): a
+        // restricted antibiotic goes to the ward only with an approved request for it, or a pending one inside its first 24 hours,
+        // from a prescription line or a ward order; never once rejected.
+        if (await stewardship.WardIssueRefusalAsync(store.Value.FacilityId, patientId, [.. planned.Select(p => new WardIssueItem(p.Item.Id, p.Item.Name, p.Item.GenericName))], ct) is { } wardRefusal)
+        {
+            return Error.Rule("ams.approval_required", wardRefusal);
+        }
+
         var confirmed = SchedulePolicy.CheckControlledConfirmation(
             planned.Select(p => new SaleCandidate(p.Item.Name, p.Item.Schedule, p.Item.IsControlled || p.QueueLine?.IsControlledDrug == true)).ToList(),
             request.ConfirmControlledDrugs);

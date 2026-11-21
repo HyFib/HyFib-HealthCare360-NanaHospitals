@@ -118,7 +118,8 @@ function StewardshipPage() {
             {
               key: 'patient',
               header: 'Patient',
-              render: (a) => `${a.patientName} · ${a.uhid}${a.inpatient ? ' · IP' : ''}`,
+              render: (a) =>
+                `${a.patientName} · ${a.uhid}${a.inpatient ? ' · IP' : ''}${a.wardOrder ? ' · ward order' : ''}`,
             },
             {
               key: 'by',
@@ -170,6 +171,9 @@ function ApprovalDialog({ approval: a, onClose }: { approval: AntimicrobialAppro
     onSuccess: () => done('Review recorded'),
   });
   const error = justify.error ?? decide.error ?? review.error;
+  // A rejected or withdrawn request has no course to review.
+  const reviewable =
+    a.status !== 'Rejected' && a.status !== 'Withdrawn' && a.reviewDue && !a.reviewDecision && (steward || mine);
 
   return (
     <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
@@ -180,19 +184,26 @@ function ApprovalDialog({ approval: a, onClose }: { approval: AntimicrobialAppro
           </DialogTitle>
           <DialogContent style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <Text>
-              {a.antimicrobial} ({a.group}) · {a.dose ?? ''} {a.route ?? ''} for {a.durationDays} days · prescription{' '}
-              {a.prescriptionNumber} by {a.prescribedByName}, {formatDateTime(a.prescribedAt)}
+              {a.antimicrobial} ({a.group}) · {a.dose ?? ''} {a.route ?? ''} for {a.durationDays} days ·{' '}
+              {a.wardOrder ? 'ward order' : `prescription ${a.prescriptionNumber}`} by {a.prescribedByName},{' '}
+              {formatDateTime(a.prescribedAt)}
             </Text>
             <Caption1>
               {a.indication
                 ? `${a.site ? SITE_LABELS[a.site] : ''}: ${a.indication} · ${a.empirical ? 'empirical' : 'targeted'} · culture ${a.cultureSent ? 'sent' : 'not sent'}`
                 : 'No justification from the prescriber yet.'}
             </Caption1>
-            {a.status !== 'Pending' && (
+            {(a.status === 'Approved' || a.status === 'Rejected') && (
               <Caption1>
                 {a.status === 'Approved' ? `Approved for ${a.approvedDays} days` : 'Not approved'} by {a.decidedByName},{' '}
                 {formatDateTime(a.decidedAt!)}
                 {a.decisionNotes ? `: ${a.decisionNotes}` : ''}
+              </Caption1>
+            )}
+            {a.status === 'Withdrawn' && (
+              <Caption1>
+                Withdrawn before the team decided{a.withdrawnAt ? `, ${formatDateTime(a.withdrawnAt)}` : ''}
+                {a.withdrawnReason ? `: ${a.withdrawnReason}` : ''}. Nothing is decided or reviewed on it.
               </Caption1>
             )}
             {a.organism && (
@@ -241,7 +252,7 @@ function ApprovalDialog({ approval: a, onClose }: { approval: AntimicrobialAppro
                 <Input type="number" min={1} max={42} value={days} onChange={(_, d) => setDays(d.value)} />
               </Field>
             )}
-            {a.status !== 'Rejected' && a.reviewDue && !a.reviewDecision && (steward || mine) && (
+            {reviewable && (
               <Field label="Review decision">
                 <Select value={decision} onChange={(_, d) => setDecision(d.value as StewardshipDecision)}>
                   {Object.entries(DECISION_LABELS).map(([value, label]) => (
@@ -288,7 +299,7 @@ function ApprovalDialog({ approval: a, onClose }: { approval: AntimicrobialAppro
                 </Button>
               </>
             )}
-            {a.status !== 'Rejected' && a.reviewDue && !a.reviewDecision && (steward || mine) && (
+            {reviewable && (
               <Button appearance="primary" disabled={review.isPending} onClick={() => review.mutate()}>
                 Record the review
               </Button>

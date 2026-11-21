@@ -534,6 +534,21 @@ and grants nothing.
   - a ward medication order gets the same prescribing safety check: a blocking alert refuses it
     (`medication.safety_block`) unless it carries the clinical reason, at least 10 characters, audited at Critical with
     every alert found (`medication.safety_override`).
+  - a restricted antibiotic (WHO AWaRe, `ams.restricted.extra`) gets antimicrobial stewardship on the ward as on a prescription:
+    a ward order raises the stewardship request, audited at Warning (`medication.stewardship_requested`). Its first doses
+    go within 24 hours of the order; then, once the team rejects it, or once its approval is over (days passed, or stopped
+    at review), the dose is not charted as given and the pharmacy issues none (422 `ams.approval_required`), judged on the
+    patient and the antibiotic (an approved request in force, or a pending one inside its first 24 hours, from a
+    prescription line or a ward order), so a line the pharmacy made, a dose with no order and an issue with no ward order
+    are refused too. The refusal is read at a time the server bounds, not the one the client names: a slot's dose at the
+    later of the time given and the slot less the grace period (and not before the order), an extra dose when it is
+    recorded as given, so a dose cannot be dated back to get round it, not even by putting it on the chart for later.
+    These bounds apply only to a restricted antibiotic; other medicines are charted as before. A request still waiting
+    when its order stops, its prescription is cancelled or the stay ends is withdrawn, audited (`ams.request_withdrawn`).
+    A request for the same patient and antibiotic in the same stay within 7 days of a rejection starts with no first-dose
+    window, and a second one keeps the first one's 24 hours; a request of another stay, older than 7 days or withdrawn
+    carries nothing over. The ordering doctor justifies it and never decides on it (the request records the practitioner).
+    There is no emergency override; the prescription has none either.
   - the store (MAKER-CHECKER slice 13): an indent is approved and issued by someone other than whoever raised it
     (`indent.approve_own`, `indent.issue_own`); a transfer is received by someone other than whoever dispatched it
     (`transfer.receive_own`), and a line counted short books nothing until someone who holds

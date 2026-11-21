@@ -29,6 +29,16 @@ namespace HyFib.HealthCare360.Modules.Inpatient.Services;
 /// verbal or telephone one written for them) stops it unless a clinical reason is given for going ahead, kept in the audit
 /// trail at Critical.
 /// </para>
+/// <para>
+/// A ward order of a restricted antibiotic (WHO AWaRe, <see cref="IAntimicrobialStewardship"/>, kept by Clinical) raises the
+/// stewardship request a prescription line of it raises, in the order's own save, and stopping the order withdraws it while
+/// it still waits. Its first doses go within 24 hours as a prescription's do; then, or once the team rejects it, or once an
+/// approval is no longer in force, a dose of it is not charted as given (<c>ams.approval_required</c>), and the pharmacy
+/// issues none for the patient. The refusal is judged at a time the server bounds (<see cref="WardStewardshipGate"/>: an
+/// extra dose when it is recorded as given) and covers a line the pharmacy made and a dose with no order, by patient and
+/// antibiotic. Other medicines are charted as they always were. There is no emergency override: a prescription has none
+/// either.
+/// </para>
 /// </summary>
 public sealed class MarService(
     HospitalDbContext db,
@@ -40,7 +50,8 @@ public sealed class MarService(
     IAuditLogger audit,
     TimeProvider time,
     IIncidentRegister incidents,
-    IMedicationSafetyCheck safetyCheck) : IMarChartAhead
+    IMedicationSafetyCheck safetyCheck,
+    IAntimicrobialStewardship stewardship) : IMarChartAhead
 {
     /// <summary>
     /// What a second nurse witnesses on the MAR: a controlled drug or a high-alert medicine given. Whoever keeps the MAR
@@ -217,6 +228,16 @@ public sealed class MarService(
             audit.Add(SafetyOverrideAudit(order, safety, overrideReason!));
         }
 
+        // A restricted antibiotic asks the stewardship team for approval, as a prescription line of it does.
+        var stewardshipRequest = await WardStewardshipGate.RaiseAsync(
+            stewardship, order, doctor.Id, doctor.DisplayName, currentUser.PractitionerId, currentUser.UserId, () => DoctorUserAsync(doctor.Id, ct), now, ct);
+        if (stewardshipRequest is not null)
+        {
+            audit.Add(OrderAudit(order, "medication.stewardship_requested",
+                $"{Words(order)}: {stewardshipRequest.Antimicrobial} ({stewardshipRequest.Group}) is a restricted antibiotic; asked for stewardship approval, due by {Local(stewardshipRequest.ApprovalDueBy)}",
+                AuditSeverity.Warning));
+        }
+
         if (verbal)
         {
             audit.Add(OrderAudit(order, "medication.verbal_order",
@@ -309,6 +330,9 @@ public sealed class MarService(
             }
 
             await CancelDueAsync(order.Id, "Medication order stopped", ct);
+
+            // A restricted antibiotic's request still waiting for the team ends with the order: out of the queue, carried over by none.
+            await stewardship.WithdrawForStoppedLineAsync(order.Id, order.PrescriptionLineId, $"Order stopped: {order.StopReason}", ct);
             await db.SaveChangesAsync(ct);
             return (await ToDtosAsync([order], ct))[0];
         }
@@ -395,6 +419,7 @@ public sealed class MarService(
         // The doses held since the stop was asked for were never given, and one due before it and not given is not given now:
         // every dose still due is cancelled with the stop, as for any stop.
         await CancelDueAsync(order.Id, "Medication order stopped", ct);
+        await stewardship.WithdrawForStoppedLineAsync(order.Id, order.PrescriptionLineId, $"Order stopped: {order.StopReason}", ct);
         audit.Add(OrderAudit(order, "medication.stop_countersigned", $"{Words(order)}: stop asked for by {askedBy} countersigned by {Name()}", AuditSeverity.Info));
         await db.SaveChangesAsync(ct);
         return (await ToDtosAsync([order], ct))[0];
@@ -556,13 +581,26 @@ public sealed class MarService(
             return held.Error!;
         }
 
+        var now = time.GetUtcNow();
+        if (entry.Status == MarStatus.Due && request.Outcome == MarStatus.Given)
+        {
+            // A restricted antibiotic past its first 24 hours, rejected, or no longer approved, is not charted as given, at a time
+            // the server bounds: a slot's own time less the grace, or now for an extra dose put on the chart for later. Other
+            // medicines are not checked.
+            var stewardshipCheck = await WardStewardshipGate.CheckRecordAsync(
+                stewardship, entry, order, request.AdministeredAt, await GraceAsync(entry.FacilityId, ct), now, ct);
+            if (stewardshipCheck.IsFailure)
+            {
+                return stewardshipCheck.Error!;
+            }
+        }
+
         var witness = await WitnessAsync(request.WitnessConfirmationId, entry, ct);
         if (witness.IsFailure)
         {
             return witness.Error!;
         }
 
-        var now = time.GetUtcNow();
         var recorded = entry.Record(
             new MarOutcome(request.Outcome, request.AdministeredAt, request.Reason, request.BatchNumber, witness.Value, request.Notes),
             currentUser.UserId, currentUser.DisplayName, MarRules.RequiresWitness(order), now);
@@ -625,6 +663,18 @@ public sealed class MarService(
         {
             return Error.Rule("medication.discharged",
                 "The patient has been discharged: record only a dose given before the discharge, with the time it was given.");
+        }
+
+        // An extra dose of a restricted antibiotic, given now, is judged now, whatever time it names; so is a drug typed in with no
+        // order behind it (judged on the patient and the antibiotic). One put on the chart for later is judged when it is recorded.
+        if (request.GivenNow)
+        {
+            var stewardshipCheck = await WardStewardshipGate.CheckExtraDoseAsync(
+                stewardship, WardStewardshipGate.Medicine(order, admission.FacilityId, admission.PatientId, order?.DrugName ?? request.DrugName!.Trim()), now, ct);
+            if (stewardshipCheck.IsFailure)
+            {
+                return stewardshipCheck.Error!;
+            }
         }
 
         var entry = new MedicationAdministration
@@ -902,9 +952,11 @@ public sealed class MarService(
             .Take(500)
             .ToListAsync(ct);
         var grace = await GraceAsync(currentUser.FacilityId, ct);
+        var holds = await StewardshipOfAsync(rows.Where(r => r.Order is not null).Select(r => r.Order!).DistinctBy(o => o.Id), ct);
         return rows.Select(r => new WardMarItem(r.Id, r.AdmissionId, r.PatientId, r.Uhid, r.FullName, r.BedLabel, r.DrugName, r.Dose, r.Route, r.ScheduledAt,
                 MarRules.IsOverdue(MarStatus.Due, r.ScheduledAt, now, grace), (int)Math.Max(0, (now - r.ScheduledAt).TotalMinutes), r.Version,
-                MarRules.RequiresWitness(r.Order), HeldBecause(r.Order), r.Notes, r.Order?.Instructions))
+                MarRules.RequiresWitness(r.Order),
+                HeldBecause(r.Order, r.Order is null ? null : holds.GetValueOrDefault(r.Order.Id)), r.Notes, r.Order?.Instructions))
             .ToList();
     }
 
@@ -1042,32 +1094,46 @@ public sealed class MarService(
         var me = currentUser.PractitionerId;
         var prescribes = me is not null && orders.Any(o => o.AwaitingCountersignature || o.StopPending) && await PrescribesAsync(ct);
         var now = time.GetUtcNow();
+        var requests = await stewardship.RequestsForMedicinesAsync([.. orders.Select(o => WardStewardshipGate.Medicine(o, o.FacilityId, o.PatientId, o.DrugName))], ct);
         return
         [
             .. orders.Select(o =>
             {
                 var countersigner = o.OrderedByPractitionerId ?? consultants.GetValueOrDefault(o.AdmissionId);
                 var canCountersign = prescribes && countersigner == me && (o.AwaitingCountersignature || o.StopPending);
-                return ToDto(o, o.OrderedByPractitionerId is { } id ? names.GetValueOrDefault(id) : null, canCountersign, now);
+                return ToDto(o, o.OrderedByPractitionerId is { } id ? names.GetValueOrDefault(id) : null, canCountersign, now, requests.GetValueOrDefault(o.Id));
             }),
         ];
     }
 
-    internal static MedicationOrderDto ToDto(MedicationOrder o, string? orderedByName, bool canCountersign, DateTimeOffset now) => new(
+    internal static MedicationOrderDto ToDto(
+        MedicationOrder o, string? orderedByName, bool canCountersign, DateTimeOffset now, WardAntimicrobialRequest? stewardship = null) => new(
         o.Id, o.PrescriptionId, o.DrugItemId, o.DrugName, o.GenericName, o.Strength, o.Dose, o.Route, o.Frequency, o.DurationDays, o.StartAt, o.EndAt,
         o.Instructions, o.IsControlledDrug, o.IsAsNeeded, o.Source, o.Status, o.LastDispensedAt, o.StoppedAt, o.StopReason, DoseSchedule.TimesOfDay(o.Frequency),
         o.IsHighAlert, o.Mode, o.IsEmergency, o.OrderedByPractitionerId, orderedByName, o.EnteredByName, o.AwaitingCountersignature, o.CountersignDueAt,
         o.CountersignOverdue(now), o.CountersignedAt, o.CountersignedByName, o.StopPending, o.StopPending ? o.StopRequestedAt : null,
         o.StopPending ? o.StopRequestedByName : null, o.StopPending ? o.StopRequestReason : null, o.StopCountersignOverdue(now), o.DosesHeld, canCountersign,
-        o.Version);
+        o.Version, stewardship);
 
-    internal static MarEntryDto ToDto(MedicationAdministration m, DateTimeOffset now, TimeSpan grace, MedicationOrder? order) => new(
+    internal static MarEntryDto ToDto(
+        MedicationAdministration m, DateTimeOffset now, TimeSpan grace, MedicationOrder? order, WardAntimicrobialRequest? stewardship = null) => new(
         m.Id, m.MedicationOrderId, m.DrugName, m.Dose, m.Route, m.ScheduledAt, m.Status, m.IsOverdue(now, grace), m.IsAdHoc, m.AdministeredAt,
         m.RecordedByName, m.Reason, m.BatchNumber, m.WitnessName, m.Notes, m.Version, MarRules.RequiresWitness(order),
-        m.Status == MarStatus.Due ? HeldBecause(order) : null);
+        m.Status == MarStatus.Due ? HeldBecause(order, stewardship) : null);
 
-    /// <summary>Why the order's doses are held (the refusal's code), or null when a dose may be given.</summary>
-    private static string? HeldBecause(MedicationOrder? order) => order?.CanGiveDose() is { IsFailure: true } held ? held.Error!.Code : null;
+    /// <summary>
+    /// The stewardship requests that cover these chart lines, by order id, for the chart to show which doses stewardship holds
+    /// (<see cref="WardAntimicrobialRequest.DoseRefusal"/>).
+    /// </summary>
+    internal async Task<IReadOnlyDictionary<Guid, WardAntimicrobialRequest>> StewardshipOfAsync(IEnumerable<MedicationOrder> orders, CancellationToken ct) =>
+        await stewardship.RequestsForMedicinesAsync([.. orders.Select(o => WardStewardshipGate.Medicine(o, o.FacilityId, o.PatientId, o.DrugName))], ct);
+
+    /// <summary>
+    /// Why the order's doses are held (the refusal's code), or null when a dose may be given: the order itself (not active, a
+    /// countersignature or stop waiting), else stewardship (<see cref="WardStewardshipGate.ApprovalRequired"/>).
+    /// </summary>
+    private static string? HeldBecause(MedicationOrder? order, WardAntimicrobialRequest? stewardship = null) =>
+        order?.CanGiveDose() is { IsFailure: true } held ? held.Error!.Code : stewardship?.DoseRefusal is not null ? WardStewardshipGate.ApprovalRequired : null;
 
     private static MedicationAdministration NewDose(MedicationOrder order, DateTimeOffset at, bool isAdHoc, string? batchNumber, Guid? dispenseId) => new()
     {
@@ -1114,6 +1180,17 @@ public sealed class MarService(
             : null;
         return Error.Forbidden("medication.countersign_not_prescriber",
             $"Only {name ?? "the doctor named on the order"} countersigns {what}, signed in as themselves.");
+    }
+
+    /// <summary>The doctor's own staff account, when they have exactly one (an order in their name is theirs to justify to stewardship); else null.</summary>
+    private async Task<Guid?> DoctorUserAsync(Guid practitionerId, CancellationToken ct)
+    {
+        var users = await db.Set<User>().AsNoTracking()
+            .Where(u => u.PractitionerId == practitionerId && u.IsActive && u.Type == UserType.Staff)
+            .Select(u => u.Id)
+            .Take(2)
+            .ToListAsync(ct);
+        return users.Count == 1 ? users[0] : null;
     }
 
     /// <summary>Who countersigns a nurse's stop: the doctor the order is in the name of, or else the patient's consultant.</summary>

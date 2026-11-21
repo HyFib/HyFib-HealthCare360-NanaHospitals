@@ -81,6 +81,7 @@ import {
 import { ReasonDialog } from '../ReasonDialog';
 import { formatTimeOfDay, fromIstInput, toIstInput } from '../time';
 import { countersignState, writesVerbalOrder } from '../verbalOrders';
+import { orderAddedMessage, stewardshipState } from '../wardStewardship';
 import { asSafetyAlerts, medicineKey, WARD_SAFETY_BLOCK, wardAlertsFromProblem } from '../wardOrderSafety';
 
 /**
@@ -353,6 +354,7 @@ export function MedicationOrders({ admissionId }: { admissionId: string }) {
 /** The order's status, with what waits on it for the doctor. */
 function OrderStatus({ order: o }: { order: MedicationOrderDto }) {
   const waiting = countersignState(o);
+  const antimicrobial = stewardshipState(o.stewardship);
   return (
     <span>
       <StatusBadge
@@ -379,6 +381,19 @@ function OrderStatus({ order: o }: { order: MedicationOrderDto }) {
         <Caption1 block>
           Countersigned by {o.countersignedByName} · {formatDateTime(o.countersignedAt)}
         </Caption1>
+      )}
+      {antimicrobial && (
+        <>
+          <Badge size="small" color={antimicrobial.tone} appearance="tint" style={{ marginLeft: 6 }}>
+            {antimicrobial.label}
+          </Badge>
+          <Caption1 block>
+            {antimicrobial.detail}
+            {o.stewardship?.status === 'Pending' && !o.stewardship.approvalOverdue
+              ? ` Approval due by ${formatDateTime(o.stewardship.approvalDueBy)}.`
+              : ''}
+          </Caption1>
+        </>
       )}
       {o.stopReason && <Caption1 block>{o.stopReason}</Caption1>}
     </span>
@@ -592,16 +607,7 @@ function AddOrderDialog({ admissionId, onClose }: { admissionId: string; onClose
     mutationFn: ({ values, overrideReason }: { values: OrderValues; overrideReason: string | null }) =>
       nursingApi.addOrder(admissionId, toRequest(values, overrideReason)),
     onSuccess: (order) => {
-      notify.success(
-        `${order.drugName} added to the chart`,
-        order.awaitingCountersignature
-          ? order.dosesHeld
-            ? `No dose is given until ${order.orderedByName ?? 'the doctor'} countersigns it.`
-            : `${order.orderedByName ?? 'The doctor'} countersigns it by ${formatDateTime(order.countersignDueAt ?? order.startAt)}.`
-          : order.isAsNeeded
-            ? 'Record each dose when it is given.'
-            : 'The next 24 hours of doses are scheduled.',
-      );
+      notify.success(`${order.drugName} added to the chart`, orderAddedMessage(order, formatDateTime));
       void queryClient.invalidateQueries({ queryKey: nursingKeys.all });
       onClose();
     },

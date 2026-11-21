@@ -139,9 +139,11 @@ internal sealed class AntimicrobialApprovalConfiguration : IEntityTypeConfigurat
         b.Property(x => x.Susceptibility).HasMaxLength(16);
         b.Property(x => x.ReviewedByName).HasMaxLength(200);
         b.Property(x => x.ReviewNotes).HasMaxLength(500);
+        b.Property(x => x.WithdrawnReason).HasMaxLength(Domain.Stewardship.AntimicrobialApproval.MaxWithdrawnReason);
         b.Ignore(x => x.ApprovalDueBy);
         b.HasOne<Patient>().WithMany().HasForeignKey(x => x.PatientId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.PrescriptionLineId).IsUnique();
+        b.HasIndex(x => x.WardOrderId).IsUnique();
         b.HasIndex(x => new { x.FacilityId, x.Status });
         b.HasIndex(x => x.PatientId);
     }

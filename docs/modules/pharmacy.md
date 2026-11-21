@@ -271,7 +271,8 @@ Money out of the pharmacy, and stock written off, are made only when a second pe
 the drug (for staff who can read the chart), one prescription per indent, and says which medicines are on another one,
 to indent on their own. A medicine on the indent that the prescription's IP queue entry has a line for, with a quantity
 left to supply, is issued for that line. The line is held as the queue holds it: not before a pharmacist acknowledges a
-prescriber's override (422 `pharmacy.override_unacknowledged`), and a restricted antibiotic only as stewardship allows.
+prescriber's override (422 `pharmacy.override_unacknowledged`), and a restricted antibiotic only as stewardship allows:
+for a prescription line, and for the patient and the antibiotic, whatever the issue is against (an indent with no order, a direct issue, a ward order stopped after the team rejected it): only with an approved request for it still in force (within the days approved, not stopped at its review), or a pending one inside its first 24 hours, from a prescription line or a ward order (422 `ams.approval_required`). The OP dispense of a prescription line is held by the same rule: an approval whose days are over, or stopped at its review, no longer lets the line go out.
 The issue line carries the prescription line, so the MAR charts the prescription's own line and makes no second one.
 What is issued, up to what is left on the line, is counted on the queue entry, which then does not offer, issue or
 charge it again; more than is left (a replacement ampoule) is the indent's own. A statutory register entry names the
