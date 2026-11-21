@@ -338,6 +338,12 @@ public sealed class TelehealthGuestRejoinTests(HospitalServer server)
             joined.GetProperty("status").GetString().ShouldBe(nameof(TelehealthStatus.WaitingRoom));
         }
 
+        // Her page closed: the server takes her out of the waiting room, which changes the consultation. The desk cancels it
+        // once that is done, as a cancel racing it would be refused as a change to a record changed meanwhile (409).
+        (await SecondNode.EventuallyAsync(
+                async () => (await frontOffice.GetAsync<TelehealthSessionDetail>($"/api/v1/telehealth/sessions/{sessionId}")).PatientWaitingSince is null,
+                TimeSpan.FromSeconds(15), Ct))
+            .ShouldBeTrue("her leaving the waiting room is recorded");
         await frontOffice.PostAsync<TelehealthSessionDetail>($"/api/v1/telehealth/sessions/{sessionId}/cancel", new CancelTelehealthSessionRequest("Test over"));
     }
 
