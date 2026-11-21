@@ -429,12 +429,12 @@ the checks it missed while out of use, but the first check after it comes back c
 use for a few minutes in; a reading taken while it was out of use is no check), and a logger not heard from for two
 hours, once until it is heard again; both go to the in-charge as warnings.
 
-**Excursions open at the upgrade.** The quarantine runs when an excursion starts, or is found in readings sent late: the
-version that brings it holds nothing for an excursion already open when it is installed (only cold-chain stock received
-into the store while that excursion stays open is held), and the upgrade has no step that holds it. The hospital was not
-live when it came, so none was expected; a site upgrading from an earlier version ends or reviews its open excursions
-first (DEPLOYMENT.md, *Upgrades*): a unit back in range is read, so its excursion ends, and the cold-chain batches that
-were in a unit out of range are put on hold by hand (Stock, the batch's *Put on hold*) until someone decides them.
+**Excursions open at the upgrade.** The quarantine runs when an excursion starts, or is found in readings sent late, and
+the upgrade that brings it holds the rest: migration `20261121140000_AddColdChainBatchHolds` gives each excursion still
+open on a unit in use (the one its unit's next reading would extend) that holds nothing yet a pending hold on every
+cold-chain batch with stock in the unit's store, in the excursion's own words, and blocks the batch, in the same
+transaction as the schema change, so nothing is issued from that stock before a decision. An excursion that had already
+ended before the upgrade holds nothing (DEPLOYMENT.md, *Upgrades*).
 
 ## Price ceilings (DPCO 2013)
 

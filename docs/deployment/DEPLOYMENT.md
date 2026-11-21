@@ -1248,11 +1248,11 @@ is given by two people"), and an empty list is none. The upgrade gives **All fac
 empty, so nobody loses access. Afterwards check them in Administration › Users and choose the facilities each works in:
 taking all facilities back to some applies at once, while giving all facilities waits for a second administrator.
 A cold-chain excursion now holds the store's cold-chain stock until each batch is decided (docs/modules/supplychain.md,
-*Cold chain*), but only from when it starts: one already open when the new version is installed holds nothing it did not
-hold before, apart from stock received while it stays open. Before upgrading, end or review every open excursion
-(Stores › Cold chain, *Excursions to act on*): read each unit that is back in range, so its excursion ends, and put on
-hold (Stock, the batch's *Put on hold*) the cold-chain batches that were in a unit out of range, until someone decides
-them.
+*Cold chain*). The upgrade holds the stock of every excursion still open on a unit in use as it is installed, as if the
+excursion had just started: each cold-chain batch with stock in the unit's store waits for its decision (usable, with a
+second person's approval, or discard), in the excursion's own words. After the upgrade, decide those batches (Stores ›
+Cold chain, *Excursions to act on*). An excursion that had already ended before the upgrade holds nothing: deal with its
+stock as before.
 Before the new version changes the database schema, it backs up the database and checks the backup (Administration ›
 Backups lists it as "before an update"). If that backup fails, for example because the disk is full, HC360 does not
 start and the database is not changed. The reason is in the log and in Windows Event Viewer.
