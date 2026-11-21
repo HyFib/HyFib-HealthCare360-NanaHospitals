@@ -116,7 +116,8 @@ as local only when the host of its `baseUrl` is a loopback or private IP address
 name) is refused by the settings validation (400 on the `value`), and a flag saved before that rule on such a host is
 treated as the cloud service it is (`LocalAiServer`, `OpenAiSettings.IsLocal`). A host name is not resolved: name the
 server by a name of the hospital's network. A server marked `local: true` must also name its `model`, whichever provider
-is chosen: without one it could take none of the text it is there for, so saving it is refused, and the settings screen
+is chosen, by the rule the AI module reads it by (`LocalAiServer.IsModelName`: letters, digits and `. _ : / -`, up to
+128): without one it could take none of the text it is there for, so saving it is refused, and the settings screen
 asks for the address and the model as soon as the switch is on (also beside Anthropic).
 `AiRouting` decides where each request goes, before anything is sent:
 

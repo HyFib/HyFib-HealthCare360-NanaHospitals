@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace HyFib.HealthCare360.Platform.Settings;
 
@@ -17,7 +18,7 @@ namespace HyFib.HealthCare360.Platform.Settings;
 /// Any other host (Azure OpenAI, api.openai.com, a public name) is a cloud service, however it is declared. The settings
 /// screen refuses <c>local: true</c> for one (<see cref="Problem"/>), and the AI module treats one saved before as cloud.
 /// </summary>
-public static class LocalAiServer
+public static partial class LocalAiServer
 {
     public const string SettingKey = "ai.openai";
 
@@ -59,12 +60,23 @@ public static class LocalAiServer
             return "A server is local only on the hospital's own network: its address must be an IP address on this computer or a private network (127.x.x.x, 10.x.x.x, 172.16-31.x.x, 192.168.x.x, ::1 or fc00::/7), or a name with no dot or ending in .local, .lan or .internal. Turn local off for a cloud service such as Azure OpenAI.";
         }
 
-        // Declared local, the server takes what a cloud service may not have; without a model it could take nothing, and the
-        // requests it should take would be refused instead.
-        return Property(server, "model") is JsonValue m && m.TryGetValue<string>(out var model) && !string.IsNullOrWhiteSpace(model)
+        // Declared local, the server takes what a cloud service may not have; without a model name the AI module can use
+        // (IsModelName, the rule it reads the setting by) it could take nothing, and the requests it should take would be
+        // refused instead.
+        return Property(server, "model") is JsonValue m && m.TryGetValue<string>(out var model) && IsModelName(model)
             ? null
-            : "A local model needs its model name, as the server lists it (its /v1/models list): without one it cannot take the text a cloud service may not have.";
+            : "A local model needs its model name, as the server lists it (its /v1/models list): letters, digits and . _ : / -, up to 128. Without one it cannot take the text a cloud service may not have.";
     }
+
+    /// <summary>
+    /// Whether <paramref name="model"/> is a model name as an OpenAI-compatible server lists it: letters (capitals too),
+    /// digits and <c>.</c> <c>_</c> <c>:</c> (a tag) <c>/</c> (an organisation) <c>-</c>, up to 128, starting with a letter or
+    /// digit. The AI module reads <c>ai.openai.model</c> by the same rule.
+    /// </summary>
+    public static bool IsModelName(string? model) => model is not null && ModelPattern().IsMatch(model.Trim());
+
+    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")]
+    private static partial Regex ModelPattern();
 
     /// <summary>The setting is read without regard to the case of a property's name, so it is judged the same way.</summary>
     private static JsonNode? Property(JsonObject server, string name) =>

@@ -255,7 +255,7 @@ internal sealed partial class AiSettingsReader(ISettingsService settings, ICurre
     {
         var server = await TryGetAsync<OpenAiSettings>(AiSettingKeys.OpenAi, cancellationToken) ?? new OpenAiSettings();
         var endpoint = AiEndpoint.ChatCompletions(server.BaseUrl);
-        var model = server.Model?.Trim() is { } name && OpenAiModelPattern().IsMatch(name) ? name : null;
+        var model = server.Model?.Trim() is { } name && LocalAiServer.IsModelName(name) ? name : null;
         var problem = endpoint is null
             ? "The AI server address (setting ai.openai.baseUrl) must be an https address without a user name, password or query (plain http only to localhost)."
             : model is null ? "No model is set for the AI server (setting ai.openai.model)."
@@ -331,8 +331,4 @@ internal sealed partial class AiSettingsReader(ISettingsService settings, ICurre
 
     [GeneratedRegex("^[a-z0-9][a-z0-9.-]{1,63}$")]
     private static partial Regex ModelPattern();
-
-    /// <summary>Model names on OpenAI-compatible servers also use capitals, <c>_</c>, <c>:</c> (a tag) and <c>/</c> (an organisation).</summary>
-    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")]
-    private static partial Regex OpenAiModelPattern();
 }

@@ -68,6 +68,8 @@ public sealed class LocalAiServerTests
     [InlineData("""{"baseUrl":"https://llm.hospital.lan/v1","local":true}""")]
     [InlineData("""{"baseUrl":"https://llm.hospital.lan/v1","model":"  ","local":true}""")]
     [InlineData("""{"BaseUrl":"https://10.1.1.1/v1","Local":true}""")]
+    [InlineData("""{"baseUrl":"https://llm.hospital.lan/v1","model":"two words","local":true}""")]
+    [InlineData("""{"baseUrl":"https://llm.hospital.lan/v1","model":"-starts-with-a-dash","local":true}""")]
     public void A_local_server_that_names_no_model_is_refused(string json) =>
         LocalAiServer.Problem("ai.openai", JsonNode.Parse(json)).ShouldNotBeNull().ShouldContain("model name");
 
@@ -78,6 +80,17 @@ public sealed class LocalAiServerTests
     [InlineData("""{"BaseUrl":"https://api.openai.com/v1","Local":true}""")]
     public void A_local_flag_without_a_local_address_is_refused_however_it_is_written(string json) =>
         LocalAiServer.Problem("ai.openai", JsonNode.Parse(json)).ShouldNotBeNull();
+
+    [Theory]
+    [InlineData("llama3.1:8b-instruct", true)]
+    [InlineData("meta-llama/Llama-3.1-8B-Instruct", true)]
+    [InlineData("gpt_4o", true)]
+    [InlineData(" local-model ", true)]
+    [InlineData("two words", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void A_model_name_is_judged_as_the_ai_module_reads_it(string? model, bool valid) =>
+        LocalAiServer.IsModelName(model).ShouldBe(valid);
 
     [Fact]
     public void Other_settings_and_clearing_the_setting_are_not_judged()
