@@ -8,6 +8,7 @@ using HyFib.HealthCare360.Modules.HR.Features.SelfService;
 using HyFib.HealthCare360.Modules.HR.Features.Statutory;
 using HyFib.HealthCare360.Modules.HR.Services;
 using HyFib.HealthCare360.Platform.Numbering;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace HyFib.HealthCare360.Modules.HR;
 
@@ -73,6 +74,9 @@ public sealed class HRModule : IModule
 
         // Cross-module lookup (canteen staff credit and similar); identification only.
         services.AddScoped<IEmployeeDirectory, EmployeeDirectory>();
+
+        // A practitioner's council registration, for prescribing (Clinical) and ward orders (Inpatient), in place of Platform's stand-in.
+        services.Replace(ServiceDescriptor.Scoped<IRegistrationStanding, RegistrationStanding>());
 
         // Both jobs return immediately on API-only nodes (PlatformOptions.RunsJobs).
         services.AddHostedService<AttendanceComputationJob>();

@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import type { RosterEntryDto } from './api';
+import type { RosterConflictDto, RosterEntryDto } from './api';
 import {
   cellKey,
+  cellSeverity,
   cellsFromEntries,
+  conflictNote,
   conflictsByCell,
+  conflictsTitle,
   coverage,
   diffRoster,
   entryIdsByCell,
+  MIN_ROSTER_OVERRIDE_REASON,
+  needsOverrideReason,
   noteCell,
   paint,
   replacedEntries,
+  ROSTER_REGISTRATION_LAPSED,
   rosterChanges,
   sameItems,
   type CellItem,
@@ -165,5 +171,38 @@ describe('saving the roster', () => {
     );
     expect(counts['2026-09-21']).toEqual({ mor: 2, eve: 1, off: 1 });
     expect(counts['2026-09-22']).toEqual({});
+  });
+});
+
+describe('a lapsed council registration', () => {
+  const conflict = (severity: RosterConflictDto['severity'], kind: RosterConflictDto['kind']): RosterConflictDto => ({
+    employeeId: 'a',
+    employeeName: 'Revathi Raman',
+    date: '2026-11-23',
+    kind,
+    severity,
+    message: 'message',
+  });
+  const lapsed = conflict('Override', 'RegistrationLapsed');
+  const shortRest = conflict('Warning', 'InsufficientRest');
+  const clash = conflict('Error', 'OverlappingShifts');
+
+  it("needs the planner's reason, as the server refuses it without one", () => {
+    expect(ROSTER_REGISTRATION_LAPSED).toBe('roster.registration_lapsed');
+    expect(MIN_ROSTER_OVERRIDE_REASON).toBe(10);
+    expect(needsOverrideReason([shortRest, lapsed])).toBe(true);
+    expect(needsOverrideReason([shortRest, clash])).toBe(false);
+    expect(conflictNote(lapsed)).toBe(' (needs your reason)');
+    expect(conflictNote(shortRest)).toBe(' (warning)');
+    expect(conflictNote(clash)).toBe('');
+  });
+
+  it('marks the cell as a stop, as a clash is, and says what to do over the list', () => {
+    expect(cellSeverity([lapsed])).toBe('error');
+    expect(cellSeverity([shortRest])).toBe('warning');
+    expect(cellSeverity([])).toBeNull();
+    expect(conflictsTitle([lapsed, shortRest])).toContain('your reason');
+    expect(conflictsTitle([lapsed, clash])).toBe('1 clash(es) must be fixed before saving');
+    expect(conflictsTitle([shortRest])).toBe('Warnings: you can save after confirming');
   });
 });

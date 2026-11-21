@@ -57,7 +57,7 @@ All list endpoints accept `page, pageSize, search, sort, desc` and return `{ ite
 | GET/POST/PUT | `/api/v1/hr/designations[/{id}]` | read: employees.read or .manage; write: employees.manage | `SaveDesignationRequest {code, name, category, grade, isActive, version}` |
 | GET | `/api/v1/hr/credentials` | credentials.manage or employees.read | `expiringWithinDays, type, departmentId` → `CredentialDto` (with `stage`, `daysToExpiry`), soonest expiry first |
 | GET/POST | `/api/v1/hr/employees/{employeeId}/credentials` | GET: credentials.manage or employees.read; POST: credentials.manage | `SaveCredentialRequest {type, name, number, issuingAuthority, issuedOn, expiresOn, fileId, notes}` |
-| PUT/DELETE | `/api/v1/hr/credentials/{id}` | credentials.manage | changing `expiresOn` restarts the reminder cycle |
+| PUT/DELETE | `/api/v1/hr/credentials/{id}` | credentials.manage | changing `expiresOn` restarts the reminder cycle. Medical and nursing council registrations also decide whether the clinician may be rostered and may prescribe (*A lapsed council registration*) |
 
 ### Shifts and roster
 | Method | Path | Permission | Body → Response |
@@ -65,14 +65,60 @@ All list endpoints accept `page, pageSize, search, sort, desc` and return `{ ite
 | GET | `/api/v1/hr/shifts` | roster.manage, attendance.manage or employees.read | → `ShiftDto[]` |
 | POST/PUT | `/api/v1/hr/shifts[/{id}]` | roster.manage | `SaveShiftRequest {code, name, startTime, endTime, breakMinutes, graceMinutes, isNightShift, halfDayMinutes?, fullDayMinutes?, overtimeThresholdMinutes, color}` |
 | GET | `/api/v1/hr/roster?from&to&departmentId&employeeId` | roster.manage or attendance.manage | ≤ 62 days → `RosterEntryDto[]` |
-| POST | `/api/v1/hr/roster/check` | roster.manage | `SaveRosterRequest` → `RosterCheckResult {canSave, hasWarnings, conflicts}` (dry run) |
-| PUT | `/api/v1/hr/roster` | roster.manage | `SaveRosterRequest {assignments[{employeeId,date,shiftId|isWeekOff,notes}], replaceExisting=true, acknowledgeWarnings}` → `RosterSaveResult`; 409 `roster.conflicts` (errors) or `roster.warnings` (acknowledge to save), `data` = `RosterConflictDto[]` |
-| POST | `/api/v1/hr/roster/copy-week` | roster.manage | `CopyRosterWeekRequest {sourceWeekStart, targetWeekStart, departmentId, acknowledgeWarnings}` |
+| POST | `/api/v1/hr/roster/check` | roster.manage | `SaveRosterRequest` → `RosterCheckResult {canSave, hasWarnings, conflicts, needsOverrideReason}` (dry run; `needsOverrideReason` when someone's council registration has lapsed on a day they are put on a shift) |
+| PUT | `/api/v1/hr/roster` | roster.manage | `SaveRosterRequest {assignments[{employeeId,date,shiftId|isWeekOff,notes}], replaceExisting=true, acknowledgeWarnings, overrideReason?}` → `RosterSaveResult`; 409 `roster.conflicts` (errors), `roster.registration_lapsed` (give `overrideReason`, at least 10 characters; `data` lists the lapsed registrations and the warnings, to answer together) or `roster.warnings` (acknowledge to save), `data` = `RosterConflictDto[]`; 400 on `overrideReason` shorter than 10 characters |
+| POST | `/api/v1/hr/roster/copy-week` | roster.manage | `CopyRosterWeekRequest {sourceWeekStart, targetWeekStart, departmentId, acknowledgeWarnings, overrideReason?}`, with a save's checks and refusals |
 | DELETE | `/api/v1/hr/roster/{id}` | roster.manage | 204 |
 
 Conflict rules (`RosterConflictDetector`): overlapping duties, a shift and a week off on the same day, duplicates,
 and rostering outside employment are **errors**. Less than 8 h rest between duty days and duty during approved leave
 are **warnings**. A contiguous double duty on one date is allowed.
+
+**A lapsed council registration.** A shift on a day the employee's medical council registration (a doctor's: the Tamil
+Nadu Medical Council, TNMC, another State Medical Council or the national register) or nursing council registration (a
+nurse's: the Tamil Nadu Nurses and Midwives Council, TNNMC) has lapsed is kind `RegistrationLapsed`, severity
+`Override`. The roster is saved only with `overrideReason`, the planner's reason for rostering them anyway (at least 10
+characters once trimmed; the check reports `needsOverrideReason`). Each employee rostered over it is audited
+`roster.registration_override` at **Critical**, with the reason, the days and the registration found. The reason
+neither acknowledges the warnings nor saves an error. A week off needs no registration. The duty roster screen (a save,
+and *Copy last week*) asks for the reason in a dialog that lists the lapsed registrations with the save's warnings;
+saving with the reason confirms those warnings too.
+
+What *lapsed* means (`CouncilRegistrations`, the same rule as the prescribing check's, `IRegistrationStanding` below):
+* HR records at least one credential of the type (`MedicalCouncilRegistration` or `NursingCouncil`) for the person that
+  has expired before the day, and none of them is valid on the day. A credential is valid from its `issuedOn` (when
+  recorded) up to and including its `expiresOn`; one with no `expiresOn` is for life. A renewal issued after the day does
+  not cover it, so a gap between expiry and a later-dated renewal is lapsed. A registration entered in advance with
+  nothing expired before it (issued after the day, with no earlier one on record) is **not yet in force and is treated
+  exactly like no registration on record**: not a lapse, and it blocks nothing. The message names the one that expired
+  last, its number and its expiry date.
+* A shift is judged on every date it covers: a night duty from 21:00 to 07:00 starting on the expiry day runs into the
+  first lapsed day and is held (`RosterConflictDetector`).
+* Duties already on the roster before a registration lapsed are not flagged again, as for the other roster rules: only new
+  or changed cells are checked. HR's reminders at 30 days, 7 days and expiry are the signal for those.
+* A renewal after a gap is a new credential. Editing a council registration in place so that its `issuedOn` moves past its
+  old `expiresOn` (`PUT /api/v1/hr/credentials/{id}`) is refused: 422 `credential.renewal_as_new`, asking for the
+  renewal to be added as a new credential, so the gap stays on record as a lapse. An edit that keeps the issue date on or
+  before the old expiry (a later `expiresOn`, a corrected name or number) is an ordinary edit and counts as a renewal.
+  Credentials recorded in any facility count; a removed one does not.
+* **Lifting a lapse is audited, whatever way it is done.** HR works out the employee's lapses (`CouncilRegistrations.LapsesOn`,
+  today in India) before and after every credential create (`POST /employees/{id}/credentials`), update (`PUT`) and
+  delete (`DELETE`), and when an employee record's `practitionerId` is moved or cleared (`PUT /employees/{id}`, away from a
+  practitioner whose registration has lapsed). A council whose registration had lapsed and no longer does is audited at
+  Warning, naming the action (added, edited, removed, practitioner link changed), the lapsed registration, the new
+  credential and who did it: `credential.registration_lapse_lifted` (added or edited, including a different `type`),
+  `credential.registration_removed`, `employee.practitioner_link_lapse_lifted`. An edit that leaves the registration lapsed
+  (an expiry corrected to another day in the past) lifts nothing and is not audited here. A renewal entered as a new
+  credential is audited too: the entry is the review's trail, not a refusal. Saving a medical or nursing council registration
+  with no `expiresOn` (a registration for life) needs `notes` that say so ("lifetime" or "for life"; a bare "life", as in
+  "wildlife", does not): 400 on `notes` otherwise. No renewal certificate is asked for. Not built: a second person's approval
+  of the change, or a notice to the medical superintendent when an overridden prescription carries a registration alert (the
+  Critical audit entry is what is reviewed).
+* A doctor's OPD sessions and appointment booking (Scheduling) are not checked against the registration: patients can still
+  be booked with a lapsed doctor, whose prescriptions are then blocked at signing (`docs/modules/clinical.md`).
+* **No registration recorded is not a lapse.** HR goes live in wave 6, after the doctors start prescribing in wave 3, so
+  until a doctor's or nurse's registration is entered in HR nothing is blocked for want of one. Entering each
+  clinician's registrations, with their expiry dates, is part of HR's go-live.
 
 ### Biometric attendance (INT-BIO)
 
@@ -308,6 +354,21 @@ sourceReference)`** records a payroll deduction, for example canteen staff credi
 * It creates the month's draft run if needed.
 * It is idempotent on `sourceReference`.
 * Once the month is approved, it returns 422 `payroll.closed`.
+
+**`IRegistrationStanding`** (Platform contract, `Platform/Contracts/RegistrationContracts.cs`) answers, for the modules
+that may not reference HR, whether a practitioner's council registration has lapsed on a day. HR registers
+`RegistrationStanding` in place of Platform's stand-in (`NullRegistrationStanding`, which knows of no registration and
+so finds none lapsed while HR is not loaded).
+* `LapsedOnAsync(practitionerId, council, day, ct)` → `LapsedRegistration(Name, Number, ExpiredOn)?`, with
+  `council` `Medical` (credential type `MedicalCouncilRegistration`) or `Nursing` (`NursingCouncil`).
+* It reads the credentials of the employee record that links the practitioner (`Employee.PractitionerId`, one live
+  record at most), in any facility, with the rule above: null while one is valid, and when none is recorded.
+* `LapsedRegistration.Describe()` words it for an alert: "Tamil Nadu Medical Council registration no. 54321 expired on
+  15 Oct 2026".
+* Clinical asks it when an e-prescription is checked and signed (a refill too), and for a ward medication order, the
+  ordering doctor's (`docs/modules/clinical.md`, *Prescribing safety*). Pharmacy asks it when refills are recorded on a
+  prescription (only an authorisation that grants more) and when a refill request is approved (`RefillService`,
+  `docs/modules/pharmacy.md`, *Refill rules*).
 
 ## Background jobs (only when `PlatformOptions.RunsJobs`; cluster-safe through PostgreSQL advisory locks)
 * `AttendanceComputationJob`: after 01:30 IST, recomputes the previous two days for every facility.

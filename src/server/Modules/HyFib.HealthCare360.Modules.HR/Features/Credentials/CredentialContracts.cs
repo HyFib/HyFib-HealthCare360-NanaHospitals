@@ -42,6 +42,9 @@ public sealed class SaveCredentialRequestValidator : AbstractValidator<SaveCrede
             .WithMessage("The expiry date must be after the issue date.");
         RuleFor(x => x.ExpiresOn).NotNull().When(x => x.Type is CredentialType.BLS or CredentialType.ACLS)
             .WithMessage("BLS and ACLS certificates expire; enter the expiry date.");
+        RuleFor(x => x.Notes).Must(CouncilRegistrations.SaysLifetime)
+            .When(x => x.ExpiresOn is null && CouncilRegistrations.IsCouncilRegistration(x.Type))
+            .WithMessage("A medical or nursing council registration with no expiry date is for life: say so in the notes (for example \"Lifetime registration\"), or enter the expiry date.");
         RuleFor(x => x.Notes).SafeText(1000);
     }
 }

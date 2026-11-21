@@ -1,7 +1,7 @@
 import { Badge, Button, Caption1, Field, Select, Text, tokens } from '@fluentui/react-components';
 import { CheckmarkRegular, DismissRegular, GlobeRegular, PersonRegular } from '@fluentui/react-icons';
 import { formatDateOnly, formatRelative, humanize } from '@hc360/core';
-import { ConfirmDialog, DataTable, FilterBar, Page, PageHeader, Section, StatusBadge, useNotify } from '@hc360/ui';
+import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge, useNotify } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -14,6 +14,7 @@ import {
   type RefillRequestDto,
   type RefillStatus,
 } from '@/modules/pharmacy/api';
+import { ApproveRefillDialog } from '@/modules/pharmacy/ApproveRefillDialog';
 import { usePharmacyLive } from '@/modules/pharmacy/counter';
 
 export const Route = createFileRoute('/_app/pharmacy/refills')({
@@ -42,22 +43,6 @@ function RefillsPage() {
     void queryClient.invalidateQueries({ queryKey: pharmacyKeys.dashboard });
   };
 
-  const approve = useMutation({
-    mutationFn: (request: RefillRequestDto) => pharmacyApi.approveRefill(request.id),
-    onSuccess: (result, request) => {
-      setApproving(null);
-      refresh();
-      notify.success(
-        `Refill for ${request.patientName} is in the queue`,
-        'The patient gets an SMS/WhatsApp that it is being prepared.',
-      );
-      void navigate({ to: '/pharmacy/queue/$entryId', params: { entryId: result.queueEntryId } });
-    },
-    onError: (error) => {
-      setApproving(null);
-      notify.error(error, 'Could not approve the refill');
-    },
-  });
   const reject = useMutation({
     mutationFn: ({ request, reason }: { request: RefillRequestDto; reason: string }) =>
       pharmacyApi.rejectRefill(request.id, reason),
@@ -185,17 +170,21 @@ function RefillsPage() {
         />
       </Section>
 
-      <ConfirmDialog
-        open={approving !== null}
-        title={`Approve the refill for ${approving?.patientName ?? ''}?`}
-        confirmLabel="Approve and queue"
-        busy={approve.isPending}
-        onConfirm={() => approving && approve.mutate(approving)}
-        onCancel={() => setApproving(null)}
-      >
-        One of the authorised refills of prescription {approving?.prescriptionNumber} is used, and the full prescription
-        goes into the dispensing queue. The patient is told it is being prepared.
-      </ConfirmDialog>
+      {approving && (
+        <ApproveRefillDialog
+          request={approving}
+          onApproved={(queueEntryId) => {
+            setApproving(null);
+            refresh();
+            notify.success(
+              `Refill for ${approving.patientName} is in the queue`,
+              'The patient gets an SMS/WhatsApp that it is being prepared.',
+            );
+            void navigate({ to: '/pharmacy/queue/$entryId', params: { entryId: queueEntryId } });
+          }}
+          onClose={() => setApproving(null)}
+        />
+      )}
       {rejecting && (
         <ReasonDialog
           title={`Reject the refill for ${rejecting.patientName}?`}

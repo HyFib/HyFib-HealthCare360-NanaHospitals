@@ -51,11 +51,14 @@ export interface CheckedMedicine {
   dose?: string;
   route?: string;
   frequency?: string;
+  /** The doctor the order is written in the name of (none: the user's own): their council registration is checked. */
+  orderedByPractitionerId?: string | null;
 }
 
 export function medicineKey(m: CheckedMedicine): string {
   return JSON.stringify([
     m.drugItemId ?? null,
     ...[m.drugName, m.genericName, m.strength, m.dose, m.route, m.frequency].map((v) => (v ?? '').trim()),
+    m.orderedByPractitionerId ?? null,
   ]);
 }

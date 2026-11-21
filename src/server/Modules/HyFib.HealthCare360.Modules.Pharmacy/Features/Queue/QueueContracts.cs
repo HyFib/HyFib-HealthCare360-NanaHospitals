@@ -133,7 +133,24 @@ public sealed class DispensedOnPaperRequestValidator : AbstractValidator<Dispens
     }
 }
 
-public sealed record AuthorizeRefillsRequest(int Refills, DateOnly ValidUntil, string Note);
+/// <param name="OverrideReason">
+/// The clinical reason (at least 10 characters) for recording refills in the name of a doctor whose medical council
+/// registration has lapsed (refill.prescriber_registration_lapsed); audited at Critical. Not needed otherwise.
+/// </param>
+public sealed record AuthorizeRefillsRequest(int Refills, DateOnly ValidUntil, string Note, string? OverrideReason = null);
+
+/// <summary>Approves a refill request; <see cref="OverrideReason"/> as for <see cref="AuthorizeRefillsRequest"/>.</summary>
+public sealed record ApproveRefillRequest(string? OverrideReason = null);
+
+public sealed class ApproveRefillRequestValidator : AbstractValidator<ApproveRefillRequest>
+{
+    public ApproveRefillRequestValidator()
+    {
+        RuleFor(x => x.OverrideReason).SafeText(1000);
+        RuleFor(x => x.OverrideReason).Must(r => r!.Trim().Length >= 10).When(x => !string.IsNullOrWhiteSpace(x.OverrideReason))
+            .WithMessage("Give the clinical reason for going ahead (at least 10 characters).");
+    }
+}
 
 public sealed class PharmacyReasonRequestValidator : AbstractValidator<PharmacyReasonRequest>
 {
@@ -194,5 +211,8 @@ public sealed class AuthorizeRefillsRequestValidator : AbstractValidator<Authori
     {
         RuleFor(x => x.Refills).InclusiveBetween(0, 12);
         RuleFor(x => x.Note).NotEmpty().SafeText(300).WithMessage("Record who authorised the refills (e.g. \"Dr. Mehta, phone, 25-Sep\").");
+        RuleFor(x => x.OverrideReason).SafeText(1000);
+        RuleFor(x => x.OverrideReason).Must(r => r!.Trim().Length >= 10).When(x => !string.IsNullOrWhiteSpace(x.OverrideReason))
+            .WithMessage("Give the clinical reason for going ahead (at least 10 characters).");
     }
 }

@@ -20,6 +20,7 @@ public sealed class EmployeeService(
     ICurrentUser currentUser,
     INotificationService notifications,
     PaymentDetailsApprovals paymentDetails,
+    IAuditLogger audit,
     TimeProvider time)
 {
     public async Task<Result<EmployeeCreated>> CreateAsync(SaveEmployeeRequest request, CancellationToken ct)
@@ -97,7 +98,12 @@ public sealed class EmployeeService(
 
         db.SetExpectedVersion(employee, version);
         var previousPin = employee.BiometricPin;
+        var previousPractitionerId = employee.PractitionerId;
         Apply(employee, request);
+        if (previousPractitionerId is not null && previousPractitionerId != employee.PractitionerId)
+        {
+            await AuditPractitionerLinkMovedAsync(employee, previousPractitionerId.Value, ct);
+        }
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.SaveChangesAsync(ct);
@@ -126,6 +132,36 @@ public sealed class EmployeeService(
 
         await transaction.CommitAsync(ct);
         return asked;
+    }
+
+    /// <summary>
+    /// Registrations are asked about by practitioner (<see cref="IRegistrationStanding"/>), through the employee record that
+    /// links them: moving or clearing the link takes the registrations away from the practitioner, and so lifts a lapse. Audited
+    /// at Warning when the practitioner it moves away from has a council registration that has lapsed today.
+    /// </summary>
+    private async Task AuditPractitionerLinkMovedAsync(Employee employee, Guid previousPractitionerId, CancellationToken ct)
+    {
+        var credentials = await db.Set<Credential>().AsNoTracking().Where(c => c.EmployeeId == employee.Id).ToListAsync(ct);
+        foreach (var lapse in CouncilRegistrations.LapsesOn(credentials, time.LocalToday()))
+        {
+            audit.Add(new AuditEntry(AuditCategories.Data, "employee.practitioner_link_lapse_lifted",
+                $"{employee.EmployeeCode}'s practitioner link was {(employee.PractitionerId is null ? "cleared" : "moved to another practitioner")}: " +
+                $"{lapse.Registration.Describe()}, so the lapse no longer blocks that practitioner's prescribing")
+            {
+                EntityType = nameof(Employee),
+                EntityId = employee.Id.ToString(),
+                Severity = AuditSeverity.Warning,
+                Details = new
+                {
+                    Action = "practitioner link changed",
+                    PreviousPractitionerId = previousPractitionerId,
+                    employee.PractitionerId,
+                    LapsedType = lapse.Type,
+                    LapsedRegistration = lapse.Registration.Number,
+                    LapsedOn = lapse.Registration.ExpiredOn,
+                },
+            });
+        }
     }
 
     /// <summary>

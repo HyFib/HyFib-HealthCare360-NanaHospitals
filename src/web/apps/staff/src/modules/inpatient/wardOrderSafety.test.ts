@@ -41,4 +41,13 @@ describe("a ward order's safety check", () => {
     expect(medicineKey({ ...order, drugItemId: '0192a000-0000-7000-8000-000000000001' })).not.toBe(medicineKey(order));
     expect(medicineKey({ ...order, route: undefined })).toBe(medicineKey({ ...order, route: '' }));
   });
+
+  it('checks it again for another doctor, whose medical council registration the check reads', () => {
+    const order = { drugName: 'Paracetamol 500', dose: '1 tablet', frequency: 'TDS' };
+
+    expect(medicineKey({ ...order, orderedByPractitionerId: '0192a000-0000-7000-8000-000000000002' })).not.toBe(
+      medicineKey(order),
+    );
+    expect(medicineKey({ ...order, orderedByPractitionerId: null })).toBe(medicineKey(order));
+  });
 });

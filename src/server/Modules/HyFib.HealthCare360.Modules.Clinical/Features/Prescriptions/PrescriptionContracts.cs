@@ -337,18 +337,28 @@ public sealed class UpdatePrescriptionRequestValidator : AbstractValidator<Updat
     }
 }
 
+/// <summary>The clinical reason that lets a signature go ahead over a blocking safety alert: at least 10 characters once trimmed, at most 1000.</summary>
+public static class OverrideReasons
+{
+    public const int MinimumLength = 10;
+    public const int MaximumLength = 1000;
+    public const string Message = "Explain the clinical reason for overriding (at least 10 characters).";
+
+    public static bool IsEnough(string? reason) => reason?.Trim() is { } trimmed && trimmed.Length >= MinimumLength && trimmed.Length <= MaximumLength;
+}
+
 public sealed class SignPrescriptionRequestValidator : AbstractValidator<SignPrescriptionRequest>
 {
     public SignPrescriptionRequestValidator() =>
-        RuleFor(x => x.OverrideReason).MinimumLength(10).MaximumLength(1000).When(x => !string.IsNullOrWhiteSpace(x.OverrideReason))
-            .WithMessage("Explain the clinical reason for overriding (at least 10 characters).");
+        RuleFor(x => x.OverrideReason).Must(OverrideReasons.IsEnough).When(x => !string.IsNullOrWhiteSpace(x.OverrideReason))
+            .WithMessage(OverrideReasons.Message);
 }
 
 public sealed class RefillPrescriptionRequestValidator : AbstractValidator<RefillPrescriptionRequest>
 {
     public RefillPrescriptionRequestValidator() =>
-        RuleFor(x => x.OverrideReason).MinimumLength(10).MaximumLength(1000).When(x => !string.IsNullOrWhiteSpace(x.OverrideReason))
-            .WithMessage("Explain the clinical reason for overriding (at least 10 characters).");
+        RuleFor(x => x.OverrideReason).Must(OverrideReasons.IsEnough).When(x => !string.IsNullOrWhiteSpace(x.OverrideReason))
+            .WithMessage(OverrideReasons.Message);
 }
 
 public sealed class AttachDigitalSignatureRequestValidator : AbstractValidator<AttachDigitalSignatureRequest>

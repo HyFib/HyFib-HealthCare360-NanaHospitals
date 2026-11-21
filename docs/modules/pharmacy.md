@@ -51,7 +51,7 @@ Detail views that show a patient (`/queue/{id}`, `/sales/{id}`, `/ward-indents/{
 | POST | `/queue/{id}/dispense` | `pharmacy.dispense` | `DispenseRequest` (storeId, lines[queueLineId, itemId, quantity, batchId?, substitutionReason, prescriberConsent], counsellingNotes, discountPercent, payments[mode Cash/Card/Upi/Credit, amount, reference, terminalSaleId?], confirmControlledDrugs, paper? {number, at}) → 201 `PharmacySaleCreated` (id, invoiceNumber, netAmount, paidAmount, dueAmount, status) |
 | POST | `/queue/{id}/dispensed-on-paper` | `pharmacy.dispense` | `DispensedOnPaperRequest` (at: the time on the paper, not in the future; invoiceNumber? of the paper sale entered from paper, for the same patient; note? where the paper sale is kept; one of the two) → 204. Closes an OP prescription that was handed over on paper during a downtime, as dispensed, so it leaves the queue and cannot be dispensed again (`queue.closed`). 400 on `invoiceNumber` or `at`; 422 `queue.closed`, `pharmacy.inpatient_prescription`, `backentry.late`. Audited (`pharmacy.dispensed_on_paper`, Warning). `QueueEntryDetail` carries `dispensedOnPaperAt` and `paperSaleNumber` |
 | POST | `/queue/{id}/close` | `pharmacy.dispense` or `pharmacy.ip.issue` | `PharmacyReasonRequest` → 204. Partly dispensed lines count as dispensed, untouched lines are cancelled |
-| POST | `/queue/{id}/refills` | `pharmacy.refills` | `AuthorizeRefillsRequest` (refills 1–12, validUntil > today, note) → 204 |
+| POST | `/queue/{id}/refills` | `pharmacy.refills` | `AuthorizeRefillsRequest` (refills 1–12, validUntil > today, note, overrideReason?) → 204; 422 `refill.prescriber_registration_lapsed` (*Refill rules*) |
 
 Dispensing rules. OP entries only; IP prescriptions are issued to the ward. The store must be a pharmacy store.
 * **A prescriber's safety override** (MAKER-CHECKER.md slice 5, the clinical report's item 25). A line the doctor
@@ -369,7 +369,7 @@ Not built: sending to VigiFlow (the report is entered there, or mailed to the AM
 |---|---|---|---|
 | GET | `/api/v1/pharmacy/refills?page&status` | `pharmacy.refills` | → paged `RefillRequestDto` |
 | POST | `/api/v1/pharmacy/refills` | `pharmacy.refills` | `CreateRefillRequest` (queueEntryId, preferredPickupDate, notes) → 201 `RefillRequestCreated` |
-| POST | `/api/v1/pharmacy/refills/{id}/approve` | `pharmacy.refills` | → 200 `{queueEntryId}`: a new queue entry `<Rx number>/R<n>` with the full prescription; the patient gets `pharmacy.refill_ready` |
+| POST | `/api/v1/pharmacy/refills/{id}/approve` | `pharmacy.refills` | optional `ApproveRefillRequest {overrideReason?}`; 422 `refill.prescriber_registration_lapsed` (*Refill rules*) → 200 `{queueEntryId}`: a new queue entry `<Rx number>/R<n>` with the full prescription; the patient gets `pharmacy.refill_ready` |
 | POST | `/api/v1/pharmacy/refills/{id}/reject` | `pharmacy.refills` | `PharmacyReasonRequest` → 204 |
 | GET | `/api/v1/portal/refills` | `portal.access` | → `PortalRefillView` (refillable prescriptions and requests of the patients linked to the portal user) |
 | POST | `/api/v1/portal/refills` | `portal.access` | `CreateRefillRequest` → 201 (only for linked patients, via `PortalPatientScope`) |
@@ -380,6 +380,26 @@ Refill rules. Authorised on the original OP prescription only, at most 12 refill
   (`refill.none_left`, `refill.expired`).
 * A request is decided only once (`refill.decided`).
 * Cancelling the prescription revokes the remaining refills and lapses pending requests.
+* **A lapsed prescriber registration.** A refill is dispensed in the name of the doctor who wrote the prescription, so
+  recording the refill authorisation (`POST /queue/{id}/refills`) and approving a refill request (`/refills/{id}/approve`,
+  the portal's requests too) both ask HR, through `IRegistrationStanding`, whether that doctor's medical council
+  registration has lapsed today in India (at least one recorded and none valid; none recorded is not a lapse). If it has,
+  the call is refused with 422 `refill.prescriber_registration_lapsed`, naming the registration and when it expired and
+  saying a registered doctor must repeat the prescription. It goes ahead only with `overrideReason`, a clinical reason of
+  at least 10 characters once trimmed (400 otherwise): audited at Critical as
+  `pharmacy.refill_authorised_lapsed_registration` or `pharmacy.refill_approved_lapsed_registration`, with the reason and
+  the registration. The same rule as Clinical's refill of an e-prescription (`docs/modules/clinical.md`, *The prescriber's
+  registration*); no second person is asked for.
+  * Recording refills is held to the registration only when it **grants more**: more refills than are authorised now, or a
+    later end date (or none was authorised before), and some refill left to use. Lowering the refills, shortening them or
+    ending them (what a pharmacist does on hearing of a lapse) goes through with no reason (`PharmacyQueueEntry.GrantsMoreRefills`).
+  * Both screens take the override: on the 422 the refill requests screen (approve) and the queue entry's *Authorise refills*
+    dialog open the reason dialog (the server's message, a reason of at least 10 characters once trimmed) and send the same
+    request again with `overrideReason`.
+  * A refill entry approved over a lapsed registration is marked for the pharmacist who dispenses it: the entry's
+    `safetyOverrideReason` and every line's `safetyOverride` carry "Prescriber's registration lapsed (...); refill approved over
+    it: <reason>", the place a blocking safety alert is carried, so each line is acknowledged by a pharmacist before it is
+    dispensed (`POST /queue/{id}/lines/{lineId}/acknowledge-override`).
 
 ### Dashboard
 | Method | Path | Permission | Request → response |

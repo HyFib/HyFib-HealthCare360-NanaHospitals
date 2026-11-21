@@ -20,6 +20,9 @@ public enum SafetyAlertKind
 
     /// <summary>No route for an injection, or a route its dosage form contradicts (<see cref="RouteCheck"/>).</summary>
     Route,
+
+    /// <summary>The prescriber's medical council registration has lapsed, as HR records it (<see cref="PrescriberRegistrationCheck"/>).</summary>
+    Registration,
 }
 
 public enum SafetyAlertSeverity

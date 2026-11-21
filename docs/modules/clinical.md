@@ -167,7 +167,7 @@ permissions, released-only rule, restricted-record guard and PHI audit apply as 
 | GET | `/clinical/prescriptions?patientId&encounterId&status&page` | emr.read | → `PagedResult<PrescriptionListItem>` |
 | GET / PUT | `/clinical/prescriptions/{id}` | emr.read / prescriptions.write | `UpdatePrescriptionRequest{notes, advice, refillsAllowed, items, version}` (drafts only) |
 | POST | `/clinical/prescriptions/{id}/check` | prescriptions.write | → `SafetyCheckResponse{isBlocked, requiresAcknowledgement, hasControlledDrugs, alerts[SafetyAlert]}` |
-| POST | `/clinical/prescriptions/{id}/sign` | prescriptions.sign | `SignPrescriptionRequest{overrideReason?, acknowledgeWarnings, confirmControlledDrugs, version}` → `SignPrescriptionResult{prescription, alerts}`; 422 `prescription.safety_block` / `prescription.warnings_unacknowledged` / `prescription.controlled_confirmation_required` with `data` = alerts; 422 `prescription.registration_missing` when the prescriber's practitioner record has no medical council registration number, which every prescription carries (MCI ethics regulations 2002, 1.4.1; refills too). The number and council are kept on the prescription as signed, and every copy shows them (the print, the portal, the QR check and the bytes the doctor signs with their DSC), whatever the practitioner record says later; 422 `prescription.generic_missing`, naming the medicine, when a line has no generic name: every physician prescribes by generic name (MCI ethics regulations 2002, 1.5, as amended in 2016), so the print names each medicine by it (a refill too); 403 `prescription.not_prescriber` |
+| POST | `/clinical/prescriptions/{id}/sign` | prescriptions.sign | `SignPrescriptionRequest{overrideReason?, acknowledgeWarnings, confirmControlledDrugs, version}` → `SignPrescriptionResult{prescription, alerts}`; 422 `prescription.safety_block` / `prescription.warnings_unacknowledged` / `prescription.controlled_confirmation_required` with `data` = alerts (a prescriber whose medical council registration HR shows as lapsed gets a blocking `Registration` alert, see *Prescribing safety*); 422 `prescription.registration_missing` when the prescriber's practitioner record has no medical council registration number, which every prescription carries (MCI ethics regulations 2002, 1.4.1; refills too). The number and council are kept on the prescription as signed, and every copy shows them (the print, the portal, the QR check and the bytes the doctor signs with their DSC), whatever the practitioner record says later; 422 `prescription.generic_missing`, naming the medicine, when a line has no generic name: every physician prescribes by generic name (MCI ethics regulations 2002, 1.5, as amended in 2016), so the print names each medicine by it (a refill too); 403 `prescription.not_prescriber` |
 | POST | `/clinical/prescriptions/{id}/cancel` | prescriptions.sign | `CancelPrescriptionRequest{reason}` |
 | POST | `/clinical/prescriptions/{id}/repeat` | prescriptions.write | → 201 new Draft |
 | POST | `/clinical/prescriptions/{id}/refill` | prescriptions.refill | `RefillPrescriptionRequest{overrideReason?, acknowledgeWarnings, confirmControlledDrugs}` → 201 `SignPrescriptionResult` (new signed prescription, `refillOfPrescriptionId`, in the original prescriber's name). Where the DSC is required its `finalCopyAvailable` is false: only that prescriber can make it printable, by signing it with their DSC (*Signing with the doctor's DSC*). 422 `prescription.generic_missing`, before the safety check, when a medicine still has no generic name once the drug master has named its own: one typed in without it before a prescription had to name it. A refill can't be edited, so the message says to repeat the prescription as a new draft and enter the generic name there 422 `prescription.refill_controlled` when a medicine is a controlled drug (Schedule H1 or X, or NDPS, as the drug master says at refill): the doctor writes a new prescription (maker-checker slice 5). A blocking alert found at refill is overridden (`overrideReason`) only by the doctor who wrote the prescription, signed in as themselves: anyone else gets 422 `prescription.refill_needs_prescriber` with `data` = alerts, nothing is used up, the doctor is told ("Refill held for your decision") and the refusal is audited (`prescription.refill_blocked`); another doctor repeats the prescription as their own. The refill records who issued it (`refilledByName`, `signedByUserId`; audited `prescription.refilled`) |
@@ -1063,6 +1063,7 @@ on the ward chart"; all facilities) and active drug/other allergies:
 | Methotrexate on a daily schedule | Major, **blocking** |
 | Route against the dosage form (the drug master's form for one of its medicines, else the line's, else its name): a line with no route; an injection with a route an injection is not ordered by (Oral, Nasogastric, Rectal, Topical…; its solution may be nebulised, inhaled or put into the nose, as adrenaline, acetylcysteine and colistin are nebulised and midazolam given into the nose); a tablet, capsule or syrup given IV, IM or SC. A form the master calls injectable (an injectable suspension) is an injection. `Other` stays open for intrathecal, intra-articular and similar | Major, **blocking** |
 | Schedule H1/X medicine | Info + explicit `confirmControlledDrugs` + controlled-drug register entry |
+| The prescriber's medical council registration has lapsed today (India), as HR records it (`IRegistrationStanding`, *The prescriber's registration* below): one alert over every line, first, kind `Registration`, naming the registration, its number and when it expired ("REGISTRATION: Dr. Arun Kumar's Tamil Nadu Medical Council registration no. 54321 expired on 15 Oct 2026, and no renewal is on record.") | Major, **blocking** |
 
 The editor fills a line's route from the drug master's dosage form when the form leaves no doubt (tablet: Oral, cream:
 Topical, inhaler or nebuliser: Inhalation, IV infusion: IV) and leaves it empty when it does not (an injection: IV, IM
@@ -1073,10 +1074,45 @@ Blocking alerts need `overrideReason` (≥ 10 characters; audited as `prescripti
 every other warning needs `acknowledgeWarnings`. The alerts shown at signing are stored on the prescription
 (`safety_alerts` jsonb). Only the prescribing doctor can sign.
 
+**The prescriber's registration.** A doctor practises, and so prescribes, only while registered with a medical council
+(the Tamil Nadu Medical Council, TNMC, another State Medical Council or the national register). The check, the dry run
+(`POST …/check`) and signing (`POST …/sign`) ask HR, through the Platform contract `IRegistrationStanding`, whether the
+prescriber's registration has lapsed today in India (`PrescriptionSafetyService.PrescriberAlertAsync`,
+`PrescriberRegistrationCheck`):
+* *Lapsed* means HR records at least one `MedicalCouncilRegistration` credential on the employee record that links the
+  practitioner that has expired before today, and none is valid today: a credential is valid from its issue date (when
+  recorded) to its expiry date (one expiring today is still valid; one with no expiry date is for life; a renewal issued
+  after today does not cover today). A renewal counts however HR recorded it, as a new credential or as new dates on the old one,
+  except that an edit never moves the issue date past the old expiry: a renewal after a gap is a new credential, so the gap
+  stays a lapse (`docs/modules/hr.md`, *A lapsed council registration*). A gap between an expiry and a later-dated renewal
+  is lapsed until the renewal's issue date. A registration not yet in force (issued after today, with nothing expired) is
+  treated exactly like none on record: it blocks nothing.
+* **No registration recorded is not a lapse**, and nothing is blocked for want of one: HR goes live in wave 6, after the
+  doctors start prescribing in wave 3, and the doctors' registrations are entered then. Without the HR module,
+  Platform's stand-in (`NullRegistrationStanding`) knows of none.
+* The alert is an ordinary blocking alert: 422 `prescription.safety_block` with it in `data`, and the doctor signs only
+  with `overrideReason` (≥ 10 characters), audited as `prescription.safety_override` at Critical with the alert in its
+  details. It covers every line, so the pharmacy holds each line until a pharmacist has read it, as for any alert a line
+  is signed over.
+* Pharmacy's own refills (a refill authorisation recorded on a dispensed prescription, a refill request approved) are issued
+  in the same doctor's name and are checked the same way, with the same override (`docs/modules/pharmacy.md`, *Refill rules*).
+* The override reason counts trimmed: at least 10 characters once its spaces are taken off, checked by the sign and refill
+  requests' validators and again when signing, so a reason of nine spaces and an "x" signs nothing.
+* Not built: the doctor who is lapsed overrides their own block with a reason and no second person, as HC360 asks for none on
+  a prescribing safety override; the Critical audit entry is what is reviewed. A doctor's OPD sessions and appointment
+  booking (Scheduling) are not checked: patients can still be booked, and the prescriptions are blocked at signing.
+* A refill is issued in the original prescriber's name and is checked for that doctor's registration: only that doctor,
+  signed in as themselves, overrides it; anyone else's refill is refused and sent back to them
+  (`prescription.refill_needs_prescriber`).
+* The practitioner record's own registration number (`prescription.registration_missing`) is a separate rule: it is what
+  the prescription prints, while HR's credential says whether the registration is still in force.
+
 The same checks serve a ward's medication order (`IMedicationSafetyCheck`, `WardMedicationSafety`): Inpatient asks before
 it writes one, and refuses it on a blocking alert unless the order gives its own override reason (see
 `docs/modules/inpatient.md`, *Safety check of a ward order*). The ward's frequency in words is read as a prescription
-line's (`WardFrequency`); the controlled-drug notice is left out.
+line's (`WardFrequency`); the controlled-drug notice is left out. The doctor the order is written in the name of (the
+`prescriberId` Inpatient passes: the doctor's own order, or the ordering doctor of a verbal or telephone order a nurse
+writes) is checked as an e-prescription's prescriber is, with the same `Registration` alert.
 
 ## Events
 

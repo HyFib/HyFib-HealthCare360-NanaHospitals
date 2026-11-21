@@ -28,7 +28,7 @@ internal static class QueueEndpoints
         group.MapPost("/{id:guid}/close", Close)
             .RequireAnyPermission(PharmacyPermissions.Dispense, PharmacyPermissions.IpIssue).WithValidation<PharmacyReasonRequest>();
         group.MapPost("/{id:guid}/refills", async (Guid id, AuthorizeRefillsRequest r, RefillService refills, CancellationToken ct) =>
-                (await refills.AuthorizeAsync(id, r.Refills, r.ValidUntil, r.Note, ct)).ToNoContent())
+                (await refills.AuthorizeAsync(id, r.Refills, r.ValidUntil, r.Note, r.OverrideReason, ct)).ToNoContent())
             .RequirePermission(PharmacyPermissions.Refills).WithValidation<AuthorizeRefillsRequest>();
     }
 

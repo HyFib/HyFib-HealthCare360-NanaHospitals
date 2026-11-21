@@ -174,8 +174,15 @@ export type PunchDirection = 'Unknown' | 'In' | 'Out';
 export type PunchSource = 'Adms' | 'DeviceApi' | 'Regularisation' | 'Pull';
 
 export type RosterConflictKind =
-  'NotEmployed' | 'DuplicateAssignment' | 'WeekOffWithShift' | 'OverlappingShifts' | 'InsufficientRest' | 'OnLeave';
-export type ConflictSeverity = 'Warning' | 'Error';
+  | 'NotEmployed'
+  | 'DuplicateAssignment'
+  | 'WeekOffWithShift'
+  | 'OverlappingShifts'
+  | 'InsufficientRest'
+  | 'OnLeave'
+  | 'RegistrationLapsed';
+/** `Override`: saved only with the planner's reason (a shift on a day the employee's council registration has lapsed). */
+export type ConflictSeverity = 'Warning' | 'Error' | 'Override';
 
 export const TITLES = ['Dr.', 'Mr.', 'Ms.', 'Mrs.'] as const;
 

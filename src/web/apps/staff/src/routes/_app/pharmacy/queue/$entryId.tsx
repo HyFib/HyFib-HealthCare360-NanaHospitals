@@ -67,6 +67,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useLetterhead } from '@/lib/letterhead';
 import { usePermission } from '@/lib/permissions';
+import { AuthorizeRefillsDialog } from '@/modules/pharmacy/AuthorizeRefillsDialog';
 import { PatientBannerWithFlags } from '@/modules/emr/PatientBannerWithFlags';
 import { sumNumbers } from '@/modules/inventory/decimal';
 import type { BatchStock } from '@/modules/inventory/api';
@@ -1338,94 +1339,6 @@ function CloseEntryDialog({ entry, onClose }: { entry: QueueEntryDetail; onClose
         ? 'Lines already partly supplied count as supplied; lines not started are cancelled. The prescription leaves the queue.'
         : 'Nothing has been supplied yet: every line is cancelled and the prescription leaves the queue.'}
     </ReasonDialog>
-  );
-}
-
-function AuthorizeRefillsDialog({ entry, onClose }: { entry: QueueEntryDetail; onClose: () => void }) {
-  const notify = useNotify();
-  const queryClient = useQueryClient();
-  const today = todayIso();
-  const minimum = Math.max(entry.refillsUsed, 1);
-  const [refills, setRefills] = useState(String(Math.max(entry.refillsAuthorized, minimum)));
-  const [validUntil, setValidUntil] = useState(
-    entry.refillValidUntil && entry.refillValidUntil > today ? entry.refillValidUntil : addDays(today, 90),
-  );
-  const [note, setNote] = useState('');
-  const count = parseNumber(refills) ?? 0;
-  const valid =
-    Number.isInteger(count) && count >= minimum && count <= 12 && validUntil > today && note.trim().length >= 3;
-  const save = useMutation({
-    mutationFn: () => pharmacyApi.authorizeRefills(entry.id, { refills: count, validUntil, note: note.trim() }),
-    onSuccess: () => {
-      notify.success(
-        `${count} refill${count === 1 ? '' : 's'} authorised until ${formatDateOnly(validUntil)}`,
-        'The patient can now ask for a refill at the counter or on the portal.',
-      );
-      void queryClient.invalidateQueries({ queryKey: ['pharmacy', 'queue', 'detail', entry.id] });
-      onClose();
-    },
-  });
-  const guard = useUnsavedChanges({
-    dirty: useValuesChanged({ refills, validUntil, note }),
-    busy: save.isPending,
-    onClose,
-  });
-
-  return (
-    <Dialog open onOpenChange={guard.onOpenChange}>
-      <DialogSurface style={{ maxWidth: 480 }}>
-        <DialogBody>
-          <DialogTitle>Authorise refills</DialogTitle>
-          <DialogContent style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <Caption1>
-              For chronic medication only. Prescriptions with Schedule H1/X or narcotic medicines always need a new
-              prescription.
-            </Caption1>
-            <Field label="Number of refills" required hint={`Between ${minimum} and 12`}>
-              <Input
-                type="number"
-                min={minimum}
-                max={12}
-                value={refills}
-                onChange={(_, d) => setRefills(d.value)}
-                autoFocus
-              />
-            </Field>
-            <Field label="Valid until" required>
-              <Input
-                type="date"
-                min={addDays(today, 1)}
-                value={validUntil}
-                onChange={(_, d) => setValidUntil(d.value)}
-              />
-            </Field>
-            <Field label="Authorised by" required hint='Record who authorised it, e.g. "Dr. Mehta, by phone, 25 Sep"'>
-              <Input value={note} maxLength={300} onChange={(_, d) => setNote(d.value)} />
-            </Field>
-            {save.error && (
-              <MessageBar intent="error">
-                <MessageBarBody>{isApiError(save.error) ? save.error.userMessage : 'Not saved.'}</MessageBarBody>
-              </MessageBar>
-            )}
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={guard.requestClose} disabled={save.isPending}>
-              Cancel
-            </Button>
-            <Button
-              appearance="primary"
-              disabled={!valid || save.isPending}
-              // Keeps focus while saving: a disabled button drops it.
-              disabledFocusable={save.isPending}
-              onClick={() => save.mutate()}
-            >
-              Authorise
-            </Button>
-          </DialogActions>
-        </DialogBody>
-        {guard.dialogs}
-      </DialogSurface>
-    </Dialog>
   );
 }
 
