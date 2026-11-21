@@ -34,8 +34,10 @@ Telehealth video consultations (WebRTC signalling, waiting room, chat) and Remot
   the call is in progress; a guest let back in keeps the same credential and the name the doctor admitted. A join whose
   credential matches is checked before the lock on failed joins (below), which never refuses it: the credential is 256
   random bits handed only to a join whose token was right, so nobody gets past the lock by guessing one, and somebody
-  holding the session id cannot keep the patient out after a drop. The token is read on that path only once the
-  credential matched. Every other join of the link (a second person, the patient in a new tab, a wrong or made-up
+  holding the session id cannot keep the patient out after a drop. Nor does a link sent again during the call: a resend
+  replaces the link's token, and the tab still holds the one it joined with, so a join whose credential matches an admitted
+  guest is not judged by its token at all (the credential proves the browser on its own; a guest admitted by mistake is
+  removed by the doctor, which voids it). A guest still waiting needs the current link. Every other join of the link (a second person, the patient in a new tab, a wrong or made-up
   credential) waits, and the doctor sees it as a new person, by the name they gave and the time they joined, to admit or
   decline. A join back into the call is answered as in the call (`admitted`), with the call's recent chat, only when the
   database still has its seat in the call once the join is saved and the connection is in the room: a guest the doctor

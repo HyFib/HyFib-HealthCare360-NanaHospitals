@@ -381,6 +381,40 @@ public sealed class TelehealthGuestRejoinTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_new_link_sent_during_the_call_does_not_keep_the_admitted_patient_out_after_a_drop()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var (sessionId, token) = await VideoConsultationNowAsync(frontOffice, doctor);
+        await using var doctorHub = await LongPollingHub.ConnectAsync(doctor, TelehealthHub.Path);
+        (await doctorHub.InvokeAsync("JoinAsClinician", sessionId)).ShouldBeNull();
+
+        var herBrowser = server.AnonymousOnPortal(ownAddress: true);
+        string credential;
+        await using (var her = await LongPollingHub.ConnectAsync(herBrowser, TelehealthHub.Path))
+        {
+            var joined = await her.InvokeForResultAsync("JoinAsGuest", sessionId, token, null, "Lakshmi");
+            credential = joined.GetProperty("rejoinToken").GetString().ShouldNotBeNull();
+            (await doctorHub.InvokeAsync("Admit", sessionId, joined.GetProperty("participantId").GetGuid())).ShouldBeNull();
+        }
+
+        // While her connection is down, the front desk sends the link again: the old link's token lets nobody new in.
+        var resent = await frontOffice.PostAsync<TelehealthLinkIssued>($"/api/v1/telehealth/sessions/{sessionId}/resend-link");
+        TokenOf(resent.JoinUrl).ShouldNotBe(token);
+        await using (var stranger = await LongPollingHub.ConnectAsync(server.AnonymousOnPortal(ownAddress: true), TelehealthHub.Path))
+        {
+            (await stranger.InvokeAsync("JoinAsGuest", sessionId, token, null, "Ravi")).ShouldNotBeNull("the replaced link lets nobody new in");
+        }
+
+        // Her tab still holds the old token, with her credential: she goes straight back into the call.
+        await using var back = await LongPollingHub.ConnectAsync(herBrowser, TelehealthHub.Path);
+        var rejoined = await back.InvokeForResultAsync("JoinAsGuest", sessionId, token, credential, "Lakshmi");
+        rejoined.GetProperty("admitted").GetBoolean().ShouldBeTrue("a new link must not keep the admitted patient out after a drop");
+
+        await doctor.PostAsync<TelehealthSessionDetail>($"/api/v1/telehealth/sessions/{sessionId}/end", new EndTelehealthSessionRequest(QualityNotes: null));
+    }
+
+    [Fact]
     public async Task A_guest_admitted_by_mistake_signals_only_with_the_doctor_and_each_admission_names_who_let_whom_in()
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);

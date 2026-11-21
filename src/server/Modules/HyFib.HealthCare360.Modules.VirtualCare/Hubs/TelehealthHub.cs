@@ -177,9 +177,11 @@ public sealed class TelehealthHub(
     /// (<see cref="TelehealthGuestName"/>): the doctor sees them by it. A link reaches anyone it is forwarded to, so a guest
     /// waits for the doctor, unless <paramref name="rejoinToken"/> is the re-join credential this browser was given when it
     /// joined before and the doctor admitted it (<see cref="TelehealthRejoin"/>). That join goes straight back into the
-    /// running call, and is checked before the lock on failed joins, which never refuses it: the credential is 256 random
-    /// bits handed only to a join whose token was right, so nobody gets past the lock by guessing one, and somebody else
-    /// holding the session id must not be able to keep the patient out after a drop. The same browser joining again while
+    /// running call whatever link token it brings (the front desk may have sent a new link since, which replaces the token),
+    /// and is checked before the lock on failed joins, which never refuses it: the credential is 256 random bits handed only
+    /// to a join whose token was right, never in a link, so nobody gets past the lock by guessing one, and neither a new link
+    /// nor somebody else holding the session id can keep the admitted patient out after a drop (the doctor removes a guest
+    /// admitted by mistake, which voids the credential). The same browser joining again while
     /// it still waits takes over its waiting entry. The answer carries the credential to keep. Every other join is a new
     /// one: a link that does not work counts against the link and the client's address, and while either is at its limit
     /// every new guest join of it is refused, from any connection (<see cref="GuestJoinLimiter"/>); a connection refused
@@ -201,15 +203,10 @@ public sealed class TelehealthHub(
             throw await NewGuestJoinRefusalAsync(sessionId, null, token, now, refused) ?? new HubException("Consultation not found.");
         }
 
-        // The token is read here only for a join whose credential matched, so nobody without one learns anything of it
-        // while the link is locked.
+        // An admitted guest's credential proves the browser on its own, so its join is not judged by the link's token: a link
+        // sent again since replaced that token, and the browser still holds the one it joined with. Every other join is.
         IReadOnlyList<TelehealthParticipant> seats = TelehealthRejoin.IsCredential(rejoinToken) ? await GuestSeatsWithCredentialsAsync(session.Id) : [];
         var returning = TelehealthRejoin.ReturningAs(session, TelehealthRole.Guest, null, rejoinToken, seats);
-        if (returning is not null && session.VerifyJoinToken(token, now).IsFailure)
-        {
-            returning = null;
-        }
-
         if (returning is null && await NewGuestJoinRefusalAsync(sessionId, session, token, now, refused) is { } refusal)
         {
             throw refusal;
