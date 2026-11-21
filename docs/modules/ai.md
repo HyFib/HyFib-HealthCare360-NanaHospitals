@@ -31,7 +31,11 @@ a restricted or confidential patient (see *Cloud and local models*).
   models*) is refused: without the facility's AI processing agreement with the same problem as dictation and note structuring
   (409 `ai.no_processing_agreement`, the same title), and with no patient open or a restricted or confidential patient
   on screen with an answer carrying the reason as `confirmationText` and the parameter `refusal` with its code. On the
-  encounter workspace the patient open is the encounter's, which the staff app sends as the context.
+  encounter workspace the patient open is the encounter's, which the staff app sends as the context. That context comes
+  from the client, so it is taken only when the user may open the patient's chart, as for note structuring and dictation
+  (`PatientAccessGuard`: 403 for a record the user may not open, 404 for an id no patient has), before anything about the
+  patient is looked at: a made-up id neither lets text go to the cloud model under another patient's record nor tells a
+  restricted or confidential record apart.
 * **The model's answer is untrusted.** The command prompt forces a JSON schema. `AssistantAiInterpreter` accepts only
   the known intents. Routes must be real screens, dates must fall within a year, and follow-ups must be 1–365 days.
   Confirmation texts are generated locally and never taken from the model. Placeholders the model copies back, such

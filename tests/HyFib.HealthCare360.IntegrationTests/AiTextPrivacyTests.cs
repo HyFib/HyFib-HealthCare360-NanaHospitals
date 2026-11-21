@@ -166,6 +166,43 @@ public sealed class AiTextPrivacyTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task The_assistant_takes_the_patient_on_screen_as_its_context_only_when_the_user_may_open_the_chart()
+    {
+        var doctor = await OwnDoctorAsync();
+        var me = await doctor.GetAsync<AuthUser>("/api/v1/auth/me");
+        var facilityId = me.FacilityId;
+        var started = DateTimeOffset.UtcNow;
+        var vip = await RegisterAsync(isVip: true);
+        await SetAsync(AiSettingKeys.Enabled, true, null);
+        await SetAsync(AiSettingKeys.AnthropicSecret, $"test-{Guid.NewGuid():N}", null, secret: true);
+        await SetAsync(AiSettingKeys.ProcessingAgreement, true, facilityId);
+        try
+        {
+            // A VIP chart the doctor has not opened (no break-the-glass), sent as the assistant's context: refused as note
+            // structuring refuses it, before anything about the patient is looked at, so the answer does not tell a
+            // restricted or confidential record apart.
+            var command = await PostAsync(doctor, Command, new AssistantCommandRequest(Typed, new AssistantContext("/emr", vip)));
+            var note = await PostAsync(doctor, StructureNote, new StructureNoteRequest(Typed, null, vip));
+            command.Status.ShouldBe(HttpStatusCode.Forbidden);
+            (command.Status, command.Body.GetProperty("code").GetString()).ShouldBe((note.Status, note.Body.GetProperty("code").GetString()));
+
+            // An id no patient has: not found, as for the chart.
+            (await PostAsync(doctor, Command, new AssistantCommandRequest(Typed, new AssistantContext("/emr", Guid.NewGuid())))).Status
+                .ShouldBe(HttpStatusCode.NotFound);
+
+            await using var scope = server.Services.CreateAsyncScope();
+            (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AiUsage>().AsNoTracking()
+                .CountAsync(u => u.UserId == me.Id && u.CreatedAt >= started, Ct)).ShouldBe(0);
+        }
+        finally
+        {
+            await RemoveAsync(AiSettingKeys.ProcessingAgreement, facilityId);
+            await RemoveAsync(AiSettingKeys.AnthropicSecret, null);
+            await RemoveAsync(AiSettingKeys.Enabled, null);
+        }
+    }
+
+    [Fact]
     public async Task An_agreement_recorded_for_another_facility_does_not_let_this_facilitys_text_go_to_the_cloud()
     {
         var doctor = await OwnDoctorAsync();
