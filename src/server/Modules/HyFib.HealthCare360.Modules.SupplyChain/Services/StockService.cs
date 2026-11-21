@@ -102,7 +102,8 @@ public sealed record BatchStock(
     bool IsBlocked,
     string? BlockReason,
     int? DaysToExpiry,
-    bool IsRecalled = false);
+    bool IsRecalled = false,
+    string? ColdChainHold = null);
 
 /// <summary>
 /// The only way stock quantities change (INV-04); used by SupplyChain documents and by other modules (Pharmacy
@@ -115,9 +116,12 @@ public sealed record BatchStock(
 /// the running balances on the ledger (and the statutory registers built from them) are exact. Batch rows also
 /// carry optimistic concurrency (<c>xmin</c>), reported as <see cref="StockErrors.ConcurrentUpdate"/>.</item>
 /// <item>Business failures are <see cref="Result"/> errors ("stock.insufficient", "stock.batch_expired"…).</item>
+/// <item>Stock of a cold-chain item booked into a store while an excursion is open on one of its units in use (received,
+/// returned, or added by an approved adjustment) is held under that excursion, as the stock there when it began was
+/// (<see cref="ColdChainExcursion.Quarantine"/>).</item>
 /// </list>
 /// </summary>
-public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser, TimeProvider time)
+public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser, IAuditLogger audit, TimeProvider time)
 {
     /// <summary>Batch number used for items that are not batch-tracked (linen, spares).</summary>
     public const string NoBatch = "NA";
@@ -281,6 +285,7 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
             return slot.Error!;
         }
 
+        var excursions = await OpenColdChainExcursionsAsync(slot.Value, ct);
         var batchNumber = NormalizeBatch(receipt.BatchNumber);
         var mrp = Math.Round(receipt.Mrp, 4, MidpointRounding.AwayFromZero);
         var expiry = receipt.ExpiryDate;
@@ -305,6 +310,10 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
             };
             db.Add(batch);
         }
+        else
+        {
+            await ReleaseSpentColdChainHoldAsync(batch, excursionOpen: excursions.Count > 0, ct);
+        }
 
         slot.Value.Track(batch);
         var received = batch.Receive(receipt.Quantity, Math.Round(receipt.UnitCost, 4, MidpointRounding.AwayFromZero));
@@ -313,6 +322,7 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
             return received.Error!;
         }
 
+        await HoldDuringColdChainExcursionAsync(slot.Value, batch, receipt.Quantity, excursions, found: false, ct);
         return Post(slot.Value, batch, movement, receipt.Quantity, reference, counterpartStoreId, null);
     }
 
@@ -336,11 +346,26 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
         }
 
         var (slot, batch) = located.Value;
+        var excursions = await OpenColdChainExcursionsAsync(slot, ct);
+        await ReleaseSpentColdChainHoldAsync(batch, excursionOpen: excursions.Count > 0, ct);
         var received = batch.Receive(quantity, batch.PurchaseRate);
-        return received.IsFailure ? received.Error! : Post(slot, batch, movement, quantity, reference, counterpartStoreId, null);
+        if (received.IsFailure)
+        {
+            return received.Error!;
+        }
+
+        await HoldDuringColdChainExcursionAsync(slot, batch, quantity, excursions, found: false, ct);
+        return Post(slot, batch, movement, quantity, reference, counterpartStoreId, null);
     }
 
-    /// <summary>Applies an approved correction to one batch (count variance, breakage, expiry write-off).</summary>
+    /// <summary>
+    /// Applies an approved correction to one batch (count variance, breakage, expiry write-off). One that empties a batch
+    /// decided discard after a cold-chain excursion spends the discard (<see cref="ColdChainBatchHold.SpentAt"/>). One that
+    /// adds stock of a cold-chain item (a count finding more) while an excursion is open in the store holds the batch under
+    /// it, as a receipt is held (<see cref="HoldDuringColdChainExcursionAsync"/>): what was found was in the store, perhaps
+    /// in the failing unit, during the excursion. A hold whose discard was spent is not lifted for it, unlike a receipt's: the
+    /// stock found was there all along, not fresh.
+    /// </summary>
     public async Task<Result<StockMovement>> AdjustBatchAsync(Guid batchId, decimal delta, StockMovementType movement, StockReference reference, CancellationToken ct)
     {
         if (movement is not (StockMovementType.Adjustment or StockMovementType.ExpiryWriteOff or StockMovementType.PurchaseReturn))
@@ -355,8 +380,16 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
         }
 
         var (slot, batch) = located.Value;
+        var excursions = delta > 0 ? await OpenColdChainExcursionsAsync(slot, ct) : [];
         var adjusted = batch.Adjust(delta);
-        return adjusted.IsFailure ? adjusted.Error! : Post(slot, batch, movement, delta, reference, null, null);
+        if (adjusted.IsFailure)
+        {
+            return adjusted.Error!;
+        }
+
+        await HoldDuringColdChainExcursionAsync(slot, batch, delta, excursions, found: true, ct);
+        await SpendColdChainDiscardsAsync(batch, ct);
+        return Post(slot, batch, movement, delta, reference, null, null);
     }
 
     /// <summary>
@@ -684,10 +717,191 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
 
     internal static BatchStock ToBatchStock(StockBatch b, DateOnly today) => new(
         b.Id, b.StoreId, b.ItemId, b.BatchNumber, b.ExpiryDate, b.Mrp, b.PurchaseRate, b.GstRate, b.QuantityOnHand, b.QuantityReserved,
-        b.QuantityAvailable, b.IsExpired(today), b.IsBlocked, b.BlockReason, b.ExpiryDate is { } expiry ? expiry.DayNumber - today.DayNumber : null,
-        b.IsRecalled);
+        b.QuantityAvailable, b.IsExpired(today), b.IsBlocked, b.HoldReasons, b.ExpiryDate is { } expiry ? expiry.DayNumber - today.DayNumber : null,
+        b.IsRecalled, b.ColdChainHoldReason);
 
     // ------------------------------------------------------------------ internals
+
+    /// <summary>
+    /// Before stock is booked into an empty batch held after a cold-chain excursion: once every hold on it is decided and none
+    /// keeps it (a discarded batch, written off), the stock coming in was never exposed to those excursions and is not held
+    /// for them. Each discard on it is spent (<see cref="ColdChainBatchHold.SpentAt"/>), so it keeps nothing blocked later
+    /// either, and the lift is audited. With an excursion open in the store now (<paramref name="excursionOpen"/>), the stock
+    /// coming in is held under that one instead (<see cref="HoldDuringColdChainExcursionAsync"/>): the hold is not lifted,
+    /// nor said to be.
+    /// </summary>
+    private async Task ReleaseSpentColdChainHoldAsync(StockBatch batch, bool excursionOpen, CancellationToken ct)
+    {
+        if (!batch.IsColdChainHeld || batch.QuantityOnHand > 0)
+        {
+            return;
+        }
+
+        var batchId = batch.Id;
+        var holds = await db.Set<ColdChainBatchHold>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(h => h.BatchId == batchId)
+            .ToListAsync(ct);
+        if (ColdChainBatchHold.KeepsBlocked(batch, holds))
+        {
+            return;
+        }
+
+        var now = time.GetUtcNow();
+        var spent = 0;
+        foreach (var hold in holds)
+        {
+            spent += hold.Spend(now) ? 1 : 0;
+        }
+
+        if (excursionOpen)
+        {
+            return;
+        }
+
+        var reason = batch.ColdChainHoldReason;
+        batch.LiftColdChainHold();
+        audit.Add(new AuditEntry(AuditCategories.Data, "stock_batch.cold_chain_lifted",
+            $"Batch {batch.BatchNumber}, empty, takes stock again: its cold-chain hold ({reason}) is lifted, every excursion's hold on it decided and what was discarded written off")
+        {
+            EntityType = nameof(StockBatch),
+            EntityId = batch.Id.ToString(),
+            Severity = AuditSeverity.Warning,
+            Details = new { holds = holds.Count, spent },
+        });
+    }
+
+    /// <summary>
+    /// A batch emptied by an adjustment (a discard's write-off approved, a return to the supplier): what the cold-chain
+    /// discards on it held is gone, so they are spent and keep nothing blocked (<see cref="ColdChainBatchHold.KeepsBlocked"/>).
+    /// </summary>
+    private async Task SpendColdChainDiscardsAsync(StockBatch batch, CancellationToken ct)
+    {
+        if (!batch.IsColdChainHeld || batch.QuantityOnHand > 0)
+        {
+            return;
+        }
+
+        var batchId = batch.Id;
+        var discards = await db.Set<ColdChainBatchHold>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(h => h.BatchId == batchId && h.Status == ColdChainHoldStatus.Discarded && h.SpentAt == null)
+            .ToListAsync(ct);
+        var now = time.GetUtcNow();
+        foreach (var discard in discards)
+        {
+            discard.Spend(now);
+        }
+    }
+
+    /// <summary>
+    /// The excursions open now on the store's units in use, if the slot's item is cold chain: what stock of it booked in is
+    /// held under. A unit taken out of use ends its excursion then (<see cref="ColdStorageUnit.TakeOutOfUse"/>); one left
+    /// open on a unit out of use from before that holds nothing that comes in.
+    /// </summary>
+    private async Task<List<OpenColdChainExcursion>> OpenColdChainExcursionsAsync(StockSlot slot, CancellationToken ct)
+    {
+        if (!slot.Item.IsColdChain)
+        {
+            return [];
+        }
+
+        var storeId = slot.Store.Id;
+        return await (
+                from e in db.Set<ColdChainExcursion>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+                join u in db.Set<ColdStorageUnit>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]) on e.UnitId equals u.Id
+                where u.StoreId == storeId && u.IsActive && e.EndedAt == null
+                select new OpenColdChainExcursion(e, u.Name))
+            .ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// Stock of a cold-chain item booked into a store while an excursion is open on one of its units in use (received, or
+    /// added by an approved adjustment) went into a cold chain that is failing, or was in it: the batch is held under that
+    /// excursion, as the stock there when it began was, until it is decided (<see cref="ColdChainExcursion.Quarantine"/>).
+    /// A batch the excursion held and that was decided since
+    /// (discarded, and written off until empty) is held for a new decision (<see cref="ColdChainBatchHold.Reopen"/>), never
+    /// kept under the decision made before; one whose discarded stock is still on it stays blocked with that stock. It runs
+    /// under the item's lock (<see cref="LockAsync"/>), which the quarantine takes too, so a receipt either is seen by the
+    /// quarantine or sees the excursion.
+    /// </summary>
+    /// <param name="received">The quantity just booked into the batch.</param>
+    /// <param name="excursions">The excursions open in the store (<see cref="OpenColdChainExcursionsAsync"/>).</param>
+    /// <param name="found">Added by an approved adjustment (a count finding more), not received: so the audit says.</param>
+    private async Task HoldDuringColdChainExcursionAsync(
+        StockSlot slot, StockBatch batch, decimal received, IReadOnlyList<OpenColdChainExcursion> excursions, bool found, CancellationToken ct)
+    {
+        var how = found ? "added by an adjustment" : "received";
+        foreach (var row in excursions)
+        {
+            var excursionId = row.Excursion.Id;
+            var batchId = batch.Id;
+            var existing = db.Set<ColdChainBatchHold>().Local.FirstOrDefault(h => h.ExcursionId == excursionId && h.BatchId == batchId)
+                ?? await db.Set<ColdChainBatchHold>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                    .FirstOrDefaultAsync(h => h.ExcursionId == excursionId && h.BatchId == batchId, ct);
+            if (existing is not null)
+            {
+                HoldAgainOnReceipt(existing, batch, received, slot.Item.Name, how);
+                continue;
+            }
+
+            foreach (var hold in row.Excursion.Quarantine(row.UnitName, [new ColdChainCandidate(batch, slot.Item.Name, true)]))
+            {
+                db.Add(hold);
+                audit.Add(new AuditEntry(AuditCategories.Data, "stock_batch.cold_chain_blocked",
+                    $"{hold.ItemName} batch {hold.BatchNumber}: {StockErrors.Format(received)} {how} during a cold-chain excursion, and blocked: {hold.Reason}")
+                {
+                    EntityType = nameof(StockBatch),
+                    EntityId = hold.BatchId.ToString(),
+                    Severity = AuditSeverity.Warning,
+                    Details = new { excursion = hold.ExcursionId, received = !found, found },
+                });
+            }
+        }
+    }
+
+    /// <summary>
+    /// Stock received, while the excursion is open, into a batch it held before. Still waiting for its decision, the hold
+    /// covers the stock received too. Decided (a discard whose stock was written off until the batch was empty): the hold is
+    /// reopened, for a new decision about what is on the batch now, and audited. Decided discard with its stock still on the
+    /// batch (its write-off waiting, or stock reserved): reopened, a decision of usable would release the discarded stock with
+    /// the new, so the batch stays blocked under the discard, with what was received, and that is audited. What was received
+    /// then waits with the discarded stock until it is written off too (the discard's write-off is for what was free when it
+    /// was decided; the rest goes in an adjustment of its own), and only then is the discard spent: fail safe, never released.
+    /// </summary>
+    private void HoldAgainOnReceipt(ColdChainBatchHold hold, StockBatch batch, decimal received, string itemName, string how)
+    {
+        if (hold.Status == ColdChainHoldStatus.Pending)
+        {
+            batch.HoldForColdChain(hold.Reason);
+            return;
+        }
+
+        if (hold.Status == ColdChainHoldStatus.Discarded && hold.SpentAt is null && batch.QuantityOnHand > received)
+        {
+            batch.HoldForColdChain(hold.Reason);
+            audit.Add(new AuditEntry(AuditCategories.Data, "stock_batch.cold_chain_blocked",
+                $"{itemName} batch {batch.BatchNumber}: {StockErrors.Format(received)} {how} during the cold-chain excursion into stock decided discard "
+                + $"and not yet written off; it stays blocked with it: {hold.Reason}")
+            {
+                EntityType = nameof(StockBatch),
+                EntityId = batch.Id.ToString(),
+                Severity = AuditSeverity.Warning,
+                Details = new { excursion = hold.ExcursionId, received, discarded = true },
+            });
+            return;
+        }
+
+        var (decision, decidedBy) = (hold.Status, hold.DecidedByName);
+        hold.Reopen(batch);
+        audit.Add(new AuditEntry(AuditCategories.Data, "stock_batch.cold_chain_reheld",
+            $"{itemName} batch {batch.BatchNumber}: {StockErrors.Format(received)} {how} during the cold-chain excursion after the batch was decided "
+            + $"({decision}{(decidedBy is null ? string.Empty : " by " + decidedBy)}): held again, waiting for a new decision: {hold.Reason}")
+        {
+            EntityType = nameof(StockBatch),
+            EntityId = batch.Id.ToString(),
+            Severity = AuditSeverity.Warning,
+            Details = new { excursion = hold.ExcursionId, received, decision = decision.ToString() },
+        });
+    }
 
     private async Task<Result<decimal>> ConsumeReservationsAsync(
         StockSlot slot, StockIssueRequest request, StockDemand line, Guid referenceId, DateOnly today, List<StockMovement> movements, CancellationToken ct)
@@ -893,6 +1107,9 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
 
         return batch;
     }
+
+    /// <summary>An excursion open on a unit of a store, with the unit's name (for the hold's words).</summary>
+    private sealed record OpenColdChainExcursion(ColdChainExcursion Excursion, string UnitName);
 
     /// <summary>An item's batches in one store, as tracked by the current unit of work.</summary>
     private sealed class StockSlot(Store store, Item item, List<StockBatch> batches)

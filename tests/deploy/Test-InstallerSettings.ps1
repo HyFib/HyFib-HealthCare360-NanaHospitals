@@ -29,7 +29,9 @@ $setOwnSettings = [scriptblock]::Create(
     'param($settings, [string] $DataDir, [string] $pgBin, [int] $HttpsPort = 7360, [int] $PortalHttpsPort = 7361, [string] $FacilityCode = ''NH'', ' +
     '[string] $FacilityName = ''Nana Hospitals'', [string] $SecondaryBackupDir, [switch] $CreateDatabase, [string] $connectionString, ' +
     '[string] $ownerConnectionString, [string] $restoreConnectionString) ' +
-    [Environment]::NewLine + $statement[0].Extent.Text + [Environment]::NewLine + '$changed')
+    '# What the installer'+"'"+'s check of the second copy decides (tests/deploy/Test-InstallerSecondaryBackup.ps1): the folder given, trimmed, replaced only when given.' + [Environment]::NewLine +
+    '$secondary = [pscustomobject] @{ Directory = "$SecondaryBackupDir".Trim(); Replace = $PSBoundParameters.ContainsKey(''SecondaryBackupDir'') }' + [Environment]::NewLine +
+    $statement[0].Extent.Text + [Environment]::NewLine + '$changed')
 
 $script:failures = 0
 function Assert([bool] $Condition, [string] $Message) {

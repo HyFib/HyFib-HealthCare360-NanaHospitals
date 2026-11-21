@@ -333,6 +333,29 @@ public sealed class PharmacyQueueEntry : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
+    /// <summary>
+    /// Whether recording <paramref name="refills"/> refills valid until <paramref name="validUntil"/> would grant more than is
+    /// authorised now: refills left that are more than before, or the same refills for longer (or none were authorised before).
+    /// Lowering refills or shortening them grants nothing more, and neither does one that leaves none to use.
+    /// </summary>
+    public bool GrantsMoreRefills(int refills, DateOnly validUntil) =>
+        refills > RefillsUsed && (refills > RefillsAuthorized || RefillValidUntil is not { } until || validUntil > until);
+
+    /// <summary>
+    /// Marks a refill approved over its prescriber's lapsed medical council registration on the entry and on every line, in the
+    /// place a blocking safety alert is carried (<see cref="SafetyOverrideReason"/>, <see cref="PharmacyQueueLine.SafetyOverride"/>),
+    /// so the pharmacist who dispenses it reads it and acknowledges it first (<see cref="AcknowledgeOverride"/>).
+    /// </summary>
+    public void MarkPrescriberRegistrationLapsed(string lapse, string reason)
+    {
+        var marker = $"Prescriber's registration lapsed ({lapse}); refill approved over it: {reason}";
+        SafetyOverrideReason = Fit(SafetyOverrideReason is null ? marker : $"{SafetyOverrideReason} | {marker}", 1000);
+        foreach (var line in Lines)
+        {
+            line.SafetyOverride = Fit(line.SafetyOverride is null ? marker : $"{line.SafetyOverride} | {marker}", 1000);
+        }
+    }
+
     /// <summary>A cancelled prescription can no longer be refilled; refills already used stay on record.</summary>
     public void RevokeRefills() => RefillsAuthorized = RefillsUsed;
 

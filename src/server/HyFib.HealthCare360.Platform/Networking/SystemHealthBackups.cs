@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net;
+using System.Net.NetworkInformation;
 using HyFib.HealthCare360.Platform.Hosting;
 using HyFib.HealthCare360.Platform.Jobs;
 using HyFib.HealthCare360.Platform.Persistence;
@@ -19,7 +21,8 @@ internal sealed record RestoreTestHistory(
 /// <summary>
 /// How the backups are set up and checked, on System health (DED-16, DED-17). Nightly backups switched off leave the
 /// hospital's data with no backup at all, and every other backup warning silent: critical, which tells IT on-call
-/// (<see cref="SystemHealthAlerts"/>). No second disk or NAS leaves every backup on the server's own disk: a warning.
+/// (<see cref="SystemHealthAlerts"/>). No second disk or NAS leaves every backup on the server's own disk, lost with the database if that disk fails: critical,
+/// as the installer refuses to finish without one unless <c>-NoSecondaryBackup</c> acknowledges the risk.
 /// Where two or more disks take turns as the second copy (<see cref="BackupDisk"/>), the disk in place past
 /// <see cref="BackupOptions.DiskRotationDays"/> leaves no copy away from the building but the off-site one: a warning.
 /// No test restore that passed for <see cref="BackupTestRestoreOptions.WarnAfterDays"/> means nothing shows the backups
@@ -40,7 +43,10 @@ internal static class SystemHealthBackups
 
     public static async Task<IReadOnlyList<HealthWarning>> WarningsAsync(HospitalDbContext db, PlatformOptions options, DateTimeOffset now, CancellationToken ct)
     {
-        var warnings = new List<HealthWarning>(SetUpWarnings(options.Backup, options.AllowsSimulators));
+        var backupsDirectory = string.IsNullOrWhiteSpace(options.Backup.Directory)
+            ? Path.Combine(DataDirectories.ResolveRoot(options.DataDirectory), "backups")
+            : options.Backup.Directory;
+        var warnings = new List<HealthWarning>(SetUpWarnings(options.Backup, options.AllowsSimulators, backupsDirectory));
         if (options.AllowsSimulators || !options.Backup.Enabled)
         {
             return warnings;
@@ -165,8 +171,12 @@ internal static class SystemHealthBackups
         return trimmed is null or { Length: 0 } ? string.Empty : trimmed.EndsWith('.') ? trimmed : trimmed + ".";
     }
 
-    /// <summary>Backups switched off (critical), or no second copy set (a warning); nothing on a training or test server.</summary>
-    public static IReadOnlyList<HealthWarning> SetUpWarnings(BackupOptions backup, bool allowsSimulators)
+    /// <summary>
+    /// Backups switched off (critical), or no second copy (also critical): a blank value, a path that is not a full one (the service would
+    /// read it from its own folder), one on the same drive or share as the backups (<paramref name="backupsDirectory"/>, where known), or a
+    /// share on this very machine. Nothing on a training or test server.
+    /// </summary>
+    public static IReadOnlyList<HealthWarning> SetUpWarnings(BackupOptions backup, bool allowsSimulators, string? backupsDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(backup);
         if (allowsSimulators)
@@ -185,14 +195,151 @@ internal static class SystemHealthBackups
             ];
         }
 
-        return backup.SecondaryDirectory is { Length: > 0 }
-            ? []
-            : [
-                new(NoSecondCopyCode, "warning",
+        if (SecondCopyFault(backup.SecondaryDirectory, backupsDirectory) is { } fault)
+        {
+            return
+            [
+                new(NoSecondCopyCode, "critical",
+                    (fault.Length == 0 ? string.Empty : fault + " ") +
                     "Backups are not copied off the server's own disk: no second disk or NAS is set (HealthCare360:Backup:SecondaryDirectory). If that disk " +
                     "fails, every backup goes with the database. Connect a USB disk or a NAS share and run Install-HC360Server.ps1 again with " +
-                    "-SecondaryBackupDir, as the deployment guide says (section 8)."),
+                    "-SecondaryBackupDir, as the deployment guide says (section 3). An install made with -NoSecondaryBackup, which means going without a second copy, keeps this warning until one is set."),
             ];
+        }
+
+        return [];
+    }
+
+    /// <summary>
+    /// Why <paramref name="secondary"/> is no second copy, or null when it is one. Windows path rules, on any platform the check
+    /// runs on. A share counts as this server's own by its name or by any address the server has (<paramref name="localAddresses"/>,
+    /// by default its network interfaces' addresses).
+    /// </summary>
+    internal static string? SecondCopyFault(string? secondary, string? backupsDirectory, Func<IEnumerable<IPAddress>>? localAddresses = null)
+    {
+        if (string.IsNullOrWhiteSpace(secondary))
+        {
+            return string.Empty;
+        }
+
+        var path = secondary.Trim();
+        var root = VolumeRoot(path, out var host);
+        if (root is null)
+        {
+            return $"The second copy '{path}' is not a full path (a drive letter, or \\\\server\\share): the service would read it from its own folder.";
+        }
+
+        if (host is not null && IsThisMachine(host, localAddresses ?? InterfaceAddresses))
+        {
+            return $"The second copy '{path}' is a share on this server itself, which is no second copy.";
+        }
+
+        if (!string.IsNullOrWhiteSpace(backupsDirectory) && VolumeRoot(backupsDirectory.Trim(), out _) is { } own
+            && string.Equals(own, root, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"The second copy '{path}' is on the same disk or share as the backups it should protect, which is no second copy.";
+        }
+
+        return null;
+    }
+
+    /// <summary>The drive ("C:") or share ("\\server\share") a full Windows path is on; null for any other path. Device paths (\\?\C:\, \\.\C:\) count as their drive.</summary>
+    private static string? VolumeRoot(string path, out string? uncHost)
+    {
+        uncHost = null;
+        if (path.Length >= 4 && path[0] is '\\' or '/' && path[1] is '\\' or '/' && path[2] is '?' or '.' && path[3] is '\\' or '/')
+        {
+            path = path[4..];
+            if (path.StartsWith("UNC\\", StringComparison.OrdinalIgnoreCase) || path.StartsWith("UNC/", StringComparison.OrdinalIgnoreCase))
+            {
+                path = @"\\" + path[4..];
+            }
+        }
+
+        if (path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '\\' or '/')
+        {
+            return char.ToUpperInvariant(path[0]) + ":";
+        }
+
+        if (path.Length >= 2 && path[0] is '\\' or '/' && path[1] is '\\' or '/')
+        {
+            var parts = path[2..].Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2)
+            {
+                uncHost = parts[0];
+                return (@"\\" + parts[0] + "\\" + parts[1]).ToUpperInvariant();
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsThisMachine(string host, Func<IEnumerable<IPAddress>> localAddresses)
+    {
+        var h = host.Trim().TrimEnd('.').ToUpperInvariant();
+        if (h is "" or "LOCALHOST" or "::1" or "[::1]" or "0--1.IPV6-LITERAL.NET" || h.EndsWith(".LOCALHOST", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        // An address: a loopback one, or one of this server's own (\\192.168.1.10\share on the server at 192.168.1.10).
+        if (UncAddress(h) is { } address)
+        {
+            return IPAddress.IsLoopback(address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any)
+                   || localAddresses().Any(own => SameAddress(own, address));
+        }
+
+        var machine = Environment.MachineName.ToUpperInvariant();
+        if (h == machine || h.StartsWith(machine + ".", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        try
+        {
+            var dns = IPGlobalProperties.GetIPGlobalProperties();
+            return !string.IsNullOrEmpty(dns.DomainName) && h == (dns.HostName + "." + dns.DomainName).ToUpperInvariant();
+        }
+        catch (Exception ex) when (ex is NetworkInformationException or PlatformNotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The address a UNC server name is, or null for a name: an IPv4 or IPv6 address, or Windows' IPv6 literal form
+    /// ("fe80--1s4.ipv6-literal.net": dashes for colons, "s" before the zone).
+    /// </summary>
+    private static IPAddress? UncAddress(string host)
+    {
+        const string literal = ".IPV6-LITERAL.NET";
+        var text = host.EndsWith(literal, StringComparison.Ordinal)
+            ? host[..^literal.Length].Replace('-', ':').Replace('S', '%')
+            : host.Trim('[', ']');
+        return IPAddress.TryParse(text, out var address) ? address : null;
+    }
+
+    /// <summary>The same address, an IPv4 one written as IPv6 or not, whatever its IPv6 zone.</summary>
+    private static bool SameAddress(IPAddress a, IPAddress b)
+    {
+        static byte[] Bytes(IPAddress address) => (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).GetAddressBytes();
+        return Bytes(a).AsSpan().SequenceEqual(Bytes(b));
+    }
+
+    /// <summary>The addresses of this server's network interfaces; none when they cannot be read.</summary>
+    private static IEnumerable<IPAddress> InterfaceAddresses()
+    {
+        try
+        {
+            return NetworkInterface.GetAllNetworkInterfaces()
+                .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+                .Select(u => u.Address)
+                .ToList();
+        }
+        catch (Exception ex) when (ex is NetworkInformationException or PlatformNotSupportedException)
+        {
+            return [];
+        }
     }
 
     /// <summary>

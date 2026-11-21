@@ -151,10 +151,15 @@ internal static class EmergencyEndpoints
         return opened.IsFailure ? opened.Error!.ToProblem() : (await er.SeenAsync(id, request.Version, ct)).ToOk();
     }
 
+    // Closed at once (200 with the case), or, for a death without its confirmed certificate or an abscondence, asked for
+    // (202 with the request a second person decides).
     private static async Task<IResult> Dispose(Guid id, DispositionRequest request, EmergencyService er, PatientAccessGuard guard, CancellationToken ct)
     {
         var opened = await OpenAsync(id, er, guard, ct);
-        return opened.IsFailure ? opened.Error!.ToProblem() : (await er.DisposeAsync(id, request, ct)).ToOk();
+        return opened.IsFailure
+            ? opened.Error!.ToProblem()
+            : (await er.DisposeAsync(id, request, ct)).ToHttpResult(outcome =>
+                outcome.Asked is { } asked ? TypedResults.Accepted($"/api/v1/approvals/{asked.Id}", asked) : TypedResults.Ok(outcome.Closed));
     }
 
     private static async Task<IResult> SaveMlc(Guid id, SaveMlcRequest request, EmergencyService er, PatientAccessGuard guard, CancellationToken ct)

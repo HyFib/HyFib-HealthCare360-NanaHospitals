@@ -56,6 +56,7 @@ export function BulkVerifyDialog({
     .map(planBulkVerification);
   const ids = plans.flatMap((plan) => plan.ready).slice(0, 200);
   const held = plans.reduce((sum, plan) => sum + plan.held, 0);
+  const tubeNotice = plans.reduce((sum, plan) => sum + plan.tubeNotice, 0);
 
   const verify = useMutation({
     mutationFn: (request: VerifyResultsRequest) => labApi.verifyResults(request),
@@ -145,6 +146,16 @@ export function BulkVerifyDialog({
                     {held} {held === 1 ? 'result is' : 'results are'} left for individual review (flagged, critical,
                     large change from the previous result, or with remarks).
                   </Caption1>
+                )}
+                {tubeNotice > 0 && (
+                  <MessageBar intent="warning">
+                    <MessageBarBody>
+                      {tubeNotice} {tubeNotice === 1 ? 'result is' : 'results are'} for a tube whose number may have
+                      been mistyped (made before tube numbers had a check digit, or a number one digit away from one).
+                      Open each sample, check the patient&apos;s name on the analyser against the tube&apos;s label, and
+                      verify it there.
+                    </MessageBarBody>
+                  </MessageBar>
                 )}
                 <Switch
                   checked={release}

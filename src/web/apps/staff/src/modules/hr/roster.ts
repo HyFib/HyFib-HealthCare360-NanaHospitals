@@ -166,6 +166,52 @@ export function diffRoster(saved: Cells, draft: Cells): RosterDiff {
   return { assignments, clearedKeys, changedKeys };
 }
 
+/** The refusal of a save that puts someone on a shift on a day their council registration has lapsed, with no reason. */
+export const ROSTER_REGISTRATION_LAPSED = 'roster.registration_lapsed';
+
+/** The fewest characters the planner's reason for rostering someone whose registration has lapsed may have (server rule). */
+export const MIN_ROSTER_OVERRIDE_REASON = 10;
+
+/**
+ * Whether the conflicts include a shift on a day someone's medical or nursing council registration has lapsed: the
+ * roster saves only with the planner's reason for rostering them anyway.
+ */
+export function needsOverrideReason(conflicts: readonly RosterConflictDto[]): boolean {
+  return conflicts.some((c) => c.severity === 'Override');
+}
+
+/** How the grid marks a cell with these conflicts: a clash or a lapsed registration stops the save, a warning asks. */
+export function cellSeverity(conflicts: readonly RosterConflictDto[]): 'error' | 'warning' | null {
+  if (conflicts.some((c) => c.severity === 'Error' || c.severity === 'Override')) {
+    return 'error';
+  }
+  return conflicts.length > 0 ? 'warning' : null;
+}
+
+/** The heading over the conflicts found, saying what the planner has to do before the roster saves. */
+export function conflictsTitle(conflicts: readonly RosterConflictDto[]): string {
+  const errors = conflicts.filter((c) => c.severity === 'Error').length;
+  if (errors > 0) {
+    return `${errors} clash(es) must be fixed before saving`;
+  }
+  if (needsOverrideReason(conflicts)) {
+    return 'A council registration has lapsed: the roster saves only with your reason for rostering them anyway';
+  }
+  return 'Warnings: you can save after confirming';
+}
+
+/** What a conflict in a list asks of the planner, after its message ("" for a clash, which is fixed instead). */
+export function conflictNote(conflict: RosterConflictDto): string {
+  switch (conflict.severity) {
+    case 'Warning':
+      return ' (warning)';
+    case 'Override':
+      return ' (needs your reason)';
+    default:
+      return '';
+  }
+}
+
 export function conflictsByCell(conflicts: RosterConflictDto[]): Record<string, RosterConflictDto[]> {
   const byCell: Record<string, RosterConflictDto[]> = {};
   for (const conflict of conflicts) {

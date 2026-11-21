@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.Clinical.Domain;
+using HyFib.HealthCare360.Modules.Clinical.Domain.Emergency;
 using HyFib.HealthCare360.Modules.Clinical.Features.VitalRegistration;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
@@ -383,7 +384,8 @@ internal sealed class VitalRegistrationService(
     }
 
     /// <summary>
-    /// A certificate made on the wrong patient: it leaves the register, and the deceased mark it made is taken back. Only its
+    /// A certificate made on the wrong patient: it leaves the register, and the deceased mark it made is taken back, unless
+    /// the emergency department closed the patient's case as died (<see cref="DiedInEmergencyAsync"/>). Only its
     /// certifier marks it, and only while it is not reported to the Registrar (a correction then goes through the
     /// Registrar). A certificate a second doctor has confirmed took two doctors to make, so undoing it takes two
     /// (maker-checker, slice 8): the certifier asks, with the reason, and another doctor who confirms certificates agrees
@@ -425,10 +427,23 @@ internal sealed class VitalRegistrationService(
             return marked.Error!;
         }
 
-        await deaths.ClearDeceasedAsync(death.PatientId, death.DiedAt, $"the death certificate {death.SerialNumber} was entered in error", ct);
+        if (!await DiedInEmergencyAsync(death.PatientId, ct))
+        {
+            await deaths.ClearDeceasedAsync(death.PatientId, death.DiedAt, $"the death certificate {death.SerialNumber} was entered in error", ct);
+        }
+
         await db.SaveChangesAsync(ct);
         return new DeathInErrorOutcome(await DeathDtoAsync(death, ct), null);
     }
+
+    /// <summary>
+    /// Whether the emergency department closed one of the patient's cases as died (wave 3): the doctor's own declaration of
+    /// the death, which stands whatever becomes of a certificate (one made on the same minute and entered in error takes
+    /// back no mark the case made), so the patient stays deceased. Across facilities, as the certificates are.
+    /// </summary>
+    private Task<bool> DiedInEmergencyAsync(Guid patientId, CancellationToken ct) =>
+        db.Set<EmergencyCase>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .AnyAsync(c => c.PatientId == patientId && c.Disposition == EmergencyDisposition.Died, ct);
 
     /// <summary>The certifier asks another doctor to agree that a confirmed certificate was entered in error: what goes, and what stays until then.</summary>
     private Task<Result<ApprovalRequestDto>> AskVoidAsync(DeathRecord death, string reason, CancellationToken ct) =>
@@ -445,7 +460,9 @@ internal sealed class VitalRegistrationService(
                 new("Confirmed by", $"{death.ConfirmedBy}, registration no. {death.ConfirmerRegistrationNumber}"),
                 new("Certificate", "confirmed, not yet reported → entered in error, out of the death register"),
                 new("What it reaches",
-                    "The patient is no longer recorded as deceased, unless another certificate stands for them. Until this is approved, the certificate and the deceased status stand."),
+                    "The patient is no longer recorded as deceased, unless another certificate stands for them or the emergency department closed their case as died. "
+                    + "A patient whose emergency case was wrongly closed as died, on this certificate, stays deceased (the case cannot be reopened): correct it through the two-person deceased-status change on the patient's record. "
+                    + "Until this is approved, the certificate and the deceased status stand."),
             ],
             reason,
             ct);
@@ -453,7 +470,8 @@ internal sealed class VitalRegistrationService(
     /// <summary>
     /// Marks the confirmed certificate entered in error once a second doctor approves, in the approval's transaction: only
     /// the certificate as it was when asked (<c>approval.stale</c>), still not reported to the Registrar. The deceased mark it
-    /// made is taken back only when no other certificate stands for the patient. Audited with both names.
+    /// made is taken back only when no other certificate stands for the patient and the emergency department did not close
+    /// their case as died (<see cref="DiedInEmergencyAsync"/>). Audited with both names.
     /// </summary>
     internal async Task<Result<string>> ApplyVoidAsync(ApprovalRequest approval, CancellationToken ct)
     {
@@ -490,7 +508,8 @@ internal sealed class VitalRegistrationService(
 
         var another = await db.Set<DeathRecord>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .AnyAsync(d => d.PatientId == death.PatientId && d.Id != death.Id && d.Status != VitalReportStatus.EnteredInError, ct);
-        if (!another)
+        var diedInEmergency = !another && await DiedInEmergencyAsync(death.PatientId, ct);
+        if (!another && !diedInEmergency)
         {
             await deaths.ClearDeceasedAsync(death.PatientId, death.DiedAt, $"the death certificate {death.SerialNumber} was entered in error", ct);
         }
@@ -507,7 +526,8 @@ internal sealed class VitalRegistrationService(
             {
                 before = "confirmed",
                 after = "entered in error",
-                deceasedCleared = !another,
+                deceasedCleared = !another && !diedInEmergency,
+                diedInEmergency,
                 confirmedBy = death.ConfirmedBy,
                 approval = approval.Id,
                 requestedBy = approval.RequestedBy,
@@ -516,7 +536,10 @@ internal sealed class VitalRegistrationService(
         });
         return another
             ? $"Death certificate {death.SerialNumber} entered in error; another certificate stands, so the patient stays deceased"
-            : $"Death certificate {death.SerialNumber} entered in error; the patient is no longer recorded as deceased";
+            : diedInEmergency
+                ? $"Death certificate {death.SerialNumber} entered in error; the emergency department closed the patient's case as died, so the patient stays deceased. "
+                  + "If that case was closed as died on this certificate wrongly, correct it through the two-person deceased-status change on the patient's record"
+                : $"Death certificate {death.SerialNumber} entered in error; the patient is no longer recorded as deceased";
     }
 
     private async Task<DateTimeOffset?> VoidWaitingSinceAsync(Guid deathId, CancellationToken ct) =>

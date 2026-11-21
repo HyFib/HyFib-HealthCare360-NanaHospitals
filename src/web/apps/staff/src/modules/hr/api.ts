@@ -383,6 +383,11 @@ export interface SaveRosterRequest {
   acknowledgeWarnings: boolean;
   /** The entries the grid showed in the cells it changes: one changed or added there since is not overwritten. */
   replacing?: RosterEntryVersion[];
+  /**
+   * The planner's reason (at least 10 characters) for putting someone on a shift on a day their medical or nursing
+   * council registration has lapsed; without it such a save is refused (`roster.registration_lapsed`). Audited.
+   */
+  overrideReason?: string | null;
 }
 
 export interface CopyRosterWeekRequest {
@@ -390,6 +395,8 @@ export interface CopyRosterWeekRequest {
   targetWeekStart: string;
   departmentId: string | null;
   acknowledgeWarnings: boolean;
+  /** As for a save: the reason for rostering someone whose council registration has lapsed. */
+  overrideReason?: string | null;
 }
 
 export interface RosterConflictDto {
@@ -405,6 +412,8 @@ export interface RosterCheckResult {
   canSave: boolean;
   hasWarnings: boolean;
   conflicts: RosterConflictDto[];
+  /** Someone's council registration has lapsed on a day they are put on a shift: the save needs the planner's reason. */
+  needsOverrideReason: boolean;
 }
 
 export interface RosterSaveResult {

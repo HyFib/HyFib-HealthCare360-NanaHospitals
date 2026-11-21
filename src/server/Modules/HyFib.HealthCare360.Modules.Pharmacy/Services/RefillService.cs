@@ -21,12 +21,30 @@ public sealed class RefillService(
     INotificationService notifications,
     PharmacyRealtime realtime,
     ICurrentUser currentUser,
+    IRegistrationStanding registrations,
+    IAuditLogger audit,
     TimeProvider time)
 {
+    /// <summary>
+    /// The refusal of a refill, or of recording refills, in the name of a doctor whose medical council registration has lapsed
+    /// as HR records it (<see cref="IRegistrationStanding"/>), without a clinical reason for going ahead.
+    /// </summary>
+    public const string RegistrationLapsedCode = "refill.prescriber_registration_lapsed";
+
+    /// <summary>The fewest characters the clinical reason for going ahead may have, once trimmed.</summary>
+    public const int MinimumOverrideReason = 10;
+
     public const string ReadyTemplate = "pharmacy.refill_ready";
     public const string ReminderTemplate = "pharmacy.refill_reminder";
 
-    public async Task<Result> AuthorizeAsync(Guid entryId, int refills, DateOnly validUntil, string note, CancellationToken ct)
+    /// <summary>
+    /// Records the prescriber's refill authorisation. A refill is issued in the name of the doctor who wrote the prescription,
+    /// so a doctor whose medical council registration has lapsed is stopped here, as at signing (Clinical): it goes ahead only
+    /// with <paramref name="overrideReason"/>, a clinical reason of at least <see cref="MinimumOverrideReason"/> characters,
+    /// audited at Critical. Only an authorisation that grants more (more refills, or a later end date) is stopped: one that
+    /// lowers or ends them goes through without a reason.
+    /// </summary>
+    public async Task<Result> AuthorizeAsync(Guid entryId, int refills, DateOnly validUntil, string note, string? overrideReason, CancellationToken ct)
     {
         var entry = await db.Set<PharmacyQueueEntry>().FirstOrDefaultAsync(e => e.Id == entryId, ct);
         if (entry is null)
@@ -34,12 +52,28 @@ public sealed class RefillService(
             return Error.NotFound(nameof(PharmacyQueueEntry), entryId);
         }
 
+        // Read before the authorisation is applied: lowering or ending refills is what a pharmacist does on hearing of a lapse,
+        // so only an authorisation that grants more is held to the registration.
+        var grantsMore = entry.GrantsMoreRefills(refills, validUntil);
         var authorised = entry.AuthorizeRefills(refills, validUntil, note.Trim(), time.Today());
-        if (authorised.IsSuccess)
+        if (authorised.IsFailure)
         {
-            await db.SaveChangesAsync(ct);
+            return authorised;
         }
 
+        var lapsed = grantsMore ? await LapsedPrescriberAsync(entry, ct) : null;
+        if (RegistrationRefusal(lapsed, entry.PrescriptionNumber, await PrescriberNameAsync(entry, lapsed, ct), overrideReason) is { } refused)
+        {
+            // Nothing is saved: the entry is read for this request only.
+            return refused;
+        }
+
+        if (lapsed is not null)
+        {
+            audit.Add(OverrideAudit(entry, lapsed, overrideReason!, "pharmacy.refill_authorised_lapsed_registration", "Refills recorded"));
+        }
+
+        await db.SaveChangesAsync(ct);
         return authorised;
     }
 
@@ -96,7 +130,12 @@ public sealed class RefillService(
         return new RefillRequestCreated(refill.Id, refill.Number);
     }
 
-    public async Task<Result<Guid>> ApproveAsync(Guid requestId, CancellationToken ct)
+    /// <summary>
+    /// Approves a refill request: one authorised refill is used and a new entry is queued in the name of the doctor who wrote
+    /// the prescription. As when the refills were recorded (<see cref="AuthorizeAsync"/>), a doctor whose medical council
+    /// registration has lapsed is stopped, and the refill goes ahead only with <paramref name="overrideReason"/>.
+    /// </summary>
+    public async Task<Result<Guid>> ApproveAsync(Guid requestId, string? overrideReason, CancellationToken ct)
     {
         var request = await db.Set<RefillRequest>().FirstOrDefaultAsync(r => r.Id == requestId, ct);
         if (request is null)
@@ -115,6 +154,22 @@ public sealed class RefillService(
         if (refill.IsFailure)
         {
             return refill.Error!;
+        }
+
+        var lapsed = await LapsedPrescriberAsync(entry, ct);
+        if (RegistrationRefusal(lapsed, entry.PrescriptionNumber, await PrescriberNameAsync(entry, lapsed, ct), overrideReason) is { } refused)
+        {
+            // Nothing is saved: the refill used above is on this request's copy of the entry only.
+            return refused;
+        }
+
+        if (lapsed is not null)
+        {
+            audit.Add(OverrideAudit(entry, lapsed, overrideReason!, "pharmacy.refill_approved_lapsed_registration", "Refill approved"));
+
+            // The pharmacist who dispenses the refill sees it on every line, and acknowledges it before dispensing, as for any
+            // prescription signed over a blocking alert.
+            refill.Value.MarkPrescriberRegistrationLapsed(lapsed.Describe(), overrideReason!.Trim());
         }
 
         var approved = request.Approve(currentUser.UserId, refill.Value.Id, now);
@@ -145,6 +200,48 @@ public sealed class RefillService(
         await realtime.RefillChangedAsync(request.FacilityId, request.Id, request.Status, ct);
         await realtime.QueueChangedAsync(refill.Value.FacilityId, refill.Value.Id, refill.Value.Status, ct);
         return refill.Value.Id;
+    }
+
+    /// <summary>The prescriber's medical council registration that has lapsed today (in India), as HR records it; null when none has.</summary>
+    private Task<LapsedRegistration?> LapsedPrescriberAsync(PharmacyQueueEntry entry, CancellationToken ct) =>
+        registrations.LapsedOnAsync(entry.PractitionerId, ProfessionalCouncil.Medical, time.Today(), ct);
+
+    private async Task<string> PrescriberNameAsync(PharmacyQueueEntry entry, LapsedRegistration? lapsed, CancellationToken ct) =>
+        lapsed is null
+            ? string.Empty
+            : await db.Set<Practitioner>().AsNoTracking().Where(p => p.Id == entry.PractitionerId).Select(p => p.DisplayName).FirstOrDefaultAsync(ct) ?? string.Empty;
+
+    /// <summary>
+    /// Why a refill in the name of a doctor whose registration has lapsed (<paramref name="lapsed"/>) is refused: no clinical
+    /// reason of at least <see cref="MinimumOverrideReason"/> characters, once trimmed, was given. Null when none has lapsed,
+    /// and when the reason is given.
+    /// </summary>
+    internal static Error? RegistrationRefusal(LapsedRegistration? lapsed, string prescriptionNumber, string prescriber, string? overrideReason)
+    {
+        if (lapsed is null || (overrideReason?.Trim().Length ?? 0) >= MinimumOverrideReason)
+        {
+            return null;
+        }
+
+        var doctor = string.IsNullOrWhiteSpace(prescriber) ? "The prescriber" : prescriber.Trim();
+        return Error.Rule(RegistrationLapsedCode,
+            $"{doctor}'s {lapsed.Describe()}, and no renewal is on record, so {prescriptionNumber} cannot be refilled in their name. "
+            + "Ask a registered doctor to repeat the prescription. To go ahead anyway, give the clinical reason (at least 10 characters): it is recorded and reviewed.");
+    }
+
+    /// <summary>The Critical audit entry of a refill let through over a lapsed registration, with the reason given.</summary>
+    internal static AuditEntry OverrideAudit(PharmacyQueueEntry entry, LapsedRegistration lapsed, string overrideReason, string action, string what)
+    {
+        var reason = overrideReason.Trim();
+        return new AuditEntry(AuditCategories.Clinical, action,
+            $"{what} on {entry.PrescriptionNumber} in the name of a doctor whose {lapsed.Describe()}: {reason}")
+        {
+            PatientId = entry.PatientId,
+            EntityType = nameof(PharmacyQueueEntry),
+            EntityId = entry.Id.ToString(),
+            Severity = AuditSeverity.Critical,
+            Details = new { entry.PrescriptionNumber, entry.PractitionerId, lapsed.Name, lapsed.Number, lapsed.ExpiredOn, OverrideReason = reason },
+        };
     }
 
     public async Task<Result> RejectAsync(Guid requestId, string reason, CancellationToken ct)

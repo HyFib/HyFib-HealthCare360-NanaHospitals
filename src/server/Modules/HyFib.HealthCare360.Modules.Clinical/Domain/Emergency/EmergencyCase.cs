@@ -65,6 +65,42 @@ public sealed class EmergencyCase : AuditableEntity, IFacilityScoped
     /// <summary>The scanned LAMA form, a file of the document store.</summary>
     public Guid? LamaSignedFormFileId { get; private set; }
 
+    /// <summary>A patient who died: the time of death as the doctor declared it (the patient is marked deceased from it).</summary>
+    public DateTimeOffset? DiedAt { get; private set; }
+
+    /// <summary>The patient's death certificate (MCCD) the case closed with, confirmed by a second doctor.</summary>
+    public Guid? DeathCertificateId { get; private set; }
+
+    public string? DeathCertificateNumber { get; private set; }
+
+    /// <summary>A medico-legal death closed before its certificate, which waits for the post-mortem (a second doctor approved).</summary>
+    public bool CertificatePendingPostMortem { get; private set; }
+
+    /// <summary>
+    /// A death closed without its certificate through the emergency override: the doctor's clinical reason (a second doctor
+    /// approved). The certificate is still to be made.
+    /// </summary>
+    public string? CertificateOverrideReason { get; private set; }
+
+    /// <summary>
+    /// A medico-legal patient who died or absconded: the police told of it, as recorded at the disposition (station, when, who
+    /// informed it, the station's reference). Empty when none was recorded and the MLC register's own intimation stood for it.
+    /// </summary>
+    public string? PoliceStation { get; private set; }
+
+    public DateTimeOffset? PoliceIntimatedAt { get; private set; }
+    public string? PoliceInformedBy { get; private set; }
+    public string? PoliceReference { get; private set; }
+
+    /// <summary>The second person's approval, for the closings that wait for one (absconded; died without its certificate).</summary>
+    public Guid? DispositionApprovalId { get; private set; }
+
+    public Guid? DispositionApprovedByUserId { get; private set; }
+    public string? DispositionApprovedByName { get; private set; }
+
+    /// <summary>A death closed without its certificate (pending the post-mortem, or through the emergency override).</summary>
+    public bool DeathCertificatePending => Disposition == EmergencyDisposition.Died && DeathCertificateNumber is null;
+
     /// <summary>The bay the patient is in now, if any (<see cref="ErBay"/>); freed when they move or leave.</summary>
     public Guid? BayId { get; private set; }
 
@@ -147,10 +183,19 @@ public sealed class EmergencyCase : AuditableEntity, IFacilityScoped
     }
 
     /// <summary>
-    /// Where the patient goes. A patient leaving against medical advice goes with the declaration: who signed, the doctor who
-    /// explained the risks and a witness (<paramref name="againstAdvice"/>).
+    /// What closing the case as <paramref name="disposition"/> lacks, checked before anything is asked for or changed: what
+    /// any closing needs (<see cref="ClosingLacks"/>), then what a death or an abscondence must say
+    /// (<see cref="ErDepartureRules.Lacks"/>). Null when nothing. The second person's approval is not asked for here:
+    /// <see cref="Dispose"/> needs it.
     /// </summary>
-    public Result Dispose(EmergencyDisposition disposition, string? notes, string? referredTo, string byName, DateTimeOffset now, AgainstAdviceRecord? againstAdvice = null)
+    public Error? Lacks(EmergencyDisposition disposition, string? notes, string? referredTo, DateTimeOffset now, ErDeparture? departure = null) =>
+        ClosingLacks(disposition, notes, referredTo) ?? ErDepartureRules.Lacks(disposition, departure, ArrivedAt, now);
+
+    /// <summary>
+    /// What any closing as <paramref name="disposition"/> needs, whatever it rests on: the case still open, triaged (unless
+    /// the patient died or absconded), the referral's hospital and the notes. Null when nothing.
+    /// </summary>
+    public Error? ClosingLacks(EmergencyDisposition disposition, string? notes, string? referredTo)
     {
         if (!IsOpen)
         {
@@ -177,10 +222,41 @@ public sealed class EmergencyCase : AuditableEntity, IFacilityScoped
             });
         }
 
+        return null;
+    }
+
+    /// <summary>
+    /// Where the patient goes. A patient leaving against medical advice goes with the declaration: who signed, the doctor who
+    /// explained the risks and a witness (<paramref name="againstAdvice"/>). A death or an abscondence goes with what it rests
+    /// on (<paramref name="departure"/>, wave 3): a death closes at once only with the patient's death certificate a second
+    /// doctor confirmed; a death without its certificate, and an abscondence, only with a second person's approval, given
+    /// for the case as it is (<see cref="StaleApproval"/>); and a medico-legal case only once the police are told.
+    /// </summary>
+    public Result Dispose(
+        EmergencyDisposition disposition, string? notes, string? referredTo, string byName, DateTimeOffset now, AgainstAdviceRecord? againstAdvice = null,
+        ErDeparture? departure = null)
+    {
+        if (Lacks(disposition, notes, referredTo, now, departure) is { } lacks)
+        {
+            return lacks;
+        }
+
+        if (departure?.Approval is { } approval && StaleApproval(approval, disposition) is { } stale)
+        {
+            return stale;
+        }
+
         if (disposition == EmergencyDisposition.Lama && againstAdvice is null)
         {
             return Error.Rule("er.lama_witness_required",
                 "Record who signed the LAMA form (or that the patient refused to sign), the doctor who explained the risks and a witness who confirms with their own user name and password.");
+        }
+
+        if (ErDepartureRules.WaitsForSecondPerson(disposition, departure) && departure?.Approval is null)
+        {
+            return Error.Rule("er.approval_required", disposition == EmergencyDisposition.Absconded
+                ? "A second person approves closing a case as absconded: ask for it, and the patient stays on the board until it is approved."
+                : "A death closed without its certificate waits for a second doctor's approval: ask for it, and the patient stays on the board until it is approved.");
         }
 
         if (disposition == EmergencyDisposition.Lama)
@@ -188,6 +264,11 @@ public sealed class EmergencyCase : AuditableEntity, IFacilityScoped
             (LamaSignedBy, LamaSignatoryName, LamaRelationship) = (againstAdvice!.SignedBy, againstAdvice.SignatoryName, againstAdvice.Relationship);
             (LamaDoctorUserId, LamaDoctorName) = (againstAdvice.DoctorUserId, againstAdvice.DoctorName);
             (LamaWitnessUserId, LamaWitnessName, LamaSignedFormFileId) = (againstAdvice.WitnessUserId, againstAdvice.WitnessName, againstAdvice.SignedFormFileId);
+        }
+
+        if (disposition is EmergencyDisposition.Died or EmergencyDisposition.Absconded)
+        {
+            Depart(disposition, departure);
         }
 
         Disposition = disposition;
@@ -200,6 +281,56 @@ public sealed class EmergencyCase : AuditableEntity, IFacilityScoped
         DispositionNotes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
         ReferredTo = disposition == EmergencyDisposition.ReferredOut ? referredTo!.Trim() : null;
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Whether the second person's <paramref name="approval"/> was given for the case as it is now: one moved to a bay,
+    /// triaged again or seen since the closing was asked for is not closed on the strength of it (a patient thought gone
+    /// who came back and was put in a bay stays on the board), as every approved change is made only on the version it was
+    /// asked for (<c>approval.stale</c>). Null when it was.
+    /// </summary>
+    public Error? StaleApproval(ErApproval approval, EmergencyDisposition disposition) =>
+        approval.AskedVersion == Version
+            ? null
+            : Error.Rule("approval.stale",
+                "The emergency case changed after this was asked for (the patient was moved, triaged again or seen), so nothing was changed. "
+                + (disposition == EmergencyDisposition.Absconded ? "If the patient is still gone, ask again." : "Look at the case as it is now, and ask again."));
+
+    /// <summary>
+    /// An abscondence approved after the patient was seen again: a vital sign, order, note or triage recorded on the visit
+    /// after <paramref name="askedAt"/> (<paramref name="lastSeenAt"/>, the latest of them) means the patient did not leave
+    /// as the request said, so nothing is closed. Null when nobody has seen the patient since, or for any other closing.
+    /// </summary>
+    public static Error? SeenSinceAsked(EmergencyDisposition disposition, DateTimeOffset askedAt, DateTimeOffset? lastSeenAt) =>
+        disposition == EmergencyDisposition.Absconded && lastSeenAt is { } seen && seen > askedAt
+            ? Error.Rule("approval.stale",
+                "The patient was seen again after this was asked for (vital signs, orders, notes or triage recorded since), so nothing was changed. If the patient is still gone, ask again.")
+            : null;
+
+    /// <summary>
+    /// Keeps what a death or an abscondence closed with: the time of death and the certificate, or that it is pending (the
+    /// post-mortem, or the override's reason); the police intimation recorded with it; and who approved.
+    /// </summary>
+    private void Depart(EmergencyDisposition disposition, ErDeparture? departure)
+    {
+        if (disposition == EmergencyDisposition.Died && departure is not null)
+        {
+            DiedAt = departure.DiedAt;
+            (DeathCertificateId, DeathCertificateNumber) = (departure.Certificate?.Id, departure.Certificate?.SerialNumber);
+            CertificatePendingPostMortem = departure.Certificate is null && departure.CertificatePendingPostMortem;
+            CertificateOverrideReason = departure.Certificate is null && !departure.CertificatePendingPostMortem ? departure.OverrideReason?.Trim() : null;
+        }
+
+        if (departure is { MedicoLegal: true, PoliceIntimation: { } told })
+        {
+            var police = told.Cleaned();
+            (PoliceStation, PoliceIntimatedAt, PoliceInformedBy, PoliceReference) = (police.PoliceStation, police.IntimatedAt, police.InformedBy, police.Reference);
+        }
+
+        if (departure?.Approval is { } approval)
+        {
+            (DispositionApprovalId, DispositionApprovedByUserId, DispositionApprovedByName) = (approval.ApprovalId, approval.ApprovedByUserId, approval.ApprovedByName);
+        }
     }
 }
 

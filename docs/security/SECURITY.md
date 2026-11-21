@@ -539,7 +539,13 @@ and grants nothing.
     (`transfer.receive_own`), and a line counted short books nothing until someone who holds
     `inventory.adjustments.approve`, neither the receiver nor the dispatcher (`transfer.shortfall_own`), approves the
     write-off (`inventory.transfer_shortfall`); a batch held on a recall is released only by someone else who holds
-    `inventory.recall.release` (`inventory.recall_release`); a purchase return (`purchase.debit_note`, by
+    `inventory.recall.release` (`inventory.recall_release`); a batch held after a cold-chain temperature excursion goes
+    back into use only once every excursion's hold on it is decided: released as usable, once the excursion has ended (a
+    reading back in range, or its failed unit taken out of use with a reason of at least 10 characters, audited at Critical
+    and shown to the approver) and with evidence of at least 10 characters, only when someone else who holds
+    `inventory.recall.release` approves (`inventory.cold_chain_release`, audited at Critical), over the excursion as it
+    was asked on (a reading sent late since makes it stale), or discarded at once with its write-off raised for approval; a
+    quality hold or recall over it is not released meanwhile (`stock.cold_chain_hold`); a purchase return (`purchase.debit_note`, by
     `purchase.grn.approve`) and a supplier payable adjustment (`purchase.payable_adjustment`, by `purchase.approve`) post,
     and reach Tally, only when someone other than whoever raised them approves. A store's own reorder levels change at once,
     audited before and after: they only decide when to reorder. The recall trace, which lists the names and phone numbers of
@@ -865,6 +871,20 @@ and grants nothing.
       `er.lama`, `clinical.er.triage`, in the emergency department), never the doctor (`against_advice.witness_is_doctor`).
       Each confirmation is good once, for that patient and record. A scanned copy of the signed form can go with it (a file
       of the document store, for this patient). Audited `discharge.against_advice`; the ER case keeps it on the case;
+    - an **emergency case closed as died** (wave 3) needs the patient's death certificate a second doctor confirmed
+      (`er.death_certificate_required`, `er.death_certificate_unconfirmed`), with the declared time of death (within 10
+      minutes of the certificate's, when there is one). Without one, a
+      medico-legal death whose post-mortem is pending (202, `clinical.er_death_pending_postmortem`; no certificate at all),
+      or any other through the emergency override with the doctor's clinical reason of at least 10 characters, audited at
+      Critical (202, `clinical.er_death_without_certificate`), is approved by a second doctor who confirms certificates
+      (`mrd.deaths.confirm`), never the one who asked. One **closed as absconded** is asked for (202, `clinical.er_absconded`)
+      and approved by another doctor of the department (`clinical.er.disposition`). A medico-legal case needs the police
+      told first, or the MLC register's intimation (`er.police_intimation_required`; told after the patient arrived). Until
+      it is approved the patient stays on the board, and the case is closed no other way (409 `approval.already_requested`,
+      under the case's lock); the approval closes only the case as it was asked for (`approval.stale` for one moved, triaged
+      or seen since). Closed as died, the patient is marked deceased from the certificate's time of death, or else the
+      declared one, and a certificate entered in error later does not take that back. Audited `er.died`,
+      `er.died_pending_postmortem`, `er.died_override` and `er.absconded`, with both names;
     - a **death certificate a second doctor confirmed** is marked entered in error only when a second doctor agrees:
       its certifier asks (202, `mrd.death_certificate_void`, with the reason), and another holder of `mrd.deaths.confirm`
       (often the one who confirmed it) approves, never the one who asked. Until then the certificate and the patient's
@@ -1703,8 +1723,11 @@ Protection Act 2023 and the DPDP Rules 2025 (in force for hospitals from May 202
   Administrators and SYSTEM.
 
 ### Backups and keys
-- Nightly backups are **encrypted** (AES-256-GCM, chunked, every chunk authenticated) and optionally copied to a second
-  disk or NAS.
+- Nightly backups are **encrypted** (AES-256-GCM, chunked, every chunk authenticated) and copied to a second disk or
+  NAS, so one failed disk does not take the database and every backup with it. `Install-HC360Server.ps1` refuses to
+  finish an install with no `HealthCare360:Backup:SecondaryDirectory` unless `-NoSecondaryBackup` acknowledges the risk
+  (a prominent warning is printed), and System health reports a live server with no second copy as critical
+  (`backup.no_second_copy`, told to IT on-call); a training server (`SeedDemoData`) is not warned.
 - **A copy leaves the building, and the server cannot delete it** (DEPLOYMENT.md section 8, "The off-site copy"). Each
   verified full backup is uploaded to an S3-compatible bucket in India, already encrypted with the recovery key, which
   the store never has.

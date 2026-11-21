@@ -392,10 +392,16 @@ with their current medicines, which are the signed prescriptions still within th
 orders and pharmacy supplies without a prescription line (`IWardMedicines`); the maximum daily dose; and the route
 against the dosage form. The frequency is read as a prescription line's (`OD`, `BD`, `TDS`, `QID`, `HS`, `SOS`, `STAT`,
 `Weekly`, anything else a custom one such as `1-0-1` or `Q6H`). A medicine picked from the drug master is named, and its
-form read, as the master has them. The controlled-drug notice is left out: a ward order makes no register entry. A
-blocking alert (an allergy, a major interaction, a dose above the maximum, no route or a route the form contradicts)
-refuses the order (422 `medication.safety_block`, the alerts in `data`) unless the request gives `overrideReason`, the
-clinical reason for ordering it anyway (at least 10 characters). An override is audited at Critical
+form read, as the master has them. The controlled-drug notice is left out: a ward order makes no register entry. The
+doctor the order is written in the name of is checked as an e-prescription's prescriber is: the doctor's own order, and
+a verbal or telephone order a nurse (or another doctor) writes for them, are checked for the **ordering doctor**
+(`orderedByPractitionerId`, or the signed-in doctor when none is named; the form's check asks for the same doctor). A
+doctor whose medical council registration HR shows as lapsed today (`IRegistrationStanding`: at least one recorded, none
+valid today; none recorded is not a lapse, as HR goes live after the doctors) gets a blocking `Registration` alert that
+names the registration and when it expired. A blocking alert (an allergy, a major interaction, a dose above the maximum,
+no route or a route the form contradicts, a lapsed registration) refuses the order (422 `medication.safety_block`, the
+alerts in `data`) unless the request gives `overrideReason`, the clinical reason for ordering it anyway (at least 10
+characters). An override is audited at Critical
 (`medication.safety_override`, the reason and every alert found in its details), and a verbal order's audit and the
 doctor's notice to countersign it say so. The order form runs the check when the order is first sent and shows what it
 finds with the prescription's safety review: the reason for a blocking alert, and a tick that the warnings were read.

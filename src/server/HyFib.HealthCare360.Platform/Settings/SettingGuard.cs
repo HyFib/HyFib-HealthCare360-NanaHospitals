@@ -399,6 +399,11 @@ public static class SettingGuard
         ["lab.tubeCheckDigitSince"] = new SettingRedirect("Tubes numbered before the check digit",
             "When tube numbers started ending in a check digit: only a tube made before then is found by a number whose check digit does not match. Moved later, a tube number typed with one digit wrong can find another patient's tube again."),
 
+        // TubeNumbers.LegacyGraceDaysSetting (the Diagnostics module): how long after the switch a number that does not check
+        // may still find a tube numbered before it. Longer, and a mistyped number can find another patient's old tube.
+        ["lab.tubeLegacyGraceDays"] = new SettingRedirect("Grace period for tubes numbered before the check digit",
+            "Days after tube numbers gained their check digit in which a number that does not check may still find a tube numbered before it (3 when not set). Longer, a tube number typed with a digit wrong can find another patient's old tube."),
+
         // DoctorFeeService.TdsSetting: either way is wrong, so any change waits.
         ["doctorfees.tds.percent"] = new SettingRedirect("TDS on doctors' fees",
             "The income tax withheld from doctors' payouts (section 194J): too little leaves the hospital owing it, too much underpays the doctors."),

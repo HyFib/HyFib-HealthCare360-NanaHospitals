@@ -10230,6 +10230,15 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("bay_id");
 
+                    b.Property<string>("CertificateOverrideReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("certificate_override_reason");
+
+                    b.Property<bool>("CertificatePendingPostMortem")
+                        .HasColumnType("boolean")
+                        .HasColumnName("certificate_pending_post_mortem");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -10238,6 +10247,15 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<Guid?>("DeathCertificateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("death_certificate_id");
+
+                    b.Property<string>("DeathCertificateNumber")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("death_certificate_number");
+
                     b.Property<DateTimeOffset?>("DeletedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at");
@@ -10245,6 +10263,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<Guid?>("DeletedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("deleted_by");
+
+                    b.Property<DateTimeOffset?>("DiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("died_at");
 
                     b.Property<DateTimeOffset?>("DisposedAt")
                         .HasColumnType("timestamp with time zone")
@@ -10259,6 +10281,19 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("disposition");
+
+                    b.Property<Guid?>("DispositionApprovalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("disposition_approval_id");
+
+                    b.Property<string>("DispositionApprovedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("disposition_approved_by_name");
+
+                    b.Property<Guid?>("DispositionApprovedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("disposition_approved_by_user_id");
 
                     b.Property<string>("DispositionNotes")
                         .HasMaxLength(1000)
@@ -10326,6 +10361,25 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<Guid>("PatientId")
                         .HasColumnType("uuid")
                         .HasColumnName("patient_id");
+
+                    b.Property<string>("PoliceInformedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("police_informed_by");
+
+                    b.Property<DateTimeOffset?>("PoliceIntimatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("police_intimated_at");
+
+                    b.Property<string>("PoliceReference")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("police_reference");
+
+                    b.Property<string>("PoliceStation")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("police_station");
 
                     b.Property<string>("ReferredTo")
                         .HasMaxLength(200)
@@ -41016,6 +41070,140 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.ToTable("calibration_records", "supplychain");
                 });
 
+            modelBuilder.Entity("HyFib.HealthCare360.Modules.SupplyChain.Domain.ColdChainBatchHold", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AdjustmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("adjustment_id");
+
+                    b.Property<Guid>("BatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("batch_id");
+
+                    b.Property<string>("BatchNumber")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("batch_number");
+
+                    b.Property<bool>("BatchReleased")
+                        .HasColumnType("boolean")
+                        .HasColumnName("batch_released");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<string>("DecidedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("decided_by_name");
+
+                    b.Property<Guid?>("DecidedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by_user_id");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<string>("Evidence")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("evidence");
+
+                    b.Property<Guid>("ExcursionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("excursion_id");
+
+                    b.Property<Guid>("FacilityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("facility_id");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<string>("ItemName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("item_name");
+
+                    b.Property<decimal>("QuantityAtHold")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("quantity_at_hold");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset?>("SpentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("spent_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_cold_chain_batch_holds");
+
+                    b.HasIndex("FacilityId")
+                        .HasDatabaseName("ix_cold_chain_batch_holds_facility_id");
+
+                    b.HasIndex("IsDeleted")
+                        .HasDatabaseName("ix_cold_chain_batch_holds_is_deleted");
+
+                    b.HasIndex("BatchId", "Status")
+                        .HasDatabaseName("ix_cold_chain_batch_holds_batch_id_status");
+
+                    b.HasIndex("ExcursionId", "BatchId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_cold_chain_batch_holds_excursion_id_batch_id");
+
+                    b.ToTable("cold_chain_batch_holds", "supplychain");
+                });
+
             modelBuilder.Entity("HyFib.HealthCare360.Modules.SupplyChain.Domain.ColdChainExcursion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -41073,6 +41261,20 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("numeric(5,1)")
                         .HasColumnName("min_celsius");
 
+                    b.Property<string>("OutOfUseByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("out_of_use_by_name");
+
+                    b.Property<Guid?>("OutOfUseByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("out_of_use_by_user_id");
+
+                    b.Property<string>("OutOfUseReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("out_of_use_reason");
+
                     b.Property<int>("ReadingsOutOfRange")
                         .HasColumnType("integer")
                         .HasColumnName("readings_out_of_range");
@@ -41080,6 +41282,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at");
+
+                    b.Property<string>("StockMovedOut")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("stock_moved_out");
 
                     b.Property<Guid>("UnitId")
                         .HasColumnType("uuid")
@@ -41192,6 +41399,14 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<Guid?>("OpenExcursionId")
                         .HasColumnType("uuid")
                         .HasColumnName("open_excursion_id");
+
+                    b.Property<DateTimeOffset?>("OutOfUseFrom")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("out_of_use_from");
+
+                    b.Property<DateTimeOffset?>("OutOfUseUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("out_of_use_until");
 
                     b.Property<Guid>("StoreId")
                         .HasColumnType("uuid")
@@ -43438,6 +43653,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("block_reason");
 
+                    b.Property<string>("ColdChainHoldReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("cold_chain_hold_reason");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -44307,6 +44527,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<Guid>("UnitId")
                         .HasColumnType("uuid")
                         .HasColumnName("unit_id");
+
+                    b.Property<bool>("WhileOutOfUse")
+                        .HasColumnType("boolean")
+                        .HasColumnName("while_out_of_use");
 
                     b.HasKey("Id")
                         .HasName("pk_temperature_readings");
@@ -55655,6 +55879,23 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_calibration_records_assets_asset_id");
+                });
+
+            modelBuilder.Entity("HyFib.HealthCare360.Modules.SupplyChain.Domain.ColdChainBatchHold", b =>
+                {
+                    b.HasOne("HyFib.HealthCare360.Modules.SupplyChain.Domain.StockBatch", null)
+                        .WithMany()
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cold_chain_batch_holds_stock_batch_batch_id");
+
+                    b.HasOne("HyFib.HealthCare360.Modules.SupplyChain.Domain.ColdChainExcursion", null)
+                        .WithMany()
+                        .HasForeignKey("ExcursionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_cold_chain_batch_holds_cold_chain_excursion_excursion_id");
                 });
 
             modelBuilder.Entity("HyFib.HealthCare360.Modules.SupplyChain.Domain.ColdChainExcursion", b =>

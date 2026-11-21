@@ -1,5 +1,6 @@
 import {
   Button,
+  Caption1,
   Checkbox,
   Dialog,
   DialogActions,
@@ -18,7 +19,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '@/lib/api';
 import { errorMessage } from '@/modules/lab/common/errors';
-import { AREA_LABELS, erKeys, erQueries, type ErArea, type ErBay } from './api';
+import { AREA_LABELS, closingWaitingText, erKeys, erQueries, type ErArea, type ErBay } from './api';
 
 /**
  * The department's bays, for whoever keeps the masters: add a bay with its code and area, and take one out of use (it
@@ -77,7 +78,21 @@ export function ErBaysDialog({ onClose }: { onClose: () => void }) {
               columns={[
                 { key: 'code', header: 'Bay', width: 90, render: (b) => b.code },
                 { key: 'area', header: 'Area', render: (b) => AREA_LABELS[b.area] },
-                { key: 'who', header: 'Patient', render: (b) => b.patientName ?? '—' },
+                {
+                  key: 'who',
+                  header: 'Patient',
+                  render: (b) =>
+                    b.patientName ? (
+                      <>
+                        {b.patientName}
+                        {closingWaitingText(b.closingWaiting) && (
+                          <Caption1 style={{ display: 'block' }}>{closingWaitingText(b.closingWaiting)}</Caption1>
+                        )}
+                      </>
+                    ) : (
+                      '—'
+                    ),
+                },
                 {
                   key: 'use',
                   header: 'In use',

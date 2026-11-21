@@ -96,8 +96,17 @@ public sealed class EmergencyTests
     [Fact]
     public void A_patient_who_dies_or_absconds_before_triage_can_still_leave_the_board()
     {
-        var c = new EmergencyCase { ArrivedAt = Now.AddMinutes(-5) };
-        c.Dispose(EmergencyDisposition.Died, "Brought in without signs of life; declared 10:00", null, "Dr. Rao", Now).IsSuccess.ShouldBeTrue();
+        // Brought in dead: closed with the death certificate a second doctor confirmed, though never triaged.
+        var dead = new EmergencyCase { ArrivedAt = Now.AddMinutes(-5) };
+        dead.Dispose(EmergencyDisposition.Died, "Brought in without signs of life; declared 10:00", null, "Dr. Rao", Now,
+            departure: new ErDeparture(Now.AddMinutes(-2), new ErDeathCertificate(Guid.NewGuid(), "NHD2600042"))).IsSuccess.ShouldBeTrue();
+        (dead.Disposition, dead.DiedAt, dead.DeathCertificateNumber).ShouldBe((EmergencyDisposition.Died, Now.AddMinutes(-2), "NHD2600042"));
+
+        // Gone from the waiting area before triage: closed once a second person approves.
+        var gone = new EmergencyCase { ArrivedAt = Now.AddMinutes(-5), Version = 4 };
+        gone.Dispose(EmergencyDisposition.Absconded, "Left the waiting area before triage; security searched the grounds", null, "Dr. Rao", Now,
+            departure: new ErDeparture(Approval: new ErApproval(Guid.NewGuid(), Guid.NewGuid(), "Dr. Iyer", AskedVersion: 4))).IsSuccess.ShouldBeTrue();
+        gone.Disposition.ShouldBe(EmergencyDisposition.Absconded);
     }
 
     [Fact]

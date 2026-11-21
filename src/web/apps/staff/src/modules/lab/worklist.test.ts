@@ -122,6 +122,30 @@ describe('bulk verification plan', () => {
         line({ resultId: 'done', status: 'Verified' }),
       ],
     };
-    expect(planBulkVerification(sheet)).toMatchObject({ ready: ['ok'], held: 4 });
+    expect(planBulkVerification(sheet)).toMatchObject({ ready: ['ok'], held: 4, tubeNotice: 0 });
+  });
+
+  it('leaves a result for a tube whose number may have been mistyped for its own sheet, and counts it', () => {
+    const sheet: ResultSheet = {
+      sampleId: 's2',
+      barcode: '9500000001',
+      sampleStatus: 'InProcess',
+      labOrderId: 'o2',
+      accessionNumber: 'NHLB260000102',
+      patientId: 'p2',
+      uhid: 'NH26000002',
+      patientName: 'Ravi Kumar',
+      ageSex: '40Y / M',
+      clinicalNotes: null,
+      lines: [
+        line({ resultId: 'ok' }),
+        line({
+          resultId: 'old-tube',
+          tubeNumberNotice: true,
+          heldReasons: ['The tube number has no check digit, so a mistyped number could have found this tube.'],
+        }),
+      ],
+    };
+    expect(planBulkVerification(sheet)).toMatchObject({ ready: ['ok'], held: 1, tubeNotice: 1 });
   });
 });

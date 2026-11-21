@@ -3,6 +3,8 @@ using HyFib.HealthCare360.Modules.Clinical.Domain.Emergency;
 using HyFib.HealthCare360.Modules.Clinical.Features.Emergency;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
+using HyFib.HealthCare360.Platform.Approvals;
+using HyFib.HealthCare360.Platform.Documents;
 using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Numbering;
 using HyFib.HealthCare360.Platform.Organization;
@@ -11,22 +13,65 @@ using Npgsql;
 
 namespace HyFib.HealthCare360.Modules.Clinical.Services;
 
+/// <summary>What closing an emergency case was asked for: the disposition, when, the notes, the time of death, the certificate's path and the police intimation, as they stood.</summary>
+public sealed record ErDispositionAskPayload(
+    Guid CaseId,
+    EmergencyDisposition Disposition,
+    DateTimeOffset AskedAt,
+    string Notes,
+    DateTimeOffset? DiedAt,
+    bool CertificatePendingPostMortem,
+    string? OverrideReason,
+    ErPoliceIntimation? PoliceIntimation);
+
 /// <summary>
 /// The emergency department: each emergency visit opens a case; the triage nurse grades it on the Emergency Severity
 /// Index (and the triage vitals go to the patient's chart), the doctor sees the patient and decides where they go, and a
 /// medico-legal case is entered in the MLC register and reported to the police. The ER board shows the open cases, most
 /// urgent first, with the waits that the department is measured by.
 /// </summary>
+/// <remarks>
+/// A death or an abscondence is not on one person's word (wave 3), as on the ward (Inpatient's <c>DischargeService</c>):
+/// <list type="bullet">
+/// <item>A death closes at once only with the patient's death certificate a second doctor confirmed
+/// (<see cref="DeathCertificateStandings"/>, <see cref="ErDeath"/>). Without one, a medico-legal death whose certificate
+/// waits for the post-mortem (<see cref="ErDeathPendingPostMortemApproval"/>), or any other through the emergency override
+/// with the doctor's clinical reason, audited at Critical (<see cref="ErDeathOverrideApproval"/>), closes only when a second
+/// doctor approves. With a certificate, the time declared agrees with the certificate's. Closed, the patient is marked
+/// deceased (<see cref="PatientDeaths"/>) from the certificate's time of death, or else the declared one.</item>
+/// <item>An abscondence closes only when another doctor of the department approves (<see cref="ErAbscondedApproval"/>).</item>
+/// <item>A medico-legal case that ends in either needs the police told first (after the patient arrived), unless the MLC
+/// register records the intimation.</item>
+/// </list>
+/// Until it is approved the patient stays on the board, and the case is closed no other way (every closing is made under
+/// the case's lock); a rejected request changes nothing, and an approval closes only the case as it was asked for.
+/// </remarks>
 internal sealed class EmergencyService(
     HospitalDbContext db,
     INumberSeries numbers,
     PatientAccessGuard guard,
     IRealtimePublisher realtime,
     AgainstAdviceDeclarations againstAdvice,
+    DeathCertificateStandings certificates,
+    PatientDeaths deaths,
+    IApprovals approvals,
+    IAuditLogger audit,
     ICurrentUser currentUser,
     TimeProvider time)
 {
     public const string ChangedEvent = "er.changed";
+
+    /// <summary>An emergency case closed as absconded: another doctor of the department approves.</summary>
+    public const string AbscondedKind = "clinical.er_absconded";
+
+    /// <summary>A medico-legal emergency death closed before its certificate, which waits for the post-mortem: a second doctor approves.</summary>
+    public const string DeathPendingPostMortemKind = "clinical.er_death_pending_postmortem";
+
+    /// <summary>Any other emergency death closed without its certificate, through the emergency override: a second doctor approves.</summary>
+    public const string DeathOverrideKind = "clinical.er_death_without_certificate";
+
+    private static readonly string[] DepartureKinds = [AbscondedKind, DeathPendingPostMortemKind, DeathOverrideKind];
+
     private const string Restricted = "Restricted";
 
     public Task<EmergencyCase?> FindAsync(Guid id, CancellationToken ct) => db.Set<EmergencyCase>().AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct);
@@ -47,6 +92,7 @@ internal sealed class EmergencyService(
         var bayIds = cases.Where(c => c.BayId != null).Select(c => c.BayId!.Value).ToList();
         var bays = await db.Set<ErBay>().AsNoTracking().Where(b => bayIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.Code, ct);
         var now = time.GetUtcNow();
+        var closing = await WaitingClosingsAsync(caseIds, ct);
         var rows = cases
             .Select(c =>
             {
@@ -57,7 +103,8 @@ internal sealed class EmergencyService(
                     c.Id, c.VisitId, c.PatientId, person.Name, person.Uhid, person.Gender?.ToString(), person.AgeYears, c.ArrivedAt, c.ArrivalMode, c.Level,
                     complaints.GetValueOrDefault(c.Id) ?? visit?.ChiefComplaint, Minutes(c.ArrivedAt, now), c.TriagedAt is { } t ? Minutes(c.ArrivedAt, t) : null,
                     c.DoctorSeenAt is { } d ? Minutes(c.ArrivedAt, d) : null, c.DoctorName, visit?.IsMlc ?? false, mlc?.Number ?? visit?.MlcNumber,
-                    mlc?.IntimationOverdue(now) ?? false, c.Version, c.BayId, c.BayId is { } bay ? bays.GetValueOrDefault(bay) : null);
+                    mlc?.IntimationOverdue(now) ?? false, c.Version, c.BayId, c.BayId is { } bay ? bays.GetValueOrDefault(bay) : null,
+                    closing.TryGetValue(c.Id, out var waiting) ? waiting : null);
             })
             .OrderBy(r => r.Level ?? 0)
             .ThenBy(r => r.ArrivedAt)
@@ -72,6 +119,7 @@ internal sealed class EmergencyService(
         var mlc = await db.Set<MlcRecord>().AsNoTracking().FirstOrDefaultAsync(m => m.VisitId == c.VisitId, ct);
         var bayCode = c.BayId is { } bayId ? await db.Set<ErBay>().AsNoTracking().Where(b => b.Id == bayId).Select(b => b.Code).FirstOrDefaultAsync(ct) : null;
         var wound = mlc is null ? null : await db.Set<WoundCertificate>().AsNoTracking().FirstOrDefaultAsync(w => w.MlcRecordId == mlc.Id, ct);
+        var isMlc = mlc is not null || await db.Set<Visit>().AsNoTracking().Where(v => v.Id == c.VisitId).Select(v => v.IsMlc).FirstOrDefaultAsync(ct);
         return new EmergencyCaseDetail(
             c.Id, c.VisitId, c.PatientId, person.Name, person.Uhid, person.Gender?.ToString(), person.AgeYears, c.ArrivedAt, c.ArrivalMode, c.Level, c.TriagedAt,
             c.DoctorSeenAt, c.DoctorName, c.Disposition, c.DisposedAt, c.DisposedByName, c.DispositionNotes, c.ReferredTo,
@@ -79,8 +127,68 @@ internal sealed class EmergencyService(
             c.LamaSignedBy is { } signedBy
                 ? new AgainstAdviceDto(signedBy, c.LamaSignatoryName, c.LamaRelationship, c.LamaDoctorName ?? string.Empty, c.LamaWitnessName ?? string.Empty, c.LamaSignedFormFileId)
                 : null,
-            c.BayId, bayCode, c.BayAssignedAt, wound is null ? null : Dto(wound));
+            c.BayId, bayCode, c.BayAssignedAt, wound is null ? null : Dto(wound), isMlc, Departure(c),
+            c.IsOpen ? await PendingDispositionAsync(c.Id, ct) : null,
+            c.IsOpen ? await DeathCertificateAsync(c.PatientId, isMlc, ct) : null);
     }
+
+    /// <summary>The closing of this case waiting for a second person (died without its certificate, or absconded), if any.</summary>
+    public async Task<ErPendingDisposition?> PendingDispositionAsync(Guid caseId, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var request = await db.Set<ApprovalRequest>().AsNoTracking()
+            .Where(r => DepartureKinds.Contains(r.Kind) && r.SubjectType == nameof(EmergencyCase) && r.SubjectId == caseId
+                        && r.Status == ApprovalStatus.Pending && r.ExpiresAt > now)
+            .OrderByDescending(r => r.RequestedAt)
+            .Select(r => new { r.Id, r.Kind, r.Summary, r.RequestedByName, r.RequestedAt })
+            .FirstOrDefaultAsync(ct);
+        return request is null
+            ? null
+            : new ErPendingDisposition(request.Id, request.Kind == AbscondedKind ? EmergencyDisposition.Absconded : EmergencyDisposition.Died, request.Summary,
+                request.RequestedByName, request.RequestedAt);
+    }
+
+    /// <summary>What the cases' waiting closings are (died or absconded), for the board and the bay view to say so beside the patient.</summary>
+    private async Task<Dictionary<Guid, EmergencyDisposition>> WaitingClosingsAsync(IReadOnlyCollection<Guid> caseIds, CancellationToken ct)
+    {
+        if (caseIds.Count == 0)
+        {
+            return [];
+        }
+
+        var now = time.GetUtcNow();
+        var waiting = await db.Set<ApprovalRequest>().AsNoTracking()
+            .Where(r => DepartureKinds.Contains(r.Kind) && r.SubjectType == nameof(EmergencyCase) && caseIds.Contains(r.SubjectId)
+                        && r.Status == ApprovalStatus.Pending && r.ExpiresAt > now)
+            .Select(r => new { r.SubjectId, r.Kind })
+            .ToListAsync(ct);
+        return waiting.GroupBy(r => r.SubjectId).ToDictionary(g => g.Key, g => g.Any(r => r.Kind != AbscondedKind) ? EmergencyDisposition.Died : EmergencyDisposition.Absconded);
+    }
+
+    /// <summary>The patient's death certificate as it stands, for the doctor about to close the case as died: whether it closes it, and if not, why.</summary>
+    private async Task<ErDeathCertificateDto?> DeathCertificateAsync(Guid patientId, bool medicoLegal, CancellationToken ct)
+    {
+        if (await certificates.ForPatientAsync(patientId, ct) is not { } certificate)
+        {
+            return null;
+        }
+
+        var check = ErDeath.Check(certificate, medicoLegal, pendingPostMortem: false, overrideReason: null);
+        return new ErDeathCertificateDto(certificate.Id, certificate.SerialNumber, check.IsSuccess,
+            check.IsSuccess
+                ? $"Death certificate {certificate.Words}: the case can be closed as died, with the time of death declared within "
+                  + $"{ErDeath.CertificateTimeTolerance.TotalMinutes:0} minutes of the certificate's ({DocumentFormat.DateTime(certificate.DiedAt)})."
+                : check.Error!.Message,
+            certificate.DiedAt, certificate.AdmissionId is not null);
+    }
+
+    /// <summary>How a death or an abscondence closed the case; null for any other disposition, or an open case.</summary>
+    private static ErDepartureDto? Departure(EmergencyCase c) => c.Disposition is EmergencyDisposition.Died or EmergencyDisposition.Absconded
+        ? new ErDepartureDto(
+            c.DiedAt, c.DeathCertificateNumber, c.DeathCertificatePending, c.CertificatePendingPostMortem, c.CertificateOverrideReason,
+            c is { PoliceStation: { } station, PoliceIntimatedAt: { } at, PoliceInformedBy: { } by } ? new ErPoliceIntimation(station, at, by, c.PoliceReference) : null,
+            c.DispositionApprovedByName)
+        : null;
 
     /// <summary>The department's bays in board order, with who is in each now.</summary>
     public async Task<ErBays> BaysAsync(CancellationToken ct)
@@ -90,11 +198,13 @@ internal sealed class EmergencyService(
         var occupants = await db.Set<EmergencyCase>().AsNoTracking().Where(c => c.Disposition == null && c.BayId != null && bayIds.Contains(c.BayId.Value))
             .ToDictionaryAsync(c => c.BayId!.Value, ct);
         var people = await PeopleAsync(occupants.Values.Select(c => c.PatientId), ct);
+        var closing = await WaitingClosingsAsync([.. occupants.Values.Select(c => c.Id)], ct);
         var rows = bays.Select(b =>
         {
             var c = occupants.GetValueOrDefault(b.Id);
             var person = c is null ? null : people[c.PatientId];
-            return new ErBayDto(b.Id, b.Code, b.Area, b.DisplayOrder, b.IsActive, c?.Id, person?.Name, person?.Uhid, c?.Level, c?.BayAssignedAt, b.Version);
+            return new ErBayDto(b.Id, b.Code, b.Area, b.DisplayOrder, b.IsActive, c?.Id, person?.Name, person?.Uhid, c?.Level, c?.BayAssignedAt, b.Version,
+                c is not null && closing.TryGetValue(c.Id, out var waiting) ? waiting : null);
         }).ToList();
         return new ErBays(rows, rows.Count(r => r.IsActive && r.CaseId is null), rows.Count(r => r.CaseId is not null));
     }
@@ -412,9 +522,12 @@ internal sealed class EmergencyService(
 
     /// <summary>
     /// Where the patient goes. The emergency visit closes with it: an admitted patient's stay goes on as the admission's
-    /// own visit, which the admission desk opens from the bed.
+    /// own visit, which the admission desk opens from the bed. A death or an abscondence closes at once only with the
+    /// patient's death certificate a second doctor confirmed; otherwise it is asked for (<see cref="ErDispositionOutcome.Asked"/>)
+    /// and a second person approves it (<see cref="DepartAsync"/>). While such a closing waits, the case is closed no other
+    /// way (409 <c>approval.already_requested</c>): a patient who died is not discharged meanwhile and never marked deceased.
     /// </summary>
-    public async Task<Result<EmergencyCaseDetail>> DisposeAsync(Guid id, DispositionRequest request, CancellationToken ct)
+    public async Task<Result<ErDispositionOutcome>> DisposeAsync(Guid id, DispositionRequest request, CancellationToken ct)
     {
         var c = await db.Set<EmergencyCase>().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (c is null)
@@ -422,9 +535,37 @@ internal sealed class EmergencyService(
             return Error.NotFound("Emergency case", id);
         }
 
+        // Under the case's lock (its visit's, EncounterLocks), held to the commit, with the case read again under it: two
+        // doctors closing it at the same moment, one as absconded and one as died, are taken one after the other, so the
+        // closing one asked a second person to approve is found by the other, and nothing else closes the case while it waits.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await EncounterLocks.LockAsync(db, [c.VisitId], ct);
+        await db.Entry(c).ReloadAsync(ct);
         db.SetExpectedVersion(c, request.Version);
-        var now = time.GetUtcNow();
+        if (c.IsOpen && await PendingDispositionAsync(c.Id, ct) is { } waiting)
+        {
+            return Error.Conflict("approval.already_requested",
+                $"Closing this case is already waiting for approval ({waiting.Summary}, asked for by {waiting.RequestedBy}), and it is closed no other way meanwhile. "
+                + "Whoever asked can withdraw it (Approvals, Asked by me), or it is decided first.");
+        }
 
+        var now = time.GetUtcNow();
+        var closed = request.Disposition is EmergencyDisposition.Died or EmergencyDisposition.Absconded
+            ? await DepartAsync(c, request, now, ct)
+            : await CloseAsync(c, request, now, ct);
+        if (closed.IsFailure)
+        {
+            return closed.Error!;
+        }
+
+        await transaction.CommitAsync(ct);
+        await PublishAsync(c, ct);
+        return closed.Value;
+    }
+
+    /// <summary>Discharged, admitted, referred out or LAMA, in the caller's transaction: closed at once, the visit with it.</summary>
+    private async Task<Result<ErDispositionOutcome>> CloseAsync(EmergencyCase c, DispositionRequest request, DateTimeOffset now, CancellationToken ct)
+    {
         // LAMA (maker-checker, slice 8): who signed, the doctor who explained the risks, and a witness who confirms with their
         // own credentials at this screen; the confirmations are spent with this save.
         AgainstAdviceRecord? declaration = null;
@@ -445,19 +586,342 @@ internal sealed class EmergencyService(
             return disposed.Error!;
         }
 
-        if (await db.Set<Visit>().FirstOrDefaultAsync(v => v.Id == c.VisitId, ct) is { } visit)
+        if (await CompleteVisitAsync(c, now, ct) is { } notCompleted)
         {
-            var completed = visit.Complete(now);
-            if (completed.IsFailure)
-            {
-                return completed.Error!;
-            }
+            return notCompleted;
         }
 
         await db.SaveChangesAsync(ct);
-        await PublishAsync(c, ct);
-        return await DetailAsync(c, ct);
+        return new ErDispositionOutcome(await DetailAsync(c, ct), null);
     }
+
+    /// <summary>
+    /// A death or an abscondence (wave 3), in the caller's transaction under the case's lock. What it closes with is checked
+    /// first: a death's declared time and the patient's death certificate (the two times agreeing), and a medico-legal case's
+    /// police intimation (the MLC register's, when it records one). A death with its confirmed certificate closes at once
+    /// and marks the patient deceased from the certificate's time of death; a death without one, and an abscondence, are
+    /// asked for, for a second person to approve (<see cref="AskDepartureAsync"/>).
+    /// </summary>
+    private async Task<Result<ErDispositionOutcome>> DepartAsync(EmergencyCase c, DispositionRequest request, DateTimeOffset now, CancellationToken ct)
+    {
+        // What any closing needs (the case still open, the notes) is said first, as for the other dispositions.
+        if (c.ClosingLacks(request.Disposition, request.Notes, null) is { } unready)
+        {
+            return unready;
+        }
+
+        var (medicoLegal, mlc) = await MedicoLegalStandingAsync(c, ct);
+        var departure = new ErDeparture(
+            MedicoLegal: medicoLegal, PoliceIntimation: medicoLegal ? request.PoliceIntimation : null, IntimatedInMlcRegister: mlc?.IsIntimated == true);
+        DeathCertificateStanding? certificate = null;
+        if (request.Disposition == EmergencyDisposition.Died)
+        {
+            certificate = await certificates.ForPatientAsync(c.PatientId, ct);
+            var death = ErDeath.Check(certificate, medicoLegal, request.CertificatePendingPostMortem, request.OverrideReason, request.DiedAt);
+            if (death.IsFailure)
+            {
+                return death.Error!;
+            }
+
+            departure = departure with
+            {
+                DiedAt = request.DiedAt,
+                Certificate = death.Value == ErDeathOutcome.Certified ? new ErDeathCertificate(certificate!.Id, certificate.SerialNumber) : null,
+                CertificatePendingPostMortem = death.Value == ErDeathOutcome.AskPendingPostMortem,
+                OverrideReason = death.Value == ErDeathOutcome.AskOverride ? request.OverrideReason!.Trim() : null,
+            };
+        }
+
+        if (c.Lacks(request.Disposition, request.Notes, null, now, departure) is { } lacks)
+        {
+            return lacks;
+        }
+
+        if (ErDepartureRules.WaitsForSecondPerson(request.Disposition, departure))
+        {
+            // Asked for the case as the doctor saw it (read again under the lock): one changed since is shown to them again first.
+            return c.Version != request.Version
+                ? Error.ConcurrencyConflict
+                : await AskDepartureAsync(c, request.Disposition, request.Notes!, departure, certificate, mlc, now, ct);
+        }
+
+        // A death with the certificate a second doctor confirmed: closed at once, the patient deceased from the certificate's
+        // time of death (which the declared one agrees with, ErDeath.Disagrees).
+        var disposed = c.Dispose(EmergencyDisposition.Died, request.Notes, null, Me, now, null, departure);
+        if (disposed.IsFailure)
+        {
+            return disposed.Error!;
+        }
+
+        if (await CompleteVisitAsync(c, now, ct) is { } notCompleted)
+        {
+            return notCompleted;
+        }
+
+        await deaths.MarkDeceasedAsync(c.PatientId, certificate!.DiedAt, $"the emergency department's death, with death certificate {certificate.SerialNumber}", ct);
+        audit.Add(CaseAudit(c, "er.died",
+            $"Emergency case closed as died at {DocumentFormat.DateTime(departure.DiedAt)} with death certificate {certificate.Words}{PoliceClause(departure, mlc)}",
+            AuditSeverity.Warning,
+            new
+            {
+                certificate = certificate.SerialNumber,
+                departure.DiedAt,
+                certificateDiedAt = certificate.DiedAt,
+                departure.MedicoLegal,
+                police = departure.PoliceIntimation,
+                departure.IntimatedInMlcRegister,
+            }));
+        await db.SaveChangesAsync(ct);
+        return new ErDispositionOutcome(await DetailAsync(c, ct), null);
+    }
+
+    /// <summary>
+    /// Asks a second person to approve closing the case, in the caller's transaction under the case's lock (so no other
+    /// closing is asked for or made meanwhile): a second doctor who confirms death certificates for a death without its
+    /// confirmed certificate (the post-mortem pending, or the emergency override, whose reason is audited at Critical at
+    /// once), another doctor of the department for an abscondence. Until then the case stays open, on the board. The request
+    /// says what the approver decides on: the closing, the declared time of death and the certificate as it stands, the
+    /// police intimation, the notes and the clinical reason.
+    /// </summary>
+    private async Task<Result<ErDispositionOutcome>> AskDepartureAsync(
+        EmergencyCase c, EmergencyDisposition disposition, string notes, ErDeparture departure, DeathCertificateStanding? certificate, MlcRecord? mlc,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        var absconded = disposition == EmergencyDisposition.Absconded;
+        var kind = absconded ? AbscondedKind : departure.CertificatePendingPostMortem ? DeathPendingPostMortemKind : DeathOverrideKind;
+        var patient = await db.Set<Patient>().AsNoTracking().Where(p => p.Id == c.PatientId).Select(p => new { p.Uhid, p.FullName, p.IsVip }).FirstAsync(ct);
+        var mlcNumber = mlc?.Number ?? await db.Set<Visit>().AsNoTracking().Where(v => v.Id == c.VisitId).Select(v => v.MlcNumber).FirstOrDefaultAsync(ct);
+        List<ApprovalDetail> details =
+        [
+            new("Patient", $"{patient.Uhid} · {(patient.IsVip ? PatientNames.Restricted(patient.FullName) : patient.FullName)}"),
+            new("Arrived", DocumentFormat.DateTime(c.ArrivedAt)),
+            new("Status", $"in the emergency department → {(absconded ? "absconded" : "died")}"),
+            new("Medico-legal", departure.MedicoLegal ? mlcNumber is { Length: > 0 } number ? $"Yes, MLC no. {number}" : "Yes" : "No"),
+        ];
+        if (!absconded)
+        {
+            details.Add(new("Time of death (declared)", DocumentFormat.DateTime(departure.DiedAt)));
+            details.Add(new("Death certificate", (departure.CertificatePendingPostMortem, certificate) switch
+            {
+                (true, _) => "Not yet issued: the cause of death waits for the post-mortem",
+                (false, { } standing) =>
+                    $"{standing.Words}, time of death {DocumentFormat.DateTime(standing.DiedAt)}: closed without its confirmation through the emergency override",
+                _ => "Not yet issued: closed without it through the emergency override",
+            }));
+            if (departure.OverrideReason is { } overrideReason)
+            {
+                details.Add(new("Clinical reason (emergency override)", overrideReason));
+            }
+        }
+
+        if (PoliceWords(departure, mlc) is { } police)
+        {
+            details.Add(new("Police told", police));
+        }
+
+        details.Add(new("Notes", notes.Trim()));
+        details.Add(new("What it reaches", absconded
+            ? "The case closes as absconded and the emergency visit closes. The patient's bay is freed now, and until this is approved they stay on the board without one: if they come back, withdraw or reject the request (a patient put in a bay, or seen again, after this was asked for is not closed on it)."
+            : "The case closes as died with its certificate pending, the emergency visit closes and the patient is recorded as deceased (no more bookings or messages to them). Until this is approved the patient stays on the board."));
+
+        // The request, and the override's Critical audit entry, are kept together or not at all (the caller's transaction).
+        if (kind == DeathOverrideKind)
+        {
+            // The emergency override is used: its reason is on the audit trail at once, whatever the second doctor decides.
+            audit.Add(CaseAudit(c, "er.died_override_asked",
+                $"Emergency death to be closed without its certificate (emergency override), declared {DocumentFormat.DateTime(departure.DiedAt)}: {departure.OverrideReason}",
+                AuditSeverity.Critical, new { departure.DiedAt, overrideReason = departure.OverrideReason, departure.MedicoLegal, police = departure.PoliceIntimation }));
+        }
+
+        // An abscondence frees the patient's bay (the case stays on the board, without one): a patient who comes back and is put in
+        // a bay changes the case, so a later approval is stale however the same bay is put back, and freeing the bay later cannot
+        // stale it. Saved now, so that the version the request records is the one the case has from here (a death keeps its bay).
+        if (absconded && c.BayId is not null)
+        {
+            c.ReleaseBay();
+            await db.SaveChangesAsync(ct);
+        }
+
+        var asked = await approvals.RequestAsync(
+            kind,
+            new ApprovalSubject(nameof(EmergencyCase), c.Id, c.Version, c.FacilityId, c.PatientId),
+            new ErDispositionAskPayload(c.Id, disposition, now, notes.Trim(), departure.DiedAt, departure.CertificatePendingPostMortem, departure.OverrideReason,
+                departure.PoliceIntimation?.Cleaned()),
+            $"Emergency case of {DocumentFormat.DateTime(c.ArrivedAt)}: " + (absconded
+                ? "close as absconded"
+                : departure.CertificatePendingPostMortem ? "close as died, certificate pending post-mortem" : "close as died without its certificate (emergency override)"),
+            details,
+            departure.OverrideReason ?? notes.Trim(),
+            ct);
+        return asked.IsFailure ? asked.Error! : new ErDispositionOutcome(null, asked.Value);
+    }
+
+    /// <summary>
+    /// Closes the case a second person approved, in the approval's transaction (the approval saves): only a case still open,
+    /// whose approver may open the patient's record, and as it was when the closing was asked for (its version,
+    /// <see cref="ApprovalRequest.SubjectVersion"/>: a patient thought gone who came back and was put in a bay is not closed
+    /// as absconded); for a death, only while the patient still has no confirmed certificate (with one, the case is closed
+    /// with it) and the way of closing without it still holds (<see cref="ErDeath"/>, a certificate made since agreeing with
+    /// the declared time). What a medico-legal case needs is checked again. The patient who died is marked deceased from the
+    /// certificate's time of death, or else the declared one, and the closing audited with both names. A rejected request
+    /// never reaches here.
+    /// </summary>
+    internal async Task<Result<string>> ApplyApprovedDepartureAsync(ApprovalRequest request, CancellationToken ct)
+    {
+        var asked = ApprovalPayload.Read<ErDispositionAskPayload>(request.Payload);
+        var c = await db.Set<EmergencyCase>().FirstOrDefaultAsync(x => x.Id == asked.CaseId, ct);
+        if (c is null)
+        {
+            return Error.Rule("er.gone", "The emergency case no longer exists, so nothing was changed.");
+        }
+
+        // The approver opens the patient's record as the case opens (a restricted record, a sensitive category).
+        var open = await guard.EnsureCanOpenChartAsync(c.PatientId, ct);
+        if (open.IsFailure)
+        {
+            return open.Error!;
+        }
+
+        if (!c.IsOpen)
+        {
+            return Error.Rule("er.closed", "The patient has already left the emergency department (the case was closed meanwhile), so nothing was changed.");
+        }
+
+        // The case as it was asked for, or nothing: the approver decided on that case (moved, triaged again or seen since, it
+        // is another), and the save is made against the version checked here.
+        var approval = new ErApproval(request.Id, currentUser.UserId, Me, request.SubjectVersion);
+        if (c.StaleApproval(approval, asked.Disposition) is { } stale)
+        {
+            return stale;
+        }
+
+        // A patient seen again after it was asked for (vitals, an order, a note, a triage) did not leave, whatever the case row says.
+        if (EmergencyCase.SeenSinceAsked(asked.Disposition, asked.AskedAt, await LastSeenAsync(c, asked.AskedAt, ct)) is { } seenSince)
+        {
+            return seenSince;
+        }
+
+        var (medicoLegal, mlc) = await MedicoLegalStandingAsync(c, ct);
+        var died = asked.Disposition == EmergencyDisposition.Died;
+        DeathCertificateStanding? certificate = null;
+        if (died)
+        {
+            // A certificate confirmed since closes the case at once with it; otherwise what was asked must still hold.
+            certificate = await certificates.ForPatientAsync(c.PatientId, ct);
+            if (certificate is { Settled: true, AdmissionId: null })
+            {
+                return Error.Rule("approval.stale",
+                    $"Death certificate {certificate.SerialNumber} has been confirmed since this was asked for, so nothing was changed. Close the case as died with the certificate.");
+            }
+
+            var death = ErDeath.Check(certificate, medicoLegal, asked.CertificatePendingPostMortem, asked.OverrideReason, asked.DiedAt);
+            if (death.IsFailure)
+            {
+                return death.Error!;
+            }
+        }
+
+        // The intimation the doctor recorded when asking is kept, though the register may have one since; without it, the register's stands.
+        var departure = new ErDeparture(
+            asked.DiedAt, null, asked.CertificatePendingPostMortem, asked.OverrideReason, medicoLegal, medicoLegal ? asked.PoliceIntimation : null,
+            mlc?.IsIntimated == true, approval);
+        var disposed = c.Dispose(asked.Disposition, asked.Notes, null, request.RequestedByName, asked.AskedAt, null, departure);
+        if (disposed.IsFailure)
+        {
+            return disposed.Error!;
+        }
+
+        if (await CompleteVisitAsync(c, asked.AskedAt, ct) is { } notCompleted)
+        {
+            return notCompleted;
+        }
+
+        if (died)
+        {
+            // One death, one time: the certificate's when there is one (it agrees with the declared time), else the declared.
+            await deaths.MarkDeceasedAsync(c.PatientId, certificate?.DiedAt ?? asked.DiedAt!.Value, $"the emergency department's death, approved by {Me}", ct);
+        }
+
+        // Both names come before the free text, so that cutting a long entry to its length never loses them.
+        var words = !died ? "absconded" : asked.CertificatePendingPostMortem ? "died, certificate pending post-mortem" : "died without its certificate (emergency override)";
+        var deathTime = died ? $", time of death {DocumentFormat.DateTime(asked.DiedAt)}" : string.Empty;
+        var reason = asked.OverrideReason is { } overrideReason ? $"; clinical reason: {overrideReason}" : string.Empty;
+        audit.Add(CaseAudit(c, !died ? "er.absconded" : asked.CertificatePendingPostMortem ? "er.died_pending_postmortem" : "er.died_override",
+            $"Emergency case closed as {words}{deathTime} (asked for by {request.RequestedByName}, approved by {Me}){reason}{PoliceClause(departure, mlc)}; notes: {asked.Notes}",
+            asked.OverrideReason is not null ? AuditSeverity.Critical : AuditSeverity.Warning,
+            new
+            {
+                disposition = asked.Disposition.ToString(),
+                asked.DiedAt,
+                asked.OverrideReason,
+                departure.MedicoLegal,
+                police = departure.PoliceIntimation,
+                departure.IntimatedInMlcRegister,
+                approval = request.Id,
+                requestedBy = request.RequestedBy,
+                approvedBy = currentUser.UserId,
+            }));
+        // The board and the bay view drop the patient (and free the bay) when the approval commits, not at their next poll.
+        var (facilityId, caseId) = (c.FacilityId, c.Id);
+        db.AfterCommit(() => _ = realtime.ToFacilityAsync(facilityId, ChangedEvent, new { CaseId = caseId }, CancellationToken.None));
+        return $"Emergency case closed as {words}";
+    }
+
+    /// <summary>The latest time the patient was seen on this visit after <paramref name="since"/>: vital signs, an order, a note or a triage; null when none.</summary>
+    private async Task<DateTimeOffset?> LastSeenAsync(EmergencyCase c, DateTimeOffset since, CancellationToken ct)
+    {
+        var encounterIds = db.Set<Encounter>().AsNoTracking().Where(e => e.VisitId == c.VisitId).Select(e => e.Id);
+        var times = new List<DateTimeOffset>();
+        times.AddRange(await db.Set<VitalSigns>().AsNoTracking()
+            .Where(v => v.PatientId == c.PatientId && !v.IsEnteredInError && v.RecordedAt > since).Select(v => v.RecordedAt).ToListAsync(ct));
+        times.AddRange(await db.Set<ClinicalOrder>().AsNoTracking().Where(o => o.VisitId == c.VisitId && o.OrderedAt > since).Select(o => o.OrderedAt).ToListAsync(ct));
+        times.AddRange(await db.Set<ClinicalNote>().AsNoTracking()
+            .Where(n => n.EncounterId != null && encounterIds.Contains(n.EncounterId.Value) && n.CreatedAt > since).Select(n => n.CreatedAt).ToListAsync(ct));
+        times.AddRange(await db.Set<EsiTriage>().AsNoTracking().Where(t => t.CaseId == c.Id && t.AssessedAt > since).Select(t => t.AssessedAt).ToListAsync(ct));
+        return times.Count == 0 ? null : times.Max();
+    }
+
+    /// <summary>Whether the case is medico-legal (its visit is marked, or the MLC register has its entry), and its MLC entry.</summary>
+    private async Task<(bool MedicoLegal, MlcRecord? Entry)> MedicoLegalStandingAsync(EmergencyCase c, CancellationToken ct)
+    {
+        var mlc = await db.Set<MlcRecord>().AsNoTracking().FirstOrDefaultAsync(m => m.VisitId == c.VisitId, ct);
+        return (mlc is not null || await db.Set<Visit>().AsNoTracking().Where(v => v.Id == c.VisitId).Select(v => v.IsMlc).FirstOrDefaultAsync(ct), mlc);
+    }
+
+    /// <summary>The emergency visit closes with the case; a visit that cannot be completed (cancelled) stops the disposition.</summary>
+    private async Task<Error?> CompleteVisitAsync(EmergencyCase c, DateTimeOffset at, CancellationToken ct) =>
+        await db.Set<Visit>().FirstOrDefaultAsync(v => v.Id == c.VisitId, ct) is { } visit && visit.Complete(at) is { IsFailure: true } completed
+            ? completed.Error
+            : null;
+
+    /// <summary>
+    /// How the police were told of a medico-legal case's death or abscondence ("Adyar, 21 Nov 2026, 10:05, informed by …, ref.
+    /// GD 45/2026", as recorded with the closing, or else the MLC register's intimation); null for a case that is not medico-legal.
+    /// </summary>
+    private static string? PoliceWords(ErDeparture departure, MlcRecord? mlc) => departure switch
+    {
+        { MedicoLegal: false } => null,
+        { PoliceIntimation: { } told } =>
+            $"{told.PoliceStation.Trim()}, {DocumentFormat.DateTime(told.IntimatedAt)}, informed by {told.InformedBy.Trim()}"
+            + (string.IsNullOrWhiteSpace(told.Reference) ? string.Empty : $", ref. {told.Reference.Trim()}"),
+        { IntimatedInMlcRegister: true } when mlc is not null =>
+            $"{mlc.PoliceStation}, {DocumentFormat.DateTime(mlc.IntimatedAt)}, received by {mlc.ReceivedBy}"
+            + (mlc.PoliceEntryNumber is { } entry ? $", GD/DD {entry}" : string.Empty) + " (the MLC register's intimation)",
+        _ => null,
+    };
+
+    /// <summary>"; police told: …" for an audit entry's summary, or nothing.</summary>
+    private static string PoliceClause(ErDeparture departure, MlcRecord? mlc) => PoliceWords(departure, mlc) is { } police ? $"; police told: {police}" : string.Empty;
+
+    private static AuditEntry CaseAudit(EmergencyCase c, string action, string summary, AuditSeverity severity, object details) =>
+        new(AuditCategories.Clinical, action, summary.Length <= 1000 ? summary : summary[..999] + "…")
+        {
+            PatientId = c.PatientId,
+            EntityType = nameof(EmergencyCase),
+            EntityId = c.Id.ToString(),
+            Severity = severity,
+            Details = details,
+        };
 
     /// <summary>Opens the case's MLC entry (numbered in the register, and marked on the visit) or corrects it before the police are told.</summary>
     public async Task<Result<EmergencyCaseDetail>> SaveMlcAsync(Guid id, SaveMlcRequest request, CancellationToken ct)
@@ -739,6 +1203,52 @@ internal sealed class EmergencyService(
 
 /// <summary>What the medico-legal documents print: the case, its MLC entry, its wound certificate (if any), the patient and the doctor who signed it.</summary>
 public sealed record MedicoLegalRecord(EmergencyCase Case, MlcRecord Entry, WoundCertificate? Wound, Patient Patient, PrescriberInfo? Doctor);
+
+/// <summary>
+/// An emergency case closed as absconded: decided by another doctor of the department (<see cref="ClinicalPermissions.ErDisposition"/>),
+/// never the one who asked (wave 3). Until then the patient stays on the board.
+/// </summary>
+internal sealed class ErAbscondedApproval(EmergencyService er) : IApprovalAction
+{
+    public string Kind => EmergencyService.AbscondedKind;
+
+    public string Title => "Emergency case closed as absconded";
+
+    public string ApprovePermission => ClinicalPermissions.ErDisposition;
+
+    public Task<Result<string>> ApplyAsync(ApprovalRequest request, CancellationToken ct) => er.ApplyApprovedDepartureAsync(request, ct);
+}
+
+/// <summary>
+/// A medico-legal emergency death closed before its certificate, which waits for the post-mortem: decided by a second doctor
+/// who confirms death certificates (<see cref="ClinicalPermissions.DeathsConfirm"/>), never the one who asked, as on the ward.
+/// </summary>
+internal sealed class ErDeathPendingPostMortemApproval(EmergencyService er) : IApprovalAction
+{
+    public string Kind => EmergencyService.DeathPendingPostMortemKind;
+
+    public string Title => "Emergency death closed pending post-mortem";
+
+    public string ApprovePermission => ClinicalPermissions.DeathsConfirm;
+
+    public Task<Result<string>> ApplyAsync(ApprovalRequest request, CancellationToken ct) => er.ApplyApprovedDepartureAsync(request, ct);
+}
+
+/// <summary>
+/// Any other emergency death closed without its certificate, through the emergency override: the doctor's clinical reason
+/// (audited at Critical) and a second doctor who confirms death certificates (<see cref="ClinicalPermissions.DeathsConfirm"/>),
+/// never the one who asked. The case then shows its certificate pending.
+/// </summary>
+internal sealed class ErDeathOverrideApproval(EmergencyService er) : IApprovalAction
+{
+    public string Kind => EmergencyService.DeathOverrideKind;
+
+    public string Title => "Emergency death closed without its certificate";
+
+    public string ApprovePermission => ClinicalPermissions.DeathsConfirm;
+
+    public Task<Result<string>> ApplyAsync(ApprovalRequest request, CancellationToken ct) => er.ApplyApprovedDepartureAsync(request, ct);
+}
 
 /// <summary>An emergency visit opens its case in the ER, in the visit's own transaction, so the board never misses an arrival.</summary>
 internal sealed class EmergencyCaseOpener(HospitalDbContext db, TimeProvider time) : IDomainEventHandler<VisitCreated>

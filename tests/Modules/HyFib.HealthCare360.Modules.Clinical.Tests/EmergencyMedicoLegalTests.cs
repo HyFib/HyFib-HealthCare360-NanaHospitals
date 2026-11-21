@@ -29,7 +29,8 @@ public sealed class EmergencyMedicoLegalTests
         c.PutInBay(new ErBay { FacilityId = Facility, Code = "X", IsActive = false }, Now).Error!.Code.ShouldBe("er.bay_inactive");
         c.PutInBay(new ErBay { FacilityId = Guid.CreateVersion7(), Code = "Z" }, Now).IsFailure.ShouldBeTrue("another hospital's bay");
 
-        c.Dispose(EmergencyDisposition.Died, "Declared dead at 10:40", null, "Dr A", Now.AddHours(1)).IsSuccess.ShouldBeTrue();
+        c.Dispose(EmergencyDisposition.Died, "Declared dead at 10:40", null, "Dr A", Now.AddHours(1),
+            departure: new ErDeparture(Now.AddMinutes(40), new ErDeathCertificate(Guid.CreateVersion7(), "NHD2600007"))).IsSuccess.ShouldBeTrue();
         c.BayId.ShouldBeNull("leaving frees the bay");
         c.PutInBay(a1, Now.AddHours(2)).Error!.Code.ShouldBe("er.closed");
     }

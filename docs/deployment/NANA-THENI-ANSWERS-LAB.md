@@ -88,7 +88,8 @@ mistyped:
 
 A number with two or more digits wrong can still be another tube's (about one in ten such numbers is): the analyser's
 query answer and the result sheet show the patient's name, which the technician checks. A database that numbered tubes
-before November 2026 keeps those tubes' numbers, which have no check digit, and still finds them by them exactly; the
+before November 2026 keeps those tubes' numbers, which have no check digit, and finds them by them exactly for `lab.tubeLegacyGraceDays`
+days (3 by default) after the switch, never auto-validating their results, and after that only by their patient or order; the
 next tube is above every one of them (diagnostics.md, *Tube numbers*).
 
 ## The report

@@ -388,7 +388,7 @@ public static class PlatformServiceCollectionExtensions
         services.TryAddSingleton(ReleaseTrust.BuiltIn);
         services.AddSingleton<DesktopPackageStore>();
 
-        // Fallbacks replaced by the Billing, Patients, Clinical, Inpatient and Quality modules / Integrations project when present.
+        // Fallbacks replaced by the Billing, Patients, Clinical, Inpatient, HR and Quality modules / Integrations project when present.
         services.TryAddScoped<IChargePoster, NullChargePoster>();
         services.TryAddScoped<ICounterTerminal, NullCounterTerminal>();
         services.TryAddScoped<IRoomClassDirectory, NullRoomClassDirectory>();
@@ -401,6 +401,7 @@ public static class PlatformServiceCollectionExtensions
         services.TryAddScoped<IVerifiedCodingSource, NullVerifiedCodingSource>();
         services.TryAddScoped<IProcedureCatalogue, NullProcedureCatalogue>();
         services.TryAddScoped<IPatientLanguageSource, NullPatientLanguageSource>();
+        services.TryAddScoped<IRegistrationStanding, NullRegistrationStanding>();
 
         services.AddSignalR(hub =>
         {

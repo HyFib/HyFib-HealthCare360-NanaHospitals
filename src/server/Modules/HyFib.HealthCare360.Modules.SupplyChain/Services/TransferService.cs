@@ -247,6 +247,9 @@ public sealed class TransferService(
         var inApproval = db.Database.CurrentTransaction is not null;
         await using var transaction = inApproval ? null : await db.Database.BeginTransactionAsync(ct);
         var reference = new StockReference(ReferenceModule, transfer.Id, transfer.Number);
+
+        // Every line's (store, item) lock in one ordered pass, as a cold-chain quarantine takes them: two never deadlock.
+        await stock.LockAsync(transfer.Lines.Select(l => (transfer.ToStoreId, l.ItemId)), ct);
         foreach (var line in transfer.Lines)
         {
             var moved = await stock.ReceiveAsync(

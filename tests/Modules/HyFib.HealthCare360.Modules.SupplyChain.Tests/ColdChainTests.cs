@@ -1,8 +1,12 @@
+using HyFib.HealthCare360.Modules.SupplyChain.Features.ColdChain;
+
 namespace HyFib.HealthCare360.Modules.SupplyChain.Tests;
 
 /// <summary>
 /// The cold-chain log's rules: a reading out of range opens one excursion and later ones extend it until one is back in
-/// range; a logger's late readings do not reopen anything; the twice-daily checks and their windows; logger keys.
+/// range; a logger's late readings do not reopen anything; a unit taken out of use only with a reason, what it reads while
+/// out of use kept marked and holding nothing, what was read before it a reading sent late, and back in use clean; the
+/// twice-daily checks, their windows and when one is excused; logger keys.
 /// </summary>
 public sealed class ColdChainTests
 {
@@ -47,6 +51,116 @@ public sealed class ColdChainTests
         unit.Record(At(unit, 30, 12, TemperatureSource.Logger), null).ShouldBeNull("older than the last reading: no excursion opened now");
         (unit.LastCelsius, unit.LastReadingAt).ShouldBe((5m, Noon.AddMinutes(60)));
     }
+
+    [Fact]
+    public void A_unit_back_in_use_starts_clean_and_keeps_what_was_read_while_it_was_out_of_use_marked_holding_nothing()
+    {
+        var unit = Fridge();
+        unit.Record(At(unit, 0, 5), null);
+        var excursion = unit.Record(At(unit, 10, 11), null).ShouldNotBeNull();
+        unit.TakeOutOfUse(excursion, "Compressor failed; stock moved to the IP pharmacy fridge", null, "Ravi", Noon.AddMinutes(60)).IsSuccess.ShouldBeTrue();
+
+        unit.PutBackInUse(Noon.AddMinutes(300));
+
+        (unit.IsActive, unit.OpenExcursionId, unit.OutOfUseFrom, unit.OutOfUseUntil)
+            .ShouldBe((true, (Guid?)null, (DateTimeOffset?)Noon.AddMinutes(60), (DateTimeOffset?)Noon.AddMinutes(300)));
+        new[] { 59, 60, 299, 300 }.Select(m => unit.WasOutOfUseAt(Noon.AddMinutes(m))).ShouldBe([false, true, true, false]);
+
+        // What the logger kept from before the unit was taken out of use is a reading sent late: it moves nothing, and is no
+        // new excursion over the one that ended then (the service folds it into that one, which covers it).
+        var kept = At(unit, 30, 12, TemperatureSource.Logger);
+        kept.WhileOutOfUse.ShouldBeFalse();
+        unit.Record(kept, null).ShouldBeNull();
+        (unit.LastReadingAt, unit.LastCelsius, unit.OpenExcursionId).ShouldBe(((DateTimeOffset?)Noon.AddMinutes(10), (decimal?)11m, (Guid?)null));
+        unit.IsMissedExcursion(kept, null).ShouldBeTrue();
+        excursion.Covers(kept.TakenAt).ShouldBeTrue();
+
+        // What it kept from while the unit was out of use is marked so: no excursion, missed or live, and the unit's last
+        // reading stays as it was; only its logger is heard from.
+        var meanwhile = At(unit, 120, 26, TemperatureSource.Logger);
+        meanwhile.WhileOutOfUse.ShouldBeTrue();
+        unit.Record(meanwhile, null).ShouldBeNull();
+        unit.IsMissedExcursion(meanwhile, null).ShouldBeFalse();
+        (unit.LastReadingAt, unit.LastLoggerReadingAt).ShouldBe(((DateTimeOffset?)Noon.AddMinutes(10), (DateTimeOffset?)Noon.AddMinutes(120)));
+
+        // Back in use, its next reading out of range opens a new excursion.
+        var next = unit.Record(At(unit, 310, 9), null).ShouldNotBeNull();
+        (next.Id == excursion.Id, unit.OpenExcursionId).ShouldBe((false, (Guid?)next.Id));
+    }
+
+    [Fact]
+    public void Out_of_use_a_reading_taken_before_is_one_sent_late_and_one_taken_since_is_marked_and_moves_nothing()
+    {
+        var unit = Fridge();
+        unit.Record(At(unit, 0, 5), null);
+        unit.TakeOutOfUse(null, "Defrosting; stock moved to the IP pharmacy fridge", null, "Ravi", Noon.AddMinutes(60)).IsSuccess.ShouldBeTrue();
+
+        // A night reading entered at handover, from before it went out of use and out of range: an excursion nobody knew of.
+        var before = At(unit, 30, 25);
+        before.WhileOutOfUse.ShouldBeFalse();
+        unit.Record(before, null).ShouldBeNull();
+        unit.IsMissedExcursion(before, null).ShouldBeTrue();
+
+        // One read since, out of use: kept, marked, and no excursion, live or missed.
+        var since = At(unit, 90, 25);
+        since.WhileOutOfUse.ShouldBeTrue();
+        unit.Record(since, null).ShouldBeNull();
+        unit.IsMissedExcursion(since, null).ShouldBeFalse();
+        (unit.LastReadingAt, unit.LastCelsius, unit.OpenExcursionId).ShouldBe(((DateTimeOffset?)Noon, (decimal?)5m, (Guid?)null));
+    }
+
+    [Fact]
+    public void A_unit_goes_out_of_use_only_with_a_reason_even_with_no_excursion_open_and_keeps_when_it_first_did()
+    {
+        var unit = Fridge();
+        unit.TakeOutOfUse(null, null, null, "Ravi", Noon).Error!.Fields!.ShouldContainKey("outOfUseReason");
+        unit.TakeOutOfUse(null, "  broken  ", null, "Ravi", Noon).Error!.Message.ShouldContain("Move its stock to a working unit first");
+        unit.IsActive.ShouldBeTrue("nothing changes without the reason");
+
+        unit.TakeOutOfUse(null, "Defrosting; stock moved to the IP pharmacy fridge", null, "Ravi", Noon).IsSuccess.ShouldBeTrue();
+        unit.TakeOutOfUse(null, null, null, "Ravi", Noon.AddHours(1)).IsSuccess.ShouldBeTrue("saved again while out of use, it needs no reason");
+
+        (unit.IsActive, unit.OutOfUseFrom, unit.OutOfUseUntil).ShouldBe((false, (DateTimeOffset?)Noon, (DateTimeOffset?)null));
+        unit.WasOutOfUseAt(Noon.AddDays(3)).ShouldBeTrue("still out of use");
+        var other = Fridge();
+        var elsewhere = other.Record(At(other, 0, 11), null).ShouldNotBeNull();
+        Should.Throw<ArgumentException>(() => unit.TakeOutOfUse(elsewhere, "Compressor failed; stock moved", null, "Ravi", Noon));
+    }
+
+    [Fact]
+    public void A_check_is_excused_only_when_the_unit_was_out_of_use_for_most_of_its_window_or_at_its_end()
+    {
+        var unit = Fridge();
+        unit.TakeOutOfUse(null, "Defrosting; stock moved to the IP pharmacy fridge", null, "Ravi", Noon).IsSuccess.ShouldBeTrue();
+        unit.PutBackInUse(Noon.AddHours(5));
+
+        unit.IsExcusedFromCheck(Noon.AddHours(-2), Noon.AddMinutes(1)).ShouldBeTrue("out of use at its end");
+        unit.IsExcusedFromCheck(Noon.AddHours(1), Noon.AddHours(6)).ShouldBeTrue("out of use for four of its five hours");
+        unit.IsExcusedFromCheck(Noon.AddHours(4), Noon.AddHours(9)).ShouldBeFalse("back in use for most of it and at its end: the first check after counts");
+        unit.IsExcusedFromCheck(Noon.AddHours(-5), Noon).ShouldBeFalse("it ended as the unit went out of use");
+        unit.IsExcusedFromCheck(Noon.AddHours(5), Noon.AddHours(10)).ShouldBeFalse("it began as the unit came back");
+        Fridge().IsExcusedFromCheck(Noon, Noon.AddHours(5)).ShouldBeFalse("never out of use");
+
+        // Out of use for a minute at the start of a window, in use at its end: held to it.
+        var brief = Fridge();
+        brief.TakeOutOfUse(null, "Door seal checked; stock left in place", null, "Ravi", Noon).IsSuccess.ShouldBeTrue();
+        brief.PutBackInUse(Noon.AddMinutes(1));
+        brief.IsExcusedFromCheck(Noon, Noon.AddHours(5)).ShouldBeFalse();
+
+        // Still out of use at the end of the window it went out of use in: excused.
+        var still = Fridge();
+        still.TakeOutOfUse(null, "Compressor failed; stock moved to the IP fridge", null, "Ravi", Noon.AddHours(4)).IsSuccess.ShouldBeTrue();
+        still.IsExcusedFromCheck(Noon, Noon.AddHours(5)).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("Compressor failed; stock moved to the IP pharmacy fridge", true)]
+    [InlineData("Compressor failed\u0007", false)]
+    public void The_reason_a_unit_goes_out_of_use_is_safe_text(string? reason, bool valid) =>
+        new SaveColdStorageUnitRequestValidator()
+            .Validate(new SaveColdStorageUnitRequest(Guid.NewGuid(), "F1", "Fridge", ColdUnitKind.Refrigerator, null, null, false, 1, reason))
+            .IsValid.ShouldBe(valid);
 
     [Fact]
     public void Freezing_is_an_excursion_too()
@@ -99,6 +213,10 @@ public sealed class ColdChainTests
 
         var replaced = unit.IssueLoggerKey(Noon);
         unit.AcceptsLogger(key).ShouldBeFalse("a new key stops the old one");
+        unit.AcceptsLogger(replaced).ShouldBeTrue();
+
+        // Out of use, the unit keeps its key: what its logger kept from before, and reads since, still comes in.
+        unit.TakeOutOfUse(null, "Compressor failed; stock moved to the IP fridge", null, "Ravi", Noon).IsSuccess.ShouldBeTrue();
         unit.AcceptsLogger(replaced).ShouldBeTrue();
         unit.RevokeLoggerKey();
         unit.AcceptsLogger(replaced).ShouldBeFalse();

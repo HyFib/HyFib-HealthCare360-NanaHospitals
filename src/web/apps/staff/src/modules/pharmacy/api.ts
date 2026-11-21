@@ -851,8 +851,11 @@ export const pharmacyApi = {
     api.post<void>(`${BASE}/queue/${entryId}/dispensed-on-paper`, body),
   acknowledgeOverride: (entryId: string, lineId: string, note: string | null) =>
     api.post<void>(`${BASE}/queue/${entryId}/lines/${lineId}/acknowledge-override`, { note }),
-  authorizeRefills: (entryId: string, body: { refills: number; validUntil: string; note: string }) =>
-    api.post<void>(`${BASE}/queue/${entryId}/refills`, body),
+  /** 422 `refill.prescriber_registration_lapsed` over a doctor whose registration has lapsed: send again with `overrideReason` (the clinical reason, at least 10 characters). */
+  authorizeRefills: (
+    entryId: string,
+    body: { refills: number; validUntil: string; note: string; overrideReason?: string },
+  ) => api.post<void>(`${BASE}/queue/${entryId}/refills`, body),
   counterSale: (body: CounterSaleRequest) => api.post<PharmacySaleCreated>(`${BASE}/sales/counter`, body),
   collectPayment: (saleId: string, body: SalePayment) => api.post<void>(`${BASE}/sales/${saleId}/payments`, body),
   /**
@@ -873,7 +876,12 @@ export const pharmacyApi = {
     api.post<WardReturnCreated | ApprovalRequestDto>(`${BASE}/ip-issues/${issueId}/returns`, body),
   requestRefill: (body: { queueEntryId: string; preferredPickupDate: string | null; notes: string | null }) =>
     api.post<{ id: string; number: string }>(`${BASE}/refills`, body),
-  approveRefill: (id: string) => api.post<{ queueEntryId: string }>(`${BASE}/refills/${id}/approve`),
+  /** As `authorizeRefills`: 422 `refill.prescriber_registration_lapsed` until `overrideReason` is given. */
+  approveRefill: (id: string, overrideReason?: string) =>
+    api.post<{ queueEntryId: string }>(
+      `${BASE}/refills/${id}/approve`,
+      overrideReason ? { overrideReason } : undefined,
+    ),
   rejectRefill: (id: string, reason: string) => api.post<void>(`${BASE}/refills/${id}/reject`, { reason }),
   exportRegister: (kind: 'controlled' | 'schedule-h', filters: RegisterFilters) =>
     api.blob(`${BASE}/registers/${kind}/export`, {

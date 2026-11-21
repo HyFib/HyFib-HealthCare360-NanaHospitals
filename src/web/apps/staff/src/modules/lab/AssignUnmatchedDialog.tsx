@@ -23,7 +23,7 @@ import { formatDateTime, isApiError } from '@hc360/core';
 import { useNotify, useUnsavedChanges } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { errorMessage } from './common/errors';
+import { errorMessage, hasErrorCode } from './common/errors';
 import { labApi, labKeys, labQueries, type ResultSheetLine, type UnmatchedResultDto } from './api';
 import { unmatchedReasonLabel } from './labels';
 import { isMistypedTubeNumber, MISTYPED_TUBE_NUMBER, normalizeScan } from './scan';
@@ -45,6 +45,7 @@ const useStyles = makeStyles({
   find: { display: 'flex', gap: '8px', alignItems: 'end' },
   grow: { flex: '1 1 auto' },
   lines: { display: 'flex', flexDirection: 'column' },
+  tubes: { display: 'flex', flexDirection: 'column', gap: '4px' },
 });
 
 /** How a sample's test reads in the choice of where the result goes. */
@@ -68,11 +69,17 @@ export function AssignUnmatchedDialog({ result, onClose }: { result: UnmatchedRe
   const [barcode, setBarcode] = useState(result.sampleId ? (result.sampleBarcode ?? '') : '');
   const [lookedUp, setLookedUp] = useState(result.sampleId ? (result.sampleBarcode ?? '') : '');
   const [chosen, setChosen] = useState<string>(result.labResultId ?? '');
+  // A tube numbered before the check digit is found by its patient or order once its number no longer finds it.
+  const [searchText, setSearchText] = useState('');
+  const [searched, setSearched] = useState('');
+  const [picked, setPicked] = useState('');
 
   const sample = useQuery({ ...labQueries.sampleByBarcode(lookedUp), enabled: lookedUp !== '', retry: false });
+  const found = useQuery({ ...labQueries.worklist({ search: searched }, 10), enabled: searched !== '', retry: false });
+  const sampleId = picked || sample.data?.id || '';
   const sheet = useQuery({
-    ...labQueries.sheet(sample.data?.id ?? ''),
-    enabled: Boolean(sample.data?.id),
+    ...labQueries.sheet(sampleId),
+    enabled: Boolean(sampleId),
     retry: false,
   });
   const lines = sheet.data?.lines ?? [];
@@ -98,10 +105,18 @@ export function AssignUnmatchedDialog({ result, onClose }: { result: UnmatchedRe
     const code = normalizeScan(barcode);
     setBarcode(code);
     setLookedUp(code);
+    setPicked('');
+    setChosen('');
+  };
+
+  const search = () => {
+    setSearched(searchText.trim());
+    setPicked('');
     setChosen('');
   };
 
   const notFound = sample.error && isApiError(sample.error) && sample.error.status === 404;
+  const beforeCheckDigit = hasErrorCode(sample.error, 'lab.tube_number_before_check_digit');
 
   return (
     <Dialog open onOpenChange={guard.onOpenChange}>
@@ -168,8 +183,57 @@ export function AssignUnmatchedDialog({ result, onClose }: { result: UnmatchedRe
                   Find sample
                 </Button>
               </div>
+              <div className={styles.find}>
+                <Field
+                  label="Or find the tube by its patient or order"
+                  hint={
+                    beforeCheckDigit
+                      ? 'This tube was numbered before check digits: search by the patient’s name or UHID, or the order number.'
+                      : 'The patient’s name or UHID, or the order number'
+                  }
+                  className={styles.grow}
+                >
+                  <Input
+                    value={searchText}
+                    onChange={(_, data) => setSearchText(data.value.slice(0, 64))}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        search();
+                      }
+                    }}
+                    autoComplete="off"
+                  />
+                </Field>
+                <Button onClick={search} disabled={!searchText.trim()}>
+                  Search tubes
+                </Button>
+              </div>
+              {searched !== '' && found.isFetching && <Spinner size="tiny" label="Searching…" />}
+              {searched !== '' && found.data && found.data.items.length === 0 && (
+                <Caption1 className={styles.muted}>No tube in the lab matches {searched}.</Caption1>
+              )}
+              {found.data && found.data.items.length > 0 && (
+                <RadioGroup
+                  aria-label="Tubes found"
+                  value={picked}
+                  onChange={(_, data) => {
+                    setPicked(data.value);
+                    setChosen('');
+                  }}
+                  className={styles.tubes}
+                >
+                  {found.data.items.map((item) => (
+                    <Radio
+                      key={item.sampleId}
+                      value={item.sampleId}
+                      label={`${item.barcode} · ${item.patientName} (${item.uhid}) · ${item.tests.join(', ')}`}
+                    />
+                  ))}
+                </RadioGroup>
+              )}
               {(sample.isFetching || sheet.isFetching) && <Spinner size="tiny" label="Opening the sample…" />}
-              {sample.error && !notFound && (
+              {sample.error && !notFound && !picked && (
                 <MessageBar intent="error">
                   <MessageBarBody>{errorMessage(sample.error, 'The sample could not be opened.')}</MessageBarBody>
                 </MessageBar>

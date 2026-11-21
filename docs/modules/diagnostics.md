@@ -94,7 +94,7 @@ Worklists are ordered by urgency (STAT, urgent, routine) with an explicit rank, 
 | GET | `/samples/pending-collection?section&priority&patientClass` | samples.collect or orders.read | → `PagedResult<PendingCollectionItem>` (barcode, container, tests, patient preparation, isRecollection) |
 | POST | `/orders/{id}/collect` | `lab.samples.collect` | `CollectSamplesRequest` (sampleIds? — all pending when empty, ≤ 50; collectedAt ≤ now + 5 min; collectionSite; consents? [itemId, basis Patient/Representative/CourtOrder, givenBy, relation, reference]) → `SampleLabel[]` for barcode printing; 422 `lab.payment_pending` (OP/external, `data.tests` lists unpaid tests); 422 `lab.consent_required` (an HIV test without its consent, `data.tests` lists them with the tube each is in: see *Consent before an HIV test*) |
 | GET | `/orders/{id}/labels?sampleId` | samples.collect or samples.receive | → `SampleLabel[]` (reprint) |
-| GET | `/samples/by-barcode/{barcode}` | samples.receive, results.enter or orders.read | → `SampleLookup` |
+| GET | `/samples/by-barcode/{barcode}` | samples.receive, results.enter or orders.read | → `SampleLookup`; 422 `lab.tube_number_mistyped` (a number whose check digit does not match) or `lab.tube_number_before_check_digit` (the exact number of a tube made before check digits, after the grace period) |
 | POST | `/samples/receive` | `lab.samples.receive` | `ReceiveSamplesRequest` (barcodes) → `ReceiveOutcome[]` (per barcode; one bad label never blocks the rack) |
 | POST | `/samples/{id}/reject` | `lab.samples.receive` | `RejectSampleRequest` (reason, remarks — required for Other, recollect) → `SampleRejected` (recollection barcode) |
 | POST | `/samples/{id}/recollect` | `lab.samples.receive` | → `SampleRejected` (new linked tube) |
@@ -122,7 +122,7 @@ writes the label (`lab-tubes`); otherwise the 50 × 25 mm label page prints. See
 | GET | `/worklist?section&status&priority` | results.enter or results.verify | → `PagedResult<WorklistItem>` (STAT first, then tubes with unverified critical values; pending/entered/verified/critical counts) |
 | GET | `/samples/{id}/results` | results.enter or results.verify | → `ResultSheet` (`ResultSheetLine`: value, flag, isCritical, referenceText, previous value, delta %, autoValidated, what the analyser said (instrumentCode, instrumentUnit, instrumentFlags, instrumentStatus, instrumentComment, and instrumentValue, its own word for an answer read as one of the test's), heldReasons (why it was not auto-validated), isCalculated and formula (a result HC360 calculated from others: see Calculated results), suggestedValue (a value the sheet fills in for a person to confirm: an arterial blood gas's FiO2, `21`; never stored until entered), susceptibilities, hasCriticalCall, version) |
 | POST | `/results` | `lab.results.enter` | `EnterResultsRequest` (`ResultEntry[]`: resultId, value, remarks, organism, colonyCount, susceptibilities) → `ResultSheetLine[]` (flags, reference text and delta computed server-side) |
-| POST | `/results/verify` | `lab.results.verify` | `VerifyResultsRequest` (resultIds, qcOverrideReason, criticalCall `CriticalCallDetails`, release) → `VerificationOutcome`; 422 `lab.qc_lockout` (data: locked assays) or `lab.critical_call_required` (data.results: id, testName, value, flag, told; see *Critical values*) |
+| POST | `/results/verify` | `lab.results.verify` | `VerifyResultsRequest` (resultIds, qcOverrideReason, criticalCall `CriticalCallDetails`, release, acknowledgedTubeNumberNoticeIds: the results whose tube-number notice the sheet showed) → `VerificationOutcome`; 422 `lab.qc_lockout` (data: locked assays), `lab.critical_call_required` (data.results: id, testName, value, flag, told; see *Critical values*) or `lab.tube_number_notice` (a result on a tube whose number may have been mistyped, not in acknowledgedTubeNumberNoticeIds; see *Tube numbers*) |
 | POST | `/results/{id}/reopen` | `lab.results.verify` | `ReopenResultRequest` (reason) → 204 (unreleased results only; released ones are amended) |
 | POST | `/results/{id}/critical-calls` | results.verify or results.enter | `CriticalCallDetails` (informedPersonName, role, informedPractitionerId, method, informedAt, readBackConfirmed = true, notes) → 201; for a critical result, or one phoned before at another value (the call that corrects it); 422 `lab.not_critical` otherwise |
 
@@ -358,7 +358,7 @@ diagnostics screen.
   - host queries: answered with no order, so the analyser shows no patient for the number;
   - `GET /samples/by-barcode/{barcode}`: 422 `lab.tube_number_mistyped`;
   - `POST /samples/receive`: that number's outcome is not received;
-  - the worklist's and collection list's search: finds no tube by that number (a patient or accession still matches).
+  - the worklist's and collection list's search: finds no tube by that number (a patient or accession still matches; the worklist's search matches the patient's name or UHID and the order's accession number, the collection list's the same for tubes still to be drawn).
 
   Staff read: "1000012352 is not a tube number: its last digit, the check digit, does not match the others. A digit was
   typed wrong, or two were swapped. Check the number written on the tube and type it again." The staff app's scan boxes
@@ -366,13 +366,51 @@ diagnostics screen.
   not match the others: check the tube number."
 
   **Tubes numbered before the check digit** (a database from before November 2026) keep their numbers and are found by
-  them exactly. On upgrade the seeder brings the series to `{SEQ:9}{CHK}` and counts its counter in tens of the old
+  them exactly for a grace period (below). On upgrade the seeder brings the series to `{SEQ:9}{CHK}` and counts its counter in tens of the old
   numbers, so the next tube is above every number issued (a counter at 1000012346 goes on from 1000012350), and writes
   when it did so to `lab.tubeCheckDigitSince` (see *Settings*): only a tube made before then is found by a number whose
   check digit does not match. New numbers start just above the old ones, so a new tube's number typed with its last
   digit wrong can be an old tube's exact number; such a number finds neither tube while a tube made since has a number
   it could be a mistyping of (`TubeNumbers.Near`). An old tube's own number typed wrong cannot be caught (it had no
   check digit): while old tubes are in the lab, check the patient's name the analyser or the screen shows.
+
+  **Grace period.** A number that does not check finds an old tube only for `lab.tubeLegacyGraceDays` days (default 3)
+  after `lab.tubeCheckDigitSince`; after that it finds no tube at all (a mistyped number gets the usual "not a tube
+  number" answer, and the tube is still found by its patient or its order number on the worklist). A number that checks is
+  never affected. A value of `lab.tubeLegacyGraceDays` that is not a whole number counts as 3, a negative one as 0 (no
+  grace) and one above 30 as 30; a setting that cannot be read is logged as a warning. The period is compared as a
+  difference of times, so a nonsense `lab.tubeCheckDigitSince` near the largest time does not stop the look-ups.
+  **Analyser results for an old tube are never auto-validated**, whatever the test's and the analyser's auto-validation
+  settings: the result waits for a pathologist with the held reason "The tube number has no check digit, so a mistyped
+  number could have found this tube: check the patient's name on the analyser against the tube's label before
+  verifying." (an old tube is one made before `lab.tubeCheckDigitSince`).
+  **Never verified in bulk, acknowledged per result.** The doubt is about the tube, so when any result on a tube carries
+  the notice (this one, or the reverse slip below) every Entered line of that tube is flagged on its result sheet line
+  (`tubeNumberNotice`), a value HC360 calculates from the analyser's results (globulin, indirect bilirubin, LDL...) and a
+  value typed in again included: a value typed on the sheet does not clear the notice. The worklist's "Verify normal
+  results" leaves such lines out and says so, the sheet does not mark them "Ready to verify" and shows the notice as the
+  review hint. The server refuses to verify a flagged result unless its id is in `acknowledgedTubeNumberNoticeIds`
+  (`lab.tube_number_notice`, 422): the sample's own result sheet sends the ids of the flagged lines it showed, a bulk
+  verification sends none, and there is no all-or-nothing flag. Each flagged result verified writes a Warning audit
+  entry (`lab.result.tube_number_notice_verified`). The pathologist verifies after checking the patient's name on the
+  analyser against the tube's label.
+  **The reverse slip.** A number that checks but is one slip (a digit wrong, two swapped) from the number of a tube made
+  before the switch that is still Collected, Received or InProcess is doubtful too: the analyser may have been given the old
+  tube's number typed wrong. Its result is held with the notice "The tube number is one digit away from a tube numbered
+  before the check digit that is still in the lab ..." and is never verified in bulk. This rule is not bound by the grace
+  period: it holds for as long as `lab.tubeCheckDigitSince` is set and the old tube is still in the lab, because after the
+  grace period the old tube's own number no longer finds it, and a slip of it that checks would otherwise land on a new
+  tube. Early in the grace period it holds some new tubes' results, because the old tubes still in the lab sit one slip from
+  the first new numbers; the pathologist verifies them as above.
+  **After the grace period** the exact number of an old tube is answered "... is the number of a tube made before tube
+  numbers had a check digit. It can no longer be found by that number ... Find the tube by its patient or its order"
+  (`lab.tube_number_before_check_digit` on by-barcode; an analyser's result under it is kept as a mistyped tube number
+  with that reason). The worklist search finds the tube by its patient's name or UHID, or its order's accession number (the
+  lab orders list finds it by its patient too; the collection list only tubes still to be drawn), and the "Assign the
+  analyser's result to a test" dialog has a second box, "Or find the tube by its patient or order", that uses the
+  worklist's search. Receipt takes
+  numbers only, so an old tube still only Collected once the grace period is over cannot be received by its number: reject
+  it and draw it again.
 * **Sample state machine**: Pending → Collected → Received → InProcess → Completed; Rejected from Collected/Received/
   InProcess (reason; remarks required for Other) with a linked recollection tube; Cancelled when every test on it is
   cancelled. A second scan at receipt returns 409 `sample.already_received`; receipt before collection is refused.
@@ -648,6 +686,7 @@ either way. SMS never carries it. Only released content is ever made into these 
 | `lab.deltaCheckPercent` | `50` | Facility delta threshold when the test has none |
 | `lab.deltaCheckWindowDays` | `30` | How far back the previous result is looked for |
 | `lab.tubeCheckDigitSince` | none | Hospital-wide, written by the seeder (not by hand): when this database's tube numbers started ending in a check digit (UTC). Only a tube made before then is found by a number whose check digit does not match (see *Tube numbers*). Unset on a database that never numbered a tube without one. Any change waits for a second administrator, since moving it later lets a mistyped tube number find another patient's tube again |
+| `lab.tubeLegacyGraceDays` | `3` | Hospital-wide: days after `lab.tubeCheckDigitSince` in which a number whose check digit does not match may still find a tube numbered before the check digit; after them it finds none (see *Tube numbers*). Any change waits for a second administrator, since a longer period lets a mistyped number find another patient's old tube |
 | `lab.barometricPressureMmHg` | `760` | The laboratory's barometric pressure in mmHg, the Patm of the arterial blood gas's A-a gradient (alveolar gas equation). 760 is sea level; at about 300 m, as at Theni, it is about 733. A value outside 400 - 800 leaves the gradient uncalculated, with why. Read when a gradient is calculated, so a change applies from the next result entered |
 | `radiology.pacs.autoLink` | `true` | Link the facility's new imaging studies with PACS every five minutes (`PacsLinkJob`) |
 | `pcpndt.registrationNumber` | none | The facility's PCPNDT registration (Form B), printed on every Form F. Until it is set, no Form F is recorded and ultrasounds in pregnancy cannot start |

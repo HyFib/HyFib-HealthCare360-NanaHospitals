@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   affectedDrugs,
+  alertKindLabel,
   alertsFromProblem,
   doseLimitLoosens,
   interactionLoosens,
@@ -110,6 +111,30 @@ describe('sign requirements', () => {
       confirmControlledDrugs: true,
       version: 3,
     });
+  });
+
+  it("asks for the override reason when the prescriber's registration has lapsed, as for any blocking alert", () => {
+    const registration = alert({
+      key: 'registration:medical-council',
+      kind: 'Registration',
+      severity: 'Major',
+      isBlocking: true,
+      message:
+        "REGISTRATION: Dr. Arun Kumar's Tamil Nadu Medical Council registration no. 54321 expired on 15 Oct 2026",
+      itemIds: ['i1', 'i2'],
+    });
+    const grouped = groupAlerts([duplicate, registration]);
+    expect(grouped.blocking).toEqual([registration]);
+    expect(alertKindLabel.Registration).toBe("Prescriber's registration lapsed");
+    const requirements = signRequirements(grouped, false);
+    expect(signBlockers(requirements, { ...emptyDecision, acknowledgeWarnings: true })[0]).toContain('clinical reason');
+    expect(
+      toSignRequest(
+        requirements,
+        { ...emptyDecision, overrideReason: ' Renewal receipt seen today ', acknowledgeWarnings: true },
+        2,
+      ).overrideReason,
+    ).toBe('Renewal receipt seen today');
   });
 
   it('treats controlled lines as needing confirmation even without an info alert', () => {

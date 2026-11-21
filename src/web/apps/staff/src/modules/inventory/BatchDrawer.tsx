@@ -165,7 +165,7 @@ export function BatchDrawer({
                     b.isBlocked ? (
                       <Tooltip content={b.blockReason ?? 'On hold'} relationship="description">
                         <Badge appearance="tint" color="danger" icon={<LockClosedRegular />}>
-                          {b.isRecalled ? 'Recalled' : 'On hold'}
+                          {b.isRecalled ? 'Recalled' : b.coldChainHold ? 'Cold-chain hold' : 'On hold'}
                         </Badge>
                       </Tooltip>
                     ) : b.isExpired ? (
@@ -192,7 +192,10 @@ export function BatchDrawer({
                             </Button>
                           )}
                           {canHold &&
-                            (b.isBlocked ? (
+                            (b.coldChainHold ? (
+                              // Decided on the excursion (usable, with a second person, or discard), never released here.
+                              <Caption1>Decide on the Cold chain screen</Caption1>
+                            ) : b.isBlocked ? (
                               <Button size="small" icon={<LockOpenRegular />} onClick={() => setReleasing(b)}>
                                 Release
                               </Button>

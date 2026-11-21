@@ -78,9 +78,16 @@ public sealed class StockBatch : AuditableEntity, IFacilityScoped
     public Guid? GoodsReceiptId { get; set; }
     public DateOnly ReceivedOn { get; set; }
 
-    /// <summary>Quality hold or recall: never allocated until unblocked.</summary>
+    /// <summary>
+    /// Never allocated: the batch is on a hold of its own (a quality hold or a recall, <see cref="BlockReason"/>), held after
+    /// a cold-chain excursion (<see cref="ColdChainHoldReason"/>), or both. It is issuable again only when neither is left.
+    /// </summary>
     public bool IsBlocked { get; private set; }
 
+    /// <summary>
+    /// The batch's own hold, a quality hold or a recall; null when it has none. A cold-chain excursion's hold is kept apart
+    /// (<see cref="ColdChainHoldReason"/>), so placing or releasing one never erases the other.
+    /// </summary>
     public string? BlockReason { get; private set; }
 
     /// <summary>
@@ -88,6 +95,21 @@ public sealed class StockBatch : AuditableEntity, IFacilityScoped
     /// (<see cref="Services.RecallReleaseApprovals"/>), and traced to the patients who had it.
     /// </summary>
     public bool IsRecalled { get; private set; }
+
+    /// <summary>
+    /// Held after a cold-chain temperature excursion, in words (the latest excursion's): set while an excursion's hold on the
+    /// batch waits for its decision, or a decision to discard it has stock left on it (<see cref="ColdChainBatchHold"/>).
+    /// Only those decisions lift it (<see cref="LiftColdChainHold"/>); releasing the batch's own hold leaves it in place.
+    /// </summary>
+    public string? ColdChainHoldReason { get; private set; }
+
+    public bool IsColdChainHeld => ColdChainHoldReason is not null;
+
+    /// <summary>Why the batch is blocked, in words: its own hold, the cold-chain hold, or both; null when it is not.</summary>
+    public string? HoldReasons =>
+        BlockReason is null ? ColdChainHoldReason
+        : ColdChainHoldReason is null ? BlockReason
+        : $"{BlockReason}; {ColdChainHoldReason}";
 
     public decimal QuantityAvailable => QuantityOnHand - QuantityReserved;
 
@@ -98,7 +120,7 @@ public sealed class StockBatch : AuditableEntity, IFacilityScoped
     {
         if (IsBlocked)
         {
-            return StockErrors.Blocked(BatchNumber, BlockReason);
+            return StockErrors.Blocked(BatchNumber, HoldReasons);
         }
 
         return IsExpired(today) ? StockErrors.Expired(BatchNumber, ExpiryDate) : Result.Success();
@@ -215,6 +237,7 @@ public sealed class StockBatch : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
+    /// <summary>Puts the batch on a hold of its own (a quality hold, or a recall); a cold-chain hold on it stays as it is.</summary>
     public Result Block(string reason, bool recall = false)
     {
         if (string.IsNullOrWhiteSpace(reason))
@@ -230,10 +253,35 @@ public sealed class StockBatch : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
+    /// <summary>
+    /// Releases the batch's own hold (a quality hold or a recall). A batch held after a cold-chain excursion stays blocked:
+    /// only the excursion's decisions lift that hold.
+    /// </summary>
     public void Unblock()
     {
-        IsBlocked = false;
         BlockReason = null;
         IsRecalled = false;
+        IsBlocked = IsColdChainHeld;
+    }
+
+    /// <summary>
+    /// Holds the batch after a cold-chain excursion (<see cref="ColdChainBatchHold"/>): blocked whatever else holds it, and its
+    /// own hold, if it has one, kept as it is.
+    /// </summary>
+    public void HoldForColdChain(string reason)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        ColdChainHoldReason = reason.Trim();
+        IsBlocked = true;
+    }
+
+    /// <summary>
+    /// Every cold-chain hold on the batch is decided and none keeps it (<see cref="ColdChainBatchHold.KeepsBlocked"/>): it is
+    /// blocked now only if it has a hold of its own.
+    /// </summary>
+    public void LiftColdChainHold()
+    {
+        ColdChainHoldReason = null;
+        IsBlocked = BlockReason is not null;
     }
 }

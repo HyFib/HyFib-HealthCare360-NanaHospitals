@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { isoToIstLocal, istLocalToIso } from '@/modules/scheduling/dates';
 
 /** The cold-chain temperature log (docs/modules/supplychain.md, Cold chain). */
 const BASE = '/api/v1/inventory/cold-chain';
@@ -36,6 +37,8 @@ export interface ColdStorageUnitDto {
   morningCheck: ColdChainCheckStatus;
   eveningCheck: ColdChainCheckStatus;
   version: number;
+  /** For a unit out of use: since when (null for one in use, or out of use since before this was kept). */
+  outOfUseFrom: string | null;
 }
 
 export interface SaveColdStorageUnitRequest {
@@ -47,7 +50,19 @@ export interface SaveColdStorageUnitRequest {
   maxCelsius: number | null;
   isActive: boolean;
   version: number | null;
+  /**
+   * Why the unit is taken out of use (isActive false), and where its stock went: needed, at least
+   * {@link MIN_OUT_OF_USE_REASON_LENGTH} characters, whenever a unit in use is taken out of use (an excursion open on it
+   * then ends). A unit saved again while already out of use needs none.
+   */
+  outOfUseReason?: string | null;
 }
+
+/** A unit taken out of use needs a reason at least this long, why and where its stock went (the server refuses less). */
+export const MIN_OUT_OF_USE_REASON_LENGTH = 10;
+
+/** A reading entered by hand may have been taken up to this long ago (a night reading entered at handover). */
+export const MANUAL_BACKDATE_HOURS = 12;
 
 export interface TemperatureReadingDto {
   id: string;
@@ -59,6 +74,8 @@ export interface TemperatureReadingDto {
   maxCelsius: number;
   recordedBy: string | null;
   note: string | null;
+  /** Taken while the unit was out of use: it holds nothing, and is no check nor the day's low or high. */
+  whileOutOfUse: boolean;
 }
 
 export interface ColdChainExcursionDto {
@@ -73,10 +90,43 @@ export interface ColdChainExcursionDto {
   maxCelsius: number;
   extreme: string;
   itemsAtRisk: string | null;
+  /** For an excursion found in readings sent late: the cold-chain stock that had already left the store since it began, which it does not hold. */
+  stockMovedOut: string | null;
   actionTaken: string | null;
   actionBy: string | null;
   actionAt: string | null;
+  /** Set when the excursion ended because the unit was taken out of use (at endedAt): why, and by whom. */
+  outOfUseReason: string | null;
+  outOfUseBy: string | null;
+  /** Batches the excursion holds (those in the store when it began, and any received while it was open), and how many still wait for a decision. */
+  batchesBlocked: number;
+  batchesWaiting: number;
+  batches: ColdChainHeldBatchDto[];
 }
+
+export type ColdChainHoldStatus = 'Pending' | 'Released' | 'Discarded';
+
+export interface ColdChainHeldBatchDto {
+  batchId: string;
+  itemName: string;
+  batchNumber: string;
+  quantity: number;
+  status: ColdChainHoldStatus;
+  batchReleased: boolean;
+  evidence: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  adjustmentId: string | null;
+  /** When a release was asked for and waits for a second person. */
+  releaseAskedAt: string | null;
+  /** The batch now: blocked or not, why (its own quality hold or recall, another excursion's hold, a discard), and what is on it. */
+  batchBlocked: boolean;
+  heldFor: string | null;
+  onHand: number;
+}
+
+/** Evidence a held batch is usable must be at least this long (the server refuses less). */
+export const MIN_EVIDENCE_LENGTH = 10;
 
 export interface ColdChainCheck {
   slot: ColdChainSlot;
@@ -108,6 +158,8 @@ export interface TemperatureReadingRecorded {
   outOfRange: boolean;
   allowedRange: string;
   excursionId: string | null;
+  /** Taken while the unit was out of use: kept, marked so, holding nothing (one out of range is alerted). */
+  whileOutOfUse: boolean;
 }
 
 export interface ColdChainLoggerKey {
@@ -145,13 +197,45 @@ export const coldChainQueries = {
 export const coldChainApi = {
   saveUnit: (id: string | null, body: SaveColdStorageUnitRequest) =>
     id ? api.put<void>(`${BASE}/units/${id}`, body) : api.post<{ id: string } | string>(`${BASE}/units`, body),
+  /** The unit as it is now (each reading moves its version on): null when it is gone. */
+  currentUnit: async (unit: Pick<ColdStorageUnitDto, 'id' | 'storeId'>) =>
+    (await api.get<ColdStorageUnitDto[]>(`${BASE}/units`, { query: { storeId: unit.storeId } })).find(
+      (u) => u.id === unit.id,
+    ) ?? null,
   record: (unitId: string, body: { celsius: number; takenAt: string | null; note: string | null }) =>
     api.post<TemperatureReadingRecorded>(`${BASE}/units/${unitId}/readings`, body),
   issueLoggerKey: (unitId: string) => api.post<ColdChainLoggerKey>(`${BASE}/units/${unitId}/logger-key`, {}),
   revokeLoggerKey: (unitId: string) => api.post<void>(`${BASE}/units/${unitId}/logger-key/revoke`, {}),
   recordAction: (excursionId: string, action: string) =>
     api.post<void>(`${BASE}/excursions/${excursionId}/action`, { action }),
+  /** Asks a second person to release a held batch as usable (202, an approval). */
+  batchUsable: (excursionId: string, batchId: string, evidence: string) =>
+    api.post<unknown>(`${BASE}/excursions/${excursionId}/batches/${batchId}/usable`, { evidence }),
+  /** Discards a held batch: it stays blocked and a write-off is raised for approval. */
+  batchDiscard: (excursionId: string, batchId: string, note: string | null) =>
+    api.post<{ adjustmentId: string | null; adjustmentNumber: string | null }>(
+      `${BASE}/excursions/${excursionId}/batches/${batchId}/discard`,
+      { note },
+    ),
 };
+
+/**
+ * A `datetime-local` value read as India time (the hospital's clock and the paper register's, whatever the workstation's
+ * own clock is set to), to the minute, as the UTC instant the server takes; null when incomplete.
+ */
+export function localToIso(local: string): string | null {
+  const iso = istLocalToIso(local);
+  if (iso === null) {
+    return null;
+  }
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? null : at.toISOString();
+}
+
+/** The instant as a `datetime-local` value in India time, to the minute. */
+export function isoToLocal(at: Date): string {
+  return isoToIstLocal(at.toISOString());
+}
 
 /** "2 to 8 °C", "−25 to −15 °C". */
 export function rangeWords(min: number, max: number): string {

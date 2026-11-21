@@ -146,6 +146,43 @@ const LOOKUP: SampleLookup = {
   rejectionReason: null,
 };
 
+/**
+ * The worklist's search as the server answers it: a tube number or the order's accession number, or the patient's name or
+ * UHID. Anything else finds no tube.
+ */
+const OLD_TUBE: WorklistItem = {
+  sampleId: SAMPLE,
+  barcode: '9500000001',
+  labOrderId: id('041'),
+  accessionNumber: 'NHLB260000412',
+  patientId: id('051'),
+  uhid: 'NH-UH-2600412',
+  patientName: 'Asha Devi',
+  age: '42Y',
+  gender: 'Female',
+  patientClass: 'OutPatient',
+  priority: 'Routine',
+  section: 'Hematology',
+  status: 'InProcess',
+  receivedAt: null,
+  pending: 1,
+  entered: 0,
+  verified: 1,
+  critical: 0,
+  tests: ['Complete blood count'],
+};
+
+const worklistSearch = ({ url }: { url: URL }) => {
+  const term = (url.searchParams.get('search') ?? '').trim();
+  const matches =
+    term !== '' &&
+    (OLD_TUBE.barcode === term ||
+      OLD_TUBE.accessionNumber === term.toUpperCase() ||
+      OLD_TUBE.patientName.toLowerCase().includes(term.toLowerCase()) ||
+      OLD_TUBE.uhid.toLowerCase().includes(term.toLowerCase()));
+  return paged<WorklistItem>(matches ? [OLD_TUBE] : []);
+};
+
 let server: ReturnType<typeof fakeServer>;
 
 beforeEach(() => {
@@ -204,6 +241,49 @@ describe('unmatched analyser results', SCREEN_TESTS, () => {
 
     await waitFor(() => expect(sent('POST', `/api/v1/lab/unmatched-results/${id('101')}/assign`)).toHaveLength(1));
     expect(sent('POST', `/api/v1/lab/unmatched-results/${id('101')}/assign`)[0]!.body).toEqual({ resultId: HB_RESULT });
+  });
+
+  it('finds the tube by its patient or order when its number no longer finds it (a tube numbered before check digits)', async () => {
+    server = fakeServer({
+      'GET /api/v1/lab/unmatched-results': paged(WAITING),
+      'GET /api/v1/lab/samples/by-barcode/9500000001': new Response(
+        JSON.stringify({
+          title: 'The request breaks a rule',
+          status: 422,
+          code: 'lab.tube_number_before_check_digit',
+          detail: '9500000001 is the number of a tube made before tube numbers had a check digit.',
+        }),
+        { status: 422, headers: { 'content-type': 'application/problem+json' } },
+      ),
+      'GET /api/v1/lab/worklist': worklistSearch,
+      [`GET /api/v1/lab/samples/${SAMPLE}/results`]: SHEET,
+      [`POST /api/v1/lab/unmatched-results/${id('101')}/assign`]: null,
+      'GET /api/v1/lab/qc/status': [],
+    });
+    const user = userEvent.setup();
+    openScreen('/lab/unmatched');
+    const table = await screen.findByRole('table', { name: 'Unmatched analyser results' }, SLOW);
+    await within(table).findByText('12.9 g/dL · status F', {}, SLOW);
+
+    await user.click(within(table).getByRole('button', { name: 'Actions for the HGB result from XN550' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Assign to a test' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByRole('textbox', { name: /Sample barcode/ }), '9500000001{Enter}');
+    expect(await within(dialog).findByText(/made before tube numbers had a check digit/, {}, SLOW)).toBeInTheDocument();
+
+    // What the server's search does not match finds no tube, and says so.
+    const box = within(dialog).getByRole('textbox', { name: /patient or order/ });
+    await user.type(box, 'Nobody{Enter}');
+    expect(await within(dialog).findByText('No tube in the lab matches Nobody.', {}, SLOW)).toBeInTheDocument();
+    await user.clear(box);
+
+    await user.type(box, 'Asha{Enter}');
+    await user.click(await within(dialog).findByRole('radio', { name: /9500000001 · Asha Devi/ }, SLOW));
+    await user.click(await within(dialog).findByRole('radio', { name: 'Haemoglobin: no result yet' }, SLOW));
+    await user.click(within(dialog).getByRole('button', { name: 'Assign to Haemoglobin' }));
+
+    await waitFor(() => expect(sent('POST', `/api/v1/lab/unmatched-results/${id('101')}/assign`)).toHaveLength(1));
+    expect(sent('GET', '/api/v1/lab/worklist').at(-1)!.url.searchParams.get('search')).toBe('Asha');
   });
 
   it('discards a result with the reason given', async () => {

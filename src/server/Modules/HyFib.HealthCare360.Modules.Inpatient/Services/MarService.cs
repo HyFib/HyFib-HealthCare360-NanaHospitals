@@ -25,7 +25,9 @@ namespace HyFib.HealthCare360.Modules.Inpatient.Services;
 /// <para>
 /// A ward order gets the prescribing safety check an e-prescription line of the same medicine gets at signing
 /// (<see cref="IMedicationSafetyCheck"/>, kept by Clinical): a blocking alert (an allergy, a major interaction, a dose above
-/// the maximum, no route) stops it unless a clinical reason is given for going ahead, kept in the audit trail at Critical.
+/// the maximum, no route, or a doctor named whose medical council registration has lapsed, the doctor's own order or a
+/// verbal or telephone one written for them) stops it unless a clinical reason is given for going ahead, kept in the audit
+/// trail at Critical.
 /// </para>
 /// </summary>
 public sealed class MarService(
@@ -198,11 +200,11 @@ public sealed class MarService(
             CountersignDueAt = verbal ? now + await CountersignWindowAsync(admission.FacilityId, ct) : null,
         };
 
-        // The prescribing safety check, as an e-prescription line of the medicine gets at signing: a blocking alert stops the
-        // order unless the request gives the clinical reason for going ahead.
-        var safety = await safetyCheck.CheckAsync(admission.PatientId, Proposed(order), ct);
+        // The prescribing safety check, as an e-prescription line of the medicine gets at signing, the doctor named included
+        // (whoever writes it): a blocking alert stops the order unless the request gives the clinical reason for going ahead.
+        var safety = await safetyCheck.CheckAsync(admission.PatientId, Proposed(order), doctor.Id, ct);
         var overrideReason = Clean(request.OverrideReason);
-        if (safety.IsBlocked && overrideReason is null)
+        if (safety.IsBlocked && (overrideReason is null || overrideReason.Length < 10))
         {
             return SafetyBlock(safety);
         }
@@ -238,7 +240,8 @@ public sealed class MarService(
 
     /// <summary>
     /// The prescribing safety check of a ward order before it is written: what <see cref="AddOrderAsync"/> will find, for the
-    /// order form to show, and to ask for the clinical reason a blocking alert needs.
+    /// order form to show, and to ask for the clinical reason a blocking alert needs. The doctor named is the one the order
+    /// would be written in the name of (the signed-in doctor when none is named).
     /// </summary>
     public async Task<Result<MedicationSafetyResult>> CheckOrderAsync(AdmissionRef admission, AddMedicationOrderRequest request, CancellationToken ct)
     {
@@ -248,7 +251,8 @@ public sealed class MarService(
         }
 
         return await safetyCheck.CheckAsync(admission.PatientId, new WardMedicine(Guid.CreateVersion7(), request.DrugItemId, request.DrugName.Trim(),
-            Clean(request.GenericName), Clean(request.Strength), Clean(request.Route), request.Dose.Trim(), request.Frequency.Trim()), ct);
+                Clean(request.GenericName), Clean(request.Strength), Clean(request.Route), request.Dose.Trim(), request.Frequency.Trim()),
+            request.OrderedByPractitionerId ?? currentUser.PractitionerId, ct);
     }
 
     /// <summary>The order as the prescribing safety check reads it.</summary>

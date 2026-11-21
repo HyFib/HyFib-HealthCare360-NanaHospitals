@@ -19,6 +19,15 @@ public sealed record AutoValidationInput(
 
     /// <summary>The analyser's result status (ASTM R.9, HL7 OBX-11); null when it sent none.</summary>
     public string? InstrumentStatus { get; init; }
+
+    /// <summary>True when the tube was numbered before tube numbers had a check digit: its result is never auto-validated.</summary>
+    public bool TubeHasNoCheckDigit { get; init; }
+
+    /// <summary>
+    /// True when the tube's number is one slip (a digit wrong, two swapped) from that of a tube numbered before the check
+    /// digit that is still in the lab: the analyser may have been given that tube's number mistyped. Never auto-validated.
+    /// </summary>
+    public bool TubeNearOldTube { get; init; }
 }
 
 public sealed record AutoValidationDecision(bool Approved, IReadOnlyList<string> Reasons);
@@ -36,9 +45,30 @@ internal static class AutoValidationPolicy
     /// <summary>The status an analyser gives a final result, in ASTM E1394 and HL7 v2 alike.</summary>
     private const string FinalStatus = "F";
 
+    /// <summary>What the pathologist is told about a result for a tube numbered before the check digit.</summary>
+    internal const string NoCheckDigitNotice =
+        "The tube number has no check digit, so a mistyped number could have found this tube: check the patient's name on the analyser against the tube's label before verifying.";
+
+    /// <summary>What the pathologist is told about a result for a tube whose number is one slip from an old tube's, still in the lab.</summary>
+    internal const string NearOldTubeNotice =
+        "The tube number is one digit away from a tube numbered before the check digit that is still in the lab, so it may be that tube's number mistyped: check the patient's name on the analyser against the tube's label before verifying.";
+
+    /// <summary>True for either notice about a tube number that may have been mistyped (<see cref="NoCheckDigitNotice"/>, <see cref="NearOldTubeNotice"/>).</summary>
+    internal static bool IsTubeNumberNotice(string reason) => reason is NoCheckDigitNotice or NearOldTubeNotice;
+
     public static AutoValidationDecision Evaluate(AutoValidationInput input)
     {
         var reasons = new List<string>();
+
+        if (input.TubeHasNoCheckDigit)
+        {
+            reasons.Add(NoCheckDigitNotice);
+        }
+
+        if (input.TubeNearOldTube)
+        {
+            reasons.Add(NearOldTubeNotice);
+        }
 
         if (!input.TestAllowsAutoValidation)
         {

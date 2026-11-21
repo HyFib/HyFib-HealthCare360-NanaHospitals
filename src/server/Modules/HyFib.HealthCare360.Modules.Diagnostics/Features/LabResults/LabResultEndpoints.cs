@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory;
 using HyFib.HealthCare360.Modules.Diagnostics.Services;
+using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
 
 namespace HyFib.HealthCare360.Modules.Diagnostics.Features.LabResults;
@@ -34,6 +35,7 @@ internal static class LabResultEndpoints
         OrderPriority? priority,
         HospitalDbContext db,
         DiagnosticsLookups lookups,
+        IFieldProtector protector,
         TubeNumbers tubeNumbers,
         TimeProvider time,
         CancellationToken ct)
@@ -55,7 +57,7 @@ internal static class LabResultEndpoints
 
         if (page.SearchTerm is { } term)
         {
-            tubes = tubes.Where(SearchFilter(term, await tubeNumbers.MatchingAsync(term, ct), db));
+            tubes = tubes.Where(SearchFilter(term, await tubeNumbers.MatchingAsync(term, ct), db, protector));
         }
 
         var paged = await tubes
@@ -104,13 +106,16 @@ internal static class LabResultEndpoints
 
     /// <summary>
     /// The tubes in the lab that <paramref name="term"/> finds: by tube number (<paramref name="byNumber"/>, from
-    /// <see cref="TubeNumbers"/>) or by the order number. A tube number whose check digit does not match finds no tube. One
-    /// condition on the tube, translated in the worklist's own query.
+    /// <see cref="TubeNumbers"/>), by the patient's name or number, or by the order number. A tube number whose check digit
+    /// does not match finds no tube; a patient's name or number still does. One condition on the tube, translated in the
+    /// worklist's own query.
     /// </summary>
-    internal static Expression<Func<LabSample, bool>> SearchFilter(string term, Expression<Func<LabSample, bool>> byNumber, HospitalDbContext db)
+    internal static Expression<Func<LabSample, bool>> SearchFilter(
+        string term, Expression<Func<LabSample, bool>> byNumber, HospitalDbContext db, IFieldProtector protector)
     {
         var code = term.ToUpperInvariant();
-        return TubeNumbers.Or(byNumber, s => db.Set<LabOrder>().Any(o => o.Id == s.LabOrderId && o.AccessionNumber == code));
+        var matching = db.Set<Patient>().Search(term, protector).Select(p => p.Id);
+        return TubeNumbers.Or(byNumber, s => matching.Contains(s.PatientId) || db.Set<LabOrder>().Any(o => o.Id == s.LabOrderId && o.AccessionNumber == code));
     }
 
     private static async Task<IResult> Sheet(Guid id, LabResultService results, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)

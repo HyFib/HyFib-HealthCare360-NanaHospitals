@@ -90,6 +90,9 @@ public sealed class AdjustmentService(HospitalDbContext db, INumberSeries number
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var reference = new StockReference(AdjustmentModule, adjustment.Id, adjustment.Number, $"{adjustment.Reason}: {adjustment.Remarks}");
+
+        // Every line's (store, item) lock in one ordered pass, as a cold-chain quarantine takes them: two never deadlock.
+        await stock.LockAsync(adjustment.Lines.Select(l => (adjustment.StoreId, l.ItemId)), ct);
         foreach (var line in adjustment.Lines)
         {
             var moved = await stock.AdjustBatchAsync(line.BatchId, line.QuantityChange, adjustment.MovementType, reference, ct);
@@ -296,12 +299,21 @@ public sealed class AdjustmentService(HospitalDbContext db, INumberSeries number
             return valid.Error!;
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        adjustment.Number = await numbers.NextAsync(SupplyChainNumberSeries.Adjustment, facilityId, ct);
-        db.Add(adjustment);
-        count?.LinkAdjustment(adjustment.Id);
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        // In the caller's transaction when it has one (a cold-chain discard raises its write-off with the decision, both or
+        // neither); else in one of its own.
+        var own = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        await using (own)
+        {
+            adjustment.Number = await numbers.NextAsync(SupplyChainNumberSeries.Adjustment, facilityId, ct);
+            db.Add(adjustment);
+            count?.LinkAdjustment(adjustment.Id);
+            await db.SaveChangesAsync(ct);
+            if (own is not null)
+            {
+                await own.CommitAsync(ct);
+            }
+        }
+
         return new DocumentCreated(adjustment.Id, adjustment.Number);
     }
 

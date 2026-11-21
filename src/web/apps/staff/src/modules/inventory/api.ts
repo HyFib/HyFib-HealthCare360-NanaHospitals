@@ -260,6 +260,11 @@ export interface BatchStock {
   /** Held on a manufacturer's or regulator's recall: released only with a second person's approval. */
   isRecalled?: boolean;
   daysToExpiry: number | null;
+  /**
+   * Held after a cold-chain temperature excursion (why): decided on the Cold chain screen, never released here. Its own
+   * hold, if it has one (`blockReason` names both), stays until it is released too.
+   */
+  coldChainHold?: string | null;
 }
 
 export interface LedgerRow {

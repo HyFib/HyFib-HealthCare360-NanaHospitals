@@ -140,8 +140,9 @@ there.
 1000000000), with no check digit. On upgrade, the Diagnostics seeder brings the stored format of `lab.sample` to
 `{SEQ:9}{CHK}` (a locked series keeps the format it was created with otherwise) and counts its counter in tens of the
 old numbers (`NumberFormat.CounterIn`), so the next tube is above every number issued: 1000012346 is followed by
-1000012350. Tubes numbered before keep their numbers, and the lab screens and analysers still find them by their exact
-number (diagnostics.md, *Tube numbers*). Nothing was live then.
+1000012350. Tubes numbered before keep their numbers, and the lab screens and analysers find them by their exact number for
+`lab.tubeLegacyGraceDays` days (3 by default) after the switch; after that only by their patient or order (the lab worklist's search matches both)
+(diagnostics.md, *Tube numbers*). Nothing was live then.
 
 ## After a restore: the high-water mark
 

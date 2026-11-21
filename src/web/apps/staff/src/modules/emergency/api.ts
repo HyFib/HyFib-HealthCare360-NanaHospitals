@@ -1,6 +1,7 @@
 import type { PrintableDocumentDto } from '@hc360/core';
 import { queryOptions } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import type { ApprovalRequestDto } from '@/modules/approvals/api';
 import type { AgainstAdviceRequest, AgainstAdviceSignatory } from '@/modules/witness/againstAdvice';
 
 /**
@@ -57,6 +58,8 @@ export interface ErBoardRow {
   /** The bay the patient is in now, if any. */
   bayId?: string | null;
   bayCode?: string | null;
+  /** Set while closing the case as died or absconded waits for a second person's approval. */
+  closingWaiting?: EmergencyDisposition | null;
 }
 
 export interface ErBoard {
@@ -162,6 +165,87 @@ export interface EmergencyCase {
   bayAssignedAt?: string | null;
   /** The MLC's wound certificate, once written. */
   woundCertificate?: WoundCertificate | null;
+  /** A medico-legal case: its visit is marked MLC, or the MLC register has its entry. */
+  isMlc?: boolean;
+  /** How a death or an abscondence closed the case. */
+  departure?: ErDeparture | null;
+  /** The case's closing waiting for a second person (a death without its certificate, or an abscondence). */
+  pendingDisposition?: ErPendingDisposition | null;
+  /** An open case: the patient's death certificate as it stands, if one is certified. */
+  deathCertificate?: ErDeathCertificate | null;
+}
+
+/** The police told of a medico-legal patient's death or abscondence (server `ErPoliceIntimation`). */
+export interface ErPoliceIntimation {
+  policeStation: string;
+  intimatedAt: string;
+  /** Who informed the police, and the officer who took it, if known. */
+  informedBy: string;
+  /** The station's GD or DD entry, if it gave one. */
+  reference: string | null;
+}
+
+/**
+ * How a death or an abscondence closed the case (wave 3): the declared time of death and the certificate, or that it is
+ * pending (the post-mortem, or the emergency override with its reason); the police told; and who approved.
+ */
+export interface ErDeparture {
+  diedAt: string | null;
+  deathCertificateNumber: string | null;
+  deathCertificatePending: boolean;
+  certificatePendingPostMortem: boolean;
+  certificateOverrideReason: string | null;
+  /** Null when the MLC register's own intimation stood for it, or the case is not medico-legal. */
+  policeIntimation: ErPoliceIntimation | null;
+  approvedBy: string | null;
+}
+
+export interface ErPendingDisposition {
+  approvalId: string;
+  disposition: EmergencyDisposition;
+  summary: string;
+  requestedBy: string;
+  requestedAt: string;
+}
+
+/** The patient's death certificate as the doctor closing the case sees it: whether the case can close with it, and why not. */
+export interface ErDeathCertificate {
+  id: string;
+  serialNumber: string;
+  settled: boolean;
+  status: string;
+  /** The time of death on it: the one declared agrees with it within `CERTIFICATE_TIME_TOLERANCE_MINUTES`. */
+  diedAt: string;
+  /** It names a stay on the ward: the case closes neither with it nor through the override until it is corrected. */
+  otherStay: boolean;
+}
+
+/** How far the declared time of death may be from the certificate's (server `ErDeath.CertificateTimeTolerance`). */
+export const CERTIFICATE_TIME_TOLERANCE_MINUTES = 10;
+
+/**
+ * Where the patient goes. A death carries the declared time; without a confirmed certificate, a medico-legal death pending
+ * the post-mortem, or the emergency override's clinical reason (at least 10 characters). A medico-legal death or
+ * abscondence carries the police intimation unless the MLC register records it.
+ */
+export interface DispositionInput {
+  disposition: EmergencyDisposition;
+  notes: string | null;
+  referredTo: string | null;
+  version: number;
+  againstAdvice: AgainstAdviceRequest | null;
+  diedAt: string | null;
+  certificatePendingPostMortem: boolean;
+  overrideReason: string | null;
+  policeIntimation: ErPoliceIntimation | null;
+}
+
+/** The emergency override's clinical reason: at least this many characters (server `ErDepartureRules.MinimumOverrideReason`). */
+export const MINIMUM_OVERRIDE_REASON = 10;
+
+/** The answer to a disposition that was asked for (202) rather than made: the approval request. */
+export function isApprovalRequest(result: unknown): result is ApprovalRequestDto {
+  return typeof result === 'object' && result !== null && 'kind' in result && 'canDecide' in result;
 }
 
 /** The part of the department a bay is in (server `ErArea`). */
@@ -180,6 +264,8 @@ export interface ErBay {
   level: number | null;
   since: string | null;
   version: number;
+  /** Set while closing the case as died waits for approval (an abscondence frees the bay when it is asked for). */
+  closingWaiting?: EmergencyDisposition | null;
 }
 
 export interface ErBays {
@@ -449,6 +535,13 @@ export const ARRIVAL_LABELS: Record<ArrivalMode, string> = {
   ReferredIn: 'Referred in',
 };
 
+/** What the board and the bay view say beside a patient whose closing waits for a second person. */
+export function closingWaitingText(disposition: EmergencyDisposition | null | undefined): string | null {
+  if (disposition === 'Absconded') return 'Closing as absconded, waiting for approval';
+  if (disposition === 'Died') return 'Closing as died, waiting for approval';
+  return null;
+}
+
 export const DISPOSITION_LABELS: Record<EmergencyDisposition, string> = {
   Discharged: 'Discharged',
   Admitted: 'Admitted',
@@ -567,22 +660,13 @@ export const erApi = {
   },
   triage: (id: string, input: TriageInput) => api.post<EmergencyCase>(`${base}/cases/${id}/triage`, input),
   seen: (id: string, version: number) => api.post<EmergencyCase>(`${base}/cases/${id}/seen`, { version }),
-  /** LAMA goes with `againstAdvice`: who signed (or refused), the doctor's and the witness's confirmations (slice 8). */
-  dispose: (
-    id: string,
-    disposition: EmergencyDisposition,
-    notes: string | null,
-    referredTo: string | null,
-    version: number,
-    againstAdvice: AgainstAdviceRequest | null = null,
-  ) =>
-    api.post<EmergencyCase>(`${base}/cases/${id}/disposition`, {
-      disposition,
-      notes,
-      referredTo,
-      version,
-      againstAdvice,
-    }),
+  /**
+   * LAMA goes with `againstAdvice`: who signed (or refused), the doctor's and the witness's confirmations (slice 8). 200
+   * with the case closed; 202 with the request when a second person decides (a death without its confirmed certificate,
+   * an abscondence): tell them apart with `isApprovalRequest`.
+   */
+  dispose: (id: string, input: DispositionInput) =>
+    api.post<EmergencyCase | ApprovalRequestDto>(`${base}/cases/${id}/disposition`, input),
   saveMlc: (id: string, input: MlcInput) => api.put<EmergencyCase>(`${base}/cases/${id}/mlc`, input),
   intimate: (
     id: string,

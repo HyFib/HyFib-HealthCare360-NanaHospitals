@@ -775,6 +775,12 @@ export interface ResultSheetLine {
    * calculated, the first is the formula with the inputs it was worked from, for the verifier.
    */
   heldReasons: string[];
+  /**
+   * An analyser's result came for this line's tube, whose number may have been mistyped (a tube numbered before the check
+   * digit, or a number one slip from one): the notice is in `heldReasons` of the analyser's result, and every result
+   * waiting on that tube is flagged, a value HC360 calculated from it too. Verified on the sample's own sheet, never in bulk.
+   */
+  tubeNumberNotice?: boolean;
   /** HC360 calculated the value from other results of the order and sample: never verified automatically. */
   isCalculated?: boolean;
   /** The formula that fills this test ("Total protein − Albumin"); null for one that is measured. */
@@ -823,6 +829,11 @@ export interface VerifyResultsRequest {
   qcOverrideReason: string | null;
   criticalCall: CriticalCallDetails | null;
   release: boolean;
+  /**
+   * The results whose tube-number notice (`tubeNumberNotice`) the sample's own result sheet showed: the server refuses any
+   * noticed result that is not in this list. A bulk verification never sends it.
+   */
+  acknowledgedTubeNumberNoticeIds?: string[];
 }
 
 export interface VerificationOutcome {

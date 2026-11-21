@@ -52,6 +52,8 @@ export interface TubePlan {
   ready: string[];
   /** Entered results left for an individual look. */
   held: number;
+  /** Of those, results for a tube whose number may have been mistyped: each is verified on the sample's own sheet. */
+  tubeNotice: number;
 }
 
 /** Entered results that are in range with nothing unusual (no flag, delta failure, critical value or remark). */
@@ -59,6 +61,7 @@ export function planBulkVerification(sheet: ResultSheet): TubePlan {
   const { gender, ageDays } = parseAgeSex(sheet.ageSex);
   const ready: string[] = [];
   let held = 0;
+  let tubeNotice = 0;
   for (const line of sheet.lines) {
     if (line.status !== 'Entered') {
       continue;
@@ -68,7 +71,10 @@ export function planBulkVerification(sheet: ResultSheet): TubePlan {
       ready.push(line.resultId);
     } else {
       held++;
+      if (line.tubeNumberNotice) {
+        tubeNotice++;
+      }
     }
   }
-  return { sheet, ready, held };
+  return { sheet, ready, held, tubeNotice };
 }

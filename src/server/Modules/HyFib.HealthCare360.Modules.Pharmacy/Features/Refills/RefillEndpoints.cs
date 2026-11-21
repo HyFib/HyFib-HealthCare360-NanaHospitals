@@ -19,9 +19,9 @@ internal static class RefillEndpoints
         group.MapPost("/", async (CreateRefillRequest r, RefillService refills, CancellationToken ct) =>
                 (await refills.RequestAsync(r, RefillChannel.Staff, ct)).ToCreated(d => $"/api/v1/pharmacy/refills/{d.Id}"))
             .RequirePermission(PharmacyPermissions.Refills).WithValidation<CreateRefillRequest>();
-        group.MapPost("/{id:guid}/approve", async (Guid id, RefillService refills, CancellationToken ct) =>
-                (await refills.ApproveAsync(id, ct)).ToHttpResult(entryId => TypedResults.Ok(new { queueEntryId = entryId })))
-            .RequirePermission(PharmacyPermissions.Refills);
+        group.MapPost("/{id:guid}/approve", async (Guid id, ApproveRefillRequest? r, RefillService refills, CancellationToken ct) =>
+                (await refills.ApproveAsync(id, r?.OverrideReason, ct)).ToHttpResult(entryId => TypedResults.Ok(new { queueEntryId = entryId })))
+            .RequirePermission(PharmacyPermissions.Refills).WithOptionalValidation<ApproveRefillRequest>();
         group.MapPost("/{id:guid}/reject", async (Guid id, PharmacyReasonRequest r, RefillService refills, CancellationToken ct) =>
                 (await refills.RejectAsync(id, r.Reason, ct)).ToNoContent())
             .RequirePermission(PharmacyPermissions.Refills).WithValidation<PharmacyReasonRequest>();

@@ -46,12 +46,17 @@ import { hrApi, hrKeys, hrQueries, type RosterConflictDto, type ShiftDto } from 
 import { HR_PERMISSIONS as P, ROSTER_VIEWERS } from '@/modules/hr/labels';
 import {
   cellKey,
+  cellSeverity,
   cellsFromEntries,
+  conflictNote,
   conflictsByCell,
+  conflictsTitle,
   coverage,
+  MIN_ROSTER_OVERRIDE_REASON,
   mergeCells,
   noteCell,
   paint,
+  ROSTER_REGISTRATION_LAPSED,
   rosterChanges,
   type Brush,
   type CellItem,
@@ -60,6 +65,7 @@ import {
 } from '@/modules/hr/roster';
 import { addDays, datesBetween, dayHeader, formatTimeOfDay, isIsoDate, startOfWeek } from '@/modules/hr/shared/dates';
 import { RequirePermission } from '@/modules/hr/shared/NoAccess';
+import { ReasonDialog } from '@/modules/hr/shared/ReasonDialog';
 import { Muted, Toolbar } from '@/modules/hr/shared/layout';
 
 interface RosterSearch {
@@ -251,6 +257,8 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
   const [brush, setBrush] = useState<Brush | null>(null);
   const [conflicts, setConflicts] = useState<RosterConflictDto[]>([]);
   const [warnings, setWarnings] = useState<RosterConflictDto[] | null>(null);
+  // A council registration has lapsed for someone the save puts on duty: it saves only with the planner's reason.
+  const [lapsed, setLapsed] = useState<RosterConflictDto[] | null>(null);
   const [busy, setBusy] = useState<'check' | 'save' | null>(null);
   const [copyOpen, setCopyOpen] = useState(false);
   const navigation = useArrowNavigationGroup({ axis: 'grid' });
@@ -324,7 +332,7 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
     }
   };
 
-  const save = async (acknowledgeWarnings: boolean) => {
+  const save = async (acknowledgeWarnings: boolean, overrideReason?: string) => {
     setBusy('save');
     try {
       let saved = 0;
@@ -334,6 +342,7 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
           replaceExisting: true,
           acknowledgeWarnings,
           replacing: diff.replacing,
+          overrideReason: overrideReason ?? null,
         });
         saved = result.saved;
       }
@@ -345,6 +354,7 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
       setSeen({});
       setConflicts([]);
       setWarnings(null);
+      setLapsed(null);
       notify.success(
         'Roster saved',
         `${saved} duty assignment(s) saved${toDelete.length ? `, ${toDelete.length} removed` : ''}.`,
@@ -357,10 +367,16 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
         setSeen({});
         setConflicts([]);
         setWarnings(null);
+        setLapsed(null);
         notify.warning('The roster changed meanwhile', 'It has been reloaded. Check it and make your changes again.');
+      } else if (isApiError(error) && error.code === ROSTER_REGISTRATION_LAPSED && Array.isArray(error.data)) {
+        setWarnings(null);
+        setLapsed(error.data as RosterConflictDto[]);
       } else if (isApiError(error) && error.code === 'roster.warnings' && Array.isArray(error.data)) {
+        setLapsed(null);
         setWarnings(error.data as RosterConflictDto[]);
       } else if (isApiError(error) && error.code === 'roster.conflicts' && Array.isArray(error.data)) {
+        setLapsed(null);
         setConflicts(error.data as RosterConflictDto[]);
         notify.warning('Fix the highlighted days', 'Some assignments clash. Nothing was saved.');
       } else {
@@ -378,8 +394,6 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
   if (roster.error || shifts.error) {
     return <ErrorState error={roster.error ?? shifts.error} onRetry={() => void roster.refetch()} />;
   }
-
-  const errorCount = conflicts.filter((c) => c.severity === 'Error').length;
 
   return (
     <>
@@ -456,18 +470,14 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
       )}
 
       {conflicts.length > 0 && (
-        <MessageBar intent={errorCount > 0 ? 'error' : 'warning'} layout="multiline">
+        <MessageBar intent={cellSeverity(conflicts) === 'error' ? 'error' : 'warning'} layout="multiline">
           <MessageBarBody>
-            <MessageBarTitle>
-              {errorCount > 0
-                ? `${errorCount} clash(es) must be fixed before saving`
-                : 'Warnings: you can save after confirming'}
-            </MessageBarTitle>
+            <MessageBarTitle>{conflictsTitle(conflicts)}</MessageBarTitle>
             <ul className={styles.conflicts}>
               {conflicts.map((c) => (
                 <li key={`${c.employeeId}-${c.date}-${c.kind}`}>
                   <strong>{c.employeeName ?? 'Employee'}</strong>, {formatDateOnly(c.date)}: {c.message}
-                  {c.severity === 'Warning' ? ' (warning)' : ''}
+                  {conflictNote(c)}
                 </li>
               ))}
             </ul>
@@ -520,11 +530,7 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
                       const items = cells[key] ?? [];
                       const changed = changedKeys.has(key);
                       const cellConflicts = byCell[key] ?? [];
-                      const severity = cellConflicts.some((c) => c.severity === 'Error')
-                        ? 'error'
-                        : cellConflicts.length
-                          ? 'warning'
-                          : null;
+                      const severity = cellSeverity(cellConflicts);
                       const label = describe(items, shiftById);
                       const button = (
                         <button
@@ -612,6 +618,15 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
         </DialogSurface>
       </Dialog>
 
+      <LapsedRegistrationDialog
+        open={lapsed !== null}
+        conflicts={lapsed ?? []}
+        confirmLabel="Save roster"
+        busy={busy === 'save'}
+        onConfirm={(reason) => void save(true, reason)}
+        onCancel={() => setLapsed(null)}
+      />
+
       <CopyWeekDialog
         open={copyOpen}
         onClose={() => setCopyOpen(false)}
@@ -619,6 +634,58 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
         targetWeek={week}
       />
     </>
+  );
+}
+
+/**
+ * Asks the planner's reason for putting someone on duty on a day their medical or nursing council registration has
+ * lapsed (at least 10 characters; recorded in the audit trail). The warnings of the same save are listed with it, and
+ * saving with the reason confirms them too.
+ */
+function LapsedRegistrationDialog({
+  open,
+  conflicts,
+  confirmLabel,
+  busy,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean;
+  conflicts: RosterConflictDto[];
+  confirmLabel: string;
+  busy: boolean;
+  onConfirm: (reason: string) => void;
+  onCancel: () => void;
+}) {
+  const styles = useStyles();
+  const warnings = conflicts.some((c) => c.severity === 'Warning');
+  return (
+    <ReasonDialog
+      open={open}
+      title="Council registration lapsed"
+      description={
+        'HR has no renewal on record for a medical or nursing council registration that has lapsed for someone you are ' +
+        'putting on duty. Ask HR to record the renewal, or give your reason for rostering them anyway: it is recorded ' +
+        'and reviewed.' +
+        (warnings ? ' Saving with a reason also confirms the warnings listed.' : '')
+      }
+      label="Reason for rostering them anyway"
+      minLength={MIN_ROSTER_OVERRIDE_REASON}
+      maxLength={1000}
+      confirmLabel={confirmLabel}
+      busy={busy}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    >
+      <ul className={styles.conflicts}>
+        {conflicts.map((c) => (
+          <li key={`${c.employeeId}-${c.date}-${c.kind}`}>
+            <strong>{c.employeeName ?? 'Employee'}</strong>, {formatDateOnly(c.date)}: {c.message}
+            {conflictNote(c)}
+          </li>
+        ))}
+      </ul>
+    </ReasonDialog>
   );
 }
 
@@ -662,16 +729,20 @@ function CopyWeekDialog({
   const [source, setSource] = useState(addDays(targetWeek, -7));
   const [warnings, setWarnings] = useState<RosterConflictDto[] | null>(null);
   const [acknowledge, setAcknowledge] = useState(false);
+  // A council registration has lapsed for someone the copy puts on duty: it copies only with the planner's reason.
+  const [lapsed, setLapsed] = useState<RosterConflictDto[] | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const copy = async () => {
+  const copy = async (overrideReason?: string) => {
     setBusy(true);
     try {
       const result = await hrApi.copyRosterWeek({
         sourceWeekStart: startOfWeek(source),
         targetWeekStart: targetWeek,
         departmentId,
-        acknowledgeWarnings: acknowledge,
+        // The reason's dialog lists the warnings with the lapsed registrations: copying with it confirms them too.
+        acknowledgeWarnings: overrideReason !== undefined || acknowledge,
+        overrideReason: overrideReason ?? null,
       });
       notify.success(
         'Week copied',
@@ -680,13 +751,17 @@ function CopyWeekDialog({
       void queryClient.invalidateQueries({ queryKey: hrKeys.roster });
       setWarnings(null);
       setAcknowledge(false);
+      setLapsed(null);
       onClose();
     } catch (error) {
-      if (
+      if (isApiError(error) && error.code === ROSTER_REGISTRATION_LAPSED && Array.isArray(error.data)) {
+        setLapsed(error.data as RosterConflictDto[]);
+      } else if (
         isApiError(error) &&
         (error.code === 'roster.warnings' || error.code === 'roster.conflicts') &&
         Array.isArray(error.data)
       ) {
+        setLapsed(null);
         setWarnings(error.data as RosterConflictDto[]);
       } else {
         notify.error(error, 'Could not copy the week');
@@ -699,58 +774,68 @@ function CopyWeekDialog({
   const blockingErrors = (warnings ?? []).filter((w) => w.severity === 'Error');
 
   return (
-    <Dialog open={open} onOpenChange={(_, d) => !d.open && !busy && onClose()}>
-      <DialogSurface style={{ maxWidth: 600 }}>
-        <DialogBody>
-          <DialogTitle>Copy a week into {formatDateOnly(targetWeek)}</DialogTitle>
-          <DialogContent style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <Field
-              label="Copy from the week starting"
-              hint="Days already planned in this week are replaced for the staff in the copied week."
-            >
-              <Input type="date" value={source} onChange={(_, d) => setSource(d.value)} />
-            </Field>
-            {warnings && warnings.length > 0 && (
-              <MessageBar intent={blockingErrors.length ? 'error' : 'warning'} layout="multiline">
-                <MessageBarBody>
-                  <MessageBarTitle>
-                    {blockingErrors.length ? 'The copy clashes with existing duties' : 'Please review'}
-                  </MessageBarTitle>
-                  <ul style={{ margin: '4px 0 0', paddingLeft: 18, maxHeight: 140, overflowY: 'auto' }}>
-                    {warnings.map((w) => (
-                      <li key={`${w.employeeId}-${w.date}-${w.kind}`}>
-                        {w.employeeName ?? 'Employee'}, {formatDateOnly(w.date)}: {w.message}
-                      </li>
-                    ))}
-                  </ul>
-                  {blockingErrors.length === 0 && (
-                    <Checkbox
-                      checked={acknowledge}
-                      onChange={(_, d) => setAcknowledge(Boolean(d.checked))}
-                      label="Copy anyway"
-                    />
-                  )}
-                </MessageBarBody>
-              </MessageBar>
-            )}
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={onClose} disabled={busy}>
-              Cancel
-            </Button>
-            <Button
-              appearance="primary"
-              icon={busy ? <Spinner size="tiny" aria-hidden /> : <CheckmarkCircleRegular />}
-              disabled={
-                busy || !isIsoDate(source) || blockingErrors.length > 0 || (Boolean(warnings?.length) && !acknowledge)
-              }
-              onClick={() => void copy()}
-            >
-              Copy week
-            </Button>
-          </DialogActions>
-        </DialogBody>
-      </DialogSurface>
-    </Dialog>
+    <>
+      <Dialog open={open && lapsed === null} onOpenChange={(_, d) => !d.open && !busy && onClose()}>
+        <DialogSurface style={{ maxWidth: 600 }}>
+          <DialogBody>
+            <DialogTitle>Copy a week into {formatDateOnly(targetWeek)}</DialogTitle>
+            <DialogContent style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <Field
+                label="Copy from the week starting"
+                hint="Days already planned in this week are replaced for the staff in the copied week."
+              >
+                <Input type="date" value={source} onChange={(_, d) => setSource(d.value)} />
+              </Field>
+              {warnings && warnings.length > 0 && (
+                <MessageBar intent={blockingErrors.length ? 'error' : 'warning'} layout="multiline">
+                  <MessageBarBody>
+                    <MessageBarTitle>
+                      {blockingErrors.length ? 'The copy clashes with existing duties' : 'Please review'}
+                    </MessageBarTitle>
+                    <ul style={{ margin: '4px 0 0', paddingLeft: 18, maxHeight: 140, overflowY: 'auto' }}>
+                      {warnings.map((w) => (
+                        <li key={`${w.employeeId}-${w.date}-${w.kind}`}>
+                          {w.employeeName ?? 'Employee'}, {formatDateOnly(w.date)}: {w.message}
+                        </li>
+                      ))}
+                    </ul>
+                    {blockingErrors.length === 0 && (
+                      <Checkbox
+                        checked={acknowledge}
+                        onChange={(_, d) => setAcknowledge(Boolean(d.checked))}
+                        label="Copy anyway"
+                      />
+                    )}
+                  </MessageBarBody>
+                </MessageBar>
+              )}
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={onClose} disabled={busy}>
+                Cancel
+              </Button>
+              <Button
+                appearance="primary"
+                icon={busy ? <Spinner size="tiny" aria-hidden /> : <CheckmarkCircleRegular />}
+                disabled={
+                  busy || !isIsoDate(source) || blockingErrors.length > 0 || (Boolean(warnings?.length) && !acknowledge)
+                }
+                onClick={() => void copy()}
+              >
+                Copy week
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
+      </Dialog>
+      <LapsedRegistrationDialog
+        open={open && lapsed !== null}
+        conflicts={lapsed ?? []}
+        confirmLabel="Copy week"
+        busy={busy}
+        onConfirm={(reason) => void copy(reason)}
+        onCancel={() => setLapsed(null)}
+      />
+    </>
   );
 }
