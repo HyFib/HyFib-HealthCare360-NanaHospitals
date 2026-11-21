@@ -865,6 +865,20 @@ and grants nothing.
       `er.lama`, `clinical.er.triage`, in the emergency department), never the doctor (`against_advice.witness_is_doctor`).
       Each confirmation is good once, for that patient and record. A scanned copy of the signed form can go with it (a file
       of the document store, for this patient). Audited `discharge.against_advice`; the ER case keeps it on the case;
+    - an **emergency case closed as died** (wave 3) needs the patient's death certificate a second doctor confirmed
+      (`er.death_certificate_required`, `er.death_certificate_unconfirmed`), with the declared time of death (within 10
+      minutes of the certificate's, when there is one). Without one, a
+      medico-legal death whose post-mortem is pending (202, `clinical.er_death_pending_postmortem`; no certificate at all),
+      or any other through the emergency override with the doctor's clinical reason of at least 10 characters, audited at
+      Critical (202, `clinical.er_death_without_certificate`), is approved by a second doctor who confirms certificates
+      (`mrd.deaths.confirm`), never the one who asked. One **closed as absconded** is asked for (202, `clinical.er_absconded`)
+      and approved by another doctor of the department (`clinical.er.disposition`). A medico-legal case needs the police
+      told first, or the MLC register's intimation (`er.police_intimation_required`; told after the patient arrived). Until
+      it is approved the patient stays on the board, and the case is closed no other way (409 `approval.already_requested`,
+      under the case's lock); the approval closes only the case as it was asked for (`approval.stale` for one moved, triaged
+      or seen since). Closed as died, the patient is marked deceased from the certificate's time of death, or else the
+      declared one, and a certificate entered in error later does not take that back. Audited `er.died`,
+      `er.died_pending_postmortem`, `er.died_override` and `er.absconded`, with both names;
     - a **death certificate a second doctor confirmed** is marked entered in error only when a second doctor agrees:
       its certifier asks (202, `mrd.death_certificate_void`, with the reason), and another holder of `mrd.deaths.confirm`
       (often the one who confirmed it) approves, never the one who asked. Until then the certificate and the patient's

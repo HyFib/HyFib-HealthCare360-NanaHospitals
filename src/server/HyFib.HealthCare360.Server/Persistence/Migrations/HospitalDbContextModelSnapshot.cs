@@ -10230,6 +10230,15 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("bay_id");
 
+                    b.Property<string>("CertificateOverrideReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("certificate_override_reason");
+
+                    b.Property<bool>("CertificatePendingPostMortem")
+                        .HasColumnType("boolean")
+                        .HasColumnName("certificate_pending_post_mortem");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -10238,6 +10247,15 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<Guid?>("DeathCertificateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("death_certificate_id");
+
+                    b.Property<string>("DeathCertificateNumber")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("death_certificate_number");
+
                     b.Property<DateTimeOffset?>("DeletedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at");
@@ -10245,6 +10263,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<Guid?>("DeletedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("deleted_by");
+
+                    b.Property<DateTimeOffset?>("DiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("died_at");
 
                     b.Property<DateTimeOffset?>("DisposedAt")
                         .HasColumnType("timestamp with time zone")
@@ -10259,6 +10281,19 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("disposition");
+
+                    b.Property<Guid?>("DispositionApprovalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("disposition_approval_id");
+
+                    b.Property<string>("DispositionApprovedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("disposition_approved_by_name");
+
+                    b.Property<Guid?>("DispositionApprovedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("disposition_approved_by_user_id");
 
                     b.Property<string>("DispositionNotes")
                         .HasMaxLength(1000)
@@ -10326,6 +10361,25 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<Guid>("PatientId")
                         .HasColumnType("uuid")
                         .HasColumnName("patient_id");
+
+                    b.Property<string>("PoliceInformedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("police_informed_by");
+
+                    b.Property<DateTimeOffset?>("PoliceIntimatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("police_intimated_at");
+
+                    b.Property<string>("PoliceReference")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("police_reference");
+
+                    b.Property<string>("PoliceStation")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("police_station");
 
                     b.Property<string>("ReferredTo")
                         .HasMaxLength(200)

@@ -5,7 +5,7 @@
     "roles": 32,
     "permissions": 289,
     "guardedEndpoints": 1761,
-    "approvalKinds": 85
+    "approvalKinds": 88
   },
   "security": {
     "enforceMfa": true,
@@ -4808,6 +4808,21 @@
       "kind": "clinical.encounter_amend",
       "title": "Another doctor's signed encounter amended",
       "approvePermission": "clinical.encounters.sign"
+    },
+    {
+      "kind": "clinical.er_absconded",
+      "title": "Emergency case closed as absconded",
+      "approvePermission": "clinical.er.disposition"
+    },
+    {
+      "kind": "clinical.er_death_pending_postmortem",
+      "title": "Emergency death closed pending post-mortem",
+      "approvePermission": "mrd.deaths.confirm"
+    },
+    {
+      "kind": "clinical.er_death_without_certificate",
+      "title": "Emergency death closed without its certificate",
+      "approvePermission": "mrd.deaths.confirm"
     },
     {
       "kind": "devices.enrollment",
