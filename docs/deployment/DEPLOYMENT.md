@@ -590,7 +590,8 @@ On the server open `https://localhost:7360/`. The browser warns once, because th
    alerts somewhere else. The screen asks why, says the change was asked for, and the setting stays as it is until
    another administrator approves it. They are: switching off `lab.separateVerifier`,
    `mrd.deathCertificateConfirmation`, `bloodbank.separateVerifier`, `bloodbank.twoSampleRule`, `security.administrationRequiresDesktop`,
-   `lab.requirePaymentBeforeCollection` or `billing.shift.required`; switching on `ui.biometricUnlock` or `ai.enabled`;
+   `lab.requirePaymentBeforeCollection` or `billing.shift.required`; switching on `ui.biometricUnlock`, `ai.enabled`,
+   `ai.processingAgreement` or `ai.cloudWithoutPatient`;
    raising `billing.discount.defaultMaxPercent`, `pharmacy.discount.max_percent`, `billing.chargeCancel.approvalAbove`,
    `billing.claimWriteOff.approvalAbove`, `billing.shift.shortageTolerance`, `supportservices.canteen.staffCreditLimit`, `security.maxSessionsPerUser`, `ui.idleLockMinutes`,
    `inpatient.marGraceMinutes`, `inpatient.verbalOrderCountersignHours` or `lab.deltaCheckPercent` (0, for no limit or

@@ -74,6 +74,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UUID_ANYWHERE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 /** Every patient screen is ".../patients/$patientId/..." (/patients, /emr/patients, /dialysis/patients, …). */
 const PATIENT_IN_PATH = /(?:^|\/)patients\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=\/|$)/i;
+/** The encounter workspace: "/emr/encounters/{encounterId}" (the patient is the encounter's, which the address does not carry). */
+const ENCOUNTER_IN_PATH =
+  /(?:^|\/)emr\/encounters\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=\/|$)/i;
 const SAFE_PATH = /^\/[A-Za-z0-9/_-]*$/;
 
 const NOT_UNDERSTOOD =
@@ -114,6 +117,11 @@ export function isUuid(value: string | null | undefined): value is string {
 /** The patient on screen, taken from the address: "/patients/{id}", "/emr/patients/{id}/…". */
 export function patientIdFromPath(pathname: string): string | null {
   return PATIENT_IN_PATH.exec(pathname)?.[1]?.toLowerCase() ?? null;
+}
+
+/** The encounter on screen, taken from the address: "/emr/encounters/{id}"; its patient is the one in context there. */
+export function encounterIdFromPath(pathname: string): string | null {
+  return ENCOUNTER_IN_PATH.exec(pathname)?.[1]?.toLowerCase() ?? null;
 }
 
 /** The route sent as context, with record ids replaced so no identifier travels beyond `patientId` (max 200 characters). */
@@ -296,8 +304,10 @@ function planFor(intent: string, p: Record<string, string>, said: string, env: P
       return { kind: 'dictate', patientId: isUuid(p.patientId) ? p.patientId : env.contextPatientId, message: said };
 
     default:
-      // "unknown" (including the quota message) and any intent this version does not know.
-      return info(said);
+      // "unknown" (including the quota message) and any intent this version does not know. A command the server kept from
+      // the AI service (`refusal`: no patient open, a restricted or confidential record) comes
+      // with the server's reason and what to do, shown as a warning.
+      return p.refusal ? { kind: 'message', tone: 'warning', message: said } : info(said);
   }
 }
 
@@ -309,6 +319,15 @@ export function planAssistantAction(answer: AssistantCommandResponse, env: PlanE
     return { kind: 'confirm', href: plan.href, message: plan.message, detail: '', note: null };
   }
   return plan;
+}
+
+/**
+ * Why dictation cannot start, or null: with no patient's record open the note could not be created, and the recording
+ * would go to the speech service with no patient (the server refuses that unless the facility allows it), so nothing is
+ * recorded until a patient is open.
+ */
+export function dictationBlocked(patientId: string | null): string | null {
+  return patientId ? null : 'Open the patient’s record first, then start dictation. Nothing was recorded.';
 }
 
 /** "Start dictation" → the dictated (and edited) text becomes a clinical note for the patient on screen. */

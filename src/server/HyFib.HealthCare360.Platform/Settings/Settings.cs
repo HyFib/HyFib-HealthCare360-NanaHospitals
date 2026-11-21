@@ -471,7 +471,8 @@ internal static class SettingsEndpoints
         return (AntiAutomationSettings.Problem(key, request.Value)
                 ?? AdministrationOnDesktop.Problem(key, request.Value, request.FacilityId)
                 ?? TrainingSimulators.Problem(key, request.Value, platform)
-                ?? Jobs.BackupOffsite.Problem(key, request.Value, request.FacilityId)) is { } problem
+                ?? Jobs.BackupOffsite.Problem(key, request.Value, request.FacilityId)
+                ?? LocalAiServer.Problem(key, request.Value)) is { } problem
             ? Error.Field("value", problem).ToProblem()
             : null;
     }

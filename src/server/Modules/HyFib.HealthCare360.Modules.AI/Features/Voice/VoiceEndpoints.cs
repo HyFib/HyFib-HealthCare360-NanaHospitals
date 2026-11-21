@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using HyFib.HealthCare360.Modules.AI.Services;
 using HyFib.HealthCare360.Modules.AI.Services.Speech;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Settings;
 using Microsoft.AspNetCore.Mvc;
 
@@ -9,9 +10,14 @@ namespace HyFib.HealthCare360.Modules.AI.Features.Voice;
 /// <summary>
 /// /api/v1/ai/voice/transcribe — server speech-to-text for browsers and tablets without offline speech. Multipart
 /// field <c>audio</c> (16-bit PCM WAV, at most 10 MB, content type must match the file signature), optional
-/// <c>language</c> (ISO 639-1) and <c>patientId</c> (for the audit trail). Nothing is sent unless the facility's AI
-/// processing agreement is recorded (<see cref="AiSettingKeys.ProcessingAgreement"/>); then only the speech is sent,
-/// silence taken out, and at most <see cref="PcmAudio.MaxSpeech"/> of it (<see cref="PcmAudio"/>).
+/// <c>language</c> (ISO 639-1) and <c>patientId</c> (for the audit trail). A patient the user may not open is refused as for note
+/// structuring (<see cref="PatientAccessGuard"/>), before anything else about them is looked at. Nothing is sent unless the
+/// facility's AI processing agreement is recorded (<see cref="AiSettingKeys.ProcessingAgreement"/>). Then dictation follows
+/// the rule for text (<see cref="AiRouting.DecideSpeech"/>): to a speech service outside the hospital only with a patient's
+/// record open, or with <c>ai.cloudWithoutPatient</c> on (409 <c>ai.patient_required</c>), and never for a restricted (VIP)
+/// or sensitive-category patient (409 <c>ai.patient_kept_from_cloud</c>, the note is typed). A speech service at an address
+/// inside the hospital (<see cref="SpeechConfig.IsLocal"/>) takes all of them. Only the speech is sent, silence taken out, and
+/// at most <see cref="PcmAudio.MaxSpeech"/> of it (<see cref="PcmAudio"/>).
 /// </summary>
 internal static partial class VoiceEndpoints
 {
@@ -32,10 +38,11 @@ internal static partial class VoiceEndpoints
         [FromForm] string? language,
         [FromForm] Guid? patientId,
         SpeechToTextRouter speech,
+        AiSettingsReader aiSettings,
+        IPatientDirectory patients,
+        PatientAccessGuard guard,
         IAiQuota quota,
         IAiUsageRecorder usage,
-        ISettingsService settings,
-        ICurrentUser user,
         TimeProvider time,
         CancellationToken ct)
     {
@@ -45,10 +52,35 @@ internal static partial class VoiceEndpoints
             return AiProblems.SpeechDisabled(config.Reason);
         }
 
-        // The facility's agreement with the speech service comes before anything about the recording is looked at.
-        if (await settings.GetAsync<bool?>(AiSettingKeys.ProcessingAgreement, user.FacilityId, ct) != true)
+        if (patientId is { } requested)
         {
-            return AiProblems.NoProcessingAgreement();
+            // A patient the user may not open is not looked at any further, so nothing is revealed about them: the same check
+            // as note structuring, before the agreement and the patient's flags.
+            var access = await guard.EnsureCanOpenChartAsync(requested, ct);
+            if (access.IsFailure)
+            {
+                return access.Error!.ToProblem();
+            }
+        }
+
+        // The facility's agreement with the speech service comes before anything about the recording is looked at. Dictation
+        // then follows the rule for text: to a speech service outside the hospital only with a patient's record open (or
+        // ai.cloudWithoutPatient on) and never for a restricted (VIP) or sensitive-category patient; a speech service inside
+        // the hospital takes all of them. Only a patient the directory found counts, in the audit trail as well.
+        var patient = await patients.InContextAsync(patientId, ct);
+        switch (AiRouting.DecideSpeech(config.IsLocal, await aiSettings.GetCloudRulesAsync(ct), patient))
+        {
+            case AiRefusal.NoProcessingAgreement:
+                return AiProblems.NoProcessingAgreement();
+            case AiRefusal.ConfidentialRecord:
+                return AiProblems.PatientKeptFromCloud();
+            case { } refusal:
+                return AiProblems.Refused(refusal);
+        }
+
+        if (patient is null)
+        {
+            patientId = null;
         }
 
         if (audio is null || audio.Length == 0)
@@ -134,7 +166,7 @@ internal static partial class VoiceEndpoints
 
         var elapsed = time.GetElapsedTime(started);
         await usage.RecordAsync(new AiUsageRecord(AiPrompts.TranscribePurpose, AiProviders.Whisper, config.Settings.Model, 0, 0, elapsed,
-            error is null, error, patientId), ct);
+            error is null, error, patientId, config.IsLocal, WithoutPatient: !config.IsLocal && patient is null), ct);
         return error is null
             ? TypedResults.Ok(new TranscriptionResponse(text ?? string.Empty, AiProviders.Whisper, lang, (int)elapsed.TotalMilliseconds,
                 (int)spoken.Duration.TotalMilliseconds))

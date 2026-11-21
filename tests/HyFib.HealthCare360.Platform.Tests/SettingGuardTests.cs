@@ -65,6 +65,12 @@ public sealed class SettingGuardTests
         Waits("ui.biometricUnlock", On, Off).ShouldBeFalse();
         Waits("ai.enabled", Off, On).ShouldBeTrue("clinical text then leaves the hospital");
         Waits("ai.enabled", On, Off).ShouldBeFalse();
+
+        // Off unless true: on, a name typed with no patient open reaches the cloud AI service, as patterns cannot find it.
+        Waits("ai.cloudWithoutPatient", null, On).ShouldBeTrue("names typed with no patient open then reach the cloud AI service");
+        Waits("ai.cloudWithoutPatient", Off, On).ShouldBeTrue();
+        Waits("ai.cloudWithoutPatient", On, Off).ShouldBeFalse();
+        SettingGuard.Judge("ai.cloudWithoutPatient", null, On, secret: false).Summary.ShouldBe("Cloud AI with no patient open: not set (off) → on");
     }
 
     [Fact]

@@ -2231,13 +2231,15 @@ const whisper = when(SPEECH, 'provider', 'whisper');
 const OPENAI = 'ai.openai';
 const anthropic = when('ai.provider', undefined, 'anthropic');
 const openAi = when('ai.provider', undefined, 'openai');
+/** The OpenAI-compatible server is the chosen provider, or, beside Anthropic, the model inside the hospital. */
+const anthropicOrServer = when('ai.provider', undefined, 'anthropic', 'openai');
 
 /** AI settings (docs/modules/ai.md): per facility, falling back to all facilities. */
 export const AI_SETTINGS: SettingsSpec = {
   id: 'ai',
   title: 'AI assistant',
   intro:
-    'AI is off until you turn it on. Everyday voice and typed commands work without it; AI only helps with commands the built-in rules do not understand, and with structuring dictated notes. It uses Anthropic’s cloud service, or an OpenAI-compatible server, which can run inside the hospital.',
+    'AI is off until you turn it on. Everyday voice and typed commands work without it; AI only helps with commands the built-in rules do not understand, and with structuring dictated notes. It uses Anthropic’s cloud service, or an OpenAI-compatible server, which can run inside the hospital. A cloud service gets text only under the facility’s AI processing agreement, only with a patient’s record open, and never for a restricted or confidential patient; a server inside the hospital takes the rest, or it is refused.',
   prefix: 'ai.',
   fields: [
     {
@@ -2257,6 +2259,19 @@ export const AI_SETTINGS: SettingsSpec = {
         { value: 'disabled', label: 'Off' },
       ],
       hint: 'Anthropic is a cloud service. An OpenAI-compatible server (vLLM, llama.cpp server or Ollama) can run inside the hospital, so that text does not leave it.',
+    },
+    {
+      key: 'ai.processingAgreement',
+      label: 'AI processing agreement recorded',
+      kind: 'switch',
+      hint: 'On once the hospital, or this facility, has a data processing agreement with the AI services outside the hospital. Until then no text goes to a cloud AI service and no dictation to the speech service; a server inside the hospital needs none. Turning it on waits for a second administrator.',
+    },
+    {
+      key: 'ai.cloudWithoutPatient',
+      label: 'Send text with no patient open to the cloud service',
+      kind: 'switch',
+      when: anthropicOrServer,
+      hint: 'Names are removed only for the patient whose record is open, so a name typed with no record open would reach the cloud service. Off, such text goes to the server inside the hospital, or is refused. Turning it on waits for a second administrator.',
     },
     {
       key: 'ai.model',
@@ -2284,17 +2299,17 @@ export const AI_SETTINGS: SettingsSpec = {
       localHttp: true,
       placeholder: 'https://llm.hospital.lan/v1',
       group: 'OpenAI-compatible server',
-      when: openAi,
+      when: anthropicOrServer,
       requiredWhen: openAi,
       check: aiServerAddressProblem,
-      hint: 'The server’s address without /chat/completions, usually ending in /v1; for Azure OpenAI, https://<resource>.openai.azure.com/openai/v1. Notes are clinical text, so it must be https, except http://localhost for a server on the HC360 server itself.',
+      hint: 'The server’s address without /chat/completions, usually ending in /v1; for Azure OpenAI, https://<resource>.openai.azure.com/openai/v1. Notes are clinical text, so it must be https, except http://localhost for a server on the HC360 server itself. With Anthropic chosen, set one up only as the model inside the hospital.',
     },
     {
       key: OPENAI,
       path: 'model',
       label: 'Model',
       kind: 'text',
-      when: openAi,
+      when: anthropicOrServer,
       requiredWhen: openAi,
       pattern: {
         regex: /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/,
@@ -2310,7 +2325,15 @@ export const AI_SETTINGS: SettingsSpec = {
       defaultNumber: 90,
       min: 10,
       max: 300,
-      when: openAi,
+      when: anthropicOrServer,
+    },
+    {
+      key: OPENAI,
+      path: 'local',
+      label: 'Runs inside the hospital (local model)',
+      kind: 'switch',
+      when: anthropicOrServer,
+      hint: 'Only for a server on the hospital’s own network, never Azure OpenAI or another outside service: the server refuses it unless the address is a private IP address (10.x, 172.16–31.x, 192.168.x, 127.x), a name with no dot, or a name ending in .local, .lan or .internal. Text sent to it does not leave the hospital, so it needs no processing agreement and takes what a cloud service may not have: text with no patient open, and restricted or confidential patients’ text. With Anthropic chosen, it takes only those.',
     },
     {
       key: SPEECH,

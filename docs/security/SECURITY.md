@@ -622,8 +622,9 @@ and grants nothing.
     sample of a patient's first blood group (`bloodbank.twoSampleRule`), administration
     only on enrolled desktops (`security.administrationRequiresDesktop`), payment before a lab sample
     (`lab.requirePaymentBeforeCollection`) or the cash counter shift (`billing.shift.required`); switching on Windows
-    Hello unlock (`ui.biometricUnlock`) or AI (`ai.enabled`); raising an own-authority discount limit
-    (`billing.discount.defaultMaxPercent`, `pharmacy.discount.max_percent`), what the billing desk cancels or a cash
+    Hello unlock (`ui.biometricUnlock`), AI (`ai.enabled`), the facility's AI processing agreement
+    (`ai.processingAgreement`) or cloud AI with no patient open (`ai.cloudWithoutPatient`); raising an own-authority
+    discount limit (`billing.discount.defaultMaxPercent`, `pharmacy.discount.max_percent`), what the billing desk cancels or a cash
     shortage it closes without a second person (`billing.chargeCancel.approvalAbove`, `billing.shift.shortageTolerance`),
     the canteen's staff credit, the sessions
     per account, the screen-lock or MAR grace time or a delta check's threshold (0 for none counts as the highest), or
@@ -1348,6 +1349,27 @@ Protection Act 2023 and the DPDP Rules 2025 (in force for hospitals from May 202
 - **Significant Data Fiduciary.** Impact assessments are approved by someone other than whoever sent them (approval
   `privacy.dpia`), over the version sent; System health warns while a designated hospital has no DPO based in India, an
   overdue assessment or an overdue data audit.
+- **AI services** ([ai.md](../modules/ai.md)). Every text is redacted first, and a cloud AI service is a processor:
+  - Nothing goes to it without the facility's AI processing agreement (`ai.processingAgreement`, off by default;
+    turning it on waits for a second administrator), as dictation goes to the speech service only under it.
+  - Even then, only with a patient's record open: names are removed only for the patient in context, and patterns
+    cannot find a name. A facility may let text with no patient open go anyway (`ai.cloudWithoutPatient`, off by
+    default, waiting for a second administrator): the identifiers patterns find are still removed, and each call's
+    audit entry says it had no patient.
+  - Never anything in the context of a restricted (VIP) or confidential (HIV, mental health, MTP, sexual violence)
+    patient, whatever the settings: not their text, and not their dictation either, which goes to the speech service
+    (409 `ai.patient_kept_from_cloud`: the note is typed). Dictation with no patient open is refused too (409
+    `ai.patient_required`) unless `ai.cloudWithoutPatient` is on. A speech server counts as inside the hospital by the same
+    address rule as a local text model, and then takes both; HC360 cannot tell otherwise, so the refusal holds for any other
+    speech server. The request's patient is checked as for note structuring before anything about them is looked at, so the
+    endpoint cannot be used to learn whether a patient is restricted. An old link to a duplicate merged into such a record
+    gets the same protection as the record kept.
+  - A model the hospital runs on its own network (`ai.openai` with `local: true`) needs no agreement and takes what a
+    cloud service may not have. The server accepts the flag only for a loopback or private IP address, or a host name
+    with no dot or ending in `.local`, `.lan` or `.internal`; for any other host (Azure OpenAI, a public name) it is
+    refused, and a flag saved on one is ignored. Without a local model, such a request is refused with the reason (409
+    `ai.no_processing_agreement`, `ai.patient_required` or `ai.confidential_record`; the assistant answers the
+    agreement's absence with the same 409), and nothing is sent or recorded.
 - **Completeness.** An architecture test fails when a table that holds a patient id is missing from the personal
   data catalogue, so the data summary cannot fall behind the database.
 - **Reports sent to patients.** The "report ready" e-mail carries the report's PDF, and so does the WhatsApp message

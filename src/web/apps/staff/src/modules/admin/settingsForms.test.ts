@@ -507,15 +507,51 @@ describe('AI settings', () => {
     expect(toFormValues(AI_SETTINGS, { 'ai.provider': 'OpenAI' })[provider]).toBe('openai');
   });
 
-  it('shows only the chosen provider’s settings', () => {
+  it('shows the chosen provider’s settings, and beside Anthropic the server that can run inside the hospital', () => {
     const anthropic = visible(toFormValues(AI_SETTINGS, {}));
     expect(anthropic).toEqual(expect.arrayContaining([id('ai.model'), id('ai.timeoutSeconds')]));
-    expect(anthropic).not.toContain(baseUrl);
+    expect(anthropic).toEqual(expect.arrayContaining([baseUrl, model, id('ai.openai', 'local')]));
 
     const server = visible(withServer);
-    expect(server).toEqual(expect.arrayContaining([baseUrl, model, id('ai.openai', 'timeoutSeconds')]));
+    expect(server).toEqual(
+      expect.arrayContaining([baseUrl, model, id('ai.openai', 'timeoutSeconds'), id('ai.openai', 'local')]),
+    );
     expect(server).not.toContain(id('ai.model'));
     expect(server).not.toContain(id('ai.timeoutSeconds'));
+
+    const off = visible({ ...toFormValues(AI_SETTINGS, {}), [provider]: 'disabled' });
+    expect(off).not.toContain(baseUrl);
+    expect(off).not.toContain(id('ai.model'));
+  });
+
+  it('needs no server beside Anthropic, and saves one set up as the model inside the hospital', () => {
+    const anthropic = toFormValues(AI_SETTINGS, {});
+    expect(validateSettings(AI_SETTINGS, anthropic)).toEqual({});
+
+    const values = {
+      ...anthropic,
+      [baseUrl]: 'https://llm.hospital.lan/v1',
+      [model]: 'local-model',
+      [id('ai.openai', 'local')]: true,
+    };
+    expect(validateSettings(AI_SETTINGS, values)).toEqual({});
+    expect(buildSettingChanges(AI_SETTINGS, values, {})).toEqual([
+      { key: 'ai.openai', value: { baseUrl: 'https://llm.hospital.lan/v1', model: 'local-model', local: true } },
+    ]);
+  });
+
+  it('keeps text from the cloud service until the facility’s agreement is recorded, and with no patient open', () => {
+    const values = toFormValues(AI_SETTINGS, {});
+    expect(values[id('ai.processingAgreement')]).toBe(false);
+    expect(values[id('ai.cloudWithoutPatient')]).toBe(false);
+    expect(field('ai.processingAgreement').hint).toContain('waits for a second administrator');
+    expect(field('ai.cloudWithoutPatient').hint).toContain('waits for a second administrator');
+
+    const allowed = { ...values, [id('ai.processingAgreement')]: true, [id('ai.cloudWithoutPatient')]: true };
+    expect(buildSettingChanges(AI_SETTINGS, allowed, {})).toEqual([
+      { key: 'ai.processingAgreement', value: true },
+      { key: 'ai.cloudWithoutPatient', value: true },
+    ]);
   });
 
   it('needs the server’s address and model once it is chosen', () => {

@@ -50,13 +50,17 @@ import { FEATURE_OFF_TEXT, isFeatureOn } from '@/lib/featureSwitches';
 import { moduleManifests } from '@/lib/moduleRegistry';
 import { recorderSupported, voiceAvailability, type VoiceMode, type VoiceUse } from '@/lib/voice/recorder';
 import { useVoiceCapture, type VoiceCapture } from '@/lib/voice/useVoiceCapture';
+import { emrQueries } from '@/modules/emr/api';
 import { patientQueries, type PatientListItem } from '@/modules/patients/api';
 import { sendAssistantCommand } from './api';
 import { assistantErrorMessage } from './errors';
 import {
   canOpenPath,
   contextRoute,
+  dictationBlocked,
+  encounterIdFromPath,
   EXAMPLE_COMMANDS,
+  isUuid,
   patientIdFromPath,
   planAssistantAction,
   planDictatedNote,
@@ -193,7 +197,11 @@ export function AssistantPanel({
   const endRef = useRef<HTMLDivElement>(null);
   // An answer that arrives after the panel was closed must not open a screen or start the microphone.
   const openRef = useRef(open);
-  const contextPatientId = patientIdFromPath(pathname);
+  // On the encounter workspace the patient is the encounter's: the same query the workspace made, so nothing more is fetched.
+  const encounterId = encounterIdFromPath(pathname);
+  const encounter = useQuery({ ...emrQueries.encounter(encounterId ?? ''), enabled: open && encounterId !== null });
+  const encounterPatientId = encounter.data?.patientId;
+  const contextPatientId = patientIdFromPath(pathname) ?? (isUuid(encounterPatientId) ? encounterPatientId : null);
 
   useEffect(() => {
     openRef.current = open;
@@ -305,6 +313,14 @@ export function AssistantPanel({
         if (!openRef.current) {
           update(id, { outcome: NOT_DONE });
           break;
+        }
+        {
+          // Before any recording: with no patient open the speech would leave with no patient and the note could not be made.
+          const blocked = dictationBlocked(plan.patientId);
+          if (blocked) {
+            update(id, { tone: 'warning', outcome: blocked });
+            break;
+          }
         }
         setDictation({ patientId: plan.patientId });
         if (mode) {

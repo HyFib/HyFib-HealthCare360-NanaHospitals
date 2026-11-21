@@ -207,6 +207,8 @@ public sealed class SettingApprovalTests(HospitalServer server)
         Switch(ShiftService.RequiredSetting).DefaultOn.ShouldBeTrue();
         (Switch(AuthService.BiometricUnlockSetting).DefaultOn, Switch(AuthService.BiometricUnlockSetting).OnIsLooser).ShouldBe((false, true));
         (Switch(AiSettingKeys.Enabled).DefaultOn, Switch(AiSettingKeys.Enabled).OnIsLooser).ShouldBe((false, true));
+        (Switch(AiSettingKeys.ProcessingAgreement).DefaultOn, Switch(AiSettingKeys.ProcessingAgreement).OnIsLooser).ShouldBe((false, true));
+        (Switch(AiSettingKeys.CloudWithoutPatient).DefaultOn, Switch(AiSettingKeys.CloudWithoutPatient).OnIsLooser).ShouldBe((false, true));
         Switch(Modules.Clinical.Services.ClinicalSignOff.DischargeSummaryCareTeamSetting).DefaultOn.ShouldBeTrue();
         Switch(Modules.Clinical.Services.ClinicalSignOff.EncounterAmendByAuthorSetting).DefaultOn.ShouldBeTrue();
         Switch(Modules.Clinical.Services.ClinicalSignOff.CriticalResultCoveringSetting).DefaultOn.ShouldBeTrue();
