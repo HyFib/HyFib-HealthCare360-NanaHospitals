@@ -1,3 +1,4 @@
+using System.Net;
 using HyFib.HealthCare360.Platform.Hosting;
 using HyFib.HealthCare360.Platform.Jobs;
 using HyFib.HealthCare360.Platform.Networking;
@@ -80,6 +81,22 @@ public sealed class BackupDiskTests : IDisposable
             .ShouldHaveSingleItem().Severity.ShouldBe("critical");
         SystemHealthBackups.SetUpWarnings(new BackupOptions { SecondaryDirectory = $@"\\{Environment.MachineName.ToLowerInvariant()}.corp.local\share" }, false, @"C:\b")
             .ShouldHaveSingleItem().Severity.ShouldBe("critical");
+    }
+
+    [Theory]
+    [InlineData(@"\\192.168.1.10\HC360-Backups")]
+    [InlineData(@"\\::ffff:192.168.1.10\HC360-Backups")]
+    [InlineData(@"\\fe80--1s4.ipv6-literal.net\HC360-Backups")]
+    [InlineData(@"\\FE80--1.IPV6-LITERAL.NET\HC360-Backups")]
+    [InlineData(@"\\?\UNC\192.168.1.10\HC360-Backups")]
+    public void A_share_on_this_machine_by_one_of_its_addresses_is_no_second_copy(string secondary)
+    {
+        // The server is at 192.168.1.10 on the hospital's network (and fe80::1 on its own link): a share it serves itself, by
+        // that address, goes with its disk.
+        IPAddress[] own = [IPAddress.Parse("192.168.1.10"), IPAddress.Parse("fe80::1%4")];
+
+        SystemHealthBackups.SecondCopyFault(secondary, @"C:\HC360\backups", () => own).ShouldNotBeNull().ShouldContain("a share on this server itself");
+        SystemHealthBackups.SecondCopyFault(@"\\192.168.1.11\HC360-Backups", @"C:\HC360\backups", () => own).ShouldBeNull("another machine on the network");
     }
 
     [Theory]

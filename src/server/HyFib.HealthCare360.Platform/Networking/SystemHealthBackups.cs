@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net;
+using System.Net.NetworkInformation;
 using HyFib.HealthCare360.Platform.Hosting;
 using HyFib.HealthCare360.Platform.Jobs;
 using HyFib.HealthCare360.Platform.Persistence;
@@ -208,8 +210,12 @@ internal static class SystemHealthBackups
         return [];
     }
 
-    /// <summary>Why <paramref name="secondary"/> is no second copy, or null when it is one. Windows path rules, on any platform the check runs on.</summary>
-    internal static string? SecondCopyFault(string? secondary, string? backupsDirectory)
+    /// <summary>
+    /// Why <paramref name="secondary"/> is no second copy, or null when it is one. Windows path rules, on any platform the check
+    /// runs on. A share counts as this server's own by its name or by any address the server has (<paramref name="localAddresses"/>,
+    /// by default its network interfaces' addresses).
+    /// </summary>
+    internal static string? SecondCopyFault(string? secondary, string? backupsDirectory, Func<IEnumerable<IPAddress>>? localAddresses = null)
     {
         if (string.IsNullOrWhiteSpace(secondary))
         {
@@ -223,7 +229,7 @@ internal static class SystemHealthBackups
             return $"The second copy '{path}' is not a full path (a drive letter, or \\\\server\\share): the service would read it from its own folder.";
         }
 
-        if (host is not null && IsThisMachine(host))
+        if (host is not null && IsThisMachine(host, localAddresses ?? InterfaceAddresses))
         {
             return $"The second copy '{path}' is a share on this server itself, which is no second copy.";
         }
@@ -268,7 +274,7 @@ internal static class SystemHealthBackups
         return null;
     }
 
-    private static bool IsThisMachine(string host)
+    private static bool IsThisMachine(string host, Func<IEnumerable<IPAddress>> localAddresses)
     {
         var h = host.Trim().TrimEnd('.').ToUpperInvariant();
         if (h is "" or "LOCALHOST" or "::1" or "[::1]" or "0--1.IPV6-LITERAL.NET" || h.EndsWith(".LOCALHOST", StringComparison.Ordinal))
@@ -276,9 +282,11 @@ internal static class SystemHealthBackups
             return true;
         }
 
-        if (System.Net.IPAddress.TryParse(h.Trim('[', ']'), out var address) && System.Net.IPAddress.IsLoopback(address))
+        // An address: a loopback one, or one of this server's own (\\192.168.1.10\share on the server at 192.168.1.10).
+        if (UncAddress(h) is { } address)
         {
-            return true;
+            return IPAddress.IsLoopback(address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any)
+                   || localAddresses().Any(own => SameAddress(own, address));
         }
 
         var machine = Environment.MachineName.ToUpperInvariant();
@@ -289,12 +297,48 @@ internal static class SystemHealthBackups
 
         try
         {
-            var dns = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties();
+            var dns = IPGlobalProperties.GetIPGlobalProperties();
             return !string.IsNullOrEmpty(dns.DomainName) && h == (dns.HostName + "." + dns.DomainName).ToUpperInvariant();
         }
-        catch (Exception ex) when (ex is System.Net.NetworkInformation.NetworkInformationException or PlatformNotSupportedException)
+        catch (Exception ex) when (ex is NetworkInformationException or PlatformNotSupportedException)
         {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// The address a UNC server name is, or null for a name: an IPv4 or IPv6 address, or Windows' IPv6 literal form
+    /// ("fe80--1s4.ipv6-literal.net": dashes for colons, "s" before the zone).
+    /// </summary>
+    private static IPAddress? UncAddress(string host)
+    {
+        const string literal = ".IPV6-LITERAL.NET";
+        var text = host.EndsWith(literal, StringComparison.Ordinal)
+            ? host[..^literal.Length].Replace('-', ':').Replace('S', '%')
+            : host.Trim('[', ']');
+        return IPAddress.TryParse(text, out var address) ? address : null;
+    }
+
+    /// <summary>The same address, an IPv4 one written as IPv6 or not, whatever its IPv6 zone.</summary>
+    private static bool SameAddress(IPAddress a, IPAddress b)
+    {
+        static byte[] Bytes(IPAddress address) => (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).GetAddressBytes();
+        return Bytes(a).AsSpan().SequenceEqual(Bytes(b));
+    }
+
+    /// <summary>The addresses of this server's network interfaces; none when they cannot be read.</summary>
+    private static IEnumerable<IPAddress> InterfaceAddresses()
+    {
+        try
+        {
+            return NetworkInterface.GetAllNetworkInterfaces()
+                .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+                .Select(u => u.Address)
+                .ToList();
+        }
+        catch (Exception ex) when (ex is NetworkInformationException or PlatformNotSupportedException)
+        {
+            return [];
         }
     }
 
