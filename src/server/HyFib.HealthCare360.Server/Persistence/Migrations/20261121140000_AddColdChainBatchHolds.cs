@@ -155,7 +155,46 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 SET out_of_use_from = now()
                 WHERE is_active = false AND out_of_use_from IS NULL;
                 """);
+
+            // An excursion still open across this update held nothing as it started, and a later reading only widens or ends
+            // it: its stock is held now, before anything can be issued from it.
+            migrationBuilder.Sql(HoldOpenExcursionsSql);
         }
+
+        /// <summary>
+        /// Holds the stock of each excursion still open on a unit in use that holds nothing yet, as an excursion holds it as it
+        /// starts (<c>ColdChainService.QuarantineAsync</c>): every cold-chain batch with stock in the unit's store gets a pending
+        /// hold with the excursion's words (<c>ColdChainExcursion.HoldReason</c>: hospital time, India's), and the batch is
+        /// blocked with them; a batch two such excursions hold carries the later one's words, as a second excursion leaves them.
+        /// Excursions that hold something are left alone, so it holds nothing twice.
+        /// </summary>
+        internal const string HoldOpenExcursionsSql = """
+            WITH exposed AS (
+                SELECT e.id AS excursion_id, e.facility_id, e.started_at, b.id AS batch_id, b.item_id, i.name AS item_name,
+                       b.batch_number, b.quantity_on_hand,
+                       'Cold-chain excursion at ' || u.name || ' from '
+                           || to_char(e.started_at AT TIME ZONE 'Asia/Kolkata', 'DD-Mon-YYYY HH24:MI') || ' IST' AS reason
+                FROM supplychain.cold_chain_excursions e
+                JOIN supplychain.cold_storage_units u ON u.open_excursion_id = e.id AND u.is_active AND NOT u.is_deleted
+                JOIN supplychain.stock_batches b ON b.store_id = u.store_id AND b.quantity_on_hand > 0 AND NOT b.is_deleted
+                JOIN supplychain.items i ON i.id = b.item_id AND i.is_cold_chain AND NOT i.is_deleted
+                WHERE e.ended_at IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM supplychain.cold_chain_batch_holds h WHERE h.excursion_id = e.id)
+            ),
+            held AS (
+                INSERT INTO supplychain.cold_chain_batch_holds
+                    (id, facility_id, excursion_id, batch_id, item_id, item_name, batch_number, quantity_at_hold, reason, status,
+                     batch_released, created_at, is_deleted)
+                SELECT gen_random_uuid(), facility_id, excursion_id, batch_id, item_id, item_name, batch_number, quantity_on_hand,
+                       reason, 'Pending', false, now(), false
+                FROM exposed
+                RETURNING batch_id
+            )
+            UPDATE supplychain.stock_batches b
+            SET cold_chain_hold_reason = latest.reason, is_blocked = true, updated_at = now()
+            FROM (SELECT DISTINCT ON (batch_id) batch_id, reason FROM exposed ORDER BY batch_id, started_at DESC) latest
+            WHERE b.id = latest.batch_id AND b.id IN (SELECT batch_id FROM held);
+            """;
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)

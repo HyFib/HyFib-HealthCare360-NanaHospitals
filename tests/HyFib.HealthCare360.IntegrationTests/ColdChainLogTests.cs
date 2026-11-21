@@ -16,6 +16,7 @@ using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.Server.Persistence.Migrations;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -205,6 +206,51 @@ public sealed class ColdChainLogTests(HospitalServer server)
         await admin.PostAsync($"/api/v1/inventory/stock/batches/{held.BatchId}/block", new BlockBatchRequest("Quality hold: label check"));
         (await StatusAsync(admin, $"/api/v1/inventory/stock/batches/{held.BatchId}/unblock", new UnblockBatchRequest(null))).ShouldBe(HttpStatusCode.NoContent);
         (await BatchAsync(admin, store, insulin)).IsBlocked.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task An_excursion_open_across_the_update_that_brought_holds_has_its_stock_held_by_the_update()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var pharmacist = await server.SignInAsync(HospitalServer.Users.Pharmacist);
+        var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var suffix = Letters(6);
+        var (store, unitId, insulin) = await FridgeWithInsulinAsync(admin, pharmacist, suffix);
+        var other = await StoreAsync(admin, $"CD{suffix}", $"Destination {suffix}");
+
+        // The fridge reads 11 °C. As before the update: the excursion open, nothing held, the insulin issuable.
+        var excursionId = (await nurse.PostAsync<TemperatureReadingRecorded>($"{Base}/units/{unitId}/readings", new RecordTemperatureRequest(11m, null, null)))
+            .ExcursionId.ShouldNotBeNull();
+        var live = await BatchAsync(admin, store, insulin);
+        var words = live.ColdChainHold.ShouldNotBeNull();
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            await db.Set<ColdChainBatchHold>().IgnoreQueryFilters().Where(h => h.ExcursionId == excursionId).ExecuteDeleteAsync(Ct);
+            await db.Database.ExecuteSqlAsync($"UPDATE supplychain.stock_batches SET cold_chain_hold_reason = NULL, is_blocked = false WHERE id = {live.BatchId}", Ct);
+        }
+
+        (await BatchAsync(admin, store, insulin)).IsBlocked.ShouldBeFalse();
+
+        // The update holds it, in the words the excursion gives its holds as it starts; run again, it holds nothing twice.
+        for (var run = 0; run < 2; run++)
+        {
+            await using var scope = server.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Database.ExecuteSqlRawAsync(AddColdChainBatchHolds.HoldOpenExcursionsSql, Ct);
+        }
+
+        var held = await BatchAsync(admin, store, insulin);
+        (held.IsBlocked, held.ColdChainHold).ShouldBe((true, words));
+        (await DispatchAcceptedAsync(admin, store, other, insulin)).ShouldBeFalse("a held batch is not issued");
+        var hold = (await nurse.GetAsync<List<ColdChainExcursionDto>>($"{Base}/excursions?storeId={store}&openOnly=true")).ShouldHaveSingleItem()
+            .Batches.ShouldHaveSingleItem();
+        (hold.BatchId, hold.BatchNumber, hold.Quantity, hold.Status).ShouldBe((live.BatchId, $"INS{suffix}", 10m, ColdChainHoldStatus.Pending));
+
+        // Back in range, it stays held; it is decided as any hold is.
+        await nurse.PostAsync<TemperatureReadingRecorded>($"{Base}/units/{unitId}/readings", new RecordTemperatureRequest(5m, null, null));
+        (await BatchAsync(admin, store, insulin)).IsBlocked.ShouldBeTrue();
+        var discarded = await pharmacist.PostAsync<ColdChainDiscarded>($"{Base}/excursions/{excursionId}/batches/{live.BatchId}/discard", new ColdChainDiscardRequest("Above 25 C for six hours"));
+        discarded.AdjustmentNumber.ShouldNotBeNull();
     }
 
     [Fact]
