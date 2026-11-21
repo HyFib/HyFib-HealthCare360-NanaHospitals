@@ -58,7 +58,7 @@ public sealed class CssdRecallTests
     {
         var load = ReleasedLoad();
 
-        load.RecordBiologicalIndicator(IndicatorResult.Fail, "BI-778", Now.AddHours(24)).IsSuccess.ShouldBeTrue();
+        load.RecordBiologicalIndicator(IndicatorResult.Fail, "BI-778", Now.AddHours(24), SterilizerRules.Default).IsSuccess.ShouldBeTrue();
 
         load.Status.ShouldBe(LoadStatus.Failed);
         load.FailureReason.ShouldBe("Biological indicator failed.");
@@ -107,11 +107,12 @@ public sealed class CssdRecallTests
 
     private static SterilizationLoad ReleasedLoad()
     {
-        var load = new SterilizationLoad { CycleNumber = "NHCS26000012", Method = SterilizationMethod.Steam, Status = LoadStatus.Loaded };
+        // The load carries its own BI, so it is released on its chemical indicator and follows that BI.
+        var load = new SterilizationLoad { CycleNumber = "NHCS26000012", Method = SterilizationMethod.Steam, CarriesBiologicalIndicator = true, Status = LoadStatus.Loaded };
         load.Packs.Add(new SterilePack { PackNumber = "NHCS26000012-001", ShelfLifeDays = 7, Status = PackStatus.InProcess });
         load.Start(Now);
         load.Complete(134m, 210m, 4, IndicatorResult.Pass, Now.AddMinutes(45));
-        load.Release(null, "CSSD in-charge", new DateOnly(2026, 9, 25), Now.AddMinutes(50));
+        load.Release([], SterilizerRules.Default, null, "CSSD in-charge", new DateOnly(2026, 9, 25), Now.AddMinutes(50)).IsSuccess.ShouldBeTrue();
         return load;
     }
 }

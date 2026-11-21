@@ -8,10 +8,16 @@ trip's waiver wait for a second person (see *Second person* below).
 
 Project: `src/server/Modules/HyFib.HealthCare360.Modules.SupportServices` (references Patients and Inpatient — layer 6 → 5,
 for the admission's current ward and bed). Schema `supportservices`.
-Tests: `tests/Modules/HyFib.HealthCare360.Modules.SupportServices.Tests` (192 unit tests), and in
-`tests/HyFib.HealthCare360.IntegrationTests` `DietChargeTests` (diet charges on the IP bill with the setting on, and none
-with it off), `CanteenCancellationApprovalTests`, `AmbulanceWaiverApprovalTests`, `BioMedicalWasteTests` and
-`HousekeepingTests`; screen tests in `src/web/apps/staff/src/modules/housekeeping/supportServices.test.tsx`.
+Tests: `tests/Modules/HyFib.HealthCare360.Modules.SupportServices.Tests` (223 unit tests; the CSSD biological monitoring
+in `SterilizerMonitoringTests`), and in `tests/HyFib.HealthCare360.IntegrationTests` `DietChargeTests` (diet charges on the
+IP bill with the setting on, and none with it off), `CanteenCancellationApprovalTests`, `AmbulanceWaiverApprovalTests`,
+`BioMedicalWasteTests`, `HousekeepingTests` and `CssdBiologicalMonitoringTests` (a failed BI's look-back recall through the
+API; an implant load held for its BI and released early; requalification only by empty BI test cycles run after the
+failure, and no BI result on a load the look-back failed; a new sterilizer name's qualification; two facilities with a
+sterilizer of one name; a released load with an invalid cycle record recalling its own packs; a BI unread past the longest
+incubation; a release racing a failed BI on the sterilizer's lock; the CSSD tests that load a sterilizer qualify it first,
+`CssdSterilizers`); screen tests in
+`src/web/apps/staff/src/modules/housekeeping/supportServices.test.tsx` and `src/web/apps/staff/src/modules/cssd/*.test.tsx`.
 
 ## Permissions
 
@@ -20,7 +26,7 @@ with it off), `CanteenCancellationApprovalTests`, `AmbulanceWaiverApprovalTests`
 | `cssd.read` | View sets, wash cycles, loads, packs, issues, reports | CssdTechnician, Nurse, OtCoordinator, QualityManager, HospitalAdmin |
 | `cssd.requests` | Request sterile sets; record packs used on patients | Nurse, OtCoordinator, CssdTechnician, HospitalAdmin |
 | `cssd.process` | Soiled receipts, wash cycles, loads, issues | CssdTechnician, HospitalAdmin |
-| `cssd.release` | Release loads, record biological indicators (triggers recalls) | CssdTechnician, HospitalAdmin |
+| `cssd.release` | Release loads (early, on a clinical reason, when the biological indicator rules hold one), record biological indicators (triggers recalls); told of a BI unread past the longest incubation | CssdTechnician, HospitalAdmin |
 | `cssd.recalls` | Receive recall/discrepancy alerts; acknowledge recalled packs | CssdTechnician, OtCoordinator, Nurse, QualityManager, HospitalAdmin |
 | `cssd.masters.manage` | Instrument sets and count sheets | CssdTechnician, HospitalAdmin |
 | `dietary.orders.read` | Diet orders and ward meal plans | Dietitian, Nurse, Doctor, CanteenManager, HospitalAdmin, Billing |
@@ -53,9 +59,9 @@ supervisors one holding `housekeeping.verify`.
 ## CSSD — `/api/v1/cssd`
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/sets?includeInactive&search` | `cssd.read` or `cssd.requests` | → `InstrumentSetDto[]` (method, shelfLifeDays, count sheet `items`, instrumentCount, packsAvailable) |
+| GET | `/sets?includeInactive&search` | `cssd.read` or `cssd.requests` | → `InstrumentSetDto[]` (method, shelfLifeDays, isImplantSet, count sheet `items`, instrumentCount, packsAvailable) |
 | GET | `/sets/{id}` | same | → `InstrumentSetDto` |
-| POST | `/sets` | `cssd.masters.manage` | `SaveInstrumentSetRequest` (code, name, category, ownerDepartmentId, method Steam/EthyleneOxide/Plasma, shelfLifeDays, items[name, quantity]) → 201 |
+| POST | `/sets` | `cssd.masters.manage` | `SaveInstrumentSetRequest` (code, name, category, ownerDepartmentId, method Steam/EthyleneOxide/Plasma, shelfLifeDays, isImplantSet, items[name, quantity]) → 201. `isImplantSet`: the set holds implants, so every load with a pack of it is an implant load; omitted, a new set is not one |
 | PUT | `/sets/{id}` | `cssd.masters.manage` | `SaveInstrumentSetRequest` (+`version`) → 204. Saving replaces the count sheet; the set's audit event lists it as it was and as it is (`items`) |
 | GET | `/requests?status&departmentId&openOnly` | `cssd.read` or `cssd.requests` | → `CssdRequestDto[]` (urgent first) |
 | POST | `/requests` | `cssd.requests` | `CreateCssdRequestRequest` (departmentId, requiredBy, priority, lines[setId, quantity]) → 201 `CssdRequestDto` (urgent requests alert CSSD) |
@@ -90,28 +96,99 @@ release (Reprocess) are packed again from the same cycle. Loads naming the same 
 together cannot both pack its last tray. Each pack keeps the link, so a pack traces back through its load to its wash,
 and a wash cycle lists the packs made from its trays. Naming the wash cycle is optional.
 
-### Sterilizer loads — `/api/v1/cssd/loads`
+### Sterilizer loads — `/api/v1/cssd/loads`, sterilizers — `/api/v1/cssd/sterilizers`
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/?status&method&biologicalPending&from&to&search` (paged) | `cssd.read` or `cssd.process` | → `PagedResult<LoadListItem>` |
-| GET | `/{id}` | same | → `LoadDto` (parameters, indicators, packs with expiry) |
-| GET | `/{id}/recall` | `cssd.read` or `cssd.recalls` | → `RecallReport` (every issue of the load with department, status, patient, acknowledgement) |
-| POST | `/` | `cssd.process` | `CreateLoadRequest` (sterilizerName, method, program, containsImplants, operatorName, packs[setId, quantity, washCycleId?] ≤ 200; sets must match the method; a named wash cycle must have passed and washed at least that many trays of the set not yet packed) → 201 `LoadDto`; packs numbered `{cycle}-001…` and linked to their wash cycle |
-| POST | `/{id}/start` | `cssd.process` | → `LoadDto` |
-| POST | `/{id}/complete` | `cssd.process` | `CompleteLoadRequest` (temperatureC, pressureKpa, exposureMinutes, chemicalIndicator) → `LoadDto`; out-of-range parameters or a failed CI fail the load at once |
-| POST | `/{id}/release` | `cssd.release` | → `LoadDto` (packs dated release date + shelf life; implant loads wait for BI pass) |
-| POST | `/{id}/biological-indicator` | `cssd.release` | `BiologicalIndicatorRequest` (result, lot) → `LoadDto`; a failure on a released load triggers the recall |
+| GET | `/?status&method&biologicalPending&from&to&search` (paged) | `cssd.read` or `cssd.process` | → `PagedResult<LoadListItem>` (carriesBiologicalIndicator, null for a load made before HC360 recorded it; earlyRelease, recalledByLoadId); `biologicalPending`: loads with a BI in them whose BI is still to be read, and loads made before that was recorded whose BI is unread, as the list showed them then |
+| GET | `/{id}` | same | → `LoadDto` (parameters, indicators, class5Integrator, packs with expiry and releasedEarly, carriesBiologicalIndicator, earlyRelease and earlyReleaseReason, recalledByLoadId and recalledByCycleNumber, `hold`: why a completed load cannot be released now (code, message, canReleaseEarly, earlyReleaseNeedsIntegrator), `sterilizer`: its sterilizer's status, `loadsRecalledInLookBack`: the loads its failed BI failed or recalled) |
+| GET | `/{id}/recall` | `cssd.read` or `cssd.recalls` | → `RecallReport` (every issue of the load with department, status, patient, acknowledgement; for a load whose BI failed, `loads` and `issues` take in every load its look-back recalled; a load recalled by another's look-back names it, `recalledByLoadId`). `recallRequired`: the load failed after release, or its failed BI (an empty BI test cycle's too) failed or recalled other loads |
+| POST | `/` | `cssd.process` | `CreateLoadRequest` (sterilizerName, method, program, containsImplants, operatorName, packs[setId, quantity, washCycleId?] ≤ 200, carriesBiologicalIndicator; sets must match the method; a named wash cycle must have passed and washed at least that many trays of the set not yet packed) → 201 `LoadDto`; packs numbered `{cycle}-001…` and linked to their wash cycle. An implant set in the load makes it an implant load whatever `containsImplants` says; an implant load must carry a BI (422 `cssd.implant_needs_bi`); no packs is a BI test cycle, which must carry a BI (400, or 422 `cssd.load_empty`); a sterilizer out of use takes nothing else (422 `cssd.sterilizer_out_of_use`), nor one with no passed empty BI test cycle on record (422 `cssd.sterilizer_not_qualified`). 422 `facility.required` without a selected facility |
+| POST | `/{id}/start` | `cssd.process` | → `LoadDto`; 422 `cssd.sterilizer_out_of_use` or `cssd.sterilizer_not_qualified` for a load with packs while its sterilizer takes only empty BI test cycles; 422 `facility.required` without a selected facility |
+| POST | `/{id}/complete` | `cssd.process` | `CompleteLoadRequest` (temperatureC, pressureKpa, exposureMinutes, chemicalIndicator, class5Integrator?) → `LoadDto`; out-of-range parameters, a failed CI or a failed Class 5 integrator fail the load at once |
+| POST | `/{id}/release` | `cssd.release` | → `LoadDto` (packs dated release date + shelf life); 422 with the hold's code while the load is held: `cssd.implant_quarantine`, `cssd.bi_overdue` or `cssd.load_in_lookback`; `cssd.test_cycle` for a BI test cycle (nothing to release); `facility.required` without a selected facility |
+| POST | `/{id}/release-early` | `cssd.release` | `EarlyReleaseRequest` (reason, at least 10 characters) → `LoadDto`, the load and its packs marked as released early, audited `cssd.release_early` at Critical. Only a held load (422 `cssd.not_held`); an implant load only when it carries its BI and a Class 5 integrator recorded as passed (422 `cssd.integrator_not_passed`; one without a BI, 422 `cssd.implant_quarantine`: abort it and run it again with one); never a load in a look-back (422 `cssd.load_in_lookback`); `facility.required` without a selected facility |
+| POST | `/{id}/biological-indicator` | `cssd.release` | `BiologicalIndicatorRequest` (result, lot) → `LoadDto`; a failure in a valid cycle recalls every load of the sterilizer at the load's facility since its last passing BI (see below); a failure on a released load whose cycle record does not show a valid cycle recalls that load's own packs. 422 `cssd.bi_load_in_lookback` for a load another's look-back failed (its result is never recorded, nor counted); `facility.required` without a selected facility |
 | POST | `/{id}/abort` | `cssd.process` | `FailLoadRequest` (reason) → `LoadDto` |
+| GET | `/api/v1/cssd/sterilizers` | `cssd.read` or `cssd.process` | → `SterilizerStatusDto[]`, the selected facility's sterilizers (none without one): name, key, method, lastLoadedAt, lastBiTest, biTestDue (a load without a BI started now would be held), outOfUse (failedLoadId, failedCycleNumber, failedAt, passes so far and passesNeeded, message; failedLoadId null: no passed empty BI test cycle on record yet), the facility's biIntervalDays, requalificationPasses and biMaxIncubationHours |
 
 Load states: Loaded → Running → Completed → Released, or Failed. Validated minimums: steam 121 °C/15 min, 126 °C/10 min,
-134 °C/3 min (≤ 138 °C); ethylene oxide 37–63 °C ≥ 60 min; plasma 40–60 °C ≥ 24 min. **Recall** (CSSD-05): when a
-released load's biological indicator fails, every issue from the load is flagged (including used and returned packs,
-whose patients are listed for infection-control review), shelf and ward packs are marked Recalled, a critical audit
-entry is written and `cssd.recalls` holders get a critical in-app alert.
+134 °C/3 min (≤ 138 °C); ethylene oxide 37–63 °C ≥ 60 min; plasma 40–60 °C ≥ 24 min.
+
+**Biological monitoring (CSSD-04/05; AAMI ST79, NABH).** Each load names its sterilizer by a typed name; the server tells
+loads of one sterilizer by the name's letters and digits in capitals (`sterilizer_key`, computed by the database), so
+"Autoclave 1" and "autoclave-1" are one sterilizer, and by the load's facility: two facilities' sterilizers of one name are
+two sterilizers, whatever facility the caller is in (none, for a Super Administrator signed in to no facility). A *BI test
+cycle* is a load with a biological indicator (BI) in it (`carriesBiologicalIndicator`, or any load a BI result is recorded
+for); its BI tests the sterilizer only when the cycle ran within its validated parameters with its chemical indicator (and
+integrator) passed. An *empty* BI test cycle (no packs) is the only one that qualifies or requalifies a sterilizer.
+0. *Qualification.* A sterilizer with no passed empty BI test cycle on record (a name no load has used yet, a new spelling
+   of one such as "Autoclave 01" for "Autoclave 1", or any sterilizer after the upgrade that brought this) takes only an
+   empty BI test cycle until one passes (422 `cssd.sterilizer_not_qualified`), as ST79 expects of a sterilizer new to
+   service. The load dialog says so and makes the load an empty BI test cycle.
+1. *Implant loads.* A load is an implant load when any set in it is an implant set (`InstrumentSet.isImplantSet`), or the
+   operator marks it so; the operator can mark one, never unmark one its contents make so (a set made an implant set later
+   makes the load one at release). An implant load carries a BI and is released only once that BI passes. A save of a set
+   (PUT) that leaves `isImplantSet` out keeps the set's flag; unmarking an implant set needs `implantUnmarkReason` (at least
+   10 characters; 422 `cssd.implant_unmark_reason`) and is audited `cssd.implant_set_unmarked` at Critical, because new loads
+   of it then go out on their chemical indicator. The staff app sends the flag and asks for the reason when it is switched off.
+2. *Early release of an implant load* (the emergency path): before its BI result, on a clinical reason of at least 10
+   characters, when the load carries its BI and a Class 5 integrator recorded as passed with the cycle; audited at Critical;
+   the load (`earlyRelease` BeforeBiologicalIndicator) and its packs (`releasedEarly`) are marked. If its BI then fails, the
+   recall alert says the load went out early and names the patients its packs were used on. An implant load without a BI
+   (its set was made an implant set after it was packed) has no BI that could fail: it never goes out early, and is aborted
+   and run again with one.
+3. *Minimum BI frequency.* A load without a BI of its own is released only when its sterilizer ran a valid BI test cycle,
+   its BI not failed, no later than the load and on the load's hospital day (India) or the days before it within
+   `cssd.biIntervalDays` (1 by default: a BI on each day the sterilizer is used, as ST79 prefers). A BI still unread longer
+   after its cycle completed than `cssd.biMaxIncubationHours` (48 by default) no longer counts, and the facility's
+   `cssd.release` holders are told once to read it (a warning alert, audited `cssd.bi_overdue`; the job checks every 15
+   minutes). A load carrying a BI goes out on its chemical indicator and follows its own BI. Otherwise it is held
+   (`cssd.bi_overdue`) until released early on a clinical reason (`earlyRelease` BiologicalIndicatorOverdue, audited at
+   Critical; no integrator needed). Only a load that is Completed or Released counts as the sterilizer's BI test: one
+   aborted after it completed counts for neither the day's BI test nor requalification, and its BI is not on the list of
+   BIs to read. A load made before the upgrade (`carriesBiologicalIndicator` null) is held in words that say its BI may be
+   incubating: record its BI result, or run it again.
+4. *Look-back and out of use.* A failed BI of a valid cycle recalls, in one transaction, every load of the sterilizer at
+   its facility started after its last passing BI (all of them when it has none) up to the BI test cycle that brought it back
+   into use: released loads are failed and recalled (shelf and ward packs Recalled, every issue flagged, used and returned
+   packs too, their patients listed for infection control), running and completed ones are failed and never released (packs
+   back for reprocessing), and each is marked `recalledByLoadId`. One critical audit entry (`cssd.recall`) and one critical
+   in-app alert to the facility's `cssd.recalls` holders cover the whole recall, and are made for every failed BI in a valid cycle, even when no other load or pack is found to recall: the sterilizer is out of use all the same. The sterilizer is then out of use: it takes
+   only empty BI test cycles until as many of them as `cssd.requalificationPasses` asked for when the failure was recorded
+   (1 by default; kept on the failed load, so a later change of the setting applies only to later failures) pass in a row,
+   counting only test cycles started after the failed BI was recorded. Production loads never count, whatever their own BI
+   shows, nor a load the look-back failed, whose own BI result is then refused (`cssd.bi_load_in_lookback`). A test cycle
+   that fails its parameters, its indicators or its BI starts the count again; one aborted before its end or still
+   incubating is left out. When enough have passed, the failed load keeps when (`requalifiedAt`, audited
+   `cssd.sterilizer_requalified`), so its look-back window stays as it was. AAMI ST79 advises three passes after a failure
+   with no cause found: set the facility setting to 3.
+5. *A released load whose cycle record no longer shows a valid cycle* (a row from before exposure was recorded, or a
+   parameter table tightened since): if its BI fails, its own packs are recalled and every issue flagged with one critical
+   alert and audit entry, as for any released load; its BI does not test the sterilizer, so there is no look-back and the
+   sterilizer stays in use.
+
+A new load, a start, a release and a BI result take their turn on the sterilizer (a transaction-scoped advisory lock), so a
+load cannot start or go out while a failed BI of the same sterilizer is being recorded; a load the look-back takes in is
+held (`cssd.load_in_lookback`) and never released, early or not. Each of them is made in a selected facility. What each
+reads of a sterilizer's history is bounded, so it does not grow with the years (a failed BI in an invalid cycle never needs requalifying and leaves it; the sterilizer list and its banners leave out a sterilizer with no load in the last 90 days; the overdue-BI job reads each facility with its own incubation limit applied in the query): the BI test cycles since the start of the
+BI interval; each failed BI not yet requalified, with the empty BI test cycles run since it was recorded and the last passing
+BI before it; and the latest BI test cycle and the latest qualifying test cycle on record.
+
+**After the upgrade that brought biological monitoring** (once, at each facility): run an empty BI test cycle in each
+sterilizer (Sterilizer loads › New load, *BI test cycle with no packs*) and record its BI when it is read: until one passes,
+the sterilizer takes nothing else. Mark the implant sets in the instrument set master (*Implant set*) before they are next
+loaded: sets are not marked by the upgrade, and a load is an implant load by its sets only once they are. Loads made before
+the upgrade whose BI is unread stay on the list of BIs to read; their BI counts once it is recorded. The upgrade records,
+on each failed BI recorded before it, when the sterilizer came back into use (`requalified_at`: the start of the first
+passing BI after it, else the failure's own recorded time), so such a failure holds no load that ran after it: only the
+sterilizer's qualification test cycle is asked for.
 
 **Pack labels (CSSD-04).** From a load the staff app prints a label per pack, without a dialog, on the workstation's
 label printer: set name, the pack number as Code 128 (scanned at issue and use), method and use-by date. Until the
-load is released the label says NOT RELEASED in white on black. On a ZPL or TSPL printer the server writes the label
+load is released the label says NOT RELEASED in white on black. The staff app's load screen says why a completed load
+is held and offers *Release early* (the clinical reason) where the rules allow it; the loads list shows a sterilizer out
+of use or not yet qualified, and the load dialog takes only an empty BI test cycle into one, or into a name no load has
+used yet. A failed load's page shows the recall its look-back made, an empty BI test cycle's included. On a ZPL or TSPL printer the server writes the label
 (`cssd-packs`); otherwise the label page prints. See [integrations.md](integrations.md#barcode-labels-int-bar).
 
 ## Dietary — `/api/v1/dietary`
@@ -395,10 +472,10 @@ No integration events are raised.
 | `supportservices.diet` | `{dietOrderId}:{yyyy-MM-dd}` | once per admission per day when facility setting `supportservices.diet.chargesEnabled` is true and the diet type has a charge service; a day already charged under an earlier order of the same admission is skipped, also when that order was superseded the same day (checked with `IBillingStatusProvider.GetStatesAsync`). Posted and saved when the day's plan is generated (`DailyMealPlanJob` or `POST /meal-plans/generate`) |
 
 ## Settings, numbers, notifications, jobs, seed
-* Settings: `supportservices.diet.chargesEnabled` (bool, default false; explained on the staff app's Settings page), `supportservices.canteen.staffCreditLimit` (decimal, default 3000; 0 = no limit), `bmw.authorisationNumber`, `bmw.cbwtf`, `bmw.hcfId` (the HCF identifier on every bag's label), `ambulance.waiverApproval` (bool, on unless false; switching it off waits for a second administrator).
+* Settings: `cssd.biIntervalDays` (whole days a sterilizer's BI test cycle covers the loads without a BI of their own after it, 1 to 7, default 1; lengthening it waits for a second administrator), `cssd.requalificationPasses` (empty BI test cycles in a row that must pass after a failed BI, 1 to 10, default 1; the count in force when a failure is recorded applies to it; AAMI ST79 advises 3 after a failure with no cause found; lowering it waits for a second administrator), `cssd.biMaxIncubationHours` (hours within which a BI is read, 1 to 168, default 48; one unread past it no longer counts as its sterilizer's BI test and CSSD is told; raising it waits for a second administrator), `supportservices.diet.chargesEnabled` (bool, default false; explained on the staff app's Settings page), `supportservices.canteen.staffCreditLimit` (decimal, default 3000; 0 = no limit), `bmw.authorisationNumber`, `bmw.cbwtf`, `bmw.hcfId` (the HCF identifier on every bag's label), `ambulance.waiverApproval` (bool, on unless false; switching it off waits for a second administrator).
 * Number series (yearly): `cssd-wash` → `{FAC}CW{YY}{SEQ:6}`, `cssd-cycle` → `{FAC}CS{YY}{SEQ:6}`, `cssd-request` → `{FAC}CQ{YY}{SEQ:6}`, `canteen-bill` → `{FAC}CN{YY}{SEQ:7}`, `mortuary-body` → `{FAC}MB{YY}{SEQ:5}`, `ambulance-trip` → `{FAC}AT{YY}{SEQ:6}`, `linen-movement` → `{FAC}LN{YY}{SEQ:6}`.
-* Notifications: in-app only — CSSD recall (critical) and count discrepancy (warning) to `cssd.recalls`; urgent request (warning) to `cssd.process`.
-* Job: `DailyMealPlanJob` — at start-up and hourly when `PlatformOptions.RunsJobs`: generates/refreshes today's and tomorrow's plans for every facility and posts today's diet charges when enabled.
+* Notifications: in-app only — CSSD recall (critical, to the failed load's facility; one per failed BI, for its whole look-back: how far back it goes, the loads recalled and failed, packs and issues, the patients, the loads released early with the patients their packs were used on, and the sterilizer out of use; or, for a released load whose cycle record does not show a valid cycle, its own packs) and count discrepancy (warning) to `cssd.recalls`; a BI unread past the longest incubation (warning, once per load) to `cssd.release`; urgent request (warning) to `cssd.process`.
+* Jobs: `DailyMealPlanJob` — at start-up and hourly when `PlatformOptions.RunsJobs`: generates/refreshes today's and tomorrow's plans for every facility and posts today's diet charges when enabled. `BiologicalIndicatorOverdueJob` — at start-up and every 15 minutes when `PlatformOptions.RunsJobs`: tells each facility's `cssd.release` holders of each BI a load carries that is still unread past `cssd.biMaxIncubationHours`, once.
 * Seed `SupportServicesSeeder` (Order 170, every installation, idempotent by code): service items `DIET-STD` (Rs. 300/day), `DIET-THER` (Rs. 450/day), `DIET-ENT` (Rs. 400/day), and the ambulance fares `AMB-BLS` (Rs. 1,000), `AMB-ALS` (Rs. 2,500), `AMB-PTS` (Rs. 800), `AMB-HEARSE` (Rs. 1,200) and `AMB-KM` (Rs. 25 a km), SAC 999315; 13 diet types (NORMAL, SOFT, SEMI-SOLID, LIQUID, CLEAR-LIQUID, DIABETIC, RENAL, CARDIAC, HIGH-PROTEIN, LOW-FAT, BLAND, RT-FEED, NPO); a linen list for the default facility (bed sheet, draw sheet, pillow cover, patient gown, OT gown, towel, blanket, with their expected washes); 8 instrument sets for the default facility (MAJOR-TRAY, MINOR-TRAY, LSCS-SET, DELIVERY-SET, DRESSING-SET, SUTURE-SET, CATH-SET, LAPARO-SET); a 28-item canteen menu (idli, dosa, meals, thali, biryani, tea, coffee, snacks, juices, sweets, packaged water and biscuits with tracked stock; HSN 220190 for water, 190531 for biscuits and 080119 for tender coconut, SAC 996333 for everything made in the canteen).
 
 ## Tables (schema `supportservices`)
@@ -421,7 +498,11 @@ Linen: `linen_items` (unique `code` per facility), `linen_holdings` (one count p
 Mortuary: `mortuary_slots` (unique `code` per facility), `body_records` (unique `number` per facility; one body in
 storage per slot).
 
-`instrument_sets`, `instrument_set_items`, `cssd_requests`, `cssd_request_lines`, `soiled_receipts`,
-`soiled_receipt_lines`, `wash_cycles`, `wash_cycle_trays`, `sterilization_loads`, `sterile_packs` (with
-`wash_cycle_id`), `set_issues`, `diet_types`, `diet_orders`,
+`instrument_sets` (`is_implant_set`), `instrument_set_items`, `cssd_requests`, `cssd_request_lines`, `soiled_receipts`,
+`soiled_receipt_lines`, `wash_cycles`, `wash_cycle_trays`, `sterilization_loads` (`sterilizer_key`, generated from
+`sterilizer_name` and indexed with `facility_id` and `started_at`; `carries_biological_indicator`, null for loads made
+before it; `class5_integrator`, `early_release`, `early_release_reason`, `recalled_by_load_id`; for a failed BI
+`requalification_passes` and `requalified_at`; `bi_overdue_alerted_at`, with a partial index on `completed_at` of the BIs
+still to read), `sterile_packs` (with `wash_cycle_id`, `released_early`),
+`set_issues`, `diet_types`, `diet_orders`,
 `planned_meals`, `menu_items`, `canteen_stock_movements`, `canteen_sales`, `canteen_sale_lines`, `staff_credit_entries`.

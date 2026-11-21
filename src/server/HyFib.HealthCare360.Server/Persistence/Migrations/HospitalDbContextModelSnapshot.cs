@@ -46187,6 +46187,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_deleted");
 
+                    b.Property<bool>("IsImplantSet")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_implant_set");
+
                     b.Property<string>("Method")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -46609,6 +46613,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("pack_number");
 
+                    b.Property<bool>("ReleasedEarly")
+                        .HasColumnType("boolean")
+                        .HasColumnName("released_early");
+
                     b.Property<int>("ShelfLifeDays")
                         .HasColumnType("integer")
                         .HasColumnName("shelf_life_days");
@@ -46664,6 +46672,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTimeOffset?>("BiOverdueAlertedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("bi_overdue_alerted_at");
+
                     b.Property<string>("BiologicalIndicator")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -46679,11 +46691,20 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("biological_read_at");
 
+                    b.Property<bool?>("CarriesBiologicalIndicator")
+                        .HasColumnType("boolean")
+                        .HasColumnName("carries_biological_indicator");
+
                     b.Property<string>("ChemicalIndicator")
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("chemical_indicator");
+
+                    b.Property<string>("Class5Integrator")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("class5integrator");
 
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("timestamp with time zone")
@@ -46714,6 +46735,16 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<Guid?>("DeletedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("deleted_by");
+
+                    b.Property<string>("EarlyRelease")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("early_release");
+
+                    b.Property<string>("EarlyReleaseReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("early_release_reason");
 
                     b.Property<int?>("ExposureMinutes")
                         .HasColumnType("integer")
@@ -46766,6 +46797,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("program");
 
+                    b.Property<Guid?>("RecalledByLoadId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recalled_by_load_id");
+
                     b.Property<DateTimeOffset?>("ReleasedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("released_at");
@@ -46779,6 +46814,14 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("released_by_name");
 
+                    b.Property<int?>("RequalificationPasses")
+                        .HasColumnType("integer")
+                        .HasColumnName("requalification_passes");
+
+                    b.Property<DateTimeOffset?>("RequalifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requalified_at");
+
                     b.Property<DateTimeOffset?>("StartedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at");
@@ -46788,6 +46831,14 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("status");
+
+                    b.Property<string>("SterilizerKey")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("sterilizer_key")
+                        .HasComputedColumnSql("COALESCE(NULLIF(upper(regexp_replace(sterilizer_name, '[^A-Za-z0-9]+', '', 'g')), ''), sterilizer_name)", true);
 
                     b.Property<string>("SterilizerName")
                         .IsRequired()
@@ -46820,6 +46871,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.HasIndex("BiologicalIndicator")
                         .HasDatabaseName("ix_sterilization_loads_biological_indicator");
 
+                    b.HasIndex("CompletedAt")
+                        .HasDatabaseName("ix_sterilization_loads_completed_at")
+                        .HasFilter("carries_biological_indicator AND biological_indicator = 'Pending' AND bi_overdue_alerted_at IS NULL");
+
                     b.HasIndex("CycleNumber")
                         .IsUnique()
                         .HasDatabaseName("ix_sterilization_loads_cycle_number");
@@ -46830,8 +46885,14 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.HasIndex("IsDeleted")
                         .HasDatabaseName("ix_sterilization_loads_is_deleted");
 
+                    b.HasIndex("RecalledByLoadId")
+                        .HasDatabaseName("ix_sterilization_loads_recalled_by_load_id");
+
                     b.HasIndex("Status", "LoadedAt")
                         .HasDatabaseName("ix_sterilization_loads_status_loaded_at");
+
+                    b.HasIndex("FacilityId", "SterilizerKey", "StartedAt")
+                        .HasDatabaseName("ix_sterilization_loads_facility_id_sterilizer_key_started_at");
 
                     b.ToTable("sterilization_loads", "supportservices");
                 });

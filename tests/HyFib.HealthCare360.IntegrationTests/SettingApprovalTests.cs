@@ -220,6 +220,13 @@ public sealed class SettingApprovalTests(HospitalServer server)
         Limit(CanteenService.StaffCreditLimitSetting).Default.ShouldBe(CanteenService.DefaultStaffCreditLimit);
         Limit(MarService.GraceSetting).Default.ShouldBe((decimal)MarRules.DefaultGrace.TotalMinutes);
         Limit(MarService.CountersignHoursSetting).Default.ShouldBe(MarService.DefaultCountersignHours);
+        Limit(Modules.SupportServices.Services.SterilizationService.BiIntervalSetting).Default
+            .ShouldBe(Modules.SupportServices.Domain.Cssd.SterilizerRules.DefaultBiIntervalDays);
+        Limit(Modules.SupportServices.Services.SterilizationService.RequalificationPassesSetting).Default
+            .ShouldBe(Modules.SupportServices.Domain.Cssd.SterilizerRules.DefaultRequalificationPasses);
+        Limit(Modules.SupportServices.Services.SterilizationService.RequalificationPassesSetting).LowerIsLooser.ShouldBeTrue();
+        Limit(Modules.SupportServices.Services.SterilizationService.BiMaxIncubationSetting).Default
+            .ShouldBe(Modules.SupportServices.Domain.Cssd.SterilizerRules.DefaultBiMaxIncubationHours);
         Limit(ResultEvaluator.DeltaPercentSetting).Default.ShouldBe(ResultEvaluator.DefaultDeltaPercent);
         Limit(ResultEvaluator.DeltaWindowSetting).Default.ShouldBe(ResultEvaluator.DefaultDeltaWindowDays);
         Limit(AuthService.MaxSessionsSetting).Default.ShouldBe(AuthService.DefaultMaxSessions);

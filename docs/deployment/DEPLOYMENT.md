@@ -594,9 +594,9 @@ On the server open `https://localhost:7360/`. The browser warns once, because th
    `ai.processingAgreement` or `ai.cloudWithoutPatient`;
    raising `billing.discount.defaultMaxPercent`, `pharmacy.discount.max_percent`, `billing.chargeCancel.approvalAbove`,
    `billing.claimWriteOff.approvalAbove`, `billing.shift.shortageTolerance`, `supportservices.canteen.staffCreditLimit`, `security.maxSessionsPerUser`, `ui.idleLockMinutes`,
-   `inpatient.marGraceMinutes`, `inpatient.verbalOrderCountersignHours` or `lab.deltaCheckPercent` (0, for no limit or
-   no check, counts as the highest), or
-   lowering `lab.deltaCheckWindowDays`; clearing any of these, so the default decides; and any change at all to
+   `inpatient.marGraceMinutes`, `inpatient.verbalOrderCountersignHours`, `cssd.biIntervalDays`, `cssd.biMaxIncubationHours`
+   or `lab.deltaCheckPercent` (0, for no limit or no check, counts as the highest), or
+   lowering `lab.deltaCheckWindowDays` or `cssd.requalificationPasses`; clearing any of these, so the default decides; and any change at all to
    `portal.baseUrl`, `doctorfees.tds.percent`, `lab.tubeCheckDigitSince`, `lab.tubeLegacyGraceDays`, every `alerts.*` setting, every integration (`integrations.*`),
    `abdm.gateway`, `ai.provider`, `ai.openai`, `ai.speech` and every credential (a `*.secret` setting, or one saved as
    secret). The other direction (a control switched on, a limit lowered) is saved at once, as is every other setting. So
@@ -1253,6 +1253,15 @@ excursion had just started: each cold-chain batch with stock in the unit's store
 second person's approval, or discard), in the excursion's own words. After the upgrade, decide those batches (Stores ›
 Cold chain, *Excursions to act on*). An excursion that had already ended before the upgrade holds nothing: deal with its
 stock as before.
+CSSD now releases and recalls loads by each sterilizer's biological indicators (supportservices.md, "Biological
+monitoring"), and a sterilizer with no passed empty BI test cycle on record takes nothing else. After the upgrade, at each
+facility, run one in each sterilizer before anything else goes into it (Sterilizer loads › New load, *BI test cycle with no
+packs*) and record its BI as soon as it is read: a rapid-readout BI brings the sterilizer into use within hours. Mark the
+implant sets in CSSD › Instrument sets (*Implant set*) before they are next loaded: the upgrade marks none, and a load is an
+implant load by its sets only once they are. Loads made before the upgrade whose BI is unread stay on the list of BIs to
+read; a load made before it is held in words that say its BI may be incubating. The upgrade closes the biological failures
+recorded before it (it sets `requalified_at` on each, to the first passing BI after it or else its own time), so loads in
+progress at the upgrade are not held by an old failure. The sterilizer list shows only sterilizers loaded in the last 90 days.
 Before the new version changes the database schema, it backs up the database and checks the backup (Administration ›
 Backups lists it as "before an update"). If that backup fails, for example because the disk is full, HC360 does not
 start and the database is not changed. The reason is in the log and in Windows Event Viewer.

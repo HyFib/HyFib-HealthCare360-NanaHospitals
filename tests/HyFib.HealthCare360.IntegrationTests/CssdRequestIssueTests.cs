@@ -182,9 +182,13 @@ public sealed class CssdRequestIssueTests(HospitalServer server)
             .Where(p => p.Id == packId).Select(p => p.Status).SingleAsync(Ct);
     }
 
-    /// <summary>Packs of a set from a steam load that ran within the validated parameters and was released to the shelf.</summary>
+    /// <summary>
+    /// Packs of a set from a steam load that ran within the validated parameters and was released to the shelf, in a sterilizer
+    /// that passed an empty BI test cycle (it takes no load before one).
+    /// </summary>
     private static async Task<List<Guid>> ReleasedPacksAsync(ApiClient cssd, Guid setId, int count)
     {
+        await CssdSterilizers.EnsureInUseAsync(cssd, "Autoclave 2");
         var load = await cssd.PostAsync<LoadDto>(Loads, SteamLoad(setId, count));
         await cssd.PostAsync<LoadDto>($"{Loads}/{load.Id}/start");
         await cssd.PostAsync<LoadDto>($"{Loads}/{load.Id}/complete", new CompleteLoadRequest(134m, 210m, 4, IndicatorResult.Pass));
@@ -193,8 +197,9 @@ public sealed class CssdRequestIssueTests(HospitalServer server)
         return load.Packs.Select(p => p.Id).ToList();
     }
 
+    /// <summary>A steam load with a BI of its own, so it is released on its chemical indicator whatever the sterilizer's BI tests.</summary>
     private static CreateLoadRequest SteamLoad(Guid setId, int packs) =>
-        new("Autoclave 2", SterilizationMethod.Steam, "134 °C instruments", false, null, null, [new LoadPackInput(setId, packs)]);
+        new("Autoclave 2", SterilizationMethod.Steam, "134 °C instruments", false, null, null, [new LoadPackInput(setId, packs)], CarriesBiologicalIndicator: true);
 
     /// <summary>Two of the seeded steam sets: the major surgical tray and the dressing set.</summary>
     private static async Task<(Guid Major, Guid Dressing)> SteamSetsAsync(ApiClient cssd)

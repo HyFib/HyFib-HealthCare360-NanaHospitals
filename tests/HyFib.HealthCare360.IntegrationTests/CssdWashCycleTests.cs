@@ -8,7 +8,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// <summary>
 /// CSSD-04 through the API, as the CSSD technician does it: trays go through the washer-disinfector, the cycle is
 /// completed from its printout, and the sterilizer load names the wash its packs came from, so every pack traces back to
-/// its wash. A load cannot name a wash that failed, one that did not wash its set, or one whose trays are all packed.
+/// its wash. A load cannot name a wash that failed, one that did not wash its set, or one whose trays are all packed. The
+/// sterilizer has passed an empty BI test cycle first: it takes no load before one.
 /// </summary>
 public sealed class CssdWashCycleTests(HospitalServer server)
 {
@@ -20,6 +21,7 @@ public sealed class CssdWashCycleTests(HospitalServer server)
     {
         var cssd = await server.SignInAsync(HospitalServer.Users.CssdTechnician);
         var (major, dressing) = await SteamSetsAsync(cssd);
+        await CssdSterilizers.EnsureInUseAsync(cssd, "Autoclave 1");
 
         // The trays go into the washer-disinfector; the printout shows 90 °C held for 5 minutes and they are clean.
         var wash = await cssd.PostAsync<WashCycleDto>(Washes,
@@ -71,6 +73,7 @@ public sealed class CssdWashCycleTests(HospitalServer server)
     {
         var cssd = await server.SignInAsync(HospitalServer.Users.CssdTechnician);
         var (major, _) = await SteamSetsAsync(cssd);
+        await CssdSterilizers.EnsureInUseAsync(cssd, "Autoclave 1");
         var wash = await PassedWashAsync(cssd, major.Id, trays: 2);
 
         // Two washed trays make two packs, never three, and none once both are packed.

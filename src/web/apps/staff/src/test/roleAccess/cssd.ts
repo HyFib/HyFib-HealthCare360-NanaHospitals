@@ -8,6 +8,7 @@ import type {
   SetIssueDto,
   SoiledReceiptDto,
   SterilePackDto,
+  SterilizerStatusDto,
   WashCycleDto,
   WashCycleListItem,
 } from '@/modules/cssd/api';
@@ -52,6 +53,7 @@ const SETS: InstrumentSetDto[] = [
     instrumentCount: 17,
     packsAvailable: 4,
     version: 3,
+    isImplantSet: false,
   },
   {
     id: DELIVERY,
@@ -71,6 +73,7 @@ const SETS: InstrumentSetDto[] = [
     instrumentCount: 4,
     packsAvailable: 6,
     version: 1,
+    isImplantSet: false,
   },
   {
     id: ORTHO,
@@ -89,6 +92,7 @@ const SETS: InstrumentSetDto[] = [
     instrumentCount: 2,
     packsAvailable: 1,
     version: 2,
+    isImplantSet: true,
   },
 ];
 
@@ -248,6 +252,9 @@ const loadItem = (
   failureReason: null,
   containsImplants: false,
   packs: 6,
+  carriesBiologicalIndicator: false,
+  earlyRelease: null,
+  recalledByLoadId: null,
   ...overrides,
 });
 
@@ -285,7 +292,44 @@ const LOADS: LoadListItem[] = [
     failureReason: 'Biological indicator grew at 24 hours',
     containsImplants: true,
     packs: 2,
+    carriesBiologicalIndicator: true,
   }),
+];
+
+// The steam autoclave is in use, its BI tested today; the plasma sterilizer is out of use since its implant load's BI grew.
+const STERILIZERS: SterilizerStatusDto[] = [
+  {
+    name: 'Steam autoclave 1 (Tuttnauer)',
+    key: 'STEAMAUTOCLAVE1TUTTNAUER',
+    method: 'Steam',
+    lastLoadedAt: hoursAgo(0.2),
+    lastBiTest: { loadId: id('604'), cycleNumber: 'ST1-2600339', startedAt: hoursAgo(28), result: 'Pass' },
+    biTestDue: false,
+    outOfUse: null,
+    biIntervalDays: 1,
+    requalificationPasses: 1,
+    biMaxIncubationHours: 48,
+  },
+  {
+    name: 'Plasma sterilizer (Sterrad 100NX)',
+    key: 'PLASMASTERILIZERSTERRAD100NX',
+    method: 'Plasma',
+    lastLoadedAt: hoursAgo(50),
+    lastBiTest: { loadId: id('605'), cycleNumber: 'PL1-2600044', startedAt: hoursAgo(50), result: 'Fail' },
+    biTestDue: true,
+    outOfUse: {
+      failedLoadId: id('605'),
+      failedCycleNumber: 'PL1-2600044',
+      failedAt: hoursAgo(26),
+      passes: 0,
+      passesNeeded: 1,
+      message:
+        'Plasma sterilizer (Sterrad 100NX) is out of use: the biological indicator of load PL1-2600044 failed. Only a BI test cycle (an empty chamber with a BI) may run in it until one passes.',
+    },
+    biIntervalDays: 1,
+    requalificationPasses: 1,
+    biMaxIncubationHours: 48,
+  },
 ];
 
 const pack = (
@@ -299,6 +343,7 @@ const pack = (
   issuedToDepartmentId: null,
   washCycleId: id('402'),
   washCycleNumber: 'WD-2600213',
+  releasedEarly: false,
   ...overrides,
 });
 
@@ -362,6 +407,15 @@ const LOAD: LoadDto = {
     }),
   ],
   version: 4,
+  carriesBiologicalIndicator: true,
+  class5Integrator: null,
+  earlyRelease: null,
+  earlyReleaseReason: null,
+  recalledByLoadId: null,
+  recalledByCycleNumber: null,
+  hold: null,
+  sterilizer: STERILIZERS[0]!,
+  loadsRecalledInLookBack: 0,
 };
 
 const issue = (
@@ -419,6 +473,10 @@ const RECALL: RecallReport = {
   issuesAcknowledged: 0,
   patientsExposed: 0,
   issues: [],
+  sterilizerName: 'Steam autoclave 1 (Tuttnauer)',
+  recalledByLoadId: null,
+  recalledByCycleNumber: null,
+  loads: [],
 };
 
 const SUMMARY: CssdSummary = {
@@ -456,5 +514,6 @@ export const ANSWERS: FakeAnswers = {
   [`GET /api/v1/cssd/loads/${RECORD_ID}`]: LOAD,
   [`GET /api/v1/cssd/loads/${RECORD_ID}/recall`]: RECALL,
   'GET /api/v1/cssd/wash-cycles': paged(WASHES),
+  'GET /api/v1/cssd/sterilizers': STERILIZERS,
   [`GET /api/v1/cssd/wash-cycles/${RECORD_ID}`]: WASH,
 };

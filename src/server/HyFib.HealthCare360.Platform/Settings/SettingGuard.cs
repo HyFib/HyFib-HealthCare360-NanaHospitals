@@ -330,6 +330,24 @@ public static class SettingGuard
             "How much a member of staff may owe the canteen before paying; 0 removes the limit.",
             3000m, v => v <= 0m ? SettingLimit.NoLimit : v, v => v == SettingLimit.NoLimit ? "no limit" : "₹" + Money.FormatInr(v)),
 
+        // SterilizationService.BiIntervalSetting (the SupportServices module): kept to 1 to 7 days, 1 if not set. Longer, loads
+        // without a BI of their own go out on an older BI test of their sterilizer.
+        ["cssd.biIntervalDays"] = new SettingLimit("Days a sterilizer's BI test covers",
+            "How many hospital days a sterilizer's biological indicator test cycle covers the loads without a BI of their own that run after it (1: a BI on each day the sterilizer is used, as AAMI ST79 prefers; at most 7). Past it such a load is held until it is released early on a clinical reason.",
+            1m, v => Math.Clamp(v, 1m, 7m), v => Count(v, "day"), Whole: true),
+
+        // SterilizationService.RequalificationPassesSetting (the SupportServices module): kept to 1 to 10, 1 if not set. Fewer, a
+        // sterilizer whose BI failed takes loads again on fewer passing BI test cycles.
+        ["cssd.requalificationPasses"] = new SettingLimit("BI test passes after a failed BI",
+            "How many biological indicator test cycles in a row must pass after a failed BI before the sterilizer takes loads again (AAMI ST79 advises three after a failure with no cause found).",
+            1m, v => Math.Clamp(v, 1m, 10m), v => v == 1m ? "1 pass" : $"{Number(v)} passes in a row", LowerIsLooser: true, Whole: true),
+
+        // SterilizationService.BiMaxIncubationSetting (the SupportServices module): kept to 1 to 168 hours, 48 if not set. Longer,
+        // a BI left unread keeps counting as its sterilizer's BI test for longer, and CSSD is told later.
+        ["cssd.biMaxIncubationHours"] = new SettingLimit("Longest a biological indicator takes to read",
+            "Hours after a sterilizer cycle within which its biological indicator is read (48 if not set, at most 168 for ethylene oxide BIs). A BI still unread past it no longer counts as the sterilizer's BI test, so the loads without a BI of their own after it are held, and CSSD is told to read it.",
+            48m, v => Math.Clamp(v, 1m, 168m), v => Count(v, "hour"), Whole: true),
+
         // MarService.GraceSetting: 5 to 240 minutes, the default (30, MarRules.DefaultGrace) for any other.
         ["inpatient.marGraceMinutes"] = new SettingLimit("Grace before a dose shows overdue",
             "Minutes after a dose's scheduled time before the medication chart shows it overdue to the nurses.",

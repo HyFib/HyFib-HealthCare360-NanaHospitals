@@ -1,4 +1,16 @@
-import { Badge, Button, Caption1, Field, SearchBox, Select, Switch, Text } from '@fluentui/react-components';
+import {
+  Badge,
+  Button,
+  Caption1,
+  Field,
+  MessageBar,
+  MessageBarBody,
+  MessageBarTitle,
+  SearchBox,
+  Select,
+  Switch,
+  Text,
+} from '@fluentui/react-components';
 import { AddRegular, FireRegular } from '@fluentui/react-icons';
 import { formatDateTime, useDebouncedValue } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
@@ -38,6 +50,8 @@ function LoadsPage() {
   const [creating, setCreating] = useState(false);
   const [term, setTerm] = useState(search.q ?? '');
   const debounced = useDebouncedValue(term.trim(), 300);
+  const sterilizers = useQuery(cssdQueries.sterilizers());
+  const outOfUse = (sterilizers.data ?? []).filter((s) => s.outOfUse !== null);
   const loads = useQuery(
     cssdQueries.loads({
       status: search.status,
@@ -71,6 +85,16 @@ function LoadsPage() {
           )
         }
       />
+      {outOfUse.map((s) => (
+        <MessageBar key={s.key} intent="error" layout="multiline">
+          <MessageBarBody>
+            <MessageBarTitle>
+              {s.outOfUse!.failedLoadId ? `${s.name} is out of use` : `${s.name}: no passed BI test cycle on record`}
+            </MessageBarTitle>
+            {s.outOfUse!.message}
+          </MessageBarBody>
+        </MessageBar>
+      ))}
       <Section flush>
         <div style={{ padding: '0 16px 12px' }}>
           <FilterBar>
@@ -131,6 +155,21 @@ function LoadsPage() {
                   {l.containsImplants && (
                     <Badge size="small" appearance="outline" color="warning" style={{ marginLeft: 6 }}>
                       Implants
+                    </Badge>
+                  )}
+                  {l.packs === 0 && (
+                    <Badge size="small" appearance="outline" style={{ marginLeft: 6 }}>
+                      BI test cycle
+                    </Badge>
+                  )}
+                  {l.earlyRelease && (
+                    <Badge size="small" appearance="tint" color="warning" style={{ marginLeft: 6 }}>
+                      Released early
+                    </Badge>
+                  )}
+                  {l.recalledByLoadId && (
+                    <Badge size="small" appearance="tint" color="danger" style={{ marginLeft: 6 }}>
+                      Look-back recall
                     </Badge>
                   )}
                 </span>

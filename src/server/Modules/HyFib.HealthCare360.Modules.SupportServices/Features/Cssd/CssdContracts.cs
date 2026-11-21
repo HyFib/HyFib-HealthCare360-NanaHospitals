@@ -17,8 +17,14 @@ public sealed record InstrumentSetDto(
     IReadOnlyList<InstrumentSetItemDto> Items,
     int InstrumentCount,
     int PacksAvailable,
-    uint Version);
+    uint Version,
+    bool IsImplantSet = false);
 
+/// <summary>
+/// An instrument set and its count sheet. <paramref name="IsImplantSet"/>: the set holds implants, so every load with a pack of
+/// it is an implant load, released only once its biological indicator passes. Omitted, a new set is not one and an existing set keeps
+/// its flag; unmarking one needs <paramref name="ImplantUnmarkReason"/> (a clinical reason of at least 10 characters, audited at Critical).
+/// </summary>
 public sealed record SaveInstrumentSetRequest(
     string Code,
     string Name,
@@ -29,7 +35,9 @@ public sealed record SaveInstrumentSetRequest(
     bool IsActive,
     string? Notes,
     IReadOnlyList<InstrumentSetItemDto> Items,
-    uint? Version);
+    uint? Version,
+    bool? IsImplantSet = null,
+    string? ImplantUnmarkReason = null);
 
 public sealed record RequestLineInput(Guid InstrumentSetId, int Quantity);
 
@@ -139,6 +147,7 @@ public sealed class SaveInstrumentSetRequestValidator : AbstractValidator<SaveIn
         RuleFor(x => x.Method).IsInEnum();
         RuleFor(x => x.ShelfLifeDays).InclusiveBetween(1, 365);
         RuleFor(x => x.Notes).SafeText(500);
+        RuleFor(x => x.ImplantUnmarkReason).SafeText(500);
         RuleFor(x => x.Items).NotEmpty().WithMessage("Add the instruments on the count sheet.");
         RuleForEach(x => x.Items).ChildRules(item =>
         {

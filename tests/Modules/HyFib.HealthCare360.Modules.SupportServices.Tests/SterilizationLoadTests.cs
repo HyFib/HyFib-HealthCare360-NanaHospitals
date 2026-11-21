@@ -7,9 +7,22 @@ public sealed class SterilizationLoadTests
     private static readonly DateTimeOffset Now = new(2026, 9, 25, 4, 30, 0, TimeSpan.Zero);
     private static readonly DateOnly Today = new(2026, 9, 25);
 
+    /// <summary>The sterilizer ran a BI test cycle earlier the same day, so a load without a BI of its own may be released.</summary>
+    private static readonly IReadOnlyCollection<SterilizerCycle> TestedToday =
+    [
+        new(Guid.NewGuid(), "NHCS26000000", LoadStatus.Completed, StartedAt: Now.AddHours(-1), CompletedAt: Now.AddMinutes(-20), IsTestCycle: true,
+            CarriesBiologicalIndicator: true, IndicatorResult.Pending, BiologicalReadAt: null, Completed: true, CycleValid: true, FailedByLookBack: false,
+            RequalificationPasses: null, RequalifiedAt: null),
+    ];
+
     private static SterilizationLoad NewLoad(SterilizationMethod method = SterilizationMethod.Steam, bool implants = false, int packs = 2)
     {
-        var load = new SterilizationLoad { CycleNumber = "NHCS26000001", Method = method, ContainsImplants = implants, Status = LoadStatus.Loaded };
+        var load = new SterilizationLoad { CycleNumber = "NHCS26000001", Method = method, CarriesBiologicalIndicator = implants, Status = LoadStatus.Loaded };
+        if (implants)
+        {
+            load.MarkImplantLoad();
+        }
+
         for (var i = 1; i <= packs; i++)
         {
             load.Packs.Add(new SterilePack { PackNumber = $"NHCS26000001-{i:000}", ShelfLifeDays = 7, Status = PackStatus.InProcess });
@@ -77,11 +90,11 @@ public sealed class SterilizationLoadTests
         load.Start(Now);
         load.Complete(134m, 210m, 4, IndicatorResult.Pass, Now.AddMinutes(40));
 
-        load.Release(Guid.NewGuid(), "CSSD in-charge", Today, Now.AddMinutes(45)).IsSuccess.ShouldBeTrue();
+        load.Release(TestedToday, SterilizerRules.Default, Guid.NewGuid(), "CSSD in-charge", Today, Now.AddMinutes(45)).IsSuccess.ShouldBeTrue();
 
         load.Status.ShouldBe(LoadStatus.Released);
         load.Packs.ShouldAllBe(p => p.Status == PackStatus.Available && p.SterileUntil == new DateOnly(2026, 10, 2));
-        load.Release(null, null, Today, Now).Error!.Code.ShouldBe("cssd.load_not_releasable");
+        load.Release(TestedToday, SterilizerRules.Default, null, null, Today, Now).Error!.Code.ShouldBe("cssd.load_not_releasable");
     }
 
     [Fact]
@@ -91,22 +104,22 @@ public sealed class SterilizationLoadTests
         load.Start(Now);
         load.Complete(134m, 210m, 4, IndicatorResult.Pass, Now.AddMinutes(40));
 
-        load.Release(null, null, Today, Now.AddMinutes(45)).Error!.Code.ShouldBe("cssd.implant_quarantine");
-        load.RecordBiologicalIndicator(IndicatorResult.Pass, "BI-1", Now.AddHours(3)).IsSuccess.ShouldBeTrue();
-        load.Release(null, null, Today, Now.AddHours(3)).IsSuccess.ShouldBeTrue();
+        load.Release(TestedToday, SterilizerRules.Default, null, null, Today, Now.AddMinutes(45)).Error!.Code.ShouldBe("cssd.implant_quarantine");
+        load.RecordBiologicalIndicator(IndicatorResult.Pass, "BI-1", Now.AddHours(3), SterilizerRules.Default).IsSuccess.ShouldBeTrue();
+        load.Release(TestedToday, SterilizerRules.Default, null, null, Today, Now.AddHours(3)).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
     public void The_biological_indicator_is_read_once_after_the_cycle()
     {
         var load = NewLoad();
-        load.RecordBiologicalIndicator(IndicatorResult.Pass, null, Now).Error!.Code.ShouldBe("cssd.bi_too_early");
+        load.RecordBiologicalIndicator(IndicatorResult.Pass, null, Now, SterilizerRules.Default).Error!.Code.ShouldBe("cssd.bi_too_early");
 
         load.Start(Now);
         load.Complete(134m, 210m, 4, IndicatorResult.Pass, Now.AddMinutes(40));
-        load.RecordBiologicalIndicator(IndicatorResult.Pending, null, Now).Error!.Code.ShouldBe("cssd.bi_result_required");
-        load.RecordBiologicalIndicator(IndicatorResult.Pass, null, Now.AddHours(2)).IsSuccess.ShouldBeTrue();
-        load.RecordBiologicalIndicator(IndicatorResult.Fail, null, Now.AddHours(3)).Error!.Code.ShouldBe("cssd.bi_recorded");
+        load.RecordBiologicalIndicator(IndicatorResult.Pending, null, Now, SterilizerRules.Default).Error!.Code.ShouldBe("cssd.bi_result_required");
+        load.RecordBiologicalIndicator(IndicatorResult.Pass, null, Now.AddHours(2), SterilizerRules.Default).IsSuccess.ShouldBeTrue();
+        load.RecordBiologicalIndicator(IndicatorResult.Fail, null, Now.AddHours(3), SterilizerRules.Default).Error!.Code.ShouldBe("cssd.bi_recorded");
     }
 
     [Fact]
@@ -116,7 +129,7 @@ public sealed class SterilizationLoadTests
         load.Start(Now);
         load.Complete(134m, 210m, 4, IndicatorResult.Pass, Now.AddMinutes(40));
 
-        load.RecordBiologicalIndicator(IndicatorResult.Fail, null, Now.AddHours(2));
+        load.RecordBiologicalIndicator(IndicatorResult.Fail, null, Now.AddHours(2), SterilizerRules.Default);
 
         load.Status.ShouldBe(LoadStatus.Failed);
         load.RequiresRecall.ShouldBeFalse();
