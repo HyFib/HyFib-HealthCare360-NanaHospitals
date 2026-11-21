@@ -35,6 +35,13 @@ public sealed record BillLineResult(
     decimal Net,
     decimal FreeTreatment = 0m);
 
+/// <param name="LineDiscountReturned">
+/// What credit lines give back of the discount their sale had on a bill of its own (negative line discounts, <see cref="ReturnCredits"/>).
+/// </param>
+/// <param name="ReturnedWithDiscount">
+/// What those credit lines are worth after package cover and tariff concessions (negative): they take no share of this bill's
+/// own bill discount, so staff discounts are not measured against them either.
+/// </param>
 public sealed record BillTotals(
     IReadOnlyList<BillLineResult> Lines,
     decimal Gross,
@@ -52,15 +59,23 @@ public sealed record BillTotals(
     decimal PatientAmount,
     decimal CoPay,
     decimal NonPayable,
-    decimal FreeTreatment = 0m)
+    decimal FreeTreatment = 0m,
+    decimal LineDiscountReturned = 0m,
+    decimal ReturnedWithDiscount = 0m)
 {
     public decimal TotalDiscount => TariffDiscount + LineDiscount + BillDiscount;
 
-    /// <summary>Discount given by staff; it needs approval above the user's limit. Tariff concessions are excluded.</summary>
-    public decimal UserDiscount => LineDiscount + BillDiscount;
+    /// <summary>
+    /// Discount given by staff on this bill; it needs approval above the user's limit. Tariff concessions are excluded, and
+    /// so is the discount a return gives back (<see cref="LineDiscountReturned"/>): it was given, and approved, on its sale's bill.
+    /// </summary>
+    public decimal UserDiscount => LineDiscount - LineDiscountReturned + BillDiscount;
 
-    /// <summary>What staff discounts are measured against: billable value after package cover and tariff concessions.</summary>
-    public decimal DiscountBase => Gross - PackageCovered - TariffDiscount;
+    /// <summary>
+    /// What staff discounts are measured against: billable value after package cover and tariff concessions, less the returns
+    /// that give back their sale's discount (<see cref="ReturnedWithDiscount"/>), which this bill's discount leaves out.
+    /// </summary>
+    public decimal DiscountBase => Gross - PackageCovered - TariffDiscount - ReturnedWithDiscount;
 }
 
 /// <summary>
@@ -73,7 +88,10 @@ public sealed record BillTotals(
 /// A credit line (negative gross: a return such as ward stock sent back to pharmacy) keeps its sign throughout: the
 /// part its package absorbed goes back to the package, the rest is credited at the same tariff concession the sale had
 /// and takes a proportional (negative) share of the bill discount — so no discount is ever given on goods that came
-/// back — while staff line discounts never apply to credits.
+/// back — while staff line discounts never apply to credits. A credit line may carry a negative line discount instead:
+/// the discount its sale had on another bill (<see cref="ReturnCredits"/>), which it gives back, so a self-paying patient
+/// is refunded what was paid for it and not more. Such a line takes no share of this bill's own bill discount, whenever
+/// that is given: it would cut the refund a second time.
 /// </para>
 /// <para>
 /// A bill free of cost by law (<c>freeTreatment</c>: the victim of a sexual offence or an acid attack, BNSS 2023 s.397)
@@ -107,7 +125,10 @@ public static class BillTotalsCalculator
             {
                 billable[i] = Math.Min(gross - Math.Min(Money.Round(line.PackageCovered), 0m), 0m);
                 tariff[i] = line.DiscountAllowed ? Math.Max(Money.PercentOf(billable[i], tariffPercent), billable[i]) : 0m;
-                lineDiscount[i] = 0m;
+
+                // Staff discounts never apply to a credit. A negative "line discount" is the opposite: the share of the sale's
+                // bill discount that a return of it gives back (the patient got that much off, so is refunded that much less).
+                lineDiscount[i] = line.DiscountAllowed && !freeTreatment ? Math.Clamp(Money.Round(line.LineDiscount), billable[i] - tariff[i], 0m) : 0m;
             }
 
             afterLine[i] = billable[i] - tariff[i] - lineDiscount[i];
@@ -118,7 +139,7 @@ public static class BillTotalsCalculator
             return Free(lines, billable, tariff, afterLine);
         }
 
-        var shares = AllocateBillDiscount(lines, afterLine, discount);
+        var shares = AllocateBillDiscount(lines, afterLine, lineDiscount, discount);
         var results = new List<BillLineResult>(count);
         for (var i = 0; i < count; i++)
         {
@@ -154,7 +175,9 @@ public static class BillTotalsCalculator
             PayerAmount: payerAmount,
             PatientAmount: patientAmount,
             CoPay: coPay,
-            NonPayable: terms.HasPayer ? netBeforeRounding - payable : 0m);
+            NonPayable: terms.HasPayer ? netBeforeRounding - payable : 0m,
+            LineDiscountReturned: results.Where(r => r.LineDiscount < 0m).Sum(r => r.LineDiscount),
+            ReturnedWithDiscount: results.Where(r => r.LineDiscount < 0m).Sum(r => r.Billable - r.TariffDiscount));
     }
 
     /// <summary>A bill free of cost by law: every line comes to nothing, and what it would have cost is its free treatment.</summary>
@@ -184,13 +207,14 @@ public static class BillTotalsCalculator
             FreeTreatment: results.Sum(r => r.FreeTreatment));
     }
 
-    private static decimal[] AllocateBillDiscount(IReadOnlyList<BillLineInput> lines, decimal[] afterLine, BillDiscountInput discount)
+    private static decimal[] AllocateBillDiscount(IReadOnlyList<BillLineInput> lines, decimal[] afterLine, decimal[] lineDiscount, BillDiscountInput discount)
     {
         var shares = new decimal[lines.Count];
 
         // Credit lines are part of the basis with their negative value: the discount is a share of what was really
-        // supplied, and each line's share keeps the sign (and never exceeds the size) of its value.
-        var discountable = Enumerable.Range(0, lines.Count).Where(i => lines[i].DiscountAllowed && afterLine[i] != 0).ToList();
+        // supplied, and each line's share keeps the sign (and never exceeds the size) of its value. A credit line that gives
+        // back its sale's discount (a negative line discount) is left out: it has its discount already.
+        var discountable = Enumerable.Range(0, lines.Count).Where(i => lines[i].DiscountAllowed && afterLine[i] != 0 && lineDiscount[i] >= 0).ToList();
         var basis = discountable.Sum(i => afterLine[i]);
         if (basis <= 0)
         {

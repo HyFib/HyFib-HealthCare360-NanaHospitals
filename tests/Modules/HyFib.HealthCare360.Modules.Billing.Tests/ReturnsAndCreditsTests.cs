@@ -60,6 +60,22 @@ public sealed class ReturnsAndCreditsTests
     }
 
     [Fact]
+    public void A_return_that_gives_back_its_sales_discount_takes_no_share_of_the_bills_own_discount_and_is_not_measured_for_approval()
+    {
+        // ₹5,000 of new care, and a ₹3,000 return that gives back the ₹300 its sale had off on another bill.
+        var totals = BillTotalsCalculator.Calculate([Line(5_000m), Line(-3_000m, lineDiscount: -300m)], new BillDiscountInput(10m, null), SplitTerms.SelfPay);
+
+        (totals.Lines[1].LineDiscount, totals.Lines[1].BillDiscountShare, totals.Lines[1].Net).ShouldBe((-300m, 0m, -2_700m));
+        (totals.Lines[0].BillDiscountShare, totals.BillDiscount, totals.Net).ShouldBe((500m, 500m, 1_800m));
+        (totals.LineDiscountReturned, totals.ReturnedWithDiscount).ShouldBe((-300m, -3_000m));
+        (totals.UserDiscount, totals.DiscountBase).ShouldBe((500m, 5_000m), "10% of the new care, as the desk gave it");
+
+        // A return with no discount of its sale's to give back takes its share of the bill's, as before.
+        var plain = BillTotalsCalculator.Calculate([Line(5_000m), Line(-3_000m)], new BillDiscountInput(10m, null), SplitTerms.SelfPay);
+        (plain.Lines[1].BillDiscountShare, plain.BillDiscount, plain.DiscountBase, plain.Net).ShouldBe((-300m, 200m, 2_000m, 1_800m));
+    }
+
+    [Fact]
     public void The_part_of_a_return_the_package_absorbed_goes_back_to_the_package()
     {
         var totals = BillTotalsCalculator.Calculate([Line(-1_500m, covered: -500m)], BillDiscountInput.None, SplitTerms.SelfPay);

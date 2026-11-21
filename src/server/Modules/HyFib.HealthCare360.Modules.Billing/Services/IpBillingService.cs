@@ -93,6 +93,14 @@ public sealed class IpBillingService(
         }
 
         var bill = await StageFinalBillAsync(account, ct);
+
+        // Returns of what the patient paid on interim bills wait on a self-pay bill of their own when a payer or a package shares
+        // the final bill. Finalized, it leaves the patient a refundable balance: nothing is paid out until a refund is asked
+        // for and approved, as for any bill.
+        var ofReturns = await RefundDraftAsync(account.AdmissionId, ct) is { Lines.Count: > 0 }
+            ? "Returns of services the patient paid on interim bills wait on a bill of returns: finalize it before settling the account. " +
+              "It leaves the patient a refundable balance, paid back through a refund request that a second person approves."
+            : null;
         if (bill.Lines.Count == 0)
         {
             // Nothing is left for a final bill: the interim bills of a stay billed in parts took every service, or none
@@ -101,9 +109,10 @@ public sealed class IpBillingService(
             Discard(bill);
             var charged = await db.Set<Charge>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
                 .AnyAsync(c => c.AdmissionId == account.AdmissionId && c.Status != ChargeStatus.Cancelled, ct);
-            var next = await HasDraftInterimBillAsync(account.AdmissionId, ct)
+            var next = await HasDraftInterimBillAsync(account.AdmissionId, billOfReturns: false, ct)
                 ? "Finalize the draft interim bill, then settle the account."
                 : account.DepositBalance > 0 ? $"Settle the advance of ₹{Money.FormatInr(account.DepositBalance)}." : "No advance is held.";
+            next = ofReturns is null ? next : $"{ofReturns} {next}";
             await notifications.NotifyPermissionHoldersAsync(
                 BillingPermissions.IpManage,
                 account.FacilityId,
@@ -121,7 +130,8 @@ public sealed class IpBillingService(
             account.FacilityId,
             "Discharge initiated — final bill drafted",
             $"Admission {account.AdmissionNumber}: the draft final bill (₹{Money.FormatInr(bill.NetAmount)}) is ready for review."
-                + (await HasDraftInterimBillAsync(account.AdmissionId, ct) ? " A draft interim bill holds services too: finalize it before settling the account." : string.Empty),
+                + (await HasDraftInterimBillAsync(account.AdmissionId, billOfReturns: false, ct) ? " A draft interim bill holds services too: finalize it before settling the account." : string.Empty)
+                + (ofReturns is null ? string.Empty : $" {ofReturns}"),
             $"/billing/ip-accounts/{account.Id}",
             "billing",
             "info",
@@ -543,7 +553,11 @@ public sealed class IpBillingService(
     /// Once the final bill is finalized, late services go on a supplementary bill for the patient. Late returns go there
     /// too after a self-paying final bill, and are refunded to the patient; after a final bill a payer or a package
     /// shared they are credited on the final bill instead (<see cref="ReturnCredits"/>), which knows what the payer and the
-    /// package paid of them, and never go on the supplementary bill.
+    /// package paid of them, and never go on the supplementary bill. A return follows the charge it returns as that charge
+    /// stands each time the bill is prepared (<see cref="PlaceReturnsAsync"/>): with it while it is on a draft or waits, and,
+    /// once it is on a finalized interim bill, to the patient: before the final bill, on a self-pay bill of its own when a payer
+    /// or a package shares the final bill and on the self-paying final bill otherwise; after it, on the supplementary bill.
+    /// When the returns are all there is to bill, the draft that holds them is the bill this returns.
     /// </summary>
     public async Task<Result<Guid>> PrepareFinalBillAsync(Guid id, CancellationToken ct)
     {
@@ -561,12 +575,21 @@ public sealed class IpBillingService(
         Bill bill;
         if (await FinalizedFinalBillAsync(account.AdmissionId, ct) is { } finalized)
         {
+            var placed = await PlaceReturnsAsync(account, null, ct);
             var available = await AvailableChargesAsync(account.AdmissionId, null, ct);
             var late = available.Any(c => c.IsCredit)
-                ? ReturnCredits.ForNewBill(finalized, available, await ReturnCreditService.ChargedElsewhereAsync(db, finalized, ct))
+                ? ReturnCredits.ForNewBill(
+                    finalized, available, await ReturnCreditService.ChargedElsewhereAsync(db, finalized, ct), await ReturnCreditService.BillsOfReturnedAsync(db, available, ct))
                 : available;
             if (late.Count == 0)
             {
+                // A return went with its service onto a draft (its interim bill was cancelled since, say): that is the bill now.
+                if (placed is { Moved: true, On: { } draft })
+                {
+                    await db.SaveChangesAsync(ct);
+                    return draft.Id;
+                }
+
                 return available.Count == 0
                     ? Error.Rule("billing.nothing_to_bill", "The final bill is finalized and there are no new services.")
                     : Error.Rule("billing.returns_to_credit",
@@ -585,10 +608,20 @@ public sealed class IpBillingService(
         }
         else
         {
-            bill = await StageFinalBillAsync(account, ct);
+            (bill, var returnsOn) = await StageFinalBillAndReturnsAsync(account, ct);
             if (bill.Lines.Count == 0)
             {
                 Discard(bill);
+
+                // What came back was all there was: the returns are on a bill of their own (those of items the patient paid on
+                // interim bills, a payer or a package sharing the final bill) or on the draft interim bill of the services they
+                // return, which is the bill to finalize now.
+                if (returnsOn is { Lines.Count: > 0 } refund)
+                {
+                    await db.SaveChangesAsync(ct);
+                    return refund.Id;
+                }
+
                 return await db.Set<Charge>().AnyAsync(c => c.AdmissionId == account.AdmissionId && c.Status != ChargeStatus.Cancelled, ct)
                     ? Error.Rule("billing.billed_on_interim_bills",
                         "Every service of this stay is on an interim bill, so a final bill would hold nothing. Finalize any draft interim bill, then settle the advance.")
@@ -621,7 +654,7 @@ public sealed class IpBillingService(
                 "The patient is still in, and more services may come. Settle the account once the discharge has been initiated.");
         }
 
-        if (await HasDraftInterimBillAsync(account.AdmissionId, ct))
+        if (await HasDraftInterimBillAsync(account.AdmissionId, billOfReturns: true, ct))
         {
             return Error.Rule("billing.interim_bill_draft", "A draft interim bill holds services of this stay. Finalize it before settling the account.");
         }
@@ -716,7 +749,14 @@ public sealed class IpBillingService(
     // ------------------------------------------------------------------ helpers
 
     /// <summary>Creates or refreshes the draft final bill (does not save; safe inside an event handler).</summary>
-    internal async Task<Bill> StageFinalBillAsync(IpAccount account, CancellationToken ct)
+    internal async Task<Bill> StageFinalBillAsync(IpAccount account, CancellationToken ct) => (await StageFinalBillAndReturnsAsync(account, ct)).Final;
+
+    /// <summary>
+    /// Creates or refreshes the draft final bill, placing the stay's returns first (<see cref="PlaceReturnsAsync"/>); with the
+    /// draft other than the final bill that holds returns now, if any (a bill of returns, or the draft interim bill of the
+    /// services they return). Does not save.
+    /// </summary>
+    private async Task<(Bill Final, Bill? ReturnsOn)> StageFinalBillAndReturnsAsync(IpAccount account, CancellationToken ct)
     {
         var bill = db.Set<Bill>().Local.FirstOrDefault(b => b.AdmissionId == account.AdmissionId && b.IsFinalBill && b.Status == BillStatus.Draft)
             ?? await db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Include(b => b.Lines)
@@ -747,12 +787,213 @@ public sealed class IpBillingService(
         await BillPlaceOfSupply.ApplyAsync(db, bill, ct);
         await BillFreeTreatment.ApplyAsync(db, bill, ct);
         var packageCharge = await StagePackageChargeAsync(account, ct);
+        var placed = await PlaceReturnsAsync(account, bill, ct);
         await bills.AttachAsync(bill, await AvailableChargesAsync(account.AdmissionId, null, ct), ct);
         await ApplyPackageAsync(bill, account, packageCharge, ct);
+        return (bill, placed.On);
+    }
+
+    /// <summary>What a draft self-pay bill of returns of items an interim bill charged says of itself.</summary>
+    internal const string InterimReturnsNote = "Returns of services charged on an interim bill: credited to the patient, who paid them there.";
+
+    /// <summary>
+    /// Puts each return of the stay that is on no finalized bill where it belongs, as the charge it returns stands now
+    /// (<see cref="ReturnCredits.Place"/>), before the final bill takes the stay's unbilled services:
+    /// <list type="bullet">
+    /// <item>while that charge is on a draft, the return goes on that draft and reduces it (a draft interim bill, as a whole
+    /// line that comes back is cancelled off it); while it waits for a bill, the return waits with it and the final bill
+    /// takes both;</item>
+    /// <item>once it is on a finalized interim bill, which the patient paid whatever payer or package the stay has since, the
+    /// return is the patient's. When a payer or a package shares the final bill, it goes on a self-pay draft bill of its own
+    /// (<see cref="InterimReturnsNote"/>), which the billing desk finalizes as any other: the final bill's payer share and
+    /// package cover never take it, and the patient is left a refundable balance there, paid back through a refund request.
+    /// A self-paying stay's final bill takes it instead, with the discount its sale had, so the patient pays that bill less
+    /// what came back; should the stay gain a payer or a package later, the return goes to the bill of its own then.</item>
+    /// </list>
+    /// Every time the final bill is prepared, each such return is placed again, so one whose interim bill was cancelled or
+    /// discarded since follows its charge to the bill that takes it now, and a bill of returns left with none is discarded.
+    /// <paramref name="finalDraft"/> is the draft final bill, with its payer terms as they are now, or null once the final bill
+    /// is finalized (a return of what a finalized interim bill charged then goes on the supplementary bill). A return that names
+    /// no charge (older data, one the migration could not link) is placed by its name (<see cref="ReturnCredits.PlaceByName"/>):
+    /// waiting, on the draft final bill or on the bill of returns, where only the name rule ever put it. Says which draft other
+    /// than the final bill holds returns now, if any, and whether any return moved. Does not save.
+    /// </summary>
+    private async Task<ReturnsPlaced> PlaceReturnsAsync(IpAccount account, Bill? finalDraft, CancellationToken ct)
+    {
+        var admissionId = account.AdmissionId;
+        var credits = (await db.Set<Charge>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                .Where(c => c.AdmissionId == admissionId && c.Quantity < 0m && c.Status == ChargeStatus.Unbilled)
+                .ToListAsync(ct))
+            .Concat(db.ChangeTracker.Entries<Charge>().Where(e => e.State == EntityState.Added).Select(e => e.Entity).Where(c => c.AdmissionId == admissionId && c.IsCredit))
+            .Where(c => c.Status == ChargeStatus.Unbilled)
+            .Distinct()
+            .ToList();
+        if (credits.Count == 0)
+        {
+            return new ReturnsPlaced(null, Moved: false);
+        }
+
+        var chargedOn = await ReturnCreditService.BillsOfReturnedAsync(db, credits, ct);
+        var holders = await ReturnCreditService.HoldersAsync(
+            db, credits.Where(c => c.BillId is not null).Select(c => c.BillId!.Value).Concat(chargedOn.Values.Where(b => b is not null).Select(b => b!.Value)), ct);
+        BillHolder? On(Guid? billId) => billId is { } id && holders.TryGetValue(id, out var holder) ? holder : null;
+
+        // A payer or a package shares the final bill: a return of what the patient paid on an interim bill is not for it.
+        var shared = finalDraft is not null && (finalDraft.HasPayer || account.PackageId is not null);
+
+        // Where each return goes: on a bill of its own, or with its charge (onto the charge's draft, or, the charge waiting
+        // for a bill or on the final bill, onto the final bill with it).
+        var onItsOwn = new List<Charge>();
+        var withItsCharge = new List<(Charge Return, Guid? Draft)>();
+        void Follow(Charge credit, BillHolder? chargeOn, ReturnPlace place)
+        {
+            switch (place)
+            {
+                case ReturnPlace.WithItsCharge:
+                    withItsCharge.Add((credit, chargeOn is { IsDraft: true, IsFinalBill: false } draft ? draft.BillId : null));
+                    break;
+                case ReturnPlace.OnItsOwn when finalDraft is not null:
+                    onItsOwn.Add(credit);
+                    break;
+            }
+        }
+
+        foreach (var credit in credits.Where(c => c.ReturnOfChargeId is { } original && chargedOn.ContainsKey(original)))
+        {
+            var chargeOn = On(chargedOn[credit.ReturnOfChargeId!.Value]);
+            Follow(credit, chargeOn, ReturnCredits.Place(On(credit.BillId), chargeOn, shared));
+        }
+
+        // A return that names no charge is placed by its name where only the name rule ever put it: waiting, on the draft final
+        // bill (as one posted before returns named their charge was), or on the bill of returns. One on another draft stays.
+        var unreferenced = credits.Where(c => c.ReturnOfChargeId is not { } original || !chargedOn.ContainsKey(original)).ToList();
+        if (unreferenced.Count > 0)
+        {
+            var refundDraftId = (await RefundDraftAsync(admissionId, ct))?.Id;
+            var named = unreferenced.Where(c => c.BillId is null || c.BillId == finalDraft?.Id || c.BillId == refundDraftId).ToList();
+            var byName = named.Count > 0 ? await ReturnCreditService.InterimBilledByNameAsync(db, admissionId, named, ct) : [];
+            foreach (var credit in named)
+            {
+                Follow(credit, null, ReturnCredits.PlaceByName(On(credit.BillId), byName.Contains(credit.Id), shared));
+            }
+        }
+
+        // Each return that moves leaves the draft it is on.
+        var emptied = new List<Bill>();
+        var released = 0;
+        foreach (var credit in onItsOwn.Concat(withItsCharge.Select(w => w.Return)).Where(c => c.BillId is not null))
+        {
+            if (await DraftWithLinesAsync(credit.BillId!.Value, ct) is { } leaving && leaving.Lines.FirstOrDefault(l => l.ChargeId == credit.Id) is { } line)
+            {
+                leaving.RemoveLine(line.Id);
+                leaving.Recalculate();
+                released++;
+                if (leaving.Notes == InterimReturnsNote && leaving.Lines.Count == 0 && !emptied.Contains(leaving))
+                {
+                    emptied.Add(leaving);
+                }
+            }
+
+            credit.Release();
+        }
+
+        // A bill of returns left with none is discarded (it would refund nothing), unless returns go on it again; before any
+        // return is put on another bill, as discarding lets go of what the bill held when it was read.
+        if (onItsOwn.Count == 0)
+        {
+            foreach (var empty in emptied)
+            {
+                if (db.Entry(empty).State == EntityState.Added)
+                {
+                    db.Entry(empty).State = EntityState.Detached;
+                }
+                else
+                {
+                    await bills.StageDiscardAsync(empty, "Its returns went with the services they return, to another bill", ct);
+                }
+            }
+        }
+
+        Bill? returnsOn = null;
+        foreach (var group in withItsCharge.Where(w => w.Draft is not null).GroupBy(w => w.Draft!.Value))
+        {
+            if (await DraftWithLinesAsync(group.Key, ct) is { } draft)
+            {
+                await bills.AttachAsync(draft, group.Select(w => w.Return).ToList(), ct);
+                returnsOn = draft;
+            }
+        }
+
+        if (onItsOwn.Count > 0)
+        {
+            var refund = await RefundDraftAsync(admissionId, ct);
+            if (refund is null)
+            {
+                refund = Bill.Draft(
+                    account.FacilityId, BillType.InPatient, false, account.PatientId, account.VisitId, admissionId, account.Id,
+                    BillPayerTerms.SelfPay(account.PayerType, account.TariffPlanId));
+                refund.Notes = InterimReturnsNote;
+                await BillPlaceOfSupply.ApplyAsync(db, refund, ct);
+                await BillFreeTreatment.ApplyAsync(db, refund, ct);
+                db.Add(refund);
+            }
+
+            await bills.AttachAsync(refund, onItsOwn, ct);
+            return new ReturnsPlaced(refund, Moved: true);
+        }
+
+        return new ReturnsPlaced(returnsOn ?? (await RefundDraftAsync(admissionId, ct) is { Lines.Count: > 0 } waiting ? waiting : null), released > 0 || returnsOn is not null);
+    }
+
+    /// <summary>
+    /// Where <see cref="PlaceReturnsAsync"/> left the stay's returns: the draft other than the final bill that holds returns
+    /// (one that took returns now first, else a bill of returns that waits), and whether any moved.
+    /// </summary>
+    private readonly record struct ReturnsPlaced(Bill? On, bool Moved);
+
+    /// <summary>
+    /// The stay's draft bill of returns (<see cref="InterimReturnsNote"/>) with its lines, as this unit of work holds it (one
+    /// discarded in it is gone); null when there is none.
+    /// </summary>
+    private async Task<Bill?> RefundDraftAsync(Guid admissionId, CancellationToken ct)
+    {
+        var tracked = db.ChangeTracker.Entries<Bill>().FirstOrDefault(e =>
+            e.Entity.AdmissionId == admissionId && !e.Entity.IsFinalBill && e.Entity.Status == BillStatus.Draft && e.Entity.Notes == InterimReturnsNote);
+        if (tracked is not null)
+        {
+            return tracked.State == EntityState.Deleted ? null : await DraftWithLinesAsync(tracked.Entity.Id, ct);
+        }
+
+        var id = await db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(b => b.AdmissionId == admissionId && !b.IsFinalBill && b.Status == BillStatus.Draft && b.Notes == InterimReturnsNote)
+            .Select(b => (Guid?)b.Id)
+            .FirstOrDefaultAsync(ct);
+        return id is { } refund ? await DraftWithLinesAsync(refund, ct) : null;
+    }
+
+    /// <summary>A draft bill of any facility with its lines, as this unit of work holds it; null when it is no draft (or gone).</summary>
+    private async Task<Bill?> DraftWithLinesAsync(Guid billId, CancellationToken ct)
+    {
+        var bill = db.Set<Bill>().Local.FirstOrDefault(b => b.Id == billId)
+            ?? await db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).FirstOrDefaultAsync(b => b.Id == billId, ct);
+        if (bill is not { Status: BillStatus.Draft })
+        {
+            return null;
+        }
+
+        var lines = db.Entry(bill).Collection(b => b.Lines);
+        if (!lines.IsLoaded && db.Entry(bill).State != EntityState.Added)
+        {
+            await lines.LoadAsync(ct);
+        }
+
         return bill;
     }
 
-    /// <summary>Unbilled, unreserved charges of an admission — including ones staged in this unit of work.</summary>
+    /// <summary>
+    /// Unbilled, unreserved charges of an admission — including ones staged in this unit of work, and ones a draft let go of
+    /// in it (a return placed again, <see cref="PlaceReturnsAsync"/>).
+    /// </summary>
     internal async Task<List<Charge>> AvailableChargesAsync(Guid admissionId, DateTimeOffset? before, CancellationToken ct)
     {
         var query = db.Set<Charge>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
@@ -762,9 +1003,11 @@ public sealed class IpBillingService(
             query = query.Where(c => c.ServiceDate < cutoff);
         }
 
-        var available = await query.OrderBy(c => c.ServiceDate).ToListAsync(ct);
+        // A charge a draft bill reserved in this unit of work is not saved yet, so the query still finds it: it is not available.
+        // One a draft let go of is not saved either, so the query does not find it: it is.
+        var available = (await query.OrderBy(c => c.ServiceDate).ToListAsync(ct)).Where(c => c.IsAvailableForBilling).ToList();
         available.AddRange(db.ChangeTracker.Entries<Charge>()
-            .Where(e => e.State == EntityState.Added)
+            .Where(e => e.State is EntityState.Added or EntityState.Modified)
             .Select(e => e.Entity)
             .Where(c => c.AdmissionId == admissionId && c.IsAvailableForBilling && (before is null || c.ServiceDate < before) && !available.Contains(c)));
         return available;
@@ -782,11 +1025,14 @@ public sealed class IpBillingService(
         }
     }
 
-    /// <summary>Whether a draft interim bill holds services of the admission: they are not billed until it is finalized.</summary>
-    private Task<bool> HasDraftInterimBillAsync(Guid admissionId, CancellationToken ct)
+    /// <summary>
+    /// Whether a draft interim bill holds services of the admission: they are not billed until it is finalized. A draft bill
+    /// of returns (<see cref="InterimReturnsNote"/>) counts when <paramref name="billOfReturns"/> is true.
+    /// </summary>
+    private Task<bool> HasDraftInterimBillAsync(Guid admissionId, bool billOfReturns, CancellationToken ct)
     {
         var drafts = db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-            .Where(b => b.AdmissionId == admissionId && !b.IsFinalBill && b.Status == BillStatus.Draft)
+            .Where(b => b.AdmissionId == admissionId && !b.IsFinalBill && b.Status == BillStatus.Draft && (billOfReturns || b.Notes != InterimReturnsNote))
             .Select(b => (Guid?)b.Id);
         return db.Set<Charge>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .AnyAsync(c => c.AdmissionId == admissionId && c.Status == ChargeStatus.Unbilled && drafts.Contains(c.BillId), ct);

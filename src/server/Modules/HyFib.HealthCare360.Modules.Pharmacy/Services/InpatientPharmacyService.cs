@@ -711,6 +711,7 @@ public sealed class InpatientPharmacyService(
                     Description = device is null ? $"Returned: {line.ItemName} (batch {line.BatchNumber})" : $"Returned: {line.ItemName}",
                     SourceModule = ChargeReturnModule,
                     SourceReference = returnLine.Id.ToString(),
+                    ReturnOf = new ChargeSource(ChargeModule, line.Id.ToString()),
                     ServiceDate = now,
                     Device = device,
                 }, ct);

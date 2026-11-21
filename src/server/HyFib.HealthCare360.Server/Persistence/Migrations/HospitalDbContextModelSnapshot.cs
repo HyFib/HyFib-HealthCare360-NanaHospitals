@@ -2024,6 +2024,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("numeric(18,3)")
                         .HasColumnName("quantity");
 
+                    b.Property<Guid?>("ReturnOfChargeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("return_of_charge_id");
+
                     b.Property<string>("Room")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -2114,6 +2118,9 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
 
                     b.HasIndex("IsDeleted")
                         .HasDatabaseName("ix_charges_is_deleted");
+
+                    b.HasIndex("ReturnOfChargeId")
+                        .HasDatabaseName("ix_charges_return_of_charge_id");
 
                     b.HasIndex("ServiceItemId")
                         .HasDatabaseName("ix_charges_service_item_id");

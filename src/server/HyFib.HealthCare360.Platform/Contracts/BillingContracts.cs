@@ -25,6 +25,14 @@ public sealed record ChargeRequest
     /// <summary>Stable id of the originating line (order item id, dispense line id…).</summary>
     public required string SourceReference { get; init; }
 
+    /// <summary>
+    /// For a return (a negative quantity), the source line of the charge it returns a unit of (the IP pharmacy's issue
+    /// line, say), as that charge was posted. Billing then knows which bill charged the returned unit, and credits the
+    /// return there: a unit the patient paid on an interim bill goes back to the patient, not to the insurer's final bill.
+    /// Null for a charge that is no return, or a return of a charge with no source line to name.
+    /// </summary>
+    public ChargeSource? ReturnOf { get; init; }
+
     /// <summary>Ordering/performing practitioner — drives doctor fee accounting.</summary>
     public Guid? PractitionerId { get; init; }
 
@@ -49,6 +57,9 @@ public sealed record ChargeRequest
     /// </summary>
     public bool Automatic { get; init; }
 }
+
+/// <summary>The source line of a charge: the module that posted it and its reference there (<see cref="ChargeRequest.SourceModule"/>, <see cref="ChargeRequest.SourceReference"/>).</summary>
+public sealed record ChargeSource(string SourceModule, string SourceReference);
 
 /// <summary>
 /// A medical device on a bill (an implant, a stent, a catheter, a consumable from stock) as NPPA asks a hospital to bill
