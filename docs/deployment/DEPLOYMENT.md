@@ -594,7 +594,7 @@ On the server open `https://localhost:7360/`. The browser warns once, because th
    `inpatient.marGraceMinutes`, `inpatient.verbalOrderCountersignHours` or `lab.deltaCheckPercent` (0, for no limit or
    no check, counts as the highest), or
    lowering `lab.deltaCheckWindowDays`; clearing any of these, so the default decides; and any change at all to
-   `portal.baseUrl`, `doctorfees.tds.percent`, every `alerts.*` setting, every integration (`integrations.*`),
+   `portal.baseUrl`, `doctorfees.tds.percent`, `lab.tubeCheckDigitSince`, `lab.tubeLegacyGraceDays`, every `alerts.*` setting, every integration (`integrations.*`),
    `abdm.gateway`, `ai.provider`, `ai.openai`, `ai.speech` and every credential (a `*.secret` setting, or one saved as
    secret). The other direction (a control switched on, a limit lowered) is saved at once, as is every other setting. So
    set the gateway keys, the alert numbers and the portal's address with a hospital administrator from step 6 at hand to

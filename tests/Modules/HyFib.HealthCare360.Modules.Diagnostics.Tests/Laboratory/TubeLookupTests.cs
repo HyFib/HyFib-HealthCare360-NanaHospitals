@@ -17,7 +17,7 @@ namespace HyFib.HealthCare360.Modules.Diagnostics.Tests.Laboratory;
 /// </summary>
 public sealed class TubeLookupTests
 {
-    private static readonly DateTimeOffset Switched = Now.AddDays(-30);
+    private static readonly DateTimeOffset Switched = Now.AddDays(-1);
 
     private static readonly LabSample A = Tube(Number(100_001_234), Now.AddMinutes(-12));
     private static readonly LabSample B = Tube(Number(100_001_235), Now.AddMinutes(-5));
@@ -97,6 +97,31 @@ public sealed class TubeLookupTests
         TubeNumbers.Near(Old.Barcode).ShouldNotContain(B.Barcode);
     }
 
+    /// <summary>
+    /// After the grace period (3 days by default) a number that does not check finds no tube at all, however old the tube;
+    /// a number that checks is unaffected, and the tube is still found by its patient.
+    /// </summary>
+    [Fact]
+    public async Task A_number_that_does_not_check_finds_an_old_tube_only_during_the_grace_period()
+    {
+        var since = Now.AddDays(-4);
+        (await FindAsync(Old.Barcode, since, now: since.AddDays(3).AddSeconds(-1))).ShouldBe([Old], "still in the grace period");
+        (await FindAsync(Old.Barcode, since, now: since.AddDays(3))).ShouldBeEmpty("the grace period is over");
+        (await FindAsync(Old.Barcode, since, now: since.AddDays(30))).ShouldBeEmpty();
+        (await FindAsync(Old.Barcode, since, now: since.AddDays(5), graceDays: 7)).ShouldBe([Old], "the hospital lengthened it");
+        (await FindAsync(A.Barcode, since, now: since.AddDays(30))).ShouldBe([A], "a number that checks is unaffected");
+        Tubes.AsQueryable().Where(TubeNumbers.Or(await MatchingAsync(Old.Barcode, since, now: since.AddDays(30)), s => s.PatientId == Old.PatientId))
+            .ShouldContain(Old, "the tube is still found by its patient");
+    }
+
+    [Fact]
+    public void A_tube_made_before_the_check_digit_is_numbered_without_one()
+    {
+        TubeNumbers.IsNumberedWithoutCheckDigit(Old, Switched).ShouldBeTrue();
+        TubeNumbers.IsNumberedWithoutCheckDigit(A, Switched).ShouldBeFalse();
+        TubeNumbers.IsNumberedWithoutCheckDigit(Old, null).ShouldBeFalse("a database whose tubes all have a check digit");
+    }
+
     [Fact]
     public async Task A_tube_made_since_the_check_digit_is_never_found_by_a_number_that_does_not_check()
     {
@@ -157,7 +182,7 @@ public sealed class TubeLookupTests
             {
                 asked.Add(number);
                 return Task.FromResult(false);
-            });
+            }, Now);
         }
 
         asked.ShouldBe(["1000012352"]);
@@ -214,12 +239,12 @@ public sealed class TubeLookupTests
     }
 
     /// <summary>The tubes <paramref name="number"/> finds among <paramref name="tubes"/> (by default all of the above).</summary>
-    private static async Task<List<LabSample>> FindAsync(string number, DateTimeOffset? since, LabSample[]? tubes = null) =>
-        [.. (tubes ?? Tubes).AsQueryable().Where(await MatchingAsync(number, since, tubes))];
+    private static async Task<List<LabSample>> FindAsync(string number, DateTimeOffset? since, LabSample[]? tubes = null, DateTimeOffset? now = null, int graceDays = 3) =>
+        [.. (tubes ?? Tubes).AsQueryable().Where(await MatchingAsync(number, since, tubes, now, graceDays))];
 
     /// <summary>The rule, its question of whether a tube made since is one slip away answered from <paramref name="tubes"/>.</summary>
-    private static Task<Expression<Func<LabSample, bool>>> MatchingAsync(string number, DateTimeOffset? since, LabSample[]? tubes = null) =>
-        TubeNumbers.MatchingAsync(number, since, madeSince => Task.FromResult((tubes ?? Tubes).AsQueryable().Any(madeSince)));
+    private static Task<Expression<Func<LabSample, bool>>> MatchingAsync(string number, DateTimeOffset? since, LabSample[]? tubes = null, DateTimeOffset? now = null, int graceDays = 3) =>
+        TubeNumbers.MatchingAsync(number, since, madeSince => Task.FromResult((tubes ?? Tubes).AsQueryable().Any(madeSince)), now ?? Now, graceDays);
 
     private static string Number(long running) => NumberFormat.Render(DiagnosticsNumberSeries.LabSample.DefaultFormat, running, null, Now);
 

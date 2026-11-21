@@ -18,6 +18,7 @@ import {
   requiredCallLabel,
   reviewHints,
   selectRange,
+  TUBE_NUMBER_HINT,
 } from './flags';
 import unitSpellings from './unitSpellings.json';
 
@@ -347,6 +348,24 @@ describe('verification hints', () => {
         dirty: false,
       }),
     ).toBe(false);
+  });
+
+  it('never lets a result for a tube whose number may have been mistyped be verified in bulk, and says why', () => {
+    const normal = { flag: 'Normal' as const, deltaExceeded: false, invalid: null, dirty: false };
+    const noticed = line({
+      status: 'Entered',
+      value: '4.2',
+      flag: 'Normal',
+      instrumentCode: 'EM360',
+      instrumentStatus: 'F',
+      tubeNumberNotice: true,
+      heldReasons: ['The tube number has no check digit.'],
+    });
+
+    expect(reviewHints(noticed, normal)).toEqual([TUBE_NUMBER_HINT]);
+    expect(isReadyForBulkVerify(noticed, normal)).toBe(false);
+    expect(isReadyForBulkVerify({ ...noticed, tubeNumberNotice: false }, normal)).toBe(true);
+    expect(isReadyForBulkVerify({ ...noticed, tubeNumberNotice: undefined }, normal)).toBe(true);
   });
 
   it('holds a normal value the analyser flagged, did not report as final, sent in another unit or commented on', () => {

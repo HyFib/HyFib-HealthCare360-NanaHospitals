@@ -133,6 +133,21 @@ internal sealed class LabResultService(
             return outcome;
         }
 
+        // A result waiting on a tube whose number may have been mistyped is verified on its own sheet, where the notice shows,
+        // and only when the sheet says it showed it for that result (a bulk verification does not). The doubt is about the
+        // tube: every result waiting on it needs it, the ones HC360 calculates from the analyser's among them.
+        var noticedTubes = await NoticedTubesAsync(toVerify.Select(r => r.SampleId), ct);
+        var noticed = toVerify.Where(r => HasTubeNumberNotice(r, noticedTubes)).ToList();
+        var acknowledged = request.AcknowledgedTubeNumberNoticeIds?.ToHashSet() ?? [];
+        var unacknowledged = noticed.Where(r => !acknowledged.Contains(r.Id)).ToList();
+        if (unacknowledged.Count > 0)
+        {
+            return Error.Rule(
+                "lab.tube_number_notice",
+                $"{string.Join(", ", unacknowledged.Select(r => r.TestName).Distinct(StringComparer.Ordinal))} is on a tube whose number may have been mistyped (an analyser result came for it). " +
+                "Open the sample's result sheet, check the patient's name on the analyser against the tube's label, and verify it there.");
+        }
+
         var context = await evaluator.LoadAsync(toVerify, ct);
         foreach (var result in toVerify)
         {
@@ -221,6 +236,19 @@ internal sealed class LabResultService(
         foreach (var result in toVerify)
         {
             result.Verify(currentUser.UserId, now, automatic: false);
+        }
+
+        foreach (var result in noticed)
+        {
+            audit.Add(new AuditEntry(
+                AuditCategories.Clinical, "lab.result.tube_number_notice_verified",
+                $"Verified {result.TestName} ({result.Describe()}) after the notice that its tube's number may have been mistyped")
+            {
+                PatientId = result.PatientId,
+                EntityType = nameof(LabResult),
+                EntityId = result.Id.ToString(),
+                Severity = AuditSeverity.Warning,
+            });
         }
 
         var orderIds = results.Select(r => r.LabOrderId).Distinct().ToList();
@@ -417,6 +445,34 @@ internal sealed class LabResultService(
         }
     }
 
+    /// <summary>
+    /// The tubes among <paramref name="sampleIds"/> on which some result carries a tube-number notice (an analyser's result
+    /// came for a tube whose number may have been mistyped), whatever its status: read from the database, so a line the
+    /// caller holds on its own still knows of the notice on its tube.
+    /// </summary>
+    private async Task<HashSet<Guid>> NoticedTubesAsync(IEnumerable<Guid?> sampleIds, CancellationToken ct)
+    {
+        var ids = sampleIds.OfType<Guid>().Distinct().Select(id => (Guid?)id).ToList();
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var held = await db.Set<LabResult>().AsNoTracking()
+            .Where(r => ids.Contains(r.SampleId))
+            .Select(r => new { r.SampleId, r.HeldReasons })
+            .ToListAsync(ct);
+        return held.Where(r => r.HeldReasons.Any(AutoValidationPolicy.IsTubeNumberNotice)).Select(r => r.SampleId!.Value).ToHashSet();
+    }
+
+    /// <summary>
+    /// True when <paramref name="result"/> needs the tube-number acknowledgement: it carries the notice itself, or it waits
+    /// (is Entered) on a tube where a result does (<paramref name="noticedTubes"/>), as a value HC360 calculates from the
+    /// analyser's does.
+    /// </summary>
+    internal static bool HasTubeNumberNotice(LabResult result, IReadOnlySet<Guid> noticedTubes) =>
+        result.CarriesTubeNumberNotice || (result.Status == LabResultStatus.Entered && result.SampleId is { } tube && noticedTubes.Contains(tube));
+
     private async Task<IReadOnlyList<ResultSheetLine>> LinesAsync(IReadOnlyCollection<LabResult> results, ResultEvaluationContext context, CancellationToken ct)
     {
         var ids = results.Select(r => r.Id).ToList();
@@ -428,6 +484,7 @@ internal sealed class LabResultService(
         var itemNames = await db.Set<LabOrderItem>().AsNoTracking()
             .Where(i => itemIds.Contains(i.Id))
             .ToDictionaryAsync(i => i.Id, i => i.TestName, ct);
+        var noticedTubes = await NoticedTubesAsync(results.Select(r => r.SampleId), ct);
 
         return results
             .OrderBy(r => itemNames.GetValueOrDefault(r.LabOrderItemId))
@@ -447,6 +504,7 @@ internal sealed class LabResultService(
                     r.EnteredAt, r.VerifiedAt, called.Contains(r.Id), r.Version, r.InstrumentValue)
                 {
                     IsCalculated = CalculatedResults.IsCalculated(r),
+                    TubeNumberNotice = HasTubeNumberNotice(r, noticedTubes),
                     Formula = ResultFormulas.For(r.TestCode)?.Expression,
                     SuggestedValue = ResultFormulas.SuggestedValue(r.TestCode),
                 };

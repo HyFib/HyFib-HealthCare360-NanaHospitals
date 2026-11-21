@@ -77,6 +77,9 @@ public sealed record ResultSheetLine(
     /// <summary>The value was calculated by HC360 from other results of the order and sample, never verified automatically.</summary>
     public bool IsCalculated { get; init; }
 
+    /// <summary>The analyser's result came for a tube whose number may have been mistyped (a notice is in <see cref="HeldReasons"/>): never verified in bulk.</summary>
+    public bool TubeNumberNotice { get; init; }
+
     /// <summary>The formula that fills this analyte ("Total protein − Albumin"); null for one that is measured.</summary>
     public string? Formula { get; init; }
 
@@ -113,9 +116,14 @@ public sealed record EnterResultsRequest(IReadOnlyList<ResultEntry> Entries);
 /// <summary>
 /// Pathologist sign-off. <see cref="QcOverrideReason"/> is needed only when QC is failing for an assay;
 /// <see cref="CriticalCall"/> only when a critical result has no documented call yet; <see cref="Release"/> releases
-/// the verified tests straight away (one step instead of two at the reporting desk).
+/// the verified tests straight away (one step instead of two at the reporting desk). When an analyser's result came for a
+/// tube whose number may have been mistyped, every result waiting on that tube (<see cref="ResultSheetLine.TubeNumberNotice"/>)
+/// is verified only when its id is in <see cref="AcknowledgedTubeNumberNoticeIds"/>: the results whose notice the sheet
+/// showed the pathologist. The sample's own result sheet sends them; a bulk verification does not. Each is audited.
 /// </summary>
-public sealed record VerifyResultsRequest(IReadOnlyList<Guid> ResultIds, string? QcOverrideReason, CriticalCallDetails? CriticalCall, bool Release);
+public sealed record VerifyResultsRequest(
+    IReadOnlyList<Guid> ResultIds, string? QcOverrideReason, CriticalCallDetails? CriticalCall, bool Release,
+    IReadOnlyList<Guid>? AcknowledgedTubeNumberNoticeIds = null);
 
 public sealed record VerificationOutcome(int Verified, int CriticalCallsRecorded, int QcOverrides, IReadOnlyList<Guid> ReleasedItemIds);
 
@@ -182,6 +190,8 @@ public sealed class VerifyResultsRequestValidator : AbstractValidator<VerifyResu
     {
         RuleFor(x => x.ResultIds).NotEmpty().Must(ids => ids.Count <= 200).WithMessage("At most 200 results at a time.");
         RuleForEach(x => x.ResultIds).NotEmpty();
+        RuleFor(x => x.AcknowledgedTubeNumberNoticeIds!).Must(ids => ids.Count <= 200).WithMessage("At most 200 acknowledged results at a time.")
+            .When(x => x.AcknowledgedTubeNumberNoticeIds is not null);
         RuleFor(x => x.QcOverrideReason)
             .MinimumLength(10).WithMessage("Explain why results are released despite failed QC (at least 10 characters).")
             .SafeText(500)

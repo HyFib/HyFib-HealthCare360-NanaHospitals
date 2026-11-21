@@ -518,6 +518,9 @@ function SheetEditor({ sheet, onScanBarcode }: { sheet: ResultSheetDto; onScanBa
       qcOverrideReason: null,
       criticalCall: null,
       release,
+      // This sheet shows the notice of a tube whose number may have been mistyped, line by line; a bulk verification does
+      // not. Only the lines whose notice is on screen are acknowledged.
+      acknowledgedTubeNumberNoticeIds: chosen.filter((line) => line.tubeNumberNotice).map((line) => line.resultId),
     };
     const needCall = chosen.filter((line) => line.isCritical && !line.hasCriticalCall);
     if (needCall.length > 0) {
