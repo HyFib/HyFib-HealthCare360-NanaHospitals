@@ -44,7 +44,7 @@ public static class LocalAiServer
 
     /// <summary>
     /// Why <paramref name="value"/> cannot be saved as <paramref name="key"/>, or null (and for any other key): the server
-    /// is declared local (<c>local: true</c>) but its address is not one inside the hospital.
+    /// is declared local (<c>local: true</c>) but its address is not one inside the hospital, or it names no model.
     /// </summary>
     public static string? Problem(string key, JsonNode? value)
     {
@@ -54,9 +54,16 @@ public static class LocalAiServer
         }
 
         var address = Property(server, "baseUrl") is JsonValue v && v.TryGetValue<string>(out var text) ? text : null;
-        return IsLocalAddress(address)
+        if (!IsLocalAddress(address))
+        {
+            return "A server is local only on the hospital's own network: its address must be an IP address on this computer or a private network (127.x.x.x, 10.x.x.x, 172.16-31.x.x, 192.168.x.x, ::1 or fc00::/7), or a name with no dot or ending in .local, .lan or .internal. Turn local off for a cloud service such as Azure OpenAI.";
+        }
+
+        // Declared local, the server takes what a cloud service may not have; without a model it could take nothing, and the
+        // requests it should take would be refused instead.
+        return Property(server, "model") is JsonValue m && m.TryGetValue<string>(out var model) && !string.IsNullOrWhiteSpace(model)
             ? null
-            : "A server is local only on the hospital's own network: its address must be an IP address on this computer or a private network (127.x.x.x, 10.x.x.x, 172.16-31.x.x, 192.168.x.x, ::1 or fc00::/7), or a name with no dot or ending in .local, .lan or .internal. Turn local off for a cloud service such as Azure OpenAI.";
+            : "A local model needs its model name, as the server lists it (its /v1/models list): without one it cannot take the text a cloud service may not have.";
     }
 
     /// <summary>The setting is read without regard to the case of a property's name, so it is judged the same way.</summary>

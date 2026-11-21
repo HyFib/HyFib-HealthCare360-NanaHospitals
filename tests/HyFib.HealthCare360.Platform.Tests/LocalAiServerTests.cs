@@ -60,9 +60,16 @@ public sealed class LocalAiServerTests
     [InlineData("""{"baseUrl":"https://x.openai.azure.com/v1","model":"gpt","local":false}""")]
     [InlineData("""{"baseUrl":"https://x.openai.azure.com/v1","model":"gpt"}""")]
     [InlineData("""{"model":"gpt"}""")]
-    [InlineData("""{"BaseUrl":"https://10.1.1.1/v1","Local":true}""")]
+    [InlineData("""{"BaseUrl":"https://10.1.1.1/v1","Model":"m","Local":true}""")]
     public void A_cloud_server_not_declared_local_and_a_local_one_are_accepted(string json) =>
         LocalAiServer.Problem("ai.openai", JsonNode.Parse(json)).ShouldBeNull();
+
+    [Theory]
+    [InlineData("""{"baseUrl":"https://llm.hospital.lan/v1","local":true}""")]
+    [InlineData("""{"baseUrl":"https://llm.hospital.lan/v1","model":"  ","local":true}""")]
+    [InlineData("""{"BaseUrl":"https://10.1.1.1/v1","Local":true}""")]
+    public void A_local_server_that_names_no_model_is_refused(string json) =>
+        LocalAiServer.Problem("ai.openai", JsonNode.Parse(json)).ShouldNotBeNull().ShouldContain("model name");
 
     [Theory]
     [InlineData("""{"local":true}""")]

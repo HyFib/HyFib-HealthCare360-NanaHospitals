@@ -554,6 +554,17 @@ describe('AI settings', () => {
     ]);
   });
 
+  it('needs the server’s address and model once it is switched on as the model inside the hospital beside Anthropic', () => {
+    // Without them the server would keep a model inside the hospital that can take nothing, and refuse the text it should take.
+    const local = { ...toFormValues(AI_SETTINGS, {}), [id('ai.openai', 'local')]: true };
+    const errors = validateSettings(AI_SETTINGS, local);
+    expect(errors[baseUrl]).toBe('Fill this in.');
+    expect(errors[model]).toBe('Fill this in.');
+    expect(
+      validateSettings(AI_SETTINGS, { ...local, [baseUrl]: 'https://llm.hospital.lan/v1', [model]: 'local-model' }),
+    ).toEqual({});
+  });
+
   it('needs the server’s address and model once it is chosen', () => {
     const errors = validateSettings(AI_SETTINGS, withServer);
     expect(errors[baseUrl]).toBe('Fill this in.');
