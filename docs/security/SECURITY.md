@@ -1703,8 +1703,11 @@ Protection Act 2023 and the DPDP Rules 2025 (in force for hospitals from May 202
   Administrators and SYSTEM.
 
 ### Backups and keys
-- Nightly backups are **encrypted** (AES-256-GCM, chunked, every chunk authenticated) and optionally copied to a second
-  disk or NAS.
+- Nightly backups are **encrypted** (AES-256-GCM, chunked, every chunk authenticated) and copied to a second disk or
+  NAS, so one failed disk does not take the database and every backup with it. `Install-HC360Server.ps1` refuses to
+  finish an install with no `HealthCare360:Backup:SecondaryDirectory` unless `-NoSecondaryBackup` acknowledges the risk
+  (a prominent warning is printed), and System health reports a live server with no second copy as critical
+  (`backup.no_second_copy`, told to IT on-call); a training server (`SeedDemoData`) is not warned.
 - **A copy leaves the building, and the server cannot delete it** (DEPLOYMENT.md section 8, "The off-site copy"). Each
   verified full backup is uploaded to an S3-compatible bucket in India, already encrypted with the recovery key, which
   the store never has.

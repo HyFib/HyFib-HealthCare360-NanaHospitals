@@ -24,6 +24,11 @@
       this machine (SRS SEC-07). Every setting already in the file is kept, including those added by hand. Of the
       installer's own, one the file has changes only when its parameter is given again (-HttpsPort, -PortalHttpsPort,
       -FacilityCode, -FacilityName, -SecondaryBackupDir, -CreateDatabase); pg_dump follows the newest PostgreSQL found.
+    - Refuses to finish an install whose settings end up with no HealthCare360:Backup:SecondaryDirectory (-SecondaryBackupDir,
+      a NAS share or a USB disk): with none, every backup stays on the server's own disk and is lost with it. A re-run or
+      upgrade whose settings already have one needs no parameter. -NoSecondaryBackup acknowledges the risk and goes ahead
+      with a prominent warning and an Application event log entry (System health reports it as critical on a live server). The second copy
+      must be a full path on another disk or a share, not on this server's own disk; a training or test server (SeedDemoData) needs none.
     - Checks that BitLocker protects the fixed disks, and registers the "HC360 disk encryption check" scheduled task,
       which checks again as SYSTEM every day and at start-up for System health (SRS SEC-05).
     - Registers the "HC360Server" Windows service (virtual account NT SERVICE\HC360Server, delayed auto-start,
@@ -67,7 +72,7 @@
     cannot read the hospital's data. docs/deployment/DEPLOYMENT.md, "Failing over to the standby".
 
 .EXAMPLE
-    .\Install-HC360Server.ps1 -CreateDatabase -PostgresSuperuserPassword (Read-Host -AsSecureString "postgres password")
+    .\Install-HC360Server.ps1 -CreateDatabase -SecondaryBackupDir '\\NAS\HC360-Backups' -PostgresSuperuserPassword (Read-Host -AsSecureString "postgres password")
 
 .EXAMPLE
     # Upgrade in place (keeps configuration, database and data)
@@ -93,6 +98,8 @@ param(
     [securestring] $PostgresSuperuserPassword,
     [string] $DatabaseName = 'hc360',
     [string] $SecondaryBackupDir,
+    # Acknowledges that no second copy of the backups is kept: they stay on the server's own disk, and are lost with it.
+    [switch] $NoSecondaryBackup,
     [switch] $SkipPowerTuning,
     # The hours (0-23) Windows Update must not restart the server in, at most 18 apart as Windows allows. Restarts for
     # updates then happen overnight, from -UpdateActiveHoursEnd to -UpdateActiveHoursStart.
@@ -461,6 +468,148 @@ function Find-Setting($Node, [string] $Key) {
     return $null
 }
 
+# A path without its device prefix: '\\?\C:\x' and '\\.\C:\x' are 'C:\x', '\\?\UNC\host\share' is '\\host\share'.
+function Get-NormalVolumePath([string] $Path) {
+    if ($Path -match '^[\\/]{2}[?.][\\/](.*)$') {
+        $rest = $Matches[1]
+        if ($rest -match '^UNC[\\/](.*)$') { return '\\' + $Matches[1] }
+        return $rest
+    }
+    return $Path
+}
+
+# The volume a full path is on ('C:', or '\\server\share'), or $null for a path that is not a full one: a relative path, one
+# with only a root ('\HC360'), or one with a drive but no root ('C:HC360').
+function Get-VolumeKey([string] $Path) {
+    $Path = Get-NormalVolumePath $Path
+    if ($Path -match '^([A-Za-z]):[\\/]') { return $Matches[1].ToUpperInvariant() + ':' }
+    if ($Path -match '^[\\/]{2}([^\\/]+)[\\/]+([^\\/]+)') { return ('\\' + $Matches[1] + '\' + $Matches[2]).ToLowerInvariant() }
+    return $null
+}
+
+# The server name of a UNC path ('\\host\share'), or $null for any other.
+function Get-UncHost([string] $Path) {
+    $Path = Get-NormalVolumePath $Path
+    if ($Path -match '^[\\/]{2}([^\\/]+)[\\/]+([^\\/]+)') { return $Matches[1] }
+    return $null
+}
+
+# The names and addresses this computer answers to, lower case: its own name, its DNS names and its addresses.
+function Get-ThisMachineNames {
+    $names = @($env:COMPUTERNAME, [Environment]::MachineName)
+    try {
+        $dns = [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties()
+        $names += $dns.HostName
+        if ($dns.DomainName) { $names += ($dns.HostName + '.' + $dns.DomainName) }
+    }
+    catch { Write-Verbose "The DNS name of this computer could not be read: $($_.Exception.Message)" }
+    try {
+        $entry = [System.Net.Dns]::GetHostEntry('')
+        $names += $entry.HostName
+        foreach ($address in $entry.AddressList) { $names += $address.IPAddressToString }
+    }
+    catch { Write-Verbose "The addresses of this computer could not be read: $($_.Exception.Message)" }
+    return @($names | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() } | Select-Object -Unique)
+}
+
+# Whether the server of a UNC path is this computer: localhost, 127.x.x.x, ::1, '.', '?', its name, DNS names or addresses.
+function Test-ThisMachineHost([string] $HostName, [string[]] $LocalNames) {
+    $h = $HostName.Trim().TrimEnd('.').ToLowerInvariant()
+    if ($h -in @('', '?', 'localhost', '::1', '[::1]', '0--1.ipv6-literal.net') -or $h.EndsWith('.localhost')) { return $true }
+    if ($h -match '^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$') { return $true }
+    return $h -in @($LocalNames)
+}
+
+# A setting as the server's service reads it: the HC360_ environment variable is added after the settings file, so it wins.
+# Only the machine's variables count (the service gets those, never the installer's own session or the operator's own);
+# $Lookup is how the installer reads one, which a test replaces. $null when the variable is not set (Windows has no empty
+# variable: setting one empty removes it).
+function Get-HC360Variable([string] $SettingName, [scriptblock] $Lookup) {
+    if ($null -eq $Lookup) { $Lookup = { param($VariableName) [Environment]::GetEnvironmentVariable($VariableName, 'Machine') } }
+    $name = 'HC360_' + $SettingName.Replace(':', '__')
+    $value = & $Lookup $name
+    if ($value -and "$value".Trim()) { return "$value".Trim() }
+    return $null
+}
+
+# What the install does about the backups' second copy: Problem (why it cannot finish, or $null), GoingWithout (it ends
+# with none, as -NoSecondaryBackup acknowledges), Note (what -NoSecondaryBackup changes when a second copy is set, or
+# that it cleared a faulty one), and Directory and Replace (what to write as HealthCare360:Backup:SecondaryDirectory: the
+# folder given, trimmed as it was checked, or an empty value that replaces a faulty one).
+# The second copy is the backups' one copy off the server's own disk: with none, a disk failure loses the database and
+# every backup together. Where it ends up is the machine's environment variable, else the folder given, else the one
+# the settings already have (a re-run or an upgrade). It must be a full path on another disk or a share: a relative path
+# means a different folder to the service, one on this server's disk is no second copy, and neither is a share on this
+# computer itself. A training or test server (HealthCare360:SeedDemoData) needs none, as System health does not ask for one there.
+function Get-SecondaryBackupCheck {
+    # An advanced function, so that a test sets its Lookup and LocalNames through $PSDefaultParameterValues.
+    [CmdletBinding()]
+    param([hashtable] $Before, [string] $DataDir, [bool] $GivenBound, [string] $Given, [bool] $Acknowledged, [scriptblock] $Lookup, [string[]] $LocalNames)
+    $Given = "$Given".Trim()
+    $result = [pscustomobject] @{ Problem = $null; GoingWithout = $false; Note = $null; Directory = $Given; Replace = $GivenBound }
+    if ($Acknowledged -and $GivenBound -and $Given) {
+        $result.Problem = '-NoSecondaryBackup and -SecondaryBackupDir contradict each other: give one.'
+        return $result
+    }
+    $seed = Get-HC360Variable 'HealthCare360:SeedDemoData' $Lookup
+    if ($null -eq $seed) { $seed = $Before['HealthCare360:SeedDemoData'] }
+    if ("$seed".Trim() -eq 'true') { return $result }
+
+    $ending = Get-HC360Variable 'HealthCare360:Backup:SecondaryDirectory' $Lookup
+    $fromVariable = $null -ne $ending
+    if ($fromVariable) { $where = 'the HC360_HealthCare360__Backup__SecondaryDirectory machine environment variable' }
+    elseif ($GivenBound) { $ending = $Given; $where = '-SecondaryBackupDir' }
+    else { $ending = $Before['HealthCare360:Backup:SecondaryDirectory']; $where = 'HealthCare360:Backup:SecondaryDirectory in hc360.settings.json' }
+    $ending = "$ending".Trim()
+
+    $fault = $null
+    if ($ending) {
+        if ($null -eq $LocalNames) { $LocalNames = @(Get-ThisMachineNames) }
+        $backupDir = if ($Before['HealthCare360:Backup:Directory']) { [string] $Before['HealthCare360:Backup:Directory'] } else { $DataDir.TrimEnd('\', '/') + '\backups' }
+        $uncHost = Get-UncHost $ending
+        if (-not (Get-VolumeKey $ending)) {
+            $fault = "The second copy of the backups, '$ending' ($where), is not a full path (a drive letter, or \\server\share): the service would read it from its own folder."
+        }
+        elseif ($null -ne $uncHost -and (Test-ThisMachineHost $uncHost $LocalNames)) {
+            $fault = "The second copy of the backups, '$ending' ($where), is a share on this server itself: that is no second copy."
+        }
+        elseif ((Get-VolumeKey $ending) -in @((Get-VolumeKey $DataDir), (Get-VolumeKey $backupDir))) {
+            $fault = "The second copy of the backups, '$ending' ($where), is on this server's own disk, with the backups it should protect: that is no second copy."
+        }
+    }
+
+    if ($Acknowledged) {
+        if ($ending -and -not $fault) { $result.Note = "-NoSecondaryBackup changes nothing here: the second copy $ending ($where) is kept." }
+        else {
+            $result.GoingWithout = $true
+            if ($fault) {
+                # System health only sees a blank setting as none: a faulty one left in the file would keep copying to the same disk, in silence.
+                $result.Directory = ''
+                $result.Replace = $true
+                $result.Note = if ($fromVariable) { "The faulty second copy is set as the machine environment variable HC360_HealthCare360__Backup__SecondaryDirectory, which the installer does not change: remove it, or System health stays silent about it." }
+                               else { "The faulty second copy '$ending' ($where) was cleared, so that System health reports that there is none." }
+            }
+        }
+        return $result
+    }
+    if ($fault) { $result.Problem = $fault + ' Give -SecondaryBackupDir <a NAS share or a USB disk>. Only if the hospital accepts the risk, pass -NoSecondaryBackup.'; return $result }
+    if (-not $ending) {
+        $result.Problem = 'HC360 would keep every backup on this server''s own disk: no HealthCare360:Backup:SecondaryDirectory is set. If that disk fails, the database and all its backups are lost together. ' +
+            'Run the installer with -SecondaryBackupDir <a NAS share or a USB disk>, for example -SecondaryBackupDir ''\\NAS\HC360-Backups'' (docs/deployment/DEPLOYMENT.md, section 3). ' +
+            'Only if the hospital accepts that risk, pass -NoSecondaryBackup. (On a training or test server, set the machine environment variable HC360_HealthCare360__SeedDemoData to true before installing, or pass -NoSecondaryBackup.)'
+    }
+    return $result
+}
+
+function Write-NoSecondaryBackupWarning {
+    Write-Host ''
+    Write-Host '!!! WARNING: NO SECOND COPY OF THE BACKUPS (-NoSecondaryBackup) !!!' -ForegroundColor Red
+    Write-Host '    Every backup stays on this server''s own disk. If the disk fails, the database and every backup are lost together.' -ForegroundColor Red
+    Write-Host '    On a live server System health reports this as critical until HealthCare360:Backup:SecondaryDirectory is set:' -ForegroundColor Red
+    Write-Host '    run this installer again with -SecondaryBackupDir.' -ForegroundColor Red
+    Write-Host ''
+}
+
 # Sets one of the installer's own settings, and returns its name when that changes the file. A setting the file has is
 # replaced only with -Replace, where it is; a missing one is added, in nested sections.
 function Set-Setting($Settings, [string] $Key, $Value, [switch] $Replace) {
@@ -814,6 +963,13 @@ $settings = Read-SettingsFile $settingsPath
 $settingsBefore = ConvertTo-SettingTable $settings
 $null = ConvertTo-SettingsJson $settings $settingsBefore @()
 
+# The backups' second copy: refused before anything changes, so a default install cannot finish with every backup on the
+# disk they protect.
+$secondary = Get-SecondaryBackupCheck $settingsBefore $DataDir $PSBoundParameters.ContainsKey('SecondaryBackupDir') $SecondaryBackupDir $NoSecondaryBackup.IsPresent
+if ($secondary.Problem) { throw $secondary.Problem }
+if ($secondary.GoingWithout) { Write-NoSecondaryBackupWarning }
+if ($secondary.Note) { Write-Host $secondary.Note -ForegroundColor Yellow }
+
 # Without -HttpsPort (an upgrade, or a run for -LabPorts) the server keeps its port, and the firewall and checks follow it.
 $installedPort = $settingsBefore['HealthCare360:HttpsPort'] -as [int]
 if ($installedPort -and -not $PSBoundParameters.ContainsKey('HttpsPort')) { $HttpsPort = $installedPort }
@@ -870,6 +1026,13 @@ Set-RestrictedAcl -Path $InstallDir
 
 if (-not [System.Diagnostics.EventLog]::SourceExists($EventSource)) {
     [System.Diagnostics.EventLog]::CreateEventSource($EventSource, 'Application')
+}
+if ($secondary.GoingWithout) {
+    # A record of who accepted the risk, and when, beyond the console.
+    try {
+        [System.Diagnostics.EventLog]::WriteEntry($EventSource, "The installer was run by $([Environment]::UserDomainName)\$([Environment]::UserName) with -NoSecondaryBackup: this server keeps every backup on its own disk, with no second copy. If the disk fails, the database and all its backups are lost together.", 'Warning', 4101)
+    }
+    catch { Write-Warning "The Application event log entry for -NoSecondaryBackup could not be written: $($_.Exception.Message)" }
 }
 
 # ---------------------------------------------------------------- database
@@ -1001,7 +1164,7 @@ $changed = @(
     Set-Setting $settings 'HealthCare360:DefaultFacilityName' $FacilityName -Replace:$PSBoundParameters.ContainsKey('FacilityName')
     Set-Setting $settings 'HealthCare360:Backup:Enabled' $true
     Set-Setting $settings 'HealthCare360:Backup:Directory' (Join-Path $DataDir 'backups')
-    Set-Setting $settings 'HealthCare360:Backup:SecondaryDirectory' $SecondaryBackupDir -Replace:$PSBoundParameters.ContainsKey('SecondaryBackupDir')
+    Set-Setting $settings 'HealthCare360:Backup:SecondaryDirectory' $secondary.Directory -Replace:$secondary.Replace
     if ($pgBin) { Set-Setting $settings 'HealthCare360:Backup:PgDumpPath' (Join-Path $pgBin 'pg_dump.exe') -Replace }
     else { Set-Setting $settings 'HealthCare360:Backup:PgDumpPath' 'pg_dump' }
     # Only when the test restores' account was given a new password: otherwise the setting, and its password, are kept.
@@ -1366,6 +1529,7 @@ if (Test-Path $initialPassword) {
     Write-Host "    Sign in once, set a new password, then delete: $initialPassword" -ForegroundColor Yellow
 }
 
+if ($secondary.GoingWithout) { Write-NoSecondaryBackupWarning }
 Write-Host ''
 if ($Standby) {
     Write-Host "HyFib HealthCare360 is installed as a warm standby: its service is disabled, and starts only after a failover." -ForegroundColor Green
