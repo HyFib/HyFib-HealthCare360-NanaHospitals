@@ -358,11 +358,14 @@ public sealed class LapsedRegistrationTests(HospitalServer server)
         List<Guid> recorded = [];
         try
         {
-            // Edited: an expired registration moved to a later expiry lifts the lapse, audited at Warning, naming the action.
-            var edited = await CredentialAsync(hr, employeeId, Registration(CredentialType.MedicalCouncilRegistration, number, Today.AddDays(-37)));
+            // Edited: an expired registration's expiry corrected to a later date (its issue date kept: moving that past the old
+            // expiry would be a renewal, recorded as a new credential) lifts the lapse, audited at Warning, naming the action.
+            var expired = Registration(CredentialType.MedicalCouncilRegistration, number, Today.AddDays(-37));
+            var edited = await CredentialAsync(hr, employeeId, expired);
             recorded.Add(edited);
             await hr.PutAsync($"/api/v1/hr/credentials/{edited}",
-                Registration(CredentialType.MedicalCouncilRegistration, number, Today.AddYears(5)) with { Version = await VersionAsync(hr, employeeId, edited) });
+                Registration(CredentialType.MedicalCouncilRegistration, number, Today.AddYears(5))
+                    with { IssuedOn = expired.IssuedOn, Version = await VersionAsync(hr, employeeId, edited) });
             var editedAudit = await AuditAsync("credential.registration_lapse_lifted", edited);
             editedAudit.Severity.ShouldBe(AuditSeverity.Warning);
             editedAudit.Summary.ShouldNotBeNull().ShouldContain("was edited");
