@@ -50,10 +50,31 @@ internal sealed class ColdChainExcursionConfiguration : IEntityTypeConfiguration
         b.Property(x => x.MinCelsius).HasPrecision(5, 1);
         b.Property(x => x.MaxCelsius).HasPrecision(5, 1);
         b.Property(x => x.ItemsAtRisk).HasMaxLength(2000);
+        b.Property(x => x.StockMovedOut).HasMaxLength(2000);
         b.Property(x => x.ActionTaken).HasMaxLength(1000);
         b.Property(x => x.ActionByName).HasMaxLength(200);
+        b.Property(x => x.OutOfUseReason).HasMaxLength(ColdChainExcursion.MaxOutOfUseReasonLength);
+        b.Property(x => x.OutOfUseByName).HasMaxLength(200);
         b.Ignore(x => x.IsOpen);
         b.HasOne<ColdStorageUnit>().WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Cascade);
         b.HasIndex(x => new { x.UnitId, x.StartedAt });
+    }
+}
+
+internal sealed class ColdChainBatchHoldConfiguration : IEntityTypeConfiguration<ColdChainBatchHold>
+{
+    public void Configure(EntityTypeBuilder<ColdChainBatchHold> b)
+    {
+        b.ToTable("cold_chain_batch_holds", SupplyChainSchema.Name);
+        b.Property(x => x.ItemName).HasMaxLength(200);
+        b.Property(x => x.BatchNumber).HasMaxLength(40);
+        b.Property(x => x.QuantityAtHold).IsQuantity();
+        b.Property(x => x.Reason).HasMaxLength(300);
+        b.Property(x => x.Evidence).HasMaxLength(1000);
+        b.Property(x => x.DecidedByName).HasMaxLength(200);
+        b.HasOne<ColdChainExcursion>().WithMany().HasForeignKey(x => x.ExcursionId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne<StockBatch>().WithMany().HasForeignKey(x => x.BatchId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => new { x.ExcursionId, x.BatchId }).IsUnique();
+        b.HasIndex(x => new { x.BatchId, x.Status });
     }
 }

@@ -80,8 +80,11 @@ public static class SupplyChainPermissions
         new(Transfers, "Inventory", "Dispatch and receive stock transfers between stores", [.. StoreStaff, SystemRoles.Pharmacist]),
         new(AdjustmentsApprove, "Inventory", "Approve stock adjustments and write-offs (not your own)", [SystemRoles.HospitalAdmin]),
 
-        // A recall is a patient-safety hold: the pharmacist decides when a recalled batch may be used again.
-        new(RecallRelease, "Inventory", "Approve a recalled batch released for use (not your own request)", [SystemRoles.Pharmacist, SystemRoles.HospitalAdmin]),
+        // A recall is a patient-safety hold: the pharmacist decides when a recalled batch may be used again, and when a batch held
+        // after a cold-chain excursion is.
+        new(RecallRelease, "Inventory",
+            "Approve a recalled batch, or a batch held after a cold-chain temperature excursion, released for use (not your own request)",
+            [SystemRoles.Pharmacist, SystemRoles.HospitalAdmin]),
         new(Counts, "Inventory", "Run physical stock counts and raise stock adjustments", StoreStaff),
         new(PurchaseManage, "Purchase", "Vendors, purchase requisitions and purchase orders", [.. StoreStaff, SystemRoles.PurchaseOfficer]),
         new(PurchaseApprove, "Purchase", "Approve purchase requisitions and purchase orders", [SystemRoles.HospitalAdmin]),
@@ -95,7 +98,8 @@ public static class SupplyChainPermissions
         // insulin kept on the ward).
         new(ColdChainRecord, "Inventory", "Record refrigerator and freezer temperatures and the action taken on an excursion",
             [.. StoreStaff, SystemRoles.Pharmacist, SystemRoles.Nurse]),
-        new(ColdChainManage, "Inventory", "Set up refrigerators and freezers, their allowed temperatures and their data loggers",
+        new(ColdChainManage, "Inventory",
+            "Set up refrigerators and freezers, their allowed temperatures and their data loggers; decide the batches an excursion held: usable (a second person approves) or discard",
             [.. StoreStaff, SystemRoles.Pharmacist]),
 
         // Ward staff must be able to see equipment and report breakdowns (AST-04).
@@ -121,6 +125,7 @@ public sealed class SupplyChainModule : IModule
         services.AddScoped<DrugClassApprovals>();
         services.AddScoped<ItemPriceApprovals>();
         services.AddScoped<RecallReleaseApprovals>();
+        services.AddScoped<ColdChainReleaseApprovals>();
         services.AddScoped<PurchaseService>();
         services.AddScoped<IGstPurchaseSource, GoodsReceiptGstSource>();
         services.AddScoped<GoodsReceiptService>();

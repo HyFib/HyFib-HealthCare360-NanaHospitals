@@ -38,6 +38,17 @@ internal static class ColdChainEndpoints
                 (await service.RecordActionAsync(id, r, ct)).ToNoContent())
             .RequirePermission(SupplyChainPermissions.ColdChainRecord).WithValidation<ExcursionActionRequest>();
 
+        // A batch an excursion put on hold: usable (with evidence, and a second person approves, 202) or discard (a write-off).
+        group.MapPost("/excursions/{id:guid}/batches/{batchId:guid}/usable", async (Guid id, Guid batchId, ColdChainUsableRequest r, ColdChainService service, CancellationToken ct) =>
+            {
+                var asked = await service.AskUsableAsync(id, batchId, r.Evidence, ct);
+                return asked.IsFailure ? asked.Error!.ToProblem() : TypedResults.Accepted($"/api/v1/approvals/{asked.Value.Id}", asked.Value);
+            })
+            .RequirePermission(SupplyChainPermissions.ColdChainManage).WithValidation<ColdChainUsableRequest>();
+        group.MapPost("/excursions/{id:guid}/batches/{batchId:guid}/discard", async (Guid id, Guid batchId, ColdChainDiscardRequest r, ColdChainService service, CancellationToken ct) =>
+                (await service.DiscardAsync(id, batchId, r.Note, ct)).ToOk())
+            .RequirePermission(SupplyChainPermissions.ColdChainManage).WithValidation<ColdChainDiscardRequest>();
+
         // A unit's data logger, with its own key: anonymous at the HTTP level and rate-limited, as the patient monitors are.
         app.MapPost(ColdChainService.ColdChainLoggerPath, Upload)
             .WithTags("Inventory")
@@ -48,8 +59,9 @@ internal static class ColdChainEndpoints
     }
 
     /// <summary>
-    /// Readings from a unit's data logger. The logger proves itself with its <c>X-Device-Key</c>, checked against the stored
-    /// hash in constant time; an unknown or wrong key gets the same 401, so the endpoint cannot be used to find units.
+    /// Readings from a unit's data logger. The logger proves itself with its <c>X-Device-Key</c> alone, checked against the
+    /// stored hash in constant time; an unknown or wrong key gets the same 401, so the endpoint cannot be used to find units.
+    /// A unit out of use keeps its key: what its logger kept from before, and reads since, still comes in.
     /// </summary>
     private static async Task<IResult> Upload(
         LoggerUploadRequest request,

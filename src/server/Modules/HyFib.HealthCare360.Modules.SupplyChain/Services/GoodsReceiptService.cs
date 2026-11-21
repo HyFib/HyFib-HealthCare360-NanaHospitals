@@ -303,6 +303,9 @@ public sealed class GoodsReceiptService(
         }
 
         var reference = new StockReference(ReferenceModule, grn.Id, grn.Number, $"Invoice {grn.VendorInvoiceNumber}");
+
+        // Every line's (store, item) lock in one ordered pass, as a cold-chain quarantine takes them: two never deadlock.
+        await stock.LockAsync(grn.Lines.Select(l => (grn.StoreId, l.ItemId)), ct);
         foreach (var line in grn.Lines)
         {
             if (order is not null && line.PurchaseOrderLineId is { } orderLineId)

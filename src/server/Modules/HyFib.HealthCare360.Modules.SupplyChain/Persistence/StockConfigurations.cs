@@ -17,6 +17,9 @@ internal sealed class StockBatchConfiguration : IEntityTypeConfiguration<StockBa
         b.Property(x => x.QuantityOnHand).IsQuantity();
         b.Property(x => x.QuantityReserved).IsQuantity();
         b.Property(x => x.BlockReason).HasMaxLength(300);
+        b.Property(x => x.ColdChainHoldReason).HasMaxLength(300);
+        b.Ignore(x => x.IsColdChainHeld);
+        b.Ignore(x => x.HoldReasons);
         b.Ignore(x => x.QuantityAvailable);
         b.HasOne<Item>().WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Store>().WithMany().HasForeignKey(x => x.StoreId).OnDelete(DeleteBehavior.Restrict);

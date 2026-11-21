@@ -165,10 +165,14 @@ internal static class StockEndpoints
         return TypedResults.Ok(rows);
     }
 
-    /// <summary>Quality hold / recall: the batch is excluded from every allocation until unblocked (explicitly audited).</summary>
-    private static async Task<IResult> Block(Guid id, BlockBatchRequest request, HospitalDbContext db, IAuditLogger audit, CancellationToken ct)
+    /// <summary>
+    /// Quality hold / recall: the batch is excluded from every allocation until unblocked (explicitly audited). Placed on a
+    /// batch held after a cold-chain excursion, it is a hold of its own beside that one, which it never erases.
+    /// </summary>
+    private static async Task<IResult> Block(Guid id, BlockBatchRequest request, HospitalDbContext db, StockService stock, IAuditLogger audit, CancellationToken ct)
     {
-        var batch = await db.Set<StockBatch>().FirstOrDefaultAsync(b => b.Id == id, ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var batch = await LockedBatchAsync(id, db, stock, ct);
         if (batch is null)
         {
             return Error.NotFound(nameof(StockBatch), id).ToProblem();
@@ -189,26 +193,71 @@ internal static class StockEndpoints
             Details = new { recall = batch.IsRecalled },
         });
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return TypedResults.NoContent();
     }
 
     /// <summary>
+    /// The batch (of the signed-in user's facility), read under its (store, item) lock in the caller's transaction: stock
+    /// movements and a cold-chain quarantine take the same lock to change it, so a hold placed or released here neither
+    /// fails their save nor is lost to it.
+    /// </summary>
+    private static async Task<StockBatch?> LockedBatchAsync(Guid id, HospitalDbContext db, StockService stock, CancellationToken ct)
+    {
+        var located = await db.Set<StockBatch>().AsNoTracking().Where(b => b.Id == id).Select(b => new { b.StoreId, b.ItemId }).FirstOrDefaultAsync(ct);
+        if (located is null)
+        {
+            return null;
+        }
+
+        await stock.LockAsync([(located.StoreId, located.ItemId)], ct);
+        return await db.Set<StockBatch>().FirstOrDefaultAsync(b => b.Id == id, ct);
+    }
+
+    /// <summary>
     /// A quality hold is released at once. A recalled batch is released only when a second person agrees (202, MAKER-CHECKER
-    /// slice 13): it goes back on the shelf to be sold, dispensed and issued to patients.
+    /// slice 13): it goes back on the shelf to be sold, dispensed and issued to patients. A batch held after a cold-chain
+    /// excursion is not released here while any excursion's hold on it waits for its decision (usable, with evidence and a
+    /// second person, or discard), whatever its own hold is: its quality hold or recall stays too. A batch decided discard is
+    /// never released while it has stock left of what was discarded; once written off (the discard spent), it is, and stock
+    /// of the same lot received into it later is not held for the discard. Under the batch's (store, item) lock.
     /// </summary>
     private static async Task<IResult> Unblock(
-        Guid id, UnblockBatchRequest request, HospitalDbContext db, IAuditLogger audit, RecallReleaseApprovals recalls, CancellationToken ct)
+        Guid id, UnblockBatchRequest request, HospitalDbContext db, StockService stock, IAuditLogger audit, RecallReleaseApprovals recalls, CancellationToken ct)
     {
-        var batch = await db.Set<StockBatch>().FirstOrDefaultAsync(b => b.Id == id, ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var batch = await LockedBatchAsync(id, db, stock, ct);
         if (batch is null)
         {
             return Error.NotFound(nameof(StockBatch), id).ToProblem();
         }
 
+        var coldHolds = await db.Set<ColdChainBatchHold>().AsNoTracking().Where(h => h.BatchId == id).ToListAsync(ct);
+        if (coldHolds.Exists(h => h.Status == ColdChainHoldStatus.Pending))
+        {
+            return Error.Rule("stock.cold_chain_hold",
+                $"Batch {batch.BatchNumber} is held after a cold-chain excursion. Decide it on the excursion first: usable (with evidence, approved by a second person) or discard.").ToProblem();
+        }
+
+        if (ColdChainBatchHold.KeepsBlocked(batch, coldHolds))
+        {
+            return Error.Rule("stock.cold_chain_discarded",
+                $"Batch {batch.BatchNumber} was discarded after a cold-chain excursion. It is written off, never used again.").ToProblem();
+        }
+
+        // Every excursion's hold decided, and none keeps it (a discarded batch written off): the cold-chain hold goes with the rest.
+        batch.LiftColdChainHold();
         if (batch.IsRecalled)
         {
+            // The request is saved in this transaction (IApprovals joins it), with the lock still held.
             var asked = await recalls.AskAsync(batch, request.Reason, ct);
-            return asked.IsFailure ? asked.Error!.ToProblem() : TypedResults.Accepted($"/api/v1/approvals/{asked.Value.Id}", asked.Value);
+            if (asked.IsFailure)
+            {
+                return asked.Error!.ToProblem();
+            }
+
+            await transaction.CommitAsync(ct);
+            return TypedResults.Accepted($"/api/v1/approvals/{asked.Value.Id}", asked.Value);
         }
 
         batch.Unblock();
@@ -218,6 +267,7 @@ internal static class StockEndpoints
             EntityId = batch.Id.ToString(),
         });
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return TypedResults.NoContent();
     }
 }

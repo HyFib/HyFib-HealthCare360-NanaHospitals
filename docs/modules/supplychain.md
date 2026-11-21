@@ -25,14 +25,14 @@ are local (IST) calendar dates through `HospitalClock` / `TimeProvider`.
 | `inventory.indents.issue` | Approve (reserve), issue, reject and close indents | StoreKeeper, HospitalAdmin |
 | `inventory.transfers` | Dispatch, receive and cancel transfers | StoreKeeper, HospitalAdmin, Pharmacist |
 | `inventory.adjustments.approve` | Approve/reject adjustments and write-offs (never your own), and a transfer received short (neither the receiver nor the dispatcher) | HospitalAdmin |
-| `inventory.recall.release` | Approve a batch held on a recall released for use (not one's own request) | Pharmacist, HospitalAdmin |
+| `inventory.recall.release` | Approve a batch held on a recall, or a batch held after a cold-chain excursion, released for use (not one's own request) | Pharmacist, HospitalAdmin |
 | `inventory.counts` | Physical stock counts; raise adjustments | StoreKeeper, HospitalAdmin |
 | `purchase.manage` | Vendors, requisitions, purchase orders | StoreKeeper, HospitalAdmin, PurchaseOfficer |
 | `purchase.approve` | Approve/reject requisitions and orders; post a supplier payable adjustment someone else raised | HospitalAdmin |
 | `purchase.grn.receive` | Goods receipt against vendor invoices; send a receipt for approval | StoreKeeper, HospitalAdmin |
 | `purchase.grn.approve` | Check a goods receipt against the supplier's invoice and post it into stock (never one's own); post a purchase return (debit note) someone else raised | HospitalAdmin, PurchaseOfficer |
 | `inventory.cold_chain.record` | Record refrigerator and freezer temperatures (the twice-daily register) and the action taken on an excursion | StoreKeeper, HospitalAdmin, Pharmacist, Nurse |
-| `inventory.cold_chain.manage` | Set up refrigerators and freezers, their allowed range and their data loggers' keys | StoreKeeper, HospitalAdmin, Pharmacist |
+| `inventory.cold_chain.manage` | Set up refrigerators and freezers, their allowed range and their data loggers' keys; decide the batches an excursion held: ask for one to be released as usable (a second person approves) or discard it | StoreKeeper, HospitalAdmin, Pharmacist |
 | `masters.prices.approve` (Platform's) | Approve an item's NPPA ceiling price raised or removed, or its GST rate changed, asked for by someone else | Accountant, HospitalAdmin |
 | `assets.read` | Asset register; report equipment breakdowns | BiomedicalEngineer, HospitalAdmin, StoreKeeper, PurchaseOfficer, Nurse |
 | `assets.manage` | Register assets and contracts; decide condemnation; dispose | BiomedicalEngineer, HospitalAdmin |
@@ -71,11 +71,11 @@ Failures return problem details that carry the error `code`: 400 validation, 404
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
 | GET | `/?storeId&page&type&belowReorder` | `inventory.stock.read` | → paged `StockSummaryRow` (on hand, reserved, available, expired, nearest expiry, value at cost, below-reorder flag, blocked quantity, on order). Available is usable stock: not reserved, not expired, not in a blocked batch. The flag is the reorder report's rule (`ReorderCalculator.IsDue`): active, with a level, and usable stock plus what is still due on the store's approved, sent or part-received purchase orders at or under the level. Filtered with `belowReorder=true`, an item with no stock left in the store is listed too, as the report lists it |
-| GET | `/batches?storeId&itemId&includeEmpty` | Batch readers | → `BatchStock[]` in FEFO order |
+| GET | `/batches?storeId&itemId&includeEmpty` | Batch readers | → `BatchStock[]` in FEFO order. `blockReason` names every hold on a batch (its own, and a cold-chain excursion's); `coldChainHold` is the cold-chain one alone |
 | GET | `/ledger?page&storeId&itemId&from&to&movement` | `inventory.stock.read` | → paged `LedgerRow` (stock card with the running balance; IST dates) |
 | GET | `/reservations?storeId&itemId` | Batch readers | → `ReservationRow[]` |
-| POST | `/batches/{id}/block` | `inventory.items.manage` or `inventory.adjustments.approve` | `BlockBatchRequest` (reason, recall) → 204. A quality hold, or with `recall` a manufacturer's or regulator's recall: never allocated while held. Applies at once |
-| POST | `/batches/{id}/unblock` | `inventory.items.manage` or `inventory.adjustments.approve` | `UnblockBatchRequest` (reason) → 204 for a quality hold, released at once; **202** `ApprovalRequestDto` for a recall (`inventory.recall_release`): the batch stays held until someone else who holds `inventory.recall.release` approves, with the batch, the store, what is on hand and the recall in words. The approval is refused as stale if the hold changed meanwhile, and audited `stock_batch.recall_released` with both names |
+| POST | `/batches/{id}/block` | `inventory.items.manage` or `inventory.adjustments.approve` | `BlockBatchRequest` (reason, recall) → 204. A quality hold, or with `recall` a manufacturer's or regulator's recall: never allocated while held. Applies at once. It is the batch's own hold, kept apart from a cold-chain excursion's (`StockBatch.ColdChainHoldReason`): placed on a batch held after an excursion, it never erases or replaces that hold |
+| POST | `/batches/{id}/unblock` | `inventory.items.manage` or `inventory.adjustments.approve` | `UnblockBatchRequest` (reason) → 204 for a quality hold, released at once; **202** `ApprovalRequestDto` for a recall (`inventory.recall_release`): the batch stays held until someone else who holds `inventory.recall.release` approves, with the batch, the store, what is on hand and the recall in words. The approval is refused as stale if the hold changed meanwhile, and audited `stock_batch.recall_released` with both names; when a cold-chain discard with stock left still holds the batch, the recall is released and the outcome and the audit say "recall released, still held: …". Refused (422 `stock.cold_chain_hold`) while any cold-chain excursion's hold on the batch waits for its decision, whatever its own hold is; a recall's release is then neither asked for nor approved (the approval fails with the same code). A batch decided discard after an excursion is refused while the discarded stock is on it (422 `stock.cold_chain_discarded`); once it is written off (the discard spent, below), the batch is released with the rest, and so is fresh stock of the same lot received into it later. `/block` and `/unblock` (and the recall's approval) change the batch under its (store, item) lock, as stock movements and a cold-chain quarantine do |
 
 ### Reports — `/api/v1/inventory/reports`
 | Method | Path | Permission | Request → response |
@@ -255,28 +255,186 @@ printer the server writes the tag (`asset-tags`); otherwise the tag page prints.
 ### Cold chain — `/api/v1/inventory/cold-chain` (PH-04, INV-04)
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/units?storeId` | Cold-chain readers | → `ColdStorageUnitDto[]` (store, range, last reading and whether it was out of range, open excursion, logger and when it was last heard, today's morning and evening checks: Upcoming, Due, Taken or Missed) |
-| POST · PUT | `/units` · `/units/{id}` | `inventory.cold_chain.manage` | `SaveColdStorageUnitRequest` (storeId, code, name, kind Refrigerator/Freezer/ColdRoom, minCelsius?, maxCelsius?, isActive, version) → 201 id · 204. No range takes the kind's (2–8 °C; a freezer −25 to −15 °C). A range changed is audited (Warning) with what it was |
+| GET | `/units?storeId` | Cold-chain readers | → `ColdStorageUnitDto[]` (store, range, last reading and whether it was out of range, open excursion, logger and when it was last heard, today's morning and evening checks: Upcoming, Due, Taken or Missed; `outOfUseFrom` for a unit out of use) |
+| POST · PUT | `/units` · `/units/{id}` | `inventory.cold_chain.manage` | `SaveColdStorageUnitRequest` (storeId, code, name, kind Refrigerator/Freezer/ColdRoom, minCelsius?, maxCelsius?, isActive, version, outOfUseReason?) → 201 id · 204. No range takes the kind's (2–8 °C; a freezer −25 to −15 °C). A range changed is audited (Warning) with what it was. `isActive` false takes the unit out of use, always with `outOfUseReason` (why, and where its stock went: at least 10 characters besides surrounding spaces, up to 500; 400 `outOfUseReason` otherwise, whether or not it is out of range; a unit saved again while already out of use needs none). While an excursion is open on it, that excursion ends at that moment, the reason kept on the excursion with who gave it, audited `inventory.cold_chain_unit_out_of_use` at Critical (*A unit that fails*, below); with none open, going out of use is audited the same way at Warning, with the reason. Its time out of use is kept to the second, as readings are (`out_of_use_from`, `out_of_use_until`). Saved under the unit's lock, as its readings are |
 | POST | `/units/{id}/logger-key` · `/units/{id}/logger-key/revoke` | `inventory.cold_chain.manage` | → `ColdChainLoggerKey` (key, shown once; path and header to send readings with) · 204. A new key stops the old one; only its SHA-256 is kept |
-| POST | `/units/{id}/readings` | `inventory.cold_chain.record` | `RecordTemperatureRequest` (celsius to one decimal, takenAt? within the last 12 hours, note) → 201 `TemperatureReadingRecorded` (outOfRange, allowedRange, excursionId) |
-| GET | `/units/{id}/register?date` | Cold-chain readers | → `ColdChainDailyRegister`: the day's readings (by hand with who, or from the logger), low and high, the morning and evening checks taken or missed, and the excursions that day with their action |
-| GET | `/excursions?storeId&openOnly` | Cold-chain readers | → `ColdChainExcursionDto[]` (from the first reading out of range to the first back in it: extreme, readings out of range, the cold-chain stock in the store when it began, action taken and by whom). `openOnly` lists those still out of range or with no action recorded |
+| POST | `/units/{id}/readings` | `inventory.cold_chain.record` | `RecordTemperatureRequest` (celsius to one decimal, takenAt? within the last 12 hours, such as a night reading entered at handover; 400 `takenAt` otherwise, or ahead of now) → 201 `TemperatureReadingRecorded` (outOfRange, allowedRange, excursionId, `whileOutOfUse`). On a unit out of use too: one taken before it went out of use is a reading sent late, one taken since is kept as read while out of use (*Readings while a unit is out of use*, below) |
+| GET | `/units/{id}/register?date` | Cold-chain readers | → `ColdChainDailyRegister`: the day's readings (by hand with who, or from the logger; `whileOutOfUse` on those read while the unit was out of use), low and high (of the readings while it was in use), the morning and evening checks taken or missed, and the excursions that day with their action |
+| GET | `/excursions?storeId&openOnly` | Cold-chain readers | → `ColdChainExcursionDto[]` (from the first reading out of range to the first back in it: extreme, readings out of range, the cold-chain stock in the store when it began, action taken and by whom; `stockMovedOut`, for an excursion found in readings sent late, the cold-chain stock that had already left the store since it began; `outOfUseReason` and `outOfUseBy` when it ended because its unit was taken out of use; `batchesBlocked`, `batchesWaiting` and `batches`: each batch it held with its decision, evidence, who decided, the write-off and, for a release waiting for a second person, when it was asked, and the batch now: `batchBlocked`, `heldFor` (its own hold, another excursion's, a discard) and `onHand`). `openOnly` lists those still out of range, with no action recorded, or with a held batch still waiting for its decision (no cap on `batches`) |
 | POST | `/excursions/{id}/action` | `inventory.cold_chain.record` | `ExcursionActionRequest` (what was done about the stock) → 204, audited |
-| POST | `/logger/readings` | anonymous, the unit's `X-Device-Key` (rate-limited as patient monitors are) | `LoggerUploadRequest` (readings[takenAt, celsius], up to 500) → 200 `LoggerUploadResult` (accepted, duplicates, rejected with why). A reading already received is skipped (unique unit + time for logger readings); an unknown or wrong key is the same 401 |
+| POST | `/excursions/{id}/batches/{batchId}/usable` | `inventory.cold_chain.manage` | `ColdChainUsableRequest` (evidence the batch is usable, at least 10 characters besides surrounding spaces and up to 500: the manufacturer's stability data, for example) → 202 `ApprovalRequestDto` (kind `inventory.cold_chain_release`). Only once the excursion has ended, at a reading back in range or with its unit taken out of use (422 `cold_chain.excursion_open` while the unit is out of range). Nothing is released until a second person approves (below) |
+| POST | `/excursions/{id}/batches/{batchId}/discard` | `inventory.cold_chain.manage` | `ColdChainDiscardRequest` (note?) → 200 `ColdChainDiscarded` (the write-off's id and number; none when nothing is free to write off). At any time. The batch stays blocked and a stock adjustment (reason Damage) for what is free on it waits for someone who approves adjustments; the decision and the write-off are saved together or not at all (409 `cold_chain.hold_changed` when someone else decided the batch meanwhile, nothing raised) |
+| POST | `/logger/readings` | anonymous, the unit's `X-Device-Key` (rate-limited as patient monitors are) | `LoggerUploadRequest` (readings[takenAt, celsius], up to 500) → 200 `LoggerUploadResult` (accepted, duplicates, rejected with why). A reading already received is skipped (unique unit + time for logger readings); an unknown or wrong key is the same 401. The key alone is checked: a unit out of use keeps it, so its logger's readings from before it went out of use come in as readings sent late, and those taken since are kept as read while out of use (below) |
 
 **Rules.** A reading is judged at one decimal against the unit's range as it was then (kept on the reading). One out of
 range with no excursion open opens one and alerts, once, the store's in-charge (`Store.InChargeUserId`; with none,
 everyone in the facility holding `inventory.cold_chain.manage`) in the app, critical, with the reading, the range and
 the cold-chain items (`Item.IsColdChain`) with stock in the store, by batch and quantity. Later readings out of range
-widen the same excursion; the first back in range ends it. A logger reading older than the unit's last reading (sent late
-after an outage) is kept in the register and moves nothing. Freezing is an excursion like warming.
+widen the same excursion; the first back in range ends it, or the unit taken out of use (*A unit that fails*, below). A
+reading older than the unit's last one, or than its last going out of use (a logger's readings buffered through an outage
+and sent late, a night reading entered at handover), is kept in the register and does not move the unit's state; but out
+of range outside the excursion open now (`ColdStorageUnit.IsMissedExcursion`), it is an excursion nobody knew of: within
+an excursion already recorded it widens that one; otherwise an excursion is recorded over its span
+(`ColdChainExcursion.Missed`), from that reading to the first reading back in range after it (later in the same upload, or
+stored), the start of the next excursion or the unit's going out of use, whichever is first, already ended. It holds the
+cold-chain batches that were in the store then (received before it ended: `stock_batches.created_at`) as a live excursion
+holds its stock, its hold saying so ("… to {dd-MMM-yyyy HH:mm} IST, found in readings sent late"), and alerts the
+in-charge, critical, as "Temperature out of range (found late)", naming the extreme the upload shows within the span (its
+later readings there are folded in next, with no alert of their own). Freezing is an excursion like warming.
+
+A unit's readings, a manual one or a logger's upload, and its being taken out of use are recorded one at a time, under an
+advisory lock of the unit's own (`ColdChainService.UnitLockKey`, apart from the stock movements' keys), the unit read
+afresh once it is held: each sees the unit and its excursions as the one before left them, so two readings sent late
+into the same excursion (a night reading entered at handover as the logger reconnects) cannot leave it with the milder
+one's extreme, and a resent upload finds the readings it repeats.
+
+A reading sent late within an excursion already recorded is compared with it before it is folded in. Worse than recorded
+(`ColdChainExcursion.IsWorsenedBy`: warmer than its highest reading on the warm side of the range, or colder than its
+lowest on the cold side), when a batch the excursion held was decided usable or a release of one waits for a second
+person, the decision was made on less than happened: every batch decided usable that still has stock is held again
+(`ColdChainBatchHold.Reopen`: back to waiting, the decision cleared, audited `stock_batch.cold_chain_reheld` at Critical
+with who decided and on what evidence), a release waiting is refused when approved (below), and the in-charge is alerted,
+critical, "Temperature out of range (found late)", with the new extreme, the batches held again, those decided usable and
+already used up, and the stock that has left the store (below); audited `inventory.cold_chain_excursion` (`foundLate`,
+`worsened`). One upload holds an excursion again, and alerts it, once: its later readings within the excursion are named
+in that alert's extreme, and a batch used up or a release still waiting does not set off another alert with each worse
+reading. A reading within what was recorded is only folded in.
+
+**A unit that fails.** A failed refrigerator waiting for repair reads out of range until it is mended, so its excursion
+would stay open, and with it every cold-chain batch in the store held with no release possible (a release needs the
+excursion ended) and every cold-chain receipt into the store held under it. Once its stock is moved to a working unit,
+whoever manages cold chain takes the unit out of use (the unit dialog's *Take out of use*: `PUT /units/{id}` with
+`isActive` false), saying why and where the stock went, at least 10 characters: its excursion ends at that moment
+(`ColdStorageUnit.TakeOutOfUse`; on the excursion `ended_at`, `out_of_use_reason`, `out_of_use_by_user_id`,
+`out_of_use_by_name`), audited `inventory.cold_chain_unit_out_of_use` at Critical with the excursion's span, its extreme,
+the batches still waiting and the reason. Its batches are then decided as for any excursion ended (usable, with evidence
+and a second person's approval, the approval saying how it ended ("Ended: the unit was taken out of use by …"); or
+discard), and stock received into the store is no longer held for it: the receipt hold looks only at excursions open on
+units in use. Out of use, the unit still takes readings (*Readings while a unit is out of use*, below). Put back in use
+(*Put back in use*), it starts clean: no excursion carries on, its next reading out of range opens a new one, a reading
+from before it went out of use is a reading sent late (folded into the excursion that covers it, or an excursion missed),
+and a check whose window it was out of use for most of, or at the end of, is not alerted (*The twice-daily check*,
+below). A unit taken out of use with no excursion open needs the reason too, where its stock went (the unit dialog says to
+move the stock to a working unit first, whether or not the unit is out of range): audited the same way, at Warning, with
+the reason.
+
+**Readings while a unit is out of use.** A unit out of use still takes readings, by hand and from its logger (which keeps
+its key: the key alone is checked), each judged by when it was taken (`cold_storage_units.out_of_use_from` to
+`out_of_use_until`, kept to the second):
+- *Before it went out of use* (a night reading entered at handover, within 12 hours, with the record dialog's *Taken
+  at*; a logger's readings kept through an outage, within 7 days): a reading sent late, under the rules above. Within the excursion that ended when the unit was
+  taken out of use, and worse than recorded, it holds again each batch released from it, a release waiting is refused,
+  and the in-charge is alerted "found late"; outside any excursion recorded, it is an excursion missed, from that reading
+  to the first back in range, the next excursion or the unit's going out of use, holding the cold-chain batches that were
+  in the store then. So a release that taking a failed unit out of use made possible is still checked against what its
+  logger, or the night nurse, shows later.
+- *While it was out of use* (also once it is back in use and its logger sends what it kept): kept in the register, marked
+  (`temperature_readings.while_out_of_use`; "Read while out of use" in the app), and holding nothing: no excursion, no
+  hold, no twice-daily check, not the day's low or high, and the unit's last reading stays as it was (the stock was moved,
+  its reason said where). One out of range is alerted to the in-charge all the same, critical, as "Temperature out of
+  range while out of use": anything still in the unit is exposed (a unit taken out of use by mistake, or to quiet its
+  alerts, with stock in it), to be moved and put on hold by hand. The alert, audited `inventory.cold_chain_out_of_use_reading`
+  (Warning), goes once for each run of such readings out of range (the first of the unit's time out of use, or the first
+  after one back in range), and at most once an upload, so a unit unplugged to defrost, its logger reporting every few
+  minutes, alerts once.
+
+**Stock that has left the store.** The excursion holds only what is still in the store. When one is found in readings
+sent late (missed, or worse than recorded after a release), the alert and the excursion (`stockMovedOut`) list the
+cold-chain stock that left the store between its start and then, from the stock ledger: issued, sold, dispensed, used or
+transferred, by item, batch, quantity and where it went (the store it was transferred to; the documents for the rest), up
+to 40 lines. The system does not hold that stock where it went: whoever decides blocks it there (a quality hold on the
+batch in the other store; for what was dispensed, sold or issued to patients, Pharmacy's recall trace finds them).
+
+**Quarantine.** When an excursion starts, from a manual reading or a logger's upload alike (`ColdChainService.RecordAsync`
+is the one place either goes through), and when one is found in readings sent late (above), every batch of a cold-chain
+item with stock in the unit's store is held, whatever already holds it: a batch on a quality hold or a recall, or held by
+an earlier excursion still waiting for its decision, is held by this one too. A batch carries one hold per excursion
+(`cold_chain_batch_holds`, unique excursion + batch) apart from its own hold (`StockBatch.BlockReason`, `IsRecalled`): the
+cold-chain hold sets `StockBatch.ColdChainHoldReason` ("Cold-chain excursion at {unit} from {dd-MMM-yyyy HH:mm} IST",
+hospital time) and never overwrites the batch's own hold, and `IsBlocked` stays set while either is, so FEFO, transfers,
+indents, sales and dispensing skip it (`stock.batch_blocked`, naming every hold). Stock of a cold-chain item received into
+the store (goods receipt, transfer in, opening stock, a return), or added to one of its batches by an approved adjustment
+(a count finding more: what was found was in the store, perhaps in the failing unit, during the excursion), while an
+excursion is open on one of its units in use is held under that excursion too (`StockService`, audited
+`stock_batch.cold_chain_blocked` as received or added by an adjustment; an adjustment never lifts a spent discard's hold
+as a receipt does, the stock it found having been there all along); received into a batch the excursion held and decided
+since (discarded, and written off until empty), the hold is reopened for a new decision about the stock now on it (audited
+`stock_batch.cold_chain_reheld`, Warning), never kept under the earlier decision. An empty batch whose holds are all
+decided and spent is not lifted on the way (`stock_batch.cold_chain_lifted` is written only when no excursion is open in
+the store): the stock coming in is held under the open excursion. Received into a batch whose discarded stock is still on
+it (its write-off waiting, or reserved stock), it stays blocked with that stock under the discard (audited
+`stock_batch.cold_chain_blocked`), not reopened: a decision of usable would release the discarded stock with it. What was
+received then waits with the discarded stock until it is written off too: the discard's write-off is for what was free on
+the batch when it was decided, so the rest goes in an ordinary adjustment of its own, approved as any, and once the batch
+is empty the discard is spent and the batch released (`/unblock` refuses it with `stock.cold_chain_discarded` until then).
+It is never released with the discarded stock, even where stability data would allow it: the batch row cannot tell the
+two apart, so this fails safe. The hold runs in the reading's transaction under the (store, item) advisory locks stock
+movements take, for the cold-chain items with stock in the store, each taken once in the transaction (an upload that starts
+several excursions locks each item once), so an issue or a receipt of one either waits for it or has committed and is seen
+by it, rather than making the reading's save fail on a batch changed meanwhile. Once its locks are taken the items are read
+again, and any new one locked and held in turn, until none is new: a goods receipt with an item the store had none of,
+posted while the quarantine waited for another of its items, has committed by then and its stock is held (its own look for
+an open excursion came before the excursion was saved). The alert's list of items stays capped at 40 rows; the holding is
+not. Each batch held is audited (`stock_batch.cold_chain_blocked`, Warning).
+
+**Locks and deadlocks.** Stock issues (sales, dispensing, ward issues, transfers dispatched: `StockService.IssueAsync`),
+goods receipts, transfers received, adjustments approved, `/block`, `/unblock`, a recall's release and a cold-chain
+decision (a discard, a release approved) each take all their (store, item) locks in one ordered pass (the last five, one
+key), so they never deadlock with one another, nor with a quarantine's first pass. What still can: the flows that lock one
+line at a time (an indent approved, a transfer cancelled, a purchase return, an OT entry reversed, pharmacy returns), and a
+reading that takes its locks in several passes (the quarantine's look again finding a new item, an excursion held again
+after another excursion's quarantine, several excursions in one upload), each with a flow that holds one of its later keys
+and waits for an earlier one. PostgreSQL detects the deadlock and aborts one of the two transactions, saving nothing of
+it; the other goes through. A logger sends an aborted upload again; a reading by hand is entered again. A unit's own lock
+(above) is taken first, and no stock movement waits for one. The excursion still ends at the first reading back in range,
+but its holds stay until each is decided, and the excursion stays in `openOnly` (and in the app's list) until then.
+
+**Deciding a batch.** A batch goes back into use only when every excursion's hold on it is decided and none keeps it
+(`ColdChainBatchHold.KeepsBlocked`: one still waiting, or a discard not spent with stock left), and it has no hold of its
+own left.
+*Usable*: once the excursion has ended (a reading back in range, or its unit taken out of use), whoever manages cold chain
+asks, with the evidence (at least 10 characters), and a pharmacist or administrator holding `inventory.recall.release` who
+did not ask approves (maker-checker, `ColdChainReleaseApprovals`, as a recalled batch's release is: `approval.self` for the
+asker). The approval shows the excursion (unit, from and to, how long, the extreme, the range, readings out of range;
+"Ended" with who took its unit out of use and why, when it ended so), whatever else holds the batch ("Also held": its
+quality hold or recall, another excursion's hold waiting for its own decision, a discard), every other
+excursion the batch was held for with its span, extreme and decision ("Earlier excursions", or "None"; "Later
+excursions" for any that began after this one) and the batch's time out of range in all, this excursion included and a
+time two share counted once ("Time out of range in all": stability data limits the total, not each excursion). The
+request carries the excursion as it was asked on (its lowest and highest reading, and readings out of range). Approved,
+under the batch's (store, item) lock, the decision is recorded, audited as `stock_batch.cold_chain_released` at Critical
+severity with both names and the evidence; the batch is unblocked only if nothing else holds it (`batchReleased`), else it
+stays held under what remains. A request for a batch decided meanwhile, or for an excursion a reading sent late has changed
+since it was asked (any of the three), is stale (`approval.stale`): asked again, the approver sees it as it is now.
+*Discard*: at any time, applies at once (it only makes the control stricter); the batch stays blocked while it has stock,
+a write-off for what is free on it is raised as an adjustment for approval (as the expired-stock write-off is), in the same
+transaction as the decision, and the decision is audited (`stock_batch.cold_chain_discarded`). A discard is spent
+(`cold_chain_batch_holds.spent_at`) once its stock is gone: an adjustment empties the batch (its write-off approved, a
+return to the supplier), the batch is empty already when it is discarded (written off by an ordinary adjustment before the
+decision: nothing is raised, and the discard is spent at once), or the empty batch's hold is lifted as stock comes into it
+(audited `stock_batch.cold_chain_lifted`, Warning). A spent discard keeps nothing blocked: stock of the same lot received into the batch later, a quality hold put on
+it and released, and a later excursion's hold decided usable are not held by it. A batch decided is not decided again (422
+`cold_chain.hold_decided`); a batch the excursion did not hold, or a hold of another facility, is 404, and
+`cold_chain.wrong_batch` / `cold_chain.self_release` refuse a release through another batch's hold or by the asker. The
+stock screen's batch drawer shows such a batch as "Cold-chain hold" and offers no release; `/stock/batches/{id}/unblock`
+refuses it (above).
 
 **The twice-daily check.** A manual reading between 06:00 and 11:00, and one between 16:00 and 21:00, hospital time, is
 the morning and the evening check. A logger does not stand in for it: the thermometer is read and entered by hand twice a
 day whether or not a logger is fitted, which is also how a failed logger is noticed. `ColdChainJob` (job-running nodes
 only, every 10 minutes) alerts each check missed since it last looked, once (the unit keeps the last check it looked at,
-`missed_alerted_through`; at most two days back; a unit set up during a window is not held to that check), and a logger
-not heard from for two hours, once until it is heard again; both go to the in-charge as warnings.
+`missed_alerted_through`; at most two days back; a unit set up during a window is not held to that check, nor one out of
+use for most of the window or at its end, `ColdStorageUnit.IsExcusedFromCheck`: back in use, a unit is not alerted for
+the checks it missed while out of use, but the first check after it comes back counts as any, as does one it was out of
+use for a few minutes in; a reading taken while it was out of use is no check), and a logger not heard from for two
+hours, once until it is heard again; both go to the in-charge as warnings.
+
+**Excursions open at the upgrade.** The quarantine runs when an excursion starts, or is found in readings sent late: the
+version that brings it holds nothing for an excursion already open when it is installed (only cold-chain stock received
+into the store while that excursion stays open is held), and the upgrade has no step that holds it. The hospital was not
+live when it came, so none was expected; a site upgrading from an earlier version ends or reviews its open excursions
+first (DEPLOYMENT.md, *Upgrades*): a unit back in range is read, so its excursion ends, and the cold-chain batches that
+were in a unit out of range are put on hold by hand (Stock, the batch's *Put on hold*) until someone decides them.
 
 ## Price ceilings (DPCO 2013)
 
@@ -343,8 +501,8 @@ because the advisory locks need a transaction; without one it throws `InvalidOpe
 | `GetAvailableAsync(storeId, itemIds)` | Quantity FEFO could issue now, per item |
 | `PlanAsync(storeId, itemId, qty, options)` | FEFO preview, no locks and no changes |
 | `IssueAsync(StockIssueRequest)` | Outward movement (Issue, Sale, Dispense, Consumption, TransferOut): scanned batch or FEFO, optional partial, shelf-life rule, consumes the document's own reservations first → `StockIssueResult` (movements per batch with MRP, cost, GST rate, ledger id, `RequiresRegister`; shortfalls) |
-| `ReceiveAsync(StockReceipt, movement, reference, counterpartStoreId)` | Inward (Grn, TransferIn, Opening, Return): tops up the matching batch or creates it |
-| `ReturnToBatchAsync(batchId, qty, Return/TransferIn, reference, counterpart)` | Put stock back into the batch it came from |
+| `ReceiveAsync(StockReceipt, movement, reference, counterpartStoreId)` | Inward (Grn, TransferIn, Opening, Return): tops up the matching batch or creates it. A cold-chain item received into a store while an excursion is open on one of its units is held under that excursion; an empty batch whose cold-chain holds are all decided and none keeps it (a discard written off) is no longer held for the stock coming in |
+| `ReturnToBatchAsync(batchId, qty, Return/TransferIn, reference, counterpart)` | Put stock back into the batch it came from (held under an open excursion as above) |
 | `AdjustBatchAsync(batchId, delta, Adjustment/ExpiryWriteOff, reference)` | Approved correction |
 | `TransferAsync(from, to, lines, reference, consumeReservations)` | One-step store-to-store move (same batch/expiry/MRP) |
 | `ReserveAsync(...)` / `ReleaseReservationsAsync(module, referenceId, lineId?)` | Set stock aside for a document / release it |
@@ -468,7 +626,7 @@ vendor + vendor invoice number, filter `status <> 'Cancelled'`), `indents`, `ind
 (unique store + item), `vendor_debit_notes`/`vendor_debit_note_lines`, `vendor_payable_adjustments`, `stock_adjustments`/`_lines`, `stock_counts`/`_lines`, `assets`
 (unique tag), `asset_contracts`, `pm_plans`, `pm_visits`, `maintenance_tickets`, `calibration_records`,
 `condemnation_requests`, `cold_storage_units` (unique facility + code), `temperature_readings` (unique unit + time for
-logger readings), `cold_chain_excursions`. Items carry `ceiling_notification`; goods receipt lines the `ceiling_price`
+logger readings; `while_out_of_use`: taken while the unit was out of use), `cold_chain_excursions` (`stock_moved_out`: what had left the store when it was found in readings sent late; `out_of_use_reason`, `out_of_use_by_user_id`, `out_of_use_by_name`: set when it ended because its unit was taken out of use), `cold_chain_batch_holds` (unique excursion + batch; `spent_at`: when a discard's stock was gone); `cold_storage_units.out_of_use_from` and `out_of_use_until` (when the unit was last taken out of use and put back in use, to the second: readings taken between are kept marked `while_out_of_use` and hold nothing); `stock_batches.cold_chain_hold_reason` (the batch's cold-chain hold, apart from its own `block_reason`). Items carry `ceiling_notification`; goods receipt lines the `ceiling_price`
 they were entered under. Precision: quantities (18,3), rates (18,4), percentages (6,2). Enums are stored as text,
 so queries that rank by an enum (indent priority, store type) rank explicitly or sort in memory.
 

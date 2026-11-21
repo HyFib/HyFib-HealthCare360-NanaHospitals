@@ -673,6 +673,7 @@ const COLD_UNIT: ColdStorageUnitDto = {
   morningCheck: 'Taken',
   eveningCheck: 'Upcoming',
   version: 1,
+  outOfUseFrom: null,
 };
 
 const COLD_EXCURSION: ColdChainExcursionDto = {
@@ -687,9 +688,32 @@ const COLD_EXCURSION: ColdChainExcursionDto = {
   maxCelsius: 8,
   extreme: 'up to 9.4 °C',
   itemsAtRisk: 'Insulin glargine 100 IU/ml pen (batch G12, 10 PEN)',
+  stockMovedOut: null,
   actionTaken: null,
   actionBy: null,
   actionAt: null,
+  outOfUseReason: null,
+  outOfUseBy: null,
+  batchesBlocked: 1,
+  batchesWaiting: 1,
+  batches: [
+    {
+      batchId: '0192a000-0000-7000-8000-00000000cc31',
+      itemName: 'Insulin glargine 100 IU/ml pen',
+      batchNumber: 'G12',
+      quantity: 10,
+      status: 'Pending',
+      batchReleased: false,
+      evidence: null,
+      decidedBy: null,
+      decidedAt: null,
+      adjustmentId: null,
+      releaseAskedAt: null,
+      batchBlocked: true,
+      heldFor: 'Cold-chain excursion at Vaccine fridge from 08-Nov-2026 10:30 IST',
+      onHand: 10,
+    },
+  ],
 };
 
 export const ANSWERS: FakeAnswers = {

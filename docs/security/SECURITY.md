@@ -539,7 +539,13 @@ and grants nothing.
     (`transfer.receive_own`), and a line counted short books nothing until someone who holds
     `inventory.adjustments.approve`, neither the receiver nor the dispatcher (`transfer.shortfall_own`), approves the
     write-off (`inventory.transfer_shortfall`); a batch held on a recall is released only by someone else who holds
-    `inventory.recall.release` (`inventory.recall_release`); a purchase return (`purchase.debit_note`, by
+    `inventory.recall.release` (`inventory.recall_release`); a batch held after a cold-chain temperature excursion goes
+    back into use only once every excursion's hold on it is decided: released as usable, once the excursion has ended (a
+    reading back in range, or its failed unit taken out of use with a reason of at least 10 characters, audited at Critical
+    and shown to the approver) and with evidence of at least 10 characters, only when someone else who holds
+    `inventory.recall.release` approves (`inventory.cold_chain_release`, audited at Critical), over the excursion as it
+    was asked on (a reading sent late since makes it stale), or discarded at once with its write-off raised for approval; a
+    quality hold or recall over it is not released meanwhile (`stock.cold_chain_hold`); a purchase return (`purchase.debit_note`, by
     `purchase.grn.approve`) and a supplier payable adjustment (`purchase.payable_adjustment`, by `purchase.approve`) post,
     and reach Tally, only when someone other than whoever raised them approves. A store's own reorder levels change at once,
     audited before and after: they only decide when to reorder. The recall trace, which lists the names and phone numbers of
