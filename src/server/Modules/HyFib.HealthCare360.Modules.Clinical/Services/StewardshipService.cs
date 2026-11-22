@@ -67,36 +67,54 @@ internal sealed class StewardshipService(HospitalDbContext db, PatientAccessGuar
         return justified.IsFailure ? justified.Error! : await SaveAsync(approval, ct);
     }
 
-    public async Task<Result<AntimicrobialApprovalDto>> DecideAsync(Guid id, DecideRequest request, CancellationToken ct)
+    /// <summary>
+    /// The team's decision, in turn with the pharmacy's issues to the patient (<see cref="StewardshipLocks"/>): a rejection
+    /// recorded as a vial is issued is read by the issue, or recorded after it.
+    /// </summary>
+    public Task<Result<AntimicrobialApprovalDto>> DecideAsync(Guid id, DecideRequest request, CancellationToken ct) =>
+        ChangeInTurnAsync(id, approval =>
+        {
+            db.SetExpectedVersion(approval, request.Version);
+            return approval.Decide(request.Approve, request.Days, request.Notes, currentUser.UserId, Me, time.GetUtcNow(), currentUser.PractitionerId);
+        }, ct);
+
+    /// <summary>The review of a course: by the stewardship team, or by the prescriber; in turn with the pharmacy's issues, as a decision is.</summary>
+    public Task<Result<AntimicrobialApprovalDto>> ReviewAsync(Guid id, ReviewRequest request, bool steward, CancellationToken ct) =>
+        ChangeInTurnAsync(id, approval =>
+        {
+            if (!steward && !approval.IsPrescriber(currentUser.UserId, currentUser.PractitionerId))
+            {
+                return Error.Forbidden("ams.not_prescriber", "The prescribing doctor or the stewardship team reviews the course.");
+            }
+
+            db.SetExpectedVersion(approval, request.Version);
+            return approval.Review(request.Decision, request.Notes, Me, time.GetUtcNow());
+        }, ct);
+
+    /// <summary>
+    /// Changes a request under its patient's stewardship lock, held to the commit, so the pharmacy's issue that reads the
+    /// patient's requests waits for the change, or the change for the issue.
+    /// </summary>
+    private async Task<Result<AntimicrobialApprovalDto>> ChangeInTurnAsync(Guid id, Func<AntimicrobialApproval, Result> change, CancellationToken ct)
     {
-        var approval = await db.Set<AntimicrobialApproval>().FirstOrDefaultAsync(a => a.Id == id, ct);
-        if (approval is null)
+        var patientId = await db.Set<AntimicrobialApproval>().AsNoTracking().Where(a => a.Id == id).Select(a => (Guid?)a.PatientId).FirstOrDefaultAsync(ct);
+        if (patientId is null)
         {
             return Error.NotFound("Antibiotic approval", id);
         }
 
-        db.SetExpectedVersion(approval, request.Version);
-        var decided = approval.Decide(request.Approve, request.Days, request.Notes, currentUser.UserId, Me, time.GetUtcNow(), currentUser.PractitionerId);
-        return decided.IsFailure ? decided.Error! : await SaveAsync(approval, ct);
-    }
-
-    /// <summary>The review of a course: by the stewardship team, or by the prescriber.</summary>
-    public async Task<Result<AntimicrobialApprovalDto>> ReviewAsync(Guid id, ReviewRequest request, bool steward, CancellationToken ct)
-    {
-        var approval = await db.Set<AntimicrobialApproval>().FirstOrDefaultAsync(a => a.Id == id, ct);
-        if (approval is null)
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await StewardshipLocks.LockAsync(db, patientId.Value, ct);
+        var approval = await db.Set<AntimicrobialApproval>().FirstAsync(a => a.Id == id, ct);
+        var changed = change(approval);
+        if (changed.IsFailure)
         {
-            return Error.NotFound("Antibiotic approval", id);
+            return changed.Error!;
         }
 
-        if (!steward && !approval.IsPrescriber(currentUser.UserId, currentUser.PractitionerId))
-        {
-            return Error.Forbidden("ams.not_prescriber", "The prescribing doctor or the stewardship team reviews the course.");
-        }
-
-        db.SetExpectedVersion(approval, request.Version);
-        var reviewed = approval.Review(request.Decision, request.Notes, Me, time.GetUtcNow());
-        return reviewed.IsFailure ? reviewed.Error! : await SaveAsync(approval, ct);
+        var saved = await SaveAsync(approval, ct);
+        await transaction.CommitAsync(ct);
+        return saved;
     }
 
     public async Task<StewardshipReport> ReportAsync(DateOnly from, DateOnly to, CancellationToken ct)

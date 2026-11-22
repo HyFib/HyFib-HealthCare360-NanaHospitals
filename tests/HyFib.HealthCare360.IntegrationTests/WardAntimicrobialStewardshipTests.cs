@@ -7,6 +7,7 @@ using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Mar;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Masters;
+using HyFib.HealthCare360.Modules.Pharmacy.Domain;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Inpatient;
 using HyFib.HealthCare360.Modules.SupplyChain.Domain;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Items;
@@ -334,6 +335,52 @@ public sealed class WardAntimicrobialStewardshipTests(HospitalServer server)
         (request.Status, request.ApprovalOverdue).ShouldBe(("Pending", false));
         request.ApprovalId.ShouldNotBe(pending.Id);
         (await IssueAsync(pharmacist, store, patientId, second, meropenem)).ShouldBeNull("the new order's first doses");
+    }
+
+    [Fact]
+    public async Task A_ward_issue_and_a_rejection_of_the_patients_request_take_turns_and_no_vial_goes_out_after_the_rejection()
+    {
+        var (store, storeKeeper) = await PharmacyAsync();
+        var meropenem = await MeropenemAsync(storeKeeper);
+        await ReceiveAsync(storeKeeper, store, meropenem, 10m);
+        var (doctor, _, pharmacist, patientId, admission) = await WardAsync();
+        var microbiologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
+
+        // Ordered and waiting for the team: its first 24 hours run, so a vial would go. Hold the patient's stewardship lock, send
+        // the issue and the team's rejection, and let them go once both wait for it.
+        var order = await OrderAsync(doctor, admission.Id, meropenem);
+        var pending = await ApprovalAsync(microbiologist, order.Stewardship!.ApprovalId);
+        var key = StewardshipLocks.Key(patientId);
+        HttpResponseMessage issued, rejected;
+        await using (var held = await HeldTransaction.HoldAsync(server, $"SELECT pg_advisory_xact_lock({key})"))
+        {
+            var issue = pharmacist.SendRawAsync(HttpMethod.Post, "/api/v1/pharmacy/ip-issues", new IpIssueRequest(
+                store, null, null, patientId, admission.Id, admission.VisitId, [new IpIssueLineInput(meropenem, 1m, null, null, null, null, false)],
+                ConfirmControlledDrugs: false));
+            var reject = microbiologist.SendRawAsync(HttpMethod.Post, $"{Ams}/approvals/{pending.Id}/decision",
+                new DecideRequest(false, null, "ESBL not suspected; ceftriaxone instead", pending.Version));
+            await HeldTransaction.WaitUntilWaitingAsync(server, key, 2);
+            await held.ReleaseAsync();
+            (issued, rejected) = (await issue, await reject);
+        }
+
+        // The rejection is recorded; the issue either went first or is refused. No vial is dated after the rejection, and none goes now.
+        using (issued)
+        using (rejected)
+        {
+            rejected.StatusCode.ShouldBe(HttpStatusCode.OK, await rejected.Content.ReadAsStringAsync(Ct));
+            (issued.IsSuccessStatusCode || issued.StatusCode == HttpStatusCode.UnprocessableEntity).ShouldBeTrue(await issued.Content.ReadAsStringAsync(Ct));
+        }
+
+        var decidedAt = (await ApprovalAsync(microbiologist, pending.Id)).DecidedAt.ShouldNotBeNull();
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<IpIssue>().IgnoreQueryFilters()
+                    .Where(i => i.PatientId == patientId).Select(i => i.IssuedAt).ToListAsync(Ct))
+                .ShouldAllBe(at => at < decidedAt);
+        }
+
+        (await IssueAsync(pharmacist, store, patientId, admission, meropenem)).ShouldBe("ams.approval_required");
     }
 
     [Fact]
