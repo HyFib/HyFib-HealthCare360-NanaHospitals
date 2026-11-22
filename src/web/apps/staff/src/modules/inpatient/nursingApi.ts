@@ -159,9 +159,14 @@ export type MedicationOrderStatus = 'Active' | 'Stopped' | 'Completed';
 export type MedicationOrderMode = 'Written' | 'Verbal' | 'Telephone';
 /**
  * Why a dose is not given now (the server's refusal code): a high-alert verbal order not yet countersigned, a stop waiting,
- * or the medicine stopped.
+ * the medicine stopped, or a restricted antibiotic that antimicrobial stewardship holds (past its first 24 hours without
+ * approval, or rejected).
  */
-export type DoseHold = 'medication.awaiting_countersignature' | 'medication.stop_pending' | 'medication.not_active';
+export type DoseHold =
+  | 'medication.awaiting_countersignature'
+  | 'medication.stop_pending'
+  | 'medication.not_active'
+  | 'ams.approval_required';
 export type MarStatus = 'Due' | 'Given' | 'Held' | 'Refused' | 'Missed' | 'Cancelled';
 export type MarOutcome = 'Given' | 'Held' | 'Refused' | 'Missed';
 
@@ -190,6 +195,7 @@ export const DOSE_HOLD_LABEL: Record<DoseHold, string> = {
   'medication.awaiting_countersignature': 'Held: awaiting countersignature',
   'medication.stop_pending': 'Held: stop pending',
   'medication.not_active': 'Not to be given: medicine stopped',
+  'ams.approval_required': 'Held: antimicrobial stewardship approval needed',
 };
 
 /** Frequencies the server schedules (OD, BD, TDS, QID, HS, 1-0-1, Q6H…) plus as-needed ones that never auto-schedule. */
@@ -220,6 +226,27 @@ export const COMMON_ROUTES = [
   'Rectal',
   'Nasogastric',
 ];
+
+/**
+ * The stewardship request that covers a chart line of a restricted antibiotic: a ward order's own (the same request a
+ * prescription line of it raises, in the stewardship queue as a ward order), a prescription line's, or, for a line the
+ * pharmacy made, the patient's request for the same antibiotic. `group` is the WHO AWaRe group. `Withdrawn`: the order it
+ * was raised for stopped (or its prescription was cancelled, or the stay ended) before the team decided.
+ */
+export interface WardAntimicrobialRequest {
+  approvalId: string;
+  antimicrobial: string;
+  group: 'Access' | 'Watch' | 'Reserve';
+  status: 'Pending' | 'Approved' | 'Rejected' | 'Withdrawn';
+  /** The first doses go until then; after it, a pending request holds the pharmacy's issue and the charting. */
+  approvalDueBy: string;
+  approvalOverdue: boolean;
+  reviewDue: boolean;
+  justified: boolean;
+  decisionNotes: string | null;
+  /** Why no dose of the line is charted now, in the server's words; null while doses go ahead. */
+  doseRefusal?: string | null;
+}
 
 export interface MedicationOrderDto {
   id: string;
@@ -270,6 +297,8 @@ export interface MedicationOrderDto {
   /** The signed-in user is the doctor who countersigns what waits (the order, or a nurse's stop of it). */
   canCountersign: boolean;
   version: number;
+  /** Set when the medicine is a restricted antibiotic with a request: waiting for (or given) the stewardship team's decision. */
+  stewardship?: WardAntimicrobialRequest | null;
 }
 
 export interface AddMedicationOrderRequest {

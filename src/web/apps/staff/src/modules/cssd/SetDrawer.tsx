@@ -29,7 +29,7 @@ import {
   useUnsavedChanges,
 } from '@hc360/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Controller, useFieldArray, useForm } from 'react-hook-form';
+import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { enumOptions, toOptions, useDepartments } from '@/lib/lookups';
 import { cssdApi, cssdKeys, type InstrumentSetDto } from './api';
@@ -54,6 +54,9 @@ const schema = z
     ownerDepartmentId: z.string().nullable(),
     method: z.enum(METHODS),
     shelfLifeDays: z.number({ message: 'Enter the days.' }).int().min(1).max(365),
+    isImplantSet: z.boolean(),
+    wasImplantSet: z.boolean(),
+    implantUnmarkReason: z.string().trim().max(500),
     isActive: z.boolean(),
     notes: z.string().trim().max(500),
     items: z.array(
@@ -64,6 +67,13 @@ const schema = z
     const filled = v.items.filter((i) => i.name);
     if (filled.length === 0) {
       ctx.addIssue({ code: 'custom', path: ['items'], message: 'Add the instruments on the count sheet.' });
+    }
+    if (v.wasImplantSet && !v.isImplantSet && v.implantUnmarkReason.length < IMPLANT_UNMARK_REASON_MIN) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['implantUnmarkReason'],
+        message: `Give the reason for unmarking the implant set (at least ${IMPLANT_UNMARK_REASON_MIN} characters).`,
+      });
     }
     const seen = new Set<string>();
     v.items.forEach((item, index) => {
@@ -83,6 +93,9 @@ const schema = z
 
 type SetValues = z.infer<typeof schema>;
 
+/** The shortest reason the server takes for unmarking an implant set. */
+export const IMPLANT_UNMARK_REASON_MIN = 10;
+
 /** Instrument set master with its count sheet (every instrument and how many), used at receipt and at packing. */
 export function SetDrawer({ set, onClose }: { set: InstrumentSetDto | null; onClose: () => void }) {
   const styles = useStyles();
@@ -98,6 +111,9 @@ export function SetDrawer({ set, onClose }: { set: InstrumentSetDto | null; onCl
       ownerDepartmentId: set?.ownerDepartmentId ?? null,
       method: set?.method ?? 'Steam',
       shelfLifeDays: set?.shelfLifeDays ?? 30,
+      isImplantSet: set?.isImplantSet ?? false,
+      wasImplantSet: set?.isImplantSet ?? false,
+      implantUnmarkReason: '',
       isActive: set?.isActive ?? true,
       notes: set?.notes ?? '',
       items: set?.items.length
@@ -106,6 +122,8 @@ export function SetDrawer({ set, onClose }: { set: InstrumentSetDto | null; onCl
     },
   });
   const items = useFieldArray({ control: form.control, name: 'items' });
+  const [wasImplantSet, isImplantSet] = useWatch({ control: form.control, name: ['wasImplantSet', 'isImplantSet'] });
+  const unmarking = wasImplantSet && !isImplantSet;
 
   const save = useMutation({
     mutationFn: async (v: SetValues): Promise<void> => {
@@ -116,6 +134,8 @@ export function SetDrawer({ set, onClose }: { set: InstrumentSetDto | null; onCl
         ownerDepartmentId: v.ownerDepartmentId,
         method: v.method,
         shelfLifeDays: v.shelfLifeDays,
+        isImplantSet: v.isImplantSet,
+        implantUnmarkReason: v.wasImplantSet && !v.isImplantSet ? v.implantUnmarkReason : null,
         isActive: v.isActive,
         notes: v.notes || null,
         items: v.items.filter((i) => i.name && i.quantity).map((i) => ({ name: i.name, quantity: i.quantity! })),
@@ -259,6 +279,22 @@ export function SetDrawer({ set, onClose }: { set: InstrumentSetDto | null; onCl
               </div>
             </Field>
             <TextAreaField control={form.control} name="notes" label="Notes" rows={2} maxLength={500} />
+            <SwitchField
+              control={form.control}
+              name="isImplantSet"
+              label="Implant set (screws, plates, prostheses): every load with it waits for its biological indicator"
+            />
+            {unmarking && (
+              <TextAreaField
+                control={form.control}
+                name="implantUnmarkReason"
+                label="Reason for unmarking the implant set"
+                required
+                rows={2}
+                maxLength={500}
+                hint="New loads of this set will no longer wait for their biological indicator. Audited."
+              />
+            )}
             <SwitchField control={form.control} name="isActive" label="In use" />
             {serverError && (
               <MessageBar intent="error">

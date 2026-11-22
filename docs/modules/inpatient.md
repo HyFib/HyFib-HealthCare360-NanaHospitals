@@ -341,19 +341,19 @@ a conflicting save on one episode never drops or repeats the others.
 ### Medication chart and MAR — `/api/v1/nursing`
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/admissions/{admissionId}/medication-orders?activeOnly` | `nursing.mar` or `nursing.chart` | → `MedicationOrderDto[]` (incl. `roundTimes`) |
-| POST | `/admissions/{admissionId}/medication-orders` | `nursing.mar` | `AddMedicationOrderRequest` (a prescriber's own order, signed at once, or a doctor's verbal or telephone order: `orderedByPractitionerId`, `mode`, `readBack`, `emergency`, `overrideReason`; next 24 h scheduled unless the doses are held, then kept a day ahead) → 201; 422 `medication.verbal_order_required`, `medication.read_back_required`, `medication.safety_block` (a blocking safety alert and no `overrideReason`, the alerts in `data`); 400 on `orderedByPractitionerId` (no doctor) or `drugItemId` (not in the master); after the discharge, 422 `medication.discharged` |
+| GET | `/admissions/{admissionId}/medication-orders?activeOnly` | `nursing.mar` or `nursing.chart` | → `MedicationOrderDto[]` (incl. `roundTimes`, and `stewardship`: the stewardship request that covers a line of a restricted antibiotic: its own, a prescription line's, or for a line the pharmacy made the patient's request for the antibiotic; null when there is none) |
+| POST | `/admissions/{admissionId}/medication-orders` | `nursing.mar` | `AddMedicationOrderRequest` (a prescriber's own order, signed at once, or a doctor's verbal or telephone order: `orderedByPractitionerId`, `mode`, `readBack`, `emergency`, `overrideReason`; next 24 h scheduled unless the doses are held, then kept a day ahead) → 201; 422 `medication.verbal_order_required`, `medication.read_back_required`, `medication.safety_block` (a blocking safety alert and no `overrideReason`, the alerts in `data`); 400 on `orderedByPractitionerId` (no doctor) or `drugItemId` (not in the master); after the discharge, 422 `medication.discharged`; → `MedicationOrderDto` with `stewardship` set when the medicine is a restricted antibiotic (the request raised with the order; audited `medication.stewardship_requested`) |
 | POST | `/admissions/{admissionId}/medication-orders/check` | `nursing.mar` | `AddMedicationOrderRequest` → `MedicationSafetyResult` (`isBlocked`, `alerts`: what the order would meet, blocking first); nothing is written |
-| POST | `/medication-orders/{id}/stop` | `nursing.mar` | `StopMedicationOrderRequest` → `MedicationOrderDto`: a prescriber's stop cancels at once every dose still due, an overdue one too; anyone else's is asked for (`stopPending`, doses held) |
+| POST | `/medication-orders/{id}/stop` | `nursing.mar` | `StopMedicationOrderRequest` → `MedicationOrderDto`: a prescriber's stop cancels at once every dose still due, an overdue one too, and withdraws the line's stewardship request if it still waits (audited `ams.request_withdrawn`); anyone else's is asked for (`stopPending`, doses held) |
 | POST | `/medication-orders/{id}/countersign` | `clinical.prescriptions.sign` | `CountersignMedicationOrderRequest` (`version`) → `MedicationOrderDto`; only the doctor named, from their own account (403 `medication.countersign_not_prescriber`); held doses are scheduled |
-| POST | `/medication-orders/{id}/stop/countersign` | `clinical.prescriptions.sign` | `ConfirmStopRequest` (`version`) → the order stopped, every dose still due cancelled |
+| POST | `/medication-orders/{id}/stop/countersign` | `clinical.prescriptions.sign` | `ConfirmStopRequest` (`version`) → the order stopped, every dose still due cancelled, a stewardship request still waiting withdrawn |
 | POST | `/medication-orders/{id}/stop/decline` | `clinical.prescriptions.sign` | `DeclineStopRequest` (reason, `version`) → the order goes on; the nurse who asked is told |
 | GET | `/medication-orders/awaiting-countersignature?wardId&mine&overdueOnly` | `nursing.mar` or `nursing.in_charge` | → `AwaitingCountersignatureItem[]` (what waits for a doctor: for a ward, for the signed-in doctor, past its time) |
 | GET | `/drugs?search` | `nursing.mar` | → `WardDrugDto[]` (the drug master for the ward's order form, with its controlled and high-alert flags) |
 | POST | `/medication-orders/{id}/schedule` | `nursing.mar` | → `ScheduleResult` (charts the next 24 h now: for a line the pharmacy has not supplied, given from ward stock; kept a day ahead from then); 422 while the doses are held |
 | GET | `/admissions/{admissionId}/mar?date` | `nursing.mar` or `nursing.chart` | → `MarEntryDto[]` (day + older undocumented doses, `isOverdue`) |
-| POST | `/admissions/{admissionId}/mar` | `nursing.mar` | `AddAdHocDoseRequest` (SOS/STAT; `givenNow`; `witnessConfirmationId` as below) → 201 `MarEntryDto`; after the discharge (late entries, 24 h) only a dose given before it, with its time, else 422 `medication.discharged`; none of an order that has stopped (422 `medication.not_active`) or whose doses are held |
-| POST | `/mar/{id}/record` | `nursing.mar` | `RecordAdministrationRequest` (outcome Given/Held/Refused/Missed, administeredAt, reason — required unless given, batch, `witnessConfirmationId` — required for a controlled drug or high-alert medicine given, or a dose with no order, notes, `version`) → `MarEntryDto` (`witnessName`, `needsWitness`, `heldBecause`); a held dose is not given (422 `medication.awaiting_countersignature`, `medication.stop_pending`), nor a dose of a stopped order (422 `medication.not_active`, `heldBecause` says so), nor a cancelled dose recorded at all (422 `mar.cancelled`) |
+| POST | `/admissions/{admissionId}/mar` | `nursing.mar` | `AddAdHocDoseRequest` (SOS/STAT; `givenNow`; `witnessConfirmationId` as below) → 201 `MarEntryDto`; after the discharge (late entries, 24 h) only a dose given before it, with its time, else 422 `medication.discharged`; none of an order that has stopped (422 `medication.not_active`) or whose doses are held; none of a restricted antibiotic past its 24 hours without stewardship approval, once rejected, or once its approval is over (422 `ams.approval_required`), whether of a chart line or a drug typed in with no order: judged when it is given now, whatever `scheduledAt` says, and one put on the chart for later (`givenNow` false) when it is recorded as given |
+| POST | `/mar/{id}/record` | `nursing.mar` | `RecordAdministrationRequest` (outcome Given/Held/Refused/Missed, administeredAt, reason — required unless given, batch, `witnessConfirmationId` — required for a controlled drug or high-alert medicine given, or a dose with no order, notes, `version`) → `MarEntryDto` (`witnessName`, `needsWitness`, `heldBecause`); a held dose is not given (422 `medication.awaiting_countersignature`, `medication.stop_pending`), nor a dose of a stopped order (422 `medication.not_active`, `heldBecause` says so), nor a cancelled dose recorded at all (422 `mar.cancelled`); nor a dose of a restricted antibiotic past its 24 hours without stewardship approval, once rejected, or once its approval is over (422 `ams.approval_required`, `heldBecause` says so). For a restricted antibiotic only: a slot's `administeredAt` before the order was written, or more than the grace period (`inpatient.marGraceMinutes`) before the slot, is 400 on `administeredAt`, and an extra dose put on the chart for later is judged when it is recorded, whatever its time; every other medicine is recorded at the time given, as always (downtime back-entry unchanged) |
 | GET | `/wards/{wardId}/mar/due?withinMinutes` | `nursing.mar` | → `WardMarItem[]` (ward due/overdue worklist, with each dose's `notes` and its order's `instructions`) |
 
 A controlled drug given (an order marked controlled: Schedule H1 or X, or NDPS) or a high-alert medicine given is
@@ -405,6 +405,63 @@ characters). An override is audited at Critical
 (`medication.safety_override`, the reason and every alert found in its details), and a verbal order's audit and the
 doctor's notice to countersign it say so. The order form runs the check when the order is first sent and shows what it
 finds with the prescription's safety review: the reason for a blocking alert, and a tick that the warnings were read.
+
+**Antimicrobial stewardship of a ward order.** A ward order of a restricted antibiotic (WHO AWaRe plus
+`ams.restricted.extra`, kept by Clinical; see its Antimicrobial stewardship section) raises the stewardship request a
+prescription line of it raises (`IAntimicrobialStewardship.RequestForWardOrderAsync`, in the order's own save; audited as
+`medication.stewardship_requested` at Warning). The request is the ordering doctor's (their account, else their single
+staff account, and always the practitioner: they justify it, and never decide on it, though they have no single
+account). The order's DTO carries the request that covers it (`stewardship`: antibiotic, AWaRe group,
+`Pending`/`Approved`/`Rejected`/`Withdrawn`, `approvalDueBy`, `approvalOverdue`, `reviewDue`, the team's notes, `doseRefusal`), and the
+MAR's medicines tab, the order form (in its toast, with the countersignature message of a verbal order), a prescription's
+chart line and the ward's due list (`heldBecause` `ams.approval_required`) show it.
+
+Its first doses go within 24 hours of the order. After that, once the team rejects it, or once an approval is over (the
+days approved have passed, or the review stopped it: an approval is judged by the same rule for charting as for the
+pharmacy's issue), a dose is not charted as given (`POST /mar/{id}/record` with outcome Given, and an extra dose given
+now: 422 `ams.approval_required`, the stewardship reason; held, refused and missed outcomes are still recorded) and the
+pharmacy issues none (Pharmacy's IP issue, same code). There is no emergency override, since a prescription has none.
+The refusal is read at a time the server bounds (`WardStewardshipGate`), never the one the client names, so a dose cannot
+be dated back to get round it. A dose of a slot the chart made is judged at the later of the time given and the slot's own
+time less the grace period (`inpatient.marGraceMinutes`), and may not be dated before the order was written or more than
+the grace period before the slot (400 on the time); one given before a rejection began, inside the 24 hours, is still
+recorded with its time. An extra dose is judged when it is recorded as given, whatever time it names: given now, or put
+on the chart for later at a time the nurse picks and recorded as given afterwards (the staff app's "Given earlier"), it
+is judged at that moment, so the two steps cannot date it back either.
+
+These bounds, and the refusal, apply only to a restricted antibiotic: a chart line with a stewardship request of its own,
+or whose medicine is on the restricted list (`IAntimicrobialStewardship.CoversAsync`). Every other medicine, an Access
+antibiotic such as amoxicillin among them, is recorded as it always was, at the time the nurse gives: a dose given early
+in a round and charted later with its true time, an emergency dose given before the verbal order was entered, and a dose
+back-entered from paper after a downtime with the time on the paper, before its order was entered (put on the chart for
+later at that time, then recorded; see [downtime.md](downtime.md), Recover), are all accepted as before.
+
+It also holds by patient and antibiotic, whatever the chart line: the pharmacy's issue of a restricted antibiotic
+(indent or direct issue), a dose against a line the pharmacy made for a medicine issued with no order ("As directed"), and
+a dose of a drug typed in with no order are refused unless the patient has an approved request for that antibiotic still
+in force, or a pending one still inside its first 24 hours, from a prescription line or a ward order of the same
+admission. So a rejected order that is then stopped does not open the way, a pharmacy line gives no dose without a
+request, and an approval of an earlier stay covers nothing after a readmission, even within its days. A dose charted as
+given (a slot, or an extra dose given now) is checked and saved in one transaction that reads the requests FOR SHARE, so
+a rejection, a stop or a withdrawal recorded at that moment is read by the check or recorded after the dose. A line with no
+request of its own shows the patient's request for the antibiotic in its stay. The chart lines of an e-prescription are covered by the
+prescription's own request (the same refusal applies to charting their doses). Orders are not edited or renewed: a
+changed order is a stop and a new order, which raises a new request, and the new line's doses are judged on that request:
+after its 24 hours they wait for its own approval, even while the old order's approval is still in force (a known trap
+when the team is slow; a prescription changed the same way behaves alike).
+
+A request still waiting for the team ends with its line: stopping the order (a prescriber's stop, or the doctor
+countersigning a nurse's), cancelling the prescription, and the end of the stay (the discharge, or an admission cancelled
+in error) withdraw it (`Withdrawn`, out of the team's queue, audited `ams.request_withdrawn`). Re-ordering does not start
+the 24 hours again within the stay (Clinical decides it where requests are raised): a new request within 7 days of a
+rejection of the same antibiotic in the same admission starts with no first-dose window, and a second order alongside one
+still waiting (raised in the last 7 days, in the same admission) runs from the earliest's 24 hours. A request of another
+stay, one raised more than 7 days before, or one withdrawn takes nothing away: the new request has its own 24 hours, so
+the empirical first doses go. A UHID merge moves the requests with the patient.
+
+A restricted antibiotic is recognised by its generic name: the drug master's for a medicine picked from it, else the name
+typed. A medicine typed in under a brand name alone, with no generic name (for example "Inj. Meronem 1 g"), raises no
+request and is not refused: a known limit, as for prescriptions. Pick the medicine from the drug master.
 
 **A stopped medicine is not given.** A stop, by a prescriber at once or confirmed by the doctor after a nurse asked for
 it, and a cancelled prescription cancel every dose of the line still due ("Medication order stopped", "Prescription

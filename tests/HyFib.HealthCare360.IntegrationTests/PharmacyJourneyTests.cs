@@ -17,6 +17,7 @@ using HyFib.HealthCare360.Modules.SupplyChain.Features.Stores;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Vendors;
 using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.Server.Persistence.Migrations;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -191,6 +192,22 @@ public sealed class PharmacyJourneyTests(HospitalServer server)
         var morphineLines = bill.Lines.Where(l => l.ServiceCode == "PHARM-MED" && l.Description.Contains(suffix, StringComparison.Ordinal)).ToList();
         morphineLines.ShouldNotBeEmpty();
         morphineLines.Where(l => l.Status != Modules.Billing.Domain.ChargeStatus.Cancelled).Sum(l => l.NetAmount).ShouldBe(100m);
+
+        // The return's charge names the issue's. One posted before that link existed is linked by the update
+        // (ChargeReturnOf), so the bills place it as one posted since; run again, the update changes nothing.
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var charges = db.Set<Modules.Billing.Domain.Charge>().IgnoreQueryFilters().AsNoTracking().Where(c => c.AdmissionId == admission.Id);
+        var issueCharge = await charges.SingleAsync(c => c.SourceModule == "pharmacy.ip" && c.Quantity > 0, Ct);
+        (await charges.SingleAsync(c => c.SourceModule == "pharmacy.ip.return", Ct)).ReturnOfChargeId.ShouldBe(issueCharge.Id);
+        await charges.Where(c => c.SourceModule == "pharmacy.ip.return")
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.ReturnOfChargeId, (Guid?)null), Ct);
+        for (var run = 0; run < 2; run++)
+        {
+            await db.Database.ExecuteSqlRawAsync(ChargeReturnOf.LinkEarlierReturnsSql, Ct);
+        }
+
+        (await charges.SingleAsync(c => c.SourceModule == "pharmacy.ip.return", Ct)).ReturnOfChargeId.ShouldBe(issueCharge.Id);
     }
 
     // ------------------------------------------------------------------ steps

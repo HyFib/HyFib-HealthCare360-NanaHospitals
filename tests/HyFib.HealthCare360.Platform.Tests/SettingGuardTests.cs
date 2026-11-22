@@ -160,6 +160,28 @@ public sealed class SettingGuardTests
     }
 
     [Fact]
+    public void Loosening_a_sterilizers_biological_monitoring_waits()
+    {
+        // A BI test that covers more days lets loads without a BI of their own go out on an older test.
+        Waits("cssd.biIntervalDays", null, Number(7)).ShouldBeTrue();
+        Waits("cssd.biIntervalDays", Number(7), Number(1)).ShouldBeFalse("a BI on each day the sterilizer is used is stricter");
+        Waits("cssd.biIntervalDays", Number(1), Number(30)).ShouldBeTrue("above 7 it acts as 7, still longer than a day");
+
+        // Fewer passes after a failed BI bring a sterilizer back into use sooner.
+        Waits("cssd.requalificationPasses", Number(3), Number(1)).ShouldBeTrue();
+        Waits("cssd.requalificationPasses", null, Number(3)).ShouldBeFalse();
+        SettingGuard.Judge("cssd.requalificationPasses", Number(3), Number(1), secret: false).Summary
+            .ShouldBe("BI test passes after a failed BI: 3 passes in a row → 1 pass");
+
+        // A longer incubation lets a BI left unread count as the sterilizer's BI test for longer.
+        Waits("cssd.biMaxIncubationHours", null, Number(72)).ShouldBeTrue();
+        Waits("cssd.biMaxIncubationHours", Number(48), Number(24)).ShouldBeFalse("reading the BI sooner is stricter");
+        Waits("cssd.biMaxIncubationHours", Number(168), Number(500)).ShouldBeFalse("above 168 it acts as 168");
+        SettingGuard.Judge("cssd.biMaxIncubationHours", null, Number(72), secret: false).Summary
+            .ShouldBe("Longest a biological indicator takes to read: not set (48 hours) → 72 hours");
+    }
+
+    [Fact]
     public void A_value_cleared_or_unreadable_waits()
     {
         Waits("lab.separateVerifier", On, null).ShouldBeTrue("cleared, the lab's default (off) decides");

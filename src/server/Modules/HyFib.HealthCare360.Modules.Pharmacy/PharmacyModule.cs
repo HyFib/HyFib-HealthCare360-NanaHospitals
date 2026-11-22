@@ -9,6 +9,7 @@ using HyFib.HealthCare360.Modules.Pharmacy.Features.Registers;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Sales;
 using HyFib.HealthCare360.Modules.Pharmacy.Services;
 using HyFib.HealthCare360.Platform.Numbering;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace HyFib.HealthCare360.Modules.Pharmacy;
 
@@ -84,6 +85,7 @@ public sealed class PharmacyModule : IModule
         services.AddSingleton(new DowntimeNumberSeries(DowntimeNumberKind.PharmacySale, PharmacyNumberSeries.Invoice, BackEntryRecord.PharmacySale, "pharmacy sale"));
         services.AddScoped<SaleAdjustmentService>();
         services.AddScoped<InpatientPharmacyService>();
+        services.TryAddScoped<IAntimicrobialStewardship, NoAntimicrobialStewardship>();
         services.AddScoped<ControlledDrugRegisterService>();
         services.AddScoped<RefillService>();
         services.AddScoped<NdpsService>();

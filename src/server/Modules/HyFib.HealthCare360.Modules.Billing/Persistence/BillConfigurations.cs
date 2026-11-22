@@ -30,6 +30,7 @@ internal sealed class ChargeConfiguration : IEntityTypeConfiguration<Charge>
         b.HasIndex(x => new { x.VisitId, x.Status });
         b.HasIndex(x => new { x.AdmissionId, x.Status });
         b.HasIndex(x => x.BillId);
+        b.HasIndex(x => x.ReturnOfChargeId);
         b.HasIndex(x => new { x.PractitionerId, x.ServiceDate });
     }
 }

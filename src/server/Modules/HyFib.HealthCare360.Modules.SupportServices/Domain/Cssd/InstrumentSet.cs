@@ -29,6 +29,39 @@ public sealed class InstrumentSet : AuditableEntity, IFacilityScoped
     /// <summary>Days a sterile pack of this set stays usable after release.</summary>
     public int ShelfLifeDays { get; set; }
 
+    /// <summary>
+    /// The set holds implants (screws, plates, prostheses). Every load with a pack of it is an implant load, released only
+    /// once its biological indicator passes (AAMI ST79), whatever the operator ticks when loading it.
+    /// </summary>
+    public bool IsImplantSet { get; set; }
+
+    /// <summary>
+    /// Applies the implant flag a save asks for. Omitted (null), the set keeps its flag, so a client that does not send it (an old
+    /// tab, a script) cannot unmark an implant set. Unmarking one lets new loads of it go out on their chemical indicator: it asks
+    /// for a clinical reason of at least <see cref="SterilizationLoad.MinimumReasonLength"/> characters, and the caller audits it
+    /// at Critical (<see cref="CssdAudit.ImplantSetUnmarked"/>). The result says whether the set was unmarked.
+    /// </summary>
+    public Result<bool> ChangeImplantFlag(bool? requested, string? reason)
+    {
+        if (requested is not { } flag || flag == IsImplantSet)
+        {
+            return false;
+        }
+
+        if (!flag)
+        {
+            var why = reason?.Trim();
+            if (why is null || why.Length < SterilizationLoad.MinimumReasonLength)
+            {
+                return Error.Rule("cssd.implant_unmark_reason",
+                    $"Give the reason for unmarking an implant set (at least {SterilizationLoad.MinimumReasonLength} characters): new loads of it will no longer wait for their biological indicator.");
+            }
+        }
+
+        IsImplantSet = flag;
+        return !flag;
+    }
+
     public bool IsActive { get; set; } = true;
     public string? Notes { get; set; }
     public List<InstrumentSetItem> Items { get; set; } = [];

@@ -4,6 +4,7 @@ using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Documents;
 using HyFib.HealthCare360.Platform.Settings;
+using Microsoft.Extensions.Logging;
 
 namespace HyFib.HealthCare360.Modules.Billing.Services;
 
@@ -20,7 +21,10 @@ namespace HyFib.HealthCare360.Modules.Billing.Services;
 /// facility, then to the patient's registration facility, and is billed on a patient-level OP bill.</item>
 /// <item>A negative quantity is a credit — a return such as ward stock sent back to the IP pharmacy
 /// (<c>pharmacy.ip.return</c>). It must name its admission (or visit) and can never credit more than was charged for the
-/// same service item there, net of earlier returns; bills show it as a return line.</item>
+/// same service item there, net of earlier returns; bills show it as a return line. It may name the charge it returns
+/// (<see cref="ChargeRequest.ReturnOf"/>): one of the same patient, stay and service it can return (any other is not kept,
+/// and logged). It is then credited at that charge's concession, and goes where that charge is billed (ReturnCredits): on
+/// the draft interim bill that holds it, which it reduces, as a whole line that comes back is cancelled off it.</item>
 /// <item><see cref="CancelAsync"/> also only stages: it joins the caller's transaction, so a module reversing several
 /// charges (admission cancelled) gets all-or-nothing, and it fails with <c>billing.charge_billed</c> when the charge is
 /// already on a finalized bill.</item>
@@ -39,7 +43,8 @@ public sealed class ChargeService(
     ISettingsService settings,
     IAuditLogger audit,
     ICurrentUser currentUser,
-    TimeProvider time) : IChargePoster
+    TimeProvider time,
+    ILogger<ChargeService> logger) : IChargePoster
 {
     /// <summary>A charge cancelled at the billing desk, waiting for a second person.</summary>
     public const string CancelKind = "billing.charge_cancel";
@@ -398,6 +403,10 @@ public sealed class ChargeService(
             return Error.Rule("billing.credit_needs_encounter", "A return must name the admission or visit whose charge it reverses.");
         }
 
+        var original = request.Quantity < 0 && request.ReturnOf is { } returned
+            ? await ReturnedChargeAsync(request, returned, item.Id, request.VisitId ?? context.VisitId, ct)
+            : null;
+
         var serviceDate = request.ServiceDate ?? time.GetUtcNow();
         var quote = await tariffs.QuoteAsync(
             item, context.Plan, BillingTime.LocalDate(serviceDate), context.Plan?.MultiplierFor(context.BedServiceItemId) ?? 1m,
@@ -424,6 +433,7 @@ public sealed class ChargeService(
             IsDiscountAllowed = item.IsDiscountAllowed,
             SourceModule = request.SourceModule.Trim(),
             SourceReference = request.SourceReference.Trim(),
+            ReturnOfChargeId = original?.Id,
             PractitionerId = request.PractitionerId,
             DepartmentId = request.DepartmentId ?? item.DepartmentId,
             ServiceDate = serviceDate,
@@ -433,7 +443,18 @@ public sealed class ChargeService(
             Room = item.Category == ServiceCategory.BedCharge ? request.Room : null,
             Device = request.Device,
         };
-        charge.ApplyPrice(quote, item.TaxRate, context.Plan?.DefaultDiscountPercent ?? 0m, context.Plan?.Id);
+        // A return is credited at the concession and the GST rate the charge it returns had, whatever plan the stay is on now
+        // (one moved onto a payer whose plan gives a concession since, say) and whatever rate the service carries now: the
+        // patient is refunded what was charged, GST as paid, and a return after the bill is credited against its sale's line.
+        if (original is not null)
+        {
+            charge.ApplyPrice(quote, original.TaxRate, original.DiscountPercent, original.TariffPlanId);
+        }
+        else
+        {
+            charge.ApplyPrice(quote, item.TaxRate, context.Plan?.DefaultDiscountPercent ?? 0m, context.Plan?.Id);
+        }
+
         if (charge.IsCredit)
         {
             var creditable = await CreditableAsync(charge, ct);
@@ -446,16 +467,93 @@ public sealed class ChargeService(
         }
 
         db.Add(charge);
+        if (original is { Status: ChargeStatus.Unbilled, BillId: { } onDraft })
+        {
+            await ReduceDraftAsync(charge, original, onDraft, ct);
+        }
+
         return charge;
     }
 
     /// <summary>
+    /// The charge a return names (<see cref="ChargeRequest.ReturnOf"/>), when it is one the return can return
+    /// (<see cref="ReturnCredits.CanReturn"/>). Any other is not kept, and the return is placed by its name instead; the
+    /// mismatch is logged, as the module that posted it named the wrong line.
+    /// </summary>
+    private async Task<Charge?> ReturnedChargeAsync(ChargeRequest request, ChargeSource returned, Guid serviceItemId, Guid? visitId, CancellationToken ct)
+    {
+        var original = await FindBySourceAsync(returned.SourceModule, returned.SourceReference, ct);
+        if (original is not null && ReturnCredits.CanReturn(original, request.PatientId, request.AdmissionId, visitId, serviceItemId))
+        {
+            return original;
+        }
+
+        var found = original is null ? "no charge" : "not a charge of the same patient, stay and service that it can return";
+        logger.LogWarning(
+            "The return {SourceModule}/{SourceReference} names {ReturnOfModule}/{ReturnOfReference} as the charge it returns, which is {Found}: it is credited by its name instead.",
+            request.SourceModule.Trim(), request.SourceReference.Trim(), returned.SourceModule, returned.SourceReference, found);
+        return null;
+    }
+
+    /// <summary>
+    /// A return of a line on a draft interim bill (or a supplementary bill) reduces that draft: it goes on it with the charge
+    /// it returns, as a whole line that comes back is cancelled off it, so the patient pays the bill less what came back and
+    /// is never credited for it on another bill. A final bill's draft takes it when it is refreshed, with its package cover.
+    /// Does not save.
+    /// </summary>
+    private async Task ReduceDraftAsync(Charge credit, Charge original, Guid billId, CancellationToken ct)
+    {
+        var bill = db.Set<Bill>().Local.FirstOrDefault(b => b.Id == billId)
+            ?? await db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).FirstOrDefaultAsync(b => b.Id == billId, ct);
+        if (bill is not { Status: BillStatus.Draft, Type: BillType.InPatient, IsFinalBill: false })
+        {
+            return;
+        }
+
+        var lines = db.Entry(bill).Collection(b => b.Lines);
+        if (!lines.IsLoaded && db.Entry(bill).State != EntityState.Added)
+        {
+            await lines.LoadAsync(ct);
+        }
+
+        if (bill.Lines.FirstOrDefault(l => l.ChargeId == original.Id) is { } sold && bill.AddCharge(credit, sold.IsPayerPayable, sold.SacCode).IsSuccess)
+        {
+            await ProrateLineDiscountAsync(bill, sold, credit, original.Id, ct);
+            bill.Recalculate();
+        }
+    }
+
+    /// <summary>
+    /// Cuts the staff discount in rupees on the line a return comes back from to the part of the line still kept: it was given
+    /// on all the line held, so what comes back takes its share of it back, and the patient pays for what is kept less only its
+    /// share. (A bill discount needs nothing: the return is part of its basis, with its negative value.) Returns of the same line
+    /// already on the draft count as come back. Does not save.
+    /// </summary>
+    private async Task ProrateLineDiscountAsync(Bill bill, BillLine sold, Charge credit, Guid originalId, CancellationToken ct)
+    {
+        if (sold.LineDiscountAmount <= 0m || sold.GrossAmount <= 0m)
+        {
+            return;
+        }
+
+        var returns = await db.Set<Charge>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(c => c.ReturnOfChargeId == originalId && c.BillId == bill.Id && c.Id != credit.Id)
+            .Select(c => c.Id)
+            .ToListAsync(ct);
+        returns.AddRange(db.Set<Charge>().Local.Where(c => c.ReturnOfChargeId == originalId && c.BillId == bill.Id && c.Id != credit.Id).Select(c => c.Id));
+        var kept = sold.GrossAmount + bill.Lines.Where(l => returns.Contains(l.ChargeId)).Sum(l => l.GrossAmount);
+        sold.LineDiscountAmount = kept <= 0m ? 0m : Money.Round(sold.LineDiscountAmount * Math.Max(kept + credit.GrossAmount, 0m) / kept);
+    }
+
+    /// <summary>
     /// Re-prices unbilled charges on a (new) tariff plan — used when the IP account opens after charges were staged in
-    /// the same transaction, and when an admission changes payer. Explicit price overrides are kept.
+    /// the same transaction, and when an admission changes payer. Explicit price overrides are kept, and so is a return that
+    /// names the charge it returns (<see cref="Charge.ReturnOfChargeId"/>): it is credited at the concession that charge
+    /// had (<see cref="StageAsync"/>), whatever plan the stay is on now, so the patient is refunded what was charged.
     /// </summary>
     internal async Task RepriceAsync(IEnumerable<Charge> charges, TariffPlan? plan, Guid? bedServiceItemId, CancellationToken ct)
     {
-        foreach (var charge in charges.Where(c => c.PriceSource != PriceSource.Override && c.Status == ChargeStatus.Unbilled))
+        foreach (var charge in charges.Where(c => c.PriceSource != PriceSource.Override && c.ReturnOfChargeId is null && c.Status == ChargeStatus.Unbilled))
         {
             var item = await db.Set<ServiceItem>().AsNoTracking().FirstOrDefaultAsync(s => s.Id == charge.ServiceItemId, ct);
             if (item is null)

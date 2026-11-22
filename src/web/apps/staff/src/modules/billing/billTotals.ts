@@ -20,7 +20,10 @@ import {
  * (as in the JSON); inside, everything is integer paise so the rounding matches C# `decimal` exactly.
  */
 
-/** One bill line as the calculator sees it. `lineDiscount` is the staff discount in rupees. */
+/**
+ * One bill line as the calculator sees it. `lineDiscount` is the staff discount in rupees; on a credit line (a return) it
+ * is negative or nothing: the discount its sale had on another bill, which the return gives back.
+ */
 export interface BillLineInput {
   gross: number;
   packageCovered: number;
@@ -77,11 +80,21 @@ export interface BillTotals {
   patientAmount: number;
   coPay: number;
   nonPayable: number;
+  /** What credit lines give back of the discount their sale had on another bill (negative line discounts). */
+  lineDiscountReturned: number;
+  /** What those credit lines are worth after package cover and tariff concessions (negative). */
+  returnedWithDiscount: number;
   /** Tariff concessions plus staff discounts. */
   totalDiscount: number;
-  /** Discount given by staff (line + bill); only this needs approval above a user's limit. */
+  /**
+   * Discount given by staff on this bill (line + bill); only this needs approval above a user's limit. The discount a
+   * return gives back is not counted: it was given on its sale's bill.
+   */
   userDiscount: number;
-  /** What staff discounts are measured against: billable value after package cover and tariff concessions. */
+  /**
+   * What staff discounts are measured against: billable value after package cover and tariff concessions, less the
+   * returns that give back their sale's discount (the bill discount leaves them out).
+   */
   discountBase: number;
 }
 
@@ -110,11 +123,15 @@ function billableFor(gross: bigint, covered: bigint): bigint {
 function allocateBillDiscount(
   lines: readonly BillLineInput[],
   afterLine: readonly bigint[],
+  lineDiscount: readonly bigint[],
   discount: BillDiscountInput,
 ): bigint[] {
   const shares = lines.map(() => 0n);
   // Credit lines are part of the basis with their negative value: the discount is a share of what was really supplied.
-  const discountable = lines.map((_, i) => i).filter((i) => lines[i]!.discountAllowed && afterLine[i] !== 0n);
+  // A credit line that gives back its sale's discount (a negative line discount) is left out: it has its discount already.
+  const discountable = lines
+    .map((_, i) => i)
+    .filter((i) => lines[i]!.discountAllowed && afterLine[i] !== 0n && lineDiscount[i]! >= 0n);
   const basis = sum(discountable.map((i) => afterLine[i]!));
   if (basis <= 0n) {
     return shares;
@@ -157,14 +174,19 @@ export function calculateBillTotals(
     const tariffPercent = clampBig(toCentiPercent(line.tariffDiscountPercent), 0n, WHOLE);
     const billable = billableFor(gross, toPaise(line.packageCovered));
     const tariff = tariffFor(gross, billable, tariffPercent, line.discountAllowed);
-    const lineDiscount =
-      gross >= 0n && line.discountAllowed ? clampBig(toPaise(line.lineDiscount), 0n, billable - tariff) : 0n;
+    // Staff discounts never apply to a credit; a negative one is the discount its sale had, which the return gives back.
+    const lineDiscount = !line.discountAllowed
+      ? 0n
+      : gross >= 0n
+        ? clampBig(toPaise(line.lineDiscount), 0n, billable - tariff)
+        : clampBig(toPaise(line.lineDiscount), billable - tariff, 0n);
     return { billable, tariff, lineDiscount, afterLine: billable - tariff - lineDiscount };
   });
 
   const shares = allocateBillDiscount(
     lines,
     work.map((w) => w.afterLine),
+    work.map((w) => w.lineDiscount),
     discount,
   );
 
@@ -205,6 +227,9 @@ export function calculateBillTotals(
   const tariffDiscount = sum(results.map((r) => r.tariff));
   const lineDiscount = sum(results.map((r) => r.lineDiscount));
   const billDiscount = sum(results.map((r) => r.share));
+  const returning = results.filter((r) => r.lineDiscount < 0n);
+  const lineDiscountReturned = sum(returning.map((r) => r.lineDiscount));
+  const returnedWithDiscount = sum(returning.map((r) => r.billable - r.tariff));
 
   return {
     lines: results.map((r) => ({
@@ -233,9 +258,11 @@ export function calculateBillTotals(
     patientAmount: fromPaise(patientAmount),
     coPay: fromPaise(coPay),
     nonPayable: fromPaise(terms.hasPayer ? netBeforeRounding - payable : 0n),
+    lineDiscountReturned: fromPaise(lineDiscountReturned),
+    returnedWithDiscount: fromPaise(returnedWithDiscount),
     totalDiscount: fromPaise(tariffDiscount + lineDiscount + billDiscount),
-    userDiscount: fromPaise(lineDiscount + billDiscount),
-    discountBase: fromPaise(gross - packageCovered - tariffDiscount),
+    userDiscount: fromPaise(lineDiscount - lineDiscountReturned + billDiscount),
+    discountBase: fromPaise(gross - packageCovered - tariffDiscount - returnedWithDiscount),
   };
 }
 
@@ -442,7 +469,12 @@ export function previewDiscount(bill: PreviewBill, draft: DiscountDraft): Discou
     }
   }
 
-  const inputs = baseInputs.map((input, i) => ({ ...input, lineDiscount: lineAmounts.get(bill.lines[i]!.id) ?? 0 }));
+  // A credit line keeps the discount its sale had (a negative line discount), as `Bill.SetUserDiscounts` keeps it.
+  const inputs = baseInputs.map((input, i) => ({
+    ...input,
+    lineDiscount:
+      bill.lines[i]!.grossAmount < 0 ? Math.min(input.lineDiscount, 0) : (lineAmounts.get(bill.lines[i]!.id) ?? 0),
+  }));
   const discount: BillDiscountInput =
     draft.billPercent !== null && draft.billPercent > 0
       ? { percent: draft.billPercent, amount: null }

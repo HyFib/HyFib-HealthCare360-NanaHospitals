@@ -51,6 +51,55 @@ internal sealed class HeldTransaction(AsyncServiceScope scope, IDbContextTransac
         throw new ShouldAssertException($"Nothing took the lock of {encounterId} within 10 seconds.");
     }
 
+    /// <summary>
+    /// Waits until another transaction waits for a row a transaction of the test holds, locked or written (pg_locks: a lock on
+    /// a transaction id that is not granted, in this database): the side of the race the test let go has reached that row.
+    /// </summary>
+    public static async Task WaitUntilWaitedOnAsync(HospitalServer server)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            var waiting = await db.Database.SqlQuery<int>($"""
+                SELECT count(*)::int AS "Value" FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+                WHERE l.locktype = 'transactionid' AND NOT l.granted AND a.datname = current_database()
+                """).SingleAsync(Ct);
+            if (waiting > 0)
+            {
+                return;
+            }
+
+            await Task.Delay(100, Ct);
+        }
+
+        throw new ShouldAssertException("Nothing waited for the rows the test holds within 10 seconds.");
+    }
+
+    /// <summary>
+    /// Waits until <paramref name="count"/> other transactions wait for rows a transaction of the test holds (pg_locks: a lock on
+    /// a transaction id or a row that is not granted, in this database, counted by session), for at most 30 seconds.
+    /// </summary>
+    public static async Task WaitUntilWaitedOnAsync(HospitalServer server, int count)
+    {
+        for (var attempt = 0; attempt < 600; attempt++)
+        {
+            await using var scope = server.Services.CreateAsyncScope();
+            var waiting = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Database.SqlQuery<int>($"""
+                SELECT count(DISTINCT l.pid)::int AS "Value" FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+                WHERE l.locktype IN ('transactionid', 'tuple') AND NOT l.granted AND a.datname = current_database()
+                """).SingleAsync(Ct);
+            if (waiting >= count)
+            {
+                return;
+            }
+
+            await Task.Delay(50, Ct);
+        }
+
+        throw new ShouldAssertException($"{count} transactions should wait for the rows the test holds within 30 seconds.");
+    }
+
     public async Task ReleaseAsync()
     {
         done = true;

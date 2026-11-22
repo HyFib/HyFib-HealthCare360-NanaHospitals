@@ -961,17 +961,70 @@ and teicoplanin; the facility setting `ams.restricted.extra` (comma-separated na
   prescriber's transaction, and alerts the `clinical.ams.approve` holders. The prescriber gives the justification
   (`POST /api/v1/ams/approvals/{id}/justification`: site, indication, empirical or targeted, culture sent). Someone other
   than the prescriber approves it for 1–42 days or rejects it with the alternative (`/decision`).
-* **The pharmacy.** First doses go out while the approval waits, for 24 hours from prescribing; after that, and always
-  once rejected, the OP dispense and the IP issue against the prescription are refused with 422
-  `ams.approval_required` (the Platform contract `IAntimicrobialStewardship`).
+* **The pharmacy.** First doses go out while the approval waits, for 24 hours from prescribing; after that, always once
+  rejected, and once an approval is over (the days approved have passed, or the review stopped the course), the OP
+  dispense and the IP issue against the prescription are refused with 422 `ams.approval_required` (the Platform contract
+  `IAntimicrobialStewardship`). An approval is judged by the same rule everywhere, at the counter, the ward's issue and
+  the MAR: in force within the days approved and not stopped at its review (`AntimicrobialApproval.InForce`), each with
+  its own reason (rejected; waited more than 24 hours; approval over; withdrawn).
+* **Ward orders.** A ward medication order of a restricted antibiotic (Inpatient's `MarService.AddOrderAsync`: the
+  doctor's own order, or a verbal or telephone one) raises the same `AntimicrobialApproval` through the Platform contract
+  (`IAntimicrobialStewardship.RequestForWardOrderAsync`, staged in the order's own save, the same restricted list
+  including `ams.restricted.extra`, the generic name read from the drug master when the medicine was picked from it), in
+  the same queue. It is marked as a ward order (`AntimicrobialApprovalDto.wardOrder`, `wardOrderId` on the row;
+  `prescriptionNumber` reads "Ward order"; `PrescriptionLineId` holds the order's id as its unique key), the 24 hours run
+  from the order, and the prescriber is the doctor the order is in the name of: the request records their account when
+  they have a single one and always the practitioner (`PrescribedByPractitionerId`), so the doctor justifies it, a nurse
+  who wrote their verbal order does not, and neither the account nor the practitioner can approve it. The justification,
+  the team's decision, the 72-hour and the culture reviews are a prescription line's. The same rule as the prescription's
+  for going ahead: the first doses within 24 hours of the order, then, once rejected, or once the approval is over, the
+  pharmacy's IP issue (`WardIssueRefusalAsync`) and charting a dose as given on the MAR (`DoseRefusalAsync`) are refused
+  with 422 `ams.approval_required`. The MAR asks only about a medicine stewardship covers (`CoversAsync`: a line with a
+  request of its own, or a restricted antibiotic) and bounds the time a dose is judged at: a slot the chart made at the
+  later of the time given and the slot less the grace period, an extra dose when it is recorded as given (see Inpatient's
+  MAR section). A dose dated after the 24 hours but before a rejection is refused as a pending one is (`ChartingRefusal`);
+  a dose of a slot given before the rejection, inside the 24 hours, is still recorded.
+* **By patient and antibiotic.** A chart line with no request of its own (a line the pharmacy made for a medicine issued
+  with no order, a dose of a drug typed in with no order) and the pharmacy's issue to a patient are judged on the patient and
+  the antibiotic: refused unless the patient has an approved request for it (in force: not stopped at its review, within
+  the days approved), or a pending one with its first 24 hours still running, from a prescription line or a ward order of
+  the same admission. An approval of an earlier stay covers nothing in the next one, even within its days: a readmitted
+  patient's restricted antibiotic goes through stewardship again. The match is on the drug master's item or generic name,
+  else the item's name. `RequestsForMedicinesAsync` returns the request that covers each chart line (its own, else the
+  patient's best for the antibiotic in the line's stay) with `DoseRefusal`, for the chart. The pharmacy's checks
+  (`IssueRefusalAsync`, `WardIssueRefusalAsync`) and the MAR's (`DoseRefusalAsync`) read the requests FOR SHARE, in the
+  transaction of the issue or of the dose charted as given, so whatever ends a request (a decision, a review that stops it, a
+  withdrawal, a merge) and an issue or a dose relying on it at the same moment take turns.
+* **Withdrawn.** A request still waiting for the team ends with its line: a ward order stopped (Inpatient calls
+  `IAntimicrobialStewardship.WithdrawForStoppedLineAsync` in the stop's save, for a ward order's request or the
+  prescription line its chart line came from), a prescription cancelled, and the end of the stay (the discharge, or an
+  admission cancelled in error) withdraw it (`AntimicrobialApprovalCloser`, in the raising module's transaction): status
+  `Withdrawn`, `withdrawnAt` and `withdrawnReason` on the DTO, out of the waiting and review queues (still listed in the
+  last 30 days), audited `ams.request_withdrawn`. Nothing is justified, decided or reviewed on it (422 `ams.withdrawn`),
+  and it covers no dose or issue. A request already decided is not withdrawn.
+* **Re-ordering.** The 24 hours are decided where requests are raised (`FirstDoseWindow`, for a prescription's line and a
+  ward order alike), from the patient's other requests for the same antibiotic in the same stay: the same admission, or
+  for an out-patient prescription with no admission the same visit (`AntimicrobialApproval.VisitId`). A new request
+  within 7 days of a rejection there starts with no first-dose window (`FirstDoseDueBy` at the request's own time,
+  `FollowsRejection`: approval is needed before any dose), and the window of a request raised while another there is still
+  waiting (raised in the last 7 days, not withdrawn) runs from the earliest's; when that window has already closed, the
+  refusal says the earlier request waited more than 24 hours, not that it was rejected. A request of another stay, one
+  more than 7 days old, or a withdrawn one carries nothing over: the new request has its own 24 hours. A UHID merge
+  repoints the requests to the surviving patient (`PatientsMergedHandler`). Without Clinical,
+  `NoAntimicrobialStewardship` stands in: no request, no refusal. There is no emergency override: a prescription has none.
+* **Known limit.** Antibiotics are matched on their generic name (the drug master's, else the name written): a medicine
+  typed in on the ward, or on a prescription, under a brand name alone with no generic name (for example
+  "Inj. Meronem 1 g") raises no request and is refused nothing. Pick the medicine from the drug master.
 * **Review.** A course falls due for review 72 hours after prescribing (the antibiotic time-out) or as soon as a
   culture result is released for the patient (the laboratory calls `AntimicrobialCultureReview` on release), with the
   isolate and the antibiotic's result on its antibiogram. The team or the prescriber records the decision: continue,
   narrow, broaden, switch to oral or stop; a change names the new antibiotic, and continuing one the isolate resists
   needs a reason.
-* **Report** (`GET /api/v1/ams/report?from&to`): restricted antibiotics by AWaRe group, approved, rejected and
-  waiting; the median hours to a decision and the decisions made late; the share with a culture sent; the reviews by
-  decision.
+* **Report** (`GET /api/v1/ams/report?from&to`): restricted antibiotics by AWaRe group, approved, rejected, waiting
+  and withdrawn; the median hours to a decision and the decisions made late (more than 24 hours after the request itself
+  was raised, or still waiting past them, or withdrawn undecided past them: a request whose first-dose window carried
+  over from an earlier one is counted from its own creation, not the carried deadline); the share with a culture sent;
+  the reviews by decision.
 * **Not built:** a time-out for antibiotics that are not restricted; days of therapy per 1000 patient-days (it needs
   the MAR's administrations); IV route of fosfomycin and minocycline (Reserve only intravenously) is not distinguished.
 

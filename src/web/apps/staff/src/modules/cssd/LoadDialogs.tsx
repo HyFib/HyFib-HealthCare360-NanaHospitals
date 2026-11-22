@@ -28,7 +28,7 @@ import { useNotify, useUnsavedChanges, useValuesChanged } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useStoredState } from '@/modules/inpatient/hooks';
-import { cssdApi, cssdKeys, cssdQueries, type LoadDto } from './api';
+import { cssdApi, cssdKeys, cssdQueries, sterilizerKey, type LoadDto } from './api';
 import { checkParameters, METHOD_HINT, METHOD_LABEL, METHODS, type SterilizationMethod } from './rules';
 
 const useStyles = makeStyles({
@@ -98,30 +98,50 @@ function WashSelect({
   );
 }
 
-/** Load a sterilizer: sets must suit the method; each pack gets "{cycle}-001…" and a label. */
+/**
+ * Load a sterilizer: sets must suit the method; each pack gets "{cycle}-001…" and a label. An implant set makes the load an
+ * implant load, which carries a biological indicator (BI) and is released once it passes; an empty load carrying a BI is a
+ * BI test cycle, the only load a sterilizer takes while it is out of use after a failed BI, or before its first BI test
+ * cycle has passed (a name no load has used yet, a new spelling of one, or any sterilizer after the upgrade).
+ */
 export function CreateLoadDialog({ onCreated, onClose }: { onCreated: (load: LoadDto) => void; onClose: () => void }) {
   const styles = useStyles();
   const notify = useNotify();
   const queryClient = useQueryClient();
   const userName = useSession((s) => s.user?.displayName ?? '');
   const sets = useQuery(cssdQueries.sets());
+  const sterilizers = useQuery(cssdQueries.sterilizers());
   const [lastSterilizer, setLastSterilizer] = useStoredState('hc360:cssd:sterilizer');
   const [sterilizer, setSterilizer] = useState(lastSterilizer);
   const [method, setMethod] = useState<SterilizationMethod>('Steam');
   const [program, setProgram] = useState('');
   const [implants, setImplants] = useState(false);
+  const [biological, setBiological] = useState(false);
+  const [testCycle, setTestCycle] = useState(false);
   const [operator, setOperator] = useState(userName);
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<PackLine[]>([NEW_LINE]);
 
   const methodSets = (sets.data ?? []).filter((s) => s.method === method);
-  const filled = lines.filter((l) => l.setId && l.quantity !== '' && l.quantity > 0);
+  const status = sterilizer.trim()
+    ? (sterilizers.data ?? []).find((s) => s.key === sterilizerKey(sterilizer))
+    : undefined;
+  const outOfUse = status?.outOfUse ?? null;
+  // A name no load has used yet (a new sterilizer, or a new spelling of one) has no passed BI test cycle on record.
+  const unknown = !status && sterilizer.trim() !== '' && sterilizers.data !== undefined;
+  // While the sterilizer is out of use, or has no passed BI test cycle on record, only an empty BI test cycle may go in.
+  const emptyCycle = testCycle || outOfUse !== null || unknown;
+  const filled = emptyCycle ? [] : lines.filter((l) => l.setId && l.quantity !== '' && l.quantity > 0);
   const total = filled.reduce((sum, l) => sum + Number(l.quantity), 0);
+  // An implant set makes it an implant load, whatever is ticked; an implant load and a BI test cycle carry a BI.
+  const implantSets = (sets.data ?? []).filter((s) => s.isImplantSet && filled.some((l) => l.setId === s.id));
+  const implantLoad = !emptyCycle && (implants || implantSets.length > 0);
+  const carriesBi = biological || implantLoad || emptyCycle;
   const valid =
     sterilizer.trim().length > 0 &&
-    filled.length > 0 &&
+    (emptyCycle || filled.length > 0) &&
     total <= 200 &&
-    lines.every((l) => !l.setId || (l.quantity !== '' && l.quantity >= 1 && l.quantity <= 50));
+    (emptyCycle || lines.every((l) => !l.setId || (l.quantity !== '' && l.quantity >= 1 && l.quantity <= 50)));
 
   const create = useMutation({
     mutationFn: () =>
@@ -129,7 +149,7 @@ export function CreateLoadDialog({ onCreated, onClose }: { onCreated: (load: Loa
         sterilizerName: sterilizer.trim(),
         method,
         program: program.trim() || null,
-        containsImplants: implants,
+        containsImplants: implantLoad,
         operatorName: operator.trim() || null,
         notes: notes.trim() || null,
         packs: filled.map((l) => ({
@@ -137,12 +157,15 @@ export function CreateLoadDialog({ onCreated, onClose }: { onCreated: (load: Loa
           quantity: Number(l.quantity),
           washCycleId: l.washCycleId || null,
         })),
+        carriesBiologicalIndicator: carriesBi,
       }),
     onSuccess: (load) => {
       setLastSterilizer(sterilizer.trim());
       notify.success(
         `Load ${load.cycleNumber} created`,
-        `${load.packs.length} packs numbered. Print the labels before sealing.`,
+        load.packs.length === 0
+          ? 'BI test cycle with no packs. Read its biological indicator once it has incubated.'
+          : `${load.packs.length} packs numbered. Print the labels before sealing.`,
       );
       void queryClient.invalidateQueries({ queryKey: cssdKeys.all });
       onCreated(load);
@@ -156,7 +179,7 @@ export function CreateLoadDialog({ onCreated, onClose }: { onCreated: (load: Loa
   };
 
   const guard = useUnsavedChanges({
-    dirty: useValuesChanged({ sterilizer, method, program, implants, operator, notes, lines }),
+    dirty: useValuesChanged({ sterilizer, method, program, implants, biological, testCycle, operator, notes, lines }),
     busy: create.isPending,
     onClose,
   });
@@ -164,7 +187,10 @@ export function CreateLoadDialog({ onCreated, onClose }: { onCreated: (load: Loa
   return (
     <Dialog open onOpenChange={guard.onOpenChange}>
       <DialogSurface style={{ maxWidth: 680 }}>
+        {/* The dialog checks the load itself (valid): the required sets field marks every control in it required, the
+            optional wash cycle too, which the browser's own check would refuse when left unrecorded. */}
         <form
+          noValidate
           onSubmit={(event) => {
             event.preventDefault();
             if (valid && !create.isPending) {
@@ -183,8 +209,14 @@ export function CreateLoadDialog({ onCreated, onClose }: { onCreated: (load: Loa
                     maxLength={100}
                     placeholder="e.g. Autoclave 1"
                     autoFocus={!sterilizer}
+                    list="cssd-sterilizers"
                   />
                 </Field>
+                <datalist id="cssd-sterilizers">
+                  {(sterilizers.data ?? []).map((s) => (
+                    <option key={s.key} value={s.name} />
+                  ))}
+                </datalist>
                 <Field label="Programme / cycle">
                   <Input
                     value={program}
@@ -194,6 +226,38 @@ export function CreateLoadDialog({ onCreated, onClose }: { onCreated: (load: Loa
                   />
                 </Field>
               </div>
+              {outOfUse && (
+                <MessageBar intent="error" layout="multiline">
+                  <MessageBarBody>
+                    <MessageBarTitle>
+                      {outOfUse.failedLoadId ? 'Sterilizer out of use' : `No passed BI test cycle on ${status?.name}`}
+                    </MessageBarTitle>
+                    {outOfUse.message} This load is an empty BI test cycle.
+                  </MessageBarBody>
+                </MessageBar>
+              )}
+              {unknown && (
+                <MessageBar intent="warning" layout="multiline">
+                  <MessageBarBody>
+                    <MessageBarTitle>New sterilizer: {sterilizer.trim()}</MessageBarTitle>
+                    No load has named this sterilizer yet, so it has no passed biological indicator test cycle on
+                    record. Only an empty BI test cycle may run in it until one passes. If it is a sterilizer already in
+                    use, check the spelling of its name. This load is an empty BI test cycle.
+                  </MessageBarBody>
+                </MessageBar>
+              )}
+              {status && !outOfUse && status.biTestDue && !carriesBi && (
+                <MessageBar intent="warning" layout="multiline">
+                  <MessageBarBody>
+                    <MessageBarTitle>No BI test on {status.name} for this load</MessageBarTitle>
+                    {status.biIntervalDays === 1
+                      ? 'It has had no biological indicator test cycle today'
+                      : `It has had no biological indicator test cycle in the last ${status.biIntervalDays} days`}{' '}
+                    {`whose BI is read or still within its ${status.biMaxIncubationHours} hours.`} Put a BI in this
+                    load, or it is held after the cycle until it is released early on a clinical reason.
+                  </MessageBarBody>
+                </MessageBar>
+              )}
               <Field label="Method" hint={METHOD_HINT[method]}>
                 <RadioGroup
                   layout="horizontal"
@@ -205,7 +269,17 @@ export function CreateLoadDialog({ onCreated, onClose }: { onCreated: (load: Loa
                   ))}
                 </RadioGroup>
               </Field>
-              <Field label={`Sets in this load (${total} packs, at most 200)`} required>
+              <Switch
+                checked={emptyCycle}
+                disabled={outOfUse !== null || unknown}
+                onChange={(_, d) => setTestCycle(d.checked)}
+                label="BI test cycle with no packs (an empty chamber with a biological indicator)"
+              />
+              <Field
+                label={`Sets in this load (${total} packs, at most 200)`}
+                required={!emptyCycle}
+                style={emptyCycle ? { display: 'none' } : undefined}
+              >
                 <div className={styles.stack}>
                   {lines.map((line, index) => (
                     <div key={index} className={styles.line}>
@@ -266,10 +340,27 @@ export function CreateLoadDialog({ onCreated, onClose }: { onCreated: (load: Loa
                   )}
                 </div>
               </Field>
+              {!emptyCycle && (
+                <Switch
+                  checked={implantLoad}
+                  disabled={implantSets.length > 0}
+                  onChange={(_, d) => setImplants(d.checked)}
+                  label={
+                    implantSets.length > 0
+                      ? `Load contains implants: ${implantSets.map((s) => s.name).join(', ')} (released once its biological indicator passes)`
+                      : 'Load contains implants (packs stay in quarantine until the biological indicator passes)'
+                  }
+                />
+              )}
               <Switch
-                checked={implants}
-                onChange={(_, d) => setImplants(d.checked)}
-                label="Load contains implants (packs stay in quarantine until the biological indicator passes)"
+                checked={carriesBi}
+                disabled={implantLoad || emptyCycle}
+                onChange={(_, d) => setBiological(d.checked)}
+                label={
+                  implantLoad
+                    ? 'Biological indicator in this load, with a Class 5 integrator (an implant load carries one)'
+                    : 'Biological indicator in this load (in a process challenge device)'
+                }
               />
               <div className={styles.two}>
                 <Field label="Operator">
@@ -297,7 +388,7 @@ export function CreateLoadDialog({ onCreated, onClose }: { onCreated: (load: Loa
                 disabled={!valid || create.isPending}
                 icon={create.isPending ? <Spinner size="tiny" aria-hidden /> : undefined}
               >
-                Create load ({total} packs)
+                {emptyCycle ? 'Create BI test cycle' : `Create load (${total} packs)`}
               </Button>
             </DialogActions>
           </DialogBody>
@@ -317,6 +408,7 @@ export function CompleteLoadDialog({ load, onClose }: { load: LoadDto; onClose: 
   const [pressure, setPressure] = useState('');
   const [minutes, setMinutes] = useState('');
   const [ci, setCi] = useState<'Pass' | 'Fail' | ''>('');
+  const [integrator, setIntegrator] = useState<'Pass' | 'Fail' | ''>('');
   const t = Number(temperature);
   const m = Number(minutes);
   const haveNumbers =
@@ -331,7 +423,7 @@ export function CompleteLoadDialog({ load, onClose }: { load: LoadDto; onClose: 
   const check = haveNumbers ? checkParameters(load.method, t, m) : null;
   const pressureOk = pressure === '' || (Number(pressure) >= 0 && Number(pressure) <= 1000);
   const valid = haveNumbers && ci !== '' && pressureOk;
-  const willFail = (check && !check.ok) || ci === 'Fail';
+  const willFail = (check && !check.ok) || ci === 'Fail' || integrator === 'Fail';
 
   const complete = useMutation({
     mutationFn: () =>
@@ -340,6 +432,7 @@ export function CompleteLoadDialog({ load, onClose }: { load: LoadDto; onClose: 
         pressureKpa: pressure === '' ? null : Number(pressure),
         exposureMinutes: m,
         chemicalIndicator: ci as 'Pass' | 'Fail',
+        class5Integrator: integrator === '' ? null : integrator,
       }),
     onSuccess: (result) => {
       if (result.status === 'Failed') {
@@ -350,9 +443,11 @@ export function CompleteLoadDialog({ load, onClose }: { load: LoadDto; onClose: 
       } else {
         notify.success(
           `Cycle ${result.cycleNumber} complete`,
-          result.containsImplants
-            ? 'Implant load: release after the biological indicator passes.'
-            : 'Ready to release.',
+          result.hold
+            ? result.hold.message
+            : result.packs.length === 0
+              ? 'Read its biological indicator once it has incubated.'
+              : 'Ready to release.',
         );
       }
       void queryClient.invalidateQueries({ queryKey: cssdKeys.all });
@@ -361,7 +456,7 @@ export function CompleteLoadDialog({ load, onClose }: { load: LoadDto; onClose: 
   });
 
   const guard = useUnsavedChanges({
-    dirty: useValuesChanged({ temperature, pressure, minutes, ci }),
+    dirty: useValuesChanged({ temperature, pressure, minutes, ci, integrator }),
     busy: complete.isPending,
     onClose,
   });
@@ -429,6 +524,26 @@ export function CompleteLoadDialog({ load, onClose }: { load: LoadDto; onClose: 
                   <Radio value="Fail" label="Failed" />
                 </RadioGroup>
               </Field>
+              {load.carriesBiologicalIndicator && (
+                <Field
+                  label="Class 5 integrator"
+                  hint={
+                    load.containsImplants
+                      ? 'In the process challenge device with the BI. Passed, it lets this implant load go out early in an emergency.'
+                      : 'In the process challenge device with the BI, when it has one.'
+                  }
+                >
+                  <RadioGroup
+                    layout="horizontal"
+                    value={integrator}
+                    onChange={(_, d) => setIntegrator(d.value as 'Pass' | 'Fail' | '')}
+                  >
+                    <Radio value="" label="None in this load" />
+                    <Radio value="Pass" label="Integrator passed" />
+                    <Radio value="Fail" label="Integrator failed" />
+                  </RadioGroup>
+                </Field>
+              )}
               {check && !check.ok && (
                 <MessageBar intent="error" layout="multiline">
                   <MessageBarBody>
@@ -490,9 +605,11 @@ export function BiologicalIndicatorDialog({ load, onClose }: { load: LoadDto; on
       if (result === 'Fail') {
         notify.warning(
           released ? `Recall started for ${updated.cycleNumber}` : `Load ${updated.cycleNumber} failed`,
-          released
-            ? 'Every issue of this load is flagged and the recall team alerted.'
-            : 'Send the packs for reprocessing.',
+          updated.sterilizer?.outOfUse
+            ? `Loads on ${updated.sterilizerName} since its last passing BI are recalled, and it is out of use until a BI test cycle passes.`
+            : released
+              ? 'Every issue of this load is flagged and the recall team alerted.'
+              : 'Send the packs for reprocessing.',
         );
       } else {
         notify.success(
@@ -542,7 +659,8 @@ export function BiologicalIndicatorDialog({ load, onClose }: { load: LoadDto; on
                     <MessageBarTitle>{released ? 'This starts a recall' : 'The load will fail'}</MessageBarTitle>
                     {released
                       ? 'Every pack of this load is recalled: shelf packs are withdrawn, departments are alerted and patients already treated with these packs are listed for infection-control review.'
-                      : 'The packs cannot be released and go back for reprocessing.'}
+                      : 'The packs cannot be released and go back for reprocessing.'}{' '}
+                    {`Every load run on ${load.sterilizerName} since its last passing biological indicator is recalled with it (or failed, if not yet released), and the sterilizer takes only BI test cycles until one passes.`}
                   </MessageBarBody>
                 </MessageBar>
               )}

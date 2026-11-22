@@ -66,14 +66,14 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-289 permissions are declared. 1763 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+289 permissions are declared. 1765 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1763 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 204 | 1266 | Required (role) | Yes |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1765 | Required (role) | No, always in use |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 204 | 1268 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 87 | 525 | If the user sets it up | Yes |
-| `Nurse` | Nursing care, vitals, ward operations | 84 | 552 | If the user sets it up | Yes |
+| `Nurse` | Nursing care, vitals, ward operations | 84 | 553 | If the user sets it up | Yes |
 | `FrontOffice` | Registration, visits, queue and enquiries | 40 | 313 | If the user sets it up | Yes |
 | `Billing` | OP/IP billing and charge management | 25 | 226 | If the user sets it up | Yes |
 | `Cashier` | Payments, receipts and day-end closing | 18 | 173 | If the user sets it up | Yes |
@@ -88,17 +88,17 @@ all-access); the table shows the defaults.
 | `StoreKeeper` | Stores, stock issues and receipts | 18 | 179 | If the user sets it up | Yes |
 | `PurchaseOfficer` | Purchase requisitions, orders and vendors | 11 | 146 | If the user sets it up | Yes |
 | `MrdOfficer` | Medical records, coding and record requests | 36 | 287 | If the user sets it up | Yes |
-| `OtCoordinator` | Operation theatre scheduling and records | 20 | 137 | If the user sets it up | Yes |
+| `OtCoordinator` | Operation theatre scheduling and records | 20 | 138 | If the user sets it up | Yes |
 | `DialysisTechnician` | Dialysis sessions and machines | 13 | 105 | If the user sets it up | Yes |
 | `Physiotherapist` | Physiotherapy assessment and sessions | 12 | 95 | If the user sets it up | Yes |
 | `BloodBankOfficer` | Blood donors, inventory and issue | 17 | 116 | If the user sets it up | Yes |
 | `Dietitian` | Diet orders and meal planning | 14 | 117 | If the user sets it up | Yes |
 | `CanteenManager` | Canteen menu and sales | 14 | 91 | If the user sets it up | Yes |
-| `CssdTechnician` | Sterilisation cycles and instrument sets | 13 | 99 | If the user sets it up | Yes |
+| `CssdTechnician` | Sterilisation cycles and instrument sets | 13 | 101 | If the user sets it up | Yes |
 | `BiomedicalEngineer` | Assets, maintenance and calibration | 9 | 98 | If the user sets it up | Yes |
 | `HrManager` | Employees, attendance, leave and payroll | 15 | 170 | Required (role) | Yes |
 | `CrmExecutive` | Leads, follow-ups, campaigns and feedback | 23 | 155 | Required (administers) | Yes |
-| `QualityManager` | Incidents, risk register and quality indicators | 37 | 286 | Required (administers) | Yes |
+| `QualityManager` | Incidents, risk register and quality indicators | 37 | 287 | Required (administers) | Yes |
 | `Accountant` | Accounts hand-off, doctor fees and Tally | 28 | 240 | Required (role) | Yes |
 | `MisAnalyst` | MIS reports and BI dashboards | 10 | 90 | If the user sets it up | Yes |
 | `Patient` | Patient portal user | 1 | 61 | If the user sets it up | No, always in use |

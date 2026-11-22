@@ -232,6 +232,27 @@ describe('Returns and credits (mirrors ReturnsAndCreditsTests)', () => {
     expect(totals.net).toBe(400);
   });
 
+  it('gives a return that gives back its sale discount no share of the bill discount, and does not measure it', () => {
+    // ₹5,000 of new care, and a ₹3,000 return that gives back the ₹300 its sale had off on another bill.
+    const totals = calculateBillTotals([line(5_000), line(-3_000, { lineDiscount: -300 })], percent(10), SELF_PAY);
+    expect(totals.lines[1]!.lineDiscount).toBe(-300);
+    expect(totals.lines[1]!.billDiscountShare).toBe(0);
+    expect(totals.lines[1]!.net).toBe(-2_700);
+    expect(totals.billDiscount).toBe(500);
+    expect(totals.net).toBe(1_800);
+    expect(totals.lineDiscountReturned).toBe(-300);
+    expect(totals.returnedWithDiscount).toBe(-3_000);
+    expect(totals.userDiscount).toBe(500);
+    expect(totals.discountBase).toBe(5_000);
+
+    // A return with no discount of its sale's to give back takes its share of the bill's, as before.
+    const plain = calculateBillTotals([line(5_000), line(-3_000)], percent(10), SELF_PAY);
+    expect(plain.lines[1]!.billDiscountShare).toBe(-300);
+    expect(plain.billDiscount).toBe(200);
+    expect(plain.discountBase).toBe(2_000);
+    expect(plain.net).toBe(1_800);
+  });
+
   it('gives the package back the part of a return it absorbed', () => {
     const totals = calculateBillTotals([line(-1_500, { covered: -500 })], NO_BILL_DISCOUNT, SELF_PAY);
     expect(totals.lines[0]!.billable).toBe(-1_000);
@@ -390,6 +411,25 @@ describe('discount preview on a saved bill', () => {
         lines: [{ lineId: 'b', percent: null, amount: 1 }],
       }),
     ).toMatchObject({ ok: false, kind: 'invalid' });
+  });
+
+  it('previews a discount on a bill with a return that gives back its sale discount as the server saves and checks it', () => {
+    // The next interim bill: ₹5,000 of care, and the return of an injection that had ₹300 off on the first interim bill.
+    const bill = savedBill([savedLine('care', 5_000), savedLine('return', -3_000, { lineDiscountAmount: -300 })], {
+      netAmount: 2_300,
+      patientAmount: 2_300,
+      discountAmount: -300,
+    });
+    const preview = previewDiscount(bill, { billPercent: 10, billAmount: null, lines: [] });
+    expect(preview.ok).toBe(true);
+    if (preview.ok) {
+      expect(preview.totals.lines[1]!.net).toBe(-2_700);
+      expect(preview.totals.userDiscount).toBe(500);
+      expect(preview.totals.discountBase).toBe(5_000);
+      expect(preview.totals.patientAmount).toBe(1_800);
+      const tenPercent: DiscountAuthority = { maxPercent: 10, maxAmount: null };
+      expect(requiresApproval(preview.totals.userDiscount, preview.totals.discountBase, tenPercent, 0)).toBe(false);
+    }
   });
 
   it('switches itself off when the saved totals cannot be reproduced', () => {

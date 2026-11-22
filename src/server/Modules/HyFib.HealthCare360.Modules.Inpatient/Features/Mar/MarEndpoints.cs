@@ -154,7 +154,9 @@ internal static class MarEndpoints
         var grace = await mar.GraceAsync(access.Value.FacilityId, ct);
         var orderIds = entries.Where(m => m.MedicationOrderId is not null).Select(m => m.MedicationOrderId!.Value).Distinct().ToList();
         var orders = await db.Set<MedicationOrder>().AsNoTracking().Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, ct);
-        return TypedResults.Ok(entries.Select(m => MarService.ToDto(m, now, grace, m.MedicationOrderId is { } id ? orders.GetValueOrDefault(id) : null)).ToList());
+        var holds = await mar.StewardshipOfAsync(orders.Values, ct);
+        return TypedResults.Ok(entries.Select(m => MarService.ToDto(
+            m, now, grace, m.MedicationOrderId is { } id ? orders.GetValueOrDefault(id) : null, m.MedicationOrderId is { } held ? holds.GetValueOrDefault(held) : null)).ToList());
     }
 
     private static async Task<IResult> AddAdHoc(Guid admissionId, AddAdHocDoseRequest request, AdmissionAccess admissions, MarService mar, CancellationToken ct)

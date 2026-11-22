@@ -113,11 +113,16 @@ public sealed class CssdRequestTests(HospitalServer server)
     private static async Task<CssdRequestDto> RequestAsync(ApiClient client, CssdRequestDto request) =>
         (await client.GetAsync<List<CssdRequestDto>>($"{Requests}?departmentId={request.DepartmentId}")).Single(r => r.Id == request.Id);
 
-    /// <summary>Steam-sterilized packs of a set, released and on the shelf.</summary>
+    /// <summary>
+    /// Steam-sterilized packs of a set, released and on the shelf (the load carries a BI of its own, so it goes out on its chemical
+    /// indicator), from a sterilizer that passed an empty BI test cycle (it takes no load before one).
+    /// </summary>
     private static async Task<List<Guid>> ReleasedPacksAsync(ApiClient cssd, Guid setId, int count)
     {
+        await CssdSterilizers.EnsureInUseAsync(cssd, "Autoclave 2");
         var load = await cssd.PostAsync<LoadDto>(Loads,
-            new CreateLoadRequest("Autoclave 2", SterilizationMethod.Steam, "134 °C instruments", false, null, null, [new LoadPackInput(setId, count)]));
+            new CreateLoadRequest("Autoclave 2", SterilizationMethod.Steam, "134 °C instruments", false, null, null, [new LoadPackInput(setId, count)],
+                CarriesBiologicalIndicator: true));
         await cssd.PostAsync<LoadDto>($"{Loads}/{load.Id}/start");
         await cssd.PostAsync<LoadDto>($"{Loads}/{load.Id}/complete", new CompleteLoadRequest(134m, 210m, 4, IndicatorResult.Pass));
         var released = await cssd.PostAsync<LoadDto>($"{Loads}/{load.Id}/release");

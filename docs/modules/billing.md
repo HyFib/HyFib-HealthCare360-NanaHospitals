@@ -87,9 +87,14 @@ medical records verified for a stay or visit through `IVerifiedCodingSource`, wh
 * A **return** is a negative-quantity charge (credit line). It mirrors its sale — same tariff concession, same GST, amounts
   negated — takes a proportional (negative) share of any bill discount, never receives a staff line discount, gives a
   package back what the package absorbed (after first refunding what the patient paid beyond the package), and can
-  make a bill's patient share negative, in which case the difference is refundable. A return that comes back after its
-  bill was finalized goes on a bill of its own only when that bill was self-paying; after a bill a payer or a package
-  shared it is credited on that bill instead ([Returns after the bill](#returns-after-the-bill)).
+  make a bill's patient share negative, in which case the difference is refundable. A return on a bill other than its
+  sale's gives back the discounts its sale had instead, so the patient is refunded what was paid for the units: their
+  share of the sale line's staff line discount (that line discount × the quantity returned ÷ the quantity the line still
+  held), and their share of the sale bill's bill discount, worked out on the value left after that line discount, each
+  shared out over the bill's returns in turn so that together they give back no more than it; it takes no share
+  of that bill's own bill discount. A return that comes back after its bill was finalized goes on a bill of its own only
+  when that bill was self-paying; after a bill a payer or a package shared it is credited on that bill instead, giving
+  back its share of the sale line's staff discount the same way ([Returns after the bill](#returns-after-the-bill)).
 
 ## Permissions
 
@@ -230,8 +235,8 @@ Readers = any of `billing.charges.read`, `billing.op.create`, `billing.ip.manage
 | PUT | `/{id}/package` | `billing.op.create` | `SetBillPackageRequest(packageId?, version)` → `BillDetail`: bills an OP draft at a package, or no longer ([Packages on OP bills](#packages-on-op-bills)). 400 `packageId` for a package that is inactive, for admissions only, or priced for another tariff plan; 422 `billing.use_ip_package` on an IP bill |
 | POST | `/{id}/refresh` | `billing.op.create` | `BillVersionRequest` → `BillDetail` (pulls charges posted since the draft was made) |
 | POST | `/{id}/discount` | `op.create` / `ip.manage` | `ApplyDiscountRequest` (bill % or ₹, line ₹, reason) → `DiscountOutcome` (applied, or an approval request above the user's limit) |
-| POST | `/{id}/finalize` | `billing.bills.finalize` | `BillVersionRequest` → `BillDetail`; allocates `{FAC}OB{YY}{SEQ:7}` / `{FAC}IB{YY}{SEQ:7}`; adjusts the visit's online prepayment |
-| POST | `/{id}/cancel` | `billing.bills.cancel` | `CancelBillRequest(reason, version)` → `BillDetail`; charges released, advances restored, cash refunds requested. 422 `billing.bill_adjusted` once anything was recorded against the bill ([Cancelling a bill](#cancelling-a-bill)), `billing.bill_has_claim` while a claim is open, `einvoice.active` while it has a live IRN |
+| POST | `/{id}/finalize` | `billing.bills.finalize` | `BillVersionRequest` → `BillDetail`; allocates `{FAC}OB{YY}{SEQ:7}` / `{FAC}IB{YY}{SEQ:7}`; adjusts the visit's online prepayment. 422 `billing.final_bill_stale` or `billing.return_moved` for an in-patient bill holding a return that belongs on another bill ([Returns of what an interim bill charged](#returns-of-what-an-interim-bill-charged)) |
+| POST | `/{id}/cancel` | `billing.bills.cancel` | `CancelBillRequest(reason, version)` → `BillDetail`; charges released, advances restored, cash refunds requested. 422 `billing.bill_adjusted` once anything was recorded against the bill ([Cancelling a bill](#cancelling-a-bill)), `billing.bill_has_claim` while a claim is open, `einvoice.active` while it has a live IRN, `billing.bill_return_credited_elsewhere` for an in-patient bill a return of whose services another bill credited |
 | DELETE | `/{id}?version` | `op.create` / `ip.manage` | → 204 (discard a draft) |
 | POST | `/{id}/send-whatsapp` | `op.create` / `ip.manage` / `payments.collect` | → 204: queues the bill's PDF to the patient's mobile number on WhatsApp ([Bills on WhatsApp](#bills-on-whatsapp-int-wa)); 422 `billing.bill_not_shareable` (draft or cancelled), `billing.no_mobile`, `billing.whatsapp_opted_out` (the number replied STOP), `billing.bill_number_unverified` (the number is not verified on the patient's record); guarded and audited ("Sent a bill to the patient on WhatsApp"). The staff app's bill page offers it as "Send on WhatsApp" in the More menu |
 | POST | `/{id}/credit-notes` | `refunds.request` / `refunds.approve` | `IssueCreditNoteRequest(kind, amount, reason, lines?)` → 202 `ApprovalRequestDto` (kind `billing.credit_note` or `billing.write_off`): asks for it; 422 `billing.credit_exceeds` / `billing.bill_not_creditable` as the bill is now, 409 `approval.already_requested` while one of the kind waits. A credit note names the services it corrects (`lines`: `billLineId` and `amount`, GST included; `amount` is their sum, 400 otherwise), and must on a bill with GST (400 `lines`); 422 `billing.credit_exceeds_line` past what is left of a service after earlier credit notes, or on a return; a write-off names none (400 `lines`). The approver sees the GST each service gives back ([Credit notes are GST credit notes](#credit-notes-are-gst-credit-notes)). An approver, never the person who asked, issues it at `POST /api/v1/approvals/{id}/approve` (`{FAC}CN{YY}{SEQ:6}`, both names on the note), only on the bill's version it was asked against: 422 `approval.stale` after a payment, refund or another credit |
@@ -390,8 +395,8 @@ Readers = `billing.ip.manage` or `billing.charges.read`.
 | GET | `/{id}/package-status` | readers | → `PackageStatus` |
 | PUT | `/{id}/package` | `billing.ip.manage` | `AssignPackageRequest(packageId?)` → 204; 400 `packageId` for a package for out-patient visits only, or one priced for another tariff plan than the stay's |
 | POST | `/{id}/interim-bills` | `billing.ip.manage` | `CreateInterimBillRequest(upTo?)` → 201 `BillDetail`: the services not billed yet up to the end of `upTo` (today when empty). Self-pay, non-package stays only; 422 `billing.interim_insured`, `billing.interim_package`, `billing.ip_account_inactive`, `billing.nothing_to_bill` ([Interim bills](#interim-bills-ipb-05)) |
-| POST | `/{id}/final-bill` | `billing.ip.manage` | → 201 `BillDetail`: draft final bill (or a supplementary bill for late services, which takes no return after a final bill a payer or a package shared); 422 `billing.billed_on_interim_bills` when interim bills took every service, `billing.nothing_to_bill` when none was charged, `billing.returns_to_credit` when only such returns came after the final bill ([Returns after the bill](#returns-after-the-bill)) |
-| POST | `/{id}/settle` | `billing.ip.manage` | → `SettlementResult` (advance adjusted oldest bill first; unused advance becomes a refund request). Once the discharge has been initiated (422 `billing.discharge_not_initiated` while the account is open, a revoked discharge included) and every draft interim bill is finalized (422 `billing.interim_bill_draft`: the advance pays finalized bills only); after the final bill, or with nothing for one (`finalBillId` null; `billing.final_bill_missing` while services wait for it) |
+| POST | `/{id}/final-bill` | `billing.ip.manage` | → 201 `BillDetail`: draft final bill (or a supplementary bill for late services, which takes no return after a final bill a payer or a package shared). Each call places the stay's returns again, as the services they return stand now and as the final bill's payer and package are; a self-paying stay's final bill takes the returns of what finalized interim bills charged. When returns are all that is left to bill, 201 with the draft that holds them: the [bill of returns](#returns-of-what-an-interim-bill-charged) of what finalized interim bills charged, when a payer or a package shares the final bill, or the draft interim bill of the services they return. 422 `billing.billed_on_interim_bills` when interim bills took every service and no return waits, `billing.nothing_to_bill` when none was charged, `billing.returns_to_credit` when only returns credited on the final bill came after it ([Returns after the bill](#returns-after-the-bill)) |
+| POST | `/{id}/settle` | `billing.ip.manage` | → `SettlementResult` (advance adjusted oldest bill first; unused advance becomes a refund request). Once the discharge has been initiated (422 `billing.discharge_not_initiated` while the account is open, a revoked discharge included) and every draft interim bill is finalized (422 `billing.interim_bill_draft`: the advance pays finalized bills only; a draft bill of returns counts as one); after the final bill, or with nothing for one (`finalBillId` null; `billing.final_bill_missing` while services wait for it) |
 | GET | `/{id}/clearance` | readers | → `ClearanceDto` (`billedOnInterimBills`: interim bills took every service, so no final bill is needed; `returnsToCreditCount` and `returnsToCreditAmount`: returns waiting to be credited on the final bill `finalBillId`, which hold nothing up) |
 | POST | `/{id}/discharge-approval` | `billing.discounts.approve` | `ApproveDischargeWithDuesRequest(reason)` → 204 |
 
@@ -419,11 +424,14 @@ A self-paying patient's long stay can be billed in parts, so the family pays as 
 * **What it is.** An in-patient bill that is not the final bill, with no payer: the patient pays all of it. Its draft holds
   its services, so a second interim bill of the same days answers 422 `billing.nothing_to_bill`. Finalized, it takes the
   next number of the IP series and its services are billed, so no later bill carries them again: the final bill holds
-  only what no interim bill took. At settlement the advance pays what is still due on every bill of the stay, interim
-  bills included.
+  only what no interim bill took. It holds a return of what one took only while the stay pays for itself; once a payer
+  or a package shares the final bill, such a return goes to a bill of returns ([Returns of what an interim bill charged](#returns-of-what-an-interim-bill-charged)).
+  At settlement the advance pays what is still due on every bill of the stay, interim bills included.
 * **Only during the stay:** 422 `billing.ip_account_inactive` once the patient is discharged or the admission cancelled.
 * **Finalized before settlement:** while a draft interim bill holds services, the discharge notice says to finalize it
-  and settling answers 422 `billing.interim_bill_draft`, as the advance pays finalized bills only.
+  and settling answers 422 `billing.interim_bill_draft`, as the advance pays finalized bills only. A draft bill of
+  returns counts as one: settling waits for it under the same code (its message speaks of a draft interim bill), and the
+  discharge notice names it apart ("Returns of services the patient paid on interim bills wait on a bill of returns").
 * **Not for insured, credit or package stays** (422 `billing.interim_insured` when the account has an insurer, corporate
   or government scheme as payer; `billing.interim_package` when it has a package). This is deliberate: such a stay is
   billed once, on the final bill, because its split or its package is worked out over the whole stay.
@@ -437,7 +445,10 @@ A self-paying patient's long stay can be billed in parts, so the family pays as 
 * **A stay the interim bills took in full** (for example one raised on the discharge day for everything up to today,
   with nothing charged after it) needs no final bill: it would hold nothing, and an empty bill cannot be finalized, so
   initiating the discharge drafts none and tells the billing desk to settle the advance. Preparing one answers 422
-  `billing.billed_on_interim_bills`. The clearance waits only for the patient's share of the interim bills
+  `billing.billed_on_interim_bills`, unless returns wait to be billed: a self-paying stay's final bill then holds them,
+  and the call answers 201 with it (its patient share negative, refundable); a stay a payer or a package shares has them
+  on the bill of returns, or on the draft interim bill of the services they return, and the call answers 201 with that
+  draft, which the staff app announces as "Supplementary bill prepared". The clearance waits only for the patient's share of the interim bills
   (`ClearanceDto.billedOnInterimBills`), and the account is settled once the discharge has been initiated (before that,
   more services may come: 422 `billing.discharge_not_initiated`): the advance pays what is still due on the interim
   bills, and what is left of it becomes a refund request, with no final bill (`SettlementResult.finalBillId` null).
@@ -929,8 +940,11 @@ says what was recorded and what to do instead:
   supply is the bill's, once.
 
 A claim that is still open refuses the cancellation too (`billing.bill_has_claim`), and so does a live IRN
-(`einvoice.active`). A bill with only payments on it, or a payer whose claim was rejected with nothing recorded against
-the bill, is cancelled as before. `BillCancellationTests` (in `tests/HyFib.HealthCare360.IntegrationTests`) proves these
+(`einvoice.active`). So does an in-patient bill a return of whose services another bill credited, the patient refunded
+there (`billing.bill_return_credited_elsewhere`): cancelled, the bill would free the service to be billed again (to a payer
+the stay moved onto since, say) while that credit stands. A return still on a draft follows its service instead
+([Returns of what an interim bill charged](#returns-of-what-an-interim-bill-charged)). A bill with only payments on it, or
+a payer whose claim was rejected with nothing recorded against the bill, is cancelled as before. `BillCancellationTests` (in `tests/HyFib.HealthCare360.IntegrationTests`) proves these
 rules end to end.
 
 ## Credit notes are GST credit notes
@@ -1008,8 +1022,11 @@ package paid. So such a return goes on no other bill:
 * **The billing desk asks, an approver credits** (`POST /bills/{id}/return-credit`, approval `billing.return_credit`,
   permission `billing.refunds.approve`; the person who asked never approves). The bill works the credit out as it
   worked out the sale (`ReturnCredits.Split`): each return's package gives back what it absorbed, the rest is credited
-  at the sale's tariff concession with a proportional share of the bill discount and its GST, and the payer's share is
-  worked out again with the returns, on the bill's co-pay and cap. An insurer that paid all of the injection gets
+  at the sale's tariff concession, less the returned units' share of their sale line's staff line discount, with a
+  proportional share of the bill discount on what is left (both in turn with the bill's earlier returns) and its GST,
+  and the payer's share is worked out again with
+  the returns, on the bill's co-pay and cap. An injection the insurer paid ₹2,900 for, ₹100 off its line, is credited
+  ₹2,900. An insurer that paid all of the injection gets
   ₹3,000 off what it owes, and the patient nothing; with a 10% co-pay, ₹2,700 and ₹300; an insurer capped at its
   approved amount still pays it, so the return is the patient's; a return the package absorbed gives the package its
   allowance back and nobody money. The approver sees each return with its two shares.
@@ -1029,6 +1046,135 @@ The desk's own credit-note form does not issue a `PayerReturn` (422 `billing.cre
 payer credit note of deductions counts the payer's credit notes for returns, so nothing is credited twice.
 `WardReturnAfterFinalBillTests` (in `tests/HyFib.HealthCare360.IntegrationTests`) proves an insured stay's and a
 self-paying stay's late return end to end, and the return of something issued after an insured stay's final bill.
+
+#### Returns of what an interim bill charged
+An interim bill is raised only for a stay with no payer and no package (422 `billing.interim_insured`,
+`billing.interim_package`), so the patient pays all of it. The stay may be moved onto an insurer, corporate or scheme, or
+given a package, afterwards (the interim bill keeps its self-pay terms); and an interim bill may still be a draft, or be
+cancelled or discarded. A return goes where the unit it returns is billed, as that stands when the return is billed:
+
+* **Which charge it returns is known from the source, not the name.** A return names the charge it returns a unit of
+  (`ChargeRequest.ReturnOf`: the source line of that charge; for the IP pharmacy, the issue line the ward return is
+  against), which billing keeps as `Charge.ReturnOfChargeId`, only when it is a charge the return can return: of the
+  same patient, the same admission (or, with no admission, the same visit) and the same service, not cancelled and not
+  itself a return (`ReturnCredits.CanReturn`). A reference to anything else is not kept, and is logged: the return is
+  then placed by its name, as one that names nothing. Returns posted before the upgrade are linked to their issue by
+  the migration that adds the column (below).
+* **It follows that charge** (`ReturnCredits.Place`):
+  * *While the charge is on a draft interim bill*, the return goes on that draft and reduces it, as a whole line that
+    comes back is cancelled off it: at once when it is posted, and again whenever the final bill is prepared. The patient
+    pays the draft less what came back, and is credited for it on no other bill. A staff discount in rupees on the line
+    is cut to the part of the line still kept (₹20 off two vials becomes ₹10 once one comes back); a bill discount needs
+    no cut, as the return is part of its basis.
+  * *While the charge waits for a bill*, the return waits with it and the final bill takes both: they net to nothing, so
+    neither the payer nor the patient pays for what came back.
+  * *Once the charge is on a finalized interim bill*, the patient paid it, so the return is the patient's whatever the
+    stay has become. Before the final bill is finalized:
+    * when a payer or a package shares the final bill, the return goes on a self-pay draft **bill of returns** (its notes:
+      "Returns of services charged on an interim bill: credited to the patient, who paid them there."), never on the
+      final bill, so the final bill's payer share and package cover are not lowered by what the payer or the package
+      never paid;
+    * while the stay pays for itself, its final bill takes the return, as any return of the stay, with the discount its
+      sale had (below): the family pays the final bill less what came back, and no bill of returns is made. Should the
+      stay gain a payer or a package before the final bill is finalized, the return leaves the final bill for the bill of
+      returns when the final bill is next prepared.
+
+    After the final bill, it goes on the supplementary bill, a self-pay bill.
+  * *Once the charge is on the finalized final bill*, the return is credited on it when a payer or a package shared it
+    (above), and goes on the supplementary bill otherwise. When an interim bill and the final bill charged the same
+    batch, the unit the patient paid comes back to the patient and the unit the insurer paid is credited to the insurer.
+* **Placed again until it is finalized.** Each time the final bill is prepared (`IpBillingService.PlaceReturnsAsync`),
+  every return on no finalized bill is placed again as its charge stands then and as the final bill's payer and package
+  are then: one whose interim bill was cancelled or discarded since goes back with its charge (to the final bill, as a
+  rule), one the final bill holds goes to the bill of returns once a payer or a package shares the final bill, and a bill
+  of returns left with none is discarded. Finalizing checks it too (`ReturnCreditService.MisplacedReturnAsync`), and the
+  refusal says what to do in each case (`ReturnCredits.Refusal`). A draft has no number until it is finalized, so the
+  refusal names it as the stay's bills show it, by its kind and the day it was drafted ("the draft interim bill of 20 Nov
+  2026"):
+  * the final bill, while a return on it is of a charge on another draft (422 `billing.final_bill_stale`: finalize that
+    bill first, or refresh the final bill, which moves the return onto it), or of a charge the patient paid on an interim
+    bill while a payer or a package shares the final bill (422 `billing.final_bill_stale`, naming the interim bill:
+    refresh the final bill, which sends the return to the bill of returns);
+  * any other in-patient bill (422 `billing.return_moved`) while a return on it is of a charge on another draft (finalize
+    that bill first; the draft final bill: refresh it), or of a charge that waits for a bill, its interim bill cancelled
+    or discarded: once the discharge is initiated, prepare the final bill again, which takes the return with its charge;
+    while the patient is still in, the final bill takes them at discharge and should be prepared only once the discharge
+    is initiated (HC360 does not stop it earlier; the message says so). A self-paying stay with no package can instead
+    discard the interim draft and draft it again, which takes the two together; once a payer or a package shares the stay,
+    an interim bill is no longer drafted (`billing.interim_insured`, `billing.interim_package`).
+
+  An interim bill whose return another bill has credited is not cancelled ([Cancelling a bill](#cancelling-a-bill)): the
+  patient would keep that credit while its service is billed again. A finalization and a cancellation at the same moment
+  cannot both go through: each locks, in its transaction, the rows of the charges in question (the finalization those its
+  returns return, `ReturnCreditService.LockReturnedAsync`; the cancellation those on the bill, `LockChargesOnAsync`), so
+  the second waits for the first to commit and then makes its check again, on what the first saved, and refuses.
+* **The bill of returns** is finalized by the billing desk as any other. It refunds nothing by itself: finalized, its
+  negative patient share leaves the patient a refundable balance on it, paid back through a refund request on the bill
+  (`POST /api/v1/billing/refunds`), which a second person approves (`billing.refunds.approve`), as any refund. Until it
+  is finalized the discharge clearance counts its returns as unbilled, settling waits for it (422
+  `billing.interim_bill_draft`, whose message speaks of a draft interim bill), and the discharge notice says it waits
+  ("Returns of services the patient paid on interim bills wait on a bill of returns: finalize it before settling the
+  account. It leaves the patient a refundable balance, paid back through a refund request that a second person
+  approves."). When returns are all there is to bill, the final-bill call answers with the draft that holds them, and
+  the staff app announces it as "Supplementary bill prepared".
+* **The refund is what the patient paid for the units.** A return on a bill other than its sale's gives back the
+  discounts its sale had on the finalized bill that charged it, as a negative line discount
+  (`ReturnCredits.DiscountGivenBack`, `BillTotalsCalculator`): the returned units' share of the sale line's staff line
+  discount, and their share of that bill's bill discount, worked out on the value left after that line discount, in
+  proportion to what the bill shared its discount out on (its lines that allow a discount, but for a return on it that
+  gave back its own sale's). It is credited at the tariff concession and the GST rate its charge had, not at the plan the
+  stay is on now or the rate the service carries now: it gives back the GST paid, and a return after the bill is credited
+  against its sale's line (a return is credited against lines at its own rate).
+  A ₹3,000 injection with ₹100 off its line, paid ₹2,900, is refunded ₹2,900; with 10% off the bill as well, paid ₹2,610
+  (₹2,900 less ₹290), it is refunded ₹2,610. Both discounts are shared out over the bill's returns in turn, by service
+  date (`ReturnCredits.DiscountsReturned`): each return takes the discount on all that came back with it, rounded, less
+  that on what came back before it, so a bill's returns, however many, give back its discounts at most, and all of them
+  once everything came back. A line's staff discount is on the units the line still held when its bill was finalized:
+  those it sold, less any that came back as lines of that bill while it was a draft (their share came off the discount
+  then). ₹50 off 10,000 units, returned a unit at a time, gives back ₹50, not ₹0.01 a unit; ₹100 off three vials with one
+  back on the draft keeps ₹66.67 on the two, and the two back later give back ₹33.34 and ₹33.33, not ₹22.22 each worked
+  out over the three. The bill discount goes the same way over the returns' values after their line discounts: ₹5 off a
+  bill of 1,000 units of ₹10, returned a unit at a time, gives back ₹5, not ₹10. A return credited on the bill that
+  charged it after that bill (a bill a payer or a package shared, `ReturnCredits.Split`) gives back its share of the sale
+  line's staff discount the same way, and takes its share of that bill's discount on what is left, in turn with the
+  bill's earlier returns. What its package gives back is worked out the same way, over the bill's services and all its
+  returns after it, those credited before included (`ReturnCredits.PackageCover`): a return credited in a later go is
+  worked out after the earlier ones, not as if they had not come back. ₹12,000 of consumables over a ₹10,000 inclusion,
+  ₹1,500 back and then ₹1,500 more, refunds ₹1,500 and then ₹500 of the ₹2,000 paid beyond the inclusion, the package
+  taking back ₹1,000 of the second. A return takes no share of the receiving bill's own bill discount, given before or after the return is on it,
+  and the discount it gives back is no staff discount given: it is neither counted (`BillTotals.UserDiscount`) nor
+  measured (`BillTotals.DiscountBase`) against the desk's limit, by the discount preview (`DiscountService.Preview`, and
+  the staff app's port of it) and by finalization alike. After an interim bill with 10% off, the patient paid ₹2,700 for
+  the ₹3,000 injection and is refunded ₹2,700; on the next interim bill, with a ₹5,000 service and the same 10% off, the
+  patient pays ₹4,500 less ₹2,700: ₹1,800. A return that names no charge carries no such share, and takes its share of
+  the receiving bill's discount as any credit line does.
+* **A return that names no charge.** The migration that adds `return_of_charge_id` links every IP pharmacy return posted
+  before it to the issue charge it returns, as a required step: the issue line of its ward return line, where that
+  charge is one the return can return (the rule above). A return the step cannot link, and one whose reference is not
+  kept, is placed by its name, wherever only the name rule ever put it: waiting, on the draft final bill (where every
+  return went before the upgrade), or on the bill of returns (`ReturnCredits.PlaceByName`). Before the final bill it is
+  the patient's when a finalized interim bill charged that service under that name and nothing else of the stay did
+  (`ReturnCredits.ReturnsInterimBilled`): a payer or a package sharing the final bill, it goes to the bill of returns,
+  from the draft final bill too; once the name no longer says so (its interim bill cancelled since), it goes back from
+  the bill of returns to the final bill. Finalizing the final bill or the bill of returns checks such a return by its
+  name, and an interim bill is not cancelled while such a return, by its name of that bill, is credited on another.
+  After the final bill it is credited on the final bill when a line of it of the same service and GST rate bears that
+  name, whatever else of the stay does; failing one, when the final bill charged that service at that rate and no other
+  charge of the stay bears the name (`ReturnCredits.IsCreditedOn`). When both bills charged the same name, the name
+  cannot say which one it came from, and the final bill takes the return. Two cases the name rule does not reach, for a
+  return from before the upgrade that the upgrade could not link: one sitting on another interim draft is not checked
+  again until that draft is finalized or discarded, and when two bills of the stay charged its name, cancelling either
+  interim bill is allowed although the return may have been credited on the other. Both need a return the upgrade's
+  backfill could not link to its issue, which leaves only returns whose issue line no longer exists.
+
+`LateReturnTests` and `ReturnsAndCreditsTests` cover the rules, and `WardReturnAfterFinalBillTests` the sequences end to
+end: an interim bill, the stay moved onto a payer or given a package, then the return before and after the final bill;
+the same batch on both bills; a bill discount on the interim bill, and one given on the next bill after the return is on
+it; a return of a line on a draft interim bill; an interim bill cancelled after its bill of returns was prepared, and one
+whose return was refunded; a plan with a concession the stay moved onto; a reference to another stay's issue; a
+self-paying stay's final bill netting the return, then the stay moved onto a payer; a return from before the upgrade on
+the draft final bill and on the bill of returns; and a finalization of the bill of returns and a cancellation of its
+interim bill at the same moment, each way.
 
 ## Debit notes
 A **debit note** (supplementary invoice, CGST Act s.34(3), CGST rule 53) raises what a finalized bill charged for

@@ -285,11 +285,25 @@ public sealed class InpatientPharmacyService(
             planned.Add(new PlannedLine(Guid.CreateVersion7(), input, item, indentLine, queueLine));
         }
 
+        // The stewardship checks and the issue are one transaction, and the checks read the requests they rely on FOR SHARE: a
+        // rejection, a review that stops a course, or a withdrawal (a stopped order, a cancelled prescription, the end of the
+        // stay) recorded as the vial is issued is either read here, and the issue refused, or recorded after it.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
         // A restricted antibiotic goes out for its first doses only while it waits for stewardship approval.
         var prescriptionLines = planned.Where(p => p.QueueLine is not null).Select(p => p.QueueLine!.PrescriptionLineId).ToList();
         if (await stewardship.IssueRefusalAsync(prescriptionLines, ct) is { } refusal)
         {
             return Error.Rule("ams.approval_required", refusal);
+        }
+
+        // And on the patient, the stay and the antibiotic, whatever the issue is against (an indent with no order, a direct issue): a
+        // restricted antibiotic goes to the ward only with an approved request for it, or a pending one inside its first 24 hours,
+        // from a prescription line or a ward order of this admission; never once rejected.
+        if (await stewardship.WardIssueRefusalAsync(
+                store.Value.FacilityId, patientId, admissionId, [.. planned.Select(p => new WardIssueItem(p.Item.Id, p.Item.Name, p.Item.GenericName))], ct) is { } wardRefusal)
+        {
+            return Error.Rule("ams.approval_required", wardRefusal);
         }
 
         var confirmed = SchedulePolicy.CheckControlledConfirmation(
@@ -313,7 +327,6 @@ public sealed class InpatientPharmacyService(
         }
 
         var now = time.GetUtcNow();
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var issue = new IpIssue
         {
             FacilityId = store.Value.FacilityId,
@@ -703,6 +716,7 @@ public sealed class InpatientPharmacyService(
                     Description = device is null ? $"Returned: {line.ItemName} (batch {line.BatchNumber})" : $"Returned: {line.ItemName}",
                     SourceModule = ChargeReturnModule,
                     SourceReference = returnLine.Id.ToString(),
+                    ReturnOf = new ChargeSource(ChargeModule, line.Id.ToString()),
                     ServiceDate = now,
                     Device = device,
                 }, ct);

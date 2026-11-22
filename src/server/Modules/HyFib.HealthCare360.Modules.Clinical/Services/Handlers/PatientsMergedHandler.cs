@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.Clinical.Domain;
+using HyFib.HealthCare360.Modules.Clinical.Domain.Stewardship;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Platform.Messaging;
 
@@ -32,6 +33,7 @@ internal sealed class PatientsMergedHandler(HospitalDbContext db) : IDomainEvent
         await RepointAsync<MedicalRecord>(source, target, cancellationToken);
         await RepointAsync<RecordRequest>(source, target, cancellationToken);
         await RepointAsync<PackageBooking>(source, target, cancellationToken);
+        await RepointAsync<AntimicrobialApproval>(source, target, cancellationToken);
     }
 
     /// <summary>
