@@ -597,6 +597,24 @@ describe('Download PDF', () => {
   });
 });
 
+describe('an amended lab report', () => {
+  it('shows its revision beside the report number, on the page and in the printed copy', async () => {
+    let printedTitle = '';
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {
+      printedTitle = document.title;
+    });
+    const user = userEvent.setup();
+    openAt(`/portal/reports/lab/${LAB_ID}`);
+    expect(await screen.findByText('LAB2600123 (revision 1)', undefined, SLOW)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Print' }));
+    expect(print).toHaveBeenCalledTimes(1);
+    expect(document.getElementById('hc360-print-root')?.innerHTML).toContain('LAB2600123 (revision 1)');
+    expect(printedTitle).toContain('LAB2600123 (revision 1)');
+    window.dispatchEvent(new Event('afterprint'));
+  });
+});
+
 describe('a prescription the doctor has not signed with their DSC yet (ERX-04)', () => {
   const PENDING =
     'Your doctor has not digitally signed this prescription yet. You can print it, download it and show its QR code at a pharmacy once they have.';

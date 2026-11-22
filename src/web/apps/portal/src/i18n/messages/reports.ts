@@ -20,6 +20,7 @@ export const reportMessages = defineMessages({
     'reports.released': 'Released {date}',
     'reports.number': 'Report no. {number}',
     'reports.numberLabel': 'Report number',
+    'reports.numberRevised': '{number} (revision {revision})',
     'reports.doctorNote':
       'Your doctor will explain what these results mean for you. If you feel unwell, do not wait for your appointment: contact the hospital.',
     'reports.critical':
@@ -167,6 +168,7 @@ export const reportMessages = defineMessages({
     'reports.released': '{date} को जारी',
     'reports.number': 'रिपोर्ट नं. {number}',
     'reports.numberLabel': 'रिपोर्ट नंबर',
+    'reports.numberRevised': '{number} (संशोधन {revision})',
     'reports.doctorNote':
       'इन परिणामों का आपके लिए क्या मतलब है, यह आपके डॉक्टर बताएँगे। तबीयत ठीक न लगे तो अपॉइंटमेंट का इंतज़ार न करें: अस्पताल से संपर्क करें।',
     'reports.critical':
@@ -314,6 +316,7 @@ export const reportMessages = defineMessages({
     'reports.released': '{date} அன்று வெளியிடப்பட்டது',
     'reports.number': 'அறிக்கை எண் {number}',
     'reports.numberLabel': 'அறிக்கை எண்',
+    'reports.numberRevised': '{number} (திருத்தம் {revision})',
     'reports.doctorNote':
       'இந்த முடிவுகள் உங்களுக்கு என்ன அர்த்தம் என்பதை உங்கள் மருத்துவர் விளக்குவார். உடல்நிலை சரியில்லை என்று உணர்ந்தால், உங்கள் சந்திப்பு வரை காத்திருக்க வேண்டாம்: மருத்துவமனையைத் தொடர்புகொள்ளுங்கள்.',
     'reports.critical':

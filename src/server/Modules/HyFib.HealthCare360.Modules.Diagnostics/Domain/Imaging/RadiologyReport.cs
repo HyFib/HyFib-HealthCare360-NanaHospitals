@@ -118,7 +118,8 @@ public sealed class RadiologyReport : AuditableEntity, IFacilityScoped
         VerificationCode ??= Domain.VerificationCode.New();
         study.MarkReleased(now);
         Raise(new DiagnosticReportReleased(
-            Id, DiagnosticKind.Radiology, PatientId, study.VisitId, study.SourceOrderItemId, study.StudyName, IsCriticalFinding, now));
+            Id, DiagnosticKind.Radiology, PatientId, study.VisitId, study.SourceOrderItemId, study.StudyName, IsCriticalFinding, now,
+            study.OrderingPractitionerId, FacilityId));
         return Result.Success();
     }
 
@@ -144,7 +145,8 @@ public sealed class RadiologyReport : AuditableEntity, IFacilityScoped
         {
             Raise(new DiagnosticReportReleased(
                 Id, DiagnosticKind.Radiology, PatientId, study.VisitId, study.SourceOrderItemId, $"{study.StudyName} (addendum)",
-                IsCriticalFinding || isCriticalFinding, now));
+                IsCriticalFinding || isCriticalFinding, now,
+                study.OrderingPractitionerId, FacilityId));
         }
 
         return Result.Success();

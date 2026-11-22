@@ -256,17 +256,31 @@ public sealed class LabVerificationTests(HospitalServer server)
     /// <summary>A received tube of the test, for <paramref name="patientId"/> or a new patient.</summary>
     /// <param name="consented">The patient consented to the test (an HIV test is drawn only then: HIV and AIDS Act 2017, s.5).</param>
     /// <param name="referringDoctor">For an outside referral, the referring doctor's name as the counter types it.</param>
+    /// <param name="orderingPractitionerId">The hospital doctor the counter picked as the referring doctor, if any.</param>
     internal static async Task<CreatedSample> ReceivedSampleAsync(
-        HospitalServer server, string testCode, Guid? patientId = null, bool consented = false, string? referringDoctor = null)
+        HospitalServer server, string testCode, Guid? patientId = null, bool consented = false, string? referringDoctor = null,
+        Guid? orderingPractitionerId = null) =>
+        (await ReceivedSamplesAsync(server, [testCode], patientId, consented, referringDoctor, orderingPractitionerId)).ShouldHaveSingleItem();
+
+    /// <summary>One counter order of several tests (each of its own tube), all collected and received.</summary>
+    internal static async Task<List<CreatedSample>> ReceivedSamplesAsync(
+        HospitalServer server, IReadOnlyList<string> testCodes, Guid? patientId = null, bool consented = false, string? referringDoctor = null,
+        Guid? orderingPractitionerId = null)
     {
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var lab = await server.SignInAsync(HospitalServer.Users.Lab);
         var patient = patientId ?? (await RegisterPatientAsync(server)).Id;
-        var test = (await lab.GetAsync<PagedResult<LabTestListItem>>($"/api/v1/lab/tests?search={testCode}")).Items.Single(t => t.Code == testCode);
+        var testIds = new List<Guid>();
+        foreach (var testCode in testCodes)
+        {
+            testIds.Add((await lab.GetAsync<PagedResult<LabTestListItem>>($"/api/v1/lab/tests?search={testCode}")).Items.Single(t => t.Code == testCode).Id);
+        }
+
         var order = await lab.PostAsync<LabOrderCreated>("/api/v1/lab/orders", new CreateLabOrderRequest(
-            patient, null, [test.Id], OrderPriority.Routine, referringDoctor is null ? LabOrderSource.WalkIn : LabOrderSource.OutsideReferral, null,
+            patient, null, testIds, OrderPriority.Routine, referringDoctor is null ? LabOrderSource.WalkIn : LabOrderSource.OutsideReferral, orderingPractitionerId,
             referringDoctor, null));
-        var tube = order.Samples.ShouldHaveSingleItem();
+        var tubes = order.Samples;
+        tubes.Count.ShouldBe(testCodes.Count);
 
         // A walk-in test is drawn only once paid; these tests are about the sign-off, so the counter waives that here.
         var facilityId = (await admin.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId
@@ -279,15 +293,16 @@ public sealed class LabVerificationTests(HospitalServer server)
                     .Select(i => new TestConsentInput(i.Id, ConsentBasis.Patient, null, null, "ICTC/42")).ToList()
                 : null;
             await lab.PostAsync<List<SampleLabel>>($"/api/v1/lab/orders/{order.Id}/collect", new CollectSamplesRequest(null, null, null, consents));
-            var outcome = (await lab.PostAsync<List<ReceiveOutcome>>("/api/v1/lab/samples/receive", new ReceiveSamplesRequest([tube.Barcode]))).ShouldHaveSingleItem();
-            outcome.Received.ShouldBeTrue(outcome.Message);
+            var outcomes = await lab.PostAsync<List<ReceiveOutcome>>("/api/v1/lab/samples/receive", new ReceiveSamplesRequest([.. tubes.Select(t => t.Barcode)]));
+            outcomes.Count.ShouldBe(tubes.Count);
+            outcomes.ShouldAllBe(o => o.Received, "every tube is received");
         }
         finally
         {
             await SetPaymentGateAsync(server, admin, facilityId, required: true);
         }
 
-        return tube;
+        return [.. tubes];
     }
 
     /// <summary>The technician enters a value for every analyte on the tube, by test code.</summary>

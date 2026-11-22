@@ -143,6 +143,21 @@ public sealed class LabJourneyTests
     }
 
     [Fact]
+    public void A_counter_order_that_names_a_hospital_doctor_waits_for_that_doctors_review()
+    {
+        LabJourney.HasOrderingDoctor(LabOrderSource.WalkIn, Guid.CreateVersion7()).ShouldBeTrue();
+        LabJourney.HasOrderingDoctor(LabOrderSource.OutsideReferral, Guid.CreateVersion7()).ShouldBeTrue();
+        LabJourney.HasOrderingDoctor(LabOrderSource.ClinicalOrder, null).ShouldBeTrue();
+        LabJourney.HasOrderingDoctor(LabOrderSource.WalkIn, null).ShouldBeFalse();
+        LabJourney.HasOrderingDoctor(LabOrderSource.OutsideReferral, null).ShouldBeFalse();
+
+        var progress = LabJourney.Progress(Released(reviewedAt: null) with { HasOrderingDoctor = true }, Now);
+
+        progress.Status.ShouldBe(JourneyStatus.Active);
+        Stage(progress, "reviewed").State.ShouldNotBe(StageState.NotApplicable);
+    }
+
+    [Fact]
     public void A_cancelled_order_stops_where_it_was()
     {
         var progress = LabJourney.Progress(Ordered with { Status = LabOrderStatus.Cancelled }, Now);

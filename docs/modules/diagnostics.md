@@ -540,7 +540,18 @@ diagnostics screen.
   "Released" and `isPartial` while other tests are pending. Each released test raises `DiagnosticReportReleased` with
   the clinical `OrderItemId`. The QR code is assigned at first release. Corrections after release are numbered
   amendments with the reason and old → new values, re-announced as "(amended)"; a correction of an input carries the
-  results calculated from it (see Calculated results).
+  results calculated from it (see Calculated results). The original report is revision 0 and prints its number alone;
+  every amendment (the first included) prints "number (revision N)" wherever the number is shown: the printed and PDF
+  report (patient block, title and every page footer, through one rule, `LabReportDocument.Number`), the health check-up
+  report's lab results, the record's documents list, the portal's copy and print title, and the staff app's report page
+  title, breadcrumb and preview.
+* **Counter orders and the doctor**: a test ordered at the lab counter (walk-in or outside referral) has no clinical
+  order, so the doctor it names (`orderingPractitionerId`, picked in the counter screen as "Doctor of this hospital")
+  travels on `DiagnosticReportReleased.ReferringPractitionerId`, with the facility, and Clinical files the released
+  report on that doctor's results to review, as for a clinical order. The doctor must be an active doctor (consultant,
+  resident or visiting) who consults at the lab's facility (no facilities listed means all); the counter's lookup offers
+  doctor kinds only and the server refuses anyone else (422 on `orderingPractitionerId`). Free text
+  (`referringDoctorName`) stays for an outside doctor, who is not in HC360.
 * **Who hears of an amendment**: the patient is sent the corrected report (`lab.report_amended`) in the amendment's
   transaction, as the first one went (`lab.report_ready`): the same channels, the PDF on the same terms, in the patient's
   language, and the same rules for a deceased patient and for a record in a protected category whose number another
@@ -646,7 +657,7 @@ diagnostics screen.
 | Handled | `ServiceOrderPlaced` (Category Laboratory / Radiology / Cardiology) | Creates a lab accession item (one accession per clinical order), an imaging study or a cardiology study inside the ordering transaction; idempotent on `OrderItemId` (unique index + change-tracker check). Package components and `Quantity` are honoured. |
 | Handled | `ServiceOrderCancelled` | Cancels the matching test/study and reverses its charge; verified/reported work is not undone — the department is alerted to review it. |
 | Handled | `VisitCancelled` (Patients), `AdmissionCancelled`, `PatientDischarged` | Withdraws the work that had not begun: see *Closed visits and stays* above. A cancelled in-patient visit is left to its admission's event. |
-| Raised | `DiagnosticReportReleased` | Per released lab test, radiology report or cardiology report (and on amendment/addendum), with `Kind`, `OrderItemId`, title and `HasCriticalFindings`. |
+| Raised | `DiagnosticReportReleased` | Per released lab test, radiology report or cardiology report (and on amendment/addendum), with `Kind`, `OrderItemId`, title and `HasCriticalFindings`, and the optional `ReferringPractitionerId` (the hospital doctor the lab order or study names: the clinical order's doctor, or the one picked at the lab counter) and `FacilityId`. Clinical files the report for the clinical order's doctor, else for `ReferringPractitionerId`, so a counter order's result (critical ones flagged) reaches the referring doctor's results to review. A counter order that names only an outside doctor in words reaches no doctor in HC360, and at first release nothing tells the desk to hand the report over (open point); the desk is alerted to phone that doctor only when the report is amended (see below). |
 
 Realtime (`Topics.Lab(facilityId)`): `lab.order.created`, `lab.order.cancelled`, `lab.sample.collected`,
 `lab.sample.received`, `lab.sample.rejected`, `lab.sample.recollection`, `lab.results.entered`, `lab.results.received`

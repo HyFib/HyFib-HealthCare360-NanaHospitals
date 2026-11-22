@@ -39,6 +39,13 @@ export function searchPractitioners(search: string, departmentId?: string | null
   return api.get<LookupItem[]>('/api/v1/masters/lookups/practitioners', { query: { search, departmentId } });
 }
 
+/** Doctors only (consultants, residents, visiting): who may be named as the ordering doctor of a lab-counter order. */
+export function searchDoctors(search: string): Promise<LookupItem[]> {
+  return api.get<LookupItem[]>('/api/v1/masters/lookups/practitioners', {
+    query: { search, kind: ['Consultant', 'Resident', 'Visiting'] },
+  });
+}
+
 /** Nurses and OT technicians: who may be the assisting nurse / OT in-charge of an operation. */
 export function searchOtNurses(search: string): Promise<LookupItem[]> {
   return api.get<LookupItem[]>('/api/v1/masters/lookups/practitioners', {

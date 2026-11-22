@@ -137,13 +137,17 @@ export function labReportDocument(report: LabReportView, ctx: PrintContext): Pri
         )
         .join('')}</ul>`
     : '';
+  const number =
+    report.revision > 0
+      ? t('reports.numberRevised', { number: report.reportNumber, revision: report.revision })
+      : report.reportNumber;
   const body = `${letterhead(report.letterhead, title)}${patientLine(report.patient, ctx, [
-    [t('reports.numberLabel'), report.reportNumber],
+    [t('reports.numberLabel'), number],
     [t('reports.releasedOn'), report.releasedAt ? f.dateTime(report.releasedAt) : null],
     [t('reports.referredBy'), report.referredBy],
   ])}${sections}${amendments}${signatories(report.signatories, ctx)}${footer(report.verificationCode, ctx)}`;
   return {
-    title: `${title} ${report.reportNumber}`,
+    title: `${title} ${number}`,
     body,
     styles: REPORT_STYLES,
     fileName: safeFileName(`lab-report-${report.reportNumber}`),

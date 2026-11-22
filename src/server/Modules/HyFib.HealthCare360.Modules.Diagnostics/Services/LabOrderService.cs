@@ -130,6 +130,13 @@ internal sealed class LabOrderService(
 
     // ------------------------------------------------------------------ lab counter (walk-in / outside referral)
 
+    /// <summary>
+    /// Whether a practitioner may be named as the counter order's doctor (pure; unit-tested): an active doctor (not a nurse or
+    /// technician, who could not act on a critical result) who consults at the facility (no facilities listed = all).
+    /// </summary>
+    internal static bool CanOrderAtCounter(bool isActive, PractitionerKind kind, IReadOnlyCollection<Guid> facilityIds, Guid facilityId) =>
+        isActive && PractitionerKinds.IsDoctor(kind) && (facilityIds.Count == 0 || facilityIds.Contains(facilityId));
+
     public async Task<Result<LabOrderCreated>> CreateManualAsync(CreateLabOrderRequest request, CancellationToken ct)
     {
         if (currentUser.FacilityId is not { } facilityId)
@@ -166,9 +173,15 @@ internal sealed class LabOrderService(
             return Error.Field("testIds", $"These tests cannot be ordered: {string.Join(", ", notOrderable)}.");
         }
 
-        if (request.OrderingPractitionerId is { } practitionerId && !await db.Set<Practitioner>().AnyAsync(p => p.Id == practitionerId && p.IsActive, ct))
+        if (request.OrderingPractitionerId is { } practitionerId)
         {
-            return Error.Field("orderingPractitionerId", "Choose an active doctor.");
+            // The doctor named decides who gets the results: an active doctor who consults at this lab's facility.
+            var named = await db.Set<Practitioner>().Where(p => p.Id == practitionerId)
+                .Select(p => new { p.IsActive, p.Kind, p.FacilityIds }).FirstOrDefaultAsync(ct);
+            if (!CanOrderAtCounter(named?.IsActive ?? false, named?.Kind ?? PractitionerKind.Other, named?.FacilityIds ?? [], facilityId))
+            {
+                return Error.Field("orderingPractitionerId", "Choose an active doctor who consults at this facility.");
+            }
         }
 
         var patientClass = PatientClass.External;

@@ -28,8 +28,10 @@ internal sealed class DiagnosticsRecordDocuments(
                 from r in db.Set<LabReport>().AsNoTracking()
                 join o in db.Set<LabOrder>() on r.LabOrderId equals o.Id
                 where r.PatientId == patientId && (r.Status == LabReportStatus.Released || r.Status == LabReportStatus.Amended) && r.ReleasedAt != null
-                select new RecordDocumentEntry(LabReportDocumentSource.DocumentKind, r.Id, "Lab report " + r.ReportNumber, r.ReleasedAt!.Value, o.VisitId, o.AdmissionId))
+                select new { r.Id, r.ReportNumber, r.Revision, ReleasedAt = r.ReleasedAt!.Value, o.VisitId, o.AdmissionId })
             .ToListAsync(cancellationToken);
+        var labEntries = lab.Select(r => new RecordDocumentEntry(
+            LabReportDocumentSource.DocumentKind, r.Id, "Lab report " + LabReportDocument.Number(r.ReportNumber, r.Revision, DocumentText.English), r.ReleasedAt, r.VisitId, r.AdmissionId)).ToList();
         var imaging = await (
                 from r in db.Set<RadiologyReport>().AsNoTracking()
                 join s in db.Set<ImagingStudy>() on r.ImagingStudyId equals s.Id
@@ -44,7 +46,7 @@ internal sealed class DiagnosticsRecordDocuments(
                 select new RecordDocumentEntry(CardiologyReportDocumentSource.DocumentKind, s.Id, s.StudyName + " report " + s.AccessionNumber, r.ReleasedAt!.Value,
                     s.VisitId, s.AdmissionId))
             .ToListAsync(cancellationToken);
-        return [.. lab, .. imaging, .. cardiac];
+        return [.. labEntries, .. imaging, .. cardiac];
     }
 
     public async Task<PrintableDocument?> BuildAsync(string kind, Guid id, Guid patientId, CancellationToken cancellationToken)

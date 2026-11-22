@@ -573,7 +573,7 @@ public sealed class JourneyQueries(HospitalDbContext db, PatientAccessGuard guar
                             || (admissionId != null && o.AdmissionId == admissionId)))
             .OrderByDescending(o => o.OrderedAt)
             .Take(MaxLabOrders)
-            .Select(o => new { o.Id, o.AccessionNumber, o.OrderedAt, o.Status, o.PatientClass, o.Source, o.VisitId })
+            .Select(o => new { o.Id, o.AccessionNumber, o.OrderedAt, o.Status, o.PatientClass, o.Source, o.OrderingPractitionerId, o.VisitId })
             .ToListAsync(ct);
         if (orders.Count == 0)
         {
@@ -630,7 +630,7 @@ public sealed class JourneyQueries(HospitalDbContext db, PatientAccessGuard guar
                 o.Status,
                 o.OrderedAt,
                 o.PatientClass.PaysBeforeService() && !(o.VisitId is { } visitId && freeVisits.Contains(visitId)),
-                o.Source == LabOrderSource.ClinicalOrder,
+                LabJourney.HasOrderingDoctor(o.Source, o.OrderingPractitionerId),
                 [.. tests[o.Id].Select(i =>
                 {
                     var sample = i.SampleId is { } sampleId ? samples.GetValueOrDefault(sampleId) : null;
