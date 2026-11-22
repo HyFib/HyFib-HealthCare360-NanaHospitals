@@ -34,7 +34,7 @@ public sealed class LabCounterResultReachesDoctorTests(HospitalServer server)
         lines.Single(l => l.TestCode == "K").IsCritical.ShouldBeTrue();
         var call = new CriticalCallDetails("Dr. Meena Iyer", "Duty doctor", practitionerId, CommunicationMethod.Phone, DateTimeOffset.UtcNow.AddMinutes(-2),
             ReadBackConfirmed: true, "Repeat sample advised");
-        await pathologist.PostAsync<VerificationOutcome>(VerifyPath, new VerifyResultsRequest(lines.Select(l => l.ResultId).ToList(), null, call, Release: true));
+        await pathologist.PostAsync<VerificationOutcome>(VerifyPath, new VerifyResultsRequest(lines.AsSeen(), null, call, Release: true));
 
         var orderId = (await lab.GetAsync<ResultSheet>($"/api/v1/lab/samples/{tube.Id}/results")).LabOrderId;
         var reportId = (await lab.GetAsync<LabOrderDetail>($"/api/v1/lab/orders/{orderId}")).ReportId.ShouldNotBeNull();
@@ -52,7 +52,7 @@ public sealed class LabCounterResultReachesDoctorTests(HospitalServer server)
 
         var tube = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-ELECTROLYTES", referringDoctor: "Dr. R. Kulkarni, Kothrud");
         var lines = await LabVerificationTests.EnterAsync(lab, tube, new Dictionary<string, string> { ["NA"] = "138", ["K"] = "4.2", ["CL"] = "101", ["HCO3"] = "24" });
-        await pathologist.PostAsync<VerificationOutcome>(VerifyPath, new VerifyResultsRequest(lines.Select(l => l.ResultId).ToList(), null, null, Release: true));
+        await pathologist.PostAsync<VerificationOutcome>(VerifyPath, new VerifyResultsRequest(lines.AsSeen(), null, null, Release: true));
 
         var orderId = (await lab.GetAsync<ResultSheet>($"/api/v1/lab/samples/{tube.Id}/results")).LabOrderId;
         var reportId = (await lab.GetAsync<LabOrderDetail>($"/api/v1/lab/orders/{orderId}")).ReportId.ShouldNotBeNull();
@@ -73,7 +73,7 @@ public sealed class LabCounterResultReachesDoctorTests(HospitalServer server)
         var first = await LabVerificationTests.EnterAsync(lab, tubes[0], values);
         var second = await LabVerificationTests.EnterAsync(lab, tubes[1], values);
 
-        await pathologist.PostAsync<VerificationOutcome>(VerifyPath, new VerifyResultsRequest(first.Select(l => l.ResultId).ToList(), null, null, Release: true));
+        await pathologist.PostAsync<VerificationOutcome>(VerifyPath, new VerifyResultsRequest(first.AsSeen(), null, null, Release: true));
         var orderId = (await lab.GetAsync<ResultSheet>($"/api/v1/lab/samples/{tubes[0].Id}/results")).LabOrderId;
         var reportId = (await lab.GetAsync<LabOrderDetail>($"/api/v1/lab/orders/{orderId}")).ReportId.ShouldNotBeNull();
         (await doctor.GetAsync<EmrWorklist>("/api/v1/emr/worklist")).ResultsToReview.ShouldContain(r => r.ReportId == reportId);
@@ -89,7 +89,7 @@ public sealed class LabCounterResultReachesDoctorTests(HospitalServer server)
 
         (await doctor.GetAsync<EmrWorklist>("/api/v1/emr/worklist")).ResultsToReview.ShouldNotContain(r => r.ReportId == reportId);
 
-        await pathologist.PostAsync<VerificationOutcome>(VerifyPath, new VerifyResultsRequest(second.Select(l => l.ResultId).ToList(), null, null, Release: true));
+        await pathologist.PostAsync<VerificationOutcome>(VerifyPath, new VerifyResultsRequest(second.AsSeen(), null, null, Release: true));
 
         (await doctor.GetAsync<EmrWorklist>("/api/v1/emr/worklist")).ResultsToReview.ShouldContain(r => r.ReportId == reportId, "the second test's release gives the review its doctor");
     }
