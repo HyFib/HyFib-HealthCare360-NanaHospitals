@@ -118,7 +118,7 @@ public sealed class WardAntimicrobialStewardshipTests(HospitalServer server)
     {
         // Amoxicillin from the drug master (Schedule H, neither controlled nor high-alert, so no dose of it is witnessed).
         var (doctor, nurse, _, _, admission) = await WardAsync();
-        var amoxicillin = await WardDrugAsync(doctor, "Amoxicillin", "DRG-AMOX500");
+        var amoxicillin = await WardDrugAsync(doctor, "DRG-AMOX500");
         var order = await OrderDrugAsync(doctor, admission.Id, amoxicillin, "500 mg", "Oral");
 
         order.Stewardship.ShouldBeNull("amoxicillin is an Access antibiotic, not on the restricted list");
@@ -134,7 +134,7 @@ public sealed class WardAntimicrobialStewardshipTests(HospitalServer server)
     public async Task A_medicine_stewardship_does_not_cover_is_charted_as_before_early_and_back_entered_from_paper()
     {
         var (doctor, nurse, _, _, admission) = await WardAsync();
-        var paracetamol = await WardDrugAsync(doctor, "Paracetamol", "DRG-PCM650");
+        var paracetamol = await WardDrugAsync(doctor, "DRG-PCM650");
         var order = await OrderDrugAsync(doctor, admission.Id, paracetamol, "650 mg", "Oral");
         order.Stewardship.ShouldBeNull();
 
@@ -619,8 +619,12 @@ public sealed class WardAntimicrobialStewardshipTests(HospitalServer server)
             DurationDays: 5, StartAt: null, Instructions: null, IsControlledDrug: false, OrderedByPractitionerId: null));
 
     /// <summary>A medicine of the drug master as the ward's order form finds it.</summary>
-    private static async Task<WardDrugDto> WardDrugAsync(ApiClient api, string search, string code) =>
-        (await api.GetAsync<List<WardDrugDto>>($"/api/v1/nursing/drugs?search={search}")).Single(d => d.Code == code);
+    /// <summary>
+    /// A drug of the master by its code: searched by the code, as the order form finds at most 20 drugs, and the items other
+    /// tests make by the same name would push a seeded drug out of a search by name.
+    /// </summary>
+    private static async Task<WardDrugDto> WardDrugAsync(ApiClient api, string code) =>
+        (await api.GetAsync<List<WardDrugDto>>($"/api/v1/nursing/drugs?search={code}")).Single(d => d.Code == code);
 
     /// <summary>The doctor's own order of a medicine of the drug master, three times a day for five days.</summary>
     private static Task<MedicationOrderDto> OrderDrugAsync(ApiClient doctor, Guid admissionId, WardDrugDto drug, string dose, string route) =>
