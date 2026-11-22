@@ -393,15 +393,23 @@ public sealed class WardCareTests(HospitalServer server)
             var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
             var off = new PatientAlert
             {
-                PatientId = taken.Id, Type = PatientAlertType.Pregnancy, Title = "Pregnant", Severity = AlertSeverity.Warning,
-                EffectiveFrom = now.AddDays(-10), ExpiresOn = server.Today.AddDays(90),
+                PatientId = taken.Id,
+                Type = PatientAlertType.Pregnancy,
+                Title = "Pregnant",
+                Severity = AlertSeverity.Warning,
+                EffectiveFrom = now.AddDays(-10),
+                ExpiresOn = server.Today.AddDays(90),
             };
             off.Deactivate("Miscarriage confirmed on the scan", null, now.AddHours(-1)).IsSuccess.ShouldBeTrue();
             db.Add(off);
             db.Add(new PatientAlert
             {
-                PatientId = raised.Id, Type = PatientAlertType.Pregnancy, Title = "Pregnant", Severity = AlertSeverity.Warning,
-                EffectiveFrom = now, ExpiresOn = server.Today.AddDays(150),
+                PatientId = raised.Id,
+                Type = PatientAlertType.Pregnancy,
+                Title = "Pregnant",
+                Severity = AlertSeverity.Warning,
+                EffectiveFrom = now,
+                ExpiresOn = server.Today.AddDays(150),
             });
             await db.SaveChangesAsync(Ct);
         }
