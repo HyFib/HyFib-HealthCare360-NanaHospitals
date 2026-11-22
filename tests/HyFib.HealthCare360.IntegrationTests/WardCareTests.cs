@@ -375,6 +375,44 @@ public sealed class WardCareTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_childs_set_is_listed_with_the_score_its_own_facility_gives_it_whoever_reads_it()
+    {
+        var (frontOffice, _, nurse) = await StaffAsync();
+        await using var pews = await PewsAsync(nurse, enabled: false);
+        var child = await RegisterGirlAsync(frontOffice, years: 3);
+
+        // Taken where PEWS is off: unscored.
+        var observations = await RecordAsync(nurse, child.Id, rr: 55, spo2: 89, oxygen: true, sbp: 80, pulse: 175, Consciousness.Pain, 39.0m,
+            RespiratoryDistress.Severe);
+        observations.EarlyWarning.ShouldBeNull();
+
+        // Stand for a set taken at another of the hospital's facilities, where PEWS is on.
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var letters = new string([.. Guid.NewGuid().ToString("N").Where(char.IsLetter).Take(4)]).PadRight(4, 'x');
+        var annexe = (await admin.PostAsync<Created>("/api/v1/masters/facilities", new SaveFacilityRequest(
+            ("EW" + letters).ToUpperInvariant(), "Nana Hospitals Annexe " + letters, null, new Address { City = "Chennai", PinCode = "600002" },
+            null, null, null, null, null, null, null, null, null, null, IsActive: false, null))).Id;
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ISettingsService>().SetAsync(EarlyWarningSettings.PewsEnabled, true, annexe, cancellationToken: Ct);
+            (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<VitalSigns>().Where(v => v.Id == observations.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(v => v.FacilityId, (Guid?)annexe), Ct)).ShouldBe(1);
+        }
+
+        try
+        {
+            // Read here, where PEWS is off, the set is listed with the score the annexe gives it.
+            var listed = (await nurse.GetAsync<PagedResult<VitalsDto>>($"/api/v1/emr/patients/{child.Id}/vitals")).Items.Single(v => v.Id == observations.Id);
+            listed.EarlyWarning.ShouldNotBeNull().Chart.ShouldBe(EarlyWarningChart.Pews);
+        }
+        finally
+        {
+            await using var scope = server.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<ISettingsService>().RemoveAsync(EarlyWarningSettings.PewsEnabled, annexe, CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task Observations_entered_late_are_scored_on_the_pregnancy_flags_on_her_when_they_were_taken()
     {
         var (frontOffice, _, nurse) = await StaffAsync();

@@ -57,9 +57,18 @@ internal static class VitalEndpoints
 
         var dob = await DateOfBirthAsync(db, patientId, ct);
         var today = time.Today();
-        var pewsEnabled = await EarlyWarningSettings.PewsEnabledAsync(settings, user.FacilityId, ct);
         var page = await vitals.OrderByDescending(v => v.RecordedAt).ToPagedResultAsync(query.ToRequest(), ct);
-        return TypedResults.Ok(page.Map(v => ToDto(v, dob, today, pewsEnabled)));
+
+        // Each set is scored as the facility it was taken in scores it (the PEWS switch there), not as the reader's facility
+        // does: a child's set that raised a PEWS escalation still shows its score, and one taken while PEWS was off shows none.
+        var pews = new Dictionary<Guid, bool>();
+        foreach (var facility in page.Items.Select(v => v.FacilityId ?? user.FacilityId).OfType<Guid>().Distinct())
+        {
+            pews[facility] = await EarlyWarningSettings.PewsEnabledAsync(settings, facility, ct);
+        }
+
+        var withoutFacility = page.Items.Any(v => (v.FacilityId ?? user.FacilityId) is null) && await EarlyWarningSettings.PewsEnabledAsync(settings, null, ct);
+        return TypedResults.Ok(page.Map(v => ToDto(v, dob, today, (v.FacilityId ?? user.FacilityId) is { } at ? pews[at] : withoutFacility)));
     }
 
     private static async Task<IResult> Record(Guid patientId, RecordVitalsRequest request, ClinicalAccess access, HospitalDbContext db, ICurrentUser user,
