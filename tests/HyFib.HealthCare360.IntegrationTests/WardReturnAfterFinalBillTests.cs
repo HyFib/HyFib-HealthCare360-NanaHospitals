@@ -421,6 +421,39 @@ public sealed class WardReturnAfterFinalBillTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_partial_return_on_a_draft_interim_bill_takes_back_its_share_of_the_lines_rupee_discount()
+    {
+        var billing = await server.SignInAsync(Users.Billing);
+        var (admission, account) = await AdmitAsync(PayerType.Self, null);
+        var injection = $"Inj. Meropenem 1 g (batch MR{Letters(6)})";
+        var issue = Guid.NewGuid().ToString();
+        await PharmacyPostsAsync(admission, account, injection, 2m, "pharmacy.ip", issue);
+        var draft = await billing.PostAsync<BillDetail>($"/api/v1/billing/ip-accounts/{account.Id}/interim-bills", new CreateInterimBillRequest(null));
+
+        // ₹200 off the two vials on the draft, within the administrator's own limit.
+        await WithAdminDiscountLimitAsync(async admin =>
+        {
+            var outcome = await admin.PostAsync<DiscountOutcome>($"/api/v1/billing/bills/{draft.Id}/discount",
+                new ApplyDiscountRequest(null, null, [new LineDiscountInput(draft.Lines.Single().Id, null, 200m)], "Staff relative", draft.Version));
+            outcome.Applied.ShouldBeTrue();
+        });
+        (await BillOfAsync(billing, draft)).Lines.Single().LineDiscountAmount.ShouldBe(200m);
+
+        // One vial comes back: the vial kept keeps its half of the discount, and the patient pays for it less ₹100, not ₹200.
+        await PharmacyPostsAsync(admission, account, $"Returned: {injection}", -1m, "pharmacy.ip.return", Guid.NewGuid().ToString(), returnOfIssueLine: issue);
+        var reduced = await BillOfAsync(billing, draft);
+        var vials = reduced.Lines.Single(l => !l.IsReturn);
+        (vials.LineDiscountAmount, reduced.Lines.Single(l => l.IsReturn).LineDiscountAmount).ShouldBe((100m, 0m));
+        reduced.TaxableAmount.ShouldBe(vials.GrossAmount / 2 - vials.TariffDiscountAmount / 2 - 100m);
+
+        // The other vial comes back too: nothing is kept, so no discount is left and nothing is charged.
+        await PharmacyPostsAsync(admission, account, $"Returned: {injection}", -1m, "pharmacy.ip.return", Guid.NewGuid().ToString(), returnOfIssueLine: issue);
+        var emptied = await BillOfAsync(billing, draft);
+        emptied.Lines.Single(l => !l.IsReturn).LineDiscountAmount.ShouldBe(0m);
+        (emptied.TaxableAmount, emptied.NetAmount).ShouldBe((0m, 0m));
+    }
+
+    [Fact]
     public async Task A_return_whose_interim_bill_is_cancelled_follows_its_service_to_the_final_bill_so_nobody_pays_for_it_or_is_refunded_it_twice()
     {
         var billing = await server.SignInAsync(Users.Billing);

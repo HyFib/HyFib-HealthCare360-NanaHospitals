@@ -1061,7 +1061,9 @@ cancelled or discarded. A return goes where the unit it returns is billed, as th
 * **It follows that charge** (`ReturnCredits.Place`):
   * *While the charge is on a draft interim bill*, the return goes on that draft and reduces it, as a whole line that
     comes back is cancelled off it: at once when it is posted, and again whenever the final bill is prepared. The patient
-    pays the draft less what came back, and is credited for it on no other bill.
+    pays the draft less what came back, and is credited for it on no other bill. A staff discount in rupees on the line
+    is cut to the part of the line still kept (₹20 off two vials becomes ₹10 once one comes back); a bill discount needs
+    no cut, as the return is part of its basis.
   * *While the charge waits for a bill*, the return waits with it and the final bill takes both: they net to nothing, so
     neither the payer nor the patient pays for what came back.
   * *Once the charge is on a finalized interim bill*, the patient paid it, so the return is the patient's whatever the

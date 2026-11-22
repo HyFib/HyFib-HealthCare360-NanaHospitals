@@ -517,8 +517,31 @@ public sealed class ChargeService(
 
         if (bill.Lines.FirstOrDefault(l => l.ChargeId == original.Id) is { } sold && bill.AddCharge(credit, sold.IsPayerPayable, sold.SacCode).IsSuccess)
         {
+            await ProrateLineDiscountAsync(bill, sold, credit, original.Id, ct);
             bill.Recalculate();
         }
+    }
+
+    /// <summary>
+    /// Cuts the staff discount in rupees on the line a return comes back from to the part of the line still kept: it was given
+    /// on all the line held, so what comes back takes its share of it back, and the patient pays for what is kept less only its
+    /// share. (A bill discount needs nothing: the return is part of its basis, with its negative value.) Returns of the same line
+    /// already on the draft count as come back. Does not save.
+    /// </summary>
+    private async Task ProrateLineDiscountAsync(Bill bill, BillLine sold, Charge credit, Guid originalId, CancellationToken ct)
+    {
+        if (sold.LineDiscountAmount <= 0m || sold.GrossAmount <= 0m)
+        {
+            return;
+        }
+
+        var returns = await db.Set<Charge>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(c => c.ReturnOfChargeId == originalId && c.BillId == bill.Id && c.Id != credit.Id)
+            .Select(c => c.Id)
+            .ToListAsync(ct);
+        returns.AddRange(db.Set<Charge>().Local.Where(c => c.ReturnOfChargeId == originalId && c.BillId == bill.Id && c.Id != credit.Id).Select(c => c.Id));
+        var kept = sold.GrossAmount + bill.Lines.Where(l => returns.Contains(l.ChargeId)).Sum(l => l.GrossAmount);
+        sold.LineDiscountAmount = kept <= 0m ? 0m : Money.Round(sold.LineDiscountAmount * Math.Max(kept + credit.GrossAmount, 0m) / kept);
     }
 
     /// <summary>
