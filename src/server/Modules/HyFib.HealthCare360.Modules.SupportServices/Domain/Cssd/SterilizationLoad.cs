@@ -94,6 +94,9 @@ public sealed class SterilizationLoad : AuditableEntity, IFacilityScoped
     public const string InLookBack = "cssd.load_in_lookback";
     public const string BiResultInLookBack = "cssd.bi_load_in_lookback";
 
+    /// <summary>The refusal of a BI result on a load that was aborted or failed: it does not test the sterilizer.</summary>
+    public const string BiResultOnFailedLoad = "cssd.bi_load_failed";
+
     public Guid FacilityId { get; set; }
     public string CycleNumber { get; set; } = string.Empty;
     public string SterilizerName { get; set; } = string.Empty;
@@ -474,6 +477,14 @@ public sealed class SterilizationLoad : AuditableEntity, IFacilityScoped
         if (BiologicalIndicator != IndicatorResult.Pending)
         {
             return Error.Rule("cssd.bi_recorded", "The biological indicator has already been recorded for this load.");
+        }
+
+        // An aborted cycle, or one that failed its parameters or indicators, does not test the sterilizer: a failed BI recorded on
+        // it would start a look-back and take the sterilizer out of use for a cycle biological monitoring leaves out.
+        if (Status == LoadStatus.Failed)
+        {
+            return Error.Rule(BiResultOnFailedLoad,
+                "This cycle was aborted or failed, so it does not test the sterilizer: its biological indicator is not recorded. Run an empty BI test cycle to test it.");
         }
 
         // A BI result is what a BI test cycle gives: the load carried one, ticked or not.

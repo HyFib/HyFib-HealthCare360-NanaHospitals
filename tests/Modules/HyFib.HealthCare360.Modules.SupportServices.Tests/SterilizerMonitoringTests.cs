@@ -498,14 +498,14 @@ public sealed class SterilizerMonitoringTests
         SterilizerMonitoring.CheckInUse("Autoclave 01", [], hasPacks: false).IsSuccess.ShouldBeTrue();
 
         // A production load's own BI passing does not qualify it, nor a test cycle whose BI is still incubating, nor one that
-        // failed its parameters.
+        // failed its parameters (which takes no BI result at all).
         var production = WithBi(Completed("NHCS26000171", Monday, biologicalIndicator: true), IndicatorResult.Pass);
         var incubating = SterilizationLoad.Open(Spec("NHCS26000172", packs: 0, biologicalIndicator: true), []).Value;
         Run(incubating, Monday.AddHours(1));
         var underTime = SterilizationLoad.Open(Spec("NHCS26000173", packs: 0, biologicalIndicator: true), []).Value;
         underTime.Start(Monday.AddHours(2));
         underTime.Complete(121m, null, 10, IndicatorResult.Pass, Monday.AddHours(3));
-        underTime.RecordBiologicalIndicator(IndicatorResult.Pass, "BI-U", Monday.AddHours(6), Daily).IsSuccess.ShouldBeTrue();
+        underTime.RecordBiologicalIndicator(IndicatorResult.Pass, "BI-U", Monday.AddHours(6), Daily).Error!.Code.ShouldBe(SterilizationLoad.BiResultOnFailedLoad);
         List<SterilizerCycle> history = [Cycle(production), Cycle(incubating), Cycle(underTime)];
         SterilizerMonitoring.Qualified(history).ShouldBeFalse();
         SterilizationLoad.Open(Spec("NHCS26000174", Major), history).Error.ShouldNotBeNull().Code.ShouldBe("cssd.sterilizer_not_qualified");
@@ -600,6 +600,28 @@ public sealed class SterilizerMonitoringTests
 
         SterilizerMonitoring.CurrentBiTest(history, plain.Id, plain.StartedAt!.Value, Daily, Monday.AddHours(4)).ShouldBeNull();
         plain.HoldFor(history, Daily, Monday.AddHours(4)).ShouldNotBeNull().Code.ShouldBe("cssd.bi_overdue");
+    }
+
+    [Fact]
+    public void A_load_aborted_or_failed_takes_no_bi_result_so_it_starts_no_look_back()
+    {
+        // Aborted after it completed (another user had the BI dialog open): its BI is not recorded, failed or passed.
+        var aborted = SterilizationLoad.Open(Spec("NHCS26000210", packs: 0, biologicalIndicator: true), InUse).Value;
+        Run(aborted, Monday);
+        aborted.Abort("Door seal found torn at unloading", Monday.AddHours(1)).IsSuccess.ShouldBeTrue();
+        aborted.RecordBiologicalIndicator(IndicatorResult.Fail, "BI-A", Monday.AddHours(2), Daily).Error!.Code.ShouldBe(SterilizationLoad.BiResultOnFailedLoad);
+        aborted.RecordBiologicalIndicator(IndicatorResult.Pass, "BI-A", Monday.AddHours(2), Daily).Error!.Code.ShouldBe(SterilizationLoad.BiResultOnFailedLoad);
+        (aborted.BiologicalIndicator, aborted.RequalificationPasses).ShouldBe((IndicatorResult.Pending, (int?)null));
+
+        // Failed at completion on its chemical indicator: the same.
+        var failedCi = SterilizationLoad.Open(Spec("NHCS26000211", packs: 0, biologicalIndicator: true), InUse).Value;
+        failedCi.Start(Monday).IsSuccess.ShouldBeTrue();
+        failedCi.Complete(134m, 210m, 4, IndicatorResult.Fail, Monday.AddMinutes(45)).IsSuccess.ShouldBeTrue();
+        failedCi.RecordBiologicalIndicator(IndicatorResult.Fail, "BI-C", Monday.AddHours(2), Daily).Error!.Code.ShouldBe(SterilizationLoad.BiResultOnFailedLoad);
+
+        // A load whose own BI failed still says its BI is recorded.
+        var failedBi = WithBi(Completed("NHCS26000212", Monday, packs: 0, biologicalIndicator: true), IndicatorResult.Fail);
+        failedBi.RecordBiologicalIndicator(IndicatorResult.Pass, "BI-D", Monday.AddHours(30), Daily).Error!.Code.ShouldBe("cssd.bi_recorded");
     }
 
     [Fact]

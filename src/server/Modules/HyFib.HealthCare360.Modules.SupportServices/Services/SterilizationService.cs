@@ -223,6 +223,18 @@ public sealed class SterilizationService(
                     + "biological indicator instead: a failed one recalls every load since the sterilizer's last passing BI.");
             }
 
+            // A test cycle whose passed BI counted towards a requalification on record is relied on by it: the record keeps the
+            // sterilizer's return to use and its failure's look-back as they were, so the cycle stays.
+            // (The history read for a change holds only failures not yet requalified, so those on record are read here.)
+            if (load.IsTestCycle && load.Status == LoadStatus.Completed && load.BiologicalIndicator == IndicatorResult.Pass && load.StartedAt is { } started
+                && await db.Set<SterilizationLoad>().AnyAsync(l => l.FacilityId == load.FacilityId && l.SterilizerKey == load.SterilizerKey
+                    && l.Id != load.Id && l.RequalifiedAt != null && (l.BiologicalReadAt ?? l.StartedAt) < started && started <= l.RequalifiedAt, ct))
+            {
+                return Error.Rule(TestCycleRequalified,
+                    $"This BI test cycle's pass brought {load.SterilizerName} back into use after a failed BI, and that is on record: it can no longer be "
+                    + "aborted. If the sterilizer is in doubt, take it out of use by running a BI test cycle and recording its result.");
+            }
+
             var aborted = load.Abort(reason, now);
             if (aborted.IsSuccess && load.IsTestCycle)
             {
@@ -236,6 +248,9 @@ public sealed class SterilizationService(
 
     /// <summary>The refusal to abort a completed BI test cycle once a load of its sterilizer has been released after it.</summary>
     public const string TestCycleReliedOn = "cssd.test_cycle_relied_on";
+
+    /// <summary>The refusal to abort a BI test cycle whose pass counted towards a requalification on record.</summary>
+    public const string TestCycleRequalified = "cssd.test_cycle_requalified";
 
     /// <summary>
     /// Records the biological indicator. A failure in a valid cycle recalls, in the same transaction, every load of the

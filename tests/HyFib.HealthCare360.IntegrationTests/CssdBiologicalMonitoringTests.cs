@@ -600,6 +600,39 @@ public sealed class CssdBiologicalMonitoringTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_test_cycle_whose_pass_brought_the_sterilizer_back_is_not_aborted_and_an_aborted_cycle_takes_no_bi_result()
+    {
+        var cssd = await server.SignInAsync(HospitalServer.Users.CssdTechnician);
+        var sterilizer = $"Autoclave {Guid.NewGuid():N}";
+        var now = DateTimeOffset.UtcNow;
+        await CssdSterilizers.QualifyAsync(server, cssd, sterilizer, now.AddDays(-1));
+
+        // A BI fails, and the next empty BI test cycle passes: the sterilizer is back in use, and the failed load keeps when.
+        var failed = await RunAsync(cssd, Load(sterilizer, null, 0, biologicalIndicator: true), now.AddHours(-6));
+        await cssd.PostAsync<LoadDto>($"{Loads}/{failed.Id}/biological-indicator", new BiologicalIndicatorRequest(IndicatorResult.Fail, "BI-F"));
+        var passed = await cssd.PostAsync<LoadDto>(Loads, Load(sterilizer, null, 0, biologicalIndicator: true));
+        await cssd.PostAsync<LoadDto>($"{Loads}/{passed.Id}/start");
+        await cssd.PostAsync<LoadDto>($"{Loads}/{passed.Id}/complete", new CompleteLoadRequest(134m, 210m, 4, IndicatorResult.Pass));
+        await cssd.PostAsync<LoadDto>($"{Loads}/{passed.Id}/biological-indicator", new BiologicalIndicatorRequest(IndicatorResult.Pass, "BI-P"));
+        (await LoadAsync(failed.Id)).RequalifiedAt.ShouldNotBeNull().ShouldBe((await LoadAsync(passed.Id)).StartedAt!.Value);
+
+        // Nothing has gone out since, but the requalification on record relies on that pass: the test cycle is not aborted.
+        (await RefusedAsync(cssd, $"{Loads}/{passed.Id}/abort", new FailLoadRequest("Door seal found torn at unloading")))
+            .ShouldBe(SterilizationService.TestCycleRequalified);
+        (await cssd.GetAsync<LoadDto>($"{Loads}/{passed.Id}")).Status.ShouldBe(LoadStatus.Completed);
+
+        // A test cycle aborted after it completed takes no BI result, failed or passed: it does not test the sterilizer, and it
+        // starts no look-back. The sterilizer stays in use.
+        var aborted = await cssd.PostAsync<LoadDto>(Loads, Load(sterilizer, null, 0, biologicalIndicator: true));
+        await cssd.PostAsync<LoadDto>($"{Loads}/{aborted.Id}/start");
+        await cssd.PostAsync<LoadDto>($"{Loads}/{aborted.Id}/complete", new CompleteLoadRequest(134m, 210m, 4, IndicatorResult.Pass));
+        (await cssd.PostAsync<LoadDto>($"{Loads}/{aborted.Id}/abort", new FailLoadRequest("Chart recorder stopped mid-cycle"))).Status.ShouldBe(LoadStatus.Failed);
+        (await RefusedAsync(cssd, $"{Loads}/{aborted.Id}/biological-indicator", new BiologicalIndicatorRequest(IndicatorResult.Fail, "BI-X")))
+            .ShouldBe(SterilizationLoad.BiResultOnFailedLoad);
+        (await cssd.GetAsync<List<SterilizerStatusDto>>(Sterilizers)).Single(s => s.Name == sterilizer).OutOfUse.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task An_abort_of_a_bi_test_cycle_and_a_release_on_it_take_turns_and_never_both_go()
     {
         var cssd = await server.SignInAsync(HospitalServer.Users.CssdTechnician);

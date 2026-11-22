@@ -147,7 +147,10 @@ integrator) passed. An *empty* BI test cycle (no packs) is the only one that qua
    Critical; no integrator needed). Only a load that is Completed or Released counts as the sterilizer's BI test: one
    aborted after it completed counts for neither the day's BI test nor requalification, and its BI is not on the list of
    BIs to read. A completed BI test cycle is aborted only while no load of its sterilizer has been released since it
-   completed (`cssd.test_cycle_relied_on`): after that its BI is recorded instead, and a failed one recalls those loads. A load made before the upgrade (`carriesBiologicalIndicator` null) is held in words that say its BI may be
+   completed (`cssd.test_cycle_relied_on`): after that its BI is recorded instead, and a failed one recalls those loads. Nor
+   is one aborted once its pass counted towards a requalification on record (`cssd.test_cycle_requalified`): the record keeps
+   the sterilizer's return to use as it was. A load aborted, or failed on its parameters or indicators, takes no BI result
+   (`cssd.bi_load_failed`): it does not test the sterilizer, so it starts no look-back. A load made before the upgrade (`carriesBiologicalIndicator` null) is held in words that say its BI may be
    incubating: record its BI result, or run it again.
 4. *Look-back and out of use.* A failed BI of a valid cycle recalls, in one transaction, every load of the sterilizer at
    its facility started after its last passing BI (all of them when it has none) up to the BI test cycle that brought it back
