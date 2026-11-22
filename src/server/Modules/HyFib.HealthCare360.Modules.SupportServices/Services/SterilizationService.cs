@@ -167,13 +167,33 @@ public sealed class SterilizationService(
     public static long SterilizerLockKey(Guid facilityId, string sterilizerKey) =>
         BinaryPrimitives.ReadInt64LittleEndian(SHA256.HashData(Encoding.UTF8.GetBytes($"cssd.sterilizer:{facilityId:N}:{sterilizerKey}")));
 
-    /// <summary>Starts the cycle; while its sterilizer is out of use, or not yet qualified, only an empty BI test cycle starts.</summary>
+    /// <summary>
+    /// Starts the cycle; while its sterilizer is out of use, or not yet qualified, only an empty BI test cycle starts. A sterilizer
+    /// runs one cycle at a time, so none starts while another of the same sterilizer is running: two empty BI test cycles run side
+    /// by side would count as the consecutive passes a requalification asks for, without the cycles one after the other it means.
+    /// The check and the start take their turn on the sterilizer.
+    /// </summary>
     public Task<Result<LoadDto>> StartAsync(Guid loadId, CancellationToken ct) =>
-        SterilizerChangeAsync(loadId, (load, history, _, now) =>
+        SterilizerChangeAsync(loadId, async (load, history, _, now) =>
         {
             var inUse = SterilizerMonitoring.CheckInUse(load.SterilizerName, history, !load.IsTestCycle);
-            return Task.FromResult(inUse.IsFailure ? inUse : load.Start(now));
+            if (inUse.IsFailure)
+            {
+                return inUse;
+            }
+
+            var running = await db.Set<SterilizationLoad>().AsNoTracking()
+                .Where(l => l.FacilityId == load.FacilityId && l.SterilizerKey == load.SterilizerKey && l.Id != load.Id && l.Status == LoadStatus.Running)
+                .Select(l => l.CycleNumber)
+                .FirstOrDefaultAsync(ct);
+            return running is null
+                ? load.Start(now)
+                : Error.Rule(SterilizerRunning,
+                    $"{load.SterilizerName} is running cycle {running}: a sterilizer runs one cycle at a time. Complete or abort that cycle before starting this one.");
         }, ct);
+
+    /// <summary>The refusal to start a cycle while another of the same sterilizer is running.</summary>
+    public const string SterilizerRunning = "cssd.sterilizer_running";
 
     public Task<Result<LoadDto>> CompleteAsync(Guid loadId, CompleteLoadRequest request, CancellationToken ct) =>
         ChangeAsync(loadId, (load, now) =>

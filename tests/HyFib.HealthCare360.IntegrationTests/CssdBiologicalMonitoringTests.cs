@@ -600,6 +600,48 @@ public sealed class CssdBiologicalMonitoringTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_sterilizer_runs_one_cycle_at_a_time_so_bi_test_cycles_side_by_side_never_make_up_a_requalification()
+    {
+        var cssd = await server.SignInAsync(HospitalServer.Users.CssdTechnician);
+        var sterilizer = $"Autoclave {Guid.NewGuid():N}";
+        var other = $"Autoclave {Guid.NewGuid():N}";
+        var now = DateTimeOffset.UtcNow;
+        await CssdSterilizers.QualifyAsync(server, cssd, sterilizer, now.AddDays(-1));
+        await CssdSterilizers.EnsureInUseAsync(cssd, other);
+
+        // A BI fails, and the failure asks for two passes in a row before the sterilizer takes loads again.
+        var failed = await RunAsync(cssd, Load(sterilizer, null, 0, biologicalIndicator: true), now.AddHours(-6));
+        await cssd.PostAsync<LoadDto>($"{Loads}/{failed.Id}/biological-indicator", new BiologicalIndicatorRequest(IndicatorResult.Fail, "BI-F"));
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<SterilizationLoad>().IgnoreQueryFilters()
+                .Where(l => l.Id == failed.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.RequalificationPasses, 2), Ct)).ShouldBe(1);
+        }
+
+        // Two empty BI test cycles are loaded. The first runs, and the second does not start beside it: run side by side, their
+        // two passes would count as two cycles in a row. Another sterilizer starts a cycle of its own meanwhile.
+        var first = await cssd.PostAsync<LoadDto>(Loads, CssdSterilizers.TestCycle(sterilizer));
+        var second = await cssd.PostAsync<LoadDto>(Loads, CssdSterilizers.TestCycle(sterilizer));
+        await cssd.PostAsync<LoadDto>($"{Loads}/{first.Id}/start");
+        (await RefusedAsync(cssd, $"{Loads}/{second.Id}/start", null)).ShouldBe(SterilizationService.SterilizerRunning);
+        (await cssd.GetAsync<LoadDto>($"{Loads}/{second.Id}")).Status.ShouldBe(LoadStatus.Loaded);
+        var elsewhere = await cssd.PostAsync<LoadDto>(Loads, CssdSterilizers.TestCycle(other));
+        (await cssd.PostAsync<LoadDto>($"{Loads}/{elsewhere.Id}/start")).Status.ShouldBe(LoadStatus.Running);
+
+        // Run one after the other, each passes, and the two bring the sterilizer back.
+        await cssd.PostAsync<LoadDto>($"{Loads}/{first.Id}/complete", new CompleteLoadRequest(134m, 210m, 4, IndicatorResult.Pass));
+        (await cssd.PostAsync<LoadDto>($"{Loads}/{second.Id}/start")).Status.ShouldBe(LoadStatus.Running);
+        await cssd.PostAsync<LoadDto>($"{Loads}/{second.Id}/complete", new CompleteLoadRequest(134m, 210m, 4, IndicatorResult.Pass));
+        await cssd.PostAsync<LoadDto>($"{Loads}/{first.Id}/biological-indicator", new BiologicalIndicatorRequest(IndicatorResult.Pass, "BI-1"));
+        (await cssd.GetAsync<List<SterilizerStatusDto>>(Sterilizers)).Single(s => s.Name == sterilizer).OutOfUse.ShouldNotBeNull()
+            .ShouldSatisfyAllConditions(o => o.Passes.ShouldBe(1), o => o.PassesNeeded.ShouldBe(2));
+        await cssd.PostAsync<LoadDto>($"{Loads}/{second.Id}/biological-indicator", new BiologicalIndicatorRequest(IndicatorResult.Pass, "BI-2"));
+        (await cssd.GetAsync<List<SterilizerStatusDto>>(Sterilizers)).Single(s => s.Name == sterilizer).OutOfUse.ShouldBeNull();
+        (await LoadAsync(failed.Id)).RequalifiedAt.ShouldNotBeNull().ShouldBe((await LoadAsync(second.Id)).StartedAt!.Value);
+    }
+
+    [Fact]
     public async Task A_test_cycle_whose_pass_brought_the_sterilizer_back_is_not_aborted_and_an_aborted_cycle_takes_no_bi_result()
     {
         var cssd = await server.SignInAsync(HospitalServer.Users.CssdTechnician);
