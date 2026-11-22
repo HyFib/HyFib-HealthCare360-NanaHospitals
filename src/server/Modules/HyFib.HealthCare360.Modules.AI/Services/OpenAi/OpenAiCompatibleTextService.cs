@@ -26,6 +26,9 @@ internal sealed class OpenAiCompatibleTextService(HttpClient http, ILogger<OpenA
     public Task<AiTextSettings> ReadSettingsAsync(AiSettingsReader settings, bool enabled, CancellationToken cancellationToken) =>
         settings.GetOpenAiSettingsAsync(enabled, cancellationToken);
 
+    /// <summary>A server is inside the hospital only when the hospital says so (<c>ai.openai</c> <c>local</c>).</summary>
+    public Task<bool> IsLocalAsync(AiSettingsReader settings, CancellationToken cancellationToken) => settings.IsOpenAiLocalAsync(cancellationToken);
+
     public async Task<AiCompletion> CompleteAsync(RedactedAiRequest request, AiTextSettings settings, CancellationToken cancellationToken)
     {
         var purpose = request.Request.Purpose;

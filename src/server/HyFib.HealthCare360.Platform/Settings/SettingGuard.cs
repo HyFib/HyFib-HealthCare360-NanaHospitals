@@ -285,10 +285,17 @@ public static class SettingGuard
             "Whether clinical text and dictation are sent to the AI provider set up. Off, nothing leaves the hospital for AI.",
             DefaultOn: false, OnIsLooser: true),
 
-        // AiSettingKeys.ProcessingAgreement (the AI module): on, the facility's dictation goes to the speech service (only
-        // its speech, silence taken out); turning it on says the facility has signed a processing agreement with it.
+        // AiSettingKeys.ProcessingAgreement (the AI module): on, the facility's text may go to the cloud AI service and its
+        // dictation to the speech service (only its speech, silence taken out); turning it on says the facility has signed
+        // a processing agreement with them.
         ["ai.processingAgreement"] = new SettingSwitch("AI processing agreement",
-            "Whether the facility has an AI processing agreement with the speech service, so that its staff's dictation may be sent there. Off, no audio leaves the server.",
+            "Whether the facility has an AI processing agreement with the AI services outside the hospital, so that its staff's text may be sent to the cloud AI service and their dictation to the speech service. Off, no text goes to a cloud AI service (a model inside the hospital needs no agreement) and no audio leaves the server.",
+            DefaultOn: false, OnIsLooser: true),
+
+        // AiSettingKeys.CloudWithoutPatient (the AI module): on, text sent with no patient's record open goes to the cloud AI
+        // service with only the identifiers patterns can find removed; any name in it stays.
+        ["ai.cloudWithoutPatient"] = new SettingSwitch("Cloud AI with no patient open",
+            "Whether text typed or dictated with no patient's record open may be sent to the cloud AI service. Names are removed only for the patient whose record is open, so on, a name in such text reaches the service. Off, it goes to a model inside the hospital, or nowhere.",
             DefaultOn: false, OnIsLooser: true),
 
         // ---------------------------------------------------------------- limits
@@ -427,7 +434,8 @@ public static class SettingGuard
 
         // AiSettingKeys (the AI module): which provider gets clinical text and dictation, its address and keys.
         ["ai.provider"] = new SettingRedirect("AI provider", "Which AI service clinical text is sent to."),
-        ["ai.openai"] = new SettingRedirect("AI server", "The address of the OpenAI-compatible server clinical text is sent to."),
+        ["ai.openai"] = new SettingRedirect("AI server",
+            "The address of the OpenAI-compatible server clinical text is sent to, and whether it runs inside the hospital (local): a local server needs no processing agreement and is sent what a cloud service may not have, restricted and confidential patients' text included."),
         ["ai.speech"] = new SettingRedirect("Speech-to-text service", "The service, and its address, that dictation audio is sent to."),
         ["ai.anthropic.secret"] = new SettingRedirect("Anthropic API key", "The key clinical text is sent to Anthropic with."),
         ["ai.openai.secret"] = new SettingRedirect("AI server key", "The key clinical text is sent to the OpenAI-compatible server with."),

@@ -2,8 +2,11 @@ using HyFib.HealthCare360.Modules.AI.Features.Clinical;
 
 namespace HyFib.HealthCare360.Modules.AI.Services.Clinical;
 
-/// <summary>Either a draft or the staff-facing reason there is none.</summary>
-internal sealed record StructureOutcome(ClinicalNoteDraft? Draft, string? Failure);
+/// <summary>
+/// Either a draft or the staff-facing reason there is none; <see cref="Refusal"/> when the dictation was kept from the
+/// cloud model with nowhere else to go (nothing was sent).
+/// </summary>
+internal sealed record StructureOutcome(ClinicalNoteDraft? Draft, string? Failure, AiRefusal? Refusal = null);
 
 /// <summary>
 /// Clinical dictation → SOAP draft with ICD-10 suggestions (AIV-04..06). The gateway redacts the dictation before it is
@@ -25,7 +28,7 @@ internal sealed class ClinicalNoteStructurer(IAiGateway ai, TimeProvider time)
 
         if (outcome.Value is not { } content)
         {
-            return new StructureOutcome(null, outcome.Completion.Success ? "The AI service returned a draft HC360 could not read." : outcome.Completion.Error);
+            return new StructureOutcome(null, outcome.Completion.Success ? "The AI service returned a draft HC360 could not read." : outcome.Completion.Error, outcome.Refusal);
         }
 
         var warnings = new List<string> { ReviewWarning };

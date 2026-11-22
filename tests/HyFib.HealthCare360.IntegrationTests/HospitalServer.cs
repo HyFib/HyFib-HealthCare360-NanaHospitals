@@ -191,6 +191,9 @@ public sealed class HospitalServer : IAsyncLifetime
     /// <summary>Cashfree's API the server calls when a test sets Cashfree up (<see cref="FakeCashfree"/>).</summary>
     public FakeCashfree Cashfree { get; } = new();
 
+    /// <summary>Joins of the telehealth hub's groups, which a test can hold for a moment it needs (<see cref="TelehealthGroupJoins"/>).</summary>
+    public TelehealthGroupJoins TelehealthGroupJoins { get; } = new();
+
     /// <summary>
     /// A release signing key made for this run, which the test server trusts as it trusts HyFib's (DesktopUpdateTests).
     /// </summary>
@@ -269,6 +272,9 @@ public sealed class HospitalServer : IAsyncLifetime
 
         // Cashfree is a fake one of this run (GatewayReconciliationTests): nothing goes to the network.
         builder.Services.AddHttpClient<CashfreeGateway>().ConfigurePrimaryHttpMessageHandler(Cashfree.Handler);
+
+        // The telehealth hub's group joins go through holds a test can set (TelehealthGuestRejoinTests); untouched otherwise.
+        TelehealthGroupJoins.AddTo(builder.Services);
 
         // PDFs as a test asks for them in a request header (TestPdfRenderer); the server's own renderer for everything else.
         var renderer = builder.Services.Last(d => d.ServiceType == typeof(IPdfRenderer));

@@ -387,8 +387,11 @@ export function insertedToast(fieldsChanged: number, diagnosesAdded: number, ame
 /**
  * Plain words for a failed draft or speech-to-text request, shown in the dialog (never a raw error). The AI endpoints
  * answer with Problem Details carrying a `code`: ai.disabled, ai.speech_disabled, ai.quota, ai.provider_failed and
- * patient.restricted; the `ai` rate limit (20 requests a minute per user) answers 429 without one. An automatic retry
- * after a dropped connection gets idempotency.answer_not_kept: the server answered, but AI answers are not stored.
+ * patient.restricted, and, for what the cloud AI service may not be sent (nothing was sent), ai.no_processing_agreement,
+ * ai.patient_required and ai.confidential_record (a recording is refused with ai.patient_kept_from_cloud for such a
+ * patient: no speech leaves for the speech service); the `ai` rate limit (20 requests a minute per user) answers 429
+ * without one. An automatic retry after a dropped connection gets idempotency.answer_not_kept: the server answered,
+ * but AI answers are not stored.
  */
 export function dictationErrorMessage(error: unknown, during: 'draft' | 'speech'): string {
   const fallback =
@@ -416,6 +419,16 @@ export function dictationErrorMessage(error: unknown, during: 'draft' | 'speech'
         : 'The speech service could not turn this recording into text. Try again, or type the dictation.';
     case 'patient.restricted':
       return 'This is a restricted record, so AI dictation cannot be used for this patient. Write the note yourself.';
+    case 'ai.no_processing_agreement':
+      return during === 'draft'
+        ? 'Nothing was sent: the cloud AI service gets notes only once an administrator records the facility’s AI processing agreement. Write the note yourself; your dictation is still here to copy.'
+        : 'Speaking in the browser needs the facility’s AI processing agreement, which an administrator has not recorded. Type the dictation, or use HC360 Desktop.';
+    case 'ai.patient_kept_from_cloud':
+      return 'Nothing was sent: this patient’s record is restricted or confidential, so speech is not sent to the speech service. Type the dictation instead.';
+    case 'ai.patient_required':
+      return 'Nothing was sent: the cloud AI service gets a dictation only with the patient’s record open, so that their names can be removed first. Open the patient’s record and try again.';
+    case 'ai.confidential_record':
+      return 'Nothing was sent: this patient’s record is restricted or confidential, so it never goes to a cloud AI service. Write the note yourself; your dictation is still here to copy.';
     case 'idempotency.answer_not_kept':
       return during === 'draft'
         ? 'The connection dropped before the draft arrived. Try again; your dictation is still here.'

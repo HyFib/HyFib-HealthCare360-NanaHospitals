@@ -112,6 +112,7 @@ const DETAIL: TelehealthSessionDetail = {
   cancelReason: null,
   messageCount: 1,
   participants: [],
+  admitted: [],
   version: 3,
 };
 

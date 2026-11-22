@@ -43,6 +43,23 @@ public sealed record TelehealthParticipantDto(
     decimal? MaxPacketLossPercent,
     int? LowestBitrateKbps);
 
+/// <summary>
+/// A patient-side person the doctor admitted to the consultation who is in the call, or comes straight back into it after
+/// a drop (TEL-03): one entry per guest browser (by its re-join credential) and per portal user, however often their
+/// connection dropped. <paramref name="ParticipantId"/> is their latest seat (the one to name to remove them),
+/// <paramref name="AdmittedAt"/> when the doctor first admitted them, <paramref name="InCall"/> whether one of their seats
+/// is connected now, and <paramref name="LeftAt"/> when their latest seat left, while none is. A guest the doctor removed
+/// from the call is not one: their credential no longer opens it. Whoever is in the waiting room meanwhile joined
+/// separately from all of them.
+/// </summary>
+public sealed record AdmittedPerson(
+    Guid ParticipantId,
+    TelehealthRole Role,
+    string DisplayName,
+    DateTimeOffset AdmittedAt,
+    bool InCall,
+    DateTimeOffset? LeftAt);
+
 public sealed record TelehealthSessionDetail(
     Guid Id,
     Guid FacilityId,
@@ -76,6 +93,7 @@ public sealed record TelehealthSessionDetail(
     string? CancelReason,
     int MessageCount,
     IReadOnlyList<TelehealthParticipantDto> Participants,
+    IReadOnlyList<AdmittedPerson> Admitted,
     uint Version);
 
 public sealed record TelehealthMessageDto(Guid Id, TelehealthRole SenderRole, string SenderName, string Text, DateTimeOffset SentAt)
@@ -140,9 +158,18 @@ public sealed record TelehealthJoinInfo(
 
 // ---------------------------------------------------------------- signalling hub messages
 
+/// <summary>
+/// Someone in the waiting room, as the doctor sees them: each join of the link is a person of their own, shown by the
+/// name they gave (a guest's own name, <see cref="TelehealthGuestName"/>; a portal user's registered one) and the time
+/// they joined.
+/// </summary>
 public sealed record WaitingParticipant(Guid ParticipantId, TelehealthRole Role, string DisplayName, DateTimeOffset JoinedAt);
 
-/// <summary>Returned by every hub join method.</summary>
+/// <summary>
+/// Returned by every hub join method. <paramref name="Admitted"/> says whether this participant is in the call now.
+/// <paramref name="RejoinToken"/> is set for a guest only: the re-join credential its browser keeps for this tab and
+/// presents with the link on its next join (<see cref="TelehealthRejoin"/>); the server keeps only its hash.
+/// </summary>
 public sealed record TelehealthJoinResult(
     Guid SessionId,
     Guid ParticipantId,
@@ -154,7 +181,8 @@ public sealed record TelehealthJoinResult(
     string PatientName,
     IReadOnlyList<IceServerDto> IceServers,
     IReadOnlyList<WaitingParticipant> Waiting,
-    IReadOnlyList<TelehealthMessageDto> RecentMessages);
+    IReadOnlyList<TelehealthMessageDto> RecentMessages,
+    string? RejoinToken = null);
 
 /// <summary>Periodic WebRTC statistics from a client (getStats), used for TEL-05 connection quality.</summary>
 public sealed record ConnectionQualitySample(int? RoundTripMs, decimal? PacketLossPercent, int? BitrateKbps, bool AudioOnly);

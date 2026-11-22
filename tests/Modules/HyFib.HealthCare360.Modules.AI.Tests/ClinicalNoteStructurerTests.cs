@@ -23,7 +23,7 @@ public sealed class ClinicalNoteStructurerTests
 
     public ClinicalNoteStructurerTests()
     {
-        _ai.Patients.RedactionContextAsync(PatientId, Ct).ReturnsForAnyArgs(new RedactionContext(["Ravi Sharma"], ["NH26000123"]));
+        _ai.Patient(PatientId, new RedactionContext(["Ravi Sharma"], ["NH26000123"]));
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -65,7 +65,7 @@ public sealed class ClinicalNoteStructurerTests
         prompt.ShouldContain("[NAME_1]");
         prompt.ShouldContain("Specialty: Internal medicine");
         sent.Purpose.ShouldBe("clinical.structure-note");
-        await _ai.Patients.Received(1).RedactionContextAsync(PatientId, Arg.Any<CancellationToken>());
+        await _ai.Patients.Received(1).InContextAsync(PatientId, Arg.Any<CancellationToken>());
         draft.IdentifiersRedacted.ShouldBe(2);
         draft.Warnings.ShouldContain("2 identifier(s) were replaced with placeholders such as [NAME_1] before AI processing.");
     }

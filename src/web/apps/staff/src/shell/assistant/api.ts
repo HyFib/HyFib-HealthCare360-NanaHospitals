@@ -33,7 +33,10 @@ export type AssistantIntent =
  * AssistantCommandResponse. `parameters` are strings (see AssistantIntentParser's For* builders):
  * navigate {route, label}; open_patient {uhid, patientFound, patientId}; search_patient {query, phone, openIfSingleMatch};
  * list_appointments {date, scope}; book_follow_up {days, date, interval, patientId}; create_note {noteType, text, patientId};
- * start_dictation {patientId}. `source` is "rules" (offline parser) or "ai".
+ * start_dictation {patientId}; unknown {refusal} when the command was not sent to the AI service, with the reason as
+ * `confirmationText`: ai.patient_required or ai.confidential_record. Without the facility's AI processing agreement a
+ * command the rules do not know is not answered but refused, 409 `ai.no_processing_agreement` (errors.ts), as speech is.
+ * `source` is "rules" (offline parser) or "ai".
  */
 export interface AssistantCommandResponse {
   intent: AssistantIntent | (string & {});

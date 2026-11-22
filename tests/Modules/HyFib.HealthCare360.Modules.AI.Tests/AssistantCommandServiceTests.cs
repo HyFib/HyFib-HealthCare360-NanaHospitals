@@ -1,6 +1,7 @@
 using HyFib.HealthCare360.Modules.AI.Features.Assistant;
 using HyFib.HealthCare360.Modules.AI.Services;
 using HyFib.HealthCare360.Modules.AI.Services.Assistant;
+using HyFib.HealthCare360.Modules.AI.Services.Privacy;
 using HyFib.HealthCare360.Platform.Integrations;
 using NSubstitute;
 
@@ -12,6 +13,9 @@ public sealed class AssistantCommandServiceTests
 
     private static readonly Guid FoundPatient = Guid.Parse("0199a1b2-0000-7000-8000-000000000001");
 
+    /// <summary>The patient on screen: a cloud model is sent a command only with a patient's record open (AiCloudPrivacyTests).</summary>
+    private static readonly Guid OpenPatient = Guid.Parse("0199a1b2-0000-7000-8000-000000000002");
+
     private readonly AiHarness _ai = new AiHarness().TurnOn();
     private readonly FakeTextProvider _provider = new();
     private readonly IAiQuota _quota = Substitute.For<IAiQuota>();
@@ -20,14 +24,15 @@ public sealed class AssistantCommandServiceTests
     {
         // NSubstitute would otherwise answer "" (an auto value), which reads as "over quota".
         _quota.CheckAsync(Ct).ReturnsForAnyArgs((string?)null);
+        _ai.Patient(OpenPatient, new RedactionContext(["Lakshmi Iyer"], []));
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private AssistantCommandService Service => new(_ai.Router(_provider), _quota, _ai.Patients, _ai.Clock);
 
-    private Task<AssistantCommandResponse> Execute(string text, Guid? patientId = null) =>
-        Service.ExecuteAsync(new AssistantCommandRequest(text, new AssistantContext("/emr", patientId)), Ct);
+    private async Task<AssistantCommandResponse> Execute(string text, Guid? patientId = null) =>
+        (await Service.ExecuteAsync(new AssistantCommandRequest(text, new AssistantContext("/emr", patientId)), Ct)).Response.ShouldNotBeNull();
 
     [Fact]
     public async Task Understood_commands_never_reach_the_ai_provider()
@@ -98,7 +103,7 @@ public sealed class AssistantCommandServiceTests
     {
         _provider.Answers("""{"intent":"search_patient","route":"","query":"","uhid":"","phone":"[PHONE_1]","date":"","followUpDays":0,"noteText":""}""", 900, 40);
 
-        var response = await Execute(Unrecognised);
+        var response = await Execute(Unrecognised, OpenPatient);
 
         response.Source.ShouldBe("ai");
         response.Intent.ShouldBe(AssistantIntents.SearchPatient);
@@ -124,7 +129,7 @@ public sealed class AssistantCommandServiceTests
     {
         _provider.Answers("I think you want billing.", 900, 12);
 
-        var response = await Execute(Unrecognised);
+        var response = await Execute(Unrecognised, OpenPatient);
 
         response.Intent.ShouldBe(AssistantIntents.Unknown);
         response.Source.ShouldBe("rules");
@@ -138,7 +143,7 @@ public sealed class AssistantCommandServiceTests
     {
         _provider.Answers(new AiCompletion(false, null, "test-model", 0, 0, "The AI service is busy. Please try again in a minute."));
 
-        var response = await Execute(Unrecognised);
+        var response = await Execute(Unrecognised, OpenPatient);
 
         response.Intent.ShouldBe(AssistantIntents.Unknown);
         var usage = _ai.Recorded.ShouldHaveSingleItem();

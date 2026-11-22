@@ -3,6 +3,8 @@ import type { AssistantCommandResponse } from './api';
 import {
   canOpenPath,
   contextRoute,
+  dictationBlocked,
+  encounterIdFromPath,
   isIsoDate,
   noteDraftFor,
   patientIdFromPath,
@@ -60,6 +62,17 @@ describe('patient context', () => {
     expect(patientIdFromPath('/patients')).toBeNull();
     expect(patientIdFromPath(`/lab/orders/${PATIENT}`)).toBeNull();
     expect(patientIdFromPath(`/patients/${PATIENT}x`)).toBeNull();
+  });
+
+  it('reads the encounter on screen from the encounter workspace only', () => {
+    expect(encounterIdFromPath(`/emr/encounters/${OTHER}`)).toBe(OTHER);
+    expect(encounterIdFromPath(`/emr/encounters/${OTHER.toUpperCase()}/print`)).toBe(OTHER);
+    expect(encounterIdFromPath('/emr/encounters')).toBeNull();
+    expect(encounterIdFromPath(`/emr/patients/${PATIENT}`)).toBeNull();
+    expect(encounterIdFromPath(`/lab/encounters/${OTHER}`)).toBeNull();
+    expect(encounterIdFromPath(`/emr/encounters/${OTHER}x`)).toBeNull();
+    // The address carries no patient: the panel takes it from the encounter's own record.
+    expect(patientIdFromPath(`/emr/encounters/${OTHER}`)).toBeNull();
   });
 
   it('sends the route with record ids replaced', () => {
@@ -385,6 +398,21 @@ describe('planAssistantAction', () => {
     });
   });
 
+  it('warns with the server’s reason when a command was kept from the AI service', () => {
+    const reason =
+      'Text is sent to the cloud AI service only with a patient’s record open, so that the patient’s names can be removed first. Open the patient’s record, then try again.';
+    expect(planAssistantAction(answer('unknown', { refusal: 'ai.patient_required' }, reason), env())).toEqual({
+      kind: 'message',
+      tone: 'warning',
+      message: reason,
+    });
+    expect(planAssistantAction(answer('unknown', { refusal: 'ai.no_processing_agreement' }, ''), env())).toMatchObject({
+      kind: 'message',
+      tone: 'warning',
+      message: expect.stringContaining('did not understand'),
+    });
+  });
+
   it('asks first whenever the server says confirmation is needed', () => {
     expect(
       planAssistantAction(answer('navigate', { route: '/billing', label: 'Billing' }, 'Open Billing?', true), env()),
@@ -418,5 +446,13 @@ describe('notes', () => {
     });
     expect(planDictatedNote('   ', PATIENT, env()).kind).toBe('message');
     expect(planDictatedNote('Fever.', null, env()).kind).toBe('message');
+  });
+});
+
+describe('dictationBlocked', () => {
+  it('refuses to start dictation, before any recording, while no patient is open', () => {
+    expect(dictationBlocked(null)).toContain('Open the patient’s record first');
+    expect(dictationBlocked(null)).toContain('Nothing was recorded');
+    expect(dictationBlocked(PATIENT)).toBeNull();
   });
 });

@@ -219,8 +219,9 @@ function Console({ session, config }: { session: TelehealthSessionDetail; config
   const [consentOpen, setConsentOpen] = useState(false);
   const [consentDismissed, setConsentDismissed] = useState(false);
   const [startProblem, setStartProblem] = useState<string | null>(null);
-  // The participant the doctor wanted to admit while the patient's consent to a video consultation was not on record.
-  const [askingVideoConsent, setAskingVideoConsent] = useState<{ participantId?: string } | null>(null);
+  // Whom the doctor wanted to admit while the patient's consent to a video consultation was not on record: one person,
+  // the people "Admit everyone" named, or nobody (consent recorded from the notice).
+  const [askingVideoConsent, setAskingVideoConsent] = useState<{ participantIds: string[] } | null>(null);
 
   // Messages count as read while the chat tab is open.
   if (tab === 'chat' && seen !== state.messages.length) {
@@ -229,6 +230,8 @@ function Console({ session, config }: { session: TelehealthSessionDetail; config
   const unread = tab === 'chat' ? 0 : Math.max(0, state.messages.length - seen);
   const inCall = state.phase === 'joined' && state.remote !== null;
   const status = state.sessionStatus ?? session.status;
+  // Who is admitted, from the server (the session): stays when the patient's connection drops, unlike the live video.
+  const admitted = status === 'InProgress' ? session.admitted : [];
 
   const blocker = useBlocker({ shouldBlockFn: () => inCall, enableBeforeUnload: () => inCall, withResolver: true });
 
@@ -244,8 +247,9 @@ function Console({ session, config }: { session: TelehealthSessionDetail; config
       setStartProblem(isApiError(error) ? error.userMessage : 'The visit for this consultation could not be created.'),
   });
 
+  // Each person is admitted by name ("Admit everyone" admits the people its question named, one by one).
   const admit = useMutation({
-    mutationFn: (participantId?: string) => call.admit(participantId),
+    mutationFn: (participantIds: string[]) => call.admitEach(participantIds),
     onSuccess: () => {
       // Starting creates the telehealth visit for notes and e-prescriptions (safe to repeat).
       if (!session.visitId) {
@@ -256,10 +260,28 @@ function Console({ session, config }: { session: TelehealthSessionDetail; config
     onError: (error) => notify.warning('Could not admit the patient', hubErrorMessage(error)),
   });
 
+  // Someone in the waiting room the doctor does not know (a forwarded link reaches anyone) is turned away.
+  const decline = useMutation({
+    mutationFn: (participantId: string) => call.decline(participantId),
+    onSuccess: refreshSession,
+    onError: (error) => notify.warning('Could not decline', hubErrorMessage(error)),
+  });
+
+  // A guest admitted by mistake leaves the call, and their browser no longer comes straight back in.
+  const remove = useMutation({
+    mutationFn: (participantId: string) => call.removeFromCall(participantId),
+    onSuccess: () => {
+      refreshSession();
+      notify.success('Removed from the call', 'They come back only if you admit them again.');
+    },
+    onError: (error) => notify.warning('Could not remove them from the call', hubErrorMessage(error)),
+  });
+
   // No call starts without the patient's consent to be seen by video on record: ask for it first.
   const needsVideoConsent = !session.telehealthConsentGivenAt && status !== 'InProgress';
-  const admitPatient = (participantId?: string) =>
-    needsVideoConsent ? setAskingVideoConsent({ participantId }) : admit.mutate(participantId);
+  const admitPeople = (participantIds: string[]) =>
+    needsVideoConsent ? setAskingVideoConsent({ participantIds }) : admit.mutate(participantIds);
+  const admitPatient = (participantId: string) => admitPeople([participantId]);
 
   const showConsentPrompt = state.peer === 'connected' && !session.recordingConsentAt && !consentDismissed;
   const suggestAudioOnly = state.poorStreak >= 2 && !state.audioOnly && state.cameraOn;
@@ -272,8 +294,11 @@ function Console({ session, config }: { session: TelehealthSessionDetail; config
           state={state}
           patientName={session.patientName}
           earlyJoinMinutes={config.earlyJoinMinutes}
+          admitted={admitted}
           admitting={admit.isPending}
           onAdmit={admitPatient}
+          declining={decline.isPending}
+          onDecline={(participantId) => decline.mutate(participantId)}
           onRetryJoin={() => call.retry()}
           onReconnectVideo={() => call.reconnectVideo()}
         />
@@ -335,7 +360,7 @@ function Console({ session, config }: { session: TelehealthSessionDetail; config
                 The patient has not consented to be seen by video. Record their consent before you admit them.
               </MessageBarBody>
               <MessageBarActions>
-                <Button size="small" onClick={() => setAskingVideoConsent({})}>
+                <Button size="small" onClick={() => setAskingVideoConsent({ participantIds: [] })}>
                   Record consent
                 </Button>
               </MessageBarActions>
@@ -374,9 +399,15 @@ function Console({ session, config }: { session: TelehealthSessionDetail; config
             <WaitingRoomPanel
               waiting={state.waiting}
               session={session}
+              admitted={admitted}
               canAdmit={state.phase === 'joined'}
               admitting={admit.isPending}
               onAdmit={admitPatient}
+              onAdmitEach={admitPeople}
+              declining={decline.isPending}
+              onDecline={(participantId) => decline.mutate(participantId)}
+              removing={remove.isPending}
+              onRemove={(participantId) => remove.mutate(participantId)}
               canResend={actions.canManage}
               resending={actions.resending}
               onResend={() => actions.resendLink(session.id)}
@@ -423,10 +454,13 @@ function Console({ session, config }: { session: TelehealthSessionDetail; config
           patientName={session.patientName}
           onClose={() => setAskingVideoConsent(null)}
           onRecorded={() => {
-            const pending = askingVideoConsent;
+            // Only the people the doctor chose, and only those still waiting: recording consent admits nobody else.
+            const chosen = askingVideoConsent.participantIds.filter((id) =>
+              state.waiting.some((person) => person.participantId === id),
+            );
             setAskingVideoConsent(null);
-            if (state.waiting.length > 0) {
-              admit.mutate(pending.participantId);
+            if (chosen.length > 0) {
+              admit.mutate(chosen);
             }
           }}
         />

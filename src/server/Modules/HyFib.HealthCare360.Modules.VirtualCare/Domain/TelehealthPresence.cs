@@ -33,6 +33,13 @@ public sealed class TelehealthParticipant : Entity
     public int? LowestBitrateKbps { get; set; }
     public DateTimeOffset? LastQualityAt { get; set; }
 
+    /// <summary>
+    /// A guest's re-join credential, as <see cref="TelehealthRejoin.Hash"/> of it: the credential itself was handed once to
+    /// the guest's browser and is never stored (<see cref="TelehealthRejoin"/>).
+    /// </summary>
+    [SensitiveData]
+    public string? RejoinTokenHash { get; set; }
+
     public bool IsPatientSide => Role != TelehealthRole.Clinician;
 
     public bool IsWaiting => IsPatientSide && AdmittedAt is null && LeftAt is null;
@@ -40,6 +47,21 @@ public sealed class TelehealthParticipant : Entity
     public void Admit(DateTimeOffset now) => AdmittedAt ??= now;
 
     public void Leave(DateTimeOffset now) => LeftAt ??= now;
+
+    /// <summary>Gives this guest a re-join credential of its own, returned once for its browser; the row keeps only the hash.</summary>
+    public string GiveRejoinCredential()
+    {
+        var credential = TelehealthRejoin.NewCredential();
+        RejoinTokenHash = TelehealthRejoin.Hash(SessionId, credential);
+        return credential;
+    }
+
+    /// <summary>A guest back in the call keeps the credential of its earlier seat, so it works again after the next drop.</summary>
+    public void KeepRejoinCredential(TelehealthParticipant earlier)
+    {
+        ArgumentNullException.ThrowIfNull(earlier);
+        RejoinTokenHash = earlier.RejoinTokenHash;
+    }
 
     /// <summary>Keeps the worst values seen (what matters when reviewing a poor call); implausible numbers are ignored.</summary>
     public void RecordQuality(int? roundTripMs, decimal? packetLossPercent, int? bitrateKbps, bool audioOnly, DateTimeOffset now)

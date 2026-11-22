@@ -10,6 +10,10 @@ describe('assistantErrorMessage', () => {
   it('turns the AI problem codes into plain language', () => {
     expect(assistantErrorMessage(problem(503, 'ai.disabled'))).toContain('AI help is turned off');
     expect(assistantErrorMessage(problem(503, 'ai.speech_disabled'))).toContain('Voice input is not set up');
+    const noAgreement = assistantErrorMessage(problem(409, 'ai.no_processing_agreement'));
+    expect(noAgreement).toContain('AI processing agreement');
+    expect(noAgreement).toContain('Everyday commands still work');
+    expect(assistantErrorMessage(problem(409, 'ai.patient_kept_from_cloud'))).toContain('Type the command instead');
     expect(assistantErrorMessage(problem(429, 'ai.quota'))).toContain('usage limit');
     expect(assistantErrorMessage(problem(502, 'ai.provider_failed'))).toContain('could not help this time');
     expect(assistantErrorMessage(problem(409, 'idempotency.answer_not_kept'))).toBe(

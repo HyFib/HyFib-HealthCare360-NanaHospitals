@@ -60,6 +60,21 @@ export interface TelehealthParticipantDto {
   lowestBitrateKbps: number | null;
 }
 
+/**
+ * A patient-side person the doctor admitted to the call who is in it, or comes straight back into it after a drop: one
+ * entry per guest browser and per portal user, from the server's participants (never from the live video), so it stays
+ * when the patient's connection drops. `participantId` is their latest seat (the one to name to remove them). A guest the
+ * doctor removed is not one. Whoever waits meanwhile joined separately from all of them.
+ */
+export interface AdmittedPerson {
+  participantId: string;
+  role: TelehealthRole;
+  displayName: string;
+  admittedAt: string;
+  inCall: boolean;
+  leftAt: string | null;
+}
+
 export interface TelehealthSessionDetail {
   id: string;
   facilityId: string;
@@ -94,6 +109,8 @@ export interface TelehealthSessionDetail {
   cancelReason: string | null;
   messageCount: number;
   participants: TelehealthParticipantDto[];
+  /** Who is admitted to the call while it is in progress (empty otherwise). */
+  admitted: AdmittedPerson[];
   version: number;
 }
 
@@ -124,6 +141,7 @@ export interface TelehealthLinkIssued {
 
 // ------------------------------------------------------------------ signalling hub messages
 
+/** Someone in the waiting room: each join is a person of their own, by the name they gave and when they joined. */
 export interface WaitingParticipant {
   participantId: string;
   role: TelehealthRole;

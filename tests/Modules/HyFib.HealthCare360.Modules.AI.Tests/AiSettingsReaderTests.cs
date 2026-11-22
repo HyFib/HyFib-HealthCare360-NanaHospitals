@@ -290,4 +290,24 @@ public sealed class AiSettingsReaderTests
         service.IsEnabled.ShouldBeFalse();
         DisabledAiTextService.Refuse(null).ShouldBe(new AiCompletion(false, null, null, 0, 0, "AI features are turned off."));
     }
+
+    [Theory]
+    [InlineData("https://llm.hospital.lan/v1", true)]
+    [InlineData("https://10.2.0.5:8443/v1", true)]
+    [InlineData("http://localhost:11434/v1", true)]
+    [InlineData("https://myfacility.openai.azure.com/openai/v1", false)]
+    [InlineData("https://api.openai.com/v1", false)]
+    [InlineData("https://203.0.113.9/v1", false)]
+    public async Task A_server_declared_local_is_local_only_at_an_address_inside_the_hospital(string baseUrl, bool local)
+    {
+        _ai.Setting(AiSettingKeys.Enabled, (bool?)true);
+        _ai.Setting(AiSettingKeys.Provider, AiProviders.OpenAi);
+        _ai.Setting(AiSettingKeys.OpenAi, new OpenAiSettings { BaseUrl = baseUrl, Model = "m", Local = true });
+
+        var chosen = (await Settings());
+        var beside = await _ai.Reader.IsOpenAiLocalAsync(Ct);
+
+        chosen.Local.ShouldBe(local, "a flag saved before the rule, on a public host, is treated as the cloud service it is");
+        beside.ShouldBe(local);
+    }
 }

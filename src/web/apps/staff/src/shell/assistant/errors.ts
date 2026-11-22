@@ -2,9 +2,12 @@ import { isApiError } from '@hc360/core';
 
 /**
  * Plain-language text for assistant and voice failures (never a raw error). The AI endpoints answer with Problem
- * Details carrying a machine-readable `code`: ai.disabled, ai.speech_disabled, ai.quota, ai.provider_failed; the
- * `ai` rate limit (20 requests a minute per user) answers 429 without one. An automatic retry after a dropped
- * connection gets idempotency.answer_not_kept: the server answered, but AI answers are not stored.
+ * Details carrying a machine-readable `code`: ai.disabled, ai.speech_disabled, ai.no_processing_agreement (neither speech
+ * nor a command the offline rules do not know is sent to an AI service without the facility's AI processing agreement),
+ * ai.patient_kept_from_cloud (voice input about a restricted or confidential patient), ai.quota, ai.provider_failed; the `ai` rate limit (20
+ * requests a minute per user) answers 429 without one. An automatic retry after a dropped connection gets
+ * idempotency.answer_not_kept: the server answered, but AI answers are not stored. A command kept from the AI service
+ * is not a failure when no patient was open or the record is confidential: it is answered, with the reason (intents.ts).
  */
 export function assistantErrorMessage(error: unknown): string {
   if (!isApiError(error)) {
@@ -15,6 +18,10 @@ export function assistantErrorMessage(error: unknown): string {
       return 'AI help is turned off, so only everyday commands work. Try “today’s appointments” or “go to billing”.';
     case 'ai.speech_disabled':
       return 'Voice input is not set up on the server. Type the command instead, or use HC360 Desktop.';
+    case 'ai.no_processing_agreement':
+      return 'AI help and voice input need the facility’s AI processing agreement, which an administrator has not recorded. Everyday commands still work; type one of those, or use HC360 Desktop.';
+    case 'ai.patient_kept_from_cloud':
+      return 'This patient’s record is restricted or confidential, so the recording is not sent to the speech service. Type the command instead.';
     case 'ai.quota':
       return 'You have reached your AI usage limit for now. Everyday commands still work; AI help is available again later.';
     case 'ai.provider_failed':

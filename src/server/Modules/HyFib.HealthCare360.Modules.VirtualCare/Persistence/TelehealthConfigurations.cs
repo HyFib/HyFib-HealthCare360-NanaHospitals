@@ -40,6 +40,7 @@ internal sealed class TelehealthParticipantConfiguration : IEntityTypeConfigurat
         b.HasKey(x => x.Id);
         b.Property(x => x.DisplayName).HasMaxLength(200);
         b.Property(x => x.ConnectionId).HasMaxLength(128);
+        b.Property(x => x.RejoinTokenHash).HasMaxLength(64);
         b.Property(x => x.MaxPacketLossPercent).HasPrecision(5, 2);
         b.Ignore(x => x.IsPatientSide);
         b.Ignore(x => x.IsWaiting);

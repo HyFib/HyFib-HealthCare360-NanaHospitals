@@ -115,6 +115,12 @@ export const videoMessages = defineMessages({
     'video.ended.cancelled': 'This consultation was cancelled.',
     'video.ended.missed': 'This consultation was missed. Please book a new appointment.',
     'video.ended.left': 'You left the consultation.',
+    'video.ended.declinedTitle': 'The doctor did not let you in',
+    'video.ended.declined':
+      'The doctor did not admit this device to the video consultation. If you are the patient, please call the hospital.',
+    'video.ended.removedTitle': 'The doctor removed you from the call',
+    'video.ended.removed':
+      'The doctor removed this device from the video consultation. If you are the patient, please call the hospital.',
     'video.ended.rejoin': 'Join again',
     'video.ended.prescriptions': 'Go to prescriptions',
     'video.ended.feedback': 'Share feedback',
@@ -129,12 +135,21 @@ export const videoMessages = defineMessages({
     'video.join.linkExpired': 'This link has expired. Please ask the hospital to send a new one.',
     'video.join.notLinked': 'This consultation is not linked to your mobile number.',
     'video.join.signIn': 'Please sign in to the patient portal first.',
-    'video.join.tooMany': 'Too many attempts. Please open the link again.',
+    'video.join.tooMany':
+      'Too many attempts with this link. Please try again in 15 minutes, or ask the hospital to send a new link.',
+    'video.join.guestName': 'Please enter your name (2 to 60 characters), so the doctor knows who is joining.',
 
     'video.guest.title': 'Your video consultation',
     'video.guest.body': 'You opened the link sent by {hospital}. No sign-in is needed.',
     'video.guest.noToken': 'This link is incomplete. Please open the full link from the SMS or WhatsApp message.',
     'video.guest.signIn': 'Or sign in to the portal',
+    'video.guest.name.title': 'Who is joining?',
+    'video.guest.name.body':
+      'The doctor sees your name before letting you in. If you are joining for the patient, give your own name.',
+    'video.guest.name.label': 'Your name',
+    'video.guest.name.hint': 'For example: Lakshmi, or Ravi (son)',
+    'video.guest.name.invalid': 'Enter your name: 2 to 60 letters.',
+    'video.guest.name.continue': 'Continue',
   },
   hi: {
     'video.title': 'वीडियो परामर्श',
@@ -249,6 +264,12 @@ export const videoMessages = defineMessages({
     'video.ended.cancelled': 'यह परामर्श रद्द कर दिया गया।',
     'video.ended.missed': 'यह परामर्श छूट गया। कृपया नया अपॉइंटमेंट बुक करें।',
     'video.ended.left': 'आपने परामर्श छोड़ दिया।',
+    'video.ended.declinedTitle': 'डॉक्टर ने आपको अंदर नहीं बुलाया',
+    'video.ended.declined':
+      'डॉक्टर ने इस डिवाइस को वीडियो परामर्श में शामिल नहीं किया। अगर आप ही मरीज़ हैं, तो कृपया अस्पताल को फ़ोन करें।',
+    'video.ended.removedTitle': 'डॉक्टर ने आपको कॉल से हटा दिया',
+    'video.ended.removed':
+      'डॉक्टर ने इस डिवाइस को वीडियो परामर्श से हटा दिया। अगर आप ही मरीज़ हैं, तो कृपया अस्पताल को फ़ोन करें।',
     'video.ended.rejoin': 'फिर से जुड़ें',
     'video.ended.prescriptions': 'दवा के पर्चे देखें',
     'video.ended.feedback': 'फ़ीडबैक दें',
@@ -263,12 +284,21 @@ export const videoMessages = defineMessages({
     'video.join.linkExpired': 'इस लिंक की समय-सीमा खत्म हो गई है। अस्पताल से नया लिंक भेजने को कहें।',
     'video.join.notLinked': 'यह परामर्श आपके मोबाइल नंबर से जुड़ा नहीं है।',
     'video.join.signIn': 'कृपया पहले मरीज़ पोर्टल में साइन इन करें।',
-    'video.join.tooMany': 'बहुत ज़्यादा कोशिशें हो गईं। कृपया लिंक फिर से खोलें।',
+    'video.join.tooMany':
+      'इस लिंक से बहुत ज़्यादा कोशिशें हो गईं। कृपया 15 मिनट बाद फिर से कोशिश करें, या अस्पताल से नया लिंक भेजने को कहें।',
+    'video.join.guestName': 'कृपया अपना नाम लिखें (2 से 60 अक्षर), ताकि डॉक्टर जान सकें कि कौन जुड़ रहा है।',
 
     'video.guest.title': 'आपका वीडियो परामर्श',
     'video.guest.body': 'आपने {hospital} द्वारा भेजा गया लिंक खोला है। साइन इन की ज़रूरत नहीं है।',
     'video.guest.noToken': 'यह लिंक अधूरा है। कृपया SMS या WhatsApp संदेश का पूरा लिंक खोलें।',
     'video.guest.signIn': 'या पोर्टल में साइन इन करें',
+    'video.guest.name.title': 'कौन जुड़ रहा है?',
+    'video.guest.name.body':
+      'आपको अंदर बुलाने से पहले डॉक्टर आपका नाम देखेंगे। अगर आप मरीज़ की ओर से जुड़ रहे हैं, तो अपना नाम लिखें।',
+    'video.guest.name.label': 'आपका नाम',
+    'video.guest.name.hint': 'उदाहरण: लक्ष्मी, या रवि (बेटा)',
+    'video.guest.name.invalid': 'अपना नाम लिखें: 2 से 60 अक्षर।',
+    'video.guest.name.continue': 'आगे बढ़ें',
   },
   ta: {
     'video.title': 'வீடியோ ஆலோசனைகள்',
@@ -388,6 +418,12 @@ export const videoMessages = defineMessages({
     'video.ended.cancelled': 'இந்த ஆலோசனை ரத்து செய்யப்பட்டது.',
     'video.ended.missed': 'இந்த ஆலோசனை தவறவிடப்பட்டது. தயவுசெய்து புதிய சந்திப்பை முன்பதிவு செய்யுங்கள்.',
     'video.ended.left': 'நீங்கள் ஆலோசனையிலிருந்து வெளியேறினீர்கள்.',
+    'video.ended.declinedTitle': 'மருத்துவர் உங்களை உள்ளே அனுமதிக்கவில்லை',
+    'video.ended.declined':
+      'மருத்துவர் இந்தச் சாதனத்தை வீடியோ ஆலோசனையில் அனுமதிக்கவில்லை. நீங்கள்தான் நோயாளி என்றால், தயவுசெய்து மருத்துவமனையை அழையுங்கள்.',
+    'video.ended.removedTitle': 'மருத்துவர் உங்களை அழைப்பிலிருந்து நீக்கினார்',
+    'video.ended.removed':
+      'மருத்துவர் இந்தச் சாதனத்தை வீடியோ ஆலோசனையிலிருந்து நீக்கினார். நீங்கள்தான் நோயாளி என்றால், தயவுசெய்து மருத்துவமனையை அழையுங்கள்.',
     'video.ended.rejoin': 'மீண்டும் இணையுங்கள்',
     'video.ended.prescriptions': 'மருந்துச் சீட்டுகளுக்குச் செல்லுங்கள்',
     'video.ended.feedback': 'கருத்தைப் பகிருங்கள்',
@@ -405,12 +441,22 @@ export const videoMessages = defineMessages({
       'இந்த லிங்க்கின் காலம் முடிந்துவிட்டது. புதிய லிங்க்கை அனுப்பும்படி மருத்துவமனையிடம் கேளுங்கள்.',
     'video.join.notLinked': 'இந்த ஆலோசனை உங்கள் மொபைல் எண்ணுடன் இணைக்கப்படவில்லை.',
     'video.join.signIn': 'தயவுசெய்து முதலில் நோயாளி போர்ட்டலில் உள்நுழையுங்கள்.',
-    'video.join.tooMany': 'அதிக முறை முயற்சிக்கப்பட்டது. தயவுசெய்து லிங்க்கை மீண்டும் திறங்கள்.',
+    'video.join.tooMany':
+      'இந்த லிங்க்கில் அதிக முறை முயற்சிக்கப்பட்டது. 15 நிமிடங்கள் கழித்து மீண்டும் முயலுங்கள், அல்லது புதிய லிங்க்கை அனுப்பும்படி மருத்துவமனையிடம் கேளுங்கள்.',
+    'video.join.guestName':
+      'யார் இணைகிறார்கள் என்று மருத்துவருக்குத் தெரிய, உங்கள் பெயரை உள்ளிடுங்கள் (2 முதல் 60 எழுத்துகள்).',
 
     'video.guest.title': 'உங்கள் வீடியோ ஆலோசனை',
     'video.guest.body': '{hospital} அனுப்பிய லிங்க்கைத் திறந்துள்ளீர்கள். உள்நுழைய வேண்டியதில்லை.',
     'video.guest.noToken':
       'இந்த லிங்க் முழுமையாக இல்லை. SMS அல்லது WhatsApp செய்தியில் உள்ள முழு லிங்க்கையும் திறங்கள்.',
     'video.guest.signIn': 'அல்லது போர்ட்டலில் உள்நுழையுங்கள்',
+    'video.guest.name.title': 'யார் இணைகிறீர்கள்?',
+    'video.guest.name.body':
+      'உங்களை உள்ளே அனுமதிக்கும் முன் மருத்துவர் உங்கள் பெயரைப் பார்ப்பார். நோயாளிக்காக நீங்கள் இணைகிறீர்கள் என்றால், உங்கள் சொந்தப் பெயரைக் கொடுங்கள்.',
+    'video.guest.name.label': 'உங்கள் பெயர்',
+    'video.guest.name.hint': 'உதாரணம்: லட்சுமி, அல்லது ரவி (மகன்)',
+    'video.guest.name.invalid': 'உங்கள் பெயரை உள்ளிடுங்கள்: 2 முதல் 60 எழுத்துகள்.',
+    'video.guest.name.continue': 'தொடருங்கள்',
   },
 });

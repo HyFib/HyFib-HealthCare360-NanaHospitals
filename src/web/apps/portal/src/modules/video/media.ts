@@ -85,6 +85,7 @@ export type JoinProblem =
   | 'notLinked'
   | 'signIn'
   | 'tooMany'
+  | 'guestName'
   | 'other';
 
 /**
@@ -93,6 +94,9 @@ export type JoinProblem =
  */
 export function classifyJoinError(message: string): JoinProblem {
   const text = message.toLowerCase();
+  if (text.includes('enter your name')) {
+    return 'guestName';
+  }
   if (text.includes('minutes before the appointment time')) {
     return 'tooEarly';
   }
