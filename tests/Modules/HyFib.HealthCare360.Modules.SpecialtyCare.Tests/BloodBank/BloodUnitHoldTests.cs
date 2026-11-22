@@ -261,6 +261,26 @@ public sealed class BloodUnitHoldTests
     }
 
     [Fact]
+    public void A_unit_put_on_hold_while_it_runs_stops_its_transfusion_with_the_hold_and_no_volume_and_leaves_an_ended_one_alone()
+    {
+        var started = TestData.Now;
+        var running = new Transfusion { Status = TransfusionStatus.InProgress, StartedAt = started };
+        const string Hold = "Unit on hold: unit NHBB26000412-FF of the same donation caused a transfusion reaction (Severe).";
+
+        running.StopForHold(started.AddMinutes(40), Hold, null, "Sr. Asha").ShouldBeTrue();
+        (running.Status, running.VolumeMl, running.EndedAt, running.EndedByName, running.StopReason).ShouldBe(
+            (TransfusionStatus.Stopped, (int?)null, (DateTimeOffset?)started.AddMinutes(40), "Sr. Asha", Hold));
+        running.Observe(new TransfusionObservation { Kind = TransfusionObservationKind.Later, RecordedAt = started.AddMinutes(50) }).Error!.Code
+            .ShouldBe("bloodbank.transfusion_ended");
+        running.End(started.AddMinutes(60), stopped: false, null, 250, 280, new TransfusionObservation(), null, "Sr. Asha").Error!.Code
+            .ShouldBe("bloodbank.transfusion_ended", "it is not completed as if nothing had happened");
+
+        var completed = new Transfusion { Status = TransfusionStatus.Completed, StartedAt = started, VolumeMl = 280, EndedAt = started.AddHours(2) };
+        completed.StopForHold(started.AddHours(3), Hold, null, "Sr. Asha").ShouldBeFalse();
+        (completed.Status, completed.VolumeMl, completed.StopReason).ShouldBe((TransfusionStatus.Completed, 280, (string?)null));
+    }
+
+    [Fact]
     public void A_unit_on_hold_is_not_started_at_the_bedside()
     {
         BedsideCheck.Usable(TestData.Now, TestData.Now.AddMinutes(-10), TestData.Now.AddDays(5), emergencyRelease: true, null, onHold: true)

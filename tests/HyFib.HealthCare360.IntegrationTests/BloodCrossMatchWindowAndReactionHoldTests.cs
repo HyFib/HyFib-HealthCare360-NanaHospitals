@@ -451,6 +451,54 @@ public sealed class BloodCrossMatchWindowAndReactionHoldTests(HospitalServer ser
     }
 
     [Fact]
+    public async Task A_unit_of_the_donation_being_transfused_is_stopped_in_its_record_when_the_hold_is_placed_and_the_ward_is_told_to_stop_the_bag()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var nurse = await RecordingNurseAsync();
+        var officer = await OfficerAsync();
+        var first = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
+        var firstStay = await BloodBedsideCheckTests.AdmitAsync(server, frontOffice, doctor, first.Id);
+        var second = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
+        var secondStay = await BloodBedsideCheckTests.AdmitAsync(server, frontOffice, doctor, second.Id);
+        var units = await DonationAsync(officer, BloodGroup.OPositive, BloodComponentType.PRBC, BloodComponentType.FFP);
+
+        // The plasma goes to the first patient; the red cells of the same donation are running into the second.
+        var plasma = await IssueAsync(officer, doctor, first.Id, firstStay.Id, units[BloodComponentType.FFP]);
+        var redCells = await IssueAsync(officer, doctor, second.Id, secondStay.Id, units[BloodComponentType.PRBC]);
+        await ConsentAsync(frontOffice, second.Id);
+        var witness = await nurse.PostAsync<WitnessConfirmed>(Witness, Confirm(HospitalServer.Users.SecondNurse, second.Id));
+        var running = await nurse.PostAsync<TransfusionDto>($"{Bank}/issues/{redCells.Id}/transfusion",
+            new StartTransfusionRequest(second.Uhid, redCells.UnitNumber, witness.ConfirmationId, Vitals, null));
+        running.Status.ShouldBe(TransfusionStatus.InProgress);
+
+        // The first patient reacts to the plasma.
+        var reaction = await nurse.PostAsync<Created>($"{Bank}/issues/{plasma.Id}/reactions", new ReportReactionRequest(
+            DateTimeOffset.UtcNow, [ReactionSymptom.Fever, ReactionSymptom.ChillsRigors, ReactionSymptom.Hypotension], "T 39.8, BP 84/50", TransfusionStopped: true, 90,
+            "Bag and tubing sent for culture", ReactionSeverity.Severe));
+
+        // The red cells are held and their transfusion is stopped in its record, with the hold as the reason and no volume yet:
+        // it is neither charted as running nor completed as if nothing had happened.
+        (await officer.GetAsync<BloodUnitDto>($"{Bank}/units/by-number/{redCells.UnitNumber}")).ShouldSatisfyAllConditions(
+            u => u.IsOnHold.ShouldBeTrue(), u => u.Status.ShouldBe(BloodUnitStatus.Issued));
+        var stopped = (await nurse.GetAsync<PatientBloodUnits>($"{Bank}/patients/{second.Id}/units")).Units.Single(u => u.IssueId == redCells.Id)
+            .Transfusion.ShouldNotBeNull();
+        (stopped.Status, stopped.VolumeMl, stopped.EndedAt.HasValue).ShouldBe((TransfusionStatus.Stopped, (int?)null, true));
+        stopped.StopReason.ShouldNotBeNull().ShouldContain($"unit {plasma.UnitNumber} of the same donation");
+        (await RefusalAsync(nurse, $"{Bank}/transfusions/{running.Id}/observations",
+            new RecordTransfusionObservationRequest(TransfusionObservationKind.Later, null, Vitals, stopped.Version))).Code.ShouldBe("bloodbank.transfusion_ended");
+        (await RefusalAsync(nurse, $"{Bank}/transfusions/{running.Id}/end",
+            new EndTransfusionRequest(null, Stopped: false, null, 250, Vitals, stopped.Version))).Code.ShouldBe("bloodbank.transfusion_ended");
+
+        // Audited at Critical on the transfusion and in the reaction's hold; the ward is told to stop the bag, by UHID.
+        (await AuditAsync(nameof(Transfusion), running.Id)).ShouldContain(e => e.Action == "bloodbank.transfusion_stopped" && e.Severity == AuditSeverity.Critical);
+        (await AuditAsync(nameof(TransfusionReaction), reaction.Id)).ShouldContain(e => e.Action == "bloodbank.donation_units_held"
+            && e.Summary!.Contains($"transfusions stopped: {redCells.UnitNumber}"));
+        (await NoticesAboutAsync(await UserIdAsync(nurse), redCells.UnitNumber)).ShouldContain(n => n.Title == "Stop this blood transfusion"
+            && n.Body!.Contains($"patient {second.Uhid}") && n.Body.Contains("marked stopped in the record: stop the bag now"));
+    }
+
+    [Fact]
     public async Task A_second_reaction_to_the_donation_reported_while_the_first_is_being_closed_keeps_its_units_held()
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);

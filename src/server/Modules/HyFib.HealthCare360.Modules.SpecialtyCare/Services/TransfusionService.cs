@@ -923,7 +923,8 @@ public sealed class TransfusionService(
     /// A reaction to one unit puts the other components of the same donation on hold (<see cref="BloodComponent.PlaceHold"/>):
     /// bacteria, TRALI or what the donor's plasma carries may be in them too. In stock they cannot be reserved, cross-matched or
     /// issued; a reservation is released and its request told; ones already issued and not yet transfused are listed for the
-    /// blood bank to recall. Audited at Critical where a unit is already on the ward. Returns who is told once it is saved.
+    /// blood bank to recall, and one being transfused is stopped in its record (<see cref="Transfusion.StopForHold"/>), audited
+    /// at Critical. Audited at Critical where a unit is already on the ward. Returns who is told once it is saved.
     /// Read and held under the donation's lock (<see cref="BloodDonationLocks"/>), held to the commit: a close of another
     /// reaction to the donation saved at the same moment either sees this one, and keeps its units held, or lifts them first.
     /// </summary>
@@ -965,13 +966,21 @@ public sealed class TransfusionService(
 
         var issuedIds = held.Where(h => h.Status == BloodUnitStatus.Issued).Select(h => h.Id).ToList();
         var recalls = new List<RecallUnit>();
+        var stopped = new List<Transfusion>();
         if (issuedIds.Count > 0)
         {
             var issues = await db.Set<BloodIssue>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
                 .Where(i => issuedIds.Contains(i.ComponentId) && i.ReturnedAt == null).ToListAsync(ct);
             var issueIds = issues.Select(i => i.Id).ToList();
-            var transfusions = await db.Set<Transfusion>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-                .Where(t => issueIds.Contains(t.IssueId)).ToDictionaryAsync(t => t.IssueId, t => t.Status, ct);
+            var running = await db.Set<Transfusion>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                .Where(t => issueIds.Contains(t.IssueId)).ToListAsync(ct);
+            var transfusions = running.ToDictionary(t => t.IssueId, t => t.Status);
+
+            // A held unit being transfused is stopped in its record with the hold, in this transaction: it can no longer be
+            // charted as running or completed. The ward is told to stop the bag itself (NotifySiblingHoldsAsync).
+            var holdReason = Clip($"Unit on hold: unit {issue.UnitNumber} of the same donation caused a transfusion reaction ({reaction.Severity}). "
+                                  + "Stop the bag, assess the patient and return the bag to the blood bank.", 500);
+            stopped = [.. running.Where(t => t.StopForHold(by.At, holdReason, by.UserId, by.Name))];
             var open = issues.Where(i => !transfusions.TryGetValue(i.Id, out var status) || status == TransfusionStatus.InProgress).ToList();
             var patientIds = open.Select(i => i.PatientId).Distinct().ToList();
             var patients = await db.Set<Patient>().AsNoTracking()
@@ -993,12 +1002,25 @@ public sealed class TransfusionService(
             audit.Add(new AuditEntry(AuditCategories.Clinical, "bloodbank.donation_units_held",
                 Clip($"Reaction ({reaction.Severity}) to unit {issue.UnitNumber}: {held.Count} other unit(s) of the same donation put on hold ({string.Join(", ", held.Select(h => h.UnitNumber))})"
                      + (told.Count > 0 ? $"; reservations released for {string.Join(", ", told.Select(t => t.RequestNumber))}" : string.Empty)
-                     + (recalls.Count > 0 ? $"; to recall from the ward: {string.Join(", ", recalls.Select(r => r.UnitNumber))}" : string.Empty), 1000))
+                     + (recalls.Count > 0 ? $"; to recall from the ward: {string.Join(", ", recalls.Select(r => r.UnitNumber))}" : string.Empty)
+                     + (stopped.Count > 0 ? $"; transfusions stopped: {string.Join(", ", stopped.Select(t => t.UnitNumber))}" : string.Empty), 1000))
             {
                 EntityType = nameof(TransfusionReaction),
                 EntityId = reaction.Id.ToString(),
                 PatientId = reaction.PatientId,
                 Severity = onWard ? AuditSeverity.Critical : AuditSeverity.Warning,
+            });
+        }
+
+        foreach (var transfusion in stopped)
+        {
+            audit.Add(new AuditEntry(AuditCategories.Clinical, "bloodbank.transfusion_stopped",
+                Clip($"Unit {transfusion.UnitNumber} stopped while it ran: put on hold for a reaction ({reaction.Severity}) to unit {issue.UnitNumber} of the same donation", 1000))
+            {
+                EntityType = nameof(Transfusion),
+                EntityId = transfusion.Id.ToString(),
+                PatientId = transfusion.PatientId,
+                Severity = AuditSeverity.Critical,
             });
         }
 

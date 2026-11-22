@@ -185,6 +185,15 @@ public sealed class Transfusion : AuditableEntity, IFacilityScoped
     }
 
     /// <summary>
+    /// The unit is put on hold while it runs, because another unit of its donation caused a reaction
+    /// (<see cref="BloodComponent.PlaceHold"/>): the record moves to stopped at once, with the hold as the reason, so it can no
+    /// longer be charted as running or completed as if nothing had happened. The volume given is not known yet. The ward,
+    /// told to, stops the bag at the bedside and returns it to the blood bank. One that already ended is left as it is.
+    /// </summary>
+    public bool StopForHold(DateTimeOffset at, string reason, Guid? userId, string userName) =>
+        StopForReaction(at, volumeMl: null, reason, userId, userName);
+
+    /// <summary>
     /// Ends the transfusion, completed or stopped, with the volume given and a last set of observations. A unit of
     /// <paramref name="unitVolumeMl"/> cannot have given much more than it held.
     /// </summary>

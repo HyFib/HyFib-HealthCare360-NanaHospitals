@@ -35,12 +35,12 @@ public sealed class SiblingRecallNoticesTests
     public void A_unit_being_transfused_is_stopped_and_one_not_yet_started_is_not_started()
     {
         SiblingRecallNotices.Ward("NHBB26000412-PL", Uhid, "NHBB26000412-FF", transfusing: true)
-            .ShouldEndWith("Stop the transfusion, assess the patient, and return the bag to the blood bank.");
+            .ShouldEndWith("Its transfusion is marked stopped in the record: stop the bag now, assess the patient, and return the bag to the blood bank.");
         SiblingRecallNotices.WardTitle(transfusing: true).ShouldBe("Stop this blood transfusion");
 
         var notStarted = SiblingRecallNotices.Ward("NHBB26000412-PL", Uhid, "NHBB26000412-FF", transfusing: false);
         notStarted.ShouldEndWith("Do not start it; return it to the blood bank.");
-        notStarted.ShouldNotContain("Stop the transfusion");
+        notStarted.ShouldNotContain("stop the bag");
         SiblingRecallNotices.WardTitle(transfusing: false).ShouldBe("Do not give this blood unit");
     }
 
@@ -53,6 +53,6 @@ public sealed class SiblingRecallNoticesTests
         var restricted = SiblingRecallNotices.Doctor("NHBB26000412-PL", Uhid, Name, restricted: true, "NHBB26000412-FF", transfusing: true);
         restricted.ShouldContain($"{PatientNames.Restricted(Name)} ({Uhid})");
         restricted.ShouldNotContain(Name);
-        restricted.ShouldEndWith("Stop the transfusion, assess the patient, and return the bag to the blood bank.");
+        restricted.ShouldEndWith("Its transfusion is marked stopped in the record: stop the bag now, assess the patient, and return the bag to the blood bank.");
     }
 }

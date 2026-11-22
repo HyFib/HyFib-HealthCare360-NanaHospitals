@@ -30,6 +30,6 @@ internal static class SiblingRecallNotices
     private static string State(bool transfusing) => transfusing ? "is being transfused now" : "is on the ward, not yet transfused";
 
     private static string Action(bool transfusing) => transfusing
-        ? "Stop the transfusion, assess the patient, and return the bag to the blood bank."
+        ? "Its transfusion is marked stopped in the record: stop the bag now, assess the patient, and return the bag to the blood bank."
         : "Do not start it; return it to the blood bank.";
 }
