@@ -366,6 +366,32 @@ public sealed class WardAntimicrobialStewardshipTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_rejection_under_way_is_waited_for_and_the_dose_charted_behind_it_is_refused()
+    {
+        var (_, storeKeeper) = await PharmacyAsync();
+        var meropenem = await MeropenemAsync(storeKeeper);
+        var (doctor, nurse, _, _, admission) = await WardAsync();
+        var microbiologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
+
+        // Ordered and waiting for the team: its first doses would be charted. The team's rejection is being saved when the nurse
+        // charts the dose due: the MAR waits for it on the request's row, then reads it, and refuses the dose.
+        var order = await OrderAsync(doctor, admission.Id, meropenem);
+        var pending = await ApprovalAsync(microbiologist, order.Stewardship!.ApprovalId);
+        var dose = (await DueDosesAsync(nurse, admission.Id, order.Id))[0];
+        var (rejected, charted) = await InTurnAsync(pending.Id,
+            () => microbiologist.SendRawAsync(HttpMethod.Post, $"{Ams}/approvals/{pending.Id}/decision",
+                new DecideRequest(false, null, "ESBL not suspected; ceftriaxone instead", pending.Version)),
+            () => nurse.SendRawAsync(HttpMethod.Post, $"/api/v1/nursing/mar/{dose.Id}/record", Given(dose)));
+
+        using (rejected)
+        using (charted)
+        {
+            rejected.StatusCode.ShouldBe(HttpStatusCode.OK, await rejected.Content.ReadAsStringAsync(Ct));
+            (await ProblemCodeAsync(charted)).ShouldBe("ams.approval_required");
+        }
+    }
+
+    [Fact]
     public async Task A_stop_of_the_order_under_way_is_waited_for_and_the_ward_issue_behind_it_is_refused()
     {
         var (store, storeKeeper) = await PharmacyAsync();

@@ -582,7 +582,11 @@ public sealed class MarService(
         }
 
         var now = time.GetUtcNow();
-        if (entry.Status == MarStatus.Due && request.Outcome == MarStatus.Given)
+
+        // A dose charted as given is checked and saved in one transaction, the stewardship requests it relies on read FOR SHARE,
+        // so a rejection, a stop or a withdrawal recorded at that moment is read by the check or recorded after the dose.
+        await using var given = entry.Status == MarStatus.Due && request.Outcome == MarStatus.Given ? await db.Database.BeginTransactionAsync(ct) : null;
+        if (given is not null)
         {
             // A restricted antibiotic past its first 24 hours, rejected, or no longer approved, is not charted as given, at a time
             // the server bounds: a slot's own time less the grace, or now for an extra dose put on the chart for later. Other
@@ -612,6 +616,11 @@ public sealed class MarService(
         if (entry.Status != MarStatus.Missed)
         {
             await db.SaveChangesAsync(ct);
+            if (given is not null)
+            {
+                await given.CommitAsync(ct);
+            }
+
             return ToDto(entry, now, await GraceAsync(entry.FacilityId, ct), order);
         }
 
@@ -667,7 +676,9 @@ public sealed class MarService(
 
         // An extra dose of a restricted antibiotic, given now, is judged now, whatever time it names; so is a drug typed in with no
         // order behind it (judged on the patient and the antibiotic). One put on the chart for later is judged when it is recorded.
-        if (request.GivenNow)
+        // Given now, it is checked and saved in one transaction, as a dose recorded as given is (RecordAsync).
+        await using var given = request.GivenNow ? await db.Database.BeginTransactionAsync(ct) : null;
+        if (given is not null)
         {
             var stewardshipCheck = await WardStewardshipGate.CheckExtraDoseAsync(
                 stewardship, WardStewardshipGate.Medicine(order, admission.FacilityId, admission.PatientId, admission.Id, order?.DrugName ?? request.DrugName!.Trim()), now, ct);
@@ -712,6 +723,11 @@ public sealed class MarService(
         }
 
         await db.SaveChangesAsync(ct);
+        if (given is not null)
+        {
+            await given.CommitAsync(ct);
+        }
+
         return ToDto(entry, now, await GraceAsync(admission.FacilityId, ct), order);
     }
 

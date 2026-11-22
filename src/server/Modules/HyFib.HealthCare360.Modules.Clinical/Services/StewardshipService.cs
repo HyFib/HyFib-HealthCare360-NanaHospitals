@@ -434,12 +434,18 @@ internal sealed class AntimicrobialStewardship(HospitalDbContext db, TimeProvide
     {
         // A request of the order's own (a ward order's is keyed by the order, a prescription's by its line) decides, unless it
         // was withdrawn: then the line is judged on the patient and the antibiotic, as one with no request.
+        // Read FOR SHARE, as the pharmacy's checks are: in the MAR's transaction, a decision, a review or a withdrawal recorded as
+        // the dose is charted waits for it, or is waited for and read.
         var keys = Keys(medicine);
         var own = keys.Count == 0
             ? null
-            : await db.Set<AntimicrobialApproval>().AsNoTracking()
-                .Where(a => a.PatientId == medicine.PatientId && keys.Contains(a.PrescriptionLineId))
-                .FirstOrDefaultAsync(cancellationToken);
+            : (await LockedAsync(
+                    await db.Set<AntimicrobialApproval>().AsNoTracking()
+                        .Where(a => a.PatientId == medicine.PatientId && keys.Contains(a.PrescriptionLineId))
+                        .Select(a => a.Id)
+                        .ToListAsync(cancellationToken),
+                    cancellationToken))
+                .FirstOrDefault(a => a.PatientId == medicine.PatientId && keys.Contains(a.PrescriptionLineId));
         if (own is not null && own.Status != ApprovalStatus.Withdrawn)
         {
             return own.ChartingRefusal(at);
@@ -461,9 +467,14 @@ internal sealed class AntimicrobialStewardship(HospitalDbContext db, TimeProvide
         }
 
         // Only the requests of the stay whose chart it is: an approval of an earlier admission covers nothing in this one.
-        var mine = await db.Set<AntimicrobialApproval>().AsNoTracking()
+        var mine = (await LockedAsync(
+                await db.Set<AntimicrobialApproval>().AsNoTracking()
+                    .Where(a => a.PatientId == medicine.PatientId && a.AdmissionId == medicine.AdmissionId && a.Antimicrobial == name)
+                    .Select(a => a.Id)
+                    .ToListAsync(cancellationToken),
+                cancellationToken))
             .Where(a => a.PatientId == medicine.PatientId && a.AdmissionId == medicine.AdmissionId && a.Antimicrobial == name)
-            .ToListAsync(cancellationToken);
+            .ToList();
         return PatientRefusal(mine, group, medicine.DrugName, at);
     }
 
@@ -553,8 +564,8 @@ internal sealed class AntimicrobialStewardship(HospitalDbContext db, TimeProvide
         approvals.FirstOrDefault(a => a.PatientId == line.PatientId && (a.PrescriptionLineId == line.OrderId || (line.PrescriptionLineId is { } id && a.PrescriptionLineId == id)));
 
     /// <summary>
-    /// The requests with these ids, read FOR SHARE as they stand now: in the transaction of the pharmacy's issue, each stays as
-    /// read until the issue commits. Whatever changes a request waits for the issue (the team's decision or review, a withdrawal
+    /// The requests with these ids, read FOR SHARE as they stand now: in the transaction of the pharmacy's issue, or of a dose
+    /// charted as given on the MAR, each stays as read until it commits. Whatever changes a request waits for the issue (the team's decision or review, a withdrawal
     /// when its order stops, its prescription is cancelled or the stay ends, a merge of records), and a change already under way
     /// is waited for and read as it ended; so a request is never ended under an issue that relies on it.
     /// </summary>
