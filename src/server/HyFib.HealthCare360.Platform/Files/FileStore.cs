@@ -269,6 +269,9 @@ internal sealed class EncryptedFileStore(
 
 internal static class FileEndpoints
 {
+    /// <summary>The category the staff app's Documents tab uploads with.</summary>
+    private const string PatientDocumentCategory = "patient-document";
+
     /// <summary>The Patients module's permission to view patients (<c>PatientsPermissions.Read</c>), which this assembly cannot reference.</summary>
     public const string PatientsRead = "patients.read";
 
@@ -280,8 +283,17 @@ internal static class FileEndpoints
         var group = app.MapGroup("/api/v1/files").WithTags("Documents");
 
         group.MapPost("/", async (IFormFile file, [Microsoft.AspNetCore.Mvc.FromForm] string? category, [Microsoft.AspNetCore.Mvc.FromForm] Guid? patientId,
-                IFileStore store, CancellationToken ct) =>
+                IFileStore store, IPatientRecordAccess records, CancellationToken ct) =>
             {
+                // The Documents tab's upload ('patient-document') for a patient whose documents the user may not open is refused before
+                // anything is stored. Other categories (lab reports, claim attachments, consent forms...) are served by their own screens
+                // under their own rules and are not checked here.
+                if (patientId is { } forPatient && category == PatientDocumentCategory
+                    && (await records.EnsureCanOpenAsync(forPatient, ct)) is { IsFailure: true } denied)
+                {
+                    return denied.Error!.ToProblem();
+                }
+
                 await using var stream = file.OpenReadStream();
                 var result = await store.SaveAsync(stream, file.FileName, category ?? "document", patientId, null, ct);
                 return result.ToHttpResult(f => TypedResults.Created($"/api/v1/files/{f.Id}",

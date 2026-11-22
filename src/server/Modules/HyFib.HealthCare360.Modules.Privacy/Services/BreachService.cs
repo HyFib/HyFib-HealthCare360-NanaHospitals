@@ -1,5 +1,6 @@
 using System.Globalization;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Privacy.Domain;
 using HyFib.HealthCare360.Modules.Privacy.Features.Breaches;
 using HyFib.HealthCare360.Platform.Approvals;
@@ -48,6 +49,7 @@ public sealed class BreachService(
     IAuditLogger audit,
     ICurrentUser currentUser,
     IApprovals approvals,
+    PatientAccessGuard guard,
     TimeProvider time)
 {
     /// <summary>A breach closed, waiting for the Data Protection Officer.</summary>
@@ -258,7 +260,11 @@ public sealed class BreachService(
                 orderby a.NotifiedAt != null, p.FullName
                 select new { a, p.Uhid, p.FullName, p.Phone, HasEmail = p.Email != null })
             .ToPagedResultAsync(page, ct);
-        return rows.Map(x => new AffectedPatientItem(x.a.PatientId, x.Uhid, x.FullName, x.Phone is null ? null : Phone.Mask(x.Phone), x.HasEmail,
+
+        // A restricted (VIP) patient the user may not open shows as initials, as in the privacy-request register (R-3); so does one
+        // merged into a restricted record. The UHID stays, and so does the masked phone.
+        var hidden = await guard.HiddenNamesAsync(rows.Items.Select(x => x.a.PatientId), ct);
+        return rows.Map(x => new AffectedPatientItem(x.a.PatientId, x.Uhid, hidden.Contains(x.a.PatientId) ? PatientNames.Restricted(x.FullName) : x.FullName, x.Phone is null ? null : Phone.Mask(x.Phone), x.HasEmail,
             x.a.AddedAt, x.a.NotifiedAt, x.a.NoticeChannels));
     }
 
@@ -358,13 +364,18 @@ public sealed class BreachService(
             return Error.NotFound("Affected patient", ids.First(i => rows.All(r => r.PatientId != i)));
         }
 
+        // Names in the message and in the approval's details (kept, and read by the Data Protection Officer) show a restricted
+        // patient as initials whoever asks, as the patient-record approvals label them.
+        var restricted = await guard.RestrictedPatientsAsync(ids, ct);
+        string Label(Guid patientId, string fullName, string uhid) => $"{(restricted.Contains(patientId) ? PatientNames.Restricted(fullName) : fullName)} ({uhid})";
+
         if (rows.FirstOrDefault(r => r.NotifiedAt is not null) is { } notified)
         {
-            return Error.Rule("privacy.breach_already_notified", $"{notified.FullName} ({notified.Uhid}) has already been sent the notice, so they stay on the list.");
+            return Error.Rule("privacy.breach_already_notified", $"{Label(notified.PatientId, notified.FullName, notified.Uhid)} has already been sent the notice, so they stay on the list.");
         }
 
         var reason = request.Reason.Trim();
-        var names = rows.OrderBy(r => r.Uhid, StringComparer.Ordinal).Select(r => $"{r.FullName} ({r.Uhid})").ToList();
+        var names = rows.OrderBy(r => r.Uhid, StringComparer.Ordinal).Select(r => Label(r.PatientId, r.FullName, r.Uhid)).ToList();
         List<ApprovalDetail> details =
         [
             new("Breach", $"{breach.BreachNumber}: {breach.Title}"),

@@ -315,7 +315,7 @@ internal static class FrontOfficeEndpoints
 
     // ------------------------------------------------------------------ visitor passes
 
-    private static async Task<IResult> ListVisitorPasses([AsParameters] PageQuery query, bool? activeOnly, HospitalDbContext db, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> ListVisitorPasses([AsParameters] PageQuery query, bool? activeOnly, HospitalDbContext db, PatientAccessGuard guard, TimeProvider time, CancellationToken ct)
     {
         var page = query.ToRequest();
         var now = time.GetUtcNow();
@@ -341,7 +341,13 @@ internal static class FrontOfficeEndpoints
                     v.IdProofType, v.IdProofLast4, v.Purpose, v.Location, v.IsAttendant, v.ValidFrom, v.ValidUntil,
                     v.Status == VisitorPassStatus.Active && v.ValidUntil <= now ? VisitorPassStatus.Expired : v.Status, v.CheckedOutAt))
             .ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(result);
+
+        // A restricted (VIP) patient the user may not open shows as initials, as patient search does (R-3); the pass is printed from this.
+        // A pass of a patient since merged into a restricted record is judged by the record kept. The UHID stays, as in patient search.
+        var hidden = await guard.HiddenNamesAsync(result.Items.Where(v => v.PatientId != null).Select(v => v.PatientId!.Value), ct);
+        return TypedResults.Ok(result.Map(v => v.PatientId is { } id && hidden.Contains(id) && v.PatientName is { } name
+            ? v with { PatientName = PatientNames.Restricted(name) }
+            : v));
     }
 
     private static async Task<IResult> IssueVisitorPass(
@@ -708,12 +714,14 @@ internal static class FrontOfficeEndpoints
 
     // ------------------------------------------------------------------ documents
 
-    // Restricted (VIP) records: adding and removing documents need the access that lists them (the guard answers 404 for
-    // no patient). The data audit records each document added or removed, with the patient.
+    // Documents are of the clinical record: listing, adding and removing them all follow the chart's rule, restricted (VIP)
+    // records and sensitive categories, break-the-glass included (the guard answers 404 for no patient). The refusal does not
+    // name the category. The data audit records each document added or removed, with the patient.
 
     private static async Task<IResult> ListDocuments(Guid patientId, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
     {
-        var access = await guard.EnsureCanOpenAsync(patientId, ct);
+        // Documents are of the clinical record (reports, scans, letters): the chart's rule, the sensitive categories and break-the-glass included.
+        var access = await guard.EnsureCanOpenDocumentsAsync(patientId, ct);
         if (access.IsFailure)
         {
             return access.Error!.ToProblem();
@@ -734,7 +742,7 @@ internal static class FrontOfficeEndpoints
 
     private static async Task<IResult> AttachDocument(Guid patientId, AttachDocumentRequest request, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct)
     {
-        var access = await guard.EnsureCanOpenAsync(patientId, ct);
+        var access = await guard.EnsureCanOpenDocumentsAsync(patientId, ct);
         if (access.IsFailure)
         {
             return access.Error!.ToProblem();
@@ -775,7 +783,7 @@ internal static class FrontOfficeEndpoints
             return Error.NotFound("Document", documentId).ToProblem();
         }
 
-        var access = await guard.EnsureCanOpenAsync(document.PatientId, ct);
+        var access = await guard.EnsureCanOpenDocumentsAsync(document.PatientId, ct);
         if (access.IsFailure)
         {
             return access.Error!.ToProblem();

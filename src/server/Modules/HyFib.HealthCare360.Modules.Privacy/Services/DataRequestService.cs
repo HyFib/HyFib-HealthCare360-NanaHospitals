@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Privacy.Domain;
 using HyFib.HealthCare360.Modules.Privacy.Features.Requests;
 using HyFib.HealthCare360.Platform.Identity;
@@ -41,6 +42,7 @@ public sealed class DataRequestService(
     PrivacySettings privacy,
     PersonalDataInventory inventory,
     ICurrentUser currentUser,
+    PatientAccessGuard guard,
     TimeProvider time)
 {
     public const string ReceivedTemplate = "privacy.request.received";
@@ -253,9 +255,12 @@ public sealed class DataRequestService(
                 .Where(u => assigneeIds.Contains(u.Id))
                 .ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
 
+        // A restricted (VIP) principal the user may not open shows initials, as patient search does (R-3); one merged into a restricted record too.
+        var hidden = await guard.HiddenNamesAsync(rows.Items.Where(x => x.Request.PatientId != null).Select(x => x.Request.PatientId!.Value), ct);
         return rows.Map(x => new DataRequestListItem(
             x.Request.Id, x.Request.RequestNumber, x.Request.Type, x.Request.Status, x.Request.Channel, x.Request.PatientId, x.Uhid,
-            x.Request.PrincipalName, x.Request.RequestedBy, x.Request.ReceivedAt, x.Request.DueAt, x.Request.IsOverdue(now),
+            x.Request.PatientId is { } hiddenId && hidden.Contains(hiddenId) ? PatientNames.Restricted(x.Request.PrincipalName) : x.Request.PrincipalName,
+            x.Request.RequestedBy, x.Request.ReceivedAt, x.Request.DueAt, x.Request.IsOverdue(now),
             x.Request.IsIdentityVerified, x.Request.AssignedToUserId,
             x.Request.AssignedToUserId is { } assignee ? assignees.GetValueOrDefault(assignee) : null, x.Request.ClosedAt));
     }

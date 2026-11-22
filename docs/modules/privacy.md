@@ -473,3 +473,23 @@ Restore-HC360.ps1 does, and proves the erasure comes back and is applied again, 
   `retainedPermanently` describe what the law keeps only. The printed privacy notice must say the same: when the hospital updates its text, it raises
   `privacy.noticeVersion` so patients are shown the new version. Erased data also stays in backups until they expire
   (at most 343 days by default, the off-site copy's within it; see Erasure and backups).
+
+## Restricted (VIP) principals in the registers
+
+The request register (`GET /api/v1/privacy/requests`), the erasure holds in the retention review and the breach register
+(the people affected) show a restricted (VIP) patient's name as
+initials ("R. K. S. (restricted)") to a user who may not open restricted records and has no break-the-glass access to that
+patient, as patient search does. The UHID stays (it is how the register finds the record), and so do the masked phone and
+the has-email flag of the breach list, as in patient search. The approval to take people off a breach list, and the
+`breach_already_notified` message, show initials to everyone who sees them (the approval is kept and read later by
+others), whoever asked. A request or breach entry of a patient since merged into a restricted record is judged by the
+record kept, following the merge links to the end of the chain (at most 10 hops): a request's detail
+(`GET /api/v1/privacy/requests/{id}`), its data summary, its erasure assessment and the erasure itself are judged by the
+record kept too (403 `patient.restricted`). The patient documents and visitor passes follow the same rules
+([patients.md](patients.md)).
+
+The DPDP data summary of a request (`GET /api/v1/privacy/requests/{id}/summary`) follows the chart rule, as the patient's
+documents do: a restricted record, or one in a sensitive category the user does not hold, is refused (403
+`patient.restricted`) unless the user breaks the glass where they may. The refusal reads "This record is restricted: only
+staff allowed to open it can see this." and names no category, document or role; it adds the break-the-glass sentence only
+for a user who may break the glass.

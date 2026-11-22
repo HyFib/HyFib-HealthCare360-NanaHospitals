@@ -151,8 +151,139 @@ public sealed class PatientAccessGuard(
     }
 
     // Files are documents of the clinical record (reports, scans, letters): the chart's rules apply to them.
+    // A file of a duplicate merged into another record is guarded as the record kept.
     Task<Result> IPatientRecordAccess.EnsureCanOpenAsync(Guid patientId, CancellationToken cancellationToken) =>
-        EnsureCanOpenChartAsync(patientId, cancellationToken);
+        EnsureCanOpenDocumentsOfRecordKeptAsync(patientId, cancellationToken);
+
+    /// <summary>
+    /// The chart's rule (<see cref="EnsureCanOpenChartAsync"/>) for a patient's documents, their list and files. The refusal
+    /// is the same (403 <c>patient.restricted</c>) but names neither the sensitive category, nor documents, nor roles: the
+    /// desk and the insurance desk, who may not open such a record, are not told why it is closed (SECURITY.md).
+    /// <c>breakGlassAvailable</c> is true, and the message says so, only for a user who may break the glass.
+    /// </summary>
+    public async Task<Result> EnsureCanOpenDocumentsAsync(Guid patientId, CancellationToken ct)
+    {
+        return await NeutralRefusalAsync(await EnsureCanOpenChartAsync(patientId, ct), ct);
+    }
+
+    /// <summary>A <c>patient.restricted</c> refusal in the neutral wording of <see cref="RestrictedMessage"/>; any other result as it is.</summary>
+    private async Task<Result> NeutralRefusalAsync(Result chart, CancellationToken ct)
+    {
+        if (chart.IsSuccess || chart.Error is not { Code: "patient.restricted" })
+        {
+            return chart;
+        }
+
+        var canBreakGlass = currentUser.UserId is { } userId && await permissions.HasPermissionAsync(userId, PatientsPermissions.BreakGlass, ct);
+        return new Error("patient.restricted",
+            canBreakGlass
+                ? RestrictedMessage + " Request emergency access (break-the-glass) if it is clinically necessary."
+                : RestrictedMessage,
+            ErrorType.Forbidden)
+        {
+            Data = new { breakGlassAvailable = canBreakGlass },
+        };
+    }
+
+    /// <summary>The neutral refusal for a restricted record: it names no category, document or role.</summary>
+    public const string RestrictedMessage = "This record is restricted: only staff allowed to open it can see this.";
+
+    /// <summary>
+    /// The record that decides for this patient: the one it was merged into, following the merge links to the end of the
+    /// chain (at most 10 hops, stopping on a cycle). The patient itself when it was not merged.
+    /// </summary>
+    public async Task<Guid> RecordKeptAsync(Guid patientId, CancellationToken ct) =>
+        (await RecordsKeptAsync([patientId], ct)).GetValueOrDefault(patientId, patientId);
+
+    /// <summary>
+    /// <see cref="EnsureCanOpenAsync"/> for the patient and for the record kept when it was merged (a request's detail, erasure).
+    /// A refusal uses the neutral wording, as the record that decides may not be the one the caller names.
+    /// </summary>
+    public async Task<Result> EnsureCanOpenRecordKeptAsync(Guid patientId, CancellationToken ct)
+    {
+        var own = await EnsureCanOpenAsync(patientId, ct);
+        var kept = await RecordKeptAsync(patientId, ct);
+        return await NeutralRefusalAsync(own.IsFailure || kept == patientId ? own : await EnsureCanOpenAsync(kept, ct), ct);
+    }
+
+    /// <summary><see cref="EnsureCanOpenDocumentsAsync"/> for the patient and for the record kept when it was merged (the data summary, files).</summary>
+    public async Task<Result> EnsureCanOpenDocumentsOfRecordKeptAsync(Guid patientId, CancellationToken ct)
+    {
+        var own = await EnsureCanOpenDocumentsAsync(patientId, ct);
+        var kept = await RecordKeptAsync(patientId, ct);
+        return own.IsFailure || kept == patientId ? own : await EnsureCanOpenDocumentsAsync(kept, ct);
+    }
+
+    private const int MaxMergeHops = 10;
+
+    /// <summary>For each patient that was merged, the record at the end of its merge chain; patients not merged are not in the answer.</summary>
+    private async Task<Dictionary<Guid, Guid>> RecordsKeptAsync(IEnumerable<Guid> patientIds, CancellationToken ct)
+    {
+        var current = patientIds.Distinct().ToDictionary(id => id, id => id);
+        var visited = current.ToDictionary(c => c.Key, c => new HashSet<Guid> { c.Key });
+        for (var hop = 0; hop < MaxMergeHops; hop++)
+        {
+            var heads = current.Values.Distinct().ToList();
+            var links = await db.Set<Patient>().AsNoTracking().Where(p => heads.Contains(p.Id) && p.MergedIntoPatientId != null)
+                .Select(p => new { p.Id, Next = p.MergedIntoPatientId!.Value }).ToDictionaryAsync(p => p.Id, p => p.Next, ct);
+            var moved = false;
+            foreach (var id in current.Keys.ToList())
+            {
+                if (links.TryGetValue(current[id], out var next) && visited[id].Add(next))
+                {
+                    current[id] = next;
+                    moved = true;
+                }
+            }
+
+            if (!moved)
+            {
+                break;
+            }
+        }
+
+        return current.Where(c => c.Key != c.Value).ToDictionary(c => c.Key, c => c.Value);
+    }
+
+    /// <summary>
+    /// Which of these patients' names must show as initials to the user (R-3): those whose record is restricted (VIP)
+    /// and not open to the user (no restricted-read permission, no break-the-glass running). A patient merged into another
+    /// record is judged by the record kept, whose restriction the merge carries over. Registers that point to a patient
+    /// (visitor passes, privacy requests, breaches) use this for the names they show; ids not hidden, or not found, are
+    /// not in the answer.
+    /// </summary>
+    public async Task<IReadOnlySet<Guid>> HiddenNamesAsync(IEnumerable<Guid> patientIds, CancellationToken ct)
+    {
+        var restricted = await RestrictedAsync(patientIds, ct);
+        var openable = await OpenableAsync([.. restricted.Select(r => r.Judge).Distinct()], ct);
+        return restricted.Where(r => !openable.Contains(r.Judge)).Select(r => r.Id).ToHashSet();
+    }
+
+    /// <summary>
+    /// Which of these patients are restricted (VIP) or merged into a restricted record, whoever asks: for text that is kept
+    /// and read later by others (an approval's details), which must not carry the name (see <see cref="PatientNames.Restricted"/>).
+    /// </summary>
+    public async Task<IReadOnlySet<Guid>> RestrictedPatientsAsync(IEnumerable<Guid> patientIds, CancellationToken ct) =>
+        (await RestrictedAsync(patientIds, ct)).Select(r => r.Id).ToHashSet();
+
+    private async Task<List<(Guid Id, Guid Judge)>> RestrictedAsync(IEnumerable<Guid> patientIds, CancellationToken ct)
+    {
+        var ids = patientIds.Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var keptOf = await RecordsKeptAsync(ids, ct);
+        var all = ids.Concat(keptOf.Values).Distinct().ToList();
+        var vip = await db.Set<Patient>().AsNoTracking().Where(p => all.Contains(p.Id))
+            .Select(p => new { p.Id, p.IsVip }).ToDictionaryAsync(p => p.Id, p => p.IsVip, ct);
+
+        // (the patient, the record that decides: the record kept for a merged one)
+        return [.. ids
+            .Where(id => vip.GetValueOrDefault(id) || (keptOf.TryGetValue(id, out var k) && vip.GetValueOrDefault(k)))
+            .Select(id => (id, keptOf.GetValueOrDefault(id, id)))];
+    }
 
     /// <summary>
     /// Puts the record in the categories of a diagnosis (<see cref="SensitiveCategories.FromIcd"/>), as the diagnosis is
