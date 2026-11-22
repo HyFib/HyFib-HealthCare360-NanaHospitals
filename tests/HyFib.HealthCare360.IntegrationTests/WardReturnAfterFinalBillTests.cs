@@ -519,6 +519,45 @@ public sealed class WardReturnAfterFinalBillTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task Repricing_the_stays_unbilled_charges_on_a_new_plan_leaves_a_return_at_the_concession_its_issue_had()
+    {
+        var billing = await server.SignInAsync(Users.Billing);
+        var (company, planId) = await ConcessionCompanyAsync();
+        var (admission, account) = await AdmitAsync(PayerType.Self, null);
+        var injection = $"Inj. Meropenem 1 g (batch MR{Letters(6)})";
+        var issue = Guid.NewGuid().ToString();
+        var returnLine = Guid.NewGuid().ToString();
+        await PharmacyPostsAsync(admission, account, injection, 1m, "pharmacy.ip", issue);
+        await InterimBillPaidAsync(billing, account);
+        await PharmacyPostsAsync(admission, account, $"Returned: {injection}", -1m, "pharmacy.ip.return", returnLine, returnOfIssueLine: issue);
+
+        // The pharmacy prices its returns itself; a return priced from the stay's plan instead is kept just the same.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Charge>().IgnoreQueryFilters()
+                .Where(c => c.SourceModule == "pharmacy.ip.return" && c.SourceReference == returnLine)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.PriceSource, PriceSource.BasePrice), Ct)).ShouldBe(1);
+        }
+
+        // The stay moves onto the company, its unbilled charges re-priced on the company's plan, 10% off medicines: the return
+        // keeps the concession its issue had, so the patient is refunded what the patient paid.
+        await server.VerifiedPolicyAsync(account.PatientId, company.Id);
+        var current = await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/{account.Id}");
+        await billing.PutAsync($"/api/v1/billing/ip-accounts/{account.Id}", new UpdateIpAccountRequest(
+            current.EstimatedAmount, PayerType.Corporate, company.Id, null, null, RepriceUnbilledCharges: true, Notes: null, current.Version));
+        (await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/{account.Id}")).TariffPlanId.ShouldBe(planId);
+
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var charges = scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Charge>().IgnoreQueryFilters().AsNoTracking()
+                .Where(c => c.AdmissionId == admission.Id);
+            var issued = await charges.SingleAsync(c => c.SourceModule == "pharmacy.ip" && c.SourceReference == issue, Ct);
+            var returned = await charges.SingleAsync(c => c.SourceModule == "pharmacy.ip.return" && c.SourceReference == returnLine, Ct);
+            (returned.DiscountPercent, returned.TariffPlanId, returned.NetAmount).ShouldBe((issued.DiscountPercent, issued.TariffPlanId, -issued.NetAmount));
+        }
+    }
+
+    [Fact]
     public async Task A_return_keeps_only_a_charge_it_can_return_of_its_own_stay_and_is_placed_by_its_name_otherwise()
     {
         var (admission, account) = await AdmitAsync(PayerType.Self, null);

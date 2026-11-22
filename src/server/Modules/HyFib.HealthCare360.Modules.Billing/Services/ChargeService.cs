@@ -523,11 +523,13 @@ public sealed class ChargeService(
 
     /// <summary>
     /// Re-prices unbilled charges on a (new) tariff plan — used when the IP account opens after charges were staged in
-    /// the same transaction, and when an admission changes payer. Explicit price overrides are kept.
+    /// the same transaction, and when an admission changes payer. Explicit price overrides are kept, and so is a return that
+    /// names the charge it returns (<see cref="Charge.ReturnOfChargeId"/>): it is credited at the concession that charge
+    /// had (<see cref="StageAsync"/>), whatever plan the stay is on now, so the patient is refunded what was charged.
     /// </summary>
     internal async Task RepriceAsync(IEnumerable<Charge> charges, TariffPlan? plan, Guid? bedServiceItemId, CancellationToken ct)
     {
-        foreach (var charge in charges.Where(c => c.PriceSource != PriceSource.Override && c.Status == ChargeStatus.Unbilled))
+        foreach (var charge in charges.Where(c => c.PriceSource != PriceSource.Override && c.ReturnOfChargeId is null && c.Status == ChargeStatus.Unbilled))
         {
             var item = await db.Set<ServiceItem>().AsNoTracking().FirstOrDefaultAsync(s => s.Id == charge.ServiceItemId, ct);
             if (item is null)
