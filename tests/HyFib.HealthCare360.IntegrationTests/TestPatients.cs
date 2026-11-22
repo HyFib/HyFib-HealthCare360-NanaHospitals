@@ -24,7 +24,8 @@ internal static class TestPatients
     /// Registers <paramref name="request"/> as the desk does. A confirmation must name the records the desk was shown (FO-01):
     /// when the duplicate check holds a registration that says the patient is somebody else (<c>ConfirmedNotDuplicate</c>),
     /// with 409 <c>patient.possible_duplicate</c> and the records found, it is sent again naming those records, with its reason
-    /// (or <see cref="NotDuplicateReason"/>). Any other answer than 201 fails the test.
+    /// (or <see cref="NotDuplicateReason"/>). Any other answer than 201 throws as the API client does (<see cref="HttpRequestException"/>,
+    /// with the status and the problem), so a test can expect a refusal.
     /// </summary>
     public static async Task<PatientCreated> RegisterAsync(ApiClient desk, RegisterPatientRequest request)
     {
@@ -44,8 +45,8 @@ internal static class TestPatients
             }
         }
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Created, body);
-        return JsonSerializer.Deserialize<PatientCreated>(body, ApiClient.Json).ShouldNotBeNull();
+        // Any other answer fails as the API client's would, so a test can expect a refusal (409 patient.abha_in_use, say).
+        return await ApiClient.ReadAsync<PatientCreated>(response, HttpMethod.Post, "/api/v1/patients");
     }
 
     private static int _issued;
