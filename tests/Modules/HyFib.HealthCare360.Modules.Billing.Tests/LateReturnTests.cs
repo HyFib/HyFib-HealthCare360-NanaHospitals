@@ -286,7 +286,7 @@ public sealed class LateReturnTests
         var returned = Return();
         returned.ReturnOfChargeId = paid.Id;
         final.AddCharge(returned, true, null).IsSuccess.ShouldBeTrue();
-        final.Lines.Single(l => l.ChargeId == returned.Id).LineDiscountAmount = ReturnCredits.DiscountGivenBack(interim, returned);
+        final.Lines.Single(l => l.ChargeId == returned.Id).LineDiscountAmount = ReturnCredits.DiscountGivenBack(interim, returned, []);
         final.Recalculate();
         final.Finalize("NHIB260000006", null, Now).IsSuccess.ShouldBeTrue();
 
@@ -400,8 +400,8 @@ public sealed class LateReturnTests
         RefundOf(interim, vials).ShouldBe((-100m, 2_900m));
 
         // An older return that names no charge gives back the discount of the line of its name.
-        ReturnCredits.DiscountGivenBack(both, Return()).ShouldBe(-390m);
-        ReturnCredits.LineDiscountReturned(null, 1m).ShouldBe(0m);
+        ReturnCredits.DiscountGivenBack(both, Return(), []).ShouldBe(-390m);
+        ReturnCredits.LineDiscountReturned(both, Charge(500m, quantity: -1m, category: ServiceCategory.Consumable), []).ShouldBe(0m, "the bill sold nothing of the kind");
 
         // A bill's discount was shared out on its services, not on a return on it that gave back its own sale's: the return of
         // the ₹5,000 albumin from bill #2 (₹500 off it alone) gives back ₹500, not a share worked out over ₹2,300.
@@ -412,7 +412,74 @@ public sealed class LateReturnTests
         var albumin = second.Lines.Single(l => l.GrossAmount > 0m);
         var albuminBack = Charge(5_000m, quantity: -1m, category: ServiceCategory.Procedure, serviceItemId: albumin.ServiceItemId);
         albuminBack.ReturnOfChargeId = albumin.ChargeId;
-        ReturnCredits.DiscountGivenBack(second, albuminBack).ShouldBe(-500m);
+        ReturnCredits.DiscountGivenBack(second, albuminBack, []).ShouldBe(-500m);
+    }
+
+    [Fact]
+    public void A_lines_returns_a_unit_at_a_time_give_back_its_discount_at_most_and_all_of_it_once_every_unit_came_back()
+    {
+        // ₹5 off 1,000 vials. Each vial's own share, ₹0.005, rounds to ₹0.01: worked out a return at a time, the 1,000 returns
+        // gave back ₹10, and the family was refunded ₹5 less than it paid.
+        var interim = Bill.Draft(FacilityId, BillType.InPatient, false, PatientId, null, null, null, BillPayerTerms.SelfPay(PayerType.Self, null));
+        var vials = Charge(10m, quantity: 1_000m, category: ServiceCategory.Consumable, serviceItemId: Medicines);
+        vials.Description = Injection;
+        interim.AddCharge(vials, true, null).IsSuccess.ShouldBeTrue();
+        interim.SetUserDiscounts(null, null, new Dictionary<Guid, decimal> { [interim.Lines.Single().Id] = 5m }, "Staff relative").IsSuccess.ShouldBeTrue();
+        interim.Recalculate();
+        interim.Finalize("NHIB260000010", null, Now).IsSuccess.ShouldBeTrue();
+        var returns = Enumerable.Range(1, 1_000).Select(i => VialBack(vials, 1m, Now.AddMinutes(i))).ToList();
+
+        // Each takes the discount on the vials come back with it, less that on those before it: ₹0.01 or nothing.
+        var shares = returns.Select(r => ReturnCredits.LineDiscountReturned(interim, r, returns)).ToList();
+        shares.ShouldAllBe(s => s == 0m || s == 0.01m);
+        shares.Take(500).Sum().ShouldBe(2.5m, "half the vials, half the discount");
+        shares.Sum().ShouldBe(5m, "every vial back, the whole discount and no more");
+
+        // A return's share depends only on those before it, so it is the same worked out alone or after the later ones.
+        ReturnCredits.LineDiscountReturned(interim, returns[^1], returns).ShouldBe(shares[^1]);
+        ReturnCredits.LineDiscountReturned(interim, returns[0], returns.Take(1)).ShouldBe(shares[0]);
+    }
+
+    [Fact]
+    public void After_returns_on_its_draft_a_lines_discount_is_given_back_over_the_units_it_still_held()
+    {
+        // ₹100 off 10 vials. Three came back while the interim bill was a draft, and the draft cut the line's discount to the
+        // ₹70 of the seven kept: the family paid for seven vials less ₹70.
+        var interim = Bill.Draft(FacilityId, BillType.InPatient, false, PatientId, null, null, null, BillPayerTerms.SelfPay(PayerType.Self, null));
+        var vials = Charge(300m, quantity: 10m, category: ServiceCategory.Consumable, serviceItemId: Medicines);
+        vials.Description = Injection;
+        interim.AddCharge(vials, true, null).IsSuccess.ShouldBeTrue();
+        var onTheDraft = VialBack(vials, 3m, Now.AddHours(1));
+        interim.AddCharge(onTheDraft, true, null).IsSuccess.ShouldBeTrue();
+        var sold = interim.Lines.Single(l => l.ChargeId == vials.Id);
+        interim.SetUserDiscounts(null, null, new Dictionary<Guid, decimal> { [sold.Id] = 70m }, "Staff relative").IsSuccess.ShouldBeTrue();
+        interim.Recalculate();
+        interim.Finalize("NHIB260000011", null, Now).IsSuccess.ShouldBeTrue();
+        interim.PatientAmount.ShouldBe(2_030m);
+
+        // Two vials come back, then the other five: ₹70 over the seven, ₹20 and ₹50, not ₹14 and ₹35 over the ten sold. All
+        // seven refund the ₹2,030 paid for them.
+        var two = VialBack(vials, 2m, Now.AddDays(1));
+        var five = VialBack(vials, 5m, Now.AddDays(2));
+        List<Charge> all = [onTheDraft, two, five];
+        (ReturnCredits.LineDiscountReturned(interim, two, all), ReturnCredits.LineDiscountReturned(interim, five, all)).ShouldBe((20m, 50m));
+        var givenBack = (Two: ReturnCredits.DiscountGivenBack(interim, two, all), Five: ReturnCredits.DiscountGivenBack(interim, five, all));
+        givenBack.ShouldBe((-20m, -50m));
+        (two.GrossAmount - givenBack.Two + five.GrossAmount - givenBack.Five).ShouldBe(-interim.PatientAmount);
+
+        // A bill finalized before drafts cut the discount kept all ₹100 on the seven vials: they give back all of it.
+        var older = Bill.Draft(FacilityId, BillType.InPatient, false, PatientId, null, null, null, BillPayerTerms.SelfPay(PayerType.Self, null));
+        var olderVials = Charge(300m, quantity: 10m, category: ServiceCategory.Consumable, serviceItemId: Medicines);
+        olderVials.Description = Injection;
+        older.AddCharge(olderVials, true, null).IsSuccess.ShouldBeTrue();
+        var olderOnTheDraft = VialBack(olderVials, 3m, Now.AddHours(1));
+        older.AddCharge(olderOnTheDraft, true, null).IsSuccess.ShouldBeTrue();
+        older.SetUserDiscounts(null, null, new Dictionary<Guid, decimal> { [older.Lines.Single(l => l.ChargeId == olderVials.Id).Id] = 100m }, "Staff relative")
+            .IsSuccess.ShouldBeTrue();
+        older.Recalculate();
+        older.Finalize("NHIB260000012", null, Now).IsSuccess.ShouldBeTrue();
+        var seven = VialBack(olderVials, 7m, Now.AddDays(1));
+        ReturnCredits.LineDiscountReturned(older, seven, [olderOnTheDraft, seven]).ShouldBe(100m);
     }
 
     [Fact]
@@ -424,7 +491,7 @@ public sealed class LateReturnTests
         InjectionLine(bill).NetAmount.ShouldBe(2_900m);
         var returned = Return();
         var late = new LateReturn(returned.Id, returned.ServiceItemId, returned.Description, returned.UnitPrice,
-            new BillLineInput(returned.GrossAmount, 0m, returned.DiscountPercent, -ReturnCredits.LineDiscountReturned(ReturnCredits.SaleLine(bill, returned), 1m),
+            new BillLineInput(returned.GrossAmount, 0m, returned.DiscountPercent, -ReturnCredits.LineDiscountReturned(bill, returned, []),
                 returned.IsDiscountAllowed, returned.TaxRate, true));
 
         var split = ReturnCredits.Split(bill, [late], new Dictionary<Guid, decimal>());
@@ -641,7 +708,7 @@ public sealed class LateReturnTests
     {
         var returned = Return();
         returned.ReturnOfChargeId = sold.Id;
-        var givenBack = ReturnCredits.DiscountGivenBack(sale, returned);
+        var givenBack = ReturnCredits.DiscountGivenBack(sale, returned, []);
         var ofReturns = Bill.Draft(FacilityId, BillType.InPatient, false, PatientId, null, null, null, BillPayerTerms.SelfPay(PayerType.Self, null));
         ofReturns.AddCharge(returned, true, null).IsSuccess.ShouldBeTrue();
         ofReturns.Lines.Single().LineDiscountAmount = givenBack;
@@ -672,6 +739,15 @@ public sealed class LateReturnTests
     }
 
     private static BillLine InjectionLine(Bill bill) => bill.Lines.Single(l => l.Description == Injection);
+
+    /// <summary><paramref name="quantity"/> of <paramref name="sold"/> sent back at <paramref name="at"/>, naming the charge, as the IP pharmacy posts it.</summary>
+    private static Charge VialBack(Charge sold, decimal quantity, DateTimeOffset at)
+    {
+        var returned = Charge(sold.UnitPrice, quantity: -quantity, category: ServiceCategory.Consumable, serviceItemId: sold.ServiceItemId, serviceDate: at);
+        returned.Description = "Returned: " + sold.Description;
+        returned.ReturnOfChargeId = sold.Id;
+        return returned;
+    }
 
     /// <summary>The injection sent back unopened, as the IP pharmacy posts it.</summary>
     private static Charge Return()

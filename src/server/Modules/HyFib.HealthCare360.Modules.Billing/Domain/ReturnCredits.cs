@@ -308,13 +308,45 @@ public static class ReturnCredits
             : 0m;
 
     /// <summary>
-    /// What returned units give back of their sale line's staff line discount: its discount × returned quantity ÷ sold
-    /// quantity (positive). Nothing when the line had none, or is not known.
+    /// What <paramref name="credit"/>, a return of something the finalized bill <paramref name="sale"/> charged, gives back of
+    /// its sale line's staff line discount (positive). The discount is on the units the line still holds: its own, less those
+    /// that came back as lines of the bill itself while it was a draft (their share came off the discount then, or the bill
+    /// charged the rest with all of it). It is shared out over the line's returns in turn, by service date and then by id
+    /// (<paramref name="returns"/>: the other returns of what the bill charged that are not cancelled, wherever they are): the
+    /// units of the returns before <paramref name="credit"/> count first, and it takes the discount on all the units come back
+    /// with it, rounded, less the same on those before it. So a line's returns, however many, give back its discount at most,
+    /// and all of it once every unit came back: ₹50 off 10,000 units, returned a unit at a time, gives back ₹50, not ₹0.01 a
+    /// unit. Nothing when the line had none, or is not known.
     /// </summary>
-    public static decimal LineDiscountReturned(BillLine? sold, decimal returnedQuantity) =>
-        sold is { Quantity: > 0m, LineDiscountAmount: > 0m } && returnedQuantity > 0m
-            ? Money.Round(sold.LineDiscountAmount * Math.Min(returnedQuantity, sold.Quantity) / sold.Quantity)
-            : 0m;
+    public static decimal LineDiscountReturned(Bill sale, Charge credit, IEnumerable<Charge> returns)
+    {
+        ArgumentNullException.ThrowIfNull(sale);
+        ArgumentNullException.ThrowIfNull(credit);
+        ArgumentNullException.ThrowIfNull(returns);
+        if (credit.Quantity >= 0m || SaleLine(sale, credit) is not { Quantity: > 0m, LineDiscountAmount: > 0m } sold)
+        {
+            return 0m;
+        }
+
+        var onTheBill = sale.Lines.Where(l => l.Quantity < 0m).Select(l => l.ChargeId).ToHashSet();
+        var ofTheLine = returns
+            .Where(r => r.Id != credit.Id && r.Quantity < 0m && r.ServiceItemId == sold.ServiceItemId
+                        && (r.ReturnOfChargeId == sold.ChargeId || (r.ReturnOfChargeId is null && SaleLine(sale, r)?.Id == sold.Id)))
+            .ToList();
+        var holds = sold.Quantity + ofTheLine.Where(r => onTheBill.Contains(r.Id)).Sum(r => r.Quantity);
+        if (holds <= 0m)
+        {
+            return 0m;
+        }
+
+        var before = Math.Min(-ofTheLine.Where(r => !onTheBill.Contains(r.Id) && CameBackBefore(r, credit)).Sum(r => r.Quantity), holds);
+        var upTo = Math.Min(before - credit.Quantity, holds);
+        return Money.Round(sold.LineDiscountAmount * upTo / holds) - Money.Round(sold.LineDiscountAmount * before / holds);
+    }
+
+    /// <summary>Whether the return <paramref name="first"/> came back before <paramref name="then"/>: by service date, then by id (made in turn).</summary>
+    private static bool CameBackBefore(Charge first, Charge then) =>
+        first.ServiceDate != then.ServiceDate ? first.ServiceDate < then.ServiceDate : first.Id.CompareTo(then.Id) < 0;
 
     /// <summary>
     /// The line of <paramref name="bill"/> that sold what <paramref name="credit"/> returns: the line of the charge it names, or,
@@ -338,23 +370,25 @@ public static class ReturnCredits
     /// <summary>
     /// What <paramref name="credit"/>, a return credited on a bill other than <paramref name="sale"/>, the finalized bill that
     /// charged what it returns, gives back of the discounts its sale had there, as a negative line discount
-    /// (<see cref="BillTotalsCalculator"/>): the returned units' share of the sale line's staff line discount
-    /// (<see cref="LineDiscountReturned"/>), and their share of the sale bill's bill discount worked out on what is left after
-    /// that line discount (<see cref="DiscountShare"/>), over what that bill shared its discount out on (its lines that allow a
-    /// discount and give back none); never beyond the return itself. The patient is then refunded what was paid for those
-    /// units: ₹3,000 with ₹100 off its line, paid ₹2,900, refunds ₹2,900; with 10% off the bill as well, paid ₹2,610, refunds ₹2,610.
+    /// (<see cref="BillTotalsCalculator"/>): the returned units' share of the sale line's staff line discount, in turn with the
+    /// line's other <paramref name="returns"/> (<see cref="LineDiscountReturned"/>), and their share of the sale bill's bill
+    /// discount worked out on what is left after that line discount (<see cref="DiscountShare"/>), over what that bill shared
+    /// its discount out on (its lines that allow a discount and give back none); never beyond the return itself. The patient is
+    /// then refunded what was paid for those units: ₹3,000 with ₹100 off its line, paid ₹2,900, refunds ₹2,900; with 10% off
+    /// the bill as well, paid ₹2,610, refunds ₹2,610.
     /// </summary>
-    public static decimal DiscountGivenBack(Bill sale, Charge credit)
+    public static decimal DiscountGivenBack(Bill sale, Charge credit, IEnumerable<Charge> returns)
     {
         ArgumentNullException.ThrowIfNull(sale);
         ArgumentNullException.ThrowIfNull(credit);
+        ArgumentNullException.ThrowIfNull(returns);
         var afterTariff = credit.GrossAmount - credit.DiscountAmount;
         if (!credit.IsCredit || !credit.IsDiscountAllowed || afterTariff >= 0m)
         {
             return 0m;
         }
 
-        var line = Math.Min(LineDiscountReturned(SaleLine(sale, credit), -credit.Quantity), -afterTariff);
+        var line = Math.Min(LineDiscountReturned(sale, credit, returns), -afterTariff);
         var discountBase = sale.Lines.Where(l => l.IsDiscountAllowed && l.LineDiscountAmount >= 0m).Sum(l => l.TaxableAmount + l.BillDiscountShare);
         return Math.Clamp(DiscountShare(afterTariff + line, sale.BillDiscountAmount, discountBase) - line, afterTariff, 0m);
     }

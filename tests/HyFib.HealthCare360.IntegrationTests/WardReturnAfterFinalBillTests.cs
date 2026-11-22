@@ -454,6 +454,48 @@ public sealed class WardReturnAfterFinalBillTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task Vials_back_one_at_a_time_after_their_interim_bill_give_back_the_discount_left_on_the_vials_it_held_and_no_more()
+    {
+        var billing = await server.SignInAsync(Users.Billing);
+        var (admission, account) = await AdmitAsync(PayerType.Self, null);
+        var injection = $"Inj. Meropenem 1 g (batch MR{Letters(6)})";
+        var issue = Guid.NewGuid().ToString();
+        await PharmacyPostsAsync(admission, account, injection, 3m, "pharmacy.ip", issue);
+        var draft = await billing.PostAsync<BillDetail>($"/api/v1/billing/ip-accounts/{account.Id}/interim-bills", new CreateInterimBillRequest(null));
+
+        // ₹100 off the three vials. One comes back while the bill is a draft, and the two kept keep ₹66.67 of it.
+        BillDetail? finalized = null;
+        await WithAdminDiscountLimitAsync(async admin =>
+        {
+            var outcome = await admin.PostAsync<DiscountOutcome>($"/api/v1/billing/bills/{draft.Id}/discount",
+                new ApplyDiscountRequest(null, null, [new LineDiscountInput(draft.Lines.Single().Id, null, 100m)], "Staff relative", draft.Version));
+            outcome.Applied.ShouldBeTrue();
+            await PharmacyPostsAsync(admission, account, $"Returned: {injection}", -1m, "pharmacy.ip.return", Guid.NewGuid().ToString(), returnOfIssueLine: issue);
+            var reduced = await admin.GetAsync<BillDetail>($"/api/v1/billing/bills/{draft.Id}");
+            reduced.Lines.Single(l => !l.IsReturn).LineDiscountAmount.ShouldBe(66.67m);
+            finalized = await admin.PostAsync<BillDetail>($"/api/v1/billing/bills/{draft.Id}/finalize", new BillVersionRequest(reduced.Version));
+        });
+
+        var interim = finalized.ShouldNotBeNull();
+        await OpenShiftAsync(billing);
+        await billing.PostAsync<ReceiptDto>("/api/v1/billing/receipts", new CollectPaymentRequest(
+            interim.Id, [new PaymentLineInput(PaymentMode.Upi, interim.DueAmount, "UTR" + Digits(9), null, null, null, null, null)], null));
+
+        // The other two come back after it, one at a time. The stay pays for itself, so its final bill takes both: each gives
+        // back half the ₹66.67 left on the two vials, ₹33.34 then ₹33.33, all of it together. Worked out over the three vials
+        // the line sold, each gave back ₹22.22, and the family was refunded ₹22.23 more than it paid.
+        await PharmacyPostsAsync(admission, account, $"Returned: {injection}", -1m, "pharmacy.ip.return", Guid.NewGuid().ToString(), returnOfIssueLine: issue);
+        await PharmacyPostsAsync(admission, account, $"Returned: {injection}", -1m, "pharmacy.ip.return", Guid.NewGuid().ToString(), returnOfIssueLine: issue);
+        var final = await billing.PostAsync<BillDetail>($"/api/v1/billing/ip-accounts/{account.Id}/final-bill");
+        final.Lines.ShouldAllBe(l => l.IsReturn);
+        final.Lines.Select(l => l.LineDiscountAmount).Order().ShouldBe([-33.34m, -33.33m]);
+        final.Lines.Sum(l => l.NetAmount).ShouldBe(-interim.Lines.Sum(l => l.NetAmount));
+        final = await billing.PostAsync<BillDetail>($"/api/v1/billing/bills/{final.Id}/finalize", new BillVersionRequest(final.Version));
+        var paid = await BillOfAsync(billing, interim);
+        (final.PatientAmount, final.RefundableAmount).ShouldBe((-paid.PaidAmount, paid.PaidAmount));
+    }
+
+    [Fact]
     public async Task A_return_whose_interim_bill_is_cancelled_follows_its_service_to_the_final_bill_so_nobody_pays_for_it_or_is_refunded_it_twice()
     {
         var billing = await server.SignInAsync(Users.Billing);

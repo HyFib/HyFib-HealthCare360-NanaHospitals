@@ -89,8 +89,9 @@ medical records verified for a stay or visit through `IVerifiedCodingSource`, wh
   package back what the package absorbed (after first refunding what the patient paid beyond the package), and can
   make a bill's patient share negative, in which case the difference is refundable. A return on a bill other than its
   sale's gives back the discounts its sale had instead, so the patient is refunded what was paid for the units: their
-  share of the sale line's staff line discount (that line discount × the quantity returned ÷ the quantity sold), and
-  their share of the sale bill's bill discount, worked out on the value left after that line discount; it takes no share
+  share of the sale line's staff line discount (that line discount × the quantity returned ÷ the quantity the line still
+  held, shared out over the line's returns in turn so that together they give back no more than it), and their share of
+  the sale bill's bill discount, worked out on the value left after that line discount; it takes no share
   of that bill's own bill discount. A return that comes back after its bill was finalized goes on a bill of its own only
   when that bill was self-paying; after a bill a payer or a package shared it is credited on that bill instead, giving
   back its share of the sale line's staff discount the same way ([Returns after the bill](#returns-after-the-bill)).
@@ -1118,11 +1119,18 @@ cancelled or discarded. A return goes where the unit it returns is billed, as th
 * **The refund is what the patient paid for the units.** A return on a bill other than its sale's gives back the
   discounts its sale had on the finalized bill that charged it, as a negative line discount
   (`ReturnCredits.DiscountGivenBack`, `BillTotalsCalculator`): the returned units' share of the sale line's staff line
-  discount (that line discount × the quantity returned ÷ the quantity sold), and their share of that bill's bill discount,
+  discount (`ReturnCredits.LineDiscountReturned`, below), and their share of that bill's bill discount,
   worked out on the value left after that line discount, in proportion to what the bill shared its discount out on (its
   lines that allow a discount, but for a return on it that gave back its own sale's). It is credited at the tariff
   concession its charge had, not at the plan the stay is on now. A ₹3,000 injection with ₹100 off its line, paid ₹2,900,
-  is refunded ₹2,900; with 10% off the bill as well, paid ₹2,610 (₹2,900 less ₹290), it is refunded ₹2,610. A return
+  is refunded ₹2,900; with 10% off the bill as well, paid ₹2,610 (₹2,900 less ₹290), it is refunded ₹2,610. A line's
+  staff discount is on the units the line still held when its bill was finalized: those it sold, less any that came back
+  as lines of that bill while it was a draft (their share came off the discount then). It is shared out over the line's
+  returns in turn, by service date: each takes the discount on all the units come back with it, rounded, less that on
+  the units come back before it. So a line's returns, however many, give back its discount at most, and all of it once
+  every unit came back: ₹50 off 10,000 units, returned a unit at a time, gives back ₹50, not ₹0.01 a unit; ₹100 off
+  three vials with one back on the draft keeps ₹66.67 on the two, and the two back later give back ₹33.34 and ₹33.33,
+  not ₹22.22 each worked out over the three. A return
   credited on the bill that charged it after that bill (a bill a payer or a package shared, `ReturnCredits.Split`) gives
   back its share of the sale line's staff discount the same way, and takes its share of that bill's discount on what is
   left. A return takes no share of the receiving bill's own bill discount, given before or after the return is on it,

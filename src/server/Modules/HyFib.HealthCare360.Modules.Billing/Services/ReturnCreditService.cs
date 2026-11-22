@@ -108,6 +108,7 @@ public sealed class ReturnCreditService(
             .Where(b => billIds.Contains(b.Id) && (b.Status == BillStatus.Finalized || b.Status == BillStatus.PartiallyPaid || b.Status == BillStatus.Paid))
             .ToDictionaryAsync(b => b.Id, ct);
         var shares = new Dictionary<Guid, decimal>();
+        var returnsOf = new Dictionary<Guid, List<Charge>>();
         foreach (var credit in credits)
         {
             if (billOf.GetValueOrDefault(credit.ReturnOfChargeId!.Value) is not { } billId || !originals.TryGetValue(billId, out var original))
@@ -115,7 +116,12 @@ public sealed class ReturnCreditService(
                 continue;
             }
 
-            var share = ReturnCredits.DiscountGivenBack(original, credit);
+            if (!returnsOf.TryGetValue(billId, out var others))
+            {
+                returnsOf[billId] = others = [.. (await ReturnsOfAsync(db, original, ct)).UnionBy(credits, c => c.Id)];
+            }
+
+            var share = ReturnCredits.DiscountGivenBack(original, credit, others);
             if (share < 0m)
             {
                 shares[credit.Id] = share;
@@ -123,6 +129,28 @@ public sealed class ReturnCreditService(
         }
 
         return shares;
+    }
+
+    /// <summary>
+    /// Every return of what <paramref name="sale"/> charged that is not cancelled, wherever it is: a line of the bill itself (it
+    /// came back while the bill was a draft), credited on it, on another bill or waiting for one; those this unit of work
+    /// tracks as they are now. A sale line's staff discount is shared out over its returns in turn
+    /// (<see cref="ReturnCredits.LineDiscountReturned"/>). An older return that names no charge is among them once it is on the bill.
+    /// </summary>
+    internal static async Task<List<Charge>> ReturnsOfAsync(HospitalDbContext db, Bill sale, CancellationToken ct)
+    {
+        var charged = sale.Lines.Where(l => l.Quantity > 0m).Select(l => l.ChargeId).ToHashSet();
+        var ids = charged.ToList();
+        var saved = await db.Set<Charge>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(c => c.Quantity < 0m && (c.BillId == sale.Id || (c.ReturnOfChargeId != null && ids.Contains(c.ReturnOfChargeId.Value))))
+            .ToListAsync(ct);
+        var tracked = db.Set<Charge>().Local.ToDictionary(c => c.Id);
+        return saved.Select(c => tracked.GetValueOrDefault(c.Id) ?? c)
+            .Concat(tracked.Values)
+            .DistinctBy(c => c.Id)
+            .Where(c => c.Quantity < 0m && c.Status != ChargeStatus.Cancelled
+                        && (c.BillId == sale.Id || (c.ReturnOfChargeId is { } returned && charged.Contains(returned))))
+            .ToList();
     }
 
     /// <summary>
@@ -538,12 +566,14 @@ public sealed class ReturnCreditService(
             return Error.Rule("billing.no_returns_to_credit", $"No returns wait to be credited on bill {bill.BillNumber}.");
         }
 
-        // Each return gives back the share of its sale line's staff discount that came with the units (a negative line discount).
+        // Each return gives back the share of its sale line's staff discount that came with the units (a negative line discount),
+        // in turn with the line's other returns, so that together they give back no more than the line had off.
         var cover = await PackageCoverAsync(bill, returns, ct);
         var isNonPayable = await coverage.NonPayableMatcherAsync(bill.HasPayer ? bill.PayerId : null, ct);
+        var others = (await ReturnsOfAsync(db, bill, ct)).UnionBy(returns, c => c.Id).ToList();
         var late = returns.Select(c => new LateReturn(c.Id, c.ServiceItemId, c.Description, c.UnitPrice,
                 new BillLineInput(c.GrossAmount, cover.GetValueOrDefault(c.Id), c.DiscountPercent,
-                    -ReturnCredits.LineDiscountReturned(ReturnCredits.SaleLine(bill, c), -c.Quantity), c.IsDiscountAllowed, c.TaxRate,
+                    -ReturnCredits.LineDiscountReturned(bill, c, others), c.IsDiscountAllowed, c.TaxRate,
                     !isNonPayable(c.ServiceItemId, c.Category))))
             .ToList();
         var split = ReturnCredits.Split(bill, late, await CreditedBeforeAsync(bill, ct));
