@@ -353,7 +353,7 @@ public sealed class SterilizerMonitoringTests
     }
 
     [Fact]
-    public void Passes_count_in_a_row_leaving_out_test_cycles_aborted_or_still_incubating()
+    public void Passes_count_in_a_row_leaving_out_test_cycles_aborted_and_waiting_for_one_still_incubating()
     {
         var three = new SterilizerRules(RequalificationPasses: 3);
 
@@ -368,21 +368,54 @@ public sealed class SterilizerMonitoringTests
         underTime.Complete(121m, null, 10, IndicatorResult.Pass, Monday.AddHours(6));
         history.Add(Cycle(underTime));
 
-        // One aborted, one still incubating: left out.
+        // One aborted: left out.
         var aborted = SterilizationLoad.Open(Spec("NHCS26000155", packs: 0, biologicalIndicator: true), []).Value;
         aborted.Start(Monday.AddHours(7));
         aborted.Abort("Power failure at 12 minutes", Monday.AddHours(7).AddMinutes(12));
         history.Add(Cycle(aborted));
-        history.Add(Cycle(Completed("NHCS26000156", Monday.AddHours(8), packs: 0, biologicalIndicator: true)));
 
+        // One still incubating holds the count: the three passes after it wait for its result.
+        var incubating = Completed("NHCS26000156", Monday.AddHours(8), packs: 0, biologicalIndicator: true);
+        history.Add(Cycle(incubating));
         history.Add(Cycle(WithBi(Completed("NHCS26000157", Monday.AddHours(9), packs: 0, biologicalIndicator: true), IndicatorResult.Pass)));
-        history.Add(Cycle(WithBi(Completed("NHCS26000158", Monday.AddHours(10), packs: 0, biologicalIndicator: true), IndicatorResult.Pass)));
-        SterilizerMonitoring.OutOfUse(history).ShouldNotBeNull().Passes.ShouldBe(2);
+        var second = WithBi(Completed("NHCS26000158", Monday.AddHours(10), packs: 0, biologicalIndicator: true), IndicatorResult.Pass);
+        history.Add(Cycle(second));
+        history.Add(Cycle(WithBi(Completed("NHCS26000159", Monday.AddHours(11), packs: 0, biologicalIndicator: true), IndicatorResult.Pass)));
+        SterilizerMonitoring.OutOfUse(history).ShouldNotBeNull().Passes.ShouldBe(0);
 
-        var third = WithBi(Completed("NHCS26000159", Monday.AddHours(11), packs: 0, biologicalIndicator: true), IndicatorResult.Pass);
-        history.Add(Cycle(third));
+        // Read as passed, it is the first of three in a row: the sterilizer came back into use with the third.
+        WithBi(incubating, IndicatorResult.Pass, readAfterHours: 5);
+        history[history.FindIndex(c => c.LoadId == incubating.Id)] = Cycle(incubating);
         SterilizerMonitoring.OutOfUse(history).ShouldBeNull();
-        SterilizerMonitoring.RequalifiedAt(history, Cycle(failed)).ShouldBe(third.StartedAt);
+        SterilizerMonitoring.RequalifiedAt(history, Cycle(failed)).ShouldBe(second.StartedAt);
+    }
+
+    [Fact]
+    public void A_test_cycle_still_running_or_incubating_between_two_passes_holds_the_count_until_its_result_is_in()
+    {
+        // Two passes in a row asked for. Test 1 passes; test 2's BI is still incubating when test 3 passes.
+        var two = new SterilizerRules(RequalificationPasses: 2);
+        var failed = WithBi(Completed("NHCS26000160", Monday, biologicalIndicator: true), IndicatorResult.Fail, readAfterHours: 1, rules: two);
+        var first = WithBi(Completed("NHCS26000161", Monday.AddHours(2), packs: 0, biologicalIndicator: true), IndicatorResult.Pass, readAfterHours: 3);
+        var unread = Completed("NHCS26000162", Monday.AddHours(3), packs: 0, biologicalIndicator: true);
+        var third = WithBi(Completed("NHCS26000163", Monday.AddHours(4), packs: 0, biologicalIndicator: true), IndicatorResult.Pass, readAfterHours: 3);
+
+        // Tests 1 and 3 are not two passes in a row: test 2 may yet fail. Nor are they while a test cycle is still running between them.
+        SterilizerMonitoring.OutOfUse([Qualification, Cycle(failed), Cycle(first), Cycle(unread), Cycle(third)]).ShouldNotBeNull().Passes.ShouldBe(1);
+        var running = SterilizationLoad.Open(Spec("NHCS26000164", packs: 0, biologicalIndicator: true), []).Value;
+        running.Start(Monday.AddHours(3).AddMinutes(30)).IsSuccess.ShouldBeTrue();
+        SterilizerMonitoring.OutOfUse([Qualification, Cycle(failed), Cycle(first), Cycle(running), Cycle(third)]).ShouldNotBeNull().Passes.ShouldBe(1);
+
+        // Read as failed, test 2 starts the count again (and is a failure of its own): the sterilizer stays out of use.
+        var failedToo = Completed("NHCS26000165", Monday.AddHours(3), packs: 0, biologicalIndicator: true);
+        WithBi(failedToo, IndicatorResult.Fail, readAfterHours: 4, rules: two);
+        SterilizerMonitoring.OutOfUse([Qualification, Cycle(failed), Cycle(first), Cycle(failedToo), Cycle(third)]).ShouldNotBeNull();
+
+        // Read as passed, test 2 makes two in a row with test 1: the sterilizer came back into use with it.
+        WithBi(unread, IndicatorResult.Pass, readAfterHours: 4);
+        List<SterilizerCycle> read = [Qualification, Cycle(failed), Cycle(first), Cycle(unread), Cycle(third)];
+        SterilizerMonitoring.OutOfUse(read).ShouldBeNull();
+        SterilizerMonitoring.RequalifiedAt(read, Cycle(failed)).ShouldBe(unread.StartedAt);
     }
 
     [Fact]

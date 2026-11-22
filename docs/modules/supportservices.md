@@ -159,8 +159,9 @@ integrator) passed. An *empty* BI test cycle (no packs) is the only one that qua
    (1 by default; kept on the failed load, so a later change of the setting applies only to later failures) pass in a row,
    counting only test cycles started after the failed BI was recorded. Production loads never count, whatever their own BI
    shows, nor a load the look-back failed, whose own BI result is then refused (`cssd.bi_load_in_lookback`). A test cycle
-   that fails its parameters, its indicators or its BI starts the count again; one aborted before its end or still
-   incubating is left out. When enough have passed, the failed load keeps when (`requalifiedAt`, audited
+   that fails its parameters, its indicators or its BI starts the count again; one aborted is left out. One still running,
+   or whose BI is still incubating, holds the count until its result is in: it may yet fail, so the passes after it are
+   not in a row with those before it until it is read. When enough have passed, the failed load keeps when (`requalifiedAt`, audited
    `cssd.sterilizer_requalified`), so its look-back window stays as it was. AAMI ST79 advises three passes after a failure
    with no cause found: set the facility setting to 3.
 5. *A released load whose cycle record no longer shows a valid cycle* (a row from before exposure was recorded, or a

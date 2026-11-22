@@ -177,8 +177,10 @@ public static class SterilizerMonitoring
     /// When the sterilizer came back into use after <paramref name="failed"/>: as recorded on the failed load once it did, or
     /// else the start of the empty BI test cycle that made the passes in a row it asks for, counting only test cycles started
     /// after its result was recorded; null while it has not. A test cycle that failed its parameters, its chemical indicators
-    /// or its BI starts the count again; one aborted before its end, still running, whose BI is still incubating, or failed by
-    /// a look-back is left out. Production loads never count, whatever their own BI showed.
+    /// or its BI starts the count again; one aborted, before its end or after it, or failed by a look-back is left out. One
+    /// still running, or whose BI is still incubating, holds the count until its result is in: it may yet fail, so the passes
+    /// after it are not in a row with those before it until it is read. Production loads never count, whatever their own BI
+    /// showed.
     /// </summary>
     public static DateTimeOffset? RequalifiedAt(IEnumerable<SterilizerCycle> history, SterilizerCycle failed) =>
         failed.RequalifiedAt ?? Requalification(history, failed).At;
@@ -278,11 +280,19 @@ public static class SterilizerMonitoring
                      .Where(c => c.IsTestCycle && c.IsBiTest && !c.FailedByLookBack && c.LoadId != failed.LoadId && c.StartedAt > recordedAt)
                      .OrderBy(c => c.StartedAt))
         {
-            // One aborted after it completed counts for neither: its BI cannot be recorded in the app, and it does not qualify.
-            if (!cycle.Completed || (cycle.CycleValid && cycle.BiologicalIndicator == IndicatorResult.Pending)
-                || (cycle.Status == LoadStatus.Failed && cycle.Passed))
+            var unknown = !cycle.Completed || (cycle.CycleValid && cycle.BiologicalIndicator == IndicatorResult.Pending);
+
+            // One aborted, before its end or after it, counts for neither: its BI cannot be recorded in the app, and it does
+            // not qualify.
+            if (cycle.Status == LoadStatus.Failed && (unknown || cycle.Passed))
             {
                 continue;
+            }
+
+            // One still running, or whose BI is still incubating, may yet fail: no pass after it counts until it is read.
+            if (unknown)
+            {
+                return (null, passes);
             }
 
             if (!cycle.Passed)

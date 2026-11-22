@@ -558,6 +558,48 @@ public sealed class CssdBiologicalMonitoringTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task After_a_failed_bi_a_test_cycle_still_incubating_keeps_the_sterilizer_out_of_use_until_it_is_read_or_aborted()
+    {
+        var cssd = await server.SignInAsync(HospitalServer.Users.CssdTechnician);
+        var sterilizer = $"Autoclave {Guid.NewGuid():N}";
+        var major = await SetAsync(cssd, "MAJOR-TRAY");
+        var now = DateTimeOffset.UtcNow;
+        await CssdSterilizers.QualifyAsync(server, cssd, sterilizer, now.AddDays(-1));
+
+        // The BI of an empty test cycle fails: the sterilizer is out of use.
+        var failed = await RunAsync(cssd, Load(sterilizer, null, 0, biologicalIndicator: true), now.AddHours(-6));
+        await cssd.PostAsync<LoadDto>($"{Loads}/{failed.Id}/biological-indicator", new BiologicalIndicatorRequest(IndicatorResult.Fail, "BI-F"));
+
+        // Two test cycles run after it: the first's BI still incubating, the second's read as passed. The first may yet fail, so
+        // the pass after it does not bring the sterilizer back.
+        var unread = await cssd.PostAsync<LoadDto>(Loads, Load(sterilizer, null, 0, biologicalIndicator: true));
+        await cssd.PostAsync<LoadDto>($"{Loads}/{unread.Id}/start");
+        await cssd.PostAsync<LoadDto>($"{Loads}/{unread.Id}/complete", new CompleteLoadRequest(134m, 210m, 4, IndicatorResult.Pass));
+        var passed = await cssd.PostAsync<LoadDto>(Loads, Load(sterilizer, null, 0, biologicalIndicator: true));
+        await cssd.PostAsync<LoadDto>($"{Loads}/{passed.Id}/start");
+        await cssd.PostAsync<LoadDto>($"{Loads}/{passed.Id}/complete", new CompleteLoadRequest(134m, 210m, 4, IndicatorResult.Pass));
+        await cssd.PostAsync<LoadDto>($"{Loads}/{passed.Id}/biological-indicator", new BiologicalIndicatorRequest(IndicatorResult.Pass, "BI-P"));
+        (await cssd.GetAsync<List<SterilizerStatusDto>>(Sterilizers)).Single(s => s.Name == sterilizer).OutOfUse.ShouldNotBeNull()
+            .ShouldSatisfyAllConditions(o => o.FailedCycleNumber.ShouldBe(failed.CycleNumber), o => o.Passes.ShouldBe(0));
+        (await RefusedAsync(cssd, Loads, Load(sterilizer, major.Id, 1, biologicalIndicator: true))).ShouldBe("cssd.sterilizer_out_of_use");
+        (await LoadAsync(failed.Id)).RequalifiedAt.ShouldBeNull();
+
+        // Aborted (nothing has gone out since it completed), it no longer holds the count: the pass after it brings the sterilizer
+        // back, and the failed load keeps when, audited with the test cycle that passed.
+        (await cssd.PostAsync<LoadDto>($"{Loads}/{unread.Id}/abort", new FailLoadRequest("Door seal found torn at unloading"))).Status.ShouldBe(LoadStatus.Failed);
+        (await cssd.GetAsync<List<SterilizerStatusDto>>(Sterilizers)).Single(s => s.Name == sterilizer).OutOfUse.ShouldBeNull();
+        (await LoadAsync(failed.Id)).RequalifiedAt.ShouldNotBeNull().ShouldBe((await LoadAsync(passed.Id)).StartedAt!.Value);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var requalified = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking()
+                .Where(e => e.Action == "cssd.sterilizer_requalified" && e.EntityId == failed.Id.ToString()).ToListAsync(Ct);
+            requalified.ShouldHaveSingleItem().Summary.ShouldNotBeNull().ShouldContain($"BI test cycle {passed.CycleNumber} passed");
+        }
+
+        (await cssd.PostAsync<LoadDto>(Loads, Load(sterilizer, major.Id, 1))).Status.ShouldBe(LoadStatus.Loaded);
+    }
+
+    [Fact]
     public async Task An_abort_of_a_bi_test_cycle_and_a_release_on_it_take_turns_and_never_both_go()
     {
         var cssd = await server.SignInAsync(HospitalServer.Users.CssdTechnician);

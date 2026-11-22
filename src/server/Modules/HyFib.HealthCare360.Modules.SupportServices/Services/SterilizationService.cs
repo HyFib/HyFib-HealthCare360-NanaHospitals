@@ -212,7 +212,7 @@ public sealed class SterilizationService(
     /// instead (a failed BI recalls them), so no released load is left resting on an aborted BI test.
     /// </summary>
     public Task<Result<LoadDto>> AbortAsync(Guid loadId, string reason, CancellationToken ct) =>
-        SterilizerChangeAsync(loadId, async (load, _, _, now) =>
+        SterilizerChangeAsync(loadId, async (load, history, _, now) =>
         {
             if (load.IsTestCycle && load.Status == LoadStatus.Completed && load.CompletedAt is { } completed
                 && await db.Set<SterilizationLoad>().AnyAsync(l => l.FacilityId == load.FacilityId && l.SterilizerKey == load.SterilizerKey
@@ -223,7 +223,15 @@ public sealed class SterilizationService(
                     + "biological indicator instead: a failed one recalls every load since the sterilizer's last passing BI.");
             }
 
-            return load.Abort(reason, now);
+            var aborted = load.Abort(reason, now);
+            if (aborted.IsSuccess && load.IsTestCycle)
+            {
+                // A test cycle still running or incubating held the count of a failed BI's passes; aborted, it no longer does,
+                // and the passes after it may now be enough.
+                await RecordRequalificationsAsync(load, With(history, load), ct);
+            }
+
+            return aborted;
         }, ct);
 
     /// <summary>The refusal to abort a completed BI test cycle once a load of its sterilizer has been released after it.</summary>
@@ -537,8 +545,10 @@ public sealed class SterilizationService(
     }
 
     /// <summary>
-    /// Records, on each failed BI of the sterilizer the passing empty test cycle <paramref name="test"/> requalified, when it did:
-    /// so the failure's look-back window and the sterilizer's return to use stay as they were, whatever changes later. Audited.
+    /// Records, on each failed BI of the sterilizer that the change to the empty test cycle <paramref name="test"/> (its BI
+    /// passed, or it was aborted while it held the count) leaves requalified, when it did: so the failure's look-back window and
+    /// the sterilizer's return to use stay as they were, whatever changes later. Audited, naming the test cycle whose pass made
+    /// the count.
     /// </summary>
     private async Task RecordRequalificationsAsync(SterilizationLoad test, IReadOnlyCollection<SterilizerCycle> history, CancellationToken ct)
     {
@@ -552,14 +562,15 @@ public sealed class SterilizationService(
         var ids = at.Keys.ToList();
         foreach (var failure in await db.Set<SterilizationLoad>().Where(l => l.FacilityId == test.FacilityId && ids.Contains(l.Id)).ToListAsync(ct))
         {
+            var by = history.FirstOrDefault(c => c.IsTestCycle && c.StartedAt == at[failure.Id])?.CycleNumber ?? test.CycleNumber;
             failure.RecordRequalification(at[failure.Id]);
             audit.Add(new AuditEntry(AuditCategories.Clinical, "cssd.sterilizer_requalified",
-                $"{test.SterilizerName} back in use after the failed BI of load {failure.CycleNumber}: BI test cycle {test.CycleNumber} passed")
+                $"{test.SterilizerName} back in use after the failed BI of load {failure.CycleNumber}: BI test cycle {by} passed")
             {
                 EntityType = nameof(SterilizationLoad),
                 EntityId = failure.Id.ToString(),
                 Severity = AuditSeverity.Warning,
-                Details = new { sterilizer = test.SterilizerName, testCycle = test.CycleNumber, requalifiedAt = at[failure.Id], passes = SterilizerRules.PassesFor(failure.RequalificationPasses) },
+                Details = new { sterilizer = test.SterilizerName, testCycle = by, requalifiedAt = at[failure.Id], passes = SterilizerRules.PassesFor(failure.RequalificationPasses) },
             });
         }
     }
