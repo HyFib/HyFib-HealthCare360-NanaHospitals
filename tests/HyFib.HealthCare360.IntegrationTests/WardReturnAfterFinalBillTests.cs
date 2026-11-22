@@ -136,6 +136,51 @@ public sealed class WardReturnAfterFinalBillTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_return_keeps_the_gst_rate_its_charge_had_and_is_credited_against_its_line_after_the_service_rate_changed()
+    {
+        var billing = await server.SignInAsync(Users.Billing);
+        var accountant = await server.SignInAsync(Users.Accountant);
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var company = await CompanyAsync();
+        var (admission, account) = await AdmitAsync(PayerType.Corporate, company.Id);
+        var kit = await server.CreateServiceAsync(admin, new SaveServiceItemRequest(
+            $"SV-{Letters(8)}", "Negative-pressure wound therapy kit", null, ServiceCategory.Consumable, null, 0m, 12m, "999312", true, true, null, true, null));
+
+        // The kit, at 12% GST, goes on the final bill, which the company pays.
+        var issue = Guid.NewGuid().ToString();
+        await PharmacyPostsAsync(admission, account, "NPWT kit", 1m, "pharmacy.ip", issue, serviceItemId: kit.Id);
+        var final = await FinalBillAsync(billing, account);
+        var line = final.Lines.Single(l => l.ServiceItemId == kit.Id);
+        line.TaxRate.ShouldBe(12m);
+
+        // The service's rate goes to 18%; then the kit comes back unopened. Its return keeps the 12% its charge had, so it gives
+        // back the GST the company was billed.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<ServiceItem>().Where(s => s.Id == kit.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.TaxRate, 18m), Ct)).ShouldBe(1);
+        }
+
+        await PharmacyPostsAsync(admission, account, "Returned: NPWT kit", -1m, "pharmacy.ip.return", Guid.NewGuid().ToString(), returnOfIssueLine: issue,
+            serviceItemId: kit.Id);
+        (await ChargesAsync(billing, admission.Id)).Single(c => c.SourceModule == "pharmacy.ip.return").NetAmount.ShouldBe(-line.NetAmount);
+
+        // It is credited on the final bill against the kit's line, for what the company was billed, GST and all. At 18% it
+        // matched no line of the bill (a return is credited against a line at its own rate) and could not be credited.
+        using (var response = await billing.SendRawAsync(HttpMethod.Post, $"/api/v1/billing/bills/{final.Id}/return-credit",
+                   new CreditReturnsRequest("NPWT kit returned unopened to the IP pharmacy")))
+        {
+            response.StatusCode.ShouldBe(HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync(Ct));
+            var asked = (await response.Content.ReadFromJsonAsync<ApprovalRequestDto>(ApiClient.Json, Ct)).ShouldNotBeNull();
+            await MakerChecker.ApproveAsync(accountant, asked, "Returned stock checked against the pharmacy's register");
+        }
+
+        var note = (await BillOfAsync(billing, final)).CreditNotes.ShouldHaveSingleItem();
+        (note.Kind, note.Amount).ShouldBe((CreditNoteKind.PayerReturn, line.NetAmount));
+        note.Lines.ShouldNotBeNull().ShouldHaveSingleItem().BillLineId.ShouldBe(line.Id);
+    }
+
+    [Fact]
     public async Task After_an_insured_stays_final_bill_the_return_of_something_issued_since_goes_on_the_supplementary_bill_with_it()
     {
         var billing = await server.SignInAsync(Users.Billing);
@@ -894,11 +939,11 @@ public sealed class WardReturnAfterFinalBillTests(HospitalServer server)
     /// </summary>
     private async Task PharmacyPostsAsync(
         AdmissionCreated admission, IpAccountDetail account, string description, decimal quantity, string sourceModule, string sourceReference,
-        string? returnOfIssueLine = null, decimal unitPrice = Price)
+        string? returnOfIssueLine = null, decimal unitPrice = Price, Guid? serviceItemId = null)
     {
         await using var scope = server.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
-        var medicines = await db.Set<ServiceItem>().Where(s => s.Code == "PHARM-MED").Select(s => s.Id).SingleAsync(Ct);
+        var medicines = serviceItemId ?? await db.Set<ServiceItem>().Where(s => s.Code == "PHARM-MED").Select(s => s.Id).SingleAsync(Ct);
         var posted = await scope.ServiceProvider.GetRequiredService<IChargePoster>().PostAsync(new ChargeRequest
         {
             PatientId = account.PatientId,

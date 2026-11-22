@@ -443,11 +443,12 @@ public sealed class ChargeService(
             Room = item.Category == ServiceCategory.BedCharge ? request.Room : null,
             Device = request.Device,
         };
-        // A return is credited at the concession the charge it returns had, whatever plan the stay is on now (one moved onto
-        // a payer whose plan gives a concession since, say): the patient is refunded what was charged, not less.
+        // A return is credited at the concession and the GST rate the charge it returns had, whatever plan the stay is on now
+        // (one moved onto a payer whose plan gives a concession since, say) and whatever rate the service carries now: the
+        // patient is refunded what was charged, GST as paid, and a return after the bill is credited against its sale's line.
         if (original is not null)
         {
-            charge.ApplyPrice(quote, item.TaxRate, original.DiscountPercent, original.TariffPlanId);
+            charge.ApplyPrice(quote, original.TaxRate, original.DiscountPercent, original.TariffPlanId);
         }
         else
         {

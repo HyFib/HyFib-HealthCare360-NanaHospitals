@@ -1122,7 +1122,9 @@ cancelled or discarded. A return goes where the unit it returns is billed, as th
   (`ReturnCredits.DiscountGivenBack`, `BillTotalsCalculator`): the returned units' share of the sale line's staff line
   discount, and their share of that bill's bill discount, worked out on the value left after that line discount, in
   proportion to what the bill shared its discount out on (its lines that allow a discount, but for a return on it that
-  gave back its own sale's). It is credited at the tariff concession its charge had, not at the plan the stay is on now.
+  gave back its own sale's). It is credited at the tariff concession and the GST rate its charge had, not at the plan the
+  stay is on now or the rate the service carries now: it gives back the GST paid, and a return after the bill is credited
+  against its sale's line (a return is credited against lines at its own rate).
   A ₹3,000 injection with ₹100 off its line, paid ₹2,900, is refunded ₹2,900; with 10% off the bill as well, paid ₹2,610
   (₹2,900 less ₹290), it is refunded ₹2,610. Both discounts are shared out over the bill's returns in turn, by service
   date (`ReturnCredits.DiscountsReturned`): each return takes the discount on all that came back with it, rounded, less
