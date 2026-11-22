@@ -168,7 +168,8 @@ public sealed class DialysisService(
         }
 
         var (admissionId, visitId) = await SpecialtyLookups.EncounterAsync(db, request.PatientId, request.AdmissionId, request.VisitId, ct);
-        var sero = await SeroCheckAsync(profile.Value, request.RescreeningReason, ct);
+        // Judged on the day of the session, not the day it is booked: a result fresh today may be overdue by then.
+        var sero = await SeroCheckAsync(profile.Value, request.RescreeningReason, request.ScheduledDate, ct);
         var session = new DialysisSession
         {
             FacilityId = facilityId,
@@ -283,7 +284,7 @@ public sealed class DialysisService(
             db.Add(dialyzer);
         }
 
-        var result = session.Start(machine, dialyzer, await SeroCheckAsync(profile.Value, request.RescreeningReason, ct), request.HeparinLoadingUnits,
+        var result = session.Start(machine, dialyzer, await SeroCheckAsync(profile.Value, request.RescreeningReason, time.Today(), ct), request.HeparinLoadingUnits,
             request.HeparinHourlyUnits, currentUser.Stamp(time.GetUtcNow()));
         if (result.IsFailure)
         {
@@ -370,7 +371,11 @@ public sealed class DialysisService(
     /// overdue re-screening. A reason counts only from the patient's nephrologist or a Consultant, signed in as themselves
     /// (their account is linked to the active practitioner); a resident or a visiting doctor is refused.
     /// </summary>
-    private async Task<SeroCheck> SeroCheckAsync(DialysisPatientProfile profile, string? reason, CancellationToken ct)
+    /// <summary>
+    /// The patient's serology as it stands on <paramref name="on"/>: the day the session is booked for when booking it, and
+    /// today when it starts, so an overdue re-screening is caught when the session is booked, not only at the chair.
+    /// </summary>
+    private async Task<SeroCheck> SeroCheckAsync(DialysisPatientProfile profile, string? reason, DateOnly on, CancellationToken ct)
     {
         var doctor = false;
         if (currentUser.UserId is not null && currentUser.PractitionerId is { } practitionerId)
@@ -381,7 +386,7 @@ public sealed class DialysisService(
                 && SeroSegregation.MayOverride(practitionerId, practitioner.IsActive, practitioner.Kind == PractitionerKind.Consultant, profile.NephrologistId);
         }
 
-        return new SeroCheck(profile.SeroStatus, profile.SeroTestedOn, time.Today(),
+        return new SeroCheck(profile.SeroStatus, profile.SeroTestedOn, on,
             string.IsNullOrWhiteSpace(reason) ? null : new RescreeningOverride(reason, currentUser.UserId, currentUser.DisplayName ?? currentUser.UserName ?? "Staff", doctor));
     }
 

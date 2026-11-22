@@ -73,10 +73,11 @@ public sealed class DialysisSerologyTests(HospitalServer server)
         profile = await DialysisInfectionStatusTests.PutOnStatusAsync(server, doctor, patient.Id, SeroStatus.Negative);
         profile.SeroStatus.ShouldBe(SeroStatus.Negative);
         profile.SeroTestedOn.ShouldNotBeNull();
+        var near = NearDay();
         (await RefusalAsync(nurse, HttpMethod.Post, "/api/v1/dialysis/sessions",
-            new ScheduleDialysisRequest(patient.Id, day.AddDays(1), DialysisShift.Morning, awaitingMachine, null, null)))
+            new ScheduleDialysisRequest(patient.Id, near, DialysisShift.Morning, awaitingMachine, null, null)))
             .ShouldBe((HttpStatusCode.UnprocessableEntity, "dialysis.sero_mismatch"));
-        await nurse.PostAsync<Created>("/api/v1/dialysis/sessions", new ScheduleDialysisRequest(patient.Id, day.AddDays(1), DialysisShift.Morning, negativeMachine, null, null));
+        await nurse.PostAsync<Created>("/api/v1/dialysis/sessions", new ScheduleDialysisRequest(patient.Id, near, DialysisShift.Morning, negativeMachine, null, null));
     }
 
     [Fact]
@@ -148,9 +149,21 @@ public sealed class DialysisSerologyTests(HospitalServer server)
         profile = await DialysisInfectionStatusTests.PutOnStatusAsync(server, doctor, patient.Id, SeroStatus.Negative);
         (profile.SeroStatus, profile.SeroRescreeningDue).ShouldBe((SeroStatus.Negative, false));
         var current = await nurse.PostAsync<Created>("/api/v1/dialysis/sessions",
-            new ScheduleDialysisRequest(patient.Id, day.AddDays(1), DialysisShift.Morning, machine, null, null));
+            new ScheduleDialysisRequest(patient.Id, today, DialysisShift.Morning, machine, null, null));
         var currentSession = await nurse.GetAsync<DialysisSessionDetail>($"/api/v1/dialysis/sessions/{current.Id}");
         (currentSession.RescreeningOverdue, currentSession.RescreeningOverrideReason, currentSession.SeroRescreeningOverdueNow).ShouldBe((false, null, false));
+
+        // A booking is judged on the day of the session: tested 89 days ago, the patient is not overdue today, but is a week on.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<DialysisPatientProfile>().IgnoreQueryFilters()
+                .Where(p => p.PatientId == patient.Id).ExecuteUpdateAsync(s => s.SetProperty(p => p.SeroTestedOn, today.AddDays(-89)), Ct);
+        }
+
+        (await RefusalAsync(nurse, HttpMethod.Post, "/api/v1/dialysis/sessions",
+            new ScheduleDialysisRequest(patient.Id, today.AddDays(7), DialysisShift.Morning, machine, null, null)))
+            .ShouldBe((HttpStatusCode.UnprocessableEntity, "dialysis.rescreening_overdue"));
+        await nurse.PostAsync<Created>("/api/v1/dialysis/sessions", new ScheduleDialysisRequest(patient.Id, today, DialysisShift.Afternoon, machine, null, null));
     }
 
     [Fact]
@@ -196,6 +209,9 @@ public sealed class DialysisSerologyTests(HospitalServer server)
     }
 
     private static DateOnly FarDay() => DateOnly.FromDateTime(DateTime.UtcNow).AddDays(400 + Random.Shared.Next(1500));
+
+    /// <summary>A day within the coming weeks, for a sero-negative patient tested today: a booking is judged on its own day.</summary>
+    private DateOnly NearDay() => server.Services.GetRequiredService<TimeProvider>().Today().AddDays(1 + Random.Shared.Next(20));
 
     private static StartDialysisRequest Start(Guid machineId) =>
         new(machineId, null, new RegisterDialyzerRequest("FX80-" + Letters(8).ToUpperInvariant(), "Fresenius", "FX80", 1.8m), 2000, 500);

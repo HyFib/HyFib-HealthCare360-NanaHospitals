@@ -88,7 +88,7 @@ public static class SeroSegregation
         if (string.IsNullOrEmpty(reason))
         {
             return Error.Rule("dialysis.rescreening_overdue",
-                $"This sero-negative patient's re-screening is overdue ({tested}; every {RescreeningIntervalDays} days). Send a new sample and record the result, "
+                $"This sero-negative patient's re-screening is overdue on {check.Today:dd MMM yyyy} ({tested}; every {RescreeningIntervalDays} days). Send a new sample and record the result, "
                 + "or the patient's nephrologist or a Consultant may go ahead with a clinical reason.");
         }
 
