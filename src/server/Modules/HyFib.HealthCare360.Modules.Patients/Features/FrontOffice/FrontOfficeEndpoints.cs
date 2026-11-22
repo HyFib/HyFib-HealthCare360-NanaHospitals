@@ -715,13 +715,15 @@ internal static class FrontOfficeEndpoints
     // ------------------------------------------------------------------ documents
 
     // Documents are of the clinical record: listing, adding and removing them all follow the chart's rule, restricted (VIP)
-    // records and sensitive categories, break-the-glass included (the guard answers 404 for no patient). The refusal does not
-    // name the category. The data audit records each document added or removed, with the patient.
+    // records and sensitive categories, break-the-glass included (the guard answers 404 for no patient), for the patient and for
+    // the record kept when it was merged, as the files' routes do: the documents of a duplicate merged into a VIP record are not
+    // read or changed through the duplicate's id. The refusal does not name the category. The data audit records each document
+    // added or removed, with the patient.
 
     private static async Task<IResult> ListDocuments(Guid patientId, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
     {
         // Documents are of the clinical record (reports, scans, letters): the chart's rule, the sensitive categories and break-the-glass included.
-        var access = await guard.EnsureCanOpenDocumentsAsync(patientId, ct);
+        var access = await guard.EnsureCanOpenDocumentsOfRecordKeptAsync(patientId, ct);
         if (access.IsFailure)
         {
             return access.Error!.ToProblem();
@@ -742,7 +744,7 @@ internal static class FrontOfficeEndpoints
 
     private static async Task<IResult> AttachDocument(Guid patientId, AttachDocumentRequest request, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct)
     {
-        var access = await guard.EnsureCanOpenDocumentsAsync(patientId, ct);
+        var access = await guard.EnsureCanOpenDocumentsOfRecordKeptAsync(patientId, ct);
         if (access.IsFailure)
         {
             return access.Error!.ToProblem();
@@ -783,7 +785,7 @@ internal static class FrontOfficeEndpoints
             return Error.NotFound("Document", documentId).ToProblem();
         }
 
-        var access = await guard.EnsureCanOpenDocumentsAsync(document.PatientId, ct);
+        var access = await guard.EnsureCanOpenDocumentsOfRecordKeptAsync(document.PatientId, ct);
         if (access.IsFailure)
         {
             return access.Error!.ToProblem();

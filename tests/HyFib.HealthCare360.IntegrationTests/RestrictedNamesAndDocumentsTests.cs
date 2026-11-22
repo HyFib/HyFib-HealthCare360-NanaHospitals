@@ -374,6 +374,39 @@ public sealed class RestrictedNamesAndDocumentsTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task The_documents_of_a_patient_merged_into_a_vip_record_are_listed_added_and_removed_by_the_record_kept()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var kept = await VisitAndQueuePrivacyTests.RegisterAsync(frontOffice, "Rajiv", "Kept" + Letters(8), isVip: true);
+        var duplicate = await VisitAndQueuePrivacyTests.RegisterAsync(frontOffice, "Rajiv", "Duplicate" + Letters(8), isVip: false);
+        var documents = $"/api/v1/patients/{duplicate.Id}/documents";
+        var fileId = await PatientDocumentTests.UploadAsync(admin, duplicate.Id);
+        await admin.PostAsync(documents, new AttachDocumentRequest(fileId, PatientDocumentType.ExternalReport, "Discharge summary from Madurai", null, null, null));
+        var documentId = (await doctor.GetAsync<List<PatientDocumentDto>>(documents)).ShouldHaveSingleItem().Id;
+
+        // Merged into the VIP record, the duplicate's documents follow its rule: the doctor, who has not broken the glass on
+        // it, neither lists them, nor adds one, nor removes one through the duplicate's id.
+        await MergeAsync(duplicate.Id, kept.Id);
+        var another = await PatientDocumentTests.UploadAsync(doctor, null);
+        foreach (var (method, path, body) in new (HttpMethod, string, object?)[]
+                 {
+                     (HttpMethod.Get, documents, null),
+                     (HttpMethod.Post, documents, new AttachDocumentRequest(another, PatientDocumentType.ExternalReport, "Another report", null, null, null)),
+                     (HttpMethod.Delete, $"/api/v1/patients/documents/{documentId}", null),
+                 })
+        {
+            using var refused = await doctor.SendRawAsync(method, path, body);
+            refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden, $"{method} {path}");
+            (await refused.Content.ReadAsStringAsync(Ct)).ShouldContain("patient.restricted");
+        }
+
+        // Someone who may open the VIP record still sees them, and nothing was added or removed.
+        (await admin.GetAsync<List<PatientDocumentDto>>(documents)).ShouldHaveSingleItem().Id.ShouldBe(documentId);
+    }
+
+    [Fact]
     public async Task A_patient_merged_into_a_record_that_was_later_merged_into_a_vip_record_is_masked_through_the_whole_chain()
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
