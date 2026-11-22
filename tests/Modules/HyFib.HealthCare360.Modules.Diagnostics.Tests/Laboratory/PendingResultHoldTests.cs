@@ -59,4 +59,17 @@ public sealed class PendingResultHoldTests
         hold.Message.IndexOf("Complete blood count", StringComparison.Ordinal)
             .ShouldBeLessThan(hold.Message.IndexOf("Blood culture", StringComparison.Ordinal), "drawn first, named first");
     }
+
+    [Fact]
+    public void The_hold_is_keyed_by_the_tests_it_names_so_a_test_drawn_since_is_a_hold_the_doctor_has_not_seen()
+    {
+        var crp = new PendingTest("C-reactive protein", "NHLB2600000123", "260000123", ContainerType.Plain, TenFortyTwo);
+        var culture = new PendingTest("Blood culture", "NHLB2600000124", "260000124", ContainerType.SterileContainer, TenFortyTwo.AddMinutes(20));
+        var seen = PendingResults.DischargeHolds([crp]).ShouldHaveSingleItem();
+        var now = PendingResults.DischargeHolds([crp, culture]).ShouldHaveSingleItem();
+
+        seen.Key.ShouldStartWith(PendingResults.Code + ":");
+        (now.Code, now.Key == seen.Key).ShouldBe((seen.Code, false), "the same kind of hold, naming one test more");
+        PendingResults.DischargeHolds([culture, crp]).ShouldHaveSingleItem().Key.ShouldBe(now.Key, "whatever order the tests are read in");
+    }
 }

@@ -64,6 +64,7 @@ const RESULTS: DischargeHold = {
     'Tests drawn with no result released: C-reactive protein (plain tube 260000123, drawn 22 Nov 2026, 10:42 am). Wait for the results, or a doctor discharges the patient anyway, saying how the pending results will be followed up and by whom.',
   plannedDischargeOnly: true,
   overridable: true,
+  key: 'discharge.results_pending:5d41402abc4b2a76',
 };
 const ESCALATION: DischargeHold = {
   code: 'discharge.early_warning_open',
@@ -71,6 +72,14 @@ const ESCALATION: DischargeHold = {
     'An early-warning escalation has no response recorded: NEWS2 7 (emergency), raised 22 Nov 2026, 9:15 am. A clinician reviews the patient and records the response before the discharge, or a doctor discharges the patient anyway with the clinical reason.',
   plannedDischargeOnly: true,
   overridable: true,
+  key: 'discharge.early_warning_open:7d793037a0760186',
+};
+/** The escalation hold again, naming a second escalation raised after the doctor looked: the same kind, a new key. */
+const ESCALATIONS: DischargeHold = {
+  ...ESCALATION,
+  message:
+    'Early-warning escalations have no response recorded: NEWS2 7 (emergency), raised 22 Nov 2026, 9:15 am; NEWS2 5 (urgent), raised 22 Nov 2026, 11:05 am. A clinician reviews the patient and records the response before the discharge, or a doctor discharges the patient anyway with the clinical reason.',
+  key: 'discharge.early_warning_open:e4da3b7fbbce2345',
 };
 const THEATRE: DischargeHold = {
   code: 'discharge.in_theatre',
@@ -78,6 +87,7 @@ const THEATRE: DischargeHold = {
     'The patient is in pre-op for surgery NHOT26000012 (Lap appendicectomy): complete, postpone or cancel it before the discharge.',
   plannedDischargeOnly: false,
   overridable: false,
+  key: 'discharge.in_theatre',
 };
 const REASON = "CRP to be phoned to his son by Dr. Rao's clinic nurse tomorrow; OPD review on Friday.";
 
@@ -177,7 +187,7 @@ describe('the holds a planned discharge waits on', SCREEN_TESTS, () => {
     expect(completions(server)[1]?.body).toMatchObject({
       dischargeType: 'Normal',
       holdOverrideReason: REASON,
-      acknowledgedHolds: [ESCALATION.code, RESULTS.code],
+      acknowledgedHolds: [ESCALATION.key, RESULTS.key],
     });
   });
 
@@ -203,13 +213,45 @@ describe('the holds a planned discharge waits on', SCREEN_TESTS, () => {
 
     // The escalation opened meanwhile: the server refused again and the screen shows it, with the reason cleared.
     expect(await within(dialog).findByText(ESCALATION.message)).toBeInTheDocument();
-    expect(completions(server)[1]?.body).toMatchObject({ acknowledgedHolds: [RESULTS.code] });
+    expect(completions(server)[1]?.body).toMatchObject({ acknowledgedHolds: [RESULTS.key] });
     expect(within(dialog).getByRole('textbox', { name: /^Clinical reason to discharge anyway/ })).toHaveValue('');
 
     await user.type(within(dialog).getByRole('textbox', { name: /^Clinical reason to discharge anyway/ }), REASON);
     await user.click(within(dialog).getByRole('button', { name: 'Discharge anyway' }));
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Discharge completed', expect.any(String)));
-    expect(completions(server)[2]?.body).toMatchObject({ acknowledgedHolds: [ESCALATION.code, RESULTS.code] });
+    expect(completions(server)[2]?.body).toMatchObject({ acknowledgedHolds: [ESCALATION.key, RESULTS.key] });
+  });
+
+  it('asks again for a reason when another escalation of a kind already shown opened since', async () => {
+    let attempt = 0;
+    const server = fakeServer(
+      answers(() => {
+        attempt += 1;
+        if (attempt === 1) {
+          return held([ESCALATION]);
+        }
+        return attempt === 2 ? held([ESCALATIONS]) : DISCHARGED;
+      }),
+    );
+    const user = userEvent.setup();
+    show(DOCTOR);
+
+    const dialog = await screen.findByRole('dialog', {}, SLOW);
+    await user.click(within(dialog).getByRole('button', { name: 'Complete discharge' }));
+    expect(await within(dialog).findByText(ESCALATION.message)).toBeInTheDocument();
+    await user.type(within(dialog).getByRole('textbox', { name: /^Clinical reason to discharge anyway/ }), REASON);
+    await user.click(within(dialog).getByRole('button', { name: 'Discharge anyway' }));
+
+    // A second escalation was raised meanwhile: the same kind of hold, naming more. The reason written for the first is
+    // cleared, and the next one is sent for the hold as it now stands.
+    expect(await within(dialog).findByText(ESCALATIONS.message)).toBeInTheDocument();
+    expect(completions(server)[1]?.body).toMatchObject({ acknowledgedHolds: [ESCALATION.key] });
+    expect(within(dialog).getByRole('textbox', { name: /^Clinical reason to discharge anyway/ })).toHaveValue('');
+
+    await user.type(within(dialog).getByRole('textbox', { name: /^Clinical reason to discharge anyway/ }), REASON);
+    await user.click(within(dialog).getByRole('button', { name: 'Discharge anyway' }));
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Discharge completed', expect.any(String)));
+    expect(completions(server)[2]?.body).toMatchObject({ acknowledgedHolds: [ESCALATIONS.key] });
   });
 
   it('tells a nurse that a doctor may discharge over the holds, and asks her for no reason', async () => {

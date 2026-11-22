@@ -212,10 +212,13 @@ the holds as they stood, the reason and the doctor. Without it, or with a reason
 given (its code first). The theatre, a transfusion, the discharge summary and a restraint stay absolute. Every refusal
 by a hold source carries `data.holds` for the staff app's discharge dialog, which lists the holds and, when a doctor
 may go over every one, takes the reason (*Discharge anyway*); `DischargeHoldOverrideTests` runs both over the API.
-**The override is tied to the holds the doctor saw**: the request carries `acknowledgedHolds`, the codes from the
-refusal's `data.holds` that the dialog showed. A hold that applies now and is not among them (an escalation that opened
-after the doctor looked) refuses the discharge again with 422 and every hold in `data.holds`, however good the reason;
-the dialog shows the new hold, clears the reason and asks for one that covers it. **An escalation whose vital signs are
+**The override is tied to the holds the doctor saw**: the request carries `acknowledgedHolds`, the `key` of each hold
+in the refusal's `data.holds` that the dialog showed. A hold's key says what exactly it names (`occurrence`: a short
+fingerprint of an early-warning hold's escalations or a pending-results hold's tests), or is its code when it names
+nothing more. A hold that applies now and whose key is not among them (a new kind of hold, or an escalation or a test
+that came after the doctor looked, which changes its hold's key) refuses the discharge again with 422 and every hold in
+`data.holds`, however good the reason; the dialog shows the holds again, clears the reason and asks for one that covers
+them. **An escalation whose vital signs are
 marked entered in error** (Clinical `POST /api/v1/emr/vitals/{id}/entered-in-error`, which raises
 `VitalSignsEnteredInError`) is closed with status `EnteredInError` and no response, audited `inpatient.news2_closed_entered_in_error`
 at Warning, so it holds no discharge and is not reminded of; one already answered stays answered. Inpatient asks every

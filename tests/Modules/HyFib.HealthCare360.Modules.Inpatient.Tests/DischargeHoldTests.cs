@@ -201,16 +201,40 @@ public sealed class DischargeHoldTests
         decided.Value.ShouldBe([Results]);
     }
 
-    private static string[] Seen(params DischargeHold[] holds) => holds.Select(h => h.Code).ToArray();
+    [Fact]
+    public void A_hold_of_the_same_kind_naming_an_escalation_that_opened_since_is_not_gone_over_on_the_reason_for_the_first()
+    {
+        var seen = Escalations();
+        var now = EarlyWarningDischargeHold.For([
+            Escalation("NEWS2 7", EscalationLevel.Emergency, raisedAt: At(10, 42), id: FirstEscalation),
+            Escalation("NEWS2 9", EscalationLevel.Emergency, raisedAt: At(11, 5)),
+        ]).Single();
+        (now.Code, now.Key == seen.Key).ShouldBe((seen.Code, false), "the same kind of hold, naming one escalation more");
 
+        var refused = DischargeHolds.Decide(DischargeType.Normal, [now], Reason, byDoctor: true, Seen(seen));
+        refused.Error!.Code.ShouldBe(EarlyWarningDischargeHold.Code);
+        refused.Error.Message.ShouldContain("not on the screen when the reason was given");
+        DischargeHolds.Decide(DischargeType.Normal, [now], Reason, byDoctor: true, Seen(now)).IsSuccess.ShouldBeTrue();
+
+        // The occurrence does not depend on the order the escalations are named in.
+        DischargeHold.OccurrenceOf("x", ["b", "a"]).ShouldBe(DischargeHold.OccurrenceOf("x", ["a", "b"]));
+    }
+
+    /// <summary>What the doctor's screen sends back for the holds it showed: their keys.</summary>
+    private static string[] Seen(params DischargeHold[] holds) => holds.Select(h => h.Key).ToArray();
+
+    /// <summary>The hold of the stay's one open escalation (the same escalation each time).</summary>
     private static DischargeHold Escalations() =>
-        EarlyWarningDischargeHold.For([Escalation("NEWS2 7", EscalationLevel.Emergency, raisedAt: At(10, 42))]).Single();
+        EarlyWarningDischargeHold.For([Escalation("NEWS2 7", EscalationLevel.Emergency, raisedAt: At(10, 42), id: FirstEscalation)]).Single();
+
+    private static readonly Guid FirstEscalation = Guid.Parse("0192a000-0000-7000-8000-00000000e703");
 
     private static IReadOnlyList<DischargeHold> HoldsIn(Error error) =>
         error.Data.ShouldBeOfType<DischargeHoldsRefused>().Holds;
 
-    private static EarlyWarningEscalation Escalation(string summary, EscalationLevel level, DateTimeOffset raisedAt) => new()
+    private static EarlyWarningEscalation Escalation(string summary, EscalationLevel level, DateTimeOffset raisedAt, Guid? id = null) => new()
     {
+        Id = id ?? Guid.CreateVersion7(),
         AdmissionId = Guid.Parse("0192a000-0000-7000-8000-00000000e701"),
         PatientId = Guid.Parse("0192a000-0000-7000-8000-00000000e702"),
         VitalSignsId = Guid.CreateVersion7(),

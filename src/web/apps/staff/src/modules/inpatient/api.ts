@@ -173,7 +173,15 @@ export interface DischargeHold {
   message: string;
   plannedDischargeOnly: boolean;
   overridable: boolean;
+  /** What exactly the hold names (its escalations, its tests): what the doctor's acknowledgement sends back. */
+  key?: string | null;
 }
+
+/**
+ * What a doctor's acknowledgement of a hold names: its key (what exactly it names, so an escalation or a test that came
+ * since makes it a hold not yet seen), or its code where the server gave none.
+ */
+export const holdKey = (hold: DischargeHold): string => hold.key ?? hold.code;
 
 /** The holds a refused discharge carries in its problem's data; null for any other error. */
 export function dischargeHoldsOf(error: unknown): DischargeHold[] | null {

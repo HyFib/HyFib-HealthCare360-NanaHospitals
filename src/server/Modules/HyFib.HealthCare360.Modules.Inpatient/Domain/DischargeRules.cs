@@ -62,9 +62,11 @@ public static class DischargeHolds
     /// <summary>
     /// The holds a discharge of <paramref name="type"/> goes over (none when nothing holds it), or why it does not go.
     /// <paramref name="byDoctor"/>: the one discharging is a doctor (a practitioner who signs encounters).
-    /// <paramref name="acknowledgedHolds"/>: the codes of the clinical holds the doctor saw when giving the reason; a hold
-    /// that applies now and is not among them is refused again with every hold, so the screen shows it and the doctor gives
-    /// a reason for it (one that opened since the doctor last looked is not gone over on a reason written for another).
+    /// <paramref name="acknowledgedHolds"/>: the keys of the clinical holds the doctor saw when giving the reason
+    /// (<see cref="DischargeHold.Key"/>: what exactly each named, its escalations or its tests); a hold that applies now and
+    /// is not among them is refused again with every hold, so the screen shows it and the doctor gives a reason for it. One
+    /// that opened since the doctor last looked, of a new kind or naming an escalation or a test that came since, is not
+    /// gone over on a reason written for another.
     /// </summary>
     public static Result<IReadOnlyList<DischargeHold>> Decide(
         DischargeType type, IReadOnlyList<DischargeHold> holds, string? overrideReason, bool byDoctor, IReadOnlyCollection<string>? acknowledgedHolds)
@@ -93,7 +95,7 @@ public static class DischargeHolds
             };
         }
 
-        var unseen = applying.Where(h => acknowledgedHolds?.Contains(h.Code, StringComparer.Ordinal) != true).ToList();
+        var unseen = applying.Where(h => acknowledgedHolds?.Contains(h.Key, StringComparer.Ordinal) != true).ToList();
         if (unseen.Count > 0)
         {
             return new Error(unseen[0].Code,

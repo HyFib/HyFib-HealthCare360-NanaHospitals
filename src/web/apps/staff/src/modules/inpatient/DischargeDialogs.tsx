@@ -47,6 +47,7 @@ import {
   dischargeNeedsNotes,
   dischargeWaitsForApproval,
   HOLD_OVERRIDE_MIN,
+  holdKey,
   inpatientKeys,
   inpatientQueries,
   isApprovalRequest,
@@ -406,7 +407,7 @@ export function CompleteDischargeDialog({
         certificatePendingPostMortem: values.dischargeType === 'Expired' && values.certificatePendingPostMortem,
         holdOverrideReason: asksReason && values.holdOverrideReason ? values.holdOverrideReason : null,
         // The holds the doctor saw on this screen: one that opened since is shown to them again, with its own reason.
-        acknowledgedHolds: asksReason && values.holdOverrideReason && holds ? holds.map((h) => h.code) : null,
+        acknowledgedHolds: asksReason && values.holdOverrideReason && holds ? holds.map(holdKey) : null,
       }),
     onSuccess: (result) => {
       if (isApprovalRequest(result)) {
@@ -431,9 +432,10 @@ export function CompleteDischargeDialog({
     onError: (error) => {
       const held = dischargeHoldsOf(error);
       if (held) {
-        // A hold the doctor has not seen needs its own reason: the one written for the others is cleared.
-        const seen = new Set((holds ?? []).map((h) => h.code));
-        if (holds !== null && held.some((h) => !seen.has(h.code))) {
+        // A hold the doctor has not seen needs its own reason: the one written for the others is cleared. A hold of a
+        // kind already shown that names more (another escalation, another test) is one not seen: it has a new key.
+        const seen = new Set((holds ?? []).map(holdKey));
+        if (holds !== null && held.some((h) => !seen.has(holdKey(h)))) {
           form.setValue('holdOverrideReason', '');
         }
         setHolds(held);

@@ -52,6 +52,7 @@ public static class PendingResults
             {
                 PlannedDischargeOnly = true,
                 Overridable = true,
+                Occurrence = DischargeHold.OccurrenceOf(Code, tests.Select(t => $"{t.AccessionNumber}|{t.TestName}|{t.Barcode}")),
             },
         ];
     }

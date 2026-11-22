@@ -455,10 +455,23 @@ public sealed class ClosedEncounterTests(HospitalServer server)
         var account = await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/by-admission/{admission.Id}");
         await management.PostAsync($"/api/v1/billing/ip-accounts/{account.Id}/discharge-approval",
             new ApproveDischargeWithDuesRequest("Family to pay at the follow-up visit", account.Version));
-        (await doctor.PostAsync<DischargeResult>($"/api/v1/inpatient/admissions/{admission.Id}/discharge/complete",
-            new CompleteDischargeRequest(DischargeType.Normal, null, "Discharged home", NotifyPatient: false,
-                HoldOverrideReason: "CRP result to be phoned to the patient by the ward sister tomorrow; reviewed in the OPD next week",
-                AcknowledgedHolds: [PendingResults.Code])))
+        // Held by the result still to come: the doctor reads the hold, then gives the reason for what was shown.
+        var complete = $"/api/v1/inpatient/admissions/{admission.Id}/discharge/complete";
+        var home = new CompleteDischargeRequest(DischargeType.Normal, null, "Discharged home", NotifyPatient: false);
+        List<string> shown;
+        using (var held = await doctor.SendRawAsync(HttpMethod.Post, complete, home))
+        {
+            held.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, await held.Content.ReadAsStringAsync(Ct));
+            var holds = (await held.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json, Ct)).GetProperty("data").GetProperty("holds");
+            holds.EnumerateArray().ShouldHaveSingleItem().GetProperty("code").GetString().ShouldBe(PendingResults.Code);
+            shown = [.. holds.EnumerateArray().Select(h => h.GetProperty("key").GetString()!)];
+        }
+
+        (await doctor.PostAsync<DischargeResult>(complete, home with
+        {
+            HoldOverrideReason = "CRP result to be phoned to the patient by the ward sister tomorrow; reviewed in the OPD next week",
+            AcknowledgedHolds = shown,
+        }))
             .Status.ShouldBe(AdmissionStatus.Discharged);
     }
 

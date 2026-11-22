@@ -62,7 +62,8 @@ public sealed class DischargeHoldOverrideTests(HospitalServer server)
         // A reason too short is refused as a field; the nurse, who is not a doctor, does not go over the hold.
         var shortReason = await ProblemAsync(doctor, Complete(stay.Id), home with { HoldOverrideReason = "Seen, ok." }, HttpStatusCode.BadRequest);
         shortReason.GetProperty("errors").TryGetProperty("holdOverrideReason", out _).ShouldBeTrue();
-        (await ProblemAsync(nurse, Complete(stay.Id), home with { HoldOverrideReason = Escalated, AcknowledgedHolds = [EarlyWarningDischargeHold.Code] }, HttpStatusCode.UnprocessableEntity))
+        var seen = KeysOf(refused);
+        (await ProblemAsync(nurse, Complete(stay.Id), home with { HoldOverrideReason = Escalated, AcknowledgedHolds = seen }, HttpStatusCode.UnprocessableEntity))
             .GetProperty("code").GetString().ShouldBe(DischargeHolds.DoctorOnlyCode);
 
         // A reason written for other holds does not go over this one: the doctor has not seen it.
@@ -73,7 +74,7 @@ public sealed class DischargeHoldOverrideTests(HospitalServer server)
 
         // The doctor discharges him anyway, with the clinical reason for the hold they saw: audited at Critical, naming the hold gone over.
         (await doctor.PostAsync<DischargeResult>(Complete(stay.Id),
-            home with { HoldOverrideReason = Escalated, AcknowledgedHolds = [EarlyWarningDischargeHold.Code] })).Status.ShouldBe(AdmissionStatus.Discharged);
+            home with { HoldOverrideReason = Escalated, AcknowledgedHolds = seen })).Status.ShouldBe(AdmissionStatus.Discharged);
         var audited = await OverrideAuditAsync(patient.Id);
         audited.Severity.ShouldBe(AuditSeverity.Critical);
         audited.Summary.ShouldContain("NEWS2 10");
@@ -105,7 +106,7 @@ public sealed class DischargeHoldOverrideTests(HospitalServer server)
 
         // The doctor says how the result will be followed up and by whom: the patient goes home, and the result still comes.
         (await doctor.PostAsync<DischargeResult>(Complete(stay.Id),
-            home with { HoldOverrideReason = ResultsFollowedUp, AcknowledgedHolds = [PendingResults.Code] })).Status.ShouldBe(AdmissionStatus.Discharged);
+            home with { HoldOverrideReason = ResultsFollowedUp, AcknowledgedHolds = KeysOf(refused) })).Status.ShouldBe(AdmissionStatus.Discharged);
         var audited = await OverrideAuditAsync(patient.Id);
         audited.Severity.ShouldBe(AuditSeverity.Critical);
         audited.Summary.ShouldContain(tube);
@@ -129,11 +130,12 @@ public sealed class DischargeHoldOverrideTests(HospitalServer server)
 
         // The doctor sees only the pending result and writes how it will be followed up; before they send it, the nurse's
         // observations open an emergency escalation.
-        (await ProblemAsync(doctor, Complete(stay.Id), home, HttpStatusCode.UnprocessableEntity)).GetProperty("code").GetString().ShouldBe(PendingResults.Code);
+        var first = await ProblemAsync(doctor, Complete(stay.Id), home, HttpStatusCode.UnprocessableEntity);
+        first.GetProperty("code").GetString().ShouldBe(PendingResults.Code);
         await EscalateAsync(nurse, patient.Id, stay.Id);
 
         var refused = await ProblemAsync(doctor, Complete(stay.Id),
-            home with { HoldOverrideReason = ResultsFollowedUp, AcknowledgedHolds = [PendingResults.Code] }, HttpStatusCode.UnprocessableEntity);
+            home with { HoldOverrideReason = ResultsFollowedUp, AcknowledgedHolds = KeysOf(first) }, HttpStatusCode.UnprocessableEntity);
         var codes = refused.GetProperty("data").GetProperty("holds").EnumerateArray().Select(h => h.GetProperty("code").GetString()).ToList();
         codes.ShouldContain(EarlyWarningDischargeHold.Code, "the screen shows the new hold");
         codes.ShouldContain(PendingResults.Code);
@@ -142,11 +144,51 @@ public sealed class DischargeHoldOverrideTests(HospitalServer server)
 
         // Having seen both, the doctor gives the reason and the patient goes.
         (await doctor.PostAsync<DischargeResult>(Complete(stay.Id),
-            home with { HoldOverrideReason = Escalated + " " + ResultsFollowedUp, AcknowledgedHolds = [PendingResults.Code, EarlyWarningDischargeHold.Code] }))
+            home with { HoldOverrideReason = Escalated + " " + ResultsFollowedUp, AcknowledgedHolds = KeysOf(refused) }))
             .Status.ShouldBe(AdmissionStatus.Discharged);
         (await OverrideAuditsAsync(patient.Id)).ShouldBe(1);
         await CleanBedAsync(nurse, stay.Id);
     }
+
+    [Fact]
+    public async Task A_reason_given_for_one_escalation_does_not_go_over_a_second_one_raised_since()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var (patient, stay) = await AdmitAsync(server, frontOffice, doctor);
+        Task<VitalsDto> RecordAsync(int rr, int spo2, bool oxygen, int sbp, int pulse, decimal temperature) =>
+            nurse.PostAsync<VitalsDto>($"/api/v1/emr/patients/{patient.Id}/vitals", new RecordVitalsRequest(
+                null, null, temperature, TemperatureUnit.Celsius, pulse, rr, sbp, sbp - 40, spo2, oxygen, null, null, null, null, GlucoseTiming.Random, null, null,
+                Consciousness.Alert, SpO2Scale.Scale1));
+
+        // Respiration 26 alone scores 3: an urgent escalation. The doctor sees that hold and writes the reason.
+        (await RecordAsync(rr: 26, spo2: 97, oxygen: false, sbp: 120, pulse: 80, 37.0m)).News2.ShouldNotBeNull().Total.ShouldBe(3);
+        await InitiateAndClearAsync(server, nurse, stay.Id);
+        var home = new CompleteDischargeRequest(DischargeType.Normal, null, "Discharged home", NotifyPatient: false);
+        var first = await ProblemAsync(doctor, Complete(stay.Id), home, HttpStatusCode.UnprocessableEntity);
+        first.GetProperty("code").GetString().ShouldBe(EarlyWarningDischargeHold.Code);
+
+        // Before the doctor sends it, he worsens: NEWS2 10, an emergency escalation, the same kind of hold naming one more.
+        (await RecordAsync(rr: 24, spo2: 93, oxygen: true, sbp: 104, pulse: 112, 38.4m)).News2.ShouldNotBeNull().Total.ShouldBe(10);
+        (await nurse.GetAsync<List<EscalationDto>>($"/api/v1/nursing/admissions/{stay.Id}/escalations")).Count(e => e.Status == EscalationStatus.Open).ShouldBe(2);
+
+        // The reason written for the first escalation does not go over the second: refused, with the hold as it now stands.
+        var refused = await ProblemAsync(doctor, Complete(stay.Id),
+            home with { HoldOverrideReason = Escalated, AcknowledgedHolds = KeysOf(first) }, HttpStatusCode.UnprocessableEntity);
+        refused.GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain("NEWS2 10");
+        KeysOf(refused).ShouldNotBe(KeysOf(first));
+        (await StatusAsync(nurse, stay.Id)).ShouldBe(AdmissionStatus.DischargeInitiated);
+
+        // Having seen both, the doctor discharges him on the reason.
+        (await doctor.PostAsync<DischargeResult>(Complete(stay.Id), home with { HoldOverrideReason = Escalated, AcknowledgedHolds = KeysOf(refused) }))
+            .Status.ShouldBe(AdmissionStatus.Discharged);
+        await CleanBedAsync(nurse, stay.Id);
+    }
+
+    /// <summary>What a refused discharge's holds name (their keys): what the screen sends back when the doctor gives the reason.</summary>
+    private static List<string> KeysOf(JsonElement refused) =>
+        [.. refused.GetProperty("data").GetProperty("holds").EnumerateArray().Select(h => h.GetProperty("key").GetString()!)];
 
     [Fact]
     public async Task An_escalation_raised_by_vital_signs_entered_in_error_no_longer_holds_the_discharge()

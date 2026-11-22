@@ -297,6 +297,7 @@ public static class EarlyWarningDischargeHold
             {
                 PlannedDischargeOnly = true,
                 Overridable = true,
+                Occurrence = DischargeHold.OccurrenceOf(Code, open.Select(e => e.Id.ToString())),
             },
         ];
     }

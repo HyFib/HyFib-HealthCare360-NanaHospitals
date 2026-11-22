@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using HyFib.HealthCare360.SharedKernel;
 
 namespace HyFib.HealthCare360.Platform.Contracts;
@@ -101,6 +103,20 @@ public sealed record DischargeHold(string Code, string Message)
     /// absolute (the theatre, a transfusion running, the discharge summary, a restraint): its work is finished first.
     /// </summary>
     public bool Overridable { get; init; }
+
+    /// <summary>
+    /// What exactly the hold names (the escalations, the tests), as a short fingerprint (<see cref="OccurrenceOf"/>): a
+    /// doctor's acknowledgement names it, so a hold of the same kind that names more (an escalation or a test that came
+    /// since) is a new hold to see and give a reason for. Null for a hold that names nothing beyond its code.
+    /// </summary>
+    public string? Occurrence { get; init; }
+
+    /// <summary>What a doctor's acknowledgement of the hold names: <see cref="Occurrence"/>, or the code for a hold without one.</summary>
+    public string Key => Occurrence ?? Code;
+
+    /// <summary>The occurrence of a hold of <paramref name="code"/> naming <paramref name="items"/> (stable ids or names), whatever their order.</summary>
+    public static string OccurrenceOf(string code, IEnumerable<string> items) =>
+        code + ":" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", items.Order(StringComparer.Ordinal)))))[..16].ToLowerInvariant();
 }
 
 /// <summary>
