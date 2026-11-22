@@ -566,12 +566,13 @@ public sealed class ReturnCreditService(
             return Error.Rule("billing.no_returns_to_credit", $"No returns wait to be credited on bill {bill.BillNumber}.");
         }
 
-        // Each return gives back the share of its sale line's staff discount that came with the units (a negative line discount),
-        // and its share of the bill discount, each in turn with the bill's other returns, so that together they give back no
-        // more than the bill had off. (A return credited on the bill before counts at its value less any package cover then.)
-        var cover = await PackageCoverAsync(bill, returns, ct);
+        // Each return gives back what the package absorbed of it, the share of its sale line's staff discount that came with the
+        // units (a negative line discount) and its share of the bill discount, each in turn with the bill's other returns, those
+        // credited on it before included, so that together they give back no more than the package and the discounts did.
+        var ofTheBill = (await ReturnsOfAsync(db, bill, ct)).UnionBy(returns, c => c.Id).ToList();
+        var cover = await PackageCoverAsync(bill, [.. ofTheBill.Where(c => bill.Lines.All(l => l.ChargeId != c.Id))], ct);
         var isNonPayable = await coverage.NonPayableMatcherAsync(bill.HasPayer ? bill.PayerId : null, ct);
-        var discounts = ReturnCredits.DiscountsReturned(bill, (await ReturnsOfAsync(db, bill, ct)).UnionBy(returns, c => c.Id), cover);
+        var discounts = ReturnCredits.DiscountsReturned(bill, ofTheBill, cover);
         var late = returns.Select(c => new LateReturn(c.Id, c.ServiceItemId, c.Description, c.UnitPrice,
                 new BillLineInput(c.GrossAmount, cover.GetValueOrDefault(c.Id), c.DiscountPercent,
                     -discounts.GetValueOrDefault(c.Id).Line, c.IsDiscountAllowed, c.TaxRate, !isNonPayable(c.ServiceItemId, c.Category)),
@@ -614,10 +615,11 @@ public sealed class ReturnCreditService(
     }
 
     /// <summary>
-    /// What the bill's package gives back of each return (negative): the stay's package on a final bill, the bill's own on
-    /// an OP bill, worked out over the bill's services and the returns as the bill worked it out (<see cref="PackageCalculator"/>).
+    /// What the bill's package gives back of each of its returns after it, <paramref name="late"/> (negative): the stay's
+    /// package on a final bill, the bill's own on an OP bill, worked out over the bill's services and all those returns in turn,
+    /// those credited on it before included (<see cref="ReturnCredits.PackageCover"/>).
     /// </summary>
-    private async Task<IReadOnlyDictionary<Guid, decimal>> PackageCoverAsync(Bill bill, List<Charge> returns, CancellationToken ct)
+    private async Task<IReadOnlyDictionary<Guid, decimal>> PackageCoverAsync(Bill bill, IReadOnlyCollection<Charge> late, CancellationToken ct)
     {
         var packageId = bill.PackageId ?? (bill.IsFinalBill && bill.IpAccountId is { } accountId
             ? await db.Set<IpAccount>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(a => a.Id == accountId).Select(a => a.PackageId).FirstOrDefaultAsync(ct)
@@ -625,18 +627,7 @@ public sealed class ReturnCreditService(
         var package = packageId is { } id
             ? await db.Set<Package>().AsNoTracking().Include(p => p.Inclusions).FirstOrDefaultAsync(p => p.Id == id, ct)
             : null;
-        if (package is null)
-        {
-            return new Dictionary<Guid, decimal>();
-        }
-
-        var usages = bill.Lines.Where(l => l.Category != ServiceCategory.Package)
-            .Select(l => new PackageUsage(l.Id, l.ServiceItemId, l.Category, l.Quantity, l.UnitPrice, l.GrossAmount, l.ServiceDate))
-            .Concat(returns.Select(c => new PackageUsage(c.Id, c.ServiceItemId, c.Category, c.Quantity, c.UnitPrice, c.GrossAmount, c.ServiceDate)));
-        var returned = returns.Select(c => c.Id).ToHashSet();
-        return PackageCalculator.Allocate(package.Price, package.Rules(), usages).Lines
-            .Where(a => returned.Contains(a.Key))
-            .ToDictionary(a => a.Key, a => a.Covered);
+        return package is null ? new Dictionary<Guid, decimal>() : ReturnCredits.PackageCover(bill, package.Price, package.Rules(), late);
     }
 
     /// <summary>What earlier credit notes took off each of the bill's lines.</summary>

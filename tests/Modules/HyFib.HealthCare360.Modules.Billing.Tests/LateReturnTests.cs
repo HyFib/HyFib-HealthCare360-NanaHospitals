@@ -545,6 +545,39 @@ public sealed class LateReturnTests
     }
 
     [Fact]
+    public void A_return_credited_after_another_on_a_package_bill_is_worked_out_after_it_not_as_if_it_had_not_come_back()
+    {
+        // The package takes up to ₹10,000 of consumables. The stay used eight kits of ₹1,500, so the patient paid the ₹2,000
+        // beyond it. One kit comes back and is credited: ₹1,500 of what was paid beyond the package is refunded.
+        var bill = Bill.Draft(FacilityId, BillType.InPatient, true, PatientId, Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(),
+            BillPayerTerms.SelfPay(PayerType.Self, null));
+        var kits = Charge(1_500m, quantity: 8m, category: ServiceCategory.Consumable, serviceItemId: Medicines);
+        bill.AddCharge(kits, true, null).IsSuccess.ShouldBeTrue();
+        var line = bill.Lines.Single();
+        bill.ApplyPackageCoverage(new Dictionary<Guid, decimal> { [line.Id] = 10_000m });
+        bill.Recalculate();
+        bill.Finalize("NHIB260000015", null, Now).IsSuccess.ShouldBeTrue();
+        line.NetAmount.ShouldBe(2_000m);
+        List<PackageRule> rules = [new(null, ServiceCategory.Consumable, null, 10_000m)];
+        var first = VialBack(kits, 1m, Now.AddDays(1));
+        var second = VialBack(kits, 1m, Now.AddDays(2));
+        ReturnCredits.PackageCover(bill, 40_000m, rules, [first])[first.Id].ShouldBe(0m);
+
+        // Then another comes back. Worked out on its own, as if the first had not come back, it took ₹1,500 more of the ₹500
+        // left beyond the package. In turn after the first, it takes that ₹500 and gives the package back ₹1,000.
+        ReturnCredits.PackageCover(bill, 40_000m, rules, [second])[second.Id].ShouldBe(0m, "on its own");
+        var inTurn = ReturnCredits.PackageCover(bill, 40_000m, rules, [second, first]);
+        (inTurn[first.Id], inTurn[second.Id]).ShouldBe((0m, -1_000m));
+
+        // So it is credited for the ₹500, within what is left of the line; on its own it did not fit, and was not credited.
+        var creditedBefore = new Dictionary<Guid, decimal> { [line.Id] = 1_500m };
+        var split = ReturnCredits.Split(bill, [Late(second, inTurn[second.Id], true)], creditedBefore);
+        split.IsSuccess.ShouldBeTrue(split.Error?.Message);
+        (split.Value.Payer, split.Value.Patient).ShouldBe((0m, 500m));
+        ReturnCredits.Split(bill, [Late(second, 0m, true)], creditedBefore).Error!.Code.ShouldBe("billing.return_not_on_bill");
+    }
+
+    [Fact]
     public void After_a_final_bill_a_payer_shared_a_return_is_credited_less_its_share_of_the_staff_line_discount_its_sale_had()
     {
         // The insurer paid ₹2,900 for the injection, ₹100 off its line: the credit is ₹2,900, all of it the insurer's. Before,

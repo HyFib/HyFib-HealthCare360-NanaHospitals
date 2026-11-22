@@ -1137,8 +1137,11 @@ cancelled or discarded. A return goes where the unit it returns is billed, as th
   bill of 1,000 units of ₹10, returned a unit at a time, gives back ₹5, not ₹10. A return credited on the bill that
   charged it after that bill (a bill a payer or a package shared, `ReturnCredits.Split`) gives back its share of the sale
   line's staff discount the same way, and takes its share of that bill's discount on what is left, in turn with the
-  bill's earlier returns (one credited before counts at its value without the package cover it had then, which is not
-  kept). A return takes no share of the receiving bill's own bill discount, given before or after the return is on it,
+  bill's earlier returns. What its package gives back is worked out the same way, over the bill's services and all its
+  returns after it, those credited before included (`ReturnCredits.PackageCover`): a return credited in a later go is
+  worked out after the earlier ones, not as if they had not come back. ₹12,000 of consumables over a ₹10,000 inclusion,
+  ₹1,500 back and then ₹1,500 more, refunds ₹1,500 and then ₹500 of the ₹2,000 paid beyond the inclusion, the package
+  taking back ₹1,000 of the second. A return takes no share of the receiving bill's own bill discount, given before or after the return is on it,
   and the discount it gives back is no staff discount given: it is neither counted (`BillTotals.UserDiscount`) nor
   measured (`BillTotals.DiscountBase`) against the desk's limit, by the discount preview (`DiscountService.Preview`, and
   the staff app's port of it) and by finalization alike. After an interim bill with 10% off, the patient paid ₹2,700 for

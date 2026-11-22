@@ -454,6 +454,30 @@ public static class ReturnCredits
     private static decimal DiscountBase(Bill bill) =>
         bill.Lines.Where(l => l.IsDiscountAllowed && l.LineDiscountAmount >= 0m).Sum(l => l.TaxableAmount + l.BillDiscountShare);
 
+    /// <summary>
+    /// What the package of <paramref name="bill"/> (<paramref name="packagePrice"/>, <paramref name="rules"/>) gives back of each
+    /// of its returns after it, <paramref name="late"/> (negative or nothing): worked out over the bill's services and all those
+    /// returns, those credited on the bill before included, as the bill worked it out (<see cref="PackageCalculator"/>). The
+    /// package takes the returns in turn, by service date and then by id, each refunding what was paid beyond its inclusion
+    /// before it gives the package its allowance back, so a return credited in a later go is worked out after those credited
+    /// before it, not as if they had not come back: ₹12,000 of consumables over a ₹10,000 inclusion, ₹1,500 back and then
+    /// ₹1,500 more, gives the package back nothing and then ₹1,000, refunding ₹1,500 and ₹500 of the ₹2,000 paid beyond it.
+    /// </summary>
+    public static IReadOnlyDictionary<Guid, decimal> PackageCover(Bill bill, decimal packagePrice, IReadOnlyList<PackageRule> rules, IEnumerable<Charge> late)
+    {
+        ArgumentNullException.ThrowIfNull(bill);
+        ArgumentNullException.ThrowIfNull(rules);
+        ArgumentNullException.ThrowIfNull(late);
+        var returns = late.Where(c => c.Quantity < 0m).DistinctBy(c => c.Id).ToList();
+        var returned = returns.Select(c => c.Id).ToHashSet();
+        var usages = bill.Lines.Where(l => l.Category != ServiceCategory.Package)
+            .Select(l => new PackageUsage(l.Id, l.ServiceItemId, l.Category, l.Quantity, l.UnitPrice, l.GrossAmount, l.ServiceDate))
+            .Concat(returns.Select(c => new PackageUsage(c.Id, c.ServiceItemId, c.Category, c.Quantity, c.UnitPrice, c.GrossAmount, c.ServiceDate)));
+        return PackageCalculator.Allocate(packagePrice, rules, usages).Lines
+            .Where(a => returned.Contains(a.Key))
+            .ToDictionary(a => a.Key, a => a.Covered);
+    }
+
     /// <summary>What a return names as returned: its description, less the IP pharmacy's "Returned: ".</summary>
     public static string ItemReturned(string description) =>
         description.StartsWith(ReturnedPrefix, StringComparison.Ordinal) ? description[ReturnedPrefix.Length..] : description;
