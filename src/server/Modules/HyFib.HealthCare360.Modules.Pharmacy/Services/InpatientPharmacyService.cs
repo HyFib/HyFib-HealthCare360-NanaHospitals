@@ -285,10 +285,10 @@ public sealed class InpatientPharmacyService(
             planned.Add(new PlannedLine(Guid.CreateVersion7(), input, item, indentLine, queueLine));
         }
 
-        // The stewardship checks and the issue are one transaction under the patient's stewardship lock: a rejection or a stop
-        // recorded as the vial is issued is either read here, and the issue refused, or recorded after it (StewardshipLocks).
+        // The stewardship checks and the issue are one transaction, and the checks read the requests they rely on FOR SHARE: a
+        // rejection, a review that stops a course, or a withdrawal (a stopped order, a cancelled prescription, the end of the
+        // stay) recorded as the vial is issued is either read here, and the issue refused, or recorded after it.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await StewardshipLocks.LockAsync(db, patientId, ct);
 
         // A restricted antibiotic goes out for its first doses only while it waits for stewardship approval.
         var prescriptionLines = planned.Where(p => p.QueueLine is not null).Select(p => p.QueueLine!.PrescriptionLineId).ToList();

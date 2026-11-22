@@ -338,7 +338,7 @@ public sealed class WardAntimicrobialStewardshipTests(HospitalServer server)
     }
 
     [Fact]
-    public async Task A_ward_issue_and_a_rejection_of_the_patients_request_take_turns_and_no_vial_goes_out_after_the_rejection()
+    public async Task A_rejection_under_way_is_waited_for_and_the_ward_issue_behind_it_is_refused()
     {
         var (store, storeKeeper) = await PharmacyAsync();
         var meropenem = await MeropenemAsync(storeKeeper);
@@ -346,41 +346,88 @@ public sealed class WardAntimicrobialStewardshipTests(HospitalServer server)
         var (doctor, _, pharmacist, patientId, admission) = await WardAsync();
         var microbiologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
 
-        // Ordered and waiting for the team: its first 24 hours run, so a vial would go. Hold the patient's stewardship lock, send
-        // the issue and the team's rejection, and let them go once both wait for it.
+        // Ordered and waiting for the team: its first 24 hours run, so a vial would go. The team's rejection is being saved when
+        // the pharmacy issues: the issue waits for it on the request's row, then reads it, and is refused.
         var order = await OrderAsync(doctor, admission.Id, meropenem);
         var pending = await ApprovalAsync(microbiologist, order.Stewardship!.ApprovalId);
-        var key = StewardshipLocks.Key(patientId);
-        HttpResponseMessage issued, rejected;
-        await using (var held = await HeldTransaction.HoldAsync(server, $"SELECT pg_advisory_xact_lock({key})"))
-        {
-            var issue = pharmacist.SendRawAsync(HttpMethod.Post, "/api/v1/pharmacy/ip-issues", new IpIssueRequest(
-                store, null, null, patientId, admission.Id, admission.VisitId, [new IpIssueLineInput(meropenem, 1m, null, null, null, null, false)],
-                ConfirmControlledDrugs: false));
-            var reject = microbiologist.SendRawAsync(HttpMethod.Post, $"{Ams}/approvals/{pending.Id}/decision",
-                new DecideRequest(false, null, "ESBL not suspected; ceftriaxone instead", pending.Version));
-            await HeldTransaction.WaitUntilWaitingAsync(server, key, 2);
-            await held.ReleaseAsync();
-            (issued, rejected) = (await issue, await reject);
-        }
+        var (rejected, issued) = await InTurnAsync(pending.Id,
+            () => microbiologist.SendRawAsync(HttpMethod.Post, $"{Ams}/approvals/{pending.Id}/decision",
+                new DecideRequest(false, null, "ESBL not suspected; ceftriaxone instead", pending.Version)),
+            () => IssueRawAsync(pharmacist, store, patientId, admission, meropenem));
 
-        // The rejection is recorded; the issue either went first or is refused. No vial is dated after the rejection, and none goes now.
-        using (issued)
         using (rejected)
+        using (issued)
         {
             rejected.StatusCode.ShouldBe(HttpStatusCode.OK, await rejected.Content.ReadAsStringAsync(Ct));
-            (issued.IsSuccessStatusCode || issued.StatusCode == HttpStatusCode.UnprocessableEntity).ShouldBeTrue(await issued.Content.ReadAsStringAsync(Ct));
+            (await ProblemCodeAsync(issued)).ShouldBe("ams.approval_required");
         }
 
-        var decidedAt = (await ApprovalAsync(microbiologist, pending.Id)).DecidedAt.ShouldNotBeNull();
+        (await IssuedAtAsync(patientId)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_stop_of_the_order_under_way_is_waited_for_and_the_ward_issue_behind_it_is_refused()
+    {
+        var (store, storeKeeper) = await PharmacyAsync();
+        var meropenem = await MeropenemAsync(storeKeeper);
+        var otherPack = await MeropenemAsync(storeKeeper);
+        await ReceiveAsync(storeKeeper, store, otherPack, 10m);
+        var (doctor, _, pharmacist, patientId, admission) = await WardAsync();
+
+        // Ordered and waiting for the team, inside its first 24 hours. The doctor's stop of the order, which withdraws the request,
+        // is being saved when the pharmacy issues another pack of meropenem the request covers: the issue waits for the stop on
+        // the request's row, then reads the request withdrawn, and is refused. (The other pack charts a line of its own, so the
+        // issue leaves the stopped order's row to the stop.)
+        var order = await OrderAsync(doctor, admission.Id, meropenem);
+        var requestId = order.Stewardship!.ApprovalId;
+        var (stopped, issued) = await InTurnAsync(requestId,
+            () => doctor.SendRawAsync(HttpMethod.Post, $"/api/v1/nursing/medication-orders/{order.Id}/stop",
+                new StopMedicationOrderRequest("Cultures negative; antibiotics stopped")),
+            () => IssueRawAsync(pharmacist, store, patientId, admission, otherPack));
+
+        using (stopped)
+        using (issued)
+        {
+            stopped.StatusCode.ShouldBe(HttpStatusCode.OK, await stopped.Content.ReadAsStringAsync(Ct));
+            (await ProblemCodeAsync(issued)).ShouldBe("ams.approval_required");
+        }
+
+        (await IssuedAtAsync(patientId)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_ward_issue_under_way_holds_off_the_stop_of_the_order_until_it_has_gone_and_none_goes_after()
+    {
+        var (store, storeKeeper) = await PharmacyAsync();
+        var meropenem = await MeropenemAsync(storeKeeper);
+        var otherPack = await MeropenemAsync(storeKeeper);
+        await ReceiveAsync(storeKeeper, store, otherPack, 10m);
+        var (doctor, _, pharmacist, patientId, admission) = await WardAsync();
+
+        // The pharmacy is issuing on the pending request when the doctor stops the order: the stop waits for the issue on the
+        // request's row, then withdraws the request. The vial went out while the request stood; none goes after it.
+        var order = await OrderAsync(doctor, admission.Id, meropenem);
+        var requestId = order.Stewardship!.ApprovalId;
+        var (issued, stopped) = await InTurnAsync(requestId,
+            () => IssueRawAsync(pharmacist, store, patientId, admission, otherPack),
+            () => doctor.SendRawAsync(HttpMethod.Post, $"/api/v1/nursing/medication-orders/{order.Id}/stop",
+                new StopMedicationOrderRequest("Cultures negative; antibiotics stopped")));
+
+        using (issued)
+        using (stopped)
+        {
+            issued.IsSuccessStatusCode.ShouldBeTrue(await issued.Content.ReadAsStringAsync(Ct));
+            stopped.StatusCode.ShouldBe(HttpStatusCode.OK, await stopped.Content.ReadAsStringAsync(Ct));
+        }
+
+        (await IssuedAtAsync(patientId)).ShouldHaveSingleItem();
         await using (var scope = server.Services.CreateAsyncScope())
         {
-            (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<IpIssue>().IgnoreQueryFilters()
-                    .Where(i => i.PatientId == patientId).Select(i => i.IssuedAt).ToListAsync(Ct))
-                .ShouldAllBe(at => at < decidedAt);
+            (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AntimicrobialApproval>().IgnoreQueryFilters()
+                .Where(a => a.Id == requestId).Select(a => a.Status).SingleAsync(Ct)).ShouldBe(ApprovalStatus.Withdrawn);
         }
 
-        (await IssueAsync(pharmacist, store, patientId, admission, meropenem)).ShouldBe("ams.approval_required");
+        (await IssueAsync(pharmacist, store, patientId, admission, otherPack)).ShouldBe("ams.approval_required");
     }
 
     [Fact]
@@ -580,6 +627,43 @@ public sealed class WardAntimicrobialStewardshipTests(HospitalServer server)
         doctor.PostAsync<MedicationOrderDto>($"/api/v1/nursing/admissions/{admissionId}/medication-orders", new AddMedicationOrderRequest(
             DrugItemId: drug.Id, DrugName: drug.Name, GenericName: drug.GenericName, Strength: drug.Strength, Dose: dose, Route: route, Frequency: "TDS",
             DurationDays: 5, StartAt: null, Instructions: null, IsControlledDrug: false, OrderedByPractitionerId: null));
+
+    /// <summary>
+    /// Holds the request's row in a transaction of the test, sends <paramref name="first"/> and, once it waits for the row,
+    /// <paramref name="second"/>; then lets them go, in that order (a row's waiters are served in turn): their answers.
+    /// </summary>
+    private async Task<(HttpResponseMessage First, HttpResponseMessage Second)> InTurnAsync(
+        Guid requestId, Func<Task<HttpResponseMessage>> first, Func<Task<HttpResponseMessage>> second)
+    {
+        string table;
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            table = scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Model.FindEntityType(typeof(AntimicrobialApproval))!.GetSchemaQualifiedTableName()!;
+        }
+
+        await using var held = await HeldTransaction.HoldAsync(server,
+            System.Runtime.CompilerServices.FormattableStringFactory.Create("SELECT 1 FROM " + table + " WHERE id = {0} FOR UPDATE", requestId));
+        var one = first();
+        await HeldTransaction.WaitUntilWaitedOnAsync(server, 1);
+        var two = second();
+        await HeldTransaction.WaitUntilWaitedOnAsync(server, 2);
+        await held.ReleaseAsync();
+        return (await one, await two);
+    }
+
+    /// <summary>The pharmacy issues one vial straight to the ward: the answer as it came.</summary>
+    private static Task<HttpResponseMessage> IssueRawAsync(ApiClient pharmacist, Guid store, Guid patientId, AdmissionCreated admission, Guid itemId) =>
+        pharmacist.SendRawAsync(HttpMethod.Post, "/api/v1/pharmacy/ip-issues", new IpIssueRequest(
+            store, null, null, patientId, admission.Id, admission.VisitId, [new IpIssueLineInput(itemId, 1m, null, null, null, null, false)],
+            ConfirmControlledDrugs: false));
+
+    /// <summary>When each of the patient's issues to the ward was made.</summary>
+    private async Task<List<DateTimeOffset>> IssuedAtAsync(Guid patientId)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<IpIssue>().IgnoreQueryFilters()
+            .Where(i => i.PatientId == patientId).Select(i => i.IssuedAt).ToListAsync(Ct);
+    }
 
     /// <summary>The pharmacy issues one vial straight to the ward; null when it did, else the code it refused with.</summary>
     private static async Task<string?> IssueAsync(ApiClient pharmacist, Guid store, Guid patientId, AdmissionCreated admission, Guid itemId)

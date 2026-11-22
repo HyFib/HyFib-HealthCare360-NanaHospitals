@@ -991,9 +991,10 @@ and teicoplanin; the facility setting `ams.restricted.extra` (comma-separated na
   the same admission. An approval of an earlier stay covers nothing in the next one, even within its days: a readmitted
   patient's restricted antibiotic goes through stewardship again. The match is on the drug master's item or generic name,
   else the item's name. `RequestsForMedicinesAsync` returns the request that covers each chart line (its own, else the
-  patient's best for the antibiotic in the line's stay) with `DoseRefusal`, for the chart. The team's decision and a review
-  take the patient's stewardship lock (`StewardshipLocks`), as the pharmacy's issue does around its checks, so a rejection
-  or a stop and an issue at the same moment take turns.
+  patient's best for the antibiotic in the line's stay) with `DoseRefusal`, for the chart. The pharmacy's checks
+  (`IssueRefusalAsync`, `WardIssueRefusalAsync`) read the requests FOR SHARE in the issue's transaction, so whatever ends a
+  request (a decision, a review that stops it, a withdrawal, a merge) and an issue relying on it at the same moment take
+  turns.
 * **Withdrawn.** A request still waiting for the team ends with its line: a ward order stopped (Inpatient calls
   `IAntimicrobialStewardship.WithdrawForStoppedLineAsync` in the stop's save, for a ward order's request or the
   prescription line its chart line came from), a prescription cancelled, and the end of the stay (the discharge, or an

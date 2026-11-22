@@ -60,9 +60,8 @@ public interface IAntimicrobialStewardship
     /// reason found); null when it may: a restricted antibiotic goes out only against an approved request for it still in force,
     /// or a pending one inside its first 24 hours, from a prescription line or a ward order of that admission. The issue is
     /// judged on the patient, the stay and the antibiotic, not on an order. The pharmacy asks it, and
-    /// <see cref="IssueRefusalAsync"/>, in the transaction that makes the issue, under the patient's
-    /// <see cref="StewardshipLocks"/> lock, which the team's decisions and reviews also take: a rejection or a stop recorded as
-    /// the vial is issued is read here, or recorded after the issue.
+    /// <see cref="IssueRefusalAsync"/>, in the transaction that makes the issue; both read the requests they rely on FOR SHARE,
+    /// so a decision, a review, a withdrawal or a merge recorded as the vial is issued is read here, or recorded after the issue.
     /// </summary>
     Task<string?> WardIssueRefusalAsync(
         Guid facilityId, Guid patientId, Guid admissionId, IReadOnlyCollection<WardIssueItem> items, CancellationToken cancellationToken);

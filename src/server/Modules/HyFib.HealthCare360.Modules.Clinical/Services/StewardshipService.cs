@@ -68,53 +68,39 @@ internal sealed class StewardshipService(HospitalDbContext db, PatientAccessGuar
     }
 
     /// <summary>
-    /// The team's decision, in turn with the pharmacy's issues to the patient (<see cref="StewardshipLocks"/>): a rejection
-    /// recorded as a vial is issued is read by the issue, or recorded after it.
+    /// The team's decision. Its save waits for a pharmacy issue that read the request FOR SHARE (<see cref="LockedAsync"/>), so a
+    /// rejection recorded as a vial is issued is read by the issue, or recorded after it.
     /// </summary>
-    public Task<Result<AntimicrobialApprovalDto>> DecideAsync(Guid id, DecideRequest request, CancellationToken ct) =>
-        ChangeInTurnAsync(id, approval =>
-        {
-            db.SetExpectedVersion(approval, request.Version);
-            return approval.Decide(request.Approve, request.Days, request.Notes, currentUser.UserId, Me, time.GetUtcNow(), currentUser.PractitionerId);
-        }, ct);
-
-    /// <summary>The review of a course: by the stewardship team, or by the prescriber; in turn with the pharmacy's issues, as a decision is.</summary>
-    public Task<Result<AntimicrobialApprovalDto>> ReviewAsync(Guid id, ReviewRequest request, bool steward, CancellationToken ct) =>
-        ChangeInTurnAsync(id, approval =>
-        {
-            if (!steward && !approval.IsPrescriber(currentUser.UserId, currentUser.PractitionerId))
-            {
-                return Error.Forbidden("ams.not_prescriber", "The prescribing doctor or the stewardship team reviews the course.");
-            }
-
-            db.SetExpectedVersion(approval, request.Version);
-            return approval.Review(request.Decision, request.Notes, Me, time.GetUtcNow());
-        }, ct);
-
-    /// <summary>
-    /// Changes a request under its patient's stewardship lock, held to the commit, so the pharmacy's issue that reads the
-    /// patient's requests waits for the change, or the change for the issue.
-    /// </summary>
-    private async Task<Result<AntimicrobialApprovalDto>> ChangeInTurnAsync(Guid id, Func<AntimicrobialApproval, Result> change, CancellationToken ct)
+    public async Task<Result<AntimicrobialApprovalDto>> DecideAsync(Guid id, DecideRequest request, CancellationToken ct)
     {
-        var patientId = await db.Set<AntimicrobialApproval>().AsNoTracking().Where(a => a.Id == id).Select(a => (Guid?)a.PatientId).FirstOrDefaultAsync(ct);
-        if (patientId is null)
+        var approval = await db.Set<AntimicrobialApproval>().FirstOrDefaultAsync(a => a.Id == id, ct);
+        if (approval is null)
         {
             return Error.NotFound("Antibiotic approval", id);
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await StewardshipLocks.LockAsync(db, patientId.Value, ct);
-        var approval = await db.Set<AntimicrobialApproval>().FirstAsync(a => a.Id == id, ct);
-        var changed = change(approval);
-        if (changed.IsFailure)
+        db.SetExpectedVersion(approval, request.Version);
+        var decided = approval.Decide(request.Approve, request.Days, request.Notes, currentUser.UserId, Me, time.GetUtcNow(), currentUser.PractitionerId);
+        return decided.IsFailure ? decided.Error! : await SaveAsync(approval, ct);
+    }
+
+    /// <summary>The review of a course: by the stewardship team, or by the prescriber. Its save waits for an issue, as a decision's does.</summary>
+    public async Task<Result<AntimicrobialApprovalDto>> ReviewAsync(Guid id, ReviewRequest request, bool steward, CancellationToken ct)
+    {
+        var approval = await db.Set<AntimicrobialApproval>().FirstOrDefaultAsync(a => a.Id == id, ct);
+        if (approval is null)
         {
-            return changed.Error!;
+            return Error.NotFound("Antibiotic approval", id);
         }
 
-        var saved = await SaveAsync(approval, ct);
-        await transaction.CommitAsync(ct);
-        return saved;
+        if (!steward && !approval.IsPrescriber(currentUser.UserId, currentUser.PractitionerId))
+        {
+            return Error.Forbidden("ams.not_prescriber", "The prescribing doctor or the stewardship team reviews the course.");
+        }
+
+        db.SetExpectedVersion(approval, request.Version);
+        var reviewed = approval.Review(request.Decision, request.Notes, Me, time.GetUtcNow());
+        return reviewed.IsFailure ? reviewed.Error! : await SaveAsync(approval, ct);
     }
 
     public async Task<StewardshipReport> ReportAsync(DateOnly from, DateOnly to, CancellationToken ct)
@@ -354,10 +340,13 @@ internal sealed class AntimicrobialStewardship(HospitalDbContext db, TimeProvide
             return null;
         }
 
-        // Approved ones too: an approval goes on covering the line only while it is in force.
-        var approvals = await db.Set<AntimicrobialApproval>().AsNoTracking()
+        // Approved ones too: an approval goes on covering the line only while it is in force. Read FOR SHARE, so in the
+        // pharmacy's issue they stay as read until it commits.
+        var ids = await db.Set<AntimicrobialApproval>().AsNoTracking()
             .Where(a => prescriptionLineIds.Contains(a.PrescriptionLineId))
+            .Select(a => a.Id)
             .ToListAsync(cancellationToken);
+        var approvals = (await LockedAsync(ids, cancellationToken)).Where(a => prescriptionLineIds.Contains(a.PrescriptionLineId)).ToList();
         var now = time.GetUtcNow();
         return approvals.Select(a => a.IssueRefusal(now)).FirstOrDefault(r => r is not null);
     }
@@ -503,11 +492,16 @@ internal sealed class AntimicrobialStewardship(HospitalDbContext db, TimeProvide
             return null;
         }
 
-        // Only the requests of the admission the issue goes to: an approval of an earlier stay covers nothing in this one.
+        // Only the requests of the admission the issue goes to: an approval of an earlier stay covers nothing in this one. Read
+        // FOR SHARE, so in the pharmacy's issue they stay as read until it commits.
         var names = restricted.Select(x => x.Antimicrobial.Name).Distinct().ToList();
-        var approvals = await db.Set<AntimicrobialApproval>().AsNoTracking()
+        var ids = await db.Set<AntimicrobialApproval>().AsNoTracking()
             .Where(a => a.PatientId == patientId && a.AdmissionId == admissionId && names.Contains(a.Antimicrobial))
+            .Select(a => a.Id)
             .ToListAsync(cancellationToken);
+        var approvals = (await LockedAsync(ids, cancellationToken))
+            .Where(a => a.PatientId == patientId && a.AdmissionId == admissionId && names.Contains(a.Antimicrobial))
+            .ToList();
         var now = time.GetUtcNow();
         return restricted
             .Select(x => PatientRefusal(approvals.Where(a => a.Antimicrobial == x.Antimicrobial.Name).ToList(), x.Antimicrobial.Group, x.Item.Name, now))
@@ -557,6 +551,24 @@ internal sealed class AntimicrobialStewardship(HospitalDbContext db, TimeProvide
     /// <summary>The line's own request: its ward order's, or its prescription line's.</summary>
     private static AntimicrobialApproval? Own(IEnumerable<AntimicrobialApproval> approvals, WardMedicineRef line) =>
         approvals.FirstOrDefault(a => a.PatientId == line.PatientId && (a.PrescriptionLineId == line.OrderId || (line.PrescriptionLineId is { } id && a.PrescriptionLineId == id)));
+
+    /// <summary>
+    /// The requests with these ids, read FOR SHARE as they stand now: in the transaction of the pharmacy's issue, each stays as
+    /// read until the issue commits. Whatever changes a request waits for the issue (the team's decision or review, a withdrawal
+    /// when its order stops, its prescription is cancelled or the stay ends, a merge of records), and a change already under way
+    /// is waited for and read as it ended; so a request is never ended under an issue that relies on it.
+    /// </summary>
+    private async Task<List<AntimicrobialApproval>> LockedAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        ids.Count == 0
+            ? []
+            : await db.Set<AntimicrobialApproval>().FromSqlRaw(ApprovalsForShareSql(), ids.ToArray()).AsNoTracking().ToListAsync(ct);
+
+    /// <summary>
+    /// The read of requests by id that locks their rows, on the table the model maps them to; {0} is the ids. xmin is named, as
+    /// <c>*</c> leaves out the system column the concurrency token maps to.
+    /// </summary>
+    private string ApprovalsForShareSql() =>
+        "SELECT *, xmin FROM " + db.Model.FindEntityType(typeof(AntimicrobialApproval))!.GetSchemaQualifiedTableName() + " WHERE id = ANY({0}) FOR SHARE";
 
     /// <summary>
     /// Whether a request is one of the patient's in the stay whose chart the line is on, and so may cover it: a request of an
