@@ -134,8 +134,8 @@ public sealed class ReturnCreditService(
     /// <summary>
     /// Every return of what <paramref name="sale"/> charged that is not cancelled, wherever it is: a line of the bill itself (it
     /// came back while the bill was a draft), credited on it, on another bill or waiting for one; those this unit of work
-    /// tracks as they are now. A sale line's staff discount is shared out over its returns in turn
-    /// (<see cref="ReturnCredits.LineDiscountReturned"/>). An older return that names no charge is among them once it is on the bill.
+    /// tracks as they are now. A sale's discounts are shared out over its returns in turn (<see cref="ReturnCredits.DiscountsReturned"/>).
+    /// An older return that names no charge is among them once it is on the bill.
     /// </summary>
     internal static async Task<List<Charge>> ReturnsOfAsync(HospitalDbContext db, Bill sale, CancellationToken ct)
     {
@@ -567,14 +567,15 @@ public sealed class ReturnCreditService(
         }
 
         // Each return gives back the share of its sale line's staff discount that came with the units (a negative line discount),
-        // in turn with the line's other returns, so that together they give back no more than the line had off.
+        // and its share of the bill discount, each in turn with the bill's other returns, so that together they give back no
+        // more than the bill had off. (A return credited on the bill before counts at its value less any package cover then.)
         var cover = await PackageCoverAsync(bill, returns, ct);
         var isNonPayable = await coverage.NonPayableMatcherAsync(bill.HasPayer ? bill.PayerId : null, ct);
-        var others = (await ReturnsOfAsync(db, bill, ct)).UnionBy(returns, c => c.Id).ToList();
+        var discounts = ReturnCredits.DiscountsReturned(bill, (await ReturnsOfAsync(db, bill, ct)).UnionBy(returns, c => c.Id), cover);
         var late = returns.Select(c => new LateReturn(c.Id, c.ServiceItemId, c.Description, c.UnitPrice,
                 new BillLineInput(c.GrossAmount, cover.GetValueOrDefault(c.Id), c.DiscountPercent,
-                    -ReturnCredits.LineDiscountReturned(bill, c, others), c.IsDiscountAllowed, c.TaxRate,
-                    !isNonPayable(c.ServiceItemId, c.Category))))
+                    -discounts.GetValueOrDefault(c.Id).Line, c.IsDiscountAllowed, c.TaxRate, !isNonPayable(c.ServiceItemId, c.Category)),
+                discounts.GetValueOrDefault(c.Id).ValueBefore))
             .ToList();
         var split = ReturnCredits.Split(bill, late, await CreditedBeforeAsync(bill, ct));
         if (split.IsFailure)
