@@ -12,6 +12,7 @@ using HyFib.HealthCare360.Modules.Clinical.Features.HealthCheckups;
 using HyFib.HealthCare360.Modules.Clinical.Features.Orders;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Imaging;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory;
+using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory.Rules;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.LabOrders;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.LabSamples;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
@@ -456,7 +457,8 @@ public sealed class ClosedEncounterTests(HospitalServer server)
             new ApproveDischargeWithDuesRequest("Family to pay at the follow-up visit", account.Version));
         (await doctor.PostAsync<DischargeResult>($"/api/v1/inpatient/admissions/{admission.Id}/discharge/complete",
             new CompleteDischargeRequest(DischargeType.Normal, null, "Discharged home", NotifyPatient: false,
-                HoldOverrideReason: "CRP result to be phoned to the patient by the ward sister tomorrow; reviewed in the OPD next week")))
+                HoldOverrideReason: "CRP result to be phoned to the patient by the ward sister tomorrow; reviewed in the OPD next week",
+                AcknowledgedHolds: [PendingResults.Code])))
             .Status.ShouldBe(AdmissionStatus.Discharged);
     }
 

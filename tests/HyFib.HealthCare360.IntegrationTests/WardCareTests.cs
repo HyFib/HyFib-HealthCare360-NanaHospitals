@@ -420,15 +420,19 @@ public sealed class WardCareTests(HospitalServer server)
     public async Task For_a_restricted_patient_the_round_and_the_bed_board_send_the_score_without_its_summary()
     {
         // The hospital administrator may open restricted records, so registers and admits the patient; the doctor and the
-        // nurse may not.
+        // nurse may not. The second nurse, at the bedside, breaks the glass to chart her observations.
         var (_, doctor, nurse) = await StaffAsync();
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var bedside = await server.SignInAsync(HospitalServer.Users.SecondNurse);
         var vip = await BirthsAndDeathsTests.RegisterAsync(admin, Gender.Female, new DateOnly(1971, 2, 1), vip: true);
         var stay = await AdmitAsync(admin, doctor, "GWF", vip);
         try
         {
+            await bedside.PostAsync<BreakGlassGrant>($"/api/v1/patients/{stay.PatientId}/break-glass",
+                new BreakGlassRequest("Hypotensive on the ward, her observations need charting"));
+
             // A systolic of 88 alone scores 3: NEWS2 3, an urgent review, whose summary names the systolic pressure.
-            var observations = await RecordAsync(nurse, stay.PatientId, rr: 16, spo2: 97, oxygen: false, sbp: 88, pulse: 80, Consciousness.Alert, 37.0m);
+            var observations = await RecordAsync(bedside, stay.PatientId, rr: 16, spo2: 97, oxygen: false, sbp: 88, pulse: 80, Consciousness.Alert, 37.0m);
             observations.EarlyWarning.ShouldNotBeNull().Summary.ShouldBe(observations.News2.ShouldNotBeNull().Summary);
             observations.News2.Summary.ShouldContain("scored 3");
 
@@ -451,7 +455,7 @@ public sealed class WardCareTests(HospitalServer server)
 
             // A weight taken afterwards has nothing NEWS2 scores: the NEWS2 3 stays, and the note on what the latest
             // observations held goes only to whoever may open the record.
-            var weighed = await nurse.PostAsync<VitalsDto>($"/api/v1/emr/patients/{stay.PatientId}/vitals", Measured(weightKg: 61.5m));
+            var weighed = await bedside.PostAsync<VitalsDto>($"/api/v1/emr/patients/{stay.PatientId}/vitals", Measured(weightKg: 61.5m));
             weighed.EarlyWarningNote.ShouldBe("None of the NEWS2 parameters were taken");
             var withheldRound = (await doctor.GetAsync<WardRound>("/api/v1/inpatient/rounds")).Patients.Single(p => p.AdmissionId == stay.Id);
             (withheldRound.EarlyWarning.ShouldNotBeNull().Score, withheldRound.EarlyWarning.Summary, withheldRound.EarlyWarningNote).ShouldBe((3, null, null));
