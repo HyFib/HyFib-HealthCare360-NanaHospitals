@@ -219,8 +219,12 @@ public sealed class OperationsTests
         Operations.All.Select(o => o.Kind).Distinct().Count().ShouldBe(3, "reads, searches and writes are all measured");
     }
 
+    /// <summary>
+    /// A registration the duplicate check finds nobody like: a phone number and a first name of its own. Confirming "not a
+    /// duplicate" names the records the desk was shown, which a load test's single request cannot, so it confirms nothing.
+    /// </summary>
     [Fact]
-    public async Task A_registration_is_a_new_patient_with_a_phone_number_of_its_own()
+    public async Task A_registration_is_a_new_patient_with_a_phone_number_and_a_first_name_of_its_own()
     {
         var numbers = 41L;
         var context = new OperationContext([Guid.NewGuid()], new Random(3), () => Interlocked.Increment(ref numbers));
@@ -233,7 +237,10 @@ public sealed class OperationsTests
         first.Method.ShouldBe(HttpMethod.Post);
         a.GetProperty("phone").GetString().ShouldBe("8000000042");
         b.GetProperty("phone").GetString().ShouldBe("8000000043");
-        a.GetProperty("confirmedNotDuplicate").GetBoolean().ShouldBeTrue();
+        a.GetProperty("firstName").GetString().ShouldNotBe(b.GetProperty("firstName").GetString());
+        a.GetProperty("firstName").GetString().ShouldNotBeNull().ShouldEndWith(Operations.Letters(42));
+        a.GetProperty("confirmedNotDuplicate").GetBoolean().ShouldBeFalse("nobody is confirmed unseen");
+        a.TryGetProperty("notDuplicateOf", out _).ShouldBeFalse();
         a.GetProperty("ageYears").GetInt32().ShouldBeInRange(1, 89);
     }
 }

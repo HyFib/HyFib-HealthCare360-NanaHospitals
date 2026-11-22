@@ -277,14 +277,14 @@ public sealed class RecordHistoryTests(HospitalServer server)
         await RefusedAsync(frontOffice, $"/api/v1/history/Nonsense/{patient.Id}", HttpStatusCode.NotFound);
 
         // A restricted (VIP) patient's history is closed to those the record is closed to.
-        var restricted = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var restricted = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: "Mrs.", FirstName: "Meenakshi", MiddleName: null, LastName: "History" + Letters(8), Gender: Gender.Female,
             DateOfBirth: new DateOnly(1970, 1, 1).AddDays(Random.Shared.Next(9000)), AgeYears: null, AgeMonths: null,
             Phone: "9" + Random.Shared.Next(100_000_000, 999_999_999), AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: true, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
         (await RefusedAsync(nurse, $"/api/v1/history/Patient/{restricted.Id}", HttpStatusCode.Forbidden)).ShouldBe("patient.restricted");
     }
 

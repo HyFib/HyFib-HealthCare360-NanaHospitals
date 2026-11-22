@@ -32,6 +32,11 @@ internal static class SaleEndpoints
         group.MapPost("/sales/counter", async (CounterSaleRequest r, DispensingService dispensing, CancellationToken ct) =>
                 (await dispensing.SellOverCounterAsync(r, ct)).ToCreated(s => $"/api/v1/pharmacy/sales/{s.Id}"))
             .RequirePermission(PharmacyPermissions.Sales).WithValidation<CounterSaleRequest>();
+
+        // What the allergy and interaction check finds for the customer and the bill, before the sale, so the screen shows it first.
+        group.MapPost("/sales/safety-check", async (CounterSaleSafetyCheckRequest r, DispensingService dispensing, CancellationToken ct) =>
+                (await dispensing.CheckCounterSaleAsync(r, ct)).ToHttpResult(found => TypedResults.Ok(found)))
+            .RequirePermission(PharmacyPermissions.Sales).WithValidation<CounterSaleSafetyCheckRequest>();
         group.MapPost("/sales/{id:guid}/payments", async (Guid id, CollectPaymentRequest r, SaleAdjustmentService sales, CancellationToken ct) =>
                 (await sales.CollectAsync(id, r, ct)).ToNoContent())
             .RequirePermission(PharmacyPermissions.Sales).WithValidation<CollectPaymentRequest>();

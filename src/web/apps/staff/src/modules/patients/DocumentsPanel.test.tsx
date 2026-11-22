@@ -176,6 +176,17 @@ describe('DocumentsPanel', () => {
     expect(screen.getByText('Ruby Hall Clinic, Pune')).toBeInTheDocument();
   });
 
+  it('offers no attach form when the documents of the record are restricted', async () => {
+    vi.mocked(api.get).mockRejectedValue(
+      new ApiError({ status: 403, title: 'This record is restricted.', code: 'patient.restricted' }),
+    );
+    renderPanel();
+
+    expect(await screen.findByRole('group')).toHaveTextContent(/restricted/i);
+    expect(screen.queryByLabelText(/^File/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Attach' })).not.toBeInTheDocument();
+  });
+
   it('offers no removal without patients.documents', async () => {
     denied.add('patients.documents');
     vi.mocked(api.get).mockResolvedValue([discharge]);

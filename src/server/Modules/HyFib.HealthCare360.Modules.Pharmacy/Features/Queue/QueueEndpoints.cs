@@ -6,7 +6,10 @@ using HyFib.HealthCare360.Modules.SupplyChain.Services;
 
 namespace HyFib.HealthCare360.Modules.Pharmacy.Features.Queue;
 
-/// <summary>/api/v1/pharmacy/queue — the e-prescription queue (PH-01, ERX-03): list, open, dispense, close, refills.</summary>
+/// <summary>
+/// /api/v1/pharmacy/queue — the e-prescription queue (PH-01, ERX-03): list, open, check for allergies and interactions,
+/// dispense, close, refills.
+/// </summary>
 internal static class QueueEndpoints
 {
     private static readonly string[] Readers = [PharmacyPermissions.QueueRead, PharmacyPermissions.Dispense, PharmacyPermissions.IpIssue];
@@ -20,6 +23,11 @@ internal static class QueueEndpoints
         group.MapPost("/{id:guid}/dispense", async (Guid id, DispenseRequest r, DispensingService dispensing, CancellationToken ct) =>
                 (await dispensing.DispenseAsync(id, r, ct)).ToCreated(s => $"/api/v1/pharmacy/sales/{s.Id}"))
             .RequirePermission(PharmacyPermissions.Dispense).WithValidation<DispenseRequest>();
+
+        // What the allergy and interaction check finds for the products chosen, before the dispensing, so the screen shows it first.
+        group.MapPost("/{id:guid}/safety-check", async (Guid id, DispensingSafetyCheckRequest r, DispensingService dispensing, CancellationToken ct) =>
+                (await dispensing.CheckDispensingAsync(id, r, ct)).ToHttpResult(found => TypedResults.Ok(found)))
+            .RequirePermission(PharmacyPermissions.Dispense).WithValidation<DispensingSafetyCheckRequest>();
         group.MapPost("/{id:guid}/lines/{lineId:guid}/acknowledge-override", AcknowledgeOverride)
             .RequirePermission(PharmacyPermissions.Dispense).WithValidation<AcknowledgeOverrideRequest>();
         group.MapPost("/{id:guid}/dispensed-on-paper", async (Guid id, DispensedOnPaperRequest r, DispensingService dispensing, CancellationToken ct) =>

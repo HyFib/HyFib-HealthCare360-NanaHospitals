@@ -5,9 +5,9 @@ Doctor OPD schedules, appointments, front-desk check-in and Online Doctor Appoin
 | | |
 |---|---|
 | Project | `src/server/Modules/HyFib.HealthCare360.Modules.Scheduling` (layer 3, references Patients) |
-| Schema | `scheduling` — `doctor_schedules`, `schedule_exceptions`, `appointments`, `waitlist_entries` |
+| Schema | `scheduling` — `doctor_schedules`, `schedule_exceptions`, `appointments`, `appointment_reminders` (reminders, the `DoctorUnavailable` notice and the `SessionStranded` mark), `waitlist_entries` |
 | Requirements | PMS-01, PMS-02, PMS-03, OA-01..05, TEL-01 (booking side) |
-| Tests | `tests/Modules/HyFib.HealthCare360.Modules.Scheduling.Tests` (slot engine, booking rules, appointment state machine, reminders, schedules, waitlist, permissions) |
+| Tests | `tests/Modules/HyFib.HealthCare360.Modules.Scheduling.Tests` (slot engine, booking rules, appointment state machine, reminders, schedules, stranded bookings, waitlist, permissions); integration `DoctorLeaveNoticeTests` |
 
 ## Concepts
 
@@ -16,6 +16,14 @@ Doctor OPD schedules, appointments, front-desk check-in and Online Doctor Appoin
   from/to, active. A doctor's sessions may never overlap in time at any branch (409 `schedule.overlap`).
 * **ScheduleException** – dated `Leave | Block | ExtraSession`. No times = whole days. Leave usually applies at every
   branch (`FacilityId = null`); an extra session belongs to the current facility and carries its own slot settings.
+* **Stranded booking** (`Domain/StrandedBookings.cs`, pure) – an open (`Booked`/`Confirmed`) booking whose doctor the
+  schedule no longer has for it: inside a leave or block (its dates and hours, at a branch it applies to), or without a
+  session: no weekly session of the doctor's at its branch, nor an extra session, covers its day and hours any more,
+  whichever it was taken from (a weekly session deleted, shortened, moved to another day, ended or turned off; an extra
+  session withdrawn, cut or moved; or another session that covered it for a while). Read from the schedule as it is now,
+  so a booking is stranded no longer once the leave is withdrawn or shortened, a session covers it again, or the booking
+  is moved or cancelled. Nothing is moved to another doctor: the patients are told and the front office lists them,
+  their time passed or not (below).
 * **Slot engine** (`Domain/SlotEngine.cs`, pure) – sessions + extra sessions − leave/blocks − seats taken by active
   appointments, on the IST calendar, never before `NotBefore` (now for staff; now + online cut-off for the public and
   portal). Range capped at 62 days.
@@ -33,8 +41,13 @@ Doctor OPD schedules, appointments, front-desk check-in and Online Doctor Appoin
 ## Booking rules and concurrency
 
 * Booking runs in one transaction: `pg_advisory_xact_lock` on the slot (practitioner + start) and on the patient
-  (acquired in a fixed order), then the slot is recomputed, capacity checked, the patient's overlapping bookings
-  checked (any doctor, any branch), a seat (1..capacity) allocated and a number drawn.
+  (acquired in a fixed order), then the doctor's schedule lock taken shared (`AdvisoryLocks.DoctorKey`; a reschedule to
+  another doctor takes both doctors', in order), then the slot is recomputed, capacity checked, the patient's
+  overlapping bookings checked (any doctor, any branch), a seat (1..capacity) allocated and a number drawn. A leave, a
+  block or a change to the doctor's sessions takes the doctor's lock alone, so it and a booking take turns: a booking
+  made after the leave sees no slot (422 `appointment.slot_unavailable`), and one made before it is there when the leave
+  reads who it strands, and its patient is told. A cancellation's offer of the freed slot to the waitlist reads the
+  doctor's schedule under the same lock, shared, in the cancellation's transaction.
 * Partial unique index `ux_appointments_practitioner_slot_seat (practitioner_id, starts_at, seat_number) WHERE status
   NOT IN ('Cancelled','Rescheduled') AND is_deleted = false` makes over-booking impossible even across API nodes.
 * Staff may overbook a full slot only with `scheduling.appointments.manage` (`overbook: true`).
@@ -55,8 +68,10 @@ Doctor OPD schedules, appointments, front-desk check-in and Online Doctor Appoin
   patient or from anything that runs on its own (422 `appointment.payment_cancel_staff_only`), so no job, event
   handler or gateway answer can give it.
 * Check-in is allowed on the appointment day only. It calls `VisitService.CreateAsync` (visit + queue token; no token
-  for telehealth). If the patient already has an open OP visit today in that department, the appointment is linked to
-  it (`linkedExistingVisit: true`).
+  for telehealth), which looks for the patient's open visit and saves the new one under the patient's lock, so two
+  desks checking the same patient in at once make one visit and one token ([patients.md](patients.md#check-in)). If
+  the patient already has an open OP visit today in that department (409 `visit.already_open`), the appointment is
+  linked to it (`linkedExistingVisit: true`).
 
 ## Endpoints
 
@@ -70,14 +85,19 @@ conflicts (slot full, overlap, duplicates, concurrency) 409.
 | GET | `/schedules?practitionerId&departmentId&activeOnly` | `schedules.manage` or `appointments.read` | → `ScheduleDto[]` (names, `slotsPerSession`, `version`) |
 | GET | `/schedules/{id}` | same | → `ScheduleDto` |
 | POST | `/schedules` | `scheduling.schedules.manage` | `CreateSchedulesRequest` (practitionerId, departmentId, **weekdays[]**, startTime, endTime, slotMinutes, capacityPerSlot, mode, room, effectiveFrom/To, notes) → 201 `SchedulesCreated { ids }` |
-| PUT | `/schedules/{id}` | `scheduling.schedules.manage` | `UpdateScheduleRequest` (+ isActive, **version**) → `ScheduleSaved { id, affectedAppointments[] }` |
-| DELETE | `/schedules/{id}` | `scheduling.schedules.manage` | → `ScheduleSaved` (future bookings the change strands) |
+| PUT | `/schedules/{id}` | `scheduling.schedules.manage` | `UpdateScheduleRequest` (+ isActive, **version**) → `ScheduleSaved { id, affectedAppointments[], patientsToTell, tellAt }`: every booking taken from the session that no session covers any more, and every other booking of the doctor's this change was the first to leave without a session (one another session covered for a while, or an extra session's), no cap; how many of their patients are to be told, and when: ten minutes after the save (below) |
+| DELETE | `/schedules/{id}` | `scheduling.schedules.manage` | → `ScheduleSaved` (the bookings the deletion strands, told as above) |
+| GET | `/schedules/stranded` | `scheduling.appointments.manage` or `scheduling.schedules.manage` | → `StrandedSession[] { scheduleId, practitionerId, practitionerName, weekday, startTime, endTime, deleted, isActive, totalCount, waitingToBeTold }`: this branch's weekly sessions, changed or deleted, with bookings taken from them that a change left without a session and that no session covers now, so each list can be opened, a deleted session's too; and, one row per doctor with `scheduleId`, `weekday`, `startTime` and `endTime` null, the bookings at this branch that the doctor's extra sessions gave, withdrawn or cut since. A row leaves once each of its bookings is rebooked or cancelled, or a session covers it again |
+| GET | `/schedules/{id}/stranded?page&pageSize` | `scheduling.appointments.manage` or `scheduling.schedules.manage` | → a page of `StrandedPatients` (as for a leave, with `scheduleId`) of the bookings taken from the session that a change to the doctor's schedule left without a session while their time was still to come (each marked, below), whichever change it was, and that no session covers now, their time passed since or not, until each is rebooked or cancelled; a deleted session's list stays until each booking is handled. Another branch's session, deleted or not, is not found (404), as for changing or deleting it |
+| POST | `/schedules/{id}/notify-patients?page&pageSize` | `scheduling.appointments.manage` | → `StrandedPatients`: as for a leave; 404 for another branch's session, and nobody is told |
 | GET | `/exceptions?practitionerId&from&to` | `schedules.manage` or `appointments.read` | → `ScheduleExceptionDto[]` (default: today + 90 days) |
-| POST | `/exceptions` | `scheduling.schedules.manage` | `SaveScheduleExceptionRequest` (practitionerId, type, fromDate, toDate, startTime?, endTime?, reason, allFacilities, extra-session fields) → 201 `ScheduleSaved` (bookings inside new leave/blocks) |
-| PUT | `/exceptions/{id}` | `scheduling.schedules.manage` | `SaveScheduleExceptionRequest` (+ version) → `ScheduleSaved` |
-| DELETE | `/exceptions/{id}` | `scheduling.schedules.manage` | → 204 |
-| GET | `/exceptions/{id}/stranded` | `scheduling.appointments.manage` | → `StrandedPatients { exceptionId, smsReady, smsNote, patients[] { appointmentId, number, patientName, phoneMasked, startsAt, status, toldAt, notices[] { channel, status, error }, notToldReason } }` |
-| POST | `/exceptions/{id}/notify-patients` | `scheduling.appointments.manage` | → `StrandedPatients`: every patient the leave or block strands, not told yet about it, is told by SMS and WhatsApp (`appointment.doctor_unavailable`) with a link to choose another time; nothing is rebooked |
+| POST | `/exceptions` | `scheduling.schedules.manage` | `SaveScheduleExceptionRequest` (practitionerId, type, fromDate, toDate, startTime?, endTime?, reason, allFacilities, extra-session fields) → 201 `ScheduleSaved` (every booking a new leave/block strands, with `patientsToTell` and `tellAt`); a leave's or block's patients are told at once (below) |
+| PUT | `/exceptions/{id}` | `scheduling.schedules.manage` | `SaveScheduleExceptionRequest` (+ version) → `ScheduleSaved`; patients newly stranded are told, nobody twice; a booking it no longer covers is forgotten, so a later leave over it tells the patient again. An extra session cut or moved off its bookings strands those no other session covers, as a session change does (told ten minutes later) |
+| DELETE | `/exceptions/{id}` | `scheduling.schedules.manage` | → `ScheduleSaved`: a leave's or block's bookings are stranded no longer (unless another leave covers them), their notices are forgotten and their reminders go as due; an extra session's bookings that no other session covers are stranded, listed and told as for a session change. Another branch's entry: 403 |
+| GET | `/exceptions/{id}/stranded?page&pageSize` | `scheduling.appointments.manage` or `scheduling.schedules.manage` | → a page (default 25, at most 200) of `StrandedPatients { exceptionId, scheduleId, practitionerId, smsReady, smsNote, patients[] { appointmentId, number, patientName, phoneMasked, startsAt, status, toldAt, tellAt, notices[] { channel, status, error }, notToldReason, timePassed }, page, pageSize, totalCount, waitingToBeTold }`, in the order of their times (those whose time has passed first, the oldest first), every booking the leave strands (no cap), its time passed or not, until each is rebooked or cancelled. Another branch's leave or block is not found (404), as changing it is refused; a leave of every branch lists the doctor's bookings at every branch |
+| POST | `/exceptions/{id}/notify-patients?page&pageSize` | `scheduling.appointments.manage` | → `StrandedPatients`: every patient the leave or block strands, still to come and neither told nor to be told yet about their booking (one a message could not reach when it was saved), is told at once by SMS and WhatsApp (`appointment.doctor_unavailable`) with a link to choose another time; nothing is rebooked. 404 for another branch's leave or block, and nobody is told |
+| GET | `/practitioners/{practitionerId}/extra-sessions/stranded?page&pageSize` | `scheduling.appointments.manage` or `scheduling.schedules.manage` | → a page of `StrandedPatients` (as for a leave, with `practitionerId`) of the bookings at this branch that the doctor's extra sessions gave (no weekly session) and that a change left without a session (the extra session withdrawn, cut or moved), each marked, their time passed since or not, until each is rebooked or cancelled |
+| POST | `/practitioners/{practitionerId}/extra-sessions/notify-patients?page&pageSize` | `scheduling.appointments.manage` | → `StrandedPatients`: as for a leave, for that list |
 
 ### Slots — `/api/v1/scheduling/slots`
 
@@ -194,26 +214,107 @@ startsAt }` after every change. Check-ins through the Patients visit screen also
 | `appointment.reminder` | SMS, WhatsApp | 24 h and 2 h before (job) | same |
 | `appointment.cancelled` | SMS, WhatsApp (WhatsApp template seeded here) | cancelled | same |
 | `appointment.waitlist` | SMS, WhatsApp (seeded here) | a matching slot was freed | name, doctor, date, time, link, hospital |
-| `appointment.doctor_unavailable` | SMS, WhatsApp (seeded here) | staff tell the patients a leave or block strands (`POST /exceptions/{id}/notify-patients`) | name, doctor, date, time, reference, mode, hospital, link (`{portal}/portal/doctors/{doctorId}?reschedule={appointmentId}`) |
+| `appointment.doctor_unavailable` | SMS, WhatsApp (seeded here) | a leave or block that strands the booking is saved (at once), or a change to the doctor's sessions leaves it without a session (ten minutes later, unless a session covers it again by then), and `notify-patients` for any not reached then; once each time the booking becomes stranded, queued by the outbox | name, doctor, date, time, reference, mode, hospital, link (`{portal}/portal/doctors/{doctorId}?reschedule={appointmentId}`) |
 
 Messages expire at the appointment time (outbox TTL). They name the doctor, whose speciality can reveal the care, so a patient in a protected category (`SensitiveCategory`) whose mobile number another active patient shares gets none of them (`SharedNumbers.HiddenFromNumberAsync`); the desk tells that patient in person.
 
-**Telling the patients a doctor's leave strands.** Saving a leave or block lists the bookings it strands; the staff
-then tell those patients in one action (the schedules screen's *Tell the patients by SMS/WhatsApp*). A patient is told
-once per leave: a message of this template queued for them after the leave was last saved counts, so asking again
-tells only those not told yet. The list says who was told, when, on which channel and how each message fared (queued,
-sent, failed, skipped, suppressed by a WhatsApp STOP), and who cannot be told by message (no mobile number) for the
-desk to call (a patient whose record is hidden from a shared number is listed there too, with a reason that does not name the category, and is not messaged). SMS in India goes only on a template registered on the DLT portal (TRAI TCCCPR 2018): where the SMS
-provider needs the DLT template id (anything but the simulator and Twilio) and the template has none, the SMS is not
-queued, the patients are told on WhatsApp alone and the list says why (`smsReady`, `smsNote`). Nothing is rebooked or
-cancelled: the patient chooses another time from the link, or the desk moves the booking. The action is audited
-(`scheduling.leave.patients_notified`). A patient whose booking was moved off the leave no longer shows in the list.
+**Telling the patients a doctor's leave strands.** Saving a leave or block (`POST`/`PUT /exceptions`), or any change to
+the doctor's sessions (a weekly session added, changed or deleted, `POST`/`PUT`/`DELETE /schedules`; an extra session
+saved or withdrawn, `POST`/`PUT`/`DELETE /exceptions`), tells the patients of every booking it strands, still to come, by
+SMS and WhatsApp, that the doctor is not available and to choose another time from the link; nothing is rebooked or
+cancelled and no other doctor is booked for them. Every change to a doctor's schedule is saved under the doctor's
+advisory lock (`AdvisoryLocks.DoctorKey`), with the doctor's notices brought in line in the same transaction
+(`StrandedPatientNotifier.RefreshAsync`):
+
+* **Every booking left without a session is found, by whichever change it was.** Each change, whichever session it was
+  to, reads every open booking of the doctor's still to come, at every branch, that no weekly or extra session covers
+  now, whatever session it was taken from: one taken from a session ended, cut or deleted; one a later session covered
+  for a while and then lost (a change of hours is saved as the old session ended and a new one added, as sessions cannot
+  overlap, and the new one may be cut or deleted later); one an extra session gave, withdrawn or cut since; or one an
+  extra session added for stranded patients covered until it was withdrawn. Each is marked (`SessionStranded`, below),
+  listed, gets no reminder, and its patient, if not told yet, is told; the save lists the session's own and those it was
+  the first to find (`affectedAppointments`).
+* **A session change's patients are told after ten minutes.** Its notices are claimed with the save, but their outbox
+  message is due ten minutes later (`StrandedPatientNotifier.SessionChangeWait`): a replacement session saved in that
+  time (the new hours of an end-and-replace) covers the bookings again, their notices go, and the outbox step passes over
+  them, so nobody is told to choose another time for nothing. The save says how many patients will be told and when
+  (`patientsToTell`, `tellAt`), and the schedules screen's dialog after the save repeats it ("2 patients will be told at
+  10:52 … If the session's hours only moved, add the new session now"). A leave's or block's patients are told at once,
+  and so are those the staff's *Tell* action reaches.
+* **Once each time a booking becomes stranded.** The notice is claimed in `scheduling.appointment_reminders` (kind
+  `DoctorUnavailable`, unique per booking), for every booking in one statement (`INSERT … SELECT … FROM unnest(…) ON
+  CONFLICT DO NOTHING RETURNING …`), so saving the leave again, or another leave over the same booking, tells nobody
+  twice, and two saves at the same moment tell the patient once.
+* **Forgotten once it is stranded no longer.** A booking the leave no longer covers (shortened, edited, moved to another
+  doctor or withdrawn), or one a session covers again, loses its notice in the same save: its reminders resume (below),
+  and a later leave over it tells the patient again, as their last message ("your appointment is on Thursday") said to
+  come. A booking still covered by another leave keeps it.
+* **The messages from the outbox.** The save only claims the notices and queues one outbox message per 50 bookings
+  (`scheduling.stranded-notice`, on the local lane, `StrandedNoticeHandler`), so saving a long leave of a busy doctor
+  stays quick. The outbox step, under the doctor's lock too, reads each notice whose messages are not queued yet, reads
+  the booking and the patient as they are then, queues the SMS and WhatsApp (each a message of its own on the internet
+  lane), and only then keeps their notification log ids on the notice, in one statement that only a notice still waiting
+  for them takes (`notification_log_ids IS NULL`). Messages of a notice another delivery stored first, or of one gone
+  meanwhile, are let go unsent; so are those of a try that fails on the way, whatever fails: the outbox saves a failed
+  delivery's changes with its outcome, and the notice is left waiting for the outbox's next try, which tells the patient
+  once. A booking stranded no longer by then is passed over; a patient with no contact any more, or a booking cancelled,
+  moved or whose time came meanwhile, loses the notice, for the desk to call. Each booking is told on its own, in a
+  savepoint of the outbox's transaction: one that fails (a patient's record that cannot be read, say) is logged and left
+  waiting, not told (the list shows it as not told yet, its messages on their way), the others in its batch are told,
+  and the step then fails, so the outbox saves the others' messages and tries the batch again later for the ones left;
+  the next try passes over those told.
+
+A patient who cannot be told by message (no mobile number; or a record hidden from a shared number, with a reason that
+does not name the category) is not messaged and is listed for the desk to call; the staff's *Tell n patients by
+SMS/WhatsApp* action (`notify-patients`) reaches anyone still to come and not told since (a number added, say). SMS in
+India goes only on a template registered on the DLT portal (TRAI TCCCPR 2018): where the SMS provider needs the DLT
+template id (anything but the simulator and Twilio) and the template has none, the SMS is not queued, the patients are
+told on WhatsApp alone and the list says why (`smsReady`, `smsNote`). Telling is audited
+(`scheduling.leave.patients_notified`, on the leave, block, session or doctor, naming the bookings and when they are
+told).
+
+**The front office's list.** `GET /exceptions/{id}/stranded` (a leave or block), `GET /schedules/{id}/stranded` (the
+weekly session the bookings were taken from) and `GET /practitioners/{id}/extra-sessions/stranded` (the bookings a
+doctor's extra sessions gave) list every booking stranded, page by page, with no cap: who was told and when (date and
+time; the time the messages were queued), or when they are to be (`tellAt`: "To be told 22 Nov 2026, 10:52" during a
+session change's wait, "Being told · messages on their way" once it is over, or while the outbox retries a booking that
+failed), each booking's own messages by channel (the ids its notice keeps, so a patient with two bookings stranded sees
+each one's alone) and how each fared (queued, sent, failed, skipped, suppressed by a WhatsApp STOP). A booking stays
+until it is rebooked or cancelled, or the doctor is there for it again; one whose time has passed with nobody handling
+it stays too, marked `timePassed` ("Time passed: book a new appointment"), the oldest first, and its patient is not
+messaged any more. A booking left without a session is marked, by whichever change found it, as `SessionStranded` in
+`scheduling.appointment_reminders` (not a message; it goes with the notice once the booking is stranded no longer),
+told or not (no mobile number, say), and listed under the weekly session it was taken from, or, given by an extra
+session, under the doctor's extra sessions at its branch; so a later change keeps an earlier change's bookings on the
+list, their time passed or not, and a booking whose time had passed before it lost its session is never listed. The
+schedules screen shows what a session change strands as the save returned it, with when the patients are told, and
+opens a leave's list after its save and from its row (*Bookings the leave takes away*), and a session's from the
+session itself (*Bookings the session takes away*); the sessions with bookings still to move are listed under the week
+(*Sessions changed or deleted with bookings to move*, `GET /schedules/stranded`), a deleted session too, and a row per
+doctor for their extra sessions (*Extra sessions*, "Withdrawn or cut"), so every list is reached. Staff who manage
+bookings move, cancel and tell from a list; those who manage the schedules but not bookings read every list, a leave's
+too, and ask the front office to move them. A list is this branch's: another branch's session, leave or block is not
+found (404), as changing it is refused. A leave of every branch lists the doctor's bookings at every branch, on purpose:
+the doctor is away from all of them, and each branch's desk sees whom to call.
+
+**Reminders.** A stranded booking gets no 24-hour or 2-hour reminder while it is stranded (`ReminderPolicy`,
+`doctorAway`), and none is marked sent or skipped: once the leave is withdrawn or shortened off the booking, or a session
+covers it again, the reminder still due goes as usual. The job leaves stranded bookings out of its batch rather than
+skipping them in it, so a long leave cannot fill every batch and hold up other patients' reminders, and checks again in
+its own transaction, under the batch's doctors' locks taken shared: a leave saved while the pass runs is either seen
+before a reminder goes, or waits for the pass and then tells the patient.
+
+**The waitlist.** A slot freed inside a doctor's leave or block, or one no session covers any more, is offered to
+nobody on the waitlist: cancelling or moving such a booking is the front office's work on the list, and the freed time
+has no doctor (`WaitlistService.OfferFreedSlotAsync`).
 
 ## Background job
 
 `AppointmentReminderService` (every 5 minutes, only when `PlatformOptions.RunsJobs`): sends due 24 h / 2 h reminders
-exactly once (`Reminder24hSentAt` / `Reminder2hSentAt` saved with the outbox message; concurrent workers lose on the
-row version), skips reminders that were due before the booking was made, and expires stale waitlist requests.
+exactly once (each claimed in `scheduling.appointment_reminders` with the outbox message; a concurrent worker's insert
+does nothing), skips reminders that were due before the booking was made, sends none for a stranded booking (left out of
+the batch and checked again under the doctors' locks, nothing claimed, so it goes if the leave is withdrawn), and expires
+stale waitlist requests. The notices to stranded patients go through the outbox (`scheduling.stranded-notice`, above).
 
 ## Settings
 

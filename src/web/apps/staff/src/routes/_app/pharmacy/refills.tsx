@@ -16,6 +16,7 @@ import {
 } from '@/modules/pharmacy/api';
 import { ApproveRefillDialog } from '@/modules/pharmacy/ApproveRefillDialog';
 import { usePharmacyLive } from '@/modules/pharmacy/counter';
+import { splitAlerts, type DispensingAlert } from '@/modules/pharmacy/dispensingSafety';
 
 export const Route = createFileRoute('/_app/pharmacy/refills')({
   validateSearch: (s: Record<string, unknown>): { status?: RefillStatus; page?: number } => ({
@@ -43,6 +44,21 @@ function RefillsPage() {
     void queryClient.invalidateQueries({ queryKey: pharmacyKeys.dashboard });
   };
 
+  const approved = (request: RefillRequestDto, queueEntryId: string, found: readonly DispensingAlert[]) => {
+    setApproving(null);
+    refresh();
+    // The warnings the check found went ahead without a reason: the dispensing shows them again, before and after.
+    const warnings = splitAlerts(found).warnings.length;
+    const shownAgain =
+      warnings === 0
+        ? ''
+        : ` The allergy and interaction check found ${warnings === 1 ? 'a warning' : `${warnings} warnings`}: shown again when it is dispensed, to tell the patient.`;
+    notify.success(
+      `Refill for ${request.patientName} is in the queue`,
+      `The patient gets an SMS/WhatsApp that it is being prepared.${shownAgain}`,
+    );
+    void navigate({ to: '/pharmacy/queue/$entryId', params: { entryId: queueEntryId } });
+  };
   const reject = useMutation({
     mutationFn: ({ request, reason }: { request: RefillRequestDto; reason: string }) =>
       pharmacyApi.rejectRefill(request.id, reason),
@@ -173,15 +189,7 @@ function RefillsPage() {
       {approving && (
         <ApproveRefillDialog
           request={approving}
-          onApproved={(queueEntryId) => {
-            setApproving(null);
-            refresh();
-            notify.success(
-              `Refill for ${approving.patientName} is in the queue`,
-              'The patient gets an SMS/WhatsApp that it is being prepared.',
-            );
-            void navigate({ to: '/pharmacy/queue/$entryId', params: { entryId: queueEntryId } });
-          }}
+          onApproved={(queueEntryId, found) => approved(approving, queueEntryId, found)}
           onClose={() => setApproving(null)}
         />
       )}

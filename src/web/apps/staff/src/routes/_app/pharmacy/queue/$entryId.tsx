@@ -80,6 +80,7 @@ import { WorkingStorePicker, StoreProblem } from '@/modules/inventory/StorePicke
 import { ItemFlags } from '@/modules/inventory/StockBits';
 import { useWorkingStore } from '@/modules/inventory/stores';
 import {
+  dispensingSafetyQueries,
   pharmacyApi,
   pharmacyKeys,
   pharmacyQueries,
@@ -107,6 +108,7 @@ import {
   itemsFromErrorData,
   planBatchIssue,
   substitutionProblems,
+  substitutionWithForm,
   suggestedQuantity,
   type BatchIssuePlan,
   type SubstitutionKind,
@@ -123,6 +125,18 @@ import {
   type PaymentDraft,
 } from '@/modules/pharmacy/payments';
 import { PHARMACY_PERMISSIONS as P } from '@/modules/pharmacy/permissions';
+import { DispensingSafetyFindings, DispensingSafetyReview } from '@/modules/pharmacy/DispensingSafetyReview';
+import {
+  alertsToShow,
+  DISPENSING_SAFETY_BLOCK,
+  dispensingAlertsFromProblem,
+  FORM_MISMATCH,
+  formMismatchFromProblem,
+  overrideReasonProblem,
+  reasonToSend,
+  type FormMismatch,
+  type KeyedAlerts,
+} from '@/modules/pharmacy/dispensingSafety';
 import { SafetyOverrides } from '@/modules/pharmacy/SafetyOverrides';
 import { unacknowledgedOverrides } from '@/modules/pharmacy/overrideAcknowledgement';
 import { ipIssueAmount, priceSaleLine, saleTotals, type SaleLinePrice } from '@/modules/pharmacy/pricing';
@@ -168,6 +182,7 @@ const useStyles = makeStyles({
     color: tokens.colorBrandForeground1,
   },
   row: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' },
+  formOverride: { display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '8px' },
 });
 
 /** Opens one prescription for dispensing (OP) or issue to the ward (IP). */
@@ -230,13 +245,26 @@ interface LineChoice {
   substitute?: SubstituteChoice | null;
   reason?: string;
   consent?: boolean;
+  /** The clinical reason for giving a substitute of another dosage form or release, once the server asked for one. */
+  formReason?: string;
 }
+
+/** What giving another dosage form or release is, in words, for the reason the pharmacist gives. */
+const GIVING_ANOTHER_FORM = 'giving another dosage form or release';
+
+/** What dispensing over the allergy and interaction check is, in words: a refill, or a prescription dispensed late. */
+const dispensingAnyway = (refill: boolean) => (refill ? 'dispensing the refill anyway' : 'dispensing it anyway');
 
 interface LinePlan {
   line: QueueLineDto;
   choice: LineChoice;
   item: SubstituteChoice | null;
   kind: SubstitutionKind;
+  /**
+   * The server refused this line's product for its dosage form or release: the clinical reason is asked for, and the line
+   * is a substitution (its reason and the prescriber's consent too), even for a brand of the generic prescribed.
+   */
+  formMismatch: FormMismatch | null;
   minDays: number;
   quantity: number;
   quantityText: string;
@@ -310,6 +338,12 @@ function EntryScreen({
   const [paperSale, setPaperSale] = useState<PaperSaleEntry>(NOT_A_PAPER_SALE);
   const [done, setDone] = useState<Done | null>(null);
   const [changedElsewhere, setChangedElsewhere] = useState(false);
+  // What the allergy and interaction check refused the dispensing with (for the products chosen then), and the pharmacist's
+  // reason for going ahead over what it found.
+  const [safetyRefusal, setSafetyRefusal] = useState<KeyedAlerts | null>(null);
+  const [safetyReason, setSafetyReason] = useState('');
+  // Products the server refused for their dosage form or release, by line (and the product, which another choice clears).
+  const [formMismatches, setFormMismatches] = useState<Record<string, FormMismatch & { itemId: string }>>({});
 
   const open = entry.status === 'Pending' || entry.status === 'PartiallyDispensed';
   const openLines = entry.lines.filter((l) => l.status === 'Pending' || l.status === 'PartiallyDispensed');
@@ -340,9 +374,15 @@ function EntryScreen({
     const suggested = usable === null ? line.remainingQuantity : suggestedQuantity(line.remainingQuantity, usable);
     const quantityText = choice.quantity ?? String(suggested);
     const quantity = parseNumber(quantityText) ?? 0;
+    const refused = formMismatches[line.id];
+    const formMismatch = refused && item && refused.itemId === item.itemId ? refused : null;
     const kind: SubstitutionKind = item
-      ? evaluateSubstitution(line.drugItemId, line.genericName, line.strength, item)
+      ? substitutionWithForm(
+          evaluateSubstitution(line.drugItemId, line.genericName, line.strength, item),
+          formMismatch !== null,
+        )
       : 'none';
+    const formProblem = formMismatch ? overrideReasonProblem(choice.formReason ?? '', GIVING_ANOTHER_FORM) : null;
     const detail = item ? master.items.get(item.itemId) : undefined;
     const unit = item ? (detail?.baseUnit ?? item.baseUnit) : null;
     const plan =
@@ -364,6 +404,7 @@ function EntryScreen({
             ...(item ? [] : ['Choose the product to give: this line has no item from the drug master.']),
             ...(plan?.problems ?? []),
             ...substitutionProblems(kind, choice.reason ?? '', choice.consent ?? false),
+            ...(formProblem ? [formProblem] : []),
           ]
         : [];
     const gstRate = detail?.gstRate ?? null;
@@ -390,6 +431,7 @@ function EntryScreen({
       choice,
       item,
       kind,
+      formMismatch,
       minDays,
       quantity,
       quantityText,
@@ -421,6 +463,24 @@ function EntryScreen({
   const resolved = resolvePayments(totals.net, payments);
   const paymentCheck = checkPayments(totals.net, resolved, true);
   const discountInvalid = discountPercent < 0 || discountPercent > 100;
+  // The allergy and interaction check of the products chosen, before the dispensing: the server answers whether it checks
+  // this dispensing (a refill, a prescription dispensed more than a day after it was signed) and what it finds. What stops
+  // it asks for the reason; warnings are shown, and need none.
+  const safetyLines =
+    open && canDispense && !entry.isInpatient
+      ? active.filter((p) => p.item).map((p) => ({ queueLineId: p.line.id, itemId: p.item!.itemId }))
+      : [];
+  // A sale entered from paper is checked to the time on the paper, as the server's dispensing does, not to now.
+  const paperAt = paperSale.onPaper ? paperSaleOf(paperSale).paper?.at : undefined;
+  const safetyKey = JSON.stringify([safetyLines, paperAt ?? null]);
+  const safetyCheck = useQuery({
+    ...dispensingSafetyQueries.dispensing(entry.id, safetyLines, paperAt),
+    enabled: safetyLines.length > 0,
+  });
+  const safetyShown = safetyLines.length > 0 ? alertsToShow(safetyRefusal, safetyKey, safetyCheck.data) : [];
+  const safetyBlocked = safetyShown.some((a) => a.isBlocking);
+  const dispensingAnywayWords = dispensingAnyway(entry.refillOfEntryId !== null);
+  const safetyProblem = safetyBlocked ? overrideReasonProblem(safetyReason, dispensingAnywayWords) : null;
   const ready =
     open &&
     canDispense &&
@@ -430,6 +490,8 @@ function EntryScreen({
     !overridesWaiting &&
     problems.length === 0 &&
     (controlled.length === 0 || confirmControlled) &&
+    !(safetyLines.length > 0 && safetyCheck.isLoading) &&
+    safetyProblem === null &&
     (entry.isInpatient || free || (paymentCheck.ok && !discountInvalid)) &&
     (entry.isInpatient || paperSaleOf(paperSale).problem === null);
 
@@ -505,6 +567,7 @@ function EntryScreen({
             queueLineId: p.line.id,
             substitutionReason: p.kind === 'substitution' ? (p.choice.reason ?? '').trim() : null,
             prescriberConsent: p.kind === 'substitution' && Boolean(p.choice.consent),
+            ...(p.formMismatch ? { formOverrideReason: reasonToSend(true, p.choice.formReason ?? '') } : {}),
           })),
         );
         const issued = await pharmacyApi.issueToWard({
@@ -527,6 +590,7 @@ function EntryScreen({
           batchId: a.batchId,
           substitutionReason: p.kind === 'substitution' ? (p.choice.reason ?? '').trim() : null,
           prescriberConsent: p.kind === 'substitution' && Boolean(p.choice.consent),
+          ...(p.formMismatch ? { formOverrideReason: reasonToSend(true, p.choice.formReason ?? '') } : {}),
         })),
       );
       const sale = await pharmacyApi.dispense(entry.id, {
@@ -537,6 +601,7 @@ function EntryScreen({
         payments: free ? [] : paymentsRequest(resolved),
         confirmControlledDrugs: controlled.length > 0 && confirmControlled,
         paper: paperSaleOf(paperSale).paper,
+        ...(safetyBlocked ? { safetyOverrideReason: reasonToSend(true, safetyReason) } : {}),
       });
       return { kind: 'sale', sale, labels };
     },
@@ -556,6 +621,20 @@ function EntryScreen({
       }
     },
     onError: (error) => {
+      // The allergy and interaction check stopped it: what it found is shown, with the reason to give.
+      const alerts = isApiError(error) ? dispensingAlertsFromProblem(error.code, error.data) : null;
+      if (alerts) {
+        setSafetyRefusal({ key: safetyKey, alerts });
+      }
+      // A product refused for its dosage form or release: its line asks for the clinical reason.
+      const mismatch = isApiError(error) ? formMismatchFromProblem(error.code, error.data) : null;
+      const refusedLine = mismatch ? plans.find((p) => p.line.id === mismatch.queueLineId) : undefined;
+      if (mismatch && refusedLine?.item) {
+        setFormMismatches((known) => ({
+          ...known,
+          [refusedLine.line.id]: { ...mismatch, itemId: refusedLine.item!.itemId },
+        }));
+      }
       if (
         isApiError(error) &&
         (error.code?.startsWith('stock.') || error.code === 'payment.mismatch' || error.isConflict)
@@ -640,7 +719,7 @@ function EntryScreen({
 
   // Leaving the screen or closing the window with unsaved changes asks first (SRS UX-08).
   useLeaveGuard({
-    dirty: useValuesChanged({ choices, discount, notes, payments }) && done === null,
+    dirty: useValuesChanged({ choices, discount, notes, payments, safetyReason }) && done === null,
     busy: submit.isPending,
   });
 
@@ -918,6 +997,46 @@ function EntryScreen({
                       <WarningRegular /> {p.item?.name ?? p.line.drugName}: {p.problems.join(' ')}
                     </Caption1>
                   ))}
+                {plans
+                  .filter((p) => p.quantity > 0 && p.formMismatch)
+                  .map((p) => {
+                    const giving = `${p.item?.name ?? 'this product'} for ${p.line.drugName}`;
+                    return (
+                      <div key={`form-${p.line.id}`} className={styles.formOverride}>
+                        <Field
+                          label={`Clinical reason for giving ${giving}`}
+                          required
+                          hint={`Prescribed ${p.formMismatch!.prescribed}; giving ${p.formMismatch!.dispensed}. It is recorded and reviewed.`}
+                        >
+                          <Input
+                            value={p.choice.formReason ?? ''}
+                            maxLength={1000}
+                            disabled={!canDispense}
+                            onChange={(_, d) => setChoice(p.line.id, { formReason: d.value })}
+                          />
+                        </Field>
+                        <Field
+                          label={`Reason for the substitution of ${giving}`}
+                          required
+                          hint="Another form or release than the one prescribed is a substitution, with the prescriber's consent."
+                        >
+                          <Input
+                            value={p.choice.reason ?? ''}
+                            maxLength={300}
+                            disabled={!canDispense}
+                            placeholder="e.g. The form prescribed is out of stock"
+                            onChange={(_, d) => setChoice(p.line.id, { reason: d.value })}
+                          />
+                        </Field>
+                        <Checkbox
+                          checked={p.choice.consent ?? false}
+                          disabled={!canDispense}
+                          onChange={(_, d) => setChoice(p.line.id, { consent: d.checked === true })}
+                          label={`The prescriber agreed to giving ${giving}`}
+                        />
+                      </div>
+                    );
+                  })}
               </div>
             )}
           </Section>
@@ -1023,19 +1142,35 @@ function EntryScreen({
 
             <Section>
               <div className={styles.footer}>
-                {submit.error && (
-                  <MessageBar intent="error" layout="multiline">
-                    <MessageBarBody>
-                      <MessageBarTitle>{isApiError(submit.error) ? submit.error.title : 'Not saved'}</MessageBarTitle>
-                      {isApiError(submit.error) && submit.error.code === 'payment.mismatch'
-                        ? `${submit.error.userMessage} Stock or prices changed since the bill was made. The bill has been refreshed: check it and the payment, then try again.`
-                        : isApiError(submit.error)
-                          ? submit.error.userMessage
-                          : 'Nothing was saved. Try again.'}
-                      {errorItems.length > 0 && <div>Items: {errorItems.join(', ')}</div>}
-                    </MessageBarBody>
-                  </MessageBar>
+                <DispensingSafetyReview
+                  alerts={safetyShown}
+                  reason={safetyReason}
+                  onReasonChange={setSafetyReason}
+                  what={dispensingAnywayWords}
+                  disabled={!canDispense || submit.isPending}
+                />
+                {safetyLines.length > 0 && safetyCheck.isError && (
+                  <Caption1>
+                    The allergy and interaction check could not be run now. It runs again when you dispense.
+                  </Caption1>
                 )}
+                {submit.error &&
+                  !(
+                    isApiError(submit.error) &&
+                    [DISPENSING_SAFETY_BLOCK, FORM_MISMATCH].includes(submit.error.code ?? '')
+                  ) && (
+                    <MessageBar intent="error" layout="multiline">
+                      <MessageBarBody>
+                        <MessageBarTitle>{isApiError(submit.error) ? submit.error.title : 'Not saved'}</MessageBarTitle>
+                        {isApiError(submit.error) && submit.error.code === 'payment.mismatch'
+                          ? `${submit.error.userMessage} Stock or prices changed since the bill was made. The bill has been refreshed: check it and the payment, then try again.`
+                          : isApiError(submit.error)
+                            ? submit.error.userMessage
+                            : 'Nothing was saved. Try again.'}
+                        {errorItems.length > 0 && <div>Items: {errorItems.join(', ')}</div>}
+                      </MessageBarBody>
+                    </MessageBar>
+                  )}
                 {!canDispense && (
                   <Caption1>
                     Your account can view this prescription but cannot{' '}
@@ -1078,6 +1213,7 @@ function EntryScreen({
           line={substituting}
           storeId={storeId}
           current={choices[substituting.id]}
+          formMismatch={formMismatches[substituting.id] ?? null}
           onClose={() => setSubstituting(null)}
           onChoose={(choice) => {
             setChoice(substituting.id, { ...choice, batchId: null, quantity: undefined });
@@ -1100,7 +1236,7 @@ function EntryScreen({
         <DialogSurface style={{ maxWidth: 520 }}>
           <DialogBody>
             <DialogTitle>{done?.kind === 'issue' ? 'Issued to the ward' : 'Dispensed'}</DialogTitle>
-            <DialogContent>
+            <DialogContent style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div className={styles.done} role="status">
                 <CheckmarkCircleRegular fontSize={40} color={tokens.colorPaletteGreenForeground1} />
                 <Text>{entry.patient.fullName}</Text>
@@ -1122,6 +1258,7 @@ function EntryScreen({
                   </>
                 )}
               </div>
+              {done?.kind === 'sale' && <DispensingSafetyFindings alerts={done.sale.safetyAlerts} />}
             </DialogContent>
             <DialogActions fluid>
               <Button icon={<PrintRegular />} onClick={printDoneReceipt}>
@@ -1194,19 +1331,28 @@ function SubstituteDialog({
   line,
   storeId,
   current,
+  formMismatch,
   onClose,
   onChoose,
 }: {
   line: QueueLineDto;
   storeId: string;
   current: LineChoice | undefined;
+  /** The product the server refused for this line's dosage form or release, if it did. */
+  formMismatch: (FormMismatch & { itemId: string }) | null;
   onClose: () => void;
   onChoose: (choice: Pick<LineChoice, 'substitute' | 'reason' | 'consent'>) => void;
 }) {
   const [picked, setPicked] = useState<SubstituteChoice | null>(current?.substitute ?? null);
   const [reason, setReason] = useState(current?.reason ?? '');
   const [consent, setConsent] = useState(current?.consent ?? false);
-  const kind = picked ? evaluateSubstitution(line.drugItemId, line.genericName, line.strength, picked) : 'none';
+  // A brand the server refused for its form or release is a substitution like any other, as on the line's panel.
+  const kind = picked
+    ? substitutionWithForm(
+        evaluateSubstitution(line.drugItemId, line.genericName, line.strength, picked),
+        formMismatch !== null && formMismatch.itemId === picked.itemId,
+      )
+    : 'none';
   const problems = picked ? substitutionProblems(kind, reason, consent) : ['Choose the product to give.'];
 
   const toChoice = (row: PharmacyStockRow): SubstituteChoice => ({

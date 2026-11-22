@@ -473,18 +473,35 @@ public sealed class PatientPhoneChangeTests(HospitalServer server)
         });
     }
 
-    /// <summary>A patient of this test alone, on a number of its own, or on <paramref name="phone"/> shared with another patient.</summary>
+    /// <summary>
+    /// A patient of this test alone, on a number of its own, or on <paramref name="phone"/> shared with another patient. On a
+    /// shared number the desk is shown the other patient (a likely duplicate when their ages are close, whatever dates of
+    /// birth the test drew) and confirms this is somebody else, naming the records it was shown, with the reason.
+    /// </summary>
     private static async Task<(PatientCreated Patient, string Phone)> RegisterAsync(ApiClient frontOffice, string firstName, string? phone = null)
     {
         var mobile = phone ?? NewMobile();
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var request = new RegisterPatientRequest(
             Title: null, FirstName: TestPatients.FirstName(firstName), MiddleName: null, LastName: "Number", Gender: Gender.Female,
             DateOfBirth: new DateOnly(1950, 1, 1).AddDays(Random.Shared.Next(18000)), AgeYears: null, AgeMonths: null,
             Phone: mobile, AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: phone is not null));
+            ConfirmedNotDuplicate: false);
+        if (phone is not null)
+        {
+            var shown = await frontOffice.PostAsync<List<DuplicateCandidate>>("/api/v1/patients/duplicates",
+                new DuplicateCheckRequest(request.FirstName, request.LastName, request.DateOfBirth, mobile, null, null));
+            request = request with
+            {
+                ConfirmedNotDuplicate = true,
+                NotDuplicateReason = "A relative sharing the family's one mobile number",
+                NotDuplicateOf = [.. shown.Select(c => c.Id)],
+            };
+        }
+
+        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", request);
         return (patient, Phone.Normalize(mobile)!);
     }
 

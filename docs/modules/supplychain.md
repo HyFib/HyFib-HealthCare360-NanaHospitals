@@ -62,7 +62,7 @@ Failures return problem details that carry the error `code`: 400 validation, 404
 | GET | `/items?page&type&categoryId&schedule&controlledOnly&includeInactive` | Catalog readers | → paged `ItemListItem` (trigram name search; sort code/name/genericName/type/gstRate) |
 | GET | `/items/lookup?search&storeId&type&take` | Catalog readers | → `ItemLookup[]` (≤ 50, with available stock, MRP and nearest expiry in `storeId`) |
 | GET | `/items/by-code/{code}` · `/items/{id}` | Catalog readers | → `ItemDetail` |
-| POST · PUT | `/items` · `/items/{id}` | `inventory.items.manage` | `SaveItemRequest` (code, name, genericName, brandName, type, categoryId, strength, dosageForm, packSize, baseUnit, purchaseUnit, purchaseUnitFactor, hsnCode, gstRate ∈ {0, 0.25, 3, 5, 12, 18, 28, 40}, schedule None/Otc/G/H/H1/X, isControlled, isHighAlert, isColdChain, vedClass, reorder/min/max levels, manufacturer (or importer), barcode, isActive, version, specification, ceilingPrice, ceilingNotification, classChangeReason, priceChangeReason) → 201 `{id}` · 204 · 202 `ApprovalRequestDto` (a looser class or pricing waits, below). `specification` says what a device is, as its bill prints it (for a stent, bare-metal or drug-eluting first, then material and size). `ceilingPrice` is the NPPA ceiling price of a base unit, GST included, on a scheduled medicine (DPCO 2013) or a price-controlled implant (a coronary stent, a knee implant); nothing else carries one, and it is more than 0 (`ceilingPrice`, 400). `ceilingNotification` is the NPPA notification that fixed it (S.O. number and date). An implant is charged no more than its ceiling, whatever an older pack's MRP: the OT and the IP pharmacy price within it, and Billing refuses more. A medicine is not received or sold above it (*Price ceilings*, below). NPPA revises it, so the store updates it |
+| POST · PUT | `/items` · `/items/{id}` | `inventory.items.manage` | `SaveItemRequest` (code, name, genericName, brandName, type, categoryId, strength, dosageForm, packSize, baseUnit, purchaseUnit, purchaseUnitFactor, hsnCode, gstRate ∈ {0, 0.25, 3, 5, 12, 18, 28, 40}, schedule None/Otc/G/H/H1/X, isControlled, isHighAlert, isColdChain, vedClass, reorder/min/max levels, manufacturer (or importer), barcode, isActive, version, specification, ceilingPrice, ceilingNotification, classChangeReason, priceChangeReason) → 201 `{id}` · 204 · 202 `ApprovalRequestDto` (a looser class or pricing waits, below). `specification` says what a device is, as its bill prints it (for a stent, bare-metal or drug-eluting first, then material and size). `ceilingPrice` is the NPPA ceiling price of a base unit, GST included, on a scheduled medicine (DPCO 2013) or a price-controlled implant (a coronary stent, a knee implant); nothing else carries one, and it is more than 0 (`ceilingPrice`, 400). `ceilingNotification` is the NPPA notification that fixed it (S.O. number and date). An implant is charged no more than its ceiling, whatever an older pack's MRP: the OT and the IP pharmacy price within it, and Billing refuses more. A medicine is not received or sold above it (*Price ceilings*, below). NPPA revises it, so the store updates it. A narcotic or psychotropic (`isControlled`, or Schedule X: `Item.IsNarcoticOrPsychotropic`) is not saved without its `genericName`, which the NDPS register and accounts name it by (400 `genericName`), and a controlled one not without a prescription schedule, H, H1 or X, which the register files it under (400 `schedule`); the item form says so before it saves |
 | GET | `/stores?type&includeInactive` | Catalog readers or `inventory.adjustments.approve` | → `StoreDto[]` (central, pharmacy, ward, OT, lab, canteen, CSSD) |
 | GET | `/stores/{id}` | Catalog readers | → `StoreDto` |
 | POST · PUT | `/stores` · `/stores/{id}` | `inventory.items.manage` | `SaveStoreRequest` (code, name, type, departmentId, inChargeUserId, location, isActive, version) → 201 `{id}` · 204 |
@@ -152,6 +152,8 @@ before and after.
 |---|---|---|---|
 | GET | `/?page&status&vendorId&storeId&from&to` · `/{id}` | any of `purchase.grn.receive`, `purchase.grn.approve`, `purchase.manage`, `purchase.approve` | → paged `GoodsReceiptListItem` · `GoodsReceiptDetail` (each line with the item's code and base unit, for pharmacy tags; `vendorInvoiceAmount`, the invoice's total as printed; `approvalWaitingSince` while a request to post it waits) |
 | POST | `/` | `purchase.grn.receive` | `CreateGoodsReceiptRequest` (vendorId, storeId, purchaseOrderId?, vendorInvoiceNumber, vendorInvoiceDate, receivedOn, remarks, lines[itemId, purchaseOrderLineId?, batchNumber, manufactureDate, expiryDate, quantity, freeQuantity, rate, mrp, discountPercent, gstRate, acceptShortExpiry], sendForApproval, vendorInvoiceAmount?) → 201 `GoodsReceiptCreated` (id, number, status `Draft`, netAmount, approvalId when sent for approval) |
+| GET | `/open-orders?vendorId&storeId&itemIds` | `purchase.grn.receive` | → `OpenOrderLine[]` (orderId, orderNumber, itemId, itemName, pendingQuantity, netCost): the vendor's receivable orders into the store with lines still pending for any of the items |
+| POST | `/rate-variance-approval` | `purchase.grn.receive` | `CreateGoodsReceiptRequest` (with `rateVarianceReason`, at least 10 characters) → `ApprovalRequestDto` (`purchase.grn_rate_variance`): asks a second person to accept the quantities and rates of a receipt against a purchase order that cost more than the order's (below) |
 | POST | `/{id}/approval` | `purchase.grn.receive` | — → `ApprovalRequestDto`: asks for a second person to post a draft into stock (below) |
 | POST | `/{id}/cancel` | `purchase.grn.receive` | `InventoryReasonRequest` → 204 (a draft only; one sent for approval then posts nothing, `approval.stale`) |
 
@@ -160,6 +162,44 @@ must be valid on the receipt date for drug items; an expired batch is refused; a
 needs `acceptShortExpiry`; a drug's or an implant's batch needs the MRP printed on its pack (`grn.mrp_required`: an
 implant's MRP is the most its bill may charge, NPPA); rate ≤ MRP; purchase units are converted to base units, free goods
 lower the unit cost, and re-receipt of the same batch number/expiry/MRP averages the cost.
+
+**A receipt against a purchase order is checked against it.** When `purchaseOrderId` is given, every line must name a
+line of that order for the same item (`purchaseOrderLineId`; otherwise `grn.order_line_mismatch`, 422: an item the
+invoice bills that is not on the order cannot be added to it, since an approved order is not edited and an invoice is
+entered once: the supplier invoices it separately, to be received on its own order or as a direct purchase). What each unit received costs is compared with what the order line says it costs: the **net unit
+cost**, the rate less the line's discount percent, spread over the quantity and the free (scheme) quantity (`rate × (1 −
+discount %) × quantity ÷ (quantity + free quantity)`), so a higher rate hidden by a smaller discount is caught, and a
+higher rate with a larger discount is not. The rate and discount are compared on every receipt; the free quantity is
+judged on the order line's cumulative receipts (posted, entered on other drafts that are neither cancelled nor posted, and
+on earlier lines of the same receipt, plus this one) when a receipt completes the line's billed quantity, so a part-delivery with its free goods still to come is not refused (60 + 10 free, then 40, against 100 + 10
+free passes; a pro-rata 55 + 5 free passes), and a free quantity smaller than the order promised, by the last receipt,
+is caught, whatever the last lot's rate (a cheaper last lot never hides a free-goods shortfall). The receipt is judged again
+when it is posted, against the order line as it is then: free goods short of or beyond the order, or a cost above it, are refused
+there (`grn.rate_above_order`, or `approval.stale` when the approval it was entered with no longer covers it) unless a second
+person accepted exactly that. Free quantity is credited only up to what the order line still promises (its free quantity less what was
+received free): free goods beyond that are a variance needing the same approval, shown in the same panel, never taken into
+stock silently (100 + 10 free at ₹110 against 100 at ₹100 needs it). A cost above the order's,
+beyond the facility's tolerance (`supplychain.grn.rate_tolerance_percent`, a percent, default `0`, clamped to 0 to 100;
+raising it waits for a second administrator, like the other limits that let money out), is refused
+(`grn.rate_above_order`, 422, naming the lines) unless a second person has accepted it. The store asks with
+`POST /grns/rate-variance-approval` (the same body, and why the supplier invoiced above the order, at least 10
+characters; `grn.no_rate_variance` when no line is above the order, `grn.duplicate_invoice` when the invoice is already
+in). The approver sees each line's order and invoice rate, discount, quantities and net unit cost, and what the receipt
+costs above the order in all. It is decided by someone who holds `purchase.approve` (the permission that approves
+purchase orders) and is neither the one who asked nor the one who raised the order (`approval.self`,
+`grn.rate_variance_raiser`, 403: the request stays waiting); `approval.stale` if the order's rates or quantities changed or
+it can no longer receive. The approval is bound to that receipt: the vendor, invoice number and order, and every line's
+quantities, free quantities, rates and discounts as asked, the quantities already received or entered against the order line
+and the net unit cost and amount above the order that were judged, so a different quantity or rate, or another invoice, is
+refused again. It is found by the receipt, not by recency, and used up by it: the receipt entered on it records the
+approval (`goods_receipts.rate_variance_approval_id`, unique), and a draft cancelled afterwards leaves it used, so the
+next draft needs a new one. The receipt entered on an approval is audited (`grn.rate_variance_accepted`, Warning: a second
+person approved it) with the approval's id, the approver's and the asker's names, the reason and the lines, and the
+request to post it into stock shows who accepted the price. Quantities beyond what is pending on the order line are still
+refused when the receipt is posted (`po.over_receipt`), as before. A receipt without a purchase order is not compared with
+anything and is not blocked, but when the vendor has receivable orders into the store for the same items the form names
+them (`GET /grns/open-orders?vendorId&storeId&itemIds`: order number, item, pending quantity, net unit cost) and the request
+to post it into stock lists them, so the second person sees that an order exists.
 
 ### A goods receipt goes into stock when someone else approves it
 
@@ -480,10 +520,13 @@ the pricing's waits beside it in Approvals. A new item's pricing applies at once
   running balance (`balance_after`, `batch_balance_after`) exact, and the statutory registers built on it. Batch
   rows also carry the `xmin` version: `SaveAsync` maps a lost race to `stock.concurrent_update` (409), and a
   check violation to `stock.negative` (409). Both are safe to retry.
+  Proven by `ConcurrentStockIssueTests`: indents issued against their reservations (to sub-stores and to departments, the latter as `Issue` movements) and transfers out, fired together from
+  one batch for more than is on hand, never take the batch below zero, what succeeded is exactly what left it, and the
+  ledger's balances follow one another.
 * **Error codes**: `stock.insufficient` (with `{itemName, available, requested}`), `stock.batch_expired`,
   `stock.batch_short_expiry`, `stock.batch_blocked`, `stock.batch_not_found`, `stock.wrong_batch`,
   `stock.invalid_quantity`, `stock.no_lines`, `stock.same_store`, `stock.no_store`, `stock.store_ambiguous`,
-  `store.inactive`.
+  `store.inactive`. Goods receipt: `grn.order_line_mismatch`, `grn.rate_above_order`, `grn.no_rate_variance`, `grn.rate_variance_raiser`, `grn.no_order`.
 * The ledger (`stock_ledger`) is append-only and is itself the audit trail: who, when, movement type, document
   (`reference_module`, id, number), batch, cost and MRP.
 
@@ -581,8 +624,10 @@ Numbers are taken inside the insert transaction, so they stay gap-free.
 ## A drug handled less strictly waits for a pharmacist
 
 A drug's class is its schedule, whether it is a controlled (NDPS) drug, and whether it is a high-alert medicine
-(`DrugSafetyClass`). On an item already in the master, saving it **less strict** in any of these ways waits for a
-second person (`inventory.drug_class`, maker-checker):
+(`DrugSafetyClass`). An NDPS drug is known by this class, never by its generic name alone: marked controlled or on
+Schedule X, every movement of it is in the controlled-drug register and the NDPS accounts cover it, so it is saved only
+with its generic name (and a controlled one only on Schedule H, H1 or X, above). On an item already in the master, saving
+it **less strict** in any of these ways waits for a second person (`inventory.drug_class`, maker-checker):
 
 * no longer controlled;
 * no longer high-alert;

@@ -198,7 +198,7 @@ public sealed class FormFTests(HospitalServer server)
     }
 
     private static Task<PatientCreated> RegisterWomanAsync(ApiClient api) =>
-        api.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        TestPatients.RegisterAsync(api, new RegisterPatientRequest(
             Title: "Mrs.", FirstName: TestPatients.FirstName("Priya"), MiddleName: null,
             LastName: "Scan" + string.Concat(Enumerable.Range(0, 8).Select(_ => (char)('a' + Random.Shared.Next(26)))), Gender: Gender.Female,
             DateOfBirth: new DateOnly(1999, 3, 1).AddDays(Random.Shared.Next(300)), AgeYears: null, AgeMonths: null,
@@ -206,5 +206,5 @@ public sealed class FormFTests(HospitalServer server)
             Email: null, Address: null, BloodGroup: null, MaritalStatus: null, GuardianName: null, GuardianRelation: null, EmergencyContactName: null,
             EmergencyContactPhone: null, EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
 }

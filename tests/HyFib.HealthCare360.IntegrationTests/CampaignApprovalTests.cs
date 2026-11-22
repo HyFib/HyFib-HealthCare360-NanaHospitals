@@ -130,12 +130,12 @@ public sealed class CampaignApprovalTests(HospitalServer server)
 
         var frontOffice = await server.SignInAsync(Users.FrontOffice);
         var phone = "9" + string.Concat(Enumerable.Range(0, 9).Select(_ => (char)('0' + Random.Shared.Next(10))));
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var patient = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: null, FirstName: "Lakshmi", MiddleName: null, LastName: "Campaign" + new string(Enumerable.Range(0, 6).Select(_ => (char)('a' + Random.Shared.Next(26))).ToArray()), Gender: Gender.Female,
             DateOfBirth: new DateOnly(1970, 3, 3), AgeYears: null, AgeMonths: null, Phone: phone, AlternatePhone: null, Email: null, Address: null,
             BloodGroup: null, MaritalStatus: null, GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null, Category: null, AbhaNumber: null,
-            AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null, ConfirmedNotDuplicate: true));
+            AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null, ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
         await frontOffice.PostAsync<Created>($"/api/v1/patients/{patient.Id}/consents",
             new CaptureConsentRequest(ConsentType.MarketingCommunication, null, true, null, null, null, null, null));
         return new Setup(key, async () =>

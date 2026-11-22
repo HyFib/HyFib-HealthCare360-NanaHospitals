@@ -142,14 +142,14 @@ public sealed class BreachApprovalTests(HospitalServer server)
     {
         var frontOffice = await server.SignInAsync(Users.FrontOffice);
         var phone = "9" + string.Concat(Enumerable.Range(0, 9).Select(_ => (char)('0' + Random.Shared.Next(10))));
-        return await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        return await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: "Ms.", FirstName: "Meera", MiddleName: null, LastName: "Breach" + string.Concat(Enumerable.Range(0, 8).Select(_ => (char)('a' + Random.Shared.Next(26)))),
             Gender: Gender.Female, DateOfBirth: new DateOnly(1975, 1, 1).AddDays(Random.Shared.Next(3650)), AgeYears: null, AgeMonths: null,
             Phone: phone, AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
     }
 
     private static async Task RefusedAsync(ApiClient client, string path, object body, string code)

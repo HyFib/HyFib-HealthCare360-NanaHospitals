@@ -33,7 +33,7 @@ internal sealed class NdpsService(HospitalDbContext db, IOutbox outbox, ICurrent
 
         var start = HospitalClock.StartOfDayUtc(date);
         var end = HospitalClock.StartOfDayUtc(date.AddDays(1));
-        var drugs = await EndItemsAsync(db.Set<ControlledDrugRegisterEntry>().Where(r => r.StoreId == storeId && r.OccurredAt < end), ct);
+        var drugs = await NdpsItemsAsync(db.Set<ControlledDrugRegisterEntry>().Where(r => r.StoreId == storeId && r.OccurredAt < end), ct);
         var ids = drugs.Keys.ToList();
         var day = await Entries().Where(r => r.StoreId == storeId && ids.Contains(r.ItemId) && r.OccurredAt >= start && r.OccurredAt < end)
             .OrderBy(r => r.OccurredAt).ThenBy(r => r.Id).ToListAsync(ct);
@@ -66,7 +66,7 @@ internal sealed class NdpsService(HospitalDbContext db, IOutbox outbox, ICurrent
     {
         var start = HospitalClock.StartOfDayUtc(new DateOnly(year, 1, 1));
         var end = HospitalClock.StartOfDayUtc(new DateOnly(year + 1, 1, 1));
-        var drugs = await EndItemsAsync(db.Set<ControlledDrugRegisterEntry>().Where(r => r.OccurredAt < end), ct);
+        var drugs = await NdpsItemsAsync(db.Set<ControlledDrugRegisterEntry>().Where(r => r.OccurredAt < end), ct);
         var ids = drugs.Keys.ToList();
         var lines = await Entries().Where(r => ids.Contains(r.ItemId) && r.OccurredAt >= start && r.OccurredAt < end).ToListAsync(ct);
         var openings = await BalancesAsync(null, ids, start, ct);
@@ -96,7 +96,7 @@ internal sealed class NdpsService(HospitalDbContext db, IOutbox outbox, ICurrent
             return Error.NotFound(nameof(Patient), patientId);
         }
 
-        var drugs = await EndItemsAsync(db.Set<ControlledDrugRegisterEntry>().Where(r => r.PatientId == patientId), ct);
+        var drugs = await NdpsItemsAsync(db.Set<ControlledDrugRegisterEntry>().Where(r => r.PatientId == patientId), ct);
         var ids = drugs.Keys.ToList();
         var lines = await Entries().Where(r => r.PatientId == patientId && ids.Contains(r.ItemId))
             .OrderBy(r => r.OccurredAt).ThenBy(r => r.Id).ToListAsync(ct);
@@ -111,17 +111,17 @@ internal sealed class NdpsService(HospitalDbContext db, IOutbox outbox, ICurrent
                 r.PrescriptionNumber, r.ReferenceNumber, r.Remarks)).ToList());
     }
 
-    /// <summary>The stores that have held an essential narcotic drug: where counts are made.</summary>
+    /// <summary>The stores that have held an NDPS drug: where counts are made.</summary>
     public async Task<IReadOnlyList<NdpsStore>> StoresAsync(CancellationToken ct)
     {
-        var drugs = await EndItemsAsync(db.Set<ControlledDrugRegisterEntry>(), ct);
+        var drugs = await NdpsItemsAsync(db.Set<ControlledDrugRegisterEntry>(), ct);
         var ids = drugs.Keys.ToList();
         var storeIds = await Entries().Where(r => ids.Contains(r.ItemId)).Select(r => r.StoreId).Distinct().ToListAsync(ct);
         return await db.Set<Store>().AsNoTracking().Where(s => storeIds.Contains(s.Id)).OrderBy(s => s.Name)
             .Select(s => new NdpsStore(s.Id, s.Name)).ToListAsync(ct);
     }
 
-    /// <summary>The essential narcotic drugs the store has held: what a count must cover.</summary>
+    /// <summary>The NDPS drugs the store has held: what a count must cover.</summary>
     public async Task<Result<NarcoticCountSheet>> SheetAsync(Guid storeId, CancellationToken ct)
     {
         if (await db.Set<Store>().AsNoTracking().FirstOrDefaultAsync(s => s.Id == storeId, ct) is not { } store)
@@ -129,7 +129,7 @@ internal sealed class NdpsService(HospitalDbContext db, IOutbox outbox, ICurrent
             return Error.NotFound(nameof(Store), storeId);
         }
 
-        var drugs = await EndItemsAsync(db.Set<ControlledDrugRegisterEntry>().Where(r => r.StoreId == storeId), ct);
+        var drugs = await NdpsItemsAsync(db.Set<ControlledDrugRegisterEntry>().Where(r => r.StoreId == storeId), ct);
         return new NarcoticCountSheet(store.Id, store.Name, drugs.Values.OrderBy(i => i.Name).Select(i => new NarcoticCountSheetItem(i.Id, i.Name)).ToList());
     }
 
@@ -154,7 +154,7 @@ internal sealed class NdpsService(HospitalDbContext db, IOutbox outbox, ICurrent
         var unknown = request.Lines.Where(l => !drugs.ContainsKey(l.ItemId)).ToList();
         if (unknown.Count > 0)
         {
-            return Error.Field("lines", "Count only the essential narcotic drugs this store holds.");
+            return Error.Field("lines", "Count only the narcotic and psychotropic drugs this store holds.");
         }
 
         var balances = await BalancesAsync(request.StoreId, drugs.Keys.ToList(), time.GetUtcNow().AddTicks(1), ct);
@@ -235,12 +235,18 @@ internal sealed class NdpsService(HospitalDbContext db, IOutbox outbox, ICurrent
 
     private IQueryable<ControlledDrugRegisterEntry> Entries() => db.Set<ControlledDrugRegisterEntry>().AsNoTracking();
 
-    /// <summary>The essential narcotic drugs among the items of these register lines, by id.</summary>
-    private async Task<Dictionary<Guid, Item>> EndItemsAsync(IQueryable<ControlledDrugRegisterEntry> lines, CancellationToken ct)
+    /// <summary>
+    /// The NDPS drugs among the items of these register lines, by id: those the drug master classes as narcotic or
+    /// psychotropic now, or as essential narcotic drugs by their generic name (<see cref="NdpsDrugs"/>), and those a line of
+    /// the register recorded as controlled or Schedule X when it was written, so a drug reclassified since keeps its account.
+    /// </summary>
+    private async Task<Dictionary<Guid, Item>> NdpsItemsAsync(IQueryable<ControlledDrugRegisterEntry> lines, CancellationToken ct)
     {
         var ids = await lines.Select(r => r.ItemId).Distinct().ToListAsync(ct);
+        var recorded = (await lines.Where(r => r.IsControlled || r.Schedule == DrugSchedule.X).Select(r => r.ItemId).Distinct().ToListAsync(ct))
+            .ToHashSet();
         var items = await db.Set<Item>().AsNoTracking().Where(i => ids.Contains(i.Id)).ToListAsync(ct);
-        return items.Where(i => EssentialNarcoticDrugs.Is(i.GenericName)).ToDictionary(i => i.Id);
+        return items.Where(i => recorded.Contains(i.Id) || NdpsDrugs.Is(i.Schedule, i.IsControlled, i.GenericName)).ToDictionary(i => i.Id);
     }
 
     /// <summary>

@@ -196,14 +196,14 @@ public sealed class PortalRefundTests(HospitalServer server)
     private static async Task<(Guid PatientId, string Phone)> RegisterAsync(ApiClient frontOffice)
     {
         var phone = "9" + Digits(9);
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var patient = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: null, FirstName: "Refund", MiddleName: null, LastName: "Portal" + Letters(8), Gender: Gender.Female,
             DateOfBirth: new DateOnly(1965, 1, 1).AddDays(Random.Shared.Next(7300)), AgeYears: null, AgeMonths: null,
             Phone: phone, AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
         return (patient.Id, phone);
     }
 

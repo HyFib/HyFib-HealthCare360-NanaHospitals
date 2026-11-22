@@ -80,7 +80,8 @@ public sealed record PurchaseOrderLineDto(
     decimal IgstAmount,
     decimal LineTotal,
     decimal ReceivedQuantity,
-    decimal PendingQuantity);
+    decimal PendingQuantity,
+    decimal ReceivedFreeQuantity);
 
 public sealed record PurchaseOrderDetail(
     Guid Id,

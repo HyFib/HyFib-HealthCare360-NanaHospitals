@@ -145,7 +145,7 @@ public sealed class VerifiedCodingSourceTests(HospitalServer server)
     private async Task<Guid> RegisterPatientAsync()
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var patient = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: null, FirstName: "Coded", MiddleName: null, LastName: "Claim" + Letters(), Gender: Gender.Male,
             DateOfBirth: new DateOnly(1950, 1, 1).AddDays(Random.Shared.Next(15_000)), AgeYears: null, AgeMonths: null,
             Phone: "9" + Random.Shared.Next(100_000_000, 999_999_999).ToString(CultureInfo.InvariantCulture),
@@ -154,7 +154,7 @@ public sealed class VerifiedCodingSourceTests(HospitalServer server)
             EmergencyContactName: null, EmergencyContactPhone: null, EmergencyContactRelation: null,
             Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null, Category: null,
             AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
         return patient.Id;
     }
 

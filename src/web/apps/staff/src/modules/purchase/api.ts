@@ -1,6 +1,7 @@
 import type { Address, PagedResult } from '@hc360/core';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import type { ApprovalRequestDto } from '@/modules/approvals/api';
 import type { DocumentCreated } from '@/modules/inventory/api';
 
 export const REQUISITION_STATUSES = ['Submitted', 'Approved', 'Rejected', 'Ordered', 'Cancelled'] as const;
@@ -141,6 +142,8 @@ export interface PurchaseOrderLineDto {
   lineTotal: number;
   receivedQuantity: number;
   pendingQuantity: number;
+  /** Free (scheme) quantity of the line already received. */
+  receivedFreeQuantity: number;
 }
 
 export interface PurchaseOrderDetail {
@@ -299,6 +302,51 @@ export interface CreateGoodsReceiptRequest {
   /** Ask, as it is saved, for someone else to check it against the invoice and post it into stock. */
   sendForApproval: boolean;
   vendorInvoiceAmount: number | null;
+  /**
+   * Asking for a second person to accept rates above the purchase order's (`POST /grns/rate-variance-approval`): why the
+   * supplier invoiced them, at least 10 characters.
+   */
+  rateVarianceReason?: string | null;
+}
+
+/**
+ * One line of a receipt that costs more than its purchase order: the order's line against the line invoiced, each as rate,
+ * discount, quantities and the net unit cost they come to (rate less discount, over the quantity and free quantity), and what
+ * the difference comes to over the units received.
+ */
+export interface RateVarianceLine {
+  orderLineId: string;
+  itemName: string;
+  orderRate: number;
+  orderDiscountPercent: number;
+  orderQuantity: number;
+  orderFreeQuantity: number;
+  orderNetCost: number;
+  rate: number;
+  discountPercent: number;
+  quantity: number;
+  freeQuantity: number;
+  netCost: number;
+  excessAmount: number;
+  /** In words, why it needs a second person: above the order's cost, free goods short of or beyond what the order promised. */
+  why: string;
+}
+
+/** A line of a receivable order of the vendor for an item a receipt with no order brings. */
+export interface OpenOrderLine {
+  orderId: string;
+  orderNumber: string;
+  itemId: string;
+  itemName: string;
+  pendingQuantity: number;
+  /** What a unit costs on the order: rate less discount, over the quantity and free quantity. */
+  netCost: number;
+}
+
+/** What the server says with `grn.rate_above_order` (422): the order and the lines that cost more than it. */
+export interface RateAboveOrder {
+  purchaseOrder: string;
+  lines: RateVarianceLine[];
 }
 
 export interface GoodsReceiptCreated {
@@ -328,6 +376,13 @@ export interface OrderFilters {
 export const purchaseKeys = { all: ['purchase'] as const };
 
 export const purchaseQueries = {
+  /** The vendor's receivable orders into the store for the items, which a receipt with no order is not compared with. */
+  openOrders: (vendorId: string, storeId: string, itemIds: string[]) =>
+    queryOptions({
+      queryKey: ['purchase', 'open-orders', vendorId, storeId, itemIds],
+      queryFn: ({ signal }) =>
+        api.get<OpenOrderLine[]>(`${BASE}/grns/open-orders`, { query: { vendorId, storeId, itemIds }, signal }),
+    }),
   vendors: (filters: { search?: string; includeInactive?: boolean; page?: number; pageSize?: number }) =>
     queryOptions({
       queryKey: ['purchase', 'vendors', filters],
@@ -426,5 +481,11 @@ export const purchaseApi = {
   createGrn: (body: CreateGoodsReceiptRequest) => api.post<GoodsReceiptCreated>(`${BASE}/grns`, body),
   /** Asks for someone other than whoever entered it to check the receipt and post it into stock (an approval). */
   askGrnApproval: (id: string) => api.post<unknown>(`${BASE}/grns/${id}/approval`),
+  /**
+   * Asks someone who approves purchases, and neither asked nor raised the order, to accept the quantities and rates of a receipt
+   * that costs more than its purchase order (`purchase.grn_rate_variance`). The receipt is entered once they have.
+   */
+  askRateVarianceApproval: (body: CreateGoodsReceiptRequest) =>
+    api.post<ApprovalRequestDto>(`${BASE}/grns/rate-variance-approval`, body),
   cancelGrn: (id: string, reason: string) => api.post<void>(`${BASE}/grns/${id}/cancel`, { reason }),
 };

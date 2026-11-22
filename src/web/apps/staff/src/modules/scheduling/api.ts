@@ -353,7 +353,7 @@ export interface SchedulesCreated {
   ids: string[];
 }
 
-/** A booking that a schedule change strands (inside new leave/blocks or outside an edited session). */
+/** A booking that a schedule change strands (inside new leave/blocks, or that no session of the doctor covers any more). */
 export interface AffectedAppointment {
   id: string;
   number: string;
@@ -364,9 +364,21 @@ export interface AffectedAppointment {
   status: AppointmentStatus;
 }
 
+/** A change to a doctor's schedule, saved, and the bookings it strands. */
 export interface ScheduleSaved {
   id: string;
+  /**
+   * The bookings it strands: a leave's or block's; for a change to a session, the session's own that no session covers and
+   * any other booking of the doctor's this change was the first to leave without a session.
+   */
   affectedAppointments: AffectedAppointment[];
+  /** How many patients this save is to tell by SMS/WhatsApp that the doctor is not available. */
+  patientsToTell: number;
+  /**
+   * When they are told: at once for a leave or block; ten minutes after a change to the sessions, so that a replacement
+   * session added meanwhile keeps them from being told. Null when nobody is.
+   */
+  tellAt: string | null;
 }
 
 /** A message telling a stranded patient that the doctor is not available, on one channel, and how it fared. */
@@ -376,7 +388,7 @@ export interface StrandedNotice {
   error: string | null;
 }
 
-/** A booking a leave or block strands, and whether its patient was told about it. */
+/** A booking a leave or block, or a change to the doctor's sessions, strands, and whether its patient was told about it. */
 export interface StrandedPatient {
   appointmentId: string;
   number: string;
@@ -385,19 +397,82 @@ export interface StrandedPatient {
   phoneMasked: string | null;
   startsAt: string;
   status: AppointmentStatus;
+  /** When the patient was told (the messages queued), once each time the booking became stranded. */
   toldAt: string | null;
+  /**
+   * When the patient is to be told, while the messages are still to go: a leave's at once, a session change's ten minutes
+   * after it (unless a session covers the booking again by then), or on the outbox's next try. Null once told, or when not to be.
+   */
+  tellAt: string | null;
+  /** This booking's own messages, by channel. */
   notices: StrandedNotice[];
   /** Why the patient cannot be told by message (no mobile number): the desk calls. */
   notToldReason: string | null;
+  /** Its time has passed with no doctor for it: too late to tell, book a new appointment or cancel it. */
+  timePassed: boolean;
 }
 
-/** GET/POST /api/v1/scheduling/exceptions/{id}/stranded and /notify-patients. */
+/**
+ * GET/POST /api/v1/scheduling/exceptions/{id}/stranded and /notify-patients (a leave or block),
+ * /schedules/{id}/stranded and /notify-patients (the weekly session the bookings were taken from), and
+ * /practitioners/{id}/extra-sessions/stranded and /notify-patients (the bookings a doctor's extra sessions gave): a page of
+ * the bookings left without the doctor, in the order of their times. A booking stays on the list, its time passed or not,
+ * until it is rebooked or cancelled, or the doctor is there for it again.
+ */
 export interface StrandedPatients {
-  exceptionId: string;
+  /** The leave or block, for its list. */
+  exceptionId: string | null;
+  /** The weekly session the bookings were taken from, for its list. */
+  scheduleId: string | null;
+  /** The doctor whose extra sessions gave the bookings, for that list. */
+  practitionerId: string | null;
   /** False when the SMS cannot go (the template has no DLT id); patients are told on WhatsApp alone. */
   smsReady: boolean;
   smsNote: string | null;
+  /** This page's bookings. */
   patients: StrandedPatient[];
+  page: number;
+  pageSize: number;
+  /** Every booking the leave or block strands, on all pages. */
+  totalCount: number;
+  /** Bookings on any page whose patient can be told by message and is neither told nor to be told yet. */
+  waitingToBeTold: number;
+}
+
+/** How many stranded bookings the list shows at a time. */
+export const STRANDED_PAGE_SIZE = 25;
+
+/**
+ * Whose list of bookings left without the doctor: a leave or block (`exception`, its id), the weekly session the bookings
+ * were taken from (`schedule`, its id), or the bookings a doctor's extra sessions gave (`extra`, the doctor's id).
+ */
+export interface StrandedSource {
+  kind: 'exception' | 'schedule' | 'extra';
+  id: string;
+}
+
+/**
+ * GET /api/v1/scheduling/schedules/stranded: bookings of this branch that a change to their doctor's schedule left without
+ * a session and that no session covers now, by what they were taken from: a weekly session, changed or deleted, or, with
+ * no `scheduleId`, the doctor's extra sessions, withdrawn or cut. The schedules screen lists each, a deleted session too,
+ * so its list can be opened; it leaves once each booking is moved or cancelled, or a session covers it again.
+ */
+export interface StrandedSession {
+  /** The weekly session; null for the bookings the doctor's extra sessions gave. */
+  scheduleId: string | null;
+  practitionerId: string;
+  practitionerName: string;
+  /** The weekly session's day and hours; null for extra sessions. */
+  weekday: Weekday | null;
+  startTime: string | null;
+  endTime: string | null;
+  /** The weekly session was deleted; otherwise it was changed (shortened, moved, ended or turned off). */
+  deleted: boolean;
+  isActive: boolean;
+  /** Its bookings no session covers, their time passed or not, still to be moved or cancelled. */
+  totalCount: number;
+  /** Those still to come whose patient can be told by message and is neither told nor to be told yet. */
+  waitingToBeTold: number;
 }
 
 export interface ScheduleExceptionDto {
@@ -498,13 +573,20 @@ export const schedulingKeys = {
   all: ['scheduling'] as const,
   appointments: ['scheduling', 'appointments'] as const,
   appointment: (id: string) => ['scheduling', 'appointment', id] as const,
-  stranded: (exceptionId: string) => ['scheduling', 'stranded', exceptionId] as const,
+  stranded: (source: StrandedSource) => ['scheduling', 'stranded', source.kind, source.id] as const,
+  strandedSessions: ['scheduling', 'stranded', 'sessions'] as const,
   summary: ['scheduling', 'summary'] as const,
   slots: ['scheduling', 'slots'] as const,
   waitlist: ['scheduling', 'waitlist'] as const,
 };
 
 const BASE = '/api/v1/scheduling';
+
+/** Where a stranded list lives: under its leave or block, its weekly session, or the doctor's extra sessions. */
+const strandedBase = (source: StrandedSource) =>
+  source.kind === 'extra'
+    ? `${BASE}/practitioners/${source.id}/extra-sessions`
+    : `${BASE}/${source.kind === 'exception' ? 'exceptions' : 'schedules'}/${source.id}`;
 
 export const schedulingQueries = {
   appointments: (filters: AppointmentFilters & { from?: string; to?: string; patientId?: string; pageSize?: number }) =>
@@ -533,10 +615,21 @@ export const schedulingQueries = {
       queryKey: schedulingKeys.appointment(id),
       queryFn: ({ signal }) => api.get<AppointmentDetail>(`${BASE}/appointments/${id}`, { signal }),
     }),
-  stranded: (exceptionId: string) =>
+  stranded: (source: StrandedSource, page = 1) =>
     queryOptions({
-      queryKey: schedulingKeys.stranded(exceptionId),
-      queryFn: ({ signal }) => api.get<StrandedPatients>(`${BASE}/exceptions/${exceptionId}/stranded`, { signal }),
+      queryKey: [...schedulingKeys.stranded(source), page],
+      queryFn: ({ signal }) =>
+        api.get<StrandedPatients>(`${strandedBase(source)}/stranded`, {
+          query: { page, pageSize: STRANDED_PAGE_SIZE },
+          signal,
+        }),
+      placeholderData: keepPreviousData,
+    }),
+  /** The weekly sessions, changed or deleted, a deleted one's too, and doctors' extra sessions, with bookings no session covers now. */
+  strandedSessions: () =>
+    queryOptions({
+      queryKey: schedulingKeys.strandedSessions,
+      queryFn: ({ signal }) => api.get<StrandedSession[]>(`${BASE}/schedules/stranded`, { signal }),
     }),
   summary: (date: string, departmentId?: string | null) =>
     queryOptions({
@@ -613,10 +706,17 @@ export const schedulingApi = {
     id
       ? api.put<ScheduleSaved>(`${BASE}/exceptions/${id}`, request)
       : api.post<ScheduleSaved>(`${BASE}/exceptions`, request),
-  deleteException: (id: string) => api.delete<void>(`${BASE}/exceptions/${id}`),
-  /** Tells the patients a leave or block strands, not told yet, by SMS and WhatsApp, with a link to rebook. */
-  notifyStranded: (exceptionId: string) =>
-    api.post<StrandedPatients>(`${BASE}/exceptions/${exceptionId}/notify-patients`),
+  /** Withdraws a leave, block or extra session: the bookings an extra session's withdrawal leaves without a session come back. */
+  deleteException: (id: string) => api.delete<ScheduleSaved>(`${BASE}/exceptions/${id}`),
+  /**
+   * Tells the patients a leave or block, or a change to the doctor's sessions, strands and neither told nor to be told yet
+   * (saving the change tells them; this reaches those it could not then), by SMS and WhatsApp, with a link to rebook, at
+   * once; answers with the `page` asked for.
+   */
+  notifyStranded: (source: StrandedSource, page = 1) =>
+    api.post<StrandedPatients>(`${strandedBase(source)}/notify-patients`, undefined, {
+      query: { page, pageSize: STRANDED_PAGE_SIZE },
+    }),
 
   addToWaitlist: (request: AddToWaitlistRequest) => api.post<WaitlistEntryDto>(`${BASE}/waitlist`, request),
   cancelWaitlist: (id: string) => api.post<void>(`${BASE}/waitlist/${id}/cancel`),

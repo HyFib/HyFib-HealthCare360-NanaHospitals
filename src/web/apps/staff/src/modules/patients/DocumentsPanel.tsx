@@ -104,9 +104,12 @@ export function DocumentsPanel({ patientId }: { patientId: string }) {
     }
   };
 
+  // A restricted record's documents are closed to this user, so attaching to it would be refused as well: no form to fill in.
+  const restricted = isApiError(documents.error) && documents.error.code === 'patient.restricted';
+
   return (
     <>
-      {canManageDocuments && canWriteFiles && <AttachDocumentForm patientId={patientId} />}
+      {canManageDocuments && canWriteFiles && !restricted && <AttachDocumentForm patientId={patientId} />}
       {documents.data && documents.data.length === 0 ? (
         <EmptyState
           title="No documents"

@@ -33,9 +33,13 @@ public sealed class PatientDuplicateCheckTests(HospitalServer server)
         var sameMobileAndAge = await RefusedAsync(frontOffice, Patient(TestPatients.FirstName("Sunita"), Born.AddMonths(7), mobile), mobile);
         sameMobileAndAge.ShouldContain(m => m.Id == registered.Id && m.Score == 75 && m.Reason == "Same mobile number and similar age");
 
-        // Confirmed as someone else, the same first name and date of birth is registered.
-        var confirmed = await frontOffice.PostAsync<PatientCreated>(
-            "/api/v1/patients", Patient(firstName, Born, NewMobile()) with { ConfirmedNotDuplicate = true });
+        // Confirmed as someone else, against the record shown, with the reason, the same first name and date of birth is registered.
+        var confirmed = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Patient(firstName, Born, NewMobile()) with
+        {
+            ConfirmedNotDuplicate = true,
+            NotDuplicateReason = TestPatients.NotDuplicateReason,
+            NotDuplicateOf = [.. sameBirthday.Select(m => m.Id)],
+        });
         confirmed.Id.ShouldNotBe(registered.Id);
 
         // A parent on the same mobile number is not refused.

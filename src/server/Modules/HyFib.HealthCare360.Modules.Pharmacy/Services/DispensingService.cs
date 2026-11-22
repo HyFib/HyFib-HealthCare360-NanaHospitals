@@ -63,14 +63,122 @@ internal static class PharmacyLookups
     }
 
     public static Error Prefixed(Error error, string subject) => error with { Message = $"{subject}: {error.Message}" };
+
+    /// <summary>
+    /// The dosage form and release a prescription line asks for: the line's (its form, name, generic name and strength, such
+    /// as "500 mg SR"), and its item's of the drug master.
+    /// </summary>
+    public static MedicinePresentation Prescribed(PharmacyQueueLine line, ItemSummary? item) =>
+        MedicinePresentation.Of(line.DosageForm ?? item?.DosageForm, line.DrugName, line.GenericName, line.Strength, item?.DosageForm, item?.Name, item?.BrandName,
+            item?.GenericName, item?.Strength);
+
+    /// <summary>The dosage form and release of an item of the drug master handed over: its form, names, generic name and strength.</summary>
+    public static MedicinePresentation HandedOver(ItemSummary item) =>
+        MedicinePresentation.Of(item.DosageForm, item.Name, item.BrandName, item.GenericName, item.Strength);
+
+    /// <summary>
+    /// The hand-over's audit entry for what the allergy and interaction check found, or null when it found nothing. Over a
+    /// blocking finding, with the pharmacist's clinical reason: audited at Critical as a prescriber's override is
+    /// (<c>pharmacy.safety_override</c>), with the reason, what was overridden and the warnings shown. With warnings only, which
+    /// need no reason: that they were shown (<c>pharmacy.safety_warnings_shown</c>, Warning), with each of them.
+    /// </summary>
+    public static AuditEntry? SafetyAudit(Guid? patientId, string entityType, Guid entityId, string subject, SafetyClearance clearance)
+    {
+        var warnings = clearance.Warnings;
+        if (clearance.IsOverride)
+        {
+            return new AuditEntry(AuditCategories.Clinical, "pharmacy.safety_override", Fit($"{subject}, over the allergy and interaction check: {clearance.OverrideReason}"))
+            {
+                PatientId = patientId,
+                EntityType = entityType,
+                EntityId = entityId.ToString(),
+                Severity = AuditSeverity.Critical,
+                Details = new
+                {
+                    OverrideReason = clearance.OverrideReason,
+                    Overridden = clearance.Safety.Alerts.Where(a => a.IsBlocking).ToList(),
+                    WarningsShown = warnings,
+                    Alerts = clearance.Safety.Alerts,
+                },
+            };
+        }
+
+        return warnings.Count == 0
+            ? null
+            : new AuditEntry(AuditCategories.Clinical, "pharmacy.safety_warnings_shown",
+                Fit($"{subject}, with the allergy and interaction check's warnings shown: {string.Join(" ", warnings.Select(w => w.Message))}"))
+            {
+                PatientId = patientId,
+                EntityType = entityType,
+                EntityId = entityId.ToString(),
+                Severity = AuditSeverity.Warning,
+                Details = new { WarningsShown = warnings },
+            };
+    }
+
+    /// <summary>
+    /// What the pharmacy dispensed to a registered patient in the last <see cref="DispensingSafety.RecentDays"/> days, at every
+    /// facility (they take it all): OP dispensings, refills and counter sales, not cancelled, the lines not wholly returned,
+    /// each item once; but what went out for <paramref name="exceptPrescriptionId"/>, the prescription being handed over again.
+    /// </summary>
+    public static async Task<IReadOnlyList<MedicineDispensed>> DispensedLatelyAsync(
+        HospitalDbContext db, Guid patientId, Guid? exceptPrescriptionId, DateTimeOffset now, CancellationToken ct)
+    {
+        var since = now.AddDays(-DispensingSafety.RecentDays);
+        var lines = await (
+                from sale in db.Set<PharmacySale>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                where sale.PatientId == patientId && sale.Status != SaleStatus.Cancelled && sale.SoldAt >= since
+                      && (exceptPrescriptionId == null || sale.PrescriptionId == null || sale.PrescriptionId != exceptPrescriptionId)
+                from item in sale.Items
+                select new RecentSaleLine(item.Id, item.ItemId, item.ItemName, item.GenericName, sale.InvoiceNumber, sale.SoldAt, item.Quantity, item.ReturnedQuantity,
+                    sale.PrescriptionId))
+            .ToListAsync(ct);
+
+        // Only medicines are checked: a consumable bought twice is not duplicate therapy.
+        var types = await InventoryQueries.ItemSummariesAsync(db, lines.Select(l => l.ItemId).Distinct().ToList(), ct);
+        return DispensingSafety.Lately(lines.Where(l => types.TryGetValue(l.ItemId, out var item) && item.Type == ItemType.Drug));
+    }
+
+    /// <summary>
+    /// A substitute of another dosage form or release than the one prescribed, handed over with the pharmacist's clinical
+    /// reason: audited at Critical, with the prescription line, both medicines as they are presented, and the reason.
+    /// </summary>
+    public static AuditEntry FormOverrideAudit(
+        Guid patientId, string entityType, Guid entityId, string documentNumber, PharmacyQueueLine line, ItemSummary item, MedicinePresentation prescribed,
+        MedicinePresentation handedOver, SubstitutionOutcome outcome, string? substitutionReason, bool prescriberConsent) =>
+        new(AuditCategories.Clinical, "pharmacy.form_override",
+            Fit($"{documentNumber}: {item.Name} ({handedOver.Words}) given for {line.DrugName} ({prescribed.Words}): {outcome.FormOverrideReason}"))
+        {
+            PatientId = patientId,
+            EntityType = entityType,
+            EntityId = entityId.ToString(),
+            Severity = AuditSeverity.Critical,
+            Details = new
+            {
+                QueueLineId = line.Id,
+                line.PrescriptionLineId,
+                PrescribedItemId = line.DrugItemId,
+                Prescribed = prescribed.Words,
+                DispensedItemId = item.Id,
+                Dispensed = handedOver.Words,
+                OverrideReason = outcome.FormOverrideReason,
+                SubstitutionReason = substitutionReason,
+                PrescriberConsent = prescriberConsent,
+            },
+        };
+
+    private static string Fit(string text) => text.Length <= 1000 ? text : text[..999] + "…";
 }
 
 /// <summary>
 /// OP dispensing (PH-01) and counter sales (PH-02). Batches are allocated FEFO through the SupplyChain
 /// <see cref="StockService"/> — never expired, and for prescriptions never expiring before the course (up to 30
-/// days) ends — substitutions must be generic equivalents with the prescriber's consent, Schedule H/H1/X rules are
-/// enforced, controlled medicines are confirmed and written to the register, and the pharmacy's own GST invoice
-/// is raised with the payment split. Everything commits in one transaction.
+/// days) ends — substitutions must be generic equivalents of the dosage form and release prescribed with the prescriber's
+/// consent, Schedule H/H1/X rules are enforced, controlled medicines are confirmed and written to the register, and the
+/// pharmacy's own GST invoice is raised with the payment split. A refill, an e-prescription dispensed more than a day after
+/// it was signed, and a counter sale get the allergy and interaction check of an e-prescription (<see cref="DispensingSafety"/>),
+/// with what the pharmacy dispensed to the patient lately among their current medicines; what it finds can be asked for
+/// before the hand-over, and is carried in its response. Everything commits in one transaction.
 /// </summary>
 public sealed class DispensingService(
     HospitalDbContext db,
@@ -88,13 +196,19 @@ public sealed class DispensingService(
     BackEntryService backEntry,
     IAuditLogger audit,
     ICurrentUser currentUser,
-    TimeProvider time)
+    TimeProvider time,
+    IDispensingSafetyCheck safetyCheck)
 {
     public const string MaxDiscountSetting = "pharmacy.discount.max_percent";
     public const decimal DefaultMaxDiscountPercent = 10m;
     private const int MaxShelfLifeDays = 30;
 
-    private sealed record PlannedLine(Guid Key, PharmacyQueueLine Line, DispenseLineRequest Request, ItemSummary Item, bool IsSubstitution);
+    private sealed record PlannedLine(
+        Guid Key, PharmacyQueueLine Line, DispenseLineRequest Request, ItemSummary Item, SubstitutionOutcome Substitution, MedicinePresentation Prescribed,
+        MedicinePresentation HandedOver)
+    {
+        public bool IsSubstitution => Substitution.IsSubstitution;
+    }
 
     public async Task<Result<PharmacySaleCreated>> DispenseAsync(Guid entryId, DispenseRequest request, CancellationToken ct)
     {
@@ -164,21 +278,39 @@ public sealed class DispensingService(
             }
 
             var prescribed = line.DrugItemId is { } prescribedId ? items.GetValueOrDefault(prescribedId) : null;
+            var asPrescribed = PharmacyLookups.Prescribed(line, prescribed);
+            var handedOver = PharmacyLookups.HandedOver(item);
             var substitution = SubstitutionPolicy.Evaluate(new SubstitutionCheck(
-                line.DrugItemId, line.GenericName ?? prescribed?.GenericName, line.Strength ?? prescribed?.Strength,
-                item.Id, item.GenericName, item.Strength, input.SubstitutionReason, input.PrescriberConsent));
+                line.DrugItemId, line.GenericName ?? prescribed?.GenericName, line.Strength ?? prescribed?.Strength, asPrescribed,
+                item.Id, item.GenericName, item.Strength, handedOver, input.SubstitutionReason, input.PrescriberConsent, input.FormOverrideReason, line.Id));
             if (substitution.IsFailure)
             {
                 return PharmacyLookups.Prefixed(substitution.Error!, line.DrugName);
             }
 
-            planned.Add(new PlannedLine(Guid.CreateVersion7(), line, input, item, substitution.Value));
+            planned.Add(new PlannedLine(Guid.CreateVersion7(), line, input, item, substitution.Value, asPrescribed, handedOver));
         }
 
         // A restricted antibiotic goes out for its first doses only while it waits for stewardship approval.
         if (await stewardship.IssueRefusalAsync(planned.Select(p => p.Line.PrescriptionLineId).ToList(), ct) is { } refusal)
         {
             return Error.Rule("ams.approval_required", refusal);
+        }
+
+        // The allergy and interaction check: a refill again (it got it when it was queued), and an e-prescription dispensed more
+        // than a day after it was signed, whose prescriber's overrides at signing count as acknowledged. An allergy recorded or a
+        // medicine started since stops it unless the pharmacist gives the clinical reason for going ahead; warnings go ahead,
+        // carried in the response and recorded as shown.
+        SafetyClearance? clearance = null;
+        if (await CheckEntryAsync(entry, planned.Select(p => (p.Line, p.Item)), request.Paper?.At ?? time.GetUtcNow(), ct) is { } safety)
+        {
+            var cleared = DispensingSafety.Clear(safety, request.SafetyOverrideReason);
+            if (cleared.IsFailure)
+            {
+                return cleared.Error!;
+            }
+
+            clearance = cleared.Value;
         }
 
         var candidates = planned.Select(p => new SaleCandidate(p.Item.Name, p.Item.Schedule, p.Item.IsControlled || p.Line.IsControlledDrug)).ToList();
@@ -284,6 +416,19 @@ public sealed class DispensingService(
 
         sale.MarkDispensed(null);
         db.Add(sale);
+        if (clearance is not null
+            && PharmacyLookups.SafetyAudit(entry.PatientId, nameof(PharmacySale), sale.Id,
+                $"{(entry.RefillOfEntryId is null ? "Prescription" : "Refill")} {entry.PrescriptionNumber} dispensed on {sale.InvoiceNumber}", clearance) is { } checkedAudit)
+        {
+            audit.Add(checkedAudit);
+        }
+
+        foreach (var p in planned.Where(p => p.Substitution.FormOverrideReason is not null))
+        {
+            audit.Add(PharmacyLookups.FormOverrideAudit(entry.PatientId, nameof(PharmacySale), sale.Id, sale.InvoiceNumber, p.Line, p.Item, p.Prescribed,
+                p.HandedOver, p.Substitution, p.Request.SubstitutionReason?.Trim(), p.Request.PrescriberConsent));
+        }
+
         // The register is dated when the line is written, with the balance after the movement made now: a sale entered from
         // paper keeps the paper's time in its remark, not in the line's date, or the running balance would be out of order.
         register.Record(sale.FacilityId, issued.Value.Movements, StockMovementType.Dispense, inward: false, reference,
@@ -297,7 +442,68 @@ public sealed class DispensingService(
 
         await transaction.CommitAsync(ct);
         await realtime.QueueChangedAsync(entry.FacilityId, entry.Id, entry.Status, ct);
-        return Created(sale);
+        return Created(sale, clearance);
+    }
+
+    /// <summary>
+    /// The allergy and interaction check a dispensing of the entry gets for the products chosen, before anything is handed
+    /// over, so the screen shows what it finds (<see cref="DispensingSafetyCheckResponse"/>): not checked for an entry the
+    /// dispensing does not check now (an e-prescription within a day of its signing, an in-patient prescription), the day measured
+    /// to the time on the paper when it is entered from paper, as the dispensing measures it. Nothing is saved; the dispensing checks again.
+    /// </summary>
+    public async Task<Result<DispensingSafetyCheckResponse>> CheckDispensingAsync(Guid entryId, DispensingSafetyCheckRequest request, CancellationToken ct)
+    {
+        var entry = await db.Set<PharmacyQueueEntry>().AsNoTracking().Include(e => e.Lines).FirstOrDefaultAsync(e => e.Id == entryId, ct);
+        if (entry is null)
+        {
+            return Error.NotFound(nameof(PharmacyQueueEntry), entryId);
+        }
+
+        var access = await guard.EnsureCanOpenAsync(entry.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
+        }
+
+        var items = await InventoryQueries.ItemSummariesAsync(db, request.Lines.Select(l => l.ItemId), ct);
+        var handedOver = new List<(PharmacyQueueLine Line, ItemSummary Item)>();
+        foreach (var chosen in request.Lines)
+        {
+            var line = entry.Lines.FirstOrDefault(l => l.Id == chosen.QueueLineId);
+            if (line is null)
+            {
+                return Error.NotFound(nameof(PharmacyQueueLine), chosen.QueueLineId);
+            }
+
+            if (!items.TryGetValue(chosen.ItemId, out var item))
+            {
+                return Error.Field("lines", "One of the items is unknown.");
+            }
+
+            handedOver.Add((line, item));
+        }
+
+        return DispensingSafetyCheckResponse.Of(await CheckEntryAsync(entry, handedOver, request.PaperAt ?? time.GetUtcNow(), ct));
+    }
+
+    /// <summary>
+    /// The check of a dispensing of <paramref name="entry"/> at <paramref name="at"/>, or null when it gets none
+    /// (<see cref="DispensingSafety.ChecksAtDispensing"/>): the items handed over, by their prescription lines, against the
+    /// patient's allergies, current medicines and what the pharmacy dispensed to them lately, but the prescription itself.
+    /// </summary>
+    private async Task<MedicationSafetyResult?> CheckEntryAsync(
+        PharmacyQueueEntry entry, IEnumerable<(PharmacyQueueLine Line, ItemSummary Item)> handedOver, DateTimeOffset at, CancellationToken ct)
+    {
+        if (!DispensingSafety.ChecksAtDispensing(entry, at))
+        {
+            return null;
+        }
+
+        var dispensed = await PharmacyLookups.DispensedLatelyAsync(db, entry.PatientId, entry.PrescriptionId, time.GetUtcNow(), ct);
+        return await safetyCheck.CheckAsync(
+            new DispensingSafetyRequest(entry.PatientId, DispensingSafety.HandedOver(handedOver), entry.PrescriptionId, dispensed,
+                DispensingSafety.SigningOverridesAcknowledged(entry)),
+            ct);
     }
 
     /// <summary>
@@ -358,6 +564,17 @@ public sealed class DispensingService(
         if (confirmed.IsFailure)
         {
             return confirmed.Error!;
+        }
+
+        // The allergy and interaction check of an e-prescription: for a registered patient against their allergies, their current
+        // medicines (what the pharmacy dispensed to them lately among them) and the other lines of the sale; for a walk-in
+        // customer, of whom nothing is on record, line against line. A blocking finding stops the sale unless the pharmacist gives
+        // the clinical reason for going ahead; warnings go ahead, carried in the response and recorded as shown.
+        var safety = await CheckCounterSaleAsync(patient?.Id, request.Lines.Select(l => items[l.ItemId]), ct);
+        var clearance = DispensingSafety.Clear(safety, request.SafetyOverrideReason);
+        if (clearance.IsFailure)
+        {
+            return clearance.Error!;
         }
 
         var now = time.GetUtcNow();
@@ -436,6 +653,11 @@ public sealed class DispensingService(
 
         sale.MarkDispensed(null);
         db.Add(sale);
+        if (PharmacyLookups.SafetyAudit(patient?.Id, nameof(PharmacySale), sale.Id, $"Counter sale {sale.InvoiceNumber}", clearance.Value) is { } checkedAudit)
+        {
+            audit.Add(checkedAudit);
+        }
+
         if (sale.BuyerGstin is not null)
         {
             // A sale to a buyer registered for GST is a B2B invoice: its IRN is asked for once the sale is saved (GST rule 48(4)).
@@ -463,7 +685,45 @@ public sealed class DispensingService(
             await realtime.QueueChangedAsync(closed.FacilityId, closed.Id, closed.Status, ct);
         }
 
-        return Created(sale);
+        return Created(sale, clearance.Value);
+    }
+
+    /// <summary>
+    /// The allergy and interaction check a counter sale gets, before it is made, so the screen shows what it finds: for a
+    /// registered patient against their allergies, current medicines and the pharmacy's dispensings of the last 30 days, and
+    /// the medicines against each other; for a walk-in customer, line against line. Nothing is saved; the sale checks again.
+    /// </summary>
+    public async Task<Result<DispensingSafetyCheckResponse>> CheckCounterSaleAsync(CounterSaleSafetyCheckRequest request, CancellationToken ct)
+    {
+        if (request.PatientId is { } patientId)
+        {
+            var access = await guard.EnsureCanOpenAsync(patientId, ct);
+            if (access.IsFailure)
+            {
+                return access.Error!;
+            }
+
+            if (!await db.Set<Patient>().AnyAsync(p => p.Id == patientId, ct))
+            {
+                return Error.NotFound(nameof(Patient), patientId);
+            }
+        }
+
+        var items = await InventoryQueries.ItemSummariesAsync(db, request.ItemIds, ct);
+        if (request.ItemIds.Any(id => !items.ContainsKey(id)))
+        {
+            return Error.Field("itemIds", "One of the items is unknown.");
+        }
+
+        return DispensingSafetyCheckResponse.Of(await CheckCounterSaleAsync(request.PatientId, request.ItemIds.Select(id => items[id]), ct));
+    }
+
+    private async Task<MedicationSafetyResult> CheckCounterSaleAsync(Guid? patientId, IEnumerable<ItemSummary> items, CancellationToken ct)
+    {
+        var dispensed = patientId is { } patient
+            ? await PharmacyLookups.DispensedLatelyAsync(db, patient, exceptPrescriptionId: null, time.GetUtcNow(), ct)
+            : [];
+        return await safetyCheck.CheckAsync(new DispensingSafetyRequest(patientId, DispensingSafety.HandedOver(items), Dispensed: dispensed), ct);
     }
 
     /// <summary>
@@ -608,6 +868,7 @@ public sealed class DispensingService(
             : Error.Rule("pharmacy.discount_limit", $"The pharmacy discount limit is {StockErrors.Format(limit)}%.");
     }
 
-    private static PharmacySaleCreated Created(PharmacySale sale) =>
-        new(sale.Id, sale.InvoiceNumber, sale.NetAmount, sale.PaidAmount, sale.DueAmount, sale.Status);
+    /// <summary>The sale made, with what the allergy and interaction check found (warnings, and blocking findings gone ahead over).</summary>
+    private static PharmacySaleCreated Created(PharmacySale sale, SafetyClearance? clearance) =>
+        new(sale.Id, sale.InvoiceNumber, sale.NetAmount, sale.PaidAmount, sale.DueAmount, sale.Status, clearance?.Safety.Alerts ?? []);
 }

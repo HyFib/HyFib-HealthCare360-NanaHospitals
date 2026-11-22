@@ -73,14 +73,23 @@ public sealed class PatientDocumentTests(HospitalServer server)
         var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
         var path = $"/api/v1/patients/{patient.Id}/documents";
 
-        using (var attach = await nurse.SendRawAsync(HttpMethod.Post, path, OutsideReportFrom(await UploadAsync(nurse, patient.Id))))
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var unowned = await UploadAsync(nurse, null);
+
+        // The Documents upload is refused before anything is stored, and so is attaching a file uploaded without a patient.
+        using (var upload = await PostFileAsync(nurse, patient.Id))
+        {
+            upload.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            (await upload.Content.ReadAsStringAsync(Ct)).ShouldContain("patient.restricted");
+        }
+
+        using (var attach = await nurse.SendRawAsync(HttpMethod.Post, path, OutsideReportFrom(unowned)))
         {
             attach.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
             (await attach.Content.ReadAsStringAsync(Ct)).ShouldContain("patient.restricted");
         }
 
         // The hospital administrator may open restricted records, and attaches there.
-        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var byAdmin = await admin.PostAsync<Created>(path, OutsideReportFrom(await UploadAsync(admin, patient.Id)));
 
         // A nurse's audited emergency access opens the record's documents, to add to them too.
@@ -246,6 +255,14 @@ public sealed class PatientDocumentTests(HospitalServer server)
     /// <summary>Uploads the outside report as the staff app does before attaching it.</summary>
     internal static async Task<Guid> UploadAsync(ApiClient client, Guid? patientId)
     {
+        using var response = await PostFileAsync(client, patientId);
+        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync(Ct));
+        return (await response.Content.ReadFromJsonAsync<Created>(ApiClient.Json, Ct))!.Id;
+    }
+
+    /// <summary>The raw upload call of the Documents tab, for a test that expects it refused.</summary>
+    private static async Task<HttpResponseMessage> PostFileAsync(ApiClient client, Guid? patientId)
+    {
         using var form = new MultipartFormDataContent();
         var file = new ByteArrayContent(OutsideReport);
         file.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
@@ -256,9 +273,7 @@ public sealed class PatientDocumentTests(HospitalServer server)
             form.Add(new StringContent(id.ToString()), "patientId");
         }
 
-        using var response = await client.Http.PostAsync("/api/v1/files", form, Ct);
-        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync(Ct));
-        return (await response.Content.ReadFromJsonAsync<Created>(ApiClient.Json, Ct))!.Id;
+        return await client.Http.PostAsync("/api/v1/files", form, Ct);
     }
 
     /// <summary>The changes to this patient's documents the audit trail holds for <paramref name="userName"/>, oldest first.</summary>

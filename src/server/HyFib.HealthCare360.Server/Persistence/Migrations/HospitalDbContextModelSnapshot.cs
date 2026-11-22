@@ -30345,6 +30345,12 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("xid")
                         .HasColumnName("xmin");
 
+                    b.Property<DateOnly>("VisitDate")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("date")
+                        .HasColumnName("visit_date")
+                        .HasComputedColumnSql("(visited_at AT TIME ZONE 'Asia/Kolkata')::date", true);
+
                     b.Property<string>("VisitNumber")
                         .IsRequired()
                         .HasMaxLength(24)
@@ -30379,6 +30385,13 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
 
                     b.HasIndex("PractitionerId", "VisitedAt")
                         .HasDatabaseName("ix_visits_practitioner_id_visited_at");
+
+                    b.HasIndex("PatientId", "FacilityId", "DepartmentId", "VisitDate")
+                        .IsUnique()
+                        .HasDatabaseName("ux_visits_one_open_out_patient_visit_per_day")
+                        .HasFilter("type = 'OutPatient' AND status IN ('Open', 'InProgress') AND is_deleted = false AND visit_date >= DATE '2026-11-22'");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("PatientId", "FacilityId", "DepartmentId", "VisitDate"), false);
 
                     b.ToTable("visits", "patients");
                 });
@@ -36144,6 +36157,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("kind");
 
+                    b.PrimitiveCollection<List<Guid>>("NotificationLogIds")
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("notification_log_ids");
+
                     b.Property<DateTimeOffset>("SentAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("sent_at");
@@ -41827,6 +41844,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("purchase_order_id");
 
+                    b.Property<Guid?>("RateVarianceApprovalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rate_variance_approval_id");
+
                     b.Property<DateOnly>("ReceivedOn")
                         .HasColumnType("date")
                         .HasColumnName("received_on");
@@ -41909,6 +41930,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
 
                     b.HasIndex("PurchaseOrderId")
                         .HasDatabaseName("ix_goods_receipts_purchase_order_id");
+
+                    b.HasIndex("RateVarianceApprovalId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_goods_receipts_rate_variance_approval_id")
+                        .HasFilter("rate_variance_approval_id IS NOT NULL");
 
                     b.HasIndex("StoreId", "ReceivedOn")
                         .HasDatabaseName("ix_goods_receipts_store_id_received_on");

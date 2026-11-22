@@ -438,6 +438,27 @@ and grants nothing.
     is refused (403 `patient.restricted`) until the user may open the record, so knowing a file's id is not a way in.
     So do a visit opened by its id, and the patient's visit history and payer: each opening is also recorded as access
     to the record.
+  - A patient's documents (the list, attaching and removing one, and the files by id) follow the chart's rule: for a record
+    in a sensitive category (HIV, mental health, MTP, sexual violence) the user does not hold, or a restricted one, they are
+    refused with 403 `patient.restricted` and show nothing of the documents (name, type, date). Only doctors and nurses (by
+    default) may break the glass (`patients.break_glass`), audited as critical; the front office and the insurance desk
+    cannot, so for them such documents stay hidden. The refusal reads "This record is restricted: only staff allowed to open
+    it can see this." and names no category, document or role (the desk is not told why the record is closed); the
+    break-the-glass sentence is added, and `breakGlassAvailable` is true, only for a user who may break the glass.
+    A file by id is guarded by the record kept when its patient was merged. The upload of the Documents tab (`POST /api/v1/files`
+    with category `patient-document` and a patient the user may not open) is refused before anything is stored; uploads of
+    other categories (the lab's outside reports, cardiology studies, insurance attachments, signed consent and LAMA forms)
+    are not checked there, as those screens are served under their own rules, so the departments keep serving such patients
+    (see [patients.md](../modules/patients.md)). The DPDP data summary of a
+    privacy request (`GET /api/v1/privacy/requests/{id}/summary`) follows the same rule, as it counts documents and
+    clinical records.
+  - Visitor passes, the privacy-request register (DPDP data-principal requests) and its erasure holds, and the breach
+    register (the people affected) show a restricted patient's name as
+    initials ("R. K. S. (restricted)") to users who may not open the record, as patient search does. The UHID stays, as in
+    patient search and the visit list; so do the masked phone and the has-email flag of the breach list. The approval to take
+    people off a breach list, and the `breach_already_notified` message, show initials to everyone who sees them. A pass,
+    request (its detail and data summary included) or breach entry of a patient since merged into a restricted record is
+    judged by the record kept, following the merge links to the end of the chain.
   - A merge keeps the restriction. A restricted duplicate merged into another record leaves the record kept restricted,
     audited as `patient.restriction_carried`: a merge needs only `patients.merge`, and lifting a restriction waits for
     someone who may open restricted records. A merge with a restricted record is asked for, and approved, only by
@@ -457,7 +478,7 @@ and grants nothing.
     gynaecologists), to those who may open restricted records, or through break-the-glass, which is audited as for VIP
     records.
   - The patient's details, bills, pharmacy, lab and radiology orders, appointments, allergies and alerts are not closed,
-    so the desk and the departments keep serving the patient; the categories themselves show only to doctors. The
+    so the desk and the departments keep serving the patient; the categories themselves show only to doctors, and a refusal of the documents does not name them. The
     patient's journey (where they are in their visit, stay and lab orders) stays open too, without their operations.
   - The OPD queue and a visit's details still name the patient. For staff who do not hold the category they leave out
     the complaint, and a visit's notes and MLC number, as the doctor's worklist leaves out the clinical text. Nothing
@@ -562,7 +583,13 @@ and grants nothing.
     was asked on (a reading sent late since makes it stale), or discarded at once with its write-off raised for approval; a
     quality hold or recall over it is not released meanwhile (`stock.cold_chain_hold`); a purchase return (`purchase.debit_note`, by
     `purchase.grn.approve`) and a supplier payable adjustment (`purchase.payable_adjustment`, by `purchase.approve`) post,
-    and reach Tally, only when someone other than whoever raised them approves. A store's own reorder levels change at once,
+    and reach Tally, only when someone other than whoever raised them approves; a goods receipt against a purchase order
+    is checked against the order's lines and net unit cost (rate less discount and free quantity), and one costing more
+    than the order beyond the facility's tolerance (`supplychain.grn.rate_tolerance_percent`, 0% by default, raising it
+    waits for a second administrator) is entered only on a second person's approval, with a reason of at least 10
+    characters (`purchase.grn_rate_variance`, by `purchase.approve`, never the one who asked nor the one who raised the
+    order), bound to that receipt's quantities and rates and used up by it, audited at Warning with the approval and both
+    names (`grn.rate_variance_accepted`). A store's own reorder levels change at once,
     audited before and after: they only decide when to reorder. The recall trace, which lists the names and phone numbers of
     every patient who had a batch, needs `pharmacy.registers` and is audited as PHI access with who ran it
     (`pharmacy.recall_trace`).
@@ -641,6 +668,7 @@ and grants nothing.
     (`ai.processingAgreement`) or cloud AI with no patient open (`ai.cloudWithoutPatient`); raising an own-authority
     discount limit (`billing.discount.defaultMaxPercent`, `pharmacy.discount.max_percent`), what the billing desk cancels or a cash
     shortage it closes without a second person (`billing.chargeCancel.approvalAbove`, `billing.shift.shortageTolerance`),
+    how far above its purchase order a goods receipt's cost goes in without one (`supplychain.grn.rate_tolerance_percent`),
     the canteen's staff credit, the sessions
     per account, the screen-lock or MAR grace time or a delta check's threshold (0 for none counts as the highest), or
     shortening its look-back; clearing any of them, so the default decides; and any change to the portal's address in

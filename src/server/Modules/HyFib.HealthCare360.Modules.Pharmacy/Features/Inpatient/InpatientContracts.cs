@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Modules.Pharmacy.Domain;
+using HyFib.HealthCare360.Modules.Pharmacy.Features.Queue;
 using HyFib.HealthCare360.Modules.Pharmacy.Services;
 
 namespace HyFib.HealthCare360.Modules.Pharmacy.Features.Inpatient;
@@ -65,6 +66,11 @@ public sealed record WardIndentDetail(
 
 /// <param name="WardIndentLineId">Line of the ward indent being served (when issuing against an indent).</param>
 /// <param name="QueueLineId">Line of the in-patient prescription being served (when issuing against the IP queue).</param>
+/// <param name="FormOverrideReason">
+/// The pharmacist's clinical reason (at least 10 characters) for issuing a substitute of another dosage form or release than
+/// the one prescribed, or one whose form or release cannot be read; audited at Critical. Without it such a line is refused
+/// (422 <c>pharmacy.substitution_form_mismatch</c>).
+/// </param>
 public sealed record IpIssueLineInput(
     Guid ItemId,
     decimal Quantity,
@@ -72,7 +78,8 @@ public sealed record IpIssueLineInput(
     Guid? WardIndentLineId,
     Guid? QueueLineId,
     string? SubstitutionReason,
-    bool PrescriberConsent);
+    bool PrescriberConsent,
+    string? FormOverrideReason = null);
 
 /// <summary>Issue to one admitted patient: against a ward indent, an in-patient prescription, or directly.</summary>
 public sealed record IpIssueRequest(
@@ -176,6 +183,7 @@ public sealed class IpIssueRequestValidator : AbstractValidator<IpIssueRequest>
             line.RuleFor(l => l.ItemId).NotEmpty();
             line.RuleFor(l => l.Quantity).GreaterThan(0);
             line.RuleFor(l => l.SubstitutionReason).SafeText(300);
+            line.RuleFor(l => l.FormOverrideReason).OverrideReason("issuing another dosage form or release");
         });
     }
 }

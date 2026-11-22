@@ -17,6 +17,7 @@ import {
   RadioGroup,
   Spinner,
   Text,
+  Textarea,
   tokens,
 } from '@fluentui/react-components';
 import { CalendarAddRegular, CheckmarkCircleRegular } from '@fluentui/react-icons';
@@ -27,7 +28,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { PatientPicker, type PickedPatient } from '@/modules/patients/PatientPicker';
-import type { DuplicateCandidate } from '@/modules/patients/api';
+import { NOT_DUPLICATE_REASON_LIMITS, type DuplicateCandidate } from '@/modules/patients/api';
 import { crmApi, crmKeys, type LeadConversion, type LeadDetail } from './api';
 
 const useStyles = makeStyles({
@@ -85,6 +86,8 @@ function Body({ onClose, lead }: { onClose: () => void; lead: LeadDetail }) {
   const [dateOfBirth, setDateOfBirth] = useState('');
   const [age, setAge] = useState(lead.ageYears !== null ? String(lead.ageYears) : '');
   const [candidates, setCandidates] = useState<DuplicateCandidate[] | null>(null);
+  // Why the lead is not the person in those records: the registration needs it to go ahead over them, and audits it.
+  const [notDuplicateReason, setNotDuplicateReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<LeadConversion | null>(null);
@@ -134,6 +137,8 @@ function Body({ onClose, lead }: { onClose: () => void; lead: LeadDetail }) {
         dateOfBirth: dateOfBirth || null,
         ageYears: dateOfBirth ? null : Number(age),
         confirmedNotDuplicate,
+        notDuplicateReason: confirmedNotDuplicate ? notDuplicateReason.trim() : null,
+        notDuplicateOf: confirmedNotDuplicate ? (candidates ?? []).map((c) => c.id) : null,
       },
       appointmentId: null,
     });
@@ -275,6 +280,21 @@ function Body({ onClose, lead }: { onClose: () => void; lead: LeadDetail }) {
                 </MessageBarBody>
               </MessageBar>
             )}
+            {candidates && (
+              <Field
+                label="Why is the lead a different person?"
+                required
+                hint={`For the audit trail, with the records above. At least ${NOT_DUPLICATE_REASON_LIMITS.min} characters.`}
+              >
+                <Textarea
+                  value={notDuplicateReason}
+                  onChange={(_, data) => setNotDuplicateReason(data.value)}
+                  maxLength={NOT_DUPLICATE_REASON_LIMITS.max}
+                  rows={2}
+                  resize="vertical"
+                />
+              </Field>
+            )}
           </DialogContent>
           <DialogActions>
             <Button onClick={guard.requestClose} disabled={busy}>
@@ -283,7 +303,7 @@ function Body({ onClose, lead }: { onClose: () => void; lead: LeadDetail }) {
             {candidates ? (
               <Button
                 appearance="primary"
-                disabled={busy}
+                disabled={busy || notDuplicateReason.trim().length < NOT_DUPLICATE_REASON_LIMITS.min}
                 icon={busy ? <Spinner size="tiny" aria-hidden /> : undefined}
                 onClick={() => submit(true)}
               >

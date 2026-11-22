@@ -1,7 +1,7 @@
 import { FluentProvider, webLightTheme } from '@fluentui/react-components';
 import { ApiError } from '@hc360/core';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider, queryOptions } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,9 +15,21 @@ import { isRegistrationLapsed, REFILL_REGISTRATION_LAPSED } from './refillOverri
 // (422 refill.prescriber_registration_lapsed) and the screens ask for the clinical reason (at least 10 characters, trimmed),
 // then send the same request again with it.
 
+// The allergy and interaction check before an approval finds nothing here: these tests are about the registration.
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof PharmacyApiModule>();
-  return { ...actual, pharmacyApi: { ...actual.pharmacyApi, approveRefill: vi.fn(), authorizeRefills: vi.fn() } };
+  return {
+    ...actual,
+    pharmacyApi: { ...actual.pharmacyApi, approveRefill: vi.fn(), authorizeRefills: vi.fn() },
+    dispensingSafetyQueries: {
+      ...actual.dispensingSafetyQueries,
+      refill: (requestId: string) =>
+        queryOptions({
+          queryKey: ['test', 'refill-safety', requestId],
+          queryFn: () => Promise.resolve({ checked: true, isBlocked: false, alerts: [] }),
+        }),
+    },
+  };
 });
 
 beforeAll(() => {
@@ -64,6 +76,13 @@ const entry = {
   refillValidUntil: null,
 } as QueueEntryDetail;
 
+/** Approves once the allergy and interaction check has come back (the button waits for it). */
+async function approveAndQueue(user: ReturnType<typeof userEvent.setup>) {
+  const button = screen.getByRole('button', { name: 'Approve and queue' });
+  await waitFor(() => expect(button).toBeEnabled());
+  await user.click(button);
+}
+
 describe('isRegistrationLapsed', () => {
   it('recognises the server refusal by its code only', () => {
     expect(isRegistrationLapsed(lapsed())).toBe(true);
@@ -80,8 +99,11 @@ describe('ApproveRefillDialog', () => {
     const user = userEvent.setup();
     render(wrap(<ApproveRefillDialog request={request} onApproved={onApproved} onClose={onClose} />));
 
-    await user.click(screen.getByRole('button', { name: 'Approve and queue' }));
-    expect(pharmacyApi.approveRefill).toHaveBeenLastCalledWith('r1', undefined);
+    await approveAndQueue(user);
+    expect(pharmacyApi.approveRefill).toHaveBeenLastCalledWith('r1', {
+      overrideReason: undefined,
+      safetyOverrideReason: null,
+    });
     expect(await screen.findByText(/registration no\. 54321 expired on 15 Oct 2026/)).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
 
@@ -92,9 +114,12 @@ describe('ApproveRefillDialog', () => {
     await user.type(screen.getByRole('textbox', { name: /Clinical reason/ }), '  Chronic BP, no gap in therapy  ');
     await user.click(approve);
 
-    expect(pharmacyApi.approveRefill).toHaveBeenLastCalledWith('r1', 'Chronic BP, no gap in therapy');
+    expect(pharmacyApi.approveRefill).toHaveBeenLastCalledWith('r1', {
+      overrideReason: 'Chronic BP, no gap in therapy',
+      safetyOverrideReason: null,
+    });
     expect(pharmacyApi.approveRefill).toHaveBeenCalledTimes(2);
-    expect(onApproved).toHaveBeenCalledWith('e9');
+    expect(onApproved).toHaveBeenCalledWith('e9', []);
   });
 
   it('approves at once, with no reason, when the registration is fine', async () => {
@@ -103,9 +128,12 @@ describe('ApproveRefillDialog', () => {
     const user = userEvent.setup();
     render(wrap(<ApproveRefillDialog request={request} onApproved={onApproved} onClose={vi.fn()} />));
 
-    await user.click(screen.getByRole('button', { name: 'Approve and queue' }));
+    await approveAndQueue(user);
 
-    expect(pharmacyApi.approveRefill).toHaveBeenCalledWith('r1', undefined);
+    expect(pharmacyApi.approveRefill).toHaveBeenCalledWith('r1', {
+      overrideReason: undefined,
+      safetyOverrideReason: null,
+    });
     expect(screen.queryByRole('textbox', { name: /Clinical reason/ })).not.toBeInTheDocument();
   });
 });

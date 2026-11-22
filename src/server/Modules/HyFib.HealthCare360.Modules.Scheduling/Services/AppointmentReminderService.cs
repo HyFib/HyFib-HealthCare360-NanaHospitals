@@ -12,6 +12,11 @@ namespace HyFib.HealthCare360.Modules.Scheduling.Services;
 /// reminder table (<see cref="AppointmentReminderSent"/>): a pass claims each reminder with an insert that does nothing
 /// when the reminder is already there, in the same transaction as the outbox message, so a second job node waits for the
 /// first and then finds the reminder taken. The appointment row is never written, so the desk's version stays good.
+/// A booking the doctor's leave or block, or a change to the doctor's sessions, takes away gets no reminder while it does
+/// (its patient was told to choose another time), and nothing is claimed for it, so it goes as usual once the leave is
+/// withdrawn or shortened. That is checked again in the pass's own transaction, under the doctors' locks a change to their
+/// schedule takes: a leave saved while the pass runs either is seen before a reminder goes, or waits for the pass and then
+/// tells the patient.
 /// </summary>
 internal sealed class AppointmentReminderService(
     IServiceScopeFactory scopeFactory,
@@ -67,26 +72,35 @@ internal sealed class AppointmentReminderRunner(
         var twoHoursAhead = now + ReminderPolicy.TwoHourLead;
         var reminders = db.Set<AppointmentReminderSent>();
 
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+        // Left out of the batch, not just unsent: never claimed, they would fill every pass's batch and starve the rest.
+        var away = await StrandedLookup.StrandedBetweenAsync(db, now, dayAhead, ct);
         var due = await db.Set<Appointment>().AsNoTracking()
             .Where(a => (a.Status == AppointmentStatus.Booked || a.Status == AppointmentStatus.Confirmed)
-                        && a.StartsAt > now && a.StartsAt <= dayAhead
+                        && a.StartsAt > now && a.StartsAt <= dayAhead && !away.Contains(a.Id)
                         && (!reminders.Any(r => r.AppointmentId == a.Id && r.Kind == AppointmentReminder.DayBefore)
                             || (a.StartsAt <= twoHoursAhead && !reminders.Any(r => r.AppointmentId == a.Id && r.Kind == AppointmentReminder.TwoHoursBefore))))
             .OrderBy(a => a.StartsAt)
             .Take(BatchSize)
             .ToListAsync(ct);
+
+        // Checked again under the batch's doctors' locks, which a change to their schedule takes: a leave saved since the
+        // batch was read is seen now, and one saved from now waits for this pass to commit, then tells its patients.
+        await AdvisoryLocks.AcquireSharedAsync(db, due.Select(a => AdvisoryLocks.DoctorKey(a.PractitionerId)), ct);
+        var stillAway = await StrandedLookup.StrandedAmongAsync(
+            db, [.. due.Select(a => (a.Id, new BookedSlot(a.PractitionerId, a.FacilityId, a.StartsAt, a.EndsAt, a.Status, a.ScheduleId)))], ct);
         var ids = due.Select(a => a.Id).ToList();
         var already = (await reminders.AsNoTracking().Where(r => ids.Contains(r.AppointmentId)).ToListAsync(ct))
             .ToLookup(r => r.AppointmentId);
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var sent = 0;
         foreach (var appointment in due)
         {
             var stamps = already[appointment.Id].ToDictionary(r => r.Kind, r => (DateTimeOffset?)r.SentAt);
             var decision = ReminderPolicy.Decide(
                 appointment.Status, appointment.StartsAt, appointment.BookedAt, stamps.GetValueOrDefault(AppointmentReminder.DayBefore),
-                stamps.GetValueOrDefault(AppointmentReminder.TwoHoursBefore), now);
+                stamps.GetValueOrDefault(AppointmentReminder.TwoHoursBefore), now, doctorAway: stillAway.Contains(appointment.Id));
 
             // Each reminder this pass sends or skips is claimed first; one another pass claimed is left to it.
             var dayBefore = (decision.SendDayBefore || decision.SkipDayBefore) && await ClaimAsync(appointment.Id, AppointmentReminder.DayBefore, now, ct);

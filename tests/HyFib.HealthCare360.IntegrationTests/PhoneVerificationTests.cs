@@ -380,14 +380,14 @@ public sealed class PhoneVerificationTests(HospitalServer server)
 
     /// <summary>A patient of this test alone, on a number of its own; the duplicate check is skipped (each name is unique anyway).</summary>
     private static Task<PatientCreated> RegisterAsync(ApiClient frontOffice, string firstName, string phone, DateOnly born, string? email = null) =>
-        frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: null, FirstName: TestPatients.FirstName(firstName), MiddleName: null, LastName: "Verify", Gender: Gender.Female,
             DateOfBirth: born, AgeYears: null, AgeMonths: null,
             Phone: phone, AlternatePhone: null, Email: email, Address: null, BloodGroup: null, MaritalStatus: null,
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
 
     private static string NewMobile() => Phone.Normalize("9" + Digits(9))!;
 

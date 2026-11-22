@@ -187,14 +187,14 @@ public sealed class ReportEditVersionTests(HospitalServer server)
     }
 
     private static Task<PatientCreated> RegisterPatientAsync(ApiClient client) =>
-        client.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        TestPatients.RegisterAsync(client, new RegisterPatientRequest(
             Title: null, FirstName: "Kiran", MiddleName: null, LastName: "Rv" + Letters(8), Gender: Gender.Male,
             DateOfBirth: new DateOnly(1965, 1, 1).AddDays(Random.Shared.Next(7300)), AgeYears: null, AgeMonths: null,
             Phone: "9" + Digits(9), AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true, WhatsAppOptIn: false));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason, WhatsAppOptIn: false));
 
     private static string Letters(int count) => string.Concat(Enumerable.Range(0, count).Select(_ => (char)('a' + Random.Shared.Next(26))));
 

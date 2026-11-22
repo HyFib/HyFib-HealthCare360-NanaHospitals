@@ -182,7 +182,10 @@ public sealed class LeadService(
         return new LeadConversion(lead.Id, patientId, uhid, request.AppointmentId);
     }
 
-    /// <summary>Registers the lead through the Patients module (which runs its own duplicate detection: 409 with candidates).</summary>
+    /// <summary>
+    /// Registers the lead through the Patients module, which runs its own duplicate detection (409 with candidates) under
+    /// its lock, and takes the reason a confirmation needs and audits it.
+    /// </summary>
     private Task<Result<PatientCreated>> RegisterAsync(Lead lead, NewPatientDetails details, CancellationToken ct)
     {
         var names = lead.Name.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -217,7 +220,9 @@ public sealed class LeadService(
             PhotoFileId: null,
             IsVip: false,
             Notes: $"Registered from CRM lead {lead.LeadNumber}.",
-            ConfirmedNotDuplicate: details.ConfirmedNotDuplicate), ct);
+            ConfirmedNotDuplicate: details.ConfirmedNotDuplicate,
+            NotDuplicateReason: details.NotDuplicateReason,
+            NotDuplicateOf: details.NotDuplicateOf), ct);
     }
 
     private async Task<Error?> ValidateReferencesAsync(SaveLeadRequest request, CancellationToken ct)

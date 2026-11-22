@@ -112,14 +112,14 @@ public sealed class PatientContactVisibilityTests(HospitalServer server)
         var email = $"prv03.{token.ToLowerInvariant()}@example.org";
         var street = $"Plot {token} Lane";
         var pin = "4" + Digits(5);
-        var created = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var created = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: "Ms.", FirstName: TestPatients.FirstName("Lata"), MiddleName: null, LastName: "Contact" + token, Gender: Gender.Female,
             DateOfBirth: new DateOnly(1985, 3, 14), AgeYears: null, AgeMonths: null, Phone: phone, AlternatePhone: alternate, Email: email,
             Address: new Address { Line1 = street, Line2 = "Near the water tank", City = "Pune", State = "Maharashtra", PinCode = pin },
             BloodGroup: null, MaritalStatus: null, GuardianName: null, GuardianRelation: null, EmergencyContactName: "Ramesh",
             EmergencyContactPhone: emergency, EmergencyContactRelation: "Brother", Occupation: null, Religion: null, Nationality: null,
             PreferredLanguage: null, Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null,
-            IsVip: false, Notes: null, ConfirmedNotDuplicate: true));
+            IsVip: false, Notes: null, ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
 
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var practitionerId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();

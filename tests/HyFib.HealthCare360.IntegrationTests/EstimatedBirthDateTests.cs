@@ -32,14 +32,14 @@ public sealed class EstimatedBirthDateTests(HospitalServer server)
     }
 
     private static Task<PatientCreated> RegisterAsync(ApiClient frontOffice, string phone, DateOnly? dateOfBirth, int? ageYears) =>
-        frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: "Ms.", FirstName: "Kamala", MiddleName: null, LastName: "Estimate" + Letters(8), Gender: Gender.Female,
             DateOfBirth: dateOfBirth, AgeYears: ageYears, AgeMonths: null,
             Phone: phone, AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
 
     private static string Letters(int count) => string.Concat(Enumerable.Range(0, count).Select(_ => (char)('a' + Random.Shared.Next(26))));
 }

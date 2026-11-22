@@ -95,13 +95,31 @@ public sealed record AcknowledgeOverrideRequest(string? Note);
 /// <param name="ItemId">Item handed over — the prescribed one, or a generic equivalent (substitution).</param>
 /// <param name="BatchId">Batch scanned at the counter; FEFO when omitted.</param>
 /// <param name="PrescriberConsent">The prescriber agreed to the substitution (required for any substitution).</param>
-public sealed record DispenseLineRequest(Guid QueueLineId, Guid ItemId, decimal Quantity, Guid? BatchId, string? SubstitutionReason, bool PrescriberConsent);
+/// <param name="FormOverrideReason">
+/// The pharmacist's clinical reason (at least 10 characters) for handing over a substitute of another dosage form or release
+/// than the one prescribed, or one whose form or release cannot be read; audited at Critical. Without it such a line is
+/// refused (422 <c>pharmacy.substitution_form_mismatch</c>).
+/// </param>
+public sealed record DispenseLineRequest(
+    Guid QueueLineId,
+    Guid ItemId,
+    decimal Quantity,
+    Guid? BatchId,
+    string? SubstitutionReason,
+    bool PrescriberConsent,
+    string? FormOverrideReason = null);
 
 /// <param name="ConfirmControlledDrugs">Explicit confirmation for Schedule H1/X or narcotic medicines (ERX-06).</param>
 /// <param name="Paper">
 /// The pharmacy sale number and time written on the paper sale, when this dispensing was done on paper during a downtime
 /// and is entered afterwards (docs/modules/downtime.md). The invoice takes that number and time instead of the next
 /// number and now. Null for a dispensing made now.
+/// </param>
+/// <param name="SafetyOverrideReason">
+/// For a refill, which gets the allergy and interaction check again when it is dispensed, and an e-prescription dispensed
+/// more than a day after it was signed, which gets it then: the pharmacist's clinical reason (at least 10 characters) for
+/// dispensing it over a blocking finding; audited at Critical. Without it such a dispensing is refused (422
+/// <c>pharmacy.safety_block</c>, with the findings). Warnings need none: they are carried in the response.
 /// </param>
 public sealed record DispenseRequest(
     Guid StoreId,
@@ -110,7 +128,8 @@ public sealed record DispenseRequest(
     decimal DiscountPercent,
     IReadOnlyList<SalePayment> Payments,
     bool ConfirmControlledDrugs,
-    PaperNumber? Paper = null);
+    PaperNumber? Paper = null,
+    string? SafetyOverrideReason = null);
 
 /// <summary>
 /// A prescription that was dispensed on paper during a downtime, so the queue stops offering it. <paramref name="At"/> is
@@ -139,8 +158,14 @@ public sealed class DispensedOnPaperRequestValidator : AbstractValidator<Dispens
 /// </param>
 public sealed record AuthorizeRefillsRequest(int Refills, DateOnly ValidUntil, string Note, string? OverrideReason = null);
 
-/// <summary>Approves a refill request; <see cref="OverrideReason"/> as for <see cref="AuthorizeRefillsRequest"/>.</summary>
-public sealed record ApproveRefillRequest(string? OverrideReason = null);
+/// <summary>
+/// Approving a refill request. <paramref name="OverrideReason"/> as for <see cref="AuthorizeRefillsRequest"/>: the clinical
+/// reason for refilling in the name of a doctor whose medical council registration has lapsed. <paramref name="SafetyOverrideReason"/>:
+/// the pharmacist's clinical reason (at least 10 characters) for queuing it over a blocking finding of the allergy and
+/// interaction check (422 <c>pharmacy.safety_block</c>, with the findings, without it). Each is audited at Critical; the body
+/// may be left out when there is nothing to override.
+/// </summary>
+public sealed record ApproveRefillRequest(string? OverrideReason = null, string? SafetyOverrideReason = null);
 
 public sealed class ApproveRefillRequestValidator : AbstractValidator<ApproveRefillRequest>
 {
@@ -149,7 +174,43 @@ public sealed class ApproveRefillRequestValidator : AbstractValidator<ApproveRef
         RuleFor(x => x.OverrideReason).SafeText(1000);
         RuleFor(x => x.OverrideReason).Must(r => r!.Trim().Length >= 10).When(x => !string.IsNullOrWhiteSpace(x.OverrideReason))
             .WithMessage("Give the clinical reason for going ahead (at least 10 characters).");
+        RuleFor(x => x.SafetyOverrideReason).OverrideReason("queuing the refill over the safety check");
     }
+}
+
+/// <summary>A line about to be dispensed, with the product chosen for it, as the allergy and interaction check reads it.</summary>
+public sealed record DispensingSafetyCheckLine(Guid QueueLineId, Guid ItemId);
+
+/// <summary>
+/// The lines about to be dispensed, each with the product chosen for it, for the check before the dispensing.
+/// <paramref name="PaperAt"/> is the time on the paper when the dispensing is entered from a paper sale: the day since signing is
+/// measured to it, as the dispensing does, and not to now.
+/// </summary>
+public sealed record DispensingSafetyCheckRequest(IReadOnlyList<DispensingSafetyCheckLine> Lines, DateTimeOffset? PaperAt = null);
+
+/// <summary>
+/// What the allergy and interaction check finds for a hand-over before it is made, so the screen shows it first: whether the
+/// hand-over is checked at all (an e-prescription dispensed within a day of its signing is not), whether a finding blocks it
+/// (the pharmacist then gives the clinical reason with the hand-over), and every finding, blocking ones first. Warnings need
+/// no reason. The hand-over is checked again when it is made.
+/// </summary>
+public sealed record DispensingSafetyCheckResponse(bool Checked, bool IsBlocked, IReadOnlyList<MedicationSafetyAlert> Alerts)
+{
+    public static DispensingSafetyCheckResponse Of(MedicationSafetyResult? safety) =>
+        safety is null ? new DispensingSafetyCheckResponse(false, false, []) : new DispensingSafetyCheckResponse(true, safety.IsBlocked, safety.Alerts);
+}
+
+/// <summary>Validation shared by the pharmacy's requests.</summary>
+public static class PharmacyRules
+{
+    /// <summary>
+    /// The clinical reason for going ahead over a safety finding (the product owner's override rule): optional, and when given
+    /// at least <see cref="SubstitutionPolicy.MinimumOverrideReason"/> characters of plain text, kept in the audit trail.
+    /// </summary>
+    public static IRuleBuilderOptions<T, string?> OverrideReason<T>(this IRuleBuilder<T, string?> rule, string what) =>
+        rule.SafeText(1000)
+            .Must(r => string.IsNullOrWhiteSpace(r) || r.Trim().Length >= SubstitutionPolicy.MinimumOverrideReason)
+            .WithMessage($"Give the clinical reason for {what} (at least {SubstitutionPolicy.MinimumOverrideReason} characters).");
 }
 
 public sealed class PharmacyReasonRequestValidator : AbstractValidator<PharmacyReasonRequest>
@@ -191,12 +252,29 @@ public sealed class DispenseRequestValidator : AbstractValidator<DispenseRequest
             line.RuleFor(l => l.ItemId).NotEmpty();
             line.RuleFor(l => l.Quantity).GreaterThan(0);
             line.RuleFor(l => l.SubstitutionReason).SafeText(300);
+            line.RuleFor(l => l.FormOverrideReason).OverrideReason("giving another dosage form or release");
         });
+        RuleFor(x => x.SafetyOverrideReason).OverrideReason("dispensing it over the safety check");
         RuleFor(x => x.CounsellingNotes).SafeText(2000);
         RuleFor(x => x.DiscountPercent).InclusiveBetween(0, 100);
         RuleFor(x => x.Payments).Must(p => p.Count <= 6).WithMessage("Split the bill into at most 6 payments.");
         RuleForEach(x => x.Payments).SetValidator(new SalePaymentValidator());
         RuleFor(x => x.Payments).Must(SalePaymentValidator.EachTerminalSaleOnce).WithMessage("Each terminal payment can be recorded once.");
+    }
+}
+
+public sealed class DispensingSafetyCheckRequestValidator : AbstractValidator<DispensingSafetyCheckRequest>
+{
+    public DispensingSafetyCheckRequestValidator(TimeProvider time)
+    {
+        RuleFor(x => x.PaperAt).Must(at => at is null || at <= time.GetUtcNow() + BackEntryService.ClockTolerance)
+            .WithMessage("The time on the paper cannot be in the future.");
+        RuleFor(x => x.Lines).NotEmpty().WithMessage("Choose what to dispense.").Must(l => l.Count <= 100);
+        RuleForEach(x => x.Lines).ChildRules(line =>
+        {
+            line.RuleFor(l => l.QueueLineId).NotEmpty();
+            line.RuleFor(l => l.ItemId).NotEmpty();
+        });
     }
 }
 

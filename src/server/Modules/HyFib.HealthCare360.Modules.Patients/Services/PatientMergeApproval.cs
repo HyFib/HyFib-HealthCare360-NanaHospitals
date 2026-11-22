@@ -8,7 +8,8 @@ public sealed record PatientMergePayload(Guid DuplicateId, Guid IntoPatientId, u
 /// <summary>
 /// Merging a duplicate record into another: one person who may merge records asks, another approves. It cannot be undone
 /// and moves one person's whole record (visits, results, consents, documents, portal links) onto another's, so one
-/// mistaken merge would show a stranger's chart under the patient's name.
+/// mistaken merge would show a stranger's chart under the patient's name. A merge that would give the patient two open
+/// visits on one day in one department waits, still asked for, until one of them is closed.
 /// </summary>
 internal sealed class PatientMergeApproval(PatientRegistrationService registration) : IApprovalAction
 {
@@ -21,4 +22,7 @@ internal sealed class PatientMergeApproval(PatientRegistrationService registrati
     public string ApprovePermission => PatientsPermissions.Merge;
 
     public Task<Result<string>> ApplyAsync(ApprovalRequest request, CancellationToken ct) => registration.MergeApprovedAsync(request, ct);
+
+    /// <summary>Two open visits on one day in one department: once the desk closes one, the same request is approved again.</summary>
+    public bool LeavesWaiting(Error refusal) => refusal.Code == PatientRegistrationService.MergeOpenVisitsCode;
 }

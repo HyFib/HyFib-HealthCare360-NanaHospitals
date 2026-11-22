@@ -74,6 +74,21 @@ const GOODS_RECEIPT: ApprovalRequestDto = {
   requestedByName: 'Suresh Iyer',
 };
 
+/** Rates above a purchase order, asked to be accepted for one supplier's invoice: the approver can open the order. */
+const RATE_VARIANCE: ApprovalRequestDto = {
+  ...GOODS_RECEIPT,
+  kind: 'purchase.grn_rate_variance',
+  title: 'Goods receipt priced above the purchase order',
+  summary: 'Invoice SGP/26-27/1873 from Shree Ganesh Pharma Distributors priced above purchase order PO2600142',
+  details: [
+    { label: 'Purchase order', value: 'PO2600142' },
+    { label: 'Above the order in all', value: '₹150.00' },
+  ],
+  reason: 'The supplier raised the price of this batch.',
+  subjectType: 'GoodsReceiptInvoice',
+  subjectId: '0192a000-0000-7000-8000-00000000d0d0',
+};
+
 /** A guarded setting another administrator asked to change: the setting, what it controls, the value now and asked. */
 const SETTING_CHANGE: ApprovalRequestDto = {
   ...CREDIT_NOTE,
@@ -198,6 +213,13 @@ const ACCOUNTANT = { ...STAFF_USER, roles: ['Accountant'], permissions: ['billin
 /** Checks goods receipts against the supplier's invoice and posts them into stock: that permission alone opens approvals. */
 const PURCHASE_OFFICER = { ...STAFF_USER, roles: ['PurchaseOfficer'], permissions: ['purchase.grn.approve'] };
 
+/** Approves purchase orders, and so the rates above one that a store asks to have accepted. */
+const PURCHASE_APPROVER = {
+  ...STAFF_USER,
+  roles: ['PurchaseOfficer'],
+  permissions: ['purchase.approve', 'purchase.manage'],
+};
+
 /** Asks for credit notes; may not approve them. */
 const CASHIER = { ...STAFF_USER, roles: ['Cashier'], permissions: ['billing.refunds.request'] };
 
@@ -273,6 +295,19 @@ describe('the approvals inbox', SCREEN_TESTS, () => {
     await user.click(screen.getByRole('button', { name: 'Open the goods receipt' }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`/purchase/grns/${GRN_ID}`));
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('opens the purchase order a rate above it was asked for, from the request', async () => {
+    serve(RATE_VARIANCE, () => ({ ...RATE_VARIANCE, status: 'Approved', canDecide: false }));
+    const { router } = openScreen(`/approvals/${REQUEST_ID}`, PURCHASE_APPROVER);
+    const user = userEvent.setup();
+
+    expect(await screen.findByText('₹150.00', {}, SLOW)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Find the purchase order' }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/purchase/orders'));
+    expect(router.state.location.search).toMatchObject({ search: 'PO2600142' });
     expect(posts()).toHaveLength(0);
   });
 

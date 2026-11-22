@@ -593,7 +593,7 @@ On the server open `https://localhost:7360/`. The browser warns once, because th
    `lab.requirePaymentBeforeCollection` or `billing.shift.required`; switching on `ui.biometricUnlock`, `ai.enabled`,
    `ai.processingAgreement` or `ai.cloudWithoutPatient`;
    raising `billing.discount.defaultMaxPercent`, `pharmacy.discount.max_percent`, `billing.chargeCancel.approvalAbove`,
-   `billing.claimWriteOff.approvalAbove`, `billing.shift.shortageTolerance`, `supportservices.canteen.staffCreditLimit`, `security.maxSessionsPerUser`, `ui.idleLockMinutes`,
+   `billing.claimWriteOff.approvalAbove`, `billing.shift.shortageTolerance`, `supplychain.grn.rate_tolerance_percent`, `supportservices.canteen.staffCreditLimit`, `security.maxSessionsPerUser`, `ui.idleLockMinutes`,
    `inpatient.marGraceMinutes`, `inpatient.verbalOrderCountersignHours`, `cssd.biIntervalDays`, `cssd.biMaxIncubationHours`
    or `lab.deltaCheckPercent` (0, for no limit or no check, counts as the highest), or
    lowering `lab.deltaCheckWindowDays` or `cssd.requalificationPasses`; clearing any of these, so the default decides; and any change at all to
@@ -1279,6 +1279,50 @@ says what is offered). A release without a signature (`.manifest.sig`) is not of
 any installed before self-update or with `-NoAutoUpdate`, with `Install-HC360Desktop.ps1` (or through your software
 distribution tool). Self-update replaces the program files only: run the installer again when a release's notes ask for
 it.
+
+### Before upgrading: two open visits of one patient on one day
+
+The release that brings the rule of one open out-patient visit per patient, department and day (PMS-03,
+[patients.md](../modules/patients.md#check-in)) builds a database index that refuses a second one. Before it, two desks
+checking the same patient in at the same moment could make two open visits and two tokens. Those from before the
+release's first day of the rule (22 November 2026 in this release; the release notes give it) stay as they are and do not
+stop the upgrade. A database that kept running the release before after that day, such as a pilot or a training copy,
+may hold such pairs from that day on, which the index would refuse.
+
+The upgrade checks first and changes nothing for them: when it finds any, it stops before building the index, rolls that
+step back, and names each patient's visits by UHID, day, department and visit number, in the log and in Windows Event
+Viewer ("The upgrade stopped before building the rule of one open out-patient visit ..."). HC360 then does not start.
+Put the previous version back as in "Going back", *To the release just before*, have the desk close the visits, and
+upgrade again.
+
+To avoid that stop, check before upgrading, with the previous version still running. In psql as `postgres`, on the
+hospital's database (`\c hc360`), run:
+
+```sql
+SELECT coalesce(p.uhid, d.patient_id::text) AS "Uhid", d.visit_day AS "Day", coalesce(f.code, d.facility_id::text) AS "Facility",
+       coalesce(dep.name, 'No department') AS "Department", d.visit_numbers AS "Visits"
+  FROM (SELECT v.patient_id, v.facility_id, v.department_id, (v.visited_at AT TIME ZONE 'Asia/Kolkata')::date AS visit_day,
+               string_agg(v.visit_number, ', ' ORDER BY v.visited_at, v.visit_number) AS visit_numbers
+          FROM patients.visits v
+         WHERE v.type = 'OutPatient' AND v.status IN ('Open', 'InProgress') AND v.is_deleted = false
+           AND (v.visited_at AT TIME ZONE 'Asia/Kolkata')::date >= DATE '2026-11-22'
+         GROUP BY v.patient_id, v.facility_id, v.department_id, (v.visited_at AT TIME ZONE 'Asia/Kolkata')::date
+        HAVING count(*) > 1) d
+  LEFT JOIN patients.patients p ON p.id = d.patient_id
+  LEFT JOIN org.facilities f ON f.id = d.facility_id
+  LEFT JOIN org.departments dep ON dep.id = d.department_id
+ ORDER BY d.visit_day, "Uhid", "Department";
+```
+
+It is the upgrade's own check (`OpenVisitDuplicates.FindSql` in the Patients module, word for word: a test compares the
+two), with the release's first day of the rule. A row whose *Facility* is a long id rather than a code is a visit whose
+facility is no longer in the masters; it still has to be closed. No rows: upgrade. Each row is a patient with two or
+more open visits that day in that department. Give the list to the front office. For each row, the desk finds the visits
+by their numbers in Front office › Today's visits, with the row's day chosen (or on the patient's page, by the UHID),
+keeps the visit the patient was seen under and closes each other one: *Close visit* when the patient was seen on it,
+otherwise *Cancel visit* with the reason "Checked in twice". Do not change the visits in the database by hand: closing
+them in HC360 closes their queue tokens and keeps the audit trail. Then run the query again, and upgrade once it finds
+nothing.
 
 ### Desktops and lab agents left on an old version
 

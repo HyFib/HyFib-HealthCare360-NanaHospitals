@@ -98,7 +98,8 @@ export const APPROVAL_STATUS_LABEL: Record<ApprovalStatus, string> = {
 /**
  * Who may ask for or decide a change of each kind: the inbox is for them. Kept with the server's kinds
  * (IApprovalAction): credit notes and write-offs, money not received and refunds not paid out, patient merges, lab
- * report corrections, death certificates a second doctor confirms, goods receipts posted into stock, the pharmacy's
+ * report corrections, death certificates a second doctor confirms, goods receipts posted into stock or priced above their
+ * purchase order, the pharmacy's
  * cancellations, returns and ward returns not restocked, the masters, access and plans approved only here, and changes
  * to accounts and administration desktops, the drug-safety tables loosened, the billing desk's discount limits raised,
  * charges cancelled, cash shortages and doctors' consultation fees, and the patient's record: its identity, a VIP

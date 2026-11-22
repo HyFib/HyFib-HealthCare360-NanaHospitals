@@ -23,7 +23,7 @@ public sealed class AuditCoverageTests
     private static readonly Dictionary<string, string> NotInTheTrail = new(StringComparer.Ordinal)
     {
         // The trail itself, and the machinery that runs the servers.
-        ["AppointmentReminderSent"] = "The reminder job's note of which appointment reminders it sent, written once per reminder by the job, never edited; the message itself is in the notification log.",
+        ["AppointmentReminderSent"] = "The note of which appointment reminders the reminder job sent, which patients are told that a doctor's leave or a session change strands their booking, and which bookings a change to the doctor's sessions left without a session: a reminder written once, never edited; a notice given its messages' log ids, and the time they were queued, once the outbox queues them; a notice and a mark removed when the booking is stranded no longer. The messages themselves are in the notification log, the session change in the trail, and telling the patients is audited (scheduling.leave.patients_notified).",
         ["TemperatureReading"] = "A refrigerator's readings, many a day from a logger: append-only, never edited; an excursion they open and the action taken on it are audited.",
         ["AuditEvent"] = "The audit trail itself: append-only, hash-chained and sealed.",
         ["AuditPurge"] = "The record of a purge of the audit trail's old months: append-only, sealed, anchored outside the database, and audited as audit.purged.",

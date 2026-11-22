@@ -1257,6 +1257,22 @@ line's (`WardFrequency`); the controlled-drug notice is left out. The doctor the
 `prescriberId` Inpatient passes: the doctor's own order, or the ordering doctor of a verbal or telephone order a nurse
 writes) is checked as an e-prescription's prescriber is, with the same `Registration` alert.
 
+They also serve what the pharmacy hands over (`IDispensingSafetyCheck`, `DispensingMedicationSafety`): a refill of an
+earlier prescription, when it is queued and again when it is dispensed, an e-prescription dispensed more than a day after
+it was signed, and a counter sale. The medicines are checked together, so two lines of one sale meet each other; for a
+registered patient also against their active allergies and current medicines: signed prescriptions but the one handed over
+(the one a refill repeats, or the one dispensed; for a Clinical refill prescription, `RefillOfPrescriptionId`, the source it repeats too, as at signing, and the pharmacy's sales of the source, which `MedicineDispensed.PrescriptionId` identifies), the ward's, and what the pharmacy dispensed to them in the last 30 days,
+which the pharmacy passes (`MedicineDispensed`: this module does not read its sales), each medicine once (one of the same
+ingredients as a medicine already counted is not counted again) and named in an alert as dispensed on its invoice. For a
+walk-in customer, line against line only. A medicine of the drug master is named, and its form read, as the master has
+them. For a prescription dispensed late (`SigningOverridesAcknowledged`), a finding its prescriber overrode at signing for
+a line (a blocking alert the prescription was signed over, kept with it) is reported again acknowledged
+(`acknowledgedAtSigning`), not blocking. An interaction or duplicate-therapy finding is matched by its ingredient pair and
+kind (`interaction:warfarin|aspirin`), not by the ids of the two medicines, so one met again under another id (the sale item
+of a refill's earlier course, the refill's own line) is still known; an allergy is matched by its line. Anything new blocks. The pharmacy is given the allergies (to the drug, its class, a
+cross-sensitivity), the interactions and duplicate therapy; dose and route are not checked (a sale has neither, and a
+prescription's were checked at signing). What the pharmacy does with what it finds is in `docs/modules/pharmacy.md`.
+
 ## Events
 
 Raised:

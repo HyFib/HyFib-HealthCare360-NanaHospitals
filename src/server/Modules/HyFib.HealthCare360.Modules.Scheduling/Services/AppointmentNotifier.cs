@@ -45,16 +45,17 @@ public sealed class AppointmentNotifier(HospitalDbContext db, INotificationServi
     }
 
     /// <summary>
-    /// Tells the patient that the doctor is not available for the booking (a leave or a block), with a link to choose
-    /// another time on the portal; on the <paramref name="channels"/> given. False when the patient has no contact
-    /// details, or the record is hidden from the number (a protected category on a shared mobile number).
+    /// Tells the patient that the doctor is not available for the booking (a leave or a block, or a change to the doctor's
+    /// sessions), with a link to choose another time on the portal; on the <paramref name="channels"/> given. The messages'
+    /// notification log ids, one per channel; null when the patient has no contact details, or the record is hidden from the
+    /// number (a protected category on a shared mobile number).
     /// </summary>
-    public async Task<bool> DoctorUnavailableAsync(Appointment appointment, IReadOnlyList<NotificationChannel> channels, CancellationToken ct)
+    public async Task<IReadOnlyList<Guid>?> DoctorUnavailableAsync(Appointment appointment, IReadOnlyList<NotificationChannel> channels, CancellationToken ct)
     {
         var contact = await ContactAsync(appointment.PatientId, appointment.PractitionerId, appointment.FacilityId, ct);
         if (contact is null)
         {
-            return false;
+            return null;
         }
 
         var baseUrl = await PortalAddress.BaseUrlAsync(settings, appointment.FacilityId, ct);
@@ -63,14 +64,13 @@ public sealed class AppointmentNotifier(HospitalDbContext db, INotificationServi
             ? "the patient portal"
             : PortalAddress.Page(baseUrl, $"doctors/{appointment.PractitionerId}?reschedule={appointment.Id}");
         var ttl = appointment.StartsAt - time.GetUtcNow();
-        notifications.Queue(
+        return notifications.Queue(
             StrandedPatientNotifier.Template,
             new NotificationRecipient(contact.Phone, contact.Email, contact.PatientId, contact.PatientName, contact.Language),
             values,
             channels,
             ttl > TimeSpan.Zero ? ttl : TimeSpan.FromMinutes(30),
             appointment.FacilityId);
-        return true;
     }
 
     private async Task QueueAsync(string template, Appointment appointment, CancellationToken ct)

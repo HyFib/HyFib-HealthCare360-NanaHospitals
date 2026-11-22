@@ -12,6 +12,7 @@ using HyFib.HealthCare360.Modules.Inpatient.Services;
 using HyFib.HealthCare360.Modules.Interop.Abdm;
 using HyFib.HealthCare360.Modules.Pharmacy.Services;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Services;
+using HyFib.HealthCare360.Modules.SupplyChain.Services;
 using HyFib.HealthCare360.Modules.SupportServices.Services;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Auditing;
@@ -230,6 +231,7 @@ public sealed class SettingApprovalTests(HospitalServer server)
         Limit(ResultEvaluator.DeltaPercentSetting).Default.ShouldBe(ResultEvaluator.DefaultDeltaPercent);
         Limit(ResultEvaluator.DeltaWindowSetting).Default.ShouldBe(ResultEvaluator.DefaultDeltaWindowDays);
         Limit(AuthService.MaxSessionsSetting).Default.ShouldBe(AuthService.DefaultMaxSessions);
+        Limit(GoodsReceiptSettings.RateTolerancePercent).Default.ShouldBe(0m);
         Limit(AuthService.IdleLockMinutesSetting).Default.ShouldBe(AuthService.DefaultIdleLockMinutes);
 
         string[] redirects =
