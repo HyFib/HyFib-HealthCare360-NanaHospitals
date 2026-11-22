@@ -191,7 +191,15 @@ export interface PatientFormPayload {
 }
 
 export interface RegisterPatientRequest extends PatientFormPayload {
+  /** The desk looked at the likely duplicates the server found (409 `patient.possible_duplicate`): somebody else. */
   confirmedNotDuplicate: boolean;
+  /**
+   * Why the patient is not the person in the records shown, at least 10 characters (kept in the audit trail): the server
+   * answers 400 on `notDuplicateReason` without one when it finds a strong match.
+   */
+  notDuplicateReason?: string | null;
+  /** The records the desk was shown; one registered since is shown again (409) rather than confirmed unseen. */
+  notDuplicateOf?: string[] | null;
   /** The patient agreed at the desk to get reminders and updates on WhatsApp on `phone` (INT-WA). */
   whatsAppOptIn?: boolean;
   /** The desk gave the patient the privacy notice (DPDP s.5); recorded with the notice's current version. */
@@ -626,6 +634,9 @@ export interface AttachDocumentRequest {
 
 /** Why the two records are the same person: 10 to 500 characters, kept in the audit trail. */
 export const MERGE_REASON_LIMITS = { min: 10, max: 500 } as const;
+
+/** Why a likely duplicate is somebody else (`notDuplicateReason`): 10 to 500 characters, kept in the audit trail. */
+export const NOT_DUPLICATE_REASON_LIMITS = { min: 10, max: 500 } as const;
 
 export interface MergePatientRequest {
   intoPatientId: string;

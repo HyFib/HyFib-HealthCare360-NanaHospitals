@@ -1,3 +1,7 @@
+using System.Net;
+using System.Text.Json;
+using HyFib.HealthCare360.Modules.Patients.Features.Patients;
+
 namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
@@ -10,6 +14,40 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// </summary>
 internal static class TestPatients
 {
+    /// <summary>
+    /// The reason a test gives when it registers a patient with the duplicate check confirmed (<c>ConfirmedNotDuplicate:
+    /// true</c>): a strong match found then takes one of at least 10 characters, which the audit trail keeps (FO-01).
+    /// </summary>
+    public const string NotDuplicateReason = "Registered by a test: a person of its own";
+
+    /// <summary>
+    /// Registers <paramref name="request"/> as the desk does. A confirmation must name the records the desk was shown (FO-01):
+    /// when the duplicate check holds a registration that says the patient is somebody else (<c>ConfirmedNotDuplicate</c>),
+    /// with 409 <c>patient.possible_duplicate</c> and the records found, it is sent again naming those records, with its reason
+    /// (or <see cref="NotDuplicateReason"/>). Any other answer than 201 fails the test.
+    /// </summary>
+    public static async Task<PatientCreated> RegisterAsync(ApiClient desk, RegisterPatientRequest request)
+    {
+        using var response = await desk.SendRawAsync(HttpMethod.Post, "/api/v1/patients", request);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        if (response.StatusCode == HttpStatusCode.Conflict && request.ConfirmedNotDuplicate)
+        {
+            var problem = JsonDocument.Parse(body).RootElement;
+            if (problem.TryGetProperty("code", out var code) && code.GetString() == "patient.possible_duplicate"
+                && problem.TryGetProperty("data", out var shown) && shown.ValueKind == JsonValueKind.Array)
+            {
+                return await desk.PostAsync<PatientCreated>("/api/v1/patients", request with
+                {
+                    NotDuplicateReason = request.NotDuplicateReason ?? NotDuplicateReason,
+                    NotDuplicateOf = [.. shown.EnumerateArray().Select(c => c.GetProperty("id").GetGuid())],
+                });
+            }
+        }
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Created, body);
+        return JsonSerializer.Deserialize<PatientCreated>(body, ApiClient.Json).ShouldNotBeNull();
+    }
+
     private static int _issued;
 
     /// <summary>

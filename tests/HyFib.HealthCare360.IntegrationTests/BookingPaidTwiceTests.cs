@@ -205,13 +205,13 @@ public sealed class BookingPaidTwiceTests(HospitalServer server)
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var phone = "7" + string.Concat(Enumerable.Range(0, 9).Select(_ => Random.Shared.Next(10)));
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var patient = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: "Mr.", FirstName: TestPatients.FirstName("Ravi"), MiddleName: null, LastName: "Twice" + Letters(8), Gender: Gender.Male,
             DateOfBirth: new DateOnly(1980, 1, 1).AddDays(Random.Shared.Next(365 * 20)), AgeYears: null, AgeMonths: null,
             Phone: phone, AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null, GuardianName: null,
             GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null, EmergencyContactRelation: null, Occupation: null,
             Religion: null, Nationality: null, PreferredLanguage: null, Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null,
-            PhotoFileId: null, IsVip: false, Notes: null, ConfirmedNotDuplicate: true));
+            PhotoFileId: null, IsVip: false, Notes: null, ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
 
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var practitionerId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();

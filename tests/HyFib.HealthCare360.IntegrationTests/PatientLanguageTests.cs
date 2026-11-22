@@ -225,14 +225,14 @@ public sealed class PatientLanguageTests(HospitalServer server)
     private static async Task<(PatientCreated Patient, string Phone)> RegisterPatientAsync(ApiClient frontOffice, string? preferredLanguage)
     {
         var phone = "9" + string.Concat(Enumerable.Range(0, 9).Select(_ => (char)('0' + Random.Shared.Next(10))));
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var patient = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: null, FirstName: "Language", MiddleName: null, LastName: "Test" + string.Concat(Enumerable.Range(0, 8).Select(_ => (char)('a' + Random.Shared.Next(26)))),
             Gender: Gender.Female, DateOfBirth: new DateOnly(1960, 1, 1).AddDays(Random.Shared.Next(7300)), AgeYears: null, AgeMonths: null,
             Phone: phone, AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: preferredLanguage,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
         return (patient, phone);
     }
 

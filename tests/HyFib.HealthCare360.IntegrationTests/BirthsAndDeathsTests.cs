@@ -208,7 +208,7 @@ public sealed class BirthsAndDeathsTests(HospitalServer server)
     }
 
     internal static Task<PatientCreated> RegisterAsync(ApiClient api, Gender gender, DateOnly born, bool vip = false) =>
-        api.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        TestPatients.RegisterAsync(api, new RegisterPatientRequest(
             Title: gender == Gender.Male ? "Mr." : "Mrs.", FirstName: TestPatients.FirstName(gender == Gender.Male ? "Murugan" : "Lakshmi"), MiddleName: null,
             LastName: "Vital" + string.Concat(Enumerable.Range(0, 8).Select(_ => (char)('a' + Random.Shared.Next(26)))), Gender: gender,
             DateOfBirth: born.AddDays(Random.Shared.Next(200)), AgeYears: null, AgeMonths: null,
@@ -216,5 +216,5 @@ public sealed class BirthsAndDeathsTests(HospitalServer server)
             Email: null, Address: null, BloodGroup: null, MaritalStatus: null, GuardianName: null, GuardianRelation: null, EmergencyContactName: null,
             EmergencyContactPhone: null, EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: vip, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
 }

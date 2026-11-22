@@ -128,7 +128,11 @@ export interface ExceptionDrawerProps {
   defaults?: { practitionerId?: string; departmentId?: string; type?: ScheduleExceptionDto['type'] };
   today: IsoDate;
   onClose: () => void;
-  onSaved: (result: ScheduleSaved | null) => void;
+  /**
+   * The entry saved, or removed (`removed`), with the bookings it strands: a leave's or block's, or those an extra session
+   * cut or withdrawn leaves without a session.
+   */
+  onSaved: (result: ScheduleSaved | null, type: ScheduleExceptionDto['type'], removed: boolean) => void;
 }
 
 /** Leave, blocked time or an extra OPD session on specific dates (PMS-01). */
@@ -198,7 +202,7 @@ function ExceptionForm({ exception, defaults, today, onClose, onSaved }: Excepti
     onSuccess: (result, v) => {
       notify.success(exception ? 'Saved' : `${exceptionTypeText[v.type].label} added`);
       void queryClient.invalidateQueries({ queryKey: ['scheduling'] });
-      onSaved(result);
+      onSaved(result, v.type, false);
       onClose();
     },
     onError: (error) => {
@@ -216,11 +220,11 @@ function ExceptionForm({ exception, defaults, today, onClose, onSaved }: Excepti
 
   const remove = useMutation({
     mutationFn: () => schedulingApi.deleteException(exception!.id),
-    onSuccess: () => {
+    onSuccess: (result) => {
       notify.success('Removed');
       void queryClient.invalidateQueries({ queryKey: ['scheduling'] });
       setConfirmDelete(false);
-      onSaved(null);
+      onSaved(result, exception!.type, true);
       onClose();
     },
     onError: (error) => {
@@ -399,7 +403,7 @@ function ExceptionForm({ exception, defaults, today, onClose, onSaved }: Excepti
         onCancel={() => setConfirmDelete(false)}
       >
         {exception?.type === 'ExtraSession'
-          ? 'Its slots disappear. Check the appointment desk for bookings made in this session.'
+          ? 'Its slots disappear. Bookings made in it that no other session covers are listed for the desk, and their patients are told ten minutes later, unless a session covers them again by then.'
           : 'The doctor becomes bookable again in this time.'}
       </ConfirmDialog>
       {guard.dialogs}

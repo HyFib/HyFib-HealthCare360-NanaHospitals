@@ -30345,6 +30345,12 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("xid")
                         .HasColumnName("xmin");
 
+                    b.Property<DateOnly>("VisitDate")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("date")
+                        .HasColumnName("visit_date")
+                        .HasComputedColumnSql("(visited_at AT TIME ZONE 'Asia/Kolkata')::date", true);
+
                     b.Property<string>("VisitNumber")
                         .IsRequired()
                         .HasMaxLength(24)
@@ -30379,6 +30385,13 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
 
                     b.HasIndex("PractitionerId", "VisitedAt")
                         .HasDatabaseName("ix_visits_practitioner_id_visited_at");
+
+                    b.HasIndex("PatientId", "FacilityId", "DepartmentId", "VisitDate")
+                        .IsUnique()
+                        .HasDatabaseName("ux_visits_one_open_out_patient_visit_per_day")
+                        .HasFilter("type = 'OutPatient' AND status IN ('Open', 'InProgress') AND is_deleted = false AND visit_date >= DATE '2026-11-22'");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("PatientId", "FacilityId", "DepartmentId", "VisitDate"), false);
 
                     b.ToTable("visits", "patients");
                 });
@@ -36143,6 +36156,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("kind");
+
+                    b.PrimitiveCollection<List<Guid>>("NotificationLogIds")
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("notification_log_ids");
 
                     b.Property<DateTimeOffset>("SentAt")
                         .HasColumnType("timestamp with time zone")

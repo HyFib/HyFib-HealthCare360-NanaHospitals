@@ -12,7 +12,9 @@ public readonly record struct ReminderDecision(bool SendDayBefore, bool SkipDayB
 /// When to send the 24-hour and 2-hour appointment reminders (OA-04). Each reminder is sent at most once: a
 /// reminder whose moment had already passed when the appointment was booked is not needed (the confirmation
 /// covers it) and is flagged as skipped; if the job was down and both are due, only the 2-hour reminder goes out,
-/// so a patient never receives two reminders at the same time.
+/// so a patient never receives two reminders at the same time. A booking the doctor's leave or block takes away
+/// (<see cref="StrandedBookings"/>) gets none while it does, and none is flagged as skipped: its patient was told to
+/// choose another time, and if the leave is withdrawn or shortened the reminder still due goes as usual.
 /// </summary>
 public static class ReminderPolicy
 {
@@ -25,9 +27,10 @@ public static class ReminderPolicy
         DateTimeOffset bookedAt,
         DateTimeOffset? dayBeforeSentAt,
         DateTimeOffset? twoHourSentAt,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool doctorAway = false)
     {
-        if (status is not (AppointmentStatus.Booked or AppointmentStatus.Confirmed) || now >= startsAt)
+        if (doctorAway || status is not (AppointmentStatus.Booked or AppointmentStatus.Confirmed) || now >= startsAt)
         {
             return default;
         }

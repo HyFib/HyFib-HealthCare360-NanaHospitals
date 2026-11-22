@@ -109,14 +109,14 @@ public sealed class EditVersionTests(HospitalServer server)
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var mobile = "9" + Digits(9);
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var patient = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: null, FirstName: "Asha", MiddleName: null, LastName: "Rv" + Letters(8), Gender: Gender.Female,
             DateOfBirth: new DateOnly(1970, 1, 1).AddDays(Random.Shared.Next(7300)), AgeYears: null, AgeMonths: null,
             Phone: mobile, AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true, WhatsAppOptIn: false));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason, WhatsAppOptIn: false));
         var phone = await server.SignInToPortalAsync(Phone.Normalize(mobile)!);
         var laptop = await server.SignInToPortalAsync(Phone.Normalize(mobile)!);
         var path = $"/api/v1/portal/communication-preferences?patientId={patient.Id}";

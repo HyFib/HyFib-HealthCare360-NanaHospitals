@@ -493,14 +493,14 @@ public sealed class DpdpDutiesTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var phone = "9" + Digits(9);
         var born = adult ? new DateOnly(1975, 1, 1).AddDays(Random.Shared.Next(3650)) : server.Today.AddYears(-9).AddDays(-Random.Shared.Next(700));
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var patient = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: adult ? "Ms." : "Master", FirstName: adult ? "Devi" : "Kavin", MiddleName: null, LastName: "Dpdp" + Letters(8), Gender: adult ? Gender.Female : Gender.Male,
             DateOfBirth: born, AgeYears: null, AgeMonths: null,
             Phone: phone, AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
             GuardianName: adult ? null : "Lakshmi Parent", GuardianRelation: adult ? null : GuardianRelation.SonOf, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
         return (patient, phone);
     }
 

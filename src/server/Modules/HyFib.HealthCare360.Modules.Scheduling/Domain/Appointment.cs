@@ -67,6 +67,21 @@ public enum AppointmentReminder
 {
     DayBefore = 0,
     TwoHoursBefore,
+
+    /// <summary>
+    /// The patient is told that the doctor's leave or block, or a change to the doctor's sessions, takes the booking away and
+    /// to choose another time (<c>appointment.doctor_unavailable</c>): once each time the booking becomes stranded, however
+    /// often the leave is saved. It goes when the booking is stranded no longer, so a later leave over it tells them again.
+    /// </summary>
+    DoctorUnavailable,
+
+    /// <summary>
+    /// Not a message: the mark that a change to the weekly session the booking was taken from (edited or deleted) left it
+    /// without a session while its time was still to come. The session's list of stranded bookings is the marked ones that
+    /// no session covers now, whichever change stranded them, so a later change to the session keeps them on it, their time
+    /// passed or not, until each is rebooked or cancelled. It goes, with the notice, once the booking is stranded no longer.
+    /// </summary>
+    SessionStranded,
 }
 
 /// <summary>Everything <see cref="Appointment.Book"/> needs, already checked against the slot engine.</summary>

@@ -353,16 +353,16 @@ public sealed class KeyRotationTests(HospitalServer server)
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var request = new RegisterPatientRequest(
-            Title: "Mr.", FirstName: "Rotan", MiddleName: null, LastName: "Keys" + Letters(8), Gender: Gender.Male,
+            Title: "Mr.", FirstName: TestPatients.FirstName("Rotan"), MiddleName: null, LastName: "Keys" + Letters(8), Gender: Gender.Male,
             DateOfBirth: new DateOnly(1970, 1, 1).AddDays(Random.Shared.Next(3650)), AgeYears: null, AgeMonths: null,
             Phone: "9" + Digits(9), AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: abha, AbhaAddress: null, AadhaarNumber: aadhaar, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true);
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason);
         if (idempotencyKey is null)
         {
-            return await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", request);
+            return await TestPatients.RegisterAsync(frontOffice, request);
         }
 
         using var message = new HttpRequestMessage(HttpMethod.Post, "/api/v1/patients") { Content = JsonContent.Create(request, options: ApiClient.Json) };

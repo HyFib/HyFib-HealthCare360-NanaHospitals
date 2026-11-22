@@ -123,12 +123,12 @@ public sealed class FamilyLinkCodeTests(HospitalServer server)
 
     private static async Task<(PatientCreated Patient, string? Phone)> RegisterAsync(ApiClient frontOffice, string? phone)
     {
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var patient = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: null, FirstName: "Kamala", MiddleName: null, LastName: "Code" + new string(Enumerable.Range(0, 8).Select(_ => (char)('a' + Random.Shared.Next(26))).ToArray()), Gender: Gender.Female,
             DateOfBirth: new DateOnly(1948, 1, 1).AddDays(Random.Shared.Next(7300)), AgeYears: null, AgeMonths: null, Phone: phone, AlternatePhone: null,
             Email: null, Address: null, BloodGroup: null, MaritalStatus: null, GuardianName: null, GuardianRelation: null, EmergencyContactName: null,
             EmergencyContactPhone: null, EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
-            Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null, ConfirmedNotDuplicate: true));
+            Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null, ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
         return (patient, phone);
     }
 

@@ -94,7 +94,7 @@ public sealed class KitchenProductionListTests(HospitalServer server)
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var consultantId = (await doctor.GetAsync<AuthUser>("/api/v1/auth/me")).PractitionerId
                            ?? throw new InvalidOperationException("The doctor's account is not linked to a practitioner.");
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var patient = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: null, FirstName: "Kitchen", MiddleName: null, LastName: "List" + Letters(8), Gender: gender,
             DateOfBirth: new DateOnly(1960, 1, 1).AddDays(Random.Shared.Next(10_000)), AgeYears: null, AgeMonths: null,
             Phone: "9" + Random.Shared.Next(100_000_000, 999_999_999).ToString(CultureInfo.InvariantCulture),
@@ -102,7 +102,7 @@ public sealed class KitchenProductionListTests(HospitalServer server)
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
 
         var bed = await TestBeds.AddAsync(server, gender == Gender.Female ? "GWF" : "GWM");
         return await frontOffice.PostAsync<AdmissionCreated>("/api/v1/inpatient/admissions", new AdmitPatientRequest(

@@ -37,13 +37,13 @@ public sealed class DowntimeUhidTests(HospitalServer server)
         (await mrd.GetAsync<List<DowntimeUhidBlockSummary>>(Blocks)).ShouldContain(b => b.Id == kit.Block.Id && b.Open == 3);
 
         // A registration made in HC360 now is not given a kit's UHID.
-        var live = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration("Live"));
+        var live = await TestPatients.RegisterAsync(frontOffice, Registration("Live"));
         kit.Numbers.ShouldNotContain(n => n.Uhid == live.Uhid);
 
         // The first form is entered under its UHID and keeps the time written on it (the kit was issued just before).
         var writtenAt = DateTimeOffset.UtcNow;
         var first = kit.Numbers[0].Uhid;
-        var entered = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients",
+        var entered = await TestPatients.RegisterAsync(frontOffice,
             Registration("Paper") with { Paper = new PaperRegistration(first.ToLowerInvariant(), writtenAt) });
         entered.Uhid.ShouldBe(first);
         var patient = await frontOffice.GetAsync<PatientDetail>($"/api/v1/patients/{entered.Id}");
@@ -100,5 +100,5 @@ public sealed class DowntimeUhidTests(HospitalServer server)
         Address: null, BloodGroup: null, MaritalStatus: null, GuardianName: null, GuardianRelation: null, EmergencyContactName: null,
         EmergencyContactPhone: null, EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null,
         PreferredLanguage: null, Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false,
-        Notes: null, ConfirmedNotDuplicate: true);
+        Notes: null, ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason);
 }

@@ -32,6 +32,14 @@ public interface IApprovalAction
 
     /// <summary>Makes the approved change; returns what it made (a number to show), or why it can no longer be made.</summary>
     Task<Result<string>> ApplyAsync(ApprovalRequest request, CancellationToken ct);
+
+    /// <summary>
+    /// Whether <paramref name="refusal"/>, returned by <see cref="ApplyAsync"/>, leaves the request waiting rather than failing
+    /// it: the change can still be made as asked once something else is done first (a visit closed, say), and the checker
+    /// approves it again then. By default none does; a refusal about the checker (a record they may not open), or a save
+    /// that lost a race with another change, always does.
+    /// </summary>
+    bool LeavesWaiting(Error refusal) => false;
 }
 
 /// <summary>The record a change is asked for, as it was when it was asked.</summary>
@@ -226,10 +234,11 @@ internal sealed class ApprovalService(
         }
 
         // Nothing the action staged is kept, messages to send included. A refusal that is about the checker (a record they may
-        // not open), or a save that lost a race with another change, leaves the request waiting; any other means the change
-        // can no longer be made as asked.
+        // not open), a save that lost a race with another change, or one the action says waits for something to be done
+        // first (IApprovalAction.LeavesWaiting), leaves the request waiting; any other means the change can no longer be made
+        // as asked.
         db.ChangeTracker.Clear();
-        if (failure.Type is ErrorType.Forbidden or ErrorType.Unauthorized || failure.Code == Concurrent.Code)
+        if (failure.Type is ErrorType.Forbidden or ErrorType.Unauthorized || failure.Code == Concurrent.Code || action.LeavesWaiting(failure))
         {
             return failure;
         }

@@ -244,11 +244,11 @@ public sealed class PharmacyPaperSaleTests(HospitalServer server)
     }
 
     private static async Task<PatientCreated> RegisterAsync(ApiClient frontOffice) =>
-        await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: null, FirstName: TestPatients.FirstName("Paper"), MiddleName: null, LastName: "Sale", Gender: Gender.Female,
             DateOfBirth: null, AgeYears: 20 + Random.Shared.Next(60), AgeMonths: null, Phone: null, AlternatePhone: null, Email: null,
             Address: null, BloodGroup: null, MaritalStatus: null, GuardianName: null, GuardianRelation: null, EmergencyContactName: null,
             EmergencyContactPhone: null, EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null,
             PreferredLanguage: null, Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false,
-            Notes: null, ConfirmedNotDuplicate: true));
+            Notes: null, ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
 }

@@ -211,7 +211,7 @@ public sealed class PreviousVisitTests(HospitalServer server)
     private async Task<Guid> RegisterAsync()
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var patient = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: null, FirstName: "Previous", MiddleName: null, LastName: "Visit" + Letters(8), Gender: Gender.Female,
             DateOfBirth: new DateOnly(1970, 1, 1).AddDays(Random.Shared.Next(10_000)), AgeYears: null, AgeMonths: null,
             Phone: "9" + Random.Shared.Next(100_000_000, 999_999_999).ToString(CultureInfo.InvariantCulture),
@@ -220,7 +220,7 @@ public sealed class PreviousVisitTests(HospitalServer server)
             EmergencyContactName: null, EmergencyContactPhone: null, EmergencyContactRelation: null,
             Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null, Category: null,
             AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
         return patient.Id;
     }
 
@@ -229,7 +229,7 @@ public sealed class PreviousVisitTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
 
         // A patient of this test alone: the unique names and mobile number keep the duplicate check quiet.
-        var created = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var created = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: "Mr.", FirstName: TestPatients.FirstName("Suresh"), MiddleName: null, LastName: "Review" + Letters(8), Gender: Gender.Male,
             DateOfBirth: new DateOnly(1979, 1, 1).AddDays(Random.Shared.Next(365 * 10)), AgeYears: null, AgeMonths: null,
             Phone: "9" + Digits(9), AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,

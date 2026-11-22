@@ -258,7 +258,7 @@ public sealed class MorbidityIndexTests(HospitalServer server)
     private async Task<Guid> RegisterAsync(Gender gender, int years, DateOnly at)
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var patient = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: null, FirstName: "Morbidity", MiddleName: null, LastName: "Index" + Letters(8), Gender: gender,
             DateOfBirth: at.AddYears(-years).AddMonths(-6), AgeYears: null, AgeMonths: null,
             Phone: "9" + Random.Shared.Next(100_000_000, 999_999_999).ToString(CultureInfo.InvariantCulture),
@@ -267,7 +267,7 @@ public sealed class MorbidityIndexTests(HospitalServer server)
             EmergencyContactName: null, EmergencyContactPhone: null, EmergencyContactRelation: null,
             Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null, Category: null,
             AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
         return patient.Id;
     }
 
@@ -311,7 +311,7 @@ public sealed class MorbidityIndexTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
 
         // A patient of this test alone: the unique names and mobile number keep the duplicate check quiet.
-        var created = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var created = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: gender == Gender.Female ? "Ms." : "Mr.", FirstName: TestPatients.FirstName(firstName), MiddleName: null, LastName: "Index" + Letters(8), Gender: gender,
             DateOfBirth: dateOfBirth, AgeYears: null, AgeMonths: null, Phone: "9" + Digits(9), AlternatePhone: null, Email: null, Address: null,
             BloodGroup: null, MaritalStatus: null, GuardianName: null, GuardianRelation: null, EmergencyContactName: null,

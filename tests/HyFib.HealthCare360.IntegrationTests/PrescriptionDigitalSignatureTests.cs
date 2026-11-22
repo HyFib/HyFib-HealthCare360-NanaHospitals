@@ -610,14 +610,14 @@ public sealed class PrescriptionDigitalSignatureTests(HospitalServer server) : I
     private async Task<PatientCreated> RegisterPatientAsync(string phone)
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
-        return await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        return await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: "Ms.", FirstName: "Lata", MiddleName: null, LastName: "Dsc" + Letters(8), Gender: Gender.Female,
             DateOfBirth: new DateOnly(1985, 3, 14), AgeYears: null, AgeMonths: null,
             Phone: phone, AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
     }
 
     private static string NewMobile() => "9" + string.Concat(Enumerable.Range(0, 9).Select(_ => (char)('0' + Random.Shared.Next(10))));

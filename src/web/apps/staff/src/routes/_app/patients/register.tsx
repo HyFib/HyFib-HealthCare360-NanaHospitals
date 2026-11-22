@@ -7,11 +7,13 @@ import {
   DialogContent,
   DialogSurface,
   DialogTitle,
+  Field,
   makeStyles,
   MessageBar,
   MessageBarActions,
   MessageBarBody,
   Text,
+  Textarea,
   ToggleButton,
   tokens,
 } from '@fluentui/react-components';
@@ -32,7 +34,7 @@ import { usePermission } from '@/lib/permissions';
 import { useFormDraft } from '@/lib/useFormDraft';
 import { abhaShareApi, abhaShareQueries, formFromShare, tokenLabel } from '@/modules/front-office/abhaShares';
 import { CheckInDialog } from '@/modules/front-office/CheckInDialog';
-import { patientApi, patientKeys, type DuplicateCandidate } from '@/modules/patients/api';
+import { NOT_DUPLICATE_REASON_LIMITS, patientApi, patientKeys, type DuplicateCandidate } from '@/modules/patients/api';
 import { MobileVerification } from '@/modules/patients/MobileVerification';
 import { PatientForm } from '@/modules/patients/PatientForm';
 import { NOT_ON_PAPER, paperOf, type PaperEntry } from '@/modules/patients/downtimeApi';
@@ -135,9 +137,21 @@ function RegisterPatientPage() {
   const canVerifyPhone = canRegister && canReadContact;
   const [form, setForm] = useState<UseFormReturn<PatientFormValues> | null>(null);
   const draft = useFormDraft(form, 'patient-register');
-  const [duplicates, setDuplicates] = useState<{ values: PatientFormValues; candidates: DuplicateCandidate[] } | null>(
-    null,
-  );
+  // The likely duplicates the server found; `note` when it found one more after the desk had looked (another desk's).
+  const [duplicates, setDuplicates] = useState<{
+    values: PatientFormValues;
+    candidates: DuplicateCandidate[];
+    note?: string;
+  } | null>(null);
+  // Why the patient is not the person in those records: the server needs it to register over them, and audits it.
+  const [notDuplicateReason, setNotDuplicateReason] = useState('');
+  const [reasonProblem, setReasonProblem] = useState<string | null>(null);
+  const closeDuplicates = () => {
+    setDuplicates(null);
+    setNotDuplicateReason('');
+    setReasonProblem(null);
+  };
+  const reasonGiven = notDuplicateReason.trim().length >= NOT_DUPLICATE_REASON_LIMITS.min;
   const [registered, setRegistered] = useState<Registered | null>(null);
   const [checkIn, setCheckIn] = useState(false);
   // A form filled in on paper while HC360 was down: the UHID and the time written on it.
@@ -162,12 +176,24 @@ function RegisterPatientPage() {
   const formDefaults = useMemo(() => (fromShare ? formFromShare(fromShare) : defaults), [fromShare, defaults]);
 
   const register = useMutation({
-    mutationFn: ({ values, confirmed }: { values: PatientFormValues; confirmed: boolean }) =>
+    mutationFn: ({
+      values,
+      confirmed,
+      reason = null,
+      shown = null,
+    }: {
+      values: PatientFormValues;
+      confirmed: boolean;
+      reason?: string | null;
+      shown?: string[] | null;
+    }) =>
       patientApi.register({
         ...toPatientPayload(values),
         whatsAppOptIn: whatsAppOptInOf(values),
         privacyNoticeGiven: values.privacyNoticeGiven,
         confirmedNotDuplicate: confirmed,
+        notDuplicateReason: reason,
+        notDuplicateOf: shown,
         paper: paperOf(paperEntry).paper,
       }),
     onSuccess: (result, { values }) => {
@@ -176,7 +202,7 @@ function RegisterPatientPage() {
       setPaperProblems({});
       // Saved: what the form shows is no longer an unsaved change, so leaving from the result does not ask.
       form?.reset(values);
-      setDuplicates(null);
+      closeDuplicates();
       setRegistered({
         id: result.id,
         uhid: result.uhid,
@@ -194,11 +220,19 @@ function RegisterPatientPage() {
           .catch((error: unknown) => notify.error(error, 'Registered, but the ABHA share is still on the queue'));
       }
     },
-    onError: (error, { values }) => {
+    onError: (error, { values, confirmed }) => {
       const paperUhid = isApiError(error) ? (error.fieldErrors['paper.uhid']?.[0] ?? null) : null;
       const paperAt = isApiError(error) ? (error.fieldErrors['paper.registeredAt']?.[0] ?? null) : null;
+      const reasonError = isApiError(error) ? (error.fieldErrors.notDuplicateReason?.[0] ?? null) : null;
       if (isApiError(error) && error.code === 'patient.possible_duplicate' && Array.isArray(error.data)) {
-        setDuplicates({ values, candidates: error.data as DuplicateCandidate[] });
+        // Asked again after the desk confirmed: another record was registered meanwhile, which the desk must see too.
+        setDuplicates({
+          values,
+          candidates: error.data as DuplicateCandidate[],
+          note: confirmed ? error.userMessage : undefined,
+        });
+      } else if (reasonError) {
+        setReasonProblem(reasonError);
       } else if (paperUhid || paperAt) {
         setPaperProblems({ uhid: paperUhid ?? undefined, at: paperAt ?? undefined });
       } else if (isApiError(error) && error.code === 'downtime.uhid_entered') {
@@ -320,7 +354,7 @@ function RegisterPatientPage() {
         />
       )}
 
-      <Dialog open={duplicates !== null} onOpenChange={(_, d) => !d.open && setDuplicates(null)}>
+      <Dialog open={duplicates !== null} onOpenChange={(_, d) => !d.open && closeDuplicates()}>
         <DialogSurface>
           <DialogBody>
             <DialogTitle>This patient may already be registered</DialogTitle>
@@ -328,6 +362,11 @@ function RegisterPatientPage() {
               <Text>
                 Registering the same person twice splits their medical history. Please check these records first.
               </Text>
+              {duplicates?.note && (
+                <MessageBar intent="warning" layout="multiline" style={{ marginTop: 8 }}>
+                  <MessageBarBody>{duplicates.note}</MessageBarBody>
+                </MessageBar>
+              )}
               <div className={styles.candidates}>
                 {duplicates?.candidates.map((c) => (
                   <div key={c.id} className={styles.candidate}>
@@ -346,13 +385,40 @@ function RegisterPatientPage() {
                   </div>
                 ))}
               </div>
+              <Field
+                label="Why is this a different person?"
+                required
+                style={{ marginTop: 12 }}
+                hint={`For the audit trail, with the records above. At least ${NOT_DUPLICATE_REASON_LIMITS.min} characters.`}
+                validationMessage={reasonProblem ?? undefined}
+              >
+                <Textarea
+                  value={notDuplicateReason}
+                  onChange={(_, data) => {
+                    setNotDuplicateReason(data.value);
+                    setReasonProblem(null);
+                  }}
+                  placeholder="For example: her sister; the same mobile number, another date of birth"
+                  maxLength={NOT_DUPLICATE_REASON_LIMITS.max}
+                  rows={2}
+                  resize="vertical"
+                />
+              </Field>
             </DialogContent>
             <DialogActions>
-              <Button onClick={() => setDuplicates(null)}>Go back</Button>
+              <Button onClick={closeDuplicates}>Go back</Button>
               <Button
                 appearance="primary"
-                disabled={register.isPending}
-                onClick={() => duplicates && register.mutate({ values: duplicates.values, confirmed: true })}
+                disabled={register.isPending || !reasonGiven}
+                onClick={() =>
+                  duplicates &&
+                  register.mutate({
+                    values: duplicates.values,
+                    confirmed: true,
+                    reason: notDuplicateReason.trim(),
+                    shown: duplicates.candidates.map((c) => c.id),
+                  })
+                }
               >
                 It's a different person, register
               </Button>

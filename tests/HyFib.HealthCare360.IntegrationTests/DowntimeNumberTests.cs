@@ -349,13 +349,13 @@ public sealed class DowntimeNumberTests(HospitalServer server)
     }
 
     internal static async Task<PatientCreated> RegisterAsync(ApiClient frontOffice) =>
-        await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: null, FirstName: TestPatients.FirstName("Downtime"), MiddleName: null, LastName: "Numbers", Gender: Gender.Female,
             DateOfBirth: null, AgeYears: 20 + Random.Shared.Next(60), AgeMonths: null, Phone: null, AlternatePhone: null, Email: null,
             Address: null, BloodGroup: null, MaritalStatus: null, GuardianName: null, GuardianRelation: null, EmergencyContactName: null,
             EmergencyContactPhone: null, EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null,
             PreferredLanguage: null, Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false,
-            Notes: null, ConfirmedNotDuplicate: true));
+            Notes: null, ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
 
     internal static PaymentLineInput Upi(decimal amount) =>
         new(PaymentMode.Upi, amount, "UTR" + string.Concat(Enumerable.Range(0, 9).Select(_ => (char)('0' + Random.Shared.Next(10)))), null, null, null, null, null);

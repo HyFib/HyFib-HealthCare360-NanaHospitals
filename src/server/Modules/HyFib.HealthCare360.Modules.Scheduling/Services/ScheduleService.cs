@@ -7,12 +7,18 @@ namespace HyFib.HealthCare360.Modules.Scheduling.Services;
 /// <summary>
 /// Maintains doctor OPD sessions and their dated exceptions (PMS-01). A doctor may never have two sessions that
 /// overlap in time (at any branch). Changes that strand existing bookings are allowed — the doctor's leave is a
-/// fact — but the affected appointments are returned so the front desk can reschedule and inform the patients.
+/// fact — but the affected appointments are returned so the front desk can reschedule them. Nothing is moved to another
+/// doctor. Every change to a doctor's schedule (a session added, changed or deleted; a leave, block or extra session saved
+/// or withdrawn) is saved under the doctor's lock with their notices brought in line (<see cref="StrandedPatientNotifier.RefreshAsync"/>):
+/// the patients of the bookings a leave or block takes away are told at once to choose another time; every booking of the
+/// doctor's that no session covers any more, whichever session the change was to and whichever it was taken from, is marked
+/// and listed, and its patient told after <see cref="StrandedPatientNotifier.SessionChangeWait"/>, so a replacement session
+/// saved meanwhile keeps them from being told; once each time a booking becomes stranded, and with no reminder while it is
+/// (<see cref="AppointmentReminderRunner"/>). A booking stranded no longer is forgotten, so its reminders resume and a later
+/// stranding tells the patient again.
 /// </summary>
-public sealed class ScheduleService(HospitalDbContext db, ICurrentUser currentUser, TimeProvider time)
+public sealed class ScheduleService(HospitalDbContext db, ICurrentUser currentUser, StrandedPatientNotifier stranded)
 {
-    private readonly HospitalCalendar _calendar = HospitalCalendar.India;
-
     public async Task<Result<SchedulesCreated>> CreateAsync(CreateSchedulesRequest request, CancellationToken ct)
     {
         if (currentUser.FacilityId is not { } facilityId)
@@ -49,8 +55,9 @@ public sealed class ScheduleService(HospitalDbContext db, ICurrentUser currentUs
             return overlap;
         }
 
+        // A new session can cover bookings an earlier change left without one: they are stranded no longer.
         db.AddRange(schedules);
-        await db.SaveChangesAsync(ct);
+        await SaveAsync([request.PractitionerId], null, null, StrandingCause.Of(schedules[0], SessionChange.Added), ct);
         return new SchedulesCreated(schedules.Select(s => s.Id).ToList());
     }
 
@@ -88,8 +95,9 @@ public sealed class ScheduleService(HospitalDbContext db, ICurrentUser currentUs
             return overlap;
         }
 
-        await db.SaveChangesAsync(ct);
-        return new ScheduleSaved(schedule.Id, await StrandedBookingsAsync(schedule, ct));
+        // Shortened, moved to another day, ended or turned off: the bookings still to come that no session covers any more,
+        // the session's own and any another session covered for a while, are stranded, marked, and their patients told.
+        return (await SaveAsync([schedule.PractitionerId], null, schedule.Id, StrandingCause.Of(schedule), ct)).For(schedule.Id);
     }
 
     public async Task<Result<ScheduleSaved>> DeleteAsync(Guid id, CancellationToken ct)
@@ -101,9 +109,7 @@ public sealed class ScheduleService(HospitalDbContext db, ICurrentUser currentUs
         }
 
         db.Remove(schedule);
-        await db.SaveChangesAsync(ct);
-        schedule.IsActive = false;
-        return new ScheduleSaved(schedule.Id, await StrandedBookingsAsync(schedule, ct));
+        return (await SaveAsync([schedule.PractitionerId], null, schedule.Id, StrandingCause.Of(schedule, SessionChange.Deleted), ct)).For(schedule.Id);
     }
 
     public async Task<Result<ScheduleSaved>> SaveExceptionAsync(Guid? id, SaveScheduleExceptionRequest request, CancellationToken ct)
@@ -126,6 +132,7 @@ public sealed class ScheduleService(HospitalDbContext db, ICurrentUser currentUs
         }
 
         ScheduleException exception;
+        var doctors = new List<Guid> { request.PractitionerId };
         if (id is { } existingId)
         {
             var found = await db.Set<ScheduleException>().FirstOrDefaultAsync(e => e.Id == existingId, ct);
@@ -144,6 +151,9 @@ public sealed class ScheduleService(HospitalDbContext db, ICurrentUser currentUs
             {
                 db.SetExpectedVersion(exception, version);
             }
+
+            // Moved to another doctor: the first doctor's bookings it covered are stranded no longer.
+            doctors.Add(found.PractitionerId);
         }
         else
         {
@@ -166,12 +176,14 @@ public sealed class ScheduleService(HospitalDbContext db, ICurrentUser currentUs
         exception.Mode = isExtra ? request.Mode ?? ConsultationMode.InPerson : null;
         exception.Room = isExtra ? Clean(request.Room) : null;
 
-        await db.SaveChangesAsync(ct);
-        IReadOnlyList<AffectedAppointment> affected = exception.RemovesSlots ? await BlockedBookingsAsync(exception, ct) : [];
-        return new ScheduleSaved(exception.Id, affected);
+        // The leave and the notices to the patients it strands are saved together; their messages follow from the outbox. A
+        // patient already told about the booking (by an earlier save of this leave, or another leave over it) is not told
+        // again; a booking it no longer covers, shortened or edited, is forgotten, so a later leave over it tells them again.
+        // An extra session cut or moved off a booking leaves it without a session: it is stranded as a session change's are.
+        return (await SaveAsync(doctors, () => StrandedLookup.ByLeaveAsync(db, exception, ct), null, StrandingCause.Of(exception), ct)).For(exception.Id);
     }
 
-    public async Task<Result> DeleteExceptionAsync(Guid id, CancellationToken ct)
+    public async Task<Result<ScheduleSaved>> DeleteExceptionAsync(Guid id, CancellationToken ct)
     {
         var exception = await db.Set<ScheduleException>().FirstOrDefaultAsync(e => e.Id == id, ct);
         if (exception is null)
@@ -184,9 +196,51 @@ public sealed class ScheduleService(HospitalDbContext db, ICurrentUser currentUs
             return OtherBranch;
         }
 
+        // Withdrawn: a leave's or block's bookings are stranded no longer (unless another leave covers them), and their
+        // reminders go; an extra session's bookings that no other session covers are left without one, and stranded.
         db.Remove(exception);
+        return (await SaveAsync([exception.PractitionerId], null, null, StrandingCause.Of(exception, withdrawn: true), ct)).For(exception.Id);
+    }
+
+    /// <summary>
+    /// Saves a change to the <paramref name="doctors"/>' schedules under their locks, which the reminder job and the notices'
+    /// outbox step take too, with their notices brought in line in the same transaction (<see cref="StrandedPatientNotifier.RefreshAsync"/>):
+    /// the bookings a leave or block takes away (<paramref name="onLeave"/>, read once it is saved) are told at once; every
+    /// booking of the doctors' still to come that no session covers now is marked, and its patient told after the wait; and
+    /// any stranded no longer are forgotten. What the change strands: the leave's bookings, the bookings of
+    /// <paramref name="changedSession"/> no session covers, and every other booking this change was the first to leave
+    /// without a session (one another session covered for a while, or an extra session's), with how many patients are to be
+    /// told, and when.
+    /// </summary>
+    private async Task<Stranded> SaveAsync(
+        IReadOnlyCollection<Guid> doctors, Func<Task<IReadOnlyList<StrandedLookup.StrandedRow>>>? onLeave, Guid? changedSession,
+        StrandingCause cause, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await AdvisoryLocks.AcquireAsync(db, doctors.Select(AdvisoryLocks.DoctorKey), ct);
         await db.SaveChangesAsync(ct);
-        return Result.Success();
+        var leave = onLeave is null ? [] : await onLeave();
+        var affected = new List<StrandedLookup.StrandedRow>(leave);
+        var toTell = 0;
+        DateTimeOffset? tellAt = null;
+        foreach (var doctor in doctors.Distinct())
+        {
+            var refreshed = await stranded.RefreshAsync(doctor, [.. leave.Where(b => b.Slot.PractitionerId == doctor)], cause, ct);
+            affected.AddRange(refreshed.WithoutSession.Where(b =>
+                (changedSession is not null && b.Slot.ScheduleId == changedSession) || refreshed.NewlyMarked.Contains(b.Affected.Id)));
+            toTell += refreshed.ToTell;
+            tellAt = refreshed.TellAt is { } at && (tellAt is null || at > tellAt) ? at : tellAt;
+        }
+
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return new Stranded([.. affected.DistinctBy(b => b.Affected.Id).OrderBy(b => b.Affected.StartsAt).Select(b => b.Affected)], toTell, tellAt);
+    }
+
+    /// <summary>What a change strands, and how many patients it is to tell, and when.</summary>
+    private sealed record Stranded(IReadOnlyList<AffectedAppointment> Affected, int ToTell, DateTimeOffset? TellAt)
+    {
+        public ScheduleSaved For(Guid id) => new(id, Affected, ToTell, TellAt);
     }
 
     private async Task<Result> CheckReferencesAsync(Guid practitionerId, Guid departmentId, CancellationToken ct)
@@ -219,52 +273,6 @@ public sealed class ScheduleService(HospitalDbContext db, ICurrentUser currentUs
                 new { scheduleId = clash.Existing.Id });
     }
 
-    /// <summary>Future open bookings of this session that no longer fit its day, hours or validity.</summary>
-    private async Task<IReadOnlyList<AffectedAppointment>> StrandedBookingsAsync(DoctorSchedule schedule, CancellationToken ct)
-    {
-        var bookings = await FutureOpenBookingsAsync(a => a.ScheduleId == schedule.Id, ct);
-        return bookings
-            .Where(b =>
-            {
-                var date = _calendar.DateOf(b.StartsAt);
-                var start = _calendar.TimeOf(b.StartsAt);
-                return !schedule.AppliesOn(date) || start < schedule.StartTime || _calendar.TimeOf(b.EndsAt) > schedule.EndTime;
-            })
-            .Select(b => b.Affected)
-            .ToList();
-    }
-
-    /// <summary>The open future bookings a leave or a block takes away (an extra session strands none).</summary>
-    public Task<IReadOnlyList<AffectedAppointment>> StrandedByAsync(ScheduleException exception, CancellationToken ct) =>
-        exception.RemovesSlots ? BlockedBookingsAsync(exception, ct) : Task.FromResult<IReadOnlyList<AffectedAppointment>>([]);
-
-    private async Task<IReadOnlyList<AffectedAppointment>> BlockedBookingsAsync(ScheduleException exception, CancellationToken ct)
-    {
-        var from = _calendar.StartOfDay(exception.FromDate);
-        var to = _calendar.StartOfDay(exception.ToDate.AddDays(1));
-        var bookings = await FutureOpenBookingsAsync(a => a.PractitionerId == exception.PractitionerId && a.StartsAt >= from && a.StartsAt < to, ct);
-        return bookings
-            .Where(b => exception.Blocks(_calendar.DateOf(b.StartsAt), _calendar.TimeOf(b.StartsAt), _calendar.TimeOf(b.EndsAt), b.FacilityId))
-            .Select(b => b.Affected)
-            .ToList();
-    }
-
-    private async Task<List<BookingRow>> FutureOpenBookingsAsync(System.Linq.Expressions.Expression<Func<Appointment, bool>> filter, CancellationToken ct)
-    {
-        var now = time.GetUtcNow();
-        var rows = await (
-                from a in db.Set<Appointment>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking().Where(filter)
-                join p in db.Set<Patient>() on a.PatientId equals p.Id
-                where (a.Status == AppointmentStatus.Booked || a.Status == AppointmentStatus.Confirmed) && a.StartsAt > now
-                orderby a.StartsAt
-                select new { a.Id, a.Number, a.PatientId, p.FullName, p.Phone, a.StartsAt, a.EndsAt, a.Status, a.FacilityId })
-            .Take(500)
-            .ToListAsync(ct);
-
-        return rows.Select(r => new BookingRow(
-            r.StartsAt, r.EndsAt, r.FacilityId,
-            new AffectedAppointment(r.Id, r.Number, r.PatientId, r.FullName, Phone.Mask(r.Phone), r.StartsAt, r.Status))).ToList();
-    }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
@@ -273,6 +281,4 @@ public sealed class ScheduleService(HospitalDbContext db, ICurrentUser currentUs
     /// <summary>Exceptions are not facility-filtered (leave spans branches), so branch-specific rows are checked explicitly.</summary>
     private bool BelongsToCurrentFacility(ScheduleException exception) =>
         exception.FacilityId is null || currentUser.FacilityId is null || exception.FacilityId == currentUser.FacilityId;
-
-    private sealed record BookingRow(DateTimeOffset StartsAt, DateTimeOffset EndsAt, Guid FacilityId, AffectedAppointment Affected);
 }

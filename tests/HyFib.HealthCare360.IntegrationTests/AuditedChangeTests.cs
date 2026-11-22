@@ -455,8 +455,7 @@ public sealed class AuditedChangeTests(HospitalServer server)
     private async Task<(Guid Patient, Guid Artefact, Guid Transfer, Guid Record)> ReceivedUnderAPassedConsentAsync()
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
-        var patient = (await frontOffice.PostAsync<PatientCreated>("/api/v1/patients",
-            AbdmExportTests.Registration(AbdmExportTests.NewAbha(), "erase." + AbdmExportTests.Letters(8) + "@sbx"))).Id;
+        var patient = (await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), "erase." + AbdmExportTests.Letters(8) + "@sbx"))).Id;
         await using var scope = server.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
         var eraseAt = DateTimeOffset.UtcNow.AddMinutes(-5);
@@ -586,14 +585,14 @@ public sealed class AuditedChangeTests(HospitalServer server)
     private async Task<Guid> RegisterAsync(string firstName)
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var patient = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: "Mrs.", FirstName: TestPatients.FirstName(firstName), MiddleName: null, LastName: "Audit" + Letters(8), Gender: Gender.Female,
             DateOfBirth: new DateOnly(1960, 1, 1).AddDays(Random.Shared.Next(9000)), AgeYears: null, AgeMonths: null,
             Phone: "9" + Random.Shared.Next(100_000_000, 999_999_999).ToString(CultureInfo.InvariantCulture), AlternatePhone: null, Email: null,
             Address: null, BloodGroup: null, MaritalStatus: null, GuardianName: null, GuardianRelation: null, EmergencyContactName: null,
             EmergencyContactPhone: null, EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
         return patient.Id;
     }
 

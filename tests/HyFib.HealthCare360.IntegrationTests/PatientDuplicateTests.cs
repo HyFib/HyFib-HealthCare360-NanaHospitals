@@ -35,8 +35,9 @@ public sealed class PatientDuplicateTests(HospitalServer server)
             (match.Id, match.Uhid, match.Score, match.Reason).ShouldBe((existing.Id, existing.Uhid, 90, "Same mobile number and first name"));
         }
 
-        // The desk has checked, and it is somebody else: registered under a UHID of their own.
-        var confirmed = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", again with { ConfirmedNotDuplicate = true });
+        // The desk has checked, and it is somebody else: registered under a UHID of their own, with the reason it gives.
+        var confirmed = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients",
+            again with { ConfirmedNotDuplicate = true, NotDuplicateReason = "Checked with the patient: her sister, sharing the phone", NotDuplicateOf = [existing.Id] });
 
         confirmed.Uhid.ShouldNotBe(existing.Uhid);
         (await frontOffice.GetAsync<PatientDetail>($"/api/v1/patients/{confirmed.Id}")).Phone.ShouldBe("+91" + mobile);
@@ -91,7 +92,8 @@ public sealed class PatientDuplicateTests(HospitalServer server)
             (match.Uhid, match.Score, match.Reason).ShouldBe((registered.Uhid, 75, "Same mobile number and similar age"));
         }
 
-        var confirmed = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", husband with { ConfirmedNotDuplicate = true });
+        var confirmed = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients",
+            husband with { ConfirmedNotDuplicate = true, NotDuplicateReason = "Her husband, on the family's one phone", NotDuplicateOf = [registered.Id] });
         confirmed.Uhid.ShouldNotBe(registered.Uhid);
     }
 

@@ -115,14 +115,14 @@ public sealed class FhirSortTests(HospitalServer server)
     private async Task<string> RegisterAsync(ApiClient frontOffice, string firstName, string lastName, Gender gender, DateOnly? born, int? ageYears)
     {
         var phone = "9" + string.Concat(Enumerable.Range(0, 9).Select(_ => (char)('0' + Random.Shared.Next(10))));
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var patient = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: null, FirstName: firstName, MiddleName: null, LastName: lastName,
             Gender: gender, DateOfBirth: born, AgeYears: ageYears, AgeMonths: null,
             Phone: phone, AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
         await frontOffice.PostAsync<Created>($"/api/v1/patients/{patient.Id}/consents",
             new CaptureConsentRequest(ConsentType.DataSharing, null, true, null, null, null, null, null,
                 WitnessConfirmationId: await server.RecordSharingWitnessAsync(frontOffice, patient.Id)));

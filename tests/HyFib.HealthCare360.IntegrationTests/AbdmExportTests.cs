@@ -113,7 +113,7 @@ public sealed class AbdmExportTests(HospitalServer server)
             (await refused.Content.ReadAsStringAsync(Ct)).ShouldContain("abhaAddress");
         }
 
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(Abha.Format(abha), "Meera.K" + Letters(4) + "@ABDM"));
+        var patient = await TestPatients.RegisterAsync(frontOffice, Registration(Abha.Format(abha), "Meera.K" + Letters(4) + "@ABDM"));
         var record = await frontOffice.GetAsync<PatientDetail>($"/api/v1/patients/{patient.Id}");
         record.AbhaNumberMasked.ShouldBe("XX-XXXX-XXXX-" + abha[^4..]);
         record.AbhaAddress.ShouldNotBeNull().ShouldEndWith("@abdm");
@@ -131,8 +131,8 @@ public sealed class AbdmExportTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var medicalRecords = await server.SignInAsync(HospitalServer.Users.MrdOfficer);
         var abha = NewAbha();
-        var kept = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(abha, null) with { AbhaNumber = null });
-        var duplicate = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(abha, null));
+        var kept = await TestPatients.RegisterAsync(frontOffice, Registration(abha, null) with { AbhaNumber = null });
+        var duplicate = await TestPatients.RegisterAsync(frontOffice, Registration(abha, null));
 
         await MakerChecker.MergeAsync(medicalRecords, await server.SignInAsync(HospitalServer.Users.MrdVerifier), duplicate.Id, kept.Id, "Registered twice");
 
@@ -142,8 +142,8 @@ public sealed class AbdmExportTests(HospitalServer server)
         linked.Details.ShouldNotBeNull().ShouldNotContain(abha);
 
         // A surviving record with a number of its own keeps it, and nothing is linked.
-        var other = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(NewAbha(), null));
-        var otherDuplicate = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(NewAbha(), null));
+        var other = await TestPatients.RegisterAsync(frontOffice, Registration(NewAbha(), null));
+        var otherDuplicate = await TestPatients.RegisterAsync(frontOffice, Registration(NewAbha(), null));
         await MakerChecker.MergeAsync(medicalRecords, await server.SignInAsync(HospitalServer.Users.MrdVerifier), otherDuplicate.Id, other.Id, "Registered twice");
         (await AuditAsync(other.Id, "patient.abha_changed")).ShouldNotBeNull().Summary.ShouldStartWith("At registration:");
     }
@@ -152,7 +152,7 @@ public sealed class AbdmExportTests(HospitalServer server)
     public async Task A_record_whose_abha_address_predates_the_check_can_still_be_edited_and_a_changed_address_is_checked()
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(NewAbha(), null));
+        var patient = await TestPatients.RegisterAsync(frontOffice, Registration(NewAbha(), null));
 
         // An address saved before registration checked its format, as an old @ndhm handle could be.
         var legacy = "meera." + Letters(6) + "@ndhm";
@@ -192,7 +192,7 @@ public sealed class AbdmExportTests(HospitalServer server)
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var abha = NewAbha();
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(abha, null));
+        var patient = await TestPatients.RegisterAsync(frontOffice, Registration(abha, null));
 
         // Two consultations, an abscess drained in each: first the one left open, its drainage on the record before the other
         // is signed; then the one signed, its drainage done by a colleague who wrote nothing else in it.
@@ -303,7 +303,7 @@ public sealed class AbdmExportTests(HospitalServer server)
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var medicalRecords = await server.SignInAsync(HospitalServer.Users.MrdOfficer);
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(NewAbha(), null) with { IsVip = true });
+        var patient = await TestPatients.RegisterAsync(frontOffice, Registration(NewAbha(), null) with { IsVip = true });
         await doctor.PostAsync($"/api/v1/patients/{patient.Id}/break-glass", new BreakGlassRequest("Seen in casualty, needs the history"));
         var consultation = await ConsultAsync(doctor, patient.Id, sign: false);
 
@@ -357,7 +357,7 @@ public sealed class AbdmExportTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var abha = NewAbha();
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(abha, null));
+        var patient = await TestPatients.RegisterAsync(frontOffice, Registration(abha, null));
 
         // Paracetamol for the fever and cetirizine at bedtime, written in the consultation and not signed yet.
         var consultation = await ConsultAsync(doctor, patient.Id, sign: false);
@@ -438,7 +438,7 @@ public sealed class AbdmExportTests(HospitalServer server)
         try
         {
             var abha = NewAbha();
-            var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(abha, null));
+            var patient = await TestPatients.RegisterAsync(frontOffice, Registration(abha, null));
             var consultation = await ConsultAsync(doctor, patient.Id, sign: false);
             var paracetamol = await DrugAsync(doctor, "Paracetamol", "DRG-PCM500");
             var prescription = await PrescribeAsync(doctor, patient.Id, consultation, Tablet(paracetamol, DoseFrequency.TDS, days: 3, "After food"));
@@ -476,7 +476,7 @@ public sealed class AbdmExportTests(HospitalServer server)
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var abha = NewAbha();
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(abha, null));
+        var patient = await TestPatients.RegisterAsync(frontOffice, Registration(abha, null));
         var admission = await AdmitAsync(server, patient.Id);
 
         // From the admission on, the bed is given back whatever happens.
@@ -520,7 +520,7 @@ public sealed class AbdmExportTests(HospitalServer server)
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var abha = NewAbha();
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(abha, null));
+        var patient = await TestPatients.RegisterAsync(frontOffice, Registration(abha, null));
 
         // A chest X-ray whose images PACS linked. One doctor writes the report and another signs it off: radiologists are
         // users linked to the practitioner master, as these two are.
@@ -598,7 +598,7 @@ public sealed class AbdmExportTests(HospitalServer server)
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var abha = NewAbha();
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(abha, null));
+        var patient = await TestPatients.RegisterAsync(frontOffice, Registration(abha, null));
 
         // A resting ECG, recorded by a technician and reported and signed off by a doctor.
         var cardiologist = await server.SignInAsync(HospitalServer.Users.SecondDoctor);
@@ -657,8 +657,8 @@ public sealed class AbdmExportTests(HospitalServer server)
         var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var abha = NewAbha();
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(abha, null));
-        var someoneElse = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(NewAbha(), null));
+        var patient = await TestPatients.RegisterAsync(frontOffice, Registration(abha, null));
+        var someoneElse = await TestPatients.RegisterAsync(frontOffice, Registration(NewAbha(), null));
         var nurseFacility = (await nurse.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("facilityId").GetGuid();
 
         // The patient is registered at the hospital's annexe; the nurse gives the vaccines at the main hospital.
@@ -743,7 +743,7 @@ public sealed class AbdmExportTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var abha = NewAbha();
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(abha, null));
+        var patient = await TestPatients.RegisterAsync(frontOffice, Registration(abha, null));
         var hospital = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("facilityId").GetGuid();
         var consultation = await ConsultAsync(doctor, patient.Id, sign: true);
         var notes = $"/api/v1/emr/patients/{patient.Id}/notes";
@@ -827,7 +827,7 @@ public sealed class AbdmExportTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var abha = NewAbha();
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(abha, null));
+        var patient = await TestPatients.RegisterAsync(frontOffice, Registration(abha, null));
         var enrollment = await EnrolAsync(doctor, patient.Id);
         var path = $"/api/v1/abdm/bundles/home-readings/{enrollment}";
 
@@ -957,7 +957,7 @@ public sealed class AbdmExportTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var abha = NewAbha();
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(abha, null));
+        var patient = await TestPatients.RegisterAsync(frontOffice, Registration(abha, null));
         var admission = await AdmitAsync(server, patient.Id);
 
         // From the admission on, the bed is given back whatever happens.
@@ -1053,7 +1053,7 @@ public sealed class AbdmExportTests(HospitalServer server)
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var colleague = await server.SignInAsync(HospitalServer.Users.SecondDoctor);
         var abha = NewAbha();
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(abha, null));
+        var patient = await TestPatients.RegisterAsync(frontOffice, Registration(abha, null));
         var signed = await ConsultAsync(doctor, patient.Id, sign: true);
 
         // A colleague corrects the plan after the note was signed: they ask, and the author approves (maker-checker, slice 15).
@@ -1092,8 +1092,8 @@ public sealed class AbdmExportTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var medicalRecords = await server.SignInAsync(HospitalServer.Users.MrdOfficer);
         var abha = NewAbha();
-        var kept = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(abha, null));
-        var duplicate = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(NewAbha(), null));
+        var kept = await TestPatients.RegisterAsync(frontOffice, Registration(abha, null));
+        var duplicate = await TestPatients.RegisterAsync(frontOffice, Registration(NewAbha(), null));
         var admission = await AdmitAsync(server, duplicate.Id);
 
         // From the admission on, the bed is given back whatever happens.
@@ -1154,8 +1154,8 @@ public sealed class AbdmExportTests(HospitalServer server)
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var medicalRecords = await server.SignInAsync(HospitalServer.Users.MrdOfficer);
         var abha = NewAbha();
-        var kept = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(abha, null));
-        var duplicate = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(NewAbha(), null));
+        var kept = await TestPatients.RegisterAsync(frontOffice, Registration(abha, null));
+        var duplicate = await TestPatients.RegisterAsync(frontOffice, Registration(NewAbha(), null));
         var admission = await AdmitAsync(server, duplicate.Id);
 
         // From the admission on, the bed is given back whatever happens.
@@ -1194,7 +1194,7 @@ public sealed class AbdmExportTests(HospitalServer server)
             Resources(bundle, "DiagnosticReport").ShouldHaveSingleItem();
 
             // A report of the stay kept under someone else's record, not merged into this one, is not the patient's.
-            var stranger = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(NewAbha(), null));
+            var stranger = await TestPatients.RegisterAsync(frontOffice, Registration(NewAbha(), null));
             await using (var scope = server.Services.CreateAsyncScope())
             {
                 await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<LabReport>().IgnoreQueryFilters()
@@ -1765,7 +1765,7 @@ public sealed class AbdmExportTests(HospitalServer server)
         GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
         EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
         Category: null, AbhaNumber: abha, AbhaAddress: address, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-        ConfirmedNotDuplicate: true);
+        ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason);
 
     /// <summary>The record as the edit screen sends it back, with a new ABHA address.</summary>
     private static UpdatePatientRequest Edit(PatientDetail p, string? abhaAddress) => new(
