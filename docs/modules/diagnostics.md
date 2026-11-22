@@ -788,6 +788,13 @@ sample's results on screen and sends them as that analyser would, so they are ch
   alerts. A result that cannot go on an open test is kept (see *Unmatched analyser results*) and the message is
   acknowledged; only an analyser that Lab setup does not have, or has switched off, is refused, and a failure to store
   (the database away) refuses the whole message, so the analyser sends it again and nothing is stored twice.
+  Each sample is stored whole or not at all, in a DI scope (so a `DbContext`) of its own that the gateway opens per
+  sample, and the sink clears its change tracker when a sample fails, whether by an exception (even from
+  `SaveChanges`) or by a refusal: a failed sample stores nothing, the message's other samples are stored, and a later
+  save can never write half of it. When the analyser sends the message again, the stored samples change nothing
+  (`HoldsReading`) and the failed one is stored. The critical-value alert is looked up and sent after the sample is
+  committed: if that fails the sample stays stored (the failure is logged as an error naming the sample), and the
+  message is not refused for it.
 * `GetOrderForSampleAsync` answers host queries with the channels still pending for the barcode (collected, received or
   in-process tubes of the analyser's facility), and with no order for a tube number whose check digit does not match.
 * `GetOrderToSendAsync` builds an order to send unasked: the tests of a received or in-process tube that this analyser

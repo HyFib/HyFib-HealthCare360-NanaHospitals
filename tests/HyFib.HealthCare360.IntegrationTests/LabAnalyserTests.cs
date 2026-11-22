@@ -1119,6 +1119,66 @@ public sealed class LabAnalyserTests(HospitalServer server)
         (await AuditedAsync(admin, "lab.unmatched.discarded", kept.Id)).Summary.ShouldNotBeNull().ShouldContain(unknown);
     }
 
+    /// <summary>
+    /// A sample whose own save fails (the database refuses it once) stores nothing and the message is refused for it,
+    /// while the next sample of the message, saved in a scope of its own, is stored whole. Nothing of the failed sample
+    /// can be written by that save.
+    /// </summary>
+    [Fact]
+    public async Task A_sample_whose_save_fails_stores_nothing_and_the_next_sample_of_the_message_is_stored()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var failing = await ReceivedFastingSugarSampleAsync(admin, lab);
+        var healthy = await ReceivedFastingSugarSampleAsync(admin, lab);
+        var before = (await SheetAsync(lab, failing)).Lines.ShouldHaveSingleItem();
+        before.Value.ShouldBeNull();
+
+        // The first write to the failing sample's results raises; a sequence counts the calls, as its values survive the rollback.
+        var name = "lab_fail_" + Letters(8);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            await RunDdlAsync(db, "CREATE SEQUENCE public." + name + "_seq", Ct);
+            await RunDdlAsync(db,
+                "CREATE FUNCTION public." + name + "_fn() RETURNS trigger LANGUAGE plpgsql AS $body$ BEGIN "
+                + "IF nextval('public." + name + "_seq') = 1 THEN RAISE EXCEPTION 'the first save of the sample fails'; END IF; RETURN NEW; END $body$", Ct);
+            await RunDdlAsync(db,
+                "CREATE TRIGGER " + name + "_trg BEFORE INSERT OR UPDATE ON diagnostics.lab_results FOR EACH ROW "
+                + "WHEN (NEW.sample_id = '" + failing.Id + "') EXECUTE FUNCTION public." + name + "_fn()", Ct);
+        }
+
+        try
+        {
+            var outcome = (await AnalyserSendsAsync("EM360",
+                $"O|1|{failing.Barcode}||^^^GLU|R", "R|1|^^^GLU|91|mg/dL||N||F",
+                $"O|2|{healthy.Barcode}||^^^GLU|R", "R|1|^^^GLU|97|mg/dL||N||F")).ShouldNotBeNull();
+
+            outcome.Accepted.ShouldBeFalse("the analyser keeps a message one of whose samples was not stored, and sends it again");
+            outcome.Error.ShouldNotBeNull().ShouldContain($"{failing.Barcode}: could not be stored");
+            outcome.Error.ShouldNotContain(healthy.Barcode);
+
+            var untouched = (await SheetAsync(lab, failing)).Lines.ShouldHaveSingleItem();
+            (untouched.Value, untouched.Status).ShouldBe((null, before.Status), "nothing of the failed sample was saved, not even by the next sample's save");
+            (await SheetAsync(lab, healthy)).Lines.ShouldHaveSingleItem().Value.ShouldBe("97");
+
+            // Sent again, the failed sample is stored (the database refuses only once) and the stored one changes nothing.
+            (await AnalyserSendsAsync("EM360",
+                $"O|1|{failing.Barcode}||^^^GLU|R", "R|1|^^^GLU|91|mg/dL||N||F",
+                $"O|2|{healthy.Barcode}||^^^GLU|R", "R|1|^^^GLU|97|mg/dL||N||F")).ShouldNotBeNull().Accepted.ShouldBeTrue();
+            (await SheetAsync(lab, failing)).Lines.ShouldHaveSingleItem().Value.ShouldBe("91");
+            (await SheetAsync(lab, healthy)).Lines.ShouldHaveSingleItem().Value.ShouldBe("97");
+        }
+        finally
+        {
+            await using var scope = server.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            await RunDdlAsync(db, "DROP TRIGGER IF EXISTS " + name + "_trg ON diagnostics.lab_results", CancellationToken.None);
+            await RunDdlAsync(db, "DROP FUNCTION IF EXISTS public." + name + "_fn()", CancellationToken.None);
+            await RunDdlAsync(db, "DROP SEQUENCE IF EXISTS public." + name + "_seq", CancellationToken.None);
+        }
+    }
+
     [Fact]
     public async Task A_verified_result_sent_again_is_acknowledged_and_another_value_for_it_is_kept_for_the_lab()
     {
@@ -1651,6 +1711,14 @@ public sealed class LabAnalyserTests(HospitalServer server)
             .Where(n => n.UserId == userId && EF.Functions.Like(n.Title, analyser + " sends %"))
             .OrderByDescending(n => n.CreatedAt)
             .ToListAsync(Ct);
+    }
+
+    /// <summary>Runs DDL built from names this test generated itself (letters, digits and a guid): nothing a user typed.</summary>
+    private static Task<int> RunDdlAsync(HospitalDbContext db, string sql, CancellationToken ct)
+    {
+#pragma warning disable EF1003 // The text holds only names and a guid made by the test.
+        return db.Database.ExecuteSqlRawAsync(sql, ct);
+#pragma warning restore EF1003
     }
 
     private static Task<ResultSheet> SheetAsync(ApiClient api, CreatedSample tube) => api.GetAsync<ResultSheet>($"/api/v1/lab/samples/{tube.Id}/results");

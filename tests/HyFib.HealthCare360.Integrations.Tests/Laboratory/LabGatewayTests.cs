@@ -283,6 +283,52 @@ public sealed class LabGatewayTests
     }
 
     [Fact]
+    public async Task A_sample_that_fails_part_way_leaves_nothing_for_the_next_samples_save()
+    {
+        // The sink stands for the Diagnostics one: it changes tracked state (the scope's "change tracker"), the first
+        // sample then fails before saving, and each sample's save writes whatever its scope tracks.
+        var saved = new List<string>();
+        var services = new ServiceCollection();
+        services.AddSingleton(_tracing.Logger);
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(saved);
+        services.AddScoped<IntegrationTrace>();
+        services.AddScoped<IInstrumentResultSink, ChangeTrackingSink>();
+        var processor = new LabMessageProcessor(
+            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), _state, NullLogger<LabMessageProcessor>.Instance);
+
+        var outcome = await processor.SubmitResultsAsync(LabSamples.Hl7Instrument,
+            [Sample with { SampleBarcode = "S-1" }, Sample with { SampleBarcode = "S-2" }], LabSamples.HematologyOru, Ct);
+
+        outcome.Accepted.ShouldBeFalse();
+        outcome.Error.ShouldBe("S-1: could not be stored");
+        saved.ShouldBe(["S-2"]);
+    }
+
+    private sealed class ChangeTrackingSink(List<string> saved) : IInstrumentResultSink
+    {
+        private readonly List<string> _tracked = [];
+
+        public Task<Result> ReceiveAsync(InstrumentResultMessage message, CancellationToken cancellationToken)
+        {
+            _tracked.Add(message.SampleBarcode);
+            if (message.SampleBarcode == "S-1")
+            {
+                throw new InvalidOperationException("validation failed part way");
+            }
+
+            saved.AddRange(_tracked);
+            return Task.FromResult(Result.Success());
+        }
+
+        public Task<InstrumentOrder?> GetOrderToSendAsync(string instrumentCode, string sampleBarcode, CancellationToken cancellationToken) => Task.FromResult<InstrumentOrder?>(null);
+
+        public Task<InstrumentProfile?> GetInstrumentAsync(string instrumentCode, CancellationToken cancellationToken) => Task.FromResult<InstrumentProfile?>(null);
+
+        public Task<InstrumentOrder?> GetOrderForSampleAsync(string instrumentCode, string sampleBarcode, CancellationToken cancellationToken) => Task.FromResult<InstrumentOrder?>(null);
+    }
+
+    [Fact]
     public async Task Answers_host_queries_from_the_lis_or_refuses_without_one()
     {
         var sink = Sink();
