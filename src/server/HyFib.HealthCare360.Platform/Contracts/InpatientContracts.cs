@@ -60,7 +60,10 @@ public static class StayOwnership
     }
 }
 
-/// <summary>A maternity stay (a maternity admission, or a stay in a maternity ward): the admission and when it began.</summary>
+/// <summary>
+/// A maternity stay (a maternity admission, or a stay with a bed in a maternity ward that day): the admission and when it
+/// began.
+/// </summary>
 public sealed record MaternityStay(Guid AdmissionId, DateTimeOffset AdmittedAt);
 
 /// <summary>
@@ -75,9 +78,10 @@ public interface IAdmissionDirectory
     Task<StaySummary?> FindAsync(Guid admissionId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// The patient's maternity stay on <paramref name="day"/> (the hospital's calendar day), in any facility: a stay admitted
-    /// as a maternity admission or in a maternity ward, begun by the end of that day and not ended before it, never a
-    /// cancelled one; the latest begun when there are several; null when there is none.
+    /// The patient's maternity stay on <paramref name="day"/> (the hospital's calendar day), in any facility: a maternity
+    /// admission begun by the end of that day and not ended before it, or a stay whose bed history has the patient in a
+    /// maternity ward at some time that day (whatever ward the stay is in now), never a cancelled one; the latest begun when
+    /// there are several; null when there is none.
     /// </summary>
     Task<MaternityStay?> MaternityStayAsync(Guid patientId, DateOnly day, CancellationToken cancellationToken);
 }

@@ -1384,7 +1384,8 @@ recorded and its escalation. HC360 holds a woman pregnant or recently delivered 
   is back on NEWS2 whatever the flag says, and a new pregnancy takes a new flag. Registering a birth raises no event
   Clinical could act on, so the flag itself is not ended: this date rule alone keeps a stale flag from counting;
 * **in a maternity stay** on that day (Inpatient's, through `IAdmissionDirectory.MaternityStayAsync`: a maternity
-  admission, or a stay in a maternity ward, at any facility, never a cancelled one): pregnant with no flag needed, or
+  admission, or a stay whose bed history has her in a maternity ward that day, whatever ward she is in now, at any
+  facility, never a cancelled one): pregnant with no flag needed, or
   postnatal once she has delivered during the stay (a birth of the register, or `deliveredOn`).
 
 A patient registered as male is never scored on MEWS: a pregnancy flag (or `deliveredOn`) is refused on his record (400

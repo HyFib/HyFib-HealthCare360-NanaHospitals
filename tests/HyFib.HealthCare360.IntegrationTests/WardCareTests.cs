@@ -466,6 +466,56 @@ public sealed class WardCareTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task Observations_entered_late_are_read_against_the_ward_she_was_in_when_they_were_taken()
+    {
+        var (frontOffice, doctor, nurse) = await StaffAsync();
+        var woman = await BirthsAndDeathsTests.RegisterAsync(frontOffice, Gender.Female, new DateOnly(1996, 4, 1));
+        var stay = await AdmitAsync(frontOffice, doctor, "GWF", woman);
+        var now = DateTimeOffset.UtcNow;
+
+        // Stand for a stay that began four days ago in a maternity ward and moved to the general ward two days ago: the stay's
+        // bed history says so, while the admission names only the ward she is in now.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var inForce = await db.Set<BedAssignment>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).SingleAsync(b => b.AdmissionId == stay.Id, Ct);
+            var maternity = new Ward
+            {
+                FacilityId = inForce.FacilityId,
+                Code = "MT" + Letters(6),
+                Name = "Labour ward (test)",
+                Type = WardType.Maternity,
+                IsActive = false,
+            };
+            db.Add(maternity);
+            db.Add(new BedAssignment
+            {
+                FacilityId = inForce.FacilityId,
+                AdmissionId = stay.Id,
+                BedId = inForce.BedId,
+                WardId = maternity.Id,
+                Reason = BedAssignmentReason.Admission,
+                FromAt = now.AddDays(-4),
+                ToAt = now.AddDays(-2),
+            });
+            inForce.FromAt = now.AddDays(-2);
+            inForce.Reason = BedAssignmentReason.Transfer;
+            await db.SaveChangesAsync(Ct);
+            (await db.Set<Admission>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(a => a.Id == stay.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(a => a.AdmittedAt, now.AddDays(-4)), Ct)).ShouldBe(1);
+        }
+
+        // Taken three days ago, in the maternity ward, entered now: the maternity chart. Taken now, in the general ward: NEWS2.
+        var then = await nurse.PostAsync<VitalsDto>($"/api/v1/emr/patients/{woman.Id}/vitals", new RecordVitalsRequest(
+            EncounterId: null, RecordedAt: now.AddDays(-3), Temperature: 37.0m, TemperatureUnit: TemperatureUnit.Celsius, Pulse: 105, RespiratoryRate: 18,
+            SystolicBp: 118, DiastolicBp: 78, SpO2: 97, OnSupplementalOxygen: false, HeightCm: null, WeightKg: null, PainScore: null,
+            BloodGlucose: null, GlucoseTiming: GlucoseTiming.Random, Gcs: null, Notes: null, Consciousness: Consciousness.Alert, SpO2Scale: SpO2Scale.Scale1));
+        (then.ObstetricStage, then.EarlyWarning.ShouldNotBeNull().Chart).ShouldBe((ObstetricStage.Pregnant, EarlyWarningChart.Mews));
+        var current = await RecordAsync(nurse, woman.Id, rr: 18, spo2: 97, oxygen: false, sbp: 118, pulse: 105, Consciousness.Alert, 37.0m);
+        (current.ObstetricStage, current.EarlyWarning.ShouldNotBeNull().Chart).ShouldBe(((ObstetricStage?)null, EarlyWarningChart.News2));
+    }
+
+    [Fact]
     public async Task A_pregnancy_flag_is_refused_on_a_mans_record_and_one_already_there_changes_nothing()
     {
         var (frontOffice, _, nurse) = await StaffAsync();

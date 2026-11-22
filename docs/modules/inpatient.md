@@ -11,8 +11,8 @@ round). Schema `inpatient`. Tests: `tests/Modules/HyFib.HealthCare360.Modules.In
 It implements the Platform contracts `IRoomClassDirectory` (Billing's rate list), `IAdmissionDirectory` (whether a
 stay goes on, its patient, facility and own visit, read in every facility: Clinical takes no order for a stay that is
 discharged or cancelled; the pharmacy indents and issues only on the patient's own stay in its facility while it goes
-on; the laboratory finds the stay's tests; and a patient's maternity stay on a day, a maternity admission or a stay in a
-maternity ward, for the early warning chart Clinical scores her vital signs on) and `IWardMedicines` (what the ward gives a patient that no signed
+on; the laboratory finds the stay's tests; and a patient's maternity stay on a day, a maternity admission or a stay whose
+bed history has her in a maternity ward that day, for the early warning chart Clinical scores her vital signs on) and `IWardMedicines` (what the ward gives a patient that no signed
 e-prescription carries, for Clinical's prescribing safety check), and one `IDischargeHoldSource` of its own (an
 unanswered early-warning escalation); it asks `IBillingStatusProvider` and every `IDischargeHoldSource` before it
 completes a discharge, and `IMedicationSafetyCheck` (Clinical) before it writes a ward medication order.
@@ -237,8 +237,9 @@ records them with ACVPU, the SpO₂ scale and, for a child, respiratory distress
 on the patient's chart: NEWS2 for adults, PEWS for a child under 16 (by age band) where the facility has switched it on
 (`clinical.pews.enabled`; while it is off a child's sets have no score and raise no escalation, and the screens say why),
 MEWS for a woman pregnant or within six weeks after a delivery (from her pregnancy flag, the birth register or a
-maternity stay, which `AdmissionDirectory.MaternityStayAsync` gives Clinical: a maternity admission or a stay in a
-maternity ward), never NEWS2 for her. A set with no score shows why in its place. PEWS's age bands, weights, levels and
+maternity stay, which `AdmissionDirectory.MaternityStayAsync` gives Clinical: a maternity admission, or a stay whose
+bed history (`BedAssignment`) has her in a maternity ward on the day the observations were taken, whatever ward she is
+in now), never NEWS2 for her. A set with no score shows why in its place. PEWS's age bands, weights, levels and
 SpO₂ rows are the NHS England 2023 charts'; its respiration and heart-rate rows are provisional placeholders that do not
 come from those charts, to be replaced by a transcription of the four inpatient charts that the hospital's paediatricians
 sign off before PEWS is switched on (clinical.md, *Early warning scores*). When a set taken during a
