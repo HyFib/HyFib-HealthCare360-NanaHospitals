@@ -225,6 +225,86 @@ public sealed class BloodCrossMatchWindowAndReactionHoldTests(HospitalServer ser
     }
 
     [Fact]
+    public async Task The_upgrade_settles_the_donation_of_a_reaction_already_closed_as_implicating_it()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var nurse = await RecordingNurseAsync();
+        var officer = await OfficerAsync();
+        var first = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
+        var firstStay = await BloodBedsideCheckTests.AdmitAsync(server, frontOffice, doctor, first.Id);
+        var second = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
+        var secondStay = await BloodBedsideCheckTests.AdmitAsync(server, frontOffice, doctor, second.Id);
+        var third = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
+        var thirdStay = await BloodBedsideCheckTests.AdmitAsync(server, frontOffice, doctor, third.Id);
+        var units = await DonationAsync(officer, BloodGroup.OPositive, BloodComponentType.PRBC, BloodComponentType.FFP, BloodComponentType.PlateletConcentrate);
+
+        // Before the change: the red cells went to the first patient, the plasma runs into the third, and the platelets are
+        // reserved for the second.
+        var redCells = await IssueAsync(officer, doctor, first.Id, firstStay.Id, units[BloodComponentType.PRBC]);
+        var plasmaRequest = await AskAsync(doctor, third.Id, thirdStay.Id, BloodComponentType.FFP);
+        await officer.PostAsync($"{Bank}/requests/{plasmaRequest.Id}/grouping", HospitalServer.BloodSample(BloodGroup.OPositive));
+        await server.ConfirmGroupOnSecondSampleAsync(plasmaRequest.Id, BloodGroup.OPositive);
+        await server.CrossMatchAsSecondOfficerAsync(plasmaRequest.Id, units[BloodComponentType.FFP].Id);
+        var plasma = await officer.PostAsync<BloodIssueDto>($"{Bank}/requests/{plasmaRequest.Id}/issues",
+            new IssueBloodRequest(units[BloodComponentType.FFP].Id, "Staff nurse Asha"));
+        await StartAsync(frontOffice, nurse, third, plasma);
+        var plateletRequest = await AskAsync(doctor, second.Id, secondStay.Id, BloodComponentType.PlateletConcentrate);
+        await officer.PostAsync($"{Bank}/requests/{plateletRequest.Id}/grouping", HospitalServer.BloodSample(BloodGroup.OPositive));
+        await server.CrossMatchAsSecondOfficerAsync(plateletRequest.Id, units[BloodComponentType.PlateletConcentrate].Id);
+
+        // The first patient's reaction was reported and closed as probable then, by the code of the time: nothing was settled.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var issue = await db.Set<BloodIssue>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).SingleAsync(i => i.Id == redCells.Id, Ct);
+            db.Add(new TransfusionReaction
+            {
+                FacilityId = issue.FacilityId,
+                IssueId = issue.Id,
+                RequestId = issue.RequestId,
+                ComponentId = issue.ComponentId,
+                PatientId = first.Id,
+                UnitNumber = issue.UnitNumber,
+                ReportedAt = DateTimeOffset.UtcNow.AddHours(-6),
+                ReportedByName = "Sr. Asha",
+                OnsetAt = DateTimeOffset.UtcNow.AddHours(-6),
+                Symptoms = [ReactionSymptom.Fever, ReactionSymptom.Hypotension],
+                Severity = ReactionSeverity.Severe,
+                Type = ReactionType.BacterialContamination,
+                Imputability = ReactionImputability.Probable,
+                Status = ReactionStatus.Closed,
+                ClosedAt = DateTimeOffset.UtcNow.AddHours(-1),
+                ClosedByName = "Dr. Meera (blood bank)",
+            });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        // What the upgrade runs, twice: it is idempotent.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            await db.Database.ExecuteSqlRawAsync(AddCrossMatchSampleDrawnAtReactionHoldsAndFreshSample.ImplicatedDonationBackfillSql, Ct);
+            (await db.Database.ExecuteSqlRawAsync(AddCrossMatchSampleDrawnAtReactionHoldsAndFreshSample.ImplicatedDonationBackfillSql, Ct)).ShouldBe(0);
+        }
+
+        // The reserved platelets are discarded and their request waits for another unit.
+        var platelets = await officer.GetAsync<BloodUnitDto>($"{Bank}/units/by-number/{units[BloodComponentType.PlateletConcentrate].UnitNumber}");
+        (platelets.Status, platelets.ReservedForRequestId).ShouldBe((BloodUnitStatus.Discarded, (Guid?)null));
+        (await officer.GetAsync<BloodRequestDetail>($"{Bank}/requests/{plateletRequest.Id}")).ShouldSatisfyAllConditions(
+            r => r.UnitsReserved.ShouldBe(0), r => r.Status.ShouldBe(BloodRequestStatus.InProcess));
+
+        // The plasma on the ward is held for the implicating reaction and its transfusion stopped; the hold is not lifted.
+        (await officer.GetAsync<BloodUnitDto>($"{Bank}/units/by-number/{plasma.UnitNumber}")).ShouldSatisfyAllConditions(
+            u => u.IsOnHold.ShouldBeTrue(), u => u.Status.ShouldBe(BloodUnitStatus.Issued));
+        var stopped = await TransfusionOfAsync(nurse, third.Id, plasma.Id);
+        (stopped.Status, stopped.VolumeMl).ShouldBe((TransfusionStatus.Stopped, (int?)null));
+        stopped.StopReason.ShouldNotBeNull().ShouldContain("closed as Probable");
+        (await RefusalAsync(officer, $"{Bank}/units/{units[BloodComponentType.FFP].Id}/release-hold",
+            new BloodReasonRequest("The bag looks fine, kept in the transport box"))).Code.ShouldBe("bloodbank.reaction_implicates_unit");
+    }
+
+    [Fact]
     public async Task A_reaction_stops_the_running_transfusion_and_holds_the_donations_other_units_until_it_is_closed_as_not_related()
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);

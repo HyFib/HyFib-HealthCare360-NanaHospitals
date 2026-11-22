@@ -96,6 +96,7 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 column: "lifted_reaction_id");
 
             migrationBuilder.Sql(CrossMatchDrawSql);
+            migrationBuilder.Sql(ImplicatedDonationBackfillSql);
             migrationBuilder.Sql(ReactionHoldBackfillSql);
         }
 
@@ -115,6 +116,94 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
             WHERE r.id = c.request_id
               AND r.sample_drawn_at IS NOT NULL
               AND c.sample_drawn_at IS NULL;
+            """;
+
+        /// <summary>
+        /// A reaction closed before the change as possible, probable or definite implicates its donation for good, as a close
+        /// now does (<c>TransfusionService.SettleHoldsAsync</c>), but the old code left the donation's other units in use. At
+        /// the upgrade, for the earliest such reaction of each donation:
+        /// <list type="bullet">
+        /// <item>every other unit still in stock is discarded, a reservation given back to its request (one unit fewer
+        /// reserved, the status worked out again);</item>
+        /// <item>one on the ward is held for that reaction, so it is not started, its hold is not lifted, and it is discarded
+        /// when it comes back; one held for an open reaction is moved to it;</item>
+        /// <item>a held unit being transfused is stopped in its record with the hold as the reason, no volume yet.</item>
+        /// </list>
+        /// It runs before <see cref="ReactionHoldBackfillSql"/>, notifies nobody (the discarded and held units show on the
+        /// stock with their reason) and is idempotent: a discarded unit, and one on the ward already held for the reaction, are
+        /// left as they are.
+        /// </summary>
+        internal const string ImplicatedDonationBackfillSql = """
+            WITH implicating AS (
+                SELECT DISTINCT ON (c.donation_id) r.id, r.component_id, r.unit_number, r.imputability, c.donation_id
+                FROM specialtycare.transfusion_reactions AS r
+                JOIN specialtycare.blood_components AS c ON c.id = r.component_id
+                WHERE r.status = 'Closed'
+                  AND r.imputability IN ('Possible', 'Probable', 'Definite')
+                  AND NOT r.is_deleted
+                ORDER BY c.donation_id, r.closed_at, r.id
+            ),
+            target AS (
+                SELECT s.id, s.status, s.reserved_for_request_id, s.hold_reaction_id, i.id AS reaction_id, i.unit_number AS reaction_unit, i.imputability
+                FROM specialtycare.blood_components AS s
+                JOIN implicating AS i ON i.donation_id = s.donation_id AND s.id <> i.component_id
+                WHERE NOT s.is_deleted
+                  AND (s.status IN ('Quarantine', 'Available', 'Reserved')
+                       OR (s.status = 'Issued' AND s.hold_reaction_id IS DISTINCT FROM i.id))
+            ),
+            settled AS (
+                UPDATE specialtycare.blood_components AS c
+                SET status = CASE WHEN t.status = 'Issued' THEN c.status ELSE 'Discarded' END,
+                    discarded_at = CASE WHEN t.status = 'Issued' THEN c.discarded_at ELSE now() END,
+                    discard_reason = CASE WHEN t.status = 'Issued' THEN c.discard_reason
+                        ELSE 'The transfusion reaction to unit ' || t.reaction_unit || ' of the same donation was closed as ' || t.imputability
+                             || ' (discarded on the upgrade)' END,
+                    reserved_for_request_id = CASE WHEN t.status = 'Issued' THEN c.reserved_for_request_id ELSE NULL END,
+                    reserved_at = CASE WHEN t.status = 'Issued' THEN c.reserved_at ELSE NULL END,
+                    hold_reaction_id = CASE WHEN t.status = 'Issued' THEN t.reaction_id ELSE c.hold_reaction_id END,
+                    held_at = CASE WHEN t.status = 'Issued' AND c.hold_reaction_id IS NULL THEN now() ELSE c.held_at END,
+                    hold_reason = CASE WHEN t.status = 'Issued' AND c.hold_reaction_id IS NULL
+                        THEN 'Reaction to unit ' || t.reaction_unit || ' of the same donation closed as ' || t.imputability || ' (held on the upgrade)'
+                        ELSE c.hold_reason END,
+                    hold_lifted_at = CASE WHEN t.status = 'Issued' THEN NULL ELSE c.hold_lifted_at END
+                FROM target AS t
+                WHERE c.id = t.id
+                RETURNING c.id, t.status AS was, t.reserved_for_request_id AS request_id, t.reaction_unit, t.imputability
+            ),
+            released AS (
+                SELECT request_id, count(*)::int AS units
+                FROM settled
+                WHERE was = 'Reserved' AND request_id IS NOT NULL
+                GROUP BY request_id
+            ),
+            requests AS (
+                UPDATE specialtycare.blood_requests AS r
+                SET units_reserved = GREATEST(0, r.units_reserved - x.units),
+                    status = CASE
+                        WHEN r.status = 'Cancelled' THEN r.status
+                        WHEN r.units_issued >= r.units_requested THEN 'Issued'
+                        WHEN r.units_issued > 0 THEN 'PartiallyIssued'
+                        WHEN GREATEST(0, r.units_reserved - x.units) >= r.units_requested THEN 'Ready'
+                        WHEN r.grouped_at IS NOT NULL AND r.patient_blood_group <> 'Unknown' THEN 'InProcess'
+                        ELSE 'Pending'
+                    END
+                FROM released AS x
+                WHERE r.id = x.request_id
+                RETURNING r.id
+            )
+            UPDATE specialtycare.transfusions AS tr
+            SET status = 'Stopped',
+                ended_at = GREATEST(now(), tr.started_at),
+                ended_by_user_id = NULL,
+                ended_by_name = 'HealthCare360 upgrade',
+                stop_reason = 'Unit on hold: unit ' || h.reaction_unit || ' of the same donation caused a transfusion reaction, closed as ' || h.imputability
+                              || '. Stop the bag, assess the patient and return the bag to the blood bank. (Held on the upgrade.)'
+            FROM settled AS h
+            JOIN specialtycare.blood_issues AS i ON i.component_id = h.id AND i.returned_at IS NULL AND NOT i.is_deleted
+            WHERE h.was = 'Issued'
+              AND tr.issue_id = i.id
+              AND tr.status = 'InProgress'
+              AND NOT tr.is_deleted;
             """;
 
         /// <summary>
