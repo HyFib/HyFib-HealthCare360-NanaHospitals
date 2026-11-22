@@ -890,3 +890,17 @@ export function utilisationTotals(
 export function isSignedOut(booking: SurgeryDetail): boolean {
   return booking.safetyChecklist.some((p) => p.phase === 'SignOut' && p.isComplete);
 }
+
+/** The shortest clinical reason the surgeon may sign out without counts on (the server's `SurgicalCounts.MinimumReasonLength`). */
+export const MIN_COUNTS_REASON = 10;
+
+/**
+ * How many characters the reason for marking an item of the WHO Sign-out "not applicable" needs. The counts need the
+ * surgeon's clinical reason (10 or more characters) unless the hospital has marked the procedure as needing no counts.
+ */
+export function notApplicableReasonLength(
+  itemKey: string,
+  booking: Pick<SurgeryDetail, 'countsNotApplicableAllowed'>,
+): number {
+  return itemKey === 'counts_correct' && booking.countsNotApplicableAllowed !== true ? MIN_COUNTS_REASON : 1;
+}

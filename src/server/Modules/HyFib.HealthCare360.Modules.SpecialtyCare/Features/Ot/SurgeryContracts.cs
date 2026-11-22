@@ -133,6 +133,8 @@ public sealed record SafetyPhaseDto(SafetyPhase Phase, bool IsComplete, DateTime
 
 /// <param name="InRecovery">Between the WHO Sign-out and the discharge from recovery: shown as "In recovery".</param>
 /// <param name="RecoveryDischargedAt">When the patient left the recovery room, for <paramref name="RecoveryDestination"/>.</param>
+/// <param name="CountsNotApplicableAllowed">The hospital has marked this procedure as needing no counts: the Sign-out may mark them not applicable.</param>
+/// <param name="CountsWaivedReason">The operating surgeon's clinical reason, when the Sign-out was recorded with no counts for a procedure that needs them.</param>
 public sealed record SurgeryDetail(
     Guid Id,
     string BookingNumber,
@@ -184,7 +186,11 @@ public sealed record SurgeryDetail(
     bool InRecovery = false,
     DateTimeOffset? RecoveryDischargedAt = null,
     RecoveryDestination? RecoveryDestination = null,
-    SurgicalConsentDto? Consent = null);
+    SurgicalConsentDto? Consent = null,
+    bool CountsNotApplicableAllowed = false,
+    string? CountsWaivedReason = null,
+    string? CountsWaivedByName = null,
+    DateTimeOffset? CountsWaivedAt = null);
 
 public sealed class CreateSurgeryBookingRequestValidator : AbstractValidator<CreateSurgeryBookingRequest>
 {

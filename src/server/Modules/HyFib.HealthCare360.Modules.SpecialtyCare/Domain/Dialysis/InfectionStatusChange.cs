@@ -4,15 +4,35 @@ namespace HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Dialysis;
 /// A dialysis patient's infection status (HBV, HCV, HIV) decides the machine and the isolation they get, so it changes only
 /// with a verified lab result that supports it, and taking a patient off a positive status waits for a second person
 /// (maker-checker, slice 15). Putting a sero-negative patient on a positive status isolates them, the stricter direction,
-/// and is made at once: an infected patient never waits on a shared machine for an approval.
+/// and is made at once: an infected patient never waits on a shared machine for an approval. A patient awaiting serology (no
+/// status on record yet) is isolated at once on a reactive result, but is put on sero-negative only on verified, non-reactive
+/// results of all three screens and a second person's approval: it moves them off a dedicated machine into the shared pool.
 /// </summary>
 public static class InfectionStatusChange
 {
     /// <summary>How old the supporting result may be: the re-screening interval.</summary>
     public const int MaxResultAgeDays = SeroSegregation.RescreeningIntervalDays;
 
-    /// <summary>Whether going from <paramref name="current"/> to <paramref name="asked"/> waits for a second person: anything but negative to positive.</summary>
-    public static bool Waits(SeroStatus current, SeroStatus asked) => current != asked && current != SeroStatus.Negative;
+    /// <summary>
+    /// Whether going from <paramref name="current"/> to <paramref name="asked"/> waits for a second person: every move to
+    /// sero-negative (including a first status for a patient awaiting serology) and every move between positive statuses; only
+    /// a move onto a positive status from sero-negative or awaiting serology (isolating the patient) is made at once.
+    /// </summary>
+    public static bool Waits(SeroStatus current, SeroStatus asked) =>
+        current != asked && (asked == SeroStatus.Negative || current is not (SeroStatus.Negative or SeroStatus.AwaitingSerology));
+
+    /// <summary>
+    /// Whether a status may be put on record: any but "awaiting serology", which a patient only starts in (a status is never
+    /// taken back to "unknown").
+    /// </summary>
+    public static bool CanBeAsked(SeroStatus asked) => asked != SeroStatus.AwaitingSerology;
+
+    /// <summary>The three screens a patient awaiting serology needs, each non-reactive, to be put on sero-negative.</summary>
+    public static readonly IReadOnlyList<SeroStatus> Screens = [SeroStatus.HBsAg, SeroStatus.HCV, SeroStatus.HIV];
+
+    /// <summary>Whether a lab test is one of the infection screens (HBsAg, anti-HCV or HIV).</summary>
+    public static bool TestsForAny(string testCode, string testName) =>
+        TestsFor(SeroStatus.HBsAg, testCode, testName) || TestsFor(SeroStatus.HCV, testCode, testName) || TestsFor(SeroStatus.HIV, testCode, testName);
 
     /// <summary>
     /// The infection a supporting result must test for: the one asked for, or, to go back to sero-negative, the one the
@@ -38,4 +58,58 @@ public static class InfectionStatusChange
 
     /// <summary>Whether the result, verified on <paramref name="verifiedOn"/>, is recent enough to decide the status today.</summary>
     public static bool Recent(DateOnly verifiedOn, DateOnly today) => verifiedOn <= today && today.DayNumber - verifiedOn.DayNumber <= MaxResultAgeDays;
+
+    /// <summary>
+    /// What a verified result's value or flag says: reactive (positive, detected), non-reactive (negative, not detected), or
+    /// unclear (indeterminate, equivocal, no value). The text is read first; the flag only when there is no text.
+    /// </summary>
+    public static ScreenReading Read(string? valueText, ResultFlagKind? flag)
+    {
+        var text = valueText?.Trim().ToUpperInvariant();
+        if (!string.IsNullOrEmpty(text))
+        {
+            if (text.Contains("INDETERMINATE", StringComparison.Ordinal) || text.Contains("EQUIVOCAL", StringComparison.Ordinal)
+                || text.Contains("BORDERLINE", StringComparison.Ordinal))
+            {
+                return ScreenReading.Unclear;
+            }
+
+            if (text.Contains("NON-REACTIVE", StringComparison.Ordinal) || text.Contains("NON REACTIVE", StringComparison.Ordinal)
+                || text.Contains("NONREACTIVE", StringComparison.Ordinal) || text.Contains("NEGATIVE", StringComparison.Ordinal)
+                || text.Contains("NOT DETECTED", StringComparison.Ordinal) || text.Contains("NIL", StringComparison.Ordinal))
+            {
+                return ScreenReading.NonReactive;
+            }
+
+            return text.Contains("REACTIVE", StringComparison.Ordinal) || text.Contains("POSITIVE", StringComparison.Ordinal)
+                   || text.Contains("DETECTED", StringComparison.Ordinal)
+                ? ScreenReading.Reactive
+                : ScreenReading.Unclear;
+        }
+
+        return flag switch
+        {
+            ResultFlagKind.Normal => ScreenReading.NonReactive,
+            ResultFlagKind.Abnormal or ResultFlagKind.High or ResultFlagKind.Critical => ScreenReading.Reactive,
+            _ => ScreenReading.Unclear,
+        };
+    }
+}
+
+/// <summary>How an infection screen reads.</summary>
+public enum ScreenReading
+{
+    Unclear = 0,
+    NonReactive,
+    Reactive,
+}
+
+/// <summary>The part of a lab result's flag a screen is read by (the module does not depend on the laboratory's enum here).</summary>
+public enum ResultFlagKind
+{
+    Normal = 0,
+    Abnormal,
+    High,
+    Critical,
+    Other,
 }

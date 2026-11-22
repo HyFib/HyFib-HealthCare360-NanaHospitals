@@ -31,9 +31,10 @@ public sealed class DialysisChargeTests(HospitalServer server)
         var patient = await RegisterPatientAsync();
         await doctor.PutAsync<JsonElement>($"/api/v1/dialysis/patients/{patient.Id}", new SaveDialysisProfileRequest(
             DryWeightKg: 62m, VascularAccess: VascularAccessType.AVF, AccessSite: "Left radiocephalic", AccessCreatedOn: null,
-            ScheduleDays: [Weekday.Monday, Weekday.Thursday], Shift: DialysisShift.Morning, SessionMinutes: 240, SeroStatus: SeroStatus.Negative,
-            SeroTestedOn: today.AddMonths(-1), ReusePolicy: DialyzerReusePolicy.Reuse, MaxDialyzerUses: 8, NephrologistId: null,
+            ScheduleDays: [Weekday.Monday, Weekday.Thursday], Shift: DialysisShift.Morning, SessionMinutes: 240,
+            ReusePolicy: DialyzerReusePolicy.Reuse, MaxDialyzerUses: 8, NephrologistId: null,
             PrimaryDiagnosis: "CKD stage 5 (diabetic nephropathy)", AnticoagulationNotes: null, IsActive: true, Version: null));
+        await DialysisInfectionStatusTests.PutOnStatusAsync(server, doctor, patient.Id, SeroStatus.Negative);
         var machine = (await nurse.GetAsync<List<DialysisMachineDto>>("/api/v1/dialysis/machines"))
             .First(m => m.SeroDedication == SeroStatus.Negative && m.IsActive && m.Status == DialysisMachineStatus.Available);
 

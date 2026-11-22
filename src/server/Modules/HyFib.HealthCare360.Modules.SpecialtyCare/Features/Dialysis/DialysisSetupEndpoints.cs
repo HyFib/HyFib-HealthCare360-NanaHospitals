@@ -223,7 +223,7 @@ internal static class DialysisSetupEndpoints
     private static DialysisProfileDto ToDto(
         DialysisPatientProfile d, string uhid, string name, Gender gender, DateOnly? dateOfBirth, IReadOnlyDictionary<Guid, string> names, DateOnly today) => new(
         d.Id, d.PatientId, uhid, name, gender, dateOfBirth is { } dob ? Age.Format(dob, today) : null, d.DryWeightKg, d.VascularAccess, d.AccessSite,
-        d.AccessCreatedOn, d.ScheduleDays, d.Shift, d.SessionMinutes, d.SeroStatus, d.SeroTestedOn, SeroSegregation.IsRescreeningDue(d.SeroTestedOn, today),
+        d.AccessCreatedOn, d.ScheduleDays, d.Shift, d.SessionMinutes, d.SeroStatus, d.SeroTestedOn, SeroSegregation.IsRescreeningDue(d.SeroStatus, d.SeroTestedOn, today),
         d.ReusePolicy, d.MaxDialyzerUses, d.EffectiveMaxDialyzerUses, d.NephrologistId, d.NephrologistId is { } n ? names.GetValueOrDefault(n) : null,
         d.PrimaryDiagnosis, d.AnticoagulationNotes, d.EnrolledOn, d.IsActive, d.Version)
         {

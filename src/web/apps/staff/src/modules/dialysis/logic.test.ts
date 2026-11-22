@@ -9,6 +9,7 @@ import {
   isBookedByOther,
   isRescreeningDue,
   isSeroCompatible,
+  rescreeningBlocksSession,
   nextUseLabel,
   sessionStage,
   suggestedUfMl,
@@ -204,5 +205,44 @@ describe('infection status changes', () => {
   it('asks for a result of the infection concerned', () => {
     expect(infectionTested('Negative', 'HCV')).toBe('HCV');
     expect(infectionTested('HBsAg', 'Negative')).toBe('HBsAg');
+  });
+
+  it('isolates a patient awaiting serology at once, but waits for a second person to put them on sero-negative', () => {
+    expect(infectionStatusWaits('AwaitingSerology', 'Negative')).toBe(true);
+    expect(infectionStatusWaits('AwaitingSerology', 'HBsAg')).toBe(false);
+    expect(infectionTested('AwaitingSerology', 'Negative')).toBeNull();
+    expect(infectionTested('AwaitingSerology', 'HCV')).toBe('HCV');
+  });
+});
+
+describe('patients awaiting serology', () => {
+  it('are dialysed only on a machine dedicated to patients awaiting serology', () => {
+    const machine = (seroDedication: MachineLike['seroDedication']): MachineLike => ({
+      code: 'HD-07',
+      seroDedication,
+      status: 'Available',
+      needsDisinfection: false,
+    });
+    expect(checkMachine(machine('Negative'), 'AwaitingSerology', 'schedule').eligible).toBe(false);
+    expect(checkMachine(machine('HBsAg'), 'AwaitingSerology', 'start').eligible).toBe(false);
+    expect(checkMachine(machine('AwaitingSerology'), 'AwaitingSerology', 'start').eligible).toBe(true);
+    expect(checkMachine(machine('AwaitingSerology'), 'Negative', 'schedule').eligible).toBe(false);
+    expect(checkMachine(machine('Negative'), 'AwaitingSerology', 'schedule').blockers[0]).toBe(
+      'Machine HD-07 is dedicated to sero-negative patients; this patient is awaiting-serology.',
+    );
+  });
+
+  it('never reuse a dialyzer until their status is known', () => {
+    expect(effectiveMaxUses('Reuse', 'AwaitingSerology', 8)).toBe(1);
+  });
+});
+
+describe('an overdue re-screening', () => {
+  it('stops a sero-negative patient only, unless a doctor gives a reason', () => {
+    expect(rescreeningBlocksSession('Negative', '2026-06-01', '2026-09-26')).toBe(true);
+    expect(rescreeningBlocksSession('Negative', null, '2026-09-26')).toBe(true);
+    expect(rescreeningBlocksSession('Negative', '2026-07-01', '2026-09-26')).toBe(false);
+    expect(rescreeningBlocksSession('HBsAg', '2025-01-01', '2026-09-26')).toBe(false);
+    expect(rescreeningBlocksSession('AwaitingSerology', null, '2026-09-26')).toBe(false);
   });
 });

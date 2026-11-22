@@ -44,7 +44,7 @@ export function InfectionStatusDialog({ profile, onClose }: { profile: DialysisP
   const [reason, setReason] = useState('');
   const results = useQuery(dialysisQueries.infectionResults(profile.patientId));
   const tested = status ? infectionTested(profile.seroStatus, status) : null;
-  const matching = (results.data ?? []).filter((r) => r.infection === tested);
+  const matching = (results.data ?? []).filter((r) => tested === null || r.infection === tested);
   const waits = status !== null && infectionStatusWaits(profile.seroStatus, status);
   const change = useMutation({
     mutationFn: () =>
@@ -96,14 +96,18 @@ export function InfectionStatusDialog({ profile, onClose }: { profile: DialysisP
                     setResultId(null);
                   }}
                 >
-                  {SERO_STATUSES.filter((s) => s !== profile.seroStatus).map((s) => (
+                  {SERO_STATUSES.filter((s) => s !== profile.seroStatus && s !== 'AwaitingSerology').map((s) => (
                     <Radio key={s} value={s} label={seroLabel[s]} />
                   ))}
                 </RadioGroup>
               </Field>
               {status && (
                 <Field
-                  label={`The ${tested === 'HBsAg' ? 'HBsAg' : tested === 'HCV' ? 'hepatitis C' : 'HIV'} result it rests on`}
+                  label={
+                    tested === null
+                      ? 'One of the three screening results it rests on (HBsAg, hepatitis C, HIV: the latest of each must be non-reactive)'
+                      : `The ${tested === 'HBsAg' ? 'HBsAg' : tested === 'HCV' ? 'hepatitis C' : 'HIV'} result it rests on`
+                  }
                   required
                   validationMessage={
                     results.isSuccess && matching.length === 0
@@ -135,7 +139,9 @@ export function InfectionStatusDialog({ profile, onClose }: { profile: DialysisP
                     <MessageBarTitle>{waits ? 'Waits for a second person' : 'Made at once'}</MessageBarTitle>
                     {waits
                       ? `Taking the patient off ${seroLabel[profile.seroStatus].toLowerCase()} machines waits for someone who approves infection status changes (not you). The patient stays ${seroLabel[profile.seroStatus].toLowerCase()} until then.`
-                      : `The patient is isolated now: only ${seroLabel[status].toLowerCase()} machines can be assigned. Reassign sessions already booked.`}
+                      : profile.seroStatus === 'AwaitingSerology'
+                        ? `The result puts the patient on record as ${seroLabel[status].toLowerCase()}: from now on only machines of that category can be assigned. Reassign sessions already booked on the awaiting-serology machine.`
+                        : `The patient is isolated now: only ${seroLabel[status].toLowerCase()} machines can be assigned. Reassign sessions already booked.`}
                   </MessageBarBody>
                 </MessageBar>
               )}

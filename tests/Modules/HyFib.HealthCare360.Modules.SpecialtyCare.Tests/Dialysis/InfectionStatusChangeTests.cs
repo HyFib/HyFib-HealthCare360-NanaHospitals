@@ -14,7 +14,10 @@ public sealed class InfectionStatusChangeTests
     [InlineData(SeroStatus.Negative, SeroStatus.HIV, false)]
     [InlineData(SeroStatus.HBsAg, SeroStatus.Negative, true)]
     [InlineData(SeroStatus.HCV, SeroStatus.HIV, true)]
-    public void Only_taking_a_patient_off_a_positive_status_waits(SeroStatus current, SeroStatus asked, bool waits) =>
+    [InlineData(SeroStatus.AwaitingSerology, SeroStatus.Negative, true)]
+    [InlineData(SeroStatus.AwaitingSerology, SeroStatus.HBsAg, false)]
+    [InlineData(SeroStatus.AwaitingSerology, SeroStatus.HIV, false)]
+    public void Only_isolating_a_patient_is_made_at_once_and_every_move_to_sero_negative_waits(SeroStatus current, SeroStatus asked, bool waits) =>
         InfectionStatusChange.Waits(current, asked).ShouldBe(waits);
 
     [Fact]
@@ -40,5 +43,39 @@ public sealed class InfectionStatusChangeTests
         InfectionStatusChange.Recent(today.AddDays(-90), today).ShouldBeTrue();
         InfectionStatusChange.Recent(today.AddDays(-91), today).ShouldBeFalse();
         InfectionStatusChange.Recent(today.AddDays(1), today).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_patient_awaiting_serology_is_never_put_back_to_awaiting_and_negative_rests_on_any_screen()
+    {
+        InfectionStatusChange.CanBeAsked(SeroStatus.AwaitingSerology).ShouldBeFalse();
+        InfectionStatusChange.CanBeAsked(SeroStatus.Negative).ShouldBeTrue();
+        InfectionStatusChange.TestsForAny("LAB-HBSAG", "Hepatitis B surface antigen (HBsAg)").ShouldBeTrue();
+        InfectionStatusChange.TestsForAny("LAB-HIV", "HIV 1 & 2 antibodies").ShouldBeTrue();
+        InfectionStatusChange.TestsForAny("LAB-FBS", "Fasting blood sugar").ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("Non-reactive", null, ScreenReading.NonReactive)]
+    [InlineData("Negative", null, ScreenReading.NonReactive)]
+    [InlineData("Not detected", null, ScreenReading.NonReactive)]
+    [InlineData("Reactive", null, ScreenReading.Reactive)]
+    [InlineData("Positive", null, ScreenReading.Reactive)]
+    [InlineData("Detected", null, ScreenReading.Reactive)]
+    [InlineData("Indeterminate", null, ScreenReading.Unclear)]
+    [InlineData("Borderline", ResultFlagKind.Abnormal, ScreenReading.Unclear)]
+    [InlineData(null, ResultFlagKind.Normal, ScreenReading.NonReactive)]
+    [InlineData(null, ResultFlagKind.Abnormal, ScreenReading.Reactive)]
+    [InlineData(null, ResultFlagKind.Critical, ScreenReading.Reactive)]
+    [InlineData(null, null, ScreenReading.Unclear)]
+    [InlineData("  ", null, ScreenReading.Unclear)]
+    public void A_screen_is_read_from_its_value_or_its_flag(string? value, ResultFlagKind? flag, ScreenReading expected) =>
+        InfectionStatusChange.Read(value, flag).ShouldBe(expected);
+
+    [Fact]
+    public void A_patient_awaiting_serology_needs_all_three_screens()
+    {
+        InfectionStatusChange.Screens.ShouldBe([SeroStatus.HBsAg, SeroStatus.HCV, SeroStatus.HIV]);
+        InfectionStatusChange.Screens.ShouldAllBe(s => InfectionStatusChange.TestsForAny(s == SeroStatus.HBsAg ? "LAB-HBSAG" : s == SeroStatus.HCV ? "LAB-HCV" : "LAB-HIV", string.Empty));
     }
 }

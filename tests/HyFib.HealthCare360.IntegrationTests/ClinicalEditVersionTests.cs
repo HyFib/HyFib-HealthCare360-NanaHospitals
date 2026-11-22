@@ -76,8 +76,8 @@ public sealed class ClinicalEditVersionTests(HospitalServer server)
         var profilePath = $"/api/v1/dialysis/patients/{patient.Id}";
         SaveDialysisProfileRequest Profile(decimal dryWeightKg, uint? version) => new(
             DryWeightKg: dryWeightKg, VascularAccess: VascularAccessType.AVF, AccessSite: "Left radiocephalic", AccessCreatedOn: null,
-            ScheduleDays: [Weekday.Tuesday, Weekday.Friday], Shift: DialysisShift.Morning, SessionMinutes: 240, SeroStatus: SeroStatus.Negative,
-            SeroTestedOn: DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(-1), ReusePolicy: DialyzerReusePolicy.Reuse, MaxDialyzerUses: 8,
+            ScheduleDays: [Weekday.Tuesday, Weekday.Friday], Shift: DialysisShift.Morning, SessionMinutes: 240,
+            ReusePolicy: DialyzerReusePolicy.Reuse, MaxDialyzerUses: 8,
             NephrologistId: null, PrimaryDiagnosis: "CKD stage 5", AnticoagulationNotes: null, IsActive: true, Version: version);
 
         // Enrolment creates the profile, so there was nothing to load and no version to send. A second enrolment, by
@@ -88,6 +88,7 @@ public sealed class ClinicalEditVersionTests(HospitalServer server)
             await ShouldBeRefusedAsStaleAsync(unseen);
         }
 
+        await DialysisInfectionStatusTests.PutOnStatusAsync(server, doctor, patient.Id, SeroStatus.Negative);
         var enrolled = await doctor.GetAsync<DialysisProfileDto>(profilePath);
         enrolled.DryWeightKg.ShouldBe(62m);
         await doctor.PutAsync(profilePath, Profile(61.5m, enrolled.Version));

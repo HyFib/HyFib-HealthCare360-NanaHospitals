@@ -2,7 +2,8 @@ namespace HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Dialysis;
 
 /// <summary>
 /// Blood-borne virus status used to segregate dialysis machines. A co-infected patient is assigned the dedication
-/// chosen by the nephrologist (usually HBsAg, the most transmissible in dialysis units).
+/// chosen by the nephrologist (usually HBsAg, the most transmissible in dialysis units). The values are stored as numbers:
+/// new ones are only added at the end.
 /// </summary>
 public enum SeroStatus
 {
@@ -10,6 +11,12 @@ public enum SeroStatus
     HBsAg,
     HCV,
     HIV,
+
+    /// <summary>
+    /// No infection status on record yet: a status comes only with the lab result that supports it (<c>InfectionStatusService</c>),
+    /// never by default. Such a patient is dialysed only on a machine dedicated to patients awaiting serology.
+    /// </summary>
+    AwaitingSerology,
 }
 
 public enum VascularAccessType

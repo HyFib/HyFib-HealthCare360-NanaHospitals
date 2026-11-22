@@ -57,6 +57,7 @@ internal sealed class SpecialtyCareSeeder(IOptions<PlatformOptions> options) : I
         ("HD-04", "Nipro Surdial X", "Isolation room A", SeroStatus.HBsAg),
         ("HD-05", "Fresenius 4008S", "Isolation room B", SeroStatus.HCV),
         ("HD-06", "B. Braun Dialog+", "Isolation room C", SeroStatus.HIV),
+        ("HD-07", "Fresenius 4008S", "Screening bay (awaiting serology)", SeroStatus.AwaitingSerology),
     ];
 
     public async Task SeedAsync(HospitalDbContext db, CancellationToken cancellationToken)

@@ -33,7 +33,14 @@ import {
   type SurgeryDetail,
 } from './api';
 import { anaesthesiaLabel, anaesthesiaShort, phaseLabel, phaseMoment } from './labels';
-import { consentGate, phaseGate, preOpGate, saidNoConsent } from './logic';
+import {
+  consentGate,
+  MIN_COUNTS_REASON,
+  notApplicableReasonLength,
+  phaseGate,
+  preOpGate,
+  saidNoConsent,
+} from './logic';
 import { SideBadge } from './OtBadges';
 import { ActionError, WhoWhen } from './shared/feedback';
 
@@ -445,7 +452,9 @@ export function SafetyPhasePanel({
     selection[key] ?? { confirmed: false, notApplicable: false, remarks: '' };
   const chosen = pending.filter((item) => selectionOf(item.key).confirmed || selectionOf(item.key).notApplicable);
   const missingReason = chosen.filter(
-    (item) => selectionOf(item.key).notApplicable && !selectionOf(item.key).remarks.trim(),
+    (item) =>
+      selectionOf(item.key).notApplicable &&
+      selectionOf(item.key).remarks.trim().length < notApplicableReasonLength(item.key, booking),
   );
   const confirmedCount = items.length - pending.length;
   const completesPhase = chosen.length === pending.length && pending.length > 0;
@@ -536,6 +545,12 @@ export function SafetyPhasePanel({
                 <span className={styles.icon}>{stateIcon(item.state, styles)}</span>
                 <div className={styles.itemBody}>
                   <Text weight="semibold">{item.text}</Text>
+                  {item.key === COUNTS_CORRECT && item.state === 'NotApplicable' && booking.countsWaivedReason && (
+                    <Caption1>
+                      Signed out without counts on the operating surgeon’s clinical reason
+                      {booking.countsWaivedByName ? ` (${booking.countsWaivedByName})` : ''}; audited.
+                    </Caption1>
+                  )}
                   <WhoWhen prefix={recordedText(item)} by={item.recordedBy} at={item.recordedAt} locked />
                 </div>
               </div>
@@ -565,6 +580,19 @@ export function SafetyPhasePanel({
                     not tally is settled first.
                   </Caption1>
                 )}
+                {item.key === COUNTS_CORRECT &&
+                  !booking.countsNotApplicableAllowed &&
+                  (booking.counts?.length ?? 0) === 0 && (
+                    <MessageBar intent="warning" layout="multiline">
+                      <MessageBarBody>
+                        <MessageBarTitle>Counts are required for this procedure</MessageBarTitle>
+                        The hospital has not marked this procedure as needing no counts, so the counts cannot be marked
+                        not applicable. Record them below. Only the operating surgeon, signed in as themselves, may go
+                        ahead without them, with a clinical reason of at least {MIN_COUNTS_REASON} characters: it is
+                        audited and kept on the checklist.
+                      </MessageBarBody>
+                    </MessageBar>
+                  )}
                 {editable && offersNotApplicable(item, booking) && (
                   <div className={styles.controls}>
                     <Checkbox
@@ -576,12 +604,24 @@ export function SafetyPhasePanel({
                     {s.notApplicable && (
                       <Field
                         className={styles.remarks}
-                        validationState={!s.remarks.trim() ? 'error' : 'none'}
-                        validationMessage={!s.remarks.trim() ? 'Say why it does not apply.' : undefined}
+                        validationState={
+                          s.remarks.trim().length < notApplicableReasonLength(item.key, booking) ? 'error' : 'none'
+                        }
+                        validationMessage={
+                          s.remarks.trim().length < notApplicableReasonLength(item.key, booking)
+                            ? notApplicableReasonLength(item.key, booking) > 1
+                              ? `Give the surgeon’s clinical reason (at least ${notApplicableReasonLength(item.key, booking)} characters).`
+                              : 'Say why it does not apply.'
+                            : undefined
+                        }
                       >
                         <Input
                           aria-label={`Why "${item.text}" does not apply`}
-                          placeholder="Why it does not apply (required)"
+                          placeholder={
+                            notApplicableReasonLength(item.key, booking) > 1
+                              ? 'The surgeon’s clinical reason (required)'
+                              : 'Why it does not apply (required)'
+                          }
                           value={s.remarks}
                           maxLength={500}
                           onChange={(_, data) => update(item.key, { remarks: data.value })}

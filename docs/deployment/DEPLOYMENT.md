@@ -1280,6 +1280,18 @@ any installed before self-update or with `-NoAutoUpdate`, with `Install-HC360Des
 distribution tool). Self-update replaces the program files only: run the installer again when a release's notes ask for
 it.
 
+### Before upgrading: dialysis machines for patients awaiting serology
+
+A dialysis patient no longer starts as sero-negative: a new patient is *awaiting serology* until the verified results of the
+HBsAg, anti-HCV and HIV screens are recorded and a second person approves (specialtycare.md). Such a patient is dialysed
+only on a machine dedicated to patients awaiting serology. **Each dialysis unit must dedicate at least one machine to
+them before the release** (Dialysis › Machines, dedication *awaiting serology*, by someone who holds
+`dialysis.machines.manage`); with none, a patient enrolled after the upgrade cannot be booked (422
+`dialysis.no_awaiting_serology_machine`, which says so) until a result is recorded or a machine is set up. Patients
+already enrolled as sero-negative are not moved: they stay as they are, and a sero-negative patient whose last result is
+more than 90 days old (or who was never tested) is refused a booking or a start unless the nephrologist or a Consultant
+goes ahead with a clinical reason.
+
 ### Before upgrading: two open visits of one patient on one day
 
 The release that brings the rule of one open out-patient visit per patient, department and day (PMS-03,

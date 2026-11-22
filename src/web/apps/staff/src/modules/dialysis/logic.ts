@@ -189,9 +189,9 @@ export function weightLossMl(
 
 // ---------------------------------------------------------------- dialyzers
 
-/** HBsAg-positive patients never take part in dialyzer reuse; otherwise the unit policy applies. */
+/** HBsAg-positive patients, and those whose status is not known yet, never take part in dialyzer reuse; otherwise the unit policy applies. */
 export function effectiveMaxUses(policy: DialyzerReusePolicy, sero: SeroStatus, maxUses: number): number {
-  return policy === 'SingleUse' || sero === 'HBsAg' ? 1 : Math.max(1, maxUses);
+  return policy === 'SingleUse' || sero === 'HBsAg' || sero === 'AwaitingSerology' ? 1 : Math.max(1, maxUses);
 }
 
 export interface DialyzerCheck {
@@ -260,14 +260,38 @@ export function isRescreeningDue(testedOn: string | null, today: string): boolea
 }
 
 /**
- * Whether a change of infection status waits for a second person, as the server judges it (InfectionStatusChange):
- * anything but a sero-negative patient found positive, who is isolated at once.
+ * Whether a re-screening that is overdue stops a session, as the server judges it (`SeroSegregation.BlocksSession`): for a
+ * sero-negative patient, whose last result is older than 3 months (or who was never tested). A nephrologist or the dialysis
+ * medical officer may go ahead with a clinical reason.
  */
-export function infectionStatusWaits(current: SeroStatus, asked: SeroStatus): boolean {
-  return current !== asked && current !== 'Negative';
+export function rescreeningBlocksSession(
+  sero: SeroStatus | null | undefined,
+  testedOn: string | null,
+  today: string,
+): boolean {
+  return sero === 'Negative' && isRescreeningDue(testedOn, today);
 }
 
-/** The infection a supporting result must test for: the one asked for, or, back to negative, the one the patient has now. */
-export function infectionTested(current: SeroStatus, asked: SeroStatus): SeroStatus {
+/** The shortest clinical reason a doctor may go ahead on an overdue re-screening with (the server's `MinimumReasonLength`). */
+export const MIN_RESCREENING_REASON = 10;
+
+/**
+ * Whether a change of infection status waits for a second person, as the server judges it (InfectionStatusChange):
+ * every move to sero-negative (a patient awaiting serology included) and every move between positive statuses; only a move
+ * onto a positive status from sero-negative or awaiting serology, which isolates the patient, is made at once.
+ */
+export function infectionStatusWaits(current: SeroStatus, asked: SeroStatus): boolean {
+  return current !== asked && (asked === 'Negative' || (current !== 'Negative' && current !== 'AwaitingSerology'));
+}
+
+/**
+ * The infection a supporting result must test for: the one asked for, or, back to negative, the one the patient has now.
+ * A patient awaiting serology is put on negative on the three screens together (null: HBsAg, hepatitis C and HIV; the server
+ * reads the latest verified result of each, all non-reactive).
+ */
+export function infectionTested(current: SeroStatus, asked: SeroStatus): SeroStatus | null {
+  if (asked === 'Negative' && current === 'AwaitingSerology') {
+    return null;
+  }
   return asked === 'Negative' ? current : asked;
 }

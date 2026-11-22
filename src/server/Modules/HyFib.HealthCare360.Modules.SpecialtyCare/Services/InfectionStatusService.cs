@@ -39,46 +39,70 @@ public sealed class InfectionStatusService(
             return Error.NotFound("Dialysis profile", patientId);
         }
 
+        if (request.SeroStatus is not { } to)
+        {
+            return Error.Field("seroStatus", "Choose the infection status: negative, HBsAg, HCV or HIV.");
+        }
+
         db.SetExpectedVersion(profile, request.Version);
-        if (profile.SeroStatus == request.SeroStatus)
+        if (profile.SeroStatus == to)
         {
             return Error.Rule("dialysis.infection_status_same", $"The patient is already {SeroSegregation.Describe(profile.SeroStatus)}.");
         }
 
-        var evidence = await EvidenceAsync(profile, request.SeroStatus, request.LabResultId, ct);
+        if (!InfectionStatusChange.CanBeAsked(to))
+        {
+            return Error.Field("seroStatus", "A status comes with a lab result: choose negative, HBsAg, HCV or HIV.");
+        }
+
+        var evidence = await EvidenceAsync(profile, to, request.LabResultId, ct);
         if (evidence.IsFailure)
         {
             return evidence.Error!;
         }
 
         var name = Name();
-        var waits = InfectionStatusChange.Waits(profile.SeroStatus, request.SeroStatus);
+        var waits = InfectionStatusChange.Waits(profile.SeroStatus, to);
         if (!waits || await settings.GetAsync<bool?>(ApprovalSetting, profile.FacilityId, ct) == false)
         {
             var from = profile.SeroStatus;
-            Apply(profile, request.SeroStatus, request.LabResultId, evidence.Value, name, null);
-            Audit(profile, waits
-                ? $"Dialysis infection status changed by {name} alone (a second person is not required here): {SeroSegregation.Describe(from)} → {SeroSegregation.Describe(request.SeroStatus)}, on {evidence.Value.Words} — {request.Reason.Trim()}"
-                : $"Dialysis patient isolated at once: {SeroSegregation.Describe(from)} → {SeroSegregation.Describe(request.SeroStatus)}, on {evidence.Value.Words} — {request.Reason.Trim()}",
-                null, waits ? AuditSeverity.Warning : AuditSeverity.Info);
+            Apply(profile, to, request.LabResultId, evidence.Value, name, null);
+            Audit(profile, Words(from, to, evidence.Value, name, request.Reason.Trim(), waits), null,
+                waits || (from == SeroStatus.AwaitingSerology && to == SeroStatus.Negative) ? AuditSeverity.Warning : AuditSeverity.Info);
             await db.SaveChangesAsync(ct);
             return new InfectionStatusOutcome(true, null);
         }
 
         List<ApprovalDetail> details =
         [
-            new("Infection status", $"{SeroSegregation.Describe(profile.SeroStatus)} → {SeroSegregation.Describe(request.SeroStatus)}"),
+            new("Infection status", $"{SeroSegregation.Describe(profile.SeroStatus)} → {SeroSegregation.Describe(to)}"),
             new("Lab result", evidence.Value.Words),
-            new("Machine", $"From now on dialysed only on machines dedicated to {SeroSegregation.Describe(request.SeroStatus)} patients"),
+            new("Machine", to == SeroStatus.Negative && profile.SeroStatus == SeroStatus.AwaitingSerology
+                ? "From now on dialysed on the shared sero-negative machines, no longer on those dedicated to patients awaiting serology"
+                : $"From now on dialysed only on machines dedicated to {SeroSegregation.Describe(to)} patients"),
             new("Reason", request.Reason.Trim()),
             new("Who decides", "Someone who approves infection status changes, never the one who asked."),
         ];
         var asked = await approvals.RequestAsync(ChangeKind,
             new ApprovalSubject(nameof(DialysisPatientProfile), profile.Id, profile.Version, profile.FacilityId, profile.PatientId),
-            new InfectionStatusPayload(patientId, profile.SeroStatus, request.SeroStatus, request.LabResultId, evidence.Value.TestedOn, request.Reason.Trim()),
-            $"Change a dialysis patient's infection status: {SeroSegregation.Describe(profile.SeroStatus)} → {SeroSegregation.Describe(request.SeroStatus)}",
+            new InfectionStatusPayload(patientId, profile.SeroStatus, to, request.LabResultId, evidence.Value.TestedOn, request.Reason.Trim()),
+            $"Change a dialysis patient's infection status: {SeroSegregation.Describe(profile.SeroStatus)} → {SeroSegregation.Describe(to)}",
             details, request.Reason, ct);
         return asked.IsFailure ? asked.Error! : new InfectionStatusOutcome(false, asked.Value);
+    }
+
+    /// <summary>The audit summary of a change made by one person: a first status in its own words, then isolation, then the rest.</summary>
+    private static string Words(SeroStatus from, SeroStatus to, Evidence evidence, string name, string reason, bool waits)
+    {
+        var change = $"{SeroSegregation.Describe(from)} → {SeroSegregation.Describe(to)}";
+        if (from == SeroStatus.AwaitingSerology)
+        {
+            return $"First infection status of a dialysis patient recorded by {name} ({change}){(waits ? " without a second person (not required here)" : ", isolated at once")}, on {evidence.Words} — {reason}";
+        }
+
+        return waits
+            ? $"Dialysis infection status changed by {name} alone (a second person is not required here): {change}, on {evidence.Words} — {reason}"
+            : $"Dialysis patient isolated at once: {change}, on {evidence.Words} — {reason}";
     }
 
     /// <summary>Makes an approved change in the approval's transaction: only over the profile as it was asked for, on a result still recent.</summary>
@@ -104,16 +128,39 @@ public sealed class InfectionStatusService(
 
         var name = Name();
         Apply(profile, asked.To, asked.LabResultId, evidence.Value, name, approval.RequestedByName);
-        var outcome = $"Dialysis infection status changed: {SeroSegregation.Describe(asked.From)} → {SeroSegregation.Describe(asked.To)}";
+        var outcome = asked.From == SeroStatus.AwaitingSerology
+            ? $"First infection status of a dialysis patient recorded: {SeroSegregation.Describe(asked.From)} → {SeroSegregation.Describe(asked.To)}"
+            : $"Dialysis infection status changed: {SeroSegregation.Describe(asked.From)} → {SeroSegregation.Describe(asked.To)}";
         Audit(profile, $"{outcome}, on {evidence.Value.Words}. Asked for by {approval.RequestedByName}, approved by {name}: {asked.Reason}", approval, AuditSeverity.Warning);
         return outcome;
     }
 
     private sealed record Evidence(DateOnly TestedOn, string Words);
 
+    private sealed record Screen(Guid Id, SeroStatus Infection, string TestCode, string TestName, string? ValueText, decimal? NumericValue, ResultFlag? Flag, DateOnly On);
+
+    private static ScreenReading ReadOf(Screen r) => InfectionStatusChange.Read(r.ValueText ?? r.NumericValue?.ToString(System.Globalization.CultureInfo.InvariantCulture), r.Flag switch
+    {
+        null => null,
+        ResultFlag.Normal => ResultFlagKind.Normal,
+        ResultFlag.Abnormal => ResultFlagKind.Abnormal,
+        ResultFlag.High => ResultFlagKind.High,
+        ResultFlag.Critical or ResultFlag.CriticalHigh => ResultFlagKind.Critical,
+        _ => ResultFlagKind.Other,
+    });
+
+    private static string ScreenWords(Screen r)
+    {
+        var value = r.ValueText ?? r.NumericValue?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "—";
+        return $"{r.TestName}: {value}{(r.Flag is { } flag ? $" ({flag})" : string.Empty)}, verified {r.On:dd MMM yyyy}";
+    }
+
     /// <summary>
-    /// The supporting result: the patient's own (or one kept under a record merged into the patient, as the user may see it:
-    /// <see cref="MergedRecords"/>), verified, for the infection concerned, from the last 90 days.
+    /// The supporting result, read for its value: the patient's own (or one kept under a record merged into the patient, as the
+    /// user may see it: <see cref="MergedRecords"/>), verified, from the last 90 days, for the infection concerned. Going positive
+    /// needs a reactive result of that infection; going negative a non-reactive one of the infection the patient is positive for.
+    /// A patient awaiting serology goes to sero-negative only when the latest verified result of each of the three screens
+    /// (HBsAg, anti-HCV, HIV) is non-reactive.
     /// </summary>
     private async Task<Result<Evidence>> EvidenceAsync(DialysisPatientProfile profile, SeroStatus asked, Guid labResultId, CancellationToken ct)
     {
@@ -130,11 +177,13 @@ public sealed class InfectionStatusService(
             return Error.Rule("dialysis.lab_result_unverified", $"{result.TestName} is not verified yet; the infection status changes on a verified result.");
         }
 
+        var awaitingNegative = profile.SeroStatus == SeroStatus.AwaitingSerology && asked == SeroStatus.Negative;
         var tested = InfectionStatusChange.Tested(profile.SeroStatus, asked);
-        if (!InfectionStatusChange.TestsFor(tested, result.TestCode, result.TestName))
+        if (awaitingNegative ? !InfectionStatusChange.TestsForAny(result.TestCode, result.TestName) : !InfectionStatusChange.TestsFor(tested, result.TestCode, result.TestName))
         {
-            return Error.Rule("dialysis.lab_result_mismatch",
-                $"{result.TestName} does not test for {Infection(tested)}. Choose the patient's {Infection(tested)} result.");
+            return Error.Rule("dialysis.lab_result_mismatch", awaitingNegative
+                ? $"{result.TestName} is not an infection screen. Choose the patient's HBsAg, anti-HCV or HIV result."
+                : $"{result.TestName} does not test for {Infection(tested)}. Choose the patient's {Infection(tested)} result.");
         }
 
         var on = HospitalClock.ToLocalDate(verifiedAt);
@@ -143,8 +192,51 @@ public sealed class InfectionStatusService(
             return Error.Rule("dialysis.lab_result_old", $"{result.TestName} was verified on {on:dd MMM yyyy}; use a result from the last {InfectionStatusChange.MaxResultAgeDays} days.");
         }
 
-        var value = result.ValueText ?? result.NumericValue?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "—";
-        return new Evidence(on, $"{result.TestName}: {value}{(result.Flag is { } flag ? $" ({flag})" : string.Empty)}, verified {on:dd MMM yyyy}");
+        var infection = InfectionStatusChange.Screens.First(s => InfectionStatusChange.TestsFor(s, result.TestCode, result.TestName));
+        var chosen = new Screen(result.Id, infection, result.TestCode, result.TestName, result.ValueText, result.NumericValue, result.Flag, on);
+        var reading = ReadOf(chosen);
+        if (asked == SeroStatus.Negative ? reading != ScreenReading.NonReactive : reading != ScreenReading.Reactive)
+        {
+            return Error.Rule("dialysis.lab_result_value", asked == SeroStatus.Negative
+                ? $"{result.TestName} is not read as non-reactive ({ScreenWords(chosen)}), so it does not support sero-negative."
+                : $"{result.TestName} is not read as reactive ({ScreenWords(chosen)}), so it does not support {SeroSegregation.Describe(asked)}.");
+        }
+
+        if (!awaitingNegative)
+        {
+            return new Evidence(on, ScreenWords(chosen));
+        }
+
+        // The other screens: the latest verified result of each (across the merged records) must be non-reactive too.
+        var since = time.GetUtcNow().AddDays(-InfectionStatusChange.MaxResultAgeDays - 1);
+        var rows = await db.Set<LabResult>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(r => records.Contains(r.PatientId) && r.Status == LabResultStatus.Verified && r.VerifiedAt >= since)
+            .OrderByDescending(r => r.VerifiedAt).Take(200)
+            .Select(r => new { r.Id, r.TestCode, r.TestName, r.ValueText, r.NumericValue, r.Flag, r.VerifiedAt })
+            .ToListAsync(ct);
+        var today = time.Today();
+        var latest = new List<Screen>();
+        foreach (var screen in InfectionStatusChange.Screens)
+        {
+            var row = rows.Where(r => InfectionStatusChange.TestsFor(screen, r.TestCode, r.TestName))
+                .Select(r => new Screen(r.Id, screen, r.TestCode, r.TestName, r.ValueText, r.NumericValue, r.Flag, HospitalClock.ToLocalDate(r.VerifiedAt!.Value)))
+                .Where(r => InfectionStatusChange.Recent(r.On, today))
+                .FirstOrDefault();
+            if (row is null)
+            {
+                return Error.Rule("dialysis.screens_missing",
+                    $"A patient awaiting serology goes on sero-negative only on verified results of all three screens from the last {InfectionStatusChange.MaxResultAgeDays} days: no {Infection(screen)} result yet.");
+            }
+
+            if (ReadOf(row) != ScreenReading.NonReactive)
+            {
+                return Error.Rule("dialysis.lab_result_value", $"{row.TestName} is not read as non-reactive ({ScreenWords(row)}), so the patient does not go on sero-negative.");
+            }
+
+            latest.Add(row);
+        }
+
+        return new Evidence(latest.Min(r => r.On), string.Join("; ", latest.Select(ScreenWords)));
     }
 
     private static void Apply(DialysisPatientProfile profile, SeroStatus to, Guid labResultId, Evidence evidence, string by, string? requestedBy)

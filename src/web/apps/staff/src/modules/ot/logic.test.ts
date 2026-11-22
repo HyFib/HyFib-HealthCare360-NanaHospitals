@@ -27,6 +27,7 @@ import {
   materialsLocked,
   missingConsents,
   moveEndsWaiver,
+  notApplicableReasonLength,
   onCaseTeam,
   otStoreProblem,
   overlaps,
@@ -785,3 +786,12 @@ function recordedConsent(id: string, kind: SurgicalConsentCheck['kind']): Consen
     reliedOnBy: null,
   };
 }
+
+describe('the Sign-out counts marked not applicable', () => {
+  it('need the surgeon’s clinical reason unless the hospital marked the procedure as needing no counts', () => {
+    expect(notApplicableReasonLength('counts_correct', { countsNotApplicableAllowed: false })).toBe(10);
+    expect(notApplicableReasonLength('counts_correct', {})).toBe(10);
+    expect(notApplicableReasonLength('counts_correct', { countsNotApplicableAllowed: true })).toBe(1);
+    expect(notApplicableReasonLength('specimens_labelled', { countsNotApplicableAllowed: false })).toBe(1);
+  });
+});

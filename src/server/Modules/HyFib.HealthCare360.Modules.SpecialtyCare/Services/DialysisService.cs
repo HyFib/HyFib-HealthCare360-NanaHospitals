@@ -26,6 +26,7 @@ public sealed class DialysisService(
     SpecialtyChargeService charges,
     IRealtimePublisher realtime,
     ICurrentUser currentUser,
+    IAuditLogger audit,
     TimeProvider time)
 {
     private static readonly DialysisSessionStatus[] ActiveStatuses =
@@ -53,20 +54,22 @@ public sealed class DialysisService(
                 return Error.Rule("facility.required", "Select a facility first.");
             }
 
-            profile = new DialysisPatientProfile { FacilityId = facilityId, PatientId = patientId, EnrolledOn = time.Today() };
+
+            // The infection status decides the machine, so it never comes with the form: a new patient is awaiting serology until
+            // the lab result that supports a status is recorded (InfectionStatusService), and from then on it changes only there.
+            profile = new DialysisPatientProfile
+            {
+                FacilityId = facilityId,
+                PatientId = patientId,
+                EnrolledOn = time.Today(),
+                SeroStatus = SeroStatus.AwaitingSerology,
+                SeroTestedOn = null,
+            };
             db.Add(profile);
         }
         else
         {
             db.SetExpectedVersion(profile, request.Version);
-
-            // The infection status decides the machine: once enrolled it changes only on the lab result, and taking a
-            // patient off a positive status waits for a second person (InfectionStatusService).
-            if (profile.SeroStatus != request.SeroStatus)
-            {
-                return Error.Rule("dialysis.infection_status_change",
-                    $"The patient is {SeroSegregation.Describe(profile.SeroStatus)}. Change the infection status with the lab result that supports it (Change infection status), not from the profile.");
-            }
         }
 
         profile.DryWeightKg = request.DryWeightKg;
@@ -76,8 +79,6 @@ public sealed class DialysisService(
         profile.ScheduleDays = request.ScheduleDays.Distinct().Order().ToList();
         profile.Shift = request.Shift;
         profile.SessionMinutes = request.SessionMinutes;
-        profile.SeroStatus = request.SeroStatus;
-        profile.SeroTestedOn = request.SeroTestedOn;
         profile.ReusePolicy = request.ReusePolicy;
         profile.MaxDialyzerUses = request.MaxDialyzerUses;
         profile.NephrologistId = request.NephrologistId;
@@ -167,6 +168,7 @@ public sealed class DialysisService(
         }
 
         var (admissionId, visitId) = await SpecialtyLookups.EncounterAsync(db, request.PatientId, request.AdmissionId, request.VisitId, ct);
+        var sero = await SeroCheckAsync(profile.Value, request.RescreeningReason, ct);
         var session = new DialysisSession
         {
             FacilityId = facilityId,
@@ -178,6 +180,12 @@ public sealed class DialysisService(
             Shift = request.Shift,
             Status = DialysisSessionStatus.Scheduled,
         };
+
+        var rescreened = session.CheckRescreening(sero);
+        if (rescreened.IsFailure)
+        {
+            return rescreened.Error!;
+        }
 
         if (request.MachineId is { } machineId)
         {
@@ -191,6 +199,7 @@ public sealed class DialysisService(
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         session.SessionNumber = await numbers.NextAsync(SpecialtyCareNumberSeries.DialysisSession, facilityId, ct);
         db.Add(session);
+        AuditRescreening(session, profile.Value, "scheduled");
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         await PublishAsync(facilityId, session.ScheduledDate, ct);
@@ -274,9 +283,15 @@ public sealed class DialysisService(
             db.Add(dialyzer);
         }
 
-        var result = session.Start(machine, dialyzer, profile.Value.SeroStatus, request.HeparinLoadingUnits, request.HeparinHourlyUnits,
-            currentUser.Stamp(time.GetUtcNow()));
-        return result.IsFailure ? result : await SaveAsync(session, ct);
+        var result = session.Start(machine, dialyzer, await SeroCheckAsync(profile.Value, request.RescreeningReason, ct), request.HeparinLoadingUnits,
+            request.HeparinHourlyUnits, currentUser.Stamp(time.GetUtcNow()));
+        if (result.IsFailure)
+        {
+            return result;
+        }
+
+        AuditRescreening(session, profile.Value, "started");
+        return await SaveAsync(session, ct);
     }
 
     public async Task<Result> AddReadingsAsync(Guid sessionId, AddDialysisReadingsRequest request, CancellationToken ct)
@@ -350,6 +365,47 @@ public sealed class DialysisService(
         return outcome;
     }
 
+    /// <summary>
+    /// The patient's infection status and the date it rests on, with the doctor's reason when one is given to go ahead on an
+    /// overdue re-screening. A reason counts only from the patient's nephrologist or a Consultant, signed in as themselves
+    /// (their account is linked to the active practitioner); a resident or a visiting doctor is refused.
+    /// </summary>
+    private async Task<SeroCheck> SeroCheckAsync(DialysisPatientProfile profile, string? reason, CancellationToken ct)
+    {
+        var doctor = false;
+        if (currentUser.UserId is not null && currentUser.PractitionerId is { } practitionerId)
+        {
+            var practitioner = await db.Set<Practitioner>().AsNoTracking().Where(p => p.Id == practitionerId)
+                .Select(p => new { p.IsActive, p.Kind }).FirstOrDefaultAsync(ct);
+            doctor = practitioner is not null
+                && SeroSegregation.MayOverride(practitionerId, practitioner.IsActive, practitioner.Kind == PractitionerKind.Consultant, profile.NephrologistId);
+        }
+
+        return new SeroCheck(profile.SeroStatus, profile.SeroTestedOn, time.Today(),
+            string.IsNullOrWhiteSpace(reason) ? null : new RescreeningOverride(reason, currentUser.UserId, currentUser.DisplayName ?? currentUser.UserName ?? "Staff", doctor));
+    }
+
+    /// <summary>A session that goes ahead on an overdue re-screening is audited at Critical, with the doctor's reason.</summary>
+    private void AuditRescreening(DialysisSession session, DialysisPatientProfile profile, string what)
+    {
+        if (!session.RescreeningOverdue)
+        {
+            return;
+        }
+
+        var tested = profile.SeroTestedOn is { } on ? on.ToString("dd MMM yyyy", System.Globalization.CultureInfo.InvariantCulture) : "never";
+        audit.Add(new AuditEntry(AuditCategories.Clinical, "dialysis.rescreening_overridden",
+            $"Dialysis session {what} for a sero-negative patient on an overdue re-screening (last tested {tested}) by {session.RescreeningOverrideByName}: "
+            + session.RescreeningOverrideReason)
+        {
+            PatientId = session.PatientId,
+            EntityType = nameof(DialysisSession),
+            EntityId = session.Id.ToString(),
+            Severity = AuditSeverity.Critical,
+            Details = new { reason = session.RescreeningOverrideReason, by = session.RescreeningOverrideByUserId, profile.SeroStatus, profile.SeroTestedOn },
+        });
+    }
+
     private async Task<Result> AssignCoreAsync(DialysisSession session, Guid machineId, SeroStatus seroStatus, CancellationToken ct)
     {
         var machine = await db.Set<DialysisMachine>().AsNoTracking().FirstOrDefaultAsync(m => m.Id == machineId && m.IsActive, ct);
@@ -363,6 +419,14 @@ public sealed class DialysisService(
             return Error.Conflict("dialysis.machine_booked", $"Machine {machine.Code} is already booked in this shift.");
         }
 
+        if (seroStatus == SeroStatus.AwaitingSerology && machine.SeroDedication != SeroStatus.AwaitingSerology
+            && !await db.Set<DialysisMachine>().AnyAsync(m => m.IsActive && m.SeroDedication == SeroStatus.AwaitingSerology, ct))
+        {
+            return Error.Rule("dialysis.no_awaiting_serology_machine",
+                "This patient's infection status is not recorded yet (awaiting serology), and no machine in this facility is dedicated to patients awaiting serology. "
+                + "A dialysis administrator sets one up (Dialysis machines, dedication: awaiting serology) before the patient is booked, or the patient's result is recorded first.");
+        }
+
         return session.AssignMachine(machine, seroStatus);
     }
 
@@ -374,7 +438,7 @@ public sealed class DialysisService(
     {
         var profile = await db.Set<DialysisPatientProfile>().AsNoTracking().FirstOrDefaultAsync(p => p.PatientId == patientId && p.IsActive, ct);
         return profile is null
-            ? Error.Rule("dialysis.not_enrolled", "Enrol the patient in the dialysis unit (with sero status) before scheduling or starting dialysis.")
+            ? Error.Rule("dialysis.not_enrolled", "This patient is not enrolled in the dialysis unit, or the enrolment is inactive. Enrol or reactivate the patient's dialysis profile first; the infection status is recorded afterwards, on a lab result.")
             : profile;
     }
 

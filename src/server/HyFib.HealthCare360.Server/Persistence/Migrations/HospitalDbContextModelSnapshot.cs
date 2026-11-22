@@ -38811,6 +38811,24 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("readings");
 
+                    b.Property<bool>("RescreeningOverdue")
+                        .HasColumnType("boolean")
+                        .HasColumnName("rescreening_overdue");
+
+                    b.Property<string>("RescreeningOverrideByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("rescreening_override_by_name");
+
+                    b.Property<Guid?>("RescreeningOverrideByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rescreening_override_by_user_id");
+
+                    b.Property<string>("RescreeningOverrideReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("rescreening_override_reason");
+
                     b.Property<DateOnly>("ScheduledDate")
                         .HasColumnType("date")
                         .HasColumnName("scheduled_date");
@@ -39853,6 +39871,24 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("jsonb")
                         .HasColumnName("counts");
+
+                    b.Property<DateTimeOffset?>("CountsWaivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("counts_waived_at");
+
+                    b.Property<string>("CountsWaivedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("counts_waived_by_name");
+
+                    b.Property<Guid?>("CountsWaivedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("counts_waived_by_user_id");
+
+                    b.Property<string>("CountsWaivedReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("counts_waived_reason");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -53041,6 +53077,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
+
+                    b.Property<bool>("NeedsNoSurgicalCounts")
+                        .HasColumnType("boolean")
+                        .HasColumnName("needs_no_surgical_counts");
 
                     b.Property<string>("SacCode")
                         .HasMaxLength(16)

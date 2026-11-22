@@ -82,6 +82,19 @@ public sealed record CountTally(CountCategory Category, int? Initial, int Added,
 }
 
 /// <summary>
+/// What decides whether the WHO Sign-out's counts may be marked "not applicable": whether the hospital has marked the procedure
+/// as needing no counts (a flag of its master, <c>ServiceItem.NeedsNoSurgicalCounts</c>), and whether the person recording the
+/// Sign-out is the operating surgeon of the case, signed in as themselves. Without it, counts are required.
+/// </summary>
+/// <param name="ProcedureNeedsNoCounts">The procedure master says no counts are needed (never so for a procedure not in the master).</param>
+/// <param name="BySurgeon">The one recording the Sign-out is the case's surgeon, from their own sign-in.</param>
+public sealed record SurgicalCountsPolicy(bool ProcedureNeedsNoCounts, bool BySurgeon)
+{
+    /// <summary>Counts are required and the one recording is not the surgeon: what an operation is held to unless said otherwise.</summary>
+    public static SurgicalCountsPolicy Required { get; } = new(false, false);
+}
+
+/// <summary>
 /// The rules of the swab, needle and instrument count (maker-checker slice 10): each count is made by two members of the
 /// team; a final count that does not tally opens a discrepancy that must be settled before the WHO Sign-out.
 /// </summary>
@@ -125,13 +138,23 @@ public static class SurgicalCounts
     /// <summary>
     /// Whether a count may be added now. Counts are kept from the day of surgery until the Sign-out: the initial count before
     /// the incision (or when a category is first opened), more added during the operation, and the final count once surgery
-    /// has started. A category is counted initially once and finally once.
+    /// has started. A category is counted initially once and finally once. Once the Sign-out's counts item is confirmed "not
+    /// applicable" (<paramref name="markedNotApplicable"/>) no count is added: the surgeon reopens or confirms that item first.
     /// </summary>
-    public static Result CanRecord(SurgeryStatus status, bool signedOut, IReadOnlyCollection<SurgicalCount> counts, CountCategory category, CountStage stage, int number)
+    public static Result CanRecord(
+        SurgeryStatus status, bool signedOut, IReadOnlyCollection<SurgicalCount> counts, CountCategory category, CountStage stage, int number,
+        bool markedNotApplicable = false)
     {
         if (signedOut || status is not (SurgeryStatus.Scheduled or SurgeryStatus.InPreOp or SurgeryStatus.InProgress))
         {
             return Error.Rule("surgery.counts_closed", "Counts are recorded on the day of surgery, until the WHO Sign-out.");
+        }
+
+        if (markedNotApplicable)
+        {
+            return Error.Rule("surgery.counts_not_applicable",
+                "The counts item of the WHO Sign-out was confirmed not applicable, so no count can be added to this operation. A confirmed Sign-out item is not reopened here: "
+                + "if counts were in fact made, the surgeon has the Sign-out redone (a change of the side or procedure voids it) and confirms the counts item.");
         }
 
         if (number is < 0 or > MaxNumber || (stage == CountStage.Additional && number == 0))
@@ -156,12 +179,26 @@ public static class SurgicalCounts
         };
     }
 
+    /// <summary>The shortest clinical reason a surgeon may sign out an operation that needs counts without them.</summary>
+    public const int MinimumReasonLength = 10;
+
+    /// <summary>
+    /// Whether marking the counts "not applicable" is a new clinical block that needs the surgeon's reason: when the procedure is
+    /// not one the hospital has marked as needing no counts.
+    /// </summary>
+    public static bool NeedsSurgeonsReason(ChecklistItemState state, SurgicalCountsPolicy? policy) =>
+        state == ChecklistItemState.NotApplicable && !(policy ?? SurgicalCountsPolicy.Required).ProcedureNeedsNoCounts;
+
     /// <summary>
     /// What the WHO Sign-out's "counts are correct" may say. Confirmed only when something was counted, every category
-    /// counted at the start was counted at the end, and no discrepancy is open; "not applicable" only when nothing was
-    /// counted (a procedure with no swabs, needles or instruments to count).
+    /// counted at the start was counted at the end, and no discrepancy is open. "Not applicable" only when nothing was
+    /// counted and the hospital has marked the procedure as needing no counts: for any other procedure it is refused, unless
+    /// the operating surgeon, signed in as themselves, goes ahead with a clinical reason (<paramref name="reason"/>, at least
+    /// <see cref="MinimumReasonLength"/> characters), which the Sign-out then records.
     /// </summary>
-    public static Result CanConfirm(ChecklistItemState state, IReadOnlyCollection<SurgicalCount> counts, IReadOnlyCollection<CountDiscrepancy> discrepancies)
+    public static Result CanConfirm(
+        ChecklistItemState state, IReadOnlyCollection<SurgicalCount> counts, IReadOnlyCollection<CountDiscrepancy> discrepancies,
+        SurgicalCountsPolicy? policy = null, string? reason = null)
     {
         if (discrepancies.FirstOrDefault(d => d.IsOpen) is { } open)
         {
@@ -171,9 +208,33 @@ public static class SurgicalCounts
 
         if (state == ChecklistItemState.NotApplicable)
         {
-            return counts.Count == 0
+            if (counts.Count != 0)
+            {
+                return Error.Rule("surgery.counts_recorded", "Counts were recorded for this operation: confirm them, not \"not applicable\".");
+            }
+
+            if (!NeedsSurgeonsReason(state, policy))
+            {
+                return Result.Success();
+            }
+
+            var trimmed = reason?.Trim();
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                return Error.Rule("surgery.counts_required",
+                    "The hospital has not marked this procedure as needing no counts, so the swab, needle and instrument counts cannot be marked not applicable. "
+                    + "Record the counts, each with a second member of staff, or the operating surgeon may go ahead with a clinical reason.");
+            }
+
+            if (trimmed.Length < MinimumReasonLength)
+            {
+                return Error.Field("items", $"Give the clinical reason for signing out without counts in at least {MinimumReasonLength} characters.");
+            }
+
+            return (policy ?? SurgicalCountsPolicy.Required).BySurgeon
                 ? Result.Success()
-                : Error.Rule("surgery.counts_recorded", "Counts were recorded for this operation: confirm them, not \"not applicable\".");
+                : Error.Forbidden("surgery.counts_waiver_surgeon",
+                    "Only the operating surgeon of this case, signed in as themselves, signs out without counts for a procedure that needs them.");
         }
 
         if (state != ChecklistItemState.Done)
@@ -184,7 +245,8 @@ public static class SurgicalCounts
         if (counts.Count == 0)
         {
             return Error.Rule("surgery.counts_missing",
-                "Record the swab, needle and instrument counts, each with a second member of staff, before confirming them (or mark them not applicable, with the reason, when nothing was counted).");
+                "No counts are recorded for this operation. Record the swab, needle and instrument counts, each with a second member of staff, before confirming them. "
+                + "If the procedure needs no counts, mark the counts item not applicable instead (the hospital's setting for the procedure, or the operating surgeon's reason).");
         }
 
         var unfinished = Tally(counts).Where(t => !t.IsFinal).Select(t => Describe(t.Category)).ToList();
