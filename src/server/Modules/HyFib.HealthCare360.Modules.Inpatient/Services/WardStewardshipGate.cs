@@ -18,10 +18,10 @@ internal static class WardStewardshipGate
 {
     public const string ApprovalRequired = "ams.approval_required";
 
-    /// <summary>The medicine stewardship is asked about: the chart line, or a drug with no order behind it.</summary>
-    public static WardMedicineRef Medicine(MedicationOrder? order, Guid facilityId, Guid patientId, string drugName) => order is null
-        ? new WardMedicineRef(facilityId, patientId, null, null, null, drugName, null)
-        : new WardMedicineRef(order.FacilityId, order.PatientId, order.Id, order.PrescriptionLineId, order.DrugItemId, order.DrugName, order.GenericName);
+    /// <summary>The medicine stewardship is asked about, in its stay: the chart line, or a drug with no order behind it.</summary>
+    public static WardMedicineRef Medicine(MedicationOrder? order, Guid facilityId, Guid patientId, Guid admissionId, string drugName) => order is null
+        ? new WardMedicineRef(facilityId, patientId, admissionId, null, null, null, drugName, null)
+        : new WardMedicineRef(order.FacilityId, order.PatientId, order.AdmissionId, order.Id, order.PrescriptionLineId, order.DrugItemId, order.DrugName, order.GenericName);
 
     /// <summary>
     /// Raises the stewardship request of a ward order of a restricted antibiotic, in the order's own save. The request is the
@@ -71,7 +71,7 @@ internal static class WardStewardshipGate
         IAntimicrobialStewardship stewardship, MedicationAdministration entry, MedicationOrder? order, DateTimeOffset? administeredAt, TimeSpan grace,
         DateTimeOffset now, CancellationToken ct)
     {
-        var medicine = Medicine(order, entry.FacilityId, entry.PatientId, entry.DrugName);
+        var medicine = Medicine(order, entry.FacilityId, entry.PatientId, entry.AdmissionId, entry.DrugName);
         if (!await stewardship.CoversAsync(medicine, ct))
         {
             return Result.Success();

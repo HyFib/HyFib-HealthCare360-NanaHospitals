@@ -162,7 +162,7 @@ public sealed class WardAntimicrobialTests
         // Dated as early as the grace period allows, it is judged at the dose's own day, and refused.
         var earliest = await RecordAsync(stewardship, slot, order, dueAt - Grace, now);
         earliest.Error!.Code.ShouldBe("ams.approval_required");
-        await stewardship.Received().DoseRefusalAsync(WardStewardshipGate.Medicine(order, Facility, Patient, order.DrugName), dueAt - Grace, Arg.Any<CancellationToken>());
+        await stewardship.Received().DoseRefusalAsync(WardStewardshipGate.Medicine(order, Facility, Patient, order.AdmissionId, order.DrugName), dueAt - Grace, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -191,7 +191,7 @@ public sealed class WardAntimicrobialTests
         var stewardship = RefusesAfter(Ordered.AddHours(24));
         var order = Meropenem(Ordered);
         var now = Ordered.AddDays(5);
-        var medicine = WardStewardshipGate.Medicine(order, Facility, Patient, order.DrugName);
+        var medicine = WardStewardshipGate.Medicine(order, Facility, Patient, order.AdmissionId, order.DrugName);
 
         var given = await WardStewardshipGate.CheckExtraDoseAsync(stewardship, medicine, now, TestContext.Current.CancellationToken);
 
@@ -213,12 +213,13 @@ public sealed class WardAntimicrobialTests
         var result = await RecordAsync(stewardship, forLater, order, now.AddHours(-23), now);
 
         result.Error!.Code.ShouldBe("ams.approval_required");
-        await stewardship.Received().DoseRefusalAsync(WardStewardshipGate.Medicine(order, Facility, Patient, order.DrugName), now, Arg.Any<CancellationToken>());
+        await stewardship.Received().DoseRefusalAsync(WardStewardshipGate.Medicine(order, Facility, Patient, order.AdmissionId, order.DrugName), now, Arg.Any<CancellationToken>());
 
         // The same with a drug typed in with no order: judged now, on the patient and the antibiotic.
         var typed = Dose(null, now.AddHours(-20), adHoc: true);
         (await RecordAsync(stewardship, typed, null, now.AddHours(-20), now)).Error!.Code.ShouldBe("ams.approval_required");
-        await stewardship.Received().DoseRefusalAsync(WardStewardshipGate.Medicine(null, Facility, Patient, "Inj. Meropenem 1 g"), now, Arg.Any<CancellationToken>());
+        // Asked in the stay of the chart the dose is on: the patient's requests of an earlier admission cover nothing in this one.
+        await stewardship.Received().DoseRefusalAsync(WardStewardshipGate.Medicine(null, Facility, Patient, typed.AdmissionId, "Inj. Meropenem 1 g"), now, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -230,7 +231,7 @@ public sealed class WardAntimicrobialTests
         var order = Meropenem(Ordered);
 
         (await RecordAsync(stewardship, Dose(order, Ordered.AddHours(-3), adHoc: true), order, Ordered.AddHours(-3), now)).IsSuccess.ShouldBeTrue();
-        (await WardStewardshipGate.CheckExtraDoseAsync(stewardship, WardStewardshipGate.Medicine(null, Facility, Patient, "Inj. Meropenem 1 g"), now,
+        (await WardStewardshipGate.CheckExtraDoseAsync(stewardship, WardStewardshipGate.Medicine(null, Facility, Patient, order.AdmissionId, "Inj. Meropenem 1 g"), now,
             TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
     }
 
@@ -294,13 +295,14 @@ public sealed class WardAntimicrobialTests
         IAntimicrobialStewardship none = new NoAntimicrobialStewardship();
         var order = new WardAntimicrobialOrder(Facility, Patient, Guid.NewGuid(), Guid.NewGuid(), null, "Inj. Meropenem 1 g", "Meropenem", "1 g", "IV", 5,
             null, "Dr. Rao", DateTimeOffset.UnixEpoch);
-        var medicine = new WardMedicineRef(Facility, Patient, order.OrderId, null, null, "Inj. Meropenem 1 g", "Meropenem");
+        var medicine = new WardMedicineRef(Facility, Patient, order.AdmissionId, order.OrderId, null, null, "Inj. Meropenem 1 g", "Meropenem");
 
         (await none.RequestForWardOrderAsync(order, TestContext.Current.CancellationToken)).ShouldBeNull();
         (await none.RequestsForMedicinesAsync([medicine], TestContext.Current.CancellationToken)).ShouldBeEmpty();
         (await none.CoversAsync(medicine, TestContext.Current.CancellationToken)).ShouldBeFalse("so the MAR charts every dose as it always did");
         (await none.DoseRefusalAsync(medicine, DateTimeOffset.UnixEpoch, TestContext.Current.CancellationToken)).ShouldBeNull();
         await none.WithdrawForStoppedLineAsync(order.OrderId, null, "Order stopped", TestContext.Current.CancellationToken);
-        (await none.WardIssueRefusalAsync(Facility, Patient, [new WardIssueItem(Guid.NewGuid(), "Meropenem", "Meropenem")], TestContext.Current.CancellationToken)).ShouldBeNull();
+        (await none.WardIssueRefusalAsync(Facility, Patient, order.AdmissionId, [new WardIssueItem(Guid.NewGuid(), "Meropenem", "Meropenem")], TestContext.Current.CancellationToken))
+            .ShouldBeNull();
     }
 }

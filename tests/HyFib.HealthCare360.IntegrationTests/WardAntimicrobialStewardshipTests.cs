@@ -301,6 +301,42 @@ public sealed class WardAntimicrobialStewardshipTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task An_approval_from_an_earlier_stay_covers_nothing_in_the_next_one_even_within_its_days()
+    {
+        var (store, storeKeeper) = await PharmacyAsync();
+        var meropenem = await MeropenemAsync(storeKeeper);
+        await ReceiveAsync(storeKeeper, store, meropenem, 10m);
+        var (doctor, nurse, pharmacist, patientId, first) = await WardAsync();
+        var microbiologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
+
+        // Approved for seven days in the first stay, which then ends within them (the approval stays approved: only pending
+        // requests are withdrawn when a stay ends).
+        var order = await OrderAsync(doctor, first.Id, meropenem);
+        var pending = await ApprovalAsync(microbiologist, order.Stewardship!.ApprovalId);
+        await microbiologist.PostAsync<AntimicrobialApprovalDto>($"{Ams}/approvals/{pending.Id}/decision", new DecideRequest(true, 7, "Seven days for HAP", pending.Version));
+        (await IssueAsync(pharmacist, store, patientId, first, meropenem)).ShouldBeNull("approved, in force");
+        await server.AbscondAsync(nurse, first.Id, "Not in the ward at the 6 pm round; security informed.");
+        await DischargeStays.CleanBedAsync(nurse, first.Id);
+        (await ApprovalAsync(microbiologist, pending.Id)).Status.ShouldBe(ApprovalStatus.Approved);
+
+        // Readmitted within the seven days: the earlier stay's approval covers no issue, no dose typed in with no order, and no
+        // dose of a line the pharmacy made on the new chart; the chart shows no request for that line.
+        var second = await AdmitAsync(patientId);
+        (await IssueAsync(pharmacist, store, patientId, second, meropenem)).ShouldBe("ams.approval_required");
+        (await TypedDoseRefusalAsync(nurse, second.Id, "Inj. Meropenem 1 g")).ShouldBe("ams.approval_required");
+        var pharmacyLine = await PharmacyLineAsync(second.Id, meropenem);
+        (await ExtraDoseRefusalAsync(nurse, second.Id, pharmacyLine)).ShouldBe("ams.approval_required");
+        (await nurse.GetAsync<List<MedicationOrderDto>>($"/api/v1/nursing/admissions/{second.Id}/medication-orders")).Single(o => o.Id == pharmacyLine).Stewardship
+            .ShouldBeNull("the request of the earlier stay is not this stay's");
+
+        // The doctor orders it in this stay: a request of its own, with its own first 24 hours, so the first doses go.
+        var request = (await OrderAsync(doctor, second.Id, meropenem)).Stewardship.ShouldNotBeNull();
+        (request.Status, request.ApprovalOverdue).ShouldBe(("Pending", false));
+        request.ApprovalId.ShouldNotBe(pending.Id);
+        (await IssueAsync(pharmacist, store, patientId, second, meropenem)).ShouldBeNull("the new order's first doses");
+    }
+
+    [Fact]
     public async Task Stopping_a_ward_order_withdraws_its_pending_request_and_the_next_order_has_its_own_24_hours()
     {
         var (_, storeKeeper) = await PharmacyAsync();
@@ -686,16 +722,23 @@ public sealed class WardAntimicrobialStewardshipTests(HospitalServer server)
         var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
         var pharmacist = await server.SignInAsync(HospitalServer.Users.Pharmacist);
         var patient = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
+        return (doctor, nurse, pharmacist, patient.Id, await AdmitAsync(patient.Id));
+    }
+
+    /// <summary>Admits the patient to a bed of their own in the special ward, under the seeded doctor.</summary>
+    private async Task<AdmissionCreated> AdmitAsync(Guid patientId)
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var ward = (await frontOffice.GetAsync<List<WardDto>>("/api/v1/inpatient/wards")).Single(w => w.Code == "SPW");
         var consultantId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
         var bed = await TestBeds.AddAsync(server, ward.Id);
-        var admission = await frontOffice.PostAsync<AdmissionCreated>("/api/v1/inpatient/admissions", new AdmitPatientRequest(
-            PatientId: patient.Id, BedId: bed.BedId, Type: AdmissionType.Emergency, Source: AdmissionSource.Direct, SourceVisitId: null,
+        return await frontOffice.PostAsync<AdmissionCreated>("/api/v1/inpatient/admissions", new AdmitPatientRequest(
+            PatientId: patientId, BedId: bed.BedId, Type: AdmissionType.Emergency, Source: AdmissionSource.Direct, SourceVisitId: null,
             DepartmentId: null, AdmittingPractitionerId: consultantId, ConsultantPractitionerId: consultantId,
             ProvisionalDiagnosis: "Hospital-acquired pneumonia", ReferredBy: null, PayerType: PayerType.Self, PayerId: null, PolicyNumber: null,
             IsMlc: false, MlcNumber: null, ExpectedDischargeDate: null, AttendantName: null, AttendantRelation: null, AttendantPhone: null,
             AdmittedAt: null, Notes: null));
-        return (doctor, nurse, pharmacist, patient.Id, admission);
     }
 
     private async Task<(Guid Store, ApiClient StoreKeeper)> PharmacyAsync()

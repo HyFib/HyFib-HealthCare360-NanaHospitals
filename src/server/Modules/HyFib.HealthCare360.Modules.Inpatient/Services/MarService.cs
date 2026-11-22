@@ -670,7 +670,7 @@ public sealed class MarService(
         if (request.GivenNow)
         {
             var stewardshipCheck = await WardStewardshipGate.CheckExtraDoseAsync(
-                stewardship, WardStewardshipGate.Medicine(order, admission.FacilityId, admission.PatientId, order?.DrugName ?? request.DrugName!.Trim()), now, ct);
+                stewardship, WardStewardshipGate.Medicine(order, admission.FacilityId, admission.PatientId, admission.Id, order?.DrugName ?? request.DrugName!.Trim()), now, ct);
             if (stewardshipCheck.IsFailure)
             {
                 return stewardshipCheck.Error!;
@@ -1094,7 +1094,7 @@ public sealed class MarService(
         var me = currentUser.PractitionerId;
         var prescribes = me is not null && orders.Any(o => o.AwaitingCountersignature || o.StopPending) && await PrescribesAsync(ct);
         var now = time.GetUtcNow();
-        var requests = await stewardship.RequestsForMedicinesAsync([.. orders.Select(o => WardStewardshipGate.Medicine(o, o.FacilityId, o.PatientId, o.DrugName))], ct);
+        var requests = await stewardship.RequestsForMedicinesAsync([.. orders.Select(o => WardStewardshipGate.Medicine(o, o.FacilityId, o.PatientId, o.AdmissionId, o.DrugName))], ct);
         return
         [
             .. orders.Select(o =>
@@ -1126,7 +1126,7 @@ public sealed class MarService(
     /// (<see cref="WardAntimicrobialRequest.DoseRefusal"/>).
     /// </summary>
     internal async Task<IReadOnlyDictionary<Guid, WardAntimicrobialRequest>> StewardshipOfAsync(IEnumerable<MedicationOrder> orders, CancellationToken ct) =>
-        await stewardship.RequestsForMedicinesAsync([.. orders.Select(o => WardStewardshipGate.Medicine(o, o.FacilityId, o.PatientId, o.DrugName))], ct);
+        await stewardship.RequestsForMedicinesAsync([.. orders.Select(o => WardStewardshipGate.Medicine(o, o.FacilityId, o.PatientId, o.AdmissionId, o.DrugName))], ct);
 
     /// <summary>
     /// Why the order's doses are held (the refusal's code), or null when a dose may be given: the order itself (not active, a

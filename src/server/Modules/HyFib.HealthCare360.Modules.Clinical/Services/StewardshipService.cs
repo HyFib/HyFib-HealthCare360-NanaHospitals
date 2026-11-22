@@ -384,14 +384,14 @@ internal sealed class AntimicrobialStewardship(HospitalDbContext db, TimeProvide
             }
             else
             {
-                // A withdrawn request covers nothing: the line is judged on the patient and the antibiotic, as one with none.
+                // A withdrawn request covers nothing: the line is judged on the patient's requests for the antibiotic in its stay, as one with none.
                 found[line.OrderId!.Value] = ToRequest(own, now, own.Status == ApprovalStatus.Withdrawn
-                    ? PatientRefusal(approvals.Where(a => a.PatientId == line.PatientId && a.Antimicrobial == own.Antimicrobial).ToList(), own.Group, line.DrugName, now)
+                    ? PatientRefusal(approvals.Where(a => OfStay(a, line) && a.Antimicrobial == own.Antimicrobial).ToList(), own.Group, line.DrugName, now)
                     : own.ChartingRefusal(now));
             }
         }
 
-        // A line with no request of its own is covered by the patient's best request for the same antibiotic.
+        // A line with no request of its own is covered by the patient's best request for the same antibiotic in the line's stay.
         var masters = await MasterNamesAsync([.. unmatched.Where(m => m.DrugItemId is not null).Select(m => m.DrugItemId!.Value)], cancellationToken);
         foreach (var line in unmatched)
         {
@@ -401,7 +401,7 @@ internal sealed class AntimicrobialStewardship(HospitalDbContext db, TimeProvide
                 continue;
             }
 
-            var mine = approvals.Where(a => a.PatientId == line.PatientId && a.Antimicrobial == antimicrobial.Name).ToList();
+            var mine = approvals.Where(a => OfStay(a, line) && a.Antimicrobial == antimicrobial.Name).ToList();
             if (BestRequest(mine, now) is { } best)
             {
                 found[line.OrderId!.Value] = ToRequest(best, now, PatientRefusal(mine, antimicrobial.Group, line.DrugName, now));
@@ -453,8 +453,9 @@ internal sealed class AntimicrobialStewardship(HospitalDbContext db, TimeProvide
             return null;
         }
 
+        // Only the requests of the stay whose chart it is: an approval of an earlier admission covers nothing in this one.
         var mine = await db.Set<AntimicrobialApproval>().AsNoTracking()
-            .Where(a => a.PatientId == medicine.PatientId && a.Antimicrobial == name)
+            .Where(a => a.PatientId == medicine.PatientId && a.AdmissionId == medicine.AdmissionId && a.Antimicrobial == name)
             .ToListAsync(cancellationToken);
         return PatientRefusal(mine, group, medicine.DrugName, at);
     }
@@ -470,7 +471,7 @@ internal sealed class AntimicrobialStewardship(HospitalDbContext db, TimeProvide
     }
 
     public async Task<string?> WardIssueRefusalAsync(
-        Guid facilityId, Guid patientId, IReadOnlyCollection<WardIssueItem> items, CancellationToken cancellationToken)
+        Guid facilityId, Guid patientId, Guid admissionId, IReadOnlyCollection<WardIssueItem> items, CancellationToken cancellationToken)
     {
         if (items.Count == 0)
         {
@@ -484,9 +485,10 @@ internal sealed class AntimicrobialStewardship(HospitalDbContext db, TimeProvide
             return null;
         }
 
+        // Only the requests of the admission the issue goes to: an approval of an earlier stay covers nothing in this one.
         var names = restricted.Select(x => x.Antimicrobial.Name).Distinct().ToList();
         var approvals = await db.Set<AntimicrobialApproval>().AsNoTracking()
-            .Where(a => a.PatientId == patientId && names.Contains(a.Antimicrobial))
+            .Where(a => a.PatientId == patientId && a.AdmissionId == admissionId && names.Contains(a.Antimicrobial))
             .ToListAsync(cancellationToken);
         var now = time.GetUtcNow();
         return restricted
@@ -504,8 +506,8 @@ internal sealed class AntimicrobialStewardship(HospitalDbContext db, TimeProvide
     ];
 
     /// <summary>
-    /// Why the patient's requests for an antibiotic do not cover giving it at <paramref name="at"/>; null when they do: one
-    /// approved and in force, or one waiting for the team with its first 24 hours still running. A withdrawn one covers
+    /// Why the patient's requests for an antibiotic in one stay do not cover giving it at <paramref name="at"/>; null when they
+    /// do: one approved and in force, or one waiting for the team with its first 24 hours still running. A withdrawn one covers
     /// nothing. The reason given is the latest request's: rejected, waited too long, or an approval that has ended.
     /// </summary>
     internal static string? PatientRefusal(IReadOnlyCollection<AntimicrobialApproval> requests, AwareGroup group, string drugName, DateTimeOffset at)
@@ -520,7 +522,7 @@ internal sealed class AntimicrobialStewardship(HospitalDbContext db, TimeProvide
             { Status: ApprovalStatus.Rejected } rejected => rejected.RejectedRefusal(),
             { Status: ApprovalStatus.Approved } ended => ended.EndedRefusal(),
             { } waiting => waiting.OverdueRefusal(),
-            null => $"{drugName} is a restricted antibiotic ({group}) and the patient has no stewardship approval for it. The doctor orders it on the chart, so that the stewardship team can approve it; only first doses go without.",
+            null => $"{drugName} is a restricted antibiotic ({group}) and the patient has no stewardship approval for it in this admission. The doctor orders it on the chart, so that the stewardship team can approve it; only first doses go without.",
         };
     }
 
@@ -537,6 +539,13 @@ internal sealed class AntimicrobialStewardship(HospitalDbContext db, TimeProvide
     /// <summary>The line's own request: its ward order's, or its prescription line's.</summary>
     private static AntimicrobialApproval? Own(IEnumerable<AntimicrobialApproval> approvals, WardMedicineRef line) =>
         approvals.FirstOrDefault(a => a.PatientId == line.PatientId && (a.PrescriptionLineId == line.OrderId || (line.PrescriptionLineId is { } id && a.PrescriptionLineId == id)));
+
+    /// <summary>
+    /// Whether a request is one of the patient's in the stay whose chart the line is on, and so may cover it: a request of an
+    /// earlier admission covers nothing in the next one, even within the days it approved.
+    /// </summary>
+    private static bool OfStay(AntimicrobialApproval approval, WardMedicineRef line) =>
+        approval.PatientId == line.PatientId && approval.AdmissionId == line.AdmissionId;
 
     /// <summary>What a request of the line's own is keyed by: the order (a ward order's), and the prescription line it came from.</summary>
     private static List<Guid> Keys(WardMedicineRef medicine) => [.. new[] { medicine.OrderId, medicine.PrescriptionLineId }.OfType<Guid>()];

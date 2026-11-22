@@ -987,9 +987,11 @@ and teicoplanin; the facility setting `ams.restricted.extra` (comma-separated na
 * **By patient and antibiotic.** A chart line with no request of its own (a line the pharmacy made for a medicine issued
   with no order, a dose of a drug typed in with no order) and the pharmacy's issue to a patient are judged on the patient and
   the antibiotic: refused unless the patient has an approved request for it (in force: not stopped at its review, within
-  the days approved), or a pending one with its first 24 hours still running, from a prescription line or a ward order. The
-  match is on the drug master's item or generic name, else the item's name. `RequestsForMedicinesAsync` returns the request
-  that covers each chart line (its own, else the patient's best for the antibiotic) with `DoseRefusal`, for the chart.
+  the days approved), or a pending one with its first 24 hours still running, from a prescription line or a ward order of
+  the same admission. An approval of an earlier stay covers nothing in the next one, even within its days: a readmitted
+  patient's restricted antibiotic goes through stewardship again. The match is on the drug master's item or generic name,
+  else the item's name. `RequestsForMedicinesAsync` returns the request that covers each chart line (its own, else the
+  patient's best for the antibiotic in the line's stay) with `DoseRefusal`, for the chart.
 * **Withdrawn.** A request still waiting for the team ends with its line: a ward order stopped (Inpatient calls
   `IAntimicrobialStewardship.WithdrawForStoppedLineAsync` in the stop's save, for a ward order's request or the
   prescription line its chart line came from), a prescription cancelled, and the end of the stay (the discharge, or an

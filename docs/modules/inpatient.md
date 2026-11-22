@@ -439,9 +439,10 @@ later at that time, then recorded; see [downtime.md](downtime.md), Recover), are
 It also holds by patient and antibiotic, whatever the chart line: the pharmacy's issue of a restricted antibiotic
 (indent or direct issue), a dose against a line the pharmacy made for a medicine issued with no order ("As directed"), and
 a dose of a drug typed in with no order are refused unless the patient has an approved request for that antibiotic still
-in force, or a pending one still inside its first 24 hours, from a prescription line or a ward order. So a rejected order
-that is then stopped does not open the way, and a pharmacy line gives no dose without a request. A line with no request
-of its own shows the patient's request for the antibiotic. The chart lines of an e-prescription are covered by the
+in force, or a pending one still inside its first 24 hours, from a prescription line or a ward order of the same
+admission. So a rejected order that is then stopped does not open the way, a pharmacy line gives no dose without a
+request, and an approval of an earlier stay covers nothing after a readmission, even within its days. A line with no
+request of its own shows the patient's request for the antibiotic in its stay. The chart lines of an e-prescription are covered by the
 prescription's own request (the same refusal applies to charting their doses). Orders are not edited or renewed: a
 changed order is a stop and a new order, which raises a new request, and the new line's doses are judged on that request:
 after its 24 hours they wait for its own approval, even while the old order's approval is still in force (a known trap

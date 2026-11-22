@@ -539,8 +539,8 @@ and grants nothing.
     go within 24 hours of the order; then, once the team rejects it, or once its approval is over (days passed, or stopped
     at review), the dose is not charted as given and the pharmacy issues none (422 `ams.approval_required`), judged on the
     patient and the antibiotic (an approved request in force, or a pending one inside its first 24 hours, from a
-    prescription line or a ward order), so a line the pharmacy made, a dose with no order and an issue with no ward order
-    are refused too. The refusal is read at a time the server bounds, not the one the client names: a slot's dose at the
+    prescription line or a ward order of the same admission: an approval of an earlier stay covers nothing after a
+    readmission), so a line the pharmacy made, a dose with no order and an issue with no ward order are refused too. The refusal is read at a time the server bounds, not the one the client names: a slot's dose at the
     later of the time given and the slot less the grace period (and not before the order), an extra dose when it is
     recorded as given, so a dose cannot be dated back to get round it, not even by putting it on the chart for later.
     These bounds apply only to a restricted antibiotic; other medicines are charted as before. A request still waiting

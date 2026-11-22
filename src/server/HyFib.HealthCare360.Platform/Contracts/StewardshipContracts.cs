@@ -8,7 +8,8 @@ namespace HyFib.HealthCare360.Platform.Contracts;
 /// raises one for a prescription line, and withdraws a pending one when the chart line stops. The ward and the pharmacy are
 /// asked by patient and antibiotic as well as by order: a line the pharmacy made on the chart, a dose with no order and an
 /// issue with no ward order are refused unless the patient has an approved request for that antibiotic in force, or a
-/// pending one still inside its first 24 hours. Without Clinical, <see cref="NoAntimicrobialStewardship"/> stands in: no
+/// pending one still inside its first 24 hours, raised in the same admission (an approval of an earlier stay covers nothing
+/// in the next one, even within its days). Without Clinical, <see cref="NoAntimicrobialStewardship"/> stands in: no
 /// request is raised and nothing is refused.
 /// </summary>
 public interface IAntimicrobialStewardship
@@ -25,8 +26,8 @@ public interface IAntimicrobialStewardship
 
     /// <summary>
     /// The stewardship requests that cover chart lines, by order id: the request of the order (a ward order, or the line of a
-    /// prescription), else, for a restricted antibiotic, the patient's best request for it (a line the pharmacy made has none
-    /// of its own). A line with no request is not in it.
+    /// prescription), else, for a restricted antibiotic, the patient's best request for it in the line's admission (a line the
+    /// pharmacy made has none of its own). A line with no request is not in it.
     /// </summary>
     Task<IReadOnlyDictionary<Guid, WardAntimicrobialRequest>> RequestsForMedicinesAsync(
         IReadOnlyCollection<WardMedicineRef> medicines, CancellationToken cancellationToken);
@@ -55,12 +56,13 @@ public interface IAntimicrobialStewardship
     Task WithdrawForStoppedLineAsync(Guid orderId, Guid? prescriptionLineId, string reason, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Why the pharmacy may not issue these items to the patient for the ward now (the first reason found); null when it may:
-    /// a restricted antibiotic goes out only against an approved request for it still in force, or a pending one inside its
-    /// first 24 hours, from a prescription line or a ward order. The issue is judged on the patient and the antibiotic, not on
-    /// an order.
+    /// Why the pharmacy may not issue these items to the patient for the ward of <paramref name="admissionId"/> now (the first
+    /// reason found); null when it may: a restricted antibiotic goes out only against an approved request for it still in force,
+    /// or a pending one inside its first 24 hours, from a prescription line or a ward order of that admission. The issue is
+    /// judged on the patient, the stay and the antibiotic, not on an order.
     /// </summary>
-    Task<string?> WardIssueRefusalAsync(Guid facilityId, Guid patientId, IReadOnlyCollection<WardIssueItem> items, CancellationToken cancellationToken);
+    Task<string?> WardIssueRefusalAsync(
+        Guid facilityId, Guid patientId, Guid admissionId, IReadOnlyCollection<WardIssueItem> items, CancellationToken cancellationToken);
 }
 
 /// <summary>A ward medication order as the stewardship request is raised from it.</summary>
@@ -84,11 +86,13 @@ public sealed record WardAntimicrobialOrder(
 
 /// <summary>
 /// A medicine on a patient's chart, or a drug given with no order (<paramref name="OrderId"/> null), as stewardship is asked
-/// about it. <paramref name="PrescriptionLineId"/> is the prescription line the chart line came from, when it did.
+/// about it. <paramref name="AdmissionId"/> is the stay whose chart it is on: the patient's requests of that stay alone cover
+/// it. <paramref name="PrescriptionLineId"/> is the prescription line the chart line came from, when it did.
 /// </summary>
 public sealed record WardMedicineRef(
     Guid FacilityId,
     Guid PatientId,
+    Guid AdmissionId,
     Guid? OrderId,
     Guid? PrescriptionLineId,
     Guid? DrugItemId,
@@ -135,6 +139,7 @@ public sealed class NoAntimicrobialStewardship : IAntimicrobialStewardship
 
     public Task WithdrawForStoppedLineAsync(Guid orderId, Guid? prescriptionLineId, string reason, CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public Task<string?> WardIssueRefusalAsync(Guid facilityId, Guid patientId, IReadOnlyCollection<WardIssueItem> items, CancellationToken cancellationToken) =>
+    public Task<string?> WardIssueRefusalAsync(
+        Guid facilityId, Guid patientId, Guid admissionId, IReadOnlyCollection<WardIssueItem> items, CancellationToken cancellationToken) =>
         Task.FromResult<string?>(null);
 }
