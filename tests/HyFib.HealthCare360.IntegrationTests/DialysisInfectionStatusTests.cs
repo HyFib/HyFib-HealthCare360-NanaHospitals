@@ -120,6 +120,20 @@ public sealed class DialysisInfectionStatusTests(HospitalServer server)
         return await ProfileAsync(doctor, patientId);
     }
 
+    /// <summary>
+    /// A sero-negative patient's re-screening, recorded on fresh, verified, non-reactive results of the three screens: made at
+    /// once, with no second person (the status does not change). The profile as it is then.
+    /// </summary>
+    internal static async Task<DialysisProfileDto> RescreenAsync(HospitalServer server, ApiClient doctor, Guid patientId)
+    {
+        var profile = await ProfileAsync(doctor, patientId);
+        var results = await NonReactiveScreensAsync(server, patientId);
+        using var response = await doctor.SendRawAsync(HttpMethod.Post, Change(patientId),
+            new ChangeInfectionStatusRequest(SeroStatus.Negative, results[0], "Quarterly re-screening, all non-reactive", profile.Version));
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent, await response.Content.ReadAsStringAsync(Ct));
+        return await ProfileAsync(doctor, patientId);
+    }
+
     /// <summary>Verified, non-reactive results of the HBsAg, anti-HCV and HIV screens of the patient (the HIV test with the patient's consent).</summary>
     internal static async Task<List<Guid>> NonReactiveScreensAsync(HospitalServer server, Guid patientId) =>
     [

@@ -27,6 +27,20 @@ public static class InfectionStatusChange
     /// </summary>
     public static bool CanBeAsked(SeroStatus asked) => asked != SeroStatus.AwaitingSerology;
 
+    /// <summary>
+    /// A sero-negative patient's routine re-screening: sero-negative again on the latest verified results of all three
+    /// screens, non-reactive. The status does not change and no second person is needed; the test date moves on, so the
+    /// patient is no longer overdue (<see cref="SeroSegregation.CheckRescreening"/>).
+    /// </summary>
+    public static bool IsRescreening(SeroStatus current, SeroStatus asked) => current == SeroStatus.Negative && asked == SeroStatus.Negative;
+
+    /// <summary>
+    /// Whether the change rests on the latest verified result of each of the three screens, all non-reactive: a patient
+    /// awaiting serology put on sero-negative, and a sero-negative patient re-screened.
+    /// </summary>
+    public static bool RestsOnAllScreens(SeroStatus current, SeroStatus asked) =>
+        asked == SeroStatus.Negative && current is SeroStatus.AwaitingSerology or SeroStatus.Negative;
+
     /// <summary>The three screens a patient awaiting serology needs, each non-reactive, to be put on sero-negative.</summary>
     public static readonly IReadOnlyList<SeroStatus> Screens = [SeroStatus.HBsAg, SeroStatus.HCV, SeroStatus.HIV];
 

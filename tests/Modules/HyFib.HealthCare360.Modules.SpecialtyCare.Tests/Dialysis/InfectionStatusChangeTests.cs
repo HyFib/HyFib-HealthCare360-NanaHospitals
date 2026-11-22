@@ -78,4 +78,21 @@ public sealed class InfectionStatusChangeTests
         InfectionStatusChange.Screens.ShouldBe([SeroStatus.HBsAg, SeroStatus.HCV, SeroStatus.HIV]);
         InfectionStatusChange.Screens.ShouldAllBe(s => InfectionStatusChange.TestsForAny(s == SeroStatus.HBsAg ? "LAB-HBSAG" : s == SeroStatus.HCV ? "LAB-HCV" : "LAB-HIV", string.Empty));
     }
+
+    [Theory]
+    [InlineData(SeroStatus.Negative, SeroStatus.Negative, true, true)]
+    [InlineData(SeroStatus.AwaitingSerology, SeroStatus.Negative, false, true)]
+    [InlineData(SeroStatus.Negative, SeroStatus.HBsAg, false, false)]
+    [InlineData(SeroStatus.HBsAg, SeroStatus.Negative, false, false)]
+    [InlineData(SeroStatus.HBsAg, SeroStatus.HBsAg, false, false)]
+    public void A_sero_negative_patients_re_screening_rests_on_the_three_screens_like_a_first_sero_negative_status(
+        SeroStatus current, SeroStatus asked, bool rescreening, bool allScreens)
+    {
+        InfectionStatusChange.IsRescreening(current, asked).ShouldBe(rescreening);
+        InfectionStatusChange.RestsOnAllScreens(current, asked).ShouldBe(allScreens);
+        if (rescreening)
+        {
+            InfectionStatusChange.Waits(current, asked).ShouldBeFalse("the status does not change: no second person");
+        }
+    }
 }

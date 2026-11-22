@@ -45,7 +45,8 @@ public sealed class InfectionStatusService(
         }
 
         db.SetExpectedVersion(profile, request.Version);
-        if (profile.SeroStatus == to)
+        var rescreening = InfectionStatusChange.IsRescreening(profile.SeroStatus, to);
+        if (profile.SeroStatus == to && !rescreening)
         {
             return Error.Rule("dialysis.infection_status_same", $"The patient is already {SeroSegregation.Describe(profile.SeroStatus)}.");
         }
@@ -62,6 +63,24 @@ public sealed class InfectionStatusService(
         }
 
         var name = Name();
+        if (rescreening)
+        {
+            // The status stays as it is, on the shared machines it is already on: no second person. The next re-screening
+            // falls due from the oldest of the three results.
+            Apply(profile, to, request.LabResultId, evidence.Value, name, null);
+            audit.Add(new AuditEntry(AuditCategories.Data, "dialysis.rescreening_recorded",
+                Clip($"Re-screening of a sero-negative dialysis patient recorded by {name}, still sero-negative, on {evidence.Value.Words} — {request.Reason.Trim()}"))
+            {
+                PatientId = profile.PatientId,
+                EntityType = nameof(DialysisPatientProfile),
+                EntityId = profile.Id.ToString(),
+                Severity = AuditSeverity.Info,
+                Details = new { profile.SeroStatus, profile.SeroTestedOn, profile.SeroLabResultId, changedBy = currentUser.UserId },
+            });
+            await db.SaveChangesAsync(ct);
+            return new InfectionStatusOutcome(true, null);
+        }
+
         var waits = InfectionStatusChange.Waits(profile.SeroStatus, to);
         if (!waits || await settings.GetAsync<bool?>(ApprovalSetting, profile.FacilityId, ct) == false)
         {
@@ -177,7 +196,8 @@ public sealed class InfectionStatusService(
             return Error.Rule("dialysis.lab_result_unverified", $"{result.TestName} is not verified yet; the infection status changes on a verified result.");
         }
 
-        var awaitingNegative = profile.SeroStatus == SeroStatus.AwaitingSerology && asked == SeroStatus.Negative;
+        // A patient awaiting serology going on sero-negative, and a sero-negative patient re-screened, rest on all three screens.
+        var awaitingNegative = InfectionStatusChange.RestsOnAllScreens(profile.SeroStatus, asked);
         var tested = InfectionStatusChange.Tested(profile.SeroStatus, asked);
         if (awaitingNegative ? !InfectionStatusChange.TestsForAny(result.TestCode, result.TestName) : !InfectionStatusChange.TestsFor(tested, result.TestCode, result.TestName))
         {
@@ -224,13 +244,16 @@ public sealed class InfectionStatusService(
                 .FirstOrDefault();
             if (row is null)
             {
-                return Error.Rule("dialysis.screens_missing",
-                    $"A patient awaiting serology goes on sero-negative only on verified results of all three screens from the last {InfectionStatusChange.MaxResultAgeDays} days: no {Infection(screen)} result yet.");
+                return Error.Rule("dialysis.screens_missing", profile.SeroStatus == SeroStatus.Negative
+                    ? $"A re-screening is recorded on verified results of all three screens from the last {InfectionStatusChange.MaxResultAgeDays} days: no {Infection(screen)} result yet."
+                    : $"A patient awaiting serology goes on sero-negative only on verified results of all three screens from the last {InfectionStatusChange.MaxResultAgeDays} days: no {Infection(screen)} result yet.");
             }
 
             if (ReadOf(row) != ScreenReading.NonReactive)
             {
-                return Error.Rule("dialysis.lab_result_value", $"{row.TestName} is not read as non-reactive ({ScreenWords(row)}), so the patient does not go on sero-negative.");
+                return Error.Rule("dialysis.lab_result_value", profile.SeroStatus == SeroStatus.Negative
+                    ? $"{row.TestName} is not read as non-reactive ({ScreenWords(row)}): record it as the infection it shows (Change infection status), which isolates the patient."
+                    : $"{row.TestName} is not read as non-reactive ({ScreenWords(row)}), so the patient does not go on sero-negative.");
             }
 
             latest.Add(row);
@@ -249,7 +272,7 @@ public sealed class InfectionStatusService(
     }
 
     private void Audit(DialysisPatientProfile profile, string summary, ApprovalRequest? approval, AuditSeverity severity) =>
-        audit.Add(new AuditEntry(AuditCategories.Data, "dialysis.infection_status_changed", summary.Length <= 1000 ? summary : summary[..999] + "…")
+        audit.Add(new AuditEntry(AuditCategories.Data, "dialysis.infection_status_changed", Clip(summary))
         {
             PatientId = profile.PatientId,
             EntityType = nameof(DialysisPatientProfile),
@@ -259,6 +282,8 @@ public sealed class InfectionStatusService(
         });
 
     private string Name() => currentUser.DisplayName ?? currentUser.UserName ?? "Staff";
+
+    private static string Clip(string summary) => summary.Length <= 1000 ? summary : summary[..999] + "…";
 
     private static string Infection(SeroStatus status) => status switch
     {

@@ -286,12 +286,20 @@ export function infectionStatusWaits(current: SeroStatus, asked: SeroStatus): bo
 
 /**
  * The infection a supporting result must test for: the one asked for, or, back to negative, the one the patient has now.
- * A patient awaiting serology is put on negative on the three screens together (null: HBsAg, hepatitis C and HIV; the server
- * reads the latest verified result of each, all non-reactive).
+ * A patient awaiting serology is put on negative, and a sero-negative patient's re-screening is recorded, on the three
+ * screens together (null: HBsAg, hepatitis C and HIV; the server reads the latest verified result of each, all non-reactive).
  */
 export function infectionTested(current: SeroStatus, asked: SeroStatus): SeroStatus | null {
-  if (asked === 'Negative' && current === 'AwaitingSerology') {
+  if (asked === 'Negative' && (current === 'AwaitingSerology' || current === 'Negative')) {
     return null;
   }
   return asked === 'Negative' ? current : asked;
+}
+
+/**
+ * A sero-negative patient's routine re-screening (server rule `InfectionStatusChange.IsRescreening`): sero-negative again on
+ * the three screens. The status does not change, no second person is needed, and the re-screening is no longer due.
+ */
+export function isRescreening(current: SeroStatus, asked: SeroStatus | null): boolean {
+  return current === 'Negative' && asked === 'Negative';
 }

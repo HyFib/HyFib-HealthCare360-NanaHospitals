@@ -3,6 +3,7 @@ import type { DialysisBoard, DialysisSessionListItem, DialysisSessionStatus, Dia
 import {
   infectionStatusWaits,
   infectionTested,
+  isRescreening,
   checkDialyzer,
   checkMachine,
   effectiveMaxUses,
@@ -212,6 +213,15 @@ describe('infection status changes', () => {
     expect(infectionStatusWaits('AwaitingSerology', 'HBsAg')).toBe(false);
     expect(infectionTested('AwaitingSerology', 'Negative')).toBeNull();
     expect(infectionTested('AwaitingSerology', 'HCV')).toBe('HCV');
+  });
+
+  it("records a sero-negative patient's re-screening on the three screens, at once, the status unchanged", () => {
+    expect(isRescreening('Negative', 'Negative')).toBe(true);
+    expect(isRescreening('Negative', 'HBsAg')).toBe(false);
+    expect(isRescreening('AwaitingSerology', 'Negative')).toBe(false);
+    expect(isRescreening('Negative', null)).toBe(false);
+    expect(infectionTested('Negative', 'Negative')).toBeNull();
+    expect(infectionStatusWaits('Negative', 'Negative')).toBe(false);
   });
 });
 

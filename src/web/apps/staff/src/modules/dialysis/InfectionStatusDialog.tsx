@@ -29,12 +29,13 @@ import {
   type SeroStatus,
 } from './api';
 import { seroLabel } from './labels';
-import { infectionStatusWaits, infectionTested } from './logic';
+import { infectionStatusWaits, infectionTested, isRescreening } from './logic';
 
 /**
  * Changing a dialysis patient's infection status (maker-checker, slice 15): only on a verified HBsAg, HCV or HIV result
  * of the patient from the last 90 days, for the infection concerned. A sero-negative patient found positive is isolated
- * at once; taking a patient off a positive status waits for a second person, never the one who asked.
+ * at once; taking a patient off a positive status waits for a second person, never the one who asked. A sero-negative
+ * patient's re-screening is recorded here too, on the three screens, at once: the status does not change.
  */
 export function InfectionStatusDialog({ profile, onClose }: { profile: DialysisProfileDto; onClose: () => void }) {
   const notify = useNotify();
@@ -46,6 +47,7 @@ export function InfectionStatusDialog({ profile, onClose }: { profile: DialysisP
   const tested = status ? infectionTested(profile.seroStatus, status) : null;
   const matching = (results.data ?? []).filter((r) => tested === null || r.infection === tested);
   const waits = status !== null && infectionStatusWaits(profile.seroStatus, status);
+  const rescreening = isRescreening(profile.seroStatus, status);
   const change = useMutation({
     mutationFn: () =>
       dialysisApi.changeInfectionStatus(profile.patientId, {
@@ -59,6 +61,11 @@ export function InfectionStatusDialog({ profile, onClose }: { profile: DialysisP
         notify.success(
           'Change asked for',
           `${asked.summary}. It waits for a second person; the patient stays as they are until then.`,
+        );
+      } else if (rescreening) {
+        notify.success(
+          'Re-screening recorded',
+          'The patient stays sero-negative; the next re-screening falls due 90 days after the oldest of the three results.',
         );
       } else {
         notify.success(
@@ -96,8 +103,19 @@ export function InfectionStatusDialog({ profile, onClose }: { profile: DialysisP
                     setResultId(null);
                   }}
                 >
-                  {SERO_STATUSES.filter((s) => s !== profile.seroStatus && s !== 'AwaitingSerology').map((s) => (
-                    <Radio key={s} value={s} label={seroLabel[s]} />
+                  {SERO_STATUSES.filter(
+                    (s) =>
+                      s !== 'AwaitingSerology' && (s !== profile.seroStatus || isRescreening(profile.seroStatus, s)),
+                  ).map((s) => (
+                    <Radio
+                      key={s}
+                      value={s}
+                      label={
+                        isRescreening(profile.seroStatus, s)
+                          ? `${seroLabel[s]} again (record a re-screening)`
+                          : seroLabel[s]
+                      }
+                    />
                   ))}
                 </RadioGroup>
               </Field>
@@ -139,9 +157,11 @@ export function InfectionStatusDialog({ profile, onClose }: { profile: DialysisP
                     <MessageBarTitle>{waits ? 'Waits for a second person' : 'Made at once'}</MessageBarTitle>
                     {waits
                       ? `Taking the patient off ${seroLabel[profile.seroStatus].toLowerCase()} machines waits for someone who approves infection status changes (not you). The patient stays ${seroLabel[profile.seroStatus].toLowerCase()} until then.`
-                      : profile.seroStatus === 'AwaitingSerology'
-                        ? `The result puts the patient on record as ${seroLabel[status].toLowerCase()}: from now on only machines of that category can be assigned. Reassign sessions already booked on the awaiting-serology machine.`
-                        : `The patient is isolated now: only ${seroLabel[status].toLowerCase()} machines can be assigned. Reassign sessions already booked.`}
+                      : rescreening
+                        ? 'The patient stays sero-negative, on the machines they use. The re-screening is no longer due: the next falls due 90 days after the oldest of the three results.'
+                        : profile.seroStatus === 'AwaitingSerology'
+                          ? `The result puts the patient on record as ${seroLabel[status].toLowerCase()}: from now on only machines of that category can be assigned. Reassign sessions already booked on the awaiting-serology machine.`
+                          : `The patient is isolated now: only ${seroLabel[status].toLowerCase()} machines can be assigned. Reassign sessions already booked.`}
                   </MessageBarBody>
                 </MessageBar>
               )}
@@ -152,7 +172,7 @@ export function InfectionStatusDialog({ profile, onClose }: { profile: DialysisP
                 Cancel
               </Button>
               <Button type="submit" appearance="primary" disabled={!ready || change.isPending}>
-                {waits ? 'Ask for the change' : 'Change status'}
+                {waits ? 'Ask for the change' : rescreening ? 'Record re-screening' : 'Change status'}
               </Button>
             </DialogActions>
           </DialogBody>

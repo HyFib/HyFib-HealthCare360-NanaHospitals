@@ -136,18 +136,10 @@ public sealed class DialysisSerologyTests(HospitalServer server)
         start.Summary.ShouldContain("repeat HBsAg awaited");
         await nurse.PostAsync($"{path}/complete", new CompleteDialysisRequest(62.1m, 130, 80, 78, null, [], null));
 
-        // The patient is tested again as sero-negative (the profile put back to awaiting serology, then three fresh non-reactive
-        // screens and a second doctor's approval): a current result needs no reason at all.
-        await using (var scope = server.Services.CreateAsyncScope())
-        {
-            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<DialysisPatientProfile>().IgnoreQueryFilters()
-                .Where(p => p.PatientId == patient.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(p => p.SeroStatus, SeroStatus.AwaitingSerology).SetProperty(p => p.SeroTestedOn, (DateOnly?)null)
-                    .SetProperty(p => p.SeroLabResultId, (Guid?)null), Ct);
-        }
-
-        profile = await DialysisInfectionStatusTests.PutOnStatusAsync(server, doctor, patient.Id, SeroStatus.Negative);
-        (profile.SeroStatus, profile.SeroRescreeningDue).ShouldBe((SeroStatus.Negative, false));
+        // The patient is re-screened: three fresh non-reactive screens, recorded as a re-screening at once (the status does not
+        // change, so no second person). A current result needs no reason at all.
+        profile = await DialysisInfectionStatusTests.RescreenAsync(server, doctor, patient.Id);
+        (profile.SeroStatus, profile.SeroTestedOn, profile.SeroRescreeningDue).ShouldBe((SeroStatus.Negative, (DateOnly?)today, false));
         var current = await nurse.PostAsync<Created>("/api/v1/dialysis/sessions",
             new ScheduleDialysisRequest(patient.Id, today, DialysisShift.Morning, machine, null, null));
         var currentSession = await nurse.GetAsync<DialysisSessionDetail>($"/api/v1/dialysis/sessions/{current.Id}");
