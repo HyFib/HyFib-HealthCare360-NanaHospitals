@@ -100,7 +100,10 @@ describe('ApproveRefillDialog', () => {
     render(wrap(<ApproveRefillDialog request={request} onApproved={onApproved} onClose={onClose} />));
 
     await approveAndQueue(user);
-    expect(pharmacyApi.approveRefill).toHaveBeenLastCalledWith('r1', { overrideReason: undefined, safetyOverrideReason: null });
+    expect(pharmacyApi.approveRefill).toHaveBeenLastCalledWith('r1', {
+      overrideReason: undefined,
+      safetyOverrideReason: null,
+    });
     expect(await screen.findByText(/registration no\. 54321 expired on 15 Oct 2026/)).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
 
@@ -127,7 +130,10 @@ describe('ApproveRefillDialog', () => {
 
     await approveAndQueue(user);
 
-    expect(pharmacyApi.approveRefill).toHaveBeenCalledWith('r1', { overrideReason: undefined, safetyOverrideReason: null });
+    expect(pharmacyApi.approveRefill).toHaveBeenCalledWith('r1', {
+      overrideReason: undefined,
+      safetyOverrideReason: null,
+    });
     expect(screen.queryByRole('textbox', { name: /Clinical reason/ })).not.toBeInTheDocument();
   });
 });
