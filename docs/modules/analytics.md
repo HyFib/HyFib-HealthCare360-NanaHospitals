@@ -457,7 +457,8 @@ released"). `current` is null once the journey is finished or cancelled.
   whatever its state; the casualty stay still open (the emergency case not yet disposed of), or else the most recent;
   the latest stay while it lasts, that is admitted or with the discharge begun, and after discharge
   until the bed the patient left is clean; operations and lab orders of that visit, casualty visit or stay, or still open (at most 5
-  operations and 10 lab orders, newest first).
+  operations and 10 lab orders, newest first). The lab orders include those kept under a duplicate record merged into the
+  patient, which the user may open ([diagnostics.md](diagnostics.md), *Merged patient records*).
 * **The board.** Today's (IST) out-patient visits still open, the patients in casualty (an emergency case not yet
   disposed of, whatever day it opened, whose visit is not cancelled) and the stays of patients in a bed, newest arrival
   first, 25 a page, by out-patients, casualty (`kind=Emergency`, the *ER* filter) or in-patients, department (the

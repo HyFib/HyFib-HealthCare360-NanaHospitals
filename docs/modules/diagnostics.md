@@ -82,12 +82,12 @@ Worklists are ordered by urgency (STAT, urgent, routine) with an explicit rank, 
 ### Lab orders — `/api/v1/lab`
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/orders?from&to&status&priority&patientClass&patientId` | `lab.orders.read` | → `PagedResult<LabOrderListItem>` (accession, UHID, patient, class, source, priority, status, tests, reportStatus); sort keys `orderedAt`, `accessionNumber`, `priority`, `status` |
+| GET | `/orders?from&to&status&priority&patientClass&patientId` | `lab.orders.read` | → `PagedResult<LabOrderListItem>` (accession, UHID, patient, class, source, priority, status, tests, reportStatus); sort keys `orderedAt`, `accessionNumber`, `priority`, `status`. A patient's list holds the orders of the records merged into the patient too, each with the UHID it was made under (*Merged patient records*) |
 | GET | `/orders/{id}` | `lab.orders.read` | → `LabOrderDetail` (items `LabOrderItemDto` incl. chargeId/chargeError, packageBookingId, quantity; samples `LabSampleDto`) |
 | POST | `/orders` | `lab.orders.create` | `CreateLabOrderRequest` (patientId, visitId?, testIds, priority, source WalkIn/OutsideReferral, orderingPractitionerId?, referringDoctorName, clinicalNotes) → 201 `LabOrderCreated` (id, accessionNumber, samples with barcodes, chargeWarnings) |
 | POST | `/orders/{id}/charges/retry` | `lab.orders.create` | → `ChargeRetryOutcome` (posted, failures) |
 | POST | `/orders/items/{itemId}/cancel` | `lab.orders.create` | `CancelLabItemRequest` (reason) → 204; 422 `lab.item_completed` / `lab.item_partly_verified` once results are verified |
-| GET | `/patients/{patientId}/history?labTestId` | `lab.orders.read` | → `PatientLabHistory[]` (cumulative verified results per analyte for trend charts) |
+| GET | `/patients/{patientId}/history?labTestId` | `lab.orders.read` | → `PatientLabHistory[]` (cumulative verified results per analyte for trend charts), with those of the records merged into the patient (*Merged patient records*) |
 | GET | `/tat?from&to&section` | `lab.orders.read` | → `LabTatReport` (order→release and receipt→verification median/P90, % within target TAT, rejection rate by reason) |
 | GET | `/critical-calls?from&to&kind` | lab.orders.read, radiology.studies.read or cardiology.studies.read | → `PagedResult<CriticalCallDto>` (critical call register) |
 
@@ -183,7 +183,7 @@ Proficiency testing for NABL 112 and ISO 15189 7.3.7.3. Every change is audited 
 ### Radiology studies — `/api/v1/radiology`
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/studies?from&to&status&modality&patientId` | studies.read, worklist or reports.write | → `PagedResult<ImagingStudyListItem>` |
+| GET | `/studies?from&to&status&modality&patientId` | studies.read, worklist or reports.write | → `PagedResult<ImagingStudyListItem>`; a patient's list holds the studies of the records merged into the patient too (*Merged patient records*) |
 | GET | `/studies/{id}` | same | → `ImagingStudyDetail` (milestones, contrast, dose, StudyInstanceUID, PACS link, repeats, packageBookingId, quantity) |
 | POST | `/studies/{id}/schedule` | `radiology.worklist` | `ScheduleStudyRequest` (scheduledAt, room, stationAeTitle) → `ImagingStudyDetail` |
 | POST | `/studies/{id}/arrive` · `/start` | `radiology.worklist` | → `ImagingStudyDetail` |
@@ -248,7 +248,7 @@ Warning (`form_f.cancel_refused`), with the reason given. A completed form is ne
 ### Cardiology — `/api/v1/cardiology`
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/studies?from&to&status&studyType&patientId` | studies.read, studies.manage or reports.verify | → `PagedResult<CardiologyStudyListItem>` |
+| GET | `/studies?from&to&status&studyType&patientId` | studies.read, studies.manage or reports.verify | → `PagedResult<CardiologyStudyListItem>`; a patient's list holds the studies of the records merged into the patient too (*Merged patient records*) |
 | GET | `/studies/{id}` | same | → `CardiologyStudyDetail` (device files, each with `pacs` {status, message, sentAt} once sent to the PACS; report, packageBookingId, quantity) |
 | POST | `/studies/{id}/schedule` · `/start` | `cardiology.studies.manage` | `ScheduleCardiologyRequest` / `StartCardiologyRequest` (deviceName) → `CardiologyStudyDetail` |
 | POST | `/studies/{id}/files` | `cardiology.studies.manage` | `AttachDeviceFilesRequest` (fileIds uploaded via `/api/v1/files`; must belong to this patient) → `CardiologyStudyDetail`. Device output may be a PDF, images, DICOM or SCP-ECG (stored as `application/x-scp-ecg`, `.scp`); the staff app shows PDFs and images and offers the others for saving, to open in an ECG or DICOM viewer |
@@ -273,7 +273,10 @@ Warning (`form_f.cancel_refused`), with the reason given. A completed form is ne
 | GET | `/lab/{id}` · `/radiology/{id}` · `/cardiology/{id}` | `LabReportView` (released tests only) · `RadiologyReportView` · `CardiologyReportView` |
 | GET | `/lab/{id}/pdf` · `/radiology/{id}/pdf` · `/cardiology/{id}/pdf` | The released report as `application/pdf`, the same document the hospital prints and sends; 404 until released; 503 `pdf.unavailable`. Audit "Downloaded … report … as a PDF (patient portal)" |
 
-The lab id is the lab report's; the radiology and cardiology ids are the study's (as in `PortalReportItem.id`).
+The lab id is the lab report's; the radiology and cardiology ids are the study's (as in `PortalReportItem.id`). The
+reports of a record merged into a patient the account sees are listed and opened as that patient's (*Merged patient
+records*): `PortalReportItem.patientId` and the view's `patient.id` are the patient's, while the report keeps the UHID and
+name it was issued under; the PHI audit names the record each report is kept under.
 
 ### Health check-up report — `/api/v1/health-checkups/bookings` (mapped by this module)
 Bookings belong to Clinical, which serves the report's data at `GET /bookings/{id}/report`. The document is made here
@@ -622,6 +625,39 @@ diagnostics screen.
   clinician's cancellation does (tube, analyser order, charge, Form F); a test registered at the lab counter is cancelled
   the same way directly. A charge already on a finalized bill (a final bill settled before the discharge) cannot be
   reversed: the refusal is logged and the bill is credited by the billing desk, as for any late cancellation.
+* **Merged patient records** (`MergedRecords`, Patients). When front office merges a duplicate UHID into another record,
+  this module keeps the duplicate's records where they were made: lab orders, tubes, results and reports, imaging studies,
+  Form F and radiology reports, cardiology studies and reports, call logs. Nothing is rewritten. A tube's barcode label, a
+  DICOM image (its PatientID) and a printed report carry the UHID they were issued under, so the analyser's identity
+  check (*Patient identity check*), the PACS link and viewer (*PACS*), the modality worklist, the critical call register,
+  the Form F register and form, and the public QR verification page (the initials of the patient it was issued to) keep
+  giving the answer they gave before the merge. The ABDM export follows the merge links forward, from a record to the one
+  kept ([interop.md](interop.md)). The record kept shows the duplicate's records as its own, read across the merge links
+  back from it: its own and those of every record merged into it, a duplicate of a duplicate too, at most 10 merges back
+  and never round a loop; a record deleted in the application is not followed (the merge link is indexed for this,
+  `ix_patients_merged_into_patient_id`). They show in:
+  * a patient's lab orders (`/lab/orders?patientId`), the cumulative results (`/lab/patients/{id}/history`), the imaging
+    studies and the cardiology studies (`?patientId`), each item with its own UHID;
+  * the released reports offered for a copy of the record (MRD-04, `DiagnosticsRecordDocuments`), printed under their own UHID;
+  * the patient portal's reports (*Patient portal*);
+  * the lab orders of the patient's journey (Analytics) and the dialysis unit's serology results (SpecialtyCare);
+  * the DPDP data summary's *Tests and reports* ([privacy.md](privacy.md)).
+
+  Staff see a duplicate's records there only when they may open its clinical record, by the chart's rule
+  (`PatientAccessGuard.WithheldChartsAsync`): a restricted (VIP) or sensitive-category duplicate stays hidden from a user
+  who may open the record kept but not it, as the ABDM export refuses it (break-the-glass on the duplicate opens it). A
+  merge carries the duplicate's restriction and categories to the record kept, so this matters once one of them is lifted
+  from the record kept and not from the duplicate, or for a break-the-glass on the record kept alone. The portal shows them as it shows the patient, except that a duplicate in a protected
+  category is shown only on the patient's own number while no other patient has it (`SharedNumbers`, Patients). A report
+  opened from the record kept opens by its own record's rules, as before.
+
+  A merged record takes no new work: the lab counter, clinical orders and health check-ups refuse it (422
+  `patient.merged`), so a new test goes to the record kept. Work begun under the duplicate before the merge (a tube in the
+  lab, a scan scheduled) carries on under it and shows with the record kept as it is done. Not read across: the delta check and the reference intervals,
+  which compare a value with the record its tube was drawn for and store the previous value on the result, printed on the
+  report; the departments' worklists and searches by UHID or name, which find work by the identity on the tube or request;
+  the critical call register, the Form F register and the QR verification page, which stay as issued; and the FHIR read API,
+  which serves a record under the patient it is kept under.
 * **Unmapped services**: a clinical lab order for a service without a test set-up creates a provisional free-text test and
   alerts `lab.masters.manage` holders, so the order is never lost; radiology infers modality and body part from the code.
 * **Modality worklist entries** (`ModalityWorklistSource`, read by the DICOM worklist server in Integrations): one

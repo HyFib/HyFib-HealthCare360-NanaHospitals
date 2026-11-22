@@ -79,15 +79,19 @@ internal static class CardiologyEndpoints
         Guid? patientId,
         HospitalDbContext db,
         DiagnosticsLookups lookups,
+        MergedRecords merged,
         IFieldProtector protector,
         TimeProvider time,
         CancellationToken ct)
     {
         var page = query.ToRequest();
         var studies = db.Set<CardiologyStudy>().AsNoTracking();
+
+        // A patient's studies include those of the records merged into the patient, kept under the UHID they were made for.
         if (patientId is { } pid)
         {
-            studies = studies.Where(s => s.PatientId == pid);
+            var records = await merged.ShownWithAsync(pid, ct);
+            studies = studies.Where(s => records.Contains(s.PatientId));
         }
 
         if (patientId is null || from is not null || to is not null)

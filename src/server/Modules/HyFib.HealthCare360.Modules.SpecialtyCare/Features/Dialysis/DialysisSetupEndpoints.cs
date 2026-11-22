@@ -169,8 +169,12 @@ internal static class DialysisSetupEndpoints
         return TypedResults.Ok(ToDto(row.d, row.Uhid, row.FullName, row.Gender, row.DateOfBirth, names, time.Today()) with { InfectionStatusPendingApprovalId = pending });
     }
 
-    /// <summary>The patient's verified HBsAg, HCV and HIV results of the last 90 days: those an infection status may change on.</summary>
-    private static async Task<IResult> InfectionResults(Guid patientId, HospitalDbContext db, PatientAccessGuard guard, TimeProvider time, CancellationToken ct)
+    /// <summary>
+    /// The patient's verified HBsAg, HCV and HIV results of the last 90 days: those an infection status may change on. The
+    /// results kept under the records merged into the patient are the patient's too (<see cref="MergedRecords"/>).
+    /// </summary>
+    private static async Task<IResult> InfectionResults(
+        Guid patientId, HospitalDbContext db, PatientAccessGuard guard, MergedRecords merged, TimeProvider time, CancellationToken ct)
     {
         var access = await guard.EnsureCanOpenChartAsync(patientId, ct);
         if (access.IsFailure)
@@ -179,8 +183,9 @@ internal static class DialysisSetupEndpoints
         }
 
         var since = time.GetUtcNow().AddDays(-InfectionStatusChange.MaxResultAgeDays - 1);
+        var records = await merged.ShownWithAsync(patientId, ct);
         var results = await db.Set<LabResult>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-            .Where(r => r.PatientId == patientId && r.Status == LabResultStatus.Verified && r.VerifiedAt >= since)
+            .Where(r => records.Contains(r.PatientId) && r.Status == LabResultStatus.Verified && r.VerifiedAt >= since)
             .OrderByDescending(r => r.VerifiedAt).Take(200)
             .Select(r => new { r.Id, r.TestCode, r.TestName, r.ValueText, r.NumericValue, r.Flag, r.VerifiedAt })
             .ToListAsync(ct);

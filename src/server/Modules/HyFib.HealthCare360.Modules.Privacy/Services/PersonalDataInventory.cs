@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Privacy.Domain;
 using HyFib.HealthCare360.Platform.Settings;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -83,12 +84,15 @@ public sealed record SummaryNominee(string Name, string Relationship);
 /// <summary>
 /// Builds the <see cref="DataSummary"/> from <see cref="PersonalDataCatalogue"/>: each counted table is found in the
 /// EF model by name and counted by its patient column, so no module needs to know about this summary. Records deleted
-/// in the application are not counted; every facility of the group is.
+/// in the application are not counted; every facility of the group is. A table whose records stay under the record they
+/// were made for when it is merged (<see cref="PersonalDataSource.KeptAsIssued"/>: the lab tests, scans and heart tests) is
+/// counted for the records merged into the patient too, those whoever reads the summary may see (<see cref="MergedRecords"/>).
 /// </summary>
 public sealed class PersonalDataInventory(
     HospitalDbContext db,
     PrivacySettings privacy,
     RetentionService retention,
+    MergedRecords merged,
     TimeProvider time)
 {
     private static readonly MethodInfo TallyMethod =
@@ -113,6 +117,8 @@ public sealed class PersonalDataInventory(
 
         var facilities = await db.Set<Facility>().AsNoTracking().OrderBy(f => f.CreatedAt).Select(f => new { f.Id, f.Name }).ToListAsync(ct);
         var retentionText = await retention.DescribeAsync(ct);
+        IReadOnlyList<Guid> own = [patientId];
+        var withMerged = await merged.ShownWithAsync(patientId, ct);
         var categories = new List<SummaryCategory>();
         foreach (var category in PersonalDataCatalogue.Categories)
         {
@@ -122,7 +128,7 @@ public sealed class PersonalDataInventory(
                 var tallies = new List<Tally>();
                 foreach (var source in group)
                 {
-                    tallies.Add(await CountAsync(source, patientId, ct));
+                    tallies.Add(await CountAsync(source, source.KeptAsIssued ? withMerged : own, ct));
                 }
 
                 var count = tallies.Sum(t => t.Count);
@@ -188,7 +194,8 @@ public sealed class PersonalDataInventory(
         return entity is null || property is null ? null : (entity, property);
     }
 
-    private async Task<Tally> CountAsync(PersonalDataSource source, Guid patientId, CancellationToken ct)
+    /// <param name="patientIds">The patient, and the records merged into it when the table's records stay where they were made.</param>
+    private async Task<Tally> CountAsync(PersonalDataSource source, IReadOnlyList<Guid> patientIds, CancellationToken ct)
     {
         var (entity, patient) = Resolve(db.Model, source)
             ?? throw new InvalidOperationException($"The personal data catalogue names {source.Table}.{source.Column}, which the model does not have.");
@@ -196,14 +203,14 @@ public sealed class PersonalDataInventory(
         var date = new[] { "CreatedAt", "OccurredAt" }.Select(entity.FindProperty)
             .FirstOrDefault(p => p is not null && p.ClrType == typeof(DateTimeOffset))?.Name;
         var task = (Task<Tally>)TallyMethod.MakeGenericMethod(entity.ClrType)
-            .Invoke(this, [patient.Name, patient.ClrType == typeof(Guid?), date, patientId, ct])!;
+            .Invoke(this, [patient.Name, patient.ClrType == typeof(Guid?), date, patientIds, ct])!;
         return await task;
     }
 
-    private async Task<Tally> TallyAsync<T>(string property, bool nullable, string? date, Guid patientId, CancellationToken ct)
+    private async Task<Tally> TallyAsync<T>(string property, bool nullable, string? date, IReadOnlyList<Guid> patientIds, CancellationToken ct)
         where T : class
     {
-        var rows = db.Set<T>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking().Where(OfPatient<T>(property, nullable, patientId));
+        var rows = db.Set<T>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking().Where(OfPatients<T>(property, nullable, patientIds));
         var count = await rows.CountAsync(ct);
         if (count == 0 || date is null)
         {
@@ -215,13 +222,21 @@ public sealed class PersonalDataInventory(
         return new Tally(count, first, last);
     }
 
-    // e => EF.Property<Guid>(e, property) == id, with the id read from a closure so the query is parameterised.
-    private static Expression<Func<T, bool>> OfPatient<T>(string property, bool nullable, Guid patientId)
+    // e => EF.Property<Guid>(e, property) == id for one patient, ids.Contains(EF.Property<Guid>(e, property)) for several,
+    // with the ids read from a closure so the query is parameterised.
+    private static Expression<Func<T, bool>> OfPatients<T>(string property, bool nullable, IReadOnlyList<Guid> patientIds)
     {
         var entity = Expression.Parameter(typeof(T), "e");
         var type = nullable ? typeof(Guid?) : typeof(Guid);
         var column = Expression.Call(typeof(EF), nameof(EF.Property), [type], entity, Expression.Constant(property));
-        Expression id = Expression.Property(Expression.Constant(new PatientKey(patientId)), nameof(PatientKey.Id));
+        if (patientIds.Count > 1)
+        {
+            var keys = new PatientKeys([.. patientIds], [.. patientIds.Select(id => (Guid?)id)]);
+            var list = Expression.Property(Expression.Constant(keys), nullable ? nameof(PatientKeys.NullableIds) : nameof(PatientKeys.Ids));
+            return Expression.Lambda<Func<T, bool>>(Expression.Call(typeof(Enumerable), nameof(Enumerable.Contains), [type], list, column), entity);
+        }
+
+        Expression id = Expression.Property(Expression.Constant(new PatientKey(patientIds[0])), nameof(PatientKey.Id));
         if (nullable)
         {
             id = Expression.Convert(id, typeof(Guid?));
@@ -359,4 +374,6 @@ public sealed class PersonalDataInventory(
     private sealed record Tally(int Count, DateTimeOffset? First, DateTimeOffset? Last);
 
     private sealed record PatientKey(Guid Id);
+
+    private sealed record PatientKeys(List<Guid> Ids, List<Guid?> NullableIds);
 }

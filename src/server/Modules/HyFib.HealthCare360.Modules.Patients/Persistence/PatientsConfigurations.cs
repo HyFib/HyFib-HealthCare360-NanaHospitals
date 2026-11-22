@@ -82,6 +82,10 @@ internal sealed class PatientConfiguration : IEntityTypeConfiguration<Patient>
         b.HasIndex(x => x.Uhid, "UhidPrefix").HasOperators("varchar_pattern_ops").HasDatabaseName("ix_patients_uhid_prefix");
         b.HasIndex(x => x.Uhid, "UhidTrigram").HasMethod("gin").HasOperators("gin_trgm_ops").HasDatabaseName("ix_patients_uhid_trigram");
         b.HasIndex(x => x.Phone, "PhoneTrigram").HasMethod("gin").HasOperators("gin_trgm_ops").HasDatabaseName("ix_patients_phone_trigram");
+
+        // The records merged into a patient, whose tests and scans the patient's record shows (MergedRecords): looked up on
+        // every list of a patient's diagnostics, and few, so a partial index.
+        b.HasIndex(x => x.MergedIntoPatientId).HasFilter("merged_into_patient_id IS NOT NULL");
     }
 }
 

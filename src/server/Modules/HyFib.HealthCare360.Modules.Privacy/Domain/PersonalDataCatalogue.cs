@@ -5,7 +5,13 @@ namespace HyFib.HealthCare360.Modules.Privacy.Domain;
 /// support another one (a lab result under its lab order) are listed but not counted, so the summary stays readable;
 /// a counted table must have an index on its patient column (checked by the architecture tests).
 /// </summary>
-public sealed record PersonalDataSource(string Table, string Label, bool Counted = true, string Column = "patient_id");
+/// <param name="KeptAsIssued">
+/// The module keeps these records under the record they were made for when that record is merged into another (Diagnostics:
+/// a tube, an image or a report carries the UHID it was issued under), so the record kept counts those of the records merged
+/// into it too, as far as whoever reads the summary may see them (<c>MergedRecords</c>). Every other module moves a merged
+/// duplicate's records to the record kept.
+/// </param>
+public sealed record PersonalDataSource(string Table, string Label, bool Counted = true, string Column = "patient_id", bool KeptAsIssued = false);
 
 /// <summary>A group of personal data as the patient would describe it, with why it is held and on what basis.</summary>
 public sealed record PersonalDataCategory(
@@ -135,17 +141,17 @@ public static class PersonalDataCatalogue
             "To carry out your tests and report the results to you and your doctors.",
             "Needed for your care.", PersonalDataRetention.MedicalRecords,
             [
-                new("diagnostics.lab_orders", "Laboratory test orders"),
-                new("diagnostics.lab_samples", "Laboratory samples", Counted: false),
-                new("diagnostics.lab_results", "Laboratory results", Counted: false),
-                new("diagnostics.lab_unmatched_results", "Analyser results waiting to be matched to your sample", Counted: false),
-                new("diagnostics.lab_reports", "Laboratory reports"),
-                new("diagnostics.imaging_studies", "X-rays and scans"),
-                new("diagnostics.radiology_reports", "X-ray and scan reports"),
-                new("diagnostics.form_f", "Pregnancy ultrasound forms (PCPNDT Form F)"),
-                new("diagnostics.cardiology_studies", "Heart tests (ECG, echo, TMT)"),
-                new("diagnostics.cardiology_reports", "Heart test reports"),
-                new("diagnostics.critical_call_logs", "Calls about urgent results"),
+                new("diagnostics.lab_orders", "Laboratory test orders", KeptAsIssued: true),
+                new("diagnostics.lab_samples", "Laboratory samples", Counted: false, KeptAsIssued: true),
+                new("diagnostics.lab_results", "Laboratory results", Counted: false, KeptAsIssued: true),
+                new("diagnostics.lab_unmatched_results", "Analyser results waiting to be matched to your sample", Counted: false, KeptAsIssued: true),
+                new("diagnostics.lab_reports", "Laboratory reports", KeptAsIssued: true),
+                new("diagnostics.imaging_studies", "X-rays and scans", KeptAsIssued: true),
+                new("diagnostics.radiology_reports", "X-ray and scan reports", KeptAsIssued: true),
+                new("diagnostics.form_f", "Pregnancy ultrasound forms (PCPNDT Form F)", KeptAsIssued: true),
+                new("diagnostics.cardiology_studies", "Heart tests (ECG, echo, TMT)", KeptAsIssued: true),
+                new("diagnostics.cardiology_reports", "Heart test reports", KeptAsIssued: true),
+                new("diagnostics.critical_call_logs", "Calls about urgent results", KeptAsIssued: true),
             ]),
         new("stays", "Hospital stays and nursing care",
             "Your admissions, the care nurses gave you, the medicines you were given and your doctors' rounds.",

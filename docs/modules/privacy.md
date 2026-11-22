@@ -139,6 +139,15 @@ The summary is built from `PersonalDataCatalogue`:
 - Supporting tables are listed but not counted.
 - A counted table must have an index on its patient column.
 - Records deleted in the application are not counted; all facilities are.
+- After a merge of duplicate records, every module moves the duplicate's records to the record kept, except Diagnostics,
+  which keeps lab orders, samples, results, reports, scans, Form F, heart tests and call logs under the UHID they were
+  issued with ([diagnostics.md](diagnostics.md), *Merged patient records*). Those tables are marked `KeptAsIssued`, and
+  *Tests and reports* counts them for the patient and for every record merged into it (`MergedRecords`, Patients): a
+  duplicate of a duplicate too, at most 10 merges back. Only the records whoever reads the summary may see are counted:
+  staff, the duplicates whose clinical record they may open (a restricted or sensitive-category duplicate is left out for
+  a user who may not open it); the portal, those it shows with the patient (a duplicate in a protected category only on
+  the patient's own number, while no other patient has it). The snapshot kept with a completed access request counts them
+  as the officer who closed it saw them.
 
 ## Portal (`/api/v1/portal/privacy`, `portal.access`)
 
@@ -288,7 +297,9 @@ withdrawing it ends the earlier ones.
   erasure.
 - **Indexes by patient:** `billing.insurance_claims`, `engagement.campaign_recipients`, `ai.usage_records`.
 - **Patients:** `ChildData` and `IGuardianConsents` (implemented here): the consents screen refuses marketing for a child
-  and, without a guardian's verified consent, sharing, research and photography.
+  and, without a guardian's verified consent, sharing, research and photography. `MergedRecords` gives the records merged
+  into a patient as the reader may see them, over which the summary counts the tables Diagnostics keeps where they were
+  made.
 - **Engagement:** campaign audiences are adults only; the portal refuses marketing for a child.
 
 ## Consent managers (Act s6(7) to (9); Rules r4)
