@@ -50,6 +50,29 @@ public sealed class ResultReview : AuditableEntity, IFacilityScoped
         CoveringReason = null;
     }
 
+    /// <summary>
+    /// Whose list a released report goes on and at which facility (pure; unit-tested): the clinical order's doctor and facility
+    /// first; a test ordered at the lab counter has no clinical order, so the doctor the counter order names and the facility
+    /// the report was made at, as the event carries them; with neither, no doctor and an empty facility.
+    /// </summary>
+    public static (Guid? PractitionerId, Guid FacilityId) Route(
+        Guid? orderPractitionerId, Guid? orderFacilityId, Guid? eventPractitionerId, Guid? eventFacilityId) =>
+        (orderPractitionerId ?? eventPractitionerId, orderFacilityId ?? eventFacilityId ?? Guid.Empty);
+
+    /// <summary>
+    /// Fills in the doctor and facility of a review filed before they were known (a counter order's review, made when the
+    /// event did not carry them), so the next result released on the report reaches the doctor. Never replaces a doctor or
+    /// facility the review already has.
+    /// </summary>
+    public void FillMissingRouting(Guid? practitionerId, Guid facilityId)
+    {
+        PractitionerId ??= practitionerId;
+        if (FacilityId == Guid.Empty)
+        {
+            FacilityId = facilityId;
+        }
+    }
+
     public Result Acknowledge(Guid? userId, string? note, DateTimeOffset now, string? coveringReason = null)
     {
         if (IsReviewed)

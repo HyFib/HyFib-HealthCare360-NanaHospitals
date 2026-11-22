@@ -53,6 +53,14 @@ public static class LabJourney
 
     public static IReadOnlyList<StageDefinition> Stages { get; } = [Ordered, PaymentCleared, Collected, Received, Resulted, Verified, Released, Reviewed];
 
+    /// <summary>
+    /// A hospital doctor reviews the released result when the order is a clinical order, or when the lab counter named a
+    /// hospital doctor as the referrer (their review is filed like a clinical order's); a walk-in or an outside doctor's
+    /// referral has no one here to review it.
+    /// </summary>
+    public static bool HasOrderingDoctor(LabOrderSource source, Guid? orderingPractitionerId) =>
+        source == LabOrderSource.ClinicalOrder || orderingPractitionerId is not null;
+
     public static JourneyProgress Progress(LabFacts facts, DateTimeOffset now) => JourneyStages.Resolve(Status(facts), Milestones(facts), now);
 
     /// <summary>Finished once every test is released and, for a doctor's order, the doctor has reviewed it.</summary>

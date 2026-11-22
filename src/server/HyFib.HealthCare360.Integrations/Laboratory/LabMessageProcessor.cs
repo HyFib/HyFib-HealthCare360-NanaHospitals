@@ -54,7 +54,7 @@ internal interface ILabMessageProcessor
 
 /// <summary>
 /// Bridges analyser sessions (long-lived, outside any request) to scoped services: every message gets its own DI
-/// scope, resolves <see cref="IInstrumentResultSink"/> (implemented by Diagnostics) and writes the masked raw message to
+/// scope (and every sample of it another, so a sample that fails part way leaves nothing for the next one to save), resolves <see cref="IInstrumentResultSink"/> (implemented by Diagnostics) and writes the masked raw message to
 /// the integration log. When no sink is registered the message is logged and refused, so the analyser keeps it and
 /// retransmits later instead of the result being silently dropped.
 /// </summary>
@@ -84,7 +84,11 @@ internal sealed class LabMessageProcessor(IServiceScopeFactory scopes, LabGatewa
             {
                 try
                 {
-                    var result = await sink.ReceiveAsync(message, cancellationToken);
+                    // A scope (so a DbContext) of its own per sample: whatever a failed sample left in the change tracker
+                    // is thrown away with its scope and can never be saved by the next sample.
+                    await using var sampleScope = scopes.CreateAsyncScope();
+                    var sampleSink = sampleScope.ServiceProvider.GetRequiredService<IInstrumentResultSink>();
+                    var result = await sampleSink.ReceiveAsync(message, cancellationToken);
                     if (result.IsFailure)
                     {
                         errors.Add($"{message.SampleBarcode}: {result.Error!.Message}");

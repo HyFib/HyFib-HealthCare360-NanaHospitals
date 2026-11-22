@@ -75,7 +75,7 @@ public sealed class HivResultConfidentialityTests(HospitalServer server)
         var tube = await LabVerificationTests.ReceivedSampleAsync(server, testCode, patient.Id, consented: true);
         var lines = await LabVerificationTests.EnterAsync(lab, tube, answers);
         var released = await pathologist.PostAsync<VerificationOutcome>(
-            "/api/v1/lab/results/verify", new VerifyResultsRequest([.. lines.Select(l => l.ResultId)], null, null, Release: true));
+            "/api/v1/lab/results/verify", new VerifyResultsRequest(lines.AsSeen(), null, null, Release: true));
         released.ReleasedItemIds.ShouldHaveSingleItem();
 
         var sheet = await lab.GetAsync<ResultSheet>($"/api/v1/lab/samples/{tube.Id}/results");

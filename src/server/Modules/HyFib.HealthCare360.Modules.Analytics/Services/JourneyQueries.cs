@@ -29,7 +29,7 @@ namespace HyFib.HealthCare360.Modules.Analytics.Services;
 /// it. Every read stays in the user's facility, as the visit and admission lists do. Callers check the permission and,
 /// for one patient, the restricted-record rules, and audit the read.
 /// </summary>
-public sealed class JourneyQueries(HospitalDbContext db, PatientAccessGuard guard, TimeProvider time)
+public sealed class JourneyQueries(HospitalDbContext db, PatientAccessGuard guard, MergedRecords merged, TimeProvider time)
 {
     /// <summary>Operations and lab orders shown beside a patient's visit and stay, newest first.</summary>
     internal const int MaxSurgeries = 5;
@@ -566,14 +566,16 @@ public sealed class JourneyQueries(HospitalDbContext db, PatientAccessGuard guar
 
     private async Task<List<JourneyDto>> LabJourneysAsync(Guid patientId, List<Guid?> visitIds, Guid? admissionId, DateTimeOffset now, CancellationToken ct)
     {
+        // The orders of the records merged into the patient too, kept under the UHID they were made for (MergedRecords).
+        var records = await merged.ShownWithAsync(patientId, ct);
         var orders = await db.Set<LabOrder>().AsNoTracking()
-            .Where(o => o.PatientId == patientId
+            .Where(o => records.Contains(o.PatientId)
                         && (o.Status == LabOrderStatus.Ordered || o.Status == LabOrderStatus.InProgress
                             || visitIds.Contains(o.VisitId)
                             || (admissionId != null && o.AdmissionId == admissionId)))
             .OrderByDescending(o => o.OrderedAt)
             .Take(MaxLabOrders)
-            .Select(o => new { o.Id, o.AccessionNumber, o.OrderedAt, o.Status, o.PatientClass, o.Source, o.VisitId })
+            .Select(o => new { o.Id, o.AccessionNumber, o.OrderedAt, o.Status, o.PatientClass, o.Source, o.OrderingPractitionerId, o.VisitId })
             .ToListAsync(ct);
         if (orders.Count == 0)
         {
@@ -630,7 +632,7 @@ public sealed class JourneyQueries(HospitalDbContext db, PatientAccessGuard guar
                 o.Status,
                 o.OrderedAt,
                 o.PatientClass.PaysBeforeService() && !(o.VisitId is { } visitId && freeVisits.Contains(visitId)),
-                o.Source == LabOrderSource.ClinicalOrder,
+                LabJourney.HasOrderingDoctor(o.Source, o.OrderingPractitionerId),
                 [.. tests[o.Id].Select(i =>
                 {
                     var sample = i.SampleId is { } sampleId ? samples.GetValueOrDefault(sampleId) : null;

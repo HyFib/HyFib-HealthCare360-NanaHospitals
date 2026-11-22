@@ -5,6 +5,11 @@
 import { formatDateTime, genderShort } from '@hc360/core';
 import type { LabReportView } from './api';
 
+/** The report number as every screen and document prints it: with its revision once the report has been amended. */
+export function labReportNumber(view: Pick<LabReportView, 'reportNumber' | 'revision'>): string {
+  return view.revision > 0 ? `${view.reportNumber} (revision ${view.revision})` : view.reportNumber;
+}
+
 /** Patient block rows: identity, referral and the key times. */
 export function labReportPatientRows(view: LabReportView): [string, string][] {
   const collected = view.sections
@@ -19,7 +24,7 @@ export function labReportPatientRows(view: LabReportView): [string, string][] {
     ['Patient', view.patient.name],
     ['Age / sex', `${view.patient.age ?? '—'} / ${genderShort[view.patient.gender]}`],
     ['UHID', view.patient.uhid],
-    ['Report no.', view.revision > 1 ? `${view.reportNumber} (revision ${view.revision})` : view.reportNumber],
+    ['Report no.', labReportNumber(view)],
     ['Referred by', view.referredBy ?? 'Self'],
     ['Ordered', formatDateTime(view.orderedAt)],
     ['Collected', collected ? formatDateTime(collected) : '—'],

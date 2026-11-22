@@ -67,7 +67,8 @@ public sealed class LabReport : AuditableEntity, IFacilityScoped
         {
             item.MarkReleased(by, at);
             Raise(new DiagnosticReportReleased(
-                Id, DiagnosticKind.Laboratory, PatientId, order.VisitId, item.SourceOrderItemId, item.TestName, criticalItemIds.Contains(item.Id), at));
+                Id, DiagnosticKind.Laboratory, PatientId, order.VisitId, item.SourceOrderItemId, item.TestName, criticalItemIds.Contains(item.Id), at,
+                order.OrderingPractitionerId, FacilityId));
         }
 
         VerificationCode ??= Domain.VerificationCode.New();
@@ -110,7 +111,8 @@ public sealed class LabReport : AuditableEntity, IFacilityScoped
         foreach (var item in affectedItems)
         {
             Raise(new DiagnosticReportReleased(
-                Id, DiagnosticKind.Laboratory, PatientId, order.VisitId, item.SourceOrderItemId, $"{item.TestName} (amended)", hasCritical, at));
+                Id, DiagnosticKind.Laboratory, PatientId, order.VisitId, item.SourceOrderItemId, $"{item.TestName} (amended)", hasCritical, at,
+                order.OrderingPractitionerId, FacilityId));
         }
 
         ReleasedAt = at;

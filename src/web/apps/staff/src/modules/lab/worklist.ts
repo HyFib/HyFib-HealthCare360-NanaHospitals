@@ -1,5 +1,5 @@
 /** Worklist helpers for the lab dashboard, widgets and bulk verification (pure; unit-tested). */
-import type { ResultSheet, WorklistItem } from './api';
+import type { ResultSheet, VerifiedResult, WorklistItem } from './api';
 import { parseAgeSex } from './common/banner';
 import { interpretLine, isReadyForBulkVerify } from './flags';
 
@@ -48,8 +48,8 @@ export function tubeProgress(item: Pick<WorklistItem, 'pending' | 'entered' | 'v
 
 export interface TubePlan {
   sheet: ResultSheet;
-  /** Entered results that may be verified together. */
-  ready: string[];
+  /** Entered results that may be verified together, each with the version the sheet showed (the server verifies that one). */
+  ready: VerifiedResult[];
   /** Entered results left for an individual look. */
   held: number;
   /** Of those, results for a tube whose number may have been mistyped: each is verified on the sample's own sheet. */
@@ -59,7 +59,7 @@ export interface TubePlan {
 /** Entered results that are in range with nothing unusual (no flag, delta failure, critical value or remark). */
 export function planBulkVerification(sheet: ResultSheet): TubePlan {
   const { gender, ageDays } = parseAgeSex(sheet.ageSex);
-  const ready: string[] = [];
+  const ready: VerifiedResult[] = [];
   let held = 0;
   let tubeNotice = 0;
   for (const line of sheet.lines) {
@@ -68,7 +68,7 @@ export function planBulkVerification(sheet: ResultSheet): TubePlan {
     }
     const interpretation = interpretLine(line, undefined, { gender, ageDays });
     if (isReadyForBulkVerify(line, interpretation)) {
-      ready.push(line.resultId);
+      ready.push({ resultId: line.resultId, version: line.version });
     } else {
       held++;
       if (line.tubeNumberNotice) {

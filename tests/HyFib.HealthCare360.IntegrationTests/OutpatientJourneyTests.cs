@@ -475,7 +475,7 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
         // Pathologist: verifies the result and releases the report in one step.
         var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
         var verified = await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify",
-            new VerifyResultsRequest([line.ResultId], QcOverrideReason: null, CriticalCall: null, Release: true));
+            new VerifyResultsRequest([entered.AsSeen()], QcOverrideReason: null, CriticalCall: null, Release: true));
         verified.Verified.ShouldBe(1);
         verified.ReleasedItemIds.ShouldHaveSingleItem().ShouldBe(labWork.TestItemId);
 

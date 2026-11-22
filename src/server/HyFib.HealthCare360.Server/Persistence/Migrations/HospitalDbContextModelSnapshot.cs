@@ -29265,6 +29265,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.HasIndex("IsDeleted")
                         .HasDatabaseName("ix_patients_is_deleted");
 
+                    b.HasIndex("MergedIntoPatientId")
+                        .HasDatabaseName("ix_patients_merged_into_patient_id")
+                        .HasFilter("merged_into_patient_id IS NOT NULL");
+
                     b.HasIndex("Phone")
                         .HasDatabaseName("ix_patients_phone");
 

@@ -475,6 +475,7 @@ type ReviewedLine = Pick<
   | 'instrumentStatus'
   | 'instrumentComment'
   | 'tubeNumberNotice'
+  | 'told'
 >;
 
 /** Why a result for a tube whose number may have been mistyped is never ready for bulk verification. */
@@ -505,6 +506,10 @@ export function reviewHints(
     hints.push(`Flagged ${flagDisplay(interpretation.flag)?.label.toLowerCase() ?? interpretation.flag}`);
   } else if (interpretation.flag === null && line.resultType === 'Numeric') {
     hints.push('No reference range applies to this patient');
+  }
+  if (line.told) {
+    // Phoned at another value and entered again since: the doctor may have acted on it (the server asks for the call).
+    hints.push(`The doctor was told ${line.told}: document the call that corrects it`);
   }
   if (interpretation.deltaExceeded) {
     hints.push('Large change from the previous result');

@@ -693,10 +693,13 @@ async function drawSamples(patient, site = 'OP sample collection') {
   return labels;
 }
 
-/** Lab: enters each sample's results, from the story's values or normal ones. */
+/**
+ * Lab: enters each sample's results, from the story's values or normal ones; returns each sample's results as entered
+ * (id and version), one list per sample.
+ */
 async function enterResults(labels, values) {
   const lab = await Api.as('lab');
-  const resultIds = [];
+  const tubes = [];
   for (const label of labels) {
     const sheet = await lab.get(`/api/v1/lab/samples/${label.sampleId}/results`);
     const entries = sheet.lines.map((line) => ({
@@ -707,21 +710,27 @@ async function enterResults(labels, values) {
       colonyCount: null,
       susceptibilities: null,
     }));
-    resultIds.push(...(await lab.post('/api/v1/lab/results', { entries })).map((e) => e.resultId));
+    const entered = await lab.post('/api/v1/lab/results', { entries });
+    tubes.push(entered.map((e) => ({ resultId: e.resultId, version: e.version })));
   }
-  return resultIds;
+  return tubes;
 }
 
-/** The pathologist verifies the results and releases the report. */
-async function release(resultIds) {
+/**
+ * The pathologist verifies each sample's results on its own sheet, each as it was entered (its version), releasing the
+ * tests as they are verified: a verification signs off one sample's results.
+ */
+async function release(tubes) {
   const pathologist = await Api.as('pathologist');
-  const verify = (qcOverrideReason) =>
-    pathologist.post('/api/v1/lab/results/verify', { resultIds, qcOverrideReason, criticalCall: null, release: true });
-  try {
-    await verify(null);
-  } catch (error) {
-    if (!(error instanceof ApiError) || !/qc/i.test(`${error.code} ${error.message}`)) throw error;
-    await verify("Morning QC on the analyser was within limits; today's run not yet uploaded");
+  for (const results of tubes) {
+    const verify = (qcOverrideReason) =>
+      pathologist.post('/api/v1/lab/results/verify', { results, qcOverrideReason, criticalCall: null, release: true });
+    try {
+      await verify(null);
+    } catch (error) {
+      if (!(error instanceof ApiError) || !/qc/i.test(`${error.code} ${error.message}`)) throw error;
+      await verify("Morning QC on the analyser was within limits; today's run not yet uploaded");
+    }
   }
 }
 
@@ -1482,10 +1491,10 @@ async function main() {
 
   await at('10:40');
   await scene("Lab: Meenakshi Sundaram's CRP (18.6 mg/L) and CBC entered, verified and released", async () => {
-    const resultIds = await enterResults(samples.meenakshi, results.meenakshi);
+    const entered = await enterResults(samples.meenakshi, results.meenakshi);
     await at('10:43');
-    await release(resultIds);
-    return { results: resultIds.length };
+    await release(entered);
+    return { results: entered.flat().length };
   });
 
   await at('10:44');
@@ -1526,10 +1535,10 @@ async function main() {
 
   await at('10:48');
   await scene("Lab: Rajendran Pillai's diabetes panel entered and released (HbA1c 8.4%)", async () => {
-    const resultIds = await enterResults(samples.rajendran, results.diabetes);
+    const entered = await enterResults(samples.rajendran, results.diabetes);
     await at('10:51');
-    await release(resultIds);
-    return { results: resultIds.length };
+    await release(entered);
+    return { results: entered.flat().length };
   });
 
   await at('10:52');
@@ -1560,8 +1569,8 @@ async function main() {
 
   await at('10:56');
   await scene("Lab: Fatima Begum's CBC and CRP entered (CRP 64 mg/L), waiting for the pathologist", async () => {
-    const resultIds = await enterResults(samples.fatima, results.pneumonia);
-    return { results: resultIds.length };
+    const entered = await enterResults(samples.fatima, results.pneumonia);
+    return { results: entered.flat().length };
   });
 
   // ------------------------------------------------------------------ 10:57, what is happening as the demo opens

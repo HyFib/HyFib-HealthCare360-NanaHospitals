@@ -74,6 +74,28 @@ internal sealed class InstrumentResultSink(
 
     public async Task<Result> ReceiveAsync(InstrumentResultMessage message, CancellationToken cancellationToken)
     {
+        // A sample is stored whole or not at all: when it fails (an exception, even from SaveChanges, or a refusal after
+        // the entities were changed) whatever it changed in the context is forgotten, so no later save through the same
+        // context (another sample, another caller) writes half of it.
+        try
+        {
+            var stored = await ReceiveSampleAsync(message, cancellationToken);
+            if (stored.IsFailure)
+            {
+                db.ChangeTracker.Clear();
+            }
+
+            return stored;
+        }
+        catch
+        {
+            db.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
+    private async Task<Result> ReceiveSampleAsync(InstrumentResultMessage message, CancellationToken cancellationToken)
+    {
         var instrument = await FindInstrumentAsync(message.InstrumentCode, cancellationToken);
         if (instrument is null)
         {
@@ -334,7 +356,17 @@ internal sealed class InstrumentResultSink(
         var criticals = recorded.Where(r => r.IsCritical).Concat(calculated.Where(r => r.IsCritical && r.Status == LabResultStatus.Entered)).Distinct().ToList();
         if (criticals.Count > 0)
         {
-            await critical.AlertVerifiersAsync(await results.AlertsAsync(criticals, cancellationToken), cancellationToken);
+            try
+            {
+                await critical.AlertVerifiersAsync(await results.AlertsAsync(criticals, cancellationToken), cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The sample is committed: failing here would report it as not stored, the analyser would send it again, find
+                // it stored (HoldsReading) and nobody would be alerted. Logged as an error so the lost alert is seen.
+                logger.LogError(ex, "Sample {Barcode} from analyser {Instrument} is stored, but its critical-value alert could not be sent",
+                    barcode, instrument.Code);
+            }
         }
 
         await realtime.PublishAsync(tube.FacilityId, "lab.results.received", new { tube.LabOrderId, SampleId = tube.Id }, cancellationToken);

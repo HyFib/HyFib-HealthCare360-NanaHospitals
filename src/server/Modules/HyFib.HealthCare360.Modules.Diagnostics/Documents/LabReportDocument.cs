@@ -29,7 +29,7 @@ internal static class LabReportDocument
         LabReportView view, bool releasedOnly, ReportDocumentFrame frame, DocumentText text, CancellationToken cancellationToken)
     {
         var released = view.Status is LabReportStatus.Released or LabReportStatus.Amended;
-        var name = text.Format("doc.lab.document_title", ("number", view.ReportNumber));
+        var name = text.Format("doc.lab.document_title", ("number", Number(view, text)));
         return frame.BuildAsync(
             new ReportFrame(
                 text["doc.lab.title"],
@@ -49,6 +49,17 @@ internal static class LabReportDocument
             cancellationToken);
     }
 
+    /// <summary>
+    /// The report number as every document prints it: with its revision once the report has been amended, so a corrected
+    /// copy is never mistaken for the original.
+    /// </summary>
+    internal static string Number(LabReportView view, DocumentText text) => Number(view.ReportNumber, view.Revision, text);
+
+    internal static string Number(string reportNumber, int revision, DocumentText text) =>
+        revision > 0
+            ? text.Format("doc.report_revision", ("number", reportNumber), ("revision", revision.ToString(Html.Culture)))
+            : reportNumber;
+
     /// <summary>Identity, referral and the key times.</summary>
     public static IReadOnlyList<(string Label, string? Value)> PatientRows(LabReportView view, DocumentText? text = null)
     {
@@ -59,9 +70,7 @@ internal static class LabReportDocument
         return
         [
             .. ReportDocumentFrame.IdentityRows(view.Patient, text),
-            (text["doc.report_number"], view.Revision > 1
-                ? text.Format("doc.report_revision", ("number", view.ReportNumber), ("revision", view.Revision.ToString(Html.Culture)))
-                : view.ReportNumber),
+            (text["doc.report_number"], Number(view, text)),
             (text["doc.referred_by"], view.ReferredBy ?? text["doc.self"]),
             (text["doc.ordered"], DocumentFormat.DateTime(view.OrderedAt)),
             (text["doc.lab.collected"], DocumentFormat.DateTime(collected)),

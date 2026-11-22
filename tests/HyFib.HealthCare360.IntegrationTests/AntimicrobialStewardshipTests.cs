@@ -117,7 +117,7 @@ public sealed class AntimicrobialStewardshipTests(HospitalServer server)
                 ]),
         ]));
         await microbiologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify",
-            new VerifyResultsRequest([.. entered.Select(l => l.ResultId)], null, null, Release: true));
+            new VerifyResultsRequest(entered.AsSeen(), null, null, Release: true));
 
         var due = (await microbiologist.GetAsync<List<AntimicrobialApprovalDto>>($"{Ams}/approvals?queue=ReviewDue")).Single(a => a.Id == approval.Id);
         (due.Organism, due.Susceptibility, due.ReviewDue).ShouldBe(("Klebsiella pneumoniae", "Sensitive", true));

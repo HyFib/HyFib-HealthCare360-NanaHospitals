@@ -23,7 +23,8 @@ public sealed record InfectionStatusOutcome(bool Made, ApprovalRequestDto? Asked
 /// <see cref="ApprovalSetting"/> off, which waits for a second administrator; the lab result is required either way.
 /// </summary>
 public sealed class InfectionStatusService(
-    HospitalDbContext db, IApprovals approvals, ISettingsService settings, IAuditLogger audit, ICurrentUser currentUser, TimeProvider time)
+    HospitalDbContext db, IApprovals approvals, ISettingsService settings, IAuditLogger audit, ICurrentUser currentUser, MergedRecords merged,
+    TimeProvider time)
 {
     public const string ChangeKind = "dialysis.infection_status";
 
@@ -110,11 +111,15 @@ public sealed class InfectionStatusService(
 
     private sealed record Evidence(DateOnly TestedOn, string Words);
 
-    /// <summary>The supporting result: the patient's own, verified, for the infection concerned, from the last 90 days.</summary>
+    /// <summary>
+    /// The supporting result: the patient's own (or one kept under a record merged into the patient, as the user may see it:
+    /// <see cref="MergedRecords"/>), verified, for the infection concerned, from the last 90 days.
+    /// </summary>
     private async Task<Result<Evidence>> EvidenceAsync(DialysisPatientProfile profile, SeroStatus asked, Guid labResultId, CancellationToken ct)
     {
+        var records = await merged.ShownWithAsync(profile.PatientId, ct);
         var result = await db.Set<LabResult>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-            .FirstOrDefaultAsync(r => r.Id == labResultId && r.PatientId == profile.PatientId, ct);
+            .FirstOrDefaultAsync(r => r.Id == labResultId && records.Contains(r.PatientId), ct);
         if (result is null)
         {
             return Error.Field("labResultId", "Choose one of this patient's lab results.");

@@ -305,9 +305,10 @@ public sealed class LabAnalyserTests(HospitalServer server)
 
             // Released as the analyser's value, before anyone knew it came from no analyser: open.
             var sheet = await lab.GetAsync<ResultSheet>($"/api/v1/lab/samples/{tube.Id}/results");
-            var resultId = sheet.Lines.Single().ResultId;
+            var stored = sheet.Lines.Single();
+            var resultId = stored.ResultId;
             (await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify",
-                new VerifyResultsRequest([resultId], null, null, Release: true))).ReleasedItemIds.ShouldNotBeEmpty();
+                new VerifyResultsRequest([stored.AsSeen()], null, null, Release: true))).ReleasedItemIds.ShouldNotBeEmpty();
             (await SimulatorRecords.OpenAsync(admin, "lab-results")).ShouldContain(r => r.Reference == tube.Barcode);
 
             // The report amended with a real measurement: the result keeps the analyser's code, but no longer its value.
@@ -545,20 +546,28 @@ public sealed class LabAnalyserTests(HospitalServer server)
             (await lab.GetAsync<SampleLookup>($"/api/v1/lab/samples/by-barcode/{old}")).Id.ShouldBe(tube.Id);
             (await UnmatchedAsync(lab, old)).ShouldBeEmpty();
 
-            // A bulk verification does not show the notice, so it verifies nothing; the tube's own sheet acknowledges it.
+            // A bulk verification does not show the notice, so it verifies nothing (L5: such a result is never normal enough
+            // for it), and neither does a verification that does not acknowledge it; the tube's own sheet acknowledges it.
             var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
-            using (var bulk = await pathologist.SendRawAsync(HttpMethod.Post, "/api/v1/lab/results/verify", new VerifyResultsRequest([line.ResultId], null, null, Release: false)))
+            using (var bulk = await pathologist.SendRawAsync(HttpMethod.Post, "/api/v1/lab/results/verify",
+                       new VerifyResultsRequest([line.AsSeen()], null, null, Release: false, Bulk: true)))
             {
                 bulk.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-                JsonNode.Parse(await bulk.Content.ReadAsStringAsync(Ct)).ShouldNotBeNull()["code"]!.GetValue<string>().ShouldBe("lab.tube_number_notice");
+                JsonNode.Parse(await bulk.Content.ReadAsStringAsync(Ct)).ShouldNotBeNull()["code"]!.GetValue<string>().ShouldBe("lab.bulk_not_normal");
             }
 
-            (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem().Status.ShouldBe(LabResultStatus.Entered, "the refused bulk verification changed nothing");
+            using (var unacknowledged = await pathologist.SendRawAsync(HttpMethod.Post, "/api/v1/lab/results/verify", new VerifyResultsRequest([line.AsSeen()], null, null, Release: false)))
+            {
+                unacknowledged.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+                JsonNode.Parse(await unacknowledged.Content.ReadAsStringAsync(Ct)).ShouldNotBeNull()["code"]!.GetValue<string>().ShouldBe("lab.tube_number_notice");
+            }
+
+            (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem().Status.ShouldBe(LabResultStatus.Entered, "the refused verifications changed nothing");
             // The acknowledgement is per result: an empty list, or the id of another result, acknowledges nothing.
             foreach (var wrong in new List<Guid>[] { [], [Guid.CreateVersion7()] })
             {
                 using var refusedAck = await pathologist.SendRawAsync(HttpMethod.Post, "/api/v1/lab/results/verify",
-                    new VerifyResultsRequest([line.ResultId], null, null, Release: false, AcknowledgedTubeNumberNoticeIds: wrong));
+                    new VerifyResultsRequest([line.AsSeen()], null, null, Release: false, AcknowledgedTubeNumberNoticeIds: wrong));
                 refusedAck.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
             }
 
@@ -569,7 +578,7 @@ public sealed class LabAnalyserTests(HospitalServer server)
             typed.HeldReasons.ShouldBe([TubeNumbers.NoCheckDigitNotice]);
 
             (await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify",
-                new VerifyResultsRequest([line.ResultId], null, null, Release: false, AcknowledgedTubeNumberNoticeIds: [line.ResultId]))).Verified.ShouldBe(1);
+                new VerifyResultsRequest([typed.AsSeen()], null, null, Release: false, AcknowledgedTubeNumberNoticeIds: [line.ResultId]))).Verified.ShouldBe(1);
         }
         finally
         {
@@ -1119,6 +1128,66 @@ public sealed class LabAnalyserTests(HospitalServer server)
         (await AuditedAsync(admin, "lab.unmatched.discarded", kept.Id)).Summary.ShouldNotBeNull().ShouldContain(unknown);
     }
 
+    /// <summary>
+    /// A sample whose own save fails (the database refuses it once) stores nothing and the message is refused for it,
+    /// while the next sample of the message, saved in a scope of its own, is stored whole. Nothing of the failed sample
+    /// can be written by that save.
+    /// </summary>
+    [Fact]
+    public async Task A_sample_whose_save_fails_stores_nothing_and_the_next_sample_of_the_message_is_stored()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var failing = await ReceivedFastingSugarSampleAsync(admin, lab);
+        var healthy = await ReceivedFastingSugarSampleAsync(admin, lab);
+        var before = (await SheetAsync(lab, failing)).Lines.ShouldHaveSingleItem();
+        before.Value.ShouldBeNull();
+
+        // The first write to the failing sample's results raises; a sequence counts the calls, as its values survive the rollback.
+        var name = "lab_fail_" + Letters(8);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            await RunDdlAsync(db, "CREATE SEQUENCE public." + name + "_seq", Ct);
+            await RunDdlAsync(db,
+                "CREATE FUNCTION public." + name + "_fn() RETURNS trigger LANGUAGE plpgsql AS $body$ BEGIN "
+                + "IF nextval('public." + name + "_seq') = 1 THEN RAISE EXCEPTION 'the first save of the sample fails'; END IF; RETURN NEW; END $body$", Ct);
+            await RunDdlAsync(db,
+                "CREATE TRIGGER " + name + "_trg BEFORE INSERT OR UPDATE ON diagnostics.lab_results FOR EACH ROW "
+                + "WHEN (NEW.sample_id = '" + failing.Id + "') EXECUTE FUNCTION public." + name + "_fn()", Ct);
+        }
+
+        try
+        {
+            var outcome = (await AnalyserSendsAsync("EM360",
+                $"O|1|{failing.Barcode}||^^^GLU|R", "R|1|^^^GLU|91|mg/dL||N||F",
+                $"O|2|{healthy.Barcode}||^^^GLU|R", "R|1|^^^GLU|97|mg/dL||N||F")).ShouldNotBeNull();
+
+            outcome.Accepted.ShouldBeFalse("the analyser keeps a message one of whose samples was not stored, and sends it again");
+            outcome.Error.ShouldNotBeNull().ShouldContain($"{failing.Barcode}: could not be stored");
+            outcome.Error.ShouldNotContain(healthy.Barcode);
+
+            var untouched = (await SheetAsync(lab, failing)).Lines.ShouldHaveSingleItem();
+            (untouched.Value, untouched.Status).ShouldBe((null, before.Status), "nothing of the failed sample was saved, not even by the next sample's save");
+            (await SheetAsync(lab, healthy)).Lines.ShouldHaveSingleItem().Value.ShouldBe("97");
+
+            // Sent again, the failed sample is stored (the database refuses only once) and the stored one changes nothing.
+            (await AnalyserSendsAsync("EM360",
+                $"O|1|{failing.Barcode}||^^^GLU|R", "R|1|^^^GLU|91|mg/dL||N||F",
+                $"O|2|{healthy.Barcode}||^^^GLU|R", "R|1|^^^GLU|97|mg/dL||N||F")).ShouldNotBeNull().Accepted.ShouldBeTrue();
+            (await SheetAsync(lab, failing)).Lines.ShouldHaveSingleItem().Value.ShouldBe("91");
+            (await SheetAsync(lab, healthy)).Lines.ShouldHaveSingleItem().Value.ShouldBe("97");
+        }
+        finally
+        {
+            await using var scope = server.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            await RunDdlAsync(db, "DROP TRIGGER IF EXISTS " + name + "_trg ON diagnostics.lab_results", CancellationToken.None);
+            await RunDdlAsync(db, "DROP FUNCTION IF EXISTS public." + name + "_fn()", CancellationToken.None);
+            await RunDdlAsync(db, "DROP SEQUENCE IF EXISTS public." + name + "_seq", CancellationToken.None);
+        }
+    }
+
     [Fact]
     public async Task A_verified_result_sent_again_is_acknowledged_and_another_value_for_it_is_kept_for_the_lab()
     {
@@ -1131,7 +1200,7 @@ public sealed class LabAnalyserTests(HospitalServer server)
         var stored = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem();
         if (stored.Status != LabResultStatus.Verified)
         {
-            await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([stored.ResultId], null, null, Release: false));
+            await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([stored.AsSeen()], null, null, Release: false));
         }
 
         var verified = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem();
@@ -1248,7 +1317,7 @@ public sealed class LabAnalyserTests(HospitalServer server)
         var stored = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem();
         if (stored.Status != LabResultStatus.Verified)
         {
-            await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([stored.ResultId], null, null, Release: false));
+            await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([stored.AsSeen()], null, null, Release: false));
         }
 
         var verified = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem();
@@ -1331,7 +1400,7 @@ public sealed class LabAnalyserTests(HospitalServer server)
         (withdrawn.Status, withdrawn.Value, withdrawn.InstrumentCode).ShouldBe((LabResultStatus.Pending, null, null));
         withdrawn.HeldReasons.ShouldBe([$"{analyser} withdrew its result 98 mg/dL (status W): run the test again or enter the result by hand."]);
         using (var refused = await pathologist.SendRawAsync(HttpMethod.Post, "/api/v1/lab/results/verify",
-                   new VerifyResultsRequest([withdrawn.ResultId], null, null, Release: false)))
+                   new VerifyResultsRequest([withdrawn.AsSeen()], null, null, Release: false)))
         {
             refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
             (await refused.Content.ReadAsStringAsync(Ct)).ShouldContain("lab.result_missing");
@@ -1348,7 +1417,7 @@ public sealed class LabAnalyserTests(HospitalServer server)
         var rerun = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem();
         (rerun.Status, rerun.Value).ShouldBe((LabResultStatus.Entered, "101"));
         rerun.HeldReasons.ShouldNotContain(reason => reason.Contains("withdrew", StringComparison.Ordinal));
-        await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([rerun.ResultId], null, null, Release: false));
+        await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([rerun.AsSeen()], null, null, Release: false));
 
         // Withdrawn once verified: the verified result stands, and the withdrawal waits for the lab beside it, kept once.
         var late = Oru(analyser, tube.Barcode, at.AddMinutes(20), "OBX|1|NM|GLU^Glucose||101|mg/dL||H|||W");
@@ -1651,6 +1720,14 @@ public sealed class LabAnalyserTests(HospitalServer server)
             .Where(n => n.UserId == userId && EF.Functions.Like(n.Title, analyser + " sends %"))
             .OrderByDescending(n => n.CreatedAt)
             .ToListAsync(Ct);
+    }
+
+    /// <summary>Runs DDL built from names this test generated itself (letters, digits and a guid): nothing a user typed.</summary>
+    private static Task<int> RunDdlAsync(HospitalDbContext db, string sql, CancellationToken ct)
+    {
+#pragma warning disable EF1003 // The text holds only names and a guid made by the test.
+        return db.Database.ExecuteSqlRawAsync(sql, ct);
+#pragma warning restore EF1003
     }
 
     private static Task<ResultSheet> SheetAsync(ApiClient api, CreatedSample tube) => api.GetAsync<ResultSheet>($"/api/v1/lab/samples/{tube.Id}/results");

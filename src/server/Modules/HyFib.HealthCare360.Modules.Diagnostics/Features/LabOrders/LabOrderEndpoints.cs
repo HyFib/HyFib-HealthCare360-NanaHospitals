@@ -52,6 +52,7 @@ internal static class LabOrderEndpoints
         Guid? patientId,
         HospitalDbContext db,
         DiagnosticsLookups lookups,
+        MergedRecords merged,
         IFieldProtector protector,
         TimeProvider time,
         CancellationToken ct)
@@ -59,10 +60,12 @@ internal static class LabOrderEndpoints
         var page = query.ToRequest();
         var orders = db.Set<LabOrder>().AsNoTracking();
 
-        // A patient's own list spans all dates unless a range is asked for; the lab's lists are per day/range.
+        // A patient's own list spans all dates unless a range is asked for; the lab's lists are per day/range. It holds the
+        // orders of the records merged into the patient too, kept under the UHID they were made for (MergedRecords).
         if (patientId is { } pid)
         {
-            orders = orders.Where(o => o.PatientId == pid);
+            var records = await merged.ShownWithAsync(pid, ct);
+            orders = orders.Where(o => records.Contains(o.PatientId));
         }
 
         if (patientId is null || from is not null || to is not null)
@@ -148,9 +151,12 @@ internal static class LabOrderEndpoints
     private static async Task<IResult> CancelItem(Guid itemId, CancelLabItemRequest request, LabOrderService service, CancellationToken ct) =>
         (await service.CancelItemAsync(itemId, request.Reason, ct)).ToNoContent();
 
-    /// <summary>Cumulative (trend) report of released results for a patient, grouped per analyte.</summary>
+    /// <summary>
+    /// Cumulative (trend) report of released results for a patient, grouped per analyte, with the results kept under the
+    /// records merged into the patient (<see cref="MergedRecords"/>).
+    /// </summary>
     private static async Task<IResult> History(
-        Guid patientId, Guid? labTestId, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
+        Guid patientId, Guid? labTestId, HospitalDbContext db, PatientAccessGuard guard, MergedRecords merged, IAuditLogger audit, CancellationToken ct)
     {
         var access = await guard.EnsureCanOpenAsync(patientId, ct);
         if (access.IsFailure)
@@ -158,7 +164,8 @@ internal static class LabOrderEndpoints
             return access.Error!.ToProblem();
         }
 
-        var results = db.Set<LabResult>().AsNoTracking().Where(r => r.PatientId == patientId && r.Status == LabResultStatus.Verified);
+        var records = await merged.ShownWithAsync(patientId, ct);
+        var results = db.Set<LabResult>().AsNoTracking().Where(r => records.Contains(r.PatientId) && r.Status == LabResultStatus.Verified);
         if (labTestId is not null)
         {
             results = results.Where(r => r.LabTestId == labTestId);

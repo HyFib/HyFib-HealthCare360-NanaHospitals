@@ -1,0 +1,73 @@
+{
+  "about": "Results waiting for a pathologist, and whether they are normal: verified together by the worklist's 'Verify normal results', or held for an individual look on the sample's own result sheet. Each case is the base line with its changes; 'told' is what the doctor was last told of the result when it is not its value now (a call documented for another value). Read by the server's BulkVerificationTests (Diagnostics), which refuses a bulk verification naming any result that is not normal, and the staff app's flags.test.ts (isReadyForBulkVerify), so both hold back the same results.",
+  "base": {
+    "status": "Entered",
+    "resultType": "Numeric",
+    "flag": "Normal",
+    "deltaExceeded": false,
+    "remarks": null,
+    "unit": "mmol/L",
+    "instrumentUnit": null,
+    "instrumentFlags": null,
+    "instrumentStatus": null,
+    "instrumentComment": null,
+    "tubeNumberNotice": false,
+    "told": null
+  },
+  "cases": [
+    { "name": "in range, typed in", "changes": {}, "normal": true },
+    {
+      "name": "in range, from an analyser that raised nothing",
+      "changes": { "instrumentUnit": "mmol/l", "instrumentFlags": "N", "instrumentStatus": "F" },
+      "normal": true
+    },
+    {
+      "name": "an answer the test calls normal",
+      "changes": { "resultType": "Options", "unit": null },
+      "normal": true
+    },
+    { "name": "flagged high", "changes": { "flag": "High" }, "normal": false },
+    { "name": "flagged low", "changes": { "flag": "Low" }, "normal": false },
+    {
+      "name": "an answer the test calls abnormal",
+      "changes": { "resultType": "Options", "flag": "Abnormal", "unit": null },
+      "normal": false
+    },
+    { "name": "critically high", "changes": { "flag": "CriticalHigh" }, "normal": false },
+    { "name": "critically low", "changes": { "flag": "CriticalLow" }, "normal": false },
+    {
+      "name": "a critical answer",
+      "changes": { "resultType": "Options", "flag": "Critical", "unit": null },
+      "normal": false
+    },
+    { "name": "no reference interval applies", "changes": { "flag": null }, "normal": false },
+    {
+      "name": "a text result with no interval",
+      "changes": { "resultType": "Text", "flag": null, "unit": null },
+      "normal": false
+    },
+    { "name": "a large change from the previous result", "changes": { "deltaExceeded": true }, "normal": false },
+    {
+      "name": "a culture, even one flagged normal",
+      "changes": { "resultType": "Culture", "unit": null },
+      "normal": false
+    },
+    { "name": "with remarks", "changes": { "remarks": "Haemolysed, repeat advised" }, "normal": false },
+    { "name": "the analyser flagged it", "changes": { "instrumentFlags": "H" }, "normal": false },
+    { "name": "not final on the analyser", "changes": { "instrumentStatus": "P" }, "normal": false },
+    { "name": "the analyser sent another unit", "changes": { "instrumentUnit": "mg/dL" }, "normal": false },
+    { "name": "the analyser commented", "changes": { "instrumentComment": "Lipaemic sample" }, "normal": false },
+    {
+      "name": "its tube's number may have been mistyped",
+      "changes": { "tubeNumberNotice": true },
+      "normal": false
+    },
+    {
+      "name": "the doctor was told another value, a critical one phoned before it was entered again",
+      "changes": { "told": "Potassium 7.2 mmol/L (CriticalHigh)" },
+      "normal": false
+    },
+    { "name": "no value yet", "changes": { "status": "Pending", "flag": null }, "normal": false },
+    { "name": "verified already", "changes": { "status": "Verified" }, "normal": false }
+  ]
+}

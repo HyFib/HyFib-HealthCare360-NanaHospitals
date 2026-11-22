@@ -113,7 +113,7 @@ describe('bulk verification plan', () => {
       ageSex: '31Y / F',
       clinicalNotes: null,
       lines: [
-        line({ resultId: 'ok' }),
+        line({ resultId: 'ok', version: 4711 }),
         line({ resultId: 'high', flag: 'High' }),
         line({ resultId: 'crit', flag: 'CriticalHigh', isCritical: true }),
         line({ resultId: 'delta', deltaExceeded: true, deltaPercent: 80 }),
@@ -122,7 +122,12 @@ describe('bulk verification plan', () => {
         line({ resultId: 'done', status: 'Verified' }),
       ],
     };
-    expect(planBulkVerification(sheet)).toMatchObject({ ready: ['ok'], held: 4, tubeNotice: 0 });
+    // Each with the version the sheet showed: the server verifies only that one.
+    expect(planBulkVerification(sheet)).toMatchObject({
+      ready: [{ resultId: 'ok', version: 4711 }],
+      held: 4,
+      tubeNotice: 0,
+    });
   });
 
   it('leaves a result for a tube whose number may have been mistyped for its own sheet, and counts it', () => {
@@ -146,6 +151,10 @@ describe('bulk verification plan', () => {
         }),
       ],
     };
-    expect(planBulkVerification(sheet)).toMatchObject({ ready: ['ok'], held: 1, tubeNotice: 1 });
+    expect(planBulkVerification(sheet)).toMatchObject({
+      ready: [{ resultId: 'ok', version: 1 }],
+      held: 1,
+      tubeNotice: 1,
+    });
   });
 });

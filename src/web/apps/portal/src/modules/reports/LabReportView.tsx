@@ -113,7 +113,13 @@ export function LabReportView({ report }: { report: LabReport }) {
       <ReportCard>
         <InfoList
           items={[
-            { label: t('reports.numberLabel'), value: report.reportNumber },
+            {
+              label: t('reports.numberLabel'),
+              value:
+                report.revision > 0
+                  ? t('reports.numberRevised', { number: report.reportNumber, revision: report.revision })
+                  : report.reportNumber,
+            },
             { label: t('reports.releasedOn'), value: f.dateTime(report.releasedAt), hideEmpty: !report.releasedAt },
             { label: t('reports.ordered'), value: f.dateTime(report.orderedAt) },
             { label: t('reports.referredBy'), value: report.referredBy, hideEmpty: true },

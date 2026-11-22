@@ -16,7 +16,10 @@ QR verification links, report id → study look-ups, and the printed documents: 
 hostile text, footers and file names), and the end-to-end `LabVerificationTests` in `tests/HyFib.HealthCare360.IntegrationTests`
 (a critical value is not verified until the call to the clinician is documented, before or with the verification; while
 today's QC of an assay is rejected its results are verified only with a pathologist's override, which is audited and bound
-to that run, or once QC passes again), and `LabAnalyserTests` (an analyser's results are auto-validated only on the QC
+to that run, or once QC passes again; a result entered again after the sheet was read is not verified until the new
+value has been seen, and nothing else in the request is; a verification naming two tubes verifies nothing unless it is a
+bulk one; a bulk verification naming an abnormal result, or a value phoned and entered again as a normal one, verifies
+nothing and says which, and one of normal results verifies them), and `LabAnalyserTests` (an analyser's results are auto-validated only on the QC
 that analyser ran today and are held with the reasons when it flags them, reports them preliminary or in another unit;
 results it sends without a sample id, for an unknown sample or with another value for a verified test are acknowledged
 (a serial analyser's frame by frame over its lab agent's relay, the last frame once the results are kept) and kept for
@@ -79,12 +82,12 @@ Worklists are ordered by urgency (STAT, urgent, routine) with an explicit rank, 
 ### Lab orders — `/api/v1/lab`
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/orders?from&to&status&priority&patientClass&patientId` | `lab.orders.read` | → `PagedResult<LabOrderListItem>` (accession, UHID, patient, class, source, priority, status, tests, reportStatus); sort keys `orderedAt`, `accessionNumber`, `priority`, `status` |
+| GET | `/orders?from&to&status&priority&patientClass&patientId` | `lab.orders.read` | → `PagedResult<LabOrderListItem>` (accession, UHID, patient, class, source, priority, status, tests, reportStatus); sort keys `orderedAt`, `accessionNumber`, `priority`, `status`. A patient's list holds the orders of the records merged into the patient too, each with the UHID it was made under (*Merged patient records*) |
 | GET | `/orders/{id}` | `lab.orders.read` | → `LabOrderDetail` (items `LabOrderItemDto` incl. chargeId/chargeError, packageBookingId, quantity; samples `LabSampleDto`) |
 | POST | `/orders` | `lab.orders.create` | `CreateLabOrderRequest` (patientId, visitId?, testIds, priority, source WalkIn/OutsideReferral, orderingPractitionerId?, referringDoctorName, clinicalNotes) → 201 `LabOrderCreated` (id, accessionNumber, samples with barcodes, chargeWarnings) |
 | POST | `/orders/{id}/charges/retry` | `lab.orders.create` | → `ChargeRetryOutcome` (posted, failures) |
 | POST | `/orders/items/{itemId}/cancel` | `lab.orders.create` | `CancelLabItemRequest` (reason) → 204; 422 `lab.item_completed` / `lab.item_partly_verified` once results are verified |
-| GET | `/patients/{patientId}/history?labTestId` | `lab.orders.read` | → `PatientLabHistory[]` (cumulative verified results per analyte for trend charts) |
+| GET | `/patients/{patientId}/history?labTestId` | `lab.orders.read` | → `PatientLabHistory[]` (cumulative verified results per analyte for trend charts), with those of the records merged into the patient (*Merged patient records*) |
 | GET | `/tat?from&to&section` | `lab.orders.read` | → `LabTatReport` (order→release and receipt→verification median/P90, % within target TAT, rejection rate by reason) |
 | GET | `/critical-calls?from&to&kind` | lab.orders.read, radiology.studies.read or cardiology.studies.read | → `PagedResult<CriticalCallDto>` (critical call register) |
 
@@ -120,9 +123,9 @@ writes the label (`lab-tubes`); otherwise the 50 × 25 mm label page prints. See
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
 | GET | `/worklist?section&status&priority` | results.enter or results.verify | → `PagedResult<WorklistItem>` (STAT first, then tubes with unverified critical values; pending/entered/verified/critical counts) |
-| GET | `/samples/{id}/results` | results.enter or results.verify | → `ResultSheet` (`ResultSheetLine`: value, flag, isCritical, referenceText, previous value, delta %, autoValidated, what the analyser said (instrumentCode, instrumentUnit, instrumentFlags, instrumentStatus, instrumentComment, and instrumentValue, its own word for an answer read as one of the test's), heldReasons (why it was not auto-validated), isCalculated and formula (a result HC360 calculated from others: see Calculated results), suggestedValue (a value the sheet fills in for a person to confirm: an arterial blood gas's FiO2, `21`; never stored until entered), susceptibilities, hasCriticalCall, version) |
+| GET | `/samples/{id}/results` | results.enter or results.verify | → `ResultSheet` (`ResultSheetLine`: value, flag, isCritical, referenceText, previous value, delta %, autoValidated, what the analyser said (instrumentCode, instrumentUnit, instrumentFlags, instrumentStatus, instrumentComment, and instrumentValue, its own word for an answer read as one of the test's), heldReasons (why it was not auto-validated), isCalculated and formula (a result HC360 calculated from others: see Calculated results), suggestedValue (a value the sheet fills in for a person to confirm: an arterial blood gas's FiO2, `21`; never stored until entered), susceptibilities, hasCriticalCall, told (what the doctor was last told of the result when it is not its value now: the call that corrects it is due, see *Critical values*), version) |
 | POST | `/results` | `lab.results.enter` | `EnterResultsRequest` (`ResultEntry[]`: resultId, value, remarks, organism, colonyCount, susceptibilities) → `ResultSheetLine[]` (flags, reference text and delta computed server-side) |
-| POST | `/results/verify` | `lab.results.verify` | `VerifyResultsRequest` (resultIds, qcOverrideReason, criticalCall `CriticalCallDetails`, release, acknowledgedTubeNumberNoticeIds: the results whose tube-number notice the sheet showed) → `VerificationOutcome`; 422 `lab.qc_lockout` (data: locked assays), `lab.critical_call_required` (data.results: id, testName, value, flag, told; see *Critical values*) or `lab.tube_number_notice` (a result on a tube whose number may have been mistyped, not in acknowledgedTubeNumberNoticeIds; see *Tube numbers*) |
+| POST | `/results/verify` | `lab.results.verify` | `VerifyResultsRequest` (results `VerifiedResult[]`: resultId and the version of the line the screen showed, every one required; qcOverrideReason, criticalCall `CriticalCallDetails`, release, acknowledgedTubeNumberNoticeIds: the results whose tube-number notice the sheet showed; bulk: the worklist's "Verify normal results", which documents no call and acknowledges no notice) → `VerificationOutcome`; 400 for a result sent without its version; 409 `lab.result_changed` (a result changed since it was shown, before the request or while it ran, data.results: id, testName, sampleId; see *Verification signs off what was seen*); 422 `lab.verify_one_sample` (a verification other than a bulk one naming the results of several samples), `lab.bulk_not_normal` (a bulk verification naming a result that is not normal, data.results: id, testName, value, sampleId, reasons), `lab.qc_lockout` (data: locked assays), `lab.critical_call_required` (data.results: id, testName, value, flag, told; see *Critical values*) or `lab.tube_number_notice` (a result on a tube whose number may have been mistyped, not in acknowledgedTubeNumberNoticeIds; see *Tube numbers*). Each refusal verifies nothing |
 | POST | `/results/{id}/reopen` | `lab.results.verify` | `ReopenResultRequest` (reason) → 204 (unreleased results only; released ones are amended) |
 | POST | `/results/{id}/critical-calls` | results.verify or results.enter | `CriticalCallDetails` (informedPersonName, role, informedPractitionerId, method, informedAt, readBackConfirmed = true, notes) → 201; for a critical result, or one phoned before at another value (the call that corrects it); 422 `lab.not_critical` otherwise |
 
@@ -180,7 +183,7 @@ Proficiency testing for NABL 112 and ISO 15189 7.3.7.3. Every change is audited 
 ### Radiology studies — `/api/v1/radiology`
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/studies?from&to&status&modality&patientId` | studies.read, worklist or reports.write | → `PagedResult<ImagingStudyListItem>` |
+| GET | `/studies?from&to&status&modality&patientId` | studies.read, worklist or reports.write | → `PagedResult<ImagingStudyListItem>`; a patient's list holds the studies of the records merged into the patient too (*Merged patient records*) |
 | GET | `/studies/{id}` | same | → `ImagingStudyDetail` (milestones, contrast, dose, StudyInstanceUID, PACS link, repeats, packageBookingId, quantity) |
 | POST | `/studies/{id}/schedule` | `radiology.worklist` | `ScheduleStudyRequest` (scheduledAt, room, stationAeTitle) → `ImagingStudyDetail` |
 | POST | `/studies/{id}/arrive` · `/start` | `radiology.worklist` | → `ImagingStudyDetail` |
@@ -245,7 +248,7 @@ Warning (`form_f.cancel_refused`), with the reason given. A completed form is ne
 ### Cardiology — `/api/v1/cardiology`
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/studies?from&to&status&studyType&patientId` | studies.read, studies.manage or reports.verify | → `PagedResult<CardiologyStudyListItem>` |
+| GET | `/studies?from&to&status&studyType&patientId` | studies.read, studies.manage or reports.verify | → `PagedResult<CardiologyStudyListItem>`; a patient's list holds the studies of the records merged into the patient too (*Merged patient records*) |
 | GET | `/studies/{id}` | same | → `CardiologyStudyDetail` (device files, each with `pacs` {status, message, sentAt} once sent to the PACS; report, packageBookingId, quantity) |
 | POST | `/studies/{id}/schedule` · `/start` | `cardiology.studies.manage` | `ScheduleCardiologyRequest` / `StartCardiologyRequest` (deviceName) → `CardiologyStudyDetail` |
 | POST | `/studies/{id}/files` | `cardiology.studies.manage` | `AttachDeviceFilesRequest` (fileIds uploaded via `/api/v1/files`; must belong to this patient) → `CardiologyStudyDetail`. Device output may be a PDF, images, DICOM or SCP-ECG (stored as `application/x-scp-ecg`, `.scp`); the staff app shows PDFs and images and offers the others for saving, to open in an ECG or DICOM viewer |
@@ -270,7 +273,10 @@ Warning (`form_f.cancel_refused`), with the reason given. A completed form is ne
 | GET | `/lab/{id}` · `/radiology/{id}` · `/cardiology/{id}` | `LabReportView` (released tests only) · `RadiologyReportView` · `CardiologyReportView` |
 | GET | `/lab/{id}/pdf` · `/radiology/{id}/pdf` · `/cardiology/{id}/pdf` | The released report as `application/pdf`, the same document the hospital prints and sends; 404 until released; 503 `pdf.unavailable`. Audit "Downloaded … report … as a PDF (patient portal)" |
 
-The lab id is the lab report's; the radiology and cardiology ids are the study's (as in `PortalReportItem.id`).
+The lab id is the lab report's; the radiology and cardiology ids are the study's (as in `PortalReportItem.id`). The
+reports of a record merged into a patient the account sees are listed and opened as that patient's (*Merged patient
+records*): `PortalReportItem.patientId` and the view's `patient.id` are the patient's, while the report keeps the UHID and
+name it was issued under; the PHI audit names the record each report is kept under.
 
 ### Health check-up report — `/api/v1/health-checkups/bookings` (mapped by this module)
 Bookings belong to Clinical, which serves the report's data at `GET /bookings/{id}/report`. The document is made here
@@ -391,7 +397,8 @@ diagnostics screen.
   results" leaves such lines out and says so, the sheet does not mark them "Ready to verify" and shows the notice as the
   review hint. The server refuses to verify a flagged result unless its id is in `acknowledgedTubeNumberNoticeIds`
   (`lab.tube_number_notice`, 422): the sample's own result sheet sends the ids of the flagged lines it showed, a bulk
-  verification sends none, and there is no all-or-nothing flag. Each flagged result verified writes a Warning audit
+  verification sends none (and refuses a flagged result as not normal, `lab.bulk_not_normal`), and there is no
+  all-or-nothing flag. Each flagged result verified writes a Warning audit
   entry (`lab.result.tube_number_notice_verified`). The pathologist verifies after checking the patient's name on the
   analyser against the tube's label.
   **The reverse slip.** A number that checks but is one slip (a digit wrong, two swapped) from the number of a tube made
@@ -529,18 +536,64 @@ diagnostics screen.
   correcting Potassium 7.2 mmol/L (CriticalHigh)"). The same value with another flag (critical limits changed since)
   keeps its call. Until then verification is refused with 422 `lab.critical_call_required`, whose `data.results` give,
   for each result, the value now and `told`, the finding of the last call when that was another value; the result
-  sheet's `hasCriticalCall` is true only for a call made for the value as it is now. The ordering doctor gets the `lab.critical` /
+  sheet's `hasCriticalCall` is true only for a call made for the value as it is now, and its `told` gives the finding
+  of the last call when that was another value (shown on the sheet before verifying; such a result is never verified in
+  bulk). The ordering doctor gets the `lab.critical` /
   `diagnostics.critical_finding` SMS in the same transaction, plus in-app alerts to the doctor's user and to holders of
   `diagnostics.critical.alerts` after commit. Critical results are never auto-validated. An analyser result the analyser
   flagged critical (`HH`, `LL` or `AA`, HL7 OBX-8 or ASTM R.7) that is kept among the unmatched results is on no test,
   so no pathologist hears of it: holders of `lab.results.enter` are told to match it now, with the analyser, sample id
   and channel, through the outbox in the transaction that keeps it (once, as a resend keeps nothing more). A failed
   look-up of the patient for an alert after commit sends the alert without the name; it never fails the caller.
+* **Verification signs off what was seen** (L5). A verification names, for each result, the version of the line the
+  screen showed (`VerifiedResult.version`: the result's concurrency token, `ResultSheetLine.version`, which moves on with
+  every change to the result: a value entered again by hand, by an analyser or from the unmatched results, its flag,
+  unit or remarks, what the analyser said with it, a value calculated again, withdrawn or reopened). A result still to
+  verify whose version is not the one named has changed since the pathologist saw it: nothing in the request is
+  verified, and the refusal (409 `lab.result_changed`) names it ("Potassium on tube 1000012342 changed since the results
+  were opened, so nothing was verified ..."). The save checks the versions again: when a result named changed while the
+  request ran, it is refused the same way, the results read again to name the ones that moved (another row changed at
+  that moment, the accession or its report, is the usual 409 `concurrency`). A result verified meanwhile is not signed
+  off again, whatever version is named. A request without versions (an old screen's) is refused (400). A verification
+  names the results of one sample, as its result sheet shows them: one naming results of several samples, other than a
+  bulk verification, verifies nothing (422 `lab.verify_one_sample`). The result sheet keeps each ticked line with the
+  version it had when ticked ("Select normal results" and "Select all entered" too) and sends those. The worklist is
+  live: when a refresh brings a ticked line at another version (entered again, by hand or by an analyser), the line is
+  unticked and the sheet says which results changed after they were selected, so the pathologist looks at them again; on
+  a refusal it reads the sheet again and does the same. The versions of the request kept for a critical call or a QC
+  override are the ones ticked.
+* **Bulk verification verifies normal results only** (L5). The worklist's "Verify normal results" verifies, across the
+  ticked tubes, only results that are normal (`BulkVerification`): entered and flagged Normal against an interval that
+  applies, the delta check passed, not a culture, no remarks, and nothing from the analyser to look at (no flag or `N`,
+  final, in the test's unit, no comment), on a tube with no tube-number notice, and no call that told the doctor another
+  value (`ResultSheetLine.told`: a critical value phoned and entered again since, normal or not, needs the call that
+  corrects it). Anything flagged, critical, without an interval, delta-failed or with remarks waits for its sample's own
+  result sheet. The dialog plans with that rule (`isReadyForBulkVerify`) and sends the request as a bulk verification
+  (`bulk`, with each result at the version of the plan it showed); a result that changes after the plan was shown (a live
+  refresh), or is entered since, is left out and named ("Changed after the samples were read"). The server applies the
+  same rule itself, whatever the client sent, and when the request names any result that is not normal it verifies
+  nothing and names them with why (422 `lab.bulk_not_normal`: "Potassium 5.9 mmol/L on tube 1000012342 (flagged high)",
+  "... (the doctor was told another value)"). The dialog then leaves those out and reads the samples again. Both sides
+  are tested against one list of cases (`src/web/apps/staff/src/modules/lab/bulkVerification.json`). A bulk verification
+  documents no critical call and acknowledges no tube-number notice (400); a QC override and release work as for any
+  verification. Verifying an abnormal result on its sample's sheet is unchanged: the critical call, the QC override and
+  the tube-number notice are asked for there as before.
 * **Release**: tests are released as soon as they are verified (a CBC is not held back by a culture); the report is
   "Released" and `isPartial` while other tests are pending. Each released test raises `DiagnosticReportReleased` with
   the clinical `OrderItemId`. The QR code is assigned at first release. Corrections after release are numbered
   amendments with the reason and old → new values, re-announced as "(amended)"; a correction of an input carries the
-  results calculated from it (see Calculated results).
+  results calculated from it (see Calculated results). The original report is revision 0 and prints its number alone;
+  every amendment (the first included) prints "number (revision N)" wherever the number is shown: the printed and PDF
+  report (patient block, title and every page footer, through one rule, `LabReportDocument.Number`), the health check-up
+  report's lab results, the record's documents list, the portal's copy and print title, and the staff app's report page
+  title, breadcrumb and preview.
+* **Counter orders and the doctor**: a test ordered at the lab counter (walk-in or outside referral) has no clinical
+  order, so the doctor it names (`orderingPractitionerId`, picked in the counter screen as "Doctor of this hospital")
+  travels on `DiagnosticReportReleased.ReferringPractitionerId`, with the facility, and Clinical files the released
+  report on that doctor's results to review, as for a clinical order. The doctor must be an active doctor (consultant,
+  resident or visiting) who consults at the lab's facility (no facilities listed means all); the counter's lookup offers
+  doctor kinds only and the server refuses anyone else (422 on `orderingPractitionerId`). Free text
+  (`referringDoctorName`) stays for an outside doctor, who is not in HC360.
 * **Who hears of an amendment**: the patient is sent the corrected report (`lab.report_amended`) in the amendment's
   transaction, as the first one went (`lab.report_ready`): the same channels, the PDF on the same terms, in the patient's
   language, and the same rules for a deceased patient and for a record in a protected category whose number another
@@ -572,6 +625,39 @@ diagnostics screen.
   clinician's cancellation does (tube, analyser order, charge, Form F); a test registered at the lab counter is cancelled
   the same way directly. A charge already on a finalized bill (a final bill settled before the discharge) cannot be
   reversed: the refusal is logged and the bill is credited by the billing desk, as for any late cancellation.
+* **Merged patient records** (`MergedRecords`, Patients). When front office merges a duplicate UHID into another record,
+  this module keeps the duplicate's records where they were made: lab orders, tubes, results and reports, imaging studies,
+  Form F and radiology reports, cardiology studies and reports, call logs. Nothing is rewritten. A tube's barcode label, a
+  DICOM image (its PatientID) and a printed report carry the UHID they were issued under, so the analyser's identity
+  check (*Patient identity check*), the PACS link and viewer (*PACS*), the modality worklist, the critical call register,
+  the Form F register and form, and the public QR verification page (the initials of the patient it was issued to) keep
+  giving the answer they gave before the merge. The ABDM export follows the merge links forward, from a record to the one
+  kept ([interop.md](interop.md)). The record kept shows the duplicate's records as its own, read across the merge links
+  back from it: its own and those of every record merged into it, a duplicate of a duplicate too, at most 10 merges back
+  and never round a loop; a record deleted in the application is not followed (the merge link is indexed for this,
+  `ix_patients_merged_into_patient_id`). They show in:
+  * a patient's lab orders (`/lab/orders?patientId`), the cumulative results (`/lab/patients/{id}/history`), the imaging
+    studies and the cardiology studies (`?patientId`), each item with its own UHID;
+  * the released reports offered for a copy of the record (MRD-04, `DiagnosticsRecordDocuments`), printed under their own UHID;
+  * the patient portal's reports (*Patient portal*);
+  * the lab orders of the patient's journey (Analytics) and the dialysis unit's serology results (SpecialtyCare);
+  * the DPDP data summary's *Tests and reports* ([privacy.md](privacy.md)).
+
+  Staff see a duplicate's records there only when they may open its clinical record, by the chart's rule
+  (`PatientAccessGuard.WithheldChartsAsync`): a restricted (VIP) or sensitive-category duplicate stays hidden from a user
+  who may open the record kept but not it, as the ABDM export refuses it (break-the-glass on the duplicate opens it). A
+  merge carries the duplicate's restriction and categories to the record kept, so this matters once one of them is lifted
+  from the record kept and not from the duplicate, or for a break-the-glass on the record kept alone. The portal shows them as it shows the patient, except that a duplicate in a protected
+  category is shown only on the patient's own number while no other patient has it (`SharedNumbers`, Patients). A report
+  opened from the record kept opens by its own record's rules, as before.
+
+  A merged record takes no new work: the lab counter, clinical orders and health check-ups refuse it (422
+  `patient.merged`), so a new test goes to the record kept. Work begun under the duplicate before the merge (a tube in the
+  lab, a scan scheduled) carries on under it and shows with the record kept as it is done. Not read across: the delta check and the reference intervals,
+  which compare a value with the record its tube was drawn for and store the previous value on the result, printed on the
+  report; the departments' worklists and searches by UHID or name, which find work by the identity on the tube or request;
+  the critical call register, the Form F register and the QR verification page, which stay as issued; and the FHIR read API,
+  which serves a record under the patient it is kept under.
 * **Unmapped services**: a clinical lab order for a service without a test set-up creates a provisional free-text test and
   alerts `lab.masters.manage` holders, so the order is never lost; radiology infers modality and body part from the code.
 * **Modality worklist entries** (`ModalityWorklistSource`, read by the DICOM worklist server in Integrations): one
@@ -646,7 +732,7 @@ diagnostics screen.
 | Handled | `ServiceOrderPlaced` (Category Laboratory / Radiology / Cardiology) | Creates a lab accession item (one accession per clinical order), an imaging study or a cardiology study inside the ordering transaction; idempotent on `OrderItemId` (unique index + change-tracker check). Package components and `Quantity` are honoured. |
 | Handled | `ServiceOrderCancelled` | Cancels the matching test/study and reverses its charge; verified/reported work is not undone — the department is alerted to review it. |
 | Handled | `VisitCancelled` (Patients), `AdmissionCancelled`, `PatientDischarged` | Withdraws the work that had not begun: see *Closed visits and stays* above. A cancelled in-patient visit is left to its admission's event. |
-| Raised | `DiagnosticReportReleased` | Per released lab test, radiology report or cardiology report (and on amendment/addendum), with `Kind`, `OrderItemId`, title and `HasCriticalFindings`. |
+| Raised | `DiagnosticReportReleased` | Per released lab test, radiology report or cardiology report (and on amendment/addendum), with `Kind`, `OrderItemId`, title and `HasCriticalFindings`, and the optional `ReferringPractitionerId` (the hospital doctor the lab order or study names: the clinical order's doctor, or the one picked at the lab counter) and `FacilityId`. Clinical files the report for the clinical order's doctor, else for `ReferringPractitionerId`, so a counter order's result (critical ones flagged) reaches the referring doctor's results to review. A counter order that names only an outside doctor in words reaches no doctor in HC360, and at first release nothing tells the desk to hand the report over (open point); the desk is alerted to phone that doctor only when the report is amended (see below). |
 
 Realtime (`Topics.Lab(facilityId)`): `lab.order.created`, `lab.order.cancelled`, `lab.sample.collected`,
 `lab.sample.received`, `lab.sample.rejected`, `lab.sample.recollection`, `lab.results.entered`, `lab.results.received`
@@ -788,6 +874,13 @@ sample's results on screen and sends them as that analyser would, so they are ch
   alerts. A result that cannot go on an open test is kept (see *Unmatched analyser results*) and the message is
   acknowledged; only an analyser that Lab setup does not have, or has switched off, is refused, and a failure to store
   (the database away) refuses the whole message, so the analyser sends it again and nothing is stored twice.
+  Each sample is stored whole or not at all, in a DI scope (so a `DbContext`) of its own that the gateway opens per
+  sample, and the sink clears its change tracker when a sample fails, whether by an exception (even from
+  `SaveChanges`) or by a refusal: a failed sample stores nothing, the message's other samples are stored, and a later
+  save can never write half of it. When the analyser sends the message again, the stored samples change nothing
+  (`HoldsReading`) and the failed one is stored. The critical-value alert is looked up and sent after the sample is
+  committed: if that fails the sample stays stored (the failure is logged as an error naming the sample), and the
+  message is not refused for it.
 * `GetOrderForSampleAsync` answers host queries with the channels still pending for the barcode (collected, received or
   in-process tubes of the analyser's facility), and with no order for a tube number whose check digit does not match.
 * `GetOrderToSendAsync` builds an order to send unasked: the tests of a received or in-process tube that this analyser

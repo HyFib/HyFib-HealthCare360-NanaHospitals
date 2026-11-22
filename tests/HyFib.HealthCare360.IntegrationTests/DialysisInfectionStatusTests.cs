@@ -105,7 +105,7 @@ public sealed class DialysisInfectionStatusTests(HospitalServer server)
         if (verify)
         {
             var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
-            (await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([line.ResultId], null, null, Release: false)))
+            (await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([line.AsSeen()], null, null, Release: false)))
                 .Verified.ShouldBe(1);
         }
 

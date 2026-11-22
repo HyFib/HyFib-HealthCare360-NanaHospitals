@@ -142,6 +142,40 @@ public sealed class PortalPatientScope(HospitalDbContext db, ICurrentUser curren
     /// <param name="Verified">The record's number is verified (<see cref="Patient.IsPhoneVerified"/>).</param>
     internal sealed record Reached(Guid Id, bool OwnNumber, bool Linked, bool Verified, SensitiveCategory Categories);
 
+    /// <summary>
+    /// Which of <paramref name="merged"/>, records merged into <paramref name="patientId"/>, the account is shown with that
+    /// patient (<see cref="MergedRecords"/>): none unless it sees the patient; then each, as the patient is shown, except one in
+    /// a protected category, which is shown only where the account would be shown a record in that category in the patient's
+    /// place (<see cref="SharedNumbers"/>): on the patient's own number, while no other patient has it.
+    /// </summary>
+    public async Task<IReadOnlyList<Guid>> MergedShownAsync(Guid patientId, IReadOnlyCollection<Guid> merged, CancellationToken ct)
+    {
+        if (merged.Count == 0 || await AccountPhoneAsync(ct) is not { } phone)
+        {
+            return [];
+        }
+
+        var ids = merged.ToList();
+        var categories = await db.Set<Patient>().AsNoTracking()
+            .Where(p => ids.Contains(p.Id))
+            .Select(p => new { p.Id, p.SensitiveCategories })
+            .ToDictionaryAsync(p => p.Id, p => p.SensitiveCategories, ct);
+        return ShownWith(await ReachedAsync(phone, ct), patientId, [.. ids.Where(categories.ContainsKey).Select(id => (id, categories[id]))]);
+    }
+
+    /// <summary>The rule of <see cref="MergedShownAsync"/> over the records the account's number reaches.</summary>
+    internal static List<Guid> ShownWith(IReadOnlyList<Reached> reached, Guid patientId, IReadOnlyList<(Guid Id, SensitiveCategory Categories)> merged)
+    {
+        if (!Shown(reached).Contains(patientId))
+        {
+            return [];
+        }
+
+        var numberShared = reached.Count(r => r.OwnNumber) > 1;
+        var ownNumber = reached.First(r => r.Id == patientId).OwnNumber;
+        return [.. merged.Where(m => SharedNumbers.ShownToAccount(ownNumber, numberShared, m.Categories)).Select(m => m.Id)];
+    }
+
     public async Task<bool> CanAccessAsync(Guid patientId, CancellationToken ct) =>
         (await AccessiblePatientIdsAsync(ct)).Contains(patientId);
 
