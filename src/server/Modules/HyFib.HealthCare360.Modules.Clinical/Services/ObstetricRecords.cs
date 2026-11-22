@@ -24,8 +24,10 @@ internal static class ObstetricRecords
             return null;
         }
 
+        // The flags on her at that time, not now: observations entered late are scored on what was known when they were taken.
+        // One taken off since still counts for a time before it was taken off; one put on after that day does not (StageOn).
         var flags = await db.Set<PatientAlert>().AsNoTracking()
-            .Where(a => a.PatientId == patientId && a.Type == PatientAlertType.Pregnancy && a.IsActive)
+            .Where(a => a.PatientId == patientId && a.Type == PatientAlertType.Pregnancy && (a.IsActive || a.DeactivatedAt > at))
             .Select(a => new PregnancyFlag(a.EffectiveFrom, a.ExpiresOn, a.DeliveredOn))
             .ToListAsync(ct);
 

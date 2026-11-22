@@ -243,6 +243,16 @@ public sealed class ObstetricsTests
     }
 
     [Fact]
+    public void A_flag_counts_from_the_day_it_was_put_on_so_observations_entered_for_an_earlier_day_stay_on_news2()
+    {
+        // Put on today at 10:00: a set taken at 08:00 today is on the maternity chart (the same day), one entered for yesterday is not.
+        Obstetrics.StageOn([Flag(Today, Today.AddDays(120))], [], null, Today).ShouldBe(ObstetricStage.Pregnant);
+        Obstetrics.StageOn([Flag(Today, Today.AddDays(120))], [], null, Today.AddDays(-1)).ShouldBeNull("the flag did not exist yet");
+        Obstetrics.StageAt([Flag(Today, Today.AddDays(120))], [], null, new DateTimeOffset(Today.ToDateTime(new TimeOnly(8, 0)), India))
+            .ShouldBe(ObstetricStage.Pregnant, "earlier the same India day");
+    }
+
+    [Fact]
     public void A_delivery_makes_her_postnatal_for_six_weeks_whether_in_the_birth_register_or_on_her_flag()
     {
         Obstetrics.StageOn([], [Today], null, Today).ShouldBe(ObstetricStage.Postnatal);

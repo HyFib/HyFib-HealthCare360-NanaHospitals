@@ -1,8 +1,9 @@
 namespace HyFib.HealthCare360.Modules.Clinical.Domain;
 
 /// <summary>
-/// A pregnancy flag on the patient (<see cref="PatientAlert"/> of type <see cref="PatientAlertType.Pregnancy"/>, while it is
-/// on): when it was put on, its expected delivery date (the flag's end date) and, once she has delivered, the day she did.
+/// A pregnancy flag on the patient (<see cref="PatientAlert"/> of type <see cref="PatientAlertType.Pregnancy"/>) at the time
+/// being scored (on then, though it may have been taken off since): when it was put on, its expected delivery date (the
+/// flag's end date) and, once she has delivered, the day she did.
 /// </summary>
 /// <param name="RaisedAt">
 /// When the flag was put on (<see cref="PatientAlert.EffectiveFrom"/>). A pregnancy flag put on by the day of her latest
@@ -41,9 +42,10 @@ public static class Obstetrics
     /// <item>postnatal for six weeks after a delivery (a birth of the register, or the day of delivery on her pregnancy
     /// flag), which wins over a pregnancy flag nobody took off;</item>
     /// <item>pregnant on a day before a delivery recorded since (observations entered for an earlier time);</item>
-    /// <item>pregnant while a pregnancy flag without a delivery is on her, until six weeks after its expected delivery date
-    /// (past that date she is overdue or has delivered unrecorded, the maternity chart either way), unless the flag was put
-    /// on by the day of her latest recorded delivery: then it was that pregnancy's, and a new pregnancy needs a new flag;</item>
+    /// <item>pregnant while a pregnancy flag without a delivery is on her, from the day it was put on (observations entered
+    /// for a day before the flag existed are not moved by it) until six weeks after its expected delivery date (past that
+    /// date she is overdue or has delivered unrecorded, the maternity chart either way), unless the flag was put on by the
+    /// day of her latest recorded delivery: then it was that pregnancy's, and a new pregnancy needs a new flag;</item>
     /// <item>in a maternity stay that day: pregnant, or postnatal once she has delivered during it, with no flag needed.</item>
     /// </list>
     /// </summary>
@@ -64,6 +66,7 @@ public static class Obstetrics
 
         DateOnly? latestDelivery = deliveries.Count == 0 ? null : deliveries.Max();
         if (flags.Any(f => f.DeliveredOn is null
+                           && EarlyWarning.HospitalDay(f.RaisedAt) <= on
                            && (latestDelivery is not { } latest || EarlyWarning.HospitalDay(f.RaisedAt) > latest)
                            && (f.ExpectedDelivery is not { } expected || on.DayNumber - expected.DayNumber <= PostnatalDays)))
         {

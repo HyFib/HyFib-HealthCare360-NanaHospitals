@@ -375,6 +375,51 @@ public sealed class WardCareTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task Observations_entered_late_are_scored_on_the_pregnancy_flags_on_her_when_they_were_taken()
+    {
+        var (frontOffice, _, nurse) = await StaffAsync();
+        var taken = await BirthsAndDeathsTests.RegisterAsync(frontOffice, Gender.Female, new DateOnly(1994, 3, 1));
+        var raised = await BirthsAndDeathsTests.RegisterAsync(frontOffice, Gender.Female, new DateOnly(1995, 6, 1));
+        var now = DateTimeOffset.UtcNow;
+        Task<VitalsDto> LateAsync(Guid patientId, DateTimeOffset at) =>
+            nurse.PostAsync<VitalsDto>($"/api/v1/emr/patients/{patientId}/vitals", new RecordVitalsRequest(
+                EncounterId: null, RecordedAt: at, Temperature: 37.0m, TemperatureUnit: TemperatureUnit.Celsius, Pulse: 105, RespiratoryRate: 18,
+                SystolicBp: 118, DiastolicBp: 78, SpO2: 97, OnSupplementalOxygen: false, HeightCm: null, WeightKg: null, PainScore: null,
+                BloodGlucose: null, GlucoseTiming: GlucoseTiming.Random, Gcs: null, Notes: null, Consciousness: Consciousness.Alert, SpO2Scale: SpO2Scale.Scale1));
+
+        // A pregnancy flag put on ten days ago and taken off this morning; another put on only today.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var off = new PatientAlert
+            {
+                PatientId = taken.Id, Type = PatientAlertType.Pregnancy, Title = "Pregnant", Severity = AlertSeverity.Warning,
+                EffectiveFrom = now.AddDays(-10), ExpiresOn = server.Today.AddDays(90),
+            };
+            off.Deactivate("Miscarriage confirmed on the scan", null, now.AddHours(-1)).IsSuccess.ShouldBeTrue();
+            db.Add(off);
+            db.Add(new PatientAlert
+            {
+                PatientId = raised.Id, Type = PatientAlertType.Pregnancy, Title = "Pregnant", Severity = AlertSeverity.Warning,
+                EffectiveFrom = now, ExpiresOn = server.Today.AddDays(150),
+            });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        // Taken two days ago, entered now: the flag was on her then, so the maternity chart; a set taken now is on NEWS2.
+        var whileOn = await LateAsync(taken.Id, now.AddDays(-2));
+        (whileOn.ObstetricStage, whileOn.EarlyWarning.ShouldNotBeNull().Chart).ShouldBe((ObstetricStage.Pregnant, EarlyWarningChart.Mews));
+        var afterOff = await LateAsync(taken.Id, now.AddMinutes(-5));
+        (afterOff.ObstetricStage, afterOff.EarlyWarning.ShouldNotBeNull().Chart).ShouldBe(((ObstetricStage?)null, EarlyWarningChart.News2));
+
+        // A flag put on today moves nothing entered for three days ago, and does move a set taken now.
+        var beforeFlag = await LateAsync(raised.Id, now.AddDays(-3));
+        (beforeFlag.ObstetricStage, beforeFlag.EarlyWarning.ShouldNotBeNull().Chart).ShouldBe(((ObstetricStage?)null, EarlyWarningChart.News2));
+        var withFlag = await RecordAsync(nurse, raised.Id, rr: 18, spo2: 97, oxygen: false, sbp: 118, pulse: 105, Consciousness.Alert, 37.0m);
+        (withFlag.ObstetricStage, withFlag.EarlyWarning.ShouldNotBeNull().Chart).ShouldBe((ObstetricStage.Pregnant, EarlyWarningChart.Mews));
+    }
+
+    [Fact]
     public async Task A_pregnancy_flag_is_refused_on_a_mans_record_and_one_already_there_changes_nothing()
     {
         var (frontOffice, _, nurse) = await StaffAsync();
