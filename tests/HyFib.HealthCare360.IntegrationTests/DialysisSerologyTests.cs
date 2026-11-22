@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
@@ -8,6 +9,7 @@ using HyFib.HealthCare360.Modules.SpecialtyCare.Features.Dialysis;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.Server.Persistence.Migrations;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -78,6 +80,64 @@ public sealed class DialysisSerologyTests(HospitalServer server)
             new ScheduleDialysisRequest(patient.Id, near, DialysisShift.Morning, awaitingMachine, null, null)))
             .ShouldBe((HttpStatusCode.UnprocessableEntity, "dialysis.sero_mismatch"));
         await nurse.PostAsync<Created>("/api/v1/dialysis/sessions", new ScheduleDialysisRequest(patient.Id, near, DialysisShift.Morning, negativeMachine, null, null));
+    }
+
+    [Fact]
+    public async Task The_upgrade_makes_a_sero_negative_profile_typed_on_the_old_form_overdue_for_re_screening_until_verified_results_are_recorded()
+    {
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var unverified = await RegisterPatientAsync();
+        var verified = await RegisterPatientAsync();
+        var positive = await RegisterPatientAsync();
+        var machine = await MachineAsync(SeroStatus.Negative);
+        foreach (var patient in new[] { unverified, verified, positive })
+        {
+            await doctor.PutAsync<JsonElement>($"/api/v1/dialysis/patients/{patient.Id}", DialysisInfectionStatusTests.Profile(null));
+        }
+
+        // Stand for profiles enrolled before the change: sero-negative and HBsAg-positive as typed on the form a month ago, with
+        // no result behind them, and one put on sero-negative on verified results.
+        var today = server.Services.GetRequiredService<TimeProvider>().Today();
+        var typedOn = today.AddDays(-30);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var profiles = scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<DialysisPatientProfile>().IgnoreQueryFilters();
+            await profiles.Where(p => p.PatientId == unverified.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.SeroStatus, SeroStatus.Negative).SetProperty(p => p.SeroTestedOn, typedOn), Ct);
+            await profiles.Where(p => p.PatientId == positive.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.SeroStatus, SeroStatus.HBsAg).SetProperty(p => p.SeroTestedOn, typedOn), Ct);
+        }
+
+        await DialysisInfectionStatusTests.PutOnStatusAsync(server, doctor, verified.Id, SeroStatus.Negative);
+
+        // What the upgrade runs (migration AddAwaitingSerologyAndSurgicalCountsFlag), twice: it is idempotent.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            await db.Database.ExecuteSqlRawAsync(AddAwaitingSerologyAndSurgicalCountsFlag.LegacySeroStatusSql, Ct);
+            (await db.Database.ExecuteSqlRawAsync(AddAwaitingSerologyAndSurgicalCountsFlag.LegacySeroStatusSql, Ct)).ShouldBe(0);
+        }
+
+        // Typed in as sero-negative: still sero-negative, on the machines it uses, but its date rests on no result, so it is
+        // overdue for re-screening (the note keeps the date typed), and a booking needs the doctor's reason.
+        var legacy = await doctor.GetAsync<DialysisProfileDto>($"/api/v1/dialysis/patients/{unverified.Id}");
+        (legacy.SeroStatus, legacy.SeroTestedOn, legacy.SeroRescreeningDue).ShouldBe((SeroStatus.Negative, (DateOnly?)null, true));
+        legacy.SeroChangedByName.ShouldBe(
+            $"HealthCare360 upgrade: tested {typedOn.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)} as typed on the old form, no verified result on record");
+        var booking = new ScheduleDialysisRequest(unverified.Id, NearDay(), DialysisShift.Morning, machine, null, null);
+        (await RefusalAsync(nurse, HttpMethod.Post, "/api/v1/dialysis/sessions", booking)).ShouldBe((HttpStatusCode.UnprocessableEntity, "dialysis.rescreening_overdue"));
+
+        // The others are as they were.
+        (await doctor.GetAsync<DialysisProfileDto>($"/api/v1/dialysis/patients/{verified.Id}")).ShouldSatisfyAllConditions(
+            p => p.SeroStatus.ShouldBe(SeroStatus.Negative), p => p.SeroTestedOn.ShouldBe(today));
+        (await doctor.GetAsync<DialysisProfileDto>($"/api/v1/dialysis/patients/{positive.Id}")).ShouldSatisfyAllConditions(
+            p => p.SeroStatus.ShouldBe(SeroStatus.HBsAg), p => p.SeroTestedOn.ShouldBe(typedOn));
+
+        // Re-screened on verified results, it is no longer overdue and is booked without a reason.
+        var rescreened = await DialysisInfectionStatusTests.RescreenAsync(server, doctor, unverified.Id);
+        (rescreened.SeroStatus, rescreened.SeroTestedOn, rescreened.SeroRescreeningDue).ShouldBe((SeroStatus.Negative, (DateOnly?)today, false));
+        await nurse.PostAsync<Created>("/api/v1/dialysis/sessions", booking);
     }
 
     [Fact]
