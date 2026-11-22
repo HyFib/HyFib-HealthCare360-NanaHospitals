@@ -30,7 +30,12 @@ public sealed record DowntimeCarePlanItem(string Title, string Goal, IReadOnlyLi
 /// <summary>
 /// One patient on the downtime sheet. For a restricted (VIP) patient the name reads "Restricted patient" and the diagnosis
 /// is left out unless the one printing may open restricted records, as on the bed board; allergies, medicines and tasks
-/// are printed, since the ward cares for the patient on paper.
+/// are printed, since the ward cares for the patient on paper. <paramref name="News2"/> is the latest NEWS2 when NEWS2 is
+/// the patient's chart; <paramref name="EarlyWarning"/> the latest early warning score on whichever chart scored the stay
+/// (NEWS2, PEWS for a child where the hospital has switched it on, MEWS in pregnancy and for six weeks after a delivery),
+/// with the time of its set: the latest set that has a score. <paramref name="EarlyWarningNote"/> says why the stay's latest
+/// observations have no score ("PEWS is not switched on at this hospital (the chart awaits clinical sign-off)", "The
+/// observations at 11:30 have none of the PEWS parameters"); both are null with no observations this stay.
 /// </summary>
 public sealed record DowntimePatient(
     Guid AdmissionId,
@@ -52,7 +57,9 @@ public sealed record DowntimePatient(
     DowntimeNews2? News2,
     IReadOnlyList<string> PendingTasks,
     IReadOnlyList<DowntimeCarePlanItem> CarePlan,
-    string? Isolation = null);
+    string? Isolation = null,
+    EarlyWarningLatest? EarlyWarning = null,
+    string? EarlyWarningNote = null);
 
 /// <summary>
 /// Whose sheet, for how long, and for whom: the ward sheet is printed by a signed-in nurse for the next
@@ -73,8 +80,8 @@ public sealed record DowntimeWardPack(
 
 /// <summary>
 /// Builds the pre-downtime ward print: per ward the census, and per patient the allergies, the active medication orders
-/// with the doses due in the next <see cref="WindowHours"/> hours, the pending tasks and the latest NEWS2. One ward, or
-/// every ward of the facility as one pack.
+/// with the doses due in the next <see cref="WindowHours"/> hours, the pending tasks and the latest early warning score
+/// (NEWS2, PEWS or MEWS). One ward, or every ward of the facility as one pack.
 /// </summary>
 public sealed class DowntimePrintService(
     HospitalDbContext db,
@@ -173,7 +180,8 @@ public sealed class DowntimePrintService(
                 .ToListAsync(ct))
             .ToHashSet();
 
-        var news2 = await earlyWarning.LatestAsync(stays.Select(s => (s.Admission.Id, s.Admission.PatientId, s.Admission.AdmittedAt, s.DateOfBirth)).ToList(), ct);
+        var scores = await earlyWarning.LatestAsync(
+            stays.Select(s => (s.Admission.Id, s.Admission.PatientId, s.Admission.FacilityId, s.Admission.AdmittedAt, s.DateOfBirth)).ToList(), ct);
         var escalations = (await db.Set<EarlyWarningEscalation>().AsNoTracking()
                 .Where(e => admissionIds.Contains(e.AdmissionId) && e.Status == EscalationStatus.Open)
                 .Select(e => new { e.AdmissionId, e.Summary, e.VitalsRecordedAt })
@@ -229,14 +237,19 @@ public sealed class DowntimePrintService(
             }
 
             var withheld = s.IsVip && !canSeeRestricted;
+            var stay = scores.GetValueOrDefault(a.Id) ?? StayEarlyWarning.None;
+            var score = stay.Latest;
             return (a.WardId, Patient: new DowntimePatient(a.Id, a.AdmissionNumber, s.Uhid, withheld ? WardRoundQueries.RestrictedName : s.FullName, s.Gender,
                 s.DateOfBirth is { } dob ? Age.Format(dob, today) : null, s.BedLabel, s.ConsultantName, a.AdmittedAt,
                 today.DayNumber - IndiaClock.LocalDate(a.AdmittedAt).DayNumber + 1, withheld ? null : a.ProvisionalDiagnosis, a.IsMlc, a.Status,
                 NoKnownAllergiesStatement.StatusOf(patientAllergies.Count > 0, noKnownAllergies.Contains(a.PatientId)), patientAllergies, medications,
-                news2.TryGetValue(a.Id, out var score) ? new DowntimeNews2(score.Score, score.Response, score.IsComplete, score.RecordedAt) : null,
+                score is { Chart: EarlyWarningChart.News2 }
+                    ? new DowntimeNews2(score.Score, EarlyWarningLatest.News2ResponseOf(score)!.Value, score.IsComplete, score.RecordedAt)
+                    : null,
                 tasks, carePlans[a.Id].Select(p => new DowntimeCarePlanItem(p.Title, p.Goal, p.Interventions)).ToList(),
                 isolation[a.PatientId].Any() ? string.Join("; ", isolation[a.PatientId])
-                    : a.BedId is { } bedId && isolationRooms.Contains(bedId) ? "Isolation room" : null));
+                    : a.BedId is { } bedId && isolationRooms.Contains(bedId) ? "Isolation room" : null,
+                score, stay.Note));
         }).ToLookup(x => x.WardId, x => x.Patient);
 
         var facilityName = facility is { } facilityId

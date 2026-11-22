@@ -122,9 +122,42 @@ public sealed record PatientTransferred(
     Guid? ToWardId = null) : DomainEvent;
 
 /// <summary>
-/// A set of vital signs was recorded (Clinical). Carries its National Early Warning Score 2 (null for a child, or when
-/// nothing NEWS2 reads was measured): Inpatient raises an early-warning escalation for a patient in a bed when the score
-/// calls for a doctor (aggregate 5 or more, or any single parameter scoring 3).
+/// The early warning chart a set of vital signs is scored on (Clinical chooses it): NEWS2 for adults of 16 and over
+/// (Royal College of Physicians, 2017), a paediatric early warning score for children under 16 on the model of NHS
+/// England's national PEWS (only where the hospital has switched it on: its respiration and heart-rate bands await the
+/// paediatricians' sign-off), and the national maternity early warning score for a woman who is pregnant or within six
+/// weeks after a delivery (MEWS, NHS England). Stored as a word, so new charts are added at the end.
+/// </summary>
+public enum EarlyWarningChart
+{
+    News2 = 0,
+    Pews,
+    Mews,
+}
+
+/// <summary>What an early warning score calls for from the ward: no more than the chart's observations, an urgent review, or an emergency response.</summary>
+public enum EarlyWarningCall
+{
+    None = 0,
+    Urgent,
+    Emergency,
+}
+
+/// <summary>A set of vital signs' early warning score, on the chart the patient is scored on.</summary>
+/// <param name="Level">
+/// The chart's own escalation level in words: NEWS2 low, low-medium, medium or high; PEWS none, low, medium, high or
+/// emergency; MEWS low, low-medium, medium or high.
+/// </param>
+/// <param name="Call">What the level asks of the ward (<see cref="EarlyWarningCall"/>).</param>
+/// <param name="IsComplete">Every parameter the chart scores was taken; a score from fewer can only rise.</param>
+/// <param name="Summary">"NEWS2 6", "PEWS 7 (medium)", "MEWS 3 (low-medium)": names the score, for notifications and lists.</param>
+public sealed record EarlyWarningResult(EarlyWarningChart Chart, int Total, string Level, EarlyWarningCall Call, bool IsComplete, string Summary);
+
+/// <summary>
+/// A set of vital signs was recorded (Clinical). Carries its early warning score on the chart the patient is scored on
+/// (<see cref="EarlyWarning"/>: NEWS2, PEWS or MEWS; null when nothing the chart reads was measured) and, when that chart
+/// is NEWS2, the same score in the NEWS2 fields: Inpatient raises an early-warning escalation for a patient in a bed when
+/// the score calls for an urgent review or an emergency response.
 /// </summary>
 public sealed record VitalSignsRecorded(
     Guid VitalSignsId,
@@ -135,7 +168,8 @@ public sealed record VitalSignsRecorded(
     int? News2Total,
     bool News2AnySingleParameterThree,
     bool News2Complete,
-    string? News2Summary) : DomainEvent;
+    string? News2Summary,
+    EarlyWarningResult? EarlyWarning = null) : DomainEvent;
 
 /// <summary>
 /// A set of vital signs was marked entered in error (Clinical). Inpatient closes the early-warning escalation those vital

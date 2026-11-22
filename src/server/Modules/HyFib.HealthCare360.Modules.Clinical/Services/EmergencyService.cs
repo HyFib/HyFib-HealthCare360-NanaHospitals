@@ -57,6 +57,7 @@ internal sealed class EmergencyService(
     IApprovals approvals,
     IAuditLogger audit,
     ICurrentUser currentUser,
+    IAdmissionDirectory admissions,
     TimeProvider time)
 {
     public const string ChangedEvent = "er.changed";
@@ -481,6 +482,9 @@ internal sealed class EmergencyService(
                 Gcs = request.Gcs,
                 PainScore = request.PainScore,
                 Notes = $"ER triage, ESI level {triage.Level}",
+
+                // On the chart the set is scored on the patient's early warning chart: the maternity one in pregnancy.
+                ObstetricStage = await ObstetricRecords.StageAsync(db, admissions, c.PatientId, now, ct),
             };
             db.Add(vitals);
             triage.VitalSignsId = vitals.Id;

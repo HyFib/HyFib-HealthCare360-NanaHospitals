@@ -12711,6 +12711,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("deleted_by");
 
+                    b.Property<DateOnly?>("DeliveredOn")
+                        .HasColumnType("date")
+                        .HasColumnName("delivered_on");
+
                     b.Property<string>("Detail")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -14372,6 +14376,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("notes");
 
+                    b.Property<string>("ObstetricStage")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("obstetric_stage");
+
                     b.Property<bool>("OnSupplementalOxygen")
                         .HasColumnType("boolean")
                         .HasColumnName("on_supplemental_oxygen");
@@ -14395,6 +14404,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<Guid?>("RecordedByUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("recorded_by_user_id");
+
+                    b.Property<string>("RespiratoryDistress")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("respiratory_distress");
 
                     b.Property<int?>("RespiratoryRate")
                         .HasColumnType("integer")
@@ -24444,6 +24458,14 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<Guid?>("BedId")
                         .HasColumnType("uuid")
                         .HasColumnName("bed_id");
+
+                    b.Property<string>("Chart")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasDefaultValue("News2")
+                        .HasColumnName("chart");
 
                     b.Property<Guid?>("ConsultantPractitionerId")
                         .HasColumnType("uuid")

@@ -79,14 +79,14 @@ All paths below are under `/api/v1`. Lists accept `page`, `pageSize`, `search` w
 | PUT | `/emr/encounters/{id}` | emr.write | `UpdateEncounterRequest{chiefComplaint, historyOfPresentIllness, examination, assessment, plan, followUpDate, followUpAdvice, referral*, version}` |
 | POST | `/emr/encounters/{id}/sign` | encounters.sign | `SignEncounterRequest{version}` → `EncounterDetail` |
 | POST | `/emr/encounters/{id}/amend` | encounters.sign | `AmendEncounterRequest{reason, …content, version}` → 200 `EncounterDetail` from the encounter's author; → 202 `ApprovalRequestDto` (`clinical.encounter_amend`) from any other doctor, made when the author or the head of the encounter's department approves (see *Who signs off another doctor's work*). Either way the original is kept in the amendment history |
-| GET / POST | `/emr/patients/{patientId}/vitals` | emr.read / vitals.record | `RecordVitalsRequest{encounterId?, recordedAt?, temperature, temperatureUnit, pulse, respiratoryRate, systolicBp, diastolicBp, spO2, onSupplementalOxygen, heightCm, weightKg, painScore, bloodGlucose, glucoseTiming, gcs, notes, consciousness? (ACVPU: Alert, NewConfusion, Voice, Pain, Unresponsive), spO2Scale (Scale1 default; Scale2 only when a doctor prescribed a target of 88–92 %)}` → `VitalsDto` with `flags` and `news2` (see *NEWS2* below) |
+| GET / POST | `/emr/patients/{patientId}/vitals` | emr.read / vitals.record | `RecordVitalsRequest{encounterId?, recordedAt?, temperature, temperatureUnit, pulse, respiratoryRate, systolicBp, diastolicBp, spO2, onSupplementalOxygen, heightCm, weightKg, painScore, bloodGlucose, glucoseTiming, gcs, notes, consciousness? (ACVPU: Alert, NewConfusion, Voice, Pain, Unresponsive), spO2Scale (Scale1 default; Scale2 only when a doctor prescribed a target of 88–92 %), respiratoryDistress? (None, Mild, Moderate, Severe: a child's work of breathing, scored on PEWS)}` → `VitalsDto` with `flags`, `earlyWarning` (the set's score on the patient's chart: NEWS2, PEWS where switched on, or MEWS), `earlyWarningNote` (why it has none: PEWS not switched on, or none of the chart's parameters taken), `obstetricStage` (Pregnant, Postnatal, or null) and `news2` (the same score when the chart is NEWS2, else null); see *Early warning scores* below |
 | POST | `/emr/patients/{patientId}/vitals/preview` | vitals.record | same request → `VitalFlag[]` (nothing saved) |
 | POST | `/emr/vitals/{id}/entered-in-error` | vitals.record | `EnteredInErrorRequest{reason}` |
 | GET / POST | `/emr/patients/{patientId}/allergies` | emr.read / allergies.manage | `RecordAllergyRequest{allergen, type, reaction, severity, onsetDate, notes}` → `AllergyDto` (409 `allergy.duplicate`). Recording an allergy removes a "no known allergies" statement in the same save |
 | PUT | `/emr/allergies/{id}` | allergies.manage | `UpdateAllergyRequest{reaction, severity, status, statusReason, notes, version, changeReason?}`. Re-activating an allergy also removes a "no known allergies" statement. A higher severity, active again, the reaction and notes → 200 `AllergyDto` at once. An active allergy made inactive, resolved or entered in error (reason in `statusReason`), or given a lower severity (reason in `changeReason`, 400 without it), → 202 `ApprovalRequestDto` (`clinical.allergy_change`): a prescriber (`clinical.prescriptions.sign`) who did not ask approves it, and the allergy stays as it is in every check and on the banner until then (maker-checker slice 7; made only over the allergy as asked, `approval.stale`; audited `allergy.changed_with_approval`). The allergy list shows what waits (`pendingChange`); another such change while one waits is 409 `approval.already_requested` |
 | GET | `/emr/patients/{patientId}/allergies/status` | emr.read | → `AllergyStatusDto{status: Recorded\|NoKnownAllergies\|NotRecorded, recordedAt?, recordedByName?}` (see *No known allergies*); restricted-record guard and PHI audit like the allergy list |
 | POST | `/emr/patients/{patientId}/allergies/none` | allergies.manage | no body → 200 `AllergyStatusDto` (`NoKnownAllergies`). 409 `allergy.active_exist` (`data.activeAllergies`) while an active allergy exists; idempotent (repeats return the existing statement); 422 `patient.merged` on a merged-away UHID; publishes `clinical.flags.changed` |
-| GET / POST | `/emr/patients/{patientId}/alerts` | emr.read / alerts.manage | `RaiseAlertRequest{type, title?, detail?, severity?, expiresOn?}` → `PatientAlertDto`. DNR only by a doctor (`clinical.encounters.sign`; 403 `alert.dnr_doctor_only`) and with no end date (400): it records the treating doctor's documented decision, at once. The list shows a DNR asked to come off (`pendingChange`) |
+| GET / POST | `/emr/patients/{patientId}/alerts` | emr.read / alerts.manage | `RaiseAlertRequest{type, title?, detail?, severity?, expiresOn?, deliveredOn?}` → `PatientAlertDto` (with `deliveredOn`). DNR only by a doctor (`clinical.encounters.sign`; 403 `alert.dnr_doctor_only`) and with no end date (400): it records the treating doctor's documented decision, at once. A pregnancy flag's end date is the expected delivery date; `deliveredOn` (pregnancy flags only, today or within the last six weeks, else 400) records the day she delivered elsewhere or before the birth register has it: the title reads "Postnatal: delivered …" and the flag ends six weeks after it unless an end date is given. Both put her vital signs on the maternity early warning chart (*Early warning scores*). A pregnancy flag (with or without `deliveredOn`) on a patient registered as male → 400 on `type`. The list shows a DNR asked to come off (`pendingChange`) |
 | POST | `/emr/alerts/{id}/deactivate` | alerts.manage | `DeactivateAlertRequest{reason}` → 200 `PatientAlertDto`. DNR: only a doctor asks (403 `alert.dnr_doctor_only`), → 202 `ApprovalRequestDto` (`clinical.dnr_lift`), and a second doctor (`clinical.encounters.sign`, never the one who asked) takes it off; it stays on the banner and the wristband until then, as taking it off overrides a documented end-of-life decision (maker-checker slice 7; audited `alert.dnr_lifted`) |
 | GET | `/emr/patients/{patientId}/diagnoses?encounterId&problemsOnly` | emr.read | → `DiagnosisDto[]` |
 | POST | `/emr/encounters/{encounterId}/diagnoses` | emr.write | `AddDiagnosisRequest{icdCode?, title?, type, isPrimary, onsetDate, status, notes}` |
@@ -1345,16 +1345,134 @@ Documents that messages can carry (`INotificationDocumentSource`, made when the 
   RAD-XR-CHEST, RAD-USG-ABD, RAD-USG-PELVIS, RAD-MAMMO, CARD-ECG, CARD-ECHO, CARD-TMT and CONS-NEW. Codes not yet
   seeded by Diagnostics are skipped (logged) and added on a later start unless the hospital has edited the entry.
 
-## NEWS2 (National Early Warning Score 2)
+## Early warning scores (NEWS2, PEWS, MEWS)
 
-`News2` (`Domain/News2.cs`) scores every set of vital signs on the Royal College of Physicians' NEWS2 chart (2017):
-respiration rate, oxygen saturation on scale 1 (or scale 2, for a patient in hypercapnic respiratory failure whose doctor
-prescribed a target of 88–92 %: 88–92 % scores 0, and above 92 % scores 1–3 only on oxygen), air or supplemental oxygen
-(2), systolic pressure, pulse, consciousness on ACVPU (anything but Alert scores 3, new confusion included) and
-temperature. `VitalsDto.news2` = `News2Score{total, anySingleParameterThree, response (Routine | Urgent | Emergency),
-isComplete, scale, parts[{parameter, value, points}], missing[], summary}`: urgent at 5–6 or any single parameter
-scoring 3, emergency at 7 or more. A set missing parameters is still scored (a missing parameter can only add) and marked
-incomplete. NEWS2 is validated for adults: it is not calculated under 16 years (a paediatric score, PEWS, is not part of
-this release) and pregnancy is not detected (the chart's own caveat: use an obstetric score). Each recorded set raises
-`VitalSignsRecorded` with its score, which Inpatient turns into an early-warning escalation for a patient in a bed (see
-inpatient.md, *NEWS2 escalation*).
+Every set of vital signs is scored on the early warning chart for the patient as they were on the hospital day it was
+taken (India time, never the UTC date: a set at 00:30 IST is on that day) (`EarlyWarning`, `Domain/EarlyWarning.cs`):
+
+| Patient | Chart | Class |
+|---|---|---|
+| Pregnant, or within six weeks (42 days) after a delivery, whatever her age | the national maternity early warning score (MEWS), never NEWS2 | `Domain/Mews.cs` |
+| Under 16 | a paediatric early warning score (PEWS) on the chart for the child's age band, only where the hospital has switched PEWS on (`clinical.pews.enabled`, below); otherwise no score | `Domain/Pews.cs` |
+| Everyone else (an unknown date of birth too, as for the vital-sign flags) | NEWS2 | `Domain/News2.cs` |
+
+`VitalsDto.earlyWarning` = `EarlyWarningScore{chart (News2 | Pews | Mews), name ("NEWS2" | "PEWS" | "MEWS"), band (NEWS2's
+SpO₂ scale, PEWS's age band, MEWS's "pregnant" or "postnatal"), total, level (the chart's own words), call (None | Urgent
+| Emergency: what HC360 escalates), isComplete, parts[{parameter, value, points}], missing[], concerns[], summary ("NEWS2
+6", "PEWS 9 (high)", "MEWS 4 (low-medium)"), advice}`. It is null when none of the parameters the chart scores was taken
+(only a weight, say), or for a child while PEWS is not switched on; `VitalsDto.earlyWarningNote` then says which ("None of
+the PEWS parameters were taken", "PEWS is not switched on at this hospital (the chart awaits clinical sign-off)"), and the
+observation chart shows it in place of a score. A set missing parameters is still scored (a missing parameter can only
+add) and marked incomplete. `VitalsDto.news2` keeps the NEWS2 score of a set NEWS2 scored, and is null otherwise. Each
+recorded set raises `VitalSignsRecorded` with its score (`EarlyWarning`; the NEWS2 fields when NEWS2 scored it), which
+Inpatient turns into an early-warning escalation for a patient in a bed (inpatient.md, *Early-warning escalation*); a set
+with no score raises none.
+
+**Which chart, and when.** The chart follows the patient on the day the set was taken (age on that day) and the obstetric
+stage then, which is kept with the set (`VitalSigns.obstetricStage`), so a set reads the same later as when it was
+recorded and its escalation. HC360 holds a woman pregnant or recently delivered from what it records (`Obstetrics`,
+`Services/ObstetricRecords.cs`), counting the hospital's calendar days:
+
+* **postnatal** for six weeks after a delivery: a birth of the birth register recorded against her as the mother (at any
+  of the hospital's facilities; not one entered in error), or the day she delivered recorded on her pregnancy flag
+  (`deliveredOn`: delivered elsewhere, or before the birth register has it). A delivery wins over a pregnancy flag nobody
+  took off; a set entered for a time before a delivery recorded since is in pregnancy;
+* **pregnant** while a pregnancy flag is on her (`PatientAlert` of type Pregnancy, put on by a doctor or nurse with the
+  expected delivery date as its end date), until six weeks after that date (overdue, or delivered and not yet recorded:
+  the maternity chart either way). A pregnancy flag put on by the day of her latest recorded delivery (a birth of the
+  register, or `deliveredOn`) was that pregnancy's, left on after it, and is ignored: from day 43 after the delivery she
+  is back on NEWS2 whatever the flag says, and a new pregnancy takes a new flag. Registering a birth raises no event
+  Clinical could act on, so the flag itself is not ended: this date rule alone keeps a stale flag from counting;
+* **in a maternity stay** on that day (Inpatient's, through `IAdmissionDirectory.MaternityStayAsync`: a maternity
+  admission, or a stay in a maternity ward, at any facility, never a cancelled one): pregnant with no flag needed, or
+  postnatal once she has delivered during the stay (a birth of the register, or `deliveredOn`).
+
+A patient registered as male is never scored on MEWS: a pregnancy flag (or `deliveredOn`) is refused on his record (400
+on `type`), and one already there, or a maternity admission, changes nothing. A pregnant girl under 16 is scored on MEWS.
+
+**NEWS2** (Royal College of Physicians, *National Early Warning Score (NEWS) 2*, 2017): respiration rate, oxygen
+saturation on scale 1 (or scale 2, for a patient in hypercapnic respiratory failure whose doctor prescribed a target of
+88–92 %: 88–92 % scores 0, and above 92 % scores 1–3 only on oxygen), air or supplemental oxygen (2), systolic pressure,
+pulse, consciousness on ACVPU (anything but Alert scores 3, new confusion included) and temperature. `News2Score{total,
+anySingleParameterThree, response (Routine | Urgent | Emergency), isComplete, scale, parts, missing, summary}`: urgent at
+5–6 or any single parameter scoring 3, emergency at 7 or more. Its level in the chart's words: low (0–4), low-medium (a
+single 3), medium (5–6), high (7 or more). Unchanged for adults.
+
+**PEWS: switched off until the paediatricians sign it off (`clinical.pews.enabled`).** PEWS follows the model of NHS
+England's national PEWS: four age charts (0–11 months, 1–4 years, 5–12 years, 13 years and over, to the 16th birthday);
+each parameter scores 0 (white), 1 (yellow), 2 (orange) or 4 (pink); the total gives the level: 0 none, 1–4 low, 5–8
+medium, 9–12 high, 13 or more emergency, and a single parameter scoring 4 makes it high whatever the total. Medium and
+high call for an urgent review (the nurse in charge, and the ward's doctor), emergency for the emergency response.
+
+* *From the national charts* (NHS England, System-wide Paediatric Observations Tracking with the RCPCH and the RCN,
+  *National PEWS observation and escalation charts*, November 2023): the age bands, the weights (0, 1, 2, 4), the levels
+  and the SpO₂ rows: SpO₂ ≤91 % 4, 92–94 % 1, 95 % and over 0, at every age.
+* *Provisional placeholders, NOT from the charts:* the respiration and heart-rate rows of every age band. They were set
+  from paediatric normal ranges and checked against no published chart:
+
+  | Age | Respiration /min: 4 · 2 · 1 · **0** · 1 · 2 · 4 (placeholder) | Heart rate /min: 4 · 2 · 1 · **0** · 1 · 2 · 4 (placeholder) |
+  |---|---|---|
+  | 0–11 months | ≤19 · 20–24 · 25–29 · **30–49** · 50–59 · 60–69 · ≥70 | ≤79 · 80–89 · 90–109 · **110–159** · 160–169 · 170–179 · ≥180 |
+  | 1–4 years | ≤14 · 15–17 · 18–19 · **20–34** · 35–39 · 40–49 · ≥50 | ≤69 · 70–79 · 80–89 · **90–139** · 140–149 · 150–169 · ≥170 |
+  | 5–12 years | ≤9 · 10–11 · 12–14 · **15–24** · 25–29 · 30–34 · ≥35 | ≤49 · 50–59 · 60–69 · **70–119** · 120–129 · 130–139 · ≥140 |
+  | 13 years and over | ≤7 · 8–9 · 10–11 · **12–20** · 21–24 · 25–29 · ≥30 | ≤39 · 40–49 · 50–59 · **60–99** · 100–109 · 110–129 · ≥130 |
+
+  They must be replaced by a transcription of the four NHS England 2023 inpatient charts, signed off by the hospital's
+  paediatricians, before PEWS is used. Every band is kept in `Pews.cs` as data, so the transcription is a change to that
+  file alone, with `PewsTests` (which lists every boundary) changed alongside.
+* Also scored: respiratory distress (`respiratoryDistress`, recorded on the ward's observation form: none 0, mild 1,
+  moderate 2, severe 4; the chart cannot be scored without it, and nothing else HC360 records stands for it); any
+  supplemental oxygen 2; AVPU alert 0, new confusion or voice 2, pain or unresponsive 4.
+* *Left for the transcription:* blood pressure and capillary refill time, which add nothing to the score here (blood
+  pressure and temperature are recorded and flagged for age, `VitalSignsAssessor`; capillary refill time is not
+  recorded), and the chart's high-flow and CPAP oxygen row (any supplemental oxygen scores 2 here).
+
+The setting `clinical.pews.enabled` (`EarlyWarningSettings.PewsEnabled`; per facility, or for the whole hospital, through
+the administration settings) is **off unless set to `true`**. While it is off, a child's vital signs get no PEWS and raise
+no escalation, and the observation chart, the ward round, the bed board and the downtime sheet say why: "PEWS is not
+switched on at this hospital (the chart awaits clinical sign-off)". Switch it on for a facility only once its
+paediatricians have signed off the transcribed charts; then everything above applies. MEWS is not switched: its bands are
+the development paper's.
+
+**MEWS** (*Development of a national maternity early warning score: centile based score development and Delphi informed
+escalation pathways*, BMJ Medicine 2024;3:e000748, doi:10.1136/bmjmed-2023-000748; the score NHS England adopted as the
+national MEWS). Six vital signs each score 0, 1 or 2 by the centiles of healthy pregnancy, so the normal changes of
+pregnancy (a faster pulse, a lower pressure) do not score:
+
+| Vital sign | 2 | 1 | **0** | 1 | 2 |
+|---|---|---|---|---|---|
+| Respiration /min | ≤6 | 7–8 | **9–21** | 22–24 | ≥25 |
+| SpO₂ % | ≤92 | 93–94 | **≥95** | | |
+| Temperature °C | ≤34.8 | 34.9–35.5 | **35.6–37.2** | 37.3–37.5 | ≥37.6 |
+| Pulse /min, pregnant | ≤62 | 63–70 | **71–112** | 113–121 | ≥122 |
+| Pulse /min, postnatal (table 3) | ≤50 | 51–57 | **58–98** | 99–107 | ≥108 |
+| Systolic mmHg | ≤93 | 94–100 | **101–135** | 136–144 | ≥145 |
+| Diastolic mmHg | ≤56 | 57–61 | **62–88** | 89–96 | ≥97 |
+
+The total (0–12) gives the level: 0–1 low, 2–4 low-medium, 5–7 medium, 8 or more high. Low-medium and medium call for an
+urgent review (the midwife or nurse in charge and the obstetric doctor; a senior obstetric doctor at medium), high for the
+emergency response (an obstetric emergency).
+
+*Deviation from the paper's escalation pathway, kept for the obstetricians to sign off.* The paper's Delphi pathway sends
+a score of 0 with an additional concern to the midwife, with hourly observations, and calls a doctor only from a total of
+2; its additional concern is the staff's or the woman's own concern. HC360 deliberately escalates more cautiously: it
+takes reduced consciousness (ACVPU other than alert) and supplemental oxygen as additional concerns (`concerns`; the
+staff's or the woman's concern is escalated by hand) and raises the level one step for them, to low-medium at least, so a
+woman scoring 0 who is not alert or needs oxygen raises an Urgent escalation to the consultant and the nurses in charge.
+This stays until the obstetricians decide (`Mews.cs`, `MewsTests`).
+
+**Clinical sign-off.** The bands and levels are kept as data in `Pews.cs` and `Mews.cs`, so the hospital's clinicians check
+them, and correct them, in one place (their unit tests, `PewsTests` and `MewsTests`, list every boundary). Before use:
+
+* the paediatricians sign off the transcription of the four NHS England 2023 PEWS charts that replaces the placeholder
+  respiration and heart-rate rows, with how blood pressure, capillary refill time and the high-flow/CPAP row count; until
+  then `clinical.pews.enabled` stays off;
+* the obstetricians confirm MEWS's escalation actions against the national chart in use, and sign off (or reverse) the
+  more cautious escalation at a total of 0 or 1 described above;
+* kept as they are, for sign-off: newborns are scored on the PEWS 0–11 months chart (when PEWS is on), although a
+  postnatal ward often uses a newborn chart; a pregnant girl under 16 is scored on MEWS (pregnancy wins over age); and a
+  rise within HC360's Urgent level (PEWS medium to high, MEWS low-medium to medium) raises no second escalation, because
+  one escalation is kept open per stay and level (inpatient.md, *Early-warning escalation*).
+
+Not recorded, so not scored: capillary refill time, high-flow or CPAP as such, and the carer's, nurse's or midwife's
+concern (on both charts a concern escalates by itself: the nurse escalates by hand).

@@ -1,7 +1,16 @@
+import { formatTime } from '@hc360/core';
 import { describe, expect, it } from 'vitest';
 import { downtimeBody } from './downtimePrint';
 import type { DowntimePatient, DowntimeWardPack } from './wardCareApi';
-import { isCriticalCareWard, news2Advice, news2Label, news2Tone } from './wardCareApi';
+import {
+  earlyWarningLabel,
+  earlyWarningText,
+  earlyWarningTone,
+  isCriticalCareWard,
+  news2Advice,
+  news2Label,
+  news2Tone,
+} from './wardCareApi';
 
 const patient = (overrides: Partial<DowntimePatient> = {}): DowntimePatient => ({
   admissionId: 'a1',
@@ -97,9 +106,100 @@ describe('downtime ward sheet', () => {
     expect(downtimeBody(pack([patient({ isolation: 'Airborne <TB>' })]))).toContain('Isolation: Airborne &lt;TB&gt;');
     expect(downtimeBody(pack([patient()]))).not.toContain('Isolation:');
   });
+
+  it("prints a child's paediatric score and a mother's maternity score by name, never as NEWS2", () => {
+    const child = downtimeBody(
+      pack([
+        patient({
+          news2: null,
+          earlyWarning: {
+            chart: 'Pews',
+            name: 'PEWS',
+            score: 9,
+            level: 'high',
+            call: 'Urgent',
+            isComplete: true,
+            recordedAt: '2026-11-08T10:00:00Z',
+            summary: 'PEWS 9 (high)',
+          },
+          pendingTasks: ['PEWS 9 (high): escalated at 15:30, waiting for a response'],
+        }),
+      ]),
+    );
+    expect(child).toContain('PEWS 9 (high)');
+    expect(child).toContain('URGENT REVIEW');
+    expect(child).not.toContain('NEWS2');
+
+    const mother = downtimeBody(
+      pack([
+        patient({
+          news2: null,
+          earlyWarning: {
+            chart: 'Mews',
+            name: 'MEWS',
+            score: 8,
+            level: 'high',
+            call: 'Emergency',
+            isComplete: false,
+            recordedAt: '2026-11-08T10:00:00Z',
+            summary: 'MEWS 8 (high) — incomplete',
+          },
+        }),
+      ]),
+    );
+    expect(mother).toContain('MEWS 8 (high, incomplete)');
+    expect(mother).toContain('EMERGENCY RESPONSE');
+  });
+
+  it('says when a stay has no observations, so no score', () => {
+    expect(downtimeBody(pack([patient({ news2: null, earlyWarning: null })]))).toContain(
+      'Early warning score: no observations this stay',
+    );
+  });
+
+  it("says why a child's stay has no score while PEWS is not switched on, never 'no observations'", () => {
+    const body = downtimeBody(
+      pack([
+        patient({
+          news2: null,
+          earlyWarning: null,
+          earlyWarningNote: 'PEWS is not switched on at this hospital (the chart awaits clinical sign-off)',
+        }),
+      ]),
+    );
+    expect(body).toContain(
+      'Early warning score: PEWS is not switched on at this hospital (the chart awaits clinical sign-off)',
+    );
+    expect(body).not.toContain('no observations this stay');
+  });
+
+  it("keeps a child's PEWS with its time after a fever check that has no score, and says why", () => {
+    const body = downtimeBody(
+      pack([
+        patient({
+          news2: null,
+          earlyWarning: {
+            chart: 'Pews',
+            name: 'PEWS',
+            score: 22,
+            level: 'emergency',
+            call: 'Emergency',
+            isComplete: true,
+            recordedAt: '2026-11-08T10:00:00Z',
+            summary: 'PEWS 22 (emergency)',
+          },
+          earlyWarningNote: 'The observations at 16:30 have none of the PEWS parameters',
+        }),
+      ]),
+    );
+    expect(body).toContain(
+      `PEWS 22 (emergency) at ${formatTime('2026-11-08T10:00:00Z')} — EMERGENCY RESPONSE. The observations at 16:30 have none of the PEWS parameters`,
+    );
+    expect(body).not.toContain('no observations this stay');
+  });
 });
 
-describe('NEWS2 display', () => {
+describe('early warning display', () => {
   it('tones and labels the score', () => {
     expect(news2Tone('Emergency')).toBe('danger');
     expect(news2Tone('Urgent')).toBe('warning');
@@ -107,6 +207,20 @@ describe('NEWS2 display', () => {
     expect(news2Label(6, true)).toBe('NEWS2 6');
     expect(news2Label(4, false)).toBe('NEWS2 4 (incomplete)');
     expect(news2Advice('Emergency')).toMatch(/rapid response/);
+    expect(earlyWarningTone('Emergency')).toBe('danger');
+    expect(earlyWarningTone('Urgent')).toBe('warning');
+    expect(earlyWarningTone('None')).toBe('informative');
+    expect(earlyWarningLabel('PEWS', 9, true)).toBe('PEWS 9');
+    expect(earlyWarningLabel('MEWS', 3, false)).toBe('MEWS 3 (incomplete)');
+    expect(earlyWarningText({ chart: 'News2', name: 'NEWS2', total: 6, level: 'medium', isComplete: true })).toBe(
+      'NEWS2 6',
+    );
+    expect(earlyWarningText({ chart: 'Pews', name: 'PEWS', total: 9, level: 'high', isComplete: true })).toBe(
+      'PEWS 9 (high)',
+    );
+    expect(earlyWarningText({ chart: 'Mews', name: 'MEWS', total: 3, level: 'low-medium', isComplete: false })).toBe(
+      'MEWS 3 (low-medium, incomplete)',
+    );
   });
 
   it('treats ICU, NICU, PICU and HDU as critical care for an urgent move', () => {

@@ -53,7 +53,7 @@ public static class CarePlanProblems
         new("FLUID_BALANCE", "Fluid imbalance", "Balanced intake and output; urine at least 0.5 ml/kg/h",
             [new("Intake and output chart", "Continuous"), new("Check IV infusion rate and site", "Every hour")]),
         new("BREATHING", "Impaired breathing", "SpO₂ at the prescribed target; breathing comfortably",
-            [new("Respiration rate and SpO₂", "Every 4 hours or as NEWS2 asks"), new("Sit upright; oxygen as prescribed", "Continuous"),
+            [new("Respiration rate and SpO₂", "Every 4 hours or as the early warning score asks"), new("Sit upright; oxygen as prescribed", "Continuous"),
              new("Encourage deep breathing and coughing", "Every 2 hours")]),
         new("ANXIETY", "Anxiety", "Patient and family say they understand the plan",
             [new("Explain care and answer questions", "Every shift"), new("Involve the family", "Daily")]),

@@ -36,7 +36,12 @@ public sealed record AllergyDto(
 /// </summary>
 public sealed record AllergyStatusDto(AllergyRecordingStatus Status, DateTimeOffset? RecordedAt, string? RecordedByName);
 
-public sealed record RaiseAlertRequest(PatientAlertType Type, string? Title, string? Detail, AlertSeverity? Severity, DateOnly? ExpiresOn);
+/// <param name="ExpiresOn">The end date; on a pregnancy flag, the expected delivery date.</param>
+/// <param name="DeliveredOn">
+/// On a pregnancy flag, the day she delivered (elsewhere, or before the birth register has it), within the last six weeks:
+/// she is scored on the maternity early warning chart's postnatal bands until six weeks after it, when the flag ends.
+/// </param>
+public sealed record RaiseAlertRequest(PatientAlertType Type, string? Title, string? Detail, AlertSeverity? Severity, DateOnly? ExpiresOn, DateOnly? DeliveredOn = null);
 
 public sealed record DeactivateAlertRequest(string Reason);
 
@@ -53,7 +58,8 @@ public sealed record PatientAlertDto(
     bool IsCurrent,
     DateTimeOffset? DeactivatedAt,
     string? DeactivationReason,
-    PendingFlagChange? PendingChange = null);
+    PendingFlagChange? PendingChange = null,
+    DateOnly? DeliveredOn = null);
 
 public sealed class RecordAllergyRequestValidator : AbstractValidator<RecordAllergyRequest>
 {
@@ -82,7 +88,7 @@ public sealed class UpdateAllergyRequestValidator : AbstractValidator<UpdateAlle
 
 public sealed class RaiseAlertRequestValidator : AbstractValidator<RaiseAlertRequest>
 {
-    public RaiseAlertRequestValidator()
+    public RaiseAlertRequestValidator(TimeProvider time)
     {
         RuleFor(x => x.Title).NotEmpty().When(x => x.Type == PatientAlertType.Custom).WithMessage("Give the alert a title.");
         RuleFor(x => x.Title).MaximumLength(200);
@@ -93,6 +99,13 @@ public sealed class RaiseAlertRequestValidator : AbstractValidator<RaiseAlertReq
         // An end date would take DNR off on its own, without the second doctor that taking it off needs (slice 7).
         RuleFor(x => x.ExpiresOn).Null().When(x => x.Type == PatientAlertType.Dnr)
             .WithMessage("A DNR order has no end date: it stays until a doctor takes it off with a second doctor's agreement.");
+
+        // The day she delivered keeps her on the maternity early warning chart for six weeks; older, it changes nothing.
+        RuleFor(x => x.DeliveredOn).Null().When(x => x.Type != PatientAlertType.Pregnancy)
+            .WithMessage("Only a pregnancy flag records the day she delivered.");
+        RuleFor(x => x.DeliveredOn)
+            .Must(d => d is null || (d <= time.Today() && d >= time.Today().AddDays(-Obstetrics.PostnatalDays)))
+            .WithMessage("Enter the day she delivered: today or within the last six weeks.");
     }
 }
 

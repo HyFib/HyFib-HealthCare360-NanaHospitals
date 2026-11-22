@@ -36,6 +36,64 @@ export interface News2Score {
   summary: string;
 }
 
+// ------------------------------------------------------------------ early warning scores (NEWS2, PEWS, MEWS)
+
+/** The chart a set is scored on: NEWS2 for adults, PEWS for a child under 16, MEWS in pregnancy and six weeks after a delivery. */
+export type EarlyWarningChart = 'News2' | 'Pews' | 'Mews';
+/** What a score calls for from the ward: nothing more than the chart's observations, an urgent review, or the emergency response. */
+export type EarlyWarningCall = 'None' | 'Urgent' | 'Emergency';
+export type ObstetricStage = 'Pregnant' | 'Postnatal';
+
+export const EARLY_WARNING_NAME: Record<EarlyWarningChart, string> = { News2: 'NEWS2', Pews: 'PEWS', Mews: 'MEWS' };
+
+/** How hard a child is working to breathe (the paediatric chart scores it). */
+export type RespiratoryDistress = 'None' | 'Mild' | 'Moderate' | 'Severe';
+export const RESPIRATORY_DISTRESS_LABEL: Record<RespiratoryDistress, string> = {
+  None: 'None',
+  Mild: 'Mild — mild recession',
+  Moderate: 'Moderate — recession, nasal flaring, tracheal tug, head bobbing',
+  Severe: 'Severe — tripoding, grunting, supraclavicular recession, exhaustion',
+};
+export const RESPIRATORY_DISTRESS_LEVELS = Object.keys(RESPIRATORY_DISTRESS_LABEL) as RespiratoryDistress[];
+
+/** A set's score on the patient's chart, as Clinical returns it. */
+export interface EarlyWarningScore {
+  chart: EarlyWarningChart;
+  name: string;
+  /** NEWS2's SpO₂ scale, PEWS's age band ("1–4 years"), MEWS's "pregnant" or "postnatal". */
+  band: string;
+  total: number;
+  /** The chart's own level in words ("medium", "low-medium"). */
+  level: string;
+  call: EarlyWarningCall;
+  isComplete: boolean;
+  parts: News2Part[];
+  missing: string[];
+  concerns: string[];
+  /** "NEWS2 6", "PEWS 9 (high)", "MEWS 4 (low-medium)". */
+  summary: string;
+  advice: string;
+}
+
+/**
+ * The latest score of a stay (bed board, round, downtime sheet): the latest set that has a score, so it does not vanish
+ * when later observations have none, with that set's time.
+ */
+export interface EarlyWarningLatest {
+  chart: EarlyWarningChart;
+  name: string;
+  score: number;
+  level: string;
+  call: EarlyWarningCall;
+  isComplete: boolean;
+  recordedAt: string;
+  /** "PEWS 9 (high)"; null where the patient's chart is withheld from the user (it names vital signs). */
+  summary: string | null;
+}
+
+/** Why a set has no early warning score, from a server that does not say. */
+export const NO_EARLY_WARNING = 'No early warning score: none of the observations its chart scores were taken.';
+
 /** The vital signs as Clinical returns them, with the fields this screen reads. */
 export interface WardVitalsDto {
   id: string;
@@ -49,7 +107,14 @@ export interface WardVitalsDto {
   onSupplementalOxygen: boolean;
   consciousness: Consciousness | null;
   spO2Scale: SpO2Scale;
+  /** The set's NEWS2, when NEWS2 is the chart it was scored on. */
   news2: News2Score | null;
+  /** The set's score on the patient's chart (NEWS2, PEWS or MEWS); null when nothing it scores was taken, or PEWS is off. */
+  earlyWarning?: EarlyWarningScore | null;
+  /** Why the set has no score ("PEWS is not switched on at this hospital (the chart awaits clinical sign-off)"). */
+  earlyWarningNote?: string | null;
+  respiratoryDistress?: RespiratoryDistress | null;
+  obstetricStage?: ObstetricStage | null;
   isEnteredInError: boolean;
 }
 
@@ -73,6 +138,7 @@ export interface RecordObservationsRequest {
   notes: string | null;
   consciousness: Consciousness | null;
   spO2Scale: SpO2Scale;
+  respiratoryDistress: RespiratoryDistress | null;
 }
 
 // ------------------------------------------------------------------ early-warning escalations
@@ -115,6 +181,8 @@ export interface EscalationDto {
   version: number;
   /** When the ward was reminded that nobody had responded (30 minutes after it was raised). */
   reminderSentAt?: string | null;
+  /** The chart that scored it (the summary names it too). */
+  chart?: EarlyWarningChart;
 }
 
 // ------------------------------------------------------------------ transfer requests
@@ -252,7 +320,12 @@ export interface DowntimePatient {
     dosesHeld: boolean;
     dueTimes: string[];
   }[];
+  /** The latest NEWS2, when NEWS2 is the patient's chart. */
   news2: { score: number; response: News2Response; isComplete: boolean; recordedAt: string } | null;
+  /** The latest early warning score on whichever chart scored the stay; null when no set of the stay has one. */
+  earlyWarning?: EarlyWarningLatest | null;
+  /** Why the stay's latest observations have no score; null when they have one, and with no observations this stay. */
+  earlyWarningNote?: string | null;
   pendingTasks: string[];
   carePlan: { title: string; goal: string; interventions: CarePlanIntervention[] }[];
   /** An active isolation or infection-control alert, or "Isolation room"; null when neither. */
@@ -386,6 +459,36 @@ export function news2Tone(response: News2Response | null | undefined): 'danger' 
 /** "NEWS2 6" with "(incomplete)" when not all seven parameters were taken. */
 export function news2Label(score: number, isComplete: boolean): string {
   return `NEWS2 ${score}${isComplete ? '' : ' (incomplete)'}`;
+}
+
+/** The badge tone for what a score calls for: red for an emergency, amber for an urgent review, neutral otherwise. */
+export function earlyWarningTone(call: EarlyWarningCall | null | undefined): 'danger' | 'warning' | 'informative' {
+  return call === 'Emergency' ? 'danger' : call === 'Urgent' ? 'warning' : 'informative';
+}
+
+/** "PEWS 9" with "(incomplete)" when not every parameter the chart scores was taken. */
+export function earlyWarningLabel(name: string, total: number, isComplete: boolean): string {
+  return `${name} ${total}${isComplete ? '' : ' (incomplete)'}`;
+}
+
+/**
+ * The score by its name with the chart's level for PEWS and MEWS: "NEWS2 6", "PEWS 9 (high)", "MEWS 8 (high, incomplete)".
+ */
+export function earlyWarningText(score: {
+  chart: EarlyWarningChart;
+  name: string;
+  total: number;
+  level: string;
+  isComplete: boolean;
+}): string {
+  return score.chart === 'News2'
+    ? earlyWarningLabel(score.name, score.total, score.isComplete)
+    : `${score.name} ${score.total} (${score.level}${score.isComplete ? '' : ', incomplete'})`;
+}
+
+/** What a score asks of the ward, in the words a notification or a print uses. */
+export function earlyWarningCallText(call: EarlyWarningCall): string {
+  return call === 'Emergency' ? 'EMERGENCY RESPONSE' : call === 'Urgent' ? 'URGENT REVIEW' : '';
 }
 
 /** What the response asks of the ward, in words. */

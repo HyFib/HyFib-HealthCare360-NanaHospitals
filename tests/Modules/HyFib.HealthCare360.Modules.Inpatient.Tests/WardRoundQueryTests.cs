@@ -5,6 +5,7 @@ using HyFib.HealthCare360.Modules.SupplyChain;
 using HyFib.HealthCare360.Platform.Modules;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
+using HyFib.HealthCare360.Platform.Settings;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 
@@ -12,7 +13,8 @@ namespace HyFib.HealthCare360.Modules.Inpatient.Tests;
 
 /// <summary>
 /// The ward round's queries translate to PostgreSQL (checked with the Npgsql provider, without a connection), so a
-/// change EF cannot translate fails here and not on the morning round.
+/// change EF cannot translate fails here and not on the morning round; so do the early warning's (a stay's earlier sets,
+/// and the maternity stay Clinical asks for), with the platform's query filter guard watching as on the server.
 /// </summary>
 public sealed class WardRoundQueryTests : IDisposable
 {
@@ -31,7 +33,10 @@ public sealed class WardRoundQueryTests : IDisposable
 
     private WardRoundQueries Queries => new(_db, new Patients.Services.PatientAccessGuard(
         _db, Substitute.For<ICurrentUser>(), Substitute.For<IPermissionService>(), Substitute.For<Platform.Auditing.IAuditLogger>(),
-        Substitute.For<Platform.Notifications.INotificationService>(), TimeProvider.System), TimeProvider.System);
+        Substitute.For<Platform.Notifications.INotificationService>(), TimeProvider.System), EarlyWarning, TimeProvider.System);
+
+    private EarlyWarningService EarlyWarning => new(_db, Substitute.For<Platform.Notifications.INotificationService>(), Substitute.For<Platform.Auditing.IAuditLogger>(),
+        Substitute.For<ICurrentUser>(), Substitute.For<ISettingsService>(), TimeProvider.System);
 
     [Fact]
     public void A_doctors_round_covers_their_admissions_and_the_ones_they_visited()
@@ -60,5 +65,30 @@ public sealed class WardRoundQueryTests : IDisposable
         sql.ShouldContain("clinical.vital_signs");
         sql.ShouldContain("ROW_NUMBER() OVER(PARTITION BY");
         sql.ShouldContain("is_entered_in_error");
+    }
+
+    [Fact]
+    public void A_stays_earlier_sets_are_read_newest_first_with_something_a_chart_scores()
+    {
+        var sql = EarlyWarning.ScorableSets([Guid.CreateVersion7()], DateTimeOffset.UtcNow.AddDays(-3)).ToQueryString();
+
+        sql.ShouldContain("clinical.vital_signs");
+        sql.ShouldContain("is_entered_in_error");
+        sql.ShouldContain("respiratory_distress");
+        sql.ShouldContain("recorded_at DESC");
+    }
+
+    [Fact]
+    public void A_maternity_stay_is_found_in_every_facility_by_its_admission_type_or_its_ward()
+    {
+        var sql = new AdmissionDirectory(_db).MaternityStays(Guid.CreateVersion7(), new DateOnly(2026, 11, 22)).ToQueryString();
+
+        sql.ShouldContain("inpatient.admissions");
+        sql.ShouldContain("inpatient.wards");
+        sql.ShouldContain("'Maternity'", Case.Sensitive, "the admission type and the ward type, as their stored text");
+        sql.ShouldContain("'Cancelled'");
+        sql.ShouldContain("discharged_at");
+        sql.ShouldContain("is_deleted", Case.Sensitive, "only the facility filter is lifted");
+        sql.ShouldNotContain("facility_id", Case.Sensitive, "a stay at any of the hospital's facilities counts");
     }
 }

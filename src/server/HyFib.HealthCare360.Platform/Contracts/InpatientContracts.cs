@@ -58,15 +58,26 @@ public static class StayOwnership
     }
 }
 
+/// <summary>A maternity stay (a maternity admission, or a stay in a maternity ward): the admission and when it began.</summary>
+public sealed record MaternityStay(Guid AdmissionId, DateTimeOffset AdmittedAt);
+
 /// <summary>
 /// Implemented by the Inpatient module, which keeps the admissions, for the modules below it that act on a stay: Clinical
-/// takes no order for a stay that has ended; the pharmacy indents and issues only for the patient's own stay, in its
-/// facility, while it goes on; the laboratory finds the stay's tests drawn and not resulted, which hold its discharge.
+/// takes no order for a stay that has ended, and scores a woman in a maternity stay on the maternity early warning chart;
+/// the pharmacy indents and issues only for the patient's own stay, in its facility, while it goes on; the laboratory finds
+/// the stay's tests drawn and not resulted, which hold its discharge.
 /// </summary>
 public interface IAdmissionDirectory
 {
     /// <summary>The admission with this id, in any facility; null when there is none.</summary>
     Task<StaySummary?> FindAsync(Guid admissionId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The patient's maternity stay on <paramref name="day"/> (the hospital's calendar day), in any facility: a stay admitted
+    /// as a maternity admission or in a maternity ward, begun by the end of that day and not ended before it, never a
+    /// cancelled one; the latest begun when there are several; null when there is none.
+    /// </summary>
+    Task<MaternityStay?> MaternityStayAsync(Guid patientId, DateOnly day, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -108,4 +119,6 @@ public interface IDischargeHoldSource
 internal sealed class NullAdmissionDirectory : IAdmissionDirectory
 {
     public Task<StaySummary?> FindAsync(Guid admissionId, CancellationToken cancellationToken) => Task.FromResult<StaySummary?>(null);
+
+    public Task<MaternityStay?> MaternityStayAsync(Guid patientId, DateOnly day, CancellationToken cancellationToken) => Task.FromResult<MaternityStay?>(null);
 }

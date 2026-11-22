@@ -39,15 +39,19 @@ import { inpatientKeys } from '../api';
 import {
   CONSCIOUSNESS_LABEL,
   CONSCIOUSNESS_LEVELS,
+  earlyWarningLabel,
+  earlyWarningText,
+  earlyWarningTone,
   ESCALATION_OUTCOME_LABEL,
-  news2Advice,
-  news2Label,
-  news2Tone,
+  NO_EARLY_WARNING,
+  RESPIRATORY_DISTRESS_LABEL,
+  RESPIRATORY_DISTRESS_LEVELS,
   wardCareApi,
   wardCareKeys,
   wardCareQueries,
   type EscalationDto,
   type EscalationOutcome,
+  type RespiratoryDistress,
   type WardVitalsDto,
 } from '../wardCareApi';
 
@@ -93,6 +97,7 @@ const schema = z.object({
   diastolicBp: optionalNumber(20, 200, 'Diastolic pressure'),
   pulse: optionalNumber(20, 300, 'Pulse'),
   consciousness: z.string(),
+  respiratoryDistress: z.string(),
   temperature: optionalNumber(25, 45, 'Temperature'),
 });
 
@@ -107,15 +112,18 @@ const EMPTY: ObservationValues = {
   diastolicBp: '',
   pulse: '',
   consciousness: '',
+  respiratoryDistress: '',
   temperature: '',
 };
 
 const toNumber = (v: string): number | null => (v.trim() === '' ? null : Number(v));
 
 /**
- * The NEWS2 observation chart of a stay: record the seven parameters (respiration, SpO₂ on scale 1 or 2, air or oxygen,
- * systolic pressure, pulse, ACVPU and temperature) and see each entry's score. A score of 5 or more, or 3 in one
- * parameter, raises an escalation to the ward's doctor and the nurses in charge, answered below.
+ * The observation chart of a stay: record the observations (respiration, SpO₂ on scale 1 or 2, air or oxygen, pressure,
+ * pulse, ACVPU, temperature and, for a child, respiratory distress) and see each entry scored on the patient's chart:
+ * NEWS2 for an adult, PEWS for a child under 16 where the hospital has switched it on, MEWS for a woman pregnant or within
+ * six weeks after a delivery; a set with no score shows the server's reason. A score that calls for a doctor raises an
+ * escalation to the ward's doctor and the nurses in charge, answered below.
  */
 export function PatientObservations({
   admissionId,
@@ -157,15 +165,18 @@ export function PatientObservations({
         notes: null,
         consciousness: v.consciousness ? (v.consciousness as WardVitalsDto['consciousness']) : null,
         spO2Scale: v.scale2 ? 'Scale2' : 'Scale1',
+        respiratoryDistress: v.respiratoryDistress ? (v.respiratoryDistress as RespiratoryDistress) : null,
       }),
     onSuccess: (saved) => {
       form.reset(EMPTY);
-      const score = saved.news2;
-      if (score && score.response !== 'Routine') {
-        notify.warning(`${news2Label(score.total, score.isComplete)}: escalated`, news2Advice(score.response));
+      const score = saved.earlyWarning;
+      if (score && score.call !== 'None') {
+        notify.warning(`${earlyWarningLabel(score.name, score.total, score.isComplete)}: escalated`, score.advice);
       } else {
         notify.success(
-          score ? `Observations saved: ${news2Label(score.total, score.isComplete)}` : 'Observations saved',
+          score
+            ? `Observations saved: ${earlyWarningLabel(score.name, score.total, score.isComplete)}`
+            : `Observations saved. ${saved.earlyWarningNote ?? NO_EARLY_WARNING}`,
         );
       }
       void queryClient.invalidateQueries({ queryKey: wardCareKeys.all });
@@ -235,6 +246,22 @@ export function PatientObservations({
                 </Field>
               )}
             />
+            <Controller
+              control={form.control}
+              name="respiratoryDistress"
+              render={({ field }) => (
+                <Field label="Respiratory distress (children, PEWS)">
+                  <Select value={field.value} onChange={(_, d) => field.onChange(d.value)}>
+                    <option value="">Not assessed</option>
+                    {RESPIRATORY_DISTRESS_LEVELS.map((d) => (
+                      <option key={d} value={d}>
+                        {RESPIRATORY_DISTRESS_LABEL[d]}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              )}
+            />
           </div>
           <div className={styles.row}>
             <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
@@ -275,7 +302,7 @@ export function PatientObservations({
 
       <Section
         title="Observations this stay"
-        description="NEWS2 for adults (16 and over). Children are not scored: a paediatric score is not part of this release."
+        description="Each set is scored on the patient's chart: NEWS2 for adults; PEWS for children under 16 (by age band) where the hospital has switched it on; MEWS while pregnant and for six weeks after a delivery (from the Pregnant flag, the birth register or a maternity admission). A set the chart cannot score says why."
       >
         {vitals.error ? (
           <ErrorState error={vitals.error} onRetry={() => void vitals.refetch()} />
@@ -300,20 +327,22 @@ export function PatientObservations({
 }
 
 function ObservationTable({ vitals }: { vitals: WardVitalsDto[] }) {
+  const styles = useStyles();
   return (
     <div style={{ overflowX: 'auto' }}>
-      <Table size="small" aria-label="Observations with NEWS2">
+      <Table size="small" aria-label="Observations with early warning scores">
         <TableHeader>
           <TableRow>
             <TableHeaderCell>Time</TableHeaderCell>
             <TableHeaderCell>Resp.</TableHeaderCell>
+            <TableHeaderCell>Distress</TableHeaderCell>
             <TableHeaderCell>SpO₂</TableHeaderCell>
             <TableHeaderCell>Air / O₂</TableHeaderCell>
             <TableHeaderCell>BP</TableHeaderCell>
             <TableHeaderCell>Pulse</TableHeaderCell>
             <TableHeaderCell>ACVPU</TableHeaderCell>
             <TableHeaderCell>Temp.</TableHeaderCell>
-            <TableHeaderCell>NEWS2</TableHeaderCell>
+            <TableHeaderCell>Score</TableHeaderCell>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -321,6 +350,7 @@ function ObservationTable({ vitals }: { vitals: WardVitalsDto[] }) {
             <TableRow key={v.id}>
               <TableCell>{formatDateTime(v.recordedAt)}</TableCell>
               <TableCell>{v.respiratoryRate ?? '—'}</TableCell>
+              <TableCell>{v.respiratoryDistress ?? '—'}</TableCell>
               <TableCell>
                 {v.spO2 ?? '—'}
                 {v.spO2 !== null && v.spO2Scale === 'Scale2' ? ' (scale 2)' : ''}
@@ -331,16 +361,22 @@ function ObservationTable({ vitals }: { vitals: WardVitalsDto[] }) {
               <TableCell>{v.consciousness ? CONSCIOUSNESS_LABEL[v.consciousness].charAt(0) : '—'}</TableCell>
               <TableCell>{v.temperatureCelsius ?? '—'}</TableCell>
               <TableCell>
-                {v.news2 ? (
+                {v.earlyWarning ? (
                   <Badge
-                    appearance={v.news2.response === 'Routine' ? 'tint' : 'filled'}
-                    color={news2Tone(v.news2.response)}
-                    title={v.news2.parts.map((p) => `${p.parameter} ${p.value}: ${p.points}`).join('; ')}
+                    appearance={v.earlyWarning.call === 'None' ? 'tint' : 'filled'}
+                    color={earlyWarningTone(v.earlyWarning.call)}
+                    title={`${v.earlyWarning.name} (${v.earlyWarning.band}), ${v.earlyWarning.level}: ${v.earlyWarning.parts
+                      .map((p) => `${p.parameter} ${p.value}: ${p.points}`)
+                      .join('; ')}${v.earlyWarning.concerns.length ? `; ${v.earlyWarning.concerns.join(', ')}` : ''}`}
                   >
-                    {news2Label(v.news2.total, v.news2.isComplete)}
+                    {earlyWarningText(v.earlyWarning)}
                   </Badge>
+                ) : v.earlyWarningNote ? (
+                  <Caption1 className={styles.muted}>{v.earlyWarningNote}</Caption1>
                 ) : (
-                  '—'
+                  <span title={NO_EARLY_WARNING} aria-label={NO_EARLY_WARNING}>
+                    —
+                  </span>
                 )}
               </TableCell>
             </TableRow>
@@ -502,7 +538,7 @@ export function WardEscalations({
     <EscalationList
       escalations={open}
       canRespond
-      title="NEWS2 escalations waiting for a response"
+      title="Early-warning escalations waiting for a response"
       onOpenPatient={onOpenPatient}
     />
   );

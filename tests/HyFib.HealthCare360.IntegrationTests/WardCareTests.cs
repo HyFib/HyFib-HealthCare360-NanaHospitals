@@ -1,8 +1,10 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Clinical.Features.Flags;
+using HyFib.HealthCare360.Modules.Clinical.Features.VitalRegistration;
 using HyFib.HealthCare360.Modules.Clinical.Features.Vitals;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
@@ -16,21 +18,27 @@ using HyFib.HealthCare360.Modules.Inpatient.Features.Nursing;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Rounds;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Transfers;
 using HyFib.HealthCare360.Modules.Inpatient.Services;
+using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Platform.Auditing;
+using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.Platform.Settings;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using EarlyWarningSettings = HyFib.HealthCare360.Modules.Clinical.Services.EarlyWarningSettings;
 
 namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
-/// The ward's safety work around a stay: NEWS2 escalation to the ward's doctor and nurses in charge, transfers between
-/// wards as a request the receiving ward accepts, the sheet the wards print before a downtime, and the basic nursing care
-/// plan shown at handover.
+/// The ward's safety work around a stay: early-warning escalation to the ward's doctor and nurses in charge (NEWS2 for
+/// adults, PEWS for a child where the hospital has switched it on, MEWS in pregnancy and for six weeks after a delivery),
+/// transfers between wards as a request the receiving ward accepts, the sheet the wards print before a downtime, and the
+/// basic nursing care plan shown at handover. A test that needs PEWS switches it on for the staff's facility and puts the
+/// setting back (off by default: the chart awaits the paediatricians' sign-off).
 /// </summary>
 public sealed class WardCareTests(HospitalServer server)
 {
@@ -51,12 +59,16 @@ public sealed class WardCareTests(HospitalServer server)
         calm.News2.IsComplete.ShouldBeTrue();
         (await EscalationsAsync(nurse, admission.Id)).ShouldBeEmpty();
 
-        // Respiration 22 (2), SpO₂ 95 (1), on oxygen (2): 5, an urgent review.
+        // Respiration 22 (2), SpO₂ 95 (1), on oxygen (2): 5, an urgent review. An adult not pregnant is scored on NEWS2, as before.
         var urgent = await RecordAsync(nurse, admission.PatientId, rr: 22, spo2: 95, oxygen: true, sbp: 118, pulse: 88, Consciousness.Alert, 37.4m);
         urgent.News2.ShouldNotBeNull().Total.ShouldBe(5);
         urgent.News2.Response.ShouldBe(News2Response.Urgent);
+        urgent.ObstetricStage.ShouldBeNull();
+        (urgent.EarlyWarning.ShouldNotBeNull().Chart, urgent.EarlyWarning.Total, urgent.EarlyWarning.Summary).ShouldBe((EarlyWarningChart.News2, 5, "NEWS2 5"));
         var first = (await EscalationsAsync(nurse, admission.Id)).ShouldHaveSingleItem();
         (first.Level, first.Status, first.Score, first.VitalSignsId).ShouldBe((EscalationLevel.Urgent, EscalationStatus.Open, 5, urgent.Id));
+        (first.Chart, first.Summary).ShouldBe((EarlyWarningChart.News2, "NEWS2 5"));
+        (await AuditAsync(admission.PatientId)).ShouldContain(a => a.Action == "inpatient.news2_escalated");
 
         // The stay's consultant and the nurses in charge (the hospital administrator holds nursing.in_charge) are told,
         // by UHID and bed, never by name.
@@ -86,10 +98,13 @@ public sealed class WardCareTests(HospitalServer server)
         // The bed board and the doctor's round show the latest score and the open escalation.
         var bed = await BedAsync(nurse, admission);
         (bed.Occupant!.News2Score, bed.Occupant.News2Response).ShouldBe((16, News2Response.Emergency));
+        (bed.Occupant.EarlyWarning.ShouldNotBeNull().Chart, bed.Occupant.EarlyWarning.Name, bed.Occupant.EarlyWarning.Score)
+            .ShouldBe((EarlyWarningChart.News2, "NEWS2", 16));
         bed.Alerts.ShouldContain(BedAlert.News2Emergency);
         bed.Alerts.ShouldContain(BedAlert.EscalationOpen);
         var onRound = (await doctor.GetAsync<WardRound>("/api/v1/inpatient/rounds")).Patients.Single(p => p.AdmissionId == admission.Id);
         (onRound.News2Score, onRound.News2Response, onRound.HasOpenEscalation).ShouldBe((16, News2Response.Emergency, true));
+        onRound.EarlyWarning.ShouldNotBeNull().Chart.ShouldBe(EarlyWarningChart.News2);
 
         // Whoever took the observations does not record the response; the doctor does.
         var emergency = open.Single(e => e.Level == EscalationLevel.Emergency);
@@ -124,6 +139,332 @@ public sealed class WardCareTests(HospitalServer server)
 
         News2.Score(new News2Reading(30, 88, SpO2Scale.Scale1, true, 85, 140, Consciousness.Pain, 39.5m), server.Today.AddYears(-10), server.Today)
             .ShouldBeNull("NEWS2 is for adults of 16 and over");
+    }
+
+    [Fact]
+    public async Task Where_pews_is_switched_on_a_childs_vital_signs_at_an_escalation_level_raise_an_escalation_with_the_paediatric_score()
+    {
+        var (frontOffice, doctor, nurse) = await StaffAsync();
+        await using var pews = await PewsAsync(nurse, enabled: true);
+        var child = await AdmitAsync(frontOffice, doctor, "GWF", await RegisterGirlAsync(frontOffice, years: 3));
+
+        // A three-year-old: respiration 45 (2), moderate distress (2), SpO₂ 93 (1), on oxygen (2), heart rate 155 (2), alert:
+        // PEWS 9 on the 1–4 years chart, high, an urgent review. NEWS2 does not score a child.
+        var observations = await RecordAsync(nurse, child.PatientId, rr: 45, spo2: 93, oxygen: true, sbp: 92, pulse: 155, Consciousness.Alert, 38.4m,
+            RespiratoryDistress.Moderate);
+        observations.News2.ShouldBeNull("a child is not scored on NEWS2");
+        observations.RespiratoryDistress.ShouldBe(RespiratoryDistress.Moderate);
+        var score = observations.EarlyWarning.ShouldNotBeNull("a child's vital signs are scored on the paediatric chart");
+        (score.Chart, score.Name, score.Band, score.Total, score.Level, score.Call, score.IsComplete)
+            .ShouldBe((EarlyWarningChart.Pews, "PEWS", "1–4 years", 9, "high", EarlyWarningCall.Urgent, true));
+
+        // The escalation goes the way NEWS2's goes, naming the paediatric score.
+        var first = (await EscalationsAsync(nurse, child.Id)).ShouldHaveSingleItem();
+        (first.Chart, first.Level, first.Status, first.Score, first.Summary, first.VitalSignsId)
+            .ShouldBe((EarlyWarningChart.Pews, EscalationLevel.Urgent, EscalationStatus.Open, 9, "PEWS 9 (high)", observations.Id));
+        var doctorUser = await UserIdAsync(HospitalServer.Users.Doctor);
+        var inCharge = await UserIdAsync(HospitalServer.Users.HospitalAdmin);
+        var told = await NotificationsAsync($"/inpatient/admissions/{child.Id}");
+        told.ShouldContain(n => n.UserId == doctorUser && n.Title == "PEWS urgent review");
+        told.ShouldContain(n => n.UserId == inCharge && n.Title == "PEWS urgent review");
+        told.ShouldAllBe(n => n.Body!.Contains("PEWS 9 (high)") && n.Body.Contains(child.Uhid) && !n.Body.Contains(child.PatientName));
+        (await AuditAsync(child.PatientId)).ShouldContain(a => a.Action == "inpatient.pews_escalated");
+
+        // The bed board, the doctor's round and the downtime sheet show the paediatric score by its name, not NEWS2.
+        var bed = await BedAsync(nurse, child);
+        bed.Occupant!.News2Score.ShouldBeNull();
+        var latest = bed.Occupant.EarlyWarning.ShouldNotBeNull();
+        (latest.Chart, latest.Name, latest.Score, latest.Level, latest.Summary).ShouldBe((EarlyWarningChart.Pews, "PEWS", 9, "high", "PEWS 9 (high)"));
+        bed.Alerts.ShouldContain(BedAlert.PewsUrgent);
+        bed.Alerts.ShouldContain(BedAlert.EscalationOpen);
+        bed.Alerts.ShouldNotContain(BedAlert.News2Urgent);
+        var onRound = (await doctor.GetAsync<WardRound>("/api/v1/inpatient/rounds")).Patients.Single(p => p.AdmissionId == child.Id);
+        (onRound.News2Score, onRound.EarlyWarning.ShouldNotBeNull().Summary, onRound.HasOpenEscalation).ShouldBe((null, "PEWS 9 (high)", true));
+        var sheet = (await nurse.GetAsync<DowntimeWardPack>($"/api/v1/inpatient/downtime-print?wardId={child.WardId}"))
+            .Wards.ShouldHaveSingleItem().Patients.Single(p => p.AdmissionId == child.Id);
+        sheet.News2.ShouldBeNull();
+        sheet.EarlyWarning.ShouldNotBeNull().Summary.ShouldBe("PEWS 9 (high)");
+        sheet.PendingTasks.ShouldContain(t => t.StartsWith("PEWS 9 (high)") && t.Contains("waiting for a response"));
+
+        // Worse: respiration 55 (4), severe distress (4), SpO₂ 89 (4), oxygen (2), heart rate 175 (4), responds to pain (4):
+        // 22, the emergency response, raised although the urgent one is open.
+        var worse = await RecordAsync(nurse, child.PatientId, rr: 55, spo2: 89, oxygen: true, sbp: 80, pulse: 175, Consciousness.Pain, 39.0m,
+            RespiratoryDistress.Severe);
+        (worse.EarlyWarning.ShouldNotBeNull().Total, worse.EarlyWarning.Call).ShouldBe((22, EarlyWarningCall.Emergency));
+        var open = await EscalationsAsync(nurse, child.Id);
+        open.Select(e => e.Level).Order().ToArray().ShouldBe([EscalationLevel.Urgent, EscalationLevel.Emergency]);
+        open.ShouldAllBe(e => e.Chart == EarlyWarningChart.Pews);
+        (await NotificationsAsync($"/inpatient/admissions/{child.Id}")).ShouldContain(n => n.UserId == inCharge && n.Title == "PEWS emergency: respond now");
+        (await BedAsync(nurse, child)).Alerts.ShouldContain(BedAlert.PewsEmergency);
+
+        // A clinician other than whoever took the observations records the response, as for NEWS2.
+        var emergency = open.Single(e => e.Level == EscalationLevel.Emergency);
+        var answered = await doctor.PostAsync<EscalationDto>($"/api/v1/nursing/escalations/{emergency.Id}/respond",
+            new RespondToEscalationRequest(EscalationOutcome.TransferToCriticalCare, "Seen at the bedside; high-flow started, moving to the PICU", emergency.Version));
+        (answered.Status, answered.Chart).ShouldBe((EscalationStatus.Responded, EarlyWarningChart.Pews));
+        (await AuditAsync(child.PatientId)).ShouldContain(a => a.Action == "inpatient.pews_responded");
+
+        // A fever check afterwards (temperature and pressure, nothing PEWS scores) has no score of its own. The bed board, the
+        // round and the downtime sheet keep the PEWS 22, with its time, and say why the check has none: never "no observations".
+        var fever = await nurse.PostAsync<VitalsDto>($"/api/v1/emr/patients/{child.PatientId}/vitals", Measured(temperature: 39.4m, sbp: 84, dbp: 50));
+        (fever.EarlyWarning, fever.EarlyWarningNote).ShouldBe((null, "None of the PEWS parameters were taken"));
+        var why = $"The observations at {IndiaTime(fever.RecordedAt)} have none of the PEWS parameters";
+        var afterFever = await BedAsync(nurse, child);
+        var kept = afterFever.Occupant!.EarlyWarning.ShouldNotBeNull("the score does not vanish");
+        (kept.Score, kept.Call, afterFever.Occupant.EarlyWarningNote).ShouldBe((22, EarlyWarningCall.Emergency, why));
+        kept.RecordedAt.ShouldBe(worse.RecordedAt, TimeSpan.FromMilliseconds(1), "shown with the time of the set that scored it");
+        afterFever.Alerts.ShouldContain(BedAlert.PewsEmergency);
+        var roundAfterFever = (await doctor.GetAsync<WardRound>("/api/v1/inpatient/rounds")).Patients.Single(p => p.AdmissionId == child.Id);
+        (roundAfterFever.EarlyWarning.ShouldNotBeNull().Score, roundAfterFever.EarlyWarningNote).ShouldBe((22, why));
+        roundAfterFever.VitalsAt.ShouldNotBeNull().ShouldBe(fever.RecordedAt, TimeSpan.FromMilliseconds(1), "the fever check is the latest set of the stay");
+        var sheetAfterFever = (await nurse.GetAsync<DowntimeWardPack>($"/api/v1/inpatient/downtime-print?wardId={child.WardId}"))
+            .Wards.ShouldHaveSingleItem().Patients.Single(p => p.AdmissionId == child.Id);
+        (sheetAfterFever.EarlyWarning.ShouldNotBeNull().Score, sheetAfterFever.EarlyWarningNote).ShouldBe((22, why));
+    }
+
+    [Fact]
+    public async Task While_pews_is_not_switched_on_a_childs_vital_signs_get_no_score_raise_nothing_and_every_screen_says_why()
+    {
+        var (frontOffice, doctor, nurse) = await StaffAsync();
+        await using var pews = await PewsAsync(nurse, enabled: false);
+        var child = await AdmitAsync(frontOffice, doctor, "GWF", await RegisterGirlAsync(frontOffice, years: 3));
+
+        // The observations that score PEWS 22, an emergency, where PEWS is on: nothing scores them while it is off.
+        var observations = await RecordAsync(nurse, child.PatientId, rr: 55, spo2: 89, oxygen: true, sbp: 80, pulse: 175, Consciousness.Pain, 39.0m,
+            RespiratoryDistress.Severe);
+        (observations.EarlyWarning, observations.News2).ShouldBe((null, null));
+        observations.EarlyWarningNote.ShouldBe("PEWS is not switched on at this hospital (the chart awaits clinical sign-off)");
+        var listed = (await nurse.GetAsync<PagedResult<VitalsDto>>($"/api/v1/emr/patients/{child.PatientId}/vitals")).Items.Single(v => v.Id == observations.Id);
+        (listed.EarlyWarning, listed.EarlyWarningNote).ShouldBe((null, EarlyWarning.PewsNotSwitchedOn));
+
+        // Nothing raises a PEWS escalation.
+        (await EscalationsAsync(nurse, child.Id)).ShouldBeEmpty();
+        (await NotificationsAsync($"/inpatient/admissions/{child.Id}")).ShouldBeEmpty();
+        (await AuditAsync(child.PatientId)).ShouldNotContain(a => a.Action == "inpatient.pews_escalated");
+
+        // The bed board, the round and the downtime sheet say why there is no score.
+        var bed = await BedAsync(nurse, child);
+        (bed.Occupant!.EarlyWarning, bed.Occupant.News2Score, bed.Occupant.EarlyWarningNote).ShouldBe((null, null, EarlyWarning.PewsNotSwitchedOn));
+        bed.Alerts.ShouldNotContain(BedAlert.PewsEmergency);
+        bed.Alerts.ShouldNotContain(BedAlert.EscalationOpen);
+        var onRound = (await doctor.GetAsync<WardRound>("/api/v1/inpatient/rounds")).Patients.Single(p => p.AdmissionId == child.Id);
+        (onRound.EarlyWarning, onRound.EarlyWarningNote, onRound.HasOpenEscalation).ShouldBe((null, EarlyWarning.PewsNotSwitchedOn, false));
+        onRound.VitalsAt.ShouldNotBeNull("the observations are there; only their score is not");
+        var sheet = (await nurse.GetAsync<DowntimeWardPack>($"/api/v1/inpatient/downtime-print?wardId={child.WardId}"))
+            .Wards.ShouldHaveSingleItem().Patients.Single(p => p.AdmissionId == child.Id);
+        (sheet.EarlyWarning, sheet.EarlyWarningNote).ShouldBe((null, EarlyWarning.PewsNotSwitchedOn));
+    }
+
+    [Fact]
+    public async Task A_pregnant_or_recently_delivered_womans_vital_signs_are_scored_on_mews_and_escalate_with_it()
+    {
+        var (frontOffice, doctor, nurse) = await StaffAsync();
+        var mother = await AdmitAsync(frontOffice, doctor, "GWF");
+
+        // The nurse puts the pregnancy flag on her, with the expected delivery date.
+        var flag = await nurse.PostAsync<PatientAlertDto>($"/api/v1/emr/patients/{mother.PatientId}/alerts",
+            new RaiseAlertRequest(PatientAlertType.Pregnancy, null, "34 weeks", null, server.Today.AddDays(42)));
+        (flag.Title, flag.DeliveredOn).ShouldBe(("Pregnant", null));
+
+        // Respiration 18, SpO₂ 97, 37.0 °C, pulse 105 (normal in pregnancy), BP 150/110 (2 + 2): MEWS 4, low-medium, which
+        // asks for the doctor. On NEWS2 the same set is 1, routine: the raised pressure of pregnancy would go unescalated.
+        var observations = await RecordAsync(nurse, mother.PatientId, rr: 18, spo2: 97, oxygen: false, sbp: 150, pulse: 105, Consciousness.Alert, 37.0m);
+        News2.Score(new News2Reading(18, 97, SpO2Scale.Scale1, false, 150, 105, Consciousness.Alert, 37.0m), null, server.Today).ShouldNotBeNull()
+            .Response.ShouldBe(News2Response.Routine);
+        observations.News2.ShouldBeNull("she is scored on the maternity chart, never on NEWS2");
+        observations.ObstetricStage.ShouldBe(ObstetricStage.Pregnant);
+        var score = observations.EarlyWarning.ShouldNotBeNull();
+        (score.Chart, score.Name, score.Band, score.Total, score.Level, score.Call, score.Summary)
+            .ShouldBe((EarlyWarningChart.Mews, "MEWS", "pregnant", 4, "low-medium", EarlyWarningCall.Urgent, "MEWS 4 (low-medium)"));
+
+        var escalation = (await EscalationsAsync(nurse, mother.Id)).ShouldHaveSingleItem();
+        (escalation.Chart, escalation.Level, escalation.Score, escalation.Summary).ShouldBe((EarlyWarningChart.Mews, EscalationLevel.Urgent, 4, "MEWS 4 (low-medium)"));
+        var inCharge = await UserIdAsync(HospitalServer.Users.HospitalAdmin);
+        (await NotificationsAsync($"/inpatient/admissions/{mother.Id}")).ShouldContain(n => n.UserId == inCharge && n.Title == "MEWS urgent review");
+        (await AuditAsync(mother.PatientId)).ShouldContain(a => a.Action == "inpatient.mews_escalated");
+        var bed = await BedAsync(nurse, mother);
+        (bed.Occupant!.News2Score, bed.Occupant.EarlyWarning.ShouldNotBeNull().Name).ShouldBe((null, "MEWS"));
+        bed.Alerts.ShouldContain(BedAlert.MewsUrgent);
+
+        // A woman who delivered at a health centre three days ago: the nurse records the day on her pregnancy flag, and she is
+        // scored on the postnatal bands for six weeks (a pulse of 110 scores 2 after a delivery, 0 in pregnancy).
+        var delivered = await AdmitAsync(frontOffice, doctor, "GWF");
+        var postnatalFlag = await nurse.PostAsync<PatientAlertDto>($"/api/v1/emr/patients/{delivered.PatientId}/alerts",
+            new RaiseAlertRequest(PatientAlertType.Pregnancy, null, "Delivered at the primary health centre", null, null, server.Today.AddDays(-3)));
+        (postnatalFlag.DeliveredOn, postnatalFlag.ExpiresOn).ShouldBe((server.Today.AddDays(-3), server.Today.AddDays(39)));
+        postnatalFlag.Title.ShouldStartWith("Postnatal: delivered");
+        var postnatal = await RecordAsync(nurse, delivered.PatientId, rr: 18, spo2: 97, oxygen: false, sbp: 118, pulse: 110, Consciousness.Alert, 37.0m);
+        postnatal.ObstetricStage.ShouldBe(ObstetricStage.Postnatal);
+        (postnatal.EarlyWarning.ShouldNotBeNull().Chart, postnatal.EarlyWarning.Band, postnatal.EarlyWarning.Total, postnatal.EarlyWarning.Call)
+            .ShouldBe((EarlyWarningChart.Mews, "postnatal", 2, EarlyWarningCall.Urgent));
+        (await EscalationsAsync(nurse, delivered.Id)).ShouldHaveSingleItem().Chart.ShouldBe(EarlyWarningChart.Mews);
+
+        // The delivery date belongs to a pregnancy flag, and only within six weeks.
+        using (var notPregnancy = await nurse.SendRawAsync(HttpMethod.Post, $"/api/v1/emr/patients/{delivered.PatientId}/alerts",
+                   new RaiseAlertRequest(PatientAlertType.FallRisk, null, null, null, null, server.Today)))
+        {
+            notPregnancy.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        }
+
+        using var tooOld = await nurse.SendRawAsync(HttpMethod.Post, $"/api/v1/emr/patients/{delivered.PatientId}/alerts",
+            new RaiseAlertRequest(PatientAlertType.Pregnancy, null, null, null, null, server.Today.AddDays(-43)));
+        tooOld.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task A_maternity_admission_with_no_pregnancy_flag_is_scored_on_mews_and_escalates_with_it()
+    {
+        var (frontOffice, doctor, nurse) = await StaffAsync();
+        var mother = await AdmitAsync(frontOffice, doctor, "GWF", type: AdmissionType.Maternity);
+        (await nurse.GetAsync<List<PatientAlertDto>>($"/api/v1/emr/patients/{mother.PatientId}/alerts")).ShouldBeEmpty("nobody put a pregnancy flag on her");
+
+        // BP 150/110 (2 + 2) and a pulse of 105, normal in pregnancy: MEWS 4, low-medium, the doctor's urgent review. NEWS2
+        // would have scored the same set 1.
+        var observations = await RecordAsync(nurse, mother.PatientId, rr: 18, spo2: 97, oxygen: false, sbp: 150, pulse: 105, Consciousness.Alert, 37.0m);
+        observations.ObstetricStage.ShouldBe(ObstetricStage.Pregnant, "her maternity stay says so");
+        (observations.News2, observations.EarlyWarningNote).ShouldBe((null, null));
+        var score = observations.EarlyWarning.ShouldNotBeNull();
+        (score.Chart, score.Band, score.Total, score.Call, score.Summary).ShouldBe((EarlyWarningChart.Mews, "pregnant", 4, EarlyWarningCall.Urgent, "MEWS 4 (low-medium)"));
+        var escalation = (await EscalationsAsync(nurse, mother.Id)).ShouldHaveSingleItem();
+        (escalation.Chart, escalation.Level, escalation.Summary).ShouldBe((EarlyWarningChart.Mews, EscalationLevel.Urgent, "MEWS 4 (low-medium)"));
+        (await AuditAsync(mother.PatientId)).ShouldContain(a => a.Action == "inpatient.mews_escalated");
+        (await BedAsync(nurse, mother)).Alerts.ShouldContain(BedAlert.MewsUrgent);
+
+        // Once her baby's birth is registered during the stay, her next observations are on the postnatal bands.
+        await nurse.PostAsync<BirthRecordDto>("/api/v1/mrd/births", Birth(mother.PatientId, DateTimeOffset.UtcNow.AddHours(-1)) with { AdmissionId = mother.Id });
+        var postnatal = await RecordAsync(nurse, mother.PatientId, rr: 18, spo2: 97, oxygen: false, sbp: 118, pulse: 110, Consciousness.Alert, 37.0m);
+        postnatal.ObstetricStage.ShouldBe(ObstetricStage.Postnatal);
+        (postnatal.EarlyWarning.ShouldNotBeNull().Band, postnatal.EarlyWarning.Total).ShouldBe(("postnatal", 2), "a pulse of 110 scores 2 after a delivery");
+    }
+
+    [Fact]
+    public async Task A_birth_registered_at_another_facility_puts_the_mothers_set_on_postnatal_mews_and_one_entered_in_error_does_not()
+    {
+        var (frontOffice, _, nurse) = await StaffAsync();
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var annexe = await admin.PostAsync<Created>("/api/v1/masters/facilities", new SaveFacilityRequest(
+            Letters(6).ToUpperInvariant(), "Nana Hospitals Annexe " + Letters(4), null, new Address { City = "Theni", PinCode = "625531" },
+            null, null, null, null, null, null, null, null, null, null, IsActive: false, null));
+
+        // The annexe registered her baby's birth five days ago (straight into its register, as its own staff would).
+        var mother = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var birth = new BirthRecord { FacilityId = annexe.Id, MotherPatientId = mother.Id, SerialNumber = "ANX" + Letters(12).ToUpperInvariant() };
+            birth.Record(new BirthDetails(DateTimeOffset.UtcNow.AddDays(-5), BirthOutcome.LiveBirth, BirthSex.Male, 2950, 38, DeliveryMethod.Natural,
+                BirthAttendant.Doctor, null, "Raja", 36, 1, "Labour room sister, annexe", null), DateTimeOffset.UtcNow, null).IsSuccess.ShouldBeTrue();
+            db.Add(birth);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        // A pulse of 110 scores 2 on the postnatal bands (1 on NEWS2): MEWS 2, low-medium.
+        var postnatal = await RecordAsync(nurse, mother.Id, rr: 18, spo2: 97, oxygen: false, sbp: 118, pulse: 110, Consciousness.Alert, 37.0m);
+        postnatal.ObstetricStage.ShouldBe(ObstetricStage.Postnatal, "a delivery at another of the hospital's facilities counts");
+        (postnatal.EarlyWarning.ShouldNotBeNull().Chart, postnatal.EarlyWarning.Band, postnatal.EarlyWarning.Total).ShouldBe((EarlyWarningChart.Mews, "postnatal", 2));
+
+        // A birth recorded here against another woman by mistake, and marked entered in error: she stays on NEWS2.
+        var notAMother = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
+        var mistaken = await nurse.PostAsync<BirthRecordDto>("/api/v1/mrd/births", Birth(notAMother.Id, DateTimeOffset.UtcNow.AddDays(-3)));
+        (await nurse.PostAsync<BirthRecordDto>($"/api/v1/mrd/births/{mistaken.Id}/entered-in-error",
+            new VitalEntryErrorRequest("Recorded against the wrong mother", mistaken.Version))).Status.ShouldBe(VitalReportStatus.EnteredInError);
+        var notPostnatal = await RecordAsync(nurse, notAMother.Id, rr: 18, spo2: 97, oxygen: false, sbp: 118, pulse: 110, Consciousness.Alert, 37.0m);
+        notPostnatal.ObstetricStage.ShouldBeNull();
+        (notPostnatal.EarlyWarning.ShouldNotBeNull().Chart, notPostnatal.EarlyWarning.Total, notPostnatal.News2.ShouldNotBeNull().Total)
+            .ShouldBe((EarlyWarningChart.News2, 1, 1));
+    }
+
+    [Fact]
+    public async Task A_pregnancy_flag_is_refused_on_a_mans_record_and_one_already_there_changes_nothing()
+    {
+        var (frontOffice, _, nurse) = await StaffAsync();
+        var man = await BirthsAndDeathsTests.RegisterAsync(frontOffice, Gender.Male, new DateOnly(1984, 3, 1));
+
+        using (var pregnant = await nurse.SendRawAsync(HttpMethod.Post, $"/api/v1/emr/patients/{man.Id}/alerts",
+                   new RaiseAlertRequest(PatientAlertType.Pregnancy, null, "Clicked by mistake", null, server.Today.AddDays(60))))
+        {
+            pregnant.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            (await pregnant.Content.ReadAsStringAsync(Ct)).ShouldContain("registered as male");
+        }
+
+        using (var delivered = await nurse.SendRawAsync(HttpMethod.Post, $"/api/v1/emr/patients/{man.Id}/alerts",
+                   new RaiseAlertRequest(PatientAlertType.Pregnancy, null, null, null, null, server.Today.AddDays(-3))))
+        {
+            delivered.StatusCode.ShouldBe(HttpStatusCode.BadRequest, "nor the day of a delivery");
+        }
+
+        (await nurse.GetAsync<List<PatientAlertDto>>($"/api/v1/emr/patients/{man.Id}/alerts")).ShouldBeEmpty();
+
+        // A pregnancy flag put on his record before this rule (straight into the database here) does not move him off NEWS2.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            db.Add(new PatientAlert
+            {
+                PatientId = man.Id,
+                Type = PatientAlertType.Pregnancy,
+                Title = "Pregnant",
+                Severity = AlertSeverity.Warning,
+                EffectiveFrom = DateTimeOffset.UtcNow.AddDays(-10),
+                ExpiresOn = server.Today.AddDays(60),
+            });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var observations = await RecordAsync(nurse, man.Id, rr: 18, spo2: 97, oxygen: false, sbp: 118, pulse: 105, Consciousness.Alert, 37.0m);
+        observations.ObstetricStage.ShouldBeNull();
+        (observations.EarlyWarning.ShouldNotBeNull().Chart, observations.News2.ShouldNotBeNull().Total).ShouldBe((EarlyWarningChart.News2, 1));
+    }
+
+    [Fact]
+    public async Task For_a_restricted_patient_the_round_and_the_bed_board_send_the_score_without_its_summary()
+    {
+        // The hospital administrator may open restricted records, so registers and admits the patient; the doctor and the
+        // nurse may not.
+        var (_, doctor, nurse) = await StaffAsync();
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var vip = await BirthsAndDeathsTests.RegisterAsync(admin, Gender.Female, new DateOnly(1971, 2, 1), vip: true);
+        var stay = await AdmitAsync(admin, doctor, "GWF", vip);
+        try
+        {
+            // A systolic of 88 alone scores 3: NEWS2 3, an urgent review, whose summary names the systolic pressure.
+            var observations = await RecordAsync(nurse, stay.PatientId, rr: 16, spo2: 97, oxygen: false, sbp: 88, pulse: 80, Consciousness.Alert, 37.0m);
+            observations.EarlyWarning.ShouldNotBeNull().Summary.ShouldBe(observations.News2.ShouldNotBeNull().Summary);
+            observations.News2.Summary.ShouldContain("scored 3");
+
+            var onRound = (await doctor.GetAsync<WardRound>("/api/v1/inpatient/rounds")).Patients.Single(p => p.AdmissionId == stay.Id);
+            onRound.IsRestricted.ShouldBeTrue();
+            var roundScore = onRound.EarlyWarning.ShouldNotBeNull();
+            (roundScore.Chart, roundScore.Name, roundScore.Score, roundScore.Level, roundScore.Call, roundScore.Summary)
+                .ShouldBe((EarlyWarningChart.News2, "NEWS2", 3, "low-medium", EarlyWarningCall.Urgent, null));
+            onRound.VitalsFlags.ShouldBeEmpty();
+
+            var bed = await BoardBedAsync(nurse, stay);
+            bed.Occupant!.PatientName.ShouldBe("Restricted patient");
+            var boardScore = bed.Occupant.EarlyWarning.ShouldNotBeNull();
+            (boardScore.Chart, boardScore.Name, boardScore.Score, boardScore.Level, boardScore.Call, boardScore.Summary)
+                .ShouldBe((EarlyWarningChart.News2, "NEWS2", 3, "low-medium", EarlyWarningCall.Urgent, null));
+            bed.Alerts.ShouldContain(BedAlert.News2Urgent);
+
+            // Whoever may open restricted records sees the summary.
+            (await BoardBedAsync(admin, stay)).Occupant!.EarlyWarning.ShouldNotBeNull().Summary.ShouldBe(observations.News2.Summary);
+
+            // A weight taken afterwards has nothing NEWS2 scores: the NEWS2 3 stays, and the note on what the latest
+            // observations held goes only to whoever may open the record.
+            var weighed = await nurse.PostAsync<VitalsDto>($"/api/v1/emr/patients/{stay.PatientId}/vitals", Measured(weightKg: 61.5m));
+            weighed.EarlyWarningNote.ShouldBe("None of the NEWS2 parameters were taken");
+            var withheldRound = (await doctor.GetAsync<WardRound>("/api/v1/inpatient/rounds")).Patients.Single(p => p.AdmissionId == stay.Id);
+            (withheldRound.EarlyWarning.ShouldNotBeNull().Score, withheldRound.EarlyWarning.Summary, withheldRound.EarlyWarningNote).ShouldBe((3, null, null));
+            var withheldBed = await BoardBedAsync(nurse, stay);
+            (withheldBed.Occupant!.EarlyWarning.ShouldNotBeNull().Score, withheldBed.Occupant.EarlyWarningNote).ShouldBe((3, null));
+            var openBed = await BoardBedAsync(admin, stay);
+            (openBed.Occupant!.EarlyWarning.ShouldNotBeNull().Score, openBed.Occupant.EarlyWarningNote)
+                .ShouldBe((3, $"The observations at {IndiaTime(weighed.RecordedAt)} have none of the NEWS2 parameters"));
+        }
+        finally
+        {
+            await admin.PostAsync($"/api/v1/inpatient/admissions/{stay.Id}/cancel", new CancelAdmissionRequest("Admitted for a test of the early warning score"));
+        }
     }
 
     [Fact]
@@ -381,14 +722,18 @@ public sealed class WardCareTests(HospitalServer server)
         await server.SignInAsync(HospitalServer.Users.Doctor),
         await server.SignInAsync(HospitalServer.Users.Nurse));
 
-    /// <summary>A new adult patient admitted under the doctor to a bed added to the ward for the test.</summary>
-    internal async Task<Stay> AdmitAsync(ApiClient frontOffice, ApiClient doctor, string wardCode)
+    /// <summary>
+    /// A new patient (an adult woman unless <paramref name="registered"/> names another) admitted under the doctor to a bed
+    /// added to the ward for the test, as an emergency admission unless <paramref name="type"/> says otherwise.
+    /// </summary>
+    internal async Task<Stay> AdmitAsync(
+        ApiClient frontOffice, ApiClient doctor, string wardCode, PatientCreated? registered = null, AdmissionType type = AdmissionType.Emergency)
     {
-        var patient = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
+        var patient = registered ?? await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
         var consultantId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
         var bed = await TestBeds.AddAsync(server, wardCode);
         var created = await frontOffice.PostAsync<AdmissionCreated>("/api/v1/inpatient/admissions", new AdmitPatientRequest(
-            PatientId: patient.Id, BedId: bed.BedId, Type: AdmissionType.Emergency, Source: AdmissionSource.Direct, SourceVisitId: null,
+            PatientId: patient.Id, BedId: bed.BedId, Type: type, Source: AdmissionSource.Direct, SourceVisitId: null,
             DepartmentId: null, AdmittingPractitionerId: consultantId, ConsultantPractitionerId: consultantId,
             ProvisionalDiagnosis: "Sepsis, source to be found", ReferredBy: null, PayerType: PayerType.Self, PayerId: null, PolicyNumber: null,
             IsMlc: false, MlcNumber: null, ExpectedDischargeDate: null, AttendantName: null, AttendantRelation: null, AttendantPhone: null,
@@ -398,11 +743,71 @@ public sealed class WardCareTests(HospitalServer server)
     }
 
     internal static Task<VitalsDto> RecordAsync(
-        ApiClient nurse, Guid patientId, int rr, int spo2, bool oxygen, int sbp, int pulse, Consciousness consciousness, decimal temperature) =>
+        ApiClient nurse, Guid patientId, int rr, int spo2, bool oxygen, int sbp, int pulse, Consciousness consciousness, decimal temperature,
+        RespiratoryDistress? distress = null) =>
         nurse.PostAsync<VitalsDto>($"/api/v1/emr/patients/{patientId}/vitals", new RecordVitalsRequest(
             EncounterId: null, RecordedAt: null, Temperature: temperature, TemperatureUnit: TemperatureUnit.Celsius, Pulse: pulse, RespiratoryRate: rr,
             SystolicBp: sbp, DiastolicBp: sbp - 40, SpO2: spo2, OnSupplementalOxygen: oxygen, HeightCm: null, WeightKg: null, PainScore: null,
-            BloodGlucose: null, GlucoseTiming: GlucoseTiming.Random, Gcs: null, Notes: null, Consciousness: consciousness, SpO2Scale: SpO2Scale.Scale1));
+            BloodGlucose: null, GlucoseTiming: GlucoseTiming.Random, Gcs: null, Notes: null, Consciousness: consciousness, SpO2Scale: SpO2Scale.Scale1,
+            RespiratoryDistress: distress));
+
+    /// <summary>
+    /// A set with only what is given: a child's temperature and pressure check (nothing PEWS scores), or a weight (nothing
+    /// any chart scores).
+    /// </summary>
+    private static RecordVitalsRequest Measured(decimal? temperature = null, int? sbp = null, int? dbp = null, decimal? weightKg = null) => new(
+        EncounterId: null, RecordedAt: null, Temperature: temperature, TemperatureUnit: TemperatureUnit.Celsius, Pulse: null, RespiratoryRate: null,
+        SystolicBp: sbp, DiastolicBp: dbp, SpO2: null, OnSupplementalOxygen: false, HeightCm: null, WeightKg: weightKg, PainScore: null, BloodGlucose: null,
+        GlucoseTiming: GlucoseTiming.Random, Gcs: null, Notes: null);
+
+    /// <summary>The hospital's clock time (India) of an instant, as the screens' notes give it ("11:30").</summary>
+    private static string IndiaTime(DateTimeOffset at) => TimeZoneInfo.ConvertTime(at, HospitalTimeZone.Zone).ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    /// <summary>A live birth of the mother, recorded at the hospital by the nurse.</summary>
+    private static SaveBirthRequest Birth(Guid motherId, DateTimeOffset bornAt) => new(
+        motherId, BabyPatientId: null, AdmissionId: null, bornAt, BirthOutcome.LiveBirth, BirthSex.Female, 3050, 39, DeliveryMethod.Natural,
+        BirthAttendant.Doctor, ChildName: null, FatherName: "Suresh Kumar", MotherAgeYears: 36, LiveChildren: 1, "Labour room sister", StillBirthCause: null);
+
+    /// <summary>
+    /// PEWS switched on (or off) for the facility the staff work in, as an administrator does once the paediatricians have
+    /// signed the chart off; disposing removes the facility's value (off by default).
+    /// </summary>
+    private async Task<IAsyncDisposable> PewsAsync(ApiClient staff, bool enabled)
+    {
+        var facilityId = (await staff.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("facilityId").GetGuid();
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ISettingsService>().SetAsync(EarlyWarningSettings.PewsEnabled, enabled, facilityId, cancellationToken: Ct);
+        }
+
+        return new Restore(async () =>
+        {
+            await using var scope = server.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<ISettingsService>().RemoveAsync(EarlyWarningSettings.PewsEnabled, facilityId, CancellationToken.None);
+        });
+    }
+
+    private sealed class Restore(Func<Task> restore) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync() => await restore();
+    }
+
+    private sealed record Created(Guid Id);
+
+    /// <summary>A girl of <paramref name="years"/> (and a month), registered at the desk with her mother as guardian.</summary>
+    private async Task<PatientCreated> RegisterGirlAsync(ApiClient frontOffice, int years) =>
+        await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+            Title: "Baby", FirstName: TestPatients.FirstName("Kavya"), MiddleName: null, LastName: "Ward" + Letters(8), Gender: Gender.Female,
+            DateOfBirth: server.Today.AddYears(-years).AddDays(-40), AgeYears: null, AgeMonths: null,
+            Phone: "9" + Digits(9), AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
+            GuardianName: "Lakshmi Ward", GuardianRelation: Modules.Patients.Domain.GuardianRelation.DaughterOf, EmergencyContactName: null, EmergencyContactPhone: null,
+            EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
+            Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
+            ConfirmedNotDuplicate: false));
+
+    private static string Digits(int count) => string.Concat(Enumerable.Range(0, count).Select(_ => (char)('0' + Random.Shared.Next(10))));
+
+    private static string Letters(int count) => string.Concat(Enumerable.Range(0, count).Select(_ => (char)('a' + Random.Shared.Next(26))));
 
     private static Task<List<EscalationDto>> EscalationsAsync(ApiClient api, Guid admissionId) =>
         api.GetAsync<List<EscalationDto>>($"/api/v1/nursing/admissions/{admissionId}/escalations");
@@ -417,6 +822,10 @@ public sealed class WardCareTests(HospitalServer server)
         var board = await api.GetAsync<List<BedBoardWard>>($"/api/v1/beds/board?wardId={current.WardId}");
         return board.ShouldHaveSingleItem().Beds.Single(b => b.BedId == current.BedId);
     }
+
+    /// <summary>The stay's bed on the board, found by the ward and bed it was admitted to (for a user who may not open the patient's admission).</summary>
+    private static async Task<BedBoardItem> BoardBedAsync(ApiClient api, Stay stay) =>
+        (await api.GetAsync<List<BedBoardWard>>($"/api/v1/beds/board?wardId={stay.WardId}")).ShouldHaveSingleItem().Beds.Single(b => b.BedId == stay.BedId);
 
     /// <summary>Runs what the 5-minute reminder job runs.</summary>
     private async Task RemindAsync()

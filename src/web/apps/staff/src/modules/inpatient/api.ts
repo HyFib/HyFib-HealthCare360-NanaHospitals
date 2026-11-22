@@ -4,6 +4,7 @@ import { api } from '@/lib/api';
 import type { ApprovalRequestDto } from '@/modules/approvals/api';
 import type { AgainstAdviceRequest } from '@/modules/witness/againstAdvice';
 import type { BedAlert, BedStatus } from './bedState';
+import type { EarlyWarningLatest } from './wardCareApi';
 
 // ------------------------------------------------------------------ enums (strings, as the server sends them)
 
@@ -390,11 +391,15 @@ export interface BedOccupant {
   expectedDischargeDate: string | null;
   status: AdmissionStatus;
   payerType: PayerType;
-  /** The latest NEWS2 of the stay (null for a child, or with no observations yet). */
+  /** The latest NEWS2 of the stay, when NEWS2 is the patient's chart (null for a child or in pregnancy, or with no observations yet). */
   news2Score?: number | null;
   news2Response?: 'Routine' | 'Urgent' | 'Emergency' | null;
   news2Complete?: boolean;
   news2At?: string | null;
+  /** The latest early warning score on whichever chart scored the stay (NEWS2, PEWS, MEWS); null when no set of the stay has one. */
+  earlyWarning?: EarlyWarningLatest | null;
+  /** Why the stay's latest observations have no score ("The observations at 11:30 have none of the PEWS parameters"). */
+  earlyWarningNote?: string | null;
 }
 
 export interface BedBoardItem {
@@ -726,11 +731,15 @@ export interface WardRoundPatient {
   vitalsSeverity: VitalsSeverity | null;
   /** Up to three plain-language flags, most serious first. */
   vitalsFlags: string[];
-  /** The latest NEWS2 of the stay, the response it calls for, and whether an escalation waits for a response. */
+  /** The latest NEWS2 of the stay (when NEWS2 is the patient's chart), the response it calls for, and whether an escalation waits for a response. */
   news2Score?: number | null;
   news2Response?: 'Routine' | 'Urgent' | 'Emergency' | null;
   news2Complete?: boolean;
   hasOpenEscalation?: boolean;
+  /** The latest early warning score on whichever chart scored the stay (NEWS2, PEWS for a child, MEWS in pregnancy). */
+  earlyWarning?: EarlyWarningLatest | null;
+  /** Why the stay's latest observations have no score ("PEWS is not switched on at this hospital (the chart awaits clinical sign-off)"). */
+  earlyWarningNote?: string | null;
 }
 
 /** The doctor's (or the department's) in-patients, in the bed board's order. */
