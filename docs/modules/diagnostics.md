@@ -16,7 +16,10 @@ QR verification links, report id → study look-ups, and the printed documents: 
 hostile text, footers and file names), and the end-to-end `LabVerificationTests` in `tests/HyFib.HealthCare360.IntegrationTests`
 (a critical value is not verified until the call to the clinician is documented, before or with the verification; while
 today's QC of an assay is rejected its results are verified only with a pathologist's override, which is audited and bound
-to that run, or once QC passes again), and `LabAnalyserTests` (an analyser's results are auto-validated only on the QC
+to that run, or once QC passes again; a result entered again after the sheet was read is not verified until the new
+value has been seen, and nothing else in the request is; a verification naming two tubes verifies nothing unless it is a
+bulk one; a bulk verification naming an abnormal result, or a value phoned and entered again as a normal one, verifies
+nothing and says which, and one of normal results verifies them), and `LabAnalyserTests` (an analyser's results are auto-validated only on the QC
 that analyser ran today and are held with the reasons when it flags them, reports them preliminary or in another unit;
 results it sends without a sample id, for an unknown sample or with another value for a verified test are acknowledged
 (a serial analyser's frame by frame over its lab agent's relay, the last frame once the results are kept) and kept for
@@ -120,9 +123,9 @@ writes the label (`lab-tubes`); otherwise the 50 × 25 mm label page prints. See
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
 | GET | `/worklist?section&status&priority` | results.enter or results.verify | → `PagedResult<WorklistItem>` (STAT first, then tubes with unverified critical values; pending/entered/verified/critical counts) |
-| GET | `/samples/{id}/results` | results.enter or results.verify | → `ResultSheet` (`ResultSheetLine`: value, flag, isCritical, referenceText, previous value, delta %, autoValidated, what the analyser said (instrumentCode, instrumentUnit, instrumentFlags, instrumentStatus, instrumentComment, and instrumentValue, its own word for an answer read as one of the test's), heldReasons (why it was not auto-validated), isCalculated and formula (a result HC360 calculated from others: see Calculated results), suggestedValue (a value the sheet fills in for a person to confirm: an arterial blood gas's FiO2, `21`; never stored until entered), susceptibilities, hasCriticalCall, version) |
+| GET | `/samples/{id}/results` | results.enter or results.verify | → `ResultSheet` (`ResultSheetLine`: value, flag, isCritical, referenceText, previous value, delta %, autoValidated, what the analyser said (instrumentCode, instrumentUnit, instrumentFlags, instrumentStatus, instrumentComment, and instrumentValue, its own word for an answer read as one of the test's), heldReasons (why it was not auto-validated), isCalculated and formula (a result HC360 calculated from others: see Calculated results), suggestedValue (a value the sheet fills in for a person to confirm: an arterial blood gas's FiO2, `21`; never stored until entered), susceptibilities, hasCriticalCall, told (what the doctor was last told of the result when it is not its value now: the call that corrects it is due, see *Critical values*), version) |
 | POST | `/results` | `lab.results.enter` | `EnterResultsRequest` (`ResultEntry[]`: resultId, value, remarks, organism, colonyCount, susceptibilities) → `ResultSheetLine[]` (flags, reference text and delta computed server-side) |
-| POST | `/results/verify` | `lab.results.verify` | `VerifyResultsRequest` (resultIds, qcOverrideReason, criticalCall `CriticalCallDetails`, release, acknowledgedTubeNumberNoticeIds: the results whose tube-number notice the sheet showed) → `VerificationOutcome`; 422 `lab.qc_lockout` (data: locked assays), `lab.critical_call_required` (data.results: id, testName, value, flag, told; see *Critical values*) or `lab.tube_number_notice` (a result on a tube whose number may have been mistyped, not in acknowledgedTubeNumberNoticeIds; see *Tube numbers*) |
+| POST | `/results/verify` | `lab.results.verify` | `VerifyResultsRequest` (results `VerifiedResult[]`: resultId and the version of the line the screen showed, every one required; qcOverrideReason, criticalCall `CriticalCallDetails`, release, acknowledgedTubeNumberNoticeIds: the results whose tube-number notice the sheet showed; bulk: the worklist's "Verify normal results", which documents no call and acknowledges no notice) → `VerificationOutcome`; 400 for a result sent without its version; 409 `lab.result_changed` (a result changed since it was shown, before the request or while it ran, data.results: id, testName, sampleId; see *Verification signs off what was seen*); 422 `lab.verify_one_sample` (a verification other than a bulk one naming the results of several samples), `lab.bulk_not_normal` (a bulk verification naming a result that is not normal, data.results: id, testName, value, sampleId, reasons), `lab.qc_lockout` (data: locked assays), `lab.critical_call_required` (data.results: id, testName, value, flag, told; see *Critical values*) or `lab.tube_number_notice` (a result on a tube whose number may have been mistyped, not in acknowledgedTubeNumberNoticeIds; see *Tube numbers*). Each refusal verifies nothing |
 | POST | `/results/{id}/reopen` | `lab.results.verify` | `ReopenResultRequest` (reason) → 204 (unreleased results only; released ones are amended) |
 | POST | `/results/{id}/critical-calls` | results.verify or results.enter | `CriticalCallDetails` (informedPersonName, role, informedPractitionerId, method, informedAt, readBackConfirmed = true, notes) → 201; for a critical result, or one phoned before at another value (the call that corrects it); 422 `lab.not_critical` otherwise |
 
@@ -391,7 +394,8 @@ diagnostics screen.
   results" leaves such lines out and says so, the sheet does not mark them "Ready to verify" and shows the notice as the
   review hint. The server refuses to verify a flagged result unless its id is in `acknowledgedTubeNumberNoticeIds`
   (`lab.tube_number_notice`, 422): the sample's own result sheet sends the ids of the flagged lines it showed, a bulk
-  verification sends none, and there is no all-or-nothing flag. Each flagged result verified writes a Warning audit
+  verification sends none (and refuses a flagged result as not normal, `lab.bulk_not_normal`), and there is no
+  all-or-nothing flag. Each flagged result verified writes a Warning audit
   entry (`lab.result.tube_number_notice_verified`). The pathologist verifies after checking the patient's name on the
   analyser against the tube's label.
   **The reverse slip.** A number that checks but is one slip (a digit wrong, two swapped) from the number of a tube made
@@ -529,13 +533,48 @@ diagnostics screen.
   correcting Potassium 7.2 mmol/L (CriticalHigh)"). The same value with another flag (critical limits changed since)
   keeps its call. Until then verification is refused with 422 `lab.critical_call_required`, whose `data.results` give,
   for each result, the value now and `told`, the finding of the last call when that was another value; the result
-  sheet's `hasCriticalCall` is true only for a call made for the value as it is now. The ordering doctor gets the `lab.critical` /
+  sheet's `hasCriticalCall` is true only for a call made for the value as it is now, and its `told` gives the finding
+  of the last call when that was another value (shown on the sheet before verifying; such a result is never verified in
+  bulk). The ordering doctor gets the `lab.critical` /
   `diagnostics.critical_finding` SMS in the same transaction, plus in-app alerts to the doctor's user and to holders of
   `diagnostics.critical.alerts` after commit. Critical results are never auto-validated. An analyser result the analyser
   flagged critical (`HH`, `LL` or `AA`, HL7 OBX-8 or ASTM R.7) that is kept among the unmatched results is on no test,
   so no pathologist hears of it: holders of `lab.results.enter` are told to match it now, with the analyser, sample id
   and channel, through the outbox in the transaction that keeps it (once, as a resend keeps nothing more). A failed
   look-up of the patient for an alert after commit sends the alert without the name; it never fails the caller.
+* **Verification signs off what was seen** (L5). A verification names, for each result, the version of the line the
+  screen showed (`VerifiedResult.version`: the result's concurrency token, `ResultSheetLine.version`, which moves on with
+  every change to the result: a value entered again by hand, by an analyser or from the unmatched results, its flag,
+  unit or remarks, what the analyser said with it, a value calculated again, withdrawn or reopened). A result still to
+  verify whose version is not the one named has changed since the pathologist saw it: nothing in the request is
+  verified, and the refusal (409 `lab.result_changed`) names it ("Potassium on tube 1000012342 changed since the results
+  were opened, so nothing was verified ..."). The save checks the versions again: when a result named changed while the
+  request ran, it is refused the same way, the results read again to name the ones that moved (another row changed at
+  that moment, the accession or its report, is the usual 409 `concurrency`). A result verified meanwhile is not signed
+  off again, whatever version is named. A request without versions (an old screen's) is refused (400). A verification
+  names the results of one sample, as its result sheet shows them: one naming results of several samples, other than a
+  bulk verification, verifies nothing (422 `lab.verify_one_sample`). The result sheet keeps each ticked line with the
+  version it had when ticked ("Select normal results" and "Select all entered" too) and sends those. The worklist is
+  live: when a refresh brings a ticked line at another version (entered again, by hand or by an analyser), the line is
+  unticked and the sheet says which results changed after they were selected, so the pathologist looks at them again; on
+  a refusal it reads the sheet again and does the same. The versions of the request kept for a critical call or a QC
+  override are the ones ticked.
+* **Bulk verification verifies normal results only** (L5). The worklist's "Verify normal results" verifies, across the
+  ticked tubes, only results that are normal (`BulkVerification`): entered and flagged Normal against an interval that
+  applies, the delta check passed, not a culture, no remarks, and nothing from the analyser to look at (no flag or `N`,
+  final, in the test's unit, no comment), on a tube with no tube-number notice, and no call that told the doctor another
+  value (`ResultSheetLine.told`: a critical value phoned and entered again since, normal or not, needs the call that
+  corrects it). Anything flagged, critical, without an interval, delta-failed or with remarks waits for its sample's own
+  result sheet. The dialog plans with that rule (`isReadyForBulkVerify`) and sends the request as a bulk verification
+  (`bulk`, with each result at the version of the plan it showed); a result that changes after the plan was shown (a live
+  refresh), or is entered since, is left out and named ("Changed after the samples were read"). The server applies the
+  same rule itself, whatever the client sent, and when the request names any result that is not normal it verifies
+  nothing and names them with why (422 `lab.bulk_not_normal`: "Potassium 5.9 mmol/L on tube 1000012342 (flagged high)",
+  "... (the doctor was told another value)"). The dialog then leaves those out and reads the samples again. Both sides
+  are tested against one list of cases (`src/web/apps/staff/src/modules/lab/bulkVerification.json`). A bulk verification
+  documents no critical call and acknowledges no tube-number notice (400); a QC override and release work as for any
+  verification. Verifying an abnormal result on its sample's sheet is unchanged: the critical call, the QC override and
+  the tube-number notice are asked for there as before.
 * **Release**: tests are released as soon as they are verified (a CBC is not held back by a culture); the report is
   "Released" and `isPartial` while other tests are pending. Each released test raises `DiagnosticReportReleased` with
   the clinical `OrderItemId`. The QR code is assigned at first release. Corrections after release are numbered

@@ -308,7 +308,7 @@ public sealed partial class RecordCopyTests(HospitalServer server)
             var tube = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-CRP", patientId);
             var lines = await LabVerificationTests.EnterAsync(lab, tube, new Dictionary<string, string> { ["LAB-CRP"] = "3.2" });
             await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify",
-                new VerifyResultsRequest([.. lines.Select(l => l.ResultId)], null, null, Release: true));
+                new VerifyResultsRequest(lines.AsSeen(), null, null, Release: true));
         }
 
         return new Patient(patientId, row.Uhid, row.CaseId, mlc, prescription);

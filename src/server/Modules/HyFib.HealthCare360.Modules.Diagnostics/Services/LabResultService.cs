@@ -13,7 +13,9 @@ namespace HyFib.HealthCare360.Modules.Diagnostics.Services;
 /// results verified with it). A critical value cannot be verified until the call to the clinician is
 /// documented with read-back, for that value: a value phoned and then changed is phoned again, even when it is no
 /// longer critical (<see cref="CriticalCalls"/>). Verification sends the critical SMS in the same transaction and in-app
-/// alerts after commit.
+/// alerts after commit. It signs off each result as the verifier saw it, by the version its screen showed, checked again as
+/// it saves (L5); the results of one sample, as its result sheet shows them; and a bulk verification, the only one across
+/// samples, signs off normal results only (<see cref="BulkVerification"/>). Otherwise nothing is verified.
 /// </summary>
 internal sealed class LabResultService(
     HospitalDbContext db,
@@ -112,11 +114,28 @@ internal sealed class LabResultService(
 
     public async Task<Result<VerificationOutcome>> VerifyAsync(VerifyResultsRequest request, CancellationToken ct)
     {
-        var ids = request.ResultIds.Distinct().ToList();
+        var ids = request.Results.Select(r => r.ResultId).Distinct().ToList();
         var results = await db.Set<LabResult>().Where(r => ids.Contains(r.Id)).ToListAsync(ct);
         if (results.Count != ids.Count)
         {
             return Error.NotFound(nameof(LabResult), string.Join(", ", ids.Except(results.Select(r => r.Id))));
+        }
+
+        // L5: a verification signs off the results of one sample, as its result sheet shows them. Only a bulk verification
+        // (the worklist's "Verify normal results"), which verifies normal results only, names results of several tubes.
+        if (!request.Bulk && results.Select(r => r.SampleId).Distinct().Count() > 1)
+        {
+            return OneSampleOnly(results, await TubeNumbersAsync(results, ct));
+        }
+
+        // L5: each result is signed off as the verifier saw it. One changed since the screen showed it (entered again by hand
+        // or by an analyser, corrected, withdrawn or reopened) is not verified, nor is anything else in the request: the
+        // verifier opens the results again and looks. The save checks the version once more (the row's concurrency token),
+        // so a change made while this request runs is refused the same way.
+        var changed = ChangedSinceShown(results, request.Results);
+        if (changed.Count > 0)
+        {
+            return ResultChanged(changed, await TubeNumbersAsync(changed, ct));
         }
 
         var missing = results.Where(r => r.Status == LabResultStatus.Pending).Select(r => r.TestName).ToList();
@@ -133,10 +152,40 @@ internal sealed class LabResultService(
             return outcome;
         }
 
+        var noticedTubes = await NoticedTubesAsync(toVerify.Select(r => r.SampleId), ct);
+
+        // The calls documented for the results (LIS-05): a value phoned and changed since is phoned again before it is verified.
+        var calls = await CallsAsync(toVerify.Select(r => r.Id).ToList(), ct);
+
+        // A bulk verification (the worklist's "Verify normal results") verifies normal results only, whatever the client sent
+        // (L5): when it names any other, nothing is verified, and the refusal says which and why. Those are verified on their
+        // sample's own result sheet, with the critical call, QC override and tube-number notice asked for there.
+        if (request.Bulk)
+        {
+            var notNormal = toVerify
+                .Select(r => (Result: r, Reasons: BulkVerification.WhyNotNormal(r, HasTubeNumberNotice(r, noticedTubes), calls[r.Id])))
+                .Where(r => r.Reasons.Count > 0)
+                .ToList();
+            if (notNormal.Count > 0)
+            {
+                var tubes = await TubeNumbersAsync(notNormal.Select(n => n.Result), ct);
+                var refused = Error.Rule(
+                    "lab.bulk_not_normal",
+                    "Only normal results are verified in bulk, so nothing was verified. Open each sample's results to verify these: " +
+                    $"{string.Join(", ", notNormal.Select(n => $"{n.Result.TestName} {n.Result.Describe()}{OnTube(n.Result, tubes)} ({string.Join("; ", n.Reasons)})"))}.");
+                return refused with
+                {
+                    Data = new
+                    {
+                        results = notNormal.Select(n => new { n.Result.Id, n.Result.TestName, value = n.Result.Describe(), n.Result.SampleId, n.Reasons }).ToList(),
+                    },
+                };
+            }
+        }
+
         // A result waiting on a tube whose number may have been mistyped is verified on its own sheet, where the notice shows,
         // and only when the sheet says it showed it for that result (a bulk verification does not). The doubt is about the
         // tube: every result waiting on it needs it, the ones HC360 calculates from the analyser's among them.
-        var noticedTubes = await NoticedTubesAsync(toVerify.Select(r => r.SampleId), ct);
         var noticed = toVerify.Where(r => HasTubeNumberNotice(r, noticedTubes)).ToList();
         var acknowledged = request.AcknowledgedTubeNumberNoticeIds?.ToHashSet() ?? [];
         var unacknowledged = noticed.Where(r => !acknowledged.Contains(r.Id)).ToList();
@@ -201,7 +250,6 @@ internal sealed class LabResultService(
         // is now. A call made for another value (entered again, rerun or reopened since) counts for none of it: the value is
         // phoned again, and one no longer critical too, so the ward hears that the value it acted on was wrong.
         var criticalResults = toVerify.Where(r => r.IsCritical).ToList();
-        var calls = await CallsAsync(toVerify.Select(r => r.Id).ToList(), ct);
         var needCall = toVerify.Where(r => CriticalCalls.NeedsCall(r, calls[r.Id].ToList())).ToList();
         if (needCall.Count > 0)
         {
@@ -258,7 +306,19 @@ internal sealed class LabResultService(
         await critical.QueueDoctorSmsAsync(alerts, ct);
 
         var released = request.Release ? await reports.ReleaseForOrdersAsync(orderIds, ct) : [];
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // A row changed while this request ran, between reading it above and this save (L5): nothing was saved. When a
+            // result it names moved on (entered again at that moment, by hand or by an analyser), it is refused as one changed
+            // before the request; the results are read again to name the ones that moved. Nothing of this request is kept.
+            db.ChangeTracker.Clear();
+            var asTheyAre = await db.Set<LabResult>().AsNoTracking().Where(r => ids.Contains(r.Id)).ToListAsync(ct);
+            return ChangedOnSave(asTheyAre, request.Results, await TubeNumbersAsync(asTheyAre, ct));
+        }
 
         await critical.NotifyVerifiedAsync(alerts, ct);
         foreach (var facility in results.GroupBy(r => r.FacilityId))
@@ -473,6 +533,74 @@ internal sealed class LabResultService(
     internal static bool HasTubeNumberNotice(LabResult result, IReadOnlySet<Guid> noticedTubes) =>
         result.CarriesTubeNumberNotice || (result.Status == LabResultStatus.Entered && result.SampleId is { } tube && noticedTubes.Contains(tube));
 
+    /// <summary>
+    /// The results among <paramref name="results"/> that changed since the verifier saw them (L5): still to verify, and a
+    /// version <paramref name="shown"/> names for one is not the version it has now (or none is named). The version is the
+    /// row's concurrency token, which moves on with every change to the result. A verified result is not signed off again,
+    /// whatever version is named for it.
+    /// </summary>
+    internal static IReadOnlyList<LabResult> ChangedSinceShown(IEnumerable<LabResult> results, IReadOnlyCollection<VerifiedResult> shown)
+    {
+        var versions = shown.ToLookup(s => s.ResultId, s => s.Version);
+        return results
+            .Where(r => r.Status != LabResultStatus.Verified && (!versions.Contains(r.Id) || versions[r.Id].Any(version => version != r.Version)))
+            .ToList();
+    }
+
+    /// <summary>
+    /// The refusal of a verification naming results that changed since the verifier saw them (409 <c>lab.result_changed</c>):
+    /// "Potassium on tube 1000012342 changed since the results were opened, so nothing was verified. ...", with the results
+    /// in its data (id, testName, sampleId), for the screen to take them out of the selection.
+    /// </summary>
+    internal static Error ResultChanged(IReadOnlyCollection<LabResult> changed, IReadOnlyDictionary<Guid, string> tubes) =>
+        Error.Conflict(
+            "lab.result_changed",
+            $"{string.Join(", ", changed.Select(r => r.TestName + OnTube(r, tubes)))} changed since the results were opened, so nothing was verified. " +
+            "Open the results again and look at them as they are now before verifying.",
+            new { results = changed.Select(r => new { r.Id, r.TestName, r.SampleId }).ToList() });
+
+    /// <summary>
+    /// The answer to a verification whose save found a row changed since it was read, read again as it is now
+    /// (<paramref name="now"/>): when a result it names and still to verify moved on from the version the verifier saw, it
+    /// is refused as one changed before the request was made (<see cref="ResultChanged"/>, naming those); otherwise another
+    /// row changed at the same moment (the accession or its report, saved by another verification or entry on it, or a
+    /// result verified meanwhile), and it is refused as any such save is (409 <c>concurrency</c>).
+    /// </summary>
+    internal static Error ChangedOnSave(IReadOnlyCollection<LabResult> now, IReadOnlyCollection<VerifiedResult> shown, IReadOnlyDictionary<Guid, string> tubes)
+    {
+        var moved = ChangedSinceShown(now, shown);
+        return moved.Count > 0 ? ResultChanged(moved, tubes) : Error.ConcurrencyConflict;
+    }
+
+    /// <summary>
+    /// The refusal of a verification, other than a bulk one, that names results of several samples (422
+    /// <c>lab.verify_one_sample</c>): a pathologist verifies a sample's results on its own result sheet, and only the
+    /// worklist's bulk verification, of normal results, crosses tubes.
+    /// </summary>
+    internal static Error OneSampleOnly(IReadOnlyCollection<LabResult> results, IReadOnlyDictionary<Guid, string> tubes)
+    {
+        var samples = results.Select(r => r.SampleId).Distinct().ToList();
+        var barcodes = samples.OfType<Guid>().Select(id => tubes.GetValueOrDefault(id)).OfType<string>().Order(StringComparer.Ordinal);
+        return Error.Rule(
+            "lab.verify_one_sample",
+            $"A verification signs off the results of one sample, as its result sheet shows them, so nothing was verified: these are on {samples.Count} tubes " +
+            $"({string.Join(", ", barcodes)}). Verify each sample on its own result sheet, or verify their normal results together with " +
+            "\"Verify normal results\" on the worklist.");
+    }
+
+    /// <summary>The numbers of the tubes the results are on, to name them in a refusal of a verification across tubes.</summary>
+    private async Task<IReadOnlyDictionary<Guid, string>> TubeNumbersAsync(IEnumerable<LabResult> results, CancellationToken ct)
+    {
+        var ids = results.Select(r => r.SampleId).OfType<Guid>().Distinct().ToList();
+        return ids.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Set<LabSample>().AsNoTracking().Where(s => ids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Barcode, ct);
+    }
+
+    /// <summary>" on tube 1000012342", or nothing for a result on no tube known.</summary>
+    private static string OnTube(LabResult result, IReadOnlyDictionary<Guid, string> tubes) =>
+        result.SampleId is { } id && tubes.TryGetValue(id, out var barcode) ? $" on tube {barcode}" : string.Empty;
+
     private async Task<IReadOnlyList<ResultSheetLine>> LinesAsync(IReadOnlyCollection<LabResult> results, ResultEvaluationContext context, CancellationToken ct)
     {
         var ids = results.Select(r => r.Id).ToList();
@@ -507,6 +635,7 @@ internal sealed class LabResultService(
                     TubeNumberNotice = HasTubeNumberNotice(r, noticedTubes),
                     Formula = ResultFormulas.For(r.TestCode)?.Expression,
                     SuggestedValue = ResultFormulas.SuggestedValue(r.TestCode),
+                    Told = CriticalCalls.ToldOtherValue(r, calls[r.Id])?.Finding,
                 };
             })
             .ToList();

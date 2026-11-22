@@ -1365,12 +1365,12 @@ public sealed class AbdmExportTests(HospitalServer server)
         (await lab.PostAsync<List<ReceiveOutcome>>("/api/v1/lab/samples/receive", new ReceiveSamplesRequest([label.Barcode])))
             .ShouldHaveSingleItem().Received.ShouldBeTrue();
         var line = (await lab.GetAsync<ResultSheet>($"/api/v1/lab/samples/{tube.SampleId}/results")).Lines.ShouldHaveSingleItem();
-        await lab.PostAsync<List<ResultSheetLine>>("/api/v1/lab/results",
-            new EnterResultsRequest([new ResultEntry(line.ResultId, Crp.ToString(CultureInfo.InvariantCulture), null, null, null, null)]));
+        var entered = (await lab.PostAsync<List<ResultSheetLine>>("/api/v1/lab/results",
+            new EnterResultsRequest([new ResultEntry(line.ResultId, Crp.ToString(CultureInfo.InvariantCulture), null, null, null, null)]))).ShouldHaveSingleItem();
 
         var order = await lab.GetAsync<LabOrderDetail>($"/api/v1/lab/orders/{tube.LabOrderId}");
         order.ReportStatus.ShouldBe(LabReportStatus.Draft);
-        return new LabWork(order.ReportId.ShouldNotBeNull(), line.ResultId);
+        return new LabWork(order.ReportId.ShouldNotBeNull(), entered.AsSeen());
     }
 
     /// <summary>
@@ -1497,7 +1497,7 @@ public sealed class AbdmExportTests(HospitalServer server)
     {
         var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
         (await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify",
-            new VerifyResultsRequest([crp.ResultId], QcOverrideReason: null, CriticalCall: null, Release: true))).ReleasedItemIds.ShouldHaveSingleItem();
+            new VerifyResultsRequest([crp.Result], QcOverrideReason: null, CriticalCall: null, Release: true))).ReleasedItemIds.ShouldHaveSingleItem();
     }
 
     private static async Task<LabTestDetail> LabTestAsync(ApiClient admin, string code)
@@ -1789,6 +1789,6 @@ public sealed class AbdmExportTests(HospitalServer server)
 
     internal static string Letters(int count) => string.Concat(Enumerable.Range(0, count).Select(_ => (char)('a' + Random.Shared.Next(26))));
 
-    /// <summary>A resulted lab test: its accession's report, and the result the pathologist verifies.</summary>
-    private sealed record LabWork(Guid ReportId, Guid ResultId);
+    /// <summary>A resulted lab test: its accession's report, and the result the pathologist verifies, as entered.</summary>
+    private sealed record LabWork(Guid ReportId, VerifiedResult Result);
 }

@@ -8,7 +8,8 @@ import type { ResultSheet, ResultSheetLine, VerificationOutcome, WorklistItem } 
 
 // A tube whose number may have been mistyped, on the sample's own result sheet: every result waiting on the tube shows the
 // notice (a value HC360 calculated from the analyser's too), and verifying sends the ids of the results whose notice the
-// sheet showed, so the server can refuse any noticed result the pathologist did not see.
+// sheet showed, so the server can refuse any noticed result the pathologist did not see. Each result goes with the version
+// the sheet showed (L5), so the server verifies only the value on screen.
 
 vi.mock('@hc360/core', async (importOriginal) => ({
   ...(await importOriginal<typeof Core>()),
@@ -82,6 +83,7 @@ const SHEET: ResultSheet = {
       instrumentCode: 'EM360',
       heldReasons: [NOTICE],
       tubeNumberNotice: true,
+      version: 30,
     }),
     line({
       resultId: ALBUMIN,
@@ -90,6 +92,7 @@ const SHEET: ResultSheet = {
       displayOrder: 2,
       value: '4.0',
       tubeNumberNotice: true,
+      version: 31,
     }),
     line({
       resultId: GLOBULIN,
@@ -100,6 +103,7 @@ const SHEET: ResultSheet = {
       isCalculated: true,
       heldReasons: ['Total protein - Albumin = 7.0 - 4.0'],
       tubeNumberNotice: true,
+      version: 32,
     }),
   ],
 };
@@ -143,11 +147,16 @@ describe('tube number notice on the result sheet', SCREEN_TESTS, () => {
       ).toHaveLength(1),
     );
     const body = server.requests.find((r) => r.path === '/api/v1/lab/results/verify')!.body as {
-      resultIds: string[];
+      results: { resultId: string; version: number }[];
       acknowledgedTubeNumberNoticeIds?: string[];
       acknowledgeTubeNumberNotice?: boolean;
+      bulk?: boolean;
     };
-    expect(body.resultIds).toEqual([ALBUMIN, GLOBULIN]);
+    expect(body.results).toEqual([
+      { resultId: ALBUMIN, version: 31 },
+      { resultId: GLOBULIN, version: 32 },
+    ]);
+    expect(body.bulk).toBeUndefined();
     expect(body.acknowledgedTubeNumberNoticeIds).toEqual([ALBUMIN, GLOBULIN]);
     expect(body).not.toHaveProperty('acknowledgeTubeNumberNotice');
   });

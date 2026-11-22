@@ -199,7 +199,7 @@ public sealed class LabAmendmentApprovalTests(HospitalServer server)
         var tube = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-ELECTROLYTES", referringDoctor: referringDoctor);
         var lines = await LabVerificationTests.EnterAsync(lab, tube, Normal);
         var released = await pathologist.PostAsync<VerificationOutcome>(
-            "/api/v1/lab/results/verify", new VerifyResultsRequest([.. lines.Select(l => l.ResultId)], null, null, Release: true));
+            "/api/v1/lab/results/verify", new VerifyResultsRequest(lines.AsSeen(), null, null, Release: true));
         released.ReleasedItemIds.ShouldNotBeEmpty();
         var sheet = await lab.GetAsync<ResultSheet>($"/api/v1/lab/samples/{tube.Id}/results");
         var order = await lab.GetAsync<LabOrderDetail>($"/api/v1/lab/orders/{sheet.LabOrderId}");

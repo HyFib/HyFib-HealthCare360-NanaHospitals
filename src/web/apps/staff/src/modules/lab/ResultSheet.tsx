@@ -29,6 +29,7 @@ import {
   CallRegular,
   CheckmarkCircleRegular,
   CheckmarkRegular,
+  DismissRegular,
   DocumentBulletListRegular,
   MoreHorizontalRegular,
   SaveRegular,
@@ -43,7 +44,7 @@ import { usePermission } from '@/lib/permissions';
 import { PatientBannerWithFlags } from '@/modules/emr/PatientBannerWithFlags';
 import { parseAgeSex } from './common/banner';
 import { CriticalCallDialog, type CriticalFinding } from './common/CriticalCallDialog';
-import { errorData, hasErrorCode, indexedFieldErrors } from './common/errors';
+import { errorData, errorMessage, hasErrorCode, indexedFieldErrors } from './common/errors';
 import { ReasonDialog } from './common/ReasonDialog';
 import type { CriticalCallDetails } from './common/types';
 import {
@@ -54,6 +55,7 @@ import {
   type CriticalCallRequiredResult,
   type LabTestDetail,
   type QcLockout,
+  type RefusedVerificationResult,
   type ResultEntry,
   type ResultSheet as ResultSheetDto,
   type ResultSheetLine,
@@ -229,6 +231,35 @@ interface QcState {
   request: VerifyResultsRequest;
 }
 
+/** Results ticked for verification, each with the version it had when ticked: what the pathologist saw (L5). */
+type Ticks = ReadonlyMap<string, number>;
+
+function ticksOf(lines: readonly ResultSheetLine[]): Ticks {
+  return new Map(lines.map((line) => [line.resultId, line.version]));
+}
+
+function withoutTicks(ticks: Ticks, resultIds: readonly string[]): Ticks {
+  const next = new Map(ticks);
+  for (const id of resultIds) {
+    next.delete(id);
+  }
+  return next;
+}
+
+/** A ticked result that changed after it was ticked, named on the sheet until it is looked at again. */
+interface ChangedTick {
+  resultId: string;
+  testName: string;
+}
+
+function withChanged(current: readonly ChangedTick[], changed: readonly ChangedTick[]): ChangedTick[] {
+  const known = new Set(current.map((tick) => tick.resultId));
+  return [
+    ...current,
+    ...changed.filter((tick) => !known.has(tick.resultId)).map(({ resultId, testName }) => ({ resultId, testName })),
+  ];
+}
+
 interface Group {
   orderedTest: string;
   parts: { groupName: string | null; lines: ResultSheetLine[] }[];
@@ -321,7 +352,9 @@ function SheetEditor({ sheet, onScanBarcode }: { sheet: ResultSheetDto; onScanBa
     }
   }
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
-  const [selected, setSelected] = useState<string[]>([]);
+  // Each ticked result with the version it had when ticked: the sheet verifies what the pathologist saw (L5).
+  const [selected, setSelected] = useState<Ticks>(() => new Map());
+  const [changedTicks, setChangedTicks] = useState<ChangedTick[]>([]);
   const [release, setRelease] = useState(true);
   const [cultureFor, setCultureFor] = useState<string | null>(null);
   const [remarksOpen, setRemarksOpen] = useState<string[]>([]);
@@ -349,6 +382,23 @@ function SheetEditor({ sheet, onScanBarcode }: { sheet: ResultSheetDto; onScanBa
   }, [draftKey, edits, restorable, sheet.lines]);
 
   const lines = sheet.lines;
+
+  // A ticked line whose version moved on since it was ticked (entered again, by hand or by an analyser, reopened or
+  // withdrawn: the worklist refreshes the sheet live) no longer shows what was ticked. It is unticked and named, so the
+  // pathologist looks at it again before verifying it (L5).
+  const movedTicks = lines.filter(
+    (line) => selected.has(line.resultId) && selected.get(line.resultId) !== line.version,
+  );
+  if (movedTicks.length > 0) {
+    setSelected(
+      withoutTicks(
+        selected,
+        movedTicks.map((line) => line.resultId),
+      ),
+    );
+    setChangedTicks((current) => withChanged(current, movedTicks));
+  }
+
   const interpretation = new Map<string, LineInterpretation>();
   for (const line of lines) {
     const master = masterById.get(line.labTestId);
@@ -369,7 +419,7 @@ function SheetEditor({ sheet, onScanBarcode }: { sheet: ResultSheetDto; onScanBa
   const editableIds = lines.filter(editable).map((line) => line.resultId);
   const selectable = (line: ResultSheetLine) =>
     canVerify && line.status === 'Entered' && !isDirty(line, edits[line.resultId]);
-  const selectedLines = lines.filter((line) => selected.includes(line.resultId) && selectable(line));
+  const selectedLines = lines.filter((line) => selected.has(line.resultId) && selectable(line));
   const readyLines = lines.filter(
     (line) => selectable(line) && isReadyForBulkVerify(line, interpretation.get(line.resultId)!),
   );
@@ -472,7 +522,8 @@ function SheetEditor({ sheet, onScanBarcode }: { sheet: ResultSheetDto; onScanBa
   const verify = useMutation({
     mutationFn: (request: VerifyResultsRequest) => labApi.verifyResults(request),
     onSuccess: (outcome, request) => {
-      setSelected([]);
+      setSelected(new Map());
+      setChangedTicks([]);
       setCallState(null);
       setQcState(null);
       void queryClient.invalidateQueries({ queryKey: sheetKey });
@@ -503,18 +554,43 @@ function SheetEditor({ sheet, onScanBarcode }: { sheet: ResultSheetDto; onScanBa
         });
         return;
       }
+      if (hasErrorCode(error, 'lab.result_changed')) {
+        // Changed since this sheet showed them (entered again, by hand or by an analyser, or reopened): nothing was
+        // verified. The sheet is read again, and the changed results are taken out of the selection, to be looked at again.
+        const changed = (errorData<{ results?: RefusedVerificationResult[] }>(error)?.results ?? []).map((r) => ({
+          resultId: r.id,
+          testName: r.testName,
+        }));
+        setCallState(null);
+        setQcState(null);
+        setSelected((current) =>
+          withoutTicks(
+            current,
+            changed.map((tick) => tick.resultId),
+          ),
+        );
+        setChangedTicks((current) => withChanged(current, changed));
+        notify.warning(
+          'Results changed since you opened them',
+          errorMessage(error, 'Open the results again and look at them before verifying.'),
+        );
+        void queryClient.invalidateQueries({ queryKey: sheetKey });
+        return;
+      }
       notify.error(error, 'Could not verify the results');
       void queryClient.invalidateQueries({ queryKey: sheetKey });
     },
   });
 
-  const startVerify = (ids: string[]) => {
-    const chosen = lines.filter((line) => ids.includes(line.resultId) && selectable(line));
+  /** Verifies the results at the versions the pathologist saw: ticked, or verified from the line's own menu. */
+  const startVerify = (seen: Ticks) => {
+    const chosen = lines.filter((line) => seen.has(line.resultId) && selectable(line));
     if (chosen.length === 0) {
       return;
     }
     const request: VerifyResultsRequest = {
-      resultIds: chosen.map((line) => line.resultId),
+      // Each result at the version it was seen at: the server refuses one that has changed since (lab.result_changed).
+      results: chosen.map((line) => ({ resultId: line.resultId, version: seen.get(line.resultId)! })),
       qcOverrideReason: null,
       criticalCall: null,
       release,
@@ -924,6 +1000,32 @@ function SheetEditor({ sheet, onScanBarcode }: { sheet: ResultSheetDto; onScanBa
         </MessageBar>
       )}
 
+      {changedTicks.length > 0 && (
+        <MessageBar intent="warning" layout="multiline">
+          <MessageBarBody>
+            <MessageBarTitle>
+              {changedTicks.length === 1
+                ? 'A result changed after you selected it'
+                : 'Results changed after you selected them'}
+            </MessageBarTitle>
+            {changedTicks.map((tick) => tick.testName).join(', ')}{' '}
+            {changedTicks.length === 1
+              ? 'is no longer selected. Look at it as it is now before you verify it.'
+              : 'are no longer selected. Look at them as they are now before you verify them.'}
+          </MessageBarBody>
+          <MessageBarActions
+            containerAction={
+              <Button
+                appearance="transparent"
+                icon={<DismissRegular />}
+                aria-label="Dismiss"
+                onClick={() => setChangedTicks([])}
+              />
+            }
+          />
+        </MessageBar>
+      )}
+
       <Section flush>
         <div className={styles.tableWrap}>
           <table className={styles.table} aria-label={`Results for sample ${sheet.barcode}`}>
@@ -965,14 +1067,20 @@ function SheetEditor({ sheet, onScanBarcode }: { sheet: ResultSheetDto; onScanBa
                           <td className={styles.td}>
                             {selectable(line) && (
                               <Checkbox
-                                checked={selected.includes(line.resultId)}
-                                onChange={(_, data) =>
+                                checked={selected.has(line.resultId)}
+                                onChange={(_, data) => {
                                   setSelected((current) =>
                                     data.checked
-                                      ? [...current, line.resultId]
-                                      : current.filter((id) => id !== line.resultId),
-                                  )
-                                }
+                                      ? new Map(current).set(line.resultId, line.version)
+                                      : withoutTicks(current, [line.resultId]),
+                                  );
+                                  if (data.checked) {
+                                    // Ticked again: looked at as it is now.
+                                    setChangedTicks((current) =>
+                                      current.filter((tick) => tick.resultId !== line.resultId),
+                                    );
+                                  }
+                                }}
                                 aria-label={`Select ${line.testName} for verification`}
                               />
                             )}
@@ -1091,7 +1199,7 @@ function SheetEditor({ sheet, onScanBarcode }: { sheet: ResultSheetDto; onScanBa
                                 {canVerify && selectable(line) && (
                                   <MenuItem
                                     icon={<CheckmarkCircleRegular />}
-                                    onClick={() => startVerify([line.resultId])}
+                                    onClick={() => startVerify(ticksOf([line]))}
                                   >
                                     Verify this result
                                   </MenuItem>
@@ -1130,7 +1238,7 @@ function SheetEditor({ sheet, onScanBarcode }: { sheet: ResultSheetDto; onScanBa
                   size="small"
                   appearance="subtle"
                   disabled={readyLines.length === 0}
-                  onClick={() => setSelected(readyLines.map((line) => line.resultId))}
+                  onClick={() => setSelected(ticksOf(readyLines))}
                 >
                   Select normal results ({readyLines.length})
                 </Button>
@@ -1138,7 +1246,7 @@ function SheetEditor({ sheet, onScanBarcode }: { sheet: ResultSheetDto; onScanBa
                   size="small"
                   appearance="subtle"
                   disabled={lines.filter(selectable).length === 0}
-                  onClick={() => setSelected(lines.filter(selectable).map((line) => line.resultId))}
+                  onClick={() => setSelected(ticksOf(lines.filter(selectable)))}
                 >
                   Select all entered
                 </Button>
@@ -1165,7 +1273,7 @@ function SheetEditor({ sheet, onScanBarcode }: { sheet: ResultSheetDto; onScanBa
                 appearance={selectedLines.length > 0 ? 'primary' : 'secondary'}
                 icon={verify.isPending ? <Spinner size="tiny" aria-hidden /> : <CheckmarkCircleRegular />}
                 disabled={selectedLines.length === 0 || verify.isPending}
-                onClick={() => startVerify(selectedLines.map((line) => line.resultId))}
+                onClick={() => startVerify(selected)}
               >
                 {release ? 'Verify and release' : 'Verify'} ({selectedLines.length})
               </Button>

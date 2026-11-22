@@ -32,6 +32,9 @@ public sealed class LabVerificationTests(HospitalServer server)
     private const string VerifyPath = "/api/v1/lab/results/verify";
     private const string OverrideReason = "Patient values match the previous run and the level 2 control is in range";
 
+    /// <summary>An adult's electrolytes, every value within its interval.</summary>
+    private static readonly Dictionary<string, string> NormalElectrolytes = new() { ["NA"] = "138", ["K"] = "4.2", ["CL"] = "101", ["HCO3"] = "24" };
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -48,7 +51,7 @@ public sealed class LabVerificationTests(HospitalServer server)
         potassium.Flag.ShouldBe(ResultFlag.CriticalHigh);
         potassium.IsCritical.ShouldBeTrue();
         lines.Where(l => l.TestCode != "K").ShouldAllBe(l => !l.IsCritical);
-        var tubeResults = lines.Select(l => l.ResultId).ToList();
+        var tubeResults = lines.AsSeen();
 
         // Nobody has told the doctor yet: the pathologist cannot verify the tube, and the refusal names the critical value.
         var refused = await RefusalAsync(pathologist, VerifyPath, new VerifyResultsRequest(tubeResults, null, null, Release: false));
@@ -85,8 +88,8 @@ public sealed class LabVerificationTests(HospitalServer server)
         var own = await ReceivedSampleAsync(server, "LAB-ELECTROLYTES");
         var entered = await ReceivedSampleAsync(server, "LAB-ELECTROLYTES");
         var normal = new Dictionary<string, string> { ["NA"] = "138", ["K"] = "4.2", ["CL"] = "101", ["HCO3"] = "24" };
-        var ownResults = (await EnterAsync(pathologist, own, normal)).Select(l => l.ResultId).ToList();
-        var labResults = (await EnterAsync(lab, entered, normal)).Select(l => l.ResultId).ToList();
+        var ownResults = (await EnterAsync(pathologist, own, normal)).AsSeen();
+        var labResults = (await EnterAsync(lab, entered, normal)).AsSeen();
 
         await server.SaveSettingAsync(admin, LabResultService.SeparateVerifierSetting, new SaveSettingRequest(JsonValue.Create(true), facilityId, false, null));
         try
@@ -121,7 +124,7 @@ public sealed class LabVerificationTests(HospitalServer server)
 
         // The pathologist phones the ward and documents the call in the same step as the verification.
         var verified = await pathologist.PostAsync<VerificationOutcome>(VerifyPath, new VerifyResultsRequest(
-            [.. lines.Select(l => l.ResultId)], null,
+            lines.AsSeen(), null,
             new CriticalCallDetails("Sr. Kavitha Nair", "Ward sister, medical ward", null, CommunicationMethod.Phone, DateTimeOffset.UtcNow.AddMinutes(-1),
                 ReadBackConfirmed: true, null),
             Release: false));
@@ -160,7 +163,7 @@ public sealed class LabVerificationTests(HospitalServer server)
         (lines.Single(l => l.TestCode == "K").Flag, lines.Single(l => l.TestCode == "NA").Flag).ShouldBe((ResultFlag.Low, ResultFlag.CriticalHigh));
         lines.Where(l => l.TestCode is "K" or "NA").ShouldAllBe(l => !l.HasCriticalCall, "the calls told other values");
 
-        var ids = lines.Select(l => l.ResultId).ToList();
+        var ids = lines.AsSeen();
         var refused = await RefusalAsync(pathologist, VerifyPath, new VerifyResultsRequest(ids, null, null, Release: false));
         refused.GetProperty("code").GetString().ShouldBe("lab.critical_call_required");
         var asked = refused.GetProperty("data").GetProperty("results").EnumerateArray()
@@ -196,8 +199,8 @@ public sealed class LabVerificationTests(HospitalServer server)
         var pathologistId = (await pathologist.GetAsync<AuthUser>("/api/v1/auth/me")).Id;
 
         // Two patients' fasting sugars are entered, both normal.
-        var first = (await EnterAsync(lab, await ReceivedSampleAsync(server, "LAB-FBS"), new Dictionary<string, string> { ["LAB-FBS"] = "92" })).Single().ResultId;
-        var second = (await EnterAsync(lab, await ReceivedSampleAsync(server, "LAB-FBS"), new Dictionary<string, string> { ["LAB-FBS"] = "88" })).Single().ResultId;
+        var first = (await EnterAsync(lab, await ReceivedSampleAsync(server, "LAB-FBS"), new Dictionary<string, string> { ["LAB-FBS"] = "92" })).Single().AsSeen();
+        var second = (await EnterAsync(lab, await ReceivedSampleAsync(server, "LAB-FBS"), new Dictionary<string, string> { ["LAB-FBS"] = "88" })).Single().AsSeen();
 
         // The glucose assay's level 1 control on the chemistry analyser (seeded with three weeks of accepted runs).
         var fbs = (await lab.GetAsync<PagedResult<LabTestListItem>>("/api/v1/lab/tests?search=LAB-FBS")).Items.Single(t => t.Code == "LAB-FBS");
@@ -250,6 +253,185 @@ public sealed class LabVerificationTests(HospitalServer server)
                 await RecordQcRunAsync(lab, lot, sds: 0);
             }
         }
+    }
+
+    /// <summary>
+    /// L5: a verification signs off each result as the pathologist saw it. A potassium entered again after the sheet was
+    /// read is not verified on the strength of the value the sheet showed, and with it nothing on the tube is; opened again,
+    /// the sheet shows the new value, and that is what the pathologist verifies.
+    /// </summary>
+    [Fact]
+    public async Task A_result_entered_again_after_the_sheet_was_read_is_verified_only_once_its_new_value_has_been_seen()
+    {
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
+        var tube = await ReceivedSampleAsync(server, "LAB-ELECTROLYTES");
+        await EnterAsync(lab, tube, NormalElectrolytes);
+
+        // The pathologist opens the sheet: every value is normal.
+        var seen = await SheetAsync(pathologist, tube);
+        seen.Lines.ShouldAllBe(l => l.Status == LabResultStatus.Entered && l.Flag == ResultFlag.Normal);
+        var potassium = seen.Lines.Single(l => l.TestCode == "K");
+
+        // Meanwhile the technician enters the potassium again, from the rerun of a haemolysed aliquot: 5.9, high.
+        var rerun = (await lab.PostAsync<List<ResultSheetLine>>("/api/v1/lab/results", new EnterResultsRequest(
+            [new ResultEntry(potassium.ResultId, "5.9", null, null, null, null)]))).ShouldHaveSingleItem();
+        rerun.Flag.ShouldBe(ResultFlag.High);
+        rerun.Version.ShouldNotBe(potassium.Version);
+
+        // The pathologist verifies the tube as the sheet showed it: refused, naming the potassium, and nothing is verified.
+        using (var refused = await pathologist.SendRawAsync(HttpMethod.Post, VerifyPath, new VerifyResultsRequest(seen.Lines.AsSeen(), null, null, Release: true)))
+        {
+            refused.StatusCode.ShouldBe(HttpStatusCode.Conflict, await refused.Content.ReadAsStringAsync(Ct));
+            var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json, Ct);
+            problem.GetProperty("code").GetString().ShouldBe("lab.result_changed");
+            problem.GetProperty("detail").GetString().ShouldNotBeNull().ShouldStartWith($"Potassium on tube {tube.Barcode} changed since the results were opened");
+            problem.GetProperty("data").GetProperty("results").EnumerateArray().Select(r => r.GetProperty("id").GetGuid()).ShouldBe([potassium.ResultId]);
+        }
+
+        var reopened = await SheetAsync(pathologist, tube);
+        reopened.Lines.ShouldAllBe(l => l.Status == LabResultStatus.Entered, "nothing on the tube is verified, not even the values that did not change");
+        reopened.Lines.Single(l => l.TestCode == "K").Value.ShouldBe("5.9");
+
+        // Opened again, the sheet shows the 5.9: the pathologist verifies the tube as it is now.
+        (await pathologist.PostAsync<VerificationOutcome>(VerifyPath, new VerifyResultsRequest(reopened.Lines.AsSeen(), null, null, Release: false)))
+            .Verified.ShouldBe(4);
+        var signedOff = (await SheetAsync(lab, tube)).Lines.Single(l => l.TestCode == "K");
+        (signedOff.Status, signedOff.Value).ShouldBe((LabResultStatus.Verified, "5.9"));
+    }
+
+    /// <summary>
+    /// L5: a bulk verification (the worklist's "Verify normal results") verifies normal results only, whatever the client
+    /// sends. One that names a high and a critical result among normal ones (an old screen, a script, a slip) verifies
+    /// nothing, and says which results need a look on their sample's own result sheet, and why.
+    /// </summary>
+    [Fact]
+    public async Task A_bulk_verification_that_names_an_abnormal_result_verifies_nothing_and_says_which()
+    {
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
+        var normalTube = await ReceivedSampleAsync(server, "LAB-ELECTROLYTES");
+        var abnormalTube = await ReceivedSampleAsync(server, "LAB-ELECTROLYTES");
+        await EnterAsync(lab, normalTube, NormalElectrolytes);
+        await EnterAsync(lab, abnormalTube, new Dictionary<string, string> { ["NA"] = "118", ["K"] = "5.9", ["CL"] = "101", ["HCO3"] = "24" });
+        var normal = await SheetAsync(pathologist, normalTube);
+        var abnormal = await SheetAsync(pathologist, abnormalTube);
+        var potassium = abnormal.Lines.Single(l => l.TestCode == "K");
+        var sodium = abnormal.Lines.Single(l => l.TestCode == "NA");
+        (potassium.Flag, sodium.Flag).ShouldBe((ResultFlag.High, ResultFlag.CriticalLow));
+
+        var refused = await RefusalAsync(pathologist, VerifyPath, new VerifyResultsRequest(
+            [.. normal.Lines.AsSeen(), .. abnormal.Lines.AsSeen()], null, null, Release: true, Bulk: true));
+
+        refused.GetProperty("code").GetString().ShouldBe("lab.bulk_not_normal");
+        var named = refused.GetProperty("data").GetProperty("results").EnumerateArray().ToDictionary(
+            r => r.GetProperty("id").GetGuid(), r => r.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString()).ToList());
+        named.Keys.ShouldBe([potassium.ResultId, sodium.ResultId], ignoreOrder: true);
+        named[potassium.ResultId].ShouldBe(["flagged high"]);
+        named[sodium.ResultId].ShouldBe(["critical"]);
+        var detail = refused.GetProperty("detail").GetString().ShouldNotBeNull();
+        detail.ShouldContain($"Potassium 5.9 mmol/L on tube {abnormalTube.Barcode} (flagged high)");
+        detail.ShouldContain($"Sodium 118 mmol/L on tube {abnormalTube.Barcode} (critical)");
+
+        // Nothing was verified: the normal tube's results neither.
+        (await SheetAsync(lab, normalTube)).Lines.ShouldAllBe(l => l.Status == LabResultStatus.Entered);
+        (await SheetAsync(lab, abnormalTube)).Lines.ShouldAllBe(l => l.Status == LabResultStatus.Entered);
+    }
+
+    /// <summary>
+    /// L5: a verification signs off the results of one sample, as its result sheet shows them. One that names the results of
+    /// two tubes without being the worklist's bulk verification (a script, an old screen) verifies nothing, and says why;
+    /// each tube is then verified on its own.
+    /// </summary>
+    [Fact]
+    public async Task A_verification_naming_the_results_of_two_tubes_verifies_nothing_unless_it_is_a_bulk_one()
+    {
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
+        var first = await ReceivedSampleAsync(server, "LAB-ELECTROLYTES");
+        var second = await ReceivedSampleAsync(server, "LAB-ELECTROLYTES");
+        await EnterAsync(lab, first, NormalElectrolytes);
+        await EnterAsync(lab, second, NormalElectrolytes);
+        var firstLines = (await SheetAsync(pathologist, first)).Lines;
+        var secondLines = (await SheetAsync(pathologist, second)).Lines;
+
+        var refused = await RefusalAsync(pathologist, VerifyPath, new VerifyResultsRequest(
+            [.. firstLines.AsSeen(), .. secondLines.AsSeen()], null, null, Release: true));
+
+        refused.GetProperty("code").GetString().ShouldBe("lab.verify_one_sample");
+        refused.GetProperty("detail").GetString().ShouldNotBeNull()
+            .ShouldContain($"so nothing was verified: these are on 2 tubes ({string.Join(", ", new[] { first.Barcode, second.Barcode }.Order(StringComparer.Ordinal))})");
+        (await SheetAsync(lab, first)).Lines.ShouldAllBe(l => l.Status == LabResultStatus.Entered, "nothing on either tube is verified");
+        (await SheetAsync(lab, second)).Lines.ShouldAllBe(l => l.Status == LabResultStatus.Entered);
+
+        // Each tube, as its own sheet sends it, is verified.
+        (await pathologist.PostAsync<VerificationOutcome>(VerifyPath, new VerifyResultsRequest(firstLines.AsSeen(), null, null, Release: false))).Verified.ShouldBe(4);
+        (await pathologist.PostAsync<VerificationOutcome>(VerifyPath, new VerifyResultsRequest(secondLines.AsSeen(), null, null, Release: false))).Verified.ShouldBe(4);
+        (await SheetAsync(lab, second)).Lines.ShouldAllBe(l => l.Status == LabResultStatus.Verified);
+    }
+
+    /// <summary>
+    /// L5: a critical potassium phoned to the doctor and then entered again as a normal value is not normal enough to verify
+    /// in bulk: the doctor may have acted on the value they were told, and the call that corrects it is documented on the
+    /// sample's own sheet. The sheet says what they were told; a bulk verification naming it verifies nothing and says why,
+    /// and the sheet verifies it with the call.
+    /// </summary>
+    [Fact]
+    public async Task A_value_phoned_and_entered_again_as_a_normal_one_is_not_verified_in_bulk()
+    {
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
+        var tube = await ReceivedSampleAsync(server, "LAB-ELECTROLYTES");
+        var potassium = (await EnterAsync(lab, tube, new Dictionary<string, string> { ["NA"] = "138", ["K"] = "7.2", ["CL"] = "101", ["HCO3"] = "24" }))
+            .Single(l => l.TestCode == "K");
+        potassium.Flag.ShouldBe(ResultFlag.CriticalHigh);
+        var call = new CriticalCallDetails(
+            "Dr. Meena Iyer", "Duty doctor, casualty", null, CommunicationMethod.Phone, DateTimeOffset.UtcNow.AddMinutes(-20), ReadBackConfirmed: true, null);
+        await lab.PostAsync<Guid>($"/api/v1/lab/results/{potassium.ResultId}/critical-calls", call);
+
+        // The sample was haemolysed: rerun, every value is normal, the potassium 4.2.
+        await EnterAsync(lab, tube, NormalElectrolytes);
+        var seen = await SheetAsync(pathologist, tube);
+        seen.Lines.ShouldAllBe(l => l.Status == LabResultStatus.Entered && l.Flag == ResultFlag.Normal);
+        var rerun = seen.Lines.Single(l => l.TestCode == "K");
+        (rerun.IsCritical, rerun.HasCriticalCall, rerun.Told).ShouldBe((false, false, "Potassium 7.2 mmol/L (CriticalHigh)"));
+        seen.Lines.Where(l => l.TestCode != "K").ShouldAllBe(l => l.Told == null);
+
+        var refused = await RefusalAsync(pathologist, VerifyPath, new VerifyResultsRequest(seen.Lines.AsSeen(), null, null, Release: true, Bulk: true));
+
+        refused.GetProperty("code").GetString().ShouldBe("lab.bulk_not_normal");
+        var named = refused.GetProperty("data").GetProperty("results").EnumerateArray().ShouldHaveSingleItem();
+        named.GetProperty("id").GetGuid().ShouldBe(potassium.ResultId);
+        named.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString()).ShouldBe(["the doctor was told another value"]);
+        refused.GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain($"Potassium 4.2 mmol/L on tube {tube.Barcode} (the doctor was told another value)");
+        (await SheetAsync(lab, tube)).Lines.ShouldAllBe(l => l.Status == LabResultStatus.Entered, "nothing is verified in bulk");
+
+        // On the sample's own sheet, the pathologist documents the call that tells the doctor 4.2 with the verification.
+        var verified = await pathologist.PostAsync<VerificationOutcome>(VerifyPath, new VerifyResultsRequest(seen.Lines.AsSeen(), null,
+            call with { InformedPersonName = "Sr. Kavitha Nair", InformedAt = DateTimeOffset.UtcNow.AddMinutes(-1) }, Release: false));
+        (verified.Verified, verified.CriticalCallsRecorded).ShouldBe((4, 1));
+        (await SheetAsync(lab, tube)).Lines.Single(l => l.TestCode == "K").Told.ShouldBeNull("the doctor was last told 4.2");
+    }
+
+    /// <summary>L5: a bulk verification of normal results across tubes, as the worklist sends it, verifies and releases them.</summary>
+    [Fact]
+    public async Task A_bulk_verification_of_normal_results_verifies_them()
+    {
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
+        var first = await ReceivedSampleAsync(server, "LAB-ELECTROLYTES");
+        var second = await ReceivedSampleAsync(server, "LAB-ELECTROLYTES");
+        await EnterAsync(lab, first, NormalElectrolytes);
+        await EnterAsync(lab, second, new Dictionary<string, string> { ["NA"] = "141", ["K"] = "3.9", ["CL"] = "103", ["HCO3"] = "26" });
+        var seen = (await SheetAsync(pathologist, first)).Lines.Concat((await SheetAsync(pathologist, second)).Lines).ToList();
+        seen.ShouldAllBe(l => l.Flag == ResultFlag.Normal);
+
+        var verified = await pathologist.PostAsync<VerificationOutcome>(VerifyPath, new VerifyResultsRequest(seen.AsSeen(), null, null, Release: true, Bulk: true));
+
+        verified.Verified.ShouldBe(8);
+        verified.ReleasedItemIds.Count.ShouldBe(2, "each tube's electrolytes are complete, and released");
+        (await SheetAsync(lab, first)).Lines.ShouldAllBe(l => l.Status == LabResultStatus.Verified);
+        (await SheetAsync(lab, second)).Lines.ShouldAllBe(l => l.Status == LabResultStatus.Verified);
     }
 
     /// <summary>A walk-in order for one test, its tube collected and received in the lab (the counter's payment gate waived).</summary>

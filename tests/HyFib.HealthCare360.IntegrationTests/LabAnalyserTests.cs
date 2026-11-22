@@ -305,9 +305,10 @@ public sealed class LabAnalyserTests(HospitalServer server)
 
             // Released as the analyser's value, before anyone knew it came from no analyser: open.
             var sheet = await lab.GetAsync<ResultSheet>($"/api/v1/lab/samples/{tube.Id}/results");
-            var resultId = sheet.Lines.Single().ResultId;
+            var stored = sheet.Lines.Single();
+            var resultId = stored.ResultId;
             (await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify",
-                new VerifyResultsRequest([resultId], null, null, Release: true))).ReleasedItemIds.ShouldNotBeEmpty();
+                new VerifyResultsRequest([stored.AsSeen()], null, null, Release: true))).ReleasedItemIds.ShouldNotBeEmpty();
             (await SimulatorRecords.OpenAsync(admin, "lab-results")).ShouldContain(r => r.Reference == tube.Barcode);
 
             // The report amended with a real measurement: the result keeps the analyser's code, but no longer its value.
@@ -545,20 +546,28 @@ public sealed class LabAnalyserTests(HospitalServer server)
             (await lab.GetAsync<SampleLookup>($"/api/v1/lab/samples/by-barcode/{old}")).Id.ShouldBe(tube.Id);
             (await UnmatchedAsync(lab, old)).ShouldBeEmpty();
 
-            // A bulk verification does not show the notice, so it verifies nothing; the tube's own sheet acknowledges it.
+            // A bulk verification does not show the notice, so it verifies nothing (L5: such a result is never normal enough
+            // for it), and neither does a verification that does not acknowledge it; the tube's own sheet acknowledges it.
             var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
-            using (var bulk = await pathologist.SendRawAsync(HttpMethod.Post, "/api/v1/lab/results/verify", new VerifyResultsRequest([line.ResultId], null, null, Release: false)))
+            using (var bulk = await pathologist.SendRawAsync(HttpMethod.Post, "/api/v1/lab/results/verify",
+                       new VerifyResultsRequest([line.AsSeen()], null, null, Release: false, Bulk: true)))
             {
                 bulk.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-                JsonNode.Parse(await bulk.Content.ReadAsStringAsync(Ct)).ShouldNotBeNull()["code"]!.GetValue<string>().ShouldBe("lab.tube_number_notice");
+                JsonNode.Parse(await bulk.Content.ReadAsStringAsync(Ct)).ShouldNotBeNull()["code"]!.GetValue<string>().ShouldBe("lab.bulk_not_normal");
             }
 
-            (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem().Status.ShouldBe(LabResultStatus.Entered, "the refused bulk verification changed nothing");
+            using (var unacknowledged = await pathologist.SendRawAsync(HttpMethod.Post, "/api/v1/lab/results/verify", new VerifyResultsRequest([line.AsSeen()], null, null, Release: false)))
+            {
+                unacknowledged.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+                JsonNode.Parse(await unacknowledged.Content.ReadAsStringAsync(Ct)).ShouldNotBeNull()["code"]!.GetValue<string>().ShouldBe("lab.tube_number_notice");
+            }
+
+            (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem().Status.ShouldBe(LabResultStatus.Entered, "the refused verifications changed nothing");
             // The acknowledgement is per result: an empty list, or the id of another result, acknowledges nothing.
             foreach (var wrong in new List<Guid>[] { [], [Guid.CreateVersion7()] })
             {
                 using var refusedAck = await pathologist.SendRawAsync(HttpMethod.Post, "/api/v1/lab/results/verify",
-                    new VerifyResultsRequest([line.ResultId], null, null, Release: false, AcknowledgedTubeNumberNoticeIds: wrong));
+                    new VerifyResultsRequest([line.AsSeen()], null, null, Release: false, AcknowledgedTubeNumberNoticeIds: wrong));
                 refusedAck.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
             }
 
@@ -569,7 +578,7 @@ public sealed class LabAnalyserTests(HospitalServer server)
             typed.HeldReasons.ShouldBe([TubeNumbers.NoCheckDigitNotice]);
 
             (await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify",
-                new VerifyResultsRequest([line.ResultId], null, null, Release: false, AcknowledgedTubeNumberNoticeIds: [line.ResultId]))).Verified.ShouldBe(1);
+                new VerifyResultsRequest([typed.AsSeen()], null, null, Release: false, AcknowledgedTubeNumberNoticeIds: [line.ResultId]))).Verified.ShouldBe(1);
         }
         finally
         {
@@ -1191,7 +1200,7 @@ public sealed class LabAnalyserTests(HospitalServer server)
         var stored = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem();
         if (stored.Status != LabResultStatus.Verified)
         {
-            await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([stored.ResultId], null, null, Release: false));
+            await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([stored.AsSeen()], null, null, Release: false));
         }
 
         var verified = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem();
@@ -1308,7 +1317,7 @@ public sealed class LabAnalyserTests(HospitalServer server)
         var stored = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem();
         if (stored.Status != LabResultStatus.Verified)
         {
-            await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([stored.ResultId], null, null, Release: false));
+            await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([stored.AsSeen()], null, null, Release: false));
         }
 
         var verified = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem();
@@ -1391,7 +1400,7 @@ public sealed class LabAnalyserTests(HospitalServer server)
         (withdrawn.Status, withdrawn.Value, withdrawn.InstrumentCode).ShouldBe((LabResultStatus.Pending, null, null));
         withdrawn.HeldReasons.ShouldBe([$"{analyser} withdrew its result 98 mg/dL (status W): run the test again or enter the result by hand."]);
         using (var refused = await pathologist.SendRawAsync(HttpMethod.Post, "/api/v1/lab/results/verify",
-                   new VerifyResultsRequest([withdrawn.ResultId], null, null, Release: false)))
+                   new VerifyResultsRequest([withdrawn.AsSeen()], null, null, Release: false)))
         {
             refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
             (await refused.Content.ReadAsStringAsync(Ct)).ShouldContain("lab.result_missing");
@@ -1408,7 +1417,7 @@ public sealed class LabAnalyserTests(HospitalServer server)
         var rerun = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem();
         (rerun.Status, rerun.Value).ShouldBe((LabResultStatus.Entered, "101"));
         rerun.HeldReasons.ShouldNotContain(reason => reason.Contains("withdrew", StringComparison.Ordinal));
-        await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([rerun.ResultId], null, null, Release: false));
+        await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([rerun.AsSeen()], null, null, Release: false));
 
         // Withdrawn once verified: the verified result stands, and the withdrawal waits for the lab beside it, kept once.
         var late = Oru(analyser, tube.Barcode, at.AddMinutes(20), "OBX|1|NM|GLU^Glucose||101|mg/dL||H|||W");
