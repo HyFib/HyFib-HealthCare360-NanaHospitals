@@ -120,12 +120,13 @@ public sealed class StrandedPatientNotifier(
         }
 
         // Weekly sessions are read with the facility filter on: another branch's sessions, and so their bookings, are left
-        // out. An extra session belongs to one branch, and its bookings to the same one.
+        // out. An extra session belongs to one branch, and its bookings to the same one. A deleted session is listed with its
+        // doctor's name, the doctor's record removed since or not (each source says the filter it reads without).
         var scheduleIds = stranded.Where(s => s.Slot.ScheduleId is not null).Select(s => s.Slot.ScheduleId!.Value).Distinct().ToList();
         var sessions = await (
                 from s in db.Set<DoctorSchedule>().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter]).AsNoTracking()
                 where scheduleIds.Contains(s.Id)
-                join p in db.Set<Practitioner>() on s.PractitionerId equals p.Id into practitioners
+                join p in db.Set<Practitioner>().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter]) on s.PractitionerId equals p.Id into practitioners
                 from p in practitioners.DefaultIfEmpty()
                 select new { Session = s, PractitionerName = p != null ? p.DisplayName : null })
             .ToListAsync(ct);
