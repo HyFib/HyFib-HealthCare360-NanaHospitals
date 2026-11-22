@@ -801,8 +801,9 @@ public sealed class TransfusionService(
 
     /// <summary>
     /// Why a unit coming back from the ward must not go back to stock, whatever the cold chain, or null when it may: a
-    /// transfusion reaction was reported to it (paper-charted wards report one with no bedside record), or the reaction its
-    /// hold belongs to, or the one an officer lifted its hold from, was closed as implicating the donation.
+    /// transfusion reaction was reported to it (paper-charted wards report one with no bedside record), or a reaction to any
+    /// unit of its donation was closed as implicating the donation (<see cref="ImplicatingReactionAsync"/>), whatever reaction
+    /// held the unit or its hold was lifted from.
     /// </summary>
     private async Task<string?> NotForStockAsync(BloodIssue issue, BloodComponent unit, CancellationToken ct)
     {
@@ -811,18 +812,25 @@ public sealed class TransfusionService(
             return $"a transfusion reaction was reported to unit {unit.UnitNumber}";
         }
 
-        var reactionIds = new[] { unit.HoldReactionId, unit.LiftedReactionId }.OfType<Guid>().ToList();
-        if (reactionIds.Count == 0)
-        {
-            return null;
-        }
+        return await ImplicatingReactionAsync(unit.DonationId, ct) is { } implicating
+            ? $"unit {implicating.UnitNumber} of the same donation caused a transfusion reaction, closed as {implicating.Imputability}"
+            : null;
+    }
 
-        var closed = await db.Set<TransfusionReaction>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-            .Where(r => reactionIds.Contains(r.Id) && r.Status == ReactionStatus.Closed)
-            .Select(r => new { r.UnitNumber, r.Imputability })
+    /// <summary>
+    /// A reaction to a unit of the donation closed as implicating it (<see cref="TransfusionReaction.Implicates"/>), or null.
+    /// Once there is one the donation is implicated for good: none of its units is restocked, and no hold on one is lifted.
+    /// </summary>
+    private async Task<(string UnitNumber, ReactionImputability Imputability)?> ImplicatingReactionAsync(Guid donationId, CancellationToken ct)
+    {
+        var closed = await (
+                from r in db.Set<TransfusionReaction>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                join c in db.Set<BloodComponent>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]) on r.ComponentId equals c.Id
+                where c.DonationId == donationId && r.Status == ReactionStatus.Closed
+                select new { r.UnitNumber, r.Imputability })
             .ToListAsync(ct);
         return closed.FirstOrDefault(r => TransfusionReaction.Implicates(r.Imputability)) is { } implicating
-            ? $"unit {implicating.UnitNumber} of the same donation caused a transfusion reaction, closed as {implicating.Imputability}"
+            ? (implicating.UnitNumber, implicating.Imputability)
             : null;
     }
 
@@ -1035,7 +1043,7 @@ public sealed class TransfusionService(
     /// A blood bank officer lifts the hold on a unit before the reaction is closed, with the clinical reason (at least
     /// <see cref="BloodComponent.MinimumHoldReleaseReason"/> characters), audited at Critical; the reaction it was for stays
     /// linked (<see cref="BloodComponent.LiftedReactionId"/>). Refused (422 <c>bloodbank.reaction_implicates_unit</c>) once
-    /// that reaction was closed as implicating the donation: such a unit is discarded. Closing the reaction as not related
+    /// any reaction to the donation was closed as implicating it: such a unit is discarded. Closing the reaction as not related
     /// lifts the hold too (<see cref="CloseReactionAsync"/>). Under the donation's lock (<see cref="BloodDonationLocks"/>).
     /// </summary>
     public async Task<Result> ReleaseHoldAsync(Guid unitId, string reason, CancellationToken ct)
@@ -1050,12 +1058,8 @@ public sealed class TransfusionService(
         await BloodDonationLocks.LockAsync(db, donation, ct);
         var unit = await db.Set<BloodComponent>().FirstAsync(c => c.Id == unitId, ct);
         var reactionId = unit.HoldReactionId;
-        var closedAs = reactionId is { } holding
-            ? await db.Set<TransfusionReaction>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-                .Where(r => r.Id == holding && r.Status == ReactionStatus.Closed)
-                .Select(r => (ReactionImputability?)r.Imputability)
-                .FirstOrDefaultAsync(ct)
-            : null;
+        // Implicated by any reaction to the donation, not only the one holding the unit: the hold is never lifted then.
+        var closedAs = (await ImplicatingReactionAsync(donation, ct))?.Imputability;
         var now = time.GetUtcNow();
         var lifted = unit.LiftHold(reason, now, closedAs);
         if (lifted.IsFailure)
@@ -1072,11 +1076,12 @@ public sealed class TransfusionService(
     }
 
     /// <summary>
-    /// When a reaction closes, the units of its donation it held, or that an officer lifted from it, are settled
-    /// (<see cref="ReactionHolds.Settle"/>): implicating the donation (<see cref="TransfusionReaction.Implicates"/>), those
-    /// still in stock are discarded and those on the ward stay held (held again if they were lifted), to be discarded when
-    /// they come back; otherwise its holds are lifted, unless another reaction to the donation is still open, which then
-    /// holds them. Every change is audited. Read and changed under the donation's lock (<see cref="BloodDonationLocks"/>),
+    /// When a reaction closes, the units of its donation are settled (<see cref="ReactionHolds.Settle"/>): implicating the
+    /// donation (<see cref="TransfusionReaction.Implicates"/>), every unit of the donation, whichever reaction held it or its
+    /// hold was lifted from, is settled: those still in stock are discarded and those on the ward end held for this reaction
+    /// (held again if they were lifted, moved to it from another reaction still open), to be discarded when they come back;
+    /// otherwise the units it holds are released, unless another reaction to the donation is still open, which then holds
+    /// them. Every change is audited. Read and changed under the donation's lock (<see cref="BloodDonationLocks"/>),
     /// so a second reaction reported at the same moment is either seen here or holds the units again after.
     /// </summary>
     private async Task SettleHoldsAsync(TransfusionReaction reaction, ReactionImputability imputability, CancellationToken ct)
@@ -1084,15 +1089,19 @@ public sealed class TransfusionService(
         var donationId = await db.Set<BloodComponent>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .Where(c => c.Id == reaction.ComponentId).Select(c => c.DonationId).FirstAsync(ct);
         await BloodDonationLocks.LockAsync(db, donationId, ct);
-        var units = await db.Set<BloodComponent>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-            .Where(c => c.HoldReactionId == reaction.Id || c.LiftedReactionId == reaction.Id)
+        var implicates = TransfusionReaction.Implicates(imputability);
+        // Implicating, the whole donation is settled, whichever reaction held each unit or its hold was lifted from (a unit can
+        // be lifted from one reaction, then held and lifted for another); otherwise only the units this reaction holds.
+        var donationUnits = db.Set<BloodComponent>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]);
+        var units = await (implicates
+                ? donationUnits.Where(c => c.DonationId == donationId && c.Id != reaction.ComponentId)
+                : donationUnits.Where(c => c.HoldReactionId == reaction.Id || c.LiftedReactionId == reaction.Id))
             .ToListAsync(ct);
         if (units.Count == 0)
         {
             return;
         }
 
-        var implicates = TransfusionReaction.Implicates(imputability);
         var otherOpen = implicates
             ? null
             : await (
@@ -1119,6 +1128,13 @@ public sealed class TransfusionService(
                     unit.PlaceHold(reaction.Id, $"Reaction to unit {reaction.UnitNumber} of the same donation closed as {imputability}", now, out _);
                     audit.Add(HoldAudit(unit, "bloodbank.unit_held_again",
                         $"Unit {unit.UnitNumber}, on the ward after its hold was lifted, held again on closing reaction {reaction.Id} to unit {reaction.UnitNumber} of the same donation as {imputability}, by {name}: it is not started, and is discarded when it comes back",
+                        AuditSeverity.Critical));
+                    break;
+                case HoldSettlement.HoldForImplicatingReaction:
+                    var heldFor = unit.HoldReactionId;
+                    unit.MoveHold(reaction.Id);
+                    audit.Add(HoldAudit(unit, "bloodbank.unit_held_again",
+                        $"Unit {unit.UnitNumber}, on the ward and held for reaction {heldFor}, now held for reaction {reaction.Id} to unit {reaction.UnitNumber} of the same donation, closed as {imputability} by {name}: it is not started, its hold is not lifted, and it is discarded when it comes back",
                         AuditSeverity.Critical));
                     break;
                 case HoldSettlement.MoveToOpenReaction:

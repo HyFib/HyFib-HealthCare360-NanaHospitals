@@ -277,6 +277,59 @@ public sealed class BloodCrossMatchWindowAndReactionHoldTests(HospitalServer ser
     }
 
     [Fact]
+    public async Task A_unit_lifted_for_two_reactions_is_still_discarded_when_the_first_is_closed_as_implicating_the_donation()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var officer = await OfficerAsync();
+        var patient = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
+        var stay = await BloodBedsideCheckTests.AdmitAsync(server, frontOffice, doctor, patient.Id);
+        var units = await DonationAsync(officer, BloodGroup.OPositive, BloodComponentType.PRBC, BloodComponentType.FFP, BloodComponentType.PlateletConcentrate);
+        var (plasma, platelets) = (units[BloodComponentType.FFP], units[BloodComponentType.PlateletConcentrate]);
+        async Task<BloodUnitDto> UnitAsync(BloodUnitDto unit) => await officer.GetAsync<BloodUnitDto>($"{Bank}/units/by-number/{unit.UnitNumber}");
+        static ReportReactionRequest Urticaria() =>
+            new(DateTimeOffset.UtcNow, [ReactionSymptom.Urticaria], null, TransfusionStopped: true, 50, null, ReactionSeverity.Mild);
+
+        // A reaction to the red cells holds the plasma and the platelets; the officer lifts both holds.
+        var redCells = await IssueAsync(officer, doctor, patient.Id, stay.Id, units[BloodComponentType.PRBC]);
+        var first = await nurse.PostAsync<Created>($"{Bank}/issues/{redCells.Id}/reactions", Urticaria());
+        await officer.PostAsync($"{Bank}/units/{plasma.Id}/release-hold", new BloodReasonRequest("Urticaria only, a recipient allergy; plasma not implicated"));
+        await officer.PostAsync($"{Bank}/units/{platelets.Id}/release-hold", new BloodReasonRequest("Urticaria only, a recipient allergy; platelets not implicated"));
+
+        // The plasma is issued (on the group alone, so by an officer other than the one who grouped the patient) and a second
+        // reaction is reported to it: the platelets are held again, for the second, and the officer lifts that hold too. Their
+        // lifted link now names the second reaction only.
+        var plasmaRequest = await AskAsync(doctor, patient.Id, stay.Id, BloodComponentType.FFP);
+        await officer.PostAsync($"{Bank}/requests/{plasmaRequest.Id}/grouping", HospitalServer.BloodSample(BloodGroup.OPositive));
+        await server.ConfirmGroupOnSecondSampleAsync(plasmaRequest.Id, BloodGroup.OPositive);
+        var checker = await server.SignInAsync(HospitalServer.Users.SecondBloodBankOfficer);
+        var groupedBy = (await officer.GetAsync<BloodRequestDetail>($"{Bank}/requests/{plasmaRequest.Id}")).GroupedByUserId;
+        var issuer = groupedBy == await UserIdAsync(checker) ? officer : checker;
+        var plasmaIssue = await issuer.PostAsync<BloodIssueDto>($"{Bank}/requests/{plasmaRequest.Id}/issues", new IssueBloodRequest(plasma.Id, "Staff nurse Asha"));
+        await nurse.PostAsync<Created>($"{Bank}/issues/{plasmaIssue.Id}/reactions", Urticaria());
+        (await UnitAsync(platelets)).IsOnHold.ShouldBeTrue();
+        await officer.PostAsync($"{Bank}/units/{platelets.Id}/release-hold", new BloodReasonRequest("Second urticaria, the same recipient allergy again"));
+        (await UnitAsync(platelets)).IsOnHold.ShouldBeFalse();
+
+        // The first reaction is closed as probably caused by the transfusion: the donation is implicated. The platelets, still
+        // in stock, are discarded although their lifted link names the other reaction; the plasma on the ward is held for the
+        // first reaction, so it is not started and its hold is no longer lifted.
+        using (var closed = await officer.SendRawAsync(HttpMethod.Post, $"{Bank}/reactions/{first.Id}/close",
+                   new CloseReactionRequest(ReactionType.AllergicMinor, ReactionSeverity.Mild, "Urticaria within minutes of the start; settled on an antihistamine", true,
+                       ReactionImputability.Probable)))
+        {
+            closed.StatusCode.ShouldBe(HttpStatusCode.NoContent, await closed.Content.ReadAsStringAsync(Ct));
+        }
+
+        (await UnitAsync(platelets)).Status.ShouldBe(BloodUnitStatus.Discarded);
+        (await AuditAsync(nameof(BloodComponent), platelets.Id)).ShouldContain(e => e.Action == "bloodbank.held_unit_discarded" && e.Severity == AuditSeverity.Critical);
+        (await UnitAsync(plasma)).IsOnHold.ShouldBeTrue();
+        (await RefusalAsync(officer, $"{Bank}/units/{plasma.Id}/release-hold", new BloodReasonRequest("Second urticaria, the same recipient allergy again")))
+            .Code.ShouldBe("bloodbank.reaction_implicates_unit");
+    }
+
+    [Fact]
     public async Task A_unit_of_the_donation_already_on_the_ward_is_recalled_by_uhid_not_started_and_discarded_when_it_comes_back()
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);

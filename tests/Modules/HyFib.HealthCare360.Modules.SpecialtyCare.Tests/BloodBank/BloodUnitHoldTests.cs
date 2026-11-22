@@ -174,6 +174,33 @@ public sealed class BloodUnitHoldTests
     }
 
     [Fact]
+    public void A_unit_lifted_for_two_reactions_or_on_the_ward_held_for_another_is_settled_when_the_first_implicates_the_donation()
+    {
+        var second = Guid.CreateVersion7();
+
+        // Lifted from the first reaction, held for the second, lifted again: its lifted link now names the second only. The
+        // service reads an implicated donation's units by donation, and the unit in stock is discarded all the same.
+        var liftedTwice = Unit();
+        liftedTwice.PlaceHold(Reaction, "First reaction", TestData.Now, out _).ShouldBeTrue();
+        liftedTwice.LiftHold("Released before the first investigation closed", TestData.Now).IsSuccess.ShouldBeTrue();
+        liftedTwice.PlaceHold(second, "Second reaction", TestData.Now, out _).ShouldBeTrue();
+        liftedTwice.LiftHold("Released before the second investigation closed", TestData.Now).IsSuccess.ShouldBeTrue();
+        liftedTwice.LiftedReactionId.ShouldBe(second);
+        ReactionHolds.Settle(liftedTwice, Reaction, implicates: true, anotherReactionOpen: true).ShouldBe(HoldSettlement.Discard);
+
+        // On the ward and held for the second reaction, still open: the hold moves to the first, which implicates the donation,
+        // so closing the second as not related can no longer lift it.
+        var onTheWard = Unit();
+        onTheWard.Issue(Request, TestData.Now).IsSuccess.ShouldBeTrue();
+        onTheWard.PlaceHold(second, "Second reaction", TestData.Now, out _).ShouldBeTrue();
+        ReactionHolds.Settle(onTheWard, Reaction, implicates: true, anotherReactionOpen: true).ShouldBe(HoldSettlement.HoldForImplicatingReaction);
+        onTheWard.MoveHold(Reaction);
+        ReactionHolds.Settle(onTheWard, second, implicates: false, anotherReactionOpen: false).ShouldBe(HoldSettlement.Unchanged);
+        onTheWard.LiftHold("Second reaction closed as excluded", TestData.Now, closedAs: ReactionImputability.Probable).Error!.Code
+            .ShouldBe("bloodbank.reaction_implicates_unit");
+    }
+
+    [Fact]
     public void Two_reactions_to_one_donation_keep_its_units_held_until_both_are_closed_as_not_related()
     {
         var second = Guid.CreateVersion7();
