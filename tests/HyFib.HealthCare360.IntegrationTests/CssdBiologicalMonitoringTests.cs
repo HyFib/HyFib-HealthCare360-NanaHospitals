@@ -530,6 +530,79 @@ public sealed class CssdBiologicalMonitoringTests(HospitalServer server)
         after.Packs.ShouldAllBe(p => p.Status == PackStatus.Recalled || p.Status == PackStatus.Reprocess);
     }
 
+    [Fact]
+    public async Task A_completed_bi_test_cycle_is_not_aborted_once_a_load_went_out_on_it()
+    {
+        var cssd = await server.SignInAsync(HospitalServer.Users.CssdTechnician);
+        var sterilizer = $"Autoclave {Guid.NewGuid():N}";
+        var major = await SetAsync(cssd, "MAJOR-TRAY");
+        var now = DateTimeOffset.UtcNow;
+        await CssdSterilizers.QualifyAsync(server, cssd, sterilizer, now.AddDays(-1));
+
+        // Today's BI test cycle, its BI still incubating, and a load without a BI of its own that goes out on it.
+        var test = await RunAsync(cssd, Load(sterilizer, null, 0, biologicalIndicator: true), now.AddHours(-3));
+        var load = await RunAsync(cssd, Load(sterilizer, major.Id, 1), now.AddHours(-2));
+        load.Hold.ShouldBeNull("today's BI test cycle covers it");
+        (await cssd.PostAsync<LoadDto>($"{Loads}/{load.Id}/release")).Status.ShouldBe(LoadStatus.Released);
+
+        // The test cycle is no longer aborted: the load went out on it. Its BI is recorded instead, and it still counts.
+        (await RefusedAsync(cssd, $"{Loads}/{test.Id}/abort", new FailLoadRequest("Printout shows a pressure dip")))
+            .ShouldBe(SterilizationService.TestCycleReliedOn);
+        (await cssd.GetAsync<LoadDto>($"{Loads}/{test.Id}")).Status.ShouldBe(LoadStatus.Completed);
+        (await RunAsync(cssd, Load(sterilizer, major.Id, 1), now.AddHours(-1))).Hold.ShouldBeNull();
+
+        // A test cycle nothing has gone out on since it completed is aborted, as before.
+        var second = await RunAsync(cssd, Load(sterilizer, null, 0, biologicalIndicator: true), now.AddMinutes(-50));
+        (await cssd.PostAsync<LoadDto>($"{Loads}/{second.Id}/abort", new FailLoadRequest("Door seal fault at the end of the cycle")))
+            .Status.ShouldBe(LoadStatus.Failed);
+    }
+
+    [Fact]
+    public async Task An_abort_of_a_bi_test_cycle_and_a_release_on_it_take_turns_and_never_both_go()
+    {
+        var cssd = await server.SignInAsync(HospitalServer.Users.CssdTechnician);
+        var sterilizer = $"Autoclave {Guid.NewGuid():N}";
+        var major = await SetAsync(cssd, "MAJOR-TRAY");
+        var now = DateTimeOffset.UtcNow;
+        await CssdSterilizers.QualifyAsync(server, cssd, sterilizer, now.AddDays(-1));
+        var test = await RunAsync(cssd, Load(sterilizer, null, 0, biologicalIndicator: true), now.AddHours(-2));
+        var load = await RunAsync(cssd, Load(sterilizer, major.Id, 2), now.AddHours(-1));
+        load.Hold.ShouldBeNull("today's BI test cycle covers it");
+
+        // Hold the sterilizer's lock, send the release and the abort of the test cycle it goes out on, and let them go only once
+        // both wait for it.
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var facilityId = await db.Set<SterilizationLoad>().IgnoreQueryFilters().Where(l => l.Id == load.Id).Select(l => l.FacilityId).SingleAsync(Ct);
+        var key = SterilizationService.SterilizerLockKey(facilityId, SterilizerKeys.Of(sterilizer));
+        HttpResponseMessage released, aborted;
+        await using (var holding = await db.Database.BeginTransactionAsync(Ct))
+        {
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({key})", Ct);
+            var release = cssd.SendRawAsync(HttpMethod.Post, $"{Loads}/{load.Id}/release");
+            var abort = cssd.SendRawAsync(HttpMethod.Post, $"{Loads}/{test.Id}/abort", new FailLoadRequest("Printout shows a pressure dip"));
+            await WaitersAsync(key, 2);
+            await holding.RollbackAsync(Ct);
+            (released, aborted) = (await release, await abort);
+        }
+
+        // Whichever went first, the other is refused: the load never stays out on an aborted BI test cycle.
+        using (released)
+        using (aborted)
+        {
+            new[] { released.StatusCode, aborted.StatusCode }.Count(s => s == HttpStatusCode.OK).ShouldBe(1,
+                $"release: {await released.Content.ReadAsStringAsync(Ct)}; abort: {await aborted.Content.ReadAsStringAsync(Ct)}");
+            if (released.IsSuccessStatusCode)
+            {
+                System.Text.Json.JsonDocument.Parse(await aborted.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("code").GetString()
+                    .ShouldBe(SterilizationService.TestCycleReliedOn);
+            }
+        }
+
+        var (loadAfter, testAfter) = (await cssd.GetAsync<LoadDto>($"{Loads}/{load.Id}"), await cssd.GetAsync<LoadDto>($"{Loads}/{test.Id}"));
+        (loadAfter.Status == LoadStatus.Released && testAfter.Status == LoadStatus.Failed).ShouldBeFalse();
+    }
+
     /// <summary>
     /// Creates the load, starts it at <paramref name="startedAt"/> (dated back) and completes it within the validated parameters,
     /// its completion dated back too when <paramref name="completedAt"/> is given.

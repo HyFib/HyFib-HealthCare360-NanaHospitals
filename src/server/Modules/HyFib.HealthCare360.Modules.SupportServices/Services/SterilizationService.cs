@@ -27,8 +27,9 @@ namespace HyFib.HealthCare360.Modules.SupportServices.Services;
 /// with one critical alert to the facility; the sterilizer then takes only empty BI test cycles until as many as
 /// <see cref="RequalificationPassesSetting"/> asked for when the failure was recorded, run after it, pass in a row.</item>
 /// </list>
-/// What reads or changes a sterilizer's biological monitoring (a new load, a start, a release, a BI result) takes its turn on
-/// that sterilizer, so a load cannot start or go out while a failed BI of the same sterilizer is being recorded; and each
+/// What reads or changes a sterilizer's biological monitoring (a new load, a start, a release, a BI result, an abort) takes its
+/// turn on that sterilizer, so a load cannot start or go out while a failed BI of the same sterilizer is being recorded, nor
+/// while the BI test cycle it goes out on is being aborted; and each
 /// change is made in a selected facility, whose sterilizers alone it reads. Its alerts go on the outbox in the transaction of the
 /// change they tell of (<see cref="AlertType"/>).
 /// </summary>
@@ -204,8 +205,29 @@ public sealed class SterilizationService(
             return Result.Success();
         }, ct);
 
+    /// <summary>
+    /// Aborts a cycle (power failure, door fault…), in turn with the sterilizer's other changes: an aborted empty BI test cycle
+    /// no longer counts as its sterilizer's BI test, so it must not change under a release that reads it. A completed BI test
+    /// cycle is aborted only while no load of its sterilizer has gone out since it completed; after that its BI is recorded
+    /// instead (a failed BI recalls them), so no released load is left resting on an aborted BI test.
+    /// </summary>
     public Task<Result<LoadDto>> AbortAsync(Guid loadId, string reason, CancellationToken ct) =>
-        ChangeAsync(loadId, (load, now) => Task.FromResult(load.Abort(reason, now)), ct);
+        SterilizerChangeAsync(loadId, async (load, _, _, now) =>
+        {
+            if (load.IsTestCycle && load.Status == LoadStatus.Completed && load.CompletedAt is { } completed
+                && await db.Set<SterilizationLoad>().AnyAsync(l => l.FacilityId == load.FacilityId && l.SterilizerKey == load.SterilizerKey
+                    && l.Id != load.Id && l.Status == LoadStatus.Released && l.ReleasedAt >= completed, ct))
+            {
+                return Error.Rule(TestCycleReliedOn,
+                    $"Loads of {load.SterilizerName} have gone out since this BI test cycle completed, so it can no longer be aborted. Record its "
+                    + "biological indicator instead: a failed one recalls every load since the sterilizer's last passing BI.");
+            }
+
+            return load.Abort(reason, now);
+        }, ct);
+
+    /// <summary>The refusal to abort a completed BI test cycle once a load of its sterilizer has been released after it.</summary>
+    public const string TestCycleReliedOn = "cssd.test_cycle_relied_on";
 
     /// <summary>
     /// Records the biological indicator. A failure in a valid cycle recalls, in the same transaction, every load of the

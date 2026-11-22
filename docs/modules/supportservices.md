@@ -108,7 +108,7 @@ and a wash cycle lists the packs made from its trays. Naming the wash cycle is o
 | POST | `/{id}/release` | `cssd.release` | → `LoadDto` (packs dated release date + shelf life); 422 with the hold's code while the load is held: `cssd.implant_quarantine`, `cssd.bi_overdue` or `cssd.load_in_lookback`; `cssd.test_cycle` for a BI test cycle (nothing to release); `facility.required` without a selected facility |
 | POST | `/{id}/release-early` | `cssd.release` | `EarlyReleaseRequest` (reason, at least 10 characters) → `LoadDto`, the load and its packs marked as released early, audited `cssd.release_early` at Critical. Only a held load (422 `cssd.not_held`); an implant load only when it carries its BI and a Class 5 integrator recorded as passed (422 `cssd.integrator_not_passed`; one without a BI, 422 `cssd.implant_quarantine`: abort it and run it again with one); never a load in a look-back (422 `cssd.load_in_lookback`); `facility.required` without a selected facility |
 | POST | `/{id}/biological-indicator` | `cssd.release` | `BiologicalIndicatorRequest` (result, lot) → `LoadDto`; a failure in a valid cycle recalls every load of the sterilizer at the load's facility since its last passing BI (see below); a failure on a released load whose cycle record does not show a valid cycle recalls that load's own packs. 422 `cssd.bi_load_in_lookback` for a load another's look-back failed (its result is never recorded, nor counted); `facility.required` without a selected facility |
-| POST | `/{id}/abort` | `cssd.process` | `FailLoadRequest` (reason) → `LoadDto` |
+| POST | `/{id}/abort` | `cssd.process` | `FailLoadRequest` (reason) → `LoadDto` (a completed BI test cycle once a load of its sterilizer went out after it: 422 `cssd.test_cycle_relied_on`) |
 | GET | `/api/v1/cssd/sterilizers` | `cssd.read` or `cssd.process` | → `SterilizerStatusDto[]`, the selected facility's sterilizers (none without one): name, key, method, lastLoadedAt, lastBiTest, biTestDue (a load without a BI started now would be held), outOfUse (failedLoadId, failedCycleNumber, failedAt, passes so far and passesNeeded, message; failedLoadId null: no passed empty BI test cycle on record yet), the facility's biIntervalDays, requalificationPasses and biMaxIncubationHours |
 
 Load states: Loaded → Running → Completed → Released, or Failed. Validated minimums: steam 121 °C/15 min, 126 °C/10 min,
@@ -146,7 +146,8 @@ integrator) passed. An *empty* BI test cycle (no packs) is the only one that qua
    (`cssd.bi_overdue`) until released early on a clinical reason (`earlyRelease` BiologicalIndicatorOverdue, audited at
    Critical; no integrator needed). Only a load that is Completed or Released counts as the sterilizer's BI test: one
    aborted after it completed counts for neither the day's BI test nor requalification, and its BI is not on the list of
-   BIs to read. A load made before the upgrade (`carriesBiologicalIndicator` null) is held in words that say its BI may be
+   BIs to read. A completed BI test cycle is aborted only while no load of its sterilizer has been released since it
+   completed (`cssd.test_cycle_relied_on`): after that its BI is recorded instead, and a failed one recalls those loads. A load made before the upgrade (`carriesBiologicalIndicator` null) is held in words that say its BI may be
    incubating: record its BI result, or run it again.
 4. *Look-back and out of use.* A failed BI of a valid cycle recalls, in one transaction, every load of the sterilizer at
    its facility started after its last passing BI (all of them when it has none) up to the BI test cycle that brought it back
@@ -167,8 +168,9 @@ integrator) passed. An *empty* BI test cycle (no packs) is the only one that qua
    alert and audit entry, as for any released load; its BI does not test the sterilizer, so there is no look-back and the
    sterilizer stays in use.
 
-A new load, a start, a release and a BI result take their turn on the sterilizer (a transaction-scoped advisory lock), so a
-load cannot start or go out while a failed BI of the same sterilizer is being recorded; a load the look-back takes in is
+A new load, a start, a release, a BI result and an abort take their turn on the sterilizer (a transaction-scoped advisory
+lock), so a load cannot start or go out while a failed BI of the same sterilizer is being recorded, nor while the BI test
+cycle it goes out on is being aborted; a load the look-back takes in is
 held (`cssd.load_in_lookback`) and never released, early or not. Each of them is made in a selected facility. What each
 reads of a sterilizer's history is bounded, so it does not grow with the years (a failed BI in an invalid cycle never needs requalifying and leaves it; the sterilizer list and its banners leave out a sterilizer with no load in the last 90 days; the overdue-BI job reads each facility with its own incubation limit applied in the query): the BI test cycles since the start of the
 BI interval; each failed BI not yet requalified, with the empty BI test cycles run since it was recorded and the last passing
