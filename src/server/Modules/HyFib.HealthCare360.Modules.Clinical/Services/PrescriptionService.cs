@@ -77,13 +77,19 @@ public sealed class PrescriptionService(
             return Error.Field("visitId", "This visit does not belong to the patient.");
         }
 
-        // The stay the prescription goes on (and the pharmacy issues and charges to) is the patient's own, here, still going on.
+        // The stay the prescription goes on (and the pharmacy issues and charges to) is the patient's own, here, still going on:
+        // checked under the stay's lock, which a discharge takes too, so a discharge at the same moment is seen or waits.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (admissionId is not null)
+        {
+            await EncounterLocks.LockAsync(db, [admissionId], ct);
+        }
+
         if (await ClinicalStays.RefusalAsync(admissions, admissionId, request.PatientId, facilityId, mustGoOn: true, "prescribed", ct) is { } wrongStay)
         {
             return wrongStay;
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var prescription = new Prescription
         {
             FacilityId = facilityId,
@@ -158,6 +164,19 @@ public sealed class PrescriptionService(
         }
 
         db.SetExpectedVersion(prescription, request.Version);
+
+        // An in-patient prescription is signed (and goes to the pharmacy) only while its stay goes on: the stay may have ended
+        // since the draft was written. Checked under the stay's lock, as when it was written.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (prescription.AdmissionId is { } admissionId)
+        {
+            await EncounterLocks.LockAsync(db, [admissionId], ct);
+            if (await ClinicalStays.RefusalAsync(admissions, admissionId, prescription.PatientId, prescription.FacilityId, mustGoOn: true, "prescribed", ct) is { } endedStay)
+            {
+                return endedStay;
+            }
+        }
+
         var signed = await SignCoreAsync(prescription, request.OverrideReason, request.AcknowledgeWarnings, request.ConfirmControlledDrugs, ct);
         if (signed.IsFailure)
         {
@@ -166,6 +185,7 @@ public sealed class PrescriptionService(
 
         await QueueSignedNoticeAsync(prescription, ct);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         await PublishSignedAsync(prescription, ct);
         return new SignPrescriptionResult(await ToDtoAsync(prescription, ct), signed.Value);
     }

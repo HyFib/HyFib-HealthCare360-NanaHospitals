@@ -127,6 +127,21 @@ public sealed class IpStayCheckTests(HospitalServer server)
         (await doctor.PostAsync<PrescriptionDto>("/api/v1/clinical/prescriptions", Prescription(ravi.Id, raviStay))).AdmissionId.ShouldBe(raviStay.Id);
         (await OrdersAndPrescriptionsOfAsync(ravi.Id)).ShouldBe((1, 1));
         (await OrdersAndPrescriptionsOfAsync(meena.Id)).ShouldBe((0, 0));
+
+        // A draft written while Meena's stay went on is not signed once the stay has ended (here cancelled): it stays a draft and
+        // nothing reaches the pharmacy.
+        var draft = await doctor.PostAsync<PrescriptionDto>("/api/v1/clinical/prescriptions", Prescription(meena.Id, meenaStay));
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        await admin.PostAsync($"/api/v1/inpatient/admissions/{meenaStay.Id}/cancel", new CancelAdmissionRequest("Admitted in error, the patient went home from casualty"));
+        using (var refused = await doctor.SendRawAsync(HttpMethod.Post, $"/api/v1/clinical/prescriptions/{draft.Id}/sign",
+                   new SignPrescriptionRequest(OverrideReason: null, AcknowledgeWarnings: true, ConfirmControlledDrugs: false, draft.Version)))
+        {
+            var text = await refused.Content.ReadAsStringAsync(Ct);
+            refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, text);
+            (await refused.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json, Ct)).GetProperty("code").GetString().ShouldBe("admission.cancelled", text);
+        }
+
+        (await doctor.GetAsync<PrescriptionDto>($"/api/v1/clinical/prescriptions/{draft.Id}")).Status.ShouldBe(PrescriptionStatus.Draft);
     }
 
     /// <summary>The patient's clinical orders and prescriptions, in every facility.</summary>
