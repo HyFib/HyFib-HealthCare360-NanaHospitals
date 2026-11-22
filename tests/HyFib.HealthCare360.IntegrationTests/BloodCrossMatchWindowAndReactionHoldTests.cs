@@ -12,6 +12,7 @@ using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
+using HyFib.HealthCare360.Server.Persistence.Migrations;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -100,6 +101,37 @@ public sealed class BloodCrossMatchWindowAndReactionHoldTests(HospitalServer ser
         again.SampleDrawnAt.ShouldBe(fresh.SampleDrawnAt);
         again.ValidUntil.ShouldBe(fresh.SampleDrawnAt!.Value.AddHours(72));
         (await officer.PostAsync<BloodIssueDto>($"{path}/issues", new IssueBloodRequest(unit.Id, "Staff nurse Asha"))).UnitNumber.ShouldBe(unit.UnitNumber);
+    }
+
+    [Fact]
+    public async Task The_upgrade_gives_a_cross_match_from_before_the_change_the_draw_it_counts_from()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var officer = await OfficerAsync();
+        var patient = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
+        var admission = await BloodBedsideCheckTests.AdmitAsync(server, frontOffice, doctor, patient.Id);
+        var unit = (await DonationAsync(officer, BloodGroup.OPositive, BloodComponentType.PRBC))[BloodComponentType.PRBC];
+        var request = await AskAsync(doctor, patient.Id, admission.Id, BloodComponentType.PRBC);
+        await officer.PostAsync($"{Bank}/requests/{request.Id}/grouping", HospitalServer.BloodSample(BloodGroup.OPositive));
+        await server.ConfirmGroupOnSecondSampleAsync(request.Id, BloodGroup.OPositive);
+        var crossMatch = await server.CrossMatchAsSecondOfficerAsync(request.Id, unit.Id);
+        var firstDraw = (await officer.GetAsync<BloodRequestDetail>($"{Bank}/requests/{request.Id}")).FirstSampleDrawnAt.ShouldNotBeNull();
+
+        // Stand for a cross-match recorded before the draw was kept on it.
+        await ChangeAsync<CrossMatch>(c => c.Id == crossMatch.Id, c => c.SampleDrawnAt = null);
+
+        // What the upgrade runs (migration AddCrossMatchSampleDrawnAtReactionHoldsAndFreshSample), twice: it is idempotent.
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var row = db.Set<CrossMatch>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking().Where(c => c.Id == crossMatch.Id);
+        (await db.Database.ExecuteSqlRawAsync(AddCrossMatchSampleDrawnAtReactionHoldsAndFreshSample.CrossMatchDrawSql, Ct)).ShouldBeGreaterThanOrEqualTo(1);
+        var stored = await row.Select(c => c.SampleDrawnAt).SingleAsync(Ct);
+        stored.ShouldNotBeNull().ShouldBe(firstDraw, TimeSpan.FromMilliseconds(1), "the second sample only confirmed the first, so the earlier draw counts");
+        await db.Database.ExecuteSqlRawAsync(AddCrossMatchSampleDrawnAtReactionHoldsAndFreshSample.CrossMatchDrawSql, Ct);
+        (await row.Select(c => c.SampleDrawnAt).SingleAsync(Ct)).ShouldBe(stored);
+        (await officer.GetAsync<BloodRequestDetail>($"{Bank}/requests/{request.Id}")).CrossMatches.Single().ValidUntil
+            .ShouldBe(firstDraw.AddHours(72), TimeSpan.FromMilliseconds(1));
     }
 
     [Fact]
