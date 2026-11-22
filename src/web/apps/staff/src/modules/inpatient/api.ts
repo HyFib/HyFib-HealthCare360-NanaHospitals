@@ -156,7 +156,10 @@ export interface CompleteDischargeRequest {
    * early-warning escalation nobody answered, tests drawn and not resulted); audited at Critical with the holds.
    */
   holdOverrideReason?: string | null;
-  /** The codes of the holds the doctor saw when giving the reason (the refusal's data.holds): one that opened since is refused again. */
+  /**
+   * The keys of the holds the doctor saw when giving the reason (each hold's key in the refusal's data.holds): a hold that
+   * opened since, or one that names more since, is refused again.
+   */
   acknowledgedHolds?: string[] | null;
 }
 

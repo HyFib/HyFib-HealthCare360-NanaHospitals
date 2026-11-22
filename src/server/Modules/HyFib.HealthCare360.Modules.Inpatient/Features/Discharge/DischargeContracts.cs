@@ -18,8 +18,9 @@ public sealed record RevokeDischargeRequest(string Reason);
 /// the clinical holds that let one go over them (an early-warning escalation nobody has answered, tests drawn and not
 /// resulted: say how the results will be followed up and by whom), audited at Critical with the holds; refused without
 /// it with the holds in the problem's <c>data</c> (<see cref="DischargeHoldsRefused"/>). Ignored when nothing holds the stay.
-/// <paramref name="AcknowledgedHolds"/>: the codes of the clinical holds the doctor saw (the refusal's <c>data.holds</c>);
-/// a hold that applies and is not among them refuses the discharge again, with every hold, so the doctor sees it and gives a
+/// <paramref name="AcknowledgedHolds"/>: the keys of the clinical holds the doctor saw (each hold's <c>key</c> in the
+/// refusal's <c>data.holds</c>: what exactly it names); a hold that applies and is not among them (a new one, or one naming
+/// an escalation or a test that came since) refuses the discharge again, with every hold, so the doctor sees it and gives a
 /// reason for it.
 /// </summary>
 public sealed record CompleteDischargeRequest(
