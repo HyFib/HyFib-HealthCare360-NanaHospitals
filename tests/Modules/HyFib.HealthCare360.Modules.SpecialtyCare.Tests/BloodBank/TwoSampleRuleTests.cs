@@ -530,10 +530,11 @@ public sealed class TwoSampleRuleTests
         (request.AwaitingSecondSample, request.SampleDrawnBy, request.GroupedAt, request.DisagreeingSampleGroup)
             .ShouldBe((true, "Sr. Kavya Menon", (DateTimeOffset?)TestData.Now, (BloodGroup?)null));
 
-        // A request that waits for nothing still takes the same group again as it always did.
+        // A request that waits for nothing takes the same group on a sample drawn later as a fresh sample, which becomes its sample.
         var onRecord = new BloodRequest { UnitsRequested = 1, Status = BloodRequestStatus.Pending };
         onRecord.RecordGrouping(BloodGroup.APositive, SantoshNow, earlierGroup: null, TestData.Drawn(), needsSecondSample: false).IsSuccess.ShouldBeTrue();
         onRecord.RecordGrouping(BloodGroup.APositive, PriyaLater, earlierGroup: null, TestData.Drawn(5), needsSecondSample: false).IsSuccess.ShouldBeTrue();
+        (onRecord.SampleDrawnAt, onRecord.PreviousSampleDrawnAt).ShouldBe(((DateTimeOffset?)TestData.Drawn(5).DrawnAt, (DateTimeOffset?)TestData.Drawn().DrawnAt));
     }
 
     [Theory]

@@ -83,6 +83,11 @@ internal sealed class BloodComponentConfiguration : IEntityTypeConfiguration<Blo
         b.ComplexProperty(x => x.Tti);
         b.Ignore(x => x.IsInStock);
         b.Ignore(x => x.AwaitingVerification);
+        b.Ignore(x => x.IsHeld);
+        b.Ignore(x => x.IsOnHold);
+        b.Property(x => x.HoldReason).HasMaxLength(SpecialtyCareSchema.Reason);
+        b.HasIndex(x => x.HoldReactionId);
+        b.HasIndex(x => x.LiftedReactionId);
         b.HasOne<Donation>().WithMany().HasForeignKey(x => x.DonationId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.UnitNumber).IsUnique();
         b.HasIndex(x => new { x.Status, x.ComponentType, x.BloodGroup, x.ExpiresAt });
@@ -102,6 +107,7 @@ internal sealed class BloodRequestConfiguration : IEntityTypeConfiguration<Blood
         b.Property(x => x.GroupedByName).HasMaxLength(SpecialtyCareSchema.Name200);
         b.Property(x => x.SampleDrawnBy).HasMaxLength(SpecialtyCareSchema.Name200);
         b.Property(x => x.FirstSampleDrawnBy).HasMaxLength(SpecialtyCareSchema.Name200);
+        b.Property(x => x.PreviousSampleDrawnBy).HasMaxLength(SpecialtyCareSchema.Name200);
         b.Property(x => x.DisagreeingSampleDrawnBy).HasMaxLength(SpecialtyCareSchema.Name200);
         b.Property(x => x.DisagreeingSampleRequestNumber).HasMaxLength(24);
         b.Property(x => x.EmergencyReleaseAuthorisedBy).HasMaxLength(SpecialtyCareSchema.Name200);
@@ -116,6 +122,7 @@ internal sealed class BloodRequestConfiguration : IEntityTypeConfiguration<Blood
         b.Ignore(x => x.HistoryHeld);
         b.Ignore(x => x.AwaitingSecondSample);
         b.Ignore(x => x.SingleSampleOverridden);
+        b.Ignore(x => x.CrossMatchDrawnAt);
         b.Ignore(x => x.SamplesDisagree);
         b.Ignore(x => x.GroupingHeld);
         b.Ignore(x => x.GroupForIssue);

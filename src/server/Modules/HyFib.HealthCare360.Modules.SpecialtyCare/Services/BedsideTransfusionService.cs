@@ -52,9 +52,12 @@ public sealed class BedsideTransfusionService(
             .OrderByDescending(r => r.GroupedAt)
             .ToListAsync(ct);
         var standings = requestIds.ToDictionary(id => id, id => GroupStanding(groupings.FirstOrDefault(r => r.Id == id), groupings));
+
+        // Where a cross-match from before draws were kept counts from: the request's draw (the earlier of two that agreed).
+        var crossMatchDrawnAt = requestIds.ToDictionary(id => id, id => groupings.FirstOrDefault(r => r.Id == id)?.CrossMatchDrawnAt);
         var crossMatchIds = issues.Where(i => i.Issue.CrossMatchId is not null).Select(i => i.Issue.CrossMatchId!.Value).ToList();
-        var crossMatchedAt = await db.Set<CrossMatch>().AsNoTracking().Where(x => crossMatchIds.Contains(x.Id))
-            .ToDictionaryAsync(x => x.Id, x => x.PerformedAt, ct);
+        var crossMatches = await db.Set<CrossMatch>().AsNoTracking().Where(x => crossMatchIds.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, ct);
         var issueIds = issues.Select(i => i.Issue.Id).ToList();
         var transfusions = await db.Set<Transfusion>().AsNoTracking().Include(t => t.Observations).Where(t => issueIds.Contains(t.IssueId))
             .ToDictionaryAsync(t => t.IssueId, ct);
@@ -64,7 +67,7 @@ public sealed class BedsideTransfusionService(
         var units = issues.Select(i => new WardBloodUnit(
                 i.Issue.Id, i.RequestNumber, i.Issue.UnitNumber, i.Issue.ComponentType, i.Issue.UnitBloodGroup, i.VolumeMl, i.ExpiresAt,
                 i.Issue.IsEmergencyRelease,
-                i.Issue.CrossMatchId is { } x && crossMatchedAt.TryGetValue(x, out var at) ? at + CrossMatch.Validity : null,
+                i.Issue.CrossMatchId is { } x && crossMatches.TryGetValue(x, out var match) ? match.ValidUntil(crossMatchDrawnAt[i.Issue.RequestId]) : null,
                 i.Issue.IssuedAt, i.Issue.IssuedToName, i.Issue.IssuedAt + BedsideCheck.OutOfStorageLimit, i.Issue.ReturnedAt,
                 ConsentFor(consents, BedsideCheck.ConsentSince(i.RequestedAt, i.AdmissionId is { } a ? admittedAt.GetValueOrDefault(a) : null))?.CapturedAt,
                 transfusions.TryGetValue(i.Issue.Id, out var t) ? ToDto(t) : null)
@@ -110,7 +113,8 @@ public sealed class BedsideTransfusionService(
     /// running units (<see cref="TransfusionDischargeHolds"/>): a discharge saved at the same moment either commits first,
     /// and the stay is found ended here, or waits and then finds this unit running. And the start writes the issue, as a
     /// return to stock does, so of a start and a return saved at the same moment the second is refused on the issue's
-    /// version (409).
+    /// version (409); it writes the unit too, as a hold after a reaction to another unit of its donation does, so of a start
+    /// and a hold saved at the same moment the second is refused on the unit's version.
     /// </para>
     /// </summary>
     public async Task<Result<TransfusionDto>> StartAsync(Guid issueId, StartTransfusionRequest request, CancellationToken ct)
@@ -187,11 +191,11 @@ public sealed class BedsideTransfusionService(
         }
 
         var now = time.GetUtcNow();
-        var unit = await db.Set<BloodComponent>().AsNoTracking().Where(c => c.Id == issue.ComponentId).Select(c => new { c.ExpiresAt }).FirstAsync(ct);
+        var unit = await db.Set<BloodComponent>().FirstAsync(c => c.Id == issue.ComponentId, ct);
         var crossMatch = issue.CrossMatchId is { } crossMatchId
             ? await db.Set<CrossMatch>().AsNoTracking().FirstOrDefaultAsync(x => x.Id == crossMatchId, ct)
             : null;
-        var usable = BedsideCheck.Usable(now, issue.IssuedAt, unit.ExpiresAt, issue.IsEmergencyRelease, crossMatch);
+        var usable = BedsideCheck.Usable(now, issue.IssuedAt, unit.ExpiresAt, issue.IsEmergencyRelease, crossMatch, bloodRequest.CrossMatchDrawnAt, onHold: unit.IsHeld);
         if (usable.IsFailure)
         {
             return usable.Error!;
@@ -230,8 +234,11 @@ public sealed class BedsideTransfusionService(
         transfusion.Observations.Add(Observation(transfusion.Id, TransfusionObservationKind.Baseline, now, request.Baseline, userName));
         db.Add(transfusion);
 
-        // Written with the start so that a return to stock saved meanwhile, which writes the issue too, conflicts with it.
+        // Written with the start so that a return to stock saved meanwhile, which writes the issue too, conflicts with it; and the
+        // unit, so that a hold placed on it at the same moment (a reaction to another unit of its donation) conflicts with the
+        // start too (409), and the unit is never started on a hold the check above did not see.
         issue.UpdatedAt = now;
+        unit.UpdatedAt = now;
         audit.Add(new AuditEntry(AuditCategories.Clinical, "bloodbank.transfusion_started",
             $"Unit {issue.UnitNumber} checked at the bedside with {witness.Value.Name} and started")
         {

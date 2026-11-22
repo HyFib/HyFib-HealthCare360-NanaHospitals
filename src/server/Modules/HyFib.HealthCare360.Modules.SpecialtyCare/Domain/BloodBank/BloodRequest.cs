@@ -70,6 +70,18 @@ public sealed class BloodRequest : AuditableEntity, IFacilityScoped
     public DateTimeOffset? RegroupedAt { get; set; }
 
     /// <summary>
+    /// The sample a fresh one replaced (<see cref="RecordGrouping"/> on a request already grouped): a cross-match stands only 72
+    /// hours from the draw of the sample it was tested on, so a request still open after that takes a fresh sample of the
+    /// patient, grouped the same, as its sample. When the replaced sample was drawn, who drew it, when the blood bank received
+    /// it, and when the fresh sample replaced it (the latest replacement; the audit trail has each).
+    /// </summary>
+    public DateTimeOffset? PreviousSampleDrawnAt { get; set; }
+
+    public string? PreviousSampleDrawnBy { get; set; }
+    public DateTimeOffset? PreviousSampleReceivedAt { get; set; }
+    public DateTimeOffset? SampleReplacedAt { get; set; }
+
+    /// <summary>
     /// The patient had no group on record when the first sample was grouped, the facility applies the two-sample rule and
     /// the request is for red cells or plasma (<see cref="TwoSampleRuleCovers"/>): group-specific blood waits for a second,
     /// separately drawn sample to confirm the group (<see cref="Regroup"/>), or for the treating doctor's emergency override
@@ -137,6 +149,18 @@ public sealed class BloodRequest : AuditableEntity, IFacilityScoped
     public bool AwaitingSecondSample => SecondSampleRequired && RegroupedAt is null;
 
     public bool SingleSampleOverridden => SingleSampleOverrideAt is not null;
+
+    /// <summary>
+    /// The draw the 72 hours of a cross-match recorded now run from (<see cref="CrossMatch.SampleDrawnAt"/>): the sample the
+    /// request goes on; where a second sample only confirmed the first (the first is kept and groups the same, so it was not
+    /// set aside after a discrepancy), the earlier of the two draws, since the bench may have tested either tube. A fresh
+    /// sample taken since (<see cref="SampleReplacedAt"/>) starts its own.
+    /// </summary>
+    public DateTimeOffset? CrossMatchDrawnAt =>
+        SampleReplacedAt is null && RegroupedAt is not null && FirstSampleGroup == PatientBloodGroup
+        && FirstSampleDrawnAt is { } first && SampleDrawnAt is { } current && first < current
+            ? first
+            : SampleDrawnAt;
 
     /// <summary>
     /// A sample disagreed with the one the request rests on (a later sample of its own, or one grouped on another request
@@ -243,7 +267,10 @@ public sealed class BloodRequest : AuditableEntity, IFacilityScoped
     /// is recorded, and waits for a second sample when the request is for red cells or plasma (<see cref="TwoSampleRuleCovers"/>).
     /// A disagreement on a request waiting for its second sample is refused and also recorded (<see cref="DisagreeingSampleGroup"/>):
     /// the caller saves the request although the grouping is refused. The same group again on a request waiting for its
-    /// second sample is refused too: the second sample is grouped as a new sample (<see cref="Regroup"/>), drawn separately.
+    /// second sample, or held against the patient's earlier groups, is refused too: the sample that decides is grouped as a new
+    /// sample (<see cref="Regroup"/>), drawn separately. On a request grouped and not held, the same group on a sample drawn
+    /// after the request's is a fresh sample (<see cref="TakeFreshSample"/>), and becomes the request's sample; the request's
+    /// own sample grouped again changes nothing, and is refused rather than taken in silence.
     /// </summary>
     public Result RecordGrouping(BloodGroup group, StaffStamp by, BloodGroup? earlierGroup, SampleDraw draw, bool needsSecondSample)
     {
@@ -266,19 +293,61 @@ public sealed class BloodRequest : AuditableEntity, IFacilityScoped
                 "This request waits for its second sample: group it as a new sample (newSample), drawn separately from the first. The same sample grouped again confirms nothing.");
         }
 
-        if (!IsGrouped)
+        if (IsGrouped && HistoryHeld)
         {
-            PatientBloodGroup = group;
-            SampleReceivedAt ??= by.At;
-            SampleDrawnAt = draw.DrawnAt;
-            SampleDrawnBy = draw.DrawnBy.Trim();
-            GroupedAt = by.At;
-            GroupedByUserId = by.UserId;
-            GroupedByName = by.Name;
-            EarlierGroup = earlierGroup is { } earlier && earlier != group ? earlier : null;
-            SecondSampleRequired = needsSecondSample && EarlierGroup is null && TwoSampleRuleCovers(ComponentType);
+            return Error.Rule("bloodbank.group_as_new_sample",
+                "This request's grouping disagrees with the patient's earlier requests: another officer groups a new sample (newSample), drawn separately, which decides between them. The same group again decides nothing.");
         }
 
+        if (IsGrouped)
+        {
+            return TakeFreshSample(by, draw);
+        }
+
+        PatientBloodGroup = group;
+        SampleReceivedAt ??= by.At;
+        SampleDrawnAt = draw.DrawnAt;
+        SampleDrawnBy = draw.DrawnBy.Trim();
+        GroupedAt = by.At;
+        GroupedByUserId = by.UserId;
+        GroupedByName = by.Name;
+        EarlierGroup = earlierGroup is { } earlier && earlier != group ? earlier : null;
+        SecondSampleRequired = needsSecondSample && EarlierGroup is null && TwoSampleRuleCovers(ComponentType);
+        Refresh();
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// A fresh sample of the patient, grouped as the request's group (checked by the caller), becomes the request's sample: its
+    /// draw, collector and receipt replace the sample's, which is kept (<see cref="PreviousSampleDrawnAt"/>), and the officer
+    /// who grouped it is the one whose grouping the request now goes on. A cross-match recorded after it counts 72 hours from its
+    /// draw (<see cref="CrossMatchDrawnAt"/>): the way on for a request whose sample grew too old to cross-match on. Only a
+    /// sample drawn after the request's: the same tube, or an older one, grouped again changes nothing, and is refused.
+    /// </summary>
+    private Result TakeFreshSample(StaffStamp by, SampleDraw draw)
+    {
+        if (draw.SameDrawAs(SampleDrawnAt))
+        {
+            return Error.Rule("bloodbank.sample_not_separate",
+                "This sample's draw time is the request's sample's: the same sample grouped again changes nothing. A fresh sample, drawn later, becomes the request's sample.");
+        }
+
+        if (SampleDrawnAt is { } current && draw.DrawnAt < current)
+        {
+            return Error.Rule("bloodbank.sample_not_separate",
+                "This sample was drawn before the request's sample: an older tube does not replace it. A fresh sample, drawn later, becomes the request's sample.");
+        }
+
+        PreviousSampleDrawnAt = SampleDrawnAt;
+        PreviousSampleDrawnBy = SampleDrawnBy;
+        PreviousSampleReceivedAt = SampleReceivedAt;
+        SampleDrawnAt = draw.DrawnAt;
+        SampleDrawnBy = draw.DrawnBy.Trim();
+        SampleReceivedAt = by.At;
+        GroupedAt = by.At;
+        GroupedByUserId = by.UserId;
+        GroupedByName = by.Name;
+        SampleReplacedAt = by.At;
         Refresh();
         return Result.Success();
     }
@@ -309,7 +378,7 @@ public sealed class BloodRequest : AuditableEntity, IFacilityScoped
         if (!HistoryHeld && !AwaitingSecondSample)
         {
             return Error.Rule("bloodbank.regroup_not_needed",
-                "A new sample is grouped here only when the request's grouping disagreed with the patient's earlier requests, or to confirm the group of a patient with none on record.");
+                "A new sample is grouped here only when the request's grouping disagreed with the patient's earlier requests, or to confirm the group of a patient with none on record. A fresh sample that replaces one too old to cross-match on is grouped as another sample of this request (not as a new one).");
         }
 
         // Possible wrong blood in a tube is not lost to the refusals below: the officer who grouped the first sample, or the

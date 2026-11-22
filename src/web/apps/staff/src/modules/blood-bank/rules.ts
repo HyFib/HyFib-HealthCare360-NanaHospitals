@@ -6,6 +6,7 @@ import {
   type BloodBagType,
   type BloodComponentType,
   type BloodUnitStatus,
+  type CrossMatchDto,
   type KnownBloodGroup,
   type ReactionImputability,
   type ReactionSeverity,
@@ -155,15 +156,31 @@ export interface CrossmatchValidity {
   hoursLeft: number;
 }
 
-/** A compatible cross-match is valid for 72 hours (new antibodies may appear after recent transfusion). */
-export function crossmatchValidity(performedAt: string, now: number, compatible = true): CrossmatchValidity {
-  const expires = Date.parse(performedAt) + CROSSMATCH_VALIDITY_HOURS * 3_600_000;
-  const hoursLeft = Math.max(0, Math.floor((expires - now) / 3_600_000));
+/**
+ * A compatible cross-match stands for 72 hours from when the patient's sample was drawn, not from the bench test (new
+ * antibodies may appear after recent transfusion or pregnancy). The server works out until when (`validUntil`: from the
+ * draw, or from the earlier of two draws where a second sample only confirmed the first) and whether it stands now
+ * (`isValid`); the screen requires both, and counts the hours left from `validUntil` on its own clock, so that a screen
+ * left open does not offer a cross-match that has run out since.
+ */
+export function crossmatchValidity(
+  crossMatch: Pick<CrossMatchDto, 'result' | 'isValid' | 'validUntil'>,
+  now: number,
+): CrossmatchValidity {
+  const expires = Date.parse(crossMatch.validUntil);
   return {
-    valid: compatible && now - Date.parse(performedAt) <= CROSSMATCH_VALIDITY_HOURS * 3_600_000,
-    expiresAt: new Date(expires).toISOString(),
-    hoursLeft,
+    valid: crossMatch.result === 'Compatible' && crossMatch.isValid && now <= expires,
+    expiresAt: crossMatch.validUntil,
+    hoursLeft: Math.max(0, Math.floor((expires - now) / 3_600_000)),
   };
+}
+
+/**
+ * Whether a sample drawn at `drawnAt` is too old for a compatible cross-match to be recorded on it, as the server refuses
+ * one (`CrossMatch.EnsureSampleFresh`, `bloodbank.sample_too_old`): drawn more than 72 hours ago. A draw not recorded is not.
+ */
+export function sampleTooOldToCrossMatch(drawnAt: string | null, now: number): boolean {
+  return drawnAt !== null && now - Date.parse(drawnAt) > CROSSMATCH_VALIDITY_HOURS * 3_600_000;
 }
 
 // ---------------------------------------------------------------- issue gate
@@ -178,6 +195,11 @@ export interface IssueCheckInput {
   unitExpired: boolean;
   ttiCleared: boolean;
   reservedForOtherRequest: boolean;
+  /**
+   * On hold after a transfusion reaction to another unit of the same donation (`BloodUnitDto.isOnHold`): not issued until a
+   * blood bank officer lifts the hold.
+   */
+  onHold?: boolean;
   /**
    * Nothing group-specific goes on the request's grouping: it disagrees with the patient's earlier requests, or it waits for
    * a second sample (see `awaitingSecondSample`) and no doctor has overridden that.
@@ -198,9 +220,10 @@ export interface IssueCheck {
 
 /**
  * The bedside-safety gate at the counter, as the server checks it on every issue (`IssueCompatibility.Check` and
- * `BloodComponent.Issue`): red cells need a compatible cross-match within 72 h, or an authorised emergency release
- * of O Rh(D)-negative PRBC only; plasma products need a plasma-compatible group, or AB plasma for an ungrouped
- * patient under emergency release. Expired, unscreened or someone else's reserved units never go out.
+ * `BloodComponent.Issue`): red cells need a compatible cross-match, which stands 72 hours from when the sample was drawn,
+ * or an authorised emergency release of O Rh(D)-negative PRBC only; plasma products need a plasma-compatible group, or AB
+ * plasma for an ungrouped patient under emergency release. Expired, unscreened, held or someone else's reserved units
+ * never go out.
  */
 export function issueCheck(input: IssueCheckInput): IssueCheck {
   const reasons: string[] = [];
@@ -223,6 +246,11 @@ export function issueCheck(input: IssueCheckInput): IssueCheck {
           : 'The patient’s group on this request differs from earlier requests: another officer groups a new sample before anything is issued.',
     );
   }
+  if (input.onHold) {
+    reasons.push(
+      'This unit is on hold: another unit of the same donation caused a transfusion reaction. It is not issued until a blood bank officer releases the hold.',
+    );
+  }
   if (input.reservedForOtherRequest) {
     reasons.push('This unit is reserved for another patient’s request.');
   }
@@ -241,7 +269,7 @@ export function issueCheck(input: IssueCheckInput): IssueCheck {
       reasons.push(
         input.emergencyReleaseAuthorised
           ? 'Uncross-matched emergency release is limited to group O Rh(D)-negative packed red cells.'
-          : 'Red cells can only be issued against a compatible cross-match done in the last 72 hours.',
+          : 'Red cells can only be issued against a compatible cross-match, valid for 72 hours from when the sample was drawn.',
       );
     }
   } else if (isKnownGroup(input.patientGroup)) {
@@ -297,6 +325,25 @@ export function sampleDrawProblem(
     return 'This is the draw time of the sample that disagreed: group a fresh sample, drawn separately, at another time.';
   }
   return null;
+}
+
+/**
+ * Why a sample cannot replace the sample of a request already grouped as a fresh sample (`BloodRequest.RecordGrouping`), or
+ * null: drawn in the same minute as the request's sample it is that sample again, and changes nothing; drawn before it, an
+ * older tube does not replace it.
+ */
+export function freshSampleProblem(drawnAt: string, requestSampleDrawnAt: string | null): string | null {
+  if (!requestSampleDrawnAt) {
+    return null;
+  }
+  const at = Math.floor(Date.parse(drawnAt) / MINUTE);
+  const current = Math.floor(Date.parse(requestSampleDrawnAt) / MINUTE);
+  if (at === current) {
+    return 'This is the request’s sample’s draw time: the same sample grouped again changes nothing. A fresh sample, drawn later, becomes the request’s sample.';
+  }
+  return at < current
+    ? 'This sample was drawn before the request’s sample: an older tube does not replace it. A fresh sample, drawn later, becomes the request’s sample.'
+    : null;
 }
 
 // ---------------------------------------------------------------- the second officer

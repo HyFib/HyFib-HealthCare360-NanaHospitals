@@ -81,7 +81,9 @@ public sealed class IssueCompatibilityTests
         request.RecordGrouping(BloodGroup.BPositive, TestData.Staff(name: "Tech 1"), earlierGroup: null, TestData.Drawn(), needsSecondSample: false).IsSuccess.ShouldBeTrue();
         request.Status.ShouldBe(BloodRequestStatus.InProcess);
 
-        request.RecordGrouping(BloodGroup.BPositive, TestData.Staff(name: "Tech 2"), earlierGroup: null, TestData.Drawn(), needsSecondSample: false).IsSuccess.ShouldBeTrue();
+        // The same sample grouped again the same way changes nothing: refused, not taken in silence.
+        request.RecordGrouping(BloodGroup.BPositive, TestData.Staff(name: "Tech 2"), earlierGroup: null, TestData.Drawn(), needsSecondSample: false)
+            .Error!.Code.ShouldBe("bloodbank.sample_not_separate");
         request.RecordGrouping(BloodGroup.OPositive, TestData.Staff(name: "Tech 2"), earlierGroup: null, TestData.Drawn(), needsSecondSample: false)
             .Error!.Code.ShouldBe("bloodbank.grouping_discrepancy");
         request.GroupedByName.ShouldBe("Tech 1", "the request goes on the first sample's grouping");

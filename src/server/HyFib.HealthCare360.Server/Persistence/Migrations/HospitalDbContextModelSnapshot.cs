@@ -36660,6 +36660,23 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("facility_id");
 
+                    b.Property<DateTimeOffset?>("HeldAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("held_at");
+
+                    b.Property<DateTimeOffset?>("HoldLiftedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("hold_lifted_at");
+
+                    b.Property<Guid?>("HoldReactionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("hold_reaction_id");
+
+                    b.Property<string>("HoldReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("hold_reason");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean")
                         .HasColumnName("is_deleted");
@@ -36667,6 +36684,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<DateTimeOffset?>("IssuedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("issued_at");
+
+                    b.Property<Guid?>("LiftedReactionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lifted_reaction_id");
 
                     b.Property<DateTimeOffset>("PreparedAt")
                         .HasColumnType("timestamp with time zone")
@@ -36759,8 +36780,14 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.HasIndex("FacilityId")
                         .HasDatabaseName("ix_blood_components_facility_id");
 
+                    b.HasIndex("HoldReactionId")
+                        .HasDatabaseName("ix_blood_components_hold_reaction_id");
+
                     b.HasIndex("IsDeleted")
                         .HasDatabaseName("ix_blood_components_is_deleted");
+
+                    b.HasIndex("LiftedReactionId")
+                        .HasDatabaseName("ix_blood_components_lifted_reaction_id");
 
                     b.HasIndex("ReservedForRequestId")
                         .HasDatabaseName("ix_blood_components_reserved_for_request_id");
@@ -37080,6 +37107,19 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("platelet_count");
 
+                    b.Property<DateTimeOffset?>("PreviousSampleDrawnAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("previous_sample_drawn_at");
+
+                    b.Property<string>("PreviousSampleDrawnBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("previous_sample_drawn_by");
+
+                    b.Property<DateTimeOffset?>("PreviousSampleReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("previous_sample_received_at");
+
                     b.Property<DateTimeOffset?>("RegroupedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("regrouped_at");
@@ -37115,6 +37155,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<DateTimeOffset?>("SampleReceivedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("sample_received_at");
+
+                    b.Property<DateTimeOffset?>("SampleReplacedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sample_replaced_at");
 
                     b.Property<bool>("SecondSampleRequired")
                         .HasColumnType("boolean")
@@ -37296,6 +37340,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("result");
+
+                    b.Property<DateTimeOffset?>("SampleDrawnAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sample_drawn_at");
 
                     b.Property<string>("UnitNumber")
                         .IsRequired()
