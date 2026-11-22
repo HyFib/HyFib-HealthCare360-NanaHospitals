@@ -330,6 +330,52 @@ public sealed class BloodCrossMatchWindowAndReactionHoldTests(HospitalServer ser
     }
 
     [Fact]
+    public async Task A_lifted_unit_reserved_since_gives_its_request_the_reservation_back_when_an_implicating_close_discards_it()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var officer = await OfficerAsync();
+        var checker = await server.SignInAsync(HospitalServer.Users.SecondBloodBankOfficer);
+        var patient = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
+        var stay = await BloodBedsideCheckTests.AdmitAsync(server, frontOffice, doctor, patient.Id);
+        var units = await DonationAsync(officer, BloodGroup.OPositive, BloodComponentType.PRBC, BloodComponentType.FFP);
+        var (redCells, plasma) = (units[BloodComponentType.PRBC], units[BloodComponentType.FFP]);
+
+        // The plasma is issued (on the group alone, by an officer other than the one who grouped) and a reaction is reported to
+        // it: the red cells are held, and the officer lifts the hold.
+        var plasmaRequest = await AskAsync(doctor, patient.Id, stay.Id, BloodComponentType.FFP);
+        await officer.PostAsync($"{Bank}/requests/{plasmaRequest.Id}/grouping", HospitalServer.BloodSample(BloodGroup.OPositive));
+        await server.ConfirmGroupOnSecondSampleAsync(plasmaRequest.Id, BloodGroup.OPositive);
+        var groupedBy = (await officer.GetAsync<BloodRequestDetail>($"{Bank}/requests/{plasmaRequest.Id}")).GroupedByUserId;
+        var issuer = groupedBy == await UserIdAsync(checker) ? officer : checker;
+        var plasmaIssue = await issuer.PostAsync<BloodIssueDto>($"{Bank}/requests/{plasmaRequest.Id}/issues", new IssueBloodRequest(plasma.Id, "Staff nurse Asha"));
+        var reaction = await nurse.PostAsync<Created>($"{Bank}/issues/{plasmaIssue.Id}/reactions", new ReportReactionRequest(
+            DateTimeOffset.UtcNow, [ReactionSymptom.Urticaria], null, TransfusionStopped: true, 50, null, ReactionSeverity.Mild));
+        await officer.PostAsync($"{Bank}/units/{redCells.Id}/release-hold", new BloodReasonRequest("Urticaria only, a recipient allergy; red cells not implicated"));
+
+        // The red cells are cross-matched for a red cell request, which reserves them.
+        var redCellRequest = await AskAsync(doctor, patient.Id, stay.Id, BloodComponentType.PRBC);
+        var path = $"{Bank}/requests/{redCellRequest.Id}";
+        await officer.PostAsync($"{path}/grouping", HospitalServer.BloodSample(BloodGroup.OPositive));
+        await server.ConfirmGroupOnSecondSampleAsync(redCellRequest.Id, BloodGroup.OPositive);
+        await server.CrossMatchAsSecondOfficerAsync(redCellRequest.Id, redCells.Id);
+        (await officer.GetAsync<BloodRequestDetail>(path)).UnitsReserved.ShouldBe(1);
+
+        // The reaction is closed as probably caused by the transfusion: the reserved red cells are discarded, and the request gets
+        // its reservation back to fill again.
+        using (var closed = await officer.SendRawAsync(HttpMethod.Post, $"{Bank}/reactions/{reaction.Id}/close",
+                   new CloseReactionRequest(ReactionType.AllergicMinor, ReactionSeverity.Mild, "Urticaria within minutes of the start; settled on an antihistamine", true,
+                       ReactionImputability.Probable)))
+        {
+            closed.StatusCode.ShouldBe(HttpStatusCode.NoContent, await closed.Content.ReadAsStringAsync(Ct));
+        }
+
+        (await officer.GetAsync<BloodUnitDto>($"{Bank}/units/by-number/{redCells.UnitNumber}")).Status.ShouldBe(BloodUnitStatus.Discarded);
+        (await officer.GetAsync<BloodRequestDetail>(path)).UnitsReserved.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task A_unit_of_the_donation_already_on_the_ward_is_recalled_by_uhid_not_started_and_discarded_when_it_comes_back()
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);

@@ -1113,12 +1113,26 @@ public sealed class TransfusionService(
                 .FirstOrDefaultAsync(ct);
         var now = time.GetUtcNow();
         var name = currentUser.Stamp(now).Name;
+
+        // A unit whose hold was lifted may have been reserved for a request since: discarding it gives that request its
+        // reservation back to fill again, as every other discard of a reserved unit does.
+        var reservedFor = implicates
+            ? units.Where(u => u.Status == BloodUnitStatus.Reserved && u.ReservedForRequestId is not null).Select(u => u.ReservedForRequestId!.Value).Distinct().ToList()
+            : [];
+        var requests = reservedFor.Count == 0
+            ? new Dictionary<Guid, BloodRequest>()
+            : await db.Set<BloodRequest>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(r => reservedFor.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
         foreach (var unit in units)
         {
             switch (ReactionHolds.Settle(unit, reaction.Id, implicates, otherOpen is not null))
             {
                 case HoldSettlement.Discard:
                     var lifted = !unit.IsHeld || unit.HoldReactionId != reaction.Id;
+                    if (unit.Status == BloodUnitStatus.Reserved && unit.ReservedForRequestId is { } requestId && requests.TryGetValue(requestId, out var request))
+                    {
+                        request.OnReservationReleased();
+                    }
+
                     _ = unit.Discard($"The transfusion reaction to unit {reaction.UnitNumber} of the same donation was closed as {imputability}", now);
                     audit.Add(HoldAudit(unit, "bloodbank.held_unit_discarded",
                         $"Unit {unit.UnitNumber}{(lifted ? ", whose hold was lifted earlier," : string.Empty)} discarded on closing reaction {reaction.Id} to unit {reaction.UnitNumber} of the same donation, classified {imputability} by {name}",
