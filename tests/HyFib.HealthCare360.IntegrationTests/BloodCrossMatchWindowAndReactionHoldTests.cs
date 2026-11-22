@@ -135,6 +135,96 @@ public sealed class BloodCrossMatchWindowAndReactionHoldTests(HospitalServer ser
     }
 
     [Fact]
+    public async Task The_upgrade_holds_the_donations_other_units_for_a_reaction_still_open_and_stops_what_still_runs()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var nurse = await RecordingNurseAsync();
+        var officer = await OfficerAsync();
+        var first = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
+        var firstStay = await BloodBedsideCheckTests.AdmitAsync(server, frontOffice, doctor, first.Id);
+        var second = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
+        var secondStay = await BloodBedsideCheckTests.AdmitAsync(server, frontOffice, doctor, second.Id);
+        var third = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
+        var thirdStay = await BloodBedsideCheckTests.AdmitAsync(server, frontOffice, doctor, third.Id);
+        var units = await DonationAsync(officer, BloodGroup.OPositive, BloodComponentType.PRBC, BloodComponentType.FFP, BloodComponentType.PlateletConcentrate);
+        var elsewhere = (await DonationAsync(officer, BloodGroup.OPositive, BloodComponentType.PRBC, BloodComponentType.FFP))[BloodComponentType.FFP];
+
+        // Before the change: the red cells run into the first patient, the plasma (cross-matched, so the bedside check takes it)
+        // into the third, and the platelets are reserved for the second.
+        var redCells = await IssueAsync(officer, doctor, first.Id, firstStay.Id, units[BloodComponentType.PRBC]);
+        await StartAsync(frontOffice, nurse, first, redCells);
+        var plasmaRequest = await AskAsync(doctor, third.Id, thirdStay.Id, BloodComponentType.FFP);
+        await officer.PostAsync($"{Bank}/requests/{plasmaRequest.Id}/grouping", HospitalServer.BloodSample(BloodGroup.OPositive));
+        await server.ConfirmGroupOnSecondSampleAsync(plasmaRequest.Id, BloodGroup.OPositive);
+        await server.CrossMatchAsSecondOfficerAsync(plasmaRequest.Id, units[BloodComponentType.FFP].Id);
+        var plasma = await officer.PostAsync<BloodIssueDto>($"{Bank}/requests/{plasmaRequest.Id}/issues",
+            new IssueBloodRequest(units[BloodComponentType.FFP].Id, "Staff nurse Asha"));
+        await StartAsync(frontOffice, nurse, third, plasma);
+        var plateletRequest = await AskAsync(doctor, second.Id, secondStay.Id, BloodComponentType.PlateletConcentrate);
+        await officer.PostAsync($"{Bank}/requests/{plateletRequest.Id}/grouping", HospitalServer.BloodSample(BloodGroup.OPositive));
+        await server.CrossMatchAsSecondOfficerAsync(plateletRequest.Id, units[BloodComponentType.PlateletConcentrate].Id);
+        (await officer.GetAsync<BloodRequestDetail>($"{Bank}/requests/{plateletRequest.Id}")).ShouldSatisfyAllConditions(
+            r => r.UnitsReserved.ShouldBe(1), r => r.Status.ShouldBe(BloodRequestStatus.Ready));
+
+        // The first patient's reaction was reported then, by the code of the time: nothing was held and nothing was stopped.
+        Guid reactionId;
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var issue = await db.Set<BloodIssue>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).SingleAsync(i => i.Id == redCells.Id, Ct);
+            var reaction = new TransfusionReaction
+            {
+                FacilityId = issue.FacilityId,
+                IssueId = issue.Id,
+                RequestId = issue.RequestId,
+                ComponentId = issue.ComponentId,
+                PatientId = first.Id,
+                UnitNumber = issue.UnitNumber,
+                ReportedAt = DateTimeOffset.UtcNow.AddMinutes(-30),
+                ReportedByName = "Sr. Asha",
+                OnsetAt = DateTimeOffset.UtcNow.AddMinutes(-35),
+                Symptoms = [ReactionSymptom.Fever, ReactionSymptom.ChillsRigors],
+                VolumeTransfusedMl = 60,
+                Severity = ReactionSeverity.Severe,
+                Status = ReactionStatus.Reported,
+            };
+            db.Add(reaction);
+            await db.SaveChangesAsync(Ct);
+            reactionId = reaction.Id;
+        }
+
+        // What the upgrade runs (migration AddCrossMatchSampleDrawnAtReactionHoldsAndFreshSample), twice: it is idempotent.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            await db.Database.ExecuteSqlRawAsync(AddCrossMatchSampleDrawnAtReactionHoldsAndFreshSample.ReactionHoldBackfillSql, Ct);
+            (await db.Database.ExecuteSqlRawAsync(AddCrossMatchSampleDrawnAtReactionHoldsAndFreshSample.ReactionHoldBackfillSql, Ct)).ShouldBe(0);
+        }
+
+        // The platelets are held for the reaction and back in stock; their request counts no unit reserved and waits for another.
+        var heldPlatelets = await officer.GetAsync<BloodUnitDto>($"{Bank}/units/by-number/{units[BloodComponentType.PlateletConcentrate].UnitNumber}");
+        (heldPlatelets.IsOnHold, heldPlatelets.HoldReactionId, heldPlatelets.Status, heldPlatelets.ReservedForRequestId)
+            .ShouldBe((true, (Guid?)reactionId, BloodUnitStatus.Available, (Guid?)null));
+        heldPlatelets.HoldReason.ShouldNotBeNull().ShouldContain($"unit {redCells.UnitNumber} of the same donation");
+        (await officer.GetAsync<BloodRequestDetail>($"{Bank}/requests/{plateletRequest.Id}")).ShouldSatisfyAllConditions(
+            r => r.UnitsReserved.ShouldBe(0), r => r.Status.ShouldBe(BloodRequestStatus.InProcess));
+
+        // The plasma on the ward is held and its transfusion is stopped with the hold, no volume yet; the red cells' own
+        // transfusion is stopped at the report, with the volume the report gave.
+        (await officer.GetAsync<BloodUnitDto>($"{Bank}/units/by-number/{plasma.UnitNumber}")).ShouldSatisfyAllConditions(
+            u => u.IsOnHold.ShouldBeTrue(), u => u.Status.ShouldBe(BloodUnitStatus.Issued));
+        var sibling = await TransfusionOfAsync(nurse, third.Id, plasma.Id);
+        (sibling.Status, sibling.VolumeMl).ShouldBe((TransfusionStatus.Stopped, (int?)null));
+        sibling.StopReason.ShouldNotBeNull().ShouldContain($"unit {redCells.UnitNumber} of the same donation");
+        var own = await TransfusionOfAsync(nurse, first.Id, redCells.Id);
+        (own.Status, own.VolumeMl, own.StopReason).ShouldBe((TransfusionStatus.Stopped, (int?)60, "Transfusion reaction reported (Severe)"));
+
+        // A unit of another donation is left alone.
+        (await officer.GetAsync<BloodUnitDto>($"{Bank}/units/by-number/{elsewhere.UnitNumber}")).IsOnHold.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task A_reaction_stops_the_running_transfusion_and_holds_the_donations_other_units_until_it_is_closed_as_not_related()
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
@@ -660,6 +750,21 @@ public sealed class BloodCrossMatchWindowAndReactionHoldTests(HospitalServer ser
             .Where(n => n.UserId == userId).ToListAsync(Ct);
         return [.. notices.Where(n => n.Body is not null && n.Body.Contains(unitNumber, StringComparison.Ordinal))];
     }
+
+    /// <summary>The patient's consent, the second nurse's confirmation and the start of the unit's transfusion at the bedside.</summary>
+    private async Task<TransfusionDto> StartAsync(ApiClient frontOffice, ApiClient nurse, PatientCreated patient, BloodIssueDto issue)
+    {
+        await ConsentAsync(frontOffice, patient.Id);
+        var witness = await nurse.PostAsync<WitnessConfirmed>(Witness, Confirm(HospitalServer.Users.SecondNurse, patient.Id));
+        var started = await nurse.PostAsync<TransfusionDto>($"{Bank}/issues/{issue.Id}/transfusion",
+            new StartTransfusionRequest(patient.Uhid, issue.UnitNumber, witness.ConfirmationId, Vitals, null));
+        started.Status.ShouldBe(TransfusionStatus.InProgress);
+        return started;
+    }
+
+    /// <summary>The transfusion of an issued unit, as the ward sees it on the patient's units.</summary>
+    private static async Task<TransfusionDto> TransfusionOfAsync(ApiClient nurse, Guid patientId, Guid issueId) =>
+        (await nurse.GetAsync<PatientBloodUnits>($"{Bank}/patients/{patientId}/units")).Units.Single(u => u.IssueId == issueId).Transfusion.ShouldNotBeNull();
 
     private async Task ChangeAsync<T>(System.Linq.Expressions.Expression<Func<T, bool>> which, Action<T> change) where T : class
     {
