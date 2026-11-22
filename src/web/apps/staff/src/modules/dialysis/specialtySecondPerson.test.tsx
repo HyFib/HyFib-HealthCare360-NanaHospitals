@@ -124,6 +124,8 @@ describe('slice 15 on the specialty screens', SCREEN_TESTS, () => {
           value: 'Non-reactive',
           flag: null,
           verifiedOn: '2026-11-05',
+          testedOn: '2026-11-04',
+          sampleCollected: true,
         },
         {
           id: 'other',
@@ -132,6 +134,8 @@ describe('slice 15 on the specialty screens', SCREEN_TESTS, () => {
           value: 'Non-reactive',
           flag: null,
           verifiedOn: '2026-11-05',
+          testedOn: '2026-11-04',
+          sampleCollected: true,
         },
       ],
       [`POST /api/v1/dialysis/patients/${PATIENT_ID}/infection-status`]: json(

@@ -33,7 +33,14 @@ public sealed record DialysisProfileDto(
 }
 
 /// <summary>A verified HBsAg, HCV or HIV result of the patient, recent enough to change their infection status on.</summary>
-public sealed record InfectionResultDto(Guid Id, SeroStatus Infection, string TestName, string? Value, string? Flag, DateOnly VerifiedOn);
+public sealed record InfectionResultDto(Guid Id, SeroStatus Infection, string TestName, string? Value, string? Flag, DateOnly VerifiedOn)
+{
+    /// <summary>The clinical test date: when the sample was collected, or the verification day for a result with no sample.</summary>
+    public DateOnly TestedOn { get; init; }
+
+    /// <summary>Whether <see cref="TestedOn"/> is the sample's collection date.</summary>
+    public bool SampleCollected { get; init; }
+}
 
 /// <summary>Change the patient's infection status on the verified lab result that supports it.</summary>
 /// <remarks>

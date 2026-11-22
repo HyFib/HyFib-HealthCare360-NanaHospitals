@@ -156,7 +156,9 @@ public sealed class InfectionStatusService(
 
     private sealed record Evidence(DateOnly TestedOn, string Words);
 
-    private sealed record Screen(Guid Id, SeroStatus Infection, string TestCode, string TestName, string? ValueText, decimal? NumericValue, ResultFlag? Flag, DateOnly On);
+    /// <summary>A screen and its clinical test date (<see cref="SerologyResults"/>: when the sample was collected, or verified when it has none).</summary>
+    private sealed record Screen(
+        Guid Id, SeroStatus Infection, string TestCode, string TestName, string? ValueText, decimal? NumericValue, ResultFlag? Flag, DateOnly On, bool Collected);
 
     private static ScreenReading ReadOf(Screen r) => InfectionStatusChange.Read(r.ValueText ?? r.NumericValue?.ToString(System.Globalization.CultureInfo.InvariantCulture), r.Flag switch
     {
@@ -171,7 +173,7 @@ public sealed class InfectionStatusService(
     private static string ScreenWords(Screen r)
     {
         var value = r.ValueText ?? r.NumericValue?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "—";
-        return $"{r.TestName}: {value}{(r.Flag is { } flag ? $" ({flag})" : string.Empty)}, verified {r.On:dd MMM yyyy}";
+        return $"{r.TestName}: {value}{(r.Flag is { } flag ? $" ({flag})" : string.Empty)}, {SerologyResults.DateWords(r.On, r.Collected)}";
     }
 
     /// <summary>
@@ -206,14 +208,20 @@ public sealed class InfectionStatusService(
                 : $"{result.TestName} does not test for {Infection(tested)}. Choose the patient's {Infection(tested)} result.");
         }
 
-        var on = HospitalClock.ToLocalDate(verifiedAt);
+        // A screen is as old as its specimen: an old stored sample verified today is not a current screen.
+        var collectedAt = result.SampleId is { } sampleId
+            ? await db.Set<LabSample>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                .Where(x => x.Id == sampleId).Select(x => x.CollectedAt).FirstOrDefaultAsync(ct)
+            : null;
+        var on = HospitalClock.ToLocalDate(collectedAt ?? verifiedAt);
         if (!InfectionStatusChange.Recent(on, time.Today()))
         {
-            return Error.Rule("dialysis.lab_result_old", $"{result.TestName} was verified on {on:dd MMM yyyy}; use a result from the last {InfectionStatusChange.MaxResultAgeDays} days.");
+            return Error.Rule("dialysis.lab_result_old",
+                $"{result.TestName} was {SerologyResults.DateWords(on, collectedAt is not null)}; use a result of a sample taken in the last {InfectionStatusChange.MaxResultAgeDays} days.");
         }
 
         var infection = InfectionStatusChange.Screens.First(s => InfectionStatusChange.TestsFor(s, result.TestCode, result.TestName));
-        var chosen = new Screen(result.Id, infection, result.TestCode, result.TestName, result.ValueText, result.NumericValue, result.Flag, on);
+        var chosen = new Screen(result.Id, infection, result.TestCode, result.TestName, result.ValueText, result.NumericValue, result.Flag, on, collectedAt is not null);
         var reading = ReadOf(chosen);
         if (asked == SeroStatus.Negative ? reading != ScreenReading.NonReactive : reading != ScreenReading.Reactive)
         {
@@ -228,18 +236,15 @@ public sealed class InfectionStatusService(
         }
 
         // The other screens: the latest verified result of each (across the merged records) must be non-reactive too.
+        // A sample taken in the last 90 days was verified since then too, so the verification date bounds the read.
         var since = time.GetUtcNow().AddDays(-InfectionStatusChange.MaxResultAgeDays - 1);
-        var rows = await db.Set<LabResult>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-            .Where(r => records.Contains(r.PatientId) && r.Status == LabResultStatus.Verified && r.VerifiedAt >= since)
-            .OrderByDescending(r => r.VerifiedAt).Take(200)
-            .Select(r => new { r.Id, r.TestCode, r.TestName, r.ValueText, r.NumericValue, r.Flag, r.VerifiedAt })
-            .ToListAsync(ct);
+        var rows = await SerologyResults.ListAsync(db, records, since, ct);
         var today = time.Today();
         var latest = new List<Screen>();
         foreach (var screen in InfectionStatusChange.Screens)
         {
             var row = rows.Where(r => InfectionStatusChange.TestsFor(screen, r.TestCode, r.TestName))
-                .Select(r => new Screen(r.Id, screen, r.TestCode, r.TestName, r.ValueText, r.NumericValue, r.Flag, HospitalClock.ToLocalDate(r.VerifiedAt!.Value)))
+                .Select(r => new Screen(r.Id, screen, r.TestCode, r.TestName, r.ValueText, r.NumericValue, r.Flag, r.TestedOn, r.Collected))
                 .Where(r => InfectionStatusChange.Recent(r.On, today))
                 .FirstOrDefault();
             if (row is null)

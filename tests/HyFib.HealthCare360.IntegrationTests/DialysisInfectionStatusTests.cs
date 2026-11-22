@@ -1,11 +1,15 @@
 using System.Net;
 using System.Text.Json;
+using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.LabResults;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Dialysis;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Features.Dialysis;
 using HyFib.HealthCare360.Platform.Approvals;
+using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace HyFib.HealthCare360.IntegrationTests;
 
@@ -77,6 +81,33 @@ public sealed class DialysisInfectionStatusTests(HospitalServer server)
             p => p.SeroChangedByName.ShouldBe(approved.DecidedByName),
             p => p.SeroChangeRequestedByName.ShouldBe(asked.RequestedByName),
             p => p.InfectionStatusPendingApprovalId.ShouldBeNull());
+    }
+
+    [Fact]
+    public async Task A_screen_is_as_old_as_its_sample_so_an_old_stored_specimen_verified_today_does_not_count()
+    {
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var patient = await LabVerificationTests.RegisterPatientAsync(server);
+        var profile = await EnrolAsync(doctor, patient.Id);
+        var today = server.Services.GetRequiredService<TimeProvider>().Today();
+
+        // An HBsAg result verified today, on a sample drawn 100 days ago and kept in the store.
+        var stale = await ResultAsync(patient.Id, "LAB-HBSAG", "Reactive", verify: true);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var sampleId = await db.Set<LabResult>().IgnoreQueryFilters().Where(r => r.Id == stale).Select(r => r.SampleId).SingleAsync(Ct);
+            (await db.Set<LabSample>().IgnoreQueryFilters().Where(x => x.Id == sampleId)
+                .ExecuteUpdateAsync(x => x.SetProperty(t => t.CollectedAt, DateTimeOffset.UtcNow.AddDays(-100)), Ct)).ShouldBe(1);
+        }
+
+        // It is not offered and does not move the status; a fresh sample's result is offered with the day it was taken.
+        (await doctor.GetAsync<List<InfectionResultDto>>($"/api/v1/dialysis/patients/{patient.Id}/infection-results")).ShouldNotContain(r => r.Id == stale);
+        (await RefusalAsync(doctor, Change(patient.Id), new ChangeInfectionStatusRequest(SeroStatus.HBsAg, stale, "Screening positive", profile.Version)))
+            .ShouldBe((HttpStatusCode.UnprocessableEntity, "dialysis.lab_result_old"));
+        var fresh = await ResultAsync(patient.Id, "LAB-HBSAG", "Reactive", verify: true);
+        var offered = (await doctor.GetAsync<List<InfectionResultDto>>($"/api/v1/dialysis/patients/{patient.Id}/infection-results")).Single(r => r.Id == fresh);
+        (offered.TestedOn, offered.SampleCollected).ShouldBe((today, true));
     }
 
     internal static string Change(Guid patientId) => $"/api/v1/dialysis/patients/{patientId}/infection-status";

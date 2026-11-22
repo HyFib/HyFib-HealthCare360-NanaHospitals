@@ -141,7 +141,7 @@ export function InfectionStatusDialog({ profile, onClose }: { profile: DialysisP
                         <Radio
                           key={r.id}
                           value={r.id}
-                          label={`${r.testName}: ${r.value ?? '—'}${r.flag ? ` (${r.flag})` : ''}, verified ${formatDateOnly(r.verifiedOn)}`}
+                          label={`${r.testName}: ${r.value ?? '—'}${r.flag ? ` (${r.flag})` : ''}, ${r.sampleCollected ? 'sample taken' : 'verified'} ${formatDateOnly(r.testedOn)}`}
                         />
                       ))}
                     </RadioGroup>

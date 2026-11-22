@@ -114,6 +114,10 @@ export interface InfectionResultDto {
   value: string | null;
   flag: string | null;
   verifiedOn: string;
+  /** When the sample was collected (a screen is as old as its specimen), or the verification day for a result with no sample. */
+  testedOn: string;
+  /** Whether testedOn is the sample's collection date. */
+  sampleCollected: boolean;
 }
 
 export interface SaveDialysisProfileRequest {
