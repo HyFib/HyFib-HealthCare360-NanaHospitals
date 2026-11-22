@@ -61,10 +61,7 @@ public sealed class PrescriptionSafetyService(
             .Where(a => a.PatientId == patientId && a.Status == AllergyStatus.Active)
             .Select(a => new SafetyAllergy(a.Allergen, a.Type, a.Severity, a.Reaction))
             .ToListAsync(ct);
-        var interactions = await db.Set<DrugInteraction>().AsNoTracking()
-            .Where(i => i.IsActive)
-            .Select(i => new SafetyInteractionRule(i.DrugA, i.DrugB, i.Severity, i.Effect, i.Management))
-            .ToListAsync(ct);
+        var interactions = await InteractionRulesAsync(ct);
         var limits = await db.Set<DrugDoseLimit>().AsNoTracking()
             .Where(l => l.IsActive)
             .Select(l => new SafetyDoseLimit(l.GenericName, l.MaxDailyDoseMg, l.Route))
@@ -72,6 +69,13 @@ public sealed class PrescriptionSafetyService(
         var current = await CurrentMedicationsAsync(patientId, excludePrescriptionIds, ct);
         return new SafetyCheckInput(items, current, allergies, interactions, limits);
     }
+
+    /// <summary>The hospital's active drug-interaction table, as the checks read it.</summary>
+    public async Task<IReadOnlyList<SafetyInteractionRule>> InteractionRulesAsync(CancellationToken ct) =>
+        await db.Set<DrugInteraction>().AsNoTracking()
+            .Where(i => i.IsActive)
+            .Select(i => new SafetyInteractionRule(i.DrugA, i.DrugB, i.Severity, i.Effect, i.Management))
+            .ToListAsync(ct);
 
     /// <summary>
     /// The patient's current medicines: the lines of signed prescriptions whose course has not ended yet (signing day counts

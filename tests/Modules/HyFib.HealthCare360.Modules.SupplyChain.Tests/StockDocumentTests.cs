@@ -170,7 +170,7 @@ public sealed class StockDocumentTests
     [Fact]
     public void Item_master_enforces_schedule_and_gst_consistency()
     {
-        var morphine = new Item { Type = ItemType.Drug, Schedule = DrugSchedule.X, IsControlled = true, GstRate = 5, PurchaseUnitFactor = 1 };
+        var morphine = new Item { Type = ItemType.Drug, GenericName = "Morphine sulphate", Schedule = DrugSchedule.X, IsControlled = true, GstRate = 5, PurchaseUnitFactor = 1 };
         morphine.Validate().IsSuccess.ShouldBeTrue();
         morphine.RequiresPrescription.ShouldBeTrue();
         morphine.RequiresRegister.ShouldBeTrue();
@@ -188,6 +188,41 @@ public sealed class StockDocumentTests
         Item.NeedsPrescription(DrugSchedule.G, false).ShouldBeFalse();
         Item.NeedsRegister(DrugSchedule.H, false).ShouldBeFalse();
         Item.NeedsRegister(DrugSchedule.H1, false).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// The NDPS register and accounts name a narcotic or psychotropic by its generic name, filed under its schedule: a medicine
+    /// marked controlled (NDPS) or on Schedule X is not saved without its generic name, and a controlled one not without a
+    /// prescription schedule (H, H1 or X). An H1 antibiotic is not a narcotic, so its generic name stays optional.
+    /// </summary>
+    [Theory]
+    [InlineData(DrugSchedule.H1, true, null, "genericName")]
+    [InlineData(DrugSchedule.H1, true, "  ", "genericName")]
+    [InlineData(DrugSchedule.X, false, null, "genericName")]
+    [InlineData(DrugSchedule.X, true, null, "genericName")]
+    [InlineData(DrugSchedule.Otc, true, "Tramadol", "schedule")]
+    [InlineData(DrugSchedule.G, true, "Tramadol", "schedule")]
+    [InlineData(DrugSchedule.None, true, "Tramadol", "schedule")]
+    [InlineData(DrugSchedule.H1, true, "Tramadol", null)]
+    [InlineData(DrugSchedule.H, true, "Morphine sulphate", null)]
+    [InlineData(DrugSchedule.X, true, "Morphine sulphate", null)]
+    [InlineData(DrugSchedule.X, false, "Methylphenidate", null)]
+    [InlineData(DrugSchedule.H1, false, null, null)]
+    public void A_controlled_or_schedule_x_medicine_is_saved_only_with_the_generic_name_and_schedule_its_register_needs(
+        DrugSchedule schedule, bool controlled, string? generic, string? refusedField)
+    {
+        var item = new Item { Type = ItemType.Drug, GenericName = generic, Schedule = schedule, IsControlled = controlled, GstRate = 5, PurchaseUnitFactor = 1 };
+
+        var valid = item.Validate();
+
+        if (refusedField is null)
+        {
+            valid.IsSuccess.ShouldBeTrue(valid.Error?.Message);
+        }
+        else
+        {
+            valid.Error.ShouldNotBeNull().Fields.ShouldNotBeNull().Keys.ShouldBe([refusedField]);
+        }
     }
 
     [Theory]

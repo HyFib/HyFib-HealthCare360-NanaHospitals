@@ -27,7 +27,7 @@ public static class PharmacyPermissions
     public const string Registers = "pharmacy.registers";
     public const string Refills = "pharmacy.refills";
 
-    /// <summary>Count the essential narcotic drugs at a change of shift, and witness another's count (NDPS).</summary>
+    /// <summary>Count the NDPS drugs at a change of shift, and witness another's count.</summary>
     public const string NdpsCount = "pharmacy.ndps.count";
 
     /// <summary>Report a suspected adverse drug reaction (PvPI), and correct one's own report until it is sent.</summary>

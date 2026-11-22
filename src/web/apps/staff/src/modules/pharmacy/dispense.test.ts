@@ -8,6 +8,7 @@ import {
   normalizeDrugText,
   planBatchIssue,
   substitutionProblems,
+  substitutionWithForm,
   suggestedQuantity,
 } from './dispense';
 
@@ -59,6 +60,21 @@ describe('substitution policy', () => {
     expect(substitutionProblems('not-equivalent', 'x', true)).toEqual([
       'Only a generic equivalent of the same strength can be substituted.',
     ]);
+  });
+
+  it('makes a brand of the generic prescribed a substitution once the server refused its dosage form or release', () => {
+    const brand = { itemId: 'glycomet-sr', genericName: 'Metformin', strength: '500 mg' };
+    const kind = evaluateSubstitution(null, 'Metformin', '500 mg', brand);
+    expect(kind).toBe('none');
+    // Refused for its form: the reason for the substitution and the prescriber's consent are asked for, as the server does.
+    expect(substitutionWithForm(kind, true)).toBe('substitution');
+    expect(substitutionProblems(substitutionWithForm(kind, true), '', false)).toEqual([
+      'Give the reason for the substitution.',
+      "Record the prescriber's consent to the substitution.",
+    ]);
+    expect(substitutionWithForm(kind, false)).toBe('none');
+    expect(substitutionWithForm('not-equivalent', true)).toBe('not-equivalent');
+    expect(substitutionWithForm('substitution', true)).toBe('substitution');
   });
 });
 

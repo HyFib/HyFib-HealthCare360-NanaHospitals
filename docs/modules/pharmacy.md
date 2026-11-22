@@ -10,7 +10,10 @@ Schema `pharmacy`. Tests: `tests/Modules/HyFib.HealthCare360.Modules.Pharmacy.Te
 `PharmacyJourneyTests` in `tests/HyFib.HealthCare360.IntegrationTests` drives the journey end to end (an e-prescription
 signed over an allergy, acknowledged, dispensed, paid and returned with approval; a ward indent for a narcotic issued,
 charged and returned, with the stock ledger, the NDPS register and the running bill in step); `DrugPriceCeilingTests`
-proves the ceilings;
+proves the ceilings; `PharmacyDispensingSafetyTests` proves the allergy and interaction check of a refill, a counter sale
+and an e-prescription dispensed after a day (what its prescriber overrode at signing acknowledged), each blocking finding
+overridden only with a reason audited at Critical, warnings going ahead carried in the response and audited as shown, the
+pharmacy's own dispensings counted among what the patient takes, and the dosage form and release of a substitute;
 `PharmacyRefundApprovalTests` in `tests/HyFib.HealthCare360.IntegrationTests` proves the refunds and write-offs that wait
 for a second person, over the real API.
 All stock movements go through SupplyChain's `StockService` (see `supplychain.md`) in the same transaction as the
@@ -48,7 +51,8 @@ Detail views that show a patient (`/queue/{id}`, `/sales/{id}`, `/ward-indents/{
 | GET | `/queue?page&status&inpatient&includeClosed` | any of `pharmacy.queue.read`, `pharmacy.dispense`, `pharmacy.ip.issue` | → paged `QueueListItem` (oldest first; waiting minutes, controlled flag, refill flag, `hasUnacknowledgedOverride`) |
 | GET | `/queue/{id}?storeId` | same | → `QueueEntryDetail` (lines with availability, MRP and nearest expiry in `storeId`; prescriber and registration number; refill status; `safetyOverrideReason`, and on each line its `safetyOverride` and who acknowledged it, when, and their note) |
 | POST | `/queue/{id}/lines/{lineId}/acknowledge-override` | `pharmacy.dispense` | `AcknowledgeOverrideRequest` (note?, up to 500) → 204. 422 `pharmacy.no_override`, `pharmacy.override_acknowledged`, `queue.closed`; 403 `pharmacy.override_own_prescription` for the account that signed the prescription |
-| POST | `/queue/{id}/dispense` | `pharmacy.dispense` | `DispenseRequest` (storeId, lines[queueLineId, itemId, quantity, batchId?, substitutionReason, prescriberConsent], counsellingNotes, discountPercent, payments[mode Cash/Card/Upi/Credit, amount, reference, terminalSaleId?], confirmControlledDrugs, paper? {number, at}) → 201 `PharmacySaleCreated` (id, invoiceNumber, netAmount, paidAmount, dueAmount, status) |
+| POST | `/queue/{id}/safety-check` | `pharmacy.dispense` | `DispensingSafetyCheckRequest` (lines[queueLineId, itemId]: the product chosen for each line; paperAt?: the time on the paper when the dispensing is entered from a paper sale, which the 24 hours are measured to, as the dispensing measures them; not in the future) → 200 `DispensingSafetyCheckResponse` (checked: whether the dispensing gets the allergy and interaction check, isBlocked, alerts[key, kind, severity, isBlocking, message, detail, acknowledgedAtSigning]). Nothing is saved: the screen shows what the dispensing will find before it is made, and the dispensing checks again. Through `PatientAccessGuard` |
+| POST | `/queue/{id}/dispense` | `pharmacy.dispense` | `DispenseRequest` (storeId, lines[queueLineId, itemId, quantity, batchId?, substitutionReason, prescriberConsent, formOverrideReason?], counsellingNotes, discountPercent, payments[mode Cash/Card/Upi/Credit, amount, reference, terminalSaleId?], confirmControlledDrugs, paper? {number, at}, safetyOverrideReason?) → 201 `PharmacySaleCreated` (id, invoiceNumber, netAmount, paidAmount, dueAmount, status, safetyAlerts: what the allergy and interaction check found, warnings and any blocking finding gone ahead over). 422 `pharmacy.substitution_form_mismatch` (data: queueLineId, prescribed, dispensed), and `pharmacy.safety_block` for a refill or a prescription dispensed late (data: the findings); 400 on a reason under 10 characters |
 | POST | `/queue/{id}/dispensed-on-paper` | `pharmacy.dispense` | `DispensedOnPaperRequest` (at: the time on the paper, not in the future; invoiceNumber? of the paper sale entered from paper, for the same patient; note? where the paper sale is kept; one of the two) → 204. Closes an OP prescription that was handed over on paper during a downtime, as dispensed, so it leaves the queue and cannot be dispensed again (`queue.closed`). 400 on `invoiceNumber` or `at`; 422 `queue.closed`, `pharmacy.inpatient_prescription`, `backentry.late`. Audited (`pharmacy.dispensed_on_paper`, Warning). `QueueEntryDetail` carries `dispensedOnPaperAt` and `paperSaleNumber` |
 | POST | `/queue/{id}/close` | `pharmacy.dispense` or `pharmacy.ip.issue` | `PharmacyReasonRequest` → 204. Partly dispensed lines count as dispensed, untouched lines are cancelled |
 | POST | `/queue/{id}/refills` | `pharmacy.refills` | `AuthorizeRefillsRequest` (refills 1–12, validUntil > today, note, overrideReason?) → 204; 422 `refill.prescriber_registration_lapsed` (*Refill rules*) |
@@ -69,9 +73,45 @@ Dispensing rules. OP entries only; IP prescriptions are issued to the ward. The 
   *PartiallyDispensed* until every line is done.
 * **FEFO** or a scanned batch, with a minimum shelf life of min(course days, 30), so medicine never expires mid-course.
 * **Substitution** (`SubstitutionPolicy`). Dispensing the prescribed item, or any brand of a generically prescribed
-  drug in the same strength, is not a substitution. Anything else must be the same generic and strength, and needs
-  a reason and the prescriber's consent. It is flagged on the invoice line with the prescribed drug name.
-  Error codes: `pharmacy.substitution_not_equivalent`, `pharmacy.substitution_consent`.
+  drug in the same strength, dosage form and release, is not a substitution. Anything else must be the same generic and
+  strength, and needs a reason and the prescriber's consent. It is flagged on the invoice line with the prescribed drug
+  name. Error codes: `pharmacy.substitution_not_equivalent`, `pharmacy.substitution_consent`.
+* **Dosage form and release of a substitute** (`MedicinePresentation`). A substitute, and a brand chosen for a generic
+  prescription, must also be of the dosage form (tablet, capsule, oral liquid, injection, orodispersible tablet, cream…)
+  and the release prescribed. The item master records no release, so the release markers are read from the dosage form
+  and every text a medicine goes by (the line's name, generic name and strength, as in "500 mg SR", and the prescribed
+  item's and the item handed over's names, brand, generic name and strength): the generic markers and those of Indian brand
+  names, SR, ER, XR, XL, CR, MR, PR, DR, EC, LA, OD, CD, TR, Retard, Continus, Chrono and Depot, and the words Sustained,
+  Extended, Controlled, Modified, Prolonged and Delayed (each the same marker as its letters; enteric-coated and
+  gastro-resistant are EC), case-insensitive and standing alone (not inside a word). No marker is not read as immediate
+  release, only as none written ("tablet (no release marker)"): two medicines of one form match only when their markers are
+  the same, so one with a marker the other lacks, or with another marker, is no match ("Encorate Chrono 500" is not a plain
+  valproate tablet, nor "MST Continus" plain morphine, nor SR XL), and two with none match. A form nothing names is unknown,
+  and an unknown form is no match. Oral liquids (drops, syrups, suspensions) differ in concentration, so one whose strength
+  is missing on either side is no match either ("oral liquid (no release marker), strength not given"). Such a line is
+  refused (422 `pharmacy.substitution_form_mismatch`, with the line and both presentations in words, "tablet (Chrono)" and
+  "tablet (no release marker)") unless the pharmacist gives the clinical reason for giving it (`formOverrideReason`, at
+  least 10 characters); it is then a substitution, with the reason and the prescriber's consent as above, and is audited at
+  Critical (`pharmacy.form_override`: the line, both items and presentations, the reason, the substitution reason and the
+  consent). The same holds for a prescription line issued to a ward (`IpIssueLineInput.formOverrideReason`). The dispensing
+  screen asks, on the line the server named, for the clinical reason, the reason for the substitution and the prescriber's
+  consent, a brand of the generic prescribed included, and sends them.
+* **The allergy and interaction check at dispensing** (`DispensingSafety`, the allergy and interaction check of an
+  e-prescription through `IDispensingSafetyCheck`, kept by Clinical). A refill is checked again when it is dispensed (see
+  *Refills*); an e-prescription is checked again when it is dispensed more than 24 hours after it was signed (the time of
+  the hand-over: now, or the time on a paper sale), the findings its prescriber overrode at signing for a line counting as
+  acknowledged (reported with `acknowledgedAtSigning`, not blocking) and anything new blocking. An in-patient prescription,
+  and an e-prescription dispensed within the day, are not checked again (its prescriber's check at signing stands). The
+  medicines handed over are checked against the patient's active allergies, their current medicines (signed prescriptions
+  but the one dispensed, the ward's, and what the pharmacy dispensed to them in the last 30 days: OP dispensings, refills
+  and counter sales, not cancelled, not wholly returned, but those of the same prescription, and of the prescription a Clinical refill prescription repeats: the refill replaces it, as at signing) and each other. Only medicines (`ItemType.Drug`) are checked: a consumable handed over, or bought lately, is neither checked nor a duplicate. A blocking
+  finding (an allergy to the drug or its class, a major interaction) refuses the dispensing (422 `pharmacy.safety_block`,
+  every finding in `data`, blocking ones first) unless the pharmacist gives the clinical reason for going ahead
+  (`safetyOverrideReason`, at least 10 characters), audited at Critical (`pharmacy.safety_override` against the sale, with
+  the reason, what was overridden and the warnings shown). Warnings (a moderate interaction, duplicate therapy, a possible
+  cross-sensitivity, a finding acknowledged at signing) do not stop it and need no reason: the screen shows them before the
+  dispensing (`/queue/{id}/safety-check`) and after it (`PharmacySaleCreated.safetyAlerts`), and the sale's audit entry
+  records that they were shown (`pharmacy.safety_warnings_shown`, Warning, with each of them).
 * **Controlled drugs** (H1/X/NDPS) need `confirmControlledDrugs` (`pharmacy.controlled_confirmation_required`) and
   write register lines with patient, prescriber and registration number.
 * **Price ceilings** (DPCO 2013): a batch of a scheduled medicine whose MRP is above the item's NPPA ceiling price
@@ -134,7 +174,8 @@ blocked, expired or used up is warned about, not picked. Scanners that type like
 | GET | `/stock/batches?storeId&itemId&includeEmpty` | Counter staff | → `BatchStock[]` (FEFO order) |
 | GET | `/sales?page&from&to&status&type&storeId&withDues` | `pharmacy.sales` or `pharmacy.returns` | → paged `PharmacySaleListItem` |
 | GET | `/sales/{id}` · `/sales/{id}/returns` | same | → `PharmacySaleDetail` (GST invoice: HSN, batch, expiry, CGST/SGST, round-off, payments, each refund with the payment it paid back; `pending`: a cancellation or return waiting for approval; `ownSale`: the reader sold it or took its payment) · `SaleReturnDto[]` |
-| POST | `/sales/counter` | `pharmacy.sales` | `CounterSaleRequest` (storeId, patientId? or customerName/customerPhone, prescription? {prescriberName, prescriberRegistrationNumber, prescriptionDate, reference}, lines[itemId, quantity, batchId?], discountPercent, payments, confirmControlledDrugs, buyer? {gstin, legalName, deliveryState?, address?}, paper? {number, at}) → 201 `PharmacySaleCreated`. The outside prescription is kept as presented, its date with it (`PharmacySaleDetail.prescriptionDate`, printed on the invoice beside its reference), so the sale is matched to the paper it was made against; a date after today is refused (400 `prescription.prescriptionDate`). Cash is held to the Income-tax Act's limit with the billing counters' (422 `payments.cash_limit`, see `docs/modules/billing.md`): an invoice is one transaction, and a patient's cash counts with what they paid at billing that day |
+| POST | `/sales/safety-check` | `pharmacy.sales` | `CounterSaleSafetyCheckRequest` (patientId?, itemIds) → 200 `DispensingSafetyCheckResponse` (checked, isBlocked, alerts): the allergy and interaction check the sale will get (below), before it is made; nothing is saved. A patient goes through `PatientAccessGuard` |
+| POST | `/sales/counter` | `pharmacy.sales` | `CounterSaleRequest` (storeId, patientId? or customerName/customerPhone, prescription? {prescriberName, prescriberRegistrationNumber, prescriptionDate, reference}, lines[itemId, quantity, batchId?], discountPercent, payments, confirmControlledDrugs, buyer? {gstin, legalName, deliveryState?, address?}, paper? {number, at}, safetyOverrideReason?) → 201 `PharmacySaleCreated` (with `safetyAlerts`). 422 `pharmacy.safety_block` (data: the findings) when the allergy and interaction check stops it (below). The outside prescription is kept as presented, its date with it (`PharmacySaleDetail.prescriptionDate`, printed on the invoice beside its reference), so the sale is matched to the paper it was made against; a date after today is refused (400 `prescription.prescriptionDate`). Cash is held to the Income-tax Act's limit with the billing counters' (422 `payments.cash_limit`, see `docs/modules/billing.md`): an invoice is one transaction, and a patient's cash counts with what they paid at billing that day |
 | POST | `/sales/{id}/payments` | `pharmacy.sales` | `CollectPaymentRequest` (mode, amount, reference, terminalSaleId?) → 204 (`payment.exceeds_due`, `payments.cash_limit`) |
 | POST | `/terminal-sales` | `pharmacy.dispense` or `pharmacy.sales` | `{amount, terminalId, mode Card/Upi, patientId?}` → `CounterTerminalSale` (id, counter, provider, terminalId, transactionId, amount, mode, status, approvalCode, cardLast4, rrn, message, usedFor, createdAt, completedAt). Pushes the amount to the terminal |
 | GET | `/terminal-sales/{id}` | same | → `CounterTerminalSale` (polls the terminal; the screen asks every 2 seconds) |
@@ -164,9 +205,25 @@ Tally day book is sent again if it went already. Nothing is changed when any che
 
 OTC blocking (`SchedulePolicy`, Drugs & Cosmetics Rules): Schedule H, H1, X and NDPS medicines are never sold
 without a prescription (`pharmacy.prescription_required`, with the offending items in `data.items`). H1/X also
-need the buyer's identity for the register (`pharmacy.buyer_required`). Returns refund against any due first, then
-pay out, the way the sale was paid. Only unexpired stock is restocked; expired or damaged returns are refunded and
-written off (see below).
+need the buyer's identity for the register (`pharmacy.buyer_required`).
+
+**The allergy and interaction check of a counter sale** (`DispensingSafety`, through `IDispensingSafetyCheck`, kept by
+Clinical). Every counter sale gets the check an e-prescription gets at signing: to a registered patient, against their
+active allergies and current medicines (signed prescriptions, the ward's, and what the pharmacy dispensed to them in the
+last 30 days, such as warfarin kept up on refills after its prescription ran out) and the other lines of the sale; to a
+walk-in customer, of whom nothing is on record, line against line only. A B2B invoice to a buyer registered for GST, with
+no patient, is checked line against line as a walk-in customer's is, and needs the reason for a blocking interaction
+between two of its lines. A blocking finding (an allergy to the drug or its class, a major interaction) refuses the sale
+(422 `pharmacy.safety_block`, every finding in `data`, blocking ones first) unless the pharmacist gives the clinical reason
+for selling anyway (`safetyOverrideReason`, at least 10 characters; 400 when shorter), audited at Critical
+(`pharmacy.safety_override` against the sale, with the reason, what was overridden and the warnings shown). Warnings do not
+stop it and need no reason: the counter sale screen shows what the check finds as the bill is made
+(`/sales/safety-check`), asking for the reason when a finding blocks, and again after the sale
+(`PharmacySaleCreated.safetyAlerts`); the sale's audit entry records that they were shown
+(`pharmacy.safety_warnings_shown`, Warning). Another customer or another medicine is checked afresh.
+
+Returns refund against any due first, then pay out, the way the sale was paid. Only unexpired stock is restocked; expired
+or damaged returns are refunded and written off (see below).
 
 A card or UPI payment or collection needs its reference: the RRN or approval code from the charge slip, or the UPI
 reference (UTR), unless it was taken on the terminal. A refund carries the reference of the payment it pays back, under
@@ -263,7 +320,7 @@ Money out of the pharmacy, and stock written off, are made only when a second pe
 | POST | `/ward-indents` | `pharmacy.ip.indent` | `RaiseWardIndentRequest` (patientId, admissionId, visitId, wardName, bedLabel, urgency Routine/Stat, prescriptionId? (the in-patient e-prescription it supplies), remarks, lines[itemId, quantity, remarks]) → 201 `PharmacyDocumentCreated`; 400 on `prescriptionId` (not one of the admission's in-patient prescriptions) |
 | POST | `/ward-indents/{id}/cancel` | `pharmacy.ip.issue` or `pharmacy.ip.indent` | `PharmacyReasonRequest` → 204 (what was already issued stays issued) |
 | GET | `/ip-issues?page&admissionId&patientId` · `/ip-issues/{id}` | same | → paged `IpIssueListItem` · `IpIssueDetail` (lines with charge ids, returns, `pending`: a ward return waiting for a second pharmacist) |
-| POST | `/ip-issues` | `pharmacy.ip.issue` | `IpIssueRequest` (storeId, wardIndentId? or queueEntryId?, patientId, admissionId, visitId, lines[itemId, quantity, batchId?, wardIndentLineId?, queueLineId?, substitutionReason, prescriberConsent], confirmControlledDrugs) → 201 `IpIssueCreated` (id, number, totalAmount); an indent's line of a drug its prescription carries is issued for that prescription line (below) |
+| POST | `/ip-issues` | `pharmacy.ip.issue` | `IpIssueRequest` (storeId, wardIndentId? or queueEntryId?, patientId, admissionId, visitId, lines[itemId, quantity, batchId?, wardIndentLineId?, queueLineId?, substitutionReason, prescriberConsent, formOverrideReason?], confirmControlledDrugs) → 201 `IpIssueCreated` (id, number, totalAmount); an indent's line of a drug its prescription carries is issued for that prescription line (below). A substitute for a prescription line follows the dispensing rules, its dosage form and release included (422 `pharmacy.substitution_form_mismatch`; `pharmacy.form_override` audited at Critical against the issue) |
 | POST | `/ip-issues/{id}/returns` | `pharmacy.ip.issue` | `WardReturnRequest` (lines[ipIssueLineId, quantity, restock], reason; each line once) → 201 `WardReturnCreated` (id, number, creditAmount) when every line is restocked; otherwise 202 `ApprovalRequestDto` (kind `pharmacy.ward_return`) for a second pharmacist |
 
 **An indent for an e-prescription.** The ward raises an indent for an e-prescribed medicine with its prescription
@@ -321,15 +378,22 @@ pharmacy; the stock ledger follows those. A batch is held on recall from Stock (
 second person's approval (see the Supply chain module).
 
 ### NDPS accounts — `/ndps` (NDPS Rules 52-O to 52-T, as amended in 2015)
-The essential narcotic drugs (`EssentialNarcoticDrugs`: morphine, fentanyl, methadone, oxycodone, codeine and
-hydrocodone, by the item's generic name) are accounted for from the controlled-drug register, which already holds every
-movement with its running balance. Nothing is entered twice: the forms are views of the register.
+The NDPS drugs (`NdpsDrugs`) are accounted for from the controlled-drug register, which already holds every movement with
+its running balance. Nothing is entered twice: the forms are views of the register. A drug is on the accounts by the drug
+master's classification, never by its generic name alone, which is optional: every item marked controlled (NDPS) or on
+Schedule X (`Item.IsNarcoticOrPsychotropic`), whatever its generic name says or whether it has one; every item a line of
+the register recorded as controlled or Schedule X when it was written, so a drug reclassified since keeps its account; and
+the essential narcotic drugs known by their generic name (`EssentialNarcoticDrugs`: morphine, fentanyl, methadone,
+oxycodone, codeine and hydrocodone), such as a codeine syrup kept on Schedule H1. Every dispense, return, transfer and
+adjustment of such a drug is in the register (it needs a register: controlled, H1 or X), so all of them are on the
+accounts, the counts included. The item master refuses an NDPS drug without its generic name, and a controlled one without
+Schedule H, H1 or X (supplychain.md).
 
 | Method | Path | Permission | Request → Response |
 |---|---|---|---|
-| GET | `/ndps/stores` | `pharmacy.ndps.count` or `pharmacy.registers` | → the stores that have held an END |
+| GET | `/ndps/stores` | `pharmacy.ndps.count` or `pharmacy.registers` | → the stores that have held an NDPS drug |
 | GET | `/ndps/daily?storeId&date` · `/ndps/daily/export` | `pharmacy.registers` | → `NdpsDailyAccount` (Form 3H): per drug the opening stock, received, dispensed with each patient's UHID, other movements, closing stock, and `balanced` (the closing stock agrees with the register's balance) / CSV. Both audited |
-| GET | `/ndps/patients/{patientId}` | `pharmacy.registers` | → `NdpsPatientRecord` (Form 3E): the ENDs dispensed to the patient, with the prescriber; restricted records refused (VIP guard), the read audited |
+| GET | `/ndps/patients/{patientId}` | `pharmacy.registers` | → `NdpsPatientRecord` (Form 3E): the NDPS drugs dispensed to the patient, with the prescriber; restricted records refused (VIP guard), the read audited |
 | GET | `/ndps/annual?year` · `/ndps/annual/export` | `pharmacy.registers` | → `NdpsAnnualReturn`: January to December, all stores together (transfers between them cancel out): opening, received, consumed (less patients' returns), written off, closing, `balanced`, and next year's estimate (Form 3J: consumption plus 10%, in whole units) / CSV |
 | GET | `/ndps/counts?storeId` | `pharmacy.ndps.count` or `pharmacy.registers` | → the last 50 counts with their lines |
 | GET | `/ndps/counts/sheet?storeId` | `pharmacy.ndps.count` | → the drugs to count: names only, so the count is blind to the balance |
@@ -370,7 +434,8 @@ Not built: sending to VigiFlow (the report is entered there, or mailed to the AM
 |---|---|---|---|
 | GET | `/api/v1/pharmacy/refills?page&status` | `pharmacy.refills` | → paged `RefillRequestDto` |
 | POST | `/api/v1/pharmacy/refills` | `pharmacy.refills` | `CreateRefillRequest` (queueEntryId, preferredPickupDate, notes) → 201 `RefillRequestCreated` |
-| POST | `/api/v1/pharmacy/refills/{id}/approve` | `pharmacy.refills` | optional `ApproveRefillRequest {overrideReason?}`; 422 `refill.prescriber_registration_lapsed` (*Refill rules*) → 200 `{queueEntryId}`: a new queue entry `<Rx number>/R<n>` with the full prescription; the patient gets `pharmacy.refill_ready` |
+| POST | `/api/v1/pharmacy/refills/{id}/safety-check` | `pharmacy.refills` | → 200 `DispensingSafetyCheckResponse` (checked, isBlocked, alerts): the allergy and interaction check the approval will get, before it is made; nothing is saved. Through `PatientAccessGuard` |
+| POST | `/api/v1/pharmacy/refills/{id}/approve` | `pharmacy.refills` | `ApproveRefillRequest` (overrideReason?, safetyOverrideReason?; the body may be left out) → 200 `RefillApproved` (queueEntryId, safetyAlerts): a new queue entry `<Rx number>/R<n>` with the full prescription; the patient gets `pharmacy.refill_ready`. 422 `refill.prescriber_registration_lapsed` (*Refill rules*) until `overrideReason` is given; 422 `pharmacy.safety_block` (data: the findings) when the allergy and interaction check stops it, until `safetyOverrideReason` is given; 400 on a reason under 10 characters; 403 `patient.restricted` (through `PatientAccessGuard`, before anything is checked, so the findings are not shown) to someone who may not open a restricted patient's record |
 | POST | `/api/v1/pharmacy/refills/{id}/reject` | `pharmacy.refills` | `PharmacyReasonRequest` → 204 |
 | GET | `/api/v1/portal/refills` | `portal.access` | → `PortalRefillView` (refillable prescriptions and requests of the patients linked to the portal user) |
 | POST | `/api/v1/portal/refills` | `portal.access` | `CreateRefillRequest` → 201 (only for linked patients, via `PortalPatientScope`) |
@@ -380,6 +445,19 @@ Refill rules. Authorised on the original OP prescription only, at most 12 refill
 * A refill needs the prescription dispensed first (`refill.not_dispensed`) and authorisations left
   (`refill.none_left`, `refill.expired`).
 * A request is decided only once (`refill.decided`).
+* **The allergy and interaction check** (`DispensingSafety`, through `IDispensingSafetyCheck`, kept by Clinical). Before it
+  is queued, the refill's prescription is checked as it would be signed today: against the patient's active allergies and
+  current medicines (signed prescriptions but the one it repeats, the ward's, and what the pharmacy dispensed to them in
+  the last 30 days but for that prescription) and its own lines. An allergy recorded, or a medicine started, since the
+  prescription was signed is found. A blocking finding refuses the approval (422 `pharmacy.safety_block`, every finding in
+  `data`; nothing is used or queued) unless the pharmacist gives the clinical reason for queuing it anyway
+  (`safetyOverrideReason`, at least 10 characters), audited at Critical (`pharmacy.safety_override` against the request,
+  with the reason, what was overridden and the warnings shown). Warnings need no reason: the approval goes ahead, carries
+  them (`RefillApproved.safetyAlerts`), and records that they were shown (`pharmacy.safety_warnings_shown`, Warning). The
+  refill requests screen shows what the check finds when the approval dialog opens (`/refills/{id}/safety-check`), asks for
+  the reason when a finding blocks, and says after the approval that the warnings are shown again when it is dispensed. It
+  is checked again when it is dispensed (*Dispensing rules*); what its prescriber overrode at signing is not acknowledged
+  for a refill, which is checked as it would be signed today.
 * Cancelling the prescription revokes the remaining refills and lapses pending requests.
 * **A lapsed prescriber registration.** A refill is dispensed in the name of the doctor who wrote the prescription, so
   recording the refill authorisation (`POST /queue/{id}/refills`) and approving a refill request (`/refills/{id}/approve`,
@@ -418,6 +496,13 @@ Refill rules. Authorised on the original OP prescription only, at most 12 refill
 | `ControlledStockMoved` (SupplyChain) | handled | Writes the register line for movements whose reference module does not start with `pharmacy.` (pharmacy writes its own) |
 | `DayBookEntryBackdated` (Platform.Contracts) | raised | When a sale is entered from paper for an earlier day (India time), in the sale's transaction. Billing queues that day's Tally day book again if it went already (docs/modules/billing.md). Nothing is raised for a paper of today |
 | `MedicationDispensed` (Platform.Contracts) | raised | On OP dispensing and counter sales to a registered patient (walk-in customers have none), and on every IP issue. Feeds medication history and the nursing MAR (handled by Inpatient) |
+
+Contracts used: `IDispensingSafetyCheck` (Platform.Contracts, implemented by Clinical's `DispensingMedicationSafety`): the
+allergy and interaction check of an e-prescription for a refill, an e-prescription dispensed more than a day after it was
+signed and a counter sale. The pharmacy passes it what it dispensed to the patient in the last 30 days (`MedicineDispensed`,
+with the invoice), since Clinical does not read the pharmacy's sales, and, for a prescription dispensed late, asks for the
+findings its prescriber overrode at signing to count as acknowledged; `IAntimicrobialStewardship` (Clinical)
+before a restricted antibiotic goes out.
 
 Stock ledger references written by this module: `pharmacy.dispense`, `pharmacy.sale`, `pharmacy.return`,
 `pharmacy.cancel`, `pharmacy.ip_issue`, `pharmacy.ward_return`. A return not restocked writes a `Return` and a

@@ -44,7 +44,13 @@ public sealed class InpatientPharmacyService(
     public const string ConsumablesServiceCode = "PHARM-CONS";
     public const string ImplantsServiceCode = "PHARM-IMPL";
 
-    private sealed record PlannedLine(Guid Key, IpIssueLineInput Input, ItemSummary Item, WardIndentLine? IndentLine, PharmacyQueueLine? QueueLine);
+    /// <param name="FormOverride">
+    /// A substitute of another dosage form or release issued for the prescription line, with the pharmacist's clinical reason
+    /// and both presentations (audited at Critical); null otherwise.
+    /// </param>
+    private sealed record PlannedLine(
+        Guid Key, IpIssueLineInput Input, ItemSummary Item, WardIndentLine? IndentLine, PharmacyQueueLine? QueueLine,
+        (SubstitutionOutcome Outcome, MedicinePresentation Prescribed, MedicinePresentation HandedOver)? FormOverride = null);
 
     /// <summary>Which catalogue service an item is billed under on the IP bill.</summary>
     public static string ServiceCodeFor(ItemType type) => type switch
@@ -248,6 +254,7 @@ public sealed class InpatientPharmacyService(
             }
 
             PharmacyQueueLine? queueLine = null;
+            (SubstitutionOutcome, MedicinePresentation, MedicinePresentation)? formOverride = null;
             if (entry is not null)
             {
                 queueLine = entry.Lines.FirstOrDefault(l => l.Id == input.QueueLineId);
@@ -263,12 +270,20 @@ public sealed class InpatientPharmacyService(
                 }
 
                 var prescribedItem = queueLine.DrugItemId is { } prescribedId ? items.GetValueOrDefault(prescribedId) : null;
+                var asPrescribed = PharmacyLookups.Prescribed(queueLine, prescribedItem);
+                var handedOver = PharmacyLookups.HandedOver(item);
                 var substitution = SubstitutionPolicy.Evaluate(new SubstitutionCheck(
-                    queueLine.DrugItemId, queueLine.GenericName ?? prescribedItem?.GenericName, queueLine.Strength ?? prescribedItem?.Strength,
-                    item.Id, item.GenericName, item.Strength, input.SubstitutionReason, input.PrescriberConsent));
+                    queueLine.DrugItemId, queueLine.GenericName ?? prescribedItem?.GenericName, queueLine.Strength ?? prescribedItem?.Strength, asPrescribed,
+                    item.Id, item.GenericName, item.Strength, handedOver, input.SubstitutionReason, input.PrescriberConsent, input.FormOverrideReason,
+                    queueLine.Id));
                 if (substitution.IsFailure)
                 {
                     return PharmacyLookups.Prefixed(substitution.Error!, queueLine.DrugName);
+                }
+
+                if (substitution.Value.FormOverrideReason is not null)
+                {
+                    formOverride = (substitution.Value, asPrescribed, handedOver);
                 }
             }
             else if (indentLine is not null && prescribed?.LineSuppliedBy(item.Id) is { } supplied)
@@ -282,7 +297,7 @@ public sealed class InpatientPharmacyService(
                 queueLine = supplied;
             }
 
-            planned.Add(new PlannedLine(Guid.CreateVersion7(), input, item, indentLine, queueLine));
+            planned.Add(new PlannedLine(Guid.CreateVersion7(), input, item, indentLine, queueLine, formOverride));
         }
 
         // The stewardship checks and the issue are one transaction, and the checks read the requests they rely on FOR SHARE: a
@@ -405,6 +420,12 @@ public sealed class InpatientPharmacyService(
         issue.TotalAmount = issue.Lines.Sum(l => l.Amount);
         issue.MarkIssued();
         db.Add(issue);
+        foreach (var p in planned.Where(p => p.FormOverride is not null && p.QueueLine is not null))
+        {
+            var (outcome, asPrescribed, handedOver) = p.FormOverride!.Value;
+            audit.Add(PharmacyLookups.FormOverrideAudit(patientId, nameof(IpIssue), issue.Id, issue.Number, p.QueueLine!, p.Item, asPrescribed, handedOver, outcome,
+                p.Input.SubstitutionReason?.Trim(), p.Input.PrescriberConsent));
+        }
 
         foreach (var line in issue.Lines)
         {

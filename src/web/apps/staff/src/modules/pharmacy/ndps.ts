@@ -3,7 +3,8 @@ import { api } from '@/lib/api';
 import type { StockMovementType } from '@/modules/inventory/labels';
 import { PHARMACY_PERMISSIONS } from './permissions';
 
-// The NDPS accounts of the essential narcotic drugs (server `NdpsEndpoints`), read from the controlled-drug register:
+// The NDPS accounts of the narcotic and psychotropic drugs (server `NdpsEndpoints`: controlled or Schedule X in the item
+// master, and the essential narcotic drugs by name), read from the controlled-drug register:
 // a store's day (Form 3H), a patient's record (Form 3E), the year's return with next year's estimate (Form 3J), and the
 // blind two-person count at a change of shift.
 

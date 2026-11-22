@@ -62,7 +62,7 @@ public sealed record NdpsPatientLine(
     string? Reference,
     string? Remarks);
 
-/// <summary>The patient's record of essential narcotic drugs dispensed to them (Form 3E).</summary>
+/// <summary>The patient's record of the NDPS drugs dispensed to them (Form 3E).</summary>
 public sealed record NdpsPatientRecord(
     Guid PatientId,
     string PatientName,

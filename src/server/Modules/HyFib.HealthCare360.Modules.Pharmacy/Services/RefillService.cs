@@ -2,6 +2,7 @@ using System.Globalization;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Pharmacy.Domain;
+using HyFib.HealthCare360.Modules.Pharmacy.Features.Queue;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Refills;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Numbering;
@@ -11,7 +12,11 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Services;
 /// <summary>
 /// Prescription refills for chronic patients (PH-05, ERX-05, PP-05). A pharmacist records the prescriber's
 /// refill authorisation on the original prescription; patients (portal, family-scoped) or staff request a refill;
-/// approval uses one refill, queues a new entry to dispense and tells the patient it is being prepared.
+/// approval uses one refill, queues a new entry to dispense and tells the patient it is being prepared. Before it is queued,
+/// the refill gets the allergy and interaction check of an e-prescription (<see cref="DispensingSafety"/>), and again when it
+/// is dispensed: an allergy recorded or a medicine started since the prescription was signed (what the pharmacy dispensed to
+/// the patient in the last 30 days among them) stops it unless the pharmacist gives the clinical reason for going ahead,
+/// audited at Critical. Warnings go ahead without a reason: they are shown before and after, and recorded as shown.
 /// </summary>
 public sealed class RefillService(
     HospitalDbContext db,
@@ -22,6 +27,7 @@ public sealed class RefillService(
     PharmacyRealtime realtime,
     ICurrentUser currentUser,
     IRegistrationStanding registrations,
+    IDispensingSafetyCheck safetyCheck,
     IAuditLogger audit,
     TimeProvider time)
 {
@@ -133,9 +139,12 @@ public sealed class RefillService(
     /// <summary>
     /// Approves a refill request: one authorised refill is used and a new entry is queued in the name of the doctor who wrote
     /// the prescription. As when the refills were recorded (<see cref="AuthorizeAsync"/>), a doctor whose medical council
-    /// registration has lapsed is stopped, and the refill goes ahead only with <paramref name="overrideReason"/>.
+    /// registration has lapsed is stopped, and the refill goes ahead only with <paramref name="overrideReason"/>. It is queued
+    /// once the allergy and interaction check clears it too, or <paramref name="safetyOverrideReason"/> gives the clinical
+    /// reason for going ahead over what it found (audited at Critical). The result carries what the check found; warnings are
+    /// recorded as shown.
     /// </summary>
-    public async Task<Result<Guid>> ApproveAsync(Guid requestId, string? overrideReason, CancellationToken ct)
+    public async Task<Result<RefillApproved>> ApproveAsync(Guid requestId, string? overrideReason, string? safetyOverrideReason, CancellationToken ct)
     {
         var request = await db.Set<RefillRequest>().FirstOrDefaultAsync(r => r.Id == requestId, ct);
         if (request is null)
@@ -147,6 +156,13 @@ public sealed class RefillService(
         if (entry is null)
         {
             return Error.NotFound(nameof(PharmacyQueueEntry), request.QueueEntryId);
+        }
+
+        // The 200 and the 422 carry the patient's clinical findings: only for someone who may open the record.
+        var access = await guard.EnsureCanOpenAsync(entry.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         var now = time.GetUtcNow();
@@ -178,7 +194,23 @@ public sealed class RefillService(
             return approved.Error!;
         }
 
+        // The prescription is checked as it would be signed today: against the patient's allergies and current medicines (but
+        // the prescription it repeats; what the pharmacy dispensed to them lately among them) and its own lines. A blocking
+        // finding stops it, and nothing above is saved, unless the pharmacist gives the clinical reason for going ahead.
+        var safety = await CheckAsync(entry, ct);
+        var clearance = DispensingSafety.Clear(safety, safetyOverrideReason);
+        if (clearance.IsFailure)
+        {
+            return clearance.Error!;
+        }
+
         db.Add(refill.Value);
+        if (PharmacyLookups.SafetyAudit(entry.PatientId, nameof(RefillRequest), request.Id,
+                $"Refill {refill.Value.PrescriptionNumber} of request {request.Number} queued", clearance.Value) is { } checkedAudit)
+        {
+            audit.Add(checkedAudit);
+        }
+
         var patient = await db.Set<Patient>().AsNoTracking()
             .Where(p => p.Id == entry.PatientId)
             .Select(p => new { p.Id, p.FullName, p.Phone, p.Email, p.PreferredLanguage })
@@ -199,7 +231,44 @@ public sealed class RefillService(
         await db.SaveChangesAsync(ct);
         await realtime.RefillChangedAsync(request.FacilityId, request.Id, request.Status, ct);
         await realtime.QueueChangedAsync(refill.Value.FacilityId, refill.Value.Id, refill.Value.Status, ct);
-        return refill.Value.Id;
+        return new RefillApproved(refill.Value.Id, clearance.Value.Safety.Alerts);
+    }
+
+    /// <summary>
+    /// What the allergy and interaction check finds for a refill request before it is approved, so the approval shows it first.
+    /// Nothing is saved; the approval checks again.
+    /// </summary>
+    public async Task<Result<DispensingSafetyCheckResponse>> CheckSafetyAsync(Guid requestId, CancellationToken ct)
+    {
+        var request = await db.Set<RefillRequest>().AsNoTracking().FirstOrDefaultAsync(r => r.Id == requestId, ct);
+        if (request is null)
+        {
+            return Error.NotFound(nameof(RefillRequest), requestId);
+        }
+
+        var entry = await db.Set<PharmacyQueueEntry>().AsNoTracking().Include(e => e.Lines).FirstOrDefaultAsync(e => e.Id == request.QueueEntryId, ct);
+        if (entry is null)
+        {
+            return Error.NotFound(nameof(PharmacyQueueEntry), request.QueueEntryId);
+        }
+
+        var access = await guard.EnsureCanOpenAsync(entry.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
+        }
+
+        return DispensingSafetyCheckResponse.Of(await CheckAsync(entry, ct));
+    }
+
+    /// <summary>
+    /// A refill's prescription checked as it would be signed today: its lines as prescribed, against the patient's allergies and
+    /// current medicines (what the pharmacy dispensed to them in the last 30 days among them), but the prescription it repeats.
+    /// </summary>
+    private async Task<MedicationSafetyResult> CheckAsync(PharmacyQueueEntry entry, CancellationToken ct)
+    {
+        var dispensed = await PharmacyLookups.DispensedLatelyAsync(db, entry.PatientId, entry.PrescriptionId, time.GetUtcNow(), ct);
+        return await safetyCheck.CheckAsync(new DispensingSafetyRequest(entry.PatientId, DispensingSafety.AsPrescribed(entry.Lines), entry.PrescriptionId, dispensed), ct);
     }
 
     /// <summary>The prescriber's medical council registration that has lapsed today (in India), as HR records it; null when none has.</summary>

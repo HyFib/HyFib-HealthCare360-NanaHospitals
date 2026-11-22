@@ -7,7 +7,8 @@ using HyFib.HealthCare360.Modules.SupplyChain.Domain;
 namespace HyFib.HealthCare360.Modules.Pharmacy.Features.Ndps;
 
 /// <summary>
-/// /api/v1/pharmacy/ndps — the NDPS accounts of the essential narcotic drugs: the day's account of a store (Form 3H),
+/// /api/v1/pharmacy/ndps — the NDPS accounts of the narcotic and psychotropic drugs (<see cref="NdpsDrugs"/>): the day's
+/// account of a store (Form 3H),
 /// a patient's record (Form 3E), the year's return with next year's estimate (Form 3J), and the two-person count at a
 /// change of shift. Reads that name patients, and every export, are audited.
 /// </summary>

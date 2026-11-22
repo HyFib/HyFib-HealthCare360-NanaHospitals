@@ -143,6 +143,22 @@ describe('a drug made less strictly handled', SCREEN_TESTS, () => {
 
     expect(await screen.findByText(/Ravi Store asked on .* to be handled less strictly/, {}, SLOW)).toBeInTheDocument();
   });
+
+  it('is not saved without the generic name the NDPS register names a narcotic by', async () => {
+    const server = open(TRAMADOL, false);
+    const user = userEvent.setup();
+    const generic = await screen.findByRole('textbox', { name: /Generic name/ }, SLOW);
+
+    await user.clear(generic);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(
+      await screen.findByText(
+        /A controlled \(NDPS\) or Schedule X medicine is entered in the NDPS register by its generic name/,
+      ),
+    ).toBeInTheDocument();
+    expect(saved(server)).toBeUndefined();
+  });
 });
 
 describe("a medicine's NPPA ceiling price", SCREEN_TESTS, () => {

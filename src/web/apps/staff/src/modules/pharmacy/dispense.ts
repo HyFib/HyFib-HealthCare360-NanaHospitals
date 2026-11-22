@@ -81,6 +81,15 @@ export function evaluateSubstitution(
   return equivalent === false ? 'not-equivalent' : 'substitution';
 }
 
+/**
+ * What a line amounts to once the server refused its product for its dosage form or release (SubstitutionPolicy): a brand
+ * of a generically prescribed drug in another form or release, or one whose form cannot be read, is a substitution like any
+ * other. Besides the clinical reason for the form, it needs the reason for the substitution and the prescriber's consent.
+ */
+export function substitutionWithForm(kind: SubstitutionKind, formRefused: boolean): SubstitutionKind {
+  return formRefused && kind === 'none' ? 'substitution' : kind;
+}
+
 export interface BatchIssueInput {
   /** Quantity to hand over now (base units). */
   quantity: number;

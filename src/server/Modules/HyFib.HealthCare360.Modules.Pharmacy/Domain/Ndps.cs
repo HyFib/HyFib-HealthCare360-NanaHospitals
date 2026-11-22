@@ -1,9 +1,25 @@
+using HyFib.HealthCare360.Modules.SupplyChain.Domain;
+
 namespace HyFib.HealthCare360.Modules.Pharmacy.Domain;
+
+/// <summary>
+/// Which drugs the NDPS accounts cover: every narcotic or psychotropic the drug master classes so, marked controlled (NDPS)
+/// or on Schedule X (<see cref="Item.IsNarcoticOrPsychotropic"/>), whatever its generic name says or whether it has one; and
+/// an essential narcotic drug known by its generic name (<see cref="EssentialNarcoticDrugs"/>), such as a codeine syrup kept
+/// on Schedule H1. Never the generic name alone: it is optional, and an NDPS drug saved without one would escape the
+/// accounts. Every movement of such a drug is in the controlled-drug register, which the accounts are views of.
+/// </summary>
+public static class NdpsDrugs
+{
+    public static bool Is(DrugSchedule schedule, bool isControlled, string? genericName) =>
+        Item.IsNarcoticOrPsychotropic(schedule, isControlled) || EssentialNarcoticDrugs.Is(genericName);
+}
 
 /// <summary>
 /// The essential narcotic drugs (ENDs) of the NDPS (Amendment) Rules 2015, which a recognised medical institution
 /// stocks and accounts for under rules 52-O to 52-T: day-to-day accounts (Form 3H), each patient's record (Form 3E), the
-/// annual estimate (Form 3J) and return. Recognised by the item's generic name, whatever the brand or strength.
+/// annual estimate (Form 3J) and return. Recognised by the item's generic name, whatever the brand or strength; the
+/// accounts cover every NDPS drug the master classes as one as well (<see cref="NdpsDrugs"/>).
 /// </summary>
 public static class EssentialNarcoticDrugs
 {
