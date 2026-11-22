@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Dialysis;
 
 /// <summary>
@@ -56,19 +58,28 @@ public static class InfectionStatusChange
 
     /// <summary>
     /// Whether a lab test (its code and name, as the laboratory's catalogue has them) tests for <paramref name="infection"/>:
-    /// HBsAg for hepatitis B, anti-HCV or HCV RNA for hepatitis C, HIV 1/2 for HIV.
+    /// HBsAg for hepatitis B, anti-HCV or HCV RNA for hepatitis C, HIV 1/2 for HIV. For hepatitis B only the surface antigen
+    /// counts: the surface antibody (anti-HBs, immunity), the core antibody and the e antigen are other tests, and a reactive
+    /// immunity result must never isolate a patient as infected.
     /// </summary>
     public static bool TestsFor(SeroStatus infection, string testCode, string testName)
     {
         var text = $"{testCode} {testName}".ToUpperInvariant();
         return infection switch
         {
-            SeroStatus.HBsAg => text.Contains("HBS", StringComparison.Ordinal) || text.Contains("HEPATITIS B", StringComparison.Ordinal),
+            SeroStatus.HBsAg => IsSurfaceAntigen(text),
             SeroStatus.HCV => text.Contains("HCV", StringComparison.Ordinal) || text.Contains("HEPATITIS C", StringComparison.Ordinal),
             SeroStatus.HIV => text.Contains("HIV", StringComparison.Ordinal),
             _ => false,
         };
     }
+
+    private static readonly Regex NotSurfaceAntigen = new(
+        @"ANTI[\s-]*HBS|HBS[\s-]*AB\b|ANTIBOD|\bHBC|\bCORE\b|\bHBE|\bE[\s-]+ANTIGEN", RegexOptions.CultureInvariant);
+
+    private static readonly Regex SurfaceAntigen = new(@"HBS[\s-]*AG\b|SURFACE\s+ANTIGEN", RegexOptions.CultureInvariant);
+
+    private static bool IsSurfaceAntigen(string text) => !NotSurfaceAntigen.IsMatch(text) && SurfaceAntigen.IsMatch(text);
 
     /// <summary>Whether the result, verified on <paramref name="verifiedOn"/>, is recent enough to decide the status today.</summary>
     public static bool Recent(DateOnly verifiedOn, DateOnly today) => verifiedOn <= today && today.DayNumber - verifiedOn.DayNumber <= MaxResultAgeDays;
@@ -88,8 +99,11 @@ public static class InfectionStatusChange
                 return ScreenReading.Unclear;
             }
 
+            // Negated forms first ("not reactive", "undetected"): they contain the positive words.
             if (text.Contains("NON-REACTIVE", StringComparison.Ordinal) || text.Contains("NON REACTIVE", StringComparison.Ordinal)
-                || text.Contains("NONREACTIVE", StringComparison.Ordinal) || text.Contains("NEGATIVE", StringComparison.Ordinal)
+                || text.Contains("NONREACTIVE", StringComparison.Ordinal) || text.Contains("NOT REACTIVE", StringComparison.Ordinal)
+                || text.Contains("UNREACTIVE", StringComparison.Ordinal) || text.Contains("UNDETECT", StringComparison.Ordinal)
+                || text.Contains("ABSENT", StringComparison.Ordinal) || text.Contains("NEGATIVE", StringComparison.Ordinal)
                 || text.Contains("NOT DETECTED", StringComparison.Ordinal) || text.Contains("NIL", StringComparison.Ordinal))
             {
                 return ScreenReading.NonReactive;

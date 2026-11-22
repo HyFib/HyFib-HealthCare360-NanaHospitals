@@ -33,6 +33,11 @@ public sealed class InfectionStatusChangeTests
     [InlineData(SeroStatus.HIV, "LAB-HIV", "HIV 1 & 2 antibodies with p24 antigen", true)]
     [InlineData(SeroStatus.HBsAg, "LAB-HCV", "Anti-HCV antibodies", false)]
     [InlineData(SeroStatus.HIV, "LAB-FBS", "Fasting blood sugar", false)]
+    [InlineData(SeroStatus.HBsAg, "LAB-HBSAB", "Hepatitis B surface antibody (anti-HBs)", false)]
+    [InlineData(SeroStatus.HBsAg, "LAB-ANTIHBS", "Anti-HBs titre", false)]
+    [InlineData(SeroStatus.HBsAg, "LAB-HBC", "Hepatitis B core antibody (anti-HBc total)", false)]
+    [InlineData(SeroStatus.HBsAg, "LAB-HBEAG", "Hepatitis B e antigen", false)]
+    [InlineData(SeroStatus.HBsAg, "LAB-HBS", "HBs Ag (rapid card)", true)]
     public void A_result_supports_only_the_infection_it_tests_for(SeroStatus infection, string code, string name, bool supports) =>
         InfectionStatusChange.TestsFor(infection, code, name).ShouldBe(supports);
 
@@ -62,6 +67,14 @@ public sealed class InfectionStatusChangeTests
     [InlineData("Reactive", null, ScreenReading.Reactive)]
     [InlineData("Positive", null, ScreenReading.Reactive)]
     [InlineData("Detected", null, ScreenReading.Reactive)]
+    [InlineData("Not Reactive", null, ScreenReading.NonReactive)]
+    [InlineData("NOT REACTIVE (S/CO 0.21)", ResultFlagKind.Normal, ScreenReading.NonReactive)]
+    [InlineData("Unreactive", null, ScreenReading.NonReactive)]
+    [InlineData("Undetected", null, ScreenReading.NonReactive)]
+    [InlineData("Target not detected", null, ScreenReading.NonReactive)]
+    [InlineData("Undetectable", null, ScreenReading.NonReactive)]
+    [InlineData("Absent", null, ScreenReading.NonReactive)]
+    [InlineData("Weakly reactive", null, ScreenReading.Reactive)]
     [InlineData("Indeterminate", null, ScreenReading.Unclear)]
     [InlineData("Borderline", ResultFlagKind.Abnormal, ScreenReading.Unclear)]
     [InlineData(null, ResultFlagKind.Normal, ScreenReading.NonReactive)]
