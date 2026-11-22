@@ -6,6 +6,7 @@ using HyFib.HealthCare360.Modules.Diagnostics.Features.LabOrders;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.LabResults;
 using HyFib.HealthCare360.Modules.Diagnostics.Services;
 using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.Server.Persistence.Migrations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -92,5 +93,39 @@ public sealed class LabCounterResultReachesDoctorTests(HospitalServer server)
         await pathologist.PostAsync<VerificationOutcome>(VerifyPath, new VerifyResultsRequest(second.AsSeen(), null, null, Release: true));
 
         (await doctor.GetAsync<EmrWorklist>("/api/v1/emr/worklist")).ResultsToReview.ShouldContain(r => r.ReportId == reportId, "the second test's release gives the review its doctor");
+    }
+
+    [Fact]
+    public async Task The_upgrade_refiles_a_review_filed_before_the_fix_to_the_counter_orders_doctor_and_the_reports_facility()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
+        var practitionerId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
+
+        var tube = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-ELECTROLYTES", orderingPractitionerId: practitionerId);
+        var lines = await LabVerificationTests.EnterAsync(lab, tube, new Dictionary<string, string> { ["NA"] = "138", ["K"] = "4.2", ["CL"] = "101", ["HCO3"] = "24" });
+        await pathologist.PostAsync<VerificationOutcome>(VerifyPath, new VerifyResultsRequest(lines.AsSeen(), null, null, Release: true));
+        var orderId = (await lab.GetAsync<ResultSheet>($"/api/v1/lab/samples/{tube.Id}/results")).LabOrderId;
+        var reportId = (await lab.GetAsync<LabOrderDetail>($"/api/v1/lab/orders/{orderId}")).ReportId.ShouldNotBeNull();
+
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var reviews = db.Set<ResultReview>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking().Where(r => r.ReportId == reportId);
+        var filed = await reviews.SingleAsync(ct);
+        filed.FacilityId.ShouldNotBe(Guid.Empty);
+
+        // Stand for a review filed before the fix: no doctor, no facility.
+        (await reviews.ExecuteUpdateAsync(s => s.SetProperty(r => r.PractitionerId, (Guid?)null).SetProperty(r => r.FacilityId, Guid.Empty), ct)).ShouldBe(1);
+        (await doctor.GetAsync<EmrWorklist>("/api/v1/emr/worklist")).ResultsToReview.ShouldNotContain(r => r.ReportId == reportId);
+
+        // What the upgrade runs (migration RefileCounterResultReviews).
+        await db.Database.ExecuteSqlRawAsync(RefileCounterResultReviews.RefileSql, ct);
+
+        var refiled = await reviews.SingleAsync(ct);
+        refiled.PractitionerId.ShouldBe(practitionerId);
+        refiled.FacilityId.ShouldBe(filed.FacilityId);
+        (await doctor.GetAsync<EmrWorklist>("/api/v1/emr/worklist")).ResultsToReview.ShouldContain(r => r.ReportId == reportId, "the upgrade re-files the review to the counter order's doctor");
     }
 }
