@@ -145,8 +145,9 @@ public sealed class ClosedEncounterTests(HospitalServer server)
         var accession = await AccessionAsync(lab, patientId);
         await lab.PostAsync<List<SampleLabel>>($"/api/v1/lab/orders/{accession.Id}/collect", new CollectSamplesRequest([TubeOf(accession, Crp)], null, "Ward"));
 
-        // The patient goes home before the morning round: management lets him go with his dues.
-        await DischargeAsync(nurse, billing, admission);
+        // The patient goes home before the morning round: management lets him go with his dues, and the doctor discharges him
+        // over the CRP still to come (a test drawn and not resulted holds a planned discharge), saying who follows it up.
+        await DischargeAsync(nurse, doctor, billing, admission);
 
         // The blood count is withdrawn with the reason, in the order, the lab and the bill; the CRP goes on to its result.
         const string reason = "Patient discharged before the sample was collected";
@@ -442,10 +443,10 @@ public sealed class ClosedEncounterTests(HospitalServer server)
     }
 
     /// <summary>
-    /// The nurse begins the discharge, management approves discharging the patient with his dues, and the nurse completes
-    /// it: the patient goes home.
+    /// The nurse begins the discharge, management approves discharging the patient with his dues, and the doctor completes
+    /// it over the result still to come, saying how it will be followed up: the patient goes home.
     /// </summary>
-    private async Task DischargeAsync(ApiClient nurse, ApiClient billing, AdmissionCreated admission)
+    private async Task DischargeAsync(ApiClient nurse, ApiClient doctor, ApiClient billing, AdmissionCreated admission)
     {
         await nurse.PostAsync<DischargeResult>($"/api/v1/inpatient/admissions/{admission.Id}/discharge/initiate",
             new InitiateDischargeRequest(null, "Fit to go home"));
@@ -453,8 +454,10 @@ public sealed class ClosedEncounterTests(HospitalServer server)
         var account = await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/by-admission/{admission.Id}");
         await management.PostAsync($"/api/v1/billing/ip-accounts/{account.Id}/discharge-approval",
             new ApproveDischargeWithDuesRequest("Family to pay at the follow-up visit", account.Version));
-        (await nurse.PostAsync<DischargeResult>($"/api/v1/inpatient/admissions/{admission.Id}/discharge/complete",
-            new CompleteDischargeRequest(DischargeType.Normal, null, "Discharged home", NotifyPatient: false))).Status.ShouldBe(AdmissionStatus.Discharged);
+        (await doctor.PostAsync<DischargeResult>($"/api/v1/inpatient/admissions/{admission.Id}/discharge/complete",
+            new CompleteDischargeRequest(DischargeType.Normal, null, "Discharged home", NotifyPatient: false,
+                HoldOverrideReason: "CRP result to be phoned to the patient by the ward sister tomorrow; reviewed in the OPD next week")))
+            .Status.ShouldBe(AdmissionStatus.Discharged);
     }
 
     /// <summary>

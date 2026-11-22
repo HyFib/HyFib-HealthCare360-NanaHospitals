@@ -137,6 +137,12 @@ public sealed record VitalSignsRecorded(
     bool News2Complete,
     string? News2Summary) : DomainEvent;
 
+/// <summary>
+/// A set of vital signs was marked entered in error (Clinical). Inpatient closes the early-warning escalation those vital
+/// signs raised and nobody answered, so a score that was never real does not hold the patient's discharge.
+/// </summary>
+public sealed record VitalSignsEnteredInError(Guid VitalSignsId, Guid PatientId, string Reason) : DomainEvent;
+
 public sealed record DischargeInitiated(Guid AdmissionId, Guid PatientId, DateTimeOffset InitiatedAt) : DomainEvent;
 
 /// <summary>

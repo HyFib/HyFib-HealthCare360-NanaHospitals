@@ -1,3 +1,5 @@
+using HyFib.HealthCare360.Platform.Documents;
+
 namespace HyFib.HealthCare360.Modules.Inpatient.Domain;
 
 /// <summary>How urgently NEWS2 asks for a doctor.</summary>
@@ -14,6 +16,9 @@ public enum EscalationStatus
 {
     Open = 0,
     Responded,
+
+    /// <summary>Closed unanswered because the vital signs that raised it were marked entered in error: no response is due.</summary>
+    EnteredInError,
 }
 
 /// <summary>What the clinician who responded did.</summary>
@@ -95,6 +100,27 @@ public sealed class EarlyWarningEscalation : AuditableEntity, IFacilityScoped
         : score >= 5 || anySingleParameterThree ? EscalationLevel.Urgent
         : null;
 
+    /// <summary>
+    /// Closes an escalation nobody answered because its vital signs were marked entered in error: no response is due, and it
+    /// holds no discharge. One already answered stays as it was (the response was real). Returns whether it was closed.
+    /// </summary>
+    public bool CloseAsEnteredInError(string reason)
+    {
+        if (Status != EscalationStatus.Open)
+        {
+            return false;
+        }
+
+        Status = EscalationStatus.EnteredInError;
+        Response = $"Closed: the vital signs that raised it were entered in error ({reason.Trim()}).";
+        if (Response.Length > 1000)
+        {
+            Response = Response[..999] + "…";
+        }
+
+        return true;
+    }
+
     public Result Respond(Guid? userId, string? userName, bool isDoctor, EscalationOutcome outcome, string response, DateTimeOffset now)
     {
         if (Status == EscalationStatus.Responded)
@@ -116,5 +142,43 @@ public sealed class EarlyWarningEscalation : AuditableEntity, IFacilityScoped
         Outcome = outcome;
         Response = response.Trim();
         return Result.Success();
+    }
+}
+
+/// <summary>
+/// An early-warning escalation nobody has answered holds a planned discharge (home, or referred to another hospital): a
+/// patient whose score called for a doctor does not go until a clinician has responded and the response is on the chart.
+/// The hold is on the escalation, whatever raised it (NEWS2, or another early-warning score raising the same escalation)
+/// and however urgent. A doctor may discharge anyway, with the clinical reason (<see cref="DischargeHold.Overridable"/>); a
+/// death, a patient who left against advice or absconded is not held (<see cref="DischargeHold.PlannedDischargeOnly"/>).
+/// </summary>
+public static class EarlyWarningDischargeHold
+{
+    public const string Code = "discharge.early_warning_open";
+
+    /// <summary>
+    /// The hold the stay's escalations put on its planned discharge, naming each one still open (oldest first) and when it
+    /// was raised; none while every one is answered.
+    /// </summary>
+    public static IReadOnlyList<DischargeHold> For(IEnumerable<EarlyWarningEscalation> escalations)
+    {
+        var open = escalations.Where(e => e.Status == EscalationStatus.Open).OrderBy(e => e.RaisedAt).ToList();
+        if (open.Count == 0)
+        {
+            return [];
+        }
+
+        var which = string.Join("; ", open.Select(e =>
+            $"{e.Summary} ({(e.Level == EscalationLevel.Emergency ? "emergency" : "urgent")}), raised {DocumentFormat.DateTime(e.RaisedAt)}"));
+        var what = open.Count == 1 ? "An early-warning escalation has no response recorded" : "Early-warning escalations have no response recorded";
+        return
+        [
+            new DischargeHold(Code,
+                $"{what}: {which}. A clinician reviews the patient and records the response before the discharge, or a doctor discharges the patient anyway with the clinical reason.")
+            {
+                PlannedDischargeOnly = true,
+                Overridable = true,
+            },
+        ];
     }
 }

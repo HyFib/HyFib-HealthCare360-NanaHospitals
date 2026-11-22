@@ -78,7 +78,7 @@ export interface RecordObservationsRequest {
 // ------------------------------------------------------------------ early-warning escalations
 
 export type EscalationLevel = 'Urgent' | 'Emergency';
-export type EscalationStatus = 'Open' | 'Responded';
+export type EscalationStatus = 'Open' | 'Responded' | 'EnteredInError';
 export type EscalationOutcome =
   'ReviewedContinueObservation' | 'TreatmentChanged' | 'RapidResponseCalled' | 'TransferToCriticalCare';
 export const ESCALATION_OUTCOME_LABEL: Record<EscalationOutcome, string> = {

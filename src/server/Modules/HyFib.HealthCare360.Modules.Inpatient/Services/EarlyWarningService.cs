@@ -88,6 +88,30 @@ public sealed class EarlyWarningService(
     }
 
     /// <summary>
+    /// Runs in Clinical's unit of work (before commit), as vital signs are marked entered in error: the escalation they raised
+    /// and nobody answered is closed (<see cref="EscalationStatus.EnteredInError"/>), so it holds no discharge and is not
+    /// reminded of; audited at Warning. One answered stays answered. Stages only; never saves.
+    /// </summary>
+    public async Task CloseForVitalsEnteredInErrorAsync(VitalSignsEnteredInError entered, CancellationToken ct)
+    {
+        var open = await db.Set<EarlyWarningEscalation>()
+            .IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(e => e.VitalSignsId == entered.VitalSignsId && e.Status == EscalationStatus.Open)
+            .ToListAsync(ct);
+        foreach (var escalation in open.Where(e => e.CloseAsEnteredInError(entered.Reason)))
+        {
+            await audit.WriteAsync(new AuditEntry(AuditCategories.Clinical, "inpatient.news2_closed_entered_in_error",
+                $"{escalation.Summary} closed with no response: its vital signs were entered in error ({entered.Reason})")
+            {
+                PatientId = escalation.PatientId,
+                EntityType = nameof(EarlyWarningEscalation),
+                EntityId = escalation.Id.ToString(),
+                Severity = AuditSeverity.Warning,
+            }, ct);
+        }
+    }
+
+    /// <summary>
     /// The reminder: every escalation still open 30 minutes after it was raised (<see cref="EarlyWarningEscalation.ReminderAfter"/>,
     /// urgent or emergency) is told again, once, to the stay's consultant and the nurses in charge, marked as a
     /// reminder and audited at Warning (<c>inpatient.news2_reminder</c>). One answered before its time is never reminded.

@@ -1,4 +1,4 @@
-import type { Gender, PagedResult, PayerType, WristbandAllergies } from '@hc360/core';
+import { isApiError, type Gender, type PagedResult, type PayerType, type WristbandAllergies } from '@hc360/core';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { ApprovalRequestDto } from '@/modules/approvals/api';
@@ -150,6 +150,37 @@ export interface CompleteDischargeRequest {
   absconded?: AbscondedReport | null;
   /** Expired, medico-legal, the certificate waiting for the post-mortem: a second doctor approves closing the stay. */
   certificatePendingPostMortem?: boolean;
+  /**
+   * A doctor's clinical reason (at least 10 characters) for a planned discharge over the holds a doctor may go over (an
+   * early-warning escalation nobody answered, tests drawn and not resulted); audited at Critical with the holds.
+   */
+  holdOverrideReason?: string | null;
+  /** The codes of the holds the doctor saw when giving the reason (the refusal's data.holds): one that opened since is refused again. */
+  acknowledgedHolds?: string[] | null;
+}
+
+/** The least a doctor's reason for discharging over a clinical hold says, as the server counts it (trimmed). */
+export const HOLD_OVERRIDE_MIN = 10;
+
+/**
+ * Work that keeps the patient in the hospital, as a refused discharge names it: absolute holds (the theatre, a
+ * transfusion, the discharge summary, a restraint) are finished first; a doctor may discharge over an overridable one
+ * (an unanswered early-warning escalation, tests drawn and not resulted) with the clinical reason.
+ */
+export interface DischargeHold {
+  code: string;
+  message: string;
+  plannedDischargeOnly: boolean;
+  overridable: boolean;
+}
+
+/** The holds a refused discharge carries in its problem's data; null for any other error. */
+export function dischargeHoldsOf(error: unknown): DischargeHold[] | null {
+  if (!isApiError(error) || error.status !== 422) {
+    return null;
+  }
+  const holds = (error.data as { holds?: unknown } | null | undefined)?.holds;
+  return Array.isArray(holds) && holds.length > 0 ? (holds as DischargeHold[]) : null;
 }
 
 /** The patient's death certificate as the ward sees it before closing the stay as expired, and why it waits. */

@@ -82,6 +82,9 @@ public sealed class VitalSigns : AuditableEntity
 
         IsEnteredInError = true;
         EnteredInErrorReason = reason.Trim();
+
+        // The ward closes the escalation these vital signs raised, so a score that was never real holds nobody's discharge.
+        Raise(new VitalSignsEnteredInError(Id, PatientId, EnteredInErrorReason));
         return Result.Success();
     }
 

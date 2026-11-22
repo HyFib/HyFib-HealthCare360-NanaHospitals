@@ -1,3 +1,5 @@
+using HyFib.HealthCare360.SharedKernel;
+
 namespace HyFib.HealthCare360.Platform.Contracts;
 
 /// <summary>Whether a stay goes on, as the modules that act on it need to know.</summary>
@@ -13,12 +15,53 @@ public enum StayStatus
     Cancelled,
 }
 
-/// <summary>An admission as the modules below Inpatient see it: its number, its patient and whether the stay goes on.</summary>
-public sealed record StaySummary(Guid AdmissionId, string AdmissionNumber, Guid PatientId, StayStatus Status);
+/// <summary>
+/// An admission as the modules below Inpatient see it: its number, its patient and whether the stay goes on; the facility
+/// it is in (<see cref="FacilityId"/>) and its own in-patient visit (<see cref="VisitId"/>).
+/// </summary>
+public sealed record StaySummary(Guid AdmissionId, string AdmissionNumber, Guid PatientId, StayStatus Status)
+{
+    /// <summary>The facility the patient is admitted in.</summary>
+    public Guid FacilityId { get; init; }
+
+    /// <summary>The stay's own in-patient visit, which closes with it.</summary>
+    public Guid? VisitId { get; init; }
+}
+
+/// <summary>
+/// Whose stay an admission id a request names is (<see cref="StaySummary"/>): the modules that take a client's
+/// <c>admissionId</c> beside a patient (an order, a prescription, a chart) store it only when it is that patient's own stay,
+/// and, where they pass a facility, in it. A wrong one is a field error on <c>admissionId</c>, and nothing is stored.
+/// </summary>
+public static class StayOwnership
+{
+    /// <summary>
+    /// Why <paramref name="stay"/> (null when no admission has the id) is not the stay of <paramref name="patientId"/> (in
+    /// <paramref name="facilityId"/> when given); null when it is. Another patient's admission is not named back: its number
+    /// is that patient's.
+    /// </summary>
+    public static Error? Refusal(StaySummary? stay, Guid patientId, Guid? facilityId = null)
+    {
+        if (stay is null)
+        {
+            return Error.Field("admissionId", "This admission was not found. Choose the patient's own admission.");
+        }
+
+        if (stay.PatientId != patientId)
+        {
+            return Error.Field("admissionId", "This admission is not this patient's. Choose the patient's own admission.");
+        }
+
+        return facilityId is { } facility && stay.FacilityId != facility
+            ? Error.Field("admissionId", $"Admission {stay.AdmissionNumber} is in another facility.")
+            : null;
+    }
+}
 
 /// <summary>
 /// Implemented by the Inpatient module, which keeps the admissions, for the modules below it that act on a stay: Clinical
-/// takes no order for a stay that has ended.
+/// takes no order for a stay that has ended; the pharmacy indents and issues only for the patient's own stay, in its
+/// facility, while it goes on; the laboratory finds the stay's tests drawn and not resulted, which hold its discharge.
 /// </summary>
 public interface IAdmissionDirectory
 {
@@ -28,8 +71,9 @@ public interface IAdmissionDirectory
 
 /// <summary>
 /// Work of a stay that keeps the patient in the hospital: an operation under way in the theatre, however the stay is to
-/// end; or, for a planned discharge only (<see cref="PlannedDischargeOnly"/>), a discharge summary not yet signed. <see cref="Code"/> is the code the discharge is refused with; <see cref="Message"/> names the work and says
-/// what is to be done first.
+/// end; or, for a planned discharge only (<see cref="PlannedDischargeOnly"/>), a discharge summary not yet signed, an
+/// early-warning escalation nobody has answered, or tests drawn whose results are not out. <see cref="Code"/> is the code
+/// the discharge is refused with; <see cref="Message"/> names the work and says what is to be done first.
 /// </summary>
 public sealed record DischargeHold(string Code, string Message)
 {
@@ -38,11 +82,21 @@ public sealed record DischargeHold(string Code, string Message)
     /// or absconded keeps its own rules and is not held by it (an unsigned discharge summary).
     /// </summary>
     public bool PlannedDischargeOnly { get; init; }
+
+    /// <summary>
+    /// A clinical hold a doctor may discharge over, giving the clinical reason for going anyway (at least ten characters:
+    /// for results still to come, how they will be followed up and by whom), kept in the audit trail at Critical with the
+    /// holds gone over: an early-warning escalation nobody has answered, tests drawn and not resulted. Every other hold is
+    /// absolute (the theatre, a transfusion running, the discharge summary, a restraint): its work is finished first.
+    /// </summary>
+    public bool Overridable { get; init; }
 }
 
 /// <summary>
-/// A department's word on whether a stay may end now, from a module Inpatient cannot reference (SpecialtyCare's theatre).
-/// Inpatient asks every source before it completes a discharge, and refuses it while any of them names a hold.
+/// A department's word on whether a stay may end now, from a module Inpatient cannot reference (SpecialtyCare's theatre,
+/// Clinical's discharge summary, Diagnostics' tests drawn). Inpatient asks every source before it completes a discharge,
+/// and refuses it while any of them names a hold, unless a doctor goes over holds that let them
+/// (<see cref="DischargeHold.Overridable"/>), with the reason.
 /// </summary>
 public interface IDischargeHoldSource
 {

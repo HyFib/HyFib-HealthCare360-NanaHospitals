@@ -21,7 +21,10 @@ public sealed record DischargeAskPayload(Guid AdmissionId, DischargeType Type, D
 /// Discharge workflow: initiate (Billing prepares the final bill), check billing clearance, complete (the visit closes,
 /// the bed goes for cleaning, the family is informed) or revoke. Every bed day up to discharge is charged before the
 /// clearance check, so the patient never leaves with charges missing from the final bill. No stay ends while another
-/// department still has the patient (<see cref="IDischargeHoldSource"/>: a patient in pre-op or on the table).
+/// department still has the patient (<see cref="IDischargeHoldSource"/>: a patient in pre-op or on the table, a unit being
+/// transfused, a restraint). A planned discharge also waits for the signed discharge summary, for a response to every
+/// early-warning escalation and for the results of the tests drawn; a doctor may discharge over those last two clinical
+/// holds with the clinical reason (<see cref="DischargeHolds"/>), audited at Critical with the holds gone over.
 /// </summary>
 /// <remarks>
 /// How a stay ends other than routinely is not on one person's word (maker-checker, slice 8):
@@ -50,6 +53,7 @@ public sealed class DischargeService(
     IRealtimePublisher realtime,
     IAuditLogger audit,
     ICurrentUser currentUser,
+    IPermissionService permissions,
     TimeProvider time)
 {
     public const string AbscondedKind = "inpatient.absconded";
@@ -207,11 +211,12 @@ public sealed class DischargeService(
         }
 
         // However the stay is to end, a patient the theatre still has (in pre-op, on the table) is not discharged: the
-        // case is finished, postponed or cancelled there first. Asked before anything is charged, changed or asked for, and
-        // again below under the stay's lock, where it holds.
-        if (await HoldAsync(admission.Id, type, ct) is { } held)
+        // case is finished, postponed or cancelled there first. A planned discharge also waits on the clinical holds a doctor
+        // may go over with the reason. Asked before anything is charged, changed or asked for, and again below under the
+        // stay's lock, where it holds.
+        if (await HoldAsync(admission.Id, type, request.HoldOverrideReason, request.AcknowledgedHolds, ct) is { IsFailure: true } held)
         {
-            return held;
+            return held.Error!;
         }
 
         var now = time.GetUtcNow();
@@ -280,7 +285,8 @@ public sealed class DischargeService(
             declared = recorded.Value;
         }
 
-        var closed = await CloseAsync(admission, type, currentUser.UserId, currentUser.DisplayName, request.Notes, dischargedAt, request.NotifyPatient, now, ct);
+        var closed = await CloseAsync(admission, type, currentUser.UserId, currentUser.DisplayName, request.Notes, dischargedAt, request.NotifyPatient, now,
+            request.HoldOverrideReason, request.AcknowledgedHolds, ct);
         if (closed.IsFailure)
         {
             return closed.Error!;
@@ -400,7 +406,8 @@ public sealed class DischargeService(
         }
 
         var dues = (await billing.GetDischargeClearanceAsync(admission.Id, ct)).Outstanding;
-        var closed = await CloseAsync(admission, asked.Type, request.RequestedBy, request.RequestedByName, asked.Notes, asked.DischargedAt, notify: false, time.GetUtcNow(), ct);
+        var closed = await CloseAsync(admission, asked.Type, request.RequestedBy, request.RequestedByName, asked.Notes, asked.DischargedAt, notify: false, time.GetUtcNow(),
+            holdOverrideReason: null, acknowledgedHolds: null, ct);
         if (closed.IsFailure)
         {
             return closed.Error!;
@@ -424,24 +431,32 @@ public sealed class DischargeService(
     }
 
     /// <summary>
-    /// Closes the stay in the caller's transaction, under the stay's lock: the theatre's hold checked again, the visit
-    /// completed, the bed released for cleaning, the patient told (routine discharges). Returns the bed released, if any.
+    /// Closes the stay in the caller's transaction, under the stay's lock: the holds checked again (a doctor's
+    /// <paramref name="holdOverrideReason"/> goes over the clinical ones, audited at Critical with the holds gone over), the
+    /// visit completed, the bed released for cleaning, the patient told (routine discharges). Returns the bed released, if any.
     /// </summary>
     private async Task<Result<Bed?>> CloseAsync(
-        Admission admission, DischargeType type, Guid? by, string? byName, string? notes, DateTimeOffset dischargedAt, bool notify, DateTimeOffset now, CancellationToken ct)
+        Admission admission, DischargeType type, Guid? by, string? byName, string? notes, DateTimeOffset dischargedAt, bool notify, DateTimeOffset now,
+        string? holdOverrideReason, IReadOnlyList<string>? acknowledgedHolds, CancellationToken ct)
     {
         // The stay's lock, held to this commit, is the one the theatre takes to receive the patient in pre-op or start
         // the operation (EncounterLocks): a case taken into the theatre meanwhile is committed first and found here.
         await EncounterLocks.LockAsync(db, [admission.Id, admission.VisitId], ct);
-        if (await HoldAsync(admission.Id, type, ct) is { } stillHeld)
+        var holds = await HoldAsync(admission.Id, type, holdOverrideReason, acknowledgedHolds, ct);
+        if (holds.IsFailure)
         {
-            return stillHeld;
+            return holds.Error!;
         }
 
         var completed = admission.CompleteDischarge(type, by, notes, dischargedAt);
         if (completed.IsFailure)
         {
             return completed.Error!;
+        }
+
+        if (holds.Value.Count > 0)
+        {
+            audit.Add(HoldsOverriddenAudit(admission, type, holds.Value, holdOverrideReason!.Trim()));
         }
 
         if (type == DischargeType.Expired)
@@ -539,10 +554,12 @@ public sealed class DischargeService(
         });
 
     /// <summary>
-    /// Why the stay cannot end now as <paramref name="type"/>, as the modules that hold it say (the theatre; for a planned
-    /// discharge, an unsigned discharge summary), or null when nothing holds it.
+    /// The holds the stay ends over as <paramref name="type"/> (none when nothing holds it), or why it cannot end now, as the
+    /// modules that hold it say (<see cref="DischargeHolds.Decide"/>): the theatre, a transfusion and a restraint, however it
+    /// ends; for a planned discharge, an unsigned discharge summary, and the clinical holds a doctor goes over with
+    /// <paramref name="overrideReason"/> (an unanswered early-warning escalation, tests drawn and not resulted).
     /// </summary>
-    private async Task<Error?> HoldAsync(Guid admissionId, DischargeType type, CancellationToken ct)
+    private async Task<Result<IReadOnlyList<DischargeHold>>> HoldAsync(Guid admissionId, DischargeType type, string? overrideReason, IReadOnlyList<string>? acknowledgedHolds, CancellationToken ct)
     {
         // A restrained patient is not discharged: a doctor releases the restraint first (a death ends it instead, in CloseAsync).
         var restrained = type != DischargeType.Expired
@@ -552,14 +569,46 @@ public sealed class DischargeService(
             return restraintHold;
         }
 
-        var planned = DischargeRules.IsPlanned(type);
         var holds = new List<DischargeHold>();
         foreach (var source in holdSources)
         {
-            holds.AddRange((await source.HoldsAsync(admissionId, ct)).Where(h => planned || !h.PlannedDischargeOnly));
+            holds.AddRange(await source.HoldsAsync(admissionId, ct));
         }
 
-        return holds.Count > 0 ? Error.Rule(holds[0].Code, string.Join(" ", holds.Select(h => h.Message))) : null;
+        // Whether a doctor is discharging matters only to go over a hold, with a reason.
+        var byDoctor = holds.Count > 0 && !string.IsNullOrWhiteSpace(overrideReason) && await IsDoctorAsync(ct);
+        return DischargeHolds.Decide(type, holds, overrideReason, byDoctor, acknowledgedHolds);
+    }
+
+    /// <summary>The one signed in is a doctor: their account is linked to a practitioner, and they sign encounters.</summary>
+    private async Task<bool> IsDoctorAsync(CancellationToken ct) =>
+        currentUser.PractitionerId is not null && currentUser.UserId is { } userId && !currentUser.IsPatient
+        && await permissions.HasPermissionAsync(userId, ClinicalPermissions.EncountersSign, ct);
+
+    /// <summary>
+    /// A planned discharge a doctor made over clinical holds (an unanswered early-warning escalation, tests drawn and not
+    /// resulted), audited at Critical: the holds as they stood, and the doctor's reason.
+    /// </summary>
+    private AuditEntry HoldsOverriddenAudit(Admission admission, DischargeType type, IReadOnlyList<DischargeHold> holds, string reason)
+    {
+        // The reason first: a long list of holds is what the summary's limit cuts (all of them are in the details).
+        var summary = $"{admission.AdmissionNumber} discharged ({type}) over {(holds.Count == 1 ? "a clinical hold" : $"{holds.Count} clinical holds")} by "
+                      + $"{currentUser.DisplayName ?? currentUser.UserName ?? "Doctor"}. Reason: {reason} Held by: {string.Join(" ", holds.Select(h => h.Message))}";
+        return new AuditEntry(AuditCategories.Clinical, "discharge.holds_overridden", summary.Length <= 1000 ? summary : summary[..999] + "…")
+        {
+            PatientId = admission.PatientId,
+            EntityType = nameof(Admission),
+            EntityId = admission.Id.ToString(),
+            Severity = AuditSeverity.Critical,
+            Details = new
+            {
+                type = type.ToString(),
+                reason,
+                overridden = holds.Select(h => new { h.Code, h.Message }).ToList(),
+                doctorUserId = currentUser.UserId,
+                doctorPractitionerId = currentUser.PractitionerId,
+            },
+        };
     }
 
     private static DischargeResult ToResult(Admission a, int chargesPosted) =>

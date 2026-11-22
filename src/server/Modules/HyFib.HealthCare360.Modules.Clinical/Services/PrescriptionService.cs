@@ -25,6 +25,7 @@ public sealed class PrescriptionService(
     HospitalDbContext db,
     INumberSeries numbers,
     ClinicalAccess access,
+    IAdmissionDirectory admissions,
     PrescriptionSafetyService safety,
     ICurrentUser currentUser,
     IPermissionService permissions,
@@ -74,6 +75,12 @@ public sealed class PrescriptionService(
         if (visitId is { } vid && !await db.Set<Visit>().AnyAsync(v => v.Id == vid && v.PatientId == request.PatientId, ct))
         {
             return Error.Field("visitId", "This visit does not belong to the patient.");
+        }
+
+        // The stay the prescription goes on (and the pharmacy issues and charges to) is the patient's own, here, still going on.
+        if (await ClinicalStays.RefusalAsync(admissions, admissionId, request.PatientId, facilityId, mustGoOn: true, "prescribed", ct) is { } wrongStay)
+        {
+            return wrongStay;
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);

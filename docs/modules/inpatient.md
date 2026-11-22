@@ -9,10 +9,12 @@ round). Schema `inpatient`. Tests: `tests/Modules/HyFib.HealthCare360.Modules.In
 `InpatientJourneyTests`.
 
 It implements the Platform contracts `IRoomClassDirectory` (Billing's rate list), `IAdmissionDirectory` (whether a
-stay goes on, read in every facility: Clinical takes no order for a stay that is discharged or cancelled) and
-`IWardMedicines` (what the ward gives a patient that no signed e-prescription carries, for Clinical's prescribing safety
-check), and asks `IBillingStatusProvider` and every `IDischargeHoldSource` before it completes a discharge, and
-`IMedicationSafetyCheck` (Clinical) before it writes a ward medication order.
+stay goes on, its patient, facility and own visit, read in every facility: Clinical takes no order for a stay that is
+discharged or cancelled; the pharmacy indents and issues only on the patient's own stay in its facility while it goes
+on; the laboratory finds the stay's tests) and `IWardMedicines` (what the ward gives a patient that no signed
+e-prescription carries, for Clinical's prescribing safety check), and one `IDischargeHoldSource` of its own (an
+unanswered early-warning escalation); it asks `IBillingStatusProvider` and every `IDischargeHoldSource` before it
+completes a discharge, and `IMedicationSafetyCheck` (Clinical) before it writes a ward medication order.
 
 ## Permissions
 
@@ -147,7 +149,7 @@ work*). Recording a consultant visit (a cross-consultation) is what puts a docto
 | POST | `/initiate` | `inpatient.admissions.discharge` | `InitiateDischargeRequest` (expectedDischargeDate, notes) → `DischargeResult` (all due bed days are posted first) |
 | POST | `/revoke` | `inpatient.admissions.discharge` | `RevokeDischargeRequest` → `DischargeResult` |
 | GET | `/clearance` | discharge or admissions.read | → `DischargeClearanceDto` (from `IBillingStatusProvider`) |
-| POST | `/complete` | `inpatient.admissions.discharge` | `CompleteDischargeRequest` (dischargeType Normal/Referred/Lama/Dama/Absconded/Expired, dischargedAt ≤ 48 h back, notes — required for LAMA/DAMA/absconded, notifyPatient; `againstAdvice` for LAMA/DAMA, `absconded` for Absconded, `certificatePendingPostMortem` for a medico-legal death) → 200 `DischargeResult`, or 202 `ApprovalRequestDto` for Absconded (`inpatient.absconded`) and a death pending post-mortem (`inpatient.expired_pending_postmortem`); 422 `discharge.in_theatre` while the stay has a surgery in pre-op or in progress (the detail names each case), then 422 `discharge.billing_pending` (`data.outstanding`) until Billing clears; 422 `discharge.restraint_active` while a restraint is active (not for Expired, which ends the restraint with the recorded reason). Expired: 422 `discharge.death_certificate_required`, `discharge.death_certificate_unconfirmed`, `discharge.death_certificate_other_stay`, `discharge.postmortem_not_mlc`. Absconded: 422 `discharge.police_intimation_required` for a medico-legal stay. LAMA/DAMA: 422 `against_advice.doctor_required`, `against_advice.witness_is_doctor`, `witness.confirmation_unusable`. 409 `approval.already_requested` while a closing waits |
+| POST | `/complete` | `inpatient.admissions.discharge` | `CompleteDischargeRequest` (dischargeType Normal/Referred/Lama/Dama/Absconded/Expired, dischargedAt ≤ 48 h back, notes — required for LAMA/DAMA/absconded, notifyPatient; `againstAdvice` for LAMA/DAMA, `absconded` for Absconded, `certificatePendingPostMortem` for a medico-legal death; `holdOverrideReason`, a doctor's clinical reason of at least 10 characters for a planned discharge over the clinical holds, below) → 200 `DischargeResult`, or 202 `ApprovalRequestDto` for Absconded (`inpatient.absconded`) and a death pending post-mortem (`inpatient.expired_pending_postmortem`); 422 `discharge.in_theatre` while the stay has a surgery in pre-op or in progress (the detail names each case), then 422 `discharge.billing_pending` (`data.outstanding`) until Billing clears; 422 `discharge.restraint_active` while a restraint is active (not for Expired, which ends the restraint with the recorded reason). A planned discharge: 422 `discharge.early_warning_open` while an early-warning escalation of the stay has no response, 422 `discharge.results_pending` while tests drawn have no released result, each refusal carrying `data.holds` (`DischargeHoldsRefused`: every hold that applies, `{code, message, plannedDischargeOnly, overridable}`); 422 `discharge.override_doctor_only` for a reason given by someone who is not a doctor; 400 on `holdOverrideReason` for one shorter than 10 characters. Expired: 422 `discharge.death_certificate_required`, `discharge.death_certificate_unconfirmed`, `discharge.death_certificate_other_stay`, `discharge.postmortem_not_mlc`. Absconded: 422 `discharge.police_intimation_required` for a medico-legal stay. LAMA/DAMA: 422 `against_advice.doctor_required`, `against_advice.witness_is_doctor`, `witness.confirmation_unusable`. 409 `approval.already_requested` while a closing waits |
 | GET | `/death-certificate` | discharge or admissions.read | → `DischargeDeathCertificateDto` (the patient's certificate: number, `settled`, `forThisStay`, `confirmedBy`, `confirmationWaitingSince`, `medicoLegalStay`, `status` in words) |
 | GET | `/api/v1/inpatient/discharges/pending?wardId` | `inpatient.admissions.read` | → `PendingDischargeItem[]` |
 
@@ -173,10 +175,34 @@ discharge (Normal or Referred, `DischargeRules.IsPlanned`): a death, LAMA, DAMA 
 rules and is not held by it. **A planned discharge waits for the signed discharge summary** (Clinical's
 `DischargeSummaryDischargeHold`, NABH COP/MOM): 422 `discharge.summary_unsigned` while the stay's summary is unwritten or
 a draft; signed or amended, the stay closes. On by default; `clinical.discharge.signedSummaryRequired` set to false for
-the hospital or a facility turns it off, which a second administrator approves (SettingGuard). It asks again in its transaction,
+the hospital or a facility turns it off, which a second administrator approves (SettingGuard). **A planned discharge also
+waits on two clinical holds** (`DischargeHold.Overridable`, `PlannedDischargeOnly`): an early-warning escalation of the
+stay that nobody has answered (`EarlyWarningDischargeHolds`, this module: 422 `discharge.early_warning_open`, naming each
+open escalation, its summary, level and when it was raised; the hold is on the escalation, whatever score raised it),
+and tests drawn for the stay with no released result (Diagnostics' `PendingResultDischargeHolds`: 422
+`discharge.results_pending`, naming the tests, the tube and when it was drawn). Unlike the others, a doctor may discharge
+over these (`DischargeHolds.Decide`): a doctor (an account linked to a practitioner, holding `clinical.encounters.sign`)
+gives `holdOverrideReason`, the clinical reason for going anyway (at least 10 characters; for results still to come, how
+they will be followed up and by whom), and the discharge goes, audited `discharge.holds_overridden` at **Critical** with
+the holds as they stood, the reason and the doctor. Without it, or with a reason from anyone else (422
+`discharge.override_doctor_only`), the discharge is refused; an absolute hold beside them refuses it whatever reason is
+given (its code first). The theatre, a transfusion, the discharge summary and a restraint stay absolute. Every refusal
+by a hold source carries `data.holds` for the staff app's discharge dialog, which lists the holds and, when a doctor
+may go over every one, takes the reason (*Discharge anyway*); `DischargeHoldOverrideTests` runs both over the API.
+**The override is tied to the holds the doctor saw**: the request carries `acknowledgedHolds`, the codes from the
+refusal's `data.holds` that the dialog showed. A hold that applies now and is not among them (an escalation that opened
+after the doctor looked) refuses the discharge again with 422 and every hold in `data.holds`, however good the reason;
+the dialog shows the new hold, clears the reason and asks for one that covers it. **An escalation whose vital signs are
+marked entered in error** (Clinical `POST /api/v1/emr/vitals/{id}/entered-in-error`, which raises
+`VitalSignsEnteredInError`) is closed with status `EnteredInError` and no response, audited `inpatient.news2_closed_entered_in_error`
+at Warning, so it holds no discharge and is not reminded of; one already answered stays answered. Inpatient asks every
+hold source again in its transaction,
 under the stay's lock (`EncounterLocks`, held to the commit), which the theatre also takes to receive the patient in
 pre-op or start the operation: a case taken into the theatre at the same moment is either seen, or finds the stay
-ended. Completion closes the visit,
+ended. The two clinical holds are not under that lock on their writing side: collecting a lab sample and recording vital
+signs do not take the stay's lock (they would serialise every bedside entry), so a tube drawn or an escalation raised in
+the instant the discharge commits can be missed by the hold. The window is the length of that one transaction; the tube
+and the escalation are on the chart and the ward is told as usual, only the discharge was not held. Completion closes the visit,
 closes the bed assignment and sends the bed to housekeeping.
 
 ### NEWS2 escalation — `/api/v1/nursing`
@@ -359,9 +385,12 @@ a conflicting save on one episode never drops or repeats the others.
 A controlled drug given (an order marked controlled: Schedule H1 or X, or NDPS) or a high-alert medicine given is
 witnessed by a second nurse, who proves who they are at the recording nurse's screen (ADR-014). An order that names an
 item of the drug master takes both flags from it when it is made, whatever the order form or the prescription line
-sent; so does the line made for a medicine the pharmacy issues that no line of the chart carries. A ward order typed in
-without an item of the master is always high-alert (its flags cannot be cleared by typing a name), and a dose with no
-order behind it is always witnessed. The witnesses type their own user name and password there, and
+sent; so does the line made for a medicine the pharmacy issues that no line of the chart carries. A medicine the master
+cannot class (`MarRules.DrugClass`) is always high-alert, however it reaches the chart: a ward order or a signed
+e-prescription line typed in without an item of the master, a line naming an item the master no longer has, a medicine
+the pharmacy issued whose item is no longer in it (its flags cannot be cleared by typing a name; an e-prescription line
+stays controlled as the signing check found it). A dose with no order behind it is always witnessed. The witnesses type
+their own user name and password there, and
 their authenticator code when their account has one (`POST /api/v1/auth/witness`, purpose `mar.dose`, with the
 patient). Whoever keeps the MAR may witness (`nursing.mar`: nurses and doctors), never the nurse recording. The answer is
 a confirmation the recording nurse sends with the dose as `witnessConfirmationId`. It is good once, for that nurse, that
@@ -507,9 +536,9 @@ fractions allowed), `Q4H`/`6 hourly`…, STAT (one dose), SOS/PRN/"As directed" 
 | `DischargeRevoked` | raised | when an initiated discharge is revoked: Billing opens the IP account again, so the stay is not settled while the patient is in |
 | `PatientDischarged` | raised and handled | `DischargeType` = `Normal`, `Referred`, `Lama`, `Dama`, `Absconded` or `Expired`; Diagnostics withdraws the stay's tests whose sample is not drawn. Handled here too: the stay's chart lines stop ("Patient discharged") and the doses scheduled from the discharge on are cancelled; doses that fell due before it stay for the nurse to document |
 | `VisitCreated` / `VisitCompleted` / `VisitCancelled` (Patients) | raised | the in-patient visit is created with Patients' numbering (`visit`, `{FAC}V{YY}{SEQ:7}`), completed on discharge, cancelled with the admission; the OPD visit the patient was admitted from is completed at admission |
-| `PrescriptionSigned` | handled | in-patient lines become medication-chart lines (no doses until dispensed) |
+| `PrescriptionSigned` | handled | in-patient lines become medication-chart lines (no doses until dispensed), each classed by the drug master (a line typed in, or naming an item the master no longer has, is high-alert); only on the stay of the prescription's own patient |
 | `PrescriptionCancelled` | handled | chart lines stopped, every dose still due cancelled, an overdue one too |
-| `MedicationDispensed` | handled | the line each medicine supplies gets its next 24 h of doses (then kept a day ahead, *The chart a day ahead*); a medicine on no line of the chart gets a line with no dose, for the doctor to order (*What the pharmacy issues*) |
+| `MedicationDispensed` | handled | the line each medicine supplies gets its next 24 h of doses (then kept a day ahead, *The chart a day ahead*); a medicine on no line of the chart gets a line with no dose, for the doctor to order (*What the pharmacy issues*); nothing is charted on a stay that is not the issue's patient's |
 | `PatientsMerged` (Patients) | handled | re-points patient ids across facilities |
 | `VitalSignsRecorded` (Clinical) | handled | an early-warning escalation for a patient in a bed when NEWS2 calls for a doctor (*NEWS2 escalation*) |
 

@@ -249,3 +249,53 @@ public sealed record WardReturnPlan(IReadOnlyList<WardReturnPlanLine> Lines)
 
     public bool WritesOff => Lines.Any(l => !l.Restock);
 }
+
+/// <summary>
+/// The stay an in-patient pharmacy request is for (PH-03). The ward names the patient and the admission; what the pharmacy
+/// indents, issues and charges goes on that stay. So the stay must be the patient's own, in the facility the pharmacy
+/// serves, and still going on: an admission of another patient or another facility is refused as a wrong
+/// <c>admissionId</c>, and a stay that ended or was cancelled takes nothing more. Asked before anything is stored or
+/// charged; returns from the ward follow the issue they reverse. The visit an indent or a direct issue names is the stay's own
+/// visit (<see cref="VisitFor"/>): another patient's visit id does not end up on this patient's charges.
+/// </summary>
+public static class InpatientStays
+{
+    /// <summary>
+    /// The visit an indent or an issue and its charges carry on <paramref name="stay"/>: the stay's own visit when none is
+    /// named; a visit that is neither the stay's nor empty is refused as a wrong <c>visitId</c>.
+    /// </summary>
+    public static Result<Guid?> VisitFor(StaySummary stay, Guid? requested) =>
+        requested is null || requested == stay.VisitId
+            ? Result<Guid?>.Ok(stay.VisitId)
+            : Error.Field("visitId", "This visit is not the admission's own visit: leave it empty and the admission's visit is used.");
+
+    /// <summary>Why <paramref name="stay"/> (null when no admission has its id) takes no indent or issue for the patient here; null when it does.</summary>
+    public static Error? Refusal(StaySummary? stay, Guid patientId, Guid facilityId)
+    {
+        if (stay is null)
+        {
+            return Error.Field("admissionId", "This admission was not found. Choose the patient's current admission.");
+        }
+
+        // Another patient's admission is not named back: its number is that patient's.
+        if (stay.PatientId != patientId)
+        {
+            return Error.Field("admissionId",
+                "This admission is not this patient's: nothing is indented, issued or charged on it for them. Choose the patient's own admission.");
+        }
+
+        if (stay.FacilityId != facilityId)
+        {
+            return Error.Field("admissionId",
+                $"Admission {stay.AdmissionNumber} is in another facility: its ward indents and issues are made by that facility's IP pharmacy.");
+        }
+
+        return stay.Status switch
+        {
+            StayStatus.Cancelled => Error.Rule("admission.cancelled", $"Admission {stay.AdmissionNumber} was cancelled: nothing is indented or issued on it."),
+            StayStatus.Discharged => Error.Rule("admission.closed",
+                $"The patient was discharged from admission {stay.AdmissionNumber}: nothing more is indented or issued on it."),
+            _ => null,
+        };
+    }
+}
