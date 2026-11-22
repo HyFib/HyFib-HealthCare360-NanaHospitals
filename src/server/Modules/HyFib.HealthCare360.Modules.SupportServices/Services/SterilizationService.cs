@@ -7,7 +7,7 @@ using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.SupportServices.Domain.Cssd;
 using HyFib.HealthCare360.Modules.SupportServices.Features.Cssd;
-using HyFib.HealthCare360.Platform.Notifications;
+using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Numbering;
 using HyFib.HealthCare360.Platform.Settings;
 
@@ -29,12 +29,13 @@ namespace HyFib.HealthCare360.Modules.SupportServices.Services;
 /// </list>
 /// What reads or changes a sterilizer's biological monitoring (a new load, a start, a release, a BI result) takes its turn on
 /// that sterilizer, so a load cannot start or go out while a failed BI of the same sterilizer is being recorded; and each
-/// change is made in a selected facility, whose sterilizers alone it reads.
+/// change is made in a selected facility, whose sterilizers alone it reads. Its alerts go on the outbox in the transaction of the
+/// change they tell of (<see cref="AlertType"/>).
 /// </summary>
 public sealed class SterilizationService(
     HospitalDbContext db,
     INumberSeries numbers,
-    INotificationService notifications,
+    IOutbox outbox,
     IAuditLogger audit,
     ICurrentUser currentUser,
     ISettingsService settings,
@@ -60,6 +61,13 @@ public sealed class SterilizationService(
     /// Raising it waits for a second administrator (SettingGuard).
     /// </summary>
     public const string BiMaxIncubationSetting = "cssd.biMaxIncubationHours";
+
+    /// <summary>
+    /// The outbox message of a recall's alert and of a BI unread past the longest incubation (<see cref="CssdAlertOutboxHandler"/>):
+    /// queued in the same transaction as the recall, or as the mark that the BI's holders were told, so neither is stored without
+    /// its alert, and an alert that fails to go out is tried again.
+    /// </summary>
+    public const string AlertType = "supportservices.cssd-alert";
 
     /// <summary>The shortest incubation a facility may set: a BI unread for less than this is overdue nowhere.</summary>
     private static readonly TimeSpan ShortestIncubation = TimeSpan.FromHours(1);
@@ -205,10 +213,8 @@ public sealed class SterilizationService(
     /// the facility's CSSD, OT and quality staff once; a failure on a released load whose cycle record no longer shows a valid
     /// cycle recalls that load's own packs, as before. A pass on an empty BI test cycle records each failure it requalifies.
     /// </summary>
-    public async Task<Result<LoadDto>> RecordBiologicalIndicatorAsync(Guid loadId, BiologicalIndicatorRequest request, CancellationToken ct)
-    {
-        (Guid FacilityId, string Title, string Body)? alert = null;
-        var result = await SterilizerChangeAsync(loadId, async (load, history, rules, now) =>
+    public Task<Result<LoadDto>> RecordBiologicalIndicatorAsync(Guid loadId, BiologicalIndicatorRequest request, CancellationToken ct) =>
+        SterilizerChangeAsync(loadId, async (load, history, rules, now) =>
         {
             var recorded = load.RecordBiologicalIndicator(request.Result, request.Lot, now, rules);
             if (recorded.IsFailure)
@@ -217,12 +223,19 @@ public sealed class SterilizationService(
             }
 
             var current = With(history, load);
-            alert = load.BiFailureAction switch
+            var alert = load.BiFailureAction switch
             {
                 BiFailureAction.LookBack => await ApplyLookBackAsync(load, current, now, ct),
                 BiFailureAction.RecallOwnPacks => await RecallOwnPacksAsync(load, now, ct),
                 _ => null,
             };
+
+            // Queued in the recall's transaction: stored exactly when the recall is, and tried again if it fails to go out.
+            if (alert is { } recall)
+            {
+                outbox.Enqueue(AlertType, new CssdAlert(
+                    SupportServicesPermissions.CssdRecalls, recall.FacilityId, recall.Title, recall.Body, $"/cssd/loads/{loadId}", "critical"), recall.FacilityId);
+            }
 
             if (load.IsTestCycle && load.BiologicalIndicator == IndicatorResult.Pass)
             {
@@ -231,15 +244,6 @@ public sealed class SterilizationService(
 
             return recorded;
         }, ct);
-
-        if (result.IsSuccess && alert is { } recall)
-        {
-            await notifications.NotifyPermissionHoldersAsync(
-                SupportServicesPermissions.CssdRecalls, recall.FacilityId, recall.Title, recall.Body, $"/cssd/loads/{loadId}", "cssd", "critical", ct);
-        }
-
-        return result;
-    }
 
     /// <summary>
     /// The selected facility's sterilizers as their loads show them: the last BI test cycle, whether a BI test is due, and whether
@@ -325,8 +329,9 @@ public sealed class SterilizationService(
     /// <summary>
     /// Tells each facility's <c>cssd.release</c> holders, once for each, of every BI a load carries that is still unread longer
     /// after its cycle completed than the facility's longest incubation (<see cref="BiMaxIncubationSetting"/>): it no longer
-    /// counts as its sterilizer's BI test, so the loads after it are held until it is read. Audited at Warning. Run by
-    /// <see cref="BiologicalIndicatorOverdueJob"/>, outside any facility.
+    /// counts as its sterilizer's BI test, so the loads after it are held until it is read. Audited at Warning. The mark that
+    /// a BI's holders were told is saved with its alert on the outbox (<see cref="AlertType"/>): it is never kept without the
+    /// alert, which is tried again until it goes out. Run by <see cref="BiologicalIndicatorOverdueJob"/>, outside any facility.
     /// </summary>
     public async Task<int> NotifyOverdueBiologicalIndicatorsAsync(CancellationToken ct)
     {
@@ -339,7 +344,7 @@ public sealed class SterilizationService(
 
         // Each facility is read with its own longest incubation applied in the query, so one facility's backlog of BIs not yet
         // overdue (a long limit) cannot fill the batch and hide another facility's overdue readings.
-        var told = new List<(SterilizationLoad Load, SterilizerRules Rules)>();
+        var told = 0;
         foreach (var facilityId in facilityIds)
         {
             var rules = await RulesAsync(facilityId, ct);
@@ -358,27 +363,28 @@ public sealed class SterilizationService(
                     Severity = AuditSeverity.Warning,
                     Details = new { sterilizer = load.SterilizerName, completedAt = load.CompletedAt, maxIncubationHours = rules.BiMaxIncubationHours },
                 });
-                told.Add((load, rules));
+                outbox.Enqueue(AlertType, BiOverdueAlert(load, rules), load.FacilityId);
+                told++;
             }
         }
 
-        if (told.Count == 0)
+        if (told > 0)
         {
-            return 0;
+            await db.SaveChangesAsync(ct);
         }
 
-        await db.SaveChangesAsync(ct);
-        foreach (var (load, rules) in told)
-        {
-            var completed = IndiaClock.ToLocal(load.CompletedAt!.Value).ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture);
-            await notifications.NotifyPermissionHoldersAsync(SupportServicesPermissions.CssdRelease, load.FacilityId,
-                $"Biological indicator of load {load.CycleNumber} not read",
-                $"{load.SterilizerName}: the biological indicator of load {load.CycleNumber}, whose cycle completed on {completed}, is still unread past the "
-                + $"longest incubation ({rules.BiMaxIncubationHours} hours). It no longer counts as the sterilizer's BI test: read it and record the result.",
-                $"/cssd/loads/{load.Id}", "cssd", "warning", ct);
-        }
+        return told;
+    }
 
-        return told.Count;
+    /// <summary>The warning to a facility's <c>cssd.release</c> holders that a load's BI is still unread past the longest incubation.</summary>
+    private static CssdAlert BiOverdueAlert(SterilizationLoad load, SterilizerRules rules)
+    {
+        var completed = IndiaClock.ToLocal(load.CompletedAt!.Value).ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture);
+        return new CssdAlert(SupportServicesPermissions.CssdRelease, load.FacilityId,
+            $"Biological indicator of load {load.CycleNumber} not read",
+            $"{load.SterilizerName}: the biological indicator of load {load.CycleNumber}, whose cycle completed on {completed}, is still unread past the "
+            + $"longest incubation ({rules.BiMaxIncubationHours} hours). It no longer counts as the sterilizer's BI test: read it and record the result.",
+            $"/cssd/loads/{load.Id}", "warning");
     }
 
     /// <summary>

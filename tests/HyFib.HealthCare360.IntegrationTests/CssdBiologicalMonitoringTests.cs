@@ -1,10 +1,13 @@
+using System.Linq.Expressions;
 using System.Net;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
+using HyFib.HealthCare360.Modules.SupportServices;
 using HyFib.HealthCare360.Modules.SupportServices.Domain.Cssd;
 using HyFib.HealthCare360.Modules.SupportServices.Features.Cssd;
 using HyFib.HealthCare360.Modules.SupportServices.Services;
 using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Identity;
+using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Persistence;
@@ -112,14 +115,16 @@ public sealed class CssdBiologicalMonitoringTests(HospitalServer server)
                 .Where(e => e.Action == "cssd.recall" && e.EntityId == thursdayTest.Id.ToString())
                 .ToListAsync(Ct);
             entries.ShouldHaveSingleItem().Severity.ShouldBe(AuditSeverity.Critical);
-            var alerts = await db.Set<UserNotification>().AsNoTracking()
-                .Where(n => n.CreatedAt >= since && n.Title.StartsWith($"CSSD recall: load {thursdayTest.CycleNumber}"))
-                .ToListAsync(Ct);
+            var alerts = await AlertsAsync(n => n.CreatedAt >= since && n.Title.StartsWith($"CSSD recall: load {thursdayTest.CycleNumber}"));
             alerts.ShouldNotBeEmpty();
             alerts.GroupBy(a => a.UserId).ShouldAllBe(g => g.Count() == 1);
             alerts.ShouldAllBe(a => a.Severity == "critical" && a.Title == $"CSSD recall: load {thursdayTest.CycleNumber} and 2 more on {sterilizer}");
             alerts[0].Body.ShouldNotBeNull().ShouldContain($"Load {tuesdayLoad.CycleNumber} was released early");
             alerts[0].Body.ShouldNotBeNull().ShouldContain($"({patient.Uhid})");
+
+            // Queued once, in the recall's own transaction.
+            (await QueuedAlertsAsync($"/cssd/loads/{thursdayTest.Id}")).ShouldHaveSingleItem()
+                .Read<CssdAlert>().ShouldSatisfyAllConditions(a => a.Permission.ShouldBe(SupportServicesPermissions.CssdRecalls), a => a.Severity.ShouldBe("critical"));
         }
 
         // The sterilizer is out of use: no load with packs, only an empty BI test cycle, until one passes.
@@ -299,9 +304,7 @@ public sealed class CssdBiologicalMonitoringTests(HospitalServer server)
         var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
         (await db.Set<AuditEvent>().AsNoTracking().Where(e => e.Action == "cssd.recall" && e.EntityId == test.Id.ToString()).ToListAsync(Ct))
             .ShouldHaveSingleItem().Severity.ShouldBe(AuditSeverity.Critical);
-        var alerts = await db.Set<UserNotification>().AsNoTracking()
-            .Where(n => n.CreatedAt >= since && n.Title.StartsWith($"CSSD recall: load {test.CycleNumber}"))
-            .ToListAsync(Ct);
+        var alerts = await AlertsAsync(n => n.CreatedAt >= since && n.Title.StartsWith($"CSSD recall: load {test.CycleNumber}"));
         alerts.ShouldNotBeEmpty();
         alerts.ShouldAllBe(a => a.Severity == "critical");
         alerts[0].Body.ShouldNotBeNull().ShouldContain($"{sterilizer} is out of use");
@@ -430,8 +433,7 @@ public sealed class CssdBiologicalMonitoringTests(HospitalServer server)
             var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
             (await db.Set<AuditEvent>().AsNoTracking().SingleAsync(e => e.Action == "cssd.recall" && e.EntityId == load.Id.ToString(), Ct))
                 .Severity.ShouldBe(AuditSeverity.Critical);
-            var alerts = await db.Set<UserNotification>().AsNoTracking()
-                .Where(n => n.CreatedAt >= since && n.Title == $"CSSD recall: load {load.CycleNumber}").ToListAsync(Ct);
+            var alerts = await AlertsAsync(n => n.CreatedAt >= since && n.Title == $"CSSD recall: load {load.CycleNumber}");
             alerts.ShouldNotBeEmpty();
             alerts.ShouldAllBe(a => a.Severity == "critical" && a.Body!.Contains("2 packs pulled back"));
         }
@@ -465,12 +467,17 @@ public sealed class CssdBiologicalMonitoringTests(HospitalServer server)
             await loads.NotifyOverdueBiologicalIndicatorsAsync(Ct);
         }
 
-        (await LoadAsync(test.Id)).BiOverdueAlertedAt.ShouldNotBeNull();
+        // The mark that CSSD was told is saved with its one alert on the outbox, so the alert is never lost once the mark stops
+        // the job from telling again: a delivery that fails is tried again.
+        var marked = await LoadAsync(test.Id);
+        marked.BiOverdueAlertedAt.ShouldNotBeNull();
+        (await QueuedAlertsAsync($"/cssd/loads/{test.Id}")).ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            m => m.FacilityId.ShouldBe(marked.FacilityId),
+            m => m.Read<CssdAlert>().Permission.ShouldBe(SupportServicesPermissions.CssdRelease));
         await using (var scope = server.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
-            var alerts = await db.Set<UserNotification>().AsNoTracking()
-                .Where(n => n.CreatedAt >= since && n.Title == $"Biological indicator of load {test.CycleNumber} not read").ToListAsync(Ct);
+            var alerts = await AlertsAsync(n => n.CreatedAt >= since && n.Title == $"Biological indicator of load {test.CycleNumber} not read");
             alerts.ShouldNotBeEmpty();
             alerts.GroupBy(a => a.UserId).ShouldAllBe(g => g.Count() == 1);
             alerts.ShouldAllBe(a => a.Severity == "warning" && a.Link == $"/cssd/loads/{test.Id}");
@@ -594,6 +601,37 @@ public sealed class CssdBiologicalMonitoringTests(HospitalServer server)
         var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
         db.AddRange(loads);
         await db.SaveChangesAsync(Ct);
+    }
+
+    /// <summary>
+    /// The in-app alerts that match, once the outbox has delivered them (it looks every two seconds); empty if none came within a
+    /// minute. The alerts of one delivery are saved together, so they are all there or none is.
+    /// </summary>
+    private async Task<List<UserNotification>> AlertsAsync(Expression<Func<UserNotification, bool>> which)
+    {
+        for (var waited = TimeSpan.Zero; ; waited += TimeSpan.FromSeconds(1))
+        {
+            await using (var scope = server.Services.CreateAsyncScope())
+            {
+                var alerts = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<UserNotification>().AsNoTracking()
+                    .Where(which).ToListAsync(Ct);
+                if (alerts.Count > 0 || waited >= TimeSpan.FromMinutes(1))
+                {
+                    return alerts;
+                }
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+        }
+    }
+
+    /// <summary>The CSSD alerts queued on the outbox that link to <paramref name="link"/>, delivered or not.</summary>
+    private async Task<List<OutboxMessage>> QueuedAlertsAsync(string link)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var queued = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<OutboxMessage>().AsNoTracking()
+            .Where(m => m.Type == SterilizationService.AlertType).ToListAsync(Ct);
+        return [.. queued.Where(m => m.Read<CssdAlert>().Link == link)];
     }
 
     private async Task<SterilizationLoad> LoadAsync(Guid loadId)
