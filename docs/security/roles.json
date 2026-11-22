@@ -4,7 +4,7 @@
   "totals": {
     "roles": 32,
     "permissions": 289,
-    "guardedEndpoints": 1775,
+    "guardedEndpoints": 1776,
     "approvalKinds": 90
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1775,
+      "endpoints": 1776,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -935,7 +935,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 116,
+      "endpoints": 117,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1805,7 +1805,7 @@
         "BloodBankOfficer"
       ],
       "administrative": false,
-      "endpoints": 3
+      "endpoints": 4
     },
     {
       "name": "bloodbank.reactions.report",
