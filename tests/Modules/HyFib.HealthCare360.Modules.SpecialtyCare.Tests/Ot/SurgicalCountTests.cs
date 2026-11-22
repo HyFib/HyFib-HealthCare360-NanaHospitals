@@ -58,6 +58,22 @@ public sealed class SurgicalCountTests
         }
     }
 
+    [Fact]
+    public void No_count_is_added_once_an_earlier_part_of_the_sign_out_confirmed_the_counts()
+    {
+        var rest = TestData.AllDone(SurgicalSafetyChecklist.Phases[SafetyPhase.SignOut]).Where(i => i.Key != SurgicalSafetyChecklist.CountsItem).ToList();
+        var booking = TestData.InProgress();
+        booking.RecordCount(TestData.Count(CountCategory.Swabs, CountStage.Initial, 10)).IsSuccess.ShouldBeTrue();
+        booking.RecordCount(TestData.Count(CountCategory.Swabs, CountStage.Final, 10)).Value.ShouldBeNull();
+        booking.ConfirmSafety(SafetyPhase.SignOut, [CountsCorrect], TestData.Staff(), TestData.Consents).IsSuccess.ShouldBeTrue();
+
+        // A category counted only now would never be checked: the needles' initial count, or another swab, is refused.
+        booking.RecordCount(TestData.Count(CountCategory.Needles, CountStage.Initial, 4)).Error!.Code.ShouldBe("surgery.counts_confirmed");
+        booking.RecordCount(TestData.Count(CountCategory.Swabs, CountStage.Additional, 2)).Error!.Code.ShouldBe("surgery.counts_confirmed");
+        booking.ConfirmSafety(SafetyPhase.SignOut, rest, TestData.Staff(), TestData.Consents).IsSuccess.ShouldBeTrue();
+        booking.Counts.ShouldAllBe(c => c.Category == CountCategory.Swabs);
+    }
+
     [Theory]
     [InlineData(DiscrepancyResolution.Found)]
     [InlineData(DiscrepancyResolution.XrayNoRetainedItem)]

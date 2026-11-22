@@ -143,7 +143,7 @@ public static class SurgicalCounts
     /// </summary>
     public static Result CanRecord(
         SurgeryStatus status, bool signedOut, IReadOnlyCollection<SurgicalCount> counts, CountCategory category, CountStage stage, int number,
-        bool markedNotApplicable = false)
+        bool markedNotApplicable = false, bool confirmed = false)
     {
         if (signedOut || status is not (SurgeryStatus.Scheduled or SurgeryStatus.InPreOp or SurgeryStatus.InProgress))
         {
@@ -155,6 +155,13 @@ public static class SurgicalCounts
             return Error.Rule("surgery.counts_not_applicable",
                 "The counts item of the WHO Sign-out was confirmed not applicable, so no count can be added to this operation. A confirmed Sign-out item is not reopened here: "
                 + "if counts were in fact made, the surgeon has the Sign-out redone (a change of the side or procedure voids it) and confirms the counts item.");
+        }
+
+        if (confirmed)
+        {
+            return Error.Rule("surgery.counts_confirmed",
+                "The counts item of the WHO Sign-out was confirmed, so no count can be added to this operation. A confirmed Sign-out item is not reopened here: "
+                + "if a count was missed, the surgeon has the Sign-out redone (a change of the side or procedure voids it) and confirms the counts again.");
         }
 
         if (number is < 0 or > MaxNumber || (stage == CountStage.Additional && number == 0))

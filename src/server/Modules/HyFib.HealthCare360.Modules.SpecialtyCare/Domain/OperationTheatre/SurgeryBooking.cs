@@ -597,11 +597,19 @@ public sealed class SurgeryBooking : AuditableEntity, IFacilityScoped
     public bool CountsMarkedNotApplicable() =>
         SafetyChecks.Any(e => e.Phase == SafetyPhase.SignOut && e.Key == SurgicalSafetyChecklist.CountsItem && e.State == ChecklistItemState.NotApplicable);
 
+    /// <summary>
+    /// Whether the Sign-out's counts item has been confirmed done, in a Sign-out sent in part: the counts it confirmed are
+    /// closed, so none is added after it (a category counted afterwards would never be checked again).
+    /// </summary>
+    public bool CountsConfirmed() =>
+        SafetyChecks.Any(e => e.Phase == SafetyPhase.SignOut && e.Key == SurgicalSafetyChecklist.CountsItem && e.State == ChecklistItemState.Done);
+
     /// <summary>Records one count, witnessed; a final count that does not tally opens a discrepancy.</summary>
     public Result<CountDiscrepancy?> RecordCount(SurgicalCount count)
     {
         ArgumentNullException.ThrowIfNull(count);
-        var allowed = SurgicalCounts.CanRecord(Status, SignOutCompletedAt is not null, Counts, count.Category, count.Stage, count.Number, CountsMarkedNotApplicable());
+        var allowed = SurgicalCounts.CanRecord(Status, SignOutCompletedAt is not null, Counts, count.Category, count.Stage, count.Number, CountsMarkedNotApplicable(),
+            CountsConfirmed());
         if (allowed.IsFailure)
         {
             return allowed.Error!;
