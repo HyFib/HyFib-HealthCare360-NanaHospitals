@@ -167,7 +167,7 @@ internal static class PurchaseEndpoints
             o.CloseReason, o.GrossAmount, o.DiscountAmount, o.TaxableAmount, o.CgstAmount, o.SgstAmount, o.IgstAmount, o.RoundOff, o.NetAmount,
             o.Lines.OrderBy(l => l.ItemName).Select(l => new PurchaseOrderLineDto(
                 l.Id, l.ItemId, l.ItemName, l.PurchaseUnit, l.Quantity, l.FreeQuantity, l.Rate, l.DiscountPercent, l.GstRate, l.TaxableAmount, l.CgstAmount,
-                l.SgstAmount, l.IgstAmount, l.LineTotal, l.ReceivedQuantity, l.PendingQuantity)).ToList(),
+                l.SgstAmount, l.IgstAmount, l.LineTotal, l.ReceivedQuantity, l.PendingQuantity, l.ReceivedFreeQuantity)).ToList(),
             o.Version));
     }
 }

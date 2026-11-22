@@ -593,7 +593,7 @@ On the server open `https://localhost:7360/`. The browser warns once, because th
    `lab.requirePaymentBeforeCollection` or `billing.shift.required`; switching on `ui.biometricUnlock`, `ai.enabled`,
    `ai.processingAgreement` or `ai.cloudWithoutPatient`;
    raising `billing.discount.defaultMaxPercent`, `pharmacy.discount.max_percent`, `billing.chargeCancel.approvalAbove`,
-   `billing.claimWriteOff.approvalAbove`, `billing.shift.shortageTolerance`, `supportservices.canteen.staffCreditLimit`, `security.maxSessionsPerUser`, `ui.idleLockMinutes`,
+   `billing.claimWriteOff.approvalAbove`, `billing.shift.shortageTolerance`, `supplychain.grn.rate_tolerance_percent`, `supportservices.canteen.staffCreditLimit`, `security.maxSessionsPerUser`, `ui.idleLockMinutes`,
    `inpatient.marGraceMinutes`, `inpatient.verbalOrderCountersignHours`, `cssd.biIntervalDays`, `cssd.biMaxIncubationHours`
    or `lab.deltaCheckPercent` (0, for no limit or no check, counts as the highest), or
    lowering `lab.deltaCheckWindowDays` or `cssd.requalificationPasses`; clearing any of these, so the default decides; and any change at all to

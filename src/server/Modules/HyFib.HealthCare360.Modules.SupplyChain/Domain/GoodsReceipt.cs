@@ -30,6 +30,13 @@ public sealed class GoodsReceiptNote : AuditableEntity, IFacilityScoped
     /// </summary>
     public decimal? VendorInvoiceAmount { get; set; }
 
+    /// <summary>
+    /// The second person's acceptance of this receipt's rates above its purchase order's (an approval of kind
+    /// <c>purchase.grn_rate_variance</c>) that it was entered on. One approval covers one receipt, and a cancelled draft's
+    /// does not carry over to the next.
+    /// </summary>
+    public Guid? RateVarianceApprovalId { get; set; }
+
     public DateOnly ReceivedOn { get; set; }
     public bool IsInterState { get; set; }
     public string? Remarks { get; set; }

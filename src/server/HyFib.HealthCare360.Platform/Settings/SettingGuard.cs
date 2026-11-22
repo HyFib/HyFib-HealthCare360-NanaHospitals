@@ -320,6 +320,11 @@ public static class SettingGuard
             "How much cash a cashier's drawer may be short at the shift's close before a supervisor must accept the shortage; 0 makes every shortage wait.",
             0m, v => Math.Max(v, 0m), v => "₹" + Money.FormatInr(v)),
 
+        // GoodsReceiptSettings.RateTolerancePercent (the SupplyChain module): read as 0 to 100 (RateTolerancePercentAsync).
+        ["supplychain.grn.rate_tolerance_percent"] = new SettingLimit("Goods receipt priced above its purchase order without approval",
+            "How far above the purchase order's net unit cost (the rate less the line's discount and free quantity), as a percentage, a goods receipt line may be priced before a second person must accept it; 0 makes every cost above the order's wait.",
+            0m, v => Math.Clamp(v, 0m, 100m), Percent),
+
         // DispensingService.MaxDiscountSetting and DefaultMaxDiscountPercent.
         ["pharmacy.discount.max_percent"] = new SettingLimit("Pharmacy discount limit",
             "The largest discount, as a percentage, the pharmacy counter may give on a sale.",

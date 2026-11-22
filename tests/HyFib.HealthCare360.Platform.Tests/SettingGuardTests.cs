@@ -88,6 +88,21 @@ public sealed class SettingGuardTests
     }
 
     [Fact]
+    public void Raising_how_far_above_its_order_a_goods_receipt_goes_in_without_a_second_person_waits_and_lowering_is_at_once()
+    {
+        const string key = "supplychain.grn.rate_tolerance_percent";
+        Waits(key, null, Number(5)).ShouldBeTrue("every cost above the order's waits unless set");
+        Waits(key, Number(0), Number(100)).ShouldBeTrue("one administrator could otherwise switch the second person off");
+        Waits(key, Number(5), Number(2)).ShouldBeFalse();
+        Waits(key, Number(5), Number(0)).ShouldBeFalse();
+        Waits(key, Number(100), Number(250)).ShouldBeFalse("read as 100% either way");
+        Waits(key, Number(5), null).ShouldBeTrue("cleared, the default decides and nobody looked at which");
+
+        SettingGuard.Judge(key, Number(0), Number(5), secret: false).Summary
+            .ShouldBe("Goods receipt priced above its purchase order without approval: 0% → 5%");
+    }
+
+    [Fact]
     public void Raising_what_the_billing_desk_cancels_writes_off_or_closes_short_alone_waits_and_lowering_is_at_once()
     {
         Waits("billing.chargeCancel.approvalAbove", null, Number(500)).ShouldBeFalse("below the ₹1,000 default");

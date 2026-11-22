@@ -41827,6 +41827,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("purchase_order_id");
 
+                    b.Property<Guid?>("RateVarianceApprovalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rate_variance_approval_id");
+
                     b.Property<DateOnly>("ReceivedOn")
                         .HasColumnType("date")
                         .HasColumnName("received_on");
@@ -41909,6 +41913,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
 
                     b.HasIndex("PurchaseOrderId")
                         .HasDatabaseName("ix_goods_receipts_purchase_order_id");
+
+                    b.HasIndex("RateVarianceApprovalId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_goods_receipts_rate_variance_approval_id")
+                        .HasFilter("rate_variance_approval_id IS NOT NULL");
 
                     b.HasIndex("StoreId", "ReceivedOn")
                         .HasDatabaseName("ix_goods_receipts_store_id_received_on");

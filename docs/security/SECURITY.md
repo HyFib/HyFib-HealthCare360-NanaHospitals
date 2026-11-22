@@ -583,7 +583,13 @@ and grants nothing.
     was asked on (a reading sent late since makes it stale), or discarded at once with its write-off raised for approval; a
     quality hold or recall over it is not released meanwhile (`stock.cold_chain_hold`); a purchase return (`purchase.debit_note`, by
     `purchase.grn.approve`) and a supplier payable adjustment (`purchase.payable_adjustment`, by `purchase.approve`) post,
-    and reach Tally, only when someone other than whoever raised them approves. A store's own reorder levels change at once,
+    and reach Tally, only when someone other than whoever raised them approves; a goods receipt against a purchase order
+    is checked against the order's lines and net unit cost (rate less discount and free quantity), and one costing more
+    than the order beyond the facility's tolerance (`supplychain.grn.rate_tolerance_percent`, 0% by default, raising it
+    waits for a second administrator) is entered only on a second person's approval, with a reason of at least 10
+    characters (`purchase.grn_rate_variance`, by `purchase.approve`, never the one who asked nor the one who raised the
+    order), bound to that receipt's quantities and rates and used up by it, audited at Warning with the approval and both
+    names (`grn.rate_variance_accepted`). A store's own reorder levels change at once,
     audited before and after: they only decide when to reorder. The recall trace, which lists the names and phone numbers of
     every patient who had a batch, needs `pharmacy.registers` and is audited as PHI access with who ran it
     (`pharmacy.recall_trace`).
@@ -662,6 +668,7 @@ and grants nothing.
     (`ai.processingAgreement`) or cloud AI with no patient open (`ai.cloudWithoutPatient`); raising an own-authority
     discount limit (`billing.discount.defaultMaxPercent`, `pharmacy.discount.max_percent`), what the billing desk cancels or a cash
     shortage it closes without a second person (`billing.chargeCancel.approvalAbove`, `billing.shift.shortageTolerance`),
+    how far above its purchase order a goods receipt's cost goes in without one (`supplychain.grn.rate_tolerance_percent`),
     the canteen's staff credit, the sessions
     per account, the screen-lock or MAR grace time or a delta check's threshold (0 for none counts as the highest), or
     shortening its look-back; clearing any of them, so the default decides; and any change to the portal's address in
