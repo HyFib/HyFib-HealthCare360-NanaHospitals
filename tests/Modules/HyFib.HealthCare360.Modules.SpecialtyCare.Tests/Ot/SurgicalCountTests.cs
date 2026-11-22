@@ -41,6 +41,23 @@ public sealed class SurgicalCountTests
         booking.SignOutCompletedAt.ShouldBeNull();
     }
 
+    [Fact]
+    public void Counts_confirmed_in_an_earlier_part_of_the_sign_out_stay_confirmed_when_the_rest_is_sent_alone_or_with_them_again()
+    {
+        var rest = TestData.AllDone(SurgicalSafetyChecklist.Phases[SafetyPhase.SignOut]).Where(i => i.Key != SurgicalSafetyChecklist.CountsItem).ToList();
+        foreach (var second in new[] { rest, [.. rest, CountsCorrect] })
+        {
+            var booking = TestData.InProgress();
+            booking.RecordCount(TestData.Count(CountCategory.Swabs, CountStage.Initial, 10)).IsSuccess.ShouldBeTrue();
+            booking.RecordCount(TestData.Count(CountCategory.Swabs, CountStage.Final, 10)).Value.ShouldBeNull();
+            booking.ConfirmSafety(SafetyPhase.SignOut, [CountsCorrect], TestData.Staff(), TestData.Consents).IsSuccess.ShouldBeTrue();
+            booking.SignOutCompletedAt.ShouldBeNull();
+
+            booking.ConfirmSafety(SafetyPhase.SignOut, second, TestData.Staff(), TestData.Consents).IsSuccess.ShouldBeTrue();
+            booking.SignOutCompletedAt.ShouldNotBeNull();
+        }
+    }
+
     [Theory]
     [InlineData(DiscrepancyResolution.Found)]
     [InlineData(DiscrepancyResolution.XrayNoRetainedItem)]
