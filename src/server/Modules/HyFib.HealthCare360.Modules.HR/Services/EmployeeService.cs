@@ -1,6 +1,7 @@
 using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Modules.HR.Features.Employees;
 using HyFib.HealthCare360.Platform.Approvals;
+using HyFib.HealthCare360.Platform.Files;
 using ApprovalStatus = HyFib.HealthCare360.Modules.HR.Domain.ApprovalStatus;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Notifications;
@@ -264,6 +265,11 @@ public sealed class EmployeeService(
             return Error.Field("designationId", "Choose an active designation.");
         }
 
+        if (request.HasDisability && request.DisabilityCertificateFileId is { } certificateId && !await db.Set<StoredFile>().AnyAsync(f => f.Id == certificateId, ct))
+        {
+            return Error.Field("disabilityCertificateFileId", "The scanned certificate was not found: upload it again.");
+        }
+
         if (request.DefaultShiftId is { } shiftId && !await db.Set<Shift>().AnyAsync(s => s.Id == shiftId && s.IsActive, ct))
         {
             return Error.Field("defaultShiftId", "Choose an active shift.");
@@ -389,6 +395,11 @@ public sealed class EmployeeService(
         employee.DefaultShiftId = request.DefaultShiftId;
         employee.WeeklyOff = request.WeeklyOff;
         employee.IsAttendanceExempt = request.IsAttendanceExempt;
+        employee.HasDisability = request.HasDisability;
+        employee.DisabilityCertificateNumber = request.HasDisability ? Clean(request.DisabilityCertificateNumber)?.ToUpperInvariant() : null;
+        employee.DisabilityIssuedBy = request.HasDisability ? Clean(request.DisabilityIssuedBy) : null;
+        employee.DisabilityValidUntil = request.HasDisability ? request.DisabilityValidUntil : null;
+        employee.DisabilityCertificateFileId = request.HasDisability ? request.DisabilityCertificateFileId : null;
         employee.Uan = string.IsNullOrWhiteSpace(request.Uan) ? null : HrIdentifiers.Normalize(request.Uan);
         employee.PfNumber = Clean(request.PfNumber)?.ToUpperInvariant();
         employee.EsiNumber = string.IsNullOrWhiteSpace(request.EsiNumber) ? null : HrIdentifiers.Normalize(request.EsiNumber);

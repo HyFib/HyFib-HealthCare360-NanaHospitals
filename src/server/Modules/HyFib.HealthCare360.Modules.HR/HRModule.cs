@@ -70,6 +70,7 @@ public sealed class HRModule : IModule
         // Maker-checker slice 11: payment details, pay and leave credits asked for and approved by someone else.
         services.AddScoped<PaymentDetailsApprovals>();
         services.AddScoped<PayApprovals>();
+        services.AddScoped<MinimumWageService>();
         services.AddScoped<LeaveEncashmentService>();
 
         // Cross-module lookup (canteen staff credit and similar); identification only.
@@ -95,6 +96,7 @@ public sealed class HRModule : IModule
         AdmsEndpoints.Map(endpoints);
         LeaveEndpoints.Map(endpoints);
         PayrollSetupEndpoints.Map(endpoints);
+        StatutoryRateEndpoints.Map(endpoints);
         PayrollEndpoints.Map(endpoints);
         SelfServiceEndpoints.Map(endpoints);
         StatutoryEndpoints.Map(endpoints);

@@ -282,6 +282,18 @@ function DetailsTab({ employee: e }: { employee: EmployeeDetail }) {
         </Detail>
         <Detail label="Fixed weekly off">{e.weeklyOff ?? 'Rostered'}</Detail>
         <Detail label="Attendance">{e.isAttendanceExempt ? 'Exempt' : 'Tracked by terminal'}</Detail>
+        <Detail label="Disability (ESI ceiling)">
+          {e.hasDisability
+            ? [
+                `Person with a disability${e.disabilityCertificateNumber ? ` (${e.disabilityCertificateNumber})` : ''}`,
+                e.disabilityIssuedBy ? `issued by ${e.disabilityIssuedBy}` : null,
+                e.disabilityValidUntil ? `valid until ${formatDateOnly(e.disabilityValidUntil)}` : 'permanent',
+                e.disabilityCertificateFileId ? 'scanned certificate on file' : null,
+              ]
+                .filter(Boolean)
+                .join(', ')
+            : 'No'}
+        </Detail>
         <Detail label="Terminal PIN" mono>
           {e.biometricPin}
         </Detail>

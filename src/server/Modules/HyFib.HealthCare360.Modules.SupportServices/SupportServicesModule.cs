@@ -166,6 +166,7 @@ public sealed class SupportServicesModule : IModule
 
         // The canteen's day for Billing's Tally day book (Billing reads it without referencing this module).
         services.AddScoped<ICounterSalesSource, CanteenDayBookSource>();
+        services.AddScoped<IGstReturnSource, CanteenGstReturnSource>();
         services.AddHostedService<DailyMealPlanJob>();
         services.AddHostedService<BiologicalIndicatorOverdueJob>();
         services.AddHostedService<BmwOverdueJob>();

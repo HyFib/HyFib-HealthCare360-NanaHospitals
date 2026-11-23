@@ -34,6 +34,7 @@ what is in force stays in force, and the approval is audited with both names:
 | `hr.payroll_input` | `hr.payroll.process` | `hr.payroll.approve` | An additional earning, a loss-of-pay override or a TDS override. A deduction is added at once |
 | `hr.payroll_import` | `hr.payroll.process` | `hr.payroll.approve` | An imported file with an earning in it, as a whole. A file of deductions only is imported at once |
 | `hr.payroll_input_remove` | `hr.payroll.process` | `hr.payroll.approve` | A deduction another module posted (canteen credit), or another person entered, taken off. One's own entry, and an earning or override, are removed at once |
+| `hr.minimum_wage` | `hr.payroll.approve` | `hr.payroll.approve` | A state's minimum wage lowered or cleared, or changed for a month whose payroll is not yet approved. A raise for a month still to come is made at once |
 | `hr.leave_adjust` | `hr.leave.approve` | `hr.leave.approve`, not the employee (`hr.leave_own`) | A manual leave credit. A debit is made at once; the yearly credit (by rule) stays automatic |
 
 Nobody makes a change to their own pay or salary structure, nor approves one (403 `hr.pay_own`), nor adjusts their own
@@ -240,6 +241,10 @@ leave is settled in the full and final settlement, which debits what it pays out
 | POST/PUT | `/api/v1/hr/payroll/components[/{id}]` | payroll.process | `SaveSalaryComponentRequest {code, name, kind, calculationType: Fixed|PercentOfBasic, defaultValue, isTaxable, sortOrder, isActive, wageTreatment?: Wages|Excluded|PaidOnLeaving}` (none keeps it; BASIC and deductions are `Wages`); PF/ESI/PT/TDS are reserved |
 | GET | `/api/v1/hr/payroll/professional-tax` | payroll.process or .approve | → `ProfessionalTaxScheduleDto[]` |
 | PUT | `/api/v1/hr/payroll/professional-tax/{stateCode}` | payroll.approve | `SaveProfessionalTaxRequest {stateName, frequency: Monthly|HalfYearly, deductionMonths, bands[{incomeFrom, incomeTo, amount, februaryAmount}]}` replaces the state's table (audited) |
+| GET | `/api/v1/hr/payroll/statutory-rates` | payroll.process or .approve | → `StatutoryRatesDto {default, changes[]}` |
+| PUT | `/api/v1/hr/payroll/statutory-rates/{yyyy-MM-01}` | payroll.approve | `SaveStatutoryRatesRequest` (PF, ESI, EPS, EDLI rates and ceilings from that month; audited, version-checked) |
+| GET | `/api/v1/hr/payroll/minimum-wages?stateCode=` | payroll.process or .approve | → `MinimumWageDto[]` {stateCode, category, effectiveFrom, monthlyWage} |
+| PUT | `/api/v1/hr/payroll/minimum-wages/{stateCode}/{category}/{yyyy-MM-01}` | payroll.approve | `SaveMinimumWageRequest {monthlyWage, notes, version}` → 204; lowered, or for a payroll not yet approved → 202 (`hr.minimum_wage`) |
 | GET/POST | `/api/v1/hr/employees/{employeeId}/salary-structures` | GET: process/approve; POST: payroll.process | `SaveSalaryStructureRequest {effectiveFrom, annualCtc, monthlyTds, pfApplicable, pfOnActualBasic, esiApplicable, professionalTaxState, notes, lines[{salaryComponentId, value}]}` → 202 (`hr.salary_structure`); once approved, the new structure closes the previous one. The pay heads and their amounts are in the structure's audit event (`lines`) |
 | GET | `/api/v1/hr/payroll/runs?year` | process or approve | → `PayrollRunDto` (incl. `payslipsWithErrors`) |
 | GET | `/api/v1/hr/payroll/runs/{id}` | process or approve | → `PayrollRunDto` |
@@ -264,6 +269,18 @@ Calculators (pure, unit-tested):
 * **LOP** (`LopCalculator`): calendar-day basis. LOP = absent days + unpaid leave within the employment period. Days
   with no computed attendance count as absent and are reported. Attendance-exempt staff lose pay only for unpaid
   leave. A `LopDaysOverride` input wins.
+* **Rates and ceilings are configuration, effective-dated** (`StatutoryRateSet`, table `statutory_rate_settings`). Today's
+  values are the defaults, in force from July 2019: PF 12 % + 12 % on a ₹15,000 ceiling; ESI 0.75 % + 3.25 % on a ₹21,000
+  ceiling, ₹25,000 for an employee recorded as a person with a disability (ESIC notification); the ECR's EPS rate 8.33 % and
+  its EPS and EDLI wage ceilings of ₹15,000. A notified change is saved from the first day of the month it takes effect, with
+  `PUT /api/v1/hr/payroll/statutory-rates/{yyyy-MM-01}` (`SaveStatutoryRatesRequest {pfWageCeiling, pfEmployeeRate,
+  pfEmployerRate, esiWageCeiling, esiDisabilityWageCeiling, esiEmployeeRate, esiEmployerRate, epsWageCeiling,
+  edliWageCeiling, epsRate, notes, version}`, rates as fractions; `payroll.approve`; first save without a version, edits with
+  the version; audited as `payroll.statutory_rates_changed`, Warning, with the values before and after);
+  `GET /api/v1/hr/payroll/statutory-rates` lists the defaults and the changes. A payroll month uses the set in force on its
+  first day (a set saved for the defaults' own date replaces them), so a month processed again later does not change; the ECR
+  reads the set in force for its wage month. The TDS projection of a year's PF (the employee's tax screen) projects month by
+  month, each at the ceiling and rate in force for it. The screen is **HR → Payroll → Statutory rates**.
 * **PF** (`ProvidentFund`): 12 % of the month's PF wages, capped at the ₹15,000 wage ceiling unless `pfOnActualBasic`
   (which now means actual wages), rounded to the rupee. The employer share is reported. PF wages follow the Code on
   Social Security 2020, s.2(88), in force since 21 November 2025. Each earning's `wageTreatment` says how it counts:
@@ -279,9 +296,42 @@ Calculators (pure, unit-tested):
   count as their pay head does, which they name by its code: a pay head with payroll inputs keeps its code (its name can
   change). Payroll months before November 2025, the month the Code came into force, keep PF on earned basic, as it was
   paid and filed then, when processed late or reopened.
-* **ESI** (`EmployeeStateInsurance`): 0.75 % of earned gross (employer 3.25 %) when *contracted* gross ≤ ₹21,000,
-  rounded up to the next rupee. Someone covered earlier in the contribution period (April–September, October–March)
-  stays covered to its end after a raise above the ceiling (s.2(9) proviso).
+* **ESI** (`EmployeeStateInsurance`): 0.75 % of earned gross (employer 3.25 %) when *contracted* gross is within the
+  ceiling in force (₹21,000; ₹25,000 for an employee with `hasDisability`), rounded up to the next rupee. The disability
+  flag is on the employee (`SaveEmployeeRequest.hasDisability`) and needs the certificate number (UDID or medical board number)
+  as its evidence; the issuer (`disabilityIssuedBy`), the date it is valid until (`disabilityValidUntil`, for a temporary
+  certificate) and the scanned certificate (`disabilityCertificateFileId`, a file in the encrypted store, as a credential keeps
+  one) complete it. The ₹25,000 ceiling stops applying to payroll months after the valid-until date: the payslip warns, and
+  processing says how many employees' certificates have lapsed. Someone covered earlier in the contribution period
+  (April–September, October–March: a payslip of the period with ESI deducted) stays covered to its end after a raise above the
+  ceiling (s.2(9) proviso).
+* **Minimum wage** (`MinimumWages`, table `minimum_wage_settings`): a state's minimum monthly wage per staff category,
+  effective-dated and keyed by **state code**, as professional-tax slabs are. The state of a payslip is the professional-tax
+  state of the employee's salary structure (the state rule the module already keeps); the category is that of the employee's
+  designation. A zone within a state is not modelled: enter the state's rate for the zone the hospital is in.
+  `PUT /api/v1/hr/payroll/minimum-wages/{stateCode}/{category}/{yyyy-MM-01}` (`SaveMinimumWageRequest {monthlyWage, notes,
+  version}`, 0 = none from then on; `payroll.approve`), `GET .../minimum-wages?stateCode=`. A second state's minimum never
+  reaches the first state's payslips. A change that **lowers** a minimum (or clears it), or takes effect for a month whose
+  payroll is not yet approved (a draft or processed run from that month on), waits for a second person who approves payroll
+  (202, `hr.minimum_wage`, never the one who asked); a raise for a month still to come is made at once. Both are audited as
+  `payroll.minimum_wage_changed` with the values, and with both names when it waited. The screen is **HR → Payroll → Minimum
+  wages**.
+
+  What is compared: the **regular earned wages** (the salary structure's earnings under the Code's definition, as for PF,
+  without the month's one-off arrears or incentives, which could hide a shortfall) against the minimum pro-rated by the days
+  paid, so loss of pay is not underpayment. **Trainees** (employment type Trainee: an apprentice or trainee is paid a stipend,
+  not wages, Apprentices Act 1961) are not compared, and processing says how many. Interns and everyone else are compared.
+  A payslip below the minimum is **held** (`minimumWageHeld`, `minimumWageShortfall`), says by how much, and the payroll cannot
+  be approved (422 `payroll.below_minimum_wage`, naming the employees). So is a payslip that **cannot be compared** with a
+  minimum (`minimumWageUnchecked`): no designation (or a deleted one), no state on the salary structure, or no minimum set for
+  the state and category; processing says how many and why ("3 employee(s) have no minimum-wage category: their payslips are
+  held until one is set or an exception is approved") and points to the screens. An exception is a payroll input of kind
+  `MinimumWageException` (amount = the shortfall accepted up to, description = the reason, at least 10 characters; for a payslip
+  with nothing to be compared with, any amount), which waits for a second person who approves payroll (`hr.payroll_input`,
+  never the one who asked, never for one's own pay) and is audited with both names and the reason (`payroll.input_added`);
+  once approved and the payroll processed again, the payslip is released. The bonus register and the full-and-final
+  settlement default their minimum wage from these settings (the employee's state and category, in force for the year's last
+  month or the last working day); a minimum wage typed for either overrides.
 * **Professional tax** (`ProfessionalTaxCalculator`): state slab table. Monthly states apply to the month's gross,
   with an optional February amount. Half-yearly states (Tamil Nadu) apply in the deduction months to the half-year's
   gross from earlier payslips, projected ×6 when there is no history.

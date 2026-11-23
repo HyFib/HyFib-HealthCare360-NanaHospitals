@@ -51,6 +51,21 @@ public sealed class Payslip : AuditableEntity, IFacilityScoped
     /// <summary>Blocks approval (for example deductions exceed earnings).</summary>
     public bool HasErrors { get; set; }
 
+    /// <summary>What the month's wages fall short of the state's minimum wage for the employee's category by (pro-rated by the days paid); 0 when they reach it.</summary>
+    public decimal MinimumWageShortfall { get; set; }
+
+    /// <summary>
+    /// Held: the wages are below the minimum wage and no second person has approved an exception for the shortfall
+    /// (<see cref="PayrollInputKind.MinimumWageException"/>). Blocks approval of the payroll.
+    /// </summary>
+    public bool MinimumWageHeld { get; set; }
+
+    /// <summary>
+    /// The payslip could not be compared with a minimum wage (no designation, no state on the salary structure, or no minimum
+    /// set for them), so it is held like one below the minimum until the gap is filled or an exception is approved.
+    /// </summary>
+    public bool MinimumWageUnchecked { get; set; }
+
     public List<PayslipLine> Lines { get; set; } = [];
 }
 

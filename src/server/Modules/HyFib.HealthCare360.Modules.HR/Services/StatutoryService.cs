@@ -232,8 +232,12 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
         if (structure is not null && projected > 0)
         {
             var full = await StructureMonthAsync(structure, ct);
-            salary += new MonthSalary(full.Gross, full.Basic, full.HouseRent, ProvidentFund.EmployeeContribution(
-                structure.PfApplicable ? ProvidentFund.Wage(full.PfWages, structure.PfOnActualBasic) : 0), 0).Times(projected);
+
+            // Each projected month at the PF ceiling and rate in force for it, so a change notified later in the year reaches
+            // the months after it only.
+            var configured = (await db.Set<StatutoryRateSetting>().AsNoTracking().ToListAsync(ct)).Select(r => r.ToSet()).ToList();
+            var pf = structure.PfApplicable ? StatutoryRateSet.ProjectedEmployeePf(configured, lastYear, lastMonth, projected, full.PfWages, structure.PfOnActualBasic) : 0m;
+            salary += new MonthSalary(full.Gross, full.Basic, full.HouseRent, 0, 0).Times(projected) + new MonthSalary(0, 0, 0, pf, 0);
         }
 
         return new AnnualFigures(salary, paidKeys.Count, structure is null ? 0 : projected, ytd.Tds);
@@ -256,7 +260,8 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
                 orderby p.EmployeeCode
                 select new EcrMemberMonth(e.Uan, p.EmployeeCode, p.EmployeeName, e.DateOfBirth, p.GrossEarnings, p.PfWage, p.EmployeePf, p.EmployerPf, p.LopDays, true))
             .ToListAsync(ct);
-        var ecr = EcrFile.Build(members, run.Value.Year, run.Value.Month);
+        var configured = (await db.Set<StatutoryRateSetting>().AsNoTracking().ToListAsync(ct)).Select(r => r.ToSet());
+        var ecr = EcrFile.Build(members, run.Value.Year, run.Value.Month, StatutoryRateSet.InForce(configured, run.Value.Year, run.Value.Month));
         await AuditFileAsync("statutory.ecr_exported", run.Value, $"EPFO ECR for {run.Value.Month:00}/{run.Value.Year}: {ecr.Lines.Count} member(s), EPF ₹{ecr.TotalEpf}, "
                                                                  + $"EPS ₹{ecr.TotalEps}, difference ₹{ecr.TotalDifference}", ct);
         return ($"ecr-{run.Value.Year}-{run.Value.Month:00}.txt", Encoding.UTF8.GetBytes(ecr.Text), ecr);
@@ -422,15 +427,56 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
             Gratuity.Compute(employee.JoiningDate, date, wages, employee.SeparationReason, employee.EmploymentType == EmploymentType.Contract));
     }
 
-    public async Task<Result<BonusRegisterDto>> BonusRegisterAsync(int fy, decimal ratePercent, decimal minimumWage, CancellationToken ct)
+    /// <summary>
+    /// The bonus register of a financial year. <paramref name="minimumWage"/> typed overrides; left out, each employee's own
+    /// minimum wage comes from <see cref="MinimumWageSetting"/> (their state and category, in force for March of the year's
+    /// end), so the register and payroll read one source.
+    /// </summary>
+    public async Task<Result<BonusRegisterDto>> BonusRegisterAsync(int fy, decimal ratePercent, decimal? minimumWage, CancellationToken ct)
     {
         var months = await BonusMonthsAsync(null, fy, ct);
+        var defaults = minimumWage is null
+            ? await DefaultMinimumWagesAsync([.. months.Select(m => m.EmployeeId).Distinct()], fy + 1, 3, ct)
+            : new Dictionary<Guid, decimal>();
         var rows = months.GroupBy(m => (m.EmployeeId, m.EmployeeCode, m.EmployeeName))
             .Select(g => new BonusRegisterRow(g.Key.EmployeeId, g.Key.EmployeeCode, g.Key.EmployeeName,
-                StatutoryBonus.Compute(g.Select(m => m.Month), ratePercent, minimumWage)))
+                StatutoryBonus.Compute(g.Select(m => m.Month), ratePercent, minimumWage ?? defaults.GetValueOrDefault(g.Key.EmployeeId))))
             .OrderBy(r => r.EmployeeCode)
             .ToList();
-        return new BonusRegisterDto(fy, Math.Clamp(ratePercent, StatutoryBonus.MinimumRate, StatutoryBonus.MaximumRate), minimumWage, rows, rows.Sum(r => r.Result.Amount));
+        return new BonusRegisterDto(fy, Math.Clamp(ratePercent, StatutoryBonus.MinimumRate, StatutoryBonus.MaximumRate), minimumWage ?? 0m, rows, rows.Sum(r => r.Result.Amount),
+            minimumWage is null);
+    }
+
+    /// <summary>
+    /// Each employee's minimum monthly wage from <see cref="MinimumWageSetting"/> for the month: the state of their latest salary
+    /// structure (its professional-tax state) and their designation's category. Employees with none are left out (0 is used).
+    /// </summary>
+    private async Task<Dictionary<Guid, decimal>> DefaultMinimumWagesAsync(IReadOnlyCollection<Guid> employeeIds, int year, int month, CancellationToken ct)
+    {
+        var settings = await db.Set<MinimumWageSetting>().AsNoTracking().ToListAsync(ct);
+        if (settings.Count == 0 || employeeIds.Count == 0)
+        {
+            return [];
+        }
+
+        var designations = await db.Set<Employee>().AsNoTracking().Where(e => employeeIds.Contains(e.Id)).Select(e => new { e.Id, e.DesignationId }).ToListAsync(ct);
+        var categories = await db.Set<Designation>().AsNoTracking().ToDictionaryAsync(d => d.Id, d => d.Category, ct);
+        var states = (await db.Set<EmployeeSalaryStructure>().AsNoTracking().Where(s => employeeIds.Contains(s.EmployeeId))
+                .Select(s => new { s.EmployeeId, s.EffectiveFrom, s.ProfessionalTaxState }).ToListAsync(ct))
+            .GroupBy(s => s.EmployeeId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(s => s.EffectiveFrom).First().ProfessionalTaxState);
+        var wages = new Dictionary<Guid, decimal>();
+        foreach (var employee in designations)
+        {
+            if (employee.DesignationId is { } designationId && categories.TryGetValue(designationId, out var category)
+                && states.GetValueOrDefault(employee.Id) is { Length: > 0 } state
+                && MinimumWages.InForce(settings, state, category, year, month) is { } wage)
+            {
+                wages[employee.Id] = wage;
+            }
+        }
+
+        return wages;
     }
 
     public async Task<Result<FullAndFinalDto>> FullAndFinalAsync(Guid employeeId, FullAndFinalRequest r, CancellationToken ct)
@@ -462,7 +508,8 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
 
         var fy = IncomeTaxRates.FinancialYearOf(lastDay);
         var bonusMonths = (await BonusMonthsAsync(employeeId, fy, ct)).Select(m => m.Month).ToList();
-        var bonus = StatutoryBonus.Compute(bonusMonths, r.BonusRatePercent, r.MinimumWage, r.BonusDisqualified);
+        var minimumWage = r.MinimumWage ?? (await DefaultMinimumWagesAsync([employeeId], lastDay.Year, lastDay.Month, ct)).GetValueOrDefault(employeeId);
+        var bonus = StatutoryBonus.Compute(bonusMonths, r.BonusRatePercent, minimumWage, r.BonusDisqualified);
 
         var statement = FullAndFinalSettlement.Compute(new FullAndFinalInput(
             lastDay, r.NoticeDaysRequired, r.NoticeDaysServed, r.NoticeWaived, r.EmployerEndedWithoutNotice, month.Gross, r.UnpaidSalary, encashment, gratuity,

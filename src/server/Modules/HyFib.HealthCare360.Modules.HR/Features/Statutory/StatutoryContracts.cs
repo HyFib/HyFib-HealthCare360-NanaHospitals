@@ -45,16 +45,20 @@ public sealed record GratuityDto(Guid EmployeeId, DateOnly JoiningDate, DateOnly
 
 public sealed record BonusRegisterRow(Guid EmployeeId, string EmployeeCode, string EmployeeName, BonusResult Result);
 
-public sealed record BonusRegisterDto(int FinancialYear, decimal RatePercent, decimal MinimumWage, IReadOnlyList<BonusRegisterRow> Rows, decimal Total);
+/// <param name="MinimumWage">The minimum wage typed for the register; 0 when each employee's came from the minimum wages set up for payroll.</param>
+/// <param name="MinimumWageFromSettings">Each employee's minimum wage is the one set up for their state and category (HR → Payroll → Minimum wages).</param>
+public sealed record BonusRegisterDto(
+    int FinancialYear, decimal RatePercent, decimal MinimumWage, IReadOnlyList<BonusRegisterRow> Rows, decimal Total, bool MinimumWageFromSettings = false);
 
 public sealed record SettlementRecoveryInput(string Code, string Description, decimal Amount);
 
 /// <param name="LastWorkingDay">None takes the employee's recorded last working day (or today).</param>
 /// <param name="UnpaidSalary">Salary for days worked that no payroll month has paid.</param>
+/// <param name="MinimumWage">The minimum wage the bonus ceiling uses; none takes the one set up for payroll (the employee's state and category).</param>
 /// <param name="BonusDisqualified">Dismissed for fraud, violence or theft (Payment of Bonus Act s.9): no bonus.</param>
 public sealed record FullAndFinalRequest(
     DateOnly? LastWorkingDay, int NoticeDaysRequired, int NoticeDaysServed, bool NoticeWaived, bool EmployerEndedWithoutNotice, decimal UnpaidSalary,
-    decimal? LeaveDays, decimal LeaveDivisor, decimal BonusRatePercent, decimal MinimumWage, IReadOnlyList<SettlementRecoveryInput>? Recoveries,
+    decimal? LeaveDays, decimal LeaveDivisor, decimal BonusRatePercent, decimal? MinimumWage, IReadOnlyList<SettlementRecoveryInput>? Recoveries,
     bool BonusDisqualified = false);
 
 public sealed record FullAndFinalDto(

@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Modules.HR.Domain.Statutory;
 using HyFib.HealthCare360.Modules.HR.Domain;
 
 namespace HyFib.HealthCare360.Modules.HR.Persistence;
@@ -50,6 +51,38 @@ internal sealed class ProfessionalTaxSlabConfiguration : IEntityTypeConfiguratio
     }
 }
 
+internal sealed class StatutoryRateSettingConfiguration : IEntityTypeConfiguration<StatutoryRateSetting>
+{
+    public void Configure(EntityTypeBuilder<StatutoryRateSetting> b)
+    {
+        b.ToTable("statutory_rate_settings", HrSchema.Name);
+        b.Property(x => x.PfWageCeiling).HasPrecision(14, 2);
+        b.Property(x => x.EsiWageCeiling).HasPrecision(14, 2);
+        b.Property(x => x.EsiDisabilityWageCeiling).HasPrecision(14, 2);
+        b.Property(x => x.PfEmployeeRate).HasPrecision(7, 6);
+        b.Property(x => x.PfEmployerRate).HasPrecision(7, 6);
+        b.Property(x => x.EsiEmployeeRate).HasPrecision(7, 6);
+        b.Property(x => x.EsiEmployerRate).HasPrecision(7, 6);
+        b.Property(x => x.EpsWageCeiling).HasPrecision(14, 2);
+        b.Property(x => x.EdliWageCeiling).HasPrecision(14, 2);
+        b.Property(x => x.EpsRate).HasPrecision(7, 6);
+        b.Property(x => x.Notes).HasMaxLength(500);
+        b.HasIndex(x => x.EffectiveFrom).IsUnique().HasFilter(HrSchema.NotDeleted);
+    }
+}
+
+internal sealed class MinimumWageSettingConfiguration : IEntityTypeConfiguration<MinimumWageSetting>
+{
+    public void Configure(EntityTypeBuilder<MinimumWageSetting> b)
+    {
+        b.ToTable("minimum_wage_settings", HrSchema.Name);
+        b.Property(x => x.StateCode).HasMaxLength(4);
+        b.Property(x => x.MonthlyWage).HasPrecision(14, 2);
+        b.Property(x => x.Notes).HasMaxLength(500);
+        b.HasIndex(x => new { x.StateCode, x.Category, x.EffectiveFrom }).IsUnique().HasFilter(HrSchema.NotDeleted);
+    }
+}
+
 internal sealed class PayrollRunConfiguration : IEntityTypeConfiguration<PayrollRun>
 {
     public void Configure(EntityTypeBuilder<PayrollRun> b)
@@ -95,6 +128,7 @@ internal sealed class PayslipConfiguration : IEntityTypeConfiguration<Payslip>
         b.Property(x => x.BankIfscCipher).HasMaxLength(256).IsProtectedValue();
         b.Property(x => x.PayableDays).HasPrecision(6, 2);
         b.Property(x => x.LopDays).HasPrecision(6, 2);
+        b.Property(x => x.MinimumWageShortfall).HasPrecision(14, 2);
         b.HasOne<PayrollRun>().WithMany().HasForeignKey(x => x.PayrollRunId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
         b.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.PayslipId).OnDelete(DeleteBehavior.Cascade);

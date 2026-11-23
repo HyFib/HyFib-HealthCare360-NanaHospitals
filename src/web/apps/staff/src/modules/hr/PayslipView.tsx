@@ -110,6 +110,22 @@ export function PayslipView({ payslip: p }: { payslip: PayslipDto }) {
           </MessageBarBody>
         </MessageBar>
       )}
+      {p.minimumWageHeld && (
+        <MessageBar intent="warning" layout="multiline">
+          <MessageBarBody>
+            <MessageBarTitle>
+              {p.minimumWageUnchecked
+                ? 'No minimum wage to compare this payslip with'
+                : 'Pay is below the minimum wage'}
+            </MessageBarTitle>
+            {p.minimumWageUnchecked
+              ? 'The employee has no designation, or the salary structure no state, or no minimum wage is set for them (HR → Payroll → Minimum wages).'
+              : `Wages are ${formatInr(p.minimumWageShortfall)} short of the minimum.`}{' '}
+            The payroll cannot be approved while this payslip is held: fix it, or add a minimum-wage exception with a
+            reason for a second person to approve.
+          </MessageBarBody>
+        </MessageBar>
+      )}
       {p.warnings.length > 0 && (
         <MessageBar intent="warning" layout="multiline">
           <MessageBarBody>

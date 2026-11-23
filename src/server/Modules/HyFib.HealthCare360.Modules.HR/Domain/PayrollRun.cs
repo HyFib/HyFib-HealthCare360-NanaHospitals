@@ -153,6 +153,18 @@ public enum PayrollInputKind
 
     /// <summary>Replaces the projected monthly TDS for this month.</summary>
     TdsOverride,
+
+    /// <summary>
+    /// Accepts wages below the state's minimum wage for the month (Amount = the shortfall accepted up to, Description = the
+    /// reason, at least <see cref="MinimumWageExceptionRules.MinimumReasonLength"/> characters). Added only once a second person approves it.
+    /// </summary>
+    MinimumWageException,
+}
+
+/// <summary>What an exception for wages below the minimum wage needs.</summary>
+public static class MinimumWageExceptionRules
+{
+    public const int MinimumReasonLength = 10;
 }
 
 public enum PayrollInputSource

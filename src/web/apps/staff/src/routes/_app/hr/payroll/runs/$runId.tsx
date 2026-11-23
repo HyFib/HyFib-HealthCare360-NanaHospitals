@@ -539,8 +539,23 @@ function Payslips({ run }: { run: PayrollRunDto }) {
           {
             key: 'errors',
             header: '',
-            width: 110,
-            render: (p) => (p.hasErrors ? <StatusBadge status="Failed" label="Has errors" /> : null),
+            width: 190,
+            render: (p) => (
+              <>
+                {p.hasErrors && <StatusBadge status="Failed" label="Has errors" />}
+                {p.minimumWageHeld && (
+                  <StatusBadge
+                    status="Blocked"
+                    label={
+                      p.minimumWageUnchecked
+                        ? 'Held: no minimum wage to compare'
+                        : `Held: ${formatInr(p.minimumWageShortfall)} below minimum wage`
+                    }
+                    tone="warning"
+                  />
+                )}
+              </>
+            ),
           },
         ]}
         emptyTitle={

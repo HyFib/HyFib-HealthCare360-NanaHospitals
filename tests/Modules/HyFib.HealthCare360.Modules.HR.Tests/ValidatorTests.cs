@@ -46,6 +46,47 @@ public sealed class ValidatorTests
     }
 
     [Fact]
+    public void A_disability_needs_its_certificate_number_as_evidence()
+    {
+        var validator = new SaveEmployeeRequestValidator(Time);
+
+        validator.Validate(Employee() with { HasDisability = true }).Errors.ShouldContain(e => e.PropertyName == "DisabilityCertificateNumber");
+        validator.Validate(Employee() with { HasDisability = true, DisabilityCertificateNumber = "UDID TN12345678" }).IsValid.ShouldBeTrue();
+        validator.Validate(Employee() with { DisabilityCertificateNumber = "no <script>" }).Errors.ShouldContain(e => e.PropertyName == "DisabilityCertificateNumber");
+    }
+
+    [Fact]
+    public void A_minimum_wage_exception_needs_a_reason_and_the_shortfall_it_accepts()
+    {
+        var validator = new SavePayrollInputRequestValidator();
+        var employee = Guid.NewGuid();
+
+        validator.Validate(new SavePayrollInputRequest(employee, PayrollInputKind.MinimumWageException, null, "short", 500m)).IsValid.ShouldBeFalse();
+        validator.Validate(new SavePayrollInputRequest(employee, PayrollInputKind.MinimumWageException, null, "Joined mid-month on a trial wage", 0m)).IsValid.ShouldBeFalse();
+        validator.Validate(new SavePayrollInputRequest(employee, PayrollInputKind.MinimumWageException, null, "Joined mid-month on a trial wage", 500m)).IsValid.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_minimum_wage_exception_without_a_description_is_refused_not_a_server_error()
+    {
+        var validator = new SavePayrollInputRequestValidator();
+
+        var result = Should.NotThrow(() => validator.Validate(new SavePayrollInputRequest(Guid.NewGuid(), PayrollInputKind.MinimumWageException, null, null!, 500m)));
+
+        result.Errors.ShouldContain(e => e.PropertyName == "Description");
+    }
+
+    [Fact]
+    public void A_disability_certificate_may_carry_its_issuer_and_valid_until_date()
+    {
+        var validator = new SaveEmployeeRequestValidator(Time);
+        var proven = Employee() with { HasDisability = true, DisabilityCertificateNumber = "UDID TN12345678", DisabilityIssuedBy = "District medical board, Theni", DisabilityValidUntil = new DateOnly(2030, 3, 31) };
+
+        validator.Validate(proven).IsValid.ShouldBeTrue();
+        validator.Validate(proven with { DisabilityIssuedBy = new string('x', 201) }).Errors.ShouldContain(e => e.PropertyName == "DisabilityIssuedBy");
+    }
+
+    [Fact]
     public void Separation_is_not_done_through_the_edit_form()
     {
         new SaveEmployeeRequestValidator(Time).Validate(Employee(status: EmployeeStatus.Separated)).Errors.ShouldContain(e => e.PropertyName == "Status");

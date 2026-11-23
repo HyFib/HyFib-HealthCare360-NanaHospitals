@@ -1403,6 +1403,18 @@ public sealed class HospitalServer : IAsyncLifetime
     }
 
     /// <summary>
+    /// Releases the payslips of a processed payroll that the minimum wage holds (they cannot be compared with a minimum: no
+    /// designation, no minimum set), for a test that is about something else and approves the run. The minimum-wage hold itself
+    /// is tested in <c>StatutoryRatesPayrollTests</c>.
+    /// </summary>
+    public async Task ReleaseMinimumWageHoldsAsync(Guid runId)
+    {
+        await using var scope = Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Modules.HR.Domain.Payslip>().Where(p => p.PayrollRunId == runId && p.MinimumWageHeld)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.MinimumWageHeld, false), TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
     /// A correction of an implant or consumable line after the operation started, approved by the hospital administrator, who
     /// holds the OT in-charge's approval and did not ask for it.
     /// </summary>

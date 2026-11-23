@@ -1,3 +1,5 @@
+using HyFib.HealthCare360.Modules.HR.Domain.Statutory;
+
 namespace HyFib.HealthCare360.Modules.HR.Domain;
 
 /// <summary>A pay head from the employee's salary structure.</summary>
@@ -17,7 +19,12 @@ public sealed record PayrollAdjustmentInput(string Code, string Name, SalaryComp
 /// Covered by ESI earlier in the same contribution period (April–September, October–March): coverage lasts to the period's
 /// end even when pay rises above the ceiling (ESI Act s.2(9), proviso).
 /// </param>
-public sealed record StatutoryProfile(bool PfApplicable, bool PfOnActualBasic, bool EsiApplicable, ProfessionalTaxSchedule? ProfessionalTax, bool EsiCoveredInPeriod = false);
+/// <param name="PersonWithDisability">
+/// Recorded as a person with a disability: ESI coverage is judged on the higher ceiling (<see cref="StatutoryRateSet.EsiDisabilityWageCeiling"/>).
+/// </param>
+public sealed record StatutoryProfile(
+    bool PfApplicable, bool PfOnActualBasic, bool EsiApplicable, ProfessionalTaxSchedule? ProfessionalTax, bool EsiCoveredInPeriod = false,
+    bool PersonWithDisability = false);
 
 public sealed record PayrollCalculationInput(
     int Year,
@@ -29,7 +36,9 @@ public sealed record PayrollCalculationInput(
     StatutoryProfile Statutory,
     decimal MonthlyTds,
     decimal? TdsOverride = null,
-    decimal? EarlierHalfYearGross = null);
+    decimal? EarlierHalfYearGross = null,
+    StatutoryRateSet? Rates = null,
+    decimal? MinimumWage = null);
 
 public sealed record CalculatedPayLine(
     string Code,
@@ -55,13 +64,15 @@ public sealed record PayrollCalculationResult(
     decimal ProfessionalTax,
     decimal Tds,
     IReadOnlyList<string> Warnings,
-    bool HasErrors);
+    bool HasErrors,
+    decimal MinimumWageShortfall = 0m,
+    decimal WagesForMinimum = 0m);
 
 /// <summary>
 /// Computes one payslip (HR-06/07). Earnings from the structure are pro-rated by payable days ÷ days in month;
 /// percentage heads are a percentage of basic. One-off inputs are added as they are. Statutory deductions follow:
-/// PF on the month's wages (<see cref="ProvidentFund.Wages"/>; ₹15,000 ceiling), ESI on earned gross when contracted
-/// gross ≤ ₹21,000, state professional tax, and the projected monthly TDS (or this month's override). Structure
+/// PF on the month's wages (<see cref="ProvidentFund.Wages"/>; the ceiling in force), ESI on earned gross when contracted
+/// gross is within the ceiling in force (higher for a person with a disability), state professional tax, and the projected monthly TDS (or this month's override). Structure
 /// deductions are not pro-rated. A negative net pay is reported as an error rather than silently capped, because it
 /// means the inputs are wrong.
 /// </summary>
@@ -92,12 +103,17 @@ public static class PayrollCalculator
 
         var standardGross = 0m;
         var earned = new List<(decimal Amount, WageTreatment Treatment)>();
+
+        // The salary structure's own earnings, without the month's one-off adjustments (arrears, incentives): the regular wages
+        // the minimum wage is compared with.
+        var regular = new List<(decimal Amount, WageTreatment Treatment)>();
         foreach (var line in input.Lines.Where(l => l.Kind == SalaryComponentKind.Earning).OrderBy(l => l.SortOrder))
         {
             var full = FullAmount(line, fullBasic);
             standardGross += full;
             lines.Add(new CalculatedPayLine(line.Code, line.Name, SalaryComponentKind.Earning, full, Money.Round(full * factor), false, line.SortOrder));
             earned.Add((lines[^1].Amount, line.Treatment));
+            regular.Add(earned[^1]);
         }
 
         foreach (var adjustment in input.Adjustments.Where(a => a.Kind == SalaryComponentKind.Earning && a.Amount != 0))
@@ -114,14 +130,23 @@ public static class PayrollCalculator
                 earned.Where(e => e.Treatment == WageTreatment.Wages).Sum(e => e.Amount),
                 earned.Where(e => e.Treatment == WageTreatment.Excluded).Sum(e => e.Amount)))
             : earnedBasic;
-        var pfWage = input.Statutory.PfApplicable ? ProvidentFund.Wage(pfWages, input.Statutory.PfOnActualBasic) : 0;
-        var employeePf = ProvidentFund.EmployeeContribution(pfWage);
-        var employerPf = ProvidentFund.EmployerContribution(pfWage);
+        var rates = input.Rates ?? StatutoryRateSet.Default;
+        var pfWage = input.Statutory.PfApplicable ? ProvidentFund.Wage(pfWages, input.Statutory.PfOnActualBasic, rates.PfWageCeiling) : 0;
+        var employeePf = ProvidentFund.EmployeeContribution(pfWage, rates.PfEmployeeRate);
+        var employerPf = ProvidentFund.EmployerContribution(pfWage, rates.PfEmployerRate);
 
-        var esiCovered = input.Statutory.EsiApplicable && (EmployeeStateInsurance.IsCovered(standardGross) || input.Statutory.EsiCoveredInPeriod);
+        var esiCovered = input.Statutory.EsiApplicable
+                         && (EmployeeStateInsurance.IsCovered(standardGross, rates.EsiCeilingFor(input.Statutory.PersonWithDisability)) || input.Statutory.EsiCoveredInPeriod);
         var esiWage = esiCovered ? gross : 0;
-        var employeeEsi = EmployeeStateInsurance.EmployeeContribution(esiWage);
-        var employerEsi = EmployeeStateInsurance.EmployerContribution(esiWage);
+        var employeeEsi = EmployeeStateInsurance.EmployeeContribution(esiWage, rates.EsiEmployeeRate);
+        var employerEsi = EmployeeStateInsurance.EmployerContribution(esiWage, rates.EsiEmployerRate);
+
+        // The month's regular wages (the structure's earnings, not one-off arrears or incentives, which could hide a shortfall of
+        // the regular wage) against the state's minimum wage for the employee's category, pro-rated by the days paid.
+        var minimumWages = Money.Round(ProvidentFund.Wages(
+            regular.Where(e => e.Treatment == WageTreatment.Wages).Sum(e => e.Amount),
+            regular.Where(e => e.Treatment == WageTreatment.Excluded).Sum(e => e.Amount)));
+        var shortfall = input.MinimumWage is { } minimum ? MinimumWages.Shortfall(minimum, minimumWages, input.PayableDays, input.DaysInMonth) : 0m;
 
         var halfYearIncome = input.EarlierHalfYearGross is { } earlier ? earlier + gross : (decimal?)null;
         var professionalTax = ProfessionalTaxCalculator.Compute(input.Statutory.ProfessionalTax, input.Month, gross, halfYearIncome);
@@ -153,7 +178,7 @@ public static class PayrollCalculator
 
         return new PayrollCalculationResult(
             lines, standardGross, gross, deductions, net, pfWage, employeePf, employerPf, esiWage, employeeEsi, employerEsi,
-            professionalTax, tds, warnings, hasErrors);
+            professionalTax, tds, warnings, hasErrors, shortfall, minimumWages);
     }
 
     private static decimal FullAmount(SalaryLineInput line, decimal fullBasic) =>

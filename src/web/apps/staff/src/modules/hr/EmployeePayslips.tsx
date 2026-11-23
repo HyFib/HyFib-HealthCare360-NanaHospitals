@@ -85,7 +85,12 @@ export function EmployeePayslips({ employee }: { employee: PickedEmployee }) {
             key: 'errors',
             header: '',
             width: 90,
-            render: (r) => (r.payslip.hasErrors ? <StatusBadge status="Failed" label="Has errors" /> : null),
+            render: (r) =>
+              r.payslip.hasErrors ? (
+                <StatusBadge status="Failed" label="Has errors" />
+              ) : r.payslip.minimumWageHeld ? (
+                <StatusBadge status="Blocked" label="Held: minimum wage" tone="warning" />
+              ) : null,
           },
         ]}
         emptyTitle={`No payslips in ${year}`}

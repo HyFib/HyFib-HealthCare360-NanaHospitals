@@ -71,6 +71,8 @@ public sealed class StatutoryReturnsTests(HospitalServer server)
             early.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         }
 
+        // This test is about the returns, not the minimum wage: payslips held for having none to be compared with are released.
+        await server.ReleaseMinimumWageHoldsAsync(run);
         await manager.PostAsync($"/api/v1/hr/payroll/runs/{run}/approve");
 
         // ECR: the attendant's ₹12,000 of PF wages is ₹1,440 from each side, ₹1,000 of it to EPS and ₹440 to EPF.
