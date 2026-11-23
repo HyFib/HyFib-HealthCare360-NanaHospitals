@@ -30,11 +30,11 @@ internal static class SerologyResults
                 where records.Contains(r.PatientId) && r.Status == LabResultStatus.Verified && r.VerifiedAt >= since
                       // Only what could be an infection screen is read (InfectionStatusChange.TestsFor decides below), so a
                       // patient's other results, however many, never push a current screen out.
-                      && (EF.Functions.ILike(r.TestCode + " " + r.TestName, "%HBS%")
-                          || EF.Functions.ILike(r.TestCode + " " + r.TestName, "%SURFACE ANTIGEN%")
-                          || EF.Functions.ILike(r.TestCode + " " + r.TestName, "%HCV%")
-                          || EF.Functions.ILike(r.TestCode + " " + r.TestName, "%HEPATITIS C%")
-                          || EF.Functions.ILike(r.TestCode + " " + r.TestName, "%HIV%"))
+                      && (EF.Functions.ILike(r.TestCode + " " + r.TestName, "%HBS%", QueryExtensions.LikeEscape)
+                          || EF.Functions.ILike(r.TestCode + " " + r.TestName, "%SURFACE ANTIGEN%", QueryExtensions.LikeEscape)
+                          || EF.Functions.ILike(r.TestCode + " " + r.TestName, "%HCV%", QueryExtensions.LikeEscape)
+                          || EF.Functions.ILike(r.TestCode + " " + r.TestName, "%HEPATITIS C%", QueryExtensions.LikeEscape)
+                          || EF.Functions.ILike(r.TestCode + " " + r.TestName, "%HIV%", QueryExtensions.LikeEscape))
                 orderby r.VerifiedAt descending
                 select new { r.Id, r.TestCode, r.TestName, r.ValueText, r.NumericValue, r.Flag, r.VerifiedAt, CollectedAt = s == null ? null : s.CollectedAt })
             .ToListAsync(ct);
