@@ -34,7 +34,7 @@ import { PatientPicker, type PickedPatient } from '@/modules/patients/PatientPic
 import { dialysisApi, dialysisKeys, dialysisQueries, DIALYSIS_SHIFTS, type DialysisShift } from './api';
 import { MachinePicker, SeroBadge } from './DialysisBadges';
 import { DISINFECTION_METHODS, seroLabel, shiftLabel } from './labels';
-import { machineChoices, MIN_RESCREENING_REASON, suggestMachine } from './logic';
+import { machineChoices, MIN_RESCREENING_REASON, rescreeningBlocksSession, suggestMachine } from './logic';
 
 const useStyles = makeStyles({
   body: { display: 'flex', flexDirection: 'column', gap: '12px' },
@@ -93,9 +93,14 @@ export function ScheduleSessionDialog({
   });
   const profile = useQuery({ ...dialysisQueries.profile(patient?.id ?? ''), enabled: Boolean(patient) });
   const board = useQuery({ ...dialysisQueries.board(date ?? todayIso()), enabled: Boolean(date) });
-  // A sero-negative patient whose re-screening is overdue is booked only on a doctor's clinical reason.
+  // A sero-negative patient whose re-screening will be overdue on the session's day is booked only on a doctor's clinical
+  // reason: judged on the date chosen, as the server judges the booking, not on today.
   const [rescreeningReason, setRescreeningReason] = useState('');
-  const overdue = profile.data?.seroStatus === 'Negative' && profile.data.seroRescreeningDue;
+  const overdue = rescreeningBlocksSession(
+    profile.data?.seroStatus,
+    profile.data?.seroTestedOn ?? null,
+    date ?? todayIso(),
+  );
 
   const sero = profile.data?.seroStatus ?? null;
   const choices = machineChoices(board.data, sero, shift, 'schedule');
@@ -178,7 +183,11 @@ export function ScheduleSessionDialog({
                   <SeroBadge sero={profile.data.seroStatus} long />
                   <Caption1 className={styles.muted}>
                     Dry weight {profile.data.dryWeightKg} kg · usual shift {shiftLabel[profile.data.shift]}
-                    {profile.data.seroRescreeningDue ? ' · sero re-screening is due' : ''}
+                    {overdue
+                      ? profile.data.seroRescreeningDue
+                        ? ' · sero re-screening is due'
+                        : ' · sero re-screening will be due by this date'
+                      : ''}
                   </Caption1>
                 </div>
               )}

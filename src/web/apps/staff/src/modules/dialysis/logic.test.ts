@@ -194,6 +194,12 @@ describe('session stage and re-screening', () => {
     expect(isRescreeningDue('2026-06-27', '2026-09-26')).toBe(true);
     expect(isRescreeningDue(null, '2026-09-26')).toBe(true);
   });
+
+  it('judges a booking on the session date: a result current today may be overdue by a later date', () => {
+    expect(rescreeningBlocksSession('Negative', '2026-07-01', '2026-09-26')).toBe(false);
+    expect(rescreeningBlocksSession('Negative', '2026-07-01', '2026-10-05')).toBe(true);
+    expect(rescreeningBlocksSession('HBsAg', '2026-07-01', '2026-10-05')).toBe(false);
+  });
 });
 
 describe('infection status changes', () => {
