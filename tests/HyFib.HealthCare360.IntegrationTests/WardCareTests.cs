@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.Clinical.Domain;
+using HyFib.HealthCare360.Modules.Clinical.Features.Emergency;
 using HyFib.HealthCare360.Modules.Clinical.Features.Flags;
 using HyFib.HealthCare360.Modules.Clinical.Features.VitalRegistration;
 using HyFib.HealthCare360.Modules.Clinical.Features.Vitals;
@@ -442,6 +443,22 @@ public sealed class WardCareTests(HospitalServer server)
             (listed.EarlyWarning, listed.EarlyWarningNote).ShouldBe((null, "PEWS is not switched on at this hospital (the chart awaits clinical sign-off)"),
                 "it was taken while PEWS was off, and raised nothing");
             (await ListedAsync(nurse, child.Id, scored.Id)).EarlyWarning.ShouldNotBeNull();
+        }
+    }
+
+    [Fact]
+    public async Task A_childs_er_triage_vitals_keep_the_pews_switch_as_it_was_at_triage()
+    {
+        var (frontOffice, _, nurse) = await StaffAsync();
+        VitalsDto triageSet;
+        await using (await PewsAsync(nurse, enabled: true))
+        {
+            // A three-year-old triaged in the ER while PEWS is on: the triage vitals go to her chart scored on PEWS.
+            var (childId, visit) = await EmergencyDepartmentTests.EmergencyVisitAsync(frontOffice, Gender.Female, server.Today.AddYears(-3));
+            var row = (await nurse.GetAsync<ErBoard>("/api/v1/emergency/board")).Rows.Single(r => r.VisitId == visit.Id);
+            await nurse.PostAsync<EmergencyCaseDetail>($"/api/v1/emergency/cases/{row.CaseId}/triage", EmergencyDepartmentTests.Triage(row.Version));
+            triageSet = (await nurse.GetAsync<PagedResult<VitalsDto>>($"/api/v1/emr/patients/{childId}/vitals")).Items.ShouldHaveSingleItem();
+            triageSet.EarlyWarning.ShouldNotBeNull("PEWS was on at triage").Chart.ShouldBe(EarlyWarningChart.Pews);
         }
     }
 
