@@ -55,6 +55,7 @@ training/pipeline/check.sh 02-find-patient      # an author's check: runs the st
 training/pipeline/make.sh 02-find-patient       # the video: capture, narrate, compose, check
 training/pipeline/make.sh --all
 training/pipeline/retell.sh 02-find-patient     # after a change of wording only: new words over the same screens
+node training/pipeline/package.mjs <dir>        # the package: every video by wave, index.html, README, checks, and its zip
 ```
 
 `retell.sh` needs no training server: the words are the storyboard's fields alone (`pipeline/narration.mjs`), so the
