@@ -2,12 +2,16 @@
 // that opens in any browser without a network (who watches what, what each video teaches, its checks), a README and
 // the checks as a table. Refuses when a video is missing or failed a check: make it again first (make.sh, retell.sh).
 //
-//   node training/pipeline/package.mjs <out-dir>        (writes <out-dir>/HC360-Training-Videos/ and its .zip)
+//   node training/pipeline/package.mjs <out-dir> [--part-mb 380]
+//
+// Writes <out-dir>/HC360-Training-Videos/ and its zip. A zip larger than --part-mb (default 380 MB, under the
+// 400 MB a file sent in Claude can be) is made in parts of whole waves, as even in size as the waves allow; each part
+// holds the index, the README and the checks, and the parts unzipped into one place make the one folder.
 //
 // The videos are linked into the package from training/out/<id>/, not copied; zip stores the files themselves.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -75,6 +79,31 @@ for (const v of videos) {
   for (const f of v.files) symlinkSync(f, join(pkg, v.folder, f.split('/').pop()));
 }
 
+// The parts: the wave folders in order, cut where the largest part is smallest, in as few parts as fit the limit.
+const partFlag = process.argv.indexOf('--part-mb');
+const partLimit = (partFlag > 0 ? Number(process.argv[partFlag + 1]) : 380) * 1024 * 1024;
+const folders = [...new Set(videos.map((v) => v.folder))];
+const folderBytes = folders.map((f) => videos.filter((v) => v.folder === f).reduce((n, v) => n + v.files.reduce((m, x) => m + statSync(x).size, 0), 0));
+const cutsOf = (k, from) => (k === 0 ? [[]] : Array.from({ length: folders.length - from - k + 1 }, (_, i) => from + i).flatMap((c) => cutsOf(k - 1, c + 1).map((rest) => [c, ...rest])));
+let parts = null;
+for (let n = Math.max(1, Math.ceil(folderBytes.reduce((a, b) => a + b, 0) / partLimit)); !parts && n <= folders.length; n++) {
+  for (const cuts of cutsOf(n - 1, 1)) {
+    const bounds = [0, ...cuts, folders.length];
+    const groups = bounds.slice(0, -1).map((b, i) => ({ folders: folders.slice(b, bounds[i + 1]), bytes: folderBytes.slice(b, bounds[i + 1]).reduce((a, c) => a + c, 0) }));
+    const largest = Math.max(...groups.map((g) => g.bytes));
+    if (largest <= partLimit && (!parts || largest < Math.max(...parts.map((g) => g.bytes)))) parts = groups;
+  }
+}
+if (!parts) {
+  console.error(`One wave alone is larger than ${partLimit / 1048576} MB: raise --part-mb.`);
+  process.exit(1);
+}
+const zipName = (i) => (parts.length === 1 ? `${NAME}.zip` : `${NAME}-part-${i + 1}-of-${parts.length}.zip`);
+const partsNote =
+  parts.length === 1
+    ? ''
+    : `This package comes in ${parts.length} zip files: ${parts.map((p, i) => `${zipName(i)} (${p.folders.join(', ')})`).join('; ')}. Unzip all of them into the same place: together they make one ${NAME} folder.`;
+
 const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const len = (sec) => {
   const s = Math.round(sec);
@@ -139,7 +168,7 @@ details { margin-top: 4px; } summary { cursor: pointer; color: var(--muted); fon
 <li>Watch them shortly before your department goes live (its wave). Pause and try each step yourself.</li>
 <li>Practise on the training server with your own account, until you can finish your department's day script without help: that is the check before go-live.</li>
 </ol>
-<p class="note">The patients and data in the videos are fictional (a demonstration morning at Nana Hospitals, Theni). The narrator is a synthetic Indian-English voice. Every video was recorded by doing the work in HC360 itself, signed in as the role.</p>
+${partsNote ? `<p class="note">${esc(partsNote)}</p>\n` : ''}<p class="note">The patients and data in the videos are fictional (a demonstration morning at Nana Hospitals, Theni). The narrator is a synthetic Indian-English voice. Every video was recorded by doing the work in HC360 itself, signed in as the role.</p>
 
 <h2>Who watches what</h2>
 <div class="wrap"><table>
@@ -206,7 +235,7 @@ writeFileSync(join(pkg, 'index.html'), html);
 
 const readme = `HealthCare360 training videos - Nana Hospitals
 ${videos.length} videos, ${Math.floor(total / 3600)} h ${Math.round((total % 3600) / 60)} min. Recorded on HC360 ${commit}; package made ${made}.
-
+${partsNote ? `\n${partsNote}\n` : ''}
 Open index.html in any web browser (no internet needed): it shows which videos each role watches, in order,
 what each video teaches, and links to play them.
 
@@ -238,8 +267,12 @@ const csv = [
 ].join('\r\n');
 writeFileSync(join(pkg, 'QA-checks.csv'), `${csv}\r\n`);
 
-// The zip: videos stored as they are (already compressed), the rest compressed.
-const zipFile = join(dest, `${NAME}.zip`);
-rmSync(zipFile, { force: true });
-execFileSync('zip', ['-r', '-q', '-n', '.mp4', zipFile, NAME], { cwd: dest, stdio: 'inherit' });
-console.log(`${videos.length} videos, ${len(total)} in all -> ${zipFile}`);
+// The zip, or its parts: videos stored as they are (already compressed), the rest compressed.
+for (const f of readdirSync(dest)) if (f.startsWith(NAME) && f.endsWith('.zip')) rmSync(join(dest, f));
+for (const [i, part] of parts.entries()) {
+  const zipFile = join(dest, zipName(i));
+  const entries = ['index.html', 'README.txt', 'QA-checks.csv', ...part.folders].map((f) => `${NAME}/${f}`);
+  execFileSync('zip', ['-r', '-q', '-n', '.mp4', zipFile, ...entries], { cwd: dest, stdio: 'inherit' });
+  console.log(`${zipFile}  (${part.folders.join(', ')})`);
+}
+console.log(`${videos.length} videos, ${len(total)} in all, in ${parts.length} zip file${parts.length === 1 ? '' : 's'}`);
