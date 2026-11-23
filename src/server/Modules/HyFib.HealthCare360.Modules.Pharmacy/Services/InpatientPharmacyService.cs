@@ -268,8 +268,9 @@ public sealed class InpatientPharmacyService(
             return stay.Error!;
         }
 
-        // Charged to the stay's own visit: a direct issue naming another visit is refused, and none is the stay's; a visit
-        // an indent or a prescription already carries is kept, an empty one is the stay's.
+        // Charged to the stay's own visit: a direct issue naming another visit is refused, and none is the stay's; an indent
+        // or a queue entry is charged to the visit it carries only when that is the stay's own, otherwise to the stay's visit,
+        // so a prescription naming another of the patient's visits never moves the charge to that encounter.
         if (request.WardIndentId is null && request.QueueEntryId is null)
         {
             var named = InpatientStays.VisitFor(stay.Value, visitId);
@@ -277,9 +278,13 @@ public sealed class InpatientPharmacyService(
             {
                 return named.Error!;
             }
-        }
 
-        visitId ??= stay.Value.VisitId;
+            visitId = named.Value;
+        }
+        else
+        {
+            visitId = InpatientStays.ChargedVisit(stay.Value, visitId);
+        }
 
         var itemIds = request.Lines.Select(l => l.ItemId)
             .Concat(entry?.Lines.Where(l => l.DrugItemId != null).Select(l => l.DrugItemId!.Value) ?? []);

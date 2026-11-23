@@ -90,6 +90,14 @@ public sealed class PrescriptionService(
             return wrongStay;
         }
 
+        // An in-patient prescription is on the stay's own visit: another of the patient's visits would move what the pharmacy
+        // issues on it, and its charge, to that encounter.
+        if (admissionId is { } stayId && visitId is { } named
+            && await admissions.FindAsync(stayId, ct) is { VisitId: { } stayVisit } && stayVisit != named)
+        {
+            return Error.Field("visitId", "This visit is not the admission's own visit: leave it empty and the admission's visit is used.");
+        }
+
         var prescription = new Prescription
         {
             FacilityId = facilityId,

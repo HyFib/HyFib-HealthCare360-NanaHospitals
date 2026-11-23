@@ -269,6 +269,14 @@ public static class InpatientStays
             ? Result<Guid?>.Ok(stay.VisitId)
             : Error.Field("visitId", "This visit is not the admission's own visit: leave it empty and the admission's visit is used.");
 
+    /// <summary>
+    /// The visit an issue from an indent or from the pharmacy queue is charged to: the visit they carry when it is the stay's
+    /// own, otherwise the stay's visit. The charge always lands on the stay's encounter, whatever an older prescription or
+    /// indent named.
+    /// </summary>
+    public static Guid? ChargedVisit(StaySummary stay, Guid? carried) =>
+        VisitFor(stay, carried) is { IsSuccess: true } kept ? kept.Value : stay.VisitId;
+
     /// <summary>Why <paramref name="stay"/> (null when no admission has its id) takes no indent or issue for the patient here; null when it does.</summary>
     public static Error? Refusal(StaySummary? stay, Guid patientId, Guid facilityId)
     {

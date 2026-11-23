@@ -109,6 +109,16 @@ public sealed class InpatientStayTests
         InpatientStays.VisitFor(stay, Guid.CreateVersion7()).Error!.Fields.ShouldNotBeNull().Keys.ShouldBe(["visitId"]);
     }
 
+    [Fact]
+    public void An_issue_from_the_queue_or_an_indent_is_charged_to_the_stays_own_visit_whatever_visit_it_carries()
+    {
+        var other = Guid.Parse("0192a000-0000-7000-8000-00000000d9b3");
+        InpatientStays.ChargedVisit(Stay(Ravi), StayVisit).ShouldBe(StayVisit);
+        InpatientStays.ChargedVisit(Stay(Ravi), null).ShouldBe(StayVisit);
+        InpatientStays.ChargedVisit(Stay(Ravi), other).ShouldBe(StayVisit, "another of the patient's visits does not take the charge");
+        InpatientStays.ChargedVisit(Stay(Ravi) with { VisitId = null }, other).ShouldBeNull();
+    }
+
     /// <summary>A stay as Inpatient's directory gives it (an open stay may have its discharge begun: take-home medicines go then).</summary>
     private static StaySummary Stay(Guid patientId, StayStatus status = StayStatus.Open, Guid? facilityId = null) =>
         new(Guid.Parse("0192a000-0000-7000-8000-00000000d9a1"), "NHIP26000042", patientId, status)
