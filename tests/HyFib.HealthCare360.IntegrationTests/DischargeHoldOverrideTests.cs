@@ -117,6 +117,41 @@ public sealed class DischargeHoldOverrideTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_sample_collected_while_the_stay_is_being_discharged_waits_for_it_and_draws_nothing_the_discharge_withdrew()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var lab = await server.SignInAsync(Users.Lab);
+        var (patient, stay) = await AdmitAsync(server, frontOffice, doctor);
+        var crp = (await doctor.GetAsync<List<ServiceItemDto>>("/api/v1/masters/lookups/services?search=LAB-CRP")).Single(s => s.Code == "LAB-CRP").Id;
+        await doctor.PostAsync<OrderDto>("/api/v1/clinical/orders", new PlaceOrderRequest(
+            patient.Id, EncounterId: null, stay.VisitId, stay.Id, OrderPriority.Routine, "Fever for three days", [new OrderLineRequest(crp, null)], OrderSetId: null,
+            ConfirmDuplicates: true));
+        var accession = await AccessionAsync(lab, patient.Id);
+        var item = accession.Items.Single(i => i.TestCode == "LAB-CRP");
+
+        // A discharge holds the stay's lock: it has read the stay's tests (none drawn), withdrawn the one not drawn, and closes the stay.
+        await using var discharge = await HeldTransaction.HoldAsync(server, $"SELECT pg_advisory_xact_lock({EncounterLocks.Key(stay.Id)})");
+        await discharge.ExecuteAsync($"UPDATE diagnostics.lab_order_items SET status = 'Cancelled' WHERE id = {item.Id}");
+        await discharge.ExecuteAsync($"UPDATE inpatient.admissions SET status = 'Discharged', discharged_at = now() WHERE id = {stay.Id}");
+
+        // Meanwhile the phlebotomist collects the tube: the collection waits for the stay's lock.
+        var collecting = lab.SendRawAsync(HttpMethod.Post, $"/api/v1/lab/orders/{accession.Id}/collect",
+            new CollectSamplesRequest([item.SampleId.ShouldNotBeNull()], null, "Ward"));
+        await HeldTransaction.WaitUntilWaitedForAsync(server, EncounterLocks.Key(stay.Id), 1, "the collection should wait for the stay's lock");
+        await discharge.CommitAsync();
+
+        // It then finds the test withdrawn and draws nothing: no result is left outstanding on the closed stay.
+        using (var collected = await collecting)
+        {
+            collected.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, await collected.Content.ReadAsStringAsync(Ct));
+            (await collected.Content.ReadAsStringAsync(Ct)).ShouldContain("lab.nothing_to_collect");
+        }
+
+        (await AccessionAsync(lab, patient.Id)).Items.Single(i => i.TestCode == "LAB-CRP").Status.ShouldBe(LabOrderItemStatus.Cancelled);
+    }
+
+    [Fact]
     public async Task A_reason_given_for_the_pending_results_does_not_go_over_an_escalation_that_opened_afterwards()
     {
         var frontOffice = await server.SignInAsync(Users.FrontOffice);
