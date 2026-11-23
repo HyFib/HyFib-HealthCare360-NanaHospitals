@@ -1,0 +1,300 @@
+﻿<#
+.SYNOPSIS
+    Checks the guided installer (Invoke-HC360Deployment.ps1), in the PowerShell that runs this script. CI runs it in
+    Windows PowerShell 5.1 and in PowerShell 7, the two the installers run in.
+
+.DESCRIPTION
+    Takes the functions from the script itself (running it would install HC360) and checks:
+    - its steps, in the go-live checklist's order, for a live server and for the load test's server, each run by a
+      function the script defines;
+    - its record: written, read back, and the step it goes on from;
+    - the release check, against SHA256SUMS.txt as Publish-HC360.ps1 writes it;
+    - the preflight report, as Test-HC360ServerNode.ps1 writes it;
+    - what stops an installation, and what the checks after the installation and after the restart find;
+    - the CA fingerprint, the same as Install-HC360Server.ps1's;
+    - the test server's settings: demonstration data on, two-step verification off, the rest kept;
+    - the workstation kit's commands, which parse and use only the installers' own parameters;
+    - the scripts it runs, called with parameters they have;
+    - that it removes nothing, and records no transcript (the installer's output shows the first administrator password).
+    Exit code 1 when a check fails.
+#>
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$script:failures = 0
+function Assert([bool] $Condition, [string] $Message) {
+    if ($Condition) { Write-Host "  ok    $Message" }
+    else { Write-Host "  FAIL  $Message" -ForegroundColor Red; $script:failures++ }
+}
+
+function Get-ScriptAst([string] $Script) {
+    $path = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..\..\deploy\windows\$Script")).Path
+    return [System.Management.Automation.Language.Parser]::ParseFile($path, [ref] $null, [ref] $null)
+}
+
+function Get-FunctionText([string] $Script, [string] $Name) {
+    $found = @((Get-ScriptAst $Script).FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $Name }, $false))
+    if ($found.Count -ne 1) { throw "$Script no longer defines $Name." }
+    return $found[0].Extent.Text
+}
+
+function Get-ScriptParameters([string] $Script) {
+    return @((Get-ScriptAst $Script).ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
+}
+
+$functions = @('Get-DeploymentSteps', 'New-StepResult', 'New-DeploymentState', 'ConvertTo-RecordValue', 'Read-DeploymentState', 'Format-RecordTime', 'Save-DeploymentState',
+    'Set-StepResult', 'Get-NextStep', 'Find-ReleaseSums', 'Test-ReleaseChecksums', 'Get-ReleaseCheckProblems',
+    'Read-PreflightReport', 'Get-PreflightVerdict', 'Get-PreflightAttention', 'Test-ComputerNameReady',
+    'Get-InstallGuardProblems', 'ConvertTo-RuntimeVersion', 'Get-PostInstallProblems', 'Get-AfterRestartProblems',
+    'Get-CertificateFingerprint', 'Format-Fingerprint', 'Set-TestServerSettings', 'New-WorkstationKitText')
+foreach ($name in $functions) { . ([scriptblock]::Create((Get-FunctionText 'Invoke-HC360Deployment.ps1' $name))) }
+. ([scriptblock]::Create(((Get-FunctionText 'Install-HC360Server.ps1' 'Get-CertificateFingerprint') -replace '^function Get-CertificateFingerprint', 'function Get-InstallerFingerprint')))
+
+Write-Host 'The steps follow the go-live checklist, each run by a function the script defines'
+$live = @(Get-DeploymentSteps 'Live')
+$test = @(Get-DeploymentSteps 'TestServer')
+$liveIds = @($live | ForEach-Object { $_.Id })
+$testIds = @($test | ForEach-Object { $_.Id })
+Assert (($liveIds -join ',') -eq 'release,preflight,postgresql,guard,install,verify,restart,after-restart,kit,handover') "a live server's steps, in order (found: $($liveIds -join ', '))"
+Assert (($testIds -join ',') -eq 'release,preflight,postgresql,guard,install,verify,handover') "the load test's server's steps, in order (found: $($testIds -join ', '))"
+$defined = @((Get-ScriptAst 'Invoke-HC360Deployment.ps1').FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name })
+$missing = @(@($live) + @($test) | Where-Object { $defined -notcontains $_.Action } | ForEach-Object { $_.Action } | Select-Object -Unique)
+Assert ($missing.Count -eq 0) "each step's function is defined (missing: $($missing -join ', '))"
+
+$root = Join-Path ([System.IO.Path]::GetTempPath()) ('hc360-guided-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force -Path $root | Out-Null
+try {
+    Write-Host 'The record is written, read back, and says which step to go on from'
+    $statePath = Join-Path $root 'deployment-state.json'
+    Assert ($null -eq (Read-DeploymentState $statePath)) 'no record yet reads as none'
+    $state = New-DeploymentState 'Live' 'HC360-SRV'
+    Assert ((Get-NextStep $live $state).Id -eq 'release') 'a new record starts at the first step'
+    Set-StepResult $state 'release' 'done' 'Asha' 'checked'
+    Set-StepResult $state 'preflight' 'failed' 'Asha' 'a Fail'
+    $state['CaFingerprint'] = 'AB' * 32
+    Save-DeploymentState $state $statePath
+    $back = Read-DeploymentState $statePath
+    Assert ($back['Mode'] -eq 'Live' -and $back['CaFingerprint'] -eq ('AB' * 32)) 'its mode and the CA fingerprint read back'
+    Assert ($back['Steps']['release']['Status'] -eq 'done' -and $back['Steps']['release']['By'] -eq 'Asha') 'a step''s result, and who ran it, read back'
+    Assert ((Get-NextStep $live $back).Id -eq 'preflight') 'it goes on from a step that failed'
+    foreach ($step in $live) { Set-StepResult $back $step.Id 'done' 'Asha' '' }
+    Assert ($null -eq (Get-NextStep $live $back)) 'nothing is left once every step is done'
+    Set-StepResult $back 'restart' 'waiting' 'Asha' 'restarting'
+    Assert ((Get-NextStep $live $back).Id -eq 'restart') 'it goes on from a step waiting for a restart'
+    # PowerShell 7 reads a time written as text into a DateTime, Windows PowerShell 5.1 does not: both must read it as text.
+    $asked = '2026-11-23T10:00:00.0000000+05:30'
+    $back['RestartRequestedAt'] = $asked
+    Save-DeploymentState $back $statePath
+    $again = Read-DeploymentState $statePath
+    $readBack = $again['RestartRequestedAt']
+    $sameInstant = $readBack -is [string] -and ([datetimeoffset]::Parse($readBack, [System.Globalization.CultureInfo]::InvariantCulture)).UtcDateTime -eq ([datetimeoffset]::Parse($asked, [System.Globalization.CultureInfo]::InvariantCulture)).UtcDateTime
+    Assert $sameInstant "a time reads back as text, for the same moment (found: $readBack, a $($readBack.GetType().Name))"
+    Assert ($again['Steps']['release']['At'] -is [string]) 'and so does each step''s time'
+    Assert ((Format-RecordTime '2026-11-23T10:05:00') -eq '2026-11-23 10:05' -and (Format-RecordTime 'not a time') -eq 'not a time') 'times are shown as yyyy-MM-dd HH:mm'
+
+    Write-Host 'The release files are checked against SHA256SUMS.txt as Publish-HC360.ps1 writes it'
+    $download = Join-Path $root 'download'
+    $extracted = Join-Path $download 'HC360-Server-1.2.0-win-x64'
+    $deploy = Join-Path $extracted 'deploy'
+    New-Item -ItemType Directory -Force -Path $deploy | Out-Null
+    Assert ($null -eq (Find-ReleaseSums $deploy)) 'none is found when there is none'
+    foreach ($name in @('HC360-Server-1.2.0-win-x64.zip', 'HC360-Desktop-1.2.0-win-x64.zip', 'HC360-LabAgent-1.2.0-win-x64.zip')) {
+        Set-Content -LiteralPath (Join-Path $download $name) -Value $name
+    }
+    # As the release writes it: the lower-case SHA-256, two spaces and the name; and a line for a file not downloaded.
+    $lines = @(Get-ChildItem -LiteralPath $download -Filter '*.zip' | ForEach-Object { '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name })
+    $lines += ('{0}  {1}' -f ('0' * 64), 'HC360-Server-1.2.0-win-x64.cdx.json')
+    Set-Content -LiteralPath (Join-Path $download 'SHA256SUMS.txt') -Value $lines -Encoding ASCII
+    $sums = Find-ReleaseSums $deploy
+    Assert ($sums -eq (Join-Path $download 'SHA256SUMS.txt')) 'it is found in the folder the release was downloaded to'
+    $rows = @(Test-ReleaseChecksums $sums)
+    Assert ($rows.Count -eq 4 -and @($rows | Where-Object { $_.Present -and $_.Matches }).Count -eq 3) 'the three packages match, and the file not downloaded is listed as not here'
+    Assert (@(Get-ReleaseCheckProblems $rows -RequireDesktop).Count -eq 0) 'nothing stops a release whose files match'
+    Set-Content -LiteralPath (Join-Path $download 'HC360-Desktop-1.2.0-win-x64.zip') -Value 'changed'
+    $problems = @(Get-ReleaseCheckProblems @(Test-ReleaseChecksums $sums) -RequireDesktop)
+    Assert ($problems.Count -eq 1 -and $problems[0] -match 'HC360-Desktop-1\.2\.0-win-x64\.zip does not match') "a changed file stops it (found: $($problems -join ' | '))"
+    Remove-Item -LiteralPath (Join-Path $download 'HC360-Desktop-1.2.0-win-x64.zip')
+    $problems = @(Get-ReleaseCheckProblems @(Test-ReleaseChecksums $sums) -RequireDesktop)
+    Assert (@($problems | Where-Object { $_ -match 'Desktop''s package' }).Count -eq 1) 'a live server needs HC360 Desktop''s package beside it'
+    Assert (@(Get-ReleaseCheckProblems @(Test-ReleaseChecksums $sums)).Count -eq 0) 'the load test''s server does not'
+    Copy-Item -LiteralPath (Join-Path $download 'SHA256SUMS.txt') -Destination $extracted
+    Assert ((Find-ReleaseSums $deploy) -eq (Join-Path $extracted 'SHA256SUMS.txt')) 'one in the folder the package was extracted to comes first'
+
+    Write-Host 'The preflight report is read as Test-HC360ServerNode.ps1 writes it'
+    $addCheck = Get-FunctionText 'Test-HC360ServerNode.ps1' 'Add-Check'
+    Assert ($addCheck -match 'Verdict = \$Verdict' -and $addCheck -match 'Check = \$Check' -and $addCheck -match 'Found = \$Found') 'the preflight still writes Verdict, Check and Found for each check'
+    Assert ((Get-ScriptAst 'Test-HC360ServerNode.ps1').Extent.Text -match "'PostgreSQL wal_sync_method'") 'and still names its check "PostgreSQL wal_sync_method"'
+    $report = [ordered]@{
+        ReportVersion = 1; ComputerName = 'HC360-SRV'; Summary = [ordered]@{ Pass = 2; Warn = 1; Fail = 0; Unknown = 1; Info = 1 }
+        Checks = @(
+            [pscustomobject][ordered]@{ Verdict = 'Pass'; Area = 'Storage'; Check = 'PostgreSQL wal_sync_method'; Found = 'fsync'; Needed = 'fsync or fdatasync'; Note = '' },
+            [pscustomobject][ordered]@{ Verdict = 'Warn'; Area = 'Hardware'; Check = 'Processor cores'; Found = '6 cores'; Needed = '8 cores'; Note = 'The load test decides' },
+            [pscustomobject][ordered]@{ Verdict = 'Unknown'; Area = 'Security'; Check = 'TPM'; Found = 'Not read'; Needed = 'TPM 2.0, ready'; Note = '' },
+            [pscustomobject][ordered]@{ Verdict = 'Info'; Area = 'Network'; Check = 'Address'; Found = '10.0.5.10'; Needed = ''; Note = '' },
+            [pscustomobject][ordered]@{ Verdict = 'Pass'; Area = 'Windows'; Check = 'Time zone'; Found = 'India Standard Time'; Needed = 'India Standard Time'; Note = '' })
+    }
+    $reportPath = Join-Path $root 'preflight.json'
+    $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $reportPath -Encoding UTF8
+    $read = Read-PreflightReport $reportPath
+    Assert ((Get-PreflightVerdict $read 'PostgreSQL wal_sync_method') -eq 'Pass') 'a check''s verdict is found by its name'
+    Assert ($null -eq (Get-PreflightVerdict $read 'No such check')) 'a check the report does not have reads as none'
+    $attention = @(Get-PreflightAttention $read | ForEach-Object { $_.Check })
+    Assert (($attention -join ',') -eq 'Processor cores,TPM') "Warn and Unknown need a decision, Pass and Info do not (found: $($attention -join ', '))"
+    Assert ((Test-ComputerNameReady 'hc360-srv' 'HC360-SRV') -and -not (Test-ComputerNameReady 'DESKTOP-RMI9PCM' 'HC360-SRV')) 'the computer''s name must be the one the workstations will reach, in any case'
+
+    Write-Host 'An installation stops while anything of an earlier one is here'
+    $clean = [pscustomobject]@{ ServiceExists = $false; DataFolder = 'C:\ProgramData\HyFib\HealthCare360'; DataFolderExists = $false; DatabaseExists = $false; SeedDemoData = $null }
+    Assert (@(Get-InstallGuardProblems 'Live' $clean).Count -eq 0) 'nothing stops it on a clean machine'
+    $cases = @(
+        @{ Property = 'ServiceExists'; Value = $true; Pattern = 'installed here already'; About = 'the HC360 service' },
+        @{ Property = 'DataFolderExists'; Value = $true; Pattern = 'data folder is here'; About = 'an earlier data folder' },
+        @{ Property = 'DatabaseExists'; Value = $true; Pattern = 'hc360 database already'; About = 'an hc360 database' },
+        @{ Property = 'DatabaseExists'; Value = $null; Pattern = 'could not be read'; About = 'a database that could not be read' },
+        @{ Property = 'SeedDemoData'; Value = 'true'; Pattern = 'HC360_HealthCare360__SeedDemoData'; About = 'the demonstration-data variable' }
+    )
+    foreach ($case in $cases) {
+        $facts = $clean.PSObject.Copy()
+        $facts.($case.Property) = $case.Value
+        $found = @(Get-InstallGuardProblems 'Live' $facts)
+        Assert ($found.Count -eq 1 -and $found[0] -match $case.Pattern) "$($case.About) stops a live installation"
+    }
+    $withVariable = $clean.PSObject.Copy()
+    $withVariable.SeedDemoData = 'true'
+    Assert (@(Get-InstallGuardProblems 'TestServer' $withVariable).Count -eq 0) 'the demonstration-data variable does not stop the load test''s server'
+    $service = $clean.PSObject.Copy()
+    $service.ServiceExists = $true
+    Assert ((@(Get-InstallGuardProblems 'Live' $service)[0]) -match 'Removing the test server') 'and the way to remove a test server is named'
+
+    Write-Host 'The checks after the installation'
+    $rule = { param($name, $networks) [pscustomobject]@{ Name = $name; Enabled = 'True'; Profile = $networks } }
+    $good = [pscustomobject]@{
+        ServiceStatus = 'Running'; ServiceStartType = 'Automatic'; SeedDemoData = $null
+        FirewallRules = @((& $rule 'HC360 Server (HTTPS)' 'Domain, Private'), (& $rule 'HC360 Server (patient portal, HTTPS)' 'Domain, Private'), (& $rule 'HC360 Server discovery (mDNS)' 'Domain, Private'))
+        InstalledRuntime = '10.0.15+f3c1a2b'; PackagedRuntime = '10.0.15+f3c1a2b'
+    }
+    Assert (@(Get-PostInstallProblems 'Live' $good '10.0.15').Count -eq 0) 'nothing is wrong with a good installation'
+    $delayed = $good.PSObject.Copy(); $delayed.ServiceStartType = 'AutomaticDelayedStart'
+    Assert (@(Get-PostInstallProblems 'Live' $delayed '10.0.15').Count -eq 0) 'a delayed automatic start, as PowerShell 7 names it, is automatic'
+    $bad = @(
+        @{ Change = { param($f) $f.ServiceStatus = 'Stopped' }; Pattern = 'not Running'; About = 'a stopped service' },
+        @{ Change = { param($f) $f.ServiceStartType = 'Manual' }; Pattern = 'not automatic'; About = 'a service started by hand' },
+        @{ Change = { param($f) $f.FirewallRules = @($f.FirewallRules[0], $f.FirewallRules[1]) }; Pattern = 'has 2 rule'; About = 'a missing firewall rule' },
+        @{ Change = { param($f) $f.FirewallRules = @((& $rule 'HC360 Server (HTTPS)' 'Any'), $f.FirewallRules[1], $f.FirewallRules[2]) }; Pattern = 'not Private and Domain only'; About = 'a rule for every network' },
+        @{ Change = { param($f) $f.FirewallRules = @((& $rule 'HC360 Server (HTTPS)' 'Domain, Private, Public'), $f.FirewallRules[1], $f.FirewallRules[2]) }; Pattern = 'not Private and Domain only'; About = 'a rule for Public networks' },
+        @{ Change = { param($f) $f.InstalledRuntime = '10.0.14+a'; $f.PackagedRuntime = '10.0.14+a' }; Pattern = 'older than 10\.0\.15'; About = 'a runtime older than 10.0.15' },
+        @{ Change = { param($f) $f.PackagedRuntime = '10.0.16+b' }; Pattern = 'did not copy this release'; About = 'a program folder that is not this release''s' },
+        @{ Change = { param($f) $f.SeedDemoData = 'true' }; Pattern = 'SeedDemoData is set'; About = 'the demonstration-data variable on a live server' }
+    )
+    foreach ($case in $bad) {
+        $facts = $good.PSObject.Copy()
+        & $case.Change $facts
+        $found = @(Get-PostInstallProblems 'Live' $facts '10.0.15')
+        Assert (@($found | Where-Object { $_ -match $case.Pattern }).Count -eq 1) "$($case.About) is found (found: $($found -join ' | '))"
+    }
+    Assert ((ConvertTo-RuntimeVersion '10.0.15+3f1c') -eq [version] '10.0.15' -and $null -eq (ConvertTo-RuntimeVersion '') -and $null -eq (ConvertTo-RuntimeVersion 'not a version')) 'the runtime''s version is read from its product version'
+
+    Write-Host 'The checks after the restart'
+    $asked = (Get-Date).AddMinutes(-10).ToString('o')
+    $task = { param($name, $result) [pscustomobject]@{ Name = $name; Present = $true; LastRunTime = ''; LastTaskResult = $result } }
+    $after = [pscustomobject]@{
+        LastBoot = (Get-Date).AddMinutes(-5).ToString('o'); ServiceStatus = 'Running'
+        Tasks = @((& $task 'HC360 disk encryption check' 0), (& $task 'HC360 database watchdog' 0), (& $task 'HC360 certificate probe' 0))
+        Adapters = @([pscustomobject]@{ Name = 'Ethernet'; AllowComputerToTurnOffDevice = 'Disabled' }, [pscustomobject]@{ Name = 'Wi-Fi'; AllowComputerToTurnOffDevice = 'Unsupported' })
+    }
+    Assert (@(Get-AfterRestartProblems $after $asked).Count -eq 0) 'nothing is wrong after a good restart'
+    $restartCases = @(
+        @{ Change = { param($f) $f.LastBoot = (Get-Date).AddMinutes(-20).ToString('o') }; Pattern = 'has not restarted'; About = 'a restart that did not happen' },
+        @{ Change = { param($f) $f.ServiceStatus = 'Stopped' }; Pattern = 'did not start with Windows'; About = 'HC360 not started with Windows' },
+        @{ Change = { param($f) $f.Tasks = @((& $task 'HC360 disk encryption check' 3), $f.Tasks[1], $f.Tasks[2]) }; Pattern = 'BitLocker does not protect'; About = 'an unprotected disk (result 3)' },
+        @{ Change = { param($f) $f.Tasks = @($f.Tasks[0], (& $task 'HC360 database watchdog' 267011), $f.Tasks[2]) }; Pattern = 'has not run yet'; About = 'a task that has not run yet' },
+        @{ Change = { param($f) $f.Tasks = @($f.Tasks[0], $f.Tasks[1], (& $task 'HC360 certificate probe' 1)) }; Pattern = 'CA-ROLLOVER'; About = 'a certificate that needs attention' },
+        @{ Change = { param($f) $f.Tasks = @($f.Tasks[0], $f.Tasks[1], [pscustomobject]@{ Name = 'HC360 certificate probe'; Present = $false; LastRunTime = $null; LastTaskResult = $null }) }; Pattern = 'is missing'; About = 'a missing task' },
+        @{ Change = { param($f) $f.Adapters = @([pscustomobject]@{ Name = 'Ethernet'; AllowComputerToTurnOffDevice = 'Enabled' }) }; Pattern = 'turn these network cards off to save power: Ethernet'; About = 'a network card Windows may turn off' }
+    )
+    foreach ($case in $restartCases) {
+        $facts = $after.PSObject.Copy()
+        & $case.Change $facts
+        $found = @(Get-AfterRestartProblems $facts $asked)
+        Assert (@($found | Where-Object { $_ -match $case.Pattern }).Count -eq 1) "$($case.About) is found (found: $($found -join ' | '))"
+    }
+
+    Write-Host 'The CA fingerprint is the one Install-HC360Server.ps1 prints'
+    $ecdsa = [System.Security.Cryptography.ECDsa]::Create([System.Security.Cryptography.ECCurve+NamedCurves]::nistP256)
+    $request = New-Object System.Security.Cryptography.X509Certificates.CertificateRequest('CN=HC360 test CA', $ecdsa, [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+    $certificate = $request.CreateSelfSigned([DateTimeOffset]::Now.AddDays(-1), [DateTimeOffset]::Now.AddDays(30))
+    # PEM, as the server writes the hospital CA (and serves it at /api/v1/system/ca-certificate).
+    $caPath = Join-Path $root 'hc360-hospital-ca.crt'
+    $pem = "-----BEGIN CERTIFICATE-----`n" + [Convert]::ToBase64String($certificate.RawData, [Base64FormattingOptions]::InsertLineBreaks) + "`n-----END CERTIFICATE-----`n"
+    [System.IO.File]::WriteAllText($caPath, $pem)
+    $expected = -join ([System.Security.Cryptography.SHA256]::Create().ComputeHash($certificate.RawData) | ForEach-Object { $_.ToString('X2') })
+    Assert ((Get-CertificateFingerprint $caPath) -eq $expected) 'the SHA-256 of the certificate, read from a PEM file'
+    Assert ((Get-CertificateFingerprint $caPath) -eq (Get-InstallerFingerprint $caPath)) 'the same as the installer''s'
+    Assert ((Format-Fingerprint ('0123456789ABCDEF' * 4)) -eq ('0123 4567 89AB CDEF ' * 4).Trim()) 'printed in groups of four'
+
+    Write-Host 'The test server''s settings: demonstration data on, two-step verification off, the rest kept'
+    $settingsPath = Join-Path $root 'hc360.settings.json'
+    Set-Content -LiteralPath $settingsPath -Encoding UTF8 -Value '{ "ConnectionStrings": { "Hospital": "dpapi:AQAAANCMnd8BFdERjHoAwE/Cl+sBAAAA", "HospitalOwner": "dpapi:AQAAAB==" }, "HealthCare360": { "FacilityCode": "NH", "Backup": { "Directory": "D:\\HC360-Backups", "Retain": [14, 8, 12] }, "Security": { "AccessTokenMinutes": 10 } } }'
+    Set-TestServerSettings $settingsPath
+    $settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
+    Assert ($settings.HealthCare360.SeedDemoData -eq $true) 'demonstration data is switched on'
+    Assert ($settings.HealthCare360.Security.EnforceMfa -eq $false) 'two-step verification is switched off'
+    Assert ($settings.HealthCare360.Security.AccessTokenMinutes -eq 10 -and $settings.HealthCare360.FacilityCode -eq 'NH') 'the other settings stay'
+    Assert ($settings.ConnectionStrings.Hospital -eq 'dpapi:AQAAANCMnd8BFdERjHoAwE/Cl+sBAAAA' -and $settings.HealthCare360.Backup.Directory -eq 'D:\HC360-Backups') 'protected values and paths stay as they were'
+    Assert (@($settings.HealthCare360.Backup.Retain).Count -eq 3) 'a list stays a list'
+    Set-Content -LiteralPath $settingsPath -Encoding UTF8 -Value '{ "ConnectionStrings": { "Hospital": "dpapi:AQAA" } }'
+    Set-TestServerSettings $settingsPath
+    $settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
+    Assert ($settings.HealthCare360.SeedDemoData -eq $true -and $settings.HealthCare360.Security.EnforceMfa -eq $false) 'the sections are made where the file has none'
+
+    Write-Host 'The workstation kit''s commands parse, and use only the installers'' own parameters'
+    $fingerprint = 'AB12CD34' * 8
+    $kit = New-WorkstationKitText 'https://HC360-SRV:7360/' $fingerprint 'HC360-SRV' '2026-11-23 10:00'
+    Assert ($kit -match [regex]::Escape((Format-Fingerprint $fingerprint))) 'it carries the CA fingerprint in groups of four'
+    Assert ($kit -match 'Test-NetConnection HC360-SRV -Port 7360') 'and the check that the workstation reaches the server'
+    $commands = @($kit -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -like '.\Install-*' })
+    Assert ($commands.Count -eq 3) "it has three installation commands (found $($commands.Count))"
+    $known = @{ 'Install-HC360Desktop.ps1' = @(Get-ScriptParameters 'Install-HC360Desktop.ps1'); 'Install-HC360LabAgent.ps1' = @(Get-ScriptParameters 'Install-HC360LabAgent.ps1') }
+    foreach ($command in $commands) {
+        $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($command, [ref] $null, [ref] $errors)
+        $call = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true))[0]
+        $script = Split-Path ($call.GetCommandName() -replace '\\', '/') -Leaf
+        $unknown = @($call.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] -and $known[$script] -notcontains $_.ParameterName } | ForEach-Object { $_.ParameterName })
+        Assert ($errors.Count -eq 0 -and $known.ContainsKey($script) -and $unknown.Count -eq 0) "$script's command parses, and its parameters exist (unknown: $($unknown -join ', '))"
+    }
+}
+finally {
+    Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+Write-Host 'The scripts it runs are called with parameters they have'
+$guided = Get-ScriptAst 'Invoke-HC360Deployment.ps1'
+$seen = @{}
+$unknownParameters = @()
+foreach ($call in $guided.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+    $match = [regex]::Match($call.CommandElements[0].Extent.Text, '(Install-HC360Server|Install-PostgreSQL|Test-HC360ServerNode)\.ps1')
+    if (-not $match.Success) { continue }
+    $script = $match.Groups[1].Value + '.ps1'
+    $seen[$script] = $true
+    $parameters = @(Get-ScriptParameters $script)
+    foreach ($parameter in @($call.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] })) {
+        if ($parameters -notcontains $parameter.ParameterName) { $unknownParameters += "$script -$($parameter.ParameterName)" }
+    }
+}
+Assert ($seen.Count -eq 3) "it runs Install-PostgreSQL.ps1, Test-HC360ServerNode.ps1 and Install-HC360Server.ps1 (found: $(@($seen.Keys) -join ', '))"
+Assert ($unknownParameters.Count -eq 0) "every parameter it gives them exists (unknown: $($unknownParameters -join ', '))"
+
+Write-Host 'It removes nothing, and records no transcript'
+$text = $guided.Extent.Text
+foreach ($forbidden in @('dropdb', 'dropuser', 'DROP DATABASE', 'DROP ROLE', 'Uninstall-HC360Server', 'RemoveData', 'Remove-NetFirewallRule', 'Unregister-ScheduledTask', 'sc.exe delete')) {
+    Assert ($text -notmatch [regex]::Escape($forbidden)) "it never runs $forbidden"
+}
+$removals = @([regex]::Matches($text, 'Remove-Item[^\r\n]*') | ForEach-Object { $_.Value } | Where-Object { $_ -notmatch 'Env:\\PGPASSWORD' })
+Assert ($removals.Count -eq 0) "it removes nothing but the password it puts in its own environment (found: $($removals -join ' | '))"
+Assert ($text -notmatch 'Start-Transcript') 'it keeps no transcript, which would hold the first administrator password the installer shows'
+
+if ($script:failures) {
+    Write-Host "$($script:failures) check(s) failed." -ForegroundColor Red
+    exit 1
+}
+Write-Host 'Every check passed.'

@@ -1,0 +1,722 @@
+﻿#Requires -Version 5.1
+#Requires -RunAsAdministrator
+<#
+.SYNOPSIS
+    The guided installer: sets up the HC360 Server Node step by step, in the order of the go-live checklist, and keeps a
+    record of every step.
+
+.DESCRIPTION
+    Runs, in order, the steps of docs/deployment/NANA-THENI-GO-LIVE-CHECKLIST.md that a script can do on the server, and
+    asks the operator before each one. The release's own scripts do the installing (Install-PostgreSQL.ps1,
+    Install-HC360Server.ps1), exactly as when they are run by hand: this script keeps the order, checks each result, and
+    stops at the first step that does not pass.
+
+    For the hospital's server (-Mode Live):
+      release        Checks the release files against SHA256SUMS.txt, and records that the operator compared its values
+                     with the ones HyFib sent another way (checklist A5, D1).
+      preflight      Runs Test-HC360ServerNode.ps1, and stops on a Fail. Stops too while this computer is not yet named as
+                     the workstations will reach it (-ComputerName): that name goes into every workstation's set-up.
+      postgresql     Installs PostgreSQL with Install-PostgreSQL.ps1 unless it is installed, measures how fast the disk
+                     commits (pg_test_fsync), and runs the preflight again for wal_sync_method (D2 to D4).
+      guard          Stops while anything of an earlier installation is here: the HC360 service, its data folder, an
+                     hc360 database, or, for a live server, the machine variable that switches demonstration data on. It
+                     removes nothing: a test server is removed as LOAD-TESTS.md, "Removing the test server", says (E6).
+      install        Runs Install-HC360Server.ps1 -CreateDatabase, and records the hospital CA fingerprint (F1).
+      verify         Checks the service, the firewall rules, the .NET runtime the server carries, and the variable (F2).
+      restart        Restarts Windows, which the network cards' power setting waits for (F3).
+      after-restart  Checks that HC360 started with Windows, the scheduled tasks' results and the network cards (F3).
+      kit            Makes the workstation kit beside the package: the HC360 Desktop and lab agent packages, and the
+                     command for each kind of workstation with the server's address and the CA fingerprint filled in.
+      handover       Lists what is done by hand next: the first sign-in, the alerts, the backups and the rest (G to L).
+
+    For the load test's server (-Mode TestServer; LOAD-TESTS.md, checklist E1): the same steps up to install, which
+    passes -NoSecondaryBackup, then switches demonstration data on and two-step verification off in the settings file and
+    restarts HC360; then verify, and a handover with the load test's steps and the removal that follows them.
+
+    The record (-RecordDir) holds deployment-state.json, with each step's result, when, and who ran it, and in evidence\
+    the checksum results, the preflight reports, pg_test_fsync's figures, the checks and the CA fingerprint. It holds no
+    password: the installers' screen output, which shows the first administrator password, is not written to it. It names
+    this machine and its addresses, and holds no patient data: keep it with the site's records.
+
+    Run it again at any time: it goes on from the first step not done, and runs again a step that did not pass. -Plan
+    lists the steps and what each has done, and changes nothing.
+
+.EXAMPLE
+    .\Invoke-HC360Deployment.ps1 -Plan
+
+.EXAMPLE
+    .\Invoke-HC360Deployment.ps1 -ConcurrentUsers 40 -SecondaryBackupDir 'E:\HC360-Backups'
+
+.EXAMPLE
+    # The load test's server, removed afterwards as LOAD-TESTS.md says, before the live installation
+    .\Invoke-HC360Deployment.ps1 -Mode TestServer
+#>
+[CmdletBinding()]
+param(
+    # Live: the hospital's server. TestServer: a server for the load test, with demonstration data (LOAD-TESTS.md).
+    [ValidateSet('Live', 'TestServer')] [string] $Mode = 'Live',
+    # The name the workstations will reach the server by. This computer must have it before HC360 is installed.
+    [string] $ComputerName = 'HC360-SRV',
+    # The most staff using HC360 at once, for the preflight's sizing.
+    [ValidateRange(1, 1000)] [int] $ConcurrentUsers = 40,
+    [string] $FacilityCode = 'NH',
+    [string] $FacilityName = 'Nana Hospitals',
+    # The second copy of the backups, for a live server: a USB disk or a NAS share, never this server's own disk.
+    [string] $SecondaryBackupDir = 'E:\HC360-Backups',
+    [ValidateSet('16', '17', '18')] [string] $PostgresVersion = '17',
+    # The oldest .NET runtime the server may carry: the security release of 10 November 2026.
+    [version] $MinimumRuntime = '10.0.15',
+    # Where the record goes: deployment-state.json, and the evidence in evidence\.
+    [string] $RecordDir = (Join-Path $PSScriptRoot '..\deployment-record'),
+    # Where the workstation kit goes (live server).
+    [string] $KitDir = (Join-Path $PSScriptRoot '..\workstation-kit'),
+    # Lists the steps and what each has done, and changes nothing.
+    [switch] $Plan,
+    # Starts a new record; the old one is kept under a new name.
+    [switch] $Reset
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+# Full paths, a relative one read from the current location (as PowerShell, not .NET, sees it).
+$RecordDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RecordDir)
+$KitDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($KitDir)
+$DataDir = Join-Path $env:ProgramData 'HyFib\HealthCare360'
+$InstallDir = Join-Path $env:ProgramFiles 'HyFib\HealthCare360\Server'
+$ServiceName = 'HC360Server'
+$SeedVariable = 'HC360_HealthCare360__SeedDemoData'
+$ServerTasks = @('HC360 disk encryption check', 'HC360 database watchdog', 'HC360 certificate probe')
+$EvidenceDir = Join-Path $RecordDir 'evidence'
+$script:PostgresPassword = $null
+$script:DeploymentState = $null
+$script:Operator = $null
+
+function Write-Step([string] $Message) { Write-Host "==> $Message" -ForegroundColor Cyan }
+
+# ---------------------------------------------------------------- what each step decides (no side effects)
+
+# The steps for a mode, in order: an id, what the operator is asked to run, the checklist steps it covers, and the
+# function that runs it.
+function Get-DeploymentSteps([string] $Mode) {
+    $steps = New-Object System.Collections.Generic.List[object]
+    $steps.Add([pscustomobject]@{ Id = 'release'; Title = 'Check the release files against SHA256SUMS.txt'; Checklist = 'A5, D1'; Action = 'Invoke-ReleaseStep' })
+    $steps.Add([pscustomobject]@{ Id = 'preflight'; Title = 'Read the machine with the preflight'; Checklist = 'C2, C6'; Action = 'Invoke-PreflightStep' })
+    $steps.Add([pscustomobject]@{ Id = 'postgresql'; Title = 'Install PostgreSQL, and measure how fast the disk commits'; Checklist = 'D2 to D4'; Action = 'Invoke-PostgresStep' })
+    $steps.Add([pscustomobject]@{ Id = 'guard'; Title = 'Make sure nothing of an earlier installation is here'; Checklist = 'E6'; Action = 'Invoke-GuardStep' })
+    if ($Mode -eq 'Live') {
+        $steps.Add([pscustomobject]@{ Id = 'install'; Title = 'Install HC360'; Checklist = 'F1'; Action = 'Invoke-InstallStep' })
+        $steps.Add([pscustomobject]@{ Id = 'verify'; Title = 'Check what the installer set up'; Checklist = 'F2'; Action = 'Invoke-VerifyStep' })
+        $steps.Add([pscustomobject]@{ Id = 'restart'; Title = 'Restart Windows'; Checklist = 'F3'; Action = 'Invoke-RestartStep' })
+        $steps.Add([pscustomobject]@{ Id = 'after-restart'; Title = 'Check HC360 after the restart'; Checklist = 'F3'; Action = 'Invoke-AfterRestartStep' })
+        $steps.Add([pscustomobject]@{ Id = 'kit'; Title = 'Make the workstation kit'; Checklist = 'G3, I1, I6'; Action = 'Invoke-KitStep' })
+        $steps.Add([pscustomobject]@{ Id = 'handover'; Title = 'List what is done by hand next'; Checklist = 'G to L'; Action = 'Invoke-HandoverStep' })
+    }
+    else {
+        $steps.Add([pscustomobject]@{ Id = 'install'; Title = 'Install the test server, with demonstration data'; Checklist = 'E1'; Action = 'Invoke-InstallStep' })
+        $steps.Add([pscustomobject]@{ Id = 'verify'; Title = 'Check what the installer set up'; Checklist = 'E1'; Action = 'Invoke-VerifyStep' })
+        $steps.Add([pscustomobject]@{ Id = 'handover'; Title = 'List the load test''s steps, and the removal after them'; Checklist = 'E2 to E6'; Action = 'Invoke-HandoverStep' })
+    }
+    return $steps.ToArray()
+}
+
+# A step's result: done, waiting (for something outside this script, such as a restart) or failed, with a note.
+function New-StepResult([string] $Status, [string] $Note) { return [pscustomobject]@{ Status = $Status; Note = $Note } }
+
+# A new record's state.
+function New-DeploymentState([string] $Mode, [string] $ComputerName) {
+    return [ordered]@{
+        Version = 1; Mode = $Mode; ComputerName = $ComputerName; Started = (Get-Date).ToString('o')
+        CaFingerprint = $null; RestartRequestedAt = $null; Steps = [ordered]@{}
+    }
+}
+
+# A value read from the record as it was written: PowerShell 7 reads a time written as text into a DateTime, Windows
+# PowerShell 5.1 does not, so a time is turned back into its round-trip text.
+function ConvertTo-RecordValue($Value) {
+    if ($Value -is [datetime]) { return $Value.ToString('o') }
+    return $Value
+}
+
+# The record's state from deployment-state.json, or $null when there is none, as ordered tables that steps can update.
+function Read-DeploymentState([string] $Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    $json = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    $state = [ordered]@{}
+    foreach ($property in $json.PSObject.Properties) { $state[$property.Name] = ConvertTo-RecordValue $property.Value }
+    $steps = [ordered]@{}
+    if ($state.Contains('Steps') -and $null -ne $state['Steps']) {
+        foreach ($step in $state['Steps'].PSObject.Properties) {
+            $entry = [ordered]@{}
+            foreach ($field in $step.Value.PSObject.Properties) { $entry[$field.Name] = ConvertTo-RecordValue $field.Value }
+            $steps[$step.Name] = $entry
+        }
+    }
+    $state['Steps'] = $steps
+    return $state
+}
+
+# A time from the record as yyyy-MM-dd HH:mm, or the text as it is when it is not a time.
+function Format-RecordTime([string] $Value) {
+    $parsed = [datetime]::MinValue
+    if ([datetime]::TryParse($Value, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind, [ref] $parsed)) {
+        return $parsed.ToString('yyyy-MM-dd HH:mm')
+    }
+    return $Value
+}
+
+function Save-DeploymentState($State, [string] $Path) {
+    ConvertTo-Json -InputObject $State -Depth 8 | Set-Content -LiteralPath $Path -Encoding UTF8
+}
+
+# Records a step's result in the state.
+function Set-StepResult($State, [string] $Id, [string] $Status, [string] $Operator, [string] $Note) {
+    $State['Steps'][$Id] = [ordered]@{ Status = $Status; At = (Get-Date).ToString('o'); By = $Operator; Note = $Note }
+}
+
+# The first step not done, or $null when every step is.
+function Get-NextStep($Steps, $State) {
+    foreach ($step in $Steps) {
+        $entry = $State['Steps'][$step.Id]
+        if ($null -eq $entry -or $entry['Status'] -ne 'done') { return $step }
+    }
+    return $null
+}
+
+# SHA256SUMS.txt beside the extracted package: in the folder it was extracted to, or in the one above, where the release
+# was downloaded. $null when neither has one.
+function Find-ReleaseSums([string] $DeployFolder) {
+    $extracted = Split-Path -Parent ([System.IO.Path]::GetFullPath($DeployFolder.TrimEnd('\', '/')))
+    foreach ($folder in @($extracted, (Split-Path -Parent $extracted))) {
+        if (-not $folder) { continue }
+        $candidate = Join-Path $folder 'SHA256SUMS.txt'
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    }
+    return $null
+}
+
+# Each file SHA256SUMS.txt lists: whether it is beside it, and whether it matches.
+function Test-ReleaseChecksums([string] $SumsPath) {
+    $folder = Split-Path -Parent $SumsPath
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($line in @(Get-Content -LiteralPath $SumsPath)) {
+        $parts = @("$line".Trim() -split '\s+', 2)
+        if ($parts.Count -lt 2 -or -not $parts[1]) { continue }
+        $expected = $parts[0]
+        $name = $parts[1].TrimStart('*')
+        $path = Join-Path $folder $name
+        $present = Test-Path -LiteralPath $path -PathType Leaf
+        $actual = $null
+        if ($present) { $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash }
+        $rows.Add([pscustomobject]@{ File = $name; Present = $present; Matches = [bool] ($present -and $actual -eq $expected); Expected = $expected.ToUpperInvariant(); Actual = $actual })
+    }
+    return $rows.ToArray()
+}
+
+# What stops the release check: a file that does not match, no file of the release beside SHA256SUMS.txt, or, for a live
+# server, no HC360 Desktop package, which the server offers to the workstations and the kit carries. Empty when nothing
+# does.
+function Get-ReleaseCheckProblems($Rows, [switch] $RequireDesktop) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    $present = @($Rows | Where-Object { $_.Present })
+    foreach ($row in @($present | Where-Object { -not $_.Matches })) {
+        $problems.Add("$($row.File) does not match its line in SHA256SUMS.txt. Do not use it: download it again and check it.")
+    }
+    if ($present.Count -eq 0) { $problems.Add('None of the files SHA256SUMS.txt lists is beside it.') }
+    if ($RequireDesktop -and -not @($present | Where-Object { $_.File -like 'HC360-Desktop-*.zip' })) {
+        $problems.Add('HC360 Desktop''s package (HC360-Desktop-<version>-win-x64.zip) is not beside SHA256SUMS.txt. Put it there with its .manifest.json and .manifest.sig: the server offers it to the workstations, and the workstation kit carries it.')
+    }
+    return $problems.ToArray()
+}
+
+# A preflight report (Test-HC360ServerNode.ps1 -OutFile).
+function Read-PreflightReport([string] $Path) { return (Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json) }
+
+# One check's verdict in a preflight report, by its name, or $null when the report has no such check.
+function Get-PreflightVerdict($Report, [string] $Check) {
+    $found = @($Report.Checks | Where-Object { $_.Check -eq $Check })
+    if ($found.Count -eq 0) { return $null }
+    return "$($found[0].Verdict)"
+}
+
+# The preflight's checks that need a decision: Fail, Warn and Unknown.
+function Get-PreflightAttention($Report) { return @($Report.Checks | Where-Object { $_.Verdict -in @('Fail', 'Warn', 'Unknown') }) }
+
+# Whether this computer already has the name the workstations will reach it by (Windows ignores the case).
+function Test-ComputerNameReady([string] $Current, [string] $Wanted) {
+    return [string]::Equals($Current, $Wanted, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+# What stops an installation, from what was read on this machine: ServiceExists, DataFolder and DataFolderExists,
+# DatabaseExists ($null when it could not be read) and SeedDemoData (the machine variable's value). Nothing is removed:
+# each problem says how to remove what is in the way. Empty when nothing does.
+function Get-InstallGuardProblems([string] $Mode, $Facts) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    $removal = 'If it was the load test''s server, remove it as LOAD-TESTS.md, "Removing the test server", says. If it is the hospital''s own installation, upgrade it with Install-HC360Server.ps1 instead (DEPLOYMENT.md section 7).'
+    if ($Facts.ServiceExists) { $problems.Add("HC360 is installed here already (the HC360Server service). $removal") }
+    if ($Facts.DataFolderExists) { $problems.Add("An earlier installation's data folder is here ($($Facts.DataFolder)), and its keys, certificates and settings would be kept. $removal") }
+    if ($Facts.DatabaseExists -eq $true) { $problems.Add("PostgreSQL has an hc360 database already, which -CreateDatabase would keep. $removal") }
+    elseif ($null -eq $Facts.DatabaseExists) { $problems.Add('Whether PostgreSQL has an hc360 database could not be read: check the postgres password, and that PostgreSQL is running.') }
+    if ($Mode -eq 'Live' -and $Facts.SeedDemoData) {
+        $problems.Add("The machine environment variable HC360_HealthCare360__SeedDemoData is set (to '$($Facts.SeedDemoData)'). A live server would seed demonstration data into the hospital's database, and the installer would not ask for a second copy of the backups. Clear it as LOAD-TESTS.md says, open a new PowerShell window, and run this script again.")
+    }
+    return $problems.ToArray()
+}
+
+# The version in a file's product version ("10.0.15+3f1c..." gives 10.0.15), or $null.
+function ConvertTo-RuntimeVersion([string] $ProductVersion) {
+    if (-not $ProductVersion) { return $null }
+    $core = @($ProductVersion.Trim() -split '[+\s-]', 2)[0]
+    $parsed = $null
+    if ([version]::TryParse($core, [ref] $parsed)) { return $parsed }
+    return $null
+}
+
+# What the checks after the installation found wrong, from ServiceStatus, ServiceStartType, FirewallRules (Name,
+# Enabled, Profile), InstalledRuntime, PackagedRuntime and SeedDemoData. Empty when nothing is.
+function Get-PostInstallProblems([string] $Mode, $Facts, [version] $MinimumRuntime) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    $status = "$($Facts.ServiceStatus)"
+    if ($status -ne 'Running') { $problems.Add("The HC360Server service is $(if ($status) { $status } else { 'not installed' }), not Running.") }
+    if ("$($Facts.ServiceStartType)" -notin @('Automatic', 'AutomaticDelayedStart')) { $problems.Add("The HC360Server service's start type is '$($Facts.ServiceStartType)', not automatic.") }
+    $rules = @($Facts.FirewallRules)
+    if ($rules.Count -ne 3) { $problems.Add("The firewall group 'HyFib HealthCare360' has $($rules.Count) rule(s), not the 3 the installer makes (staff app, patient portal, mDNS).") }
+    foreach ($rule in $rules) {
+        $profiles = @("$($rule.Profile)" -split ',\s*')
+        if ("$($rule.Enabled)" -ne 'True') { $problems.Add("The firewall rule '$($rule.Name)' is not enabled.") }
+        if ($profiles -contains 'Public' -or $profiles -contains 'Any' -or -not ($profiles -contains 'Private' -and $profiles -contains 'Domain')) {
+            $problems.Add("The firewall rule '$($rule.Name)' is for $($rule.Profile) networks, not Private and Domain only.")
+        }
+    }
+    $installed = ConvertTo-RuntimeVersion $Facts.InstalledRuntime
+    $packaged = ConvertTo-RuntimeVersion $Facts.PackagedRuntime
+    if (-not $installed) { $problems.Add('The .NET runtime the server carries could not be read (Microsoft.AspNetCore.dll in its program folder).') }
+    elseif ($installed -lt $MinimumRuntime) { $problems.Add("The server carries .NET runtime $installed, older than $($MinimumRuntime): install a release built with $MinimumRuntime or later.") }
+    if ($installed -and $packaged -and $installed -ne $packaged) { $problems.Add("The program folder carries runtime $installed but this package carries $($packaged): the installation did not copy this release.") }
+    if ($Mode -eq 'Live' -and $Facts.SeedDemoData) { $problems.Add('The machine environment variable HC360_HealthCare360__SeedDemoData is set: clear it, then restart the HC360Server service.') }
+    return $problems.ToArray()
+}
+
+# What the checks after the restart found wrong, from LastBoot, ServiceStatus, Tasks (Name, Present, LastTaskResult) and
+# Adapters (Name, AllowComputerToTurnOffDevice), given when the restart was asked for. Empty when nothing is.
+function Get-AfterRestartProblems($Facts, [string] $RestartRequestedAt) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    $culture = [System.Globalization.CultureInfo]::InvariantCulture
+    $roundtrip = [System.Globalization.DateTimeStyles]::RoundtripKind
+    if ($RestartRequestedAt -and $Facts.LastBoot) {
+        if ([datetime]::Parse($Facts.LastBoot, $culture, $roundtrip) -le [datetime]::Parse($RestartRequestedAt, $culture, $roundtrip)) {
+            $problems.Add('Windows has not restarted since the restart was asked for.')
+        }
+    }
+    if ("$($Facts.ServiceStatus)" -ne 'Running') { $problems.Add('HC360 is not running after the restart: it did not start with Windows.') }
+    foreach ($task in @($Facts.Tasks)) {
+        if (-not $task.Present) { $problems.Add("The scheduled task '$($task.Name)' (Task Scheduler, HyFib folder) is missing: run Install-HC360Server.ps1 again."); continue }
+        $result = [int64] $task.LastTaskResult
+        if ($result -eq 0) { continue }
+        if ($result -eq 267011) { $problems.Add("'$($task.Name)' has not run yet. The disk encryption check runs at start-up, the watchdog every minute: wait a few minutes, then run this script again."); continue }
+        $why = 'see the Application event log, source HyFib HealthCare360.'
+        if ($task.Name -eq 'HC360 disk encryption check' -and $result -eq 3) { $why = 'BitLocker does not protect every fixed disk: turn it on, with the TPM.' }
+        if ($task.Name -eq 'HC360 certificate probe') { $why = 'the certificate the devices are served needs attention: see the Application event log, and docs/deployment/CA-ROLLOVER.md.' }
+        $problems.Add(("'{0}' last ended with result {1} (0x{2:X}): {3}" -f $task.Name, $result, $result, $why))
+    }
+    $on = @($Facts.Adapters | Where-Object { "$($_.AllowComputerToTurnOffDevice)" -eq 'Enabled' })
+    if ($on.Count -gt 0) { $problems.Add("Windows may still turn these network cards off to save power: $(($on | ForEach-Object { $_.Name }) -join ', ').") }
+    return $problems.ToArray()
+}
+
+# SHA-256 of a certificate file in upper-case hex, as Install-HC360Server.ps1 computes the hospital CA fingerprint.
+function Get-CertificateFingerprint([string] $Path) {
+    $certificate = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 $Path
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return -join ($sha.ComputeHash($certificate.RawData) | ForEach-Object { $_.ToString('X2') }) }
+    finally { $sha.Dispose(); $certificate.Dispose() }
+}
+
+# A fingerprint in groups of four, as the installer prints it.
+function Format-Fingerprint([string] $Fingerprint) { return (($Fingerprint -split '(.{4})' | Where-Object { $_ }) -join ' ') }
+
+# Switches demonstration data on and two-step verification off in a test server's settings file (LOAD-TESTS.md, step 1),
+# keeping every other setting as it is.
+function Set-TestServerSettings([string] $Path) {
+    $settings = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    if ($settings.PSObject.Properties.Name -notcontains 'HealthCare360' -or $null -eq $settings.HealthCare360) {
+        $settings | Add-Member -NotePropertyName 'HealthCare360' -NotePropertyValue ([pscustomobject]@{}) -Force
+    }
+    $hc360 = $settings.HealthCare360
+    $hc360 | Add-Member -NotePropertyName 'SeedDemoData' -NotePropertyValue $true -Force
+    if ($hc360.PSObject.Properties.Name -notcontains 'Security' -or $null -eq $hc360.Security) {
+        $hc360 | Add-Member -NotePropertyName 'Security' -NotePropertyValue ([pscustomobject]@{}) -Force
+    }
+    $hc360.Security | Add-Member -NotePropertyName 'EnforceMfa' -NotePropertyValue $false -Force
+    ConvertTo-Json -InputObject $settings -Depth 32 | Set-Content -LiteralPath $Path -Encoding UTF8
+}
+
+# The workstation kit's instructions: the command for each kind of workstation, with the server's address and the
+# hospital CA fingerprint filled in (DEPLOYMENT.md sections 5 and 6).
+function New-WorkstationKitText([string] $ServerUrl, [string] $Fingerprint, [string] $ComputerName, [string] $MadeAt) {
+    $grouped = Format-Fingerprint $Fingerprint
+    $lines = @(
+        "HC360 workstation kit for $ServerUrl, made $MadeAt by Invoke-HC360Deployment.ps1",
+        '',
+        'Hospital CA fingerprint (compare it with the one on the go-live record):',
+        "    $grouped",
+        '',
+        'For each workstation (docs/deployment/NANA-THENI-GO-LIVE-CHECKLIST.md, steps G3 and I1):',
+        '  1. Make its enrolment code: Administration > Devices > Enrol a device. After the first workstation, each code',
+        '     waits for a second administrator''s approval.',
+        '  2. Copy the HC360-Desktop zip from this kit to the workstation, check it against SHA256SUMS.txt, run Unblock-File',
+        '     on it, and extract it to a folder of its own.',
+        '  3. Open PowerShell as Administrator in that folder, and run:',
+        '       Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned',
+        "       Test-NetConnection $ComputerName -Port 7360",
+        '       (Get-ItemProperty ''HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'' -ErrorAction SilentlyContinue).pv',
+        '     The first must end with "TcpTestSucceeded : True". If the second prints nothing, WebView2 is missing: copy',
+        '     Microsoft''s MicrosoftEdgeWebView2RuntimeInstallerX64.exe into the folder first.',
+        '  4. Then the line for the kind of workstation, below. HC360 Desktop asks for the code when it first starts.',
+        '',
+        'Reception, OPD, pharmacy, stores, wards, billing and administration:',
+        "    .\Install-HC360Desktop.ps1 -ServerUrl $ServerUrl -CaFingerprint '$grouped' -DesktopShortcut",
+        '',
+        'Waiting-area TV (queue board) or registration kiosk, full screen and starting with Windows:',
+        "    .\Install-HC360Desktop.ps1 -ServerUrl $ServerUrl -CaFingerprint '$grouped' -Kiosk -StartPath '/display/queue' -StartWithWindows",
+        '',
+        'Lab PC with serial analysers, in the extracted HC360-LabAgent zip, with a code for a Lab analyser agent:',
+        "    .\Install-HC360LabAgent.ps1 -ServerUrl $ServerUrl -CaFingerprint '$grouped' -EnrolmentCode '<code>' -AgentName 'Lab PC'"
+    )
+    return ($lines -join [Environment]::NewLine)
+}
+
+# ---------------------------------------------------------------- what is read from this machine
+
+function Get-PostgresBin { return (Join-Path $env:ProgramFiles "PostgreSQL\$PostgresVersion\bin") }
+
+# The postgres user's password, asked once per run. -New asks twice, for a new installation of PostgreSQL.
+function Get-PostgresPassword([switch] $New) {
+    if ($script:PostgresPassword) { return $script:PostgresPassword }
+    if ($New) {
+        $first = Read-Host -AsSecureString '    A new password for PostgreSQL''s postgres user (12 characters or more; keep it in the password safe)'
+        $second = Read-Host -AsSecureString '    The same password again'
+        if ([System.Net.NetworkCredential]::new('', $first).Password -cne [System.Net.NetworkCredential]::new('', $second).Password) {
+            throw 'The two passwords differ. Nothing was installed.'
+        }
+    }
+    else { $first = Read-Host -AsSecureString '    The password of PostgreSQL''s postgres user' }
+    $script:PostgresPassword = $first
+    return $first
+}
+
+function Get-InstallGuardFacts {
+    $database = $null
+    $psql = Join-Path (Get-PostgresBin) 'psql.exe'
+    if (Test-Path -LiteralPath $psql) {
+        $env:PGPASSWORD = [System.Net.NetworkCredential]::new('', (Get-PostgresPassword)).Password
+        try {
+            $answer = & $psql -h localhost -U postgres -d postgres -w -Atc "SELECT count(*) FROM pg_database WHERE datname = 'hc360'"
+            if ($LASTEXITCODE -eq 0) { $database = ("$answer".Trim() -ne '0') }
+        }
+        finally { Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue }
+    }
+    return [pscustomobject]@{
+        ServiceExists = [bool] (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)
+        DataFolder = $DataDir
+        DataFolderExists = (Test-Path -LiteralPath $DataDir)
+        DatabaseExists = $database
+        SeedDemoData = [Environment]::GetEnvironmentVariable($SeedVariable, 'Machine')
+    }
+}
+
+function Get-PostInstallFacts {
+    $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    $rules = @(Get-NetFirewallRule -Group 'HyFib HealthCare360' -ErrorAction SilentlyContinue | ForEach-Object {
+            [pscustomobject]@{ Name = $_.DisplayName; Enabled = "$($_.Enabled)"; Profile = "$($_.Profile)" }
+        })
+    $installed = Join-Path $InstallDir 'Microsoft.AspNetCore.dll'
+    $packaged = Join-Path $PSScriptRoot '..\server\Microsoft.AspNetCore.dll'
+    $status = $null; $startType = $null
+    if ($service) { $status = "$($service.Status)"; $startType = "$($service.StartType)" }
+    $installedVersion = $null; $packagedVersion = $null
+    if (Test-Path -LiteralPath $installed) { $installedVersion = (Get-Item -LiteralPath $installed).VersionInfo.ProductVersion }
+    if (Test-Path -LiteralPath $packaged) { $packagedVersion = (Get-Item -LiteralPath $packaged).VersionInfo.ProductVersion }
+    return [pscustomobject]@{
+        ServiceStatus = $status; ServiceStartType = $startType; FirewallRules = $rules
+        InstalledRuntime = $installedVersion; PackagedRuntime = $packagedVersion
+        SeedDemoData = [Environment]::GetEnvironmentVariable($SeedVariable, 'Machine')
+    }
+}
+
+function Get-AfterRestartFacts {
+    $tasks = @(foreach ($name in $ServerTasks) {
+            $task = Get-ScheduledTask -TaskName $name -TaskPath '\HyFib\' -ErrorAction SilentlyContinue
+            $result = $null; $lastRun = $null
+            if ($task) { $info = $task | Get-ScheduledTaskInfo; $result = [int64] $info.LastTaskResult; $lastRun = "$($info.LastRunTime)" }
+            [pscustomobject]@{ Name = $name; Present = [bool] $task; LastRunTime = $lastRun; LastTaskResult = $result }
+        })
+    $adapters = @(Get-NetAdapterPowerManagement -ErrorAction SilentlyContinue | ForEach-Object {
+            [pscustomobject]@{ Name = $_.Name; AllowComputerToTurnOffDevice = "$($_.AllowComputerToTurnOffDevice)" }
+        })
+    $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    return [pscustomobject]@{
+        LastBoot = (Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime.ToString('o')
+        ServiceStatus = $(if ($service) { "$($service.Status)" } else { $null })
+        Tasks = $tasks; Adapters = $adapters
+    }
+}
+
+function Save-Evidence([string] $FileName, $Value) {
+    ConvertTo-Json -InputObject $Value -Depth 8 | Set-Content -LiteralPath (Join-Path $EvidenceDir $FileName) -Encoding UTF8
+}
+
+# The operator types YES to confirm what the prompt says was done.
+function Confirm-Operator([string] $Prompt) { return ((Read-Host "    $Prompt").Trim() -eq 'YES') }
+
+# Runs the preflight into the record and reads its report, or $null when it wrote none.
+function Invoke-Preflight([string] $FileName) {
+    $out = Join-Path $EvidenceDir $FileName
+    & (Join-Path $PSScriptRoot 'Test-HC360ServerNode.ps1') -ConcurrentUsers $ConcurrentUsers -OutFile $out | Out-Host
+    if (-not (Test-Path -LiteralPath $out)) { return $null }
+    return (Read-PreflightReport $out)
+}
+
+# ---------------------------------------------------------------- the steps
+
+function Invoke-ReleaseStep {
+    $sums = Find-ReleaseSums $PSScriptRoot
+    if (-not $sums) { return (New-StepResult 'failed' 'SHA256SUMS.txt is not beside the package (in the folder it was extracted to, or the one above). Put the release''s SHA256SUMS.txt there, with the files it lists.') }
+    $rows = @(Test-ReleaseChecksums $sums)
+    $rows | Select-Object File, Present, Matches | Format-Table -AutoSize | Out-String | Write-Host
+    Save-Evidence 'release-checksums.json' $rows
+    $problems = @(Get-ReleaseCheckProblems $rows -RequireDesktop:($Mode -eq 'Live'))
+    if ($problems.Count -gt 0) { return (New-StepResult 'failed' ($problems -join ' ')) }
+    if (-not @($rows | Where-Object { $_.Present -and $_.File -like 'HC360-Server-*.zip' })) {
+        Write-Warning 'The server''s zip is not beside SHA256SUMS.txt, so the files extracted from it cannot be checked here. Check a zip before extracting it (checklist D1).'
+    }
+    Write-Host '    Compare each value in SHA256SUMS.txt with the one HyFib sent another way: by e-mail from a known HyFib address, or read out by phone (checklist A5).'
+    if (-not (Confirm-Operator 'Type YES once they are the same')) {
+        return (New-StepResult 'failed' 'The values in SHA256SUMS.txt were not confirmed against the ones HyFib sent another way.')
+    }
+    return (New-StepResult 'done' ("{0} file(s) matched {1}, and its values were compared with the ones HyFib sent another way." -f @($rows | Where-Object { $_.Present }).Count, $sums))
+}
+
+function Invoke-PreflightStep {
+    if (-not (Test-ComputerNameReady $env:COMPUTERNAME $ComputerName)) {
+        return (New-StepResult 'failed' "This computer is named $env:COMPUTERNAME, not $ComputerName, the name every workstation will be set up to reach. Rename it and restart (Rename-Computer -NewName $ComputerName -Restart), then run this script again (checklist C4).")
+    }
+    $report = Invoke-Preflight 'preflight-1.json'
+    if ($null -eq $report) { return (New-StepResult 'failed' 'The preflight wrote no report.') }
+    $attention = @(Get-PreflightAttention $report)
+    $failed = @($attention | Where-Object { $_.Verdict -eq 'Fail' })
+    if ($failed.Count -gt 0) {
+        return (New-StepResult 'failed' ("The preflight failed: {0}. Put them right (checklist C3 to C5), then run this script again." -f (($failed | ForEach-Object { $_.Check }) -join ', ')))
+    }
+    if ($attention.Count -gt 0) {
+        Write-Host '    To decide on, and write the decision on the go-live record:'
+        foreach ($check in $attention) { Write-Host "      [$($check.Verdict)] $($check.Check): $($check.Found)" }
+        if (-not (Confirm-Operator 'Type YES once a decision for each is written on the go-live record')) {
+            return (New-StepResult 'failed' 'The preflight''s Warn and Unknown checks were not decided.')
+        }
+    }
+    return (New-StepResult 'done' ("Preflight: {0} Pass, {1} Warn, {2} Unknown, no Fail; report in evidence\preflight-1.json." -f $report.Summary.Pass, $report.Summary.Warn, $report.Summary.Unknown))
+}
+
+function Invoke-PostgresStep {
+    $bin = Get-PostgresBin
+    if (Test-Path -LiteralPath (Join-Path $bin 'psql.exe')) {
+        Write-Host "    PostgreSQL $PostgresVersion is installed already, and is kept as it is."
+    }
+    else {
+        $password = Get-PostgresPassword -New
+        & (Join-Path $PSScriptRoot 'Install-PostgreSQL.ps1') -SuperuserPassword $password -Version $PostgresVersion | Out-Host
+    }
+    $fsync = Join-Path $bin 'pg_test_fsync.exe'
+    if (Test-Path -LiteralPath $fsync) {
+        Write-Host '    Measuring how fast the disk commits (pg_test_fsync, about a minute)'
+        & $fsync -s 3 -f (Join-Path $env:ProgramData 'pg_test_fsync.out') | Tee-Object -FilePath (Join-Path $EvidenceDir 'pg_test_fsync.txt') | Out-Host
+    }
+    $report = Invoke-Preflight 'preflight-2.json'
+    $verdict = $null
+    if ($report) { $verdict = Get-PreflightVerdict $report 'PostgreSQL wal_sync_method' }
+    if ($verdict -ne 'Pass') {
+        return (New-StepResult 'failed' "The preflight's 'PostgreSQL wal_sync_method' check is '$verdict', not Pass: PostgreSQL must flush the disk's write cache at every commit (DEPLOYMENT.md section 2).")
+    }
+    return (New-StepResult 'done' "PostgreSQL $PostgresVersion, with wal_sync_method passing; pg_test_fsync's figures are in evidence\pg_test_fsync.txt.")
+}
+
+function Invoke-GuardStep {
+    $facts = Get-InstallGuardFacts
+    $problems = @(Get-InstallGuardProblems $Mode $facts)
+    Save-Evidence 'guard.json' ([ordered]@{ Facts = $facts; Problems = $problems })
+    if ($problems.Count -gt 0) { return (New-StepResult 'failed' ($problems -join ' ')) }
+    return (New-StepResult 'done' 'Nothing of an earlier installation is here.')
+}
+
+function Invoke-InstallStep {
+    $password = Get-PostgresPassword
+    Write-Host '    The installer''s own output follows. It shows the first administrator password: put that in the hospital''s password safe, never on the go-live record. This record does not keep it.' -ForegroundColor Yellow
+    if ($Mode -eq 'Live') {
+        & (Join-Path $PSScriptRoot 'Install-HC360Server.ps1') -CreateDatabase -FacilityCode $FacilityCode -FacilityName $FacilityName `
+            -SecondaryBackupDir $SecondaryBackupDir -PostgresSuperuserPassword $password | Out-Host
+    }
+    else {
+        & (Join-Path $PSScriptRoot 'Install-HC360Server.ps1') -CreateDatabase -FacilityCode $FacilityCode -FacilityName $FacilityName `
+            -NoSecondaryBackup -PostgresSuperuserPassword $password | Out-Host
+        Set-TestServerSettings (Join-Path $DataDir 'config\hc360.settings.json')
+        Write-Step 'Restarting HC360 with demonstration data on and two-step verification off (the load test''s server)'
+        Restart-Service -Name $ServiceName
+    }
+    $caFile = Join-Path $DataDir 'certs\hc360-hospital-ca.crt'
+    if (-not (Test-Path -LiteralPath $caFile)) { return (New-StepResult 'failed' "The installer ended without the hospital CA ($caFile).") }
+    $fingerprint = Get-CertificateFingerprint $caFile
+    $script:DeploymentState['CaFingerprint'] = $fingerprint
+    Set-Content -LiteralPath (Join-Path $EvidenceDir 'ca-fingerprint.txt') -Value (Format-Fingerprint $fingerprint) -Encoding ASCII
+    Write-Host ''
+    Write-Host "    Hospital CA fingerprint, for the go-live record: $(Format-Fingerprint $fingerprint)" -ForegroundColor Green
+    return (New-StepResult 'done' "Installed ($Mode). Hospital CA fingerprint $(Format-Fingerprint $fingerprint).")
+}
+
+function Invoke-VerifyStep {
+    $facts = Get-PostInstallFacts
+    $problems = @(Get-PostInstallProblems $Mode $facts $MinimumRuntime)
+    Save-Evidence 'post-install.json' ([ordered]@{ Facts = $facts; Problems = $problems })
+    if ($problems.Count -gt 0) { return (New-StepResult 'failed' ($problems -join ' ')) }
+    return (New-StepResult 'done' "HC360Server running and starting automatically; 3 firewall rules, Private and Domain only; .NET runtime $($facts.InstalledRuntime).")
+}
+
+function Invoke-RestartStep {
+    $asked = $script:DeploymentState['RestartRequestedAt']
+    if ($asked) {
+        $boot = (Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime
+        $askedAt = [datetime]::Parse($asked, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind)
+        if ($boot -gt $askedAt) { return (New-StepResult 'done' "Windows restarted at $($boot.ToString('yyyy-MM-dd HH:mm')).") }
+    }
+    $script:DeploymentState['RestartRequestedAt'] = (Get-Date).ToString('o')
+    Write-Host '    Windows needs one restart: the network cards stop being powered down from then on, and it shows HC360 starting with Windows.'
+    if (-not (Confirm-Operator 'Type YES to restart Windows now (save your work in other windows first)')) {
+        return (New-StepResult 'waiting' 'Restart Windows, then run this script again.')
+    }
+    $note = 'Windows is restarting: run this script again once it is back.'
+    Set-StepResult $script:DeploymentState 'restart' 'waiting' $script:Operator $note
+    Save-DeploymentState $script:DeploymentState (Join-Path $RecordDir 'deployment-state.json')
+    Restart-Computer
+    return (New-StepResult 'waiting' $note)
+}
+
+function Invoke-AfterRestartStep {
+    $facts = Get-AfterRestartFacts
+    $problems = @(Get-AfterRestartProblems $facts $script:DeploymentState['RestartRequestedAt'])
+    Save-Evidence 'after-restart.json' ([ordered]@{ Facts = $facts; Problems = $problems })
+    if ($problems.Count -gt 0) { return (New-StepResult 'failed' ($problems -join ' ')) }
+    return (New-StepResult 'done' 'HC360 started with Windows; the disk encryption check, the database watchdog and the certificate probe each ended with result 0; no network card may be turned off to save power.')
+}
+
+function Invoke-KitStep {
+    $fingerprint = $script:DeploymentState['CaFingerprint']
+    if (-not $fingerprint) { return (New-StepResult 'failed' 'The hospital CA fingerprint is not in the record: run the install step again.') }
+    $sums = Find-ReleaseSums $PSScriptRoot
+    if (-not $sums) { return (New-StepResult 'failed' 'SHA256SUMS.txt, and the packages beside it, are no longer beside the package.') }
+    $source = Split-Path -Parent $sums
+    New-Item -ItemType Directory -Force -Path $KitDir | Out-Null
+    $files = @(Get-ChildItem -LiteralPath $source -File | Where-Object { $_.Name -like 'HC360-Desktop-*' -or $_.Name -like 'HC360-LabAgent-*.zip' -or $_.Name -eq 'SHA256SUMS.txt' })
+    foreach ($file in $files) { Copy-Item -LiteralPath $file.FullName -Destination $KitDir -Force }
+    $text = New-WorkstationKitText "https://$($ComputerName):7360/" $fingerprint $ComputerName (Get-Date -Format 'yyyy-MM-dd HH:mm')
+    Set-Content -LiteralPath (Join-Path $KitDir 'INSTALL-WORKSTATIONS.txt') -Value $text -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $EvidenceDir 'workstation-kit.txt') -Value $text -Encoding UTF8
+    return (New-StepResult 'done' "The kit is in $KitDir ($($files.Count) package file(s), and INSTALL-WORKSTATIONS.txt).")
+}
+
+function Invoke-HandoverStep {
+    $fingerprint = $script:DeploymentState['CaFingerprint']
+    $grouped = if ($fingerprint) { Format-Fingerprint $fingerprint } else { '(not recorded)' }
+    if ($Mode -eq 'Live') {
+        $next = @(
+            'Next, by hand (docs/deployment/NANA-THENI-GO-LIVE-CHECKLIST.md):',
+            '  G1      Sign in at https://localhost:7360/ as admin: a new password and two-step verification.',
+            '  G2, G3  Enrol IT''s workstation, and install HC360 Desktop there from the kit (INSTALL-WORKSTATIONS.txt).',
+            '  G4      The backup recovery key, with two holders.',
+            '  G5-G8   Accounts, alerts and the clock, wave 1''s switches, the letterhead.',
+            '  G9-G12  Prove the second copy of the backups, the cable alarm and the alert drill; read System health.',
+            '  H       The off-site copy, and a restore drill on another PC.',
+            '  I       The other wave 1 workstations, their printers, and the certificate probe from IT''s machine.',
+            '  J, K    Wave 1''s data and decisions, go or no-go, and the parallel run.'
+        )
+    }
+    else {
+        $exe = Join-Path $InstallDir 'HyFib.HealthCare360.Server.exe'
+        $next = @(
+            'Next, the load test (docs/testing/LOAD-TESTS.md; checklist E2 to E6):',
+            "  E2  On this server: & '$exe' loadtest patients --count 1000000",
+            "      then, with HC360_LOADTEST_PASSWORD set: & '$exe' loadtest accounts --count 8",
+            '  E3  On the load test laptop: fetch the CA (https://<this server>:7360/api/v1/system/ca-certificate), and check its fingerprint.',
+            '  E4  Run the load test with 75 users, then the peak mix: both must end with exit code 0.',
+            '  E5  Train wave 1''s staff here, if this server is the training server.',
+            '  E6  Remove this test server completely (LOAD-TESTS.md, "Removing the test server") before the live installation.'
+        )
+    }
+    $next | ForEach-Object { Write-Host $_ }
+    Write-Host ''
+    Write-Host "  Hospital CA fingerprint: $grouped"
+    Write-Host "  The record: $RecordDir"
+    return (New-StepResult 'done' 'Handed over to the steps done by hand.')
+}
+
+# ---------------------------------------------------------------- the run
+
+$statePath = Join-Path $RecordDir 'deployment-state.json'
+$steps = Get-DeploymentSteps $Mode
+
+if ($Plan) {
+    $existing = Read-DeploymentState $statePath
+    Write-Host "The guided installer's steps for a $Mode installation on $($ComputerName):"
+    foreach ($step in $steps) {
+        $entry = $null
+        if ($existing) { $entry = $existing['Steps'][$step.Id] }
+        $status = 'to do'
+        if ($entry) { $status = '{0} ({1}, {2})' -f $entry['Status'], (Format-RecordTime $entry['At']), $entry['By'] }
+        Write-Host ('  {0,-14} {1,-58} checklist {2,-11} {3}' -f $step.Id, $step.Title, $step.Checklist, $status)
+    }
+    return
+}
+
+New-Item -ItemType Directory -Force -Path $RecordDir, $EvidenceDir | Out-Null
+if ($Reset -and (Test-Path -LiteralPath $statePath)) {
+    $kept = Join-Path $RecordDir ('deployment-state-{0}.json' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    Move-Item -LiteralPath $statePath -Destination $kept
+    Write-Host "    The earlier record's state is kept as $kept."
+}
+$script:DeploymentState = Read-DeploymentState $statePath
+if (-not $script:DeploymentState) { $script:DeploymentState = New-DeploymentState $Mode $ComputerName }
+elseif ($script:DeploymentState['Mode'] -ne $Mode) {
+    throw "The record in $RecordDir is for a $($script:DeploymentState['Mode']) installation, not $Mode. Run with -Reset to start a new record (the old one is kept), or give another -RecordDir."
+}
+
+$script:Operator = "$(Read-Host 'Your name, for the record')".Trim()
+if (-not $script:Operator) { throw 'The record needs the name of whoever runs the steps.' }
+
+while ($true) {
+    $step = Get-NextStep $steps $script:DeploymentState
+    if (-not $step) {
+        Write-Host 'Every step of the guided installer is done.' -ForegroundColor Green
+        break
+    }
+    Write-Step "$($step.Title) (checklist $($step.Checklist))"
+    $answer = "$(Read-Host '    Run this step now? Type y to run it, anything else to stop here')".Trim()
+    if ($answer -notmatch '^(y|yes)$') {
+        Write-Host '    Stopped. Run this script again to go on from this step.'
+        break
+    }
+    try { $result = @(& $step.Action) | Where-Object { $_ -and $_.PSObject.Properties.Name -contains 'Status' } | Select-Object -Last 1 }
+    catch { $result = New-StepResult 'failed' $_.Exception.Message }
+    if (-not $result) { $result = New-StepResult 'failed' 'The step gave no result.' }
+    Set-StepResult $script:DeploymentState $step.Id $result.Status $script:Operator $result.Note
+    Save-DeploymentState $script:DeploymentState $statePath
+    if ($result.Status -eq 'done') {
+        Write-Host "    Done. $($result.Note)" -ForegroundColor Green
+        continue
+    }
+    if ($result.Status -eq 'waiting') {
+        Write-Host "    $($result.Note)" -ForegroundColor Yellow
+        break
+    }
+    Write-Warning "This step did not pass. $($result.Note)"
+    Write-Host '    Put it right, then run this script again: it starts from this step.'
+    exit 1
+}

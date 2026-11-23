@@ -313,6 +313,17 @@ jobs:
           pwsh -NoProfile -File tests/deploy/Test-ServerNodePreflight.ps1
           if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
 
+      # The guided installer, which runs the go-live checklist's server steps in order: its steps and record, what stops
+      # an installation, the checks after it, the workstation kit, the parameters it gives the scripts it runs, and that
+      # it removes nothing and keeps no transcript.
+      - name: Test the guided installer (Invoke-HC360Deployment.ps1)
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/deploy/Test-GuidedDeployment.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in Windows PowerShell 5.1.' }
+          pwsh -NoProfile -File tests/deploy/Test-GuidedDeployment.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
+
   web:
     name: Web apps (TypeScript)
     runs-on: ubuntu-latest
