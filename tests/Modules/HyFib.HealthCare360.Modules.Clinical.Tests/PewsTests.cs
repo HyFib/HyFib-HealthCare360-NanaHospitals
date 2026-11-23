@@ -247,11 +247,23 @@ public sealed class PewsTests
     }
 
     [Fact]
-    public void Nothing_measured_is_no_score_and_blood_pressure_and_temperature_do_not_score()
+    public void Supplemental_oxygen_with_nothing_else_pews_reads_keeps_an_incomplete_score_of_2()
+    {
+        // On oxygen, with only a weight, a pain score or a glucose taken: the oxygen scores 2, as it asks for a look on MEWS.
+        var child = Child(PewsAgeGroup.FiveToTwelveYears);
+        var onOxygen = Pews.Score(new EarlyWarningReading(null, null, SpO2Scale.Scale1, true, null, null, null, null, null), child.DateOfBirth, Today)
+            .ShouldNotBeNull("the oxygen alone scores");
+        (onOxygen.Total, onOxygen.IsComplete).ShouldBe((Pews.SupplementalOxygenPoints, false));
+        onOxygen.Parts.ShouldHaveSingleItem().Parameter.ShouldBe("Oxygen");
+        onOxygen.Missing.Count.ShouldBe(5);
+    }
+
+    [Fact]
+    public void Nothing_measured_on_air_is_no_score_and_blood_pressure_and_temperature_do_not_score()
     {
         var child = Child(PewsAgeGroup.FiveToTwelveYears);
-        Pews.Score(new EarlyWarningReading(null, null, SpO2Scale.Scale1, true, 60, 30, null, null, 40.5m), child.DateOfBirth, Today)
-            .ShouldBeNull("only the oxygen tick, a pressure and a temperature: nothing PEWS scores was measured");
+        Pews.Score(new EarlyWarningReading(null, null, SpO2Scale.Scale1, false, 60, 30, null, null, 40.5m), child.DateOfBirth, Today)
+            .ShouldBeNull("on air, with a pressure and a temperature: nothing PEWS scores was measured");
         Score(PewsAgeGroup.FiveToTwelveYears).Parts.Select(p => p.Parameter)
             .ShouldBe(["Respiration", "Respiratory distress", "SpO₂", "Oxygen", "Heart rate", "Consciousness"]);
     }

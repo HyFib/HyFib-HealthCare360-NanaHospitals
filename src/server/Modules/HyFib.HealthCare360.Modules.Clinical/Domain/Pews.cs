@@ -229,8 +229,9 @@ public static class Pews
             missing.Add("consciousness (AVPU)");
         }
 
-        // Only the oxygen tick: nothing was measured, so there is no score.
-        if (missing.Count == 5)
+        // Nothing measured and the child on air: there is no score. Supplemental oxygen scores on its own (2), as it is a
+        // concern on MEWS, so a child given oxygen keeps a score, incomplete, when nothing else PEWS reads was taken.
+        if (missing.Count == 5 && !reading.OnSupplementalOxygen)
         {
             return null;
         }
