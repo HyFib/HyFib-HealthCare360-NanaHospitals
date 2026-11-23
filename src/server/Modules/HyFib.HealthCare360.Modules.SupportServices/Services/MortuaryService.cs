@@ -1,8 +1,10 @@
+using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.SupportServices.Domain.Mortuary;
 using HyFib.HealthCare360.Modules.SupportServices.Features.Mortuary;
 using HyFib.HealthCare360.Platform.Identity;
+using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Numbering;
 
 namespace HyFib.HealthCare360.Modules.SupportServices.Services;
@@ -10,11 +12,17 @@ namespace HyFib.HealthCare360.Modules.SupportServices.Services;
 /// <summary>
 /// The mortuary: its cold-storage slots, the register of bodies received and released, and the checks on each. A patient
 /// who died in the hospital comes in only once their death is on record (certified, or the stay discharged as expired),
-/// and is medico-legal if their last visit was; a body leaves only to someone named, on the authority its case needs.
+/// and is medico-legal if their last visit was; a body leaves only to someone named, on the authority its case needs, to the
+/// right body (its tag read), with the MCCD where one is asked for, and the bill shown: dues never hold a body, but dues with
+/// no approval of management are audited and flagged to billing.
 /// </summary>
 internal sealed class MortuaryService(
-    HospitalDbContext db, INumberSeries numbers, ICurrentUser currentUser, IWitnessConfirmations witnesses, IAuditLogger audit, TimeProvider time)
+    HospitalDbContext db, INumberSeries numbers, ICurrentUser currentUser, IWitnessConfirmations witnesses, IAuditLogger audit, TimeProvider time,
+    IDeathCertificateStatusSource certificates, IBillingStatusProvider billing, IOutbox outbox)
 {
+    /// <summary>The billing staff who follow up an IP bill's dues (<c>billing.ip.manage</c>, the permission of Billing's IP accounts), told of a body released with dues outstanding.</summary>
+    public const string BillingDuesPermission = "billing.ip.manage";
+
     /// <summary>
     /// A body released on the police's clearance (medico-legal to the relatives, unclaimed to the municipality): a second
     /// member of the mortuary staff witnesses the release at the screen of the one who releases it.
@@ -131,6 +139,18 @@ internal sealed class MortuaryService(
                     "The patient's death is not on record. Certify the cause of death, or discharge the stay as expired, first.");
             }
 
+            // A body brought dead, or by the police, is the police's case: it is not that of a patient the hospital has in a bed or whose
+            // death it recorded, whose body would otherwise skip the MCCD by being received under another source.
+            if (request.Source != BodySource.InHospitalDeath
+                && (await db.Set<Admission>().AsNoTracking().AnyAsync(
+                        a => a.PatientId == patientId && (a.Status == AdmissionStatus.Admitted || a.Status == AdmissionStatus.DischargeInitiated
+                                                          || a.Status == AdmissionStatus.Expired), ct)
+                    || await certificates.ForPatientAsync(patientId, ct) is not null))
+            {
+                return Error.Rule("mortuary.died_in_hospital",
+                    "This patient is in the hospital's care or died in it: receive the body as an in-hospital death, which is released on the MCCD.");
+            }
+
             if (await db.Set<BodyRecord>().AnyAsync(b => b.PatientId == patientId && b.Status == BodyStatus.InStorage, ct))
             {
                 return Error.Conflict("mortuary.already_in", "This patient's body is already in the mortuary.");
@@ -181,6 +201,7 @@ internal sealed class MortuaryService(
         }
 
         db.SetExpectedVersion(body, request.Version);
+        var checks = await ChecksAsync(body, request.To, ct);
         BodyReleaseWitness? witness = null;
         if (request.WitnessConfirmationId is { } confirmation)
         {
@@ -195,27 +216,94 @@ internal sealed class MortuaryService(
 
         var by = currentUser.DisplayName ?? currentUser.UserName ?? "Staff";
         var released = body.Release(
-            new BodyRelease(request.To, request.ReceivedBy, request.Relationship, request.IdProof, request.PoliceClearance, request.BelongingsHandedOver,
-                request.Notes),
-            currentUser.UserId, by, witness, time.GetUtcNow());
+            new BodyRelease(request.To, request.ReceivedBy, request.Relationship, request.IdProof, request.Clearance, request.BelongingsHandedOver,
+                request.Notes, request.Tag),
+            currentUser.UserId, by, witness, checks, time.GetUtcNow());
         if (released.IsFailure)
         {
             return released.Error!;
         }
 
+        var flagged = body.ReleaseBillStatus == BodyBillStatus.DuesOutstanding;
         audit.Add(new AuditEntry(AuditCategories.Clinical, "mortuary.body_released",
             Fit($"Body {body.Number} released to {request.To} ({body.ReceivedBy}) by {by}"
                 + (body.PoliceClearance is { } clearance ? $" on the police's clearance {clearance}" : string.Empty)
-                + (witness is null ? string.Empty : $", witnessed by {witness.Name}")))
+                + (body.ReleaseMccdNumber is { } mccd ? $", MCCD {mccd}" : string.Empty)
+                + $", tag {body.ReleaseTagNumber} matched"
+                + (witness is null ? string.Empty : $", witnessed by {witness.Name}")
+                + (flagged ? $"; dues Rs. {Money.FormatInr(body.ReleaseDuesAmount ?? 0m)} outstanding without management's approval, flagged to billing" : string.Empty)))
         {
             PatientId = body.PatientId,
             EntityType = nameof(BodyRecord),
             EntityId = body.Id.ToString(),
-            Details = new { body.Number, request.To, body.IsMlc, body.PoliceClearance, releasedBy = currentUser.UserId, witness = witness?.UserId },
+            Severity = flagged ? AuditSeverity.Warning : AuditSeverity.Info,
+            Details = new
+            {
+                body.Number,
+                request.To,
+                body.IsMlc,
+                body.PoliceClearance,
+                mccd = body.ReleaseMccdNumber,
+                tag = new { body.ReleaseTagNumber, body.ReleaseTagUhid, body.ReleaseTagName, body.ReleaseTagAgeYears },
+                bill = new { status = body.ReleaseBillStatus, dues = body.ReleaseDuesAmount },
+                releasedBy = currentUser.UserId,
+                witness = witness?.UserId,
+            },
         });
+        if (flagged)
+        {
+            outbox.Enqueue(SupportAlertOutboxHandler.MessageType, DuesAlert(body), body.FacilityId);
+        }
+
         await db.SaveChangesAsync(ct);
         return await DtoAsync(body, ct);
     }
+
+    /// <summary>
+    /// What the release stands on, read now: the patient's UHID, their MCCD (always read: a certificate that calls the death medico-legal
+    /// decides what the release needs) and their bill, and today's date in the hospital.
+    /// </summary>
+    private async Task<BodyReleaseChecks> ChecksAsync(BodyRecord body, ReleaseTo to, CancellationToken ct)
+    {
+        var today = IndiaClock.LocalDate(time.GetUtcNow());
+        if (body.PatientId is not { } patientId)
+        {
+            return new BodyReleaseChecks(null, null, null, today);
+        }
+
+        var uhid = await db.Set<Patient>().AsNoTracking().Where(p => p.Id == patientId).Select(p => p.Uhid).FirstOrDefaultAsync(ct);
+        var mccd = await certificates.ForPatientAsync(patientId, ct);
+        return new BodyReleaseChecks(uhid, mccd, await billing.GetBillStandingAsync(patientId, ct), today);
+    }
+
+    /// <summary>
+    /// The release as the release dialog shows it before the body goes: whether the death is medico-legal (marked so, the police's case, or
+    /// called so by the MCCD), the releases that ask for the MCCD or for the police's clearance, the patient's MCCD and their bill. The bill
+    /// is shown and never a reason to hold the body.
+    /// </summary>
+    public async Task<ReleaseCheckDto> ReleaseCheckAsync(BodyRecord body, CancellationToken ct)
+    {
+        var mccd = body.PatientId is { } patientId ? await certificates.ForPatientAsync(patientId, ct) : null;
+        var certified = mccd is { MedicoLegal: true };
+        var mccdFor = Enum.GetValues<ReleaseTo>().Where(to => body.RequiresMccd(to, certified)).ToList();
+        var clearanceFor = Enum.GetValues<ReleaseTo>().Where(to => body.NeedsPoliceClearance(to, certified)).ToList();
+        var medicoLegal = body.IsMedicoLegal(certified);
+        if (body.PatientId is not { } id)
+        {
+            return new ReleaseCheckDto(body.Id, mccdFor, null, null, null, MedicoLegal: medicoLegal, ClearanceRequiredFor: clearanceFor);
+        }
+
+        var bill = await billing.GetBillStandingAsync(id, ct);
+        return new ReleaseCheckDto(
+            body.Id, mccdFor, mccd is null ? null : new MccdDto(mccd.SerialNumber, mccd.Settled, mccd.Words), BodyRecord.BillStatusOf(bill),
+            Math.Max(0m, bill.Outstanding), bill.DuesApproved, medicoLegal, clearanceFor);
+    }
+
+    private static SupportAlert DuesAlert(BodyRecord body) => new(
+        BillingDuesPermission, body.FacilityId, $"Body {body.Number} released with dues outstanding",
+        $"{body.Name}'s body was released from the mortuary with Rs. {Money.FormatInr(body.ReleaseDuesAmount ?? 0m)} due on the bill and no approval of management to "
+        + "leave with the dues. The body is never held for dues: follow the dues up with the family and have management approve or waive them.",
+        "/mortuary", "warning", "billing");
 
     /// <summary>The register: bodies in storage, or every body received from <paramref name="from"/> to <paramref name="to"/>.</summary>
     public async Task<IReadOnlyList<BodyDto>> RegisterAsync(BodyStatus? status, DateOnly from, DateOnly to, CancellationToken ct)
@@ -251,7 +339,19 @@ internal sealed class MortuaryService(
             b.Id, b.Number, b.PatientId, b.PatientId is { } p ? uhids.GetValueOrDefault(p) : null, b.Source, b.Name, b.Identified, b.Sex, b.AgeYears, b.DiedAt,
             b.ReceivedAt, b.ReceivedByName, b.BroughtBy, b.IsMlc, b.MlcNumber, b.PoliceStation, b.IdentificationMarks, b.Belongings, b.SlotCode, b.Status,
             b.Unclaimed(now), b.ReleasedAt, b.ReleasedTo, b.ReceivedBy, b.Relationship, b.IdProof, b.PoliceClearance, b.BelongingsHandedOver, b.ReleaseNotes,
-            b.ReleasedByName, b.Version, b.ReleaseWitnessName)).ToList();
+            b.ReleasedByName, b.Version, b.ReleaseWitnessName)
+        {
+            Clearance = b.ClearanceCaseNumber is null
+                ? null
+                : new PoliceClearanceDetails(b.ClearanceStation, b.ClearanceCaseNumber, b.ClearanceOfficerName, b.ClearanceOfficerNumber, b.ClearanceDate),
+            TagNumber = b.ReleaseTagNumber,
+            TagUhid = b.ReleaseTagUhid,
+            TagName = b.ReleaseTagName,
+            TagAgeYears = b.ReleaseTagAgeYears,
+            MccdNumber = b.ReleaseMccdNumber,
+            BillStatus = b.ReleaseBillStatus,
+            DuesAmount = b.ReleaseDuesAmount,
+        }).ToList();
     }
 
     private static int AgeAt(DateOnly dob, DateOnly on) => on.Year - dob.Year - (on < dob.AddYears(on.Year - dob.Year) ? 1 : 0);

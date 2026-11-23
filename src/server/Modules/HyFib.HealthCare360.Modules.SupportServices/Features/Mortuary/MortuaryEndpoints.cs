@@ -24,6 +24,7 @@ internal static class MortuaryEndpoints
         group.MapGet("/bodies/{id:guid}", Get).RequirePermission(SupportServicesPermissions.MortuaryManage);
         group.MapPost("/bodies", Receive).RequirePermission(SupportServicesPermissions.MortuaryManage).WithValidation<ReceiveBodyRequest>();
         group.MapPost("/bodies/{id:guid}/release", Release).RequirePermission(SupportServicesPermissions.MortuaryManage).WithValidation<ReleaseBodyRequest>();
+        group.MapGet("/bodies/{id:guid}/release-check", ReleaseCheck).RequirePermission(SupportServicesPermissions.MortuaryManage);
         group.MapGet("/bodies/{id:guid}/slip", Slip).RequirePermission(SupportServicesPermissions.MortuaryManage);
     }
 
@@ -43,6 +44,12 @@ internal static class MortuaryEndpoints
     {
         var opened = await OpenAsync(id, mortuary, guard, ct);
         return opened.IsFailure ? opened.Error!.ToProblem() : TypedResults.Ok(await mortuary.DtoAsync(opened.Value, ct));
+    }
+
+    private static async Task<IResult> ReleaseCheck(Guid id, MortuaryService mortuary, PatientAccessGuard guard, CancellationToken ct)
+    {
+        var opened = await OpenAsync(id, mortuary, guard, ct);
+        return opened.IsFailure ? opened.Error!.ToProblem() : TypedResults.Ok(await mortuary.ReleaseCheckAsync(opened.Value, ct));
     }
 
     private static async Task<IResult> Receive(ReceiveBodyRequest request, MortuaryService mortuary, PatientAccessGuard guard, CancellationToken ct)
@@ -103,6 +110,14 @@ internal static class MortuaryEndpoints
 /// <summary>The slip signed when a body leaves the mortuary: who took it, on what authority, with what belongings.</summary>
 internal static class BodyReleaseSlip
 {
+    private static string? BillWords(BodyDto b) => b.BillStatus switch
+    {
+        BodyBillStatus.Settled => "Settled",
+        BodyBillStatus.DuesApproved => $"Rs. {Money.FormatInr(b.DuesAmount ?? 0m)} due, approved by management",
+        BodyBillStatus.DuesOutstanding => $"Rs. {Money.FormatInr(b.DuesAmount ?? 0m)} due, flagged to billing",
+        _ => null,
+    };
+
     public static PrintableDocument Build(BodyDto b, DocumentLetterhead letterhead) => new()
     {
         Title = $"Body release {b.Number}",
@@ -125,6 +140,9 @@ internal static class BodyReleaseSlip
                 ("Released to", b.ReleasedTo?.ToString()),
                 ("Received by", b.Relationship is null ? b.ReceivedBy : $"{b.ReceivedBy} ({b.Relationship})"),
                 ("Identity proof", b.IdProof),
+                ("Tag read", b.TagNumber is null ? null : string.Join(", ", new[] { b.TagNumber, b.TagUhid, b.TagName, b.TagAgeYears is { } tagAge ? $"{tagAge} years" : null }.Where(s => s is not null))),
+                ("MCCD", b.MccdNumber),
+                ("Bill at release", BillWords(b)),
                 ("Police clearance", b.PoliceClearance),
                 ("Release witnessed by", b.ReleaseWitnessName),
                 ("Belongings", b.Belongings is null ? null : $"{b.Belongings} — {(b.BelongingsHandedOver ? "handed over" : "kept")}"),

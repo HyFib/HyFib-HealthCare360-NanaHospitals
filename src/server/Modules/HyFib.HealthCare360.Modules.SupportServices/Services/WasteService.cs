@@ -1,6 +1,7 @@
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.SupportServices.Domain.Waste;
 using HyFib.HealthCare360.Modules.SupportServices.Features.Waste;
+using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Numbering;
 using HyFib.HealthCare360.Platform.Settings;
 
@@ -11,7 +12,8 @@ namespace HyFib.HealthCare360.Modules.SupportServices.Services;
 /// generated, handed over to the common treatment facility within 48 hours, the month's register the hospital publishes,
 /// and the year's totals for the annual report (Form IV).
 /// </summary>
-internal sealed class WasteService(HospitalDbContext db, INumberSeries numbers, ISettingsService settings, ICurrentUser currentUser, TimeProvider time)
+internal sealed class WasteService(
+    HospitalDbContext db, INumberSeries numbers, ISettingsService settings, ICurrentUser currentUser, TimeProvider time, IOutbox outbox, IAuditLogger audit)
 {
     /// <summary>The authorisation the State Pollution Control Board granted the hospital (Rule 10, Form III).</summary>
     public const string AuthorisationSetting = "bmw.authorisationNumber";
@@ -39,6 +41,12 @@ internal sealed class WasteService(HospitalDbContext db, INumberSeries numbers, 
             return valid.Error!;
         }
 
+        var subCategory = WasteBag.ValidateSubCategory(request.Category, request.YellowSubCategory);
+        if (subCategory.IsFailure)
+        {
+            return subCategory.Error!;
+        }
+
         var source = request.Source?.Trim();
         if (request.DepartmentId is { } departmentId)
         {
@@ -54,6 +62,7 @@ internal sealed class WasteService(HospitalDbContext db, INumberSeries numbers, 
             FacilityId = facility,
             Barcode = await numbers.NextAsync(SupportServicesNumberSeries.WasteBag, facility, ct),
             Category = request.Category,
+            YellowSubCategory = request.YellowSubCategory,
             DepartmentId = request.DepartmentId,
             Source = source!,
             WeightKg = Math.Round(request.WeightKg, 3),
@@ -75,7 +84,7 @@ internal sealed class WasteService(HospitalDbContext db, INumberSeries numbers, 
         }
 
         db.SetExpectedVersion(bag, request.Version);
-        var voided = bag.Void(request.Reason);
+        var voided = bag.Void(request.Reason, time.GetUtcNow());
         if (voided.IsFailure)
         {
             return voided.Error!;
@@ -150,7 +159,7 @@ internal sealed class WasteService(HospitalDbContext db, INumberSeries numbers, 
         };
         foreach (var bag in bags)
         {
-            var handed = bag.HandOver(handover.Id, weights[bag.Barcode]);
+            var handed = bag.HandOver(handover.Id, weights[bag.Barcode], now);
             if (handed.IsFailure)
             {
                 return handed.Error!;
@@ -161,8 +170,77 @@ internal sealed class WasteService(HospitalDbContext db, INumberSeries numbers, 
         handover.MismatchedBags = bags.Count(b => b.WeightMismatch);
 
         db.Add(handover);
+        if (bags.Count(b => b.OverdueAlertedAt is not null) is > 0 and var closed)
+        {
+            audit.Add(new AuditEntry(AuditCategories.Clinical, "bmw.overdue_closed",
+                $"Handover {handover.Number} closed the 48-hour alert of {closed} bag(s) kept beyond 48 hours")
+            {
+                EntityType = nameof(WasteHandover),
+                EntityId = handover.Id.ToString(),
+                Details = new { handover.Number, closed, barcodes = bags.Where(b => b.OverdueAlertedAt is not null).Select(b => b.Barcode).Order().ToList() },
+            });
+        }
+
         await db.SaveChangesAsync(ct);
         return HandoverDto(handover, bags, now);
+    }
+
+    /// <summary>
+    /// Tells each facility's BMW nodal officer (the holders of <c>bmw.manage</c>) of the bags kept beyond 48 hours (Rule 8 of the BMW
+    /// Management Rules), once per bag: the batch that has newly gone overdue at a facility is one alert, and every bag in it is marked
+    /// with when it was told, in the same transaction as the alert on the outbox, so a bag is never marked without its alert nor
+    /// alerted twice. Handing the bag over (or voiding it) closes the alert. Run by <see cref="BmwOverdueJob"/>, outside any facility.
+    /// </summary>
+    public async Task<int> NotifyOverdueAsync(CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var overdueSince = now - WasteBag.MaxStorage;
+        var overdue = await db.Set<WasteBag>()
+            .Where(b => b.Status == WasteBagStatus.Collected && b.OverdueAlertedAt == null && b.CollectedAt < overdueSince)
+            .OrderBy(b => b.CollectedAt)
+            .Take(500)
+            .ToListAsync(ct);
+        var told = 0;
+        foreach (var facility in overdue.Where(b => b.OverdueAlertDue(now)).GroupBy(b => b.FacilityId))
+        {
+            var bags = facility.ToList();
+            foreach (var bag in bags)
+            {
+                bag.MarkOverdueAlerted(now);
+            }
+
+            audit.Add(new AuditEntry(AuditCategories.Clinical, "bmw.overdue",
+                $"{bags.Count} bag(s) of bio-medical waste kept beyond 48 hours: {string.Join(", ", bags.Select(b => b.Barcode).Take(20))}")
+            {
+                EntityType = nameof(WasteBag),
+                EntityId = bags[0].Id.ToString(),
+                Severity = AuditSeverity.Warning,
+                Details = new { bags = bags.Select(b => new { b.Barcode, b.CollectedAt, due = b.HandoverDueAt }).ToList() },
+            });
+            outbox.Enqueue(SupportAlertOutboxHandler.MessageType, OverdueAlert(bags), facility.Key);
+            told += bags.Count;
+        }
+
+        if (told > 0)
+        {
+            await db.SaveChangesAsync(ct);
+        }
+
+        return told;
+    }
+
+    /// <summary>The alert to a facility's BMW nodal officer that bags have been kept beyond 48 hours.</summary>
+    private static SupportAlert OverdueAlert(IReadOnlyList<WasteBag> bags)
+    {
+        var oldest = bags.MinBy(b => b.CollectedAt)!;
+        var collected = IndiaClock.ToLocal(oldest.CollectedAt).ToString("dd-MM-yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        var barcodes = string.Join(", ", bags.OrderBy(b => b.CollectedAt).Select(b => b.Barcode).Take(10)) + (bags.Count > 10 ? ", ..." : string.Empty);
+        return new SupportAlert(
+            SupportServicesPermissions.WasteManage, bags[0].FacilityId,
+            bags.Count == 1 ? $"Bio-medical waste bag {oldest.Barcode} kept beyond 48 hours" : $"{bags.Count} bags of bio-medical waste kept beyond 48 hours",
+            $"Untreated bio-medical waste is not kept beyond 48 hours (BMW Rules, Rule 8). Still in the storage area: {barcodes}; the oldest, from {oldest.Source}, "
+            + $"was collected on {collected}. Hand it to the treatment facility now: the handover closes this alert.",
+            "/bmw", "warning", "bmw");
     }
 
     public async Task<IReadOnlyList<WasteHandoverDto>> HandoversAsync(DateOnly from, DateOnly to, CancellationToken ct)
@@ -185,7 +263,11 @@ internal sealed class WasteService(HospitalDbContext db, INumberSeries numbers, 
             .Select(g => new WasteDay(g.Key, Totals(g.ToList()), g.Sum(b => b.WeightKg))).ToList();
         var handovers = await db.Set<WasteHandover>().AsNoTracking()
             .Where(h => h.HandedOverAt >= Start(first) && h.HandedOverAt < Start(first.AddMonths(1))).ToListAsync(ct);
-        return new WasteMonth(year, month, days, Totals(bags), handovers.Count, handovers.Sum(h => h.LateBags));
+        return new WasteMonth(year, month, days, Totals(bags), handovers.Count, handovers.Sum(h => h.LateBags))
+        {
+            YellowBySubCategory = YellowTotals(bags, atHandover: false),
+            OverdueBags = bags.Count(b => b.IsOverdue(time.GetUtcNow())),
+        };
     }
 
     /// <summary>The year's totals for Form IV, with the authorisation and the CBWTF as set for the facility.</summary>
@@ -201,7 +283,11 @@ internal sealed class WasteService(HospitalDbContext db, INumberSeries numbers, 
         var days = new DateOnly(year, 12, 31).DayNumber - new DateOnly(year, 1, 1).DayNumber + 1;
         return new WasteYear(
             year, await Setting(AuthorisationSetting, facility, ct), await Setting(CbwtfSetting, facility, ct), Totals(bags), total,
-            Math.Round(total / days, 3), handovers.Count, handovers.Sum(h => h.LateBags), voided);
+            Math.Round(total / days, 3), handovers.Count, handovers.Sum(h => h.LateBags), voided)
+        {
+            YellowBySubCategory = YellowTotals(bags, atHandover: false),
+            OverdueBags = bags.Count(b => b.IsOverdue(time.GetUtcNow())),
+        };
     }
 
     private async Task<string?> Setting(string key, Guid? facility, CancellationToken ct) =>
@@ -223,7 +309,29 @@ internal sealed class WasteService(HospitalDbContext db, INumberSeries numbers, 
     {
         HandoverWeightKg = b.HandoverWeightKg,
         WeightMismatch = b.WeightMismatch,
+        YellowSubCategory = b.YellowSubCategory,
+        OverdueAlertedAt = b.OverdueAlertedAt,
+        OverdueAlertOpen = b.OverdueAlertOpen,
+        HandoverDueAt = b.HandoverDueAt,
     };
+
+    /// <summary>The yellow bags by Schedule I sub-category (every sub-category, and the bags recorded before they were kept when there are any); at handover, on the weights the CBWTF signed for.</summary>
+    private static IReadOnlyList<WasteSubCategoryTotal> YellowTotals(IReadOnlyCollection<WasteBag> bags, bool atHandover)
+    {
+        var yellow = bags.Where(b => b.Category == WasteCategory.Yellow).ToList();
+        decimal Kg(IEnumerable<WasteBag> of) => of.Sum(b => atHandover ? b.HandoverWeightKg ?? b.WeightKg : b.WeightKg);
+        var totals = Enum.GetValues<WasteYellowSubCategory>()
+            .Select(s => new WasteSubCategoryTotal(
+                s, WasteYellow.Label(s), yellow.Count(b => b.YellowSubCategory == s), Kg(yellow.Where(b => b.YellowSubCategory == s))))
+            .ToList();
+        var unrecorded = yellow.Where(b => b.YellowSubCategory is null).ToList();
+        if (unrecorded.Count > 0)
+        {
+            totals.Add(new WasteSubCategoryTotal(null, WasteYellow.Words(null), unrecorded.Count, Kg(unrecorded)));
+        }
+
+        return totals;
+    }
 
     private static WasteHandoverDto HandoverDto(WasteHandover h, IReadOnlyCollection<WasteBag> bags, DateTimeOffset now) => new(
         h.Id, h.Number, h.HandedOverAt, h.Cbwtf, h.VehicleNumber, h.ReceivedBy, h.ReceiptNumber, h.HandedOverByName, h.BagCount, h.TotalKg, h.LateBags,
@@ -334,8 +442,13 @@ internal sealed class WasteService(HospitalDbContext db, INumberSeries numbers, 
         var days = new DateOnly(year, 12, 31).DayNumber - new DateOnly(year, 1, 1).DayNumber + 1;
         var totals = Totals(generated);
         var lines = WasteForms.FormIvLines(year, name, address, authorisation, beds, totals, generated.Sum(b => b.WeightKg), days, cbwtf, handovers.Count,
-            HandedOverTotals(handed), handovers.Sum(h => h.LateBags), handovers.Sum(h => h.MismatchedBags), accidents);
-        return new FormIv(year, name, address, authorisation, await Setting(HcfIdSetting, facility, ct), cbwtf, beds, lines, totals, HandedOverTotals(handed));
+            HandedOverTotals(handed), handovers.Sum(h => h.LateBags), handovers.Sum(h => h.MismatchedBags), accidents, YellowTotals(generated, atHandover: false),
+            YellowTotals(handed, atHandover: true));
+        return new FormIv(year, name, address, authorisation, await Setting(HcfIdSetting, facility, ct), cbwtf, beds, lines, totals, HandedOverTotals(handed))
+        {
+            YellowGenerated = YellowTotals(generated, atHandover: false),
+            YellowHandedOver = YellowTotals(handed, atHandover: true),
+        };
     }
 
     private async Task<(string Name, string? Address)> FacilityAsync(Guid facility, CancellationToken ct)

@@ -33,7 +33,8 @@ public static class WasteForms
 
     public static IReadOnlyList<FormLine> FormIvLines(
         int year, string name, string? address, string? authorisation, int beds, IReadOnlyList<WasteCategoryTotal> generated, decimal totalKg, int days,
-        string? cbwtf, int handovers, IReadOnlyList<WasteCategoryTotal> handedOver, int lateBags, int mismatchedBags, IReadOnlyList<WasteAccident> accidents)
+        string? cbwtf, int handovers, IReadOnlyList<WasteCategoryTotal> handedOver, int lateBags, int mismatchedBags, IReadOnlyList<WasteAccident> accidents,
+        IReadOnlyList<WasteSubCategoryTotal>? yellowGenerated = null, IReadOnlyList<WasteSubCategoryTotal>? yellowHandedOver = null)
     {
         var lines = new List<FormLine>
         {
@@ -45,10 +46,12 @@ public static class WasteForms
             new("3", "Quantity of waste generated (kg per annum)", $"{Kg(totalKg)} kg in {year} ({Kg(Math.Round(totalKg / days, 3))} kg per day on average)"),
         };
         lines.AddRange(generated.Select(c => new FormLine($"3 ({c.Category})", $"{c.Category} category", $"{Kg(c.Kg)} kg in {c.Bags} bags")));
+        lines.AddRange((yellowGenerated ?? []).Select(c => new FormLine($"3 (Yellow {Sub(c)})", $"Yellow category, {c.Label}", $"{Kg(c.Kg)} kg in {c.Bags} bags")));
         lines.Add(new("4", "Details of the common bio-medical waste treatment facility the waste is given to", cbwtf ?? ToFill));
         lines.Add(new("4(i)", "Quantity handed over to the CBWTF (kg per annum, weighed at handover)",
             $"{Kg(handedOver.Sum(c => c.Kg))} kg in {handovers.ToString(CultureInfo.InvariantCulture)} handovers"));
         lines.AddRange(handedOver.Select(c => new FormLine($"4(i) ({c.Category})", $"{c.Category} category handed over", $"{Kg(c.Kg)} kg in {c.Bags} bags")));
+        lines.AddRange((yellowHandedOver ?? []).Select(c => new FormLine($"4(i) (Yellow {Sub(c)})", $"Yellow category handed over, {c.Label}", $"{Kg(c.Kg)} kg in {c.Bags} bags")));
         lines.Add(new("4(ii)", "Bags kept beyond 48 hours before treatment", lateBags.ToString(CultureInfo.InvariantCulture)));
         lines.Add(new("4(iii)", "Bags whose weight at handover differed from the weight where they were filled", mismatchedBags.ToString(CultureInfo.InvariantCulture)));
         lines.Add(new("5", "Details of on-site storage, treatment and disposal facilities", ToFill));
@@ -64,6 +67,8 @@ public static class WasteForms
         lines.Add(new("9", "Liquid waste generated and treatment methods in place", ToFill));
         return lines;
     }
+
+    private static string Sub(WasteSubCategoryTotal total) => total.SubCategory is { } sub ? $"({WasteYellow.Letter(sub)})" : "(not recorded)";
 
     public static string Kind(WasteAccidentKind kind) => kind switch
     {

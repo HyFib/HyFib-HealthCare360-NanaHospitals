@@ -168,6 +168,7 @@ public sealed class SupportServicesModule : IModule
         services.AddScoped<ICounterSalesSource, CanteenDayBookSource>();
         services.AddHostedService<DailyMealPlanJob>();
         services.AddHostedService<BiologicalIndicatorOverdueJob>();
+        services.AddHostedService<BmwOverdueJob>();
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)

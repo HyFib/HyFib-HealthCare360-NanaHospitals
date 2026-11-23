@@ -396,6 +396,7 @@ public static class PlatformServiceCollectionExtensions
         services.TryAddScoped<IIncidentRegister, NullIncidentRegister>();
         services.TryAddScoped<ISurgeryAndTransfusionFacts, NullSurgeryAndTransfusionFacts>();
         services.TryAddScoped<IBillingStatusProvider, NullBillingStatusProvider>();
+        services.TryAddScoped<IDeathCertificateStatusSource, NullDeathCertificateStatusSource>();
         services.TryAddScoped<IPayerDirectory, NullPayerDirectory>();
         services.TryAddScoped<IPortalAccountResolver, NullPortalAccountResolver>();
         services.TryAddScoped<IVerifiedCodingSource, NullVerifiedCodingSource>();

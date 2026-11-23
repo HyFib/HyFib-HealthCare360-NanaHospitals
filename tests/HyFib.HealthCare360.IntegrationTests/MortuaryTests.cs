@@ -1,5 +1,6 @@
 using System.Net;
 using HyFib.HealthCare360.SharedKernel;
+using HyFib.HealthCare360.Modules.Clinical.Features.VitalRegistration;
 using HyFib.HealthCare360.Modules.SupportServices.Domain.Mortuary;
 using HyFib.HealthCare360.Modules.SupportServices.Features.Mortuary;
 using HyFib.HealthCare360.Platform.Documents;
@@ -37,7 +38,7 @@ public sealed class MortuaryTests(HospitalServer server)
             null, "Gold chain, watch", a.Id);
         (await BirthsAndDeathsTests.RefusalAsync(nurse, HttpMethod.Post, "/api/v1/mortuary/bodies", receive)).ShouldBe("mortuary.death_not_recorded");
 
-        await doctor.PostAsync<object>("/api/v1/mrd/deaths", BirthsAndDeathsTests.Certificate(patient.Id, DateTimeOffset.UtcNow.AddHours(-2)));
+        var death = await doctor.PostAsync<DeathRecordDto>("/api/v1/mrd/deaths", BirthsAndDeathsTests.Certificate(patient.Id, DateTimeOffset.UtcNow.AddHours(-2)));
         var body = await nurse.PostAsync<BodyDto>("/api/v1/mortuary/bodies", receive);
         (body.Uhid, body.SlotCode, body.Status, body.Name).ShouldBe((patient.Uhid, $"A{tag}", BodyStatus.InStorage, body.Name));
         body.Number.ShouldNotBeNullOrWhiteSpace();
@@ -66,8 +67,12 @@ public sealed class MortuaryTests(HospitalServer server)
             noSlipYet.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         }
 
-        var released = await nurse.PostAsync<BodyDto>($"/api/v1/mortuary/bodies/{body.Id}/release",
-            new ReleaseBodyRequest(ReleaseTo.Relatives, "Suresh Kumar", "Son", "Aadhaar XXXX-4410", null, true, null, body.Version));
+        // The MCCD is issued but a second doctor has not confirmed it yet: the body does not go (MortuaryReleaseChecksTests).
+        var release = new ReleaseBodyRequest(ReleaseTo.Relatives, "Suresh Kumar", "Son", "Aadhaar XXXX-4410", null, true, null, body.Version, null,
+            new BodyTagReading(body.Number, patient.Uhid, null, null));
+        (await BirthsAndDeathsTests.RefusalAsync(nurse, HttpMethod.Post, $"/api/v1/mortuary/bodies/{body.Id}/release", release)).ShouldBe("mortuary.mccd_unconfirmed");
+        await DeathCertificateConfirmationTests.ConfirmAsync(server, death);
+        var released = await nurse.PostAsync<BodyDto>($"/api/v1/mortuary/bodies/{body.Id}/release", release);
         (released.Status, released.ReleasedTo, released.SlotCode).ShouldBe((BodyStatus.Released, ReleaseTo.Relatives, $"A{tag}"));
         (await nurse.GetAsync<List<MortuarySlotDto>>("/api/v1/mortuary/slots")).Single(s => s.Id == a.Id).BodyId.ShouldBeNull();
 

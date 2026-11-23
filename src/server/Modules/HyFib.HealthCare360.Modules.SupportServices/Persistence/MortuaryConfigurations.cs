@@ -32,7 +32,16 @@ internal sealed class BodyRecordConfiguration : IEntityTypeConfiguration<BodyRec
         b.Property(x => x.ReceivedBy).HasMaxLength(200);
         b.Property(x => x.Relationship).HasMaxLength(64);
         b.Property(x => x.IdProof).HasMaxLength(200);
-        b.Property(x => x.PoliceClearance).HasMaxLength(200);
+        b.Property(x => x.PoliceClearance).HasMaxLength(500);
+        b.Property(x => x.ClearanceStation).HasMaxLength(200);
+        b.Property(x => x.ClearanceCaseNumber).HasMaxLength(100);
+        b.Property(x => x.ClearanceOfficerName).HasMaxLength(120);
+        b.Property(x => x.ClearanceOfficerNumber).HasMaxLength(40);
+        b.Property(x => x.ReleaseTagNumber).HasMaxLength(24);
+        b.Property(x => x.ReleaseTagUhid).HasMaxLength(40);
+        b.Property(x => x.ReleaseTagName).HasMaxLength(200);
+        b.Property(x => x.ReleaseMccdNumber).HasMaxLength(40);
+        b.Property(x => x.ReleaseDuesAmount).HasPrecision(14, 2);
         b.Property(x => x.ReleaseNotes).HasMaxLength(1000);
         b.Property(x => x.ReleasedByName).HasMaxLength(200);
         b.Property(x => x.ReleaseWitnessName).HasMaxLength(200);

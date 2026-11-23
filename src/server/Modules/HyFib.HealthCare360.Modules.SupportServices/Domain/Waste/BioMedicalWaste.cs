@@ -16,6 +16,68 @@ public enum WasteCategory
     Blue,
 }
 
+/// <summary>
+/// The sub-categories of the yellow category in Schedule I of the Bio-Medical Waste Management Rules 2016 (as amended): (a) to (h).
+/// Stored by name (as every enum is), new values only ever appended; a yellow bag recorded before the sub-categories were kept has none.
+/// </summary>
+public enum WasteYellowSubCategory
+{
+    /// <summary>(a) Human anatomical waste: human tissues, organs and body parts, and fetus below the viability period.</summary>
+    HumanAnatomical = 1,
+
+    /// <summary>(b) Animal anatomical waste: experimental animal carcasses, body parts, organs and tissues, from veterinary hospitals and research.</summary>
+    AnimalAnatomical = 2,
+
+    /// <summary>(c) Soiled waste: items contaminated with blood, body fluids, dressings, plaster casts, cotton swabs and bags containing residual or discarded blood.</summary>
+    SoiledWaste = 3,
+
+    /// <summary>(d) Expired or discarded medicines: antibiotics, cytotoxic drugs and the like, with their packaging.</summary>
+    ExpiredMedicines = 4,
+
+    /// <summary>(e) Chemical waste: chemicals used in the production of biologicals, disinfectants and insecticides.</summary>
+    ChemicalWaste = 5,
+
+    /// <summary>(f) Chemical liquid waste: the liquid from the washing, cleaning, housekeeping and disinfecting activities containing chemicals.</summary>
+    ChemicalLiquidWaste = 6,
+
+    /// <summary>(g) Discarded linen, mattresses and beddings contaminated with blood or body fluid.</summary>
+    ContaminatedLinen = 7,
+
+    /// <summary>(h) Microbiology, biotechnology and other clinical laboratory waste: cultures, stocks, live or attenuated vaccines, and the like.</summary>
+    MicrobiologyWaste = 8,
+}
+
+/// <summary>The yellow sub-categories as Schedule I letters them.</summary>
+public static class WasteYellow
+{
+    public static string Letter(WasteYellowSubCategory sub) => sub switch
+    {
+        WasteYellowSubCategory.HumanAnatomical => "a",
+        WasteYellowSubCategory.AnimalAnatomical => "b",
+        WasteYellowSubCategory.SoiledWaste => "c",
+        WasteYellowSubCategory.ExpiredMedicines => "d",
+        WasteYellowSubCategory.ChemicalWaste => "e",
+        WasteYellowSubCategory.ChemicalLiquidWaste => "f",
+        WasteYellowSubCategory.ContaminatedLinen => "g",
+        _ => "h",
+    };
+
+    public static string Label(WasteYellowSubCategory sub) => sub switch
+    {
+        WasteYellowSubCategory.HumanAnatomical => "Human anatomical waste",
+        WasteYellowSubCategory.AnimalAnatomical => "Animal anatomical waste",
+        WasteYellowSubCategory.SoiledWaste => "Soiled waste",
+        WasteYellowSubCategory.ExpiredMedicines => "Expired or discarded medicines",
+        WasteYellowSubCategory.ChemicalWaste => "Chemical waste",
+        WasteYellowSubCategory.ChemicalLiquidWaste => "Chemical liquid waste",
+        WasteYellowSubCategory.ContaminatedLinen => "Discarded linen, mattresses and beddings contaminated with blood or body fluid",
+        _ => "Microbiology, biotechnology and other clinical laboratory waste",
+    };
+
+    /// <summary>"(c) Soiled waste", or the words for a yellow bag recorded before the sub-categories were kept.</summary>
+    public static string Words(WasteYellowSubCategory? sub) => sub is { } s ? $"({Letter(s)}) {Label(s)}" : "Sub-category not recorded";
+}
+
 public enum WasteBagStatus
 {
     /// <summary>Weighed and labelled at the point of generation, in the hospital's storage area.</summary>
@@ -42,6 +104,10 @@ public sealed class WasteBag : AuditableEntity, IFacilityScoped
     public Guid FacilityId { get; set; }
     public string Barcode { get; set; } = string.Empty;
     public WasteCategory Category { get; set; }
+
+    /// <summary>Schedule I's sub-category of a yellow bag, required for a new one; null for the other colours, and for a yellow bag recorded before it was kept.</summary>
+    public WasteYellowSubCategory? YellowSubCategory { get; set; }
+
     public Guid? DepartmentId { get; set; }
     public string Source { get; set; } = string.Empty;
     public decimal WeightKg { get; set; }
@@ -55,6 +121,35 @@ public sealed class WasteBag : AuditableEntity, IFacilityScoped
     public decimal? HandoverWeightKg { get; private set; }
 
     public string? VoidReason { get; private set; }
+
+    /// <summary>When the BMW nodal officer was told that the bag was kept beyond 48 hours (once per bag), and when handing it over closed the alert.</summary>
+    public DateTimeOffset? OverdueAlertedAt { get; private set; }
+
+    public DateTimeOffset? OverdueAlertClosedAt { get; private set; }
+
+    /// <summary>When the bag is to be with the CBWTF by: 48 hours after it was collected.</summary>
+    public DateTimeOffset HandoverDueAt => CollectedAt + MaxStorage;
+
+    /// <summary>The bag was kept beyond 48 hours, the nodal officer was told, and it is still waiting.</summary>
+    public bool OverdueAlertOpen => OverdueAlertedAt is not null && OverdueAlertClosedAt is null;
+
+    /// <summary>The bag is past its 48 hours, still waiting, and the nodal officer has not been told.</summary>
+    public bool OverdueAlertDue(DateTimeOffset now) => IsOverdue(now) && OverdueAlertedAt is null;
+
+    public void MarkOverdueAlerted(DateTimeOffset now) => OverdueAlertedAt ??= now;
+
+    /// <summary>A yellow bag names its Schedule I sub-category; a bag of another colour has none.</summary>
+    public static Result ValidateSubCategory(WasteCategory category, WasteYellowSubCategory? subCategory)
+    {
+        if (category == WasteCategory.Yellow)
+        {
+            return subCategory is { } sub && Enum.IsDefined(sub)
+                ? Result.Success()
+                : Error.Field("yellowSubCategory", "Choose the yellow bag's Schedule I sub-category, (a) to (h).");
+        }
+
+        return subCategory is null ? Result.Success() : Error.Field("yellowSubCategory", "Only a yellow bag has a sub-category.");
+    }
 
     /// <summary>How far the weight at handover may differ from the weight where the bag was filled before it is flagged.</summary>
     public static decimal Tolerance(decimal weightKg) => Math.Max(0.1m, Math.Round(weightKg * 0.05m, 3));
@@ -97,7 +192,7 @@ public sealed class WasteBag : AuditableEntity, IFacilityScoped
     }
 
     /// <summary>The bag leaves with the CBWTF, weighed again on the scale at the handover.</summary>
-    public Result HandOver(Guid handoverId, decimal weightKg)
+    public Result HandOver(Guid handoverId, decimal weightKg, DateTimeOffset now)
     {
         if (Status != WasteBagStatus.Collected)
         {
@@ -110,12 +205,13 @@ public sealed class WasteBag : AuditableEntity, IFacilityScoped
         }
 
         Status = WasteBagStatus.HandedOver;
+        OverdueAlertClosedAt = OverdueAlertedAt is null ? null : now;
         HandoverId = handoverId;
         HandoverWeightKg = Math.Round(weightKg, 3);
         return Result.Success();
     }
 
-    public Result Void(string reason)
+    public Result Void(string reason, DateTimeOffset now)
     {
         if (Status != WasteBagStatus.Collected)
         {
@@ -128,6 +224,7 @@ public sealed class WasteBag : AuditableEntity, IFacilityScoped
         }
 
         Status = WasteBagStatus.Voided;
+        OverdueAlertClosedAt = OverdueAlertedAt is null ? null : now;
         VoidReason = reason.Trim();
         return Result.Success();
     }

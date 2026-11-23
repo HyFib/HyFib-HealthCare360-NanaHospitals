@@ -113,6 +113,14 @@ describe('a second person at the screen (slice 9)', SCREEN_TESTS, () => {
     const server = fakeServer({
       ...MORTUARY,
       [`GET /api/v1/mortuary/bodies/${BODY_ID}`]: UNCLAIMED,
+      [`GET /api/v1/mortuary/bodies/${BODY_ID}/release-check`]: {
+        bodyId: BODY_ID,
+        mccdRequiredFor: [],
+        mccd: null,
+        billStatus: null,
+        duesAmount: null,
+        duesApproved: false,
+      },
       'POST /api/v1/auth/witness': WITNESS,
       [`POST /api/v1/mortuary/bodies/${BODY_ID}/release`]: {
         ...UNCLAIMED,
@@ -129,7 +137,17 @@ describe('a second person at the screen (slice 9)', SCREEN_TESTS, () => {
     const dialog = await screen.findByRole('dialog', { name: /Release Unknown male/ }, SLOW);
     await user.selectOptions(within(dialog).getByRole('combobox', { name: /^Released to/ }), 'Municipality');
     await user.type(within(dialog).getByRole('textbox', { name: /^Received by/ }), 'Corporation sanitary inspector');
-    await user.type(within(dialog).getByRole('textbox', { name: /^Police clearance/ }), 'Letter 91/2026');
+    await user.type(within(dialog).getByRole('textbox', { name: /^Police station/ }), 'B2 Ashok Nagar');
+    await user.type(within(dialog).getByRole('textbox', { name: /^Inquest or FIR number/ }), 'Letter 91/2026');
+    await user.type(within(dialog).getByRole('textbox', { name: /^Officer's name/ }), 'SI Kannan');
+    await user.type(within(dialog).getByRole('textbox', { name: /^Officer's number/ }), '4521');
+    await user.type(within(dialog).getByLabelText(/^Date of the clearance/), '2026-11-04');
+    await user.type(within(dialog).getByRole('textbox', { name: /^Tag number/ }), 'NHMB2600001');
+    await user.type(
+      within(dialog).getByRole('textbox', { name: /^Name or description on the tag/ }),
+      'Unknown male, about 40',
+    );
+    await user.type(within(dialog).getByRole('textbox', { name: /^Age on the tag/ }), '40');
 
     // Not sent until the witness has confirmed, and the screen says why.
     await user.click(within(dialog).getByRole('button', { name: 'Release and print the slip' }));
@@ -150,7 +168,14 @@ describe('a second person at the screen (slice 9)', SCREEN_TESTS, () => {
     });
     expect(server.requests.find((r) => r.path.endsWith('/release'))?.body).toMatchObject({
       to: 'Municipality',
-      policeClearance: 'Letter 91/2026',
+      clearance: {
+        station: 'B2 Ashok Nagar',
+        caseNumber: 'Letter 91/2026',
+        officerName: 'SI Kannan',
+        officerNumber: '4521',
+        date: '2026-11-04',
+      },
+      tag: { tagNumber: 'NHMB2600001', uhid: null, name: 'Unknown male, about 40', ageYears: 40 },
       witnessConfirmationId: WITNESS.confirmationId,
       version: 4,
     });
