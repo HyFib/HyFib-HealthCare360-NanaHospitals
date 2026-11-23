@@ -60,7 +60,9 @@ public static class InfectionStatusChange
     /// Whether a lab test (its code and name, as the laboratory's catalogue has them) tests for <paramref name="infection"/>:
     /// HBsAg for hepatitis B, anti-HCV or HCV RNA for hepatitis C, HIV 1/2 for HIV. For hepatitis B only the surface antigen
     /// counts: the surface antibody (anti-HBs, immunity), the core antibody and the e antigen are other tests, and a reactive
-    /// immunity result must never isolate a patient as infected.
+    /// immunity result must never isolate a patient as infected. For HIV only the antigen/antibody screen (and its
+    /// confirmatory test) counts: an HIV RNA viral load, a PCR or a CD4 count monitors a known infection, and an
+    /// undetectable viral load in a treated HIV-positive patient is not an HIV-negative screen.
     /// </summary>
     public static bool TestsFor(SeroStatus infection, string testCode, string testName)
     {
@@ -69,7 +71,7 @@ public static class InfectionStatusChange
         {
             SeroStatus.HBsAg => IsSurfaceAntigen(text),
             SeroStatus.HCV => text.Contains("HCV", StringComparison.Ordinal) || text.Contains("HEPATITIS C", StringComparison.Ordinal),
-            SeroStatus.HIV => text.Contains("HIV", StringComparison.Ordinal),
+            SeroStatus.HIV => text.Contains("HIV", StringComparison.Ordinal) && !HivMonitoring.IsMatch(text),
             _ => false,
         };
     }
@@ -78,6 +80,10 @@ public static class InfectionStatusChange
         @"ANTI[\s-]*HBS|HBS[\s-]*AB\b|ANTIBOD|\bHBC|\bCORE\b|\bHBE|\bE[\s-]+ANTIGEN", RegexOptions.CultureInvariant);
 
     private static readonly Regex SurfaceAntigen = new(@"HBS[\s-]*AG\b|SURFACE\s+ANTIGEN", RegexOptions.CultureInvariant);
+
+    private static readonly Regex HivMonitoring = new(
+        @"\bRNA\b|VIRAL[\s-]*LOAD|\bVL\b|\bPCR\b|\bNAT\b|\bDNA\b|QUANTITATIVE|\bCOPIES\b|GENOTYP|RESISTANCE|\bCD4\b",
+        RegexOptions.CultureInvariant);
 
     private static bool IsSurfaceAntigen(string text) => !NotSurfaceAntigen.IsMatch(text) && SurfaceAntigen.IsMatch(text);
 

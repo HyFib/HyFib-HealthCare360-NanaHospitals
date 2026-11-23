@@ -38,6 +38,11 @@ public sealed class InfectionStatusChangeTests
     [InlineData(SeroStatus.HBsAg, "LAB-HBC", "Hepatitis B core antibody (anti-HBc total)", false)]
     [InlineData(SeroStatus.HBsAg, "LAB-HBEAG", "Hepatitis B e antigen", false)]
     [InlineData(SeroStatus.HBsAg, "LAB-HBS", "HBs Ag (rapid card)", true)]
+    [InlineData(SeroStatus.HIV, "LAB-HIVRNA", "HIV-1 RNA viral load (quantitative)", false)]
+    [InlineData(SeroStatus.HIV, "LAB-HIVVL", "HIV viral load", false)]
+    [InlineData(SeroStatus.HIV, "LAB-HIVPCR", "HIV-1 PCR", false)]
+    [InlineData(SeroStatus.HIV, "LAB-CD4", "CD4 count (HIV monitoring)", false)]
+    [InlineData(SeroStatus.HIV, "LAB-HIVWB", "HIV-1 Western blot (confirmatory)", true)]
     public void A_result_supports_only_the_infection_it_tests_for(SeroStatus infection, string code, string name, bool supports) =>
         InfectionStatusChange.TestsFor(infection, code, name).ShouldBe(supports);
 
