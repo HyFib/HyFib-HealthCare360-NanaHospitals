@@ -72,7 +72,9 @@ public sealed class WardCareRuleTests
     {
         var set = new VitalSigns
         {
-            PatientId = Guid.NewGuid(), RecordedAt = new DateTimeOffset(2026, 11, 8, hourIndia, 0, 0, TimeSpan.FromHours(5.5)), PewsEnabled = pews,
+            PatientId = Guid.NewGuid(),
+            RecordedAt = new DateTimeOffset(2026, 11, 8, hourIndia, 0, 0, TimeSpan.FromHours(5.5)),
+            PewsEnabled = pews,
         };
         taken(set);
         return set;
