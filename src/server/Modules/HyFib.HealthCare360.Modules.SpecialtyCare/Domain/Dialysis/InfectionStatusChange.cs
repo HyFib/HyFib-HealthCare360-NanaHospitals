@@ -77,9 +77,11 @@ public static class InfectionStatusChange
     }
 
     private static readonly Regex NotSurfaceAntigen = new(
-        @"ANTI[\s-]*HBS|HBS[\s-]*AB\b|ANTIBOD|\bHBC|\bCORE\b|\bHBE|\bE[\s-]+ANTIGEN", RegexOptions.CultureInvariant);
+        @"ANTI[\s-]*HBS|HBS[\s-]*AB\b|SURFACE[\s-]+AB\b|ANTIBOD|\bHBC|\bCORE\b|\bHBE|\bE[\s-]+ANTIGEN", RegexOptions.CultureInvariant);
 
-    private static readonly Regex SurfaceAntigen = new(@"HBS[\s-]*AG\b|SURFACE\s+ANTIGEN", RegexOptions.CultureInvariant);
+    // HBsAg however the catalogue writes it: "HBsAg", "HBs Ag", "Hepatitis B surface antigen", "surface Ag", "HEPB-SAG".
+    private static readonly Regex SurfaceAntigen = new(
+        @"HBS[\s-]*AG\b|SURFACE[\s-]+(ANTIGEN|AG)\b|HEP(ATITIS)?[\s-]*B[\s-]*S[\s-]*AG\b", RegexOptions.CultureInvariant);
 
     private static readonly Regex HivMonitoring = new(
         @"\bRNA\b|VIRAL[\s-]*LOAD|\bVL\b|\bPCR\b|\bNAT\b|\bDNA\b|QUANTITATIVE|\bCOPIES\b|GENOTYP|RESISTANCE|\bCD4\b",

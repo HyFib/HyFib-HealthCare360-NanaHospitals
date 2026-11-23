@@ -31,7 +31,8 @@ internal static class SerologyResults
                       // Only what could be an infection screen is read (InfectionStatusChange.TestsFor decides below), so a
                       // patient's other results, however many, never push a current screen out.
                       && (EF.Functions.ILike(r.TestCode + " " + r.TestName, "%HBS%", QueryExtensions.LikeEscape)
-                          || EF.Functions.ILike(r.TestCode + " " + r.TestName, "%SURFACE ANTIGEN%", QueryExtensions.LikeEscape)
+                          || EF.Functions.ILike(r.TestCode + " " + r.TestName, "%SURFACE%", QueryExtensions.LikeEscape)
+                          || EF.Functions.ILike(r.TestCode + " " + r.TestName, "%HEP%B%", QueryExtensions.LikeEscape)
                           || EF.Functions.ILike(r.TestCode + " " + r.TestName, "%HCV%", QueryExtensions.LikeEscape)
                           || EF.Functions.ILike(r.TestCode + " " + r.TestName, "%HEPATITIS C%", QueryExtensions.LikeEscape)
                           || EF.Functions.ILike(r.TestCode + " " + r.TestName, "%HIV%", QueryExtensions.LikeEscape))
