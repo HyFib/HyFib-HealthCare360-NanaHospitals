@@ -59,7 +59,8 @@ internal static class RpmAlertEndpoints
                 orderby a.Severity == RpmAlertSeverity.Critical descending, a.Status == RpmAlertStatus.Open descending, a.RaisedAt descending
                 select new RpmAlertDto(
                     a.Id, a.EnrollmentId, a.PatientId, p.Uhid, p.FullName, a.Kind, a.Severity, a.Status, a.ReadingType, a.Value, a.Unit, a.Message,
-                    a.RaisedAt, a.LastOccurredAt, a.Occurrences, a.AcknowledgedAt, a.ResolvedAt, a.Notes))
+                    a.RaisedAt, a.LastOccurredAt, a.Occurrences, a.AcknowledgedAt, a.ResolvedAt, a.Notes,
+                    a.EscalationLevel, a.EscalatedAt, a.Escalations, a.PagingGap, a.NobodyPaged))
             .ToPagedResultAsync(query.ToRequest(), ct);
         return TypedResults.Ok(result);
     }

@@ -12,7 +12,9 @@ public sealed record ThresholdDto(RpmReadingType Type, string Label, string Unit
         new(type, ReadingUnits.Label(type), ReadingUnits.CanonicalUnit(type), range.Min, range.Max, range.CriticalMin, range.CriticalMax);
 }
 
-public sealed record CareTeamMember(Guid PractitionerId, string Name, bool IsPrimary);
+/// <param name="IsActive">Still active in the practitioner master; one who left is paged no more.</param>
+/// <param name="HasMobile">The practitioner master holds a mobile number to page by SMS and WhatsApp; without one, alerts reach them in HC360 only.</param>
+public sealed record CareTeamMember(Guid PractitionerId, string Name, bool IsPrimary, bool IsActive, bool HasMobile);
 
 public sealed record RpmDeviceDto(
     Guid Id,
@@ -138,6 +140,11 @@ public sealed class AssignDeviceRequestValidator : AbstractValidator<AssignDevic
     public AssignDeviceRequestValidator() => RuleFor(x => x.EnrollmentId).OptionalId();
 }
 
+/// <param name="EscalationLevel">How far a critical alert nobody acknowledged climbed: 0 not escalated, 1 the primary clinician, 2 the facility's RPM alert handlers (the last).</param>
+/// <param name="EscalatedAt">When it last climbed a level.</param>
+/// <param name="Escalations">One line for each level climbed: when, who was told and who could not be reached.</param>
+/// <param name="PagingGap">Why the care team was not all paged by SMS and WhatsApp: no care team, nobody in it still active, or the members with no mobile number, by name.</param>
+/// <param name="NobodyPaged">Nobody was paged by SMS or WhatsApp when it was raised.</param>
 public sealed record RpmAlertDto(
     Guid Id,
     Guid EnrollmentId,
@@ -156,7 +163,12 @@ public sealed record RpmAlertDto(
     int Occurrences,
     DateTimeOffset? AcknowledgedAt,
     DateTimeOffset? ResolvedAt,
-    string? Notes);
+    string? Notes,
+    int EscalationLevel,
+    DateTimeOffset? EscalatedAt,
+    string? Escalations,
+    string? PagingGap,
+    bool NobodyPaged);
 
 public sealed record AlertActionRequest(string? Notes);
 

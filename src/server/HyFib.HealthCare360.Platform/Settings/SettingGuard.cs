@@ -358,6 +358,12 @@ public static class SettingGuard
             "Minutes after a dose's scheduled time before the medication chart shows it overdue to the nurses.",
             30m, v => v is >= 5m and <= 240m ? v : 30m, v => Count(v, "minute"), Whole: true),
 
+        // VirtualCareSettings.AlertEscalationMinutesKey (the VirtualCare module): kept to 5 to 240 minutes, 15 if not set
+        // (RpmEscalation). Longer, a critical remote monitoring alert nobody acknowledged waits longer before it goes further.
+        ["rpm.alertEscalationMinutes"] = new SettingLimit("Time before an unacknowledged critical RPM alert goes further",
+            "Minutes a critical remote monitoring alert may stay unacknowledged before it goes to the enrolment's primary clinician, and as long again before the facility's alert handlers are told and the care team is paged again.",
+            15m, v => Math.Clamp(v, 5m, 240m), v => Count(v, "minute"), Whole: true),
+
         // MarService.CountersignHoursSetting and DefaultCountersignHours: 1 to 72 hours, 24 for any other.
         ["inpatient.verbalOrderCountersignHours"] = new SettingLimit("Time to countersign a verbal order",
             "Hours within which the doctor countersigns a verbal or telephone medication order a nurse wrote in their name, or a nurse's stop of a medicine, before it is flagged and the ward's nurse in charge is told.",

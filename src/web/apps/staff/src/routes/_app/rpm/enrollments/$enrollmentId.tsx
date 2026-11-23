@@ -82,6 +82,7 @@ import {
   severityText,
   sourceLabel,
 } from '@/modules/virtualcare/rpm/labels';
+import { anyonePageable, careTeamGaps } from '@/modules/virtualcare/rpm/paging';
 import { ThresholdsDialog } from '@/modules/virtualcare/rpm/ThresholdsDialog';
 import { readingMonths } from '@/modules/virtualcare/rpm/readingMonths';
 import { describeLimits } from '@/modules/virtualcare/rpm/thresholds';
@@ -215,6 +216,8 @@ function EnrollmentView({ enrollment: e }: { enrollment: RpmEnrollmentDetail }) 
   const open = e.status === 'Active' || e.status === 'Paused';
   const status = enrollmentStatusText[e.status];
   const lead = e.careTeam.find((m) => m.isPrimary) ?? e.careTeam[0];
+  // Who of the care team an alert cannot page by SMS (RPM-03): no care team, members with no mobile number, members who left.
+  const gaps = careTeamGaps(e.careTeam);
   const set = (patch: Partial<EnrollmentSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 
@@ -291,6 +294,16 @@ function EnrollmentView({ enrollment: e }: { enrollment: RpmEnrollmentDetail }) 
         </MessageBar>
       )}
 
+      {open && !anyonePageable(e.careTeam) && (
+        <MessageBar intent="warning" layout="multiline">
+          <MessageBarBody>
+            <MessageBarTitle>Alerts page nobody by SMS</MessageBarTitle>
+            {gaps[0]} Its alerts reach only the facility&apos;s alert handlers, in HC360.
+            {canManage ? ' Add care-team members with a mobile number from Status, care team and goals.' : ''}
+          </MessageBarBody>
+        </MessageBar>
+      )}
+
       <div className={styles.summary}>
         <div className={styles.card}>
           <Caption1 className={styles.label}>Programme</Caption1>
@@ -312,6 +325,11 @@ function EnrollmentView({ enrollment: e }: { enrollment: RpmEnrollmentDetail }) 
             .map((m) => (
               <Caption1 key={m.practitionerId}>{m.name}</Caption1>
             ))}
+          {gaps.map((gap) => (
+            <Caption1 key={gap} className={styles.warn}>
+              {gap}
+            </Caption1>
+          ))}
         </div>
         <div className={styles.card}>
           <Caption1 className={styles.label}>Last reading</Caption1>

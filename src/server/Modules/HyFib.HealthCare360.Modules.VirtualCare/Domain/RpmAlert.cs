@@ -25,11 +25,15 @@ public enum RpmAlertStatus
 /// <summary>
 /// An alert for the care team with acknowledgement tracking (RPM-03). There is at most one active alert per enrolment
 /// and reading type: repeated out-of-range readings are counted on it instead of paging the team again, but a warning
-/// that turns critical is escalated and reopened so it is looked at again.
+/// that turns critical is escalated and reopened so it is looked at again. It records who of the care team could not be
+/// paged and why (<see cref="PagingGap"/>), and each level a critical alert nobody acknowledged climbed
+/// (<see cref="RpmEscalation"/>).
 /// </summary>
 public sealed class RpmAlert : AuditableEntity, IFacilityScoped
 {
     public const int MaxNotesLength = 1000;
+    public const int MaxEscalationsLength = 1000;
+    public const int MaxPagingGapLength = 500;
 
     public Guid FacilityId { get; set; }
     public Guid EnrollmentId { get; set; }
@@ -51,6 +55,27 @@ public sealed class RpmAlert : AuditableEntity, IFacilityScoped
     public Guid? ResolvedByUserId { get; set; }
     public DateTimeOffset? ResolvedAt { get; set; }
     public string? Notes { get; set; }
+
+    /// <summary>
+    /// How far up the escalation ladder the alert climbed while nobody acknowledged it (<see cref="RpmEscalation"/>):
+    /// 0 not escalated, 1 the head of the primary clinician's department, 2 the facility's escalation contacts.
+    /// </summary>
+    public int EscalationLevel { get; set; }
+
+    /// <summary>When the alert last climbed a level.</summary>
+    public DateTimeOffset? EscalatedAt { get; set; }
+
+    /// <summary>One line for each level climbed: when, who was told, and who could not be reached.</summary>
+    public string? Escalations { get; set; }
+
+    /// <summary>
+    /// Why the care team was not all paged by SMS and WhatsApp when the alert was raised (or turned critical): no care
+    /// team, nobody in it still active, or the members with no mobile number, by name. Null when every active member was.
+    /// </summary>
+    public string? PagingGap { get; set; }
+
+    /// <summary>Nobody was paged by SMS or WhatsApp when the alert was raised (or turned critical).</summary>
+    public bool NobodyPaged { get; set; }
 
     public bool IsActive => Status is RpmAlertStatus.Open or RpmAlertStatus.Acknowledged;
 
@@ -113,6 +138,10 @@ public sealed class RpmAlert : AuditableEntity, IFacilityScoped
         AcknowledgedAt = null;
         AcknowledgedByUserId = null;
         RaisedAt = now;
+
+        // Critical from now: its escalation clock starts now, at the bottom of the ladder.
+        EscalationLevel = RpmEscalation.None;
+        EscalatedAt = null;
         return true;
     }
 
@@ -148,6 +177,41 @@ public sealed class RpmAlert : AuditableEntity, IFacilityScoped
         ResolvedAt = now;
         AddNote(notes);
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Records the climb to <paramref name="level"/> of the escalation ladder, with a line for each level reached (one, or
+    /// more when the job catches up). Refused unless the alert still climbs and the level is above the one it reached: a
+    /// level is climbed once.
+    /// </summary>
+    public Result Escalate(int level, IReadOnlyList<string> lines, DateTimeOffset now)
+    {
+        if (!RpmEscalation.Applies(this))
+        {
+            return Error.Rule("rpm.alert_not_escalating", "Only an open critical alert is escalated.");
+        }
+
+        if (level <= EscalationLevel || level > RpmEscalation.FinalLevel)
+        {
+            return Error.Rule("rpm.escalation_taken", "The alert has climbed to this level already.");
+        }
+
+        EscalationLevel = level;
+        EscalatedAt = now;
+        foreach (var line in lines.Where(l => !string.IsNullOrWhiteSpace(l)))
+        {
+            var combined = string.IsNullOrEmpty(Escalations) ? line.Trim() : $"{Escalations}\n{line.Trim()}";
+            Escalations = combined.Length > MaxEscalationsLength ? combined[..MaxEscalationsLength] : combined;
+        }
+
+        return Result.Success();
+    }
+
+    /// <summary>Records who of the care team the alert paged by SMS and WhatsApp, and why the others were not.</summary>
+    public void RecordPaging(CareTeamPaging paging)
+    {
+        PagingGap = paging.Gap is { Length: > MaxPagingGapLength } gap ? gap[..MaxPagingGapLength] : paging.Gap;
+        NobodyPaged = paging.NobodyPaged;
     }
 
     private void AddNote(string? note)

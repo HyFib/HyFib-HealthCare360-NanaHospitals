@@ -1,0 +1,51 @@
+using HyFib.HealthCare360.Modules.VirtualCare.Domain;
+
+namespace HyFib.HealthCare360.Modules.VirtualCare.Services;
+
+/// <summary>
+/// The words of the in-app notices about an alert, and of the page an escalation sends (RPM-03). The patient is named by
+/// first name and UHID only (<c>patient</c>), as in the care team's SMS.
+/// </summary>
+public static class RpmAlertNotices
+{
+    /// <summary>
+    /// The notice of a new or escalated alert to the facility's alert handlers and to care-team members who could not be
+    /// paged. When nobody was paged by SMS, it says so and why, so the gap is seen at once.
+    /// </summary>
+    public static (string Title, string Body, string Severity) Raised(RpmAlert alert, string patient)
+    {
+        var critical = alert.Severity == RpmAlertSeverity.Critical;
+        var kind = critical ? "Critical alert" : "Remote monitoring alert";
+        var severity = critical ? "critical" : "warning";
+        return alert.NobodyPaged && alert.PagingGap is { } gap
+            ? ($"{kind}, nobody paged: {patient}", $"{alert.Message}. {gap}", severity)
+            : ($"{kind}: {patient}", alert.Message, severity);
+    }
+
+    /// <summary>The notice of an escalation, to everyone the levels climbed tell in-app.</summary>
+    public static (string Title, string Body) Escalated(RpmAlert alert, string patient, int level, int minutes) =>
+        ($"Critical alert not acknowledged: {patient}",
+            $"{alert.Message}. Nobody has acknowledged it for {minutes} min; escalated to {RpmEscalation.Describe(level)}.");
+
+    /// <summary>
+    /// The longest a value of the escalation page may be. Indian DLT templates commonly cap each variable at 30 characters,
+    /// so each is kept under it.
+    /// </summary>
+    public const int PageValueLength = 29;
+
+    /// <summary>The reading an escalation page carries, without "Critical: ", kept to <see cref="PageValueLength"/> characters.</summary>
+    public static string ShortReading(RpmAlert alert)
+    {
+        var message = alert.Message;
+        foreach (var prefix in new[] { "Critical: ", "Out of range: " })
+        {
+            if (message.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                message = message[prefix.Length..];
+                break;
+            }
+        }
+
+        return message.Length <= PageValueLength ? message : message[..PageValueLength].TrimEnd();
+    }
+}

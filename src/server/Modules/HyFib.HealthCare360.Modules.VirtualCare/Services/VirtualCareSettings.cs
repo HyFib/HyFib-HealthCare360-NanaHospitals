@@ -6,8 +6,9 @@ using HyFib.HealthCare360.Platform.Settings;
 namespace HyFib.HealthCare360.Modules.VirtualCare.Services;
 
 /// <summary>
-/// Administrator settings for virtual care: ICE servers (TEL-06), how early patients may enter the waiting room, and
-/// the RPM device-silence threshold (RPM-05). Values are read leniently and clamped so a typo never breaks calls.
+/// Administrator settings for virtual care: ICE servers (TEL-06), how early patients may enter the waiting room, the RPM
+/// device-silence threshold (RPM-05) and how long a critical RPM alert may stay unacknowledged before it is escalated
+/// (RPM-03). Values are read leniently and clamped so a typo never breaks calls or alerts.
 /// </summary>
 public sealed class VirtualCareSettings(ISettingsService settings)
 {
@@ -18,6 +19,9 @@ public sealed class VirtualCareSettings(ISettingsService settings)
     public const string DeviceSilenceHoursKey = "rpm.deviceSilenceHours";
     public const int DefaultDeviceSilenceHours = 24;
 
+    /// <summary>Minutes a critical alert may stay unacknowledged before each level of its escalation (<see cref="RpmEscalation"/>).</summary>
+    public const string AlertEscalationMinutesKey = "rpm.alertEscalationMinutes";
+
     public async Task<IReadOnlyList<IceServer>> IceServersAsync(Guid? facilityId, CancellationToken ct) =>
         IceServers.Parse(await ReadAsync(IceServersKey, facilityId, ct));
 
@@ -26,6 +30,10 @@ public sealed class VirtualCareSettings(ISettingsService settings)
 
     public async Task<TimeSpan> DeviceSilenceAsync(Guid? facilityId, CancellationToken ct) =>
         TimeSpan.FromHours(Math.Clamp(await ReadIntAsync(DeviceSilenceHoursKey, facilityId, DefaultDeviceSilenceHours, ct), 1, 720));
+
+    /// <summary>The facility's escalation time for unacknowledged critical alerts: 15 minutes unless set, kept to 5 to 240.</summary>
+    public async Task<TimeSpan> AlertEscalationAsync(Guid? facilityId, CancellationToken ct) =>
+        RpmEscalation.Interval(await ReadIntAsync(AlertEscalationMinutesKey, facilityId, RpmEscalation.DefaultMinutes, ct));
 
     private async Task<int> ReadIntAsync(string key, Guid? facilityId, int fallback, CancellationToken ct)
     {

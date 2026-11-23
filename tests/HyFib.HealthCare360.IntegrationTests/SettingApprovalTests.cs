@@ -220,6 +220,7 @@ public sealed class SettingApprovalTests(HospitalServer server)
         Limit(DispensingService.MaxDiscountSetting).Default.ShouldBe(DispensingService.DefaultMaxDiscountPercent);
         Limit(CanteenService.StaffCreditLimitSetting).Default.ShouldBe(CanteenService.DefaultStaffCreditLimit);
         Limit(MarService.GraceSetting).Default.ShouldBe((decimal)MarRules.DefaultGrace.TotalMinutes);
+        Limit(Modules.VirtualCare.Services.VirtualCareSettings.AlertEscalationMinutesKey).Default.ShouldBe(Modules.VirtualCare.Domain.RpmEscalation.DefaultMinutes);
         Limit(MarService.CountersignHoursSetting).Default.ShouldBe(MarService.DefaultCountersignHours);
         Limit(Modules.SupportServices.Services.SterilizationService.BiIntervalSetting).Default
             .ShouldBe(Modules.SupportServices.Domain.Cssd.SterilizerRules.DefaultBiIntervalDays);

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using HyFib.HealthCare360.Modules.Interop.Domain;
+using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Platform.Identity;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -24,8 +25,34 @@ internal sealed record OAuthError(string Code, string Description, int Status = 
 /// <summary>A token issued: the value (shown to the client once), its lifetime, the scopes granted and the patient in context.</summary>
 internal sealed record SmartTokenIssued(string AccessToken, int ExpiresIn, string Scope, Guid? PatientId);
 
-/// <summary>What a valid access token carries, for the FHIR API and for introspection.</summary>
-internal sealed record SmartTokenInfo(SmartAccessToken Token, SmartClient Client);
+/// <summary>What a valid access token carries, for the FHIR API and for introspection: the token, its client and the account it reads as.</summary>
+internal sealed record SmartTokenInfo(SmartAccessToken Token, SmartClient Client, string UserName, string? DisplayName);
+
+/// <summary>
+/// What a token was issued on, as it stands at the request: the account it reads as is an active staff account, still
+/// assigned to the token's facility, which is still in use; a backend service's token is still its client's own (its
+/// integration account, at its facility); and a patient-launch token's patient is still a record of their own.
+/// </summary>
+internal sealed record SmartGrant(bool AccountActive, bool AssignedToFacility, bool FacilityInUse, bool ClientsOwn, bool PatientStands)
+{
+    /// <summary>Why the token reads nothing now, or null while all it was issued on stands.</summary>
+    public string? Refusal =>
+        !AccountActive ? "The account the token reads as is no longer active."
+        : !AssignedToFacility ? "The account the token reads as no longer works in the token's facility."
+        : !FacilityInUse ? "The token's facility is no longer in use."
+        : !ClientsOwn ? "The client no longer reads as this account at this facility."
+        : !PatientStands ? "The patient the app was authorized for is no longer a record of their own (removed, or merged into another)."
+        : null;
+}
+
+/// <summary>A token's row as one query reads it on each request: the token, its client, the account and the grant.</summary>
+internal sealed record SmartTokenRow(SmartAccessToken Token, SmartClient Client, string UserName, string? DisplayName, SmartGrant Grant);
+
+/// <summary>A bearer value looked up: what it reads as, or why it reads nothing.</summary>
+internal sealed record SmartTokenLookup(SmartTokenInfo? Info, string? Refusal)
+{
+    public static readonly SmartTokenLookup NotActive = new(null, "The access token is not active.");
+}
 
 /// <summary>
 /// SMART on FHIR (App Launch 2.0 and Backend Services) for partner applications: authorization codes with PKCE issued to
@@ -248,22 +275,48 @@ internal sealed class SmartAuthorization(HospitalDbContext db, IPermissionServic
         return new SmartTokenIssued(value, (int)SmartAccessToken.Lifetime.TotalSeconds, SmartScopes.Format(scopes, launchPatient), patientId);
     }
 
-    /// <summary>The token behind a bearer value, if it is active and its client still is.</summary>
-    public async Task<SmartTokenInfo?> FindActiveAsync(string? value, CancellationToken ct)
+    /// <summary>The token behind a bearer value, if it is active and all it was issued on still stands (<see cref="LookUpAsync"/>).</summary>
+    public async Task<SmartTokenInfo?> FindActiveAsync(string? value, CancellationToken ct) => (await LookUpAsync(value, ct)).Info;
+
+    /// <summary>The token behind a bearer value and the account it reads as, or why it reads nothing.</summary>
+    public async Task<SmartTokenLookup> LookUpAsync(string? value, CancellationToken ct)
     {
         if (value is null || !value.StartsWith(SmartAccessToken.Prefix, StringComparison.Ordinal) || value.Length > 200)
         {
-            return null;
+            return SmartTokenLookup.NotActive;
         }
 
-        var hash = Hash(value);
-        var now = time.GetUtcNow();
-        var found = await (from t in db.Set<SmartAccessToken>()
-                           join c in db.Set<SmartClient>() on t.SmartClientId equals c.Id
-                           where t.TokenHash == hash && t.RevokedAt == null && t.ExpiresAt > now && c.Status == SmartClientStatus.Active
-                           select new { t, c }).AsNoTracking().FirstOrDefaultAsync(ct);
-        return found is null ? null : new SmartTokenInfo(found.t, found.c);
+        var found = await Lookup(Hash(value), time.GetUtcNow()).FirstOrDefaultAsync(ct);
+        if (found is null)
+        {
+            return SmartTokenLookup.NotActive;
+        }
+
+        return found.Grant.Refusal is { } refusal
+            ? new SmartTokenLookup(null, refusal)
+            : new SmartTokenLookup(new SmartTokenInfo(found.Token, found.Client, found.UserName, found.DisplayName), null);
     }
+
+    /// <summary>
+    /// The one query a bearer value is read with on each request: an unrevoked, unexpired token of an active client, with
+    /// its account, and what the token was issued on as it stands now (<see cref="SmartGrant"/>). The account must still
+    /// be assigned to the token's facility, as at issue (<see cref="MayReadAsync"/>) and as the FHIR API's own facility
+    /// check reads it (<see cref="ReaderFacility"/>; an account given all facilities is assigned to none of them), and the
+    /// facility in use, as signing in requires. One round trip on indexed keys (the token's hash, the account, its facility,
+    /// the patient), so nothing is cached and nothing outlives the change.
+    /// </summary>
+    internal IQueryable<SmartTokenRow> Lookup(string hash, DateTimeOffset now) =>
+        (from t in db.Set<SmartAccessToken>()
+         join c in db.Set<SmartClient>() on t.SmartClientId equals c.Id
+         join u in db.Set<User>() on t.UserId equals u.Id
+         where t.TokenHash == hash && t.RevokedAt == null && t.ExpiresAt > now && c.Status == SmartClientStatus.Active
+         select new SmartTokenRow(t, c, u.UserName, u.DisplayName, new SmartGrant(
+             u.IsActive && u.Type == UserType.Staff,
+             db.Set<UserFacility>().Any(f => f.UserId == t.UserId && f.FacilityId == t.FacilityId),
+             db.Set<Facility>().Any(f => f.Id == t.FacilityId && f.IsActive),
+             c.Kind != SmartClientKind.BackendService || (c.ServiceUserId == t.UserId && c.FacilityId == t.FacilityId),
+             t.PatientId == null || db.Set<Patient>().Any(p => p.Id == t.PatientId && p.MergedIntoPatientId == null))))
+        .AsNoTracking();
 
     /// <summary>RFC 7009: revokes the token if the client it was issued to asks; says nothing either way.</summary>
     public async Task RevokeAsync(SmartClient client, string? value, CancellationToken ct)

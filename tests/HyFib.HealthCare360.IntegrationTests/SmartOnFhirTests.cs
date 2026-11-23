@@ -12,7 +12,12 @@ using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Identity;
+using HyFib.HealthCare360.Platform.Organization;
+using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.SharedKernel;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using static HyFib.HealthCare360.IntegrationTests.ScopedRecordSharingTests;
@@ -23,8 +28,9 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// SMART on FHIR for partner applications, through the whole server: a client registered by one administrator and
 /// approved by another; a backend service's token by client credentials with a signed assertion; an app's token by
 /// authorization code with PKCE after a staff member authorizes it for one patient; scopes narrowing what a token reads
-/// while each patient's consent still decides; introspection, revocation, suspension; and a partner moved off password
-/// sign-in, while partners not yet moved keep signing in.
+/// while each patient's consent still decides; introspection, revocation, suspension; a token stopped on its next request
+/// once the facility or the client's grant it was issued on is taken away; and a partner moved off password sign-in, while
+/// partners not yet moved keep signing in.
 /// </summary>
 public sealed class SmartOnFhirTests(HospitalServer server)
 {
@@ -230,6 +236,75 @@ public sealed class SmartOnFhirTests(HospitalServer server)
         QueryHelpers.ParseQuery(new Uri(denied.Redirect).Query)["error"].ToString().ShouldBe("access_denied");
     }
 
+    /// <summary>
+    /// What a token was issued on is checked again on every request it makes (gap review P1): the account still working in
+    /// the token's facility, the facility in use, the client's grant for it. Before, a grant taken away left the token
+    /// working until it expired, up to 15 minutes later: the FHIR API refused a facility taken from the account only by
+    /// its own check (403 <c>facility-required</c>), and read on in a facility taken out of use or for a client re-pointed
+    /// elsewhere. Now the token itself stops (401). A token for a facility the account still works in reads on.
+    /// </summary>
+    [Fact]
+    public async Task A_token_stops_on_its_next_request_once_its_grant_is_taken_away_and_one_whose_grant_stands_reads_on()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var (_, partnerId, _) = await PartnerAsync(server);
+        var main = (await admin.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId!.Value;
+        var annexe = await AnnexeInUseAsync(admin);
+        try
+        {
+            // The partner's integration account works at the main hospital and, given straight in the database, at the annexe
+            // too; a backend service reads as it at each.
+            await WorksInAsync(partnerId, main, annexe);
+            using var key = RSA.Create(3072);
+            var mainClient = await RegisterAndApproveAsync(new RegisterSmartClientRequest("Referral HIE (main)", SmartClientKind.BackendService, null, "system/Patient.rs",
+                Jwks(key), partnerId, main, ReplacesPasswordSignIn: false, "The HIE reads the main hospital's referrals."));
+            var atMain = mainClient.ClientId;
+            var atAnnexe = await ServiceAtAsync(annexe, partnerId, key);
+
+            var shared = await RegisterAsync(frontOffice);
+            await frontOffice.PostAsync<Created>($"/api/v1/patients/{shared}/consents", new CaptureConsentRequest(ConsentType.DataSharing, null, true, null, null, null, null, null,
+                new RecordSharingScope([partnerId], null, null, null, null, null)));
+
+            var anonymous = server.Anonymous();
+            var tokenEndpoint = new Uri(anonymous.Http.BaseAddress!, SmartEndpoints.TokenPath).ToString();
+            async Task<ApiClient> TokenForAsync(string clientId)
+            {
+                var token = await TokenAsync(anonymous, Credentials(Assertion(clientId, tokenEndpoint, key)));
+                token.Status.ShouldBe(HttpStatusCode.OK, token.Body.ToString());
+                return WithBearer(anonymous, token.Body.GetProperty("access_token").GetString()!);
+            }
+
+            var mainToken = await TokenForAsync(atMain);
+            var annexeToken = await TokenForAsync(atAnnexe);
+            (await FhirAsync(mainToken, $"Patient/{shared}", null)).Status.ShouldBe(200);
+            (await FhirAsync(annexeToken, $"Patient?_id={shared}", null)).Status.ShouldBe(200, "the annexe's token reads (none of the main hospital's patients)");
+
+            // The annexe taken from the account (straight in the database: no save of the account touches its tokens). The
+            // annexe's token stops on its next request; the main hospital's, a facility the account still works in, reads on.
+            await WorksInAsync(partnerId, main);
+            (await StatusAsync(annexeToken, $"Patient?_id={shared}")).ShouldBe(HttpStatusCode.Unauthorized);
+            (await FhirAsync(mainToken, $"Patient/{shared}", null)).Status.ShouldBe(200);
+
+            // Given back, a new token for the annexe reads; the annexe taken out of use, that token stops on its next request.
+            await WorksInAsync(partnerId, main, annexe);
+            var againAtAnnexe = await TokenForAsync(atAnnexe);
+            (await FhirAsync(againAtAnnexe, $"Patient?_id={shared}", null)).Status.ShouldBe(200);
+            await InUseAsync(annexe, false);
+            (await StatusAsync(againAtAnnexe, $"Patient?_id={shared}")).ShouldBe(HttpStatusCode.Unauthorized);
+            (await FhirAsync(mainToken, $"Patient/{shared}", null)).Status.ShouldBe(200, "the main hospital is still in use");
+
+            // The client's grant for the main hospital gone (re-pointed at the annexe, straight in the database): its token for
+            // the main hospital stops on its next request, though the account still works there.
+            await ClientFacilityAsync(mainClient.Id, annexe);
+            (await StatusAsync(mainToken, $"Patient/{shared}")).ShouldBe(HttpStatusCode.Unauthorized);
+        }
+        finally
+        {
+            await TakeOutOfUseAsync(admin, annexe);
+        }
+    }
+
     [Fact]
     public async Task A_client_is_issued_nothing_until_a_second_administrator_approves_it()
     {
@@ -361,6 +436,88 @@ public sealed class SmartOnFhirTests(HospitalServer server)
         using var request = new HttpRequestMessage(HttpMethod.Get, "/fhir/r4/" + path);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/fhir+json"));
         return await client.Http.SendAsync(request, Ct);
+    }
+
+    private static async Task<HttpStatusCode> StatusAsync(ApiClient client, string path)
+    {
+        using var response = await RawFhirAsync(client, path);
+        return response.StatusCode;
+    }
+
+    /// <summary>A new facility of the hospital, in use. The test takes it out of use when it ends (UserFacilityTests does the same).</summary>
+    private static async Task<Guid> AnnexeInUseAsync(ApiClient admin)
+    {
+        var code = string.Concat(Enumerable.Range(0, 6).Select(_ => (char)('A' + Random.Shared.Next(26))));
+        return (await admin.PostAsync<Created>("/api/v1/masters/facilities", new SaveFacilityRequest(
+            code, "Nana Hospitals Annexe " + code, null, new Address { City = "Theni", PinCode = "625531" },
+            null, null, null, null, null, null, null, null, null, null, IsActive: true, null))).Id;
+    }
+
+    /// <summary>Takes the facility out of use from Administration › Masters, if it is still in use.</summary>
+    private static async Task TakeOutOfUseAsync(ApiClient admin, Guid facilityId)
+    {
+        var f = await admin.GetAsync<FacilityDto>($"/api/v1/masters/facilities/{facilityId}");
+        if (f.IsActive)
+        {
+            await admin.PutAsync($"/api/v1/masters/facilities/{facilityId}", new SaveFacilityRequest(
+                f.Code, f.Name, f.LegalName, f.Address, f.Phone, f.Email, f.Website, f.Gstin, f.Pan, f.RegistrationNumber, f.NabhNumber, f.HfrId,
+                f.LetterheadNote, f.LogoFileId, IsActive: false, f.Version));
+        }
+    }
+
+    /// <summary>The account's facilities set straight in the database, where no save of the account touches its tokens.</summary>
+    private async Task WorksInAsync(Guid userId, params Guid[] facilities)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        await db.Set<UserFacility>().Where(f => f.UserId == userId).ExecuteDeleteAsync(Ct);
+        db.AddRange(facilities.Select(f => new UserFacility { UserId = userId, FacilityId = f }));
+        await db.SaveChangesAsync(Ct);
+    }
+
+    /// <summary>The facility put in or out of use straight in the database, where no save of the facility touches the tokens.</summary>
+    private async Task InUseAsync(Guid facilityId, bool inUse)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Facility>().Where(f => f.Id == facilityId)
+            .ExecuteUpdateAsync(s => s.SetProperty(f => f.IsActive, inUse), Ct)).ShouldBe(1);
+    }
+
+    /// <summary>
+    /// A backend service of the account at another facility, active, straight in the database: a registration's approval
+    /// waits in its facility, where the seed's administrators, signed in at the main hospital, do not see it (registering
+    /// and approving are tested above). Its client id.
+    /// </summary>
+    private async Task<string> ServiceAtAsync(Guid facilityId, Guid userId, RSA key)
+    {
+        SmartScopes.TryParse("system/Patient.rs", out var scope).ShouldBeTrue();
+        var client = new SmartClient
+        {
+            ClientId = "hc360-it" + Guid.NewGuid().ToString("N")[..12],
+            Name = "Referral HIE (annexe)",
+            Kind = SmartClientKind.BackendService,
+            Status = SmartClientStatus.Active,
+            JwksJson = Jwks(key).GetRawText(),
+            Scopes = SmartScopes.Format([scope], false),
+            ServiceUserId = userId,
+            FacilityId = facilityId,
+            RegisteredBy = userId,
+            RegisteredAt = DateTimeOffset.UtcNow,
+            ApprovedAt = DateTimeOffset.UtcNow,
+        };
+        await using var dbScope = server.Services.CreateAsyncScope();
+        var db = dbScope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        db.Add(client);
+        await db.SaveChangesAsync(Ct);
+        return client.ClientId;
+    }
+
+    /// <summary>The backend service's facility changed straight in the database: its grant for the facility before is gone.</summary>
+    private async Task ClientFacilityAsync(Guid clientId, Guid facilityId)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<SmartClient>().Where(c => c.Id == clientId)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.FacilityId, (Guid?)facilityId), Ct)).ShouldBe(1);
     }
 
     /// <summary>The refusal's code, whatever its status (an approval by the one who asked is 403 approval.self).</summary>

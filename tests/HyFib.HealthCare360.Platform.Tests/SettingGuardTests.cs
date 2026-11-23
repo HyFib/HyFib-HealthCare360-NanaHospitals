@@ -162,6 +162,15 @@ public sealed class SettingGuardTests
         Waits("inpatient.marGraceMinutes", Number(30), Number(1000)).ShouldBeFalse("outside 5 to 240 the chart keeps 30 minutes");
         Waits("inpatient.marGraceMinutes", Number(30), Number(30.5m)).ShouldBeTrue("not a whole number: the chart cannot read it");
 
+        // A critical remote monitoring alert nobody acknowledged goes further later; sooner is saved at once.
+        Waits("rpm.alertEscalationMinutes", null, Number(30)).ShouldBeTrue("15 minutes unless set");
+        Waits("rpm.alertEscalationMinutes", Number(15), Number(10)).ShouldBeFalse();
+        Waits("rpm.alertEscalationMinutes", Number(15), Number(1)).ShouldBeFalse("below 5 the escalation keeps 5 minutes");
+        Waits("rpm.alertEscalationMinutes", Number(240), Number(1000)).ShouldBeFalse("above 240 the escalation keeps 240 minutes");
+        Waits("rpm.alertEscalationMinutes", Number(15), null).ShouldBeTrue("cleared, the default applies and nobody looked at which");
+        SettingGuard.Judge("rpm.alertEscalationMinutes", Number(15), Number(30), secret: false).Summary
+            .ShouldBe("Time before an unacknowledged critical RPM alert goes further: 15 minutes → 30 minutes");
+
         // More hours to countersign a verbal order leaves it unchecked longer; fewer are saved at once.
         Waits("inpatient.verbalOrderCountersignHours", null, Number(48)).ShouldBeTrue();
         Waits("inpatient.verbalOrderCountersignHours", Number(24), Number(12)).ShouldBeFalse();

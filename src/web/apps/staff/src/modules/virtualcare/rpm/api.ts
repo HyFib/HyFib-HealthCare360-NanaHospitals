@@ -75,6 +75,10 @@ export interface CareTeamMember {
   practitionerId: string;
   name: string;
   isPrimary: boolean;
+  /** Still active in the practitioner master: one who left is paged no more. */
+  isActive: boolean;
+  /** A mobile number to page by SMS and WhatsApp; without one, alerts reach them in HC360 only. */
+  hasMobile: boolean;
 }
 
 export interface RpmDeviceDto {
@@ -262,6 +266,15 @@ export interface RpmAlertDto {
   acknowledgedAt: string | null;
   resolvedAt: string | null;
   notes: string | null;
+  /** How far a critical alert nobody acknowledged climbed: 0 not escalated, 1 the head of the primary clinician's department, 2 the facility's escalation contacts (the last). */
+  escalationLevel: number;
+  escalatedAt: string | null;
+  /** One line for each level climbed: when, who was told and who could not be reached. */
+  escalations: string | null;
+  /** Why the care team was not all paged by SMS: no care team, nobody in it still active, or members with no mobile number. */
+  pagingGap: string | null;
+  /** Nobody was paged by SMS or WhatsApp when it was raised. */
+  nobodyPaged: boolean;
 }
 
 export interface RpmDashboard {
