@@ -32,8 +32,9 @@ internal sealed class AdmissionDirectory(HospitalDbContext db) : IAdmissionDirec
     /// and not discharged before its start, and the stays that had her in a bed of a maternity ward
     /// (<see cref="WardType.Maternity"/>) at some time that day, from the stay's bed history (<see cref="BedAssignment"/>),
     /// not the ward it is in now: observations entered late, from before a transfer into maternity or after one out of it, are
-    /// read against the ward she was in when they were taken. In every facility, latest begun first; a cancelled admission
-    /// never counts.
+    /// read against the ward she was in when they were taken. Stays and bed spells are half-open: one that ended at the very
+    /// start of the day (a transfer out or a discharge at midnight) had no part of it. In every facility, latest begun first;
+    /// a cancelled admission never counts.
     /// </summary>
     internal IQueryable<MaternityStay> MaternityStays(Guid patientId, DateOnly day)
     {
@@ -45,9 +46,9 @@ internal sealed class AdmissionDirectory(HospitalDbContext db) : IAdmissionDirec
         var beds = db.Set<BedAssignment>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]);
         return db.Set<Admission>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
             .Where(a => a.PatientId == patientId && a.Status != AdmissionStatus.Cancelled && a.AdmittedAt < end
-                        && (a.DischargedAt == null || a.DischargedAt >= start)
+                        && (a.DischargedAt == null || a.DischargedAt > start)
                         && (a.Type == AdmissionType.Maternity
-                            || beds.Any(b => b.AdmissionId == a.Id && maternityWards.Contains(b.WardId) && b.FromAt < end && (b.ToAt == null || b.ToAt >= start))))
+                            || beds.Any(b => b.AdmissionId == a.Id && maternityWards.Contains(b.WardId) && b.FromAt < end && (b.ToAt == null || b.ToAt > start))))
             .OrderByDescending(a => a.AdmittedAt)
             .Select(a => new MaternityStay(a.Id, a.AdmittedAt));
     }

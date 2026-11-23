@@ -535,6 +535,58 @@ public sealed class WardCareTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_maternity_bed_left_at_midnight_does_not_put_that_days_observations_on_mews()
+    {
+        var (frontOffice, doctor, nurse) = await StaffAsync();
+        var woman = await BirthsAndDeathsTests.RegisterAsync(frontOffice, Gender.Female, new DateOnly(1996, 4, 1));
+        var stay = await AdmitAsync(frontOffice, doctor, "GWF", woman);
+
+        // Stand for a stay that began in a maternity ward and moved to the general ward at 00:00 India time two days ago: the
+        // maternity bed was hers up to the very start of that day, and no part of it.
+        var dayOfMove = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, HospitalTimeZone.Zone).DateTime).AddDays(-2);
+        var midnight = IndiaClock.StartOfDayUtc(dayOfMove);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var inForce = await db.Set<BedAssignment>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).SingleAsync(b => b.AdmissionId == stay.Id, Ct);
+            var maternity = new Ward
+            {
+                FacilityId = inForce.FacilityId,
+                Code = "MT" + Letters(6),
+                Name = "Labour ward (test)",
+                Type = WardType.Maternity,
+                IsActive = false,
+            };
+            db.Add(maternity);
+            db.Add(new BedAssignment
+            {
+                FacilityId = inForce.FacilityId,
+                AdmissionId = stay.Id,
+                BedId = inForce.BedId,
+                WardId = maternity.Id,
+                Reason = BedAssignmentReason.Admission,
+                FromAt = midnight.AddDays(-2),
+                ToAt = midnight,
+            });
+            inForce.FromAt = midnight;
+            inForce.Reason = BedAssignmentReason.Transfer;
+            await db.SaveChangesAsync(Ct);
+            (await db.Set<Admission>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(a => a.Id == stay.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(a => a.AdmittedAt, midnight.AddDays(-2)), Ct)).ShouldBe(1);
+        }
+
+        // Taken at noon that day, in the general ward all day, entered now: NEWS2. Taken the day before, in the maternity ward: MEWS.
+        (await LateSetAsync(nurse, woman.Id, midnight.AddHours(12))).ObstetricStage.ShouldBeNull("she spent no part of that day in the maternity ward");
+        (await LateSetAsync(nurse, woman.Id, midnight.AddHours(-12))).ObstetricStage.ShouldBe(ObstetricStage.Pregnant);
+    }
+
+    private static Task<VitalsDto> LateSetAsync(ApiClient nurse, Guid patientId, DateTimeOffset takenAt) =>
+        nurse.PostAsync<VitalsDto>($"/api/v1/emr/patients/{patientId}/vitals", new RecordVitalsRequest(
+            EncounterId: null, RecordedAt: takenAt, Temperature: 37.0m, TemperatureUnit: TemperatureUnit.Celsius, Pulse: 105, RespiratoryRate: 18,
+            SystolicBp: 118, DiastolicBp: 78, SpO2: 97, OnSupplementalOxygen: false, HeightCm: null, WeightKg: null, PainScore: null,
+            BloodGlucose: null, GlucoseTiming: GlucoseTiming.Random, Gcs: null, Notes: null, Consciousness: Consciousness.Alert, SpO2Scale: SpO2Scale.Scale1));
+
+    [Fact]
     public async Task An_escalation_raised_while_the_stay_is_being_discharged_waits_for_it_and_is_not_raised_on_the_closed_stay()
     {
         var (frontOffice, doctor, nurse) = await StaffAsync();
