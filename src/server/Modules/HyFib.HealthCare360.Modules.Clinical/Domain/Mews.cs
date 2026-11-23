@@ -138,8 +138,9 @@ public static class Mews
             concerns.Add("on supplemental oxygen");
         }
 
-        // Nothing measured is no score, unless she is not alert: that alone asks for a review.
-        if (parts.Count == 0 && !notAlert)
+        // Nothing measured is no score, unless there is a concern the chart escalates on (not alert, or on supplemental
+        // oxygen): either alone asks for a review.
+        if (parts.Count == 0 && concerns.Count == 0)
         {
             return null;
         }

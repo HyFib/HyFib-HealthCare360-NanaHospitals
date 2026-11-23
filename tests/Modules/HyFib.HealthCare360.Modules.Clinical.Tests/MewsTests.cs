@@ -174,10 +174,14 @@ public sealed class MewsTests
     }
 
     [Fact]
-    public void Nothing_measured_is_no_score_unless_she_is_not_alert()
+    public void Nothing_measured_is_no_score_unless_she_is_not_alert_or_on_supplemental_oxygen()
     {
-        Mews.Score(new EarlyWarningReading(null, null, SpO2Scale.Scale1, true, null, null, null, null, null), false)
-            .ShouldBeNull("only the oxygen tick: nothing was measured");
+        // On oxygen with nothing the chart scores taken (a weight, a pain score): the oxygen alone asks for a review.
+        var onOxygen = Mews.Score(new EarlyWarningReading(null, null, SpO2Scale.Scale1, true, null, null, null, null, null), false).ShouldNotBeNull();
+        (onOxygen.Total, onOxygen.Level, onOxygen.Call, onOxygen.IsComplete).ShouldBe((0, "low-medium", EarlyWarningCall.Urgent, false));
+        onOxygen.Concerns.ShouldBe(["on supplemental oxygen"]);
+        Mews.Score(new EarlyWarningReading(null, null, SpO2Scale.Scale1, false, null, null, null, null, null), false)
+            .ShouldBeNull("nothing measured and no concern");
         Mews.Score(new EarlyWarningReading(null, null, SpO2Scale.Scale1, false, null, null, null, Consciousness.Alert, null), false)
             .ShouldBeNull("alert, and nothing measured");
         var drowsy = Mews.Score(new EarlyWarningReading(null, null, SpO2Scale.Scale1, false, null, null, null, Consciousness.Pain, null), false).ShouldNotBeNull();
