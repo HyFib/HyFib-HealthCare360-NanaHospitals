@@ -516,6 +516,28 @@ public sealed class WardCareTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task An_escalation_raised_while_the_stay_is_being_discharged_waits_for_it_and_is_not_raised_on_the_closed_stay()
+    {
+        var (frontOffice, doctor, nurse) = await StaffAsync();
+        var stay = await AdmitAsync(frontOffice, doctor, "GWF");
+
+        // A discharge holds the stay's lock while it decides on the holds, and closes the stay.
+        await using var discharge = await HeldTransaction.HoldAsync(server, $"SELECT pg_advisory_xact_lock({EncounterLocks.Key(stay.Id)})");
+        await discharge.ExecuteAsync($"UPDATE inpatient.admissions SET status = 'Discharged', discharged_at = now() WHERE id = {stay.Id}");
+
+        // Meanwhile the nurse saves a set that scores an emergency: its escalation waits for the stay's lock.
+        var recording = RecordAsync(nurse, stay.PatientId, rr: 26, spo2: 90, oxygen: true, sbp: 88, pulse: 132, Consciousness.Alert, 39.2m);
+        await HeldTransaction.WaitUntilWaitedForAsync(server, EncounterLocks.Key(stay.Id), 1, "the escalation should wait for the stay's lock");
+        await discharge.CommitAsync();
+
+        // The set is saved and scored, but no escalation is raised on the stay the discharge closed.
+        (await recording).EarlyWarning.ShouldNotBeNull().Call.ShouldBe(EarlyWarningCall.Emergency);
+        await using var scope = server.Services.CreateAsyncScope();
+        (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<EarlyWarningEscalation>().IgnoreQueryFilters()
+            .AnyAsync(e => e.AdmissionId == stay.Id, Ct)).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task A_pregnancy_flag_is_refused_on_a_mans_record_and_one_already_there_changes_nothing()
     {
         var (frontOffice, _, nurse) = await StaffAsync();

@@ -102,8 +102,15 @@ internal static class VitalEndpoints
         vitals.ObstetricStage = await ObstetricRecords.StageAsync(db, admissions, patientId, vitals.RecordedAt, ct);
         var pewsEnabled = await EarlyWarningSettings.PewsEnabledAsync(settings, user.FacilityId, ct);
         vitals.MarkRecorded(vitals.Score(dateOfBirth, pewsEnabled));
-        db.Add(vitals);
-        await db.SaveChangesAsync(ct);
+
+        // Saved in a transaction, so an escalation the set raises (Inpatient, before the commit) takes the stay's lock, as a
+        // discharge does, and is never added to a stay that a discharge closed meanwhile.
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            db.Add(vitals);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
 
         var dto = ToDto(vitals, dateOfBirth, time.Today(), pewsEnabled);
         await realtime.PublishAsync(Topics.Patient(patientId), "clinical.vitals.recorded", new { vitals.Id }, ct);

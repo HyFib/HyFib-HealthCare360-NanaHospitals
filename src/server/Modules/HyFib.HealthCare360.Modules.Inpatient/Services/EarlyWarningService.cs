@@ -2,6 +2,7 @@ using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.EarlyWarning;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Settings;
@@ -57,6 +58,19 @@ public sealed class EarlyWarningService(
         if (admission is null)
         {
             return;
+        }
+
+        // A discharge decides on the stay's holds under its lock: the escalation takes the same lock and reads the stay again,
+        // so it either is seen by a discharge that has not committed yet, or is not raised on a stay a discharge has closed.
+        if (db.Database.CurrentTransaction is not null)
+        {
+            await EncounterLocks.LockAsync(db, [admission.Id], ct);
+            var status = await db.Set<Admission>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                .Where(a => a.Id == admission.Id).Select(a => a.Status).FirstAsync(ct);
+            if (status is not (AdmissionStatus.Admitted or AdmissionStatus.DischargeInitiated))
+            {
+                return;
+            }
         }
 
         // Levels are stored as words, so "at this level or above" is spelt out rather than compared.
