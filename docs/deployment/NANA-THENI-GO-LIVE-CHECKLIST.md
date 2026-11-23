@@ -28,6 +28,8 @@ Read from the repository on that date, not from the site:
 | WebView2 without the internet | Fixed with this checklist (`994ef4a5`). The release's package carries no WebView2 installer; the workstation installer now runs Microsoft's offline installer copied beside it | Only a PC without WebView2 needs it (G3). Windows 11 has it |
 | Removing the test server | Written with this checklist ([LOAD-TESTS.md](../testing/LOAD-TESTS.md), *Removing the test server*). Installing over it would keep its database and its demonstration-data switch | Step E6 |
 | The load test program | In no release package | A laptop with the source (B10, E4) |
+| A guided installer | Added with this checklist (`7b44bcdd`): `deploy\Invoke-HC360Deployment.ps1` runs the server's steps of phases D and F in order, asks before each, and keeps a record ("The guided installer" below) | Phases D to F, on the server |
+| The documents in the package | Added with this checklist (`da78c73a`): the server package carries `docs\`, this checklist among them | Open from the extracted package, offline |
 
 ## Site values
 
@@ -45,6 +47,129 @@ Read from the repository on that date, not from the site:
 | Heartbeat monitor | ____________, every 5 minutes | Readiness, step 15 |
 | Off-site bucket | ____________ in region ____________ | DEPLOYMENT.md section 8 |
 | Go-live decision-maker | ____________ | Release report, section 7 |
+
+## Foundations: what must be in place
+
+Every prerequisite, by kind, with the step that does or checks it. Tick each when it is in place; the step then
+records the evidence.
+
+**Hardware**
+- [ ] The server machine decided and in place: a dedicated server (8 cores, 32 GB, two mirrored 1 TB NVMe SSDs), or the
+  desk PC under readiness section 3's conditions (B1, C2).
+- [ ] Windows on an NVMe SSD, and a second disk or a NAS for the backup copies (C2, C6).
+- [ ] Two 2 TB USB disks, formatted NTFS, both lettered `E:` (B2, C3).
+- [ ] A spare PC for the restore drill, and a laptop for the load test with the .NET SDK 11.0.100, the .NET 10 runtime
+  and the source (B10).
+- [ ] Each workstation's printers installed in Windows: 80 mm receipt and token, Zebra or TSC label and wristband, A4
+  and A5 (I2).
+- [ ] For the laboratory's wave: the lab PC updated and activated, the analysers' RS-232 cables, and their COM ports
+  (I6).
+
+**Power**
+- [ ] A UPS with its USB data cable on the server, 30 minutes or more at the load measured (B2, C3, C6).
+- [ ] The server's switch, and the switches between it and the wards, on a UPS (C5).
+- [ ] A small UPS for the lab PC and its analysers, recommended (readiness section 7, *Its power*).
+
+**Network**
+- [ ] The server on a cable to a gigabit switch port (Cat5e or Cat6), running at 1 Gbps (C4, C6).
+- [ ] A DHCP reservation for the server, and its fixed name `HC360-SRV` (C4).
+- [ ] The network profile Private (C4, C6).
+- [ ] Guest and patient WiFi cannot reach the server (C5).
+- [ ] mDNS (UDP 5353) crosses the switches, or every workstation gets `-ServerUrl` (C5).
+- [ ] No client isolation on a clinical SSID (C5).
+- [ ] Every workstation reaches `HC360-SRV` on port 7360 (G3, I1).
+- [ ] Going out from the server: NTP (UDP 123) to NPL and NIC, and HTTPS to the SMS gateway, the heartbeat monitor
+  and the off-site bucket (G6, H1).
+- [ ] From the internet: port 7360 never forwarded; 7361 only when the patient portal goes live, in wave 7
+  (DEPLOYMENT.md section 1).
+
+**Windows on the server**
+- [ ] Windows 11 Pro, or Windows Server 2022 or later, activated with the hospital's licence (C4, C6).
+- [ ] Every update installed, and no restart pending (C4).
+- [ ] BitLocker on every fixed disk, with the TPM, and its recovery keys in the password safe (C4, C6, F3).
+- [ ] Time zone India Standard Time (C4).
+- [ ] One remote-access tool, protected; the others removed (C4).
+- [ ] Microsoft Edge installed, for the PDFs (C2).
+- [ ] winget available, or PostgreSQL installed by hand (C2, D2).
+- [ ] On the desk PC: a standard Windows account for the person who works at it (C4).
+
+**The release**
+- [ ] The signed release, with `SHA256SUMS.txt` (A4).
+- [ ] The checksums received another way, by e-mail or phone (A5).
+- [ ] WebView2 on each workstation (Windows 11 has it), or Microsoft's offline installer at hand (G3).
+- [ ] For later waves, if doctors sign prescriptions with a DSC: the CCA India root certificates (DEPLOYMENT.md
+  section 4, step 9).
+
+**People**
+- [ ] The go-live decision-maker (B8, J8).
+- [ ] The hospital IT officer, and the IT head as the second contact (B5, B8).
+- [ ] Two hospital administrators who approve grants and settings (B8, G5).
+- [ ] Two holders of the backup recovery key (G4).
+- [ ] The pharmacist-in-charge and the stores in-charge for wave 1 (B8, J1, K4).
+- [ ] The hospital's security officer, for the ASVS sign-off (B8, J7).
+- [ ] HyFib's engineering lead for the release, and HyFib support's phone number for the alerts (A1, B5).
+
+**Outside services and registrations**
+- [ ] The DLT registration: the hospital as sender, its header, the `system.alert` template and its id (B3).
+- [ ] The SMS gateway account (B4).
+- [ ] The heartbeat monitor outside the hospital (B6).
+- [ ] The off-site bucket, in India, with Object Lock, in the hospital's own name, and the upload speed measured (B7).
+- [ ] The CERT-In point of contact (G6).
+- [ ] For later waves: the PCPNDT registration and the MTP approval numbers, WhatsApp's templates approved by Meta,
+  the payment gateway and ABDM (DEPLOYMENT.md section 4, steps 7 and 8).
+
+**Decisions, written down**
+- [ ] A dedicated server, or the desk PC under conditions (B1).
+- [ ] A decision beside each Warn of the preflight (C2).
+- [ ] Whether wave 1 posts to Tally (B9, J4).
+- [ ] How the stores return stock to suppliers in wave 1 (J3).
+- [ ] How the opening stock comes in (J2).
+- [ ] The pharmacist's register layout (B9).
+- [ ] Where training runs: the test server, or a machine of its own (E5).
+
+**Data for wave 1**
+- [ ] The item master: each drug's schedule from its molecule, its manufacturer, each narcotic's generic name (J1).
+- [ ] The opening stock, counted by batch, expiry and MRP (J2).
+- [ ] Wave 1's staff, each with their roles and own mobile number (G5).
+- [ ] The letterhead: legal name, address, registration, GSTIN, PAN and logo, and the doctors' signatures (G8).
+- [ ] The downtime kit, printed (J5).
+
+## The guided installer
+
+`deploy\Invoke-HC360Deployment.ps1`, in the server package, runs the server's steps of phases D and F in order, asks
+before each one, and keeps a record. It installs nothing itself: `Install-PostgreSQL.ps1` and `Install-HC360Server.ps1`
+do, as when they are run by hand. As Administrator, in the extracted package's `deploy` folder:
+
+```powershell
+.\Invoke-HC360Deployment.ps1 -Plan
+.\Invoke-HC360Deployment.ps1 -ConcurrentUsers 40 -SecondaryBackupDir 'E:\HC360-Backups'
+```
+
+| Its step | Checklist | What it does, and what stops it |
+|---|---|---|
+| `release` | A5, D1 | Checks the files beside the package against `SHA256SUMS.txt`, and asks you to confirm that its values are the ones HyFib sent another way |
+| `preflight` | C2, C6 | Runs the preflight. Stops on a Fail, and while the computer is not yet named `HC360-SRV`; asks you to confirm that a decision is written beside each Warn |
+| `postgresql` | D2 to D4 | Installs PostgreSQL unless it is installed, runs `pg_test_fsync`, and runs the preflight again for wal_sync_method |
+| `guard` | E6 | Stops while the HC360 service, its data folder, an `hc360` database or the demonstration-data variable is here. It removes nothing |
+| `install` | F1 | Runs `Install-HC360Server.ps1 -CreateDatabase`, and records the hospital CA fingerprint |
+| `verify` | F2 | Checks the service, the firewall rules, the .NET runtime and the variable |
+| `restart` | F3 | Restarts Windows when you say so: run the script again once it is back |
+| `after-restart` | F3 | Checks that HC360 started with Windows, the scheduled tasks' results and the network cards |
+| `kit` | G3, I1, I6 | Copies the HC360 Desktop and lab agent packages into `workstation-kit\`, with `INSTALL-WORKSTATIONS.txt`: each kind of workstation's command, the address and the fingerprint filled in |
+| `handover` | G to L | Lists the steps done by hand |
+
+`-Mode TestServer` installs the load test's server instead (E1): the same steps up to `install`, which passes
+`-NoSecondaryBackup` and then switches demonstration data on and two-step verification off. It does not remove the test
+server: that is E6, done by hand, and the live installation's `guard` step stops until it is done.
+
+The record is `deployment-record\` beside the package: `deployment-state.json` (each step's result, when and by whom)
+and `evidence\` (the checksum results, the preflight reports, `pg_test_fsync`'s figures, the checks and the CA
+fingerprint). It holds no password. Run the script again at any time: it goes on from the first step not done, and runs
+again one that did not pass.
+
+What it leaves to this checklist: phases A to C (the release, the purchases, the registrations, preparing Windows) and
+G to L (the screens of HC360, the drills with phones, the restore on another PC, the workstations themselves, wave 1's
+data and decisions, and the parallel run).
 
 ## A. A release that can be installed (HyFib)
 
@@ -136,7 +261,8 @@ IT officer: __________ Date: __________
 ## D. The release files, and PostgreSQL
 
 Needs a package: for the test server, the release candidate or one HyFib built with `Publish-HC360.ps1`; for the live
-server (F), the signed release. PostgreSQL needs the internet (winget installs it), or is installed by hand.
+server (F), the signed release. PostgreSQL needs the internet (winget installs it), or is installed by hand. The guided
+installer runs D1 to D4 (its steps `release`, `preflight` and `postgresql`) once D1's package is extracted.
 
 - [ ] **D1. Check, unblock and extract the package** on IT's PC (DEPLOYMENT.md section 1, *The release files*). In the
   download folder:
@@ -165,7 +291,8 @@ server (F), the signed release. PostgreSQL needs the internet (winget installs i
 
 ## E. Prove the machine with a test server (wave 0, no patient data)
 
-Uses the package of D1. The test server never holds patient data, and E6 removes it.
+Uses the package of D1. The test server never holds patient data, and E6 removes it. The guided installer's
+`-Mode TestServer` runs E1.
 
 - [ ] **E1. Install the test server** (LOAD-TESTS.md, *Running it against a test Server Node*, step 1). Pass
   `-NoSecondaryBackup` rather than setting the machine environment variable, so every test setting stays in the data
@@ -229,6 +356,7 @@ HyFib: __________ Date: __________
 ## F. Install the live server
 
 Needs gates A, C and E, and the signed release, checked and extracted as at D1 (again, if E used another package).
+The guided installer runs F1 to F3, then makes the workstation kit for G3 and I1.
 
 - [ ] **F1. Install** (DEPLOYMENT.md section 3; readiness, step 7). It asks for the postgres password:
 
@@ -459,6 +587,7 @@ None of these rests on HyFib's word, or on this list's:
 | `load-test.md`, `peak.md` | E4 | The load test's exit code against SRS PERF-01 |
 | The removal check | E6, H3 | PostgreSQL's catalogue and Windows |
 | The installation checks | F2, F3 | Windows' services, scheduled tasks, firewall and network cards |
+| The guided installer's record (`deployment-state.json`, `evidence\`) | D1 to F3 | What the scripts and Windows returned on the machine, with who ran each step and when |
 | The drill's times and the monitor's alarm | G11 | IT's phone, and a monitor outside the hospital |
 | Two restore drill reports, with their times | H3 | A restore on other hardware |
 | Each workstation's `Test-NetConnection` | I1 | Windows, on that workstation |
