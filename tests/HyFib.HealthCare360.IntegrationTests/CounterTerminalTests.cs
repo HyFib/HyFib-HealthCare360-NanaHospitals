@@ -272,6 +272,29 @@ public sealed class CounterTerminalTests(HospitalServer server)
         (await ExceptionAsync(abandoned.TransactionId)).ShouldBeNull("no money was taken");
     }
 
+    [Fact]
+    public async Task Following_a_sale_while_the_background_recheck_saves_it_reads_it_again_rather_than_failing()
+    {
+        await using var terminal = await TrainingTerminal.UseAsync(server, approveAfterSeconds: 300);
+        var pharmacist = await server.SignInAsync(HospitalServer.Users.Pharmacist);
+        var started = await pharmacist.PostAsync<CounterTerminalSale>("/api/v1/pharmacy/terminal-sales", new StartTerminalSaleRequest(250m, "PH-1", CounterPaymentMode.Card, null));
+
+        // The re-check is saving the sale: its row is locked while the cashier follows it. The customer has paid on the
+        // terminal (the training terminal approves by its own clock, so only its sale is aged).
+        await using var recheck = await HeldTransaction.HoldAsync(server, $"UPDATE billing.pos_transactions SET message = 'Re-checked' WHERE id = {started.Id}");
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<SimulatorTransaction>().Where(t => t.ExternalId == started.TransactionId)
+                .ExecuteUpdateAsync(t => t.SetProperty(x => x.CreatedAt, DateTimeOffset.UtcNow.AddMinutes(-6)), Ct);
+        }
+
+        var following = pharmacist.GetAsync<CounterTerminalSale>($"/api/v1/pharmacy/terminal-sales/{started.Id}");
+        await HeldTransaction.WaitUntilWaitedOnAsync(server);
+        await recheck.CommitAsync();
+
+        (await following).Status.ShouldBe(PosTransactionStatus.Approved, "the follow reads the sale again and takes the terminal's answer");
+    }
+
     /// <summary>The counter pushes the amount and follows the terminal until the customer has paid.</summary>
     private static async Task<CounterTerminalSale> PaidAsync(ApiClient cashier, string counter, decimal amount, CounterPaymentMode mode, string? terminalId = null)
     {
