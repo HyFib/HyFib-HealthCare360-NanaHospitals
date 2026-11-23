@@ -47,7 +47,7 @@ public sealed class AbdmInvoiceExportTests(HospitalServer server)
         var billing = await server.SignInAsync(HospitalServer.Users.Billing);
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var abha = AbdmExportTests.NewAbha();
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(abha, null));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(abha, null));
 
         var bill = await FinalizedBillAsync(frontOffice, billing, patient.Id, dressings: 2m);
         var draft = await DraftBillAsync(frontOffice, billing, patient.Id, dressings: 1m);
@@ -134,7 +134,7 @@ public sealed class AbdmInvoiceExportTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var billing = await server.SignInAsync(HospitalServer.Users.Billing);
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), null));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), null));
         var bill = await FinalizedBillAsync(frontOffice, billing, patient.Id, dressings: 1m);
 
         // Settled as the counter settles it once paid (the receipt flow is the billing tests'); the export reads the bill.

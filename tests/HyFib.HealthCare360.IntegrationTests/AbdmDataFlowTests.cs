@@ -337,7 +337,7 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var address = "uma." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
         var enrollment = await AbdmExportTests.EnrolAsync(doctor, patient.Id);
         await LinkAsync(patient.Id, address, AbdmRecordType.HomeReadings, enrollment, "Home readings: Hypertension monitoring");
         var reference = AbdmLinkingService.ReferenceNumber(AbdmRecordType.HomeReadings, enrollment);
@@ -428,7 +428,7 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var address = "vani." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
         var enrollment = await AbdmExportTests.EnrolAsync(doctor, patient.Id);
         await LinkAsync(patient.Id, address, AbdmRecordType.HomeReadings, enrollment, "Home readings: Hypertension monitoring");
         var reference = AbdmLinkingService.ReferenceNumber(AbdmRecordType.HomeReadings, enrollment);
@@ -489,7 +489,7 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var address = "ravi." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
         Task<ClinicalNoteDto> Signed(ClinicalNoteDto note) =>
             doctor.PostAsync<ClinicalNoteDto>($"/api/v1/emr/notes/{note.Id}/sign", new SignNoteRequest(note.Version));
         var note = await Signed(await doctor.PostAsync<ClinicalNoteDto>($"/api/v1/emr/patients/{patient.Id}/notes",
@@ -505,7 +505,7 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var address = "asha." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
         var consultation = await AbdmExportTests.ConsultAsync(doctor, patient.Id, sign: true);
         await LinkAsync(patient.Id, address, AbdmRecordType.OpConsultation, consultation, "Consultation note");
         return (patient.Id, address, AbdmLinkingService.ReferenceNumber(AbdmRecordType.OpConsultation, consultation));
@@ -517,7 +517,7 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
         var address = "kiran." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
         var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromMinutes(330)).DateTime);
         var dose = await nurse.PostAsync<ImmunizationDto>($"/api/v1/emr/patients/{patient.Id}/immunizations", new RecordImmunizationRequest(
             null, "Td", "TD", 1, today, "IM", "Left deltoid", "TD2608-114", "Biological E. Limited", today.AddMonths(10), null, false, today.AddDays(28), null));
@@ -531,7 +531,7 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var billing = await server.SignInAsync(HospitalServer.Users.Billing);
         var address = "neha." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
         var bill = await AbdmInvoiceExportTests.FinalizedBillAsync(frontOffice, billing, patient.Id, dressings: 1m);
         await LinkAsync(patient.Id, address, AbdmRecordType.Invoice, bill.Id, $"Bill: {bill.BillNumber}");
         return (patient.Id, address, AbdmLinkingService.ReferenceNumber(AbdmRecordType.Invoice, bill.Id), bill.BillNumber!);
