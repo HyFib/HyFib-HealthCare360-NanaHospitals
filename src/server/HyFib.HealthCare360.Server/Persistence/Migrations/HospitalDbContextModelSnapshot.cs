@@ -14393,6 +14393,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("patient_id");
 
+                    b.Property<bool>("PewsEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("pews_enabled");
+
                     b.Property<int?>("Pulse")
                         .HasColumnType("integer")
                         .HasColumnName("pulse");

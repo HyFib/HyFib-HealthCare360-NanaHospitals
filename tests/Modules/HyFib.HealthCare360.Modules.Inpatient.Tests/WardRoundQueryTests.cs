@@ -36,7 +36,7 @@ public sealed class WardRoundQueryTests : IDisposable
         Substitute.For<Platform.Notifications.INotificationService>(), TimeProvider.System), EarlyWarning, TimeProvider.System);
 
     private EarlyWarningService EarlyWarning => new(_db, Substitute.For<Platform.Notifications.INotificationService>(), Substitute.For<Platform.Auditing.IAuditLogger>(),
-        Substitute.For<ICurrentUser>(), Substitute.For<ISettingsService>(), TimeProvider.System);
+        Substitute.For<ICurrentUser>(), TimeProvider.System);
 
     [Fact]
     public void A_doctors_round_covers_their_admissions_and_the_ones_they_visited()

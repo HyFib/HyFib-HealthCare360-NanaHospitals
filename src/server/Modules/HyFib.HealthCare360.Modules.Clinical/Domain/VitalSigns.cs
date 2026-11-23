@@ -74,6 +74,13 @@ public sealed class VitalSigns : AuditableEntity
     /// </summary>
     public ObstetricStage? ObstetricStage { get; set; }
 
+    /// <summary>
+    /// PEWS was switched on where the set was recorded (Clinical's <c>clinical.pews.enabled</c>), kept with the set: a
+    /// child's set is scored on PEWS, and escalated, only when it was on then, and reads the same whatever the switch says
+    /// later. False for sets recorded before PEWS existed, when no child was scored on it.
+    /// </summary>
+    public bool PewsEnabled { get; set; }
+
     public string? Notes { get; set; }
     public bool IsEnteredInError { get; private set; }
     public string? EnteredInErrorReason { get; private set; }
@@ -114,10 +121,10 @@ public sealed class VitalSigns : AuditableEntity
     /// <summary>
     /// The set's early warning score on the chart the patient was scored on when it was taken (<see cref="EarlyWarning"/>):
     /// by the age on <see cref="RecordedOn"/> and <see cref="ObstetricStage"/>. Null when nothing that chart reads was
-    /// measured, or when the chart is PEWS and the hospital has not switched it on (<paramref name="pewsEnabled"/> false).
+    /// measured, or when the chart is PEWS and PEWS was not switched on when the set was recorded (<see cref="PewsEnabled"/>).
     /// </summary>
-    public EarlyWarningScore? Score(DateOnly? dateOfBirth, bool pewsEnabled) =>
-        EarlyWarning.Score(ToEarlyWarningReading(), dateOfBirth, ObstetricStage, RecordedOn, pewsEnabled);
+    public EarlyWarningScore? Score(DateOnly? dateOfBirth) =>
+        EarlyWarning.Score(ToEarlyWarningReading(), dateOfBirth, ObstetricStage, RecordedOn, PewsEnabled);
 
     /// <summary>
     /// Tells the other modules a set of vital signs was taken, with its early warning score (NEWS2, PEWS or MEWS; null

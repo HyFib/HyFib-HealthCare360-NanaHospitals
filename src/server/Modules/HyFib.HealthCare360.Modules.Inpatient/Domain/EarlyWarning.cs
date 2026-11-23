@@ -81,8 +81,8 @@ public sealed record StayEarlyWarning(EarlyWarningLatest? Latest, string? Note)
     /// The stay's early warning from its sets, newest first (the stay's own, none entered in error): the newest set that has a
     /// score, and, when the newest set has none, why (<see cref="EarlyWarning.WhyNoScore"/>, with the set's time in India).
     /// </summary>
-    /// <param name="pewsEnabled">The facility has switched PEWS on (Clinical's <c>clinical.pews.enabled</c>).</param>
-    public static StayEarlyWarning Of(IReadOnlyList<VitalSigns> newestFirst, DateOnly? dateOfBirth, bool pewsEnabled)
+    /// <remarks>Each set is scored as PEWS stood when it was recorded (<see cref="VitalSigns.PewsEnabled"/>).</remarks>
+    public static StayEarlyWarning Of(IReadOnlyList<VitalSigns> newestFirst, DateOnly? dateOfBirth)
     {
         ArgumentNullException.ThrowIfNull(newestFirst);
         if (newestFirst.Count == 0)
@@ -91,17 +91,17 @@ public sealed record StayEarlyWarning(EarlyWarningLatest? Latest, string? Note)
         }
 
         var newest = newestFirst[0];
-        if (newest.Score(dateOfBirth, pewsEnabled) is { } score)
+        if (newest.Score(dateOfBirth) is { } score)
         {
             return new StayEarlyWarning(EarlyWarningLatest.From(score, newest.RecordedAt), null);
         }
 
         var earlier = newestFirst.Skip(1)
-            .Select(v => (Vitals: v, Score: v.Score(dateOfBirth, pewsEnabled)))
+            .Select(v => (Vitals: v, Score: v.Score(dateOfBirth)))
             .FirstOrDefault(x => x.Score is not null);
         return new StayEarlyWarning(
             earlier.Score is { } older ? EarlyWarningLatest.From(older, earlier.Vitals.RecordedAt) : null,
-            EarlyWarning.WhyNoScore(newest.ChartFor(dateOfBirth), pewsEnabled, IndiaClock.LocalTime(newest.RecordedAt)));
+            EarlyWarning.WhyNoScore(newest.ChartFor(dateOfBirth), newest.PewsEnabled, IndiaClock.LocalTime(newest.RecordedAt)));
     }
 }
 

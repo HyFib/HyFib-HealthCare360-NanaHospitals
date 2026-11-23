@@ -23,8 +23,7 @@ internal static class VitalEndpoints
     }
 
     private static async Task<IResult> List(Guid patientId, [AsParameters] PageQuery query, Guid? encounterId, DateOnly? from, DateOnly? to,
-        bool? includeEnteredInError, ClinicalAccess access, HospitalDbContext db, ICurrentUser user, ISettingsService settings, TimeProvider time,
-        CancellationToken ct)
+        bool? includeEnteredInError, ClinicalAccess access, HospitalDbContext db, TimeProvider time, CancellationToken ct)
     {
         var opened = await access.OpenAsync(patientId, "Viewed vital signs", ct);
         if (opened.IsFailure)
@@ -59,16 +58,9 @@ internal static class VitalEndpoints
         var today = time.Today();
         var page = await vitals.OrderByDescending(v => v.RecordedAt).ToPagedResultAsync(query.ToRequest(), ct);
 
-        // Each set is scored as the facility it was taken in scores it (the PEWS switch there), not as the reader's facility
-        // does: a child's set that raised a PEWS escalation still shows its score, and one taken while PEWS was off shows none.
-        var pews = new Dictionary<Guid, bool>();
-        foreach (var facility in page.Items.Select(v => v.FacilityId ?? user.FacilityId).OfType<Guid>().Distinct())
-        {
-            pews[facility] = await EarlyWarningSettings.PewsEnabledAsync(settings, facility, ct);
-        }
-
-        var withoutFacility = page.Items.Any(v => (v.FacilityId ?? user.FacilityId) is null) && await EarlyWarningSettings.PewsEnabledAsync(settings, null, ct);
-        return TypedResults.Ok(page.Map(v => ToDto(v, dob, today, (v.FacilityId ?? user.FacilityId) is { } at ? pews[at] : withoutFacility)));
+        // Each set is scored as PEWS stood where and when it was taken (kept with the set), not as the switch stands now: a
+        // child's set that raised a PEWS escalation still shows its score, and one taken while PEWS was off shows none.
+        return TypedResults.Ok(page.Map(v => ToDto(v, dob, today)));
     }
 
     private static async Task<IResult> Record(Guid patientId, RecordVitalsRequest request, ClinicalAccess access, HospitalDbContext db, ICurrentUser user,
@@ -100,8 +92,8 @@ internal static class VitalEndpoints
         // six weeks after a delivery, PEWS under 16 where the hospital has switched it on, NEWS2 otherwise); the stage is kept
         // with the set, so it reads the same later. A child's set with PEWS off has no score, so raises no escalation.
         vitals.ObstetricStage = await ObstetricRecords.StageAsync(db, admissions, patientId, vitals.RecordedAt, ct);
-        var pewsEnabled = await EarlyWarningSettings.PewsEnabledAsync(settings, user.FacilityId, ct);
-        vitals.MarkRecorded(vitals.Score(dateOfBirth, pewsEnabled));
+        vitals.PewsEnabled = await EarlyWarningSettings.PewsEnabledAsync(settings, user.FacilityId, ct);
+        vitals.MarkRecorded(vitals.Score(dateOfBirth));
 
         // Saved in a transaction, so an escalation the set raises (Inpatient, before the commit) takes the stay's lock, as a
         // discharge does, and is never added to a stay that a discharge closed meanwhile.
@@ -112,7 +104,7 @@ internal static class VitalEndpoints
             await transaction.CommitAsync(ct);
         }
 
-        var dto = ToDto(vitals, dateOfBirth, time.Today(), pewsEnabled);
+        var dto = ToDto(vitals, dateOfBirth, time.Today());
         await realtime.PublishAsync(Topics.Patient(patientId), "clinical.vitals.recorded", new { vitals.Id }, ct);
         if (dto.Flags.Any(f => f.Severity == FlagSeverity.Critical) && encounter is not null)
         {
@@ -134,8 +126,8 @@ internal static class VitalEndpoints
         return TypedResults.Ok(VitalSignsAssessor.Assess(vitals.ToReading(), await DateOfBirthAsync(db, patientId, ct), time.Today()));
     }
 
-    private static async Task<IResult> EnteredInError(Guid id, EnteredInErrorRequest request, ClinicalAccess access, HospitalDbContext db, ICurrentUser user,
-        ISettingsService settings, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> EnteredInError(Guid id, EnteredInErrorRequest request, ClinicalAccess access, HospitalDbContext db,
+        TimeProvider time, CancellationToken ct)
     {
         var vitals = await db.Set<VitalSigns>().FirstOrDefaultAsync(v => v.Id == id, ct);
         if (vitals is null)
@@ -156,8 +148,7 @@ internal static class VitalEndpoints
         }
 
         await db.SaveChangesAsync(ct);
-        return TypedResults.Ok(ToDto(vitals, await DateOfBirthAsync(db, vitals.PatientId, ct), time.Today(),
-            await EarlyWarningSettings.PewsEnabledAsync(settings, user.FacilityId, ct)));
+        return TypedResults.Ok(ToDto(vitals, await DateOfBirthAsync(db, vitals.PatientId, ct), time.Today()));
     }
 
     private static VitalSigns Build(Guid patientId, RecordVitalsRequest r, TimeProvider time)
@@ -196,11 +187,11 @@ internal static class VitalEndpoints
     /// <summary>
     /// The set as the chart shows it: the vital-sign flags for the patient's age today, and the early warning score on the
     /// chart the patient was scored on when the set was taken (none for a set entered in error), or why it has none: PEWS
-    /// not switched on where <paramref name="pewsEnabled"/> is false, or none of the chart's parameters taken.
+    /// not switched on when the set was taken (<see cref="VitalSigns.PewsEnabled"/>), or none of the chart's parameters taken.
     /// </summary>
-    internal static VitalsDto ToDto(VitalSigns v, DateOnly? dateOfBirth, DateOnly today, bool pewsEnabled)
+    internal static VitalsDto ToDto(VitalSigns v, DateOnly? dateOfBirth, DateOnly today)
     {
-        var score = v.IsEnteredInError ? null : v.Score(dateOfBirth, pewsEnabled);
+        var score = v.IsEnteredInError ? null : v.Score(dateOfBirth);
         return new(
             v.Id, v.PatientId, v.EncounterId, v.RecordedAt, v.RecordedByUserId, v.Temperature, v.TemperatureUnit, v.TemperatureCelsius, v.Pulse, v.RespiratoryRate,
             v.SystolicBp, v.DiastolicBp, v.SpO2, v.OnSupplementalOxygen, v.HeightCm, v.WeightKg, v.Bmi, v.PainScore, v.BloodGlucose, v.GlucoseTiming, v.Gcs,
@@ -209,6 +200,6 @@ internal static class VitalEndpoints
             v.Consciousness, v.SpO2Scale,
             score is { Chart: EarlyWarningChart.News2 } ? News2.Score(v.ToNews2Reading(), dateOfBirth, v.RecordedOn) : null,
             v.RespiratoryDistress, v.ObstetricStage, score,
-            score is null && !v.IsEnteredInError ? EarlyWarning.WhyNoScore(v.ChartFor(dateOfBirth), pewsEnabled) : null);
+            score is null && !v.IsEnteredInError ? EarlyWarning.WhyNoScore(v.ChartFor(dateOfBirth), v.PewsEnabled) : null);
     }
 }

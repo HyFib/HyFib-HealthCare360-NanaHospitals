@@ -68,35 +68,38 @@ public sealed class WardCareRuleTests
     /// <summary>A three-year-old's stay; sets at 10:00, 11:00 and 12:00 India time (04:30, 05:30, 06:30 UTC).</summary>
     private static readonly DateOnly ChildBorn = new(2023, 6, 1);
 
-    private static VitalSigns At(int hourIndia, Action<VitalSigns> taken)
+    private static VitalSigns At(int hourIndia, Action<VitalSigns> taken, bool pews = true)
     {
-        var set = new VitalSigns { PatientId = Guid.NewGuid(), RecordedAt = new DateTimeOffset(2026, 11, 8, hourIndia, 0, 0, TimeSpan.FromHours(5.5)) };
+        var set = new VitalSigns
+        {
+            PatientId = Guid.NewGuid(), RecordedAt = new DateTimeOffset(2026, 11, 8, hourIndia, 0, 0, TimeSpan.FromHours(5.5)), PewsEnabled = pews,
+        };
         taken(set);
         return set;
     }
 
-    private static VitalSigns Pews9(int hourIndia) => At(hourIndia, v =>
+    private static VitalSigns Pews9(int hourIndia, bool pews = true) => At(hourIndia, v =>
     {
         // 1–4 years: respiration 45 (2), moderate distress (2), SpO₂ 93 (1), oxygen (2), heart rate 155 (2), alert.
         (v.RespiratoryRate, v.RespiratoryDistress, v.SpO2, v.OnSupplementalOxygen, v.Pulse, v.Consciousness) =
             (45, RespiratoryDistress.Moderate, 93, true, 155, Consciousness.Alert);
-    });
+    }, pews);
 
     private static VitalSigns FeverCheck(int hourIndia) => At(hourIndia, v => (v.Temperature, v.SystolicBp, v.DiastolicBp) = (39.2m, 88, 50));
 
     [Fact]
     public void The_newest_set_with_a_score_is_shown_and_there_is_nothing_to_explain()
     {
-        var shown = StayEarlyWarning.Of([Pews9(11)], ChildBorn, pewsEnabled: true);
+        var shown = StayEarlyWarning.Of([Pews9(11)], ChildBorn);
         (shown.Latest!.Name, shown.Latest.Score, shown.Latest.Summary, shown.Note).ShouldBe(("PEWS", 9, "PEWS 9 (high)", null));
-        StayEarlyWarning.Of([], ChildBorn, pewsEnabled: true).ShouldBe(StayEarlyWarning.None, "no observations this stay");
+        StayEarlyWarning.Of([], ChildBorn).ShouldBe(StayEarlyWarning.None, "no observations this stay");
     }
 
     [Fact]
     public void A_childs_fever_check_after_a_pews_9_keeps_the_pews_9_with_its_time_and_says_why_the_check_has_no_score()
     {
         var earlier = Pews9(10);
-        var shown = StayEarlyWarning.Of([FeverCheck(12), earlier], ChildBorn, pewsEnabled: true);
+        var shown = StayEarlyWarning.Of([FeverCheck(12), earlier], ChildBorn);
         var latest = shown.Latest.ShouldNotBeNull("the score does not vanish");
         (latest.Score, latest.Call, latest.RecordedAt).ShouldBe((9, EarlyWarningCall.Urgent, earlier.RecordedAt));
         shown.Note.ShouldBe("The observations at 12:00 have none of the PEWS parameters");
@@ -105,25 +108,25 @@ public sealed class WardCareRuleTests
     [Fact]
     public void With_no_scored_set_this_stay_the_reason_is_the_charts_and_never_no_observations()
     {
-        var shown = StayEarlyWarning.Of([FeverCheck(11)], ChildBorn, pewsEnabled: true);
+        var shown = StayEarlyWarning.Of([FeverCheck(11)], ChildBorn);
         (shown.Latest, shown.Note).ShouldBe((null, "The observations at 11:00 have none of the PEWS parameters"));
     }
 
     [Fact]
     public void While_pews_is_not_switched_on_a_childs_stay_shows_no_score_and_says_so()
     {
-        var shown = StayEarlyWarning.Of([Pews9(12), Pews9(10)], ChildBorn, pewsEnabled: false);
+        var shown = StayEarlyWarning.Of([Pews9(12, pews: false), Pews9(10, pews: false)], ChildBorn);
         (shown.Latest, shown.Note).ShouldBe((null, "PEWS is not switched on at this hospital (the chart awaits clinical sign-off)"));
     }
 
     [Fact]
     public void For_a_withheld_chart_the_stay_keeps_the_score_without_its_summary_and_no_note_on_what_was_measured()
     {
-        var afterFever = StayEarlyWarning.Of([FeverCheck(12), Pews9(10)], ChildBorn, pewsEnabled: true).Withheld();
+        var afterFever = StayEarlyWarning.Of([FeverCheck(12), Pews9(10)], ChildBorn).Withheld();
         (afterFever.Latest!.Score, afterFever.Latest.Level, afterFever.Latest.Call, afterFever.Latest.Summary).ShouldBe((9, "high", EarlyWarningCall.Urgent, null));
         afterFever.Note.ShouldBeNull("the note says what the latest observations held");
 
-        StayEarlyWarning.Of([Pews9(10)], ChildBorn, pewsEnabled: false).Withheld().Note
+        StayEarlyWarning.Of([Pews9(10, pews: false)], ChildBorn).Withheld().Note
             .ShouldBe(EarlyWarning.PewsNotSwitchedOn, "the hospital's setting says nothing of the patient");
         StayEarlyWarning.None.Withheld().ShouldBe(StayEarlyWarning.None);
     }

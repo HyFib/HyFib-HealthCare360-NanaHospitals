@@ -88,11 +88,13 @@ public sealed class EarlyWarningChartTests
         night.RecordedAt.UtcDateTime.Date.ShouldBe(evening.RecordedAt.UtcDateTime.Date, "both are on the same UTC date");
 
         (evening.RecordedOn, evening.ChartFor(dateOfBirth)).ShouldBe((birthday.AddDays(-1), EarlyWarningChart.Pews));
-        evening.Score(dateOfBirth, pewsEnabled: true).ShouldNotBeNull().Chart.ShouldBe(EarlyWarningChart.Pews);
-        evening.Score(dateOfBirth, pewsEnabled: false).ShouldBeNull("a child's set, and PEWS is off");
+        evening.PewsEnabled = true;
+        evening.Score(dateOfBirth).ShouldNotBeNull().Chart.ShouldBe(EarlyWarningChart.Pews);
+        evening.PewsEnabled = false;
+        evening.Score(dateOfBirth).ShouldBeNull("a child's set, and PEWS was off when it was taken");
 
         (night.RecordedOn, night.ChartFor(dateOfBirth)).ShouldBe((birthday, EarlyWarningChart.News2));
-        night.Score(dateOfBirth, pewsEnabled: false).ShouldNotBeNull().Chart.ShouldBe(EarlyWarningChart.News2, "16 on the hospital's day");
+        night.Score(dateOfBirth).ShouldNotBeNull().Chart.ShouldBe(EarlyWarningChart.News2, "16 on the hospital's day");
     }
 
     [Fact]
@@ -162,7 +164,8 @@ public sealed class EarlyWarningChartTests
             Consciousness = Consciousness.Alert,
             RespiratoryDistress = RespiratoryDistress.None,
         };
-        child.MarkRecorded(child.Score(Today.AddYears(-3), pewsEnabled: true));
+        child.PewsEnabled = true;
+        child.MarkRecorded(child.Score(Today.AddYears(-3)));
         var recorded = child.DomainEvents.OfType<VitalSignsRecorded>().ShouldHaveSingleItem();
         recorded.News2Total.ShouldBeNull("the child is not scored on NEWS2");
         var paediatric = recorded.EarlyWarning.ShouldNotBeNull();
@@ -180,7 +183,7 @@ public sealed class EarlyWarningChartTests
             Consciousness = Consciousness.Alert,
             Temperature = 37.4m,
         };
-        adult.MarkRecorded(adult.Score(Today.AddYears(-40), pewsEnabled: false));
+        adult.MarkRecorded(adult.Score(Today.AddYears(-40)));
         var news2 = adult.DomainEvents.OfType<VitalSignsRecorded>().ShouldHaveSingleItem();
         (news2.News2Total, news2.News2Summary, news2.EarlyWarning!.Chart, news2.EarlyWarning.Total).ShouldBe((5, "NEWS2 5", EarlyWarningChart.News2, 5));
     }
@@ -198,7 +201,7 @@ public sealed class EarlyWarningChartTests
             Consciousness = Consciousness.Pain,
             RespiratoryDistress = RespiratoryDistress.Severe,
         };
-        child.MarkRecorded(child.Score(Today.AddYears(-3), pewsEnabled: false));
+        child.MarkRecorded(child.Score(Today.AddYears(-3)));
         var recorded = child.DomainEvents.OfType<VitalSignsRecorded>().ShouldHaveSingleItem();
         (recorded.EarlyWarning, recorded.News2Total).ShouldBe((null, null), "no chart scores a child while PEWS is off: Inpatient raises nothing");
     }

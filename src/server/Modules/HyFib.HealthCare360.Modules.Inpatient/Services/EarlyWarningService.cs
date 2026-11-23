@@ -23,7 +23,6 @@ public sealed class EarlyWarningService(
     INotificationService notifications,
     IAuditLogger audit,
     ICurrentUser currentUser,
-    ISettingsService settings,
     TimeProvider time)
 {
     internal const string Category = "inpatient";
@@ -291,13 +290,7 @@ public sealed class EarlyWarningService(
                 .ToListAsync(ct))
             .ToDictionary(v => v.PatientId);
 
-        var pewsEnabled = new Dictionary<Guid, bool>();
-        foreach (var facilityId in stays.Select(s => s.FacilityId).Distinct())
-        {
-            pewsEnabled[facilityId] = await EarlyWarningSettings.PewsEnabledAsync(settings, facilityId, ct);
-        }
-
-        var unscored = new List<(Guid AdmissionId, Guid PatientId, DateTimeOffset AdmittedAt, DateOnly? DateOfBirth, bool PewsEnabled, VitalSigns Newest)>();
+        var unscored = new List<(Guid AdmissionId, Guid PatientId, DateTimeOffset AdmittedAt, DateOnly? DateOfBirth, VitalSigns Newest)>();
         foreach (var stay in stays)
         {
             if (!latest.TryGetValue(stay.PatientId, out var vitals) || vitals.RecordedAt < stay.AdmittedAt)
@@ -305,14 +298,14 @@ public sealed class EarlyWarningService(
                 continue;
             }
 
-            var shown = StayEarlyWarning.Of([vitals], stay.DateOfBirth, pewsEnabled[stay.FacilityId]);
+            var shown = StayEarlyWarning.Of([vitals], stay.DateOfBirth);
             if (shown.Note is null)
             {
                 result[stay.AdmissionId] = shown;
             }
             else
             {
-                unscored.Add((stay.AdmissionId, stay.PatientId, stay.AdmittedAt, stay.DateOfBirth, pewsEnabled[stay.FacilityId], vitals));
+                unscored.Add((stay.AdmissionId, stay.PatientId, stay.AdmittedAt, stay.DateOfBirth, vitals));
             }
         }
 
@@ -328,7 +321,7 @@ public sealed class EarlyWarningService(
         foreach (var stay in unscored)
         {
             var sets = earlier[stay.PatientId].Where(v => v.Id != stay.Newest.Id && v.RecordedAt >= stay.AdmittedAt).Prepend(stay.Newest).ToList();
-            result[stay.AdmissionId] = StayEarlyWarning.Of(sets, stay.DateOfBirth, stay.PewsEnabled);
+            result[stay.AdmissionId] = StayEarlyWarning.Of(sets, stay.DateOfBirth);
         }
 
         return result;
