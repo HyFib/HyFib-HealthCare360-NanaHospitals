@@ -11191,6 +11191,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.HasIndex("PatientId", "StartedAt")
                         .HasDatabaseName("ix_encounters_patient_id_started_at");
 
+                    b.HasIndex("VisitId", "PractitionerId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_encounters_one_open_per_visit_and_doctor")
+                        .HasFilter("visit_id IS NOT NULL AND status = 'InProgress' AND is_deleted = false AND started_at >= TIMESTAMPTZ '2026-11-23 00:00:00+05:30'");
+
                     b.HasIndex("PractitionerId", "Status", "StartedAt")
                         .HasDatabaseName("ix_encounters_practitioner_id_status_started_at");
 

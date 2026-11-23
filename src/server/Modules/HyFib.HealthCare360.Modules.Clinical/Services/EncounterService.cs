@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Clinical.Features.Encounters;
+using HyFib.HealthCare360.Modules.Clinical.Persistence;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Approvals;
@@ -29,7 +30,7 @@ public sealed class EncounterService(
     /// <summary>Another doctor's signed encounter amended with its author's, or the head of department's, approval (slice 15).</summary>
     public const string AmendKind = "clinical.encounter_amend";
 
-    /// <summary>How many times a start is tried when another write to its visit, token or appointment is saved first.</summary>
+    /// <summary>How many times a start is tried when another write to its visit, token or appointment, or another start of the doctor's note on the visit, is saved first.</summary>
     private const int StartAttempts = 3;
 
     /// <summary>
@@ -38,6 +39,9 @@ public sealed class EncounterService(
     /// write to the visit, its token or its appointment saved between this one's reads and its save (the token started from
     /// the front desk's queue screen, or by a staff app still open from before, which sent both calls at once) is a
     /// concurrency conflict: the start then reads them again and starts over, rather than fail as changed by someone else.
+    /// So is another start of the doctor's note on the visit saved first, which the database refuses this one for
+    /// (<see cref="EncounterConfiguration.OneOpenPerVisitAndDoctor"/>): reading again, the start finds that encounter and
+    /// answers that it is already open, with its id.
     /// </summary>
     public async Task<Result<EncounterDetail>> StartAsync(StartEncounterRequest request, CancellationToken ct)
     {
@@ -47,7 +51,7 @@ public sealed class EncounterService(
             {
                 return await StartOnceAsync(request, ct);
             }
-            catch (DbUpdateConcurrencyException)
+            catch (DbUpdateException saveFailed) when (saveFailed is DbUpdateConcurrencyException || EncounterConfiguration.SecondOpenEncounter(saveFailed))
             {
                 db.ChangeTracker.Clear();
             }
