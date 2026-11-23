@@ -17,7 +17,10 @@ internal sealed record SerologyResult(
 /// </summary>
 internal static class SerologyResults
 {
-    /// <summary>The verified results of <paramref name="records"/> verified since <paramref name="since"/>, the most recently tested first.</summary>
+    /// <summary>
+    /// The verified infection screens (HBsAg, anti-HCV or HCV RNA, HIV) of <paramref name="records"/> verified since
+    /// <paramref name="since"/>, the most recently tested first.
+    /// </summary>
     public static async Task<List<SerologyResult>> ListAsync(HospitalDbContext db, IReadOnlyCollection<Guid> records, DateTimeOffset since, CancellationToken ct)
     {
         var rows = await (
@@ -25,13 +28,19 @@ internal static class SerologyResults
                 join s in db.Set<LabSample>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]) on r.SampleId equals s.Id into samples
                 from s in samples.DefaultIfEmpty()
                 where records.Contains(r.PatientId) && r.Status == LabResultStatus.Verified && r.VerifiedAt >= since
+                      // Only what could be an infection screen is read (InfectionStatusChange.TestsFor decides below), so a
+                      // patient's other results, however many, never push a current screen out.
+                      && (EF.Functions.ILike(r.TestCode + " " + r.TestName, "%HBS%")
+                          || EF.Functions.ILike(r.TestCode + " " + r.TestName, "%SURFACE ANTIGEN%")
+                          || EF.Functions.ILike(r.TestCode + " " + r.TestName, "%HCV%")
+                          || EF.Functions.ILike(r.TestCode + " " + r.TestName, "%HEPATITIS C%")
+                          || EF.Functions.ILike(r.TestCode + " " + r.TestName, "%HIV%"))
                 orderby r.VerifiedAt descending
                 select new { r.Id, r.TestCode, r.TestName, r.ValueText, r.NumericValue, r.Flag, r.VerifiedAt, CollectedAt = s == null ? null : s.CollectedAt })
-            .Take(200)
             .ToListAsync(ct);
         return
         [
-            .. rows.Select(r => new SerologyResult(r.Id, r.TestCode, r.TestName, r.ValueText, r.NumericValue, r.Flag,
+            .. rows.Where(r => InfectionStatusChange.TestsForAny(r.TestCode, r.TestName)).Select(r => new SerologyResult(r.Id, r.TestCode, r.TestName, r.ValueText, r.NumericValue, r.Flag,
                     HospitalClock.ToLocalDate(r.CollectedAt ?? r.VerifiedAt!.Value), HospitalClock.ToLocalDate(r.VerifiedAt!.Value), r.CollectedAt is not null))
                 .OrderByDescending(r => r.TestedOn).ThenByDescending(r => r.VerifiedOn),
         ];
