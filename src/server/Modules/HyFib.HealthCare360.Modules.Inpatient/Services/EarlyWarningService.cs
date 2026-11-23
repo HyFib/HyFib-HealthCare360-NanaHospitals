@@ -132,7 +132,8 @@ public sealed class EarlyWarningService(
             .ToListAsync(ct);
         foreach (var escalation in open.Where(e => e.CloseAsEnteredInError(entered.Reason)))
         {
-            await audit.WriteAsync(new AuditEntry(AuditCategories.Clinical, "inpatient.news2_closed_entered_in_error",
+            await audit.WriteAsync(new AuditEntry(AuditCategories.Clinical,
+                $"inpatient.{EarlyWarningEscalation.AuditKey(escalation.Chart)}_closed_entered_in_error",
                 $"{escalation.Summary} closed with no response: its vital signs were entered in error ({entered.Reason})")
             {
                 PatientId = escalation.PatientId,

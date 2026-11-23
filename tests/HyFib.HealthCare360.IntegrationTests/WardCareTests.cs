@@ -332,6 +332,23 @@ public sealed class WardCareTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_mews_escalation_closed_because_its_vital_signs_were_entered_in_error_is_audited_as_mews()
+    {
+        var (frontOffice, doctor, nurse) = await StaffAsync();
+        var mother = await AdmitAsync(frontOffice, doctor, "GWF");
+        await nurse.PostAsync<PatientAlertDto>($"/api/v1/emr/patients/{mother.PatientId}/alerts",
+            new RaiseAlertRequest(PatientAlertType.Pregnancy, null, "34 weeks", null, server.Today.AddDays(42)));
+        var observations = await RecordAsync(nurse, mother.PatientId, rr: 18, spo2: 97, oxygen: false, sbp: 150, pulse: 105, Consciousness.Alert, 37.0m);
+        (await EscalationsAsync(nurse, mother.Id)).ShouldHaveSingleItem().Chart.ShouldBe(EarlyWarningChart.Mews);
+
+        // Taken at the wrong bed: the MEWS escalation they raised is closed, and audited under its own chart.
+        await nurse.PostAsync<VitalsDto>($"/api/v1/emr/vitals/{observations.Id}/entered-in-error", new EnteredInErrorRequest("Taken at the wrong bed"));
+        var audited = await AuditAsync(mother.PatientId);
+        audited.ShouldContain(a => a.Action == "inpatient.mews_closed_entered_in_error");
+        audited.ShouldNotContain(a => a.Action == "inpatient.news2_closed_entered_in_error");
+    }
+
+    [Fact]
     public async Task A_maternity_admission_with_no_pregnancy_flag_is_scored_on_mews_and_escalates_with_it()
     {
         var (frontOffice, doctor, nurse) = await StaffAsync();
