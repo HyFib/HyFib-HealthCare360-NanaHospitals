@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace HyFib.HealthCare360.Server.Persistence.Migrations
 {
     [DbContext(typeof(HospitalDbContext))]
-    [Migration("20261123010000_AddWaveSixSevenSafetyAndPayrollFields")]
+    [Migration("20261123040000_AddWaveSixSevenSafetyAndPayrollFields")]
     partial class AddWaveSixSevenSafetyAndPayrollFields
     {
         /// <inheritdoc />
