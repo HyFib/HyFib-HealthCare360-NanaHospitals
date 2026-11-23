@@ -312,6 +312,26 @@ public sealed class WardCareTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_mews_score_on_supplemental_oxygen_alone_stays_on_the_bed_board_after_a_weight_taken_since()
+    {
+        var (frontOffice, doctor, nurse) = await StaffAsync();
+        var mother = await AdmitAsync(frontOffice, doctor, "GWF");
+        await nurse.PostAsync<PatientAlertDto>($"/api/v1/emr/patients/{mother.PatientId}/alerts",
+            new RaiseAlertRequest(PatientAlertType.Pregnancy, null, "34 weeks", null, server.Today.AddDays(42)));
+
+        // The nurse puts her on oxygen and records it with her pain score: MEWS escalates on the oxygen, with nothing else to score.
+        var onOxygen = await nurse.PostAsync<VitalsDto>($"/api/v1/emr/patients/{mother.PatientId}/vitals",
+            Measured() with { OnSupplementalOxygen = true, PainScore = 4 });
+        var score = onOxygen.EarlyWarning.ShouldNotBeNull();
+        (score.Chart, score.Call).ShouldBe((EarlyWarningChart.Mews, EarlyWarningCall.Urgent));
+
+        // A weight taken afterwards has nothing MEWS scores: the bed board still shows the score on oxygen.
+        await nurse.PostAsync<VitalsDto>($"/api/v1/emr/patients/{mother.PatientId}/vitals", Measured(weightKg: 68.0m));
+        var shown = (await BedAsync(nurse, mother)).Occupant!.EarlyWarning.ShouldNotBeNull();
+        (shown.Name, shown.Call).ShouldBe(("MEWS", EarlyWarningCall.Urgent));
+    }
+
+    [Fact]
     public async Task A_maternity_admission_with_no_pregnancy_flag_is_scored_on_mews_and_escalates_with_it()
     {
         var (frontOffice, doctor, nurse) = await StaffAsync();

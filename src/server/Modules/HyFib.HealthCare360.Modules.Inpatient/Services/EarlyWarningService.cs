@@ -335,13 +335,13 @@ public sealed class EarlyWarningService(
     }
 
     /// <summary>
-    /// The patients' sets since <paramref name="since"/> with something an early warning chart scores (none entered in error),
-    /// newest first.
+    /// The patients' sets since <paramref name="since"/> with something an early warning chart scores or escalates on (none
+    /// entered in error), newest first: supplemental oxygen alone is a MEWS concern (<see cref="Mews"/>).
     /// </summary>
     internal IQueryable<VitalSigns> ScorableSets(IReadOnlyCollection<Guid> patientIds, DateTimeOffset since) =>
         db.Set<VitalSigns>().AsNoTracking()
             .Where(v => patientIds.Contains(v.PatientId) && !v.IsEnteredInError && v.RecordedAt >= since
                         && (v.RespiratoryRate != null || v.SpO2 != null || v.Pulse != null || v.SystolicBp != null || v.DiastolicBp != null
-                            || v.Temperature != null || v.Consciousness != null || v.RespiratoryDistress != null))
+                            || v.Temperature != null || v.Consciousness != null || v.RespiratoryDistress != null || v.OnSupplementalOxygen))
             .OrderByDescending(v => v.RecordedAt);
 }

@@ -75,6 +75,7 @@ public sealed class WardRoundQueryTests : IDisposable
         sql.ShouldContain("clinical.vital_signs");
         sql.ShouldContain("is_entered_in_error");
         sql.ShouldContain("respiratory_distress");
+        sql.ShouldContain("on_supplemental_oxygen", Case.Sensitive, "oxygen alone is something MEWS escalates on");
         sql.ShouldContain("recorded_at DESC");
     }
 
