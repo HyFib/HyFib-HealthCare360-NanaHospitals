@@ -1,0 +1,470 @@
+# Nana Hospitals, Theni: the go-live checklist
+
+**Status: to use from 23 November 2026.** Written from `main` at `970c544b` and the commits that added this file.
+It puts every step of the installation in one order: the release, the server, the workstations, the lab PC and the
+devices, through to the first month live. Each step says who does it, what to run, what shows it passed and what to
+keep. The detail stays where it is: each step names the section of [DEPLOYMENT.md](DEPLOYMENT.md),
+[NANA-THENI-READINESS.md](NANA-THENI-READINESS.md) (*readiness*) or
+[RELEASE-1.0.0-READINESS.md](RELEASE-1.0.0-READINESS.md) (*release report*) that holds it. Where this list and a script
+disagree, the script decides: tell HyFib.
+
+How to use it:
+- Print it. Tick each box, and write beside it the initials, the date and where the evidence is kept.
+- Phases run in order: a phase starts once the gate before it is signed. Phase B starts today, alongside the rest.
+- The evidence holds machine names, addresses and MAC addresses, and no patient data. Keep it with the site's records,
+  not in this repository.
+- The longest path: the release (A), one day for F and G, one night for the first backup (H), days of data entry for the
+  item master and the opening stock (J1, J2), then three working days of parallel run (K2).
+
+## Where things stand on 23 November 2026
+
+Read from the repository on that date, not from the site:
+
+| | State | For the site |
+|---|---|---|
+| An installable release | **None.** The repository has no tag and no release. `ReleaseKeys.Trusted` is empty, so the release workflow refuses to publish (R2) | Phase B, and phase C with the preflight HyFib sends ahead of the release, can go ahead now. From D on, a package is needed: one HyFib builds for the test server (E), the signed release for the live server (F) and every workstation |
+| Readiness | "Not released, and not ready for patients" (release report, 18 November). 12 of its 15 blockers and highs were fixed on 19 November; the [gap review of 21 November](../reviews/GAP-REVIEW-2026-11-21.md) lists what is left, with new P0 findings by wave, and many were fixed on 21 and 22 November | HyFib's engineering lead confirms each finding of the waves going live against its fix and test (A1). This list does not judge them |
+| The workstation installer | Fixed with this checklist (`7dfde83d`). Run from the extracted desktop package, as DEPLOYMENT.md section 5 says, it stopped on every workstation: "HC360 Desktop package not found" | Install workstations from a release that has the fix |
+| WebView2 without the internet | Fixed with this checklist (`994ef4a5`). The release's package carries no WebView2 installer; the workstation installer now runs Microsoft's offline installer copied beside it | Only a PC without WebView2 needs it (G3). Windows 11 has it |
+| Removing the test server | Written with this checklist ([LOAD-TESTS.md](../testing/LOAD-TESTS.md), *Removing the test server*). Installing over it would keep its database and its demonstration-data switch | Step E6 |
+| The load test program | In no release package | A laptop with the source (B10, E4) |
+
+## Site values
+
+| | Nana Hospitals, Theni | From |
+|---|---|---|
+| Server name | `HC360-SRV` (today `DESKTOP-RMI9PCM`) | Readiness, section 4 step 3 |
+| Staff address | `https://HC360-SRV:7360/` | DEPLOYMENT.md section 1 |
+| Patient portal | `https://HC360-SRV:7361/portal/`, switched off in wave 1 | Release report, section 5 |
+| Facility | Code `NH`, name `Nana Hospitals` | The installer's defaults |
+| Staff using HC360 at once | 40; the load test runs 75 | Readiness, section 6 |
+| Second copy of the backups | `E:\HC360-Backups`: two USB disks, both lettered `E:`, swapped weekly | Readiness, section 4 step 7 |
+| PostgreSQL | 17, on this machine, port 5432 | `Install-PostgreSQL.ps1` |
+| Hospital CA fingerprint | ____________________ (printed at F1) | |
+| IT on-call, second contact, HyFib support | ____________ · ____________ · ____________ | Readiness, step 14 |
+| Heartbeat monitor | ____________, every 5 minutes | Readiness, step 15 |
+| Off-site bucket | ____________ in region ____________ | DEPLOYMENT.md section 8 |
+| Go-live decision-maker | ____________ | Release report, section 7 |
+
+## A. A release that can be installed (HyFib)
+
+- [ ] **A1. Close the findings of the waves going live.** For waves 0 and 1: the *Fix first* column of the release
+  report's section 1.2, and the gap review's P0 rows for waves 0 and 1. Each blocker and high is fixed with a test that
+  failed before the fix; each medium is fixed, or covered by a written procedure its department in-charge signs.
+  *Pass:* the list, each finding with its commit, and CI green on `main`. *Owner:* HyFib's engineering lead.
+- [ ] **A2. Make the release signing key (R2)**, once, as SECURITY.md (*Release signing key*) says:
+  `.\tools\release\Sign-HC360Release.ps1 -NewKey -KeyPath E:\hc360-release-signing.key`, with `E:` a drive kept offline.
+  The private key becomes the `HC360_RELEASE_SIGNING_KEY` secret, with that copy kept offline, and the public key is
+  merged into `ReleaseKeys.cs`. *Pass:* `ReleaseKeys.Trusted` holds it on `main`. A workstation updates itself only from
+  a version that trusts the key, so every workstation's first HC360 Desktop comes from a signed release.
+- [ ] **A3. R6 and R10.** Dependabot's alerts read, each fixed or written down; CodeQL alerts 23 and 24 dismissed.
+- [ ] **A4. Set the version, then tag it.** `<Version>` and `<InformationalVersion>` in `Directory.Build.props` become
+  `1.0.0-rc.1` (or the version HyFib names), merged to `main`; once CI has passed on that commit, tag it
+  `v1.0.0-rc.1`. The release workflow refuses a tag that does not name the version, and a commit CI has not passed.
+  *Pass:* its run is green, and the release holds `HC360-Server-…-win-x64.zip`, `HC360-Desktop-…-win-x64.zip` with its
+  `.manifest.json` and `.manifest.sig`, `HC360-LabAgent-…-win-x64.zip`, the SBOMs and `SHA256SUMS.txt`.
+- [ ] **A5. Send the checksums another way (S1):** the values in `SHA256SUMS.txt`, by e-mail from a known HyFib address
+  or read out by phone, to the hospital's IT officer. The programs carry no Authenticode signature: this is how IT knows
+  the files are HyFib's.
+
+**Gate A.** A signed release exists. Signed by HyFib's engineering lead: __________ Date: __________
+
+## B. Start today: what takes days or weeks (the hospital)
+
+Each item feeds a later gate, and none waits for the release. The dates in readiness section 4 were set for a release on
+23 November: set new ones.
+
+- [ ] **B1. Decide the server machine:** a dedicated server (recommended: 8 cores, 32 GB, two mirrored 1 TB NVMe SSDs),
+  or the desk PC under the conditions of readiness section 3, written down because it departs from DEPLOYMENT.md.
+  *Owner:* hospital management.
+- [ ] **B2. Buy** the UPS with its USB data cable (30 minutes or more at the load measured, and the switches between
+  the server and the wards on a UPS too) and two 2 TB USB disks, formatted NTFS
+  ([NANA-THENI-HARDWARE.md](NANA-THENI-HARDWARE.md), section 2).
+- [ ] **B3. Register on the DLT portal** the hospital as sender, its header, and the text of the `system.alert`
+  template; write down the template id. *Owner:* the IT head; HyFib gives the text (readiness, step 12).
+- [ ] **B4. Open the SMS gateway account** with the provider the DLT registration was made through (step 13).
+- [ ] **B5. Name the three alert contacts:** IT on-call, the second contact, HyFib support (step 14).
+- [ ] **B6. Create the heartbeat check** outside the hospital: every 5 minutes, a grace of 5 to 10, alerting IT and
+  HyFib support by call or e-mail as well as SMS (step 15).
+- [ ] **B7. Open the off-site bucket** in the hospital's own name, in India, with Object Lock, and measure the internet
+  line's upload speed (DEPLOYMENT.md section 8, *The off-site copy*; NANA-THENI-HARDWARE.md section 3).
+- [ ] **B8. Name the people who sign:** the go-live decision-maker, the pharmacist-in-charge, the stores in-charge, the
+  security officer (ASVS), and a second hospital administrator, who approves settings and holds the recovery key.
+- [ ] **B9. Answer the open questions:** the pharmacist's register layout (readiness section 6, item 1); the lab PC's
+  Windows (item 4); whether wave 1 posts to Tally ([NANA-THENI-ANSWERS-ACCOUNTS.md](NANA-THENI-ANSWERS-ACCOUNTS.md),
+  section 5); how the stores return stock to suppliers in wave 1 (release report, section 5); how the opening stock
+  comes in (J2).
+- [ ] **B10. Find two more machines:** a spare PC for the restore drill (H3), and a laptop for the load test (E4) with
+  the .NET SDK 11.0.100, the .NET 10 runtime ([README.md](../../README.md), *Developer quick start*) and the HC360
+  source at the release's tag.
+
+## C. Prepare the server machine (no HC360 yet)
+
+Begins once B1 is decided. Nothing in this phase installs anything.
+
+- [ ] **C1. Get the preflight script:** from the release's `deploy` folder once the release exists (D1), or before that
+  `Test-HC360ServerNode.ps1` sent by HyFib from the commit it names, with its SHA-256 sent the other way (as at A5).
+  *Pass:* `(Get-FileHash .\Test-HC360ServerNode.ps1 -Algorithm SHA256).Hash` is that value. Then
+  `Unblock-File .\Test-HC360ServerNode.ps1`, and in the Administrator PowerShell window you work in:
+  `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned`.
+- [ ] **C2. Preflight, first run** (it changes nothing), as Administrator:
+  `.\Test-HC360ServerNode.ps1 -ConcurrentUsers 40`. *Pass:* no Fail, and a written decision beside each Warn (on the
+  desk PC, expect *Processor cores* 6 of 8 until the load test). *Keep:* the JSON report, also sent to HyFib
+  (readiness, step 1).
+- [ ] **C3. Connect the UPS by USB and one USB backup disk**, and give both disks the letter `E:` in Disk Management
+  (step 2).
+- [ ] **C4. Prepare Windows** (step 3):
+  - rename the machine and restart: `Rename-Computer -NewName HC360-SRV -Restart`;
+  - Windows Update until nothing is pending;
+  - BitLocker on every fixed disk, with the TPM, and its recovery keys in the hospital's password safe; the USB backup
+    disks are left out, since HC360 encrypts the backups on them;
+  - Windows activated with the hospital's licence, Pro or above;
+  - `Set-TimeZone -Id 'India Standard Time'`;
+  - the network cable to a gigabit port of the switch (Cat5e or Cat6), the network profile Private, and a DHCP
+    reservation for the MAC address the preflight reported;
+  - one remote-access tool, with a strong password and two-step sign-in, and the others removed;
+  - on the desk PC: a standard (not administrator) Windows account for the person who works at it.
+- [ ] **C5. The network around it** (DEPLOYMENT.md section 1, *Network checklist*; readiness section 7): the switch the
+  server is on and those to the wards on a UPS; guest WiFi cannot reach the server; mDNS (UDP 5353) crosses the switches
+  (an IGMP querier on managed switches), or every workstation gets `-ServerUrl`; no client isolation on a clinical SSID.
+- [ ] **C6. Preflight, second run.** *Pass:* no Fail; *BitLocker on every fixed disk*, *Network connection* (1 Gbps),
+  *Activation* and *UPS on USB* pass; *Second disk for backup copies* lists the USB disk. *Keep:* the JSON report.
+
+**Gate C.** The machine is fit; the UPS and backup disks; BitLocker (release report, section 7). Signed by the hospital
+IT officer: __________ Date: __________
+
+## D. The release files, and PostgreSQL
+
+Needs a package: for the test server, the release candidate or one HyFib built with `Publish-HC360.ps1`; for the live
+server (F), the signed release. PostgreSQL needs the internet (winget installs it), or is installed by hand.
+
+- [ ] **D1. Check, unblock and extract the package** on IT's PC (DEPLOYMENT.md section 1, *The release files*). In the
+  download folder:
+
+  ```powershell
+  Get-Content .\SHA256SUMS.txt | ForEach-Object {
+      $hash, $name = $_ -split '\s+', 2
+      if (Test-Path -LiteralPath $name) { [pscustomobject]@{ File = $name; Matches = (Get-FileHash -LiteralPath $name -Algorithm SHA256).Hash -eq $hash } }
+  }
+  ```
+
+  *Pass:* each file you will use is listed with `Matches` True, and its line in `SHA256SUMS.txt` holds the value sent
+  at A5. Then `Unblock-File` each checked zip, extract the server zip, and keep the desktop zip with its
+  `.manifest.json` and `.manifest.sig` in the folder the server zip was extracted in. Work as Administrator in its
+  `deploy` folder, in a window allowed to run scripts (C1).
+- [ ] **D2. Install PostgreSQL** (DEPLOYMENT.md section 2), and put the password in the hospital's password safe:
+
+  ```powershell
+  .\Install-PostgreSQL.ps1 -SuperuserPassword (Read-Host -AsSecureString 'New postgres password')
+  ```
+
+- [ ] **D3. Measure how fast the disk commits** (readiness, step 5):
+  `& "$env:ProgramFiles\PostgreSQL\17\bin\pg_test_fsync.exe" -s 3 -f "$env:ProgramData\pg_test_fsync.out"`.
+  *Keep:* the figures: an SSD manages thousands of flushes a second, a hard disk a few hundred.
+- [ ] **D4. Preflight, third run.** *Pass:* *PostgreSQL wal_sync_method* passes (`fsync`).
+
+## E. Prove the machine with a test server (wave 0, no patient data)
+
+Uses the package of D1. The test server never holds patient data, and E6 removes it.
+
+- [ ] **E1. Install the test server** (LOAD-TESTS.md, *Running it against a test Server Node*, step 1). Pass
+  `-NoSecondaryBackup` rather than setting the machine environment variable, so every test setting stays in the data
+  folder E6 deletes:
+
+  ```powershell
+  .\Install-HC360Server.ps1 -CreateDatabase -FacilityCode NH -FacilityName 'Nana Hospitals' -NoSecondaryBackup
+  ```
+
+  Then set `HealthCare360:SeedDemoData` to `true` and `HealthCare360:Security:EnforceMfa` to `false` in
+  `%ProgramData%\HyFib\HealthCare360\config\hc360.settings.json`: inside its `HealthCare360` object, add
+  `"SeedDemoData": true`, and `"EnforceMfa": false` in a `Security` object (made if there is none). Then
+  `Restart-Service HC360Server`. The installer's warning, and event 4101 in the Application log, are expected here:
+  write the date on the go-live record, so the entry is not taken for the live server's.
+- [ ] **E2. Synthetic patients and load-test accounts**, on the server (LOAD-TESTS.md, step 2):
+
+  ```powershell
+  $server = "$env:ProgramFiles\HyFib\HealthCare360\Server\HyFib.HealthCare360.Server.exe"
+  & $server loadtest patients --count 1000000
+  $env:HC360_LOADTEST_PASSWORD = Read-Host 'A password for the load test accounts (12 characters or more)'
+  & $server loadtest accounts --count 8
+  ```
+
+  For the peak mix (E4), also make pharmacy accounts with the pharmacist's permissions and put medicines in stock
+  (LOAD-TESTS.md, *The hospital's peak*).
+- [ ] **E3. Fetch the test server's CA on the laptop, and check it:**
+
+  ```powershell
+  curl.exe --insecure -o hc360-hospital-ca.crt https://HC360-SRV:7360/api/v1/system/ca-certificate
+  $ca = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 (Resolve-Path .\hc360-hospital-ca.crt).Path
+  -join ([System.Security.Cryptography.SHA256]::Create().ComputeHash($ca.RawData) | ForEach-Object { $_.ToString('X2') })
+  ```
+
+  *Pass:* the last line is the fingerprint the installer printed, read without its spaces. (The file is PEM: its own
+  file hash is not the fingerprint.)
+- [ ] **E4. Run the load test from the laptop** (LOAD-TESTS.md, step 3). On the desk PC, the desk user's everyday
+  programs stay open meanwhile:
+
+  ```powershell
+  $env:HC360_LOADTEST_PASSWORD = Read-Host 'The load test accounts password'
+  dotnet run --project tools/HyFib.HealthCare360.LoadTest -c Release -- run `
+      --server https://HC360-SRV:7360/ --ca .\hc360-hospital-ca.crt `
+      --accounts loadtest01,loadtest02,loadtest03,loadtest04,loadtest05,loadtest06,loadtest07,loadtest08 --test-server `
+      --users 75 --ramp 2m --duration 10m --report load-test.md
+  ```
+
+  Then the peak mix with the pharmacy accounts (`--pharmacy-accounts`, LOAD-TESTS.md, *The hospital's peak*): it is
+  the run that decides PERF-01 on this machine (release report, section 8). *Pass:* exit code 0 for both: PERF-01 met (a
+  p95 of 300 ms or less for reads, 600 ms or less for writes) and under 1% of requests failed. *Keep:* `load-test.md`
+  and `peak.md`.
+- [ ] **E5. Train wave 1's staff here, or elsewhere.** The journeys of J6 need a training server: this one, before E6,
+  or a separate machine with its own test installation. Take the separate machine if the item master (J1) must start
+  sooner: the live server can then be installed straight after E4.
+- [ ] **E6. Remove the test server completely** (LOAD-TESTS.md, *Removing the test server*). *Pass:* its step 4
+  prints `False`, nothing, and `0`. A workstation or laptop set up against the test server is set up again after F1:
+  the live server has a new CA.
+
+**Gate E.** Fast enough: PERF-01 met on this machine (release report, section 7). Signed by the hospital IT officer and
+HyFib: __________ Date: __________
+
+## F. Install the live server
+
+Needs gates A, C and E, and the signed release, checked and extracted as at D1 (again, if E used another package).
+
+- [ ] **F1. Install** (DEPLOYMENT.md section 3; readiness, step 7). It asks for the postgres password:
+
+  ```powershell
+  .\Install-HC360Server.ps1 -CreateDatabase -FacilityCode NH -FacilityName 'Nana Hospitals' -SecondaryBackupDir 'E:\HC360-Backups'
+  ```
+
+  *Keep:* the **hospital CA fingerprint** it prints, on the go-live record and in every workstation's installation. The
+  **first administrator password** goes to the password safe, never on the record.
+- [ ] **F2. Check what it set up**, in the same window:
+
+  ```powershell
+  Get-Service HC360Server | Format-List Status, StartType
+  Get-NetFirewallRule -Group 'HyFib HealthCare360' | Format-Table DisplayName, Enabled, Profile
+  (Get-Item "$env:ProgramFiles\HyFib\HealthCare360\Server\Microsoft.AspNetCore.dll").VersionInfo.ProductVersion
+  [Environment]::GetEnvironmentVariable('HC360_HealthCare360__SeedDemoData', 'Machine')
+  ```
+
+  *Pass:* the service Running and Automatic (`AutomaticDelayedStart` in PowerShell 7); three rules (staff app, patient
+  portal, mDNS), enabled, for Private and Domain networks only; the runtime 10.0.15 or later; nothing for the variable.
+- [ ] **F3. Restart the server once**, then check the scheduled tasks and the network cards:
+
+  ```powershell
+  Get-ScheduledTask -TaskPath '\HyFib\' | Get-ScheduledTaskInfo | Format-Table TaskName, LastRunTime, LastTaskResult
+  Get-NetAdapterPowerManagement | Format-Table Name, AllowComputerToTurnOffDevice
+  ```
+
+  *Pass:* HC360 started with Windows; *HC360 disk encryption check* (it runs at start-up), *HC360 database watchdog* and
+  *HC360 certificate probe* each show result 0: every fixed disk is protected (3 means one is not), and the certificate
+  devices are served is good; every card shows `Disabled` (DEPLOYMENT.md section 3).
+
+## G. First sign-in, the first workstation, and the security set-up
+
+DEPLOYMENT.md section 4. Keep the second hospital administrator at hand: many settings wait for a second administrator's
+approval.
+
+- [ ] **G1. Sign in for the first time** on the server, at `https://localhost:7360/` (the browser warns once: the
+  hospital CA is private), as `admin`; choose a new password and set up two-step verification. *Pass:*
+  `Test-Path "$env:ProgramData\HyFib\HealthCare360\initial-admin-password.txt"` prints `False` (delete the file if not).
+- [ ] **G2. Make the first enrolment code:** Administration › Devices › Enrol a device, for IT's workstation. Until one
+  workstation is enrolled, a browser can open nothing else of Administration (SRS SEC-08).
+- [ ] **G3. Install HC360 Desktop on IT's workstation**, from the signed release's desktop zip, checked and unblocked as
+  at D1 and extracted to a folder of its own. As Administrator, in that folder (DEPLOYMENT.md section 5):
+
+  ```powershell
+  Test-NetConnection HC360-SRV -Port 7360
+  (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue).pv
+  .\Install-HC360Desktop.ps1 -ServerUrl https://HC360-SRV:7360/ -CaFingerprint '<fingerprint from F1>' -DesktopShortcut
+  ```
+
+  *Pass:* `TcpTestSucceeded : True`; the second line prints a WebView2 version (if it prints nothing, copy Microsoft's
+  `MicrosoftEdgeWebView2RuntimeInstallerX64.exe` into the folder first, and the installer installs it offline); HC360
+  Desktop opens, takes the code and names the computer, and `admin` signs in there. Do the rest of G in HC360 Desktop.
+- [ ] **G4. Make the backup recovery key, with two holders** (DEPLOYMENT.md section 3, *A new backup recovery key*):
+  Administration › Backups › Recovery key › Make a new key; write it down, type it back, and keep the copy in the
+  hospital safe. The second holder keeps a copy outside the building and types it in under *I hold this key*. Both put
+  the quarterly check in their calendars.
+- [ ] **G5. Create the accounts** (section 4, step 6; release report, section 5): the hospital administrators first, at
+  least two who may approve grants; then only wave 1's people, the pharmacy and stores staff, each with their own mobile
+  number and only the roles of their job.
+- [ ] **G6. Set the alerts, the clock and the contacts** (section 4, steps 5 and 7, and *Alerts that reach someone*):
+  - Administration › Settings: the SMS gateway's key; `alerts.oncallPhone`, `alerts.escalationPhone` and
+    `alerts.supportPhone` (B5); `alerts.heartbeatUrl.secret` (B6), with the firewall letting the server reach the
+    monitor's host. On the `system.alert` message template, the DLT template id (B3).
+  - Privacy › Settings › CERT-In point of contact.
+  - On the server, with NTP (UDP 123) allowed to these servers:
+
+    ```powershell
+    w32tm /config /manualpeerlist:"time.nplindia.org samay1.nic.in" /syncfromflags:manual /update
+    w32tm /resync
+    ```
+
+- [ ] **G7. Set wave 1's switches** (release report, section 5): Hospital setup › Features, the **patient portal** and
+  **video consultations** off (ABDM is off already). Leave WhatsApp, payments and Tally unset unless wave 1 uses them.
+- [ ] **G8. Set the letterhead** (section 4, step 8): Hospital setup › Facilities and letterhead (legal name, address,
+  registration, GSTIN, logo), and Print templates for pre-printed stationery. Leave `portal.baseUrl` unset while the
+  portal is off: documents then print their verification code without a QR code.
+- [ ] **G9. Prove the second copy of the backups** (readiness, step 7): unplug the USB disk and select Administration ›
+  Backups › **Back up now**. *Pass:* the copy column says No, the administrators are told in the app, and System health
+  shows `backup.copy_failed`; with the disk back in and a second backup, the warning clears.
+- [ ] **G10. Prove the cable alarm** (section 4, step 10): pull the server's network cable for a minute. *Pass:* System
+  health shows *Cable disconnected*, then that it is back, and within a few minutes IT's phone gets one SMS that it is
+  connected again, saying when it was lost and when it was back. The SMS of the loss could not leave over the pulled
+  cable: Administration › Notifications shows it withdrawn.
+- [ ] **G11. Drill the alerts and the heartbeat** (readiness, step 16): start an alert drill (System health › Alert
+  drills) and leave it unacknowledged until the second contact's SMS arrives, then acknowledge it; stop `HC360Server`
+  for longer than the monitor's period and grace, then start it. *Pass:* the drill's SMS reached IT within 5 minutes and
+  the second contact after `alerts.escalateMinutes` (15); the monitor's alarm reached IT and HyFib support. *Keep:* the
+  times. Without the DLT approval (B3), the go-live record says "alert SMS not working yet", and the drill is run again
+  on the day it comes.
+- [ ] **G12. Read System health.** *Pass:* nothing red; the cable at 1 Gbps; each integration set up in G6; the expiry
+  of the hospital CA and of the server certificate. *Keep:* a screenshot.
+
+**Gate G.** Alerts reach a person (release report, section 7). Signed by the hospital IT head: __________
+Date: __________
+
+## H. The backups, restored on other hardware
+
+Needs the off-site bucket (B7) and the spare PC (B10).
+
+- [ ] **H1. Send the backups off site** (DEPLOYMENT.md section 8, *The off-site copy*): the bucket with Object Lock in
+  compliance mode for 35 days, an access key that may upload and not delete, and Administration › Backups › Off-site
+  copy, approved by the second administrator. Then **Back up now**. *Pass:* within 15 minutes its *Off site* column
+  says Yes, and the bucket shows the backup locked for 35 days.
+- [ ] **H2. Count the rows to compare with**, on the server, right after the first night's backup (01:30):
+  `.\Invoke-HC360RestoreDrill.ps1 -ExportReference -ReportPath E:\drill-reference.json`.
+- [ ] **H3. Run the restore drill on the spare PC, twice:** once with the backup downloaded from the bucket with the
+  hospital's own login (section 8, *Restoring from the off-site copy*), once from a USB disk. On the spare PC, set up as
+  section 8, *Restore drill every quarter* says:
+
+  ```powershell
+  .\Invoke-HC360RestoreDrill.ps1 -BackupFile 'E:\HC360-Backups\hc360-<date>-scheduled.hc360bak' -ReferenceFile E:\drill-reference.json
+  ```
+
+  *Pass:* both say PASSED: every document in place and as it was saved, and no table missing or with more rows than the
+  server had. *Keep:* both reports (`drills\restore-drill-<time>.json` and `.txt` in the spare PC's data folder) and how
+  long each restore took. Then remove HC360 from the spare PC as LOAD-TESTS.md, *Removing the test server*, says: the
+  restored copy holds the hospital's keys.
+- [ ] **H4. Read System health.** *Pass:* neither `backup.offsite_stale` nor `backup.recovery_key_custodians`.
+
+**Gate H.** The data survives a lost disk (release report, section 7). Signed by the hospital IT officer: __________
+Date: __________
+
+## I. The workstations and the devices
+
+Wave 1's machines now (the pharmacy, the stores, administration), the others in their own waves. HC360 Desktop comes
+only from the signed release (A2).
+
+- [ ] **I1. Each wave 1 workstation:** an enrolment code from Administration › Devices (after the first workstation,
+  each waits for a second administrator's approval), then the three lines of G3 on it. *Pass:* `TcpTestSucceeded : True`
+  and the connection pill shows *Network: Cable · 1 Gbps* (100 Mbps is enough for a workstation). *Keep:* each
+  computer's name, with its `Test-NetConnection` result.
+- [ ] **I2. Its printers** (DEPLOYMENT.md section 6): in HC360 Desktop, user menu › Printers on this computer, a printer
+  for each kind of print and a test print of each. To stop users changing them, a `printers` entry in `policy.json`.
+- [ ] **I3. Leave Windows Hello off** (`ui.biometricUnlock`) wherever staff share a Windows login (section 5).
+- [ ] **I4. Run the certificate probe from IT's machine every day**, so that a server that is off, or serves the wrong
+  certificate, is noticed from outside it ([CA-ROLLOVER.md](CA-ROLLOVER.md), *The certificate probe*).
+- [ ] **I5. Later waves, the same way:** a queue TV or kiosk with `-Kiosk -StartPath '/display/queue' -StartWithWindows`
+  (wave 2); a tablet with the hospital CA installed as a trusted root and the staff address bookmarked (section 5,
+  *Tablets and browsers*).
+- [ ] **I6. The lab PC and its analysers, in the laboratory's wave (4)** (section 6, *Lab analysers*;
+  [NANA-THENI-ANSWERS-LAB.md](NANA-THENI-ANSWERS-LAB.md), *The analysers and the lab PC*; readiness section 7):
+  - Windows with the November 2026 security update, and activated (readiness section 7, *Its Windows*);
+  - HC360 Desktop as at I1; then a code for a **Lab analyser agent**, and in the extracted lab agent package:
+
+    ```powershell
+    .\Install-HC360LabAgent.ps1 -ServerUrl https://HC360-SRV:7360/ -CaFingerprint '<fingerprint>' `
+        -EnrolmentCode '<code>' -AgentName 'Lab PC'
+    ```
+
+  - Lab setup › Analysers: the Yumizen H500 (`YumizenH500`, 38400 baud) and C150 (`YumizenC150`, 9600 baud), both 8
+    data bits, no parity, 1 stop bit, no handshake, each on the COM port Device Manager shows, checked against the
+    analyser's own settings.
+
+  *Pass:* `powercfg /requests` lists the agent under SYSTEM; with the PC's mains switched off and on, the agent is
+  online in Lab setup › Analysers within a minute, with nobody signed in; one sample from each analyser reaches the
+  worklist.
+
+**Gate I.** Every wave 1 workstation reaches the server and prints. Signed by the hospital IT officer: __________
+Date: __________
+
+## J. Wave 1 ready (pharmacy and stores), and go or no-go
+
+- [ ] **J1. Build the item master** (readiness section 2 and step 9; release report, section 5): each drug's schedule
+  set from its molecule against the H1 list, not from the current software's class (it puts tramadol in H); its
+  manufacturer; and each narcotic's generic name as Form 3H names it. *Pass:* the pharmacist-in-charge reviews the H1
+  and X list.
+- [ ] **J2. Decide how the opening stock comes in. Open.** HC360 has no opening-stock screen and no import. A stock
+  count or an adjustment changes batches HC360 already holds; only a goods receipt brings in a batch HC360 has never
+  held, and a goods receipt posted into stock becomes a purchase in the Tally day book. The rollout plan expects
+  "opening stock from a physical count, by batch" ([MODULE-ROLLOUT-PLAN.md](MODULE-ROLLOUT-PLAN.md), section 5).
+  *Owner:* HyFib with the pharmacist-in-charge and the accountant. *Pass:* the way chosen, written down, and the count
+  entered by batch, expiry and MRP on the eve of go-live.
+- [ ] **J3. Decide how the stores return stock to suppliers in wave 1**, and write it down (release report, section 5).
+- [ ] **J4. Tally, if wave 1 posts to it:** the accountant's steps 1 to 7 (NANA-THENI-ANSWERS-ACCOUNTS.md, section 3),
+  the last of them one day posted and checked.
+- [ ] **J5. Put out the downtime kit:** the pre-downtime pack printed and current, the downtime numbers, and the paper
+  forms at each counter ([downtime.md](../modules/downtime.md)).
+- [ ] **J6. Have the journeys accepted:** wave 1's staff ran a day's work on a training server (E5), with a downtime
+  drill, and each department's in-charge signed it.
+- [ ] **J7. Have the ASVS L2 checklist signed** by the hospital's security officer (SEC-06;
+  [ASVS-L2.md](../security/ASVS-L2.md)).
+- [ ] **J8. Go or no-go:** every row of the release report's section 7 signed, and every gate of this list.
+
+**Go.** Signed by the hospital's named decision-maker: __________ Date: __________
+
+## K. Go-live and the parallel run
+
+- [ ] **K1. The morning of go-live:** System health with nothing red; last night's backup copied to the USB disk and
+  off site; the on-call phone at hand; the downtime kit at the counters; HyFib support reachable.
+- [ ] **K2. Run in parallel for three working days**, one of them with ward issues: every bill in both systems. Each
+  day, HC360's H and H1 registers (CSV) beside the current software's printouts, matched by bill, drug and batch, the
+  total quantities compared, and the reason for each difference written down (readiness section 2, *How to know HC360's
+  registers are right*).
+- [ ] **K3. The way back, if it is needed** (release report, section 6): the current software alone again, and the day's
+  HC360 register entries printed and entered there by hand. Decided by the decision-maker who signed the go.
+- [ ] **K4. The pharmacist-in-charge signs** that HC360's registers replace the printouts, which are shown to the Drugs
+  Inspector at the next inspection.
+
+## L. The first month, and every quarter
+
+- [ ] **Every day:** System health; the Backups screen (second copy Yes, off site Yes); each critical alert
+  acknowledged.
+- [ ] **Every week:** swap the USB disks, in the daytime. On the disk going off site, last night's backup passes the
+  check (DEPLOYMENT.md section 8):
+
+  ```powershell
+  & "$env:ProgramFiles\HyFib\HealthCare360\Server\HyFib.HealthCare360.Server.exe" backup verify `
+      --in 'E:\HC360-Backups\hc360-<date>-scheduled.hc360bak'
+  ```
+
+- [ ] **After the first month:** `.\Measure-HC360BackupSizing.ps1 -MeasureDump`, and its figures in place of the
+  assumed ones in readiness section 3.
+- [ ] **Every quarter:** a restore drill (H2, H3), an alert drill (G11), and both holders type in the recovery key
+  again.
+- [ ] **Before each upgrade:** rehearsed on a restored copy, and never on the day a department goes live
+  (MODULE-ROLLOUT-PLAN.md, section 4; DEPLOYMENT.md section 7).
+
+## The evidence, and what vouches for it
+
+None of these rests on HyFib's word, or on this list's:
+
+| Evidence | Step | Vouched for by |
+|---|---|---|
+| The checksums compared, two ways | A5, C1, D1 | IT's own `Get-FileHash`, against values sent by a second channel |
+| Three preflight reports | C2, C6, D4 | Windows, read by the preflight |
+| `pg_test_fsync` figures | D3 | PostgreSQL's own tool |
+| `load-test.md`, `peak.md` | E4 | The load test's exit code against SRS PERF-01 |
+| The removal check | E6, H3 | PostgreSQL's catalogue and Windows |
+| The installation checks | F2, F3 | Windows' services, scheduled tasks, firewall and network cards |
+| The drill's times and the monitor's alarm | G11 | IT's phone, and a monitor outside the hospital |
+| Two restore drill reports, with their times | H3 | A restore on other hardware |
+| Each workstation's `Test-NetConnection` | I1 | Windows, on that workstation |
+| The ASVS L2 sign-off | J7 | The hospital's security officer |
+| The register reconciliation | K2, K4 | The pharmacist-in-charge, then the Drugs Inspector |
+
+Left to their own documents, for later: upgrades (DEPLOYMENT.md section 7), a warm standby (section 9), several servers
+(section 10), PACS, card terminals and BI (section 6), and the waves after the first
+(MODULE-ROLLOUT-PLAN.md).

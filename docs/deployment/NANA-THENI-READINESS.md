@@ -239,6 +239,8 @@ Windows disk. Most of the backup space is then the 30 dumps, not the documents.
 ## 4. Deploying to this machine, step by step
 
 Each step ends with a check, and the next step starts only once it passes.
+[NANA-THENI-GO-LIVE-CHECKLIST.md](NANA-THENI-GO-LIVE-CHECKLIST.md) puts these steps in one order with DEPLOYMENT.md and
+the release report's gates, from the release to the first month live.
 
 **Steps 12 to 16, the alerts that reach IT's phone, start today (14 November), not after step 11.** The SMS in sections
 3, 4 and 7 does not exist until the hospital has an SMS gateway account and has registered its sender and its message

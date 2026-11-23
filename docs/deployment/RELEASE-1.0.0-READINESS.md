@@ -461,7 +461,8 @@ in rarer paths.
 
 ## 5. Installing 1.0.0 at Theni (waves 0 and 1)
 
-Follow [NANA-THENI-READINESS.md](NANA-THENI-READINESS.md), section 4. This release adds six things to it:
+Follow [NANA-THENI-READINESS.md](NANA-THENI-READINESS.md), section 4. This release adds six things to it, and
+[NANA-THENI-GO-LIVE-CHECKLIST.md](NANA-THENI-GO-LIVE-CHECKLIST.md) has both in one order:
 
 1. **In step 1, before anything runs.** Check the files against `SHA256SUMS.txt` and the copy HyFib sent another
    way (S1). Unblock the checked zip, and let the window run scripts (R4; DEPLOYMENT.md section 1).
