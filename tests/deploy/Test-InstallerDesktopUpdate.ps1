@@ -15,6 +15,8 @@
     - Resolve-DesktopPackage (Install-HC360Desktop.ps1): the workstation installer finds the package it was extracted with,
       from a zip made as Publish-HC360.ps1 makes it and extracted to a folder of any name, as DEPLOYMENT.md section 5 runs
       it.
+    - Find-WebView2Installer (Install-HC360Desktop.ps1): Microsoft's standalone WebView2 installer, which needs no
+      internet, is taken before the bootstrapper, which downloads the runtime.
     Exit code 1 when a check fails.
 #>
 $ErrorActionPreference = 'Stop'
@@ -40,6 +42,7 @@ function Get-FunctionText([string] $Script, [string] $Name) {
 . ([scriptblock]::Create((Get-FunctionText 'Install-HC360Desktop.ps1' 'Set-UpdaterAcl')))
 . ([scriptblock]::Create((Get-FunctionText 'Install-HC360Desktop.ps1' 'Read-MachinePolicy')))
 . ([scriptblock]::Create((Get-FunctionText 'Install-HC360Desktop.ps1' 'Resolve-DesktopPackage')))
+. ([scriptblock]::Create((Get-FunctionText 'Install-HC360Desktop.ps1' 'Find-WebView2Installer')))
 
 Write-Host 'Installing again with -NoAutoUpdate keeps the rest of the machine policy'
 $policyFile = Join-Path ([System.IO.Path]::GetTempPath()) ('hc360-policy-' + [guid]::NewGuid().ToString('N') + '.json')
@@ -123,6 +126,15 @@ try {
     Push-Location -LiteralPath $workstationPackage
     try { Assert ((Resolve-DesktopPackage '.' $deployFolder) -eq $workstationPackage) 'a relative -PackagePath is read from the current location' }
     finally { Pop-Location }
+
+    Write-Host 'The workstation installer runs Microsoft''s offline WebView2 installer before the bootstrapper'
+    $webView2Folder = Join-Path $root 'webview2'
+    New-Item -ItemType Directory -Force -Path $webView2Folder | Out-Null
+    Assert ($null -eq (Find-WebView2Installer $webView2Folder)) 'none when neither installer is in the package folder'
+    Set-Content -LiteralPath (Join-Path $webView2Folder 'MicrosoftEdgeWebview2Setup.exe') -Value 'x'
+    Assert ((Find-WebView2Installer $webView2Folder).Name -eq 'MicrosoftEdgeWebview2Setup.exe') 'the bootstrapper when it is the only one (it downloads the runtime)'
+    Set-Content -LiteralPath (Join-Path $webView2Folder 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe') -Value 'x'
+    Assert ((Find-WebView2Installer $webView2Folder).Name -eq 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe') 'the standalone installer before the bootstrapper (it needs no internet)'
 
     $principal = New-Object System.Security.Principal.WindowsPrincipal ([System.Security.Principal.WindowsIdentity]::GetCurrent())
     if (-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {

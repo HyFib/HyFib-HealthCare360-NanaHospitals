@@ -5,7 +5,10 @@
     Installs HC360 Desktop on a hospital workstation, kiosk or waiting-area TV PC.
 
 .DESCRIPTION
-    - Installs the Microsoft Edge WebView2 Runtime if it is missing (from the package, offline).
+    - Installs the Microsoft Edge WebView2 Runtime if it is missing (Windows 11 has it), from Microsoft's installer copied
+      into the package folder: the Evergreen Standalone Installer (MicrosoftEdgeWebView2RuntimeInstallerX64.exe) needs no
+      internet, the Evergreen Bootstrapper (MicrosoftEdgeWebview2Setup.exe) downloads the runtime. The release's package
+      carries neither.
     - Copies HC360 Desktop to Program Files and creates Start menu (and optionally desktop) shortcuts.
     - Registers hc360:// links so other applications can open HC360 screens.
     - Optionally writes a machine policy that pins the server and its CA fingerprint (no setup questions for staff),
@@ -128,6 +131,16 @@ function Resolve-DesktopPackage([string] $PackagePath, [string] $ScriptFolder, [
     return $null
 }
 
+# Microsoft's WebView2 Runtime installer copied into the package folder, or $null: the Evergreen Standalone Installer
+# first, which installs the runtime without the internet, else the Evergreen Bootstrapper, which downloads it.
+function Find-WebView2Installer([string] $Folder) {
+    foreach ($pattern in @('MicrosoftEdgeWebView2RuntimeInstallerX64*.exe', 'MicrosoftEdgeWebview2Setup*.exe')) {
+        $found = Get-ChildItem -LiteralPath $Folder -Filter $pattern -File -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 1
+        if ($found) { return $found }
+    }
+    return $null
+}
+
 $package = Resolve-DesktopPackage $PackagePath $PSScriptRoot $Exe
 if (-not $package) {
     $looked = if ($PackagePath) { "'$PackagePath'" } else { "'$PSScriptRoot' or '$(Join-Path $PSScriptRoot '..\desktop')'" }
@@ -145,12 +158,12 @@ $webView2 = if (Test-Path $webView2Key) { Get-ItemProperty -Path $webView2Key -E
 $webView2Version = if ($webView2 -and ($webView2.PSObject.Properties.Name -contains 'pv')) { $webView2.pv } else { $null }
 $hasWebView2 = $webView2Version -and $webView2Version -ne '0.0.0.0'
 if (-not $hasWebView2) {
-    $bootstrapper = Get-ChildItem -Path $PackagePath -Filter 'MicrosoftEdgeWebview2Setup*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $bootstrapper) {
-        throw 'The Microsoft Edge WebView2 Runtime is not installed and no installer was found in the package. Install it from https://developer.microsoft.com/microsoft-edge/webview2/ and re-run.'
+    $webView2Installer = Find-WebView2Installer $PackagePath
+    if (-not $webView2Installer) {
+        throw "The Microsoft Edge WebView2 Runtime is not installed, and no installer for it is in $PackagePath. On a computer with the internet, download Microsoft's Evergreen Standalone Installer (x64) from https://developer.microsoft.com/microsoft-edge/webview2/, copy MicrosoftEdgeWebView2RuntimeInstallerX64.exe into that folder, and run this script again: it installs the runtime from it without the internet."
     }
-    Write-Step 'Installing the Microsoft Edge WebView2 Runtime'
-    Start-Process -FilePath $bootstrapper.FullName -ArgumentList '/silent', '/install' -Wait
+    Write-Step "Installing the Microsoft Edge WebView2 Runtime ($($webView2Installer.Name))"
+    Start-Process -FilePath $webView2Installer.FullName -ArgumentList '/silent', '/install' -Wait
 }
 
 # ---------------------------------------------------------------- files
@@ -166,7 +179,7 @@ if ($running) {
 
 Write-Step "Copying HC360 Desktop to $InstallDir"
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-robocopy $PackagePath $InstallDir /MIR /XF 'MicrosoftEdgeWebview2Setup*.exe' 'Install-HC360Desktop.ps1' /NFL /NDL /NJH /NJS /NP /R:2 /W:2 | Out-Null
+robocopy $PackagePath $InstallDir /MIR /XF 'MicrosoftEdgeWebview2Setup*.exe' 'MicrosoftEdgeWebView2RuntimeInstaller*.exe' 'Install-HC360Desktop.ps1' /NFL /NDL /NJH /NJS /NP /R:2 /W:2 | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "Copying files failed (robocopy exit code $LASTEXITCODE)." }
 $exePath = Join-Path $InstallDir $Exe
 
