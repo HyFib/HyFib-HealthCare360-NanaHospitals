@@ -160,7 +160,8 @@ public sealed class InfectionStatusService(
     private sealed record Screen(
         Guid Id, SeroStatus Infection, string TestCode, string TestName, string? ValueText, decimal? NumericValue, ResultFlag? Flag, DateOnly On, bool Collected);
 
-    private static ScreenReading ReadOf(Screen r) => InfectionStatusChange.Read(r.ValueText ?? r.NumericValue?.ToString(System.Globalization.CultureInfo.InvariantCulture), r.Flag switch
+    // Only the result's words are read as words: a numeric value (an S/CO ratio) is read by its flag.
+    private static ScreenReading ReadOf(Screen r) => InfectionStatusChange.Read(r.ValueText, r.Flag switch
     {
         null => null,
         ResultFlag.Normal => ResultFlagKind.Normal,

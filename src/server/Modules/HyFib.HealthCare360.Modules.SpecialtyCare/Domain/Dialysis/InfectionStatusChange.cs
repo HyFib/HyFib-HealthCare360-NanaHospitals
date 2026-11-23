@@ -86,7 +86,8 @@ public static class InfectionStatusChange
 
     /// <summary>
     /// What a verified result's value or flag says: reactive (positive, detected), non-reactive (negative, not detected), or
-    /// unclear (indeterminate, equivocal, no value). The text is read first; the flag only when there is no text.
+    /// unclear (indeterminate, equivocal, no value). The text is read first; the flag when there is no text, or when the
+    /// text has no word that reads either way (a number such as an S/CO ratio).
     /// </summary>
     public static ScreenReading Read(string? valueText, ResultFlagKind? flag)
     {
@@ -109,10 +110,13 @@ public static class InfectionStatusChange
                 return ScreenReading.NonReactive;
             }
 
-            return text.Contains("REACTIVE", StringComparison.Ordinal) || text.Contains("POSITIVE", StringComparison.Ordinal)
-                   || text.Contains("DETECTED", StringComparison.Ordinal)
-                ? ScreenReading.Reactive
-                : ScreenReading.Unclear;
+            if (text.Contains("REACTIVE", StringComparison.Ordinal) || text.Contains("POSITIVE", StringComparison.Ordinal)
+                || text.Contains("DETECTED", StringComparison.Ordinal))
+            {
+                return ScreenReading.Reactive;
+            }
+
+            // Text with no word that reads either way (an S/CO ratio, "see note"): the analyser's flag decides.
         }
 
         return flag switch
