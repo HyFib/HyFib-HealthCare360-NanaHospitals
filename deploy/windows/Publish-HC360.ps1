@@ -5,7 +5,8 @@
 
 .DESCRIPTION
     Produces, in .\artifacts:
-      HC360-Server-<version>-win-x64.zip   server (self-contained, web apps included) + deployment scripts
+      HC360-Server-<version>-win-x64.zip   server (self-contained, web apps included) + deployment scripts + the
+                                           documents the installation follows (docs\, the go-live checklist among them)
       HC360-Desktop-<version>-win-x64.zip  HC360 Desktop (self-contained) + its updater + workstation installer
       HC360-LabAgent-<version>-win-x64.zip HC360 lab agent (self-contained) + installer, for PCs with serial analysers
       SHA256SUMS.txt                       checksums to verify the downloads on the hospital network
@@ -123,11 +124,16 @@ try {
     # The SQL the installer and Restore-HC360.ps1 run (the two database accounts).
     Get-ChildItem $PSScriptRoot -Filter '*.sql' | Copy-Item -Destination $deployOut
     Copy-Item (Join-Path $repo 'docs\deployment\DEPLOYMENT.md') $deployOut -ErrorAction SilentlyContinue
+    # The documents the installation follows, at their paths in the repository so that their links work offline: the
+    # go-live checklist that Invoke-HC360Deployment.ps1 points to (docs\deployment\NANA-THENI-GO-LIVE-CHECKLIST.md),
+    # DEPLOYMENT.md, LOAD-TESTS.md and the pages they link.
+    $docsOut = Join-Path $OutputDir 'docs'
+    Copy-Item (Join-Path $repo 'docs') $docsOut -Recurse
 
     $serverZip = Join-Path $OutputDir "HC360-Server-$version-$Runtime.zip"
     $desktopZip = Join-Path $OutputDir "HC360-Desktop-$version-$Runtime.zip"
     $agentZip = Join-Path $OutputDir "HC360-LabAgent-$version-$Runtime.zip"
-    Compress-Archive -Path $serverOut, $deployOut -DestinationPath $serverZip
+    Compress-Archive -Path $serverOut, $deployOut, $docsOut -DestinationPath $serverZip
     Compress-Archive -Path (Join-Path $desktopOut '*') -DestinationPath $desktopZip
     Compress-Archive -Path (Join-Path $agentOut '*') -DestinationPath $agentZip
 
