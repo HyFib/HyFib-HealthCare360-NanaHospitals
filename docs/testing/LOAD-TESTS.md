@@ -65,8 +65,8 @@ requests by status. Exit code 0 means every target was met, 1 that one was misse
 (PERF-05) and only reports the timings: a page's size is the same on any machine.
 
 Run the load test on a different machine from the server, or the load test's own work slows the server down. One
-workstation is enough for 75 users. Remove the test server's data afterwards: synthetic patients are not meant to be
-kept.
+workstation is enough for 75 users. Remove the test server afterwards ("Removing the test server" below): synthetic
+patients are not meant to be kept.
 
 ## The hospital's peak: billing, pharmacy, the lab, the wards and the portal
 
@@ -109,6 +109,55 @@ run against a live server in CI: the first run on the test server may need an ac
 and says so in "Not run" or as failed requests by status. **Running the peak mix on the hospital's own 6-core desk PC (the
 Server Node it will really use) is a site task** for hospital IT with HyFib: it is the run that decides PERF-01 there
 (RELEASE-1.0.0-READINESS.md, section 8); GitHub's runners and a development machine only compare runs with each other.
+
+## Removing the test server
+
+The live server starts on a database and a data folder of its own (DEPLOYMENT.md, *Going live on a database used for
+training*). Where the test server ran on the machine that becomes the live server, as at Nana Hospitals, Theni, remove it
+completely before the live installation. Installing over it is not enough: `-CreateDatabase` keeps a database it finds,
+and HC360 reads the demonstration-data switch from the machine's environment as well as from its settings file. As
+Administrator on the server, in the release's `deploy` folder:
+
+1. Remove HC360 with its data folder: the test's keys, certificates, settings, documents and backups. PostgreSQL's
+   database is left alone.
+
+   ```powershell
+   .\Uninstall-HC360Server.ps1 -RemoveData
+   ```
+
+   Type `DELETE HOSPITAL DATA` when it asks.
+2. Clear the machine environment variable the test server may have been installed with. Left in place, the live server
+   reads it too: it would seed demonstration data into the live database, and the installer would not ask for a second
+   copy of the backups.
+
+   ```powershell
+   [Environment]::SetEnvironmentVariable('HC360_HealthCare360__SeedDemoData', $null, 'Machine')
+   ```
+
+3. Drop the test database, any scratch database a test restore left (`hc360_restore_test_…`) and HC360's three database
+   accounts, with PostgreSQL's own tools (17 is the version `Install-PostgreSQL.ps1` installs unless told otherwise):
+
+   ```powershell
+   $bin = "$env:ProgramFiles\PostgreSQL\17\bin"
+   $env:PGPASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host -AsSecureString 'postgres password')).Password
+   $databases = & "$bin\psql.exe" -h localhost -U postgres -d postgres -Atc "SELECT datname FROM pg_database WHERE datname = 'hc360' OR starts_with(datname, 'hc360_restore_test_')"
+   foreach ($database in $databases) { & "$bin\dropdb.exe" -h localhost -U postgres --force $database }
+   foreach ($role in 'hc360_app', 'hc360_owner', 'hc360_restore') { & "$bin\dropuser.exe" -h localhost -U postgres --if-exists $role }
+   ```
+
+4. Check that nothing is left. The three lines print `False`, nothing, and `0`:
+
+   ```powershell
+   Test-Path "$env:ProgramData\HyFib\HealthCare360"
+   [Environment]::GetEnvironmentVariable('HC360_HealthCare360__SeedDemoData', 'Machine')
+   & "$bin\psql.exe" -h localhost -U postgres -d postgres -Atc "SELECT (SELECT count(*) FROM pg_database WHERE datname LIKE 'hc360%') + (SELECT count(*) FROM pg_roles WHERE rolname LIKE 'hc360%')"
+   Remove-Item Env:\PGPASSWORD
+   ```
+
+PostgreSQL stays installed with its settings, so `Install-PostgreSQL.ps1` is not run again. The live installation
+(`-CreateDatabase`) makes a new database, new accounts and a new hospital CA: set up again, with the new CA fingerprint
+and a new enrolment code, any HC360 Desktop or lab agent that was set up against the test server (DEPLOYMENT.md
+section 5).
 
 ## In CI
 
