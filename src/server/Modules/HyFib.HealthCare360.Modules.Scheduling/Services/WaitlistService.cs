@@ -129,12 +129,29 @@ public sealed class WaitlistService(
     /// <summary>
     /// Offers a slot freed by a cancellation to the first matching waitlisted patient (same unit of work, so the offer
     /// is sent only if the cancellation commits). Slots inside the online cut-off are not offered: the patient could
-    /// not book them online anyway.
+    /// not book them online anyway. Nor is a slot the doctor is away for, inside their leave or block, or one no session
+    /// covers any more: cancelling or moving such a booking is what the front office does with it, and the freed time has
+    /// no doctor to offer. The doctor's schedule is read under the doctor's lock, shared, in the caller's transaction: a leave
+    /// or a change to the doctor's sessions being saved at that moment is seen, or waits until the freed slot is offered.
     /// </summary>
     internal async Task OfferFreedSlotAsync(Appointment freed, DateTimeOffset now, CancellationToken ct)
     {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("Offer a freed slot inside the transaction that frees it: the doctor's lock lasts as long as that transaction.");
+        }
+
         var policy = await settings.OnlinePolicyAsync(freed.FacilityId, ct);
         if (freed.StartsAt - now < policy.Cutoff)
+        {
+            return;
+        }
+
+        await AdvisoryLocks.AcquireSharedAsync(db, [AdvisoryLocks.DoctorKey(freed.PractitionerId)], ct);
+
+        // The slot as it was booked, open, so the timetable reads it as it read the booking.
+        var slot = new BookedSlot(freed.PractitionerId, freed.FacilityId, freed.StartsAt, freed.EndsAt, AppointmentStatus.Booked, freed.ScheduleId);
+        if (await StrandedLookup.WithoutDoctorAsync(db, slot, ct))
         {
             return;
         }

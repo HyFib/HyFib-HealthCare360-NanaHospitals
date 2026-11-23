@@ -78,7 +78,7 @@ public sealed class TubeSearchQueryTests
 
         // As LabResultEndpoints.Worklist composes it.
         var sql = db.Set<LabSample>().AsNoTracking().Where(s => s.Status == SampleStatus.Received || s.Status == SampleStatus.InProcess)
-            .Where(LabResultEndpoints.SearchFilter(term, byNumber, db))
+            .Where(LabResultEndpoints.SearchFilter(term, byNumber, db, Substitute.For<IFieldProtector>()))
             .OrderByUrgency(s => s.Priority)
             .ThenByDescending(s => db.Set<LabResult>().Any(r => r.SampleId == s.Id && r.Status != LabResultStatus.Verified
                                                                && (r.Flag == ResultFlag.CriticalLow || r.Flag == ResultFlag.CriticalHigh || r.Flag == ResultFlag.Critical)))
@@ -87,7 +87,8 @@ public sealed class TubeSearchQueryTests
             .ToQueryString();
 
         FindsByNumber(sql, byNumber);
-        sql.ShouldContain("FROM diagnostics.lab_orders", Case.Sensitive, "the order number still finds the tube");
+        sql.ShouldContain("FROM patients.patients", Case.Sensitive, "the patient's name or number finds the tube");
+        sql.ShouldContain("FROM diagnostics.lab_orders", Case.Sensitive, "and the order number");
     }
 
     /// <summary>
@@ -108,6 +109,28 @@ public sealed class TubeSearchQueryTests
 
             FindsByNumber(sql, byNumber);
         }
+    }
+
+    /// <summary>
+    /// The question of whether an old tube still in the lab is one slip from a number that checks (the reverse slip) is a
+    /// query of its own over every facility's tubes, translated without the facility filter lifted.
+    /// </summary>
+    [Fact]
+    public async Task The_question_of_an_old_tube_one_slip_away_translates_as_a_query_of_its_own()
+    {
+        await using var db = Context(inFacility: true);
+        var asked = false;
+
+        (await TubeNumbers.NearOldTubeAsync("1000012342", Switched, condition =>
+        {
+            var sql = db.Set<LabSample>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(condition).ToQueryString();
+            sql.ShouldContain("barcode = ANY", Case.Sensitive, sql);
+            sql.ShouldContain("created_at <", Case.Sensitive, sql);
+            sql.ShouldNotContain("facility_id =", Case.Sensitive, sql);
+            asked = true;
+            return Task.FromResult(false);
+        })).ShouldBeFalse();
+        asked.ShouldBeTrue();
     }
 
     /// <summary>
@@ -151,7 +174,7 @@ public sealed class TubeSearchQueryTests
             sql.ShouldContain("barcode = ANY", Case.Sensitive, sql);
             sql.ShouldNotContain("facility_id =", Case.Sensitive, "a number may be a mistyping of any facility's tube");
             return Task.FromResult(newTubeNear);
-        });
+        }, Switched.AddDays(1));
 
     private static HospitalDbContext Context(bool inFacility)
     {

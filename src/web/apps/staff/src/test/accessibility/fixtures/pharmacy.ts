@@ -433,11 +433,21 @@ export const OVERRIDE_ENTRY: QueueEntryDetail = {
   ),
 };
 
+/**
+ * The allergy and interaction check before a dispensing of the prescriptions above: signed minutes ago, they are not
+ * checked again at the counter (only a refill, or a prescription dispensed more than a day after it was signed, is).
+ */
+const NOT_CHECKED = { checked: false, isBlocked: false, alerts: [] };
+
 export const PHARMACY_ANSWERS: FakeAnswers = {
   'GET /api/v1/pharmacy/queue': paged(QUEUE),
   'GET /api/v1/pharmacy/dashboard': DASHBOARD,
   [`GET /api/v1/pharmacy/queue/${ENTRY_ID}`]: ENTRY,
   [`GET /api/v1/pharmacy/queue/${OVERRIDE_ENTRY_ID}`]: OVERRIDE_ENTRY,
+  [`POST /api/v1/pharmacy/queue/${ENTRY_ID}/safety-check`]: NOT_CHECKED,
+  [`POST /api/v1/pharmacy/queue/${OVERRIDE_ENTRY_ID}/safety-check`]: NOT_CHECKED,
+  // A counter sale is always checked: nothing found for the fixtures' medicines.
+  'POST /api/v1/pharmacy/sales/safety-check': { checked: true, isBlocked: false, alerts: [] },
   [`POST /api/v1/pharmacy/queue/${OVERRIDE_ENTRY_ID}/lines/*`]: null,
   'GET /api/v1/inventory/stores': [OP_PHARMACY, IP_PHARMACY],
   'GET /api/v1/inventory/items/*': (request: FakeRequest) => ITEMS.find((item) => item.id === lastSegment(request)),

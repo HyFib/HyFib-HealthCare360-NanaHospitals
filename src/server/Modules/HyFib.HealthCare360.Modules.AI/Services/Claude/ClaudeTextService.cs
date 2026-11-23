@@ -19,6 +19,9 @@ internal sealed class ClaudeTextService(IAnthropicClientProvider clients, ILogge
     public Task<AiTextSettings> ReadSettingsAsync(AiSettingsReader settings, bool enabled, CancellationToken cancellationToken) =>
         settings.GetAnthropicSettingsAsync(enabled, cancellationToken);
 
+    /// <summary>Anthropic's service is always in the cloud.</summary>
+    public Task<bool> IsLocalAsync(AiSettingsReader settings, CancellationToken cancellationToken) => Task.FromResult(false);
+
     public async Task<AiCompletion> CompleteAsync(RedactedAiRequest request, AiTextSettings settings, CancellationToken cancellationToken)
     {
         MessageCreateParams parameters;

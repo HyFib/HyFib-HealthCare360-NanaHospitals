@@ -134,12 +134,17 @@ internal static class Operations
         return Choose(available.Count > 0 ? available : operations, context.Random);
     }
 
-    /// <summary>A new patient as the registration screen sends one, with a phone number no one else has.</summary>
+    /// <summary>
+    /// A new patient as the registration screen sends one, with a phone number and a first name no one else has: a common
+    /// name with the request's number after it in letters. The duplicate check then finds no likely duplicate among the
+    /// synthetic patients or this run's, as it must not: confirming one is somebody else names the records the desk was
+    /// shown, which a single request cannot.
+    /// </summary>
     internal static HttpRequestMessage Register(OperationContext context)
     {
         var number = context.NextNumber();
         var phone = "8" + (number % 1_000_000_000).ToString("D9", CultureInfo.InvariantCulture);
-        var first = context.Pick(Names).Split(' ')[0];
+        var first = context.Pick(Names).Split(' ')[0] + Letters(number);
         return new HttpRequestMessage(HttpMethod.Post, "api/v1/patients")
         {
             Content = JsonContent.Create(
@@ -153,10 +158,23 @@ internal static class Operations
                     address = new { city = "Chennai", country = "India" },
                     notes = "Registered by the load test.",
                     isVip = false,
-                    confirmedNotDuplicate = true,
+                    confirmedNotDuplicate = false,
                 },
                 options: Json),
         };
+    }
+
+    /// <summary>The number in six lower-case letters (a to z for 0 to 25), the same for the same number.</summary>
+    internal static string Letters(long number)
+    {
+        var letters = new char[6];
+        for (var i = letters.Length - 1; i >= 0; i--)
+        {
+            letters[i] = (char)('a' + (int)(number % 26));
+            number /= 26;
+        }
+
+        return new string(letters);
     }
 
     private static HttpRequestMessage Get(string path) => new(HttpMethod.Get, path);

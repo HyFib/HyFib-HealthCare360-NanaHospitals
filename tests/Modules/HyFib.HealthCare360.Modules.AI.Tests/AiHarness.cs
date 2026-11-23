@@ -11,7 +11,8 @@ namespace HyFib.HealthCare360.Modules.AI.Tests;
 
 /// <summary>
 /// The gateway as the server builds it (the real settings reader, provider registry and router) over substituted
-/// settings, patient directory and usage recorder. AI is off, as on a new server, until a test turns it on.
+/// settings, patient directory and usage recorder. AI is off, as on a new server, until a test turns it on; no patient
+/// is known until a test names one.
 /// </summary>
 internal sealed class AiHarness
 {
@@ -23,7 +24,9 @@ internal sealed class AiHarness
         Setting<string>(AiSettingKeys.Model, null);
         Setting<int?>(AiSettingKeys.TimeoutSeconds, null);
         Setting<OpenAiSettings>(AiSettingKeys.OpenAi, null);
-        Patients.RedactionContextAsync(default, default).ReturnsForAnyArgs(RedactionContext.Empty);
+        Setting<bool?>(AiSettingKeys.ProcessingAgreement, null);
+        Setting<bool?>(AiSettingKeys.CloudWithoutPatient, null);
+        Patients.InContextAsync(default, default).ReturnsForAnyArgs((AiPatient?)null);
     }
 
     public ISettingsService Settings { get; } = Substitute.For<ISettingsService>();
@@ -43,13 +46,21 @@ internal sealed class AiHarness
 
     public void Secret(string key, string json) => Setting(key, JsonDocument.Parse(json).RootElement.Clone());
 
-    /// <summary>Allows AI, with <paramref name="provider"/> chosen (null leaves <c>ai.provider</c> unset).</summary>
+    /// <summary>
+    /// Allows AI, with <paramref name="provider"/> chosen (null leaves <c>ai.provider</c> unset) and the facility's AI
+    /// processing agreement recorded, so that a cloud provider may be sent what concerns an open patient.
+    /// </summary>
     public AiHarness TurnOn(string? provider = null)
     {
         Setting<bool?>(AiSettingKeys.Enabled, true);
         Setting(AiSettingKeys.Provider, provider);
+        Setting<bool?>(AiSettingKeys.ProcessingAgreement, true);
         return this;
     }
+
+    /// <summary>The directory knows the patient <paramref name="id"/>: these names and identifiers, and whether the record is confidential.</summary>
+    public void Patient(Guid id, RedactionContext redaction, bool confidential = false) =>
+        Patients.InContextAsync(id, Arg.Any<CancellationToken>()).Returns(new AiPatient(redaction, confidential));
 
     public AiTextServiceRouter Router(params IAiTextProvider[] providers) =>
         new(Reader, new AiTextProviderRegistry(providers), Patients, Usage, Clock);
@@ -61,7 +72,7 @@ internal sealed class AiHarness
 
 /// <summary>
 /// A text provider that keeps what it is handed and answers as told: a stand-in for any provider, for testing the
-/// features and the gateway's guards on their own.
+/// features and the gateway's guards on their own. A cloud service unless <see cref="Local"/>.
 /// </summary>
 internal sealed class FakeTextProvider(string key = AiProviders.Anthropic) : IAiTextProvider
 {
@@ -74,6 +85,12 @@ internal sealed class FakeTextProvider(string key = AiProviders.Anthropic) : IAi
 
     /// <summary>Its reason it cannot be used while AI is on (a missing key, say), or null.</summary>
     public string? Problem { get; set; }
+
+    /// <summary>Its settings say it runs inside the hospital: the local model.</summary>
+    public bool Local { get; init; }
+
+    /// <summary>Its time limit.</summary>
+    public TimeSpan TimeLimit { get; init; } = TimeSpan.FromSeconds(60);
 
     public FakeTextProvider Answers(AiCompletion completion)
     {
@@ -102,7 +119,9 @@ internal sealed class FakeTextProvider(string key = AiProviders.Anthropic) : IAi
     }
 
     public Task<AiTextSettings> ReadSettingsAsync(AiSettingsReader settings, bool enabled, CancellationToken cancellationToken) =>
-        Task.FromResult(new AiTextSettings(enabled, key, "test-model", null, TimeSpan.FromSeconds(60), Problem: enabled ? Problem : null));
+        Task.FromResult(new AiTextSettings(enabled, key, Local ? "local-model" : "test-model", null, TimeLimit, Problem: enabled ? Problem : null, Local: Local));
+
+    public Task<bool> IsLocalAsync(AiSettingsReader settings, CancellationToken cancellationToken) => Task.FromResult(Local);
 
     public Task<AiCompletion> CompleteAsync(RedactedAiRequest request, AiTextSettings settings, CancellationToken cancellationToken)
     {

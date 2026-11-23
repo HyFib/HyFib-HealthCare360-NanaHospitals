@@ -37,6 +37,33 @@ public sealed class LabReportTests
     }
 
     [Fact]
+    public void A_released_and_an_amended_test_name_the_orders_doctor_and_the_facility_for_the_doctors_results()
+    {
+        var electrolytes = Item(LabOrderItemStatus.Verified, "Serum electrolytes");
+        var (order, report) = Accession(electrolytes);
+        var referrer = Guid.CreateVersion7();
+        order.OrderingPractitionerId = referrer;
+
+        report.Release(order, new HashSet<Guid> { electrolytes.Id }, UserId, Now);
+        report.Amend(order, "Repeated on a fresh draw", "K: 6.8 -> 4.8 mmol/L", [electrolytes], true, UserId, Now.AddHours(1));
+
+        var announced = report.DomainEvents.OfType<DiagnosticReportReleased>().ToList();
+        announced.Count.ShouldBe(2);
+        announced.ShouldAllBe(e => e.ReferringPractitionerId == referrer && e.FacilityId == order.FacilityId);
+    }
+
+    [Fact]
+    public void A_counter_order_naming_no_hospital_doctor_announces_none()
+    {
+        var (order, report) = Accession(Item(LabOrderItemStatus.Verified, "CBC"));
+        order.ReferringDoctorName = "Dr. R. Kulkarni, Kothrud";
+
+        report.Release(order, new HashSet<Guid>(), UserId, Now);
+
+        report.DomainEvents.OfType<DiagnosticReportReleased>().ShouldHaveSingleItem().ReferringPractitionerId.ShouldBeNull();
+    }
+
+    [Fact]
     public void The_first_release_assigns_the_QR_verification_code_and_later_releases_keep_it()
     {
         var first = Item(LabOrderItemStatus.Verified, "CBC");

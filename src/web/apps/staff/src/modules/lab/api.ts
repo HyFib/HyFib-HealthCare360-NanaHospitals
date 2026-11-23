@@ -775,6 +775,12 @@ export interface ResultSheetLine {
    * calculated, the first is the formula with the inputs it was worked from, for the verifier.
    */
   heldReasons: string[];
+  /**
+   * An analyser's result came for this line's tube, whose number may have been mistyped (a tube numbered before the check
+   * digit, or a number one slip from one): the notice is in `heldReasons` of the analyser's result, and every result
+   * waiting on that tube is flagged, a value HC360 calculated from it too. Verified on the sample's own sheet, never in bulk.
+   */
+  tubeNumberNotice?: boolean;
   /** HC360 calculated the value from other results of the order and sample: never verified automatically. */
   isCalculated?: boolean;
   /** The formula that fills this test ("Total protein − Albumin"); null for one that is measured. */
@@ -792,6 +798,12 @@ export interface ResultSheetLine {
   enteredAt: string | null;
   verifiedAt: string | null;
   hasCriticalCall: boolean;
+  /**
+   * What the doctor was last told of this result when it is not its value now ("Potassium 7.2 mmol/L (CriticalHigh)": a
+   * critical value phoned and then entered again). The call that corrects it is documented before verifying, on this
+   * sheet; never verified in bulk.
+   */
+  told?: string | null;
   version: number;
 }
 
@@ -818,11 +830,45 @@ export interface ResultEntry {
   susceptibilities: SusceptibilityDto[] | null;
 }
 
+/**
+ * A result a verification signs off, as the screen showed it: its id and the `version` of its line. The version moves on
+ * with every change to the result (a value entered again, by hand or by an analyser, its flag, unit or remarks, a
+ * reopening), so the server verifies only the value the pathologist saw.
+ */
+export interface VerifiedResult {
+  resultId: string;
+  version: number;
+}
+
 export interface VerifyResultsRequest {
-  resultIds: string[];
+  /**
+   * The results to sign off, each with the version of the line shown. When one has changed since, nothing is verified
+   * (409 `lab.result_changed`, its `data.results` naming the changed ones): open the results again and look.
+   */
+  results: VerifiedResult[];
   qcOverrideReason: string | null;
   criticalCall: CriticalCallDetails | null;
   release: boolean;
+  /**
+   * The results whose tube-number notice (`tubeNumberNotice`) the sample's own result sheet showed: the server refuses any
+   * noticed result that is not in this list. A bulk verification never sends it.
+   */
+  acknowledgedTubeNumberNoticeIds?: string[];
+  /**
+   * The worklist's "Verify normal results": the server verifies only normal results (the same rule as
+   * `isReadyForBulkVerify`) and, when the request names any other, nothing (422 `lab.bulk_not_normal`, its
+   * `data.results` naming them, with why). A bulk verification documents no critical call and acknowledges no notice.
+   */
+  bulk?: boolean;
+}
+
+/** One result a refused verification names: changed since it was shown, or not normal enough to verify in bulk. */
+export interface RefusedVerificationResult {
+  id: string;
+  testName: string;
+  sampleId: string | null;
+  /** Why it needs a look (bulk only): "flagged high", "critical", "with remarks"… */
+  reasons?: string[];
 }
 
 export interface VerificationOutcome {

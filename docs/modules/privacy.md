@@ -139,6 +139,15 @@ The summary is built from `PersonalDataCatalogue`:
 - Supporting tables are listed but not counted.
 - A counted table must have an index on its patient column.
 - Records deleted in the application are not counted; all facilities are.
+- After a merge of duplicate records, every module moves the duplicate's records to the record kept, except Diagnostics,
+  which keeps lab orders, samples, results, reports, scans, Form F, heart tests and call logs under the UHID they were
+  issued with ([diagnostics.md](diagnostics.md), *Merged patient records*). Those tables are marked `KeptAsIssued`, and
+  *Tests and reports* counts them for the patient and for every record merged into it (`MergedRecords`, Patients): a
+  duplicate of a duplicate too, at most 10 merges back. Only the records whoever reads the summary may see are counted:
+  staff, the duplicates whose clinical record they may open (a restricted or sensitive-category duplicate is left out for
+  a user who may not open it); the portal, those it shows with the patient (a duplicate in a protected category only on
+  the patient's own number, while no other patient has it). The snapshot kept with a completed access request counts them
+  as the officer who closed it saw them.
 
 ## Portal (`/api/v1/portal/privacy`, `portal.access`)
 
@@ -288,7 +297,9 @@ withdrawing it ends the earlier ones.
   erasure.
 - **Indexes by patient:** `billing.insurance_claims`, `engagement.campaign_recipients`, `ai.usage_records`.
 - **Patients:** `ChildData` and `IGuardianConsents` (implemented here): the consents screen refuses marketing for a child
-  and, without a guardian's verified consent, sharing, research and photography.
+  and, without a guardian's verified consent, sharing, research and photography. `MergedRecords` gives the records merged
+  into a patient as the reader may see them, over which the summary counts the tables Diagnostics keeps where they were
+  made.
 - **Engagement:** campaign audiences are adults only; the portal refuses marketing for a child.
 
 ## Consent managers (Act s6(7) to (9); Rules r4)
@@ -473,3 +484,23 @@ Restore-HC360.ps1 does, and proves the erasure comes back and is applied again, 
   `retainedPermanently` describe what the law keeps only. The printed privacy notice must say the same: when the hospital updates its text, it raises
   `privacy.noticeVersion` so patients are shown the new version. Erased data also stays in backups until they expire
   (at most 343 days by default, the off-site copy's within it; see Erasure and backups).
+
+## Restricted (VIP) principals in the registers
+
+The request register (`GET /api/v1/privacy/requests`), the erasure holds in the retention review and the breach register
+(the people affected) show a restricted (VIP) patient's name as
+initials ("R. K. S. (restricted)") to a user who may not open restricted records and has no break-the-glass access to that
+patient, as patient search does. The UHID stays (it is how the register finds the record), and so do the masked phone and
+the has-email flag of the breach list, as in patient search. The approval to take people off a breach list, and the
+`breach_already_notified` message, show initials to everyone who sees them (the approval is kept and read later by
+others), whoever asked. A request or breach entry of a patient since merged into a restricted record is judged by the
+record kept, following the merge links to the end of the chain (at most 10 hops): a request's detail
+(`GET /api/v1/privacy/requests/{id}`), its data summary, its erasure assessment and the erasure itself are judged by the
+record kept too (403 `patient.restricted`). The patient documents and visitor passes follow the same rules
+([patients.md](patients.md)).
+
+The DPDP data summary of a request (`GET /api/v1/privacy/requests/{id}/summary`) follows the chart rule, as the patient's
+documents do: a restricted record, or one in a sensitive category the user does not hold, is refused (403
+`patient.restricted`) unless the user breaks the glass where they may. The refusal reads "This record is restricted: only
+staff allowed to open it can see this." and names no category, document or role; it adds the break-the-glass sentence only
+for a user who may break the glass.

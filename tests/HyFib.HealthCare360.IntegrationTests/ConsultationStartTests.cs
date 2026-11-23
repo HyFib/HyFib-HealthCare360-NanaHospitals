@@ -60,9 +60,9 @@ public sealed class ConsultationStartTests(HospitalServer server)
         // together: a transaction of the test holds the visit's row, which both write. The token start comes first.
         await using var hold = await HeldTransaction.HoldAsync(server, $"SELECT 1 FROM patients.visits WHERE id = {visit.Id} FOR UPDATE");
         var tokenStart = doctor.SendRawAsync(HttpMethod.Post, $"/api/v1/queue/{token.Id}/start");
-        await hold.WaitUntilBlockingAsync(server, 1);
+        await HeldTransaction.WaitUntilWaitedOnAsync(server, 1);
         var encounterStart = doctor.SendRawAsync(HttpMethod.Post, Encounters, Start(visit));
-        await hold.WaitUntilBlockingAsync(server, 2);
+        await HeldTransaction.WaitUntilWaitedOnAsync(server, 2);
         await hold.ReleaseAsync();
 
         // The token start is saved first; the encounter start then finds the visit and the token started, and opens the note.

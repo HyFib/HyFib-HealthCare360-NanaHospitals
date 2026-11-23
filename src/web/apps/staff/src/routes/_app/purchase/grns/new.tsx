@@ -51,7 +51,10 @@ import {
   purchaseApi,
   purchaseKeys,
   purchaseQueries,
+  type CreateGoodsReceiptRequest,
   type PurchaseOrderDetail,
+  type PurchaseOrderLineDto,
+  type RateAboveOrder,
   type VendorListItem,
 } from '@/modules/purchase/api';
 import {
@@ -65,6 +68,9 @@ import {
 } from '@/modules/purchase/gstPreview';
 import { GstSplitNote, PurchaseTotals } from '@/modules/purchase/GstSplitNote';
 import { useFacilityGstin } from '@/modules/purchase/hooks';
+import { OpenOrdersNotice } from '@/modules/purchase/OpenOrdersNotice';
+import { RateVariancePanel } from '@/modules/purchase/RateVariancePanel';
+import { rateAboveOrderOf } from '@/modules/purchase/rateVariance';
 import { VendorPicker } from '@/modules/purchase/VendorPicker';
 
 export const Route = createFileRoute('/_app/purchase/grns/new')({
@@ -176,13 +182,18 @@ function linesFromOrder(order: PurchaseOrderDetail): GrnLine[] {
       manufactureDate: '',
       expiryDate: '',
       quantity: String(l.pendingQuantity),
-      freeQuantity: l.freeQuantity ? String(l.freeQuantity) : '',
+      freeQuantity: freeStillToCome(l) ? String(freeStillToCome(l)) : '',
       rate: String(l.rate),
       mrp: '',
       discountPercent: l.discountPercent ? String(l.discountPercent) : '',
       gstRate: String(l.gstRate),
       acceptShortExpiry: false,
     }));
+}
+
+/** The free (scheme) quantity the order line still promises: what it offered less what has already come. */
+function freeStillToCome(line: PurchaseOrderLineDto): number {
+  return Math.max(line.freeQuantity - line.receivedFreeQuantity, 0);
 }
 
 function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
@@ -212,6 +223,11 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
   const [remarks, setRemarks] = useState('');
   const [lines, setLines] = useState<GrnLine[]>(() => (order ? linesFromOrder(order) : []));
   const [confirmPost, setConfirmPost] = useState(false);
+  // What the server said was above the order's cost, and whether the receipt was to be sent for approval when it did.
+  const [variance, setVariance] = useState<RateAboveOrder | null>(null);
+  const [sendAfterVariance, setSendAfterVariance] = useState(false);
+  // The receipt as it was when the server checked it: the panel's table is only what was asked about while this is still the form.
+  const [varianceKey, setVarianceKey] = useState('');
   const effectiveStore = storeId ?? working.storeId;
   const master = useItemMaster(lines.map((l) => l.itemId));
   const openOrders = useQuery({
@@ -221,6 +237,12 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
   const receivableOrders = (openOrders.data?.items ?? []).filter(
     (o) => o.status === 'Approved' || o.status === 'Sent' || o.status === 'PartiallyReceived',
   );
+  const lineItemIds = [...new Set(lines.map((l) => l.itemId))].sort();
+  // A direct purchase is not compared with an order; when the vendor has orders open for the same items, say so.
+  const sameItemOrders = useQuery({
+    ...purchaseQueries.openOrders(vendor?.id ?? '', effectiveStore ?? '', lineItemIds),
+    enabled: Boolean(vendor && effectiveStore) && !order && lineItemIds.length > 0,
+  });
   const split = explainGstSplit(vendor?.gstin, facilityGstin ?? null);
 
   const draftValue: GrnDraft = { invoiceNumber, invoiceDate, receivedOn, remarks, lines };
@@ -322,33 +344,38 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
       },
     ]);
 
+  const receiptRequest = (sendForApproval: boolean): CreateGoodsReceiptRequest => ({
+    vendorId: vendor!.id,
+    storeId: effectiveStore!,
+    purchaseOrderId: order?.id ?? null,
+    vendorInvoiceNumber: invoiceNumber.trim(),
+    vendorInvoiceDate: invoiceDate || null,
+    receivedOn: receivedOn || null,
+    remarks: remarks.trim() || null,
+    sendForApproval,
+    vendorInvoiceAmount: printedTotal,
+    lines: planned.map((p) => ({
+      itemId: p.line.itemId,
+      purchaseOrderLineId: p.line.poLineId,
+      batchNumber: p.line.batchNumber.trim() || null,
+      manufactureDate: p.line.manufactureDate || null,
+      expiryDate: p.line.expiryDate || null,
+      quantity: p.quantity,
+      freeQuantity: p.free,
+      rate: p.rate,
+      mrp: p.mrp,
+      discountPercent: p.discount,
+      gstRate: parseNumber(p.line.gstRate),
+      acceptShortExpiry: p.line.acceptShortExpiry,
+    })),
+  });
+
   const create = useMutation({
-    mutationFn: (sendForApproval: boolean) =>
-      purchaseApi.createGrn({
-        vendorId: vendor!.id,
-        storeId: effectiveStore!,
-        purchaseOrderId: order?.id ?? null,
-        vendorInvoiceNumber: invoiceNumber.trim(),
-        vendorInvoiceDate: invoiceDate || null,
-        receivedOn: receivedOn || null,
-        remarks: remarks.trim() || null,
-        sendForApproval,
-        vendorInvoiceAmount: printedTotal,
-        lines: planned.map((p) => ({
-          itemId: p.line.itemId,
-          purchaseOrderLineId: p.line.poLineId,
-          batchNumber: p.line.batchNumber.trim() || null,
-          manufactureDate: p.line.manufactureDate || null,
-          expiryDate: p.line.expiryDate || null,
-          quantity: p.quantity,
-          freeQuantity: p.free,
-          rate: p.rate,
-          mrp: p.mrp,
-          discountPercent: p.discount,
-          gstRate: parseNumber(p.line.gstRate),
-          acceptShortExpiry: p.line.acceptShortExpiry,
-        })),
-      }),
+    // The variables are the request itself, so an error is judged against what was sent, not against a later edit.
+    mutationFn: (request: CreateGoodsReceiptRequest) => {
+      setVariance(null);
+      return purchaseApi.createGrn(request);
+    },
     onSuccess: (result) => {
       setConfirmPost(false);
       draft.clear();
@@ -362,9 +389,16 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
       );
       void navigate({ to: '/purchase/grns/$grnId', params: { grnId: result.id }, replace: true });
     },
-    onError: () => setConfirmPost(false),
+    onError: (error, sent) => {
+      setConfirmPost(false);
+      // A receipt that costs more than its order: the lines above it, and a way to ask for them to be accepted.
+      const above = rateAboveOrderOf(error);
+      setVariance(above);
+      setSendAfterVariance(sent.sendForApproval);
+      setVarianceKey(JSON.stringify({ ...sent, sendForApproval: false }));
+    },
   });
-  const serverError = create.error;
+  const serverError = variance ? null : create.error;
 
   // Leaving the screen or closing the window with unsaved changes asks first (SRS UX-08).
   useLeaveGuard({
@@ -504,6 +538,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
                 </Field>
               </div>
             )}
+            {!order && <OpenOrdersNotice orders={sameItemOrders.data ?? []} />}
             {licenceProblem && (
               <MessageBar intent="error" style={{ marginTop: 12 }}>
                 <MessageBarBody>
@@ -514,6 +549,16 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
               </MessageBar>
             )}
           </Section>
+
+          {variance && (
+            <RateVariancePanel
+              variance={variance}
+              request={() => receiptRequest(sendAfterVariance)}
+              changed={JSON.stringify(receiptRequest(false)) !== varianceKey}
+              onEnter={() => create.mutate(receiptRequest(sendAfterVariance))}
+              entering={create.isPending}
+            />
+          )}
 
           <Section
             title="Items received"
@@ -785,7 +830,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
               <Button
                 icon={<SaveRegular />}
                 disabled={blockers.length > 0 || create.isPending}
-                onClick={() => create.mutate(false)}
+                onClick={() => create.mutate(receiptRequest(false))}
               >
                 Save as draft
               </Button>
@@ -802,7 +847,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
         title="Send this receipt for approval?"
         confirmLabel="Send for approval"
         busy={create.isPending}
-        onConfirm={() => create.mutate(true)}
+        onConfirm={() => create.mutate(receiptRequest(true))}
         onCancel={() => setConfirmPost(false)}
       >
         {lines.length} line{lines.length === 1 ? '' : 's'} worth {formatInr(totals.net)} go into{' '}

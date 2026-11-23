@@ -15,8 +15,9 @@ export const Route = createFileRoute('/_app/cssd/recalls')({
 });
 
 /**
- * Recall by load (CSSD-05): when a released load's biological indicator fails, every issue of the load is flagged.
- * Departments acknowledge what they did with each pack; patients already treated go to infection control.
+ * Recall by load (CSSD-05): when a biological indicator fails, every issue of its load and of every load run on the same
+ * sterilizer since its last passing BI (the look-back) is flagged. Departments acknowledge what they did with each pack;
+ * patients already treated go to infection control.
  */
 function RecallsPage() {
   const navigate = useNavigate();
@@ -114,7 +115,7 @@ function RecallsPage() {
             </span>
           )}
           emptyTitle="No open recalls"
-          emptyDescription="Recalls appear here when a released load's biological indicator fails."
+          emptyDescription="Recalls appear here when a biological indicator fails: its load and every load of its sterilizer since the last passing BI."
         />
       </Section>
       <Section title="Loads that failed after release" flush>
@@ -130,7 +131,22 @@ function RecallsPage() {
           }
           size="small"
           columns={[
-            { key: 'cycle', header: 'Cycle', width: 180, render: (l) => <Text font="monospace">{l.cycleNumber}</Text> },
+            {
+              key: 'cycle',
+              header: 'Cycle',
+              width: 200,
+              render: (l) => (
+                <span>
+                  <Text font="monospace">{l.cycleNumber}</Text>
+                  {l.recalledByLoadId && <Caption1 block>Look-back of a failed BI</Caption1>}
+                  {l.earlyRelease && (
+                    <Badge size="small" appearance="tint" color="warning">
+                      Released early
+                    </Badge>
+                  )}
+                </span>
+              ),
+            },
             {
               key: 'sterilizer',
               header: 'Sterilizer',

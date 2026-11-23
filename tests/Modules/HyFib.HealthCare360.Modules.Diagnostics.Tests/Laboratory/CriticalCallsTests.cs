@@ -23,6 +23,11 @@ public sealed class CriticalCallsTests
 
         CriticalCalls.NeedsCall(potassium, called).ShouldBeTrue("the ward acted on 7.2 and must be told it was wrong");
         CriticalCalls.NeedsCall(potassium, [.. called, Called(potassium, minutesAgo: 1)]).ShouldBeFalse("the correction was phoned");
+
+        // What the ward was told, for the result sheet to show and the bulk verification to hold the result back by (L5).
+        CriticalCalls.ToldOtherValue(potassium, called).ShouldNotBeNull().Finding.ShouldBe("Potassium 7.2 mmol/L (CriticalHigh)");
+        CriticalCalls.ToldOtherValue(potassium, [.. called, Called(potassium, minutesAgo: 1)]).ShouldBeNull("the ward was last told 2.7");
+        CriticalCalls.ToldOtherValue(potassium, []).ShouldBeNull("nobody was told anything");
     }
 
     [Fact]

@@ -227,15 +227,16 @@ public sealed class IdempotencyTests(HospitalServer server)
             .CountAsync(p => p.LastName == lastName, Ct);
     }
 
-    // A name, number and birth date of its own: another test's patient with the same ones would be taken as a duplicate.
+    // A name, number and birth date of its own: another test's patient with the same ones would be taken as a duplicate, and a
+    // confirmation must name the records shown, which a retried request cannot.
     private static RegisterPatientRequest Registration(string lastName) => new(
-        Title: "Mr.", FirstName: "Ravi", MiddleName: null, LastName: lastName, Gender: Gender.Male,
+        Title: "Mr.", FirstName: TestPatients.FirstName("Ravi"), MiddleName: null, LastName: lastName, Gender: Gender.Male,
         DateOfBirth: new DateOnly(1960, 1, 1).AddDays(Random.Shared.Next(365 * 40)), AgeYears: null, AgeMonths: null,
         Phone: "9" + Random.Shared.Next(100_000_000, 999_999_999).ToString(CultureInfo.InvariantCulture), AlternatePhone: null, Email: null,
         Address: null, BloodGroup: null, MaritalStatus: null, GuardianName: null, GuardianRelation: null, EmergencyContactName: null,
         EmergencyContactPhone: null, EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null,
         PreferredLanguage: null, Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false,
-        Notes: null, ConfirmedNotDuplicate: true);
+        Notes: null, ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason);
 
     private static string Letters(int count) => string.Concat(Enumerable.Range(0, count).Select(_ => (char)('a' + Random.Shared.Next(26))));
 

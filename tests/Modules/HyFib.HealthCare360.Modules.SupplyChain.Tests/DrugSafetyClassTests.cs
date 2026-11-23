@@ -123,7 +123,17 @@ public sealed class DrugSafetyClassTests
         var consumable = new Item { Type = ItemType.Consumable, TelemedicineList = TelemedicineList.O, BaseUnit = "NOS", PurchaseUnit = "NOS", GstRate = 12 };
         consumable.Validate().Error!.Fields!.Keys.ShouldContain("telemedicineList");
 
-        var morphine = new Item { Type = ItemType.Drug, Schedule = DrugSchedule.X, IsControlled = true, TelemedicineList = TelemedicineList.A, BaseUnit = "AMP", PurchaseUnit = "AMP", GstRate = 5 };
+        var morphine = new Item
+        {
+            Type = ItemType.Drug,
+            GenericName = "Morphine sulphate",
+            Schedule = DrugSchedule.X,
+            IsControlled = true,
+            TelemedicineList = TelemedicineList.A,
+            BaseUnit = "AMP",
+            PurchaseUnit = "AMP",
+            GstRate = 5,
+        };
         morphine.Validate().Error!.Fields!.Keys.ShouldContain("telemedicineList");
 
         morphine.TelemedicineList = TelemedicineList.Prohibited;

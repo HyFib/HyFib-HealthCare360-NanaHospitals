@@ -207,7 +207,8 @@ public sealed class CardiologyReport : AuditableEntity, IFacilityScoped
         VerificationCode ??= Domain.VerificationCode.New();
         study.MarkReleased(now);
         Raise(new DiagnosticReportReleased(
-            Id, DiagnosticKind.Cardiology, PatientId, study.VisitId, study.SourceOrderItemId, study.StudyName, IsCriticalFinding, now));
+            Id, DiagnosticKind.Cardiology, PatientId, study.VisitId, study.SourceOrderItemId, study.StudyName, IsCriticalFinding, now,
+            study.OrderingPractitionerId, FacilityId));
         return Result.Success();
     }
 

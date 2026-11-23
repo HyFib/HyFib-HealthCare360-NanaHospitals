@@ -7,7 +7,7 @@ Telehealth video consultations (WebRTC signalling, waiting room, chat) and Remot
 | Project | `src/server/Modules/HyFib.HealthCare360.Modules.VirtualCare` (layer 5, references Patients and Scheduling) |
 | Schema | `virtualcare` — `telehealth_sessions`, `telehealth_participants`, `telehealth_messages`, `rpm_programs`, `rpm_enrollments`, `rpm_devices`, `rpm_readings`, `rpm_thresholds`, `rpm_alerts` |
 | Requirements | TEL-01..06, RPM-01..05 |
-| Tests | `tests/Modules/HyFib.HealthCare360.Modules.VirtualCare.Tests` (join tokens, session state machine, thresholds, units, adherence, FHIR and device parsers, device keys, ICE settings, alerts, permissions, prescription notice channels); end to end, `TeleconsultationJourneyTests`, `RpmAlertJourneyTests` (an alert sent to the care team by SMS and WhatsApp, and a failed send tried again) `DeviceReadingSharingTests` (readings shared with another provider through the FHIR API, and moved by a merge of duplicate records), and `AbdmExportTests` and `AbdmDataFlowTests` (home readings as ABDM wellness records, a month at a time) in `tests/HyFib.HealthCare360.IntegrationTests` |
+| Tests | `tests/Modules/HyFib.HealthCare360.Modules.VirtualCare.Tests` (join tokens, who goes straight back into a running call and whose waiting entry a browser takes over (`TelehealthRejoinTests`), a guest's name, judged character by character (`TelehealthGuestNameTests`), the server's list of who is admitted (`AdmittedPeopleTests`), the limit on failed guest joins (`GuestJoinLimiterTests`), session state machine, thresholds, units, adherence, FHIR and device parsers, device keys, ICE settings, alerts, permissions, prescription notice channels); end to end, `TeleconsultationJourneyTests`, `TelehealthGuestRejoinTests` (a second guest with the same link waits, sent nothing of the call, while the first is admitted, and is declined; a guest admitted by mistake is removed and does not come straight back; a guest admitted by mistake sets up video only with the doctor, and each admission is audited with who let whom in; a guest removed as his browser comes back, or as his screen catches up, is told he is out of the call and given none of its chat (the hub's group join held at that moment, `TelehealthGroupJoins`); an Admit and a Decline of one person never both apply; the same browser joining again while it waits keeps its one entry, which the connection it left behind never takes out of the waiting room, and goes into the call with its credential when the doctor admits the entry at that moment; failed joins lock the link whatever connection they come from, but never keep the admitted patient out), `RpmAlertJourneyTests` (an alert sent to the care team by SMS and WhatsApp, and a failed send tried again) `DeviceReadingSharingTests` (readings shared with another provider through the FHIR API, and moved by a merge of duplicate records), and `AbdmExportTests` and `AbdmDataFlowTests` (home readings as ABDM wellness records, a month at a time) in `tests/HyFib.HealthCare360.IntegrationTests` |
 
 ## Telehealth
 
@@ -18,6 +18,76 @@ Telehealth video consultations (WebRTC signalling, waiting room, chat) and Remot
   is not set or is not https). The 256-bit token is returned once; only `SHA-256("{sessionId}:{token}")` is stored, compared in
   constant time, so a token opens exactly one session. It expires two hours after the scheduled end, when the session
   closes, or when a new link is issued. Patients can join from `telehealth.earlyJoinMinutes` (default 30) before.
+  The link works for whoever it reaches (a forwarded SMS, a shared phone), so it only lets a person ask to join: every
+  guest waits in the waiting room until the doctor admits them, and says who they are first. The guest page asks for
+  the joiner's own name (`TelehealthGuestName`: required, 2 to 60 characters once spaces are tidied, no control or
+  invisible formatting characters, each character judged whole as a Unicode scalar so the tag characters and other
+  formatting characters beyond the first 65 536 are refused too; never filled in with the patient's) and the doctor
+  sees each person waiting by it. A guest is shown that name, never the patient's.
+* **Back into a running call (TEL-03)** – a patient whose connection dropped goes straight back in, without the waiting
+  room, only as the same patient (`TelehealthRejoin`): a portal user by their user id, a guest by the re-join credential
+  its browser was given. Each guest join gets a credential of its own (256 random bits) in the answer to the join,
+  `TelehealthJoinResult.rejoinToken`; the guest page keeps it in that tab's session storage, never in the link, and
+  presents it with the link's token on its next join (the automatic reconnect included). The participant row keeps only
+  `SHA-256("rejoin:{sessionId}:{credential}")` (`telehealth_participants.rejoin_token_hash`), compared in constant time,
+  so a credential opens one consultation, only once the doctor has admitted the guest it was given to, and only while
+  the call is in progress; a guest let back in keeps the same credential and the name the doctor admitted. A join whose
+  credential matches is checked before the lock on failed joins (below), which never refuses it: the credential is 256
+  random bits handed only to a join whose token was right, so nobody gets past the lock by guessing one, and somebody
+  holding the session id cannot keep the patient out after a drop. Nor does a link sent again during the call: a resend
+  replaces the link's token, and the tab still holds the one it joined with, so a join whose credential matches an admitted
+  guest is not judged by its token at all (the credential proves the browser on its own; a guest admitted by mistake is
+  removed by the doctor, which voids it). A guest still waiting needs the current link. Every other join of the link (a second person, the patient in a new tab, a wrong or made-up
+  credential) waits, and the doctor sees it as a new person, by the name they gave and the time they joined, to admit or
+  decline. A join back into the call is answered as in the call (`admitted`), with the call's recent chat, only when the
+  database still has its seat in the call once the join is saved and the connection is in the room: a guest the doctor
+  removes at that moment is told it waits, given none of the chat, and then that it was removed; `Refresh` answers the
+  same way. The same browser joining again while it still waits (its connection dropped before the server noticed, or
+  the page was reloaded) takes over its waiting entry, keeping the time it joined: one browser, one entry, and the
+  connection it left behind can no longer act on it. Leaving (or that connection closing) marks left only the entry as
+  that connection holds it, by a conditional update (`… WHERE id = … AND connection_id = … AND left_at IS NULL`), so the
+  connection left behind never takes the entry out of the waiting room once the new one has taken it over. When the
+  doctor admits the entry at the very moment the browser joins again, the take-over changes nothing and the browser goes
+  into the call as that guest, keeping its credential, instead of waiting again on a new entry.
+* **Admitting, declining and removing (TEL-03)** – `Admit` and `Decline` change a person only while they are still where
+  the doctor's screen showed them, by conditional updates (`… WHERE admitted_at IS NULL AND left_at IS NULL`, acting
+  only when the row changed), so an Admit and a Decline of one entry, from two screens or two quick clicks, never both
+  apply. Each person admitted is audited as `telehealth.participant_admitted` (warning), saved with the admission: who
+  admitted them, the name they gave, their role, when they joined and were admitted, and whether anyone else on the
+  patient's side was in the call with them (`othersInCall`), so a person a forwarded link reached and the doctor let in
+  despite the warning can be traced. Declining someone waiting is audited as `telehealth.participant_declined`; their
+  screen is told, and joining again puts them back in the waiting room. A guest already in the call (one admitted by
+  mistake) can be removed (`Decline` with `admitted`, "Remove from call"): every seat their browser has is marked left
+  and loses its re-join credential (hash cleared), every connection of theirs leaves the room and is told (`declined`
+  with `removed`), and only the doctor admitting them again brings them back; audited as
+  `telehealth.participant_removed` (warning). A removal and the same guest coming back in on its credential take turns
+  (a per-consultation advisory lock), so a guest removed at that moment stays out. A portal user comes back as the same
+  user whatever is done, so only a guest can be removed; the doctor ends the consultation otherwise. A patient-side
+  connection is checked in the database at every chat, signalling or media-mode call, so one declined, removed or taken
+  over can send nothing more to the call even if its client ignores being told; the doctor's screen closes its video link
+  to a guest it removes as soon as the server answers, without waiting for the room's `participantLeft`. A removed
+  connection is also taken out of the room, so it receives nothing more; with several servers and Redis away at that
+  moment (SCAL-02) the removal may not reach the server holding it, and until that connection catches up (`resync`) or
+  disconnects it may still receive what the room is sent (chat, who joins and leaves), never the video. A patient-side connection's offers, answers
+  and ICE candidates go only to the doctor's connections (the clinicians' group), never to anyone else on the patient's
+  side, and each relayed message carries the sender's role from its seat; the patient's page (guest or signed in) takes
+  signalling only from a clinician. So a person admitted by mistake cannot set up a video link of their own with the
+  patient's browser and see or hear her. The doctor's screens show who is admitted from the server
+  (`TelehealthSessionDetail.admitted`: one entry per guest browser and per portal user, in the call or not connected
+  since when, a removed guest not among them), not from the live video: the warning that whoever waits joined separately
+  stays when the patient's connection drops. The call screen lists everyone waiting, each by name and the time they
+  joined, with Admit and Decline; "Admit everyone" names each person and admits only them.
+* **Failed guest joins** (`GuestJoinLimiter`) – a join with a link that does not work (wrong or expired token, no such
+  consultation) is counted per consultation link and per client address in the cluster store every server shares
+  (`IClusterStore`), not per connection: 5 on a link, or 20 from one address (the patients of one mobile network can
+  share one), refuse every further new guest join of that link, or from that address, the right token included, until
+  15 minutes pass without another failure ("Too many attempts to join with this link…"). A guest the doctor admitted,
+  coming back with its re-join credential, is never refused by it. A new link (resend) has a count of its own, but
+  anyone holding the session id (it stays in the address bar and history of every forwarded link) can lock the current
+  one again; the patient already admitted is not kept out, and a patient still to join waits out the 15 minutes or
+  joins through the portal. The store keeps a hash of the link's stored hash and an HMAC of the address (key derived from the data
+  key), never the address; reaching a limit is logged with the session id only. A connection refused 5 times is also
+  closed, as tries on an open WebSocket are not requests the per-address rate limit sees.
 * **Media never touches the server** (peer-to-peer WebRTC); the server keeps metadata only. `TelehealthParticipant`
   rows record who joined, was admitted and left, plus worst round-trip time, packet loss, lowest bitrate and audio-only
   fallback (TEL-05). `TelehealthMessage` stores the in-call chat.
@@ -53,23 +123,30 @@ The hub accepts anonymous connections (guests have no JWT) and authorises every 
 | Method (client → server) | Who | Effect |
 |---|---|---|
 | `JoinAsClinician(sessionId)` → `TelehealthJoinResult` | staff with `telehealth.consult` at the session's facility | joins the room; sees who is waiting; PHI access audited |
-| `JoinAsPatient(sessionId)` → `TelehealthJoinResult` | portal user with `portal.access` whose `PortalPatientScope` covers the patient | waiting room (re-admitted automatically after a reconnect) |
-| `JoinAsGuest(sessionId, token)` → `TelehealthJoinResult` | holder of the SMS/WhatsApp link | waiting room; sees first names only; 5 failed tries abort the connection |
-| `Admit(sessionId, participantId?)` | clinician | admits one/all waiting; starts the clock; refused while the patient's consent to a video consultation is not on record and the call is not yet under way |
-| `SendOffer` / `SendAnswer(sessionId, sdp)`, `SendIceCandidate(sessionId, candidate)` | admitted participants | relayed to the others in the room |
-| `SendChat(sessionId, text)` → `TelehealthMessageDto` | admitted participants | stored and broadcast (max 2 000 chars); the reply shows it to the sender even if the broadcast could not be sent |
-| `ChangeMediaMode(sessionId, audioOnly)` | admitted participants | audio-only fallback, recorded |
+| `JoinAsPatient(sessionId)` → `TelehealthJoinResult` | portal user with `portal.access` whose `PortalPatientScope` covers the patient | waiting room (re-admitted automatically to a running call after a reconnect, as the same user) |
+| `JoinAsGuest(sessionId, token, rejoinToken, name)` → `TelehealthJoinResult` | holder of the SMS/WhatsApp link | waiting room under the `name` they give (refused without one: "Please enter your name…"), unless `rejoinToken` is this browser's credential and the doctor admitted it (re-admitted to a running call, checked before the lock on failed joins); a browser still waiting takes over its entry; the answer carries the credential to keep; sees only the name they gave; failed new joins limited per link and per address (5 / 20, 15 minutes), and a connection refused 5 times is closed |
+| `Admit(sessionId, participantId?)` | clinician | admits one/all waiting, each only while still waiting (conditional update); starts the clock; refused while the patient's consent to a video consultation is not on record and the call is not yet under way. Each person admitted is audited `telehealth.participant_admitted` (warning: who admitted whom, the name they gave, role, joined and admitted at, `othersInCall`). The call screen always names the people it admits |
+| `Decline(sessionId, participantId, admitted)` | clinician | `admitted: false`: turns away one person still waiting (conditional update; left time recorded, `declined` sent to their screen, waiting room cleared if empty), audited `telehealth.participant_declined`. `admitted: true` ("Remove from call"): removes a guest in the call (every seat of their browser left, credential cleared, connections out of the room and sent `declined` with `removed`), audited `telehealth.participant_removed`. Each refuses a person no longer where the doctor's screen showed them |
+| `SendOffer` / `SendAnswer(sessionId, sdp)`, `SendIceCandidate(sessionId, candidate)` | participants in the call | relayed with the sender's participant id and role: a clinician's to the others in the room, a patient-side connection's only to the doctor's connections; a patient-side connection is checked in the database at every call |
+| `SendChat(sessionId, text)` → `TelehealthMessageDto` | participants in the call | stored and broadcast (max 2 000 chars); the reply shows it to the sender even if the broadcast could not be sent |
+| `ChangeMediaMode(sessionId, audioOnly)` | participants in the call | audio-only fallback, recorded |
 | `ReportQuality(sessionId, ConnectionQualitySample)` | joined participants | worst stats stored (at most every 15 s) |
-| `Refresh(sessionId)` → `TelehealthJoinResult` | joined participants | the consultation as joining shows it, for a screen told to catch up (`resync`); puts the connection back in its seat's groups and changes nothing else |
-| `Leave(sessionId)` / disconnect | anyone | left time recorded; waiting room cleared if empty |
+| `Refresh(sessionId)` → `TelehealthJoinResult` | joined participants | the consultation as joining shows it, for a screen told to catch up (`resync`); puts the connection back in its seat's groups, takes it out of the room when its seat is not in the call (a removal that could not reach its server), and changes nothing else; admitted, with the chat, only when the seat is still in the call once the connection is back in the room; a connection whose entry the same browser took over has no seat |
+| `Leave(sessionId)` / disconnect | anyone | left time recorded on the entry as this connection holds it (conditional update: never an entry the same browser took over on a new connection); waiting room cleared if empty |
 
-Server → client events: `participantJoined`, `participantLeft`, `waitingRoomChanged`, `waitingRoomLeft`, `admitted`,
-`offer`, `answer`, `iceCandidate` (`{ from, data }`), `chatMessage`, `mediaModeChanged`, `sessionUpdated`,
-`sessionEnded`, and `resync` when events were lost while the connection stayed open (with several servers, Redis was
-away): both consoles then call `Refresh` and show what changed, the doctor's connecting to an admitted patient and the
-patient's going into the call or ending it. `TelehealthJoinResult` = session id, participant id, role, status, admitted,
-scheduled start, practitioner/patient names, ICE servers, waiting list (clinicians) and the last 50 chat messages
-(admitted).
+Server → client events: `participantJoined`, `participantLeft`, `waitingRoomChanged` (a new entry, or an entry the same
+browser took over), `waitingRoomLeft`, `admitted`, `declined` (`{ sessionId, removed }`, to a guest turned away or
+removed from the call), `offer`, `answer`, `iceCandidate` (`{ from, role, data }`: the sender's participant id and role,
+set by the hub), `chatMessage`,
+`mediaModeChanged`, `sessionUpdated`, `sessionEnded`, and `resync` when events were lost while the connection stayed
+open (with several servers, Redis was away): both consoles then call `Refresh` and show what changed, the doctor's
+connecting to an admitted patient and the patient's going into the call or ending it. `TelehealthJoinResult` = session
+id, participant id, role, status, admitted (in the call now, as the database has it once the connection is in the room),
+scheduled start, practitioner/patient names (a guest's own
+name for a guest), ICE servers, waiting list (clinicians: each person with their name, role and the time they joined)
+and the last 50 chat messages (only for a participant in the call: not one waiting, declined or removed), and for a
+guest its re-join credential (`rejoinToken`). A waiting connection is in no group the call's chat, signalling or
+session updates go to, so it is sent nothing of the call.
 Presence is stored with connection ids, so with the Redis backplane any API node can admit a patient. A session change
 or chat message is saved before it is pushed; a push that cannot be sent (Redis away, SCAL-02) is logged and the
 request or hub call that saved it still succeeds (REL-03), so nobody sends a chat message twice.
@@ -80,7 +157,7 @@ request or hub call that saved it still succeeds (REL-03), so nobody sends a cha
 |---|---|---|---|
 | GET | `/config` | `telehealth.sessions.read` or `portal.access` | → `TelehealthConfig { iceServers[], earlyJoinMinutes, hubPath }` |
 | GET | `/sessions?date&to&practitionerId&status&mine` | `telehealth.sessions.read` | ≤ 31 days → `TelehealthSessionListItem[]` |
-| GET | `/sessions/{id}` | `telehealth.sessions.read` | → `TelehealthSessionDetail` (participants with quality, message count, link info); guard + PHI audit |
+| GET | `/sessions/{id}` | `telehealth.sessions.read` | → `TelehealthSessionDetail` (participants with quality, who is admitted to a call in progress (`admitted`: `AdmittedPerson { participantId, role, displayName, admittedAt, inCall, leftAt }`), message count, link info); guard + PHI audit |
 | POST | `/sessions` | `telehealth.sessions.manage` | `CreateTelehealthSessionRequest` (appointmentId **or** patientId + practitionerId + scheduledStartAt, durationMinutes 5–120, sendLink) → 201 `TelehealthLinkIssued { sessionId, joinUrl, expiresAt, sent }` |
 | POST | `/sessions/{id}/start` | `telehealth.consult` | → `TelehealthSessionDetail` (visit created, appointment InConsultation); 422 `telehealth.consent_required` without the patient's consent to a video consultation |
 | POST | `/sessions/{id}/end` | `telehealth.consult` | `EndTelehealthSessionRequest` (qualityNotes) → `TelehealthSessionDetail` |

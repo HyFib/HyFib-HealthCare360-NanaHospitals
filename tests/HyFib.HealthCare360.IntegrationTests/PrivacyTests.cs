@@ -413,14 +413,14 @@ public sealed class PrivacyTests(HospitalServer server)
         var phone = sharedPhone ?? "9" + Digits(9);
         // These tests are not about duplicate detection: every patient here is an "Asha Privacy…" born in the same ten
         // years, so two of them now and then share a birthday and the second would be refused as a possible duplicate.
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var patient = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: "Ms.", FirstName: "Asha", MiddleName: null, LastName: "Privacy" + Letters(8), Gender: Gender.Female,
             DateOfBirth: new DateOnly(1980, 1, 1).AddDays(Random.Shared.Next(3650)), AgeYears: null, AgeMonths: null,
             Phone: phone, AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
         return (patient, phone);
     }
 

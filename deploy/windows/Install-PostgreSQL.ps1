@@ -133,4 +133,4 @@ if ($service) {
 }
 
 Write-Host ''
-Write-Host "PostgreSQL $Version is ready on localhost:$Port. Next: .\Install-HC360Server.ps1 -CreateDatabase" -ForegroundColor Green
+Write-Host "PostgreSQL $Version is ready on localhost:$Port. Next: .\Install-HC360Server.ps1 -CreateDatabase -SecondaryBackupDir <a NAS share or a USB disk>" -ForegroundColor Green

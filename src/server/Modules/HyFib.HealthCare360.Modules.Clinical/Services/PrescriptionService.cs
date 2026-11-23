@@ -459,6 +459,8 @@ public sealed class PrescriptionService(
     private async Task<Result<IReadOnlyList<SafetyAlert>>> SignCoreAsync(Prescription prescription, string? overrideReason, bool acknowledgeWarnings,
         bool confirmControlledDrugs, CancellationToken ct, bool overrideAllowed = true)
     {
+        // Whitespace is no reason: the reason counts trimmed, here as well as in the request's validator.
+        overrideReason = overrideReason?.Trim();
         // A prescription carries the prescriber's registration number (Indian Medical Council (Professional Conduct,
         // Etiquette and Ethics) Regulations 2002, 1.4.1): one whose record has none is not signed.
         // The number and council are kept on the prescription as they are now, for every copy of it.
@@ -492,10 +494,10 @@ public sealed class PrescriptionService(
             };
         }
 
-        if (check.IsBlocked && string.IsNullOrWhiteSpace(overrideReason))
+        if (check.IsBlocked && (overrideReason is null || overrideReason.Length < OverrideReasons.MinimumLength))
         {
             return new Error("prescription.safety_block",
-                "Safety checks found problems that block signing. Change the prescription or give a clinical override reason.")
+                "Safety checks found problems that block signing. Change the prescription or give a clinical override reason (at least 10 characters).")
             {
                 Data = check.Alerts,
             };

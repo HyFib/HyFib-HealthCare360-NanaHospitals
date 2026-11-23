@@ -106,6 +106,19 @@ public sealed record PatientSummary(
 /// The patient agreed at the desk to get reminders and updates on WhatsApp on <paramref name="Phone"/> (INT-WA); recorded
 /// as a registration-desk opt-in with the registering user.
 /// </param>
+/// <param name="ConfirmedNotDuplicate">
+/// The desk looked at the likely duplicates the check found (409 <c>patient.possible_duplicate</c>) and the patient is
+/// somebody else. It takes <paramref name="NotDuplicateReason"/> and <paramref name="NotDuplicateOf"/> when a strong match is
+/// found (<see cref="DuplicateConfirmation"/>).
+/// </param>
+/// <param name="NotDuplicateReason">
+/// Why the patient is not the person in the records shown (at least 10 characters), kept in the audit trail with those
+/// records (<c>patient.not_duplicate_confirmed</c>).
+/// </param>
+/// <param name="NotDuplicateOf">
+/// The records the desk was shown and confirmed against, which a confirmation needs: a strong match not among them
+/// (registered since, by another desk), or any when none are named, is shown (409) rather than confirmed unseen.
+/// </param>
 public sealed record RegisterPatientRequest(
     string? Title,
     string FirstName,
@@ -140,7 +153,9 @@ public sealed record RegisterPatientRequest(
     bool ConfirmedNotDuplicate,
     bool WhatsAppOptIn = false,
     bool PrivacyNoticeGiven = false,
-    PaperRegistration? Paper = null);
+    PaperRegistration? Paper = null,
+    string? NotDuplicateReason = null,
+    IReadOnlyList<Guid>? NotDuplicateOf = null);
 
 /// <summary>A registration entered from the paper form filled in while HC360 was down.</summary>
 /// <param name="Uhid">The downtime UHID written on the form.</param>
@@ -290,6 +305,10 @@ public sealed class RegisterPatientRequestValidator : AbstractValidator<Register
         RuleFor(x => x.GuardianName).MaximumLength(200);
         RuleFor(x => x.PhotoFileId).NotEqual(Guid.Empty).WithMessage("Choose a valid photo.");
         RuleFor(x => x.Notes).SafeText(2000);
+
+        // Whether a reason is needed, and long enough, depends on what the duplicate check finds (DuplicateConfirmation).
+        RuleFor(x => x.NotDuplicateReason).SafeText(500);
+        RuleFor(x => x.NotDuplicateOf).Must(ids => ids is null || ids.Count <= 25).WithMessage("Name at most 25 records.");
         RuleFor(x => x.Paper!.Uhid).NotEmpty().WithMessage("Enter the UHID written on the paper form.").MaximumLength(20)
             .OverridePropertyName("paper.uhid").When(x => x.Paper is not null);
         RuleFor(x => x.Paper!.RegisteredAt)

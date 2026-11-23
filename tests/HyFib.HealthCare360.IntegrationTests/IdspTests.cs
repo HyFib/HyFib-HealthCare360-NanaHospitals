@@ -46,7 +46,7 @@ public sealed class IdspTests(HospitalServer server)
         var tube = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-DENGUE-NS1", patient.Id);
         var lines = await LabVerificationTests.EnterAsync(lab, tube, new Dictionary<string, string> { ["LAB-DENGUE-NS1"] = "Positive" });
         await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify",
-            new VerifyResultsRequest([.. lines.Select(l => l.ResultId)], null, null, Release: true));
+            new VerifyResultsRequest(lines.AsSeen(), null, null, Release: true));
         var confirmed = await CaseOfAsync(mrd, patient.Id, "DENGUE");
         confirmed.Id.ShouldBe(presumed.Id);
         (confirmed.TestName, confirmed.TestResult).ShouldBe(("Dengue NS1 antigen", "Positive"));

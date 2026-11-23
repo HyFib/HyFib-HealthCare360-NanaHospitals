@@ -228,6 +228,7 @@ const ORDER: PurchaseOrderDetail = {
       lineTotal: 672,
       receivedQuantity: 0,
       pendingQuantity: 50,
+      receivedFreeQuantity: 0,
     },
     {
       id: id('312'),
@@ -246,6 +247,7 @@ const ORDER: PurchaseOrderDetail = {
       lineTotal: 1_659.84,
       receivedQuantity: 0,
       pendingQuantity: 30,
+      receivedFreeQuantity: 0,
     },
     {
       id: id('313'),
@@ -264,6 +266,7 @@ const ORDER: PurchaseOrderDetail = {
       lineTotal: 6_661.2,
       receivedQuantity: 0,
       pendingQuantity: 100,
+      receivedFreeQuantity: 0,
     },
   ],
   version: 2,

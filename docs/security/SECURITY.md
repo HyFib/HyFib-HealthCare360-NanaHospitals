@@ -319,7 +319,7 @@ What they all share:
 | **Verifying a patient's registered number** (staff, at the desk, "Verify mobile") | Not a sign-in, but it decides what the number's portal account sees and whether documents go to the number. A 6-digit code goes to the number on the record (SMS, and WhatsApp once its template is switched on), entered by staff who edit patients as the patient reads it out; the record keeps its number, marked verified | As a number change's code, and sharing its 3 codes per number in 15 minutes |
 | **Confirming records in the portal** (the account signed in with the number) | The patient's date of birth (as given, not one worked out from an age) or UHID, for each record on the number nobody has verified; a match shows the record and verifies its number | 5 wrong answers per number in 24 hours, counted under a lock on the number, then every try is refused until the oldest is a day old (`portal.confirm_throttled` with `retryAfterSeconds`); each try audited, nothing typed kept |
 | **Changing a patient's registered number** (staff, at the desk) | Not a sign-in, but it decides where the portal's sign-in code goes. A new number becomes the patient's only with a 6-digit code sent by SMS to that number and entered by staff who edit patients (`patients.register` and `patients.contact.read`), as the patient reads it out; valid 10 minutes, stored salted and hashed. Nothing goes to the old number | 5 tries per code, judged one at a time; 3 codes per number in 15 minutes (`patient.phone_code_throttled` with `retryAfterSeconds`); made only while the record still has the number it had when the code was sent |
-| **Video consultation guests** | The 256-bit token in the link sent to the patient, valid until 2 hours after the consultation's scheduled end. A guest waits until the doctor admits them, and the link reveals only the patient's first name | Too large to guess; 5 failed joins per connection |
+| **Video consultation guests** | The 256-bit token in the link sent to the patient, valid until 2 hours after the consultation's scheduled end. The link works for whoever it reaches (a forwarded SMS, a shared phone), so it only lets a person ask to join: every guest gives their own name (never filled in with the patient's) and waits until the doctor admits them, and the doctor sees each join as a person of their own, by that name and the time they joined, to admit or decline one by one; "Admit everyone" names each person first, and the warning that whoever waits joined separately comes from the server's list of who is admitted, so it stays when the patient's connection drops. Admit and Decline change a person only while they still wait, so the two never both apply, and each admission is audited with who admitted whom, by the name they gave (a warning). A guest admitted by mistake can set up video only with the doctor, never with the patient's browser: a patient-side connection's offers, answers and ICE candidates go only to the doctor's connections, and the patient's page takes signalling only from a clinician. Such a guest can be removed from the call: every connection of theirs leaves it and their credential stops working (audited, as declining is); one removed just as their browser comes back, or as their screen catches up, is told they are out of the call and given none of its chat. A patient-side connection is checked at every chat or signalling call, so one declined or removed can send nothing even if its client ignores being told, and the doctor's screen closes its video link to a guest it removes at once; with several servers and Redis away at that moment (SCAL-02), a removed connection the removal could not reach may still receive the room's chat until it catches up or disconnects. A guest whose connection dropped goes straight back into the running call only with the re-join credential its browser was given: 256 random bits, in the answer to its join, kept by the guest page for that tab and never in the link, stored as its SHA-256 for that consultation, and working only once the doctor has admitted that guest and while the call is in progress. A second person with the link, or the patient in a new tab, waits. The link reveals nothing of the patient: a guest sees only the name they gave | Too large to guess; 5 failed joins per link and 20 per client address, counted across connections and servers (the cluster store, which keeps neither the address nor the link), refuse every new guest join of that link, or from that address, for 15 minutes, logged without patient details or the address; a guest already admitted, coming back with its credential, is never refused by it (the credential is checked first, and the token only once it matched). A new link has a count of its own, but resending does not stop someone who holds the session id, which stays in the address bar and history of every forwarded link, from locking it again; the admitted patient is not kept out by that. A connection refused 5 times is closed |
 | **Enrolling a workstation or lab PC** | A code an administrator makes: 8 characters from 31 (about 40 bits), good for one device, for 30 minutes by default (5 minutes to 24 hours) | Too many to try in its lifetime at 60 a minute per address |
 | **HC360 Desktop and lab agents** | The device's id and its 256-bit secret, kept with DPAPI. Lab agents never sign anyone in, and relay only their own analysers. HC360 Desktop asks for and downloads its update with the same credential; what it gets is HyFib's signed package, which it checks itself (Release signing key, below). Revoking the device stops it | Too large to guess; the update allows 30 requests in 15 minutes per device |
 | **Attendance terminals, JSON punch API** | The serial number and a 256-bit device key | Too large to guess |
@@ -438,6 +438,27 @@ and grants nothing.
     is refused (403 `patient.restricted`) until the user may open the record, so knowing a file's id is not a way in.
     So do a visit opened by its id, and the patient's visit history and payer: each opening is also recorded as access
     to the record.
+  - A patient's documents (the list, attaching and removing one, and the files by id) follow the chart's rule: for a record
+    in a sensitive category (HIV, mental health, MTP, sexual violence) the user does not hold, or a restricted one, they are
+    refused with 403 `patient.restricted` and show nothing of the documents (name, type, date). Only doctors and nurses (by
+    default) may break the glass (`patients.break_glass`), audited as critical; the front office and the insurance desk
+    cannot, so for them such documents stay hidden. The refusal reads "This record is restricted: only staff allowed to open
+    it can see this." and names no category, document or role (the desk is not told why the record is closed); the
+    break-the-glass sentence is added, and `breakGlassAvailable` is true, only for a user who may break the glass.
+    A file by id is guarded by the record kept when its patient was merged. The upload of the Documents tab (`POST /api/v1/files`
+    with category `patient-document` and a patient the user may not open) is refused before anything is stored; uploads of
+    other categories (the lab's outside reports, cardiology studies, insurance attachments, signed consent and LAMA forms)
+    are not checked there, as those screens are served under their own rules, so the departments keep serving such patients
+    (see [patients.md](../modules/patients.md)). The DPDP data summary of a
+    privacy request (`GET /api/v1/privacy/requests/{id}/summary`) follows the same rule, as it counts documents and
+    clinical records.
+  - Visitor passes, the privacy-request register (DPDP data-principal requests) and its erasure holds, and the breach
+    register (the people affected) show a restricted patient's name as
+    initials ("R. K. S. (restricted)") to users who may not open the record, as patient search does. The UHID stays, as in
+    patient search and the visit list; so do the masked phone and the has-email flag of the breach list. The approval to take
+    people off a breach list, and the `breach_already_notified` message, show initials to everyone who sees them. A pass,
+    request (its detail and data summary included) or breach entry of a patient since merged into a restricted record is
+    judged by the record kept, following the merge links to the end of the chain.
   - A merge keeps the restriction. A restricted duplicate merged into another record leaves the record kept restricted,
     audited as `patient.restriction_carried`: a merge needs only `patients.merge`, and lifting a restriction waits for
     someone who may open restricted records. A merge with a restricted record is asked for, and approved, only by
@@ -457,7 +478,7 @@ and grants nothing.
     gynaecologists), to those who may open restricted records, or through break-the-glass, which is audited as for VIP
     records.
   - The patient's details, bills, pharmacy, lab and radiology orders, appointments, allergies and alerts are not closed,
-    so the desk and the departments keep serving the patient; the categories themselves show only to doctors. The
+    so the desk and the departments keep serving the patient; the categories themselves show only to doctors, and a refusal of the documents does not name them. The
     patient's journey (where they are in their visit, stay and lab orders) stays open too, without their operations.
   - The OPD queue and a visit's details still name the patient. For staff who do not hold the category they leave out
     the complaint, and a visit's notes and MLC number, as the doctor's worklist leaves out the clinical text. Nothing
@@ -534,14 +555,41 @@ and grants nothing.
   - a ward medication order gets the same prescribing safety check: a blocking alert refuses it
     (`medication.safety_block`) unless it carries the clinical reason, at least 10 characters, audited at Critical with
     every alert found (`medication.safety_override`).
+  - a restricted antibiotic (WHO AWaRe, `ams.restricted.extra`) gets antimicrobial stewardship on the ward as on a prescription:
+    a ward order raises the stewardship request, audited at Warning (`medication.stewardship_requested`). Its first doses
+    go within 24 hours of the order; then, once the team rejects it, or once its approval is over (days passed, or stopped
+    at review), the dose is not charted as given and the pharmacy issues none (422 `ams.approval_required`), judged on the
+    patient and the antibiotic (an approved request in force, or a pending one inside its first 24 hours, from a
+    prescription line or a ward order of the same admission: an approval of an earlier stay covers nothing after a
+    readmission), so a line the pharmacy made, a dose with no order and an issue with no ward order are refused too. The refusal is read at a time the server bounds, not the one the client names: a slot's dose at the
+    later of the time given and the slot less the grace period (and not before the order), an extra dose when it is
+    recorded as given, so a dose cannot be dated back to get round it, not even by putting it on the chart for later.
+    These bounds apply only to a restricted antibiotic; other medicines are charted as before. A request still waiting
+    when its order stops, its prescription is cancelled or the stay ends is withdrawn, audited (`ams.request_withdrawn`).
+    A request for the same patient and antibiotic in the same stay within 7 days of a rejection starts with no first-dose
+    window, and a second one keeps the first one's 24 hours; a request of another stay, older than 7 days or withdrawn
+    carries nothing over. The ordering doctor justifies it and never decides on it (the request records the practitioner).
+    There is no emergency override; the prescription has none either.
   - the store (MAKER-CHECKER slice 13): an indent is approved and issued by someone other than whoever raised it
     (`indent.approve_own`, `indent.issue_own`); a transfer is received by someone other than whoever dispatched it
     (`transfer.receive_own`), and a line counted short books nothing until someone who holds
     `inventory.adjustments.approve`, neither the receiver nor the dispatcher (`transfer.shortfall_own`), approves the
     write-off (`inventory.transfer_shortfall`); a batch held on a recall is released only by someone else who holds
-    `inventory.recall.release` (`inventory.recall_release`); a purchase return (`purchase.debit_note`, by
+    `inventory.recall.release` (`inventory.recall_release`); a batch held after a cold-chain temperature excursion goes
+    back into use only once every excursion's hold on it is decided: released as usable, once the excursion has ended (a
+    reading back in range, or its failed unit taken out of use with a reason of at least 10 characters, audited at Critical
+    and shown to the approver) and with evidence of at least 10 characters, only when someone else who holds
+    `inventory.recall.release` approves (`inventory.cold_chain_release`, audited at Critical), over the excursion as it
+    was asked on (a reading sent late since makes it stale), or discarded at once with its write-off raised for approval; a
+    quality hold or recall over it is not released meanwhile (`stock.cold_chain_hold`); a purchase return (`purchase.debit_note`, by
     `purchase.grn.approve`) and a supplier payable adjustment (`purchase.payable_adjustment`, by `purchase.approve`) post,
-    and reach Tally, only when someone other than whoever raised them approves. A store's own reorder levels change at once,
+    and reach Tally, only when someone other than whoever raised them approves; a goods receipt against a purchase order
+    is checked against the order's lines and net unit cost (rate less discount and free quantity), and one costing more
+    than the order beyond the facility's tolerance (`supplychain.grn.rate_tolerance_percent`, 0% by default, raising it
+    waits for a second administrator) is entered only on a second person's approval, with a reason of at least 10
+    characters (`purchase.grn_rate_variance`, by `purchase.approve`, never the one who asked nor the one who raised the
+    order), bound to that receipt's quantities and rates and used up by it, audited at Warning with the approval and both
+    names (`grn.rate_variance_accepted`). A store's own reorder levels change at once,
     audited before and after: they only decide when to reorder. The recall trace, which lists the names and phone numbers of
     every patient who had a batch, needs `pharmacy.registers` and is audited as PHI access with who ran it
     (`pharmacy.recall_trace`).
@@ -612,12 +660,15 @@ and grants nothing.
     answers 202, and 400 on `reason` without one), and another approves, shown the setting, what it controls, where it
     applies, the value in force and the one asked ("Second pathologist for lab corrections: on → off"). That is
     switching off the second pathologist (`lab.separateVerifier`), the second doctor on death certificates
-    (`mrd.deathCertificateConfirmation`), the second blood bank officer (`bloodbank.separateVerifier`), administration
+    (`mrd.deathCertificateConfirmation`), the second blood bank officer (`bloodbank.separateVerifier`), the second
+    sample of a patient's first blood group (`bloodbank.twoSampleRule`), administration
     only on enrolled desktops (`security.administrationRequiresDesktop`), payment before a lab sample
     (`lab.requirePaymentBeforeCollection`) or the cash counter shift (`billing.shift.required`); switching on Windows
-    Hello unlock (`ui.biometricUnlock`) or AI (`ai.enabled`); raising an own-authority discount limit
-    (`billing.discount.defaultMaxPercent`, `pharmacy.discount.max_percent`), what the billing desk cancels or a cash
+    Hello unlock (`ui.biometricUnlock`), AI (`ai.enabled`), the facility's AI processing agreement
+    (`ai.processingAgreement`) or cloud AI with no patient open (`ai.cloudWithoutPatient`); raising an own-authority
+    discount limit (`billing.discount.defaultMaxPercent`, `pharmacy.discount.max_percent`), what the billing desk cancels or a cash
     shortage it closes without a second person (`billing.chargeCancel.approvalAbove`, `billing.shift.shortageTolerance`),
+    how far above its purchase order a goods receipt's cost goes in without one (`supplychain.grn.rate_tolerance_percent`),
     the canteen's staff credit, the sessions
     per account, the screen-lock or MAR grace time or a delta check's threshold (0 for none counts as the highest), or
     shortening its look-back; clearing any of them, so the default decides; and any change to the portal's address in
@@ -670,7 +721,14 @@ and grants nothing.
     bank types (`bloodbank.doctor_required`, 403). The request keeps the doctor's account, practitioner record and the
     time; the authorisation and each unit issued on it are audited at Warning, naming the doctor and the issuing
     officer. The doctor's authorisation is the second person: no approval inbox stands in the way of blood in an
-    emergency.
+    emergency. A patient with no blood group on record has it confirmed on a second, separately drawn sample, grouped by
+    another officer, before group-specific red cells or plasma go (the two-sample rule, `bloodbank.twoSampleRule`);
+    group-specific blood on the one sample is the same doctor's emergency authorisation from their own sign-in, on an
+    emergency request only (`bloodbank.not_emergency`), with a clinical reason
+    (`POST …/requests/{id}/single-sample-override`), audited at Critical with each unit issued on it. Any other sample of
+    the patient that disagrees, on that request or another, ends it and holds every request of the patient resting on one
+    sample (`bloodbank.grouping_discrepancy`), and a unit already issued on it is not started at the bedside unless it
+    suits every group found.
   - the prescribing-safety tables loosened (MAKER-CHECKER.md, slice 5; `clinical.drug_interaction`,
     `clinical.dose_limit`): a drug interaction switched off, made less severe or moved to another pair of drugs, and a
     maximum daily dose switched off, raised, or moved to another drug or a narrower route, are asked for, with the
@@ -857,6 +915,20 @@ and grants nothing.
       `er.lama`, `clinical.er.triage`, in the emergency department), never the doctor (`against_advice.witness_is_doctor`).
       Each confirmation is good once, for that patient and record. A scanned copy of the signed form can go with it (a file
       of the document store, for this patient). Audited `discharge.against_advice`; the ER case keeps it on the case;
+    - an **emergency case closed as died** (wave 3) needs the patient's death certificate a second doctor confirmed
+      (`er.death_certificate_required`, `er.death_certificate_unconfirmed`), with the declared time of death (within 10
+      minutes of the certificate's, when there is one). Without one, a
+      medico-legal death whose post-mortem is pending (202, `clinical.er_death_pending_postmortem`; no certificate at all),
+      or any other through the emergency override with the doctor's clinical reason of at least 10 characters, audited at
+      Critical (202, `clinical.er_death_without_certificate`), is approved by a second doctor who confirms certificates
+      (`mrd.deaths.confirm`), never the one who asked. One **closed as absconded** is asked for (202, `clinical.er_absconded`)
+      and approved by another doctor of the department (`clinical.er.disposition`). A medico-legal case needs the police
+      told first, or the MLC register's intimation (`er.police_intimation_required`; told after the patient arrived). Until
+      it is approved the patient stays on the board, and the case is closed no other way (409 `approval.already_requested`,
+      under the case's lock); the approval closes only the case as it was asked for (`approval.stale` for one moved, triaged
+      or seen since). Closed as died, the patient is marked deceased from the certificate's time of death, or else the
+      declared one, and a certificate entered in error later does not take that back. Audited `er.died`,
+      `er.died_pending_postmortem`, `er.died_override` and `er.absconded`, with both names;
     - a **death certificate a second doctor confirmed** is marked entered in error only when a second doctor agrees:
       its certifier asks (202, `mrd.death_certificate_void`, with the reason), and another holder of `mrd.deaths.confirm`
       (often the one who confirmed it) approves, never the one who asked. Until then the certificate and the patient's
@@ -884,6 +956,22 @@ and grants nothing.
       (`surgery.count_discrepancy_open`): found, an X-ray with its result, or a retained item, which raises a never event
       in the Quality incident register (sentinel, the harm graded, the quality team alerted) in the same transaction,
       audited at Critical (`surgery.count_discrepancy_settled`). "Counts are correct" is confirmed only from the counts;
+    - consent before surgery and anaesthesia: "consent signed" on the pre-op checklist, the WHO Sign-in and Time-out and
+      the incision read the patient's consents as the front office recorded them, never a tick
+      (`surgery.consent_required`). An emergency operation goes ahead without them only on the operating surgeon's word,
+      from their own sign-in, with the clinical reason, and a second doctor who agrees at the surgeon's screen with their
+      own user name and password (`POST /api/v1/auth/witness`, purpose `ot.consent_waiver`, `ot.surgery.perform`; never
+      the surgeon, used once, for that patient), audited at Critical (`surgery.consent_waived`), and never against the
+      patient's "no": a refusal (`surgery.consent_refused`) or a withdrawal (`surgery.consent_withdrawn`) recorded since
+      the booking blocks the waiver, and one recorded after it ends it, whichever of the two was entered first. A
+      withdrawal or refusal is the patient's latest word: an older consent still on record does not count after it, nor
+      does one another operation's incision relied on, and a withdrawal since the booking counts whenever the consent
+      withdrawn was given. The theatre shows who recorded each consent, and a signed form as attached only when the file
+      is in the document store for that patient; a consent another branch's operation relied on is not named by that
+      booking's number. A refusal recorded before the booking is shown on the panel, the waiver form and the waiver's
+      audit, but does not block the waiver; whether it should is an open question for the hospital. After
+      the Sign-in, the anaesthesia technique and the priority, which bear on consent, are changed only by the operating
+      surgeon or the anaesthetist, with a reason, audited at Warning (`surgery.plan_changed_after_sign_in`);
     - an implant or consumable line once the operation has started: not removed (`surgery.material_locked`); a
       correction of its batch, serial, expiry or quantity (`POST …/materials/{id}/corrections` answers 202,
       `ot.material_correction`) is approved by the OT in-charge (the new `ot.materials.approve`: OT coordinators and the
@@ -1304,6 +1392,27 @@ Protection Act 2023 and the DPDP Rules 2025 (in force for hospitals from May 202
 - **Significant Data Fiduciary.** Impact assessments are approved by someone other than whoever sent them (approval
   `privacy.dpia`), over the version sent; System health warns while a designated hospital has no DPO based in India, an
   overdue assessment or an overdue data audit.
+- **AI services** ([ai.md](../modules/ai.md)). Every text is redacted first, and a cloud AI service is a processor:
+  - Nothing goes to it without the facility's AI processing agreement (`ai.processingAgreement`, off by default;
+    turning it on waits for a second administrator), as dictation goes to the speech service only under it.
+  - Even then, only with a patient's record open: names are removed only for the patient in context, and patterns
+    cannot find a name. A facility may let text with no patient open go anyway (`ai.cloudWithoutPatient`, off by
+    default, waiting for a second administrator): the identifiers patterns find are still removed, and each call's
+    audit entry says it had no patient.
+  - Never anything in the context of a restricted (VIP) or confidential (HIV, mental health, MTP, sexual violence)
+    patient, whatever the settings: not their text, and not their dictation either, which goes to the speech service
+    (409 `ai.patient_kept_from_cloud`: the note is typed). Dictation with no patient open is refused too (409
+    `ai.patient_required`) unless `ai.cloudWithoutPatient` is on. A speech server counts as inside the hospital by the same
+    address rule as a local text model, and then takes both; HC360 cannot tell otherwise, so the refusal holds for any other
+    speech server. The request's patient is checked as for note structuring before anything about them is looked at, so the
+    endpoint cannot be used to learn whether a patient is restricted. An old link to a duplicate merged into such a record
+    gets the same protection as the record kept.
+  - A model the hospital runs on its own network (`ai.openai` with `local: true`) needs no agreement and takes what a
+    cloud service may not have. The server accepts the flag only for a loopback or private IP address, or a host name
+    with no dot or ending in `.local`, `.lan` or `.internal`; for any other host (Azure OpenAI, a public name) it is
+    refused, and a flag saved on one is ignored. Without a local model, such a request is refused with the reason (409
+    `ai.no_processing_agreement`, `ai.patient_required` or `ai.confidential_record`; the assistant answers the
+    agreement's absence with the same 409), and nothing is sent or recorded.
 - **Completeness.** An architecture test fails when a table that holds a patient id is missing from the personal
   data catalogue, so the data summary cannot fall behind the database.
 - **Reports sent to patients.** The "report ready" e-mail carries the report's PDF, and so does the WhatsApp message
@@ -1679,8 +1788,11 @@ Protection Act 2023 and the DPDP Rules 2025 (in force for hospitals from May 202
   Administrators and SYSTEM.
 
 ### Backups and keys
-- Nightly backups are **encrypted** (AES-256-GCM, chunked, every chunk authenticated) and optionally copied to a second
-  disk or NAS.
+- Nightly backups are **encrypted** (AES-256-GCM, chunked, every chunk authenticated) and copied to a second disk or
+  NAS, so one failed disk does not take the database and every backup with it. `Install-HC360Server.ps1` refuses to
+  finish an install with no `HealthCare360:Backup:SecondaryDirectory` unless `-NoSecondaryBackup` acknowledges the risk
+  (a prominent warning is printed), and System health reports a live server with no second copy as critical
+  (`backup.no_second_copy`, told to IT on-call); a training server (`SeedDemoData`) is not warned.
 - **A copy leaves the building, and the server cannot delete it** (DEPLOYMENT.md section 8, "The off-site copy"). Each
   verified full backup is uploaded to an S3-compatible bucket in India, already encrypted with the recovery key, which
   the store never has.

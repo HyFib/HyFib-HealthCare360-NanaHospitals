@@ -1,4 +1,4 @@
-import { Button, Caption1, Switch, Text } from '@fluentui/react-components';
+import { Badge, Button, Caption1, Switch, Text } from '@fluentui/react-components';
 import { AddRegular, BoxRegular, EditRegular } from '@fluentui/react-icons';
 import { DataTable, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
@@ -55,6 +55,11 @@ function InstrumentSetsPage() {
               render: (s) => (
                 <span>
                   <Text weight="semibold">{s.name}</Text> <Caption1>{s.code}</Caption1>
+                  {s.isImplantSet && (
+                    <Badge size="small" appearance="outline" color="warning" style={{ marginLeft: 6 }}>
+                      Implant set
+                    </Badge>
+                  )}
                   {s.category && <Caption1 block>{s.category}</Caption1>}
                 </span>
               ),

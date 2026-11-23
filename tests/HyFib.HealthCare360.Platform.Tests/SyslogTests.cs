@@ -211,6 +211,7 @@ public sealed partial class SyslogTests : IDisposable
     internal sealed class Collector : IAsyncDisposable
     {
         private readonly TcpListener _listener;
+        private readonly TcpListener? _listenerV6;
         private readonly X509Certificate2 _certificate;
         private readonly System.Threading.Channels.Channel<string> _frames = System.Threading.Channels.Channel.CreateUnbounded<string>();
         private readonly CancellationTokenSource _stop = new();
@@ -221,7 +222,26 @@ public sealed partial class SyslogTests : IDisposable
             _certificate = certificate;
             _listener = new TcpListener(IPAddress.Loopback, port);
             _listener.Start();
-            _accepting = AcceptAsync();
+
+            // The clients connect to "localhost", which Windows tries as ::1 before 127.0.0.1: the collector listens on both,
+            // on the same port, so a client never spends its connect timeout on an address nobody listens on.
+            _listenerV6 = TryListen(IPAddress.IPv6Loopback, Port);
+            _accepting = Task.WhenAll(AcceptAsync(_listener), _listenerV6 is null ? Task.CompletedTask : AcceptAsync(_listenerV6));
+        }
+
+        private static TcpListener? TryListen(IPAddress address, int port)
+        {
+            try
+            {
+                var listener = new TcpListener(address, port);
+                listener.Start();
+                return listener;
+            }
+            catch (SocketException)
+            {
+                // No IPv6 on this machine, or the port is taken there: "localhost" then reaches 127.0.0.1 only.
+                return null;
+            }
         }
 
         public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
@@ -238,6 +258,7 @@ public sealed partial class SyslogTests : IDisposable
         {
             await _stop.CancelAsync();
             _listener.Stop();
+            _listenerV6?.Stop();
             try
             {
                 await _accepting;
@@ -250,11 +271,11 @@ public sealed partial class SyslogTests : IDisposable
             _stop.Dispose();
         }
 
-        private async Task AcceptAsync()
+        private async Task AcceptAsync(TcpListener listener)
         {
             while (!_stop.IsCancellationRequested)
             {
-                using var client = await _listener.AcceptTcpClientAsync(_stop.Token);
+                using var client = await listener.AcceptTcpClientAsync(_stop.Token);
                 await using var tls = new SslStream(client.GetStream());
                 try
                 {

@@ -18,6 +18,20 @@ public sealed class AutoValidationPolicyTests
         decision.Reasons.ShouldBeEmpty();
     }
 
+    /// <summary>A tube numbered before the check digit: a mistyped number could have found it, so no setting auto-validates its result.</summary>
+    [Fact]
+    public void A_result_for_a_tube_numbered_before_the_check_digit_is_never_auto_validated_and_says_why()
+    {
+        var decision = AutoValidationPolicy.Evaluate(Clean with { TubeHasNoCheckDigit = true });
+
+        decision.Approved.ShouldBeFalse();
+        decision.Reasons.ShouldBe(
+        [
+            "The tube number has no check digit, so a mistyped number could have found this tube: check the patient's name on the analyser against the tube's label before verifying.",
+        ]);
+        decision.Reasons.ShouldContain(HyFib.HealthCare360.Modules.Diagnostics.Services.TubeNumbers.NoCheckDigitNotice);
+    }
+
     [Theory]
     [InlineData(ResultFlag.Low)]
     [InlineData(ResultFlag.High)]

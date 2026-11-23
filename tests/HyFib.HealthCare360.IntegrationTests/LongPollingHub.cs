@@ -20,6 +20,7 @@ internal sealed class LongPollingHub : IAsyncDisposable
 
     private readonly HttpClient _http;
     private readonly string _connection;
+    private readonly List<JsonElement> _received = [];
     private int _invocations;
 
     private LongPollingHub(HttpClient http, string connection, string connectionId)
@@ -31,6 +32,17 @@ internal sealed class LongPollingHub : IAsyncDisposable
 
     /// <summary>The connection's id on the server, as a hub method's <c>Context.ConnectionId</c>.</summary>
     public string ConnectionId { get; }
+
+    /// <summary>
+    /// Every message the server has sent this connection, in order, as far as its polls have read (answers and pings
+    /// included). The answer to a call made after something was sent comes after it, so the events read up to that answer
+    /// show everything the connection was sent before the call.
+    /// </summary>
+    public IReadOnlyList<JsonElement> Received => _received;
+
+    /// <summary>The targets of the events (server-to-client invocations) in <see cref="Received"/>.</summary>
+    public IReadOnlyList<string> EventsReceived =>
+        [.. _received.Where(m => m.TryGetProperty("type", out var type) && type.GetInt32() == 1).Select(m => m.GetProperty("target").GetString()!)];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -77,6 +89,15 @@ internal sealed class LongPollingHub : IAsyncDisposable
         return completion.GetProperty("result").Clone();
     }
 
+    /// <summary>The first event <paramref name="target"/> the server sent this connection: one read already, or the next to come.</summary>
+    public async Task<JsonElement> EventAsync(string target)
+    {
+        bool IsIt(JsonElement message) =>
+            message.TryGetProperty("type", out var type) && type.GetInt32() == 1 && message.GetProperty("target").GetString() == target;
+
+        return _received.FirstOrDefault(IsIt) is { ValueKind: JsonValueKind.Object } read ? read : await ReceiveAsync(IsIt);
+    }
+
     /// <summary>Closes the connection on the server.</summary>
     public async ValueTask DisposeAsync()
     {
@@ -90,7 +111,10 @@ internal sealed class LongPollingHub : IAsyncDisposable
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    /// <summary>Polls until a message <paramref name="wanted"/> accepts arrives; pings and other messages are passed over.</summary>
+    /// <summary>
+    /// Polls until a message <paramref name="wanted"/> accepts arrives; pings and other messages are passed over (each is
+    /// kept in <see cref="Received"/>, the rest of the poll's messages too).
+    /// </summary>
     public async Task<JsonElement> ReceiveAsync(Func<JsonElement, bool> wanted)
     {
         for (var poll = 0; poll < MaxPolls; poll++)
@@ -98,13 +122,21 @@ internal sealed class LongPollingHub : IAsyncDisposable
             using var response = await _http.GetAsync(_connection, Ct);
             response.StatusCode.ShouldBe(HttpStatusCode.OK, "The hub closed the connection.");
             var text = await response.Content.ReadAsStringAsync(Ct);
+            JsonElement? found = null;
             foreach (var record in text.Split(RecordSeparator, StringSplitOptions.RemoveEmptyEntries))
             {
                 using var message = JsonDocument.Parse(record);
-                if (wanted(message.RootElement))
+                var received = message.RootElement.Clone();
+                _received.Add(received);
+                if (found is null && wanted(received))
                 {
-                    return message.RootElement.Clone();
+                    found = received;
                 }
+            }
+
+            if (found is { } answer)
+            {
+                return answer;
             }
         }
 

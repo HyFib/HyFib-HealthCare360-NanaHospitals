@@ -4,8 +4,8 @@
   "totals": {
     "roles": 32,
     "permissions": 289,
-    "guardedEndpoints": 1759,
-    "approvalKinds": 85
+    "guardedEndpoints": 1775,
+    "approvalKinds": 90
   },
   "security": {
     "enforceMfa": true,
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1759,
+      "endpoints": 1775,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -237,7 +237,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1264,
+      "endpoints": 1278,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -333,7 +333,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 523,
+      "endpoints": 525,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -426,7 +426,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 551,
+      "endpoints": 558,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -475,7 +475,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 313,
+      "endpoints": 318,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -604,7 +604,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 213,
+      "endpoints": 218,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -772,7 +772,7 @@
         "purchase.manage",
         "quality.incidents.report"
       ],
-      "endpoints": 177,
+      "endpoints": 181,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -866,7 +866,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 137,
+      "endpoints": 138,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -935,7 +935,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 115,
+      "endpoints": 116,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1003,7 +1003,7 @@
         "masters.read",
         "quality.incidents.report"
       ],
-      "endpoints": 99,
+      "endpoints": 101,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1077,7 +1077,7 @@
         "scheduling.appointments.read",
         "visits.read"
       ],
-      "endpoints": 155,
+      "endpoints": 160,
       "mfa": "required-to-administer",
       "canBeTurnedOff": true
     },
@@ -1123,7 +1123,7 @@
         "quality.risks.manage",
         "visits.read"
       ],
-      "endpoints": 286,
+      "endpoints": 287,
       "mfa": "required-to-administer",
       "canBeTurnedOff": true
     },
@@ -1842,7 +1842,7 @@
         "Nurse"
       ],
       "administrative": false,
-      "endpoints": 3
+      "endpoints": 4
     },
     {
       "name": "bloodbank.transfuse",
@@ -2330,7 +2330,7 @@
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 15
+      "endpoints": 16
     },
     {
       "name": "cssd.read",
@@ -2344,7 +2344,7 @@
         "QualityManager"
       ],
       "administrative": false,
-      "endpoints": 12
+      "endpoints": 13
     },
     {
       "name": "cssd.recalls",
@@ -2369,7 +2369,7 @@
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 2
+      "endpoints": 3
     },
     {
       "name": "cssd.requests",
@@ -3098,14 +3098,14 @@
     {
       "name": "inventory.cold_chain.manage",
       "area": "Inventory",
-      "description": "Set up refrigerators and freezers, their allowed temperatures and their data loggers",
+      "description": "Set up refrigerators and freezers, their allowed temperatures and their data loggers; decide the batches an excursion held: usable (a second person approves) or discard",
       "defaultRoles": [
         "HospitalAdmin",
         "Pharmacist",
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 7
+      "endpoints": 9
     },
     {
       "name": "inventory.cold_chain.record",
@@ -3181,7 +3181,7 @@
     {
       "name": "inventory.recall.release",
       "area": "Inventory",
-      "description": "Approve a recalled batch released for use (not your own request)",
+      "description": "Approve a recalled batch, or a batch held after a cold-chain temperature excursion, released for use (not your own request)",
       "defaultRoles": [
         "HospitalAdmin",
         "Pharmacist"
@@ -3661,7 +3661,7 @@
         "Doctor"
       ],
       "administrative": false,
-      "endpoints": 3
+      "endpoints": 4
     },
     {
       "name": "ot.theatres.manage",
@@ -3960,7 +3960,7 @@
         "Pharmacist"
       ],
       "administrative": false,
-      "endpoints": 12
+      "endpoints": 13
     },
     {
       "name": "pharmacy.ip.indent",
@@ -4016,7 +4016,7 @@
         "Pharmacist"
       ],
       "administrative": false,
-      "endpoints": 5
+      "endpoints": 6
     },
     {
       "name": "pharmacy.registers",
@@ -4049,7 +4049,7 @@
         "Pharmacist"
       ],
       "administrative": false,
-      "endpoints": 12
+      "endpoints": 13
     },
     {
       "name": "physio.read",
@@ -4234,7 +4234,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 26
+      "endpoints": 28
     },
     {
       "name": "purchase.manage",
@@ -4559,7 +4559,7 @@
         "Nurse"
       ],
       "administrative": false,
-      "endpoints": 8
+      "endpoints": 13
     },
     {
       "name": "scheduling.appointments.read",
@@ -4584,7 +4584,7 @@
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 9
+      "endpoints": 13
     },
     {
       "name": "telehealth.consult",
@@ -4810,6 +4810,21 @@
       "approvePermission": "clinical.encounters.sign"
     },
     {
+      "kind": "clinical.er_absconded",
+      "title": "Emergency case closed as absconded",
+      "approvePermission": "clinical.er.disposition"
+    },
+    {
+      "kind": "clinical.er_death_pending_postmortem",
+      "title": "Emergency death closed pending post-mortem",
+      "approvePermission": "mrd.deaths.confirm"
+    },
+    {
+      "kind": "clinical.er_death_without_certificate",
+      "title": "Emergency death closed without its certificate",
+      "approvePermission": "mrd.deaths.confirm"
+    },
+    {
       "kind": "devices.enrollment",
       "title": "Administration desktop enrolment",
       "approvePermission": "admin.grants.approve"
@@ -4943,6 +4958,11 @@
       "kind": "interop.smart_client",
       "title": "SMART on FHIR client",
       "approvePermission": "fhir.clients.manage"
+    },
+    {
+      "kind": "inventory.cold_chain_release",
+      "title": "Cold-chain batch released",
+      "approvePermission": "inventory.recall.release"
     },
     {
       "kind": "inventory.drug_class",
@@ -5083,6 +5103,11 @@
       "kind": "purchase.grn",
       "title": "Goods receipt into stock",
       "approvePermission": "purchase.grn.approve"
+    },
+    {
+      "kind": "purchase.grn_rate_variance",
+      "title": "Goods receipt priced above the purchase order",
+      "approvePermission": "purchase.approve"
     },
     {
       "kind": "purchase.payable_adjustment",

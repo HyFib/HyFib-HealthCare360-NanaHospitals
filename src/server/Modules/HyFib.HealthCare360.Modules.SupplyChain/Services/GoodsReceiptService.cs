@@ -1,14 +1,51 @@
 using System.Globalization;
 using HyFib.HealthCare360.Modules.SupplyChain.Domain;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Receipts;
+using System.Security.Cryptography;
+using System.Text;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Documents;
 using HyFib.HealthCare360.Platform.Numbering;
+using HyFib.HealthCare360.Platform.Settings;
 
 namespace HyFib.HealthCare360.Modules.SupplyChain.Services;
 
 /// <summary>The goods receipt a second person is asked to post into stock.</summary>
 public sealed record GoodsReceiptPostingPayload(Guid GoodsReceiptId);
+
+/// <summary>
+/// One line of a receipt priced above the purchase order's: the order's line (rate, discount, quantity and free quantity,
+/// and the net unit cost they come to) against the line invoiced, and what the difference comes to over the units received.
+/// </summary>
+public sealed record RateVarianceLine(
+    Guid OrderLineId, string ItemName,
+    decimal OrderRate, decimal OrderDiscountPercent, decimal OrderQuantity, decimal OrderFreeQuantity, decimal OrderNetCost,
+    decimal Rate, decimal DiscountPercent, decimal Quantity, decimal FreeQuantity, decimal NetCost, decimal ExcessAmount, string Why);
+
+/// <summary>
+/// One line of the receipt as asked: what an approval of its rates is bound to. Besides the line's quantities and rates, the
+/// quantities already received or entered against the order line (the judgement depends on them) and the net unit cost and
+/// amount above the order that were judged, so an approval never covers a worse figure than the one the approver saw.
+/// </summary>
+public sealed record ReceiptLineBinding(
+    Guid OrderLineId, decimal Quantity, decimal FreeQuantity, decimal Rate, decimal DiscountPercent,
+    decimal ReceivedQuantity, decimal ReceivedFreeQuantity, decimal NetCost, decimal ExcessAmount);
+
+/// <summary>A receipt line as judged against its order line: the item, the order line it names and what it brings.</summary>
+internal sealed record LineFigures(Guid ItemId, string ItemName, Guid? OrderLineId, decimal Quantity, decimal FreeQuantity, decimal Rate, decimal DiscountPercent);
+
+/// <summary>
+/// The rates a second person is asked to accept for one vendor invoice received against a purchase order: the lines above
+/// the order's, and every line of the receipt with its quantities and rates, which the receipt entered must match.
+/// </summary>
+public sealed record GoodsReceiptRateVariancePayload(
+    Guid VendorId, Guid PurchaseOrderId, string InvoiceNumber, IReadOnlyList<RateVarianceLine> Lines, IReadOnlyList<ReceiptLineBinding> Receipt);
+
+/// <summary>A line of a receivable purchase order of the vendor for an item a receipt with no order brings: what is still pending on it, at what net unit cost.</summary>
+public sealed record OpenOrderLine(Guid OrderId, string OrderNumber, Guid ItemId, string ItemName, decimal PendingQuantity, decimal NetCost);
+
+/// <summary>A receipt's lines checked against the order: the lines above its net unit cost, and the receipt's lines as entered.</summary>
+internal sealed record OrderCheck(IReadOnlyList<RateVarianceLine> Variances, IReadOnlyList<ReceiptLineBinding> Receipt);
 
 /// <summary>
 /// Goods receipt (INV-03): validates the vendor invoice (duplicate invoice, drug licence, expiry, rate ≤ MRP),
@@ -17,12 +54,20 @@ public sealed record GoodsReceiptPostingPayload(Guid GoodsReceiptId);
 /// whoever entered it, and other than whoever asked, approves it (maker-checker, <see cref="SupplyChainPermissions.GrnApprove"/>).
 /// </summary>
 public sealed class GoodsReceiptService(
-    HospitalDbContext db, INumberSeries numbers, StockService stock, ICurrentUser currentUser, IApprovals approvals, TimeProvider time)
+    HospitalDbContext db, INumberSeries numbers, StockService stock, ICurrentUser currentUser, IApprovals approvals, ISettingsService settings,
+    IAuditLogger audit, TimeProvider time)
 {
     public const string ReferenceModule = "supplychain.grn";
 
     /// <summary>The approval that posts a goods receipt into stock.</summary>
     public const string ApprovalKind = "purchase.grn";
+
+    /// <summary>The approval of a rate above the purchase order's, for one vendor invoice.</summary>
+    public const string RateVarianceKind = "purchase.grn_rate_variance";
+
+    internal const string RateVarianceSubject = "GoodsReceiptInvoice";
+
+    private const int MinimumReasonLength = 10;
 
     public async Task<Result<GoodsReceiptCreated>> CreateAsync(CreateGoodsReceiptRequest request, CancellationToken ct)
     {
@@ -72,20 +117,36 @@ public sealed class GoodsReceiptService(
         PurchaseOrder? order = null;
         if (request.PurchaseOrderId is { } orderId)
         {
-            order = await db.Set<PurchaseOrder>().Include(o => o.Lines).FirstOrDefaultAsync(o => o.Id == orderId, ct);
-            if (order is null)
+            var loaded = await LoadOrderAsync(orderId, vendor, request.StoreId, ct);
+            if (loaded.IsFailure)
             {
-                return Error.NotFound(nameof(PurchaseOrder), orderId);
+                return loaded.Error!;
             }
 
-            if (order.VendorId != vendor.Id || order.StoreId != request.StoreId)
+            order = loaded.Value;
+        }
+
+        // On a receipt against a purchase order every line names that order's line for the same item, and costs no more
+        // per unit than it (beyond the facility's tolerance) unless a second person has accepted these quantities and rates
+        // for this invoice, and no receipt has used that acceptance yet.
+        IReadOnlyList<RateVarianceLine> variances = [];
+        ApprovalRequest? accepted = null;
+        if (order is not null)
+        {
+            var checkedLines = await CheckOrderLinesAsync(order, request.Lines, items, facilityId, ct);
+            if (checkedLines.IsFailure)
             {
-                return Error.Rule("grn.order_mismatch", $"Purchase order {order.Number} is for a different vendor or store.");
+                return checkedLines.Error!;
             }
 
-            if (!order.IsReceivable)
+            variances = checkedLines.Value.Variances;
+            if (variances.Count > 0)
             {
-                return Error.Rule("po.not_receivable", $"Purchase order {order.Number} is {order.Status} and cannot receive goods.");
+                accepted = await FindVarianceApprovalAsync(order, vendor.Id, invoice, checkedLines.Value, ct);
+                if (accepted is null)
+                {
+                    return RateAboveOrder(order, variances);
+                }
             }
         }
 
@@ -96,6 +157,7 @@ public sealed class GoodsReceiptService(
             VendorId = vendor.Id,
             StoreId = request.StoreId,
             PurchaseOrderId = order?.Id,
+            RateVarianceApprovalId = accepted?.Id,
             VendorInvoiceNumber = invoice,
             VendorInvoiceDate = request.VendorInvoiceDate,
             VendorInvoiceAmount = request.VendorInvoiceAmount,
@@ -107,7 +169,7 @@ public sealed class GoodsReceiptService(
         foreach (var input in request.Lines)
         {
             var item = items[input.ItemId];
-            if (input.PurchaseOrderLineId is { } orderLineId && order?.Lines.FirstOrDefault(l => l.Id == orderLineId && l.ItemId == item.Id) is null)
+            if (order is null && input.PurchaseOrderLineId is not null)
             {
                 return Error.Rule("grn.order_line_mismatch", $"{item.Name} does not match a line of the purchase order.");
             }
@@ -143,6 +205,30 @@ public sealed class GoodsReceiptService(
             return valid.Error!;
         }
 
+        // Warning, not Critical: a second person (who holds the permission to approve purchases) accepted it.
+        if (accepted is not null)
+        {
+            audit.Add(new AuditEntry(AuditCategories.Data, "grn.rate_variance_accepted",
+                Fit($"GRN of invoice {invoice} from {vendor.Name} entered above purchase order {order!.Number}'s cost, accepted by {accepted.DecidedByName} "
+                    + $"(approval {accepted.Id}, asked for by {accepted.RequestedByName}: {accepted.Reason}): "
+                    + string.Join("; ", variances.Select(v => $"{v.ItemName} {Cost(v.OrderNetCost)} ordered, {Cost(v.NetCost)} invoiced a unit")), 1000))
+            {
+                EntityType = nameof(GoodsReceiptNote),
+                EntityId = grn.Id.ToString(),
+                Severity = AuditSeverity.Warning,
+                Details = new
+                {
+                    purchaseOrder = order.Number,
+                    invoice,
+                    approvalId = accepted.Id,
+                    approvedBy = accepted.DecidedByName,
+                    askedBy = accepted.RequestedByName,
+                    reason = accepted.Reason,
+                    lines = variances,
+                },
+            });
+        }
+
         // The receipt, and the request for a second person to post it, are kept together or not at all.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         grn.Number = await numbers.NextAsync(SupplyChainNumberSeries.GoodsReceipt, facilityId, ct);
@@ -163,6 +249,314 @@ public sealed class GoodsReceiptService(
         await transaction.CommitAsync(ct);
         return new GoodsReceiptCreated(grn.Id, grn.Number, grn.Status, grn.NetAmount, approvalId);
     }
+
+    /// <summary>
+    /// Asks a second person to accept the rates of a receipt priced above its purchase order's (beyond the facility's tolerance):
+    /// the receipt is entered once they have (<see cref="CreateAsync"/> checks the approval, for this vendor, invoice and rates).
+    /// </summary>
+    public async Task<Result<ApprovalRequestDto>> AskRateVarianceApprovalAsync(CreateGoodsReceiptRequest request, CancellationToken ct)
+    {
+        if (currentUser.FacilityId is not { } facilityId)
+        {
+            return Error.Rule("facility.required", "Select a facility first.");
+        }
+
+        if (request.PurchaseOrderId is not { } orderId)
+        {
+            return Error.Rule("grn.no_order", "Rates are compared with a purchase order's, and this receipt has none.");
+        }
+
+        var vendor = await db.Set<Vendor>().AsNoTracking().FirstOrDefaultAsync(v => v.Id == request.VendorId, ct);
+        if (vendor is null || !vendor.IsActive)
+        {
+            return Error.Field("vendorId", "Choose an active vendor.");
+        }
+
+        var loaded = await LoadOrderAsync(orderId, vendor, request.StoreId, ct);
+        if (loaded.IsFailure)
+        {
+            return loaded.Error!;
+        }
+
+        var itemIds = request.Lines.Select(l => l.ItemId).Distinct().ToList();
+        var items = await db.Set<Item>().AsNoTracking().Where(i => itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, ct);
+        if (itemIds.Any(id => !items.TryGetValue(id, out var item) || !item.IsActive))
+        {
+            return Error.Field("lines", "One of the items is unknown or inactive.");
+        }
+
+        var order = loaded.Value;
+        var invoice = request.VendorInvoiceNumber.Trim().ToUpperInvariant();
+        if (await db.Set<GoodsReceiptNote>().AnyAsync(g => g.VendorId == vendor.Id && g.VendorInvoiceNumber == invoice && g.Status != GoodsReceiptStatus.Cancelled, ct))
+        {
+            return Error.Conflict("grn.duplicate_invoice", $"Invoice {invoice} from {vendor.Name} has already been received.");
+        }
+
+        var checkedLines = await CheckOrderLinesAsync(order, request.Lines, items, facilityId, ct);
+        if (checkedLines.IsFailure)
+        {
+            return checkedLines.Error!;
+        }
+
+        var variances = checkedLines.Value.Variances;
+        if (variances.Count == 0)
+        {
+            return Error.Rule("grn.no_rate_variance", $"No line costs more than purchase order {order.Number}'s beyond the tolerance, so there is nothing to approve.");
+        }
+
+        var reason = request.RateVarianceReason?.Trim();
+        if (string.IsNullOrEmpty(reason) || reason.Length < MinimumReasonLength)
+        {
+            return Error.Field("rateVarianceReason", $"Say why the supplier invoiced above the order, at least {MinimumReasonLength} characters.");
+        }
+
+        var tolerance = await settings.RateTolerancePercentAsync(facilityId, ct);
+        var excess = variances.Sum(v => v.ExcessAmount);
+        List<ApprovalDetail> details =
+        [
+            new("Supplier", vendor.Name),
+            new("Supplier's invoice", invoice),
+            new("Purchase order", order.Number),
+            new("Tolerance above the order's cost", $"{tolerance.ToString("0.##", CultureInfo.InvariantCulture)} %"),
+            .. variances.Select(v => new ApprovalDetail(v.ItemName,
+                $"ordered {Quantity(v.OrderQuantity, v.OrderFreeQuantity)} at {DocumentFormat.Money(v.OrderRate)} less {Percent(v.OrderDiscountPercent)}, "
+                + $"{DocumentFormat.Money(v.OrderNetCost)} a unit; invoiced {Quantity(v.Quantity, v.FreeQuantity)} at {DocumentFormat.Money(v.Rate)} less {Percent(v.DiscountPercent)}, "
+                + $"{DocumentFormat.Money(v.NetCost)} a unit; {v.Why}; {DocumentFormat.Money(v.ExcessAmount)} above the order")),
+            new("Above the order in all", DocumentFormat.Money(excess)),
+        ];
+        return await approvals.RequestAsync(
+            RateVarianceKind,
+            new ApprovalSubject(RateVarianceSubject, VarianceSubjectId(vendor.Id, invoice), null, facilityId, null),
+            new GoodsReceiptRateVariancePayload(vendor.Id, order.Id, invoice, variances, checkedLines.Value.Receipt),
+            Fit($"Invoice {invoice} from {vendor.Name} priced above purchase order {order.Number}: {variances.Count} line(s), {DocumentFormat.Money(excess)} above the order", 300),
+            details,
+            reason,
+            ct);
+    }
+
+    /// <summary>
+    /// Makes an approved rate variance known: it changes nothing itself, the receipt is entered against it. The checker may not
+    /// be whoever raised the order: they agreed its rates, and a higher one is not theirs to accept.
+    /// </summary>
+    internal async Task<Result<string>> ApplyRateVarianceAsync(ApprovalRequest approval, CancellationToken ct)
+    {
+        var asked = ApprovalPayload.Read<GoodsReceiptRateVariancePayload>(approval.Payload);
+        var order = await db.Set<PurchaseOrder>().AsNoTracking().Include(o => o.Lines).FirstOrDefaultAsync(o => o.Id == asked.PurchaseOrderId, ct);
+        if (order is null)
+        {
+            return Error.NotFound(nameof(PurchaseOrder), asked.PurchaseOrderId);
+        }
+
+        if (order.CreatedBy is { } raiser && raiser == currentUser.UserId)
+        {
+            return Error.Forbidden("grn.rate_variance_raiser",
+                $"You raised purchase order {order.Number}: someone else who approves purchases accepts a cost above the one it was approved at.");
+        }
+
+        if (!order.IsReceivable)
+        {
+            return Error.Rule("approval.stale", "The purchase order can no longer receive goods, so the rates were not accepted.");
+        }
+
+        if (asked.Lines.Any(l => order.Lines.FirstOrDefault(o => o.Id == l.OrderLineId) is not { } o
+            || o.Rate != l.OrderRate || o.DiscountPercent != l.OrderDiscountPercent || o.Quantity != l.OrderQuantity || o.FreeQuantity != l.OrderFreeQuantity))
+        {
+            return Error.Rule("approval.stale", $"Purchase order {order.Number}'s rates changed after this was asked for. Ask again.");
+        }
+
+        return $"Rates accepted for invoice {asked.InvoiceNumber} against {order.Number}";
+    }
+
+    /// <summary>
+    /// The vendor's receivable orders into the store with lines still pending for any of the items, with each line's net unit
+    /// cost. A receipt with no order is not compared with them; whoever enters it, and the second person who posts it, are told
+    /// that they exist.
+    /// </summary>
+    public async Task<IReadOnlyList<OpenOrderLine>> OpenOrdersAsync(Guid vendorId, Guid storeId, IReadOnlyCollection<Guid> itemIds, CancellationToken ct)
+    {
+        if (itemIds.Count == 0)
+        {
+            return [];
+        }
+
+        var orders = await db.Set<PurchaseOrder>().AsNoTracking().Include(o => o.Lines)
+            .Where(o => o.VendorId == vendorId && o.StoreId == storeId
+                && (o.Status == PurchaseOrderStatus.Approved || o.Status == PurchaseOrderStatus.Sent || o.Status == PurchaseOrderStatus.PartiallyReceived))
+            .OrderBy(o => o.Number).ToListAsync(ct);
+        return orders.SelectMany(o => o.Lines.Where(l => itemIds.Contains(l.ItemId) && l.PendingQuantity > 0m)
+                .Select(l => new OpenOrderLine(o.Id, o.Number, l.ItemId, l.ItemName, l.PendingQuantity,
+                    OrderRate.NetUnitCost(l.Rate, l.DiscountPercent, l.Quantity, l.FreeQuantity))))
+            .ToList();
+    }
+
+    private async Task<Result<PurchaseOrder>> LoadOrderAsync(Guid orderId, Vendor vendor, Guid storeId, CancellationToken ct)
+    {
+        var order = await db.Set<PurchaseOrder>().Include(o => o.Lines).FirstOrDefaultAsync(o => o.Id == orderId, ct);
+        if (order is null)
+        {
+            return Error.NotFound(nameof(PurchaseOrder), orderId);
+        }
+
+        if (order.VendorId != vendor.Id || order.StoreId != storeId)
+        {
+            return Error.Rule("grn.order_mismatch", $"Purchase order {order.Number} is for a different vendor or store.");
+        }
+
+        if (!order.IsReceivable)
+        {
+            return Error.Rule("po.not_receivable", $"Purchase order {order.Number} is {order.Status} and cannot receive goods.");
+        }
+
+        return order;
+    }
+
+    /// <summary>
+    /// Every line names a line of the order for the same item (refused otherwise); the lines whose net unit cost (rate less
+    /// discount, over the quantity and free quantity) is above the order line's beyond the facility's tolerance, or that leave
+    /// the free goods short of or beyond the order, are returned, with the receipt's lines as entered. The quantities already
+    /// received on an order line include the other receipts entered and not yet posted.
+    /// </summary>
+    private async Task<Result<OrderCheck>> CheckOrderLinesAsync(
+        PurchaseOrder order, IReadOnlyList<GoodsReceiptLineInput> lines, IReadOnlyDictionary<Guid, Item> items, Guid facilityId, CancellationToken ct)
+    {
+        var figures = lines.Select(l => new LineFigures(l.ItemId, items[l.ItemId].Name, l.PurchaseOrderLineId, l.Quantity, l.FreeQuantity, l.Rate, l.DiscountPercent)).ToList();
+        var entered = await EnteredAgainstAsync(order.Id, null, ct);
+        return JudgeLines(order, figures, entered, await settings.RateTolerancePercentAsync(facilityId, ct));
+    }
+
+    /// <summary>The quantity and free quantity of each order line on the draft receipts (not cancelled, not posted) of the order, except one.</summary>
+    private async Task<Dictionary<Guid, (decimal Quantity, decimal Free)>> EnteredAgainstAsync(Guid orderId, Guid? exceptReceipt, CancellationToken ct)
+    {
+        var rows = await db.Set<GoodsReceiptNote>().AsNoTracking()
+            .Where(g => g.PurchaseOrderId == orderId && g.Status == GoodsReceiptStatus.Draft && g.Id != exceptReceipt)
+            .SelectMany(g => g.Lines)
+            .Where(l => l.PurchaseOrderLineId != null)
+            .Select(l => new { Line = l.PurchaseOrderLineId!.Value, l.Quantity, l.FreeQuantity })
+            .ToListAsync(ct);
+        return rows.GroupBy(r => r.Line).ToDictionary(g => g.Key, g => (g.Sum(r => r.Quantity), g.Sum(r => r.FreeQuantity)));
+    }
+
+    private static Result<OrderCheck> JudgeLines(
+        PurchaseOrder order, IReadOnlyList<LineFigures> lines, IReadOnlyDictionary<Guid, (decimal Quantity, decimal Free)> entered, decimal tolerance)
+    {
+        var variances = new List<RateVarianceLine>();
+        var receipt = new List<ReceiptLineBinding>();
+        var earlier = new Dictionary<Guid, (decimal Quantity, decimal Free)>();
+        foreach (var input in lines)
+        {
+            var orderLine = input.OrderLineId is { } orderLineId ? order.Lines.FirstOrDefault(l => l.Id == orderLineId && l.ItemId == input.ItemId) : null;
+            if (orderLine is null)
+            {
+                return Error.Rule("grn.order_line_mismatch",
+                    $"{input.ItemName} does not name a line of purchase order {order.Number} for this item. An approved order cannot be edited and an invoice is entered once: "
+                    + "the supplier must invoice an item that is not on the order separately, to be received on its own order or as a direct purchase.");
+            }
+
+            // Everything received against the line: posted, entered on other drafts, and on earlier lines of this receipt.
+            var other = entered.GetValueOrDefault(orderLine.Id);
+            var before = earlier.GetValueOrDefault(orderLine.Id);
+            var receivedQuantity = orderLine.ReceivedQuantity + other.Quantity + before.Quantity;
+            var receivedFree = orderLine.ReceivedFreeQuantity + other.Free + before.Free;
+            earlier[orderLine.Id] = (before.Quantity + input.Quantity, before.Free + input.FreeQuantity);
+
+            var judged = OrderRate.Judge(
+                orderLine.Rate, orderLine.DiscountPercent, orderLine.Quantity, orderLine.FreeQuantity, receivedQuantity, receivedFree,
+                input.Rate, input.DiscountPercent, input.Quantity, input.FreeQuantity, tolerance);
+            receipt.Add(new ReceiptLineBinding(orderLine.Id, input.Quantity, input.FreeQuantity, input.Rate, input.DiscountPercent,
+                receivedQuantity, receivedFree, judged.NetCost, judged.Excess));
+            if (judged.Needed)
+            {
+                variances.Add(new RateVarianceLine(
+                    orderLine.Id, input.ItemName, orderLine.Rate, orderLine.DiscountPercent, orderLine.Quantity, orderLine.FreeQuantity, judged.OrderNetCost,
+                    input.Rate, input.DiscountPercent, input.Quantity, input.FreeQuantity, judged.NetCost, judged.Excess, judged.Why));
+            }
+        }
+
+        return new OrderCheck(variances, receipt);
+    }
+
+    /// <summary>
+    /// The receipt judged again as it is posted, against the order as it is then: refused when a line is priced above the order
+    /// or leaves the free goods short of or beyond it, unless the approval it was entered with still covers exactly this.
+    /// </summary>
+    private async Task<Result> CheckAtPostingAsync(GoodsReceiptNote grn, PurchaseOrder order, CancellationToken ct)
+    {
+        var figures = grn.Lines.Where(l => l.PurchaseOrderLineId is not null)
+            .Select(l => new LineFigures(l.ItemId, l.ItemName, l.PurchaseOrderLineId, l.Quantity, l.FreeQuantity, l.Rate, l.DiscountPercent)).ToList();
+        var judged = JudgeLines(order, figures, new Dictionary<Guid, (decimal Quantity, decimal Free)>(), await settings.RateTolerancePercentAsync(grn.FacilityId, ct));
+        if (judged.IsFailure)
+        {
+            return judged.Error!;
+        }
+
+        if (judged.Value.Variances.Count == 0)
+        {
+            return Result.Success();
+        }
+
+        if (grn.RateVarianceApprovalId is not { } approvalId)
+        {
+            return RateAboveOrder(order, judged.Value.Variances);
+        }
+
+        var approval = await db.Set<ApprovalRequest>().AsNoTracking().FirstOrDefaultAsync(r => r.Id == approvalId, ct);
+        return approval is not null && Covers(ApprovalPayload.Read<GoodsReceiptRateVariancePayload>(approval.Payload), order, grn.VendorId, judged.Value)
+            ? Result.Success()
+            : Error.Rule("approval.stale",
+                $"Purchase order {order.Number} has received goods since the rates of GRN {grn.Number} were accepted, so what was accepted no longer covers it. Ask again.");
+    }
+
+    private static Error RateAboveOrder(PurchaseOrder order, IReadOnlyList<RateVarianceLine> variances) => new(OrderRate.ErrorCode,
+        $"Purchase order {order.Number}: "
+        + string.Join("; ", variances.Select(v => $"{v.ItemName}: {v.Why} ({Cost(v.NetCost)} a unit invoiced, {Cost(v.OrderNetCost)} ordered)"))
+        + ". Ask a second person who approves purchases to accept these quantities and rates, with the reason, then enter the receipt.")
+    {
+        Data = new { purchaseOrder = order.Number, lines = variances },
+    };
+
+    /// <summary>
+    /// The approval, of those a second person gave for this vendor's invoice, that covers exactly this receipt's quantities and
+    /// rates against this order's lines as they are now, and that no receipt (a cancelled draft included) has used.
+    /// </summary>
+    private async Task<ApprovalRequest?> FindVarianceApprovalAsync(PurchaseOrder order, Guid vendorId, string invoice, OrderCheck check, CancellationToken ct)
+    {
+        var subjectId = VarianceSubjectId(vendorId, invoice);
+        var approved = await db.Set<ApprovalRequest>().AsNoTracking()
+            .Where(r => r.Kind == RateVarianceKind && r.SubjectType == RateVarianceSubject && r.SubjectId == subjectId && r.Status == ApprovalStatus.Approved)
+            .OrderByDescending(r => r.DecidedAt).ToListAsync(ct);
+        if (approved.Count == 0)
+        {
+            return null;
+        }
+
+        var ids = approved.Select(r => r.Id).ToList();
+        var used = await db.Set<GoodsReceiptNote>().AsNoTracking().IgnoreQueryFilters()
+            .Where(g => g.RateVarianceApprovalId != null && ids.Contains(g.RateVarianceApprovalId.Value))
+            .Select(g => g.RateVarianceApprovalId!.Value).ToListAsync(ct);
+        return approved.Where(r => !used.Contains(r.Id))
+            .FirstOrDefault(r => Covers(ApprovalPayload.Read<GoodsReceiptRateVariancePayload>(r.Payload), order, vendorId, check));
+    }
+
+    private static bool Covers(GoodsReceiptRateVariancePayload approved, PurchaseOrder order, Guid vendorId, OrderCheck check) =>
+        approved.PurchaseOrderId == order.Id && approved.VendorId == vendorId
+        && InOrder(approved.Receipt).SequenceEqual(InOrder(check.Receipt))
+        && check.Variances.All(v => approved.Lines.Any(a => a.OrderLineId == v.OrderLineId && a.OrderRate == v.OrderRate
+            && a.OrderDiscountPercent == v.OrderDiscountPercent && a.OrderQuantity == v.OrderQuantity && a.OrderFreeQuantity == v.OrderFreeQuantity));
+
+    private static IEnumerable<ReceiptLineBinding> InOrder(IEnumerable<ReceiptLineBinding> lines) =>
+        lines.OrderBy(l => l.OrderLineId).ThenBy(l => l.Quantity).ThenBy(l => l.FreeQuantity).ThenBy(l => l.Rate).ThenBy(l => l.DiscountPercent)
+            .ThenBy(l => l.ReceivedQuantity).ThenBy(l => l.ReceivedFreeQuantity);
+
+    private static string Quantity(decimal quantity, decimal free) =>
+        free > 0 ? $"{StockErrors.Format(quantity)} + {StockErrors.Format(free)} free" : StockErrors.Format(quantity);
+
+    private static string Cost(decimal value) => value.ToString("0.####", CultureInfo.InvariantCulture);
+
+    private static string Percent(decimal value) => $"{value.ToString("0.##", CultureInfo.InvariantCulture)} %";
+
+    /// <summary>The same id for the same vendor and invoice number, so a second invoice of the order does not wait behind the first.</summary>
+    private static Guid VarianceSubjectId(Guid vendorId, string invoice) =>
+        new(SHA256.HashData(Encoding.UTF8.GetBytes($"{vendorId:N}|{invoice}"))[..16]);
 
     /// <summary>Asks for someone other than whoever entered the draft to check it against the supplier's invoice and post it.</summary>
     public async Task<Result<ApprovalRequestDto>> AskApprovalAsync(Guid id, CancellationToken ct)
@@ -267,6 +661,22 @@ public sealed class GoodsReceiptService(
             details.Add(new("Accepted though expiring within 90 days", string.Join(", ", shortDated)));
         }
 
+        if (grn.RateVarianceApprovalId is { } varianceId
+            && await db.Set<ApprovalRequest>().AsNoTracking().Where(r => r.Id == varianceId).Select(r => r.DecidedByName).FirstOrDefaultAsync(ct) is { } acceptedBy)
+        {
+            details.Add(new("Priced above the purchase order", $"Accepted by {acceptedBy}"));
+        }
+
+        if (grn.PurchaseOrderId is null)
+        {
+            var open = await OpenOrdersAsync(grn.VendorId, grn.StoreId, grn.Lines.Select(l => l.ItemId).Distinct().ToList(), ct);
+            if (open.Count > 0)
+            {
+                details.Add(new("Receivable orders of this supplier for the same items (not compared with this receipt)",
+                    Fit(string.Join("; ", open.Select(o => $"{o.OrderNumber}: {o.ItemName} at {Cost(o.NetCost)} a unit")), 900)));
+            }
+        }
+
         return await approvals.RequestAsync(
             ApprovalKind,
             new ApprovalSubject(nameof(GoodsReceiptNote), grn.Id, grn.Version, grn.FacilityId, null),
@@ -303,6 +713,19 @@ public sealed class GoodsReceiptService(
         }
 
         var reference = new StockReference(ReferenceModule, grn.Id, grn.Number, $"Invoice {grn.VendorInvoiceNumber}");
+
+        // The order's lines as they are now: free goods short of or beyond the order, or a cost above it, are refused unless accepted.
+        if (order is not null)
+        {
+            var judged = await CheckAtPostingAsync(grn, order, ct);
+            if (judged.IsFailure)
+            {
+                return judged;
+            }
+        }
+
+        // Every line's (store, item) lock in one ordered pass, as a cold-chain quarantine takes them: two never deadlock.
+        await stock.LockAsync(grn.Lines.Select(l => (grn.StoreId, l.ItemId)), ct);
         foreach (var line in grn.Lines)
         {
             if (order is not null && line.PurchaseOrderLineId is { } orderLineId)
@@ -340,4 +763,20 @@ internal sealed class GoodsReceiptApproval(GoodsReceiptService receipts) : IAppr
     public string ApprovePermission => SupplyChainPermissions.GrnApprove;
 
     public Task<Result<string>> ApplyAsync(ApprovalRequest request, CancellationToken ct) => receipts.PostApprovedAsync(request, ct);
+}
+
+/// <summary>
+/// A cost invoiced above the purchase order's accepted: the store asks, someone who approves purchases decides, never whoever
+/// asked or whoever raised the order.
+/// </summary>
+internal sealed class GoodsReceiptRateVarianceApproval(GoodsReceiptService receipts) : IApprovalAction
+{
+    public string Kind => GoodsReceiptService.RateVarianceKind;
+
+    public string Title => "Goods receipt priced above the purchase order";
+
+    // A cost above the order is an amendment of what whoever approves purchases approved.
+    public string ApprovePermission => SupplyChainPermissions.PurchaseApprove;
+
+    public Task<Result<string>> ApplyAsync(ApprovalRequest request, CancellationToken ct) => receipts.ApplyRateVarianceAsync(request, ct);
 }

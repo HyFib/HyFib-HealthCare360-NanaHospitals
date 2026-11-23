@@ -47,6 +47,24 @@ public sealed class ValidatorTests
     }
 
     /// <summary>
+    /// A lead registered over likely duplicates carries the desk's reason and the records it was shown to the Patients
+    /// module, which needs the reason and audits it; here they are only held to what the audit trail keeps.
+    /// </summary>
+    [Fact]
+    public void A_lead_confirmed_as_somebody_else_carries_a_reason_the_audit_trail_can_keep()
+    {
+        var validator = new ConvertLeadRequestValidator(Time);
+        var shown = new[] { Guid.CreateVersion7() };
+
+        validator.Validate(new ConvertLeadRequest(null, new NewPatientDetails(Gender.Male, null, 45, true, "Brothers on one family number", shown), null))
+            .IsValid.ShouldBeTrue();
+        validator.Validate(new ConvertLeadRequest(null, new NewPatientDetails(Gender.Male, null, 45, true, new string('r', 501), shown), null))
+            .IsValid.ShouldBeFalse();
+        validator.Validate(new ConvertLeadRequest(null, new NewPatientDetails(Gender.Male, null, 45, true, "Brothers on one family number",
+            [.. Enumerable.Range(0, 26).Select(_ => Guid.CreateVersion7())]), null)).IsValid.ShouldBeFalse();
+    }
+
+    /// <summary>
     /// Audit P9: "today" is the hospital's date. At 00:30 in India it is still yesterday in UTC, and a baby born after
     /// midnight was refused as born in the future until 05:30.
     /// </summary>

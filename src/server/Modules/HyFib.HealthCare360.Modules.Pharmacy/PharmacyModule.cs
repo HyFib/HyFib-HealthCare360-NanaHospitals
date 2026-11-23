@@ -9,6 +9,7 @@ using HyFib.HealthCare360.Modules.Pharmacy.Features.Registers;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Sales;
 using HyFib.HealthCare360.Modules.Pharmacy.Services;
 using HyFib.HealthCare360.Platform.Numbering;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace HyFib.HealthCare360.Modules.Pharmacy;
 
@@ -26,7 +27,7 @@ public static class PharmacyPermissions
     public const string Registers = "pharmacy.registers";
     public const string Refills = "pharmacy.refills";
 
-    /// <summary>Count the essential narcotic drugs at a change of shift, and witness another's count (NDPS).</summary>
+    /// <summary>Count the NDPS drugs at a change of shift, and witness another's count.</summary>
     public const string NdpsCount = "pharmacy.ndps.count";
 
     /// <summary>Report a suspected adverse drug reaction (PvPI), and correct one's own report until it is sent.</summary>
@@ -84,6 +85,7 @@ public sealed class PharmacyModule : IModule
         services.AddSingleton(new DowntimeNumberSeries(DowntimeNumberKind.PharmacySale, PharmacyNumberSeries.Invoice, BackEntryRecord.PharmacySale, "pharmacy sale"));
         services.AddScoped<SaleAdjustmentService>();
         services.AddScoped<InpatientPharmacyService>();
+        services.TryAddScoped<IAntimicrobialStewardship, NoAntimicrobialStewardship>();
         services.AddScoped<ControlledDrugRegisterService>();
         services.AddScoped<RefillService>();
         services.AddScoped<NdpsService>();

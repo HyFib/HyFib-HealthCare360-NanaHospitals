@@ -88,6 +88,9 @@ internal sealed class GoodsReceiptNoteConfiguration : IEntityTypeConfiguration<G
         // A vendor invoice can be booked only once (cancelled drafts excepted).
         b.HasIndex(x => new { x.VendorId, x.VendorInvoiceNumber }).IsUnique().HasFilter("status <> 'Cancelled'");
         b.HasIndex(x => new { x.StoreId, x.ReceivedOn });
+
+        // An approval of rates above the order covers one receipt only, a cancelled draft included.
+        b.HasIndex(x => x.RateVarianceApprovalId).IsUnique().HasFilter("rate_variance_approval_id IS NOT NULL");
     }
 }
 

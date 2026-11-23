@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LabReportResultLine, LabReportView } from './api';
-import { labReportNotes, labReportPatientRows } from './reportBody';
+import { labReportNotes, labReportNumber, labReportPatientRows } from './reportBody';
 
 function result(partial: Partial<LabReportResultLine>): LabReportResultLine {
   return {
@@ -133,12 +133,23 @@ const view: LabReportView = {
   verificationUrl: 'https://care.nanahospitals.in/portal/verify/lab/ABCD2345EFGH6789JKLM',
 };
 
+describe('the report number as titles and breadcrumbs print it', () => {
+  it('names the revision from the first amendment, and not before', () => {
+    expect(labReportNumber({ reportNumber: 'NHLR1', revision: 0 })).toBe('NHLR1');
+    expect(labReportNumber({ reportNumber: 'NHLR1', revision: 1 })).toBe('NHLR1 (revision 1)');
+  });
+});
+
 describe('lab report details', () => {
   it('lists identity, times and footnotes', () => {
     const rows = Object.fromEntries(labReportPatientRows(view));
     expect(rows['Age / sex']).toBe('31Y / F');
     expect(rows['Report no.']).toBe('NHLR260000045 (revision 2)');
     expect(rows['Referred by']).toBe('Dr. Kumar');
+    expect(Object.fromEntries(labReportPatientRows({ ...view, revision: 1 }))['Report no.']).toBe(
+      'NHLR260000045 (revision 1)',
+    );
+    expect(Object.fromEntries(labReportPatientRows({ ...view, revision: 0 }))['Report no.']).toBe('NHLR260000045');
     expect(labReportNotes(view)).toHaveLength(2);
     expect(labReportNotes({ ...view, isPartial: false, hasAutoValidatedResults: false, status: 'Amended' })[0]).toMatch(
       /amended/,

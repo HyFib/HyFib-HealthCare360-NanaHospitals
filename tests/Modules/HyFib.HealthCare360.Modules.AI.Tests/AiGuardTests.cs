@@ -25,8 +25,10 @@ namespace HyFib.HealthCare360.Modules.AI.Tests;
 /// The guards every AI text provider is subject to (SEC-12, AIV-01..06), proved for each provider the server registers.
 /// They sit in the router, the only way to a provider, which the first tests prove from the module's types. The others
 /// drive each real provider through the real gateway and feature to a fake transport (the Anthropic SDK client, the
-/// OpenAI-compatible server) and look at what arrived there: AI off stops the provider, it is handed only redacted text,
-/// every call it receives is recorded, and whatever it answers only becomes a draft for a clinician to review.
+/// OpenAI-compatible server) and look at what arrived there: AI off stops the provider, a cloud provider is sent nothing
+/// without the facility's processing agreement or an open patient (the server inside the hospital takes what it may not
+/// have), it is handed only redacted text, every call it receives is recorded, and whatever it answers only becomes a
+/// draft for a clinician to review.
 /// </summary>
 public sealed class AiGuardTests
 {
@@ -56,7 +58,7 @@ public sealed class AiGuardTests
         _ai.Secret(AiSettingKeys.AnthropicSecret, "\"sk-ant-api03-test\"");
         _ai.Setting(AiSettingKeys.OpenAi, new OpenAiSettings { BaseUrl = "https://llm.hospital.lan/v1", Model = "local-model" });
         _ai.Secret(AiSettingKeys.OpenAiSecret, "\"server-key\"");
-        _ai.Patients.RedactionContextAsync(PatientId, Arg.Any<CancellationToken>()).Returns(new RedactionContext(["Ravi Sharma"], ["NH26000123"]));
+        _ai.Patient(PatientId, new RedactionContext(["Ravi Sharma"], ["NH26000123"]));
     }
 
     public static TheoryData<string> Providers() => new(ProviderKeys);
@@ -245,9 +247,54 @@ public sealed class AiGuardTests
 
     [Theory]
     [MemberData(nameof(Providers))]
+    public async Task A_cloud_provider_is_sent_nothing_without_the_agreement_or_an_open_patient(string provider)
+    {
+        _ai.TurnOn(provider);
+        _ai.Setting<bool?>(AiSettingKeys.ProcessingAgreement, null);
+        var withoutAgreement = await Structure();
+        var availability = await Router.GetAvailabilityAsync(Ct);
+
+        _ai.Setting<bool?>(AiSettingKeys.ProcessingAgreement, true);
+        var withoutPatient = await new ClinicalNoteStructurer(Router, _ai.Clock).StructureAsync(new StructureNoteRequest(Dictation, null, null), Ct);
+        var fromAnotherModule = await ((IAiTextService)Router).CompleteAsync(AiPrompts.StructureNote(Dictation, null), Ct);
+
+        withoutAgreement.Refusal.ShouldBe(AiRefusal.NoProcessingAgreement);
+        availability.Enabled.ShouldBeFalse("the screens do not offer AI text the facility may not send");
+        availability.Refusal.ShouldBe(AiRefusal.NoProcessingAgreement);
+        withoutPatient.Refusal.ShouldBe(AiRefusal.NoPatient);
+        fromAnotherModule.Success.ShouldBeFalse();
+        Transmitted(AiProviders.Anthropic).ShouldBeEmpty();
+        Transmitted(AiProviders.OpenAi).ShouldBeEmpty();
+        _ai.Recorded.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task The_server_inside_the_hospital_takes_what_the_cloud_provider_may_not_have()
+    {
+        _ai.TurnOn(AiProviders.Anthropic);
+        _ai.Setting(AiSettingKeys.OpenAi, new OpenAiSettings { BaseUrl = "https://llm.hospital.lan/v1", Model = "local-model", Local = true });
+        _ai.Patient(PatientId, new RedactionContext(["Ravi Sharma"], ["NH26000123"]), confidential: true);
+        Answers(AiProviders.OpenAi, Answer);
+
+        var draft = (await Structure()).Draft.ShouldNotBeNull();
+
+        Transmitted(AiProviders.Anthropic).ShouldBeEmpty("nothing in a confidential patient's context goes to a cloud model");
+        var sent = Transmitted(AiProviders.OpenAi).ShouldHaveSingleItem();
+        sent.ShouldNotContain("Ravi", customMessage: "the local model is sent redacted text too");
+        sent.ShouldContain("Fever for three days.");
+        draft.Model.ShouldBe("local-model");
+        var usage = _ai.Recorded.ShouldHaveSingleItem();
+        (usage.Provider, usage.Local, usage.WithoutPatient).ShouldBe((AiProviders.OpenAi, true, false));
+    }
+
+    [Theory]
+    [MemberData(nameof(Providers))]
     public async Task Calls_from_other_modules_pass_the_same_guards(string provider)
     {
         _ai.TurnOn(provider);
+
+        // No patient is known there: a cloud provider is sent such text only while the facility allows it.
+        _ai.Setting<bool?>(AiSettingKeys.CloudWithoutPatient, true);
         Answers(provider, "Noted.");
         IAiTextService platform = Router;
 
@@ -266,6 +313,7 @@ public sealed class AiGuardTests
         usage.Purpose.ShouldBe("billing.summary");
         usage.Provider.ShouldBe(provider);
         usage.Success.ShouldBeTrue();
+        usage.WithoutPatient.ShouldBeTrue("the audit entry says it went to the cloud with no patient open");
     }
 
     [Theory]

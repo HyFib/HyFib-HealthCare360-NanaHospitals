@@ -24,12 +24,38 @@ internal static class ScheduleEndpoints
             .RequirePermission(SchedulingPermissions.SchedulesManage).WithValidation<SaveScheduleExceptionRequest>().RequireVersion();
         group.MapDelete("/exceptions/{id:guid}", DeleteException).RequirePermission(SchedulingPermissions.SchedulesManage);
 
-        // The patients a leave or block strands: who they are and whether they were told; and telling them, in one action.
-        group.MapGet("/exceptions/{id:guid}/stranded", async (Guid id, StrandedPatientNotifier stranded, CancellationToken ct) =>
-                (await stranded.ListAsync(id, ct)).ToOk())
+        // The patients a leave or block strands, page by page: who they are and whether they were told (on saving the leave),
+        // for staff who manage bookings or schedules; and telling, in one action, those a message did not reach then, by those
+        // who manage bookings. Another branch's leave or block is not found.
+        group.MapGet("/exceptions/{id:guid}/stranded", async (Guid id, [AsParameters] PageQuery query, StrandedPatientNotifier stranded, CancellationToken ct) =>
+                (await stranded.ListAsync(id, query.ToRequest(), ct)).ToOk())
+            .RequireAnyPermission(SchedulingPermissions.AppointmentsManage, SchedulingPermissions.SchedulesManage);
+        group.MapPost("/exceptions/{id:guid}/notify-patients", async (Guid id, [AsParameters] PageQuery query, StrandedPatientNotifier stranded, CancellationToken ct) =>
+                (await stranded.NotifyAsync(id, query.ToRequest(), ct)).ToOk())
             .RequirePermission(SchedulingPermissions.AppointmentsManage);
-        group.MapPost("/exceptions/{id:guid}/notify-patients", async (Guid id, StrandedPatientNotifier stranded, CancellationToken ct) =>
-                (await stranded.NotifyAsync(id, ct)).ToOk())
+
+        // The same for the bookings taken from a weekly session that a change to the doctor's schedule leaves without a
+        // session: listed, from the session or from the list of sessions with such bookings (a deleted one's too, and the
+        // doctors' extra sessions), for staff who manage bookings or schedules; told by those who manage bookings.
+        group.MapGet("/schedules/stranded", async (StrandedPatientNotifier stranded, CancellationToken ct) =>
+                TypedResults.Ok(await stranded.SessionsAsync(ct)))
+            .RequireAnyPermission(SchedulingPermissions.AppointmentsManage, SchedulingPermissions.SchedulesManage);
+        group.MapGet("/schedules/{id:guid}/stranded", async (Guid id, [AsParameters] PageQuery query, StrandedPatientNotifier stranded, CancellationToken ct) =>
+                (await stranded.ListForSessionAsync(id, query.ToRequest(), ct)).ToOk())
+            .RequireAnyPermission(SchedulingPermissions.AppointmentsManage, SchedulingPermissions.SchedulesManage);
+        group.MapPost("/schedules/{id:guid}/notify-patients", async (Guid id, [AsParameters] PageQuery query, StrandedPatientNotifier stranded, CancellationToken ct) =>
+                (await stranded.NotifyForSessionAsync(id, query.ToRequest(), ct)).ToOk())
+            .RequirePermission(SchedulingPermissions.AppointmentsManage);
+
+        // The same for the bookings the doctor's extra sessions at this branch gave (no weekly session) that an extra session
+        // withdrawn, cut or moved left without a session.
+        group.MapGet("/practitioners/{practitionerId:guid}/extra-sessions/stranded",
+                async (Guid practitionerId, [AsParameters] PageQuery query, StrandedPatientNotifier stranded, CancellationToken ct) =>
+                    (await stranded.ListForExtraSessionsAsync(practitionerId, query.ToRequest(), ct)).ToOk())
+            .RequireAnyPermission(SchedulingPermissions.AppointmentsManage, SchedulingPermissions.SchedulesManage);
+        group.MapPost("/practitioners/{practitionerId:guid}/extra-sessions/notify-patients",
+                async (Guid practitionerId, [AsParameters] PageQuery query, StrandedPatientNotifier stranded, CancellationToken ct) =>
+                    (await stranded.NotifyForExtraSessionsAsync(practitionerId, query.ToRequest(), ct)).ToOk())
             .RequirePermission(SchedulingPermissions.AppointmentsManage);
     }
 
@@ -104,7 +130,7 @@ internal static class ScheduleEndpoints
     }
 
     private static async Task<IResult> DeleteException(Guid id, ScheduleService schedules, CancellationToken ct) =>
-        (await schedules.DeleteExceptionAsync(id, ct)).ToNoContent();
+        (await schedules.DeleteExceptionAsync(id, ct)).ToOk();
 
     private static IQueryable<ScheduleRow> Project(HospitalDbContext db, IQueryable<DoctorSchedule> schedules) =>
         from s in schedules

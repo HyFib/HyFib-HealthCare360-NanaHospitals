@@ -7,9 +7,12 @@ namespace HyFib.HealthCare360.Modules.Clinical.Services;
 /// <summary>
 /// Loads the context for the pure <see cref="PrescriptionSafetyChecker"/>: active allergies, current medications from
 /// every facility (the patient takes them all: signed prescriptions, and what the ward gives that no prescription carries,
-/// <see cref="IWardMedicines"/>), and the configurable interaction and dose tables.
+/// <see cref="IWardMedicines"/>), and the configurable interaction and dose tables. A prescription is also checked for its
+/// prescriber: one whose medical council registration has lapsed today, as HR records it (<see cref="IRegistrationStanding"/>),
+/// gets a blocking alert (<see cref="PrescriberRegistrationCheck"/>).
 /// </summary>
-public sealed class PrescriptionSafetyService(HospitalDbContext db, TimeProvider time, IEnumerable<IWardMedicines> wardMedicines)
+public sealed class PrescriptionSafetyService(
+    HospitalDbContext db, TimeProvider time, IEnumerable<IWardMedicines> wardMedicines, IRegistrationStanding registrations)
 {
     /// <summary>Longest course a prescription line may have (validator limit), used to bound the current-medication query.</summary>
     private const int MaxCourseDays = 365;
@@ -17,10 +20,35 @@ public sealed class PrescriptionSafetyService(HospitalDbContext db, TimeProvider
     /// <summary>Where a current medicine the ward gives without a prescription is said to be prescribed, in an alert.</summary>
     private const string WardChart = "the ward chart";
 
+    /// <summary>
+    /// Every finding of the prescription, as at signing: the checks of its lines, and its prescriber's registration (over
+    /// every line, first).
+    /// </summary>
     public async Task<SafetyCheckResult> CheckAsync(Prescription prescription, CancellationToken ct)
     {
         var input = await BuildInputAsync(prescription.PatientId, prescription.Items, [prescription.Id, prescription.RefillOfPrescriptionId], ct);
-        return PrescriptionSafetyChecker.Check(input);
+        var prescriber = await PrescriberAlertAsync(prescription.PractitionerId, [.. prescription.Items.OrderBy(i => i.Sequence).Select(i => i.Id)], ct);
+        return PrescriberRegistrationCheck.With(PrescriptionSafetyChecker.Check(input), prescriber);
+    }
+
+    /// <summary>The doctor's medical council registration that has lapsed today, India's date, as HR records it; null when none has.</summary>
+    public Task<LapsedRegistration?> LapsedPrescriberAsync(Guid practitionerId, CancellationToken ct) =>
+        registrations.LapsedOnAsync(practitionerId, ProfessionalCouncil.Medical, time.Today(), ct);
+
+    /// <summary>
+    /// The blocking alert of a prescription or ward order, over <paramref name="itemIds"/>, written in the name of a doctor
+    /// whose medical council registration has lapsed today (in India), as HR records it; null while one is valid, and when HR
+    /// records none (no record is not a lapse).
+    /// </summary>
+    public async Task<SafetyAlert?> PrescriberAlertAsync(Guid practitionerId, IReadOnlyList<Guid> itemIds, CancellationToken ct)
+    {
+        if (await LapsedPrescriberAsync(practitionerId, ct) is not { } lapsed)
+        {
+            return null;
+        }
+
+        var name = (await PrintQueries.PractitionerNamesAsync(db, [practitionerId], ct)).GetValueOrDefault(practitionerId);
+        return PrescriberRegistrationCheck.Alert(string.IsNullOrWhiteSpace(name) ? "The prescriber" : name, lapsed, itemIds);
     }
 
     public Task<SafetyCheckInput> BuildInputAsync(Guid patientId, IEnumerable<PrescriptionItem> items, IReadOnlyCollection<Guid?> excludePrescriptionIds, CancellationToken ct) =>
@@ -33,10 +61,7 @@ public sealed class PrescriptionSafetyService(HospitalDbContext db, TimeProvider
             .Where(a => a.PatientId == patientId && a.Status == AllergyStatus.Active)
             .Select(a => new SafetyAllergy(a.Allergen, a.Type, a.Severity, a.Reaction))
             .ToListAsync(ct);
-        var interactions = await db.Set<DrugInteraction>().AsNoTracking()
-            .Where(i => i.IsActive)
-            .Select(i => new SafetyInteractionRule(i.DrugA, i.DrugB, i.Severity, i.Effect, i.Management))
-            .ToListAsync(ct);
+        var interactions = await InteractionRulesAsync(ct);
         var limits = await db.Set<DrugDoseLimit>().AsNoTracking()
             .Where(l => l.IsActive)
             .Select(l => new SafetyDoseLimit(l.GenericName, l.MaxDailyDoseMg, l.Route))
@@ -44,6 +69,13 @@ public sealed class PrescriptionSafetyService(HospitalDbContext db, TimeProvider
         var current = await CurrentMedicationsAsync(patientId, excludePrescriptionIds, ct);
         return new SafetyCheckInput(items, current, allergies, interactions, limits);
     }
+
+    /// <summary>The hospital's active drug-interaction table, as the checks read it.</summary>
+    public async Task<IReadOnlyList<SafetyInteractionRule>> InteractionRulesAsync(CancellationToken ct) =>
+        await db.Set<DrugInteraction>().AsNoTracking()
+            .Where(i => i.IsActive)
+            .Select(i => new SafetyInteractionRule(i.DrugA, i.DrugB, i.Severity, i.Effect, i.Management))
+            .ToListAsync(ct);
 
     /// <summary>
     /// The patient's current medicines: the lines of signed prescriptions whose course has not ended yet (signing day counts

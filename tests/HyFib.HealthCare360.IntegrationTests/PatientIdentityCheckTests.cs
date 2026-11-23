@@ -421,7 +421,7 @@ public sealed class PatientIdentityCheckTests(HospitalServer server)
     private async Task<PatientCreated> RegisterAsync(bool isVip, string? aadhaar)
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
-        return await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", NewPatient(isVip, aadhaar));
+        return await TestPatients.RegisterAsync(frontOffice, NewPatient(isVip, aadhaar));
     }
 
     private static RegisterPatientRequest NewPatient(bool isVip, string? aadhaar) => new(
@@ -431,7 +431,7 @@ public sealed class PatientIdentityCheckTests(HospitalServer server)
         GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
         EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
         Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: aadhaar, PhotoFileId: null, IsVip: isVip, Notes: null,
-        ConfirmedNotDuplicate: true);
+        ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason);
 
     // A valid Aadhaar number no other test has used (all the tests of a run share one database): the first digit 2 to 9
     // and the one Verhoeff check digit that fits.

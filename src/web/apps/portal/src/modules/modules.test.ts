@@ -197,6 +197,9 @@ describe('video checks', () => {
     expect(classifyJoinError('You can join 15 minutes before the appointment time.')).toBe('tooEarly');
     expect(classifyJoinError('This consultation was cancelled.')).toBe('cancelled');
     expect(classifyJoinError('The join link has expired.')).toBe('linkExpired');
+    expect(classifyJoinError('Please enter your name (2 to 60 characters), so the doctor knows who is joining.')).toBe(
+      'guestName',
+    );
     expect(classifyJoinError('Something else')).toBe('other');
   });
 });

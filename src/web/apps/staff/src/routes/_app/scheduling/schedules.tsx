@@ -10,7 +10,7 @@ import {
   Text,
   tokens,
 } from '@fluentui/react-components';
-import { AddRegular, CalendarCancelRegular, EditRegular, VideoRegular } from '@fluentui/react-icons';
+import { AddRegular, CalendarCancelRegular, EditRegular, PeopleRegular, VideoRegular } from '@fluentui/react-icons';
 import {
   DataTable,
   EmptyState,
@@ -34,13 +34,15 @@ import {
   type AffectedAppointment,
   type ScheduleDto,
   type ScheduleExceptionDto,
+  type ScheduleExceptionType,
   type ScheduleSaved,
+  type StrandedSession,
 } from '@/modules/scheduling/api';
 import { addDays, formatClock, formatDayMedium } from '@/modules/scheduling/dates';
 import { ExceptionDrawer } from '@/modules/scheduling/ExceptionDrawer';
 import { exceptionTypeText, weekdayShort } from '@/modules/scheduling/labels';
 import { ScheduleDrawer } from '@/modules/scheduling/ScheduleDrawer';
-import { sortSessions } from '@/modules/scheduling/scheduleRules';
+import { sortSessions, strandedSessionCounts, strandedSessionText } from '@/modules/scheduling/scheduleRules';
 import { useToday } from '@/modules/scheduling/useNow';
 
 interface SchedulesSearch {
@@ -74,24 +76,39 @@ const useStyles = makeStyles({
   },
   session: {
     display: 'flex',
-    flexDirection: 'column',
+    alignItems: 'flex-start',
     gap: '2px',
-    padding: '6px 8px',
+    padding: '6px 4px 6px 8px',
     borderRadius: tokens.borderRadiusMedium,
     border: `1px solid ${tokens.colorNeutralStroke2}`,
     borderLeft: `3px solid ${tokens.colorBrandStroke1}`,
     backgroundColor: tokens.colorNeutralBackground2,
     color: tokens.colorNeutralForeground1,
-    textAlign: 'start',
-    fontFamily: 'inherit',
     fontSize: tokens.fontSizeBase200,
     minWidth: 0,
   },
+  sessionHover: { ':hover': { backgroundColor: tokens.colorNeutralBackground2Hover } },
+  // The session's details: the button that opens it for editing, or plain text for staff who may not change it.
+  sessionBody: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '2px',
+    flexGrow: 1,
+    minWidth: 0,
+    padding: 0,
+    margin: 0,
+    border: 'none',
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    textAlign: 'start',
+    fontFamily: 'inherit',
+    fontSize: tokens.fontSizeBase200,
+  },
   sessionButton: {
     cursor: 'pointer',
-    ':hover': { backgroundColor: tokens.colorNeutralBackground2Hover },
-    ':focus-visible': { outline: `2px solid ${tokens.colorStrokeFocus2}` },
+    ':focus-visible': { outline: `2px solid ${tokens.colorStrokeFocus2}`, outlineOffset: '2px' },
   },
+  sessionAction: { flexShrink: 0 },
   inactive: { opacity: 0.55, borderLeft: `3px solid ${tokens.colorNeutralStroke1}` },
   empty: { color: tokens.colorNeutralForeground4, fontSize: tokens.fontSizeBase200 },
   muted: { color: tokens.colorNeutralForeground3 },
@@ -103,6 +120,10 @@ function SchedulesPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const canManage = usePermission('scheduling.schedules.manage');
+  // The bookings a change strands are the front office's to move or cancel, until every one is.
+  const canManageBookings = usePermission('scheduling.appointments.manage');
+  // A leave's or a session's bookings: the front office moves them, and those who change the schedules see them too.
+  const canSeeSessionBookings = canManage || canManageBookings;
   const today = useToday();
   const departments = useDepartments('Clinical');
   const doctors = usePractitioners(search.departmentId ?? null);
@@ -114,8 +135,17 @@ function SchedulesPage() {
     exception: ScheduleExceptionDto | null;
     defaults?: { practitionerId?: string };
   } | null>(null);
-  // The bookings a change strands; for a leave or block, its id, so the patients can be told in one action.
-  const [affected, setAffected] = useState<{ list: AffectedAppointment[]; exceptionId: string | null } | null>(null);
+  // The bookings a change strands, and the leave, block, session or doctor's extra sessions whose list the front office then
+  // works through (a leave's patients are told on the save, a session change's ten minutes after it; any not reached can be
+  // told in one action).
+  const [affected, setAffected] = useState<{
+    list: AffectedAppointment[];
+    exceptionId: string | null;
+    scheduleId?: string | null;
+    extraSessionsOf?: string | null;
+    toTell?: number;
+    tellAt?: string | null;
+  } | null>(null);
 
   const schedules = useQuery(
     schedulingQueries.schedules({
@@ -131,6 +161,8 @@ function SchedulesPage() {
       to: addDays(today, 90),
     }),
   );
+  // Sessions changed or deleted whose bookings no session covers now: a deleted session's list is reached only from here.
+  const strandedSessions = useQuery({ ...schedulingQueries.strandedSessions(), enabled: canSeeSessionBookings });
 
   const byDoctor = useMemo(() => {
     const groups = new Map<string, { name: string; departments: Set<string>; sessions: ScheduleDto[] }>();
@@ -157,12 +189,30 @@ function SchedulesPage() {
     [search.departmentId, doctors.data],
   );
   const visibleExceptions = (exceptions.data ?? []).filter((e) => !doctorIds || doctorIds.has(e.practitionerId));
+  const visibleStrandedSessions = (strandedSessions.data ?? []).filter(
+    (s) =>
+      (!search.practitionerId || s.practitionerId === search.practitionerId) &&
+      (!doctorIds || doctorIds.has(s.practitionerId)),
+  );
+  const openSessionBookings = (scheduleId: string) => setAffected({ list: [], exceptionId: null, scheduleId });
+  // A row of the sessions with bookings to move: a weekly session's list, or the doctor's extra sessions'.
+  const openStrandedBookings = (s: StrandedSession) =>
+    s.scheduleId
+      ? openSessionBookings(s.scheduleId)
+      : setAffected({ list: [], exceptionId: null, extraSessionsOf: s.practitionerId });
 
   const set = (patch: Partial<SchedulesSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
-  const saved = (result: ScheduleSaved | null, exception = false) => {
+  // A leave or block saved opens its list, its patients told at once; any other change shows what it strands as the save
+  // returned it (bookings of several sessions, perhaps), and when their patients are to be told.
+  const saved = (result: ScheduleSaved | null, savedLeave = false) => {
     if (result && result.affectedAppointments.length > 0) {
-      setAffected({ list: result.affectedAppointments, exceptionId: exception ? result.id : null });
+      setAffected({
+        list: result.affectedAppointments,
+        exceptionId: savedLeave ? result.id : null,
+        toTell: result.patientsToTell,
+        tellAt: result.tellAt,
+      });
     }
   };
 
@@ -341,23 +391,39 @@ function SchedulesPage() {
                                 </span>
                               </>
                             );
-                            return canManage ? (
-                              <button
+                            const label = `${s.practitionerName}, ${s.weekday} ${formatClock(s.startTime)} to ${formatClock(s.endTime)}`;
+                            return (
+                              <div
                                 key={s.id}
-                                type="button"
                                 className={mergeClasses(
                                   styles.session,
-                                  styles.sessionButton,
+                                  canManage && styles.sessionHover,
                                   !s.isActive && styles.inactive,
                                 )}
-                                onClick={() => setEditing({ schedule: s })}
-                                aria-label={`${s.practitionerName}, ${s.weekday} ${formatClock(s.startTime)} to ${formatClock(s.endTime)}. Edit.`}
                               >
-                                {content}
-                              </button>
-                            ) : (
-                              <div key={s.id} className={mergeClasses(styles.session, !s.isActive && styles.inactive)}>
-                                {content}
+                                {canManage ? (
+                                  <button
+                                    type="button"
+                                    className={mergeClasses(styles.sessionBody, styles.sessionButton)}
+                                    onClick={() => setEditing({ schedule: s })}
+                                    aria-label={`${label}. Edit.`}
+                                  >
+                                    {content}
+                                  </button>
+                                ) : (
+                                  <div className={styles.sessionBody}>{content}</div>
+                                )}
+                                {canSeeSessionBookings && (
+                                  <Button
+                                    size="small"
+                                    appearance="subtle"
+                                    className={styles.sessionAction}
+                                    icon={<PeopleRegular />}
+                                    title="Bookings the session takes away"
+                                    aria-label={`Bookings the session ${label} takes away`}
+                                    onClick={() => openSessionBookings(s.id)}
+                                  />
+                                )}
                               </div>
                             );
                           })
@@ -371,6 +437,56 @@ function SchedulesPage() {
           </div>
         )}
       </Section>
+
+      {canSeeSessionBookings && visibleStrandedSessions.length > 0 && (
+        <Section
+          title="Sessions changed or deleted with bookings to move"
+          description="No session of the doctor covers these bookings any more: a weekly session changed or deleted, or an extra session withdrawn or cut. Their patients are told ten minutes after the change; move or cancel each booking from its list."
+          flush
+        >
+          <DataTable
+            ariaLabel="Sessions changed or deleted with bookings to move"
+            rows={visibleStrandedSessions}
+            getRowId={(s) => s.scheduleId ?? `extra-${s.practitionerId}`}
+            onRowClick={openStrandedBookings}
+            columns={[
+              { key: 'doctor', header: 'Doctor', render: (s) => s.practitionerName },
+              {
+                key: 'session',
+                header: 'Session',
+                width: 180,
+                render: (s) => strandedSessionText(s),
+              },
+              {
+                key: 'what',
+                header: 'What happened',
+                width: 140,
+                render: (s) => <StrandedSessionBadge session={s} />,
+              },
+              {
+                key: 'bookings',
+                header: 'Bookings',
+                render: (s) => strandedSessionCounts(s),
+              },
+            ]}
+            rowActions={(s) => (
+              <Button
+                size="small"
+                appearance="subtle"
+                icon={<PeopleRegular />}
+                aria-label={
+                  s.scheduleId
+                    ? `Bookings the ${s.deleted ? 'deleted' : 'changed'} session of ${s.practitionerName}, ${s.weekday} ${formatClock(s.startTime)} to ${formatClock(s.endTime)}, takes away`
+                    : `Bookings the extra sessions of ${s.practitionerName}, withdrawn or cut, took away`
+                }
+                onClick={() => openStrandedBookings(s)}
+              />
+            )}
+            emptyTitle="No session change leaves bookings to move"
+            size="small"
+          />
+        </Section>
+      )}
 
       <Section title="Leave, blocked time and extra sessions" description="Next 90 days" flush>
         <DataTable
@@ -419,15 +535,28 @@ function SchedulesPage() {
             },
           ]}
           rowActions={
-            canManage
+            canManage || canManageBookings
               ? (e) => (
-                  <Button
-                    size="small"
-                    appearance="subtle"
-                    icon={<EditRegular />}
-                    aria-label={`Edit ${exceptionTypeText[e.type].label.toLowerCase()} of ${e.practitionerName}`}
-                    onClick={() => setEditingException({ exception: e })}
-                  />
+                  <>
+                    {canSeeSessionBookings && e.type !== 'ExtraSession' && (
+                      <Button
+                        size="small"
+                        appearance="subtle"
+                        icon={<PeopleRegular />}
+                        aria-label={`Bookings the ${exceptionTypeText[e.type].label.toLowerCase()} of ${e.practitionerName} takes away`}
+                        onClick={() => setAffected({ list: [], exceptionId: e.id })}
+                      />
+                    )}
+                    {canManage && (
+                      <Button
+                        size="small"
+                        appearance="subtle"
+                        icon={<EditRegular />}
+                        aria-label={`Edit ${exceptionTypeText[e.type].label.toLowerCase()} of ${e.practitionerName}`}
+                        onClick={() => setEditingException({ exception: e })}
+                      />
+                    )}
+                  </>
                 )
               : undefined
           }
@@ -451,13 +580,34 @@ function SchedulesPage() {
         defaults={editingException?.defaults}
         today={today}
         onClose={() => setEditingException(null)}
-        onSaved={(result) => saved(result, true)}
+        onSaved={(result, type, removed) => saved(result, isLeave(type) && !removed)}
       />
       <AffectedAppointmentsDialog
         affected={affected?.list ?? null}
         exceptionId={affected?.exceptionId ?? null}
+        scheduleId={affected?.scheduleId ?? null}
+        extraSessionsOf={affected?.extraSessionsOf ?? null}
+        toTell={affected?.toTell ?? 0}
+        tellAt={affected?.tellAt ?? null}
         onClose={() => setAffected(null)}
       />
     </Page>
+  );
+}
+
+/** A leave or a block takes bookings away, and has a list of its own; an extra session's withdrawal or cut does not. */
+function isLeave(type: ScheduleExceptionType): boolean {
+  return type !== 'ExtraSession';
+}
+
+/** Deleted, changed (shortened, moved, ended or turned off), or an extra session withdrawn or cut: in words, never by colour alone. */
+function StrandedSessionBadge({ session }: { session: StrandedSession }) {
+  if (!session.scheduleId) {
+    return <StatusBadge status="Withdrawn" tone="warning" label="Withdrawn or cut" />;
+  }
+  return session.deleted ? (
+    <StatusBadge status="Deleted" tone="danger" label="Deleted" />
+  ) : (
+    <StatusBadge status="Changed" tone="warning" label={session.isActive ? 'Changed' : 'Turned off'} />
   );
 }

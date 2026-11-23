@@ -40,7 +40,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
-import { searchPractitioners } from '@/lib/lookups';
+import { searchDoctors } from '@/lib/lookups';
 import { usePermission } from '@/lib/permissions';
 import { useFormDraft } from '@/lib/useFormDraft';
 import {
@@ -441,7 +441,7 @@ function OrderForm({ initialPatient }: { initialPatient: OrderValues['patient'] 
                   control={form.control}
                   name="orderingPractitionerId"
                   label="Doctor of this hospital (if any)"
-                  load={searchPractitioners}
+                  load={searchDoctors}
                   hint="Receives the report and critical-value calls"
                 />
               </FormGrid>

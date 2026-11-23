@@ -137,6 +137,14 @@ public sealed class LabResult : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
+    /// <summary>
+    /// True when the analyser's result came for a tube whose number may have been mistyped (the notice in
+    /// <see cref="HeldReasons"/>): it is verified only on its own sheet, with the notice in front of the pathologist. The
+    /// notice is about the tube, so it stays when a value is typed in again; and every other result entered on that tube
+    /// needs the same acknowledgement (<c>LabResultService</c> flags them), among them the ones HC360 calculates from it.
+    /// </summary>
+    public bool CarriesTubeNumberNotice => HeldReasons.Any(AutoValidationPolicy.IsTubeNumberNotice);
+
     /// <summary>An analyser result left for a person: why the auto-validation rules did not verify it.</summary>
     public void HoldForReview(IEnumerable<string> reasons) => HeldReasons = [.. reasons];
 
@@ -297,7 +305,10 @@ public sealed class LabResult : AuditableEntity, IFacilityScoped
                           && !string.Equals(sent, capture.Value.ValueText, StringComparison.OrdinalIgnoreCase)
             ? sent[..Math.Min(sent.Length, InstrumentValueLength)]
             : null;
-        HeldReasons = [];
+
+        // Why the analyser's run may belong to another tube stays: the doubt is about the tube, not about the value, so a
+        // value typed in again does not settle it. The other reasons were about the value that is gone.
+        HeldReasons = [.. HeldReasons.Where(AutoValidationPolicy.IsTubeNumberNotice)];
     }
 }
 

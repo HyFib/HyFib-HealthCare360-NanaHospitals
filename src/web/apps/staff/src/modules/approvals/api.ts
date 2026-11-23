@@ -98,12 +98,14 @@ export const APPROVAL_STATUS_LABEL: Record<ApprovalStatus, string> = {
 /**
  * Who may ask for or decide a change of each kind: the inbox is for them. Kept with the server's kinds
  * (IApprovalAction): credit notes and write-offs, money not received and refunds not paid out, patient merges, lab
- * report corrections, death certificates a second doctor confirms, goods receipts posted into stock, the pharmacy's
+ * report corrections, death certificates a second doctor confirms, goods receipts posted into stock or priced above their
+ * purchase order, the pharmacy's
  * cancellations, returns and ward returns not restocked, the masters, access and plans approved only here, and changes
  * to accounts and administration desktops, the drug-safety tables loosened, the billing desk's discount limits raised,
  * charges cancelled, cash shortages and doctors' consultation fees, and the patient's record: its identity, a VIP
  * restriction lifted, the deceased status, a sensitive category, DNR, an allergy and a stay's MLC flag; discharge and
- * death: an absconded stay closed, a death closed pending post-mortem, a confirmed death certificate voided; a visit the
+ * death: an absconded stay closed, a death closed pending post-mortem, a confirmed death certificate voided, an emergency
+ * case closed as absconded or as died without its confirmed certificate; a visit the
  * doctor has started, cancelled at the desk; an implant or consumable line corrected after the operation started; and
  * HR: a salary's bank account or payment mode, a salary structure, a payroll earning or override, an imported file with
  * earnings, a deduction taken off, and a leave credit;
@@ -177,6 +179,10 @@ export const APPROVAL_PERMISSIONS = [
   // asks to void a confirmed death certificate (another doctor who confirms certificates decides). Each may withdraw it.
   'inpatient.admissions.discharge',
   'nursing.in_charge',
+  // The emergency department (wave 3): the doctor asks for a case to be closed as absconded (another doctor of the
+  // department decides) or as died without its confirmed certificate (a doctor who confirms certificates decides, above).
+  // Each may withdraw it.
+  'clinical.er.disposition',
   // A visit the doctor has started, cancelled at the desk (slice 15): the desk asks (and may withdraw it), a front-office
   // supervisor or the treating doctor decides.
   'visits.manage',

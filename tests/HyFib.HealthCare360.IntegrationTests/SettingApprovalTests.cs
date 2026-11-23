@@ -12,6 +12,7 @@ using HyFib.HealthCare360.Modules.Inpatient.Services;
 using HyFib.HealthCare360.Modules.Interop.Abdm;
 using HyFib.HealthCare360.Modules.Pharmacy.Services;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Services;
+using HyFib.HealthCare360.Modules.SupplyChain.Services;
 using HyFib.HealthCare360.Modules.SupportServices.Services;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Auditing;
@@ -201,11 +202,14 @@ public sealed class SettingApprovalTests(HospitalServer server)
         Switch(LabResultService.SeparateVerifierSetting).DefaultOn.ShouldBeFalse();
         Switch(VitalRegistrationService.ConfirmationSetting).DefaultOn.ShouldBeTrue();
         Switch(BloodBankSettings.SeparateVerifier).DefaultOn.ShouldBeTrue();
+        Switch(BloodBankSettings.TwoSampleRule).DefaultOn.ShouldBeTrue();
         Switch(AdministrationOnDesktop.SettingKey).DefaultOn.ShouldBeTrue();
         Switch(SampleService.RequirePaymentSetting).DefaultOn.ShouldBeTrue();
         Switch(ShiftService.RequiredSetting).DefaultOn.ShouldBeTrue();
         (Switch(AuthService.BiometricUnlockSetting).DefaultOn, Switch(AuthService.BiometricUnlockSetting).OnIsLooser).ShouldBe((false, true));
         (Switch(AiSettingKeys.Enabled).DefaultOn, Switch(AiSettingKeys.Enabled).OnIsLooser).ShouldBe((false, true));
+        (Switch(AiSettingKeys.ProcessingAgreement).DefaultOn, Switch(AiSettingKeys.ProcessingAgreement).OnIsLooser).ShouldBe((false, true));
+        (Switch(AiSettingKeys.CloudWithoutPatient).DefaultOn, Switch(AiSettingKeys.CloudWithoutPatient).OnIsLooser).ShouldBe((false, true));
         Switch(Modules.Clinical.Services.ClinicalSignOff.DischargeSummaryCareTeamSetting).DefaultOn.ShouldBeTrue();
         Switch(Modules.Clinical.Services.ClinicalSignOff.EncounterAmendByAuthorSetting).DefaultOn.ShouldBeTrue();
         Switch(Modules.Clinical.Services.ClinicalSignOff.CriticalResultCoveringSetting).DefaultOn.ShouldBeTrue();
@@ -217,9 +221,17 @@ public sealed class SettingApprovalTests(HospitalServer server)
         Limit(CanteenService.StaffCreditLimitSetting).Default.ShouldBe(CanteenService.DefaultStaffCreditLimit);
         Limit(MarService.GraceSetting).Default.ShouldBe((decimal)MarRules.DefaultGrace.TotalMinutes);
         Limit(MarService.CountersignHoursSetting).Default.ShouldBe(MarService.DefaultCountersignHours);
+        Limit(Modules.SupportServices.Services.SterilizationService.BiIntervalSetting).Default
+            .ShouldBe(Modules.SupportServices.Domain.Cssd.SterilizerRules.DefaultBiIntervalDays);
+        Limit(Modules.SupportServices.Services.SterilizationService.RequalificationPassesSetting).Default
+            .ShouldBe(Modules.SupportServices.Domain.Cssd.SterilizerRules.DefaultRequalificationPasses);
+        Limit(Modules.SupportServices.Services.SterilizationService.RequalificationPassesSetting).LowerIsLooser.ShouldBeTrue();
+        Limit(Modules.SupportServices.Services.SterilizationService.BiMaxIncubationSetting).Default
+            .ShouldBe(Modules.SupportServices.Domain.Cssd.SterilizerRules.DefaultBiMaxIncubationHours);
         Limit(ResultEvaluator.DeltaPercentSetting).Default.ShouldBe(ResultEvaluator.DefaultDeltaPercent);
         Limit(ResultEvaluator.DeltaWindowSetting).Default.ShouldBe(ResultEvaluator.DefaultDeltaWindowDays);
         Limit(AuthService.MaxSessionsSetting).Default.ShouldBe(AuthService.DefaultMaxSessions);
+        Limit(GoodsReceiptSettings.RateTolerancePercent).Default.ShouldBe(0m);
         Limit(AuthService.IdleLockMinutesSetting).Default.ShouldBe(AuthService.DefaultIdleLockMinutes);
 
         string[] redirects =
@@ -228,7 +240,7 @@ public sealed class SettingApprovalTests(HospitalServer server)
             AiSettingKeys.Provider, AiSettingKeys.OpenAi, AiSettingKeys.Speech, AiSettingKeys.AnthropicSecret, AiSettingKeys.OpenAiSecret, AiSettingKeys.SpeechSecret,
             AlertHeartbeat.UrlSetting, AlertHeartbeat.MinutesSetting, AlertEscalation.SecondContactSetting, AlertEscalation.SupportSetting,
             AlertEscalation.EscalateMinutesSetting, AlertEscalation.SupportMinutesSetting, "alerts.oncallPhone", "alerts.oncallWhatsApp",
-            Platform.Jobs.BackupOffsite.SettingKey, Platform.Jobs.BackupOffsite.SecretKey, TubeNumbers.CheckDigitSinceSetting,
+            Platform.Jobs.BackupOffsite.SettingKey, Platform.Jobs.BackupOffsite.SecretKey, TubeNumbers.CheckDigitSinceSetting, TubeNumbers.LegacyGraceDaysSetting,
             .. IntegrationNames.All.SelectMany(name => new[] { IntegrationNames.SettingsKey(name), IntegrationNames.SecretKey(name) }),
         ];
         redirects.ShouldAllBe(key => SettingGuard.RuleFor(key) is SettingRedirect);

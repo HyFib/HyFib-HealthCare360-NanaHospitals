@@ -91,6 +91,12 @@ const KNOWN: Record<string, string> = {
     "A facility's local language, which its rate list is displayed in beside English and its services' names are printed in: a code or name, such as kn or Kannada (if not set, the official language of the facility's state). For the hospital or one facility.",
   'billing.rateList.publish':
     "Whether a facility's rate list is on the patient portal for anyone to read without signing in (on if not set, false keeps it off, for the hospital or one facility). The counter prints it either way.",
+  'cssd.biIntervalDays':
+    "How many hospital days a sterilizer's biological indicator (BI) test cycle covers the loads without a BI of their own that run after it (1 if not set: a BI on each day the sterilizer is used, as AAMI ST79 prefers; at most 7). Past it such a load is held until it is released early on a clinical reason. Lengthening it waits for a second administrator.",
+  'cssd.biMaxIncubationHours':
+    "How many hours after a sterilizer cycle its biological indicator (BI) is read (48 if not set, at most 168 for ethylene oxide BIs). A BI still unread past it no longer counts as the sterilizer's BI test, so the loads without a BI of their own after it are held, and CSSD is told to read it. Raising it waits for a second administrator.",
+  'cssd.requalificationPasses':
+    'How many empty BI test cycles in a row must pass after a failed biological indicator before the sterilizer takes loads again (1 if not set, at most 10). The number in force when a BI fails applies to that failure. AAMI ST79 advises three after a failure with no cause found. Lowering it waits for a second administrator.',
   'supportservices.diet.chargesEnabled':
     "Whether an admitted patient's diet is charged to the in-patient bill, once a day at the diet's rate (off if not set, true turns it on, for the hospital or one facility). Leave it off where food is included in the bed charge.",
 };

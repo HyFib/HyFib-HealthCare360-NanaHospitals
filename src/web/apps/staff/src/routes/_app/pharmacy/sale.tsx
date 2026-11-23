@@ -34,7 +34,7 @@ import {
 } from '@fluentui/react-icons';
 import { formatInr, formatRelative, isApiError, isIndianMobile, todayIso, useDraft, useHotkey } from '@hc360/core';
 import { EmptyState, Page, PageHeader, Section, useLeaveGuard, useNotify } from '@hc360/ui';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import { useLetterhead } from '@/lib/letterhead';
@@ -50,6 +50,7 @@ import { ItemFlags } from '@/modules/inventory/StockBits';
 import { useWorkingStore } from '@/modules/inventory/stores';
 import { PatientPicker, type PickedPatient } from '@/modules/patients/PatientPicker';
 import {
+  dispensingSafetyQueries,
   pharmacyApi,
   pharmacyKeys,
   pharmacyQueries,
@@ -78,6 +79,15 @@ import {
   type PaymentDraft,
 } from '@/modules/pharmacy/payments';
 import { PHARMACY_PERMISSIONS as P } from '@/modules/pharmacy/permissions';
+import { DispensingSafetyFindings, DispensingSafetyReview } from '@/modules/pharmacy/DispensingSafetyReview';
+import {
+  alertsToShow,
+  DISPENSING_SAFETY_BLOCK,
+  dispensingAlertsFromProblem,
+  overrideReasonProblem,
+  reasonToSend,
+  type KeyedAlerts,
+} from '@/modules/pharmacy/dispensingSafety';
 import { priceSaleLine, saleTotals } from '@/modules/pharmacy/pricing';
 import { useFacilityGstin } from '@/modules/purchase/hooks';
 import { printReceipt } from '@/modules/pharmacy/print';
@@ -132,6 +142,9 @@ interface CounterDraft {
 
 const EMPTY_RX: Rx = { prescriberName: '', registration: '', date: '', reference: '' };
 
+/** What selling over the allergy and interaction check is, in words, for the reason the pharmacist gives. */
+const SELLING_ANYWAY = 'selling it anyway';
+
 /** Counter (OTC) sale POS (PH-02): scan or search, pick batches FEFO, take the payment and print the GST invoice. */
 function CounterSalePage() {
   const styles = useStyles();
@@ -166,6 +179,10 @@ function CounterSalePage() {
   const [paperSale, setPaperSale] = useState<PaperSaleEntry>(NOT_A_PAPER_SALE);
   const [sessionKey, setSessionKey] = useState(0);
   const [done, setDone] = useState<PharmacySaleCreated | null>(null);
+  // What the allergy and interaction check refused the sale with, for this customer and these medicines, and the
+  // pharmacist's reason for selling anyway. Another customer or another medicine is checked afresh.
+  const [safety, setSafety] = useState<KeyedAlerts | null>(null);
+  const [safetyReason, setSafetyReason] = useState('');
 
   const draft = useDraft<CounterDraft>('pharmacy-counter-sale', { cart }, { enabled: cart.length > 0 });
   const [savedDraft, setSavedDraft] = useState(() => draft.restore());
@@ -208,6 +225,19 @@ function CounterSalePage() {
   const gstinInvalid = b2bShown && buyerGstin.trim() !== '' && !isValidGstin(buyerGstin);
   const facilityState = gstStateCode(facilityGstin);
   const interState = b2bShown && dispatchState !== '' && facilityState !== null && dispatchState !== facilityState;
+  // The allergy and interaction check of the customer and the medicines on the bill, before the sale: a registered patient
+  // against their allergies and current medicines, a walk-in customer line against line. What stops it asks for the reason;
+  // warnings are shown, and need none.
+  const checkedPatientId = customerKind === 'patient' ? (patient?.id ?? null) : null;
+  const checkedItemIds = Array.from(new Set(cart.map((l) => l.item.itemId))).sort();
+  const checkedKey = JSON.stringify([checkedPatientId, checkedItemIds]);
+  const checkable = canSell && checkedItemIds.length > 0 && !(customerKind === 'patient' && !patient);
+  const safetyCheck = useQuery({
+    ...dispensingSafetyQueries.counterSale(checkedPatientId, checkedItemIds),
+    enabled: checkable,
+  });
+  const safetyShown = checkable ? alertsToShow(safety, checkedKey, safetyCheck.data) : [];
+  const safetyBlocked = safetyShown.some((a) => a.isBlocking);
 
   const blockers: string[] = [];
   if (cart.length === 0) {
@@ -245,7 +275,11 @@ function CounterSalePage() {
   if (b2bShown && (!isValidGstin(buyerGstin) || !buyerLegalName.trim())) {
     blockers.push("Enter the buyer's GSTIN and legal name for the B2B invoice.");
   }
-  const pending = lines.some((l) => l.plan.pending);
+  const safetyProblem = safetyBlocked ? overrideReasonProblem(safetyReason, SELLING_ANYWAY) : null;
+  if (safetyProblem) {
+    blockers.push(safetyProblem);
+  }
+  const pending = lines.some((l) => l.plan.pending) || (checkable && safetyCheck.isLoading);
   const ready =
     canSell &&
     Boolean(storeId) &&
@@ -306,6 +340,8 @@ function CounterSalePage() {
     setConfirmControlled(false);
     setPayments(defaultPayments());
     setPaperSale(NOT_A_PAPER_SALE);
+    setSafety(null);
+    setSafetyReason('');
     setSessionKey((k) => k + 1);
     setDone(null);
     draft.clear();
@@ -346,6 +382,7 @@ function CounterSalePage() {
               address: buyerAddress.trim() || null,
             }
           : null,
+        ...(safetyBlocked ? { safetyOverrideReason: reasonToSend(true, safetyReason) } : {}),
       }),
     onSuccess: (sale) => {
       setDone(sale);
@@ -361,6 +398,11 @@ function CounterSalePage() {
       }
     },
     onError: (error) => {
+      // The allergy and interaction check stopped the sale: what it found is shown, with the reason to give.
+      const alerts = isApiError(error) ? dispensingAlertsFromProblem(error.code, error.data) : null;
+      if (alerts) {
+        setSafety({ key: checkedKey, alerts });
+      }
       if (
         isApiError(error) &&
         (error.code?.startsWith('stock.') || error.code === 'payment.mismatch' || error.isConflict)
@@ -757,7 +799,19 @@ function CounterSalePage() {
 
           <Section>
             <div className={styles.stack}>
-              {sell.error && (
+              <DispensingSafetyReview
+                alerts={safetyShown}
+                reason={safetyReason}
+                onReasonChange={setSafetyReason}
+                what={SELLING_ANYWAY}
+                disabled={!canSell || sell.isPending}
+              />
+              {checkable && safetyCheck.isError && (
+                <Caption1>
+                  The allergy and interaction check could not be run now. It runs again when you sell.
+                </Caption1>
+              )}
+              {sell.error && !(isApiError(sell.error) && sell.error.code === DISPENSING_SAFETY_BLOCK) && (
                 <MessageBar intent="error" layout="multiline">
                   <MessageBarBody>
                     <MessageBarTitle>{isApiError(sell.error) ? sell.error.title : 'Not saved'}</MessageBarTitle>
@@ -810,7 +864,7 @@ function CounterSalePage() {
         <DialogSurface style={{ maxWidth: 460 }}>
           <DialogBody>
             <DialogTitle>Sale complete</DialogTitle>
-            <DialogContent>
+            <DialogContent style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div className={styles.done} role="status">
                 <CheckmarkCircleRegular fontSize={40} color={tokens.colorPaletteGreenForeground1} />
                 <Caption1>Invoice {done?.invoiceNumber}</Caption1>
@@ -820,6 +874,7 @@ function CounterSalePage() {
                   {done && done.dueAmount > 0 ? ` · ${formatInr(done.dueAmount)} due` : ''}
                 </Caption1>
               </div>
+              <DispensingSafetyFindings alerts={done?.safetyAlerts} />
             </DialogContent>
             <DialogActions fluid>
               <Button icon={<PrintRegular />} onClick={printAgain}>

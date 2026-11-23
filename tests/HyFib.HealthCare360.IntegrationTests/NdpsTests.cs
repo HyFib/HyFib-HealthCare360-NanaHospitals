@@ -3,6 +3,7 @@ using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Modules.Pharmacy.Domain;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Ndps;
 using HyFib.HealthCare360.Modules.SupplyChain.Domain;
+using HyFib.HealthCare360.Modules.SupplyChain.Features.Items;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Persistence;
@@ -15,7 +16,9 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// <summary>
 /// The NDPS accounts over the real API, from a store's controlled-drug register: the day's account of its morphine
 /// (Form 3H), the patient's record (Form 3E), the year's return and next year's estimate (Form 3J), and the blind
-/// two-person count at a change of shift, whose difference is explained and reported.
+/// two-person count at a change of shift, whose difference is explained and reported. A drug is on the accounts by the drug
+/// master's classification (controlled or Schedule X), not by its generic name alone, which the master no longer lets an
+/// NDPS drug go without.
 /// </summary>
 public sealed class NdpsTests(HospitalServer server)
 {
@@ -103,6 +106,81 @@ public sealed class NdpsTests(HospitalServer server)
         alert.Body.ShouldNotBeNull().ShouldContain("-1");
     }
 
+    [Fact]
+    public async Task An_ndps_drug_is_accounted_for_by_its_classification_and_is_not_saved_without_its_generic_name()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var pharmacist = await server.SignInAsync(HospitalServer.Users.Pharmacist);
+        var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
+
+        // The item master refuses an NDPS drug without the generic name the register names it by, or on no prescription schedule.
+        using (var unnamed = await admin.SendRawAsync(HttpMethod.Post, "/api/v1/inventory/items", Pentazocine(generic: null, DrugSchedule.H1)))
+        {
+            var problem = await unnamed.Content.ReadAsStringAsync(Ct);
+            unnamed.StatusCode.ShouldBe(HttpStatusCode.BadRequest, problem);
+            problem.ShouldContain("genericName");
+        }
+
+        using (var overTheCounter = await admin.SendRawAsync(HttpMethod.Post, "/api/v1/inventory/items", Pentazocine("Pentazocine", DrugSchedule.Otc)))
+        {
+            var problem = await overTheCounter.Content.ReadAsStringAsync(Ct);
+            overTheCounter.StatusCode.ShouldBe(HttpStatusCode.BadRequest, problem);
+            problem.ShouldContain("schedule");
+        }
+
+        // One saved before the rule, with no generic name at all, is on the accounts by its classification all the same: in the
+        // store's count, the day's account with its receipt and its adjustment, and the year's return.
+        var (store, _) = await StoreWithMorphineAsync();
+        var pentazocine = await UnnamedNdpsDrugAsync();
+        var day = new DateOnly(2020, 6, 3);
+        var at = HospitalClock.StartOfDayUtc(day);
+        await RegisterAsync(store, pentazocine, at.AddHours(8), StockMovementType.Grn, quantityIn: 10, balance: 10, reference: "GRN-20-0101",
+            itemName: PentazocineName, schedule: DrugSchedule.H1);
+        await RegisterAsync(store, pentazocine, at.AddHours(11), StockMovementType.Adjustment, quantityOut: 1, balance: 9, reference: "ADJ-20-0007",
+            itemName: PentazocineName, schedule: DrugSchedule.H1);
+
+        (await nurse.GetAsync<NarcoticCountSheet>($"/api/v1/pharmacy/ndps/counts/sheet?storeId={store}")).Items.ShouldHaveSingleItem().ItemId.ShouldBe(pentazocine);
+        var drug = (await pharmacist.GetAsync<NdpsDailyAccount>($"/api/v1/pharmacy/ndps/daily?storeId={store}&date={day:yyyy-MM-dd}")).Drugs.ShouldHaveSingleItem();
+        (drug.ItemId, drug.Received, drug.OtherOut, drug.Closing, drug.Balanced).ShouldBe((pentazocine, 10m, 1m, 9m, true));
+        drug.Movements.Select(m => m.Type).ShouldBe([StockMovementType.Grn, StockMovementType.Adjustment]);
+        var annual = (await pharmacist.GetAsync<NdpsAnnualReturn>("/api/v1/pharmacy/ndps/annual?year=2020")).Drugs.Single(d => d.ItemId == pentazocine);
+        (annual.Received, annual.WrittenOff, annual.Closing, annual.Balanced).ShouldBe((10m, 1m, 9m, true));
+    }
+
+    private const string PentazocineName = "Pentazocine 30 mg/ml Injection";
+
+    /// <summary>A psychotropic (NDPS) injection as the item master is asked to save it, with the generic name and schedule given.</summary>
+    private static SaveItemRequest Pentazocine(string? generic, DrugSchedule schedule) => new(
+        Code: "NDPS-" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(), Name: PentazocineName, GenericName: generic, BrandName: null,
+        Type: ItemType.Drug, CategoryId: null, Strength: "30 mg/ml", DosageForm: "Injection", PackSize: "Ampoule", BaseUnit: "AMP", PurchaseUnit: "AMP",
+        PurchaseUnitFactor: 1, HsnCode: "300490", GstRate: 5m, Schedule: schedule, IsControlled: true, IsColdChain: false, VedClass: VedClass.Essential,
+        ReorderLevel: 0, ReorderQuantity: 0, MinimumStock: 0, MaximumStock: 0, Manufacturer: "Test Pharma", Barcode: null, IsActive: true, Version: null);
+
+    /// <summary>An NDPS drug in the master from before the rule: controlled, Schedule H1, and no generic name.</summary>
+    private async Task<Guid> UnnamedNdpsDrugAsync()
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var item = new Item
+        {
+            Code = "NDPS-" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
+            Name = PentazocineName,
+            GenericName = null,
+            Type = ItemType.Drug,
+            Strength = "30 mg/ml",
+            DosageForm = "Injection",
+            BaseUnit = "AMP",
+            PurchaseUnit = "AMP",
+            HsnCode = "300490",
+            GstRate = 5m,
+            Schedule = DrugSchedule.H1,
+            IsControlled = true,
+        };
+        db.Add(item);
+        await db.SaveChangesAsync(Ct);
+        return item.Id;
+    }
+
     /// <summary>A store of its own for the test, so no other test's stock moves its balances.</summary>
     private async Task<(Guid Store, Guid Morphine)> StoreWithMorphineAsync()
     {
@@ -120,7 +198,7 @@ public sealed class NdpsTests(HospitalServer server)
 
     private async Task RegisterAsync(
         Guid store, Guid item, DateTimeOffset at, StockMovementType type, decimal balance, decimal quantityIn = 0, decimal quantityOut = 0,
-        string? reference = null, PatientCreated? patient = null)
+        string? reference = null, PatientCreated? patient = null, string itemName = "Morphine 10 mg/ml Injection", DrugSchedule schedule = DrugSchedule.X)
     {
         await using var scope = server.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
@@ -131,8 +209,8 @@ public sealed class NdpsTests(HospitalServer server)
             OccurredAt = at,
             StoreId = store,
             ItemId = item,
-            ItemName = "Morphine 10 mg/ml Injection",
-            Schedule = DrugSchedule.X,
+            ItemName = itemName,
+            Schedule = schedule,
             IsControlled = true,
             BatchNumber = "MOR2401",
             MovementType = type,

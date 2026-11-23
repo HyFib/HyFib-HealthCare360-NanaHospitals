@@ -6,6 +6,8 @@ import {
   sessionsOverlap,
   slotsPerSession,
   sortSessions,
+  strandedSessionCounts,
+  strandedSessionText,
   type SessionShape,
 } from './scheduleRules';
 
@@ -112,5 +114,22 @@ describe('sessionsOverlap', () => {
       'Monday 17:00:00',
       'Sunday 09:00:00',
     ]);
+  });
+});
+
+describe('strandedSessionCounts', () => {
+  it('says how many bookings a changed or deleted session leaves to move, and how many patients are not told yet', () => {
+    expect(strandedSessionCounts({ totalCount: 1, waitingToBeTold: 0 })).toBe('1 needs a new time');
+    expect(strandedSessionCounts({ totalCount: 3, waitingToBeTold: 0 })).toBe('3 need a new time');
+    expect(strandedSessionCounts({ totalCount: 2, waitingToBeTold: 1 })).toBe('2 need a new time · 1 not told yet');
+  });
+});
+
+describe('strandedSessionText', () => {
+  it('names the weekly session the bookings were taken from, or the extra sessions that gave them', () => {
+    expect(strandedSessionText({ weekday: 'Sunday', startTime: '14:00:00', endTime: '16:00:00' })).toBe(
+      'Sun 2:00 pm – 4:00 pm',
+    );
+    expect(strandedSessionText({ weekday: null, startTime: null, endTime: null })).toBe('Extra sessions');
   });
 });

@@ -29,6 +29,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { ignoreEscapeWhile } from '@/lib/dialogFocus';
 import { hrApi, hrKeys, type CredentialDto } from './api';
+import { saysLifetime } from './credentialRules';
 import { CREDENTIAL_TYPES, credentialTypeLabel } from './labels';
 import { DOCUMENT_ACCEPT, MAX_UPLOAD_BYTES, uploadFile } from './shared/files';
 
@@ -51,6 +52,18 @@ const schema = z
         code: 'custom',
         path: ['expiresOn'],
         message: 'BLS and ACLS certificates expire; enter the expiry date.',
+      });
+    }
+    if (
+      !v.expiresOn &&
+      (v.type === 'MedicalCouncilRegistration' || v.type === 'NursingCouncil') &&
+      !saysLifetime(v.notes)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['notes'],
+        message:
+          'A council registration with no expiry date is for life: say so in the notes (for example "Lifetime registration"), or enter the expiry date.',
       });
     }
   });

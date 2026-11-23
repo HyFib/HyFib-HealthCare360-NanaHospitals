@@ -51,6 +51,13 @@ public sealed class Charge : AuditableEntity, IFacilityScoped
     public string SourceModule { get; set; } = string.Empty;
     public string SourceReference { get; set; } = string.Empty;
 
+    /// <summary>
+    /// For a return (a credit), the charge it returns a unit of, when the module that posted it named the charge's source
+    /// line. It says which bill charged the returned unit, so the return is credited there and never to another bill that
+    /// charged the same item under the same name. Null for a charge that is no return, and for a return posted without it.
+    /// </summary>
+    public Guid? ReturnOfChargeId { get; set; }
+
     /// <summary>Ordering/performing doctor: drives doctor fee accounting.</summary>
     public Guid? PractitionerId { get; set; }
 

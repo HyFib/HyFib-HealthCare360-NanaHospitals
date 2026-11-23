@@ -78,6 +78,28 @@ public sealed class ReminderPolicyTests
     public void Nothing_is_sent_once_the_appointment_time_has_passed() =>
         Decide(Start.AddDays(-3), Start.AddMinutes(1)).HasWork.ShouldBeFalse();
 
+    /// <summary>
+    /// "See you tomorrow" to a patient whose doctor is on leave: a booking a leave or block takes away gets no reminder
+    /// while it does, and none is marked skipped either, so it is not lost if the leave is withdrawn.
+    /// </summary>
+    [Fact]
+    public void A_booking_the_doctors_leave_takes_away_gets_no_reminder_and_none_is_marked_skipped()
+    {
+        ReminderPolicy.Decide(AppointmentStatus.Booked, Start, Start.AddDays(-5), null, null, Start.AddHours(-23), doctorAway: true).HasWork.ShouldBeFalse();
+        ReminderPolicy.Decide(AppointmentStatus.Booked, Start, Start.AddDays(-5), Start.AddHours(-24), null, Start.AddMinutes(-110), doctorAway: true)
+            .HasWork.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Once_the_leave_is_withdrawn_the_reminder_still_due_goes_once()
+    {
+        // Away when the day-before reminder fell due; back three hours before the appointment, the reminder goes then.
+        var back = ReminderPolicy.Decide(AppointmentStatus.Booked, Start, Start.AddDays(-5), null, null, Start.AddHours(-3), doctorAway: false);
+
+        back.SendDayBefore.ShouldBeTrue();
+        back.SendTwoHour.ShouldBeFalse();
+    }
+
     [Fact]
     public void Confirmed_appointments_are_reminded_too() =>
         ReminderPolicy.Decide(AppointmentStatus.Confirmed, Start, Start.AddDays(-3), null, null, Start.AddHours(-20)).SendDayBefore.ShouldBeTrue();

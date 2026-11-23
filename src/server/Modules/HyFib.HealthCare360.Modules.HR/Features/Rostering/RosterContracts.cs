@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.HR.Domain;
+using HyFib.HealthCare360.Modules.HR.Services;
 
 namespace HyFib.HealthCare360.Modules.HR.Features.Rostering;
 
@@ -60,15 +61,27 @@ public sealed record RosterEntryVersion(Guid Id, uint Version);
 /// Saves roster cells. With <see cref="ReplaceExisting"/> (the roster-grid default) the cells sent replace whatever was
 /// rostered for those employee-dates. Warnings must be acknowledged; errors never save. <see cref="Replacing"/> are the
 /// entries the grid showed in those cells: an entry changed or added there since is not overwritten (409, REL-04).
+/// <see cref="OverrideReason"/> (at least 10 characters) is the planner's reason for putting someone on a shift on a day
+/// their medical or nursing council registration has lapsed, audited at Critical; without it such a shift is refused.
 /// </summary>
 public sealed record SaveRosterRequest(
-    IReadOnlyList<RosterAssignmentInput> Assignments, bool ReplaceExisting = true, bool AcknowledgeWarnings = false, IReadOnlyList<RosterEntryVersion>? Replacing = null);
+    IReadOnlyList<RosterAssignmentInput> Assignments,
+    bool ReplaceExisting = true,
+    bool AcknowledgeWarnings = false,
+    IReadOnlyList<RosterEntryVersion>? Replacing = null,
+    string? OverrideReason = null);
 
-public sealed record CopyRosterWeekRequest(DateOnly SourceWeekStart, DateOnly TargetWeekStart, Guid? DepartmentId, bool AcknowledgeWarnings = false);
+/// <summary>Copies a week onto another, with a save's checks: <see cref="OverrideReason"/> as <see cref="SaveRosterRequest.OverrideReason"/>.</summary>
+public sealed record CopyRosterWeekRequest(DateOnly SourceWeekStart, DateOnly TargetWeekStart, Guid? DepartmentId, bool AcknowledgeWarnings = false, string? OverrideReason = null);
 
 public sealed record RosterConflictDto(Guid EmployeeId, string? EmployeeName, DateOnly Date, RosterConflictKind Kind, ConflictSeverity Severity, string Message);
 
-public sealed record RosterCheckResult(bool CanSave, bool HasWarnings, IReadOnlyList<RosterConflictDto> Conflicts);
+/// <summary>
+/// The dry run of a save: <see cref="CanSave"/> while nothing is an error; <see cref="HasWarnings"/> when warnings are to be
+/// acknowledged; <see cref="NeedsOverrideReason"/> when someone's council registration has lapsed on a day they are put on
+/// a shift, which saves only with the planner's reason.
+/// </summary>
+public sealed record RosterCheckResult(bool CanSave, bool HasWarnings, IReadOnlyList<RosterConflictDto> Conflicts, bool NeedsOverrideReason = false);
 
 public sealed record RosterSaveResult(int Saved, int Replaced, IReadOnlyList<RosterConflictDto> Warnings);
 
@@ -112,6 +125,9 @@ public sealed class SaveRosterRequestValidator : AbstractValidator<SaveRosterReq
                 .WithMessage("Choose either a shift or a week off.");
             cell.RuleFor(c => c.Notes).SafeText(300);
         });
+        RuleFor(x => x.OverrideReason).SafeText(1000);
+        RuleFor(x => x.OverrideReason).Must(r => r!.Trim().Length >= RosterService.MinimumOverrideReason).When(x => !string.IsNullOrWhiteSpace(x.OverrideReason))
+            .WithMessage(RosterService.OverrideReasonMessage);
     }
 }
 
@@ -123,5 +139,8 @@ public sealed class CopyRosterWeekRequestValidator : AbstractValidator<CopyRoste
         RuleFor(x => x.TargetWeekStart)
             .Must((x, target) => Math.Abs(target.DayNumber - x.SourceWeekStart.DayNumber) % 7 == 0)
             .WithMessage("Both weeks must start on the same weekday.");
+        RuleFor(x => x.OverrideReason).SafeText(1000);
+        RuleFor(x => x.OverrideReason).Must(r => r!.Trim().Length >= RosterService.MinimumOverrideReason).When(x => !string.IsNullOrWhiteSpace(x.OverrideReason))
+            .WithMessage(RosterService.OverrideReasonMessage);
     }
 }

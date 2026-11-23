@@ -44,7 +44,13 @@ public sealed class InpatientPharmacyService(
     public const string ConsumablesServiceCode = "PHARM-CONS";
     public const string ImplantsServiceCode = "PHARM-IMPL";
 
-    private sealed record PlannedLine(Guid Key, IpIssueLineInput Input, ItemSummary Item, WardIndentLine? IndentLine, PharmacyQueueLine? QueueLine);
+    /// <param name="FormOverride">
+    /// A substitute of another dosage form or release issued for the prescription line, with the pharmacist's clinical reason
+    /// and both presentations (audited at Critical); null otherwise.
+    /// </param>
+    private sealed record PlannedLine(
+        Guid Key, IpIssueLineInput Input, ItemSummary Item, WardIndentLine? IndentLine, PharmacyQueueLine? QueueLine,
+        (SubstitutionOutcome Outcome, MedicinePresentation Prescribed, MedicinePresentation HandedOver)? FormOverride = null);
 
     /// <summary>Which catalogue service an item is billed under on the IP bill.</summary>
     public static string ServiceCodeFor(ItemType type) => type switch
@@ -248,6 +254,7 @@ public sealed class InpatientPharmacyService(
             }
 
             PharmacyQueueLine? queueLine = null;
+            (SubstitutionOutcome, MedicinePresentation, MedicinePresentation)? formOverride = null;
             if (entry is not null)
             {
                 queueLine = entry.Lines.FirstOrDefault(l => l.Id == input.QueueLineId);
@@ -263,12 +270,20 @@ public sealed class InpatientPharmacyService(
                 }
 
                 var prescribedItem = queueLine.DrugItemId is { } prescribedId ? items.GetValueOrDefault(prescribedId) : null;
+                var asPrescribed = PharmacyLookups.Prescribed(queueLine, prescribedItem);
+                var handedOver = PharmacyLookups.HandedOver(item);
                 var substitution = SubstitutionPolicy.Evaluate(new SubstitutionCheck(
-                    queueLine.DrugItemId, queueLine.GenericName ?? prescribedItem?.GenericName, queueLine.Strength ?? prescribedItem?.Strength,
-                    item.Id, item.GenericName, item.Strength, input.SubstitutionReason, input.PrescriberConsent));
+                    queueLine.DrugItemId, queueLine.GenericName ?? prescribedItem?.GenericName, queueLine.Strength ?? prescribedItem?.Strength, asPrescribed,
+                    item.Id, item.GenericName, item.Strength, handedOver, input.SubstitutionReason, input.PrescriberConsent, input.FormOverrideReason,
+                    queueLine.Id));
                 if (substitution.IsFailure)
                 {
                     return PharmacyLookups.Prefixed(substitution.Error!, queueLine.DrugName);
+                }
+
+                if (substitution.Value.FormOverrideReason is not null)
+                {
+                    formOverride = (substitution.Value, asPrescribed, handedOver);
                 }
             }
             else if (indentLine is not null && prescribed?.LineSuppliedBy(item.Id) is { } supplied)
@@ -282,14 +297,28 @@ public sealed class InpatientPharmacyService(
                 queueLine = supplied;
             }
 
-            planned.Add(new PlannedLine(Guid.CreateVersion7(), input, item, indentLine, queueLine));
+            planned.Add(new PlannedLine(Guid.CreateVersion7(), input, item, indentLine, queueLine, formOverride));
         }
+
+        // The stewardship checks and the issue are one transaction, and the checks read the requests they rely on FOR SHARE: a
+        // rejection, a review that stops a course, or a withdrawal (a stopped order, a cancelled prescription, the end of the
+        // stay) recorded as the vial is issued is either read here, and the issue refused, or recorded after it.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
 
         // A restricted antibiotic goes out for its first doses only while it waits for stewardship approval.
         var prescriptionLines = planned.Where(p => p.QueueLine is not null).Select(p => p.QueueLine!.PrescriptionLineId).ToList();
         if (await stewardship.IssueRefusalAsync(prescriptionLines, ct) is { } refusal)
         {
             return Error.Rule("ams.approval_required", refusal);
+        }
+
+        // And on the patient, the stay and the antibiotic, whatever the issue is against (an indent with no order, a direct issue): a
+        // restricted antibiotic goes to the ward only with an approved request for it, or a pending one inside its first 24 hours,
+        // from a prescription line or a ward order of this admission; never once rejected.
+        if (await stewardship.WardIssueRefusalAsync(
+                store.Value.FacilityId, patientId, admissionId, [.. planned.Select(p => new WardIssueItem(p.Item.Id, p.Item.Name, p.Item.GenericName))], ct) is { } wardRefusal)
+        {
+            return Error.Rule("ams.approval_required", wardRefusal);
         }
 
         var confirmed = SchedulePolicy.CheckControlledConfirmation(
@@ -313,7 +342,6 @@ public sealed class InpatientPharmacyService(
         }
 
         var now = time.GetUtcNow();
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var issue = new IpIssue
         {
             FacilityId = store.Value.FacilityId,
@@ -392,6 +420,12 @@ public sealed class InpatientPharmacyService(
         issue.TotalAmount = issue.Lines.Sum(l => l.Amount);
         issue.MarkIssued();
         db.Add(issue);
+        foreach (var p in planned.Where(p => p.FormOverride is not null && p.QueueLine is not null))
+        {
+            var (outcome, asPrescribed, handedOver) = p.FormOverride!.Value;
+            audit.Add(PharmacyLookups.FormOverrideAudit(patientId, nameof(IpIssue), issue.Id, issue.Number, p.QueueLine!, p.Item, asPrescribed, handedOver, outcome,
+                p.Input.SubstitutionReason?.Trim(), p.Input.PrescriberConsent));
+        }
 
         foreach (var line in issue.Lines)
         {
@@ -703,6 +737,7 @@ public sealed class InpatientPharmacyService(
                     Description = device is null ? $"Returned: {line.ItemName} (batch {line.BatchNumber})" : $"Returned: {line.ItemName}",
                     SourceModule = ChargeReturnModule,
                     SourceReference = returnLine.Id.ToString(),
+                    ReturnOf = new ChargeSource(ChargeModule, line.Id.ToString()),
                     ServiceDate = now,
                     Device = device,
                 }, ct);

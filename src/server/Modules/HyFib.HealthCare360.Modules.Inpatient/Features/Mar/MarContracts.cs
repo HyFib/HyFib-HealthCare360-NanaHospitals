@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
+using HyFib.HealthCare360.Platform.Contracts;
 
 namespace HyFib.HealthCare360.Modules.Inpatient.Features.Mar;
 
@@ -42,7 +43,8 @@ public sealed record MedicationOrderDto(
     bool StopCountersignOverdue = false,
     bool DosesHeld = false,
     bool CanCountersign = false,
-    uint Version = 0);
+    uint Version = 0,
+    WardAntimicrobialRequest? Stewardship = null);
 
 /// <summary>
 /// A medicine put on the ward's chart. A doctor writing in their own name (<paramref name="OrderedByPractitionerId"/> their

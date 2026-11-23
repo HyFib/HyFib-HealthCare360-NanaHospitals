@@ -78,14 +78,14 @@ public sealed class AppointmentMessagePrivacyTests(HospitalServer server)
     private static async Task<(Guid PatientId, string Phone)> RegisterAsync(ApiClient frontOffice, string? phone)
     {
         var mobile = phone ?? "9" + Digits(9);
-        var created = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var created = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: null, FirstName: TestPatients.FirstName("Selvi"), MiddleName: null, LastName: "Privacy" + Letters(8), Gender: Gender.Female,
             DateOfBirth: new DateOnly(1970, 1, 1).AddDays(Random.Shared.Next(7300)), AgeYears: null, AgeMonths: null,
             Phone: mobile, AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
         return (created.Id, Phone.Normalize(mobile)!);
     }
 

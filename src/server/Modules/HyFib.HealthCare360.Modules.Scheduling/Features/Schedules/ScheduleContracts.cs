@@ -57,21 +57,66 @@ public sealed record UpdateScheduleRequest(
 
 public sealed record SchedulesCreated(IReadOnlyList<Guid> Ids);
 
-/// <summary>Bookings that fall inside a new leave/block or outside an edited session: the desk should reschedule them.</summary>
+/// <summary>
+/// Bookings that fall inside a new leave/block or that a change to the doctor's sessions leaves without a session: the desk
+/// should reschedule them. Every one is listed; the front office pages through them, with who was told, on
+/// <c>/exceptions/{id}/stranded</c> for a leave or block, <c>/schedules/{id}/stranded</c> for the weekly session a booking
+/// was taken from, and <c>/practitioners/{id}/extra-sessions/stranded</c> for one an extra session gave.
+/// </summary>
 public sealed record AffectedAppointment(Guid Id, string Number, Guid PatientId, string PatientName, string? PhoneMasked, DateTimeOffset StartsAt, AppointmentStatus Status);
 
-public sealed record ScheduleSaved(Guid Id, IReadOnlyList<AffectedAppointment> AffectedAppointments);
+/// <summary>A change to a doctor's schedule, saved, and the bookings it strands.</summary>
+/// <param name="AffectedAppointments">
+/// The bookings it strands: those a leave or block takes away; for a change to a weekly session, the session's own that no
+/// session covers; and any other booking of the doctor's this change was the first to leave without a session (one another
+/// session covered for a while, or one an extra session gave).
+/// </param>
+/// <param name="PatientsToTell">How many patients this save is to tell by SMS and WhatsApp that the doctor is not available: those of the bookings it strands, still to come, not told before and with a mobile number.</param>
+/// <param name="TellAt">
+/// When they are told: at once for a leave or block; after a wait (<c>StrandedPatientNotifier.SessionChangeWait</c>, ten
+/// minutes) for the bookings a change to the sessions leaves without a session, so a replacement session added in that time
+/// keeps their patients from being told. Null when nobody is to be told.
+/// </param>
+public sealed record ScheduleSaved(Guid Id, IReadOnlyList<AffectedAppointment> AffectedAppointments, int PatientsToTell = 0, DateTimeOffset? TellAt = null);
 
 /// <summary>
-/// The bookings a leave or block strands and whether each patient was told (GET/POST
-/// /api/v1/scheduling/exceptions/{id}/stranded and /notify-patients).
+/// A page of the bookings a leave or block, or a change to the doctor's sessions, leaves without the doctor, in the order of
+/// their times (those whose time has passed first, the oldest first), and whether each patient was told (GET/POST
+/// /api/v1/scheduling/exceptions/{id}/stranded and /notify-patients, /schedules/{id}/stranded and /notify-patients, and
+/// /practitioners/{id}/extra-sessions/stranded and /notify-patients). A booking stays on the list, its time passed or not,
+/// until it is rebooked or cancelled, or the doctor is there for it again.
 /// </summary>
+/// <param name="ExceptionId">The leave or block, for its list; null for a session's.</param>
+/// <param name="ScheduleId">The weekly session the bookings were taken from, for its list; null for a leave's.</param>
+/// <param name="PractitionerId">The doctor whose extra sessions gave the bookings, for that list; null for the others.</param>
 /// <param name="SmsReady">The SMS goes with the WhatsApp message; false when it cannot (no DLT template id), said in <paramref name="SmsNote"/>.</param>
-public sealed record StrandedPatients(Guid ExceptionId, bool SmsReady, string? SmsNote, IReadOnlyList<StrandedPatient> Patients);
+/// <param name="Patients">This page's bookings.</param>
+/// <param name="TotalCount">Every booking stranded, on all pages.</param>
+/// <param name="WaitingToBeTold">Bookings still to come, on any page, whose patient can be told by message and is neither told nor to be told yet.</param>
+public sealed record StrandedPatients(
+    Guid? ExceptionId,
+    Guid? ScheduleId,
+    bool SmsReady,
+    string? SmsNote,
+    IReadOnlyList<StrandedPatient> Patients,
+    int Page,
+    int PageSize,
+    int TotalCount,
+    int WaitingToBeTold,
+    Guid? PractitionerId = null);
 
-/// <param name="ToldAt">When the patient was first told about this leave; null while not told.</param>
-/// <param name="Notices">Each message queued, by channel, with how it fared (queued, sent, failed, skipped, suppressed).</param>
+/// <param name="ToldAt">
+/// When the patient was told about this booking (its messages queued, by the outbox): once each time it became stranded,
+/// whichever leave or save it was; null while not told.
+/// </param>
+/// <param name="Notices">This booking's own messages, by channel, with how each fared (queued, sent, failed, skipped, suppressed).</param>
 /// <param name="NotToldReason">Why the patient cannot be told by message (no mobile number); the desk calls instead.</param>
+/// <param name="TimePassed">The booking's time has passed with no doctor for it: too late to tell, the desk books a new appointment or cancels it.</param>
+/// <param name="TellAt">
+/// When the patient is to be told, while their messages are still to go: a leave's at once, a session change's after its
+/// wait (unless a session covers the booking again by then), or on the outbox's next try after a failed one; null once told,
+/// or when nobody is to tell them.
+/// </param>
 public sealed record StrandedPatient(
     Guid AppointmentId,
     string Number,
@@ -82,9 +127,39 @@ public sealed record StrandedPatient(
     AppointmentStatus Status,
     DateTimeOffset? ToldAt,
     IReadOnlyList<StrandedNotice> Notices,
-    string? NotToldReason);
+    string? NotToldReason,
+    bool TimePassed,
+    DateTimeOffset? TellAt = null);
 
 public sealed record StrandedNotice(NotificationChannel Channel, NotificationStatus Status, string? Error);
+
+/// <summary>
+/// Bookings of this branch that a change to their doctor's schedule left without a session and that no session covers now
+/// (GET /api/v1/scheduling/schedules/stranded), by the session they were taken from: a weekly session, changed or deleted
+/// (its list is <c>/schedules/{id}/stranded</c>), or, with no <paramref name="ScheduleId"/>, the doctor's extra sessions,
+/// withdrawn or cut (<c>/practitioners/{id}/extra-sessions/stranded</c>). The schedules screen lists each, a deleted session
+/// too, so the front office opens its list. It leaves the list once each booking is rebooked or cancelled, or a session
+/// covers it again.
+/// </summary>
+/// <param name="ScheduleId">The weekly session; null for the bookings the doctor's extra sessions gave.</param>
+/// <param name="Weekday">The weekly session's day; null for extra sessions.</param>
+/// <param name="StartTime">The weekly session's start; null for extra sessions.</param>
+/// <param name="EndTime">The weekly session's end; null for extra sessions.</param>
+/// <param name="Deleted">The weekly session was deleted; otherwise it was changed (shortened, moved, ended or turned off). False for extra sessions.</param>
+/// <param name="IsActive">Whether the weekly session itself is still in use. False for extra sessions.</param>
+/// <param name="TotalCount">Its bookings no session covers, their time passed or not, still to be moved or cancelled.</param>
+/// <param name="WaitingToBeTold">Those still to come whose patient can be told by message and is neither told nor to be told yet.</param>
+public sealed record StrandedSession(
+    Guid? ScheduleId,
+    Guid PractitionerId,
+    string PractitionerName,
+    Weekday? Weekday,
+    TimeOnly? StartTime,
+    TimeOnly? EndTime,
+    bool Deleted,
+    bool IsActive,
+    int TotalCount,
+    int WaitingToBeTold);
 
 public sealed record ScheduleExceptionDto(
     Guid Id,

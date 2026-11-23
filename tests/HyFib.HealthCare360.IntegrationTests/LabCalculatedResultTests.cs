@@ -63,7 +63,7 @@ public sealed class LabCalculatedResultTests(HospitalServer server)
         var sheet = await SheetAsync(lab, tube);
         string[] verified = ["TP", "ALB", "GLOB", "AGR"];
         await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify",
-            new VerifyResultsRequest([.. verified.Select(code => Line(sheet, code).ResultId)], null, null, Release: false));
+            new VerifyResultsRequest([.. verified.Select(code => Line(sheet, code).AsSeen())], null, null, Release: false));
         (await SheetAsync(lab, tube)).Lines.Where(l => verified.Contains(l.TestCode)).ShouldAllBe(l => l.Status == LabResultStatus.Verified);
 
         // The total protein is reopened and corrected: the globulin and the ratio are calculated again, and wait for a person.
@@ -119,7 +119,7 @@ public sealed class LabCalculatedResultTests(HospitalServer server)
         });
         var sheet = await SheetAsync(lab, tube);
         await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify",
-            new VerifyResultsRequest([.. sheet.Lines.Select(l => l.ResultId)], null, null, Release: true));
+            new VerifyResultsRequest(sheet.Lines.AsSeen(), null, null, Release: true));
         var order = await lab.GetAsync<LabOrderDetail>($"/api/v1/lab/orders/{sheet.LabOrderId}");
         var reportId = order.ReportId.ShouldNotBeNull();
 

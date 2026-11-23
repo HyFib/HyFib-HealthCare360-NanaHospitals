@@ -1,3 +1,4 @@
+using System.Globalization;
 using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Modules.HR.Features.Rostering;
 
@@ -5,17 +6,28 @@ namespace HyFib.HealthCare360.Modules.HR.Services;
 
 /// <summary>
 /// Shift rostering (HR-03): validates proposed cells with <see cref="RosterConflictDetector"/> against the current
-/// roster, approved leave and employment dates, then replaces or appends atomically.
+/// roster, approved leave, employment dates and the employees' council registrations, then replaces or appends atomically.
+/// A shift on a day someone's medical or nursing council registration has lapsed is saved only with the planner's reason,
+/// audited at Critical.
 /// </summary>
-public sealed class RosterService(HospitalDbContext db)
+public sealed class RosterService(HospitalDbContext db, IAuditLogger audit)
 {
+    /// <summary>The refusal of a save that puts someone on a shift on a day their council registration has lapsed, without a reason.</summary>
+    public const string RegistrationLapsedCode = "roster.registration_lapsed";
+
+    /// <summary>The fewest characters the planner's reason for rostering someone whose registration has lapsed may have.</summary>
+    public const int MinimumOverrideReason = 10;
+
+    public const string OverrideReasonMessage = "Give the reason for rostering them anyway (at least 10 characters).";
+
     public async Task<RosterCheckResult> CheckAsync(SaveRosterRequest request, CancellationToken ct)
     {
         var plan = await PlanAsync(request, ct);
         return new RosterCheckResult(
             plan.Conflicts.All(c => c.Severity != ConflictSeverity.Error),
             plan.Conflicts.Any(c => c.Severity == ConflictSeverity.Warning),
-            plan.Conflicts);
+            plan.Conflicts,
+            plan.Conflicts.Any(c => c.Severity == ConflictSeverity.Override));
     }
 
     /// <param name="checkVersions">
@@ -24,17 +36,12 @@ public sealed class RosterService(HospitalDbContext db)
     public async Task<Result<RosterSaveResult>> SaveAsync(SaveRosterRequest request, bool checkVersions, CancellationToken ct)
     {
         var plan = await PlanAsync(request, ct);
-        if (plan.Conflicts.Any(c => c.Severity == ConflictSeverity.Error))
+        if (Refusal(plan.Conflicts, request.AcknowledgeWarnings, request.OverrideReason) is { } refused)
         {
-            return Error.Conflict("roster.conflicts", "The roster has conflicts that must be fixed before saving.", plan.Conflicts);
+            return refused;
         }
 
         var warnings = plan.Conflicts.Where(c => c.Severity == ConflictSeverity.Warning).ToList();
-        if (warnings.Count > 0 && !request.AcknowledgeWarnings)
-        {
-            return Error.Conflict("roster.warnings", "Review the warnings and confirm to save the roster anyway.", warnings);
-        }
-
         var seen = (request.Replacing ?? []).ToDictionary(e => e.Id, e => e.Version);
         foreach (var replaced in plan.Replaced)
         {
@@ -64,6 +71,11 @@ public sealed class RosterService(HospitalDbContext db)
             });
         }
 
+        foreach (var entry in OverrideAudits(plan.Conflicts, request.OverrideReason))
+        {
+            audit.Add(entry);
+        }
+
         await db.SaveChangesAsync(ct);
         return new RosterSaveResult(plan.NewCells.Count, plan.Replaced.Count, warnings);
     }
@@ -87,8 +99,70 @@ public sealed class RosterService(HospitalDbContext db)
         }
 
         var assignments = cells.Select(c => new RosterAssignmentInput(c.EmployeeId, c.Date.AddDays(shift), c.ShiftId, c.IsWeekOff, c.Notes)).ToList();
-        return await SaveAsync(new SaveRosterRequest(assignments, ReplaceExisting: true, request.AcknowledgeWarnings), checkVersions: false, ct);
+        return await SaveAsync(CopiedSave(request, assignments), checkVersions: false, ct);
     }
+
+    /// <summary>The save a week's copy makes: it has a save's checks, so the planner's acknowledgements and reason go with it.</summary>
+    internal static SaveRosterRequest CopiedSave(CopyRosterWeekRequest request, IReadOnlyList<RosterAssignmentInput> assignments) =>
+        new(assignments, ReplaceExisting: true, request.AcknowledgeWarnings, OverrideReason: request.OverrideReason);
+
+    /// <summary>The council registrations of each employee, as the roster's conflict check reads them.</summary>
+    internal static Dictionary<Guid, IReadOnlyList<Credential>> RegistrationsByEmployee(IEnumerable<Credential> credentials) =>
+        credentials.GroupBy(c => c.EmployeeId).ToDictionary(g => g.Key, g => (IReadOnlyList<Credential>)[.. g]);
+
+    /// <summary>
+    /// Why a save of a plan with these conflicts is refused, or null when it goes ahead. An error never saves. A shift on a
+    /// day someone's council registration has lapsed saves only with the planner's reason (at least
+    /// <see cref="MinimumOverrideReason"/> characters); that refusal lists the warnings too, so the planner answers both at
+    /// once. Warnings are acknowledged.
+    /// </summary>
+    internal static Error? Refusal(IReadOnlyList<RosterConflictDto> conflicts, bool acknowledgeWarnings, string? overrideReason)
+    {
+        if (conflicts.Any(c => c.Severity == ConflictSeverity.Error))
+        {
+            return Error.Conflict("roster.conflicts", "The roster has conflicts that must be fixed before saving.", conflicts);
+        }
+
+        var warnings = conflicts.Where(c => c.Severity == ConflictSeverity.Warning).ToList();
+        var lapsed = conflicts.Where(c => c.Severity == ConflictSeverity.Override).ToList();
+        if (lapsed.Count > 0 && (overrideReason?.Trim().Length ?? 0) < MinimumOverrideReason)
+        {
+            return Error.Conflict(RegistrationLapsedCode,
+                "A medical or nursing council registration has lapsed for someone you are putting on duty, and no renewal is on record. "
+                + "Give the reason for rostering them anyway (at least 10 characters): it is recorded and reviewed.",
+                lapsed.Concat(warnings).ToList());
+        }
+
+        if (warnings.Count > 0 && !acknowledgeWarnings)
+        {
+            return Error.Conflict("roster.warnings", "Review the warnings and confirm to save the roster anyway.", warnings);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The Critical audit entries of a save that puts people on shifts on days their council registration has lapsed, one per
+    /// employee, with the planner's reason and what was found; none when nobody's has.
+    /// </summary>
+    internal static IEnumerable<AuditEntry> OverrideAudits(IReadOnlyList<RosterConflictDto> conflicts, string? overrideReason)
+    {
+        var reason = overrideReason?.Trim() ?? string.Empty;
+        return conflicts.Where(c => c.Severity == ConflictSeverity.Override).GroupBy(c => c.EmployeeId).Select(lapsed =>
+        {
+            var days = string.Join(", ", lapsed.Select(c => c.Date.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)));
+            return new AuditEntry(AuditCategories.Data, "roster.registration_override",
+                Fit($"{lapsed.First().EmployeeName ?? "Employee"} rostered on {days} with a lapsed council registration: {reason}", 1000))
+            {
+                EntityType = nameof(Employee),
+                EntityId = lapsed.Key.ToString(),
+                Severity = AuditSeverity.Critical,
+                Details = new { OverrideReason = reason, Lapsed = lapsed.ToList() },
+            };
+        }).ToList();
+    }
+
+    private static string Fit(string value, int max) => value.Length <= max ? value : value[..max];
 
     private sealed record Plan(
         IReadOnlyList<RosterAssignmentInput> NewCells,
@@ -134,6 +208,9 @@ public sealed class RosterService(HospitalDbContext db)
             }
         }
 
+        // Their council registrations, wherever HR recorded them: a renewal counts however it was entered.
+        var registrations = RegistrationsByEmployee(await RegistrationStanding.Recorded(db, employeeIds).ToListAsync(ct));
+
         var conflicts = new List<RosterConflict>();
         foreach (var cell in cells.Where(c => c.ShiftId is { } id && (!shifts.TryGetValue(id, out var s) || !s.IsActive)))
         {
@@ -153,7 +230,8 @@ public sealed class RosterService(HospitalDbContext db)
             newCells.Select(c => ToAssignment(c.EmployeeId, c.Date, c.ShiftId, c.IsWeekOff, shifts)).ToList(),
             kept.Select(r => ToAssignment(r.EmployeeId, r.Date, r.ShiftId, r.IsWeekOff, shifts)).ToList(),
             employment,
-            onLeave));
+            onLeave,
+            registrations: registrations));
 
         var dtos = conflicts
             .Select(c => new RosterConflictDto(c.EmployeeId, names.GetValueOrDefault(c.EmployeeId), c.Date, c.Kind, c.Severity, c.Message))

@@ -119,7 +119,7 @@ function LabReportsPage() {
               render: (report: LabReportListItem) => (
                 <span className={styles.cell}>
                   <Text className={styles.mono}>{report.reportNumber}</Text>
-                  {report.revision > 1 && <Caption1 className={styles.muted}>Revision {report.revision}</Caption1>}
+                  {report.revision > 0 && <Caption1 className={styles.muted}>Revision {report.revision}</Caption1>}
                 </span>
               ),
             },

@@ -8,6 +8,8 @@ import { useT } from '@/i18n';
 import { usePortalFeatures } from '@/lib/features';
 import { isGuid } from '@/lib/ids';
 import { useCallActivity } from '@/lib/sessionEnd';
+import { keepGuestName, readGuestName } from '@/modules/video/guestName';
+import { GuestNameStep } from '@/modules/video/GuestNameStep';
 import { VideoConsultation } from '@/modules/video/VideoConsultation';
 import { useHospitalName } from '@/shell/hooks';
 import { PortalFrame } from '@/shell/PortalFrame';
@@ -15,7 +17,11 @@ import { PortalFrame } from '@/shell/PortalFrame';
 /**
  * The join link sent by SMS/WhatsApp: /portal/telehealth/{sessionId}?t={token}. No sign-in; the hub checks the
  * token. The token is moved out of the address bar at once (into this tab's session storage), so it does not linger
- * in history, screenshots or synced browser tabs.
+ * in history, screenshots or synced browser tabs. The link lets whoever it reaches ask to join, so whoever opens it
+ * first says who they are (their own name, never filled in with the patient's, modules/video/guestName.ts), and the
+ * doctor admits or declines each new device from the waiting room by it; to come straight back after a drop, the call
+ * keeps the re-join credential the hub gives this tab in the same session storage, never in the address
+ * (modules/video/rejoin.ts).
  */
 export const Route = createFileRoute('/telehealth/$sessionId')({
   validateSearch: (search: Record<string, unknown>): { t?: string } => ({
@@ -42,6 +48,8 @@ function GuestVideoPage() {
   const t = useT();
   const hospital = useHospitalName();
   const [token] = useState(() => search.t ?? readToken(sessionId));
+  // Asked once in this tab: joining again after a drop or a reload does not ask again.
+  const [name, setName] = useState(() => readGuestName(sessionId));
   // Turned off by the hospital: nobody joins, but a call already running is never cut off.
   const { video } = usePortalFeatures();
   const inCall = useCallActivity((s) => s.inCall);
@@ -68,8 +76,15 @@ function GuestVideoPage() {
             <Notice intent="warning">{t('video.guest.noToken')}</Notice>
             <TextLink to="/sign-in">{t('video.guest.signIn')}</TextLink>
           </>
+        ) : !name ? (
+          <GuestNameStep
+            onContinue={(given) => {
+              keepGuestName(sessionId, given);
+              setName(given);
+            }}
+          />
         ) : (
-          <VideoConsultation sessionId={sessionId} identity={{ kind: 'guest', token }} />
+          <VideoConsultation sessionId={sessionId} identity={{ kind: 'guest', token, name }} />
         )}
       </PortalPage>
     </PortalFrame>

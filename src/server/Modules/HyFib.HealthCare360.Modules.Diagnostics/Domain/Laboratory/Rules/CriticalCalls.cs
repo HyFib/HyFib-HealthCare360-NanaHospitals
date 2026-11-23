@@ -37,6 +37,14 @@ internal static class CriticalCalls
         calls.OrderBy(c => c.InformedAt).ThenBy(c => c.RecordedAt).LastOrDefault();
 
     /// <summary>
+    /// The call made last about <paramref name="result"/> when it told another value than the result has now (phoned, then
+    /// entered again, rerun or reopened): the doctor may have acted on it, and is told the value as it is now before the
+    /// result is verified. Null when nobody was told, or they were last told this value.
+    /// </summary>
+    public static CriticalCallMade? ToldOtherValue(LabResult result, IEnumerable<CriticalCallMade> calls) =>
+        Last(calls) is { } last && !IsFor(last, result) ? last : null;
+
+    /// <summary>
     /// Whether <paramref name="result"/> needs a documented call before it is verified: they were last told another value,
     /// or, with no call yet, it is critical.
     /// </summary>

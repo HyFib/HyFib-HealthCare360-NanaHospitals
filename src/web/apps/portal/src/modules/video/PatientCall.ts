@@ -7,6 +7,7 @@ import type {
   TelehealthStatus,
 } from '@/lib/types';
 import { canFallBackToAudio, classifyMediaError, type MediaProblem } from './media';
+import { forgetRejoinCredential, keepRejoinCredential, readRejoinCredential } from './rejoin';
 import {
   computeQuality,
   decodeCandidate,
@@ -27,7 +28,16 @@ import {
  *  - the patient never offers: it answers every offer, so the two sides can never offer at the same time;
  *  - offer/answer payloads are raw SDP text, ICE candidates are JSON of `RTCIceCandidateInit` (webrtc.ts);
  *  - an offer from a new doctor connection (new participant id, or after this side re-joined) gets a fresh peer
- *    connection, because the doctor builds a fresh one too.
+ *    connection, because the doctor builds a fresh one too;
+ *  - only the doctor's signalling is taken: the hub sends each offer, answer and ICE candidate with the sender's role,
+ *    from the sender's seat, and anything not from a clinician is ignored, so nobody else on the patient's side (a person
+ *    admitted by mistake) can link to this browser and see or hear the patient. The hub sends another patient-side
+ *    connection's signalling only to the doctor anyway.
+ *
+ * A guest (the SMS link) joins under the name they gave (guestName.ts), which the doctor sees in the waiting room, and
+ * goes straight back into a running call after a drop only with the re-join credential the hub gave this browser
+ * (rejoin.ts), kept for this tab; without it, as for anyone else the link reaches, the doctor admits or declines it again
+ * from the waiting room. The doctor can also remove a guest from the call.
  *
  * Framework-free on purpose: React reads immutable snapshots through `subscribe`/`getSnapshot`
  * (useSyncExternalStore). `start()`/`stop()` may run twice under React StrictMode; a generation counter drops anything
@@ -37,8 +47,11 @@ import {
 export type CallPhase = 'idle' | 'connecting' | 'waiting' | 'in-call' | 'failed' | 'ended';
 export type HubStatus = 'connecting' | 'connected' | 'reconnecting' | 'disconnected';
 export type PeerStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'failed';
-/** Why the call screen closed: the patient left, or the session reached a final status on the server. */
-export type EndReason = 'left' | TelehealthStatus;
+/**
+ * Why the call screen closed: the patient left, the doctor turned this device away from the waiting room or removed it
+ * from the call, or the session reached a final status on the server.
+ */
+export type EndReason = 'left' | 'declined' | 'removed' | TelehealthStatus;
 
 export interface PatientCallState {
   phase: CallPhase;
@@ -70,8 +83,11 @@ export interface PatientCallState {
 export interface PatientCallOptions {
   sessionId: string;
   hubPath: string;
-  /** A signed-in portal patient, or a guest holding the join token from the SMS/WhatsApp link. */
-  identity: { kind: 'patient' } | { kind: 'guest'; token: string };
+  /**
+   * A signed-in portal patient, or a guest holding the join token from the SMS/WhatsApp link, under the name they gave
+   * (the doctor sees it).
+   */
+  identity: { kind: 'patient' } | { kind: 'guest'; token: string; name: string };
   iceServers?: IceServerDto[];
   audioDeviceId?: string | null;
   videoDeviceId?: string | null;
@@ -116,8 +132,13 @@ const QUALITY_REPORT_MS = 15_000;
 
 interface SignalPayload {
   from: string;
+  /** The sender's role, as the hub knows it from the sender's seat (never what a client says). */
+  role: TelehealthRole;
   data: unknown;
 }
+
+/** Signalling the call takes: the doctor's, never another participant's. */
+const fromDoctor = (message: SignalPayload) => message.role === 'Clinician';
 
 const noop = () => undefined;
 
@@ -187,8 +208,26 @@ export class PatientCall {
 
   private finish(status: TelehealthStatus): void {
     const messages = this.state.messages;
+    // The consultation is over: a re-join credential has nothing left to open.
+    this.forgetCredential();
     this.teardown();
     this.update({ ...INITIAL_STATE, phase: 'ended', endReason: status, sessionStatus: status, messages });
+  }
+
+  /**
+   * The doctor turned this device away from the waiting room, or removed it from the call: either way its credential
+   * opens nothing any more, and the screen keeps nothing of the call.
+   */
+  private declined(removed: boolean): void {
+    this.forgetCredential();
+    this.teardown();
+    this.update({ ...INITIAL_STATE, phase: 'ended', endReason: removed ? 'removed' : 'declined' });
+  }
+
+  private forgetCredential(): void {
+    if (this.options.identity.kind === 'guest') {
+      forgetRejoinCredential(this.options.sessionId);
+    }
   }
 
   private teardown(): void {
@@ -329,8 +368,19 @@ export class PatientCall {
     const identity = this.options.identity;
     const result =
       identity.kind === 'guest'
-        ? await hub.invoke<TelehealthJoinResult>('JoinAsGuest', this.options.sessionId, identity.token)
+        ? await hub.invoke<TelehealthJoinResult>(
+            'JoinAsGuest',
+            this.options.sessionId,
+            identity.token,
+            readRejoinCredential(this.options.sessionId),
+            identity.name,
+          )
         : await hub.invoke<TelehealthJoinResult>('JoinAsPatient', this.options.sessionId);
+    if (identity.kind === 'guest' && result.rejoinToken) {
+      // Kept even if this start was replaced meanwhile: the hub answers with the same credential when it let this
+      // browser back in, and with a new one only when the old one could not have.
+      keepRejoinCredential(this.options.sessionId, result.rejoinToken);
+    }
     if (generation !== this.generation) {
       return;
     }
@@ -414,15 +464,16 @@ export class PatientCall {
       }),
       hub.on<SignalPayload>(
         'offer',
-        (message) => live() && this.enqueue(() => this.handleOffer(message.from, message.data)),
+        (message) => live() && fromDoctor(message) && this.enqueue(() => this.handleOffer(message.from, message.data)),
       ),
       hub.on<SignalPayload>(
         'answer',
-        (message) => live() && this.enqueue(() => this.handleAnswer(message.from, message.data)),
+        (message) => live() && fromDoctor(message) && this.enqueue(() => this.handleAnswer(message.from, message.data)),
       ),
       hub.on<SignalPayload>(
         'iceCandidate',
-        (message) => live() && this.enqueue(() => this.handleCandidate(message.from, message.data)),
+        (message) =>
+          live() && fromDoctor(message) && this.enqueue(() => this.handleCandidate(message.from, message.data)),
       ),
       hub.on<TelehealthMessageDto>('chatMessage', (message) => {
         if (live()) {
@@ -449,6 +500,11 @@ export class PatientCall {
           this.finish(message.status);
         }
       }),
+      hub.on<{ removed?: boolean } | undefined>('declined', (message) => {
+        if (live()) {
+          this.declined(Boolean(message?.removed));
+        }
+      }),
       hub.on(RESYNC, () => {
         if (live()) {
           void this.catchUp(generation);
@@ -464,7 +520,8 @@ export class PatientCall {
           return;
         }
         this.update({ hub: 'connected' });
-        // The server re-admits a patient who was already in a running call; the doctor then sends a fresh offer.
+        // The server re-admits a patient who was already in a running call (a guest by the credential this tab keeps);
+        // the doctor then sends a fresh offer.
         void this.join(generation).catch((error: unknown) => {
           if (live()) {
             this.update({ phase: 'failed', joinError: hubErrorMessage(error) });

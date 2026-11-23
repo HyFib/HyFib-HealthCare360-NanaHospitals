@@ -17,11 +17,16 @@ namespace HyFib.HealthCare360.Modules.Diagnostics.Features.Portal;
 /// <summary>
 /// /api/v1/portal/reports: released lab, radiology and cardiology reports for the patient and family members who
 /// share the verified mobile number (PP-02, LIS-07), each also as a PDF download. Only released content is returned,
-/// access is enforced by <see cref="PortalPatientScope"/>, and every read is written to the PHI access audit.
+/// access is enforced by <see cref="PortalPatientScope"/>, and every read is written to the PHI access audit. The reports
+/// of a record merged into a patient the account sees are that patient's (<see cref="MergedRecords"/>): listed and opened
+/// under the patient, with <c>patient.id</c> the patient's, while the report itself keeps the UHID and name it was issued
+/// under.
 /// </summary>
 internal static class PortalReportEndpoints
 {
     private const int MaxItems = 200;
+
+    private static readonly Error NotLinked = Error.Forbidden("portal.patient_denied", "This record is not linked to your mobile number.");
 
     public static void Map(IEndpointRouteBuilder app)
     {
@@ -38,19 +43,33 @@ internal static class PortalReportEndpoints
 
     /// <summary>Report list. The item id is the lab report id, or the imaging/cardiology study id.</summary>
     private static async Task<IResult> List(
-        Guid? patientId, PortalPatientScope scope, HospitalDbContext db, DiagnosticsLookups lookups, IAuditLogger audit, CancellationToken ct)
+        Guid? patientId, PortalPatientScope scope, MergedRecords merged, HospitalDbContext db, DiagnosticsLookups lookups, IAuditLogger audit,
+        CancellationToken ct)
     {
         var accessible = await scope.AccessiblePatientIdsAsync(ct);
         if (patientId is { } requested && !accessible.Contains(requested))
         {
-            return Error.Forbidden("portal.patient_denied", "This record is not linked to your mobile number.").ToProblem();
+            return NotLinked.ToProblem();
         }
 
-        var ids = patientId is { } one ? [one] : accessible.ToList();
-        if (ids.Count == 0)
+        var asked = patientId is { } one ? [one] : accessible.ToList();
+        if (asked.Count == 0)
         {
             return TypedResults.Ok(Array.Empty<PortalReportItem>());
         }
+
+        // Each record whose reports are listed, and the patient they are listed under: the patient's own, and those of the
+        // records merged into the patient, kept under the UHID they were issued with.
+        var shownUnder = new Dictionary<Guid, Guid>();
+        foreach (var patient in asked)
+        {
+            foreach (var record in await merged.ShownWithAsync(patient, ct))
+            {
+                shownUnder.TryAdd(record, patient);
+            }
+        }
+
+        var ids = shownUnder.Keys.ToList();
 
         var lab = await (
                 from r in db.Set<LabReport>().AsNoTracking()
@@ -83,130 +102,159 @@ internal static class PortalReportEndpoints
             .Take(MaxItems)
             .ToListAsync(ct);
 
-        var patients = await lookups.PatientsAsync(ids, ct);
-        string Name(Guid id) => patients.GetValueOrDefault(id)?.FullName ?? string.Empty;
+        var patients = await lookups.PatientsAsync(asked, ct);
+        Guid Owner(Guid record) => shownUnder[record];
+        string Name(Guid record) => patients.GetValueOrDefault(Owner(record))?.FullName ?? string.Empty;
 
-        var items = lab.Select(r => new PortalReportItem(
-                DiagnosticKind.Laboratory, r.Id, r.PatientId, Name(r.PatientId),
+        var items = lab.Select(r => (Record: r.PatientId, Item: new PortalReportItem(
+                DiagnosticKind.Laboratory, r.Id, Owner(r.PatientId), Name(r.PatientId),
                 TextLimits.Clip(string.Join(", ", labTests.Where(t => t.LabOrderId == r.LabOrderId).Select(t => t.TestName)), 300),
-                r.ReportNumber, r.ReleasedAt, r.Status == LabReportStatus.Amended, r.IsPartial))
-            .Concat(radiology.Select(r => new PortalReportItem(
-                DiagnosticKind.Radiology, r.StudyId, r.PatientId, Name(r.PatientId), r.StudyName, r.AccessionNumber, r.ReleasedAt, r.Addenda > 0, false)))
-            .Concat(cardiology.Select(r => new PortalReportItem(
-                DiagnosticKind.Cardiology, r.StudyId, r.PatientId, Name(r.PatientId), r.StudyName, r.AccessionNumber, r.ReleasedAt, false, false)))
-            .OrderByDescending(i => i.ReleasedAt)
+                r.ReportNumber, r.ReleasedAt, r.Status == LabReportStatus.Amended, r.IsPartial)))
+            .Concat(radiology.Select(r => (Record: r.PatientId, Item: new PortalReportItem(
+                DiagnosticKind.Radiology, r.StudyId, Owner(r.PatientId), Name(r.PatientId), r.StudyName, r.AccessionNumber, r.ReleasedAt, r.Addenda > 0, false))))
+            .Concat(cardiology.Select(r => (Record: r.PatientId, Item: new PortalReportItem(
+                DiagnosticKind.Cardiology, r.StudyId, Owner(r.PatientId), Name(r.PatientId), r.StudyName, r.AccessionNumber, r.ReleasedAt, false, false))))
+            .OrderByDescending(i => i.Item.ReleasedAt)
             .Take(MaxItems)
             .ToList();
 
-        foreach (var patient in items.Select(i => i.PatientId).Distinct())
+        // The record read is the one each report is kept under.
+        foreach (var record in items.Select(i => i.Record).Distinct())
         {
-            await audit.PatientRecordAccessedAsync(patient, "Viewed diagnostic report list (patient portal)", ct);
+            await audit.PatientRecordAccessedAsync(record, "Viewed diagnostic report list (patient portal)", ct);
         }
 
-        return TypedResults.Ok(items);
+        return TypedResults.Ok(items.Select(i => i.Item).ToList());
     }
 
-    private static async Task<IResult> Lab(Guid id, LabReportBuilder builder, PortalPatientScope scope, IAuditLogger audit, CancellationToken ct)
+    /// <summary>
+    /// The patient the account sees a report kept under <paramref name="record"/> as: the patient themselves, or the patient
+    /// it was merged into (<see cref="MergedRecords"/>); null when the account may not see it.
+    /// </summary>
+    private static async Task<Guid?> ShownUnderAsync(Guid record, PortalPatientScope scope, MergedRecords merged, CancellationToken ct)
     {
-        var (view, problem) = await OpenLabAsync(id, n => $"Viewed lab report {n} (patient portal)", builder, scope, audit, ct);
-        return problem ?? TypedResults.Ok(view);
+        var accessible = await scope.AccessiblePatientIdsAsync(ct);
+        if (accessible.Contains(record))
+        {
+            return record;
+        }
+
+        foreach (var patient in accessible)
+        {
+            if ((await merged.ShownWithAsync(patient, ct)).Contains(record))
+            {
+                return patient;
+            }
+        }
+
+        return null;
+    }
+
+    private static async Task<IResult> Lab(Guid id, LabReportBuilder builder, PortalPatientScope scope, MergedRecords merged, IAuditLogger audit, CancellationToken ct)
+    {
+        var (view, owner, problem) = await OpenLabAsync(id, n => $"Viewed lab report {n} (patient portal)", builder, scope, merged, audit, ct);
+        return problem ?? TypedResults.Ok(view! with { Patient = view!.Patient with { Id = owner } });
     }
 
     /// <summary>The released report as a PDF: the same document the hospital prints and sends.</summary>
     private static async Task<IResult> LabPdf(
-        Guid id, LabReportBuilder builder, ReportDocumentFrame frame, IPdfRenderer renderer, PortalPatientScope scope, IAuditLogger audit, HttpContext http,
-        CancellationToken ct)
+        Guid id, LabReportBuilder builder, ReportDocumentFrame frame, IPdfRenderer renderer, PortalPatientScope scope, MergedRecords merged, IAuditLogger audit,
+        HttpContext http, CancellationToken ct)
     {
-        var (view, problem) = await OpenLabAsync(id, n => $"Downloaded lab report {n} as a PDF (patient portal)", builder, scope, audit, ct);
+        var (view, _, problem) = await OpenLabAsync(id, n => $"Downloaded lab report {n} as a PDF (patient portal)", builder, scope, merged, audit, ct);
         return problem ?? await (await LabReportDocument.BuildAsync(view!, releasedOnly: true, frame, DocumentText.For(http.PatientLanguage()), ct)).ToPdfAsync(renderer, ct);
     }
 
-    private static async Task<(LabReportView? View, IResult? Problem)> OpenLabAsync(
-        Guid id, Func<string, string> action, LabReportBuilder builder, PortalPatientScope scope, IAuditLogger audit, CancellationToken ct)
+    /// <summary>The report, the patient the account sees it under, or the refusal.</summary>
+    private static async Task<(LabReportView? View, Guid Owner, IResult? Problem)> OpenLabAsync(
+        Guid id, Func<string, string> action, LabReportBuilder builder, PortalPatientScope scope, MergedRecords merged, IAuditLogger audit, CancellationToken ct)
     {
         var view = await builder.BuildAsync(id, releasedOnly: true, ct);
         if (view is null || view.Sections.Count == 0)
         {
-            return (null, Error.NotFound("Report", id).ToProblem());
+            return (null, Guid.Empty, Error.NotFound("Report", id).ToProblem());
         }
 
-        var access = await scope.EnsureAccessAsync(view.Patient.Id, ct);
-        if (access.IsFailure)
+        if (await ShownUnderAsync(view.Patient.Id, scope, merged, ct) is not { } owner)
         {
-            return (null, access.Error!.ToProblem());
+            return (null, Guid.Empty, NotLinked.ToProblem());
         }
 
         await audit.PatientRecordAccessedAsync(view.Patient.Id, action(view.ReportNumber), ct);
-        return (view, null);
+        return (view, owner, null);
     }
 
     /// <param name="id">The imaging study.</param>
-    private static async Task<IResult> Radiology(Guid id, RadiologyReportService reports, PortalPatientScope scope, IAuditLogger audit, CancellationToken ct)
+    private static async Task<IResult> Radiology(
+        Guid id, RadiologyReportService reports, PortalPatientScope scope, MergedRecords merged, IAuditLogger audit, CancellationToken ct)
     {
-        var (view, problem) = await OpenRadiologyAsync(id, n => $"Viewed radiology report {n} (patient portal)", reports, scope, audit, ct);
-        return problem ?? TypedResults.Ok(view);
+        var (view, owner, problem) = await OpenRadiologyAsync(id, n => $"Viewed radiology report {n} (patient portal)", reports, scope, merged, audit, ct);
+        return problem ?? TypedResults.Ok(view! with { Patient = view!.Patient with { Id = owner } });
     }
 
     /// <summary>The released report as a PDF: the same document the hospital prints and sends.</summary>
     private static async Task<IResult> RadiologyPdf(
-        Guid id, RadiologyReportService reports, ReportDocumentFrame frame, IPdfRenderer renderer, PortalPatientScope scope, IAuditLogger audit,
-        HttpContext http, CancellationToken ct)
+        Guid id, RadiologyReportService reports, ReportDocumentFrame frame, IPdfRenderer renderer, PortalPatientScope scope, MergedRecords merged,
+        IAuditLogger audit, HttpContext http, CancellationToken ct)
     {
-        var (view, problem) = await OpenRadiologyAsync(id, n => $"Downloaded radiology report {n} as a PDF (patient portal)", reports, scope, audit, ct);
+        var (view, _, problem) = await OpenRadiologyAsync(id, n => $"Downloaded radiology report {n} as a PDF (patient portal)", reports, scope, merged, audit, ct);
         return problem ?? await (await RadiologyReportDocument.BuildAsync(view!, frame, DocumentText.For(http.PatientLanguage()), ct)).ToPdfAsync(renderer, ct);
     }
 
-    private static async Task<(RadiologyReportView? View, IResult? Problem)> OpenRadiologyAsync(
-        Guid id, Func<string, string> action, RadiologyReportService reports, PortalPatientScope scope, IAuditLogger audit, CancellationToken ct)
+    /// <summary>The report, the patient the account sees it under, or the refusal.</summary>
+    private static async Task<(RadiologyReportView? View, Guid Owner, IResult? Problem)> OpenRadiologyAsync(
+        Guid id, Func<string, string> action, RadiologyReportService reports, PortalPatientScope scope, MergedRecords merged, IAuditLogger audit,
+        CancellationToken ct)
     {
         var view = await reports.ViewAsync(id, releasedOnly: true, ct);
         if (view is null)
         {
-            return (null, Error.NotFound("Report", id).ToProblem());
+            return (null, Guid.Empty, Error.NotFound("Report", id).ToProblem());
         }
 
-        var access = await scope.EnsureAccessAsync(view.Patient.Id, ct);
-        if (access.IsFailure)
+        if (await ShownUnderAsync(view.Patient.Id, scope, merged, ct) is not { } owner)
         {
-            return (null, access.Error!.ToProblem());
+            return (null, Guid.Empty, NotLinked.ToProblem());
         }
 
         await audit.PatientRecordAccessedAsync(view.Patient.Id, action(view.AccessionNumber), ct);
-        return (view, null);
+        return (view, owner, null);
     }
 
     /// <param name="id">The cardiology study.</param>
-    private static async Task<IResult> Cardiology(Guid id, CardiologyService cardiology, PortalPatientScope scope, IAuditLogger audit, CancellationToken ct)
+    private static async Task<IResult> Cardiology(
+        Guid id, CardiologyService cardiology, PortalPatientScope scope, MergedRecords merged, IAuditLogger audit, CancellationToken ct)
     {
-        var (view, problem) = await OpenCardiologyAsync(id, n => $"Viewed cardiology report {n} (patient portal)", cardiology, scope, audit, ct);
-        return problem ?? TypedResults.Ok(view);
+        var (view, owner, problem) = await OpenCardiologyAsync(id, n => $"Viewed cardiology report {n} (patient portal)", cardiology, scope, merged, audit, ct);
+        return problem ?? TypedResults.Ok(view! with { Patient = view!.Patient with { Id = owner } });
     }
 
     /// <summary>The released report as a PDF: the same document the hospital prints and sends.</summary>
     private static async Task<IResult> CardiologyPdf(
-        Guid id, CardiologyService cardiology, ReportDocumentFrame frame, IPdfRenderer renderer, PortalPatientScope scope, IAuditLogger audit,
-        HttpContext http, CancellationToken ct)
+        Guid id, CardiologyService cardiology, ReportDocumentFrame frame, IPdfRenderer renderer, PortalPatientScope scope, MergedRecords merged,
+        IAuditLogger audit, HttpContext http, CancellationToken ct)
     {
-        var (view, problem) = await OpenCardiologyAsync(id, n => $"Downloaded cardiology report {n} as a PDF (patient portal)", cardiology, scope, audit, ct);
+        var (view, _, problem) = await OpenCardiologyAsync(id, n => $"Downloaded cardiology report {n} as a PDF (patient portal)", cardiology, scope, merged, audit, ct);
         return problem ?? await (await CardiologyReportDocument.BuildAsync(view!, frame, DocumentText.For(http.PatientLanguage()), ct)).ToPdfAsync(renderer, ct);
     }
 
-    private static async Task<(CardiologyReportView? View, IResult? Problem)> OpenCardiologyAsync(
-        Guid id, Func<string, string> action, CardiologyService cardiology, PortalPatientScope scope, IAuditLogger audit, CancellationToken ct)
+    /// <summary>The report, the patient the account sees it under, or the refusal.</summary>
+    private static async Task<(CardiologyReportView? View, Guid Owner, IResult? Problem)> OpenCardiologyAsync(
+        Guid id, Func<string, string> action, CardiologyService cardiology, PortalPatientScope scope, MergedRecords merged, IAuditLogger audit,
+        CancellationToken ct)
     {
         var view = await cardiology.ViewAsync(id, releasedOnly: true, ct);
         if (view is null)
         {
-            return (null, Error.NotFound("Report", id).ToProblem());
+            return (null, Guid.Empty, Error.NotFound("Report", id).ToProblem());
         }
 
-        var access = await scope.EnsureAccessAsync(view.Patient.Id, ct);
-        if (access.IsFailure)
+        if (await ShownUnderAsync(view.Patient.Id, scope, merged, ct) is not { } owner)
         {
-            return (null, access.Error!.ToProblem());
+            return (null, Guid.Empty, NotLinked.ToProblem());
         }
 
         await audit.PatientRecordAccessedAsync(view.Patient.Id, action(view.AccessionNumber), ct);
-        return (view, null);
+        return (view, owner, null);
     }
 }

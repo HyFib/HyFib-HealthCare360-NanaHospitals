@@ -38,7 +38,7 @@ public sealed class LabSafetyApprovalTests(HospitalServer server)
         var second = await server.SignInAsync(HospitalServer.Users.SecondPathologist);
         var (fbs, lot) = await GlucoseControlAsync(lab);
         var result = (await LabVerificationTests.EnterAsync(lab, await LabVerificationTests.ReceivedSampleAsync(server, "LAB-FBS"),
-            new Dictionary<string, string> { ["LAB-FBS"] = "91" })).Single().ResultId;
+            new Dictionary<string, string> { ["LAB-FBS"] = "91" })).Single().AsSeen();
 
         await using (await SeparateVerifierAsync())
         {
@@ -111,9 +111,9 @@ public sealed class LabSafetyApprovalTests(HospitalServer server)
         var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
         var (_, lot) = await GlucoseControlAsync(lab);
         var first = (await LabVerificationTests.EnterAsync(lab, await LabVerificationTests.ReceivedSampleAsync(server, "LAB-FBS"),
-            new Dictionary<string, string> { ["LAB-FBS"] = "92" })).Single().ResultId;
+            new Dictionary<string, string> { ["LAB-FBS"] = "92" })).Single().AsSeen();
         var next = (await LabVerificationTests.EnterAsync(lab, await LabVerificationTests.ReceivedSampleAsync(server, "LAB-FBS"),
-            new Dictionary<string, string> { ["LAB-FBS"] = "87" })).Single().ResultId;
+            new Dictionary<string, string> { ["LAB-FBS"] = "87" })).Single().AsSeen();
 
         await using (await SeparateVerifierAsync())
         {
@@ -146,7 +146,7 @@ public sealed class LabSafetyApprovalTests(HospitalServer server)
         var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
         var (fbs, lot) = await GlucoseControlAsync(lab);
         var first = (await LabVerificationTests.EnterAsync(lab, await LabVerificationTests.ReceivedSampleAsync(server, "LAB-FBS"),
-            new Dictionary<string, string> { ["LAB-FBS"] = "92" })).Single().ResultId;
+            new Dictionary<string, string> { ["LAB-FBS"] = "92" })).Single().AsSeen();
         try
         {
             await RecordQcRunAsync(lab, lot, sds: 5);

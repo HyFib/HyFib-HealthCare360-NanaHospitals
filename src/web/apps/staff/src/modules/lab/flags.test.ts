@@ -18,7 +18,9 @@ import {
   requiredCallLabel,
   reviewHints,
   selectRange,
+  TUBE_NUMBER_HINT,
 } from './flags';
+import bulkVerification from './bulkVerification.json';
 import unitSpellings from './unitSpellings.json';
 
 function range(partial: Partial<ReferenceRangeDto>): ReferenceRangeDto {
@@ -349,6 +351,24 @@ describe('verification hints', () => {
     ).toBe(false);
   });
 
+  it('never lets a result for a tube whose number may have been mistyped be verified in bulk, and says why', () => {
+    const normal = { flag: 'Normal' as const, deltaExceeded: false, invalid: null, dirty: false };
+    const noticed = line({
+      status: 'Entered',
+      value: '4.2',
+      flag: 'Normal',
+      instrumentCode: 'EM360',
+      instrumentStatus: 'F',
+      tubeNumberNotice: true,
+      heldReasons: ['The tube number has no check digit.'],
+    });
+
+    expect(reviewHints(noticed, normal)).toEqual([TUBE_NUMBER_HINT]);
+    expect(isReadyForBulkVerify(noticed, normal)).toBe(false);
+    expect(isReadyForBulkVerify({ ...noticed, tubeNumberNotice: false }, normal)).toBe(true);
+    expect(isReadyForBulkVerify({ ...noticed, tubeNumberNotice: undefined }, normal)).toBe(true);
+  });
+
   it('holds a normal value the analyser flagged, did not report as final, sent in another unit or commented on', () => {
     const normal = { flag: 'Normal' as const, deltaExceeded: false, invalid: null, dirty: false };
     const fromAnalyser = (partial: Partial<ResultSheetLine>) =>
@@ -376,6 +396,29 @@ describe('verification hints', () => {
     expect(reviewHints(final, normal)).toEqual([]);
     expect(isReadyForBulkVerify(final, normal)).toBe(true);
   });
+
+  it('asks for the call that corrects a value phoned before it was entered again, normal or not', () => {
+    const told = 'Potassium 7.2 mmol/L (CriticalHigh)';
+    const rerun = line({ status: 'Entered', value: '4.2', flag: 'Normal', told });
+    const normal = interpretLine(rerun, undefined, { gender: 'Male', ageDays: 12_000 });
+
+    expect(reviewHints(rerun, normal)).toEqual([
+      'The doctor was told Potassium 7.2 mmol/L (CriticalHigh): document the call that corrects it',
+    ]);
+    expect(isReadyForBulkVerify(rerun, normal)).toBe(false);
+    expect(isReadyForBulkVerify({ ...rerun, told: null }, normal)).toBe(true);
+  });
+
+  // The server's BulkVerificationTests read the same cases (L5): in a bulk verification it refuses exactly the results
+  // this screen holds back for the sample's own result sheet.
+  it.each(bulkVerification.cases.map((c) => [c.name, c] as const))(
+    '%s: as the server reads it',
+    (_, { changes, normal }) => {
+      const shown = line({ value: '5.0', ...bulkVerification.base, ...changes } as Partial<ResultSheetLine>);
+      const interpretation = interpretLine(shown, undefined, { gender: 'Male', ageDays: 12_000 });
+      expect(isReadyForBulkVerify(shown, interpretation)).toBe(normal);
+    },
+  );
 });
 
 describe('analyser readings', () => {

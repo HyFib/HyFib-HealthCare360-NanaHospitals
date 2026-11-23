@@ -46,4 +46,49 @@ public sealed class ResultReviewTests
         review.Reopen("Kidney function test (amended)", hasCriticalFindings: true, Now.AddHours(3));
         review.HasCriticalFindings.ShouldBeTrue();
     }
+
+    private static readonly Guid OrderDoctor = Guid.CreateVersion7();
+    private static readonly Guid OtherDoctor = Guid.CreateVersion7();
+    private static readonly Guid OrderFacility = Guid.CreateVersion7();
+    private static readonly Guid ReportFacility = Guid.CreateVersion7();
+
+    [Fact]
+    public void The_clinical_orders_doctor_and_facility_win_over_the_events()
+    {
+        var (doctor, facility) = ResultReview.Route(OrderDoctor, OrderFacility, OtherDoctor, ReportFacility);
+
+        doctor.ShouldBe(OrderDoctor);
+        facility.ShouldBe(OrderFacility);
+    }
+
+    [Fact]
+    public void A_counter_order_without_a_clinical_order_goes_to_the_events_doctor_and_facility()
+    {
+        var (doctor, facility) = ResultReview.Route(null, null, OtherDoctor, ReportFacility);
+
+        doctor.ShouldBe(OtherDoctor);
+        facility.ShouldBe(ReportFacility);
+    }
+
+    [Fact]
+    public void With_neither_there_is_no_doctor_and_an_empty_facility()
+    {
+        var (doctor, facility) = ResultReview.Route(null, null, null, null);
+
+        doctor.ShouldBeNull();
+        facility.ShouldBe(Guid.Empty);
+    }
+
+    [Fact]
+    public void A_review_filed_without_a_doctor_or_facility_is_completed_and_one_that_has_them_is_left_alone()
+    {
+        var orphan = Review(critical: false);
+        orphan.FillMissingRouting(OtherDoctor, ReportFacility);
+        orphan.PractitionerId.ShouldBe(OtherDoctor);
+        orphan.FacilityId.ShouldBe(ReportFacility);
+
+        orphan.FillMissingRouting(OrderDoctor, OrderFacility);
+        orphan.PractitionerId.ShouldBe(OtherDoctor);
+        orphan.FacilityId.ShouldBe(ReportFacility);
+    }
 }

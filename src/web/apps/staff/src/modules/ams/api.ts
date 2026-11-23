@@ -2,13 +2,14 @@ import { queryOptions } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
 /**
- * Antimicrobial stewardship: /api/v1/ams. Restricted antibiotics on signed prescriptions wait for the stewardship
- * team's approval (first doses may be given meanwhile, for 24 hours); approved courses are reviewed at 72 hours or when
- * a culture comes back.
+ * Antimicrobial stewardship: /api/v1/ams. Restricted antibiotics on signed prescriptions and ward orders wait for the
+ * stewardship team's approval (first doses may be given meanwhile, for 24 hours); approved courses are reviewed at 72 hours
+ * or when a culture comes back. A request still waiting when its order stops, its prescription is cancelled or the stay
+ * ends is withdrawn: it leaves the queue.
  */
 
 export type AwareGroup = 'Access' | 'Watch' | 'Reserve';
-export type ApprovalStatus = 'Pending' | 'Approved' | 'Rejected';
+export type ApprovalStatus = 'Pending' | 'Approved' | 'Rejected' | 'Withdrawn';
 export type StewardshipDecision = 'Continue' | 'DeEscalate' | 'Escalate' | 'SwitchToOral' | 'Stop';
 export type ApprovalQueue = 'Pending' | 'ReviewDue' | 'All';
 export type InfectionSite =
@@ -30,6 +31,8 @@ export interface AntimicrobialApproval {
   uhid: string;
   prescriptionNumber: string;
   inpatient: boolean;
+  /** Raised by a ward medication order on the MAR rather than by a signed prescription (`prescriptionNumber` is "Ward order"). */
+  wardOrder: boolean;
   drugName: string;
   antimicrobial: string;
   group: AwareGroup;
@@ -60,13 +63,25 @@ export interface AntimicrobialApproval {
   /** The signed-in doctor prescribed it: they give the justification and may review the course. */
   isMine: boolean;
   version: number;
+  /** When it was withdrawn, undecided, because its order stopped, its prescription was cancelled or the stay ended. */
+  withdrawnAt?: string | null;
+  withdrawnReason?: string | null;
 }
 
 export interface StewardshipReport {
   from: string;
   to: string;
-  byGroup: { group: AwareGroup; prescribed: number; approved: number; rejected: number; pending: number }[];
+  byGroup: {
+    group: AwareGroup;
+    prescribed: number;
+    approved: number;
+    rejected: number;
+    pending: number;
+    /** The order or prescription ended before the team decided. */
+    withdrawn?: number;
+  }[];
   medianHoursToDecision: number | null;
+  /** Decided (or withdrawn) more than 24 hours after the request itself was raised, or still waiting past them. */
   decidedLate: number;
   cultureSentPercent: number | null;
   reviewed: number;
@@ -106,6 +121,9 @@ export function approvalState(
 } {
   if (a.status === 'Rejected') {
     return { label: 'Not approved', tone: 'danger' };
+  }
+  if (a.status === 'Withdrawn') {
+    return { label: 'Withdrawn', tone: 'subtle' };
   }
   if (a.status === 'Pending') {
     return a.approvalOverdue

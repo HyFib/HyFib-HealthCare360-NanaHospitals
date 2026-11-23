@@ -305,9 +305,10 @@ public sealed class LabAnalyserTests(HospitalServer server)
 
             // Released as the analyser's value, before anyone knew it came from no analyser: open.
             var sheet = await lab.GetAsync<ResultSheet>($"/api/v1/lab/samples/{tube.Id}/results");
-            var resultId = sheet.Lines.Single().ResultId;
+            var stored = sheet.Lines.Single();
+            var resultId = stored.ResultId;
             (await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify",
-                new VerifyResultsRequest([resultId], null, null, Release: true))).ReleasedItemIds.ShouldNotBeEmpty();
+                new VerifyResultsRequest([stored.AsSeen()], null, null, Release: true))).ReleasedItemIds.ShouldNotBeEmpty();
             (await SimulatorRecords.OpenAsync(admin, "lab-results")).ShouldContain(r => r.Reference == tube.Barcode);
 
             // The report amended with a real measurement: the result keeps the analyser's code, but no longer its value.
@@ -517,48 +518,241 @@ public sealed class LabAnalyserTests(HospitalServer server)
     }
 
     /// <summary>
-    /// A database from before the check digit keeps the tubes it numbered without one, and finds them by their exact number:
-    /// only a tube made before tube numbers gained their check digit (the setting the seeder writes) is found by a number
-    /// that does not check.
+    /// A database from before the check digit keeps the tubes it numbered without one, and finds them by their exact number
+    /// during the grace period after the switch: only a tube made before tube numbers gained their check digit is found by
+    /// a number that does not check. Its result is never auto-validated, whatever the settings and QC: the pathologist is
+    /// told to check the patient's name, and a bulk verification leaves it for the tube's own result sheet.
     /// </summary>
     [Fact]
-    public async Task A_tube_numbered_before_the_check_digit_is_still_found_by_its_exact_number()
+    public async Task A_tube_numbered_before_the_check_digit_is_found_by_its_exact_number_and_its_result_is_never_auto_validated()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        await Em360RanGlucoseQcTodayAsync(lab);
+        var tube = await ReceivedFastingSugarSampleAsync(admin, lab);
+        var since = DateTimeOffset.UtcNow.AddDays(-1);
+        var old = await MakeOldTubeAsync(tube, since);
+        try
+        {
+            // The worklist's search finds it by that number too: the number is a condition in the search's own query, not a
+            // query of every facility's tubes inside it, which answered 500.
+            (await lab.GetAsync<PagedResult<WorklistItem>>($"/api/v1/lab/worklist?search={old}")).Items.ShouldHaveSingleItem().SampleId.ShouldBe(tube.Id);
+            (await AnalyserSendsAsync("EM360", $"O|1|{old}||^^^GLU|R", "R|1|^^^GLU|91|mg/dL||N||F")).ShouldNotBeNull().Accepted.ShouldBeTrue();
+            var line = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem();
+            line.Value.ShouldBe("91");
+            (line.Status, line.AutoValidated).ShouldBe((LabResultStatus.Entered, false), "QC passed today and the value is normal, yet it waits for a person");
+            line.HeldReasons.ShouldBe([TubeNumbers.NoCheckDigitNotice], "the pathologist is told to check the label");
+            line.TubeNumberNotice.ShouldBeTrue();
+            (await lab.GetAsync<SampleLookup>($"/api/v1/lab/samples/by-barcode/{old}")).Id.ShouldBe(tube.Id);
+            (await UnmatchedAsync(lab, old)).ShouldBeEmpty();
+
+            // A bulk verification does not show the notice, so it verifies nothing (L5: such a result is never normal enough
+            // for it), and neither does a verification that does not acknowledge it; the tube's own sheet acknowledges it.
+            var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
+            using (var bulk = await pathologist.SendRawAsync(HttpMethod.Post, "/api/v1/lab/results/verify",
+                       new VerifyResultsRequest([line.AsSeen()], null, null, Release: false, Bulk: true)))
+            {
+                bulk.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+                JsonNode.Parse(await bulk.Content.ReadAsStringAsync(Ct)).ShouldNotBeNull()["code"]!.GetValue<string>().ShouldBe("lab.bulk_not_normal");
+            }
+
+            using (var unacknowledged = await pathologist.SendRawAsync(HttpMethod.Post, "/api/v1/lab/results/verify", new VerifyResultsRequest([line.AsSeen()], null, null, Release: false)))
+            {
+                unacknowledged.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+                JsonNode.Parse(await unacknowledged.Content.ReadAsStringAsync(Ct)).ShouldNotBeNull()["code"]!.GetValue<string>().ShouldBe("lab.tube_number_notice");
+            }
+
+            (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem().Status.ShouldBe(LabResultStatus.Entered, "the refused verifications changed nothing");
+            // The acknowledgement is per result: an empty list, or the id of another result, acknowledges nothing.
+            foreach (var wrong in new List<Guid>[] { [], [Guid.CreateVersion7()] })
+            {
+                using var refusedAck = await pathologist.SendRawAsync(HttpMethod.Post, "/api/v1/lab/results/verify",
+                    new VerifyResultsRequest([line.AsSeen()], null, null, Release: false, AcknowledgedTubeNumberNoticeIds: wrong));
+                refusedAck.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+            }
+
+            // A value typed in again does not settle the doubt about the tube: the notice stays, and the line still needs it.
+            var typed = (await lab.PostAsync<List<ResultSheetLine>>("/api/v1/lab/results",
+                new EnterResultsRequest([new ResultEntry(line.ResultId, "93", null, null, null, null)]))).ShouldHaveSingleItem();
+            (typed.Value, typed.TubeNumberNotice).ShouldBe(("93", true));
+            typed.HeldReasons.ShouldBe([TubeNumbers.NoCheckDigitNotice]);
+
+            (await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify",
+                new VerifyResultsRequest([typed.AsSeen()], null, null, Release: false, AcknowledgedTubeNumberNoticeIds: [line.ResultId]))).Verified.ShouldBe(1);
+        }
+        finally
+        {
+            await RestoreTubeSwitchAsync();
+        }
+    }
+
+    /// <summary>
+    /// Once the grace period is over, an old tube's exact number finds nothing: by-barcode answers that it is a tube from
+    /// before check digits (not that a digit was typed wrong), the analyser's result is kept for the lab, the analyser's
+    /// host query gets no order, and receipt says the same. The tube is still found by its order on the worklist.
+    /// </summary>
+    [Fact]
+    public async Task After_the_grace_period_the_exact_number_of_an_old_tube_finds_nothing_and_the_tube_is_found_by_its_order()
     {
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var lab = await server.SignInAsync(HospitalServer.Users.Lab);
         var tube = await ReceivedFastingSugarSampleAsync(admin, lab);
+        var old = await MakeOldTubeAsync(tube, DateTimeOffset.UtcNow.AddDays(-4));
+        try
+        {
+            using (var lookedUp = await lab.SendRawAsync(HttpMethod.Get, $"/api/v1/lab/samples/by-barcode/{old}"))
+            {
+                lookedUp.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+                var problem = JsonNode.Parse(await lookedUp.Content.ReadAsStringAsync(Ct)).ShouldNotBeNull();
+                problem["code"]!.GetValue<string>().ShouldBe(TubeNumbers.BeforeCheckDigitCode);
+                problem["detail"]!.GetValue<string>().ShouldBe(TubeNumbers.BeforeCheckDigitMessage(old));
+            }
 
-        // An old tube: a number of the old series (no check digit, and nowhere near the new tubes' numbers), made before then.
-        string old;
-        do
+            (await AnalyserSendsAsync("EM360", $"O|1|{old}||^^^GLU|R", "R|1|^^^GLU|91|mg/dL||N||F")).ShouldNotBeNull().Accepted.ShouldBeTrue();
+            var kept = (await UnmatchedAsync(lab, old)).ShouldHaveSingleItem();
+            (kept.Reason, kept.SampleId).ShouldBe((UnmatchedResultReason.MistypedTubeNumber, null));
+            kept.Detail.ShouldBe(TubeNumbers.BeforeCheckDigitByAnalyser("EM360", old));
+            (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem().Value.ShouldBeNull();
+
+            await using (var scope = server.Services.CreateAsyncScope())
+            {
+                var sink = scope.ServiceProvider.GetRequiredService<IInstrumentResultSink>();
+                (await sink.GetOrderForSampleAsync("EM360", old, Ct)).ShouldBeNull();
+            }
+
+            var refused = (await lab.PostAsync<List<ReceiveOutcome>>("/api/v1/lab/samples/receive", new ReceiveSamplesRequest([old]))).ShouldHaveSingleItem();
+            (refused.Received, refused.Message).ShouldBe((false, TubeNumbers.BeforeCheckDigitMessage(old)));
+
+            var accession = (await SheetAsync(lab, tube)).AccessionNumber;
+            (await lab.GetAsync<PagedResult<WorklistItem>>($"/api/v1/lab/worklist?search={accession}")).Items.ShouldContain(i => i.SampleId == tube.Id);
+        }
+        finally
+        {
+            await RestoreTubeSwitchAsync();
+        }
+    }
+
+    /// <summary>
+    /// A number that checks but is one slip from an old tube's, which is still in the lab during the grace period, is
+    /// doubtful: the analyser may have been given the old tube's number typed wrong. Its result is held with a notice
+    /// (never auto-validated); a tube with no old tube near it still auto-validates.
+    /// </summary>
+    [Fact]
+    public async Task A_result_for_a_new_tube_one_slip_from_an_old_tube_in_the_lab_is_not_auto_validated_and_carries_a_notice()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        await Em360RanGlucoseQcTodayAsync(lab);
+        var oldTube = await ReceivedFastingSugarSampleAsync(admin, lab);
+        var near = await ReceivedFastingSugarSampleAsync(admin, lab);
+        var apart = await ReceivedFastingSugarSampleAsync(admin, lab);
+        var oldNumber = TubeNumbers.Slips(near.Barcode).First(slip => !DammCheckDigit.Verifies(slip));
+        var since = DateTimeOffset.UtcNow.AddDays(-1);
+        await MakeOldTubeAsync(oldTube, since, oldNumber);
+        try
+        {
+            (await AnalyserSendsAsync("EM360", $"O|1|{near.Barcode}||^^^GLU|R", "R|1|^^^GLU|92|mg/dL||N||F")).ShouldNotBeNull().Accepted.ShouldBeTrue();
+            (await AnalyserSendsAsync("EM360", $"O|1|{apart.Barcode}||^^^GLU|R", "R|1|^^^GLU|92|mg/dL||N||F")).ShouldNotBeNull().Accepted.ShouldBeTrue();
+
+            var held = (await SheetAsync(lab, near)).Lines.ShouldHaveSingleItem();
+            (held.Status, held.AutoValidated, held.TubeNumberNotice).ShouldBe((LabResultStatus.Entered, false, true));
+            held.HeldReasons.ShouldBe([TubeNumbers.NearOldTubeNotice]);
+            var trusted = (await SheetAsync(lab, apart)).Lines.ShouldHaveSingleItem();
+            (trusted.Status, trusted.AutoValidated).ShouldBe((LabResultStatus.Verified, true), "no old tube is one slip from this number");
+        }
+        finally
+        {
+            await RestoreTubeSwitchAsync();
+        }
+    }
+
+    /// <summary>
+    /// The reverse slip is not bound by the grace period: an old tube still in the lab cannot be found by its own number any
+    /// more, so its number typed with a slip that checks must not auto-validate onto the new tube it lands on.
+    /// </summary>
+    [Fact]
+    public async Task After_the_grace_period_a_result_for_a_new_tube_one_slip_from_an_old_tube_in_the_lab_is_still_held_with_a_notice()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        await Em360RanGlucoseQcTodayAsync(lab);
+        var oldTube = await ReceivedFastingSugarSampleAsync(admin, lab);
+        var near = await ReceivedFastingSugarSampleAsync(admin, lab);
+        var oldNumber = TubeNumbers.Slips(near.Barcode).First(slip => !DammCheckDigit.Verifies(slip));
+        await MakeOldTubeAsync(oldTube, DateTimeOffset.UtcNow.AddDays(-10), oldNumber);
+        try
+        {
+            (await AnalyserSendsAsync("EM360", $"O|1|{near.Barcode}||^^^GLU|R", "R|1|^^^GLU|92|mg/dL||N||F")).ShouldNotBeNull().Accepted.ShouldBeTrue();
+
+            var held = (await SheetAsync(lab, near)).Lines.ShouldHaveSingleItem();
+            (held.Status, held.AutoValidated, held.TubeNumberNotice).ShouldBe((LabResultStatus.Entered, false, true));
+            held.HeldReasons.ShouldBe([TubeNumbers.NearOldTubeNotice]);
+        }
+        finally
+        {
+            await RestoreTubeSwitchAsync();
+        }
+    }
+
+    /// <summary>One bad value of the grace period (text, a decimal, a huge number) stops no look-up of a tube.</summary>
+    [Fact]
+    public async Task A_malformed_grace_period_setting_stops_no_tube_look_up()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var tube = await ReceivedFastingSugarSampleAsync(admin, lab);
+        var old = await MakeOldTubeAsync(tube, DateTimeOffset.UtcNow.AddDays(-1));
+        try
+        {
+            await using var scope = server.Services.CreateAsyncScope();
+            var settings = scope.ServiceProvider.GetRequiredService<ISettingsService>();
+            await settings.SetAsync(TubeNumbers.LegacyGraceDaysSetting, "3 days", cancellationToken: Ct);
+            (await lab.GetAsync<SampleLookup>($"/api/v1/lab/samples/by-barcode/{old}")).Id.ShouldBe(tube.Id, "read as the default 3 days");
+            (await lab.GetAsync<PagedResult<WorklistItem>>("/api/v1/lab/worklist?search=NOBODY-AT-ALL")).Items.ShouldBeEmpty();
+
+            await settings.SetAsync(TubeNumbers.LegacyGraceDaysSetting, 3.5, cancellationToken: Ct);
+            (await lab.GetAsync<SampleLookup>($"/api/v1/lab/samples/by-barcode/{old}")).Id.ShouldBe(tube.Id);
+
+            await settings.SetAsync(TubeNumbers.LegacyGraceDaysSetting, int.MaxValue, cancellationToken: Ct);
+            (await lab.GetAsync<SampleLookup>($"/api/v1/lab/samples/by-barcode/{old}")).Id.ShouldBe(tube.Id, "at most 30 days");
+        }
+        finally
+        {
+            await RestoreTubeSwitchAsync();
+        }
+    }
+
+    /// <summary>
+    /// Makes <paramref name="tube"/> a tube from before the check digit: a number of the old series (no check digit, and
+    /// nowhere near the new tubes' numbers unless <paramref name="number"/> says), made three days before
+    /// <paramref name="since"/>, the moment tube numbers gained their check digit. Returns the number.
+    /// </summary>
+    private async Task<string> MakeOldTubeAsync(CreatedSample tube, DateTimeOffset since, string? number = null)
+    {
+        var old = number;
+        while (old is null || DammCheckDigit.Verifies(old))
         {
             old = "95" + Digits(8);
         }
-        while (DammCheckDigit.Verifies(old));
 
-        await using (var scope = server.Services.CreateAsyncScope())
-        {
-            // The moment the seeder recorded, or, on a database made with check digits (as the tests' is), one before the tests.
-            var settings = scope.ServiceProvider.GetRequiredService<ISettingsService>();
-            if (await settings.GetAsync<DateTimeOffset?>(TubeNumbers.CheckDigitSinceSetting, null, Ct) is not { } since)
-            {
-                since = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
-                await settings.SetAsync<DateTimeOffset?>(TubeNumbers.CheckDigitSinceSetting, since, cancellationToken: Ct);
-            }
+        await using var scope = server.Services.CreateAsyncScope();
+        var settings = scope.ServiceProvider.GetRequiredService<ISettingsService>();
+        await settings.SetAsync<DateTimeOffset?>(TubeNumbers.CheckDigitSinceSetting, since, cancellationToken: Ct);
+        await settings.RemoveAsync(TubeNumbers.LegacyGraceDaysSetting, null, Ct);
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        (await db.Set<LabSample>().IgnoreQueryFilters().Where(s => s.Id == tube.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Barcode, old).SetProperty(x => x.CreatedAt, since.AddDays(-3)), Ct))
+            .ShouldBe(1);
+        return old;
+    }
 
-            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
-            (await db.Set<LabSample>().IgnoreQueryFilters().Where(s => s.Id == tube.Id)
-                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.Barcode, old).SetProperty(x => x.CreatedAt, since.AddDays(-3)), Ct))
-                .ShouldBe(1);
-        }
-
-        // The worklist's search finds it by that number too: the number is a condition in the search's own query, not a
-        // query of every facility's tubes inside it, which answered 500.
-        (await lab.GetAsync<PagedResult<WorklistItem>>($"/api/v1/lab/worklist?search={old}")).Items.ShouldHaveSingleItem().SampleId.ShouldBe(tube.Id);
-        (await AnalyserSendsAsync("EM360", $"O|1|{old}||^^^GLU|R", "R|1|^^^GLU|91|mg/dL||N||F")).ShouldNotBeNull().Accepted.ShouldBeTrue();
-        (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem().Value.ShouldBe("91");
-        (await lab.GetAsync<SampleLookup>($"/api/v1/lab/samples/by-barcode/{old}")).Id.ShouldBe(tube.Id);
-        (await UnmatchedAsync(lab, old)).ShouldBeEmpty();
+    /// <summary>The tests' database numbers every tube with a check digit: no switch is recorded, and the grace period is the default.</summary>
+    private async Task RestoreTubeSwitchAsync()
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var settings = scope.ServiceProvider.GetRequiredService<ISettingsService>();
+        await settings.RemoveAsync(TubeNumbers.CheckDigitSinceSetting, null, Ct);
+        await settings.RemoveAsync(TubeNumbers.LegacyGraceDaysSetting, null, Ct);
     }
 
     /// <summary>
@@ -934,6 +1128,66 @@ public sealed class LabAnalyserTests(HospitalServer server)
         (await AuditedAsync(admin, "lab.unmatched.discarded", kept.Id)).Summary.ShouldNotBeNull().ShouldContain(unknown);
     }
 
+    /// <summary>
+    /// A sample whose own save fails (the database refuses it once) stores nothing and the message is refused for it,
+    /// while the next sample of the message, saved in a scope of its own, is stored whole. Nothing of the failed sample
+    /// can be written by that save.
+    /// </summary>
+    [Fact]
+    public async Task A_sample_whose_save_fails_stores_nothing_and_the_next_sample_of_the_message_is_stored()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var failing = await ReceivedFastingSugarSampleAsync(admin, lab);
+        var healthy = await ReceivedFastingSugarSampleAsync(admin, lab);
+        var before = (await SheetAsync(lab, failing)).Lines.ShouldHaveSingleItem();
+        before.Value.ShouldBeNull();
+
+        // The first write to the failing sample's results raises; a sequence counts the calls, as its values survive the rollback.
+        var name = "lab_fail_" + Letters(8);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            await RunDdlAsync(db, "CREATE SEQUENCE public." + name + "_seq", Ct);
+            await RunDdlAsync(db,
+                "CREATE FUNCTION public." + name + "_fn() RETURNS trigger LANGUAGE plpgsql AS $body$ BEGIN "
+                + "IF nextval('public." + name + "_seq') = 1 THEN RAISE EXCEPTION 'the first save of the sample fails'; END IF; RETURN NEW; END $body$", Ct);
+            await RunDdlAsync(db,
+                "CREATE TRIGGER " + name + "_trg BEFORE INSERT OR UPDATE ON diagnostics.lab_results FOR EACH ROW "
+                + "WHEN (NEW.sample_id = '" + failing.Id + "') EXECUTE FUNCTION public." + name + "_fn()", Ct);
+        }
+
+        try
+        {
+            var outcome = (await AnalyserSendsAsync("EM360",
+                $"O|1|{failing.Barcode}||^^^GLU|R", "R|1|^^^GLU|91|mg/dL||N||F",
+                $"O|2|{healthy.Barcode}||^^^GLU|R", "R|1|^^^GLU|97|mg/dL||N||F")).ShouldNotBeNull();
+
+            outcome.Accepted.ShouldBeFalse("the analyser keeps a message one of whose samples was not stored, and sends it again");
+            outcome.Error.ShouldNotBeNull().ShouldContain($"{failing.Barcode}: could not be stored");
+            outcome.Error.ShouldNotContain(healthy.Barcode);
+
+            var untouched = (await SheetAsync(lab, failing)).Lines.ShouldHaveSingleItem();
+            (untouched.Value, untouched.Status).ShouldBe((null, before.Status), "nothing of the failed sample was saved, not even by the next sample's save");
+            (await SheetAsync(lab, healthy)).Lines.ShouldHaveSingleItem().Value.ShouldBe("97");
+
+            // Sent again, the failed sample is stored (the database refuses only once) and the stored one changes nothing.
+            (await AnalyserSendsAsync("EM360",
+                $"O|1|{failing.Barcode}||^^^GLU|R", "R|1|^^^GLU|91|mg/dL||N||F",
+                $"O|2|{healthy.Barcode}||^^^GLU|R", "R|1|^^^GLU|97|mg/dL||N||F")).ShouldNotBeNull().Accepted.ShouldBeTrue();
+            (await SheetAsync(lab, failing)).Lines.ShouldHaveSingleItem().Value.ShouldBe("91");
+            (await SheetAsync(lab, healthy)).Lines.ShouldHaveSingleItem().Value.ShouldBe("97");
+        }
+        finally
+        {
+            await using var scope = server.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            await RunDdlAsync(db, "DROP TRIGGER IF EXISTS " + name + "_trg ON diagnostics.lab_results", CancellationToken.None);
+            await RunDdlAsync(db, "DROP FUNCTION IF EXISTS public." + name + "_fn()", CancellationToken.None);
+            await RunDdlAsync(db, "DROP SEQUENCE IF EXISTS public." + name + "_seq", CancellationToken.None);
+        }
+    }
+
     [Fact]
     public async Task A_verified_result_sent_again_is_acknowledged_and_another_value_for_it_is_kept_for_the_lab()
     {
@@ -946,7 +1200,7 @@ public sealed class LabAnalyserTests(HospitalServer server)
         var stored = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem();
         if (stored.Status != LabResultStatus.Verified)
         {
-            await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([stored.ResultId], null, null, Release: false));
+            await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([stored.AsSeen()], null, null, Release: false));
         }
 
         var verified = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem();
@@ -1063,7 +1317,7 @@ public sealed class LabAnalyserTests(HospitalServer server)
         var stored = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem();
         if (stored.Status != LabResultStatus.Verified)
         {
-            await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([stored.ResultId], null, null, Release: false));
+            await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([stored.AsSeen()], null, null, Release: false));
         }
 
         var verified = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem();
@@ -1146,7 +1400,7 @@ public sealed class LabAnalyserTests(HospitalServer server)
         (withdrawn.Status, withdrawn.Value, withdrawn.InstrumentCode).ShouldBe((LabResultStatus.Pending, null, null));
         withdrawn.HeldReasons.ShouldBe([$"{analyser} withdrew its result 98 mg/dL (status W): run the test again or enter the result by hand."]);
         using (var refused = await pathologist.SendRawAsync(HttpMethod.Post, "/api/v1/lab/results/verify",
-                   new VerifyResultsRequest([withdrawn.ResultId], null, null, Release: false)))
+                   new VerifyResultsRequest([withdrawn.AsSeen()], null, null, Release: false)))
         {
             refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
             (await refused.Content.ReadAsStringAsync(Ct)).ShouldContain("lab.result_missing");
@@ -1163,7 +1417,7 @@ public sealed class LabAnalyserTests(HospitalServer server)
         var rerun = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem();
         (rerun.Status, rerun.Value).ShouldBe((LabResultStatus.Entered, "101"));
         rerun.HeldReasons.ShouldNotContain(reason => reason.Contains("withdrew", StringComparison.Ordinal));
-        await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([rerun.ResultId], null, null, Release: false));
+        await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([rerun.AsSeen()], null, null, Release: false));
 
         // Withdrawn once verified: the verified result stands, and the withdrawal waits for the lab beside it, kept once.
         var late = Oru(analyser, tube.Barcode, at.AddMinutes(20), "OBX|1|NM|GLU^Glucose||101|mg/dL||H|||W");
@@ -1466,6 +1720,14 @@ public sealed class LabAnalyserTests(HospitalServer server)
             .Where(n => n.UserId == userId && EF.Functions.Like(n.Title, analyser + " sends %"))
             .OrderByDescending(n => n.CreatedAt)
             .ToListAsync(Ct);
+    }
+
+    /// <summary>Runs DDL built from names this test generated itself (letters, digits and a guid): nothing a user typed.</summary>
+    private static Task<int> RunDdlAsync(HospitalDbContext db, string sql, CancellationToken ct)
+    {
+#pragma warning disable EF1003 // The text holds only names and a guid made by the test.
+        return db.Database.ExecuteSqlRawAsync(sql, ct);
+#pragma warning restore EF1003
     }
 
     private static Task<ResultSheet> SheetAsync(ApiClient api, CreatedSample tube) => api.GetAsync<ResultSheet>($"/api/v1/lab/samples/{tube.Id}/results");

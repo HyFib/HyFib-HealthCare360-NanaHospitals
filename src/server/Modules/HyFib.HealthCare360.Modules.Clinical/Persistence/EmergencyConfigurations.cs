@@ -18,7 +18,16 @@ internal sealed class EmergencyCaseConfiguration : IEntityTypeConfiguration<Emer
         b.Property(x => x.LamaRelationship).HasMaxLength(64);
         b.Property(x => x.LamaDoctorName).HasMaxLength(200);
         b.Property(x => x.LamaWitnessName).HasMaxLength(200);
+
+        // A death or an abscondence (wave 3): the certificate it closed with or that it is pending, the police told, who approved.
+        b.Property(x => x.DeathCertificateNumber).HasMaxLength(32);
+        b.Property(x => x.CertificateOverrideReason).HasMaxLength(500);
+        b.Property(x => x.PoliceStation).HasMaxLength(200);
+        b.Property(x => x.PoliceInformedBy).HasMaxLength(200);
+        b.Property(x => x.PoliceReference).HasMaxLength(100);
+        b.Property(x => x.DispositionApprovedByName).HasMaxLength(200);
         b.Ignore(x => x.IsOpen);
+        b.Ignore(x => x.DeathCertificatePending);
         b.HasOne<Patient>().WithMany().HasForeignKey(x => x.PatientId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Visit>().WithMany().HasForeignKey(x => x.VisitId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.VisitId).IsUnique();
@@ -130,9 +139,11 @@ internal sealed class AntimicrobialApprovalConfiguration : IEntityTypeConfigurat
         b.Property(x => x.Susceptibility).HasMaxLength(16);
         b.Property(x => x.ReviewedByName).HasMaxLength(200);
         b.Property(x => x.ReviewNotes).HasMaxLength(500);
+        b.Property(x => x.WithdrawnReason).HasMaxLength(Domain.Stewardship.AntimicrobialApproval.MaxWithdrawnReason);
         b.Ignore(x => x.ApprovalDueBy);
         b.HasOne<Patient>().WithMany().HasForeignKey(x => x.PatientId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.PrescriptionLineId).IsUnique();
+        b.HasIndex(x => x.WardOrderId).IsUnique();
         b.HasIndex(x => new { x.FacilityId, x.Status });
         b.HasIndex(x => x.PatientId);
     }

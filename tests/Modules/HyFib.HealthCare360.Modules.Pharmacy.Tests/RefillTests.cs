@@ -1,4 +1,6 @@
+using HyFib.HealthCare360.Modules.Pharmacy.Features.Queue;
 using HyFib.HealthCare360.Modules.Pharmacy.Services;
+using HyFib.HealthCare360.Platform.Auditing;
 
 namespace HyFib.HealthCare360.Modules.Pharmacy.Tests;
 
@@ -95,5 +97,117 @@ public sealed class RefillTests
         // 20:00 UTC on 1 September is already 2 September in India.
         RefillReminderJob.SupplyEndsOn(new DateTimeOffset(2026, 9, 1, 20, 0, 0, TimeSpan.Zero), 30).ShouldBe(new DateOnly(2026, 10, 2));
         RefillReminderJob.SupplyEndsOn(new DateTimeOffset(2026, 9, 1, 4, 0, 0, TimeSpan.Zero), 0).ShouldBe(new DateOnly(2026, 9, 2));
+    }
+
+    private static readonly LapsedRegistration Lapsed = new("Tamil Nadu Medical Council", "54321", new DateOnly(2026, 9, 15));
+
+    [Fact]
+    public void A_refill_in_the_name_of_a_doctor_whose_registration_has_lapsed_is_refused_without_a_clinical_reason()
+    {
+        var refused = RefillService.RegistrationRefusal(Lapsed, "NHRX26000042", "Dr. Arun Kumar", null).ShouldNotBeNull();
+
+        refused.Code.ShouldBe("refill.prescriber_registration_lapsed");
+        refused.Type.ShouldBe(ErrorType.BusinessRule);
+        refused.Message.ShouldContain("Dr. Arun Kumar's Tamil Nadu Medical Council registration no. 54321 expired on 15 Sep 2026");
+        refused.Message.ShouldContain("repeat the prescription");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("         x")]
+    [InlineData("  short  ")]
+    public void Whitespace_and_a_short_reason_do_not_take_the_refill_past_the_block(string? reason) =>
+        RefillService.RegistrationRefusal(Lapsed, "NHRX26000042", "Dr. Arun Kumar", reason).ShouldNotBeNull();
+
+    [Fact]
+    public void A_clinical_reason_of_ten_characters_takes_it_past_the_block_and_no_lapse_is_no_block()
+    {
+        RefillService.RegistrationRefusal(Lapsed, "NHRX26000042", "Dr. Arun Kumar", "  Chronic BP, no gap in therapy  ").ShouldBeNull();
+        RefillService.RegistrationRefusal(null, "NHRX26000042", "Dr. Arun Kumar", null).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_refill_let_through_over_a_lapsed_registration_is_audited_at_critical_with_the_trimmed_reason()
+    {
+        var entry = DispensedEntry();
+
+        var entryAudit = RefillService.OverrideAudit(entry, Lapsed, "  Chronic BP, no gap in therapy  ", "pharmacy.refill_approved_lapsed_registration", "Refill approved");
+
+        entryAudit.Severity.ShouldBe(AuditSeverity.Critical);
+        entryAudit.Action.ShouldBe("pharmacy.refill_approved_lapsed_registration");
+        entryAudit.Summary!.ShouldContain("Chronic BP, no gap in therapy");
+        entryAudit.Summary!.ShouldContain("registration no. 54321 expired on 15 Sep 2026");
+        entryAudit.PatientId.ShouldBe(entry.PatientId);
+    }
+
+    [Fact]
+    public void The_refill_requests_validate_the_reason_trimmed()
+    {
+        var authorize = new AuthorizeRefillsRequestValidator();
+        var approve = new ApproveRefillRequestValidator();
+        var request = new AuthorizeRefillsRequest(2, Today.AddMonths(1), "Dr. Mehta, phone");
+
+        authorize.Validate(request with { OverrideReason = "         x" }).Errors.ShouldContain(e => e.PropertyName == "OverrideReason");
+        authorize.Validate(request with { OverrideReason = "Chronic BP, no gap in therapy" }).IsValid.ShouldBeTrue();
+        authorize.Validate(request).IsValid.ShouldBeTrue();
+        approve.Validate(new ApproveRefillRequest("         x")).Errors.ShouldContain(e => e.PropertyName == "OverrideReason");
+        approve.Validate(new ApproveRefillRequest("Chronic BP, no gap in therapy")).IsValid.ShouldBeTrue();
+        approve.Validate(new ApproveRefillRequest()).IsValid.ShouldBeTrue();
+    }
+
+    // ------------------------------------------------------------------ only an authorisation that grants more is held to the registration
+
+    private static PharmacyQueueEntry Authorised(int refills, int used, DateOnly validUntil)
+    {
+        var entry = DispensedEntry();
+        entry.AuthorizeRefills(refills, validUntil, "Dr. Mehta, phone", Today).IsSuccess.ShouldBeTrue();
+        for (var i = 0; i < used; i++)
+        {
+            entry.CreateRefill(Today, DateTimeOffset.UtcNow).IsSuccess.ShouldBeTrue();
+        }
+
+        return entry;
+    }
+
+    [Theory]
+    [InlineData(5, 0, 6, 30, true)] // more refills
+    [InlineData(5, 0, 5, 60, true)] // the same refills for longer
+    [InlineData(5, 0, 5, 30, false)] // nothing changes
+    [InlineData(5, 0, 3, 30, false)] // fewer refills
+    [InlineData(5, 0, 3, 90, true)] // fewer refills but for longer is still more time to refill
+    [InlineData(5, 0, 5, 10, false)] // shorter
+    [InlineData(5, 2, 2, 90, false)] // ended: none left to use, so a later date grants nothing
+    [InlineData(5, 2, 3, 30, false)] // refills left, but no more than authorised before
+    [InlineData(5, 2, 6, 30, true)] // one more than authorised
+    public void Only_an_authorisation_that_grants_more_refills_is_held_to_the_registration(int authorised, int used, int refills, int days, bool grantsMore)
+    {
+        var entry = Authorised(authorised, used, Today.AddDays(30));
+
+        entry.GrantsMoreRefills(refills, Today.AddDays(days)).ShouldBe(grantsMore);
+    }
+
+    [Fact]
+    public void Refills_never_authorised_before_are_more_than_none()
+    {
+        var entry = DispensedEntry();
+
+        entry.GrantsMoreRefills(2, Today.AddDays(30)).ShouldBeTrue();
+        entry.GrantsMoreRefills(0, Today.AddDays(30)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_refill_approved_over_a_lapsed_registration_is_marked_on_the_entry_and_every_line_with_the_reason()
+    {
+        var refill = Authorised(2, 0, Today.AddDays(30)).CreateRefill(Today, DateTimeOffset.UtcNow).Value;
+        refill.Lines.ShouldNotBeEmpty();
+
+        refill.MarkPrescriberRegistrationLapsed(Lapsed.Describe(), "Chronic BP, no gap in therapy");
+
+        refill.SafetyOverrideReason.ShouldNotBeNull().ShouldContain("Chronic BP, no gap in therapy");
+        refill.SafetyOverrideReason.ShouldContain("registration no. 54321 expired on 15 Sep 2026");
+        refill.Lines.ShouldAllBe(l => l.NeedsOverrideAcknowledgement && l.SafetyOverride!.Contains("Chronic BP, no gap in therapy"));
+        refill.HasUnacknowledgedOverride.ShouldBeTrue();
     }
 }

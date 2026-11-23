@@ -262,9 +262,11 @@ public sealed class Bill : AuditableEntity, IFacilityScoped
 
         foreach (var line in Lines)
         {
+            // A credit keeps the discount its sale had (negative, set when the return was billed): staff set none on it, and
+            // the bill discount set here leaves it out (BillTotalsCalculator), so its refund is not cut a second time.
             line.LineDiscountAmount = line.IsDiscountAllowed && line.GrossAmount > 0 && lineAmounts.TryGetValue(line.Id, out var amount)
                 ? Math.Max(Money.Round(amount), 0m)
-                : 0m;
+                : line.GrossAmount < 0 ? Math.Min(line.LineDiscountAmount, 0m) : 0m;
         }
 
         BillDiscountPercent = billPercent is > 0 ? Math.Clamp(billPercent.Value, 0m, 100m) : null;

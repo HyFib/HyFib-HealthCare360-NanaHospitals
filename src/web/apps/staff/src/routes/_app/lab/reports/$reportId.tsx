@@ -25,6 +25,7 @@ import { labReportExportable } from '@/modules/lab/common/abdm';
 import { AbdmReportButton } from '@/modules/lab/common/AbdmReportButton';
 import { ReportStatusBadge } from '@/modules/lab/badges';
 import { LabReportPreview } from '@/modules/lab/LabReportPreview';
+import { labReportNumber } from '@/modules/lab/reportBody';
 import { useLabLive } from '@/modules/lab/useLabLive';
 
 export const Route = createFileRoute('/_app/lab/reports/$reportId')({
@@ -119,11 +120,11 @@ function LabReportPage() {
         }
       />
       <PageHeader
-        title={`Lab report ${view.reportNumber}`}
+        title={`Lab report ${labReportNumber(view)}`}
         subtitle={<ReportStatusBadge status={view.status} partial={view.isPartial} />}
         breadcrumbs={[
           { label: 'Lab reports', onClick: () => void navigate({ to: '/lab/reports' }) },
-          { label: view.reportNumber },
+          { label: labReportNumber(view) },
         ]}
         actions={
           <>

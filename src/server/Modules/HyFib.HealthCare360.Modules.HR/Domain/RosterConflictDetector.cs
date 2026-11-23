@@ -8,6 +8,9 @@ public enum RosterConflictKind
     OverlappingShifts,
     InsufficientRest,
     OnLeave,
+
+    /// <summary>A clinician put on a shift on a day their medical or nursing council registration has lapsed.</summary>
+    RegistrationLapsed,
 }
 
 public enum ConflictSeverity
@@ -17,6 +20,12 @@ public enum ConflictSeverity
 
     /// <summary>Never saved.</summary>
     Error,
+
+    /// <summary>
+    /// Saved only with the planner's reason for going ahead, audited at Critical: a clinician rostered on a day their council
+    /// registration has lapsed.
+    /// </summary>
+    Override,
 }
 
 /// <summary>A roster cell as seen by the conflict detector (<paramref name="Shift"/> is null for a week off).</summary>
@@ -32,19 +41,22 @@ public sealed record EmploymentWindow(DateOnly JoiningDate, DateOnly? LeavingDat
 /// <summary>
 /// Validates a proposed roster against the existing one. Errors (overlapping duties, a shift on a rostered week
 /// off, rostering someone who is not on the rolls) block saving; warnings (less than the minimum rest between
-/// duties, duty during approved leave) must be acknowledged. Only conflicts that involve a proposed cell are
-/// reported, so an old problem never blocks an unrelated change.
+/// duties, duty during approved leave) must be acknowledged; a shift on a day the employee's medical or nursing council
+/// registration has lapsed (<see cref="CouncilRegistrations"/>) needs the planner's reason for going ahead. Only conflicts
+/// that involve a proposed cell are reported, so an old problem never blocks an unrelated change.
 /// </summary>
 public static class RosterConflictDetector
 {
     public const int DefaultMinimumRestHours = 8;
 
+    /// <param name="registrations">Each employee's council registrations as HR recorded them; an employee with none has nothing to lapse.</param>
     public static IReadOnlyList<RosterConflict> Detect(
         IReadOnlyList<RosterAssignment> proposed,
         IReadOnlyList<RosterAssignment> existing,
         IReadOnlyDictionary<Guid, EmploymentWindow> employment,
         IReadOnlySet<(Guid EmployeeId, DateOnly Date)> approvedLeave,
-        int minimumRestHours = DefaultMinimumRestHours)
+        int minimumRestHours = DefaultMinimumRestHours,
+        IReadOnlyDictionary<Guid, IReadOnlyList<Credential>>? registrations = null)
     {
         var conflicts = new List<RosterConflict>();
 
@@ -60,6 +72,16 @@ public static class RosterConflictDetector
             {
                 conflicts.Add(new(cell.EmployeeId, cell.Date, RosterConflictKind.OnLeave, ConflictSeverity.Warning,
                     "The employee has approved leave on this date."));
+            }
+
+            // A duty is judged on every date it covers: a night duty from 21:00 to 07:00 runs into the next date.
+            if (cell.ShiftId is not null && registrations?.GetValueOrDefault(cell.EmployeeId) is { Count: > 0 } recorded
+                && (cell.Shift is { CrossesMidnight: true } ? new[] { cell.Date, cell.Date.AddDays(1) } : new[] { cell.Date })
+                    .SelectMany(day => CouncilRegistrations.LapsedOn(recorded, day)).Distinct().ToList() is { Count: > 0 } lapsed)
+            {
+                conflicts.Add(new(cell.EmployeeId, cell.Date, RosterConflictKind.RegistrationLapsed, ConflictSeverity.Override,
+                    string.Concat(lapsed.Select(r => $"Their {CouncilRegistrations.ToLapsed(r).Describe()}. "))
+                    + "No renewal is on record: give the reason for rostering them anyway."));
             }
         }
 

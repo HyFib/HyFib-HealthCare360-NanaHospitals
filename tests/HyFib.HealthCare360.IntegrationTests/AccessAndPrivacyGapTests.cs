@@ -39,7 +39,7 @@ public sealed class AccessAndPrivacyGapTests(HospitalServer server)
     {
         var lastName = "Hidden" + Letters(8);
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration("Rajiv", lastName, isVip: true));
+        var patient = await TestPatients.RegisterAsync(frontOffice, Registration("Rajiv", lastName, isVip: true));
 
         var search = $"/api/v1/patients?search={lastName}&pageSize=5";
         var masked = (await frontOffice.GetAsync<PagedResult<PatientListItem>>(search)).Items.ShouldHaveSingleItem();
@@ -97,15 +97,15 @@ public sealed class AccessAndPrivacyGapTests(HospitalServer server)
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
 
-        var first = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration("Lakshmi", "Notice" + Letters(8), privacyNoticeGiven: true));
-        var notGiven = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration("Lakshmi", "NoNotice" + Letters(8)));
+        var first = await TestPatients.RegisterAsync(frontOffice, Registration("Lakshmi", "Notice" + Letters(8), privacyNoticeGiven: true));
+        var notGiven = await TestPatients.RegisterAsync(frontOffice, Registration("Lakshmi", "NoNotice" + Letters(8)));
 
         await using var scope = server.Services.CreateAsyncScope();
         var settings = scope.ServiceProvider.GetRequiredService<ISettingsService>();
         await settings.SetAsync(PrivacyNotice.SettingKey, "2026-10", null, false, Ct);
         try
         {
-            var second = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration("Lakshmi", "Notice" + Letters(8), privacyNoticeGiven: true));
+            var second = await TestPatients.RegisterAsync(frontOffice, Registration("Lakshmi", "Notice" + Letters(8), privacyNoticeGiven: true));
 
             (await NoticesAsync(first)).ShouldHaveSingleItem().ConsentVersion.ShouldBe(PrivacyNotice.DefaultVersion);
             (await NoticesAsync(notGiven)).ShouldBeEmpty();
@@ -161,7 +161,7 @@ public sealed class AccessAndPrivacyGapTests(HospitalServer server)
         GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
         EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
         Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: isVip, Notes: null,
-        ConfirmedNotDuplicate: true, PrivacyNoticeGiven: privacyNoticeGiven);
+        ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason, PrivacyNoticeGiven: privacyNoticeGiven);
 
     private static string Digits(int count) => string.Concat(Enumerable.Range(0, count).Select(_ => (char)('0' + Random.Shared.Next(10))));
 

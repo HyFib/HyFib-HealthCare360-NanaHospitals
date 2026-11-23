@@ -186,6 +186,13 @@ public sealed class Item : AuditableEntity
     public static bool NeedsRegister(DrugSchedule schedule, bool isControlled) =>
         isControlled || schedule is DrugSchedule.H1 or DrugSchedule.X;
 
+    /// <summary>
+    /// A narcotic or psychotropic (NDPS) as the item master classes it: marked controlled, or on Schedule X. Every movement of
+    /// it is in the register (<see cref="NeedsRegister"/>), the NDPS accounts cover it, and it is saved only with the generic
+    /// name the register names it by (<see cref="Validate"/>). Never decided from the generic name alone, which is optional.
+    /// </summary>
+    public static bool IsNarcoticOrPsychotropic(DrugSchedule schedule, bool isControlled) => isControlled || schedule == DrugSchedule.X;
+
     public decimal ToBaseUnits(decimal purchaseQuantity) => purchaseQuantity * PurchaseUnitFactor;
 
     /// <summary>Master-data consistency rules that validators cannot see in isolation.</summary>
@@ -204,6 +211,20 @@ public sealed class Item : AuditableEntity
         if ((IsControlled || IsHighAlert || Schedule != DrugSchedule.None) && Type != ItemType.Drug)
         {
             return Error.Field("schedule", "Only drugs can carry a schedule, the controlled-drug flag or the high-alert flag.");
+        }
+
+        // The NDPS register and accounts know a narcotic or psychotropic by its classification and name it by its generic
+        // name, filed under its schedule: neither is left to chance on a controlled (NDPS) or Schedule X medicine.
+        if (IsNarcoticOrPsychotropic(Schedule, IsControlled) && string.IsNullOrWhiteSpace(GenericName))
+        {
+            return Error.Field("genericName",
+                "A controlled (NDPS) or Schedule X medicine is entered in the NDPS register by its generic name: enter the generic name.");
+        }
+
+        if (IsControlled && Schedule is not (DrugSchedule.H or DrugSchedule.H1 or DrugSchedule.X))
+        {
+            return Error.Field("schedule",
+                "A controlled (NDPS) medicine is sold only on a prescription and entered in the register under its schedule: choose Schedule H, H1 or X.");
         }
 
         if (TelemedicineList is not null && Type != ItemType.Drug)

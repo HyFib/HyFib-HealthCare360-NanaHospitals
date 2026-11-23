@@ -43,6 +43,13 @@ public sealed class SterilePack : Entity, IFacilityScoped
     public DateOnly? SterileUntil { get; set; }
     public PackStatus Status { get; set; }
     public Guid? IssuedToDepartmentId { get; set; }
+
+    /// <summary>
+    /// Its load was released early, on a reason (<see cref="SterilizationLoad.EarlyRelease"/>): before its own biological
+    /// indicator result, or with its sterilizer's BI test overdue. Record the patient it is used on: a later failed BI names them.
+    /// </summary>
+    public bool ReleasedEarly { get; set; }
+
     public uint Version { get; set; }
 
     /// <summary>Sterility lasts through the <see cref="SterileUntil"/> date.</summary>

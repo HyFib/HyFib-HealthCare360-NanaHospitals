@@ -2,8 +2,10 @@ using System.Text.Json;
 using HyFib.HealthCare360.Modules.Scheduling.Domain;
 using HyFib.HealthCare360.Modules.Scheduling.Features.Appointments;
 using HyFib.HealthCare360.Modules.Scheduling.Features.Availability;
+using HyFib.HealthCare360.Modules.Scheduling.Features.Schedules;
 using HyFib.HealthCare360.Modules.Scheduling.Services;
 using HyFib.HealthCare360.Platform.Notifications;
+using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,6 +21,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// </summary>
 public sealed class AppointmentReminderRaceTests(HospitalServer server)
 {
+    private static readonly TimeSpan IndiaOffset = TimeSpan.FromMinutes(330);
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -105,46 +109,67 @@ public sealed class AppointmentReminderRaceTests(HospitalServer server)
     }
 
     /// <summary>
-    /// A video consultation of the patient's that starts later today (India), as check-in needs: today's first free video
-    /// slot, or, when the rest of today is booked (the full suite books the doctor's slots), the first free slot moved to
-    /// later today, as tests set up state.
+    /// A video consultation of the patient's that starts later today (India), as check-in needs, inside one of the doctor's
+    /// sessions, so the reminder job sends its reminders: a booking no session covers is stranded and gets none. Today's
+    /// first free video slot, or, when the rest of today has none (in the evening, on a Sunday, or once the full suite has
+    /// booked them), the first slot of an extra video session the hospital administrator adds for the rest of the day, as
+    /// the outpatient journey's test does for a clinic visit. Booked through the desk, never moved: at any time of day, on any
+    /// day, and whichever tests ran before, the booking is the session's.
     /// </summary>
     private async Task<AppointmentDetail> BookTodayAsync(ApiClient frontOffice, Guid patientId, Guid practitionerId)
+    {
+        var slot = await FreeVideoSlotTodayAsync(frontOffice, practitionerId);
+        if (slot is null)
+        {
+            await ExtraVideoSessionTodayAsync(frontOffice, practitionerId);
+            slot = await FreeVideoSlotTodayAsync(frontOffice, practitionerId)
+                   ?? throw new InvalidOperationException("The doctor has no free video slot today even after the extra session.");
+        }
+
+        return await frontOffice.PostAsync<AppointmentDetail>("/api/v1/scheduling/appointments", new BookAppointmentRequest(
+            patientId, practitionerId, slot.StartsAt, AppointmentChannel.Phone, AppointmentVisitType.New, IsTelehealth: true, "Follow-up of a rash", Notes: null));
+    }
+
+    /// <summary>Today's first free video slot of the doctor's (India), starting late enough to book; null when there is none.</summary>
+    private static async Task<SlotDto?> FreeVideoSlotTodayAsync(ApiClient frontOffice, Guid practitionerId)
     {
         var india = HospitalCalendar.India;
         var now = DateTimeOffset.UtcNow;
         var today = india.DateOf(now);
         var availability = await frontOffice.GetAsync<List<PractitionerAvailability>>(
             $"/api/v1/scheduling/slots?practitionerId={practitionerId}&from={today:O}&to={today:O}&mode=Telehealth&includeFull=false");
-        var todays = availability.SelectMany(a => a.Slots)
+        return availability.SelectMany(a => a.Slots)
             .Where(s => s.Available > 0 && s.StartsAt > now.AddMinutes(2) && india.DateOf(s.StartsAt) == today)
             .MinBy(s => s.StartsAt);
-        var slot = todays ?? await TeleconsultationJourneyTests.FreeVideoSlotAsync(frontOffice, practitionerId);
-        var booked = await frontOffice.PostAsync<AppointmentDetail>("/api/v1/scheduling/appointments", new BookAppointmentRequest(
-            patientId, practitionerId, slot.StartsAt, AppointmentChannel.Phone, AppointmentVisitType.New, IsTelehealth: true, "Follow-up of a rash", Notes: null));
-        if (todays is not null)
-        {
-            return booked;
-        }
+    }
 
-        // Later today, a few minutes from now (a random second keeps it off any other booking's start), never past midnight.
-        await using (var scope = server.Services.CreateAsyncScope())
+    /// <summary>
+    /// An extra video session of the doctor's from a few minutes from now to 23:59 today, in 5-minute slots of one patient,
+    /// added by the hospital administrator at the desk's branch. Only today's bookings are checked in, so a run too close to
+    /// midnight to hold a slot waits for the next day, which may have free slots of its own.
+    /// </summary>
+    private async Task ExtraVideoSessionTodayAsync(ApiClient frontOffice, Guid practitionerId)
+    {
+        var now = DateTimeOffset.UtcNow.ToOffset(IndiaOffset);
+        if (now.TimeOfDay + TimeSpan.FromMinutes(15) > new TimeSpan(23, 59, 0))
         {
-            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
-            var appointment = await db.Set<Appointment>().SingleAsync(a => a.Id == booked.Id, Ct);
-            var length = appointment.EndsAt - appointment.StartsAt;
-            var startsAt = now.AddMinutes(3).AddSeconds(Random.Shared.Next(600));
-            while (india.DateOf(startsAt) != today)
+            await Task.Delay(TimeSpan.FromDays(1) - now.TimeOfDay + TimeSpan.FromSeconds(5), Ct);
+            if (await FreeVideoSlotTodayAsync(frontOffice, practitionerId) is not null)
             {
-                startsAt = startsAt.AddMinutes(-5);
+                return;
             }
 
-            appointment.StartsAt = startsAt;
-            appointment.EndsAt = startsAt + length;
-            await db.SaveChangesAsync(Ct);
+            now = DateTimeOffset.UtcNow.ToOffset(IndiaOffset);
         }
 
-        return await frontOffice.GetAsync<AppointmentDetail>($"/api/v1/scheduling/appointments/{booked.Id}");
+        var startMinute = (int)Math.Ceiling((now.TimeOfDay.TotalMinutes + 3) / 5) * 5;
+        var today = DateOnly.FromDateTime(now.DateTime);
+        var doctor = await frontOffice.GetAsync<PractitionerDto>($"/api/v1/masters/practitioners/{practitionerId}");
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        await admin.PostAsync<ScheduleSaved>("/api/v1/scheduling/exceptions", new SaveScheduleExceptionRequest(
+            practitionerId, ScheduleExceptionType.ExtraSession, today, today, new TimeOnly(startMinute / 60, startMinute % 60), new TimeOnly(23, 59),
+            "Extra video consultations", AllFacilities: false, doctor.DepartmentId, SlotMinutes: 5, CapacityPerSlot: 1, ConsultationMode.Telehealth,
+            Room: null, Version: null));
     }
 
     /// <summary>The doctor's first free video slot after <paramref name="after"/>, in the coming week.</summary>

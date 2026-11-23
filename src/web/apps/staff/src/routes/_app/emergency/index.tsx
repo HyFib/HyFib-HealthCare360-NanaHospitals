@@ -33,6 +33,7 @@ import {
   ARRIVAL_LABELS,
   BROUGHT_BY_LABELS,
   CAUSE_LABELS,
+  closingWaitingText,
   DISPOSITION_LABELS,
   doctorWaitBreached,
   ER_PERMISSIONS,
@@ -47,7 +48,6 @@ import {
   REPORTED_TO_LABELS,
   type ArrivalMode,
   type EmergencyCase,
-  type EmergencyDisposition,
   type ErBoardRow,
   type MlcBroughtBy,
   type MlcCause,
@@ -56,20 +56,12 @@ import {
   type TriageInput,
 } from '@/modules/emergency/api';
 import { BayControl } from '@/modules/emergency/BayControl';
+import { DispositionSection } from '@/modules/emergency/DispositionSection';
 import { ErBaysDialog } from '@/modules/emergency/ErBaysDialog';
 import { SexualAssaultExamination } from '@/modules/emergency/SexualAssaultExamination';
 import { WoundCertificateSection } from '@/modules/emergency/WoundCertificateSection';
 import { RequirePermission } from '@/modules/hr/shared/NoAccess';
 import { errorMessage } from '@/modules/lab/common/errors';
-import { AgainstAdviceFields } from '@/modules/witness/AgainstAdviceFields';
-import {
-  AGAINST_ADVICE_SIGNATORY_LABEL,
-  againstAdviceMissing,
-  againstAdviceRequest,
-  EMPTY_AGAINST_ADVICE,
-  type AgainstAdviceState,
-  useDoctorSignedIn,
-} from '@/modules/witness/againstAdvice';
 
 export const Route = createFileRoute('/_app/emergency/')({
   component: () => (
@@ -135,6 +127,11 @@ function ErBoardPage() {
                     {r.ageYears !== null ? ` · ${r.ageYears} y` : ''}
                     {r.gender ? ` · ${r.gender}` : ''} · {ARRIVAL_LABELS[r.arrivalMode]}
                   </Caption1>
+                  {closingWaitingText(r.closingWaiting) && (
+                    <Caption1 style={{ display: 'block' }} role="status">
+                      <StatusBadge status="Waiting" tone="warning" label={closingWaitingText(r.closingWaiting)!} />
+                    </Caption1>
+                  )}
                 </div>
               ),
             },
@@ -206,6 +203,9 @@ function CaseDialog({ caseId, onClose }: { caseId: string; onClose: () => void }
                   Arrived {formatDateTime(c.arrivedAt)} · {ARRIVAL_LABELS[c.arrivalMode]}
                   {c.doctorName ? ` · seen by ${c.doctorName} at ${formatDateTime(c.doctorSeenAt!)}` : ''}
                   {c.disposition ? ` · ${DISPOSITION_LABELS[c.disposition]} ${formatDateTime(c.disposedAt!)}` : ''}
+                  {c.pendingDisposition
+                    ? ` · ${DISPOSITION_LABELS[c.pendingDisposition.disposition]}: waiting for approval (Doctor tab)`
+                    : ''}
                 </Caption1>
                 <BayControl c={c} canMove={canTriage} />
                 <TabList selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as CaseTab)}>
@@ -214,7 +214,7 @@ function CaseDialog({ caseId, onClose }: { caseId: string; onClose: () => void }
                   <Tab value="mlc">Medico-legal</Tab>
                 </TabList>
                 {tab === 'triage' && <TriageTab c={c} canTriage={canTriage && !c.disposition} />}
-                {tab === 'doctor' && <DoctorTab c={c} canDecide={canDecide} />}
+                {tab === 'doctor' && <DispositionSection c={c} canDecide={canDecide} />}
                 {tab === 'mlc' && <MlcTab c={c} canMlc={canMlc} />}
               </>
             )}
@@ -390,116 +390,6 @@ function TriageTab({ c, canTriage }: { c: EmergencyCase; canTriage: boolean }) {
           </Button>
         </>
       )}
-    </div>
-  );
-}
-
-function DoctorTab({ c, canDecide }: { c: EmergencyCase; canDecide: boolean }) {
-  const notify = useNotify();
-  const queryClient = useQueryClient();
-  const [disposition, setDisposition] = useState<EmergencyDisposition>('Discharged');
-  const [notes, setNotes] = useState('');
-  const [referredTo, setReferredTo] = useState('');
-  const [againstAdvice, setAgainstAdvice] = useState<AgainstAdviceState>(EMPTY_AGAINST_ADVICE);
-  const [declarationProblem, setDeclarationProblem] = useState<string | null>(null);
-  const doctorSignedIn = useDoctorSignedIn();
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: erKeys.all });
-  const seen = useMutation({ mutationFn: () => erApi.seen(c.id, c.version), onSuccess: refresh });
-  const dispose = useMutation({
-    mutationFn: () =>
-      erApi.dispose(
-        c.id,
-        disposition,
-        notes.trim() || null,
-        referredTo.trim() || null,
-        c.version,
-        disposition === 'Lama' ? againstAdviceRequest(againstAdvice) : null,
-      ),
-    onSuccess: () => {
-      notify.success('Disposition recorded', 'The patient is off the board and the emergency visit is closed.');
-      refresh();
-    },
-  });
-  const record = () => {
-    // LAMA (maker-checker, slice 8): who signed, the doctor who explained the risks and a witness, before it is sent.
-    const missing = disposition === 'Lama' ? againstAdviceMissing(againstAdvice, doctorSignedIn) : null;
-    setDeclarationProblem(missing);
-    if (!missing) {
-      dispose.mutate();
-    }
-  };
-  if (c.disposition) {
-    return (
-      <Text>
-        {DISPOSITION_LABELS[c.disposition]} by {c.disposedByName} at {formatDateTime(c.disposedAt!)}
-        {c.referredTo ? ` to ${c.referredTo}` : ''}
-        {c.dispositionNotes ? `: ${c.dispositionNotes}` : ''}
-        {c.againstAdvice
-          ? `. ${AGAINST_ADVICE_SIGNATORY_LABEL[c.againstAdvice.signedBy]}${c.againstAdvice.signatoryName ? ` (${c.againstAdvice.signatoryName}, ${c.againstAdvice.relationship})` : ''}; risks explained by ${c.againstAdvice.doctorName}; witnessed by ${c.againstAdvice.witnessName}.`
-          : ''}
-      </Text>
-    );
-  }
-  if (!canDecide) {
-    return <Caption1>{c.doctorName ? `Seen by ${c.doctorName}.` : 'Not yet seen by a doctor.'}</Caption1>;
-  }
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {!c.doctorSeenAt && (
-        <Button style={{ alignSelf: 'flex-start' }} disabled={seen.isPending} onClick={() => seen.mutate()}>
-          I am seeing this patient
-        </Button>
-      )}
-      <Field label="Disposition">
-        <Select value={disposition} onChange={(_, d) => setDisposition(d.value as EmergencyDisposition)}>
-          {Object.entries(DISPOSITION_LABELS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </Select>
-      </Field>
-      {disposition === 'ReferredOut' && (
-        <Field label="Referred to" required>
-          <Input value={referredTo} maxLength={200} onChange={(_, d) => setReferredTo(d.value)} />
-        </Field>
-      )}
-      <Field
-        label="Notes"
-        required={disposition === 'Lama' || disposition === 'Absconded' || disposition === 'Died'}
-        hint={
-          disposition === 'Admitted'
-            ? 'Then admit the patient from the bed board; the stay goes on as its own visit.'
-            : undefined
-        }
-      >
-        <Textarea value={notes} maxLength={1000} onChange={(_, d) => setNotes(d.value)} />
-      </Field>
-      {disposition === 'Lama' && (
-        <AgainstAdviceFields
-          value={againstAdvice}
-          onChange={(next) => {
-            setAgainstAdvice(next);
-            setDeclarationProblem(null);
-          }}
-          patientId={c.patientId}
-          witnessPurpose="er.lama"
-          witnessWho="a nurse or doctor of the department"
-        />
-      )}
-      {declarationProblem && (
-        <MessageBar intent="error">
-          <MessageBarBody>{declarationProblem}</MessageBarBody>
-        </MessageBar>
-      )}
-      {dispose.error && (
-        <MessageBar intent="error">
-          <MessageBarBody>{errorMessage(dispose.error, 'The disposition could not be recorded.')}</MessageBarBody>
-        </MessageBar>
-      )}
-      <Button appearance="primary" style={{ alignSelf: 'flex-start' }} disabled={dispose.isPending} onClick={record}>
-        Record disposition
-      </Button>
     </div>
   );
 }

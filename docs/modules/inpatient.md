@@ -80,7 +80,7 @@ to another ward waits for the receiving ward). `BedOccupant` carries `news2Score
 | POST | `/` | `inpatient.admissions.admit` | `AdmitPatientRequest` (patientId, bedId, type, source, sourceVisitId, departmentId, admitting/consultant practitioner, provisionalDiagnosis, payerType/payerId, policyNumber, isMlc/mlcNumber, expectedDischargeDate, attendant*, admittedAt ≤ 3 days back, notifyPatient) → 201 `AdmissionCreated` (id, admissionNumber, visitId, visitNumber, bedId, bedLabel). The visit named as `sourceVisitId` must be the patient's own (400) and one the Admit screen offers (staff app `modules/inpatient/sourceVisit.ts`), else 422 naming it: of the source's kind, an OPD visit for `OutPatient` and a casualty visit for `Emergency`, none for `Referral` or `Direct` (`admission.source_visit_type`); not cancelled (`admission.source_visit_cancelled`); checked in no later than the admission time (`admission.source_visit_after_admission`: a late entry cannot come from a later visit) and no more than 3 days before it (`admission.source_visit_too_old`). An admission entered as earlier counts back from its own `admittedAt`. An OPD visit so named, while still open, is completed in the same transaction with its queue token, as `VisitService` completes a visit at the desk, so it no longer shows as in consultation nor stops a check-in the same day; an emergency visit is left to the ER, whose disposition closes it. An insurer, company or government scheme as payer must be named, in use and of that kind (400 `payerId`/`payerType`), and stand behind the patient through a policy in date and verified by someone other than whoever recorded it (422 `payer.no_cover`, `payer.cover_not_verified`; billing.md, A third party pays only on a second person's word): until then the patient is admitted as paying |
 | PUT | `/{id}` | `inpatient.admissions.admit` | `UpdateAdmissionRequest` (+`version`; consultant, department, diagnosis, expected discharge, policy number, MLC, attendant, notes, `changeReason?`) → 204. The payer is fixed at admission (changed in Billing). Marking the stay medico-legal, or giving an MLC its number, is saved at once. Clearing the flag, or changing or removing the MLC number it is linked by, unlinks the stay from the MLC register (and ends a victim's free treatment under BNSS s.397): the rest is saved and the answer is 202 `ApprovalRequestDto` (`inpatient.mlc_clear`, `changeReason` required), approved by someone else who keeps the register (`mrd.mlc.register`); until then the stay, its visit and the free treatment stay as they are (maker-checker slice 7; audited `admission.mlc_cleared`). `GET /{id}` shows it as `pendingMlc`. |
 | POST | `/{id}/transfer` | `inpatient.admissions.transfer` | `TransferPatientRequest` (toBedId, reason, consultant/department change, transferredAt ≤ 24 h back) → 204. A bed of the same ward only: a bed of another ward → 422 `transfer.request_required` (ask the receiving ward, *Transfer requests* below) |
-| POST | `/{id}/cancel` | `inpatient.admissions.admit` | `CancelAdmissionRequest` → 204; reverses this module's charges in the same transaction (422 `admission.charges_billed` if Billing refuses) |
+| POST | `/{id}/cancel` | `inpatient.admissions.admit` | `CancelAdmissionRequest` → 204; reverses this module's charges in the same transaction (422 `admission.charges_billed` if Billing refuses; 422 `admission.restraint_active` while a restraint is active, a doctor releases it first) |
 | GET | `/{id}/wristband` | `inpatient.admissions.read` | → `WristbandDto` (admissionId, uhid, patientName, gender, age, admissionNumber, wardName, bedLabel, `allergies`: `Recorded` \| `NoKnownAllergies` \| `NotRecorded`). Patients still in a bed only (422 `admission.not_in_bed`); restricted-record guard; audited "Printed a wristband". See *Wristband* below |
 | GET | `/{id}/bed-history` | `inpatient.admissions.read` | → `BedAssignmentDto[]` |
 | GET | `/{id}/charges` | `inpatient.admissions.read` | → `DailyChargeDto[]` (bed/nursing days posted, for reconciliation) |
@@ -104,7 +104,7 @@ A printed band does not change when the chart does. After allergies are first re
 recorded), staff reprint the band from the admission page. On a ZPL or TSPL band printer the server writes the band
 (see [integrations.md](integrations.md#barcode-labels-int-bar)); otherwise the staff app prints its band page.
 
-Conflicts: 409 `admission.already_admitted`, `bed.unavailable`, `bed.taken` (concurrent allocation; the bed's `xmin`
+Conflicts: 409 `admission.already_admitted`, `bed.unavailable`, `restraint.changed` (a transfer whose active restraint was checked, renewed, released or marked by the alert job at the same moment: try again), `bed.taken` (concurrent allocation; the bed's `xmin`
 version and partial unique indexes on active admissions per patient/bed make double allocation impossible).
 
 ### Ward round — `GET /api/v1/inpatient/rounds?practitionerId&departmentId`
@@ -147,7 +147,7 @@ work*). Recording a consultant visit (a cross-consultation) is what puts a docto
 | POST | `/initiate` | `inpatient.admissions.discharge` | `InitiateDischargeRequest` (expectedDischargeDate, notes) → `DischargeResult` (all due bed days are posted first) |
 | POST | `/revoke` | `inpatient.admissions.discharge` | `RevokeDischargeRequest` → `DischargeResult` |
 | GET | `/clearance` | discharge or admissions.read | → `DischargeClearanceDto` (from `IBillingStatusProvider`) |
-| POST | `/complete` | `inpatient.admissions.discharge` | `CompleteDischargeRequest` (dischargeType Normal/Referred/Lama/Dama/Absconded/Expired, dischargedAt ≤ 48 h back, notes — required for LAMA/DAMA/absconded, notifyPatient; `againstAdvice` for LAMA/DAMA, `absconded` for Absconded, `certificatePendingPostMortem` for a medico-legal death) → 200 `DischargeResult`, or 202 `ApprovalRequestDto` for Absconded (`inpatient.absconded`) and a death pending post-mortem (`inpatient.expired_pending_postmortem`); 422 `discharge.in_theatre` while the stay has a surgery in pre-op or in progress (the detail names each case), then 422 `discharge.billing_pending` (`data.outstanding`) until Billing clears. Expired: 422 `discharge.death_certificate_required`, `discharge.death_certificate_unconfirmed`, `discharge.death_certificate_other_stay`, `discharge.postmortem_not_mlc`. Absconded: 422 `discharge.police_intimation_required` for a medico-legal stay. LAMA/DAMA: 422 `against_advice.doctor_required`, `against_advice.witness_is_doctor`, `witness.confirmation_unusable`. 409 `approval.already_requested` while a closing waits |
+| POST | `/complete` | `inpatient.admissions.discharge` | `CompleteDischargeRequest` (dischargeType Normal/Referred/Lama/Dama/Absconded/Expired, dischargedAt ≤ 48 h back, notes — required for LAMA/DAMA/absconded, notifyPatient; `againstAdvice` for LAMA/DAMA, `absconded` for Absconded, `certificatePendingPostMortem` for a medico-legal death) → 200 `DischargeResult`, or 202 `ApprovalRequestDto` for Absconded (`inpatient.absconded`) and a death pending post-mortem (`inpatient.expired_pending_postmortem`); 422 `discharge.in_theatre` while the stay has a surgery in pre-op or in progress (the detail names each case), then 422 `discharge.billing_pending` (`data.outstanding`) until Billing clears; 422 `discharge.restraint_active` while a restraint is active (not for Expired, which ends the restraint with the recorded reason). Expired: 422 `discharge.death_certificate_required`, `discharge.death_certificate_unconfirmed`, `discharge.death_certificate_other_stay`, `discharge.postmortem_not_mlc`. Absconded: 422 `discharge.police_intimation_required` for a medico-legal stay. LAMA/DAMA: 422 `against_advice.doctor_required`, `against_advice.witness_is_doctor`, `witness.confirmation_unusable`. 409 `approval.already_requested` while a closing waits |
 | GET | `/death-certificate` | discharge or admissions.read | → `DischargeDeathCertificateDto` (the patient's certificate: number, `settled`, `forThisStay`, `confirmedBy`, `confirmationWaitingSince`, `medicoLegalStay`, `status` in words) |
 | GET | `/api/v1/inpatient/discharges/pending?wardId` | `inpatient.admissions.read` | → `PendingDischargeItem[]` |
 
@@ -315,22 +315,45 @@ next) is recorded once. Ordering, renewing and ending are audited (`restraint.or
 `restraint.released`, Clinical, Warning). The staff app shows it on the nursing station's *Restraint* tab and the ward
 view's *Restrained patients* list ([Restraints.tsx](../../src/web/apps/staff/src/modules/inpatient/nursing/Restraints.tsx)).
 
+A restraint **follows the patient**. An accepted transfer to another ward (also an urgent move to or from critical care)
+moves the active episode's `WardId` in the transfer's own transaction (audited `restraint.moved`, Clinical, Warning), and
+the ward's list (`GET /wards/{wardId}/restraints`) shows the restrained patients whose **open** stay (Admitted or
+discharge initiated) is now on that ward, so the receiving ward sees the restraint and its checks. **Discharge:**
+completing a discharge (Normal, Referred, LAMA, DAMA and Absconded, also when closing is approved by a second person) is
+refused with 422 `discharge.restraint_active` ("Release the restraint first") while an episode is active; a doctor
+releases it, then the discharge is completed. **Cancelling the admission** is refused the same way with 422
+`admission.restraint_active`. An **Expired** discharge is not refused: it ends the active episode with the recorded
+reason "Patient expired: the stay ended with the restraint in place." and the requester's id and name (also when a second
+doctor approves), audited `restraint.released` at **Critical** (a death with the restraint in place is a sentinel event).
+Ordering a restraint takes the stay's lock (`EncounterLocks`) and reads the stay and active restraints again inside the
+transaction, as the theatre and transfusion do, so an order never lands on a stay that is closing. Restraints are
+re-pointed to the surviving UHID when patients are merged.
+
+**Alerts** (`RestraintAlertService`, run every 5 minutes by `RestraintAlertJob` on nodes that run jobs; only open stays):
+one notification to the facility's nurses in charge (`nursing.in_charge`; UHID, ward and bed only) for each nurse's check
+that is overdue (past `CheckIntervalMinutes` since the last check, or since the order), and one when an order passes
+`OrderedUntil` with no renewal or release, which also tells the ordering doctor and the stay's consultant (only a doctor
+can renew or release). Each is audited `restraint.check_overdue` / `restraint.order_lapsed` (Clinical, Warning). An
+overdue period is alerted once (`CheckAlertedForDue` keeps the due time it was raised for, `LapseAlertedFor` the order
+time); the next missed check, or a renewal that lapses, raises a new alert. Each episode's marker is saved on its own, so
+a conflicting save on one episode never drops or repeats the others.
+
 ### Medication chart and MAR — `/api/v1/nursing`
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/admissions/{admissionId}/medication-orders?activeOnly` | `nursing.mar` or `nursing.chart` | → `MedicationOrderDto[]` (incl. `roundTimes`) |
-| POST | `/admissions/{admissionId}/medication-orders` | `nursing.mar` | `AddMedicationOrderRequest` (a prescriber's own order, signed at once, or a doctor's verbal or telephone order: `orderedByPractitionerId`, `mode`, `readBack`, `emergency`, `overrideReason`; next 24 h scheduled unless the doses are held, then kept a day ahead) → 201; 422 `medication.verbal_order_required`, `medication.read_back_required`, `medication.safety_block` (a blocking safety alert and no `overrideReason`, the alerts in `data`); 400 on `orderedByPractitionerId` (no doctor) or `drugItemId` (not in the master); after the discharge, 422 `medication.discharged` |
+| GET | `/admissions/{admissionId}/medication-orders?activeOnly` | `nursing.mar` or `nursing.chart` | → `MedicationOrderDto[]` (incl. `roundTimes`, and `stewardship`: the stewardship request that covers a line of a restricted antibiotic: its own, a prescription line's, or for a line the pharmacy made the patient's request for the antibiotic; null when there is none) |
+| POST | `/admissions/{admissionId}/medication-orders` | `nursing.mar` | `AddMedicationOrderRequest` (a prescriber's own order, signed at once, or a doctor's verbal or telephone order: `orderedByPractitionerId`, `mode`, `readBack`, `emergency`, `overrideReason`; next 24 h scheduled unless the doses are held, then kept a day ahead) → 201; 422 `medication.verbal_order_required`, `medication.read_back_required`, `medication.safety_block` (a blocking safety alert and no `overrideReason`, the alerts in `data`); 400 on `orderedByPractitionerId` (no doctor) or `drugItemId` (not in the master); after the discharge, 422 `medication.discharged`; → `MedicationOrderDto` with `stewardship` set when the medicine is a restricted antibiotic (the request raised with the order; audited `medication.stewardship_requested`) |
 | POST | `/admissions/{admissionId}/medication-orders/check` | `nursing.mar` | `AddMedicationOrderRequest` → `MedicationSafetyResult` (`isBlocked`, `alerts`: what the order would meet, blocking first); nothing is written |
-| POST | `/medication-orders/{id}/stop` | `nursing.mar` | `StopMedicationOrderRequest` → `MedicationOrderDto`: a prescriber's stop cancels at once every dose still due, an overdue one too; anyone else's is asked for (`stopPending`, doses held) |
+| POST | `/medication-orders/{id}/stop` | `nursing.mar` | `StopMedicationOrderRequest` → `MedicationOrderDto`: a prescriber's stop cancels at once every dose still due, an overdue one too, and withdraws the line's stewardship request if it still waits (audited `ams.request_withdrawn`); anyone else's is asked for (`stopPending`, doses held) |
 | POST | `/medication-orders/{id}/countersign` | `clinical.prescriptions.sign` | `CountersignMedicationOrderRequest` (`version`) → `MedicationOrderDto`; only the doctor named, from their own account (403 `medication.countersign_not_prescriber`); held doses are scheduled |
-| POST | `/medication-orders/{id}/stop/countersign` | `clinical.prescriptions.sign` | `ConfirmStopRequest` (`version`) → the order stopped, every dose still due cancelled |
+| POST | `/medication-orders/{id}/stop/countersign` | `clinical.prescriptions.sign` | `ConfirmStopRequest` (`version`) → the order stopped, every dose still due cancelled, a stewardship request still waiting withdrawn |
 | POST | `/medication-orders/{id}/stop/decline` | `clinical.prescriptions.sign` | `DeclineStopRequest` (reason, `version`) → the order goes on; the nurse who asked is told |
 | GET | `/medication-orders/awaiting-countersignature?wardId&mine&overdueOnly` | `nursing.mar` or `nursing.in_charge` | → `AwaitingCountersignatureItem[]` (what waits for a doctor: for a ward, for the signed-in doctor, past its time) |
 | GET | `/drugs?search` | `nursing.mar` | → `WardDrugDto[]` (the drug master for the ward's order form, with its controlled and high-alert flags) |
 | POST | `/medication-orders/{id}/schedule` | `nursing.mar` | → `ScheduleResult` (charts the next 24 h now: for a line the pharmacy has not supplied, given from ward stock; kept a day ahead from then); 422 while the doses are held |
 | GET | `/admissions/{admissionId}/mar?date` | `nursing.mar` or `nursing.chart` | → `MarEntryDto[]` (day + older undocumented doses, `isOverdue`) |
-| POST | `/admissions/{admissionId}/mar` | `nursing.mar` | `AddAdHocDoseRequest` (SOS/STAT; `givenNow`; `witnessConfirmationId` as below) → 201 `MarEntryDto`; after the discharge (late entries, 24 h) only a dose given before it, with its time, else 422 `medication.discharged`; none of an order that has stopped (422 `medication.not_active`) or whose doses are held |
-| POST | `/mar/{id}/record` | `nursing.mar` | `RecordAdministrationRequest` (outcome Given/Held/Refused/Missed, administeredAt, reason — required unless given, batch, `witnessConfirmationId` — required for a controlled drug or high-alert medicine given, or a dose with no order, notes, `version`) → `MarEntryDto` (`witnessName`, `needsWitness`, `heldBecause`); a held dose is not given (422 `medication.awaiting_countersignature`, `medication.stop_pending`), nor a dose of a stopped order (422 `medication.not_active`, `heldBecause` says so), nor a cancelled dose recorded at all (422 `mar.cancelled`) |
+| POST | `/admissions/{admissionId}/mar` | `nursing.mar` | `AddAdHocDoseRequest` (SOS/STAT; `givenNow`; `witnessConfirmationId` as below) → 201 `MarEntryDto`; after the discharge (late entries, 24 h) only a dose given before it, with its time, else 422 `medication.discharged`; none of an order that has stopped (422 `medication.not_active`) or whose doses are held; none of a restricted antibiotic past its 24 hours without stewardship approval, once rejected, or once its approval is over (422 `ams.approval_required`), whether of a chart line or a drug typed in with no order: judged when it is given now, whatever `scheduledAt` says, and one put on the chart for later (`givenNow` false) when it is recorded as given |
+| POST | `/mar/{id}/record` | `nursing.mar` | `RecordAdministrationRequest` (outcome Given/Held/Refused/Missed, administeredAt, reason — required unless given, batch, `witnessConfirmationId` — required for a controlled drug or high-alert medicine given, or a dose with no order, notes, `version`) → `MarEntryDto` (`witnessName`, `needsWitness`, `heldBecause`); a held dose is not given (422 `medication.awaiting_countersignature`, `medication.stop_pending`), nor a dose of a stopped order (422 `medication.not_active`, `heldBecause` says so), nor a cancelled dose recorded at all (422 `mar.cancelled`); nor a dose of a restricted antibiotic past its 24 hours without stewardship approval, once rejected, or once its approval is over (422 `ams.approval_required`, `heldBecause` says so). For a restricted antibiotic only: a slot's `administeredAt` before the order was written, or more than the grace period (`inpatient.marGraceMinutes`) before the slot, is 400 on `administeredAt`, and an extra dose put on the chart for later is judged when it is recorded, whatever its time; every other medicine is recorded at the time given, as always (downtime back-entry unchanged) |
 | GET | `/wards/{wardId}/mar/due?withinMinutes` | `nursing.mar` | → `WardMarItem[]` (ward due/overdue worklist, with each dose's `notes` and its order's `instructions`) |
 
 A controlled drug given (an order marked controlled: Schedule H1 or X, or NDPS) or a high-alert medicine given is
@@ -369,13 +392,76 @@ with their current medicines, which are the signed prescriptions still within th
 orders and pharmacy supplies without a prescription line (`IWardMedicines`); the maximum daily dose; and the route
 against the dosage form. The frequency is read as a prescription line's (`OD`, `BD`, `TDS`, `QID`, `HS`, `SOS`, `STAT`,
 `Weekly`, anything else a custom one such as `1-0-1` or `Q6H`). A medicine picked from the drug master is named, and its
-form read, as the master has them. The controlled-drug notice is left out: a ward order makes no register entry. A
-blocking alert (an allergy, a major interaction, a dose above the maximum, no route or a route the form contradicts)
-refuses the order (422 `medication.safety_block`, the alerts in `data`) unless the request gives `overrideReason`, the
-clinical reason for ordering it anyway (at least 10 characters). An override is audited at Critical
+form read, as the master has them. The controlled-drug notice is left out: a ward order makes no register entry. The
+doctor the order is written in the name of is checked as an e-prescription's prescriber is: the doctor's own order, and
+a verbal or telephone order a nurse (or another doctor) writes for them, are checked for the **ordering doctor**
+(`orderedByPractitionerId`, or the signed-in doctor when none is named; the form's check asks for the same doctor). A
+doctor whose medical council registration HR shows as lapsed today (`IRegistrationStanding`: at least one recorded, none
+valid today; none recorded is not a lapse, as HR goes live after the doctors) gets a blocking `Registration` alert that
+names the registration and when it expired. A blocking alert (an allergy, a major interaction, a dose above the maximum,
+no route or a route the form contradicts, a lapsed registration) refuses the order (422 `medication.safety_block`, the
+alerts in `data`) unless the request gives `overrideReason`, the clinical reason for ordering it anyway (at least 10
+characters). An override is audited at Critical
 (`medication.safety_override`, the reason and every alert found in its details), and a verbal order's audit and the
 doctor's notice to countersign it say so. The order form runs the check when the order is first sent and shows what it
 finds with the prescription's safety review: the reason for a blocking alert, and a tick that the warnings were read.
+
+**Antimicrobial stewardship of a ward order.** A ward order of a restricted antibiotic (WHO AWaRe plus
+`ams.restricted.extra`, kept by Clinical; see its Antimicrobial stewardship section) raises the stewardship request a
+prescription line of it raises (`IAntimicrobialStewardship.RequestForWardOrderAsync`, in the order's own save; audited as
+`medication.stewardship_requested` at Warning). The request is the ordering doctor's (their account, else their single
+staff account, and always the practitioner: they justify it, and never decide on it, though they have no single
+account). The order's DTO carries the request that covers it (`stewardship`: antibiotic, AWaRe group,
+`Pending`/`Approved`/`Rejected`/`Withdrawn`, `approvalDueBy`, `approvalOverdue`, `reviewDue`, the team's notes, `doseRefusal`), and the
+MAR's medicines tab, the order form (in its toast, with the countersignature message of a verbal order), a prescription's
+chart line and the ward's due list (`heldBecause` `ams.approval_required`) show it.
+
+Its first doses go within 24 hours of the order. After that, once the team rejects it, or once an approval is over (the
+days approved have passed, or the review stopped it: an approval is judged by the same rule for charting as for the
+pharmacy's issue), a dose is not charted as given (`POST /mar/{id}/record` with outcome Given, and an extra dose given
+now: 422 `ams.approval_required`, the stewardship reason; held, refused and missed outcomes are still recorded) and the
+pharmacy issues none (Pharmacy's IP issue, same code). There is no emergency override, since a prescription has none.
+The refusal is read at a time the server bounds (`WardStewardshipGate`), never the one the client names, so a dose cannot
+be dated back to get round it. A dose of a slot the chart made is judged at the later of the time given and the slot's own
+time less the grace period (`inpatient.marGraceMinutes`), and may not be dated before the order was written or more than
+the grace period before the slot (400 on the time); one given before a rejection began, inside the 24 hours, is still
+recorded with its time. An extra dose is judged when it is recorded as given, whatever time it names: given now, or put
+on the chart for later at a time the nurse picks and recorded as given afterwards (the staff app's "Given earlier"), it
+is judged at that moment, so the two steps cannot date it back either.
+
+These bounds, and the refusal, apply only to a restricted antibiotic: a chart line with a stewardship request of its own,
+or whose medicine is on the restricted list (`IAntimicrobialStewardship.CoversAsync`). Every other medicine, an Access
+antibiotic such as amoxicillin among them, is recorded as it always was, at the time the nurse gives: a dose given early
+in a round and charted later with its true time, an emergency dose given before the verbal order was entered, and a dose
+back-entered from paper after a downtime with the time on the paper, before its order was entered (put on the chart for
+later at that time, then recorded; see [downtime.md](downtime.md), Recover), are all accepted as before.
+
+It also holds by patient and antibiotic, whatever the chart line: the pharmacy's issue of a restricted antibiotic
+(indent or direct issue), a dose against a line the pharmacy made for a medicine issued with no order ("As directed"), and
+a dose of a drug typed in with no order are refused unless the patient has an approved request for that antibiotic still
+in force, or a pending one still inside its first 24 hours, from a prescription line or a ward order of the same
+admission. So a rejected order that is then stopped does not open the way, a pharmacy line gives no dose without a
+request, and an approval of an earlier stay covers nothing after a readmission, even within its days. A dose charted as
+given (a slot, or an extra dose given now) is checked and saved in one transaction that reads the requests FOR SHARE, so
+a rejection, a stop or a withdrawal recorded at that moment is read by the check or recorded after the dose. A line with no
+request of its own shows the patient's request for the antibiotic in its stay. The chart lines of an e-prescription are covered by the
+prescription's own request (the same refusal applies to charting their doses). Orders are not edited or renewed: a
+changed order is a stop and a new order, which raises a new request, and the new line's doses are judged on that request:
+after its 24 hours they wait for its own approval, even while the old order's approval is still in force (a known trap
+when the team is slow; a prescription changed the same way behaves alike).
+
+A request still waiting for the team ends with its line: stopping the order (a prescriber's stop, or the doctor
+countersigning a nurse's), cancelling the prescription, and the end of the stay (the discharge, or an admission cancelled
+in error) withdraw it (`Withdrawn`, out of the team's queue, audited `ams.request_withdrawn`). Re-ordering does not start
+the 24 hours again within the stay (Clinical decides it where requests are raised): a new request within 7 days of a
+rejection of the same antibiotic in the same admission starts with no first-dose window, and a second order alongside one
+still waiting (raised in the last 7 days, in the same admission) runs from the earliest's 24 hours. A request of another
+stay, one raised more than 7 days before, or one withdrawn takes nothing away: the new request has its own 24 hours, so
+the empirical first doses go. A UHID merge moves the requests with the patient.
+
+A restricted antibiotic is recognised by its generic name: the drug master's for a medicine picked from it, else the name
+typed. A medicine typed in under a brand name alone, with no generic name (for example "Inj. Meronem 1 g"), raises no
+request and is not refused: a known limit, as for prescriptions. Pick the medicine from the drug master.
 
 **A stopped medicine is not given.** A stop, by a prescriber at once or confirmed by the doctor after a nurse asked for
 it, and a cancelled prescription cancel every dose of the line still due ("Medication order stopped", "Prescription
@@ -455,6 +541,7 @@ clearance check, so the final bill is complete.
   neither on a number another patient shares (`SharedNumbers`): they name the ward and the doctor.
 * Job: `CountersignOverdueJob` — every 15 minutes when `PlatformOptions.RunsJobs`: tells the doctor and the nurses in charge of each verbal or telephone order, and each nurse's stop, past its countersign time (once each); and the nurses in charge of each urgent transfer not accepted within the hour (once each).
 * Job: `MarChartAheadJob` — every 15 minutes when `PlatformOptions.RunsJobs` (with several servers, on the one holding the job lease): keeps each medication chart line a day ahead (*The chart a day ahead*). One line that cannot be charted is logged and never stops the others.
+* Job: `RestraintAlertJob` — every 5 minutes when `PlatformOptions.RunsJobs`: tells the nurses in charge, once for each overdue period, of each restraint check that is overdue, and the nurses in charge, the ordering doctor and the consultant of each restraint order that lapsed with the patient still restrained (*Restraints*).
 * Job: `EarlyWarningReminderJob` — every 5 minutes when `PlatformOptions.RunsJobs`: reminds the consultant and the nurses in charge, once, of each NEWS2 escalation unanswered after 30 minutes, urgent or emergency.
 * Job: `BedDayChargeJob` — runs at start-up and hourly when `PlatformOptions.RunsJobs`; posts missing bed/nursing days of active and recently discharged admissions (`InpatientChargeService.StaysDueAsync`) and retries unaccepted consultant-visit charges. A day or visit billing refuses is kept by billing until it is charged: System health warns of it, the stay's final bill and discharge wait for it, and the stay's days are posted again however long ago it ended (`docs/modules/billing.md`, automatic charges); a ward's bed charge, and the one a stay in progress took with its bed, can't be taken out of use meanwhile (`docs/modules/masters.md`). Each bed day tells Billing whether the bed was in a critical-care ward (`Ward.IsCriticalCareType`: ICU, NICU, PICU, HDU) or a room, which decides its GST (room rent above ₹5,000 a day, see `docs/modules/billing.md`).
 * Seed `InpatientSeeder` (Order 160, only with `SeedDemoData`): GWM General Ward — Male (12, BED-GEN), GWF General Ward — Female (12, BED-GEN), SPW Semi-Private (8 in 4 rooms, BED-SEMI), PVT Private (8 rooms, BED-PVT), DLX Deluxe (4 rooms, BED-DLX), ICU (8, BED-ICU, monitors, 4 ventilators), NICU (6, BED-NICU).

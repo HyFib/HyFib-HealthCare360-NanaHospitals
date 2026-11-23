@@ -287,7 +287,9 @@ if ($SecondaryBackupDir) {
     catch { Write-Warning "The promotion could not be recorded in $($SecondaryBackupDir): $($_.Exception.Message)" }
 }
 if (-not $shared) {
-    Write-Warning 'The old primary cannot learn that it was replaced: there is no second copy of the backups both servers reach. Keep it switched off or off the network until it is set up again as this server''s standby (New-HC360Standby.ps1 -ReplaceExistingData).'
+    $whyNot = if ($SecondaryBackupDir) { "the second copy $SecondaryBackupDir could not be reached: run this again with -RecordOnly once it is back" }
+    else { 'no second copy is set: Install-HC360Server.ps1 needs -SecondaryBackupDir, or -NoSecondaryBackup to go without' }
+    Write-Warning "The old primary cannot learn that it was replaced: there is no second copy of the backups both servers reach ($whyNot). Keep it switched off or off the network until it is set up again as this server's standby (New-HC360Standby.ps1 -ReplaceExistingData)."
 }
 
 Write-Host ''

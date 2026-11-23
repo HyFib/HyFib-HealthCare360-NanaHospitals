@@ -359,6 +359,14 @@ public sealed class BillService(
             return Error.Rule("billing.final_bill_stale", "New services were charged after this final bill was prepared. Refresh the final bill first.");
         }
 
+        // A return is billed where the charge it returns stands when it is billed (ReturnCredits.Place): an interim bill that
+        // held that charge may have been finalized, cancelled or discarded since this bill was prepared.
+        var returns = bill.Type == BillType.InPatient && bill.Lines.Any(l => l.Quantity < 0m);
+        if (returns && await ReturnCreditService.MisplacedReturnAsync(db, bill, ct) is { } moved)
+        {
+            return ReturnCredits.Refusal(moved, bill.IsFinalBill, bill.Notes == IpBillingService.InterimReturnsNote);
+        }
+
         // A day billing refused (a bed's service out of use, say) is posted again until it is charged: the final bill
         // waits for it rather than leave it unbilled.
         if (bill.IsFinalBill && bill.AdmissionId is { } stay && await refusals.ForAdmissionAsync(stay, ct) is { Count: > 0 } refused)
@@ -367,6 +375,19 @@ public sealed class BillService(
         }
 
         await using var transaction = await db.BeginOwnedTransactionAsync(ct);
+
+        // The interim bill that holds what a return returns may be cancelled at this very moment, and the check above passed
+        // before that cancellation committed. Both lock the charges the returns return, so one waits for the other; the check
+        // is made again once they are locked, on what the other saved, and the return is not finalized where it no longer belongs.
+        if (returns)
+        {
+            await ReturnCreditService.LockReturnedAsync(db, bill, ct);
+            if (await ReturnCreditService.MisplacedReturnAsync(db, bill, ct) is { } movedMeanwhile)
+            {
+                return ReturnCredits.Refusal(movedMeanwhile, bill.IsFinalBill, bill.Notes == IpBillingService.InterimReturnsNote);
+            }
+        }
+
         string number;
         if (paper is not null)
         {
@@ -424,7 +445,9 @@ public sealed class BillService(
     /// becomes a refund request that a second person must approve. Not while a claim is open on it or it has a live IRN,
     /// nor once anything was recorded against it (a credit note or write-off, a debit note, an insurer's settlement or
     /// deduction, a rejected claim's included: <see cref="Bill.AdjustedSinceFinalized"/>), as the cancellation reverses
-    /// the whole bill in the books and the GST returns while those stay.
+    /// the whole bill in the books and the GST returns while those stay. Nor, for an in-patient bill, while a return of one
+    /// of its services is credited on another bill (<c>billing.bill_return_credited_elsewhere</c>): the service would be billed
+    /// again while that credit stands. A return still on a draft follows its service instead (<see cref="ReturnCredits.Place"/>).
     /// </summary>
     public async Task<Result> CancelAsync(Guid billId, CancelBillRequest request, CancellationToken ct)
     {
@@ -444,6 +467,14 @@ public sealed class BillService(
         {
             return Error.Rule("einvoice.active",
                 "This bill has an IRN. Cancel the IRN on the portal within 24 hours and record it in the e-invoice register, or issue a credit note.");
+        }
+
+        // Cancelling frees the bill's services to be billed again (on the stay's final bill, to a payer the stay has moved onto
+        // since, say), while a return of one of them credited on another bill keeps its credit: it would be credited twice.
+        var creditable = bill.Type == BillType.InPatient && bill.Status is BillStatus.Finalized or BillStatus.PartiallyPaid or BillStatus.Paid;
+        if (creditable && await ReturnCreditService.CreditedElsewhereAsync(db, bill, ct) is { } credited)
+        {
+            return CreditedElsewhere(bill, credited);
         }
 
         db.GuardVersion(bill, request.Version);
@@ -466,6 +497,19 @@ public sealed class BillService(
         }
 
         await using var transaction = await db.BeginOwnedTransactionAsync(ct);
+
+        // A bill of returns may be finalized at this very moment with a return of one of these services, and the check above
+        // passed before it committed. Both lock these charges, so one waits for the other; the check is made again once they
+        // are locked, on what the other saved.
+        if (creditable)
+        {
+            await ReturnCreditService.LockChargesOnAsync(db, bill.Id, ct);
+            if (await ReturnCreditService.CreditedElsewhereAsync(db, bill, ct) is { } creditedMeanwhile)
+            {
+                return CreditedElsewhere(bill, creditedMeanwhile);
+            }
+        }
+
         var advance = await AdvanceHeldByBillAsync(bill.Id, ct);
         if (advance > 0 && bill.IpAccountId is { } accountId)
         {
@@ -502,6 +546,12 @@ public sealed class BillService(
         await PublishAsync(bill, ct);
         return Result.Success();
     }
+
+    /// <summary>Why a bill a return of whose services another bill credited is not cancelled (<see cref="ReturnCreditService.CreditedElsewhereAsync"/>).</summary>
+    private static Error CreditedElsewhere(Bill bill, (string Description, string? BillNumber) credited) =>
+        Error.Rule("billing.bill_return_credited_elsewhere",
+            $"{credited.Description} came back and was credited on bill {credited.BillNumber}. Cancelling bill {bill.BillNumber} would bill the service again " +
+            "while that credit stands: correct this bill with a credit note instead, or cancel that bill first.");
 
     /// <summary>Deletes a draft: its charges return to the unbilled pool (ad-hoc services are cancelled).</summary>
     public async Task<Result> DiscardDraftAsync(Guid billId, uint version, CancellationToken ct)
@@ -565,6 +615,18 @@ public sealed class BillService(
             {
                 bill.AddCharge(charge, !isNonPayable(charge.ServiceItemId, charge.Category), sacCodes.GetValueOrDefault(charge.ServiceItemId));
             }
+
+            // A return on a bill other than its sale's (the patient's) is credited less what its sale had off: its share of the
+            // sale line's staff discount and of the sale bill's discount. It takes no share of this bill's own bill discount, given
+            // before or after (BillTotalsCalculator): one reduction.
+            if (!bill.HasPayer && available.Any(c => c.IsCredit))
+            {
+                var shares = await ReturnCreditService.DiscountSharesAsync(db, bill.Id, available, ct);
+                foreach (var line in bill.Lines.Where(l => shares.ContainsKey(l.ChargeId)))
+                {
+                    line.LineDiscountAmount = shares[line.ChargeId];
+                }
+            }
         }
 
         bill.Recalculate();
@@ -585,7 +647,8 @@ public sealed class BillService(
         // bill (ReturnCredits): on a new bill the patient would be refunded what the payer or the package paid.
         var available = await query.OrderBy(c => c.ServiceDate).ToListAsync(ct);
         return visitId is { } visit && available.Any(c => c.IsCredit) && await SharedBillOfVisitAsync(visit, ct) is { } shared
-            ? [.. ReturnCredits.ForNewBill(shared, available, await ReturnCreditService.ChargedElsewhereAsync(db, shared, ct))]
+            ? [.. ReturnCredits.ForNewBill(
+                shared, available, await ReturnCreditService.ChargedElsewhereAsync(db, shared, ct), await ReturnCreditService.BillsOfReturnedAsync(db, available, ct))]
             : available;
     }
 

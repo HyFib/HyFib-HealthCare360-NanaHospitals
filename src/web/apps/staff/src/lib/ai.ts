@@ -11,6 +11,10 @@ import { toSpeechWav } from '@/lib/voice/wav';
 
 /** GET /api/v1/ai/status → AiStatusDto: which AI actions the UI may offer (never contains secrets). */
 export interface AiStatusDto {
+  /**
+   * AI text may be used. False while AI is off or not set up, and while the provider is a cloud service the facility
+   * has no AI processing agreement with and no model inside the hospital is set up: `reason` says which.
+   */
   enabled: boolean;
   provider: string;
   model: string | null;
@@ -37,7 +41,11 @@ export const TRANSCRIPT_MIN_LENGTH = 10;
 export const TRANSCRIPT_MAX_LENGTH = 20_000;
 export const SPECIALTY_MAX_LENGTH = 100;
 
-/** POST /api/v1/ai/clinical/structure-note. `patientId` lets the server remove that patient's identifiers too. */
+/**
+ * POST /api/v1/ai/clinical/structure-note. `patientId` lets the server remove that patient's identifiers too; a cloud
+ * AI service is sent nothing without it (409 ai.patient_required), nor anything for a restricted or confidential
+ * patient (409 ai.confidential_record), unless a model inside the hospital takes it.
+ */
 export interface StructureNoteRequest {
   transcript: string;
   /** Helps the model use the right terms; null means general medicine. */

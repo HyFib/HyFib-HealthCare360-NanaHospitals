@@ -25,6 +25,11 @@ public sealed record B2bBuyer(string Gstin, string LegalName, string? DeliverySt
 /// entered afterwards (docs/modules/downtime.md): the invoice takes that number and time instead of the next number and
 /// now. Null for a sale made now.
 /// </param>
+/// <param name="SafetyOverrideReason">
+/// The pharmacist's clinical reason (at least 10 characters) for selling over a blocking finding of the allergy and
+/// interaction check (the patient's allergies and current medicines, and the other lines of the sale); audited at Critical.
+/// Without it such a sale is refused (422 <c>pharmacy.safety_block</c>, with the findings).
+/// </param>
 public sealed record CounterSaleRequest(
     Guid StoreId,
     Guid? PatientId,
@@ -36,9 +41,22 @@ public sealed record CounterSaleRequest(
     IReadOnlyList<SalePayment> Payments,
     bool ConfirmControlledDrugs,
     B2bBuyer? Buyer = null,
-    PaperNumber? Paper = null);
+    PaperNumber? Paper = null,
+    string? SafetyOverrideReason = null);
 
-public sealed record PharmacySaleCreated(Guid Id, string InvoiceNumber, decimal NetAmount, decimal PaidAmount, decimal DueAmount, SaleStatus Status);
+/// <param name="SafetyAlerts">
+/// What the allergy and interaction check found, for the screen to show after the sale as it did before: the warnings, which
+/// needed no reason, and any blocking finding gone ahead over with the pharmacist's reason. Empty when it found nothing, or
+/// the hand-over was not checked (an e-prescription dispensed within a day of its signing).
+/// </param>
+public sealed record PharmacySaleCreated(
+    Guid Id, string InvoiceNumber, decimal NetAmount, decimal PaidAmount, decimal DueAmount, SaleStatus Status, IReadOnlyList<MedicationSafetyAlert> SafetyAlerts);
+
+/// <summary>
+/// A counter sale about to be made, for the allergy and interaction check before it: the registered patient (null for a
+/// walk-in customer, checked line against line) and the medicines on the bill.
+/// </summary>
+public sealed record CounterSaleSafetyCheckRequest(Guid? PatientId, IReadOnlyList<Guid> ItemIds);
 
 public sealed record PharmacySaleListItem(
     Guid Id,
@@ -201,6 +219,15 @@ public sealed record PharmacyStockRow(
 /// </summary>
 public sealed record ScannedBatch(string BatchNumber, Guid? BatchId, DateOnly? ExpiryDate, decimal? Mrp, decimal Available, string? Problem);
 
+public sealed class CounterSaleSafetyCheckRequestValidator : AbstractValidator<CounterSaleSafetyCheckRequest>
+{
+    public CounterSaleSafetyCheckRequestValidator()
+    {
+        RuleFor(x => x.ItemIds).NotEmpty().WithMessage("Add at least one item.").Must(i => i.Count <= 100);
+        RuleForEach(x => x.ItemIds).NotEmpty();
+    }
+}
+
 public sealed class CounterSaleRequestValidator : AbstractValidator<CounterSaleRequest>
 {
     public CounterSaleRequestValidator(TimeProvider time)
@@ -218,6 +245,7 @@ public sealed class CounterSaleRequestValidator : AbstractValidator<CounterSaleR
             line.RuleFor(l => l.ItemId).NotEmpty();
             line.RuleFor(l => l.Quantity).GreaterThan(0);
         });
+        RuleFor(x => x.SafetyOverrideReason).OverrideReason("selling over the safety check");
         RuleFor(x => x.DiscountPercent).InclusiveBetween(0, 100);
         RuleFor(x => x.Payments).Must(p => p.Count <= 6).WithMessage("Split the bill into at most 6 payments.");
         RuleForEach(x => x.Payments).SetValidator(new SalePaymentValidator());

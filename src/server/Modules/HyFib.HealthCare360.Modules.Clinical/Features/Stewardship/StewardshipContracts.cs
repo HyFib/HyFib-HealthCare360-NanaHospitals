@@ -17,6 +17,7 @@ public sealed record AntimicrobialApprovalDto(
     string Uhid,
     string PrescriptionNumber,
     bool Inpatient,
+    bool WardOrder,
     string DrugName,
     string Antimicrobial,
     AwareGroup Group,
@@ -45,7 +46,9 @@ public sealed record AntimicrobialApprovalDto(
     DateTimeOffset? ReviewedAt,
     string? ReviewNotes,
     bool IsMine,
-    uint Version);
+    uint Version,
+    DateTimeOffset? WithdrawnAt = null,
+    string? WithdrawnReason = null);
 
 public sealed record JustifyRequest(InfectionSite Site, string Indication, bool Empirical, bool CultureSent, uint Version);
 
@@ -53,15 +56,21 @@ public sealed record DecideRequest(bool Approve, int? Days, string? Notes, uint 
 
 public sealed record ReviewRequest(StewardshipDecision Decision, string? Notes, uint Version);
 
-/// <summary>Restricted antibiotics prescribed in the period, by AWaRe group.</summary>
-public sealed record StewardshipGroupCount(AwareGroup Group, int Prescribed, int Approved, int Rejected, int Pending);
+/// <summary>
+/// Restricted antibiotics prescribed in the period, by AWaRe group: approved, rejected, still waiting, and withdrawn (the line
+/// ended before the team decided).
+/// </summary>
+public sealed record StewardshipGroupCount(AwareGroup Group, int Prescribed, int Approved, int Rejected, int Pending, int Withdrawn = 0);
 
 /// <summary>
 /// The stewardship programme's measures for a period: what was asked for, how much was approved, how fast the team
 /// decided, and what the reviews did with the courses.
 /// </summary>
 /// <param name="MedianHoursToDecision">Prescribing to decision, for the decided ones; null when none was decided.</param>
-/// <param name="DecidedLate">Decided after the 24 hours, or still waiting past them.</param>
+/// <param name="DecidedLate">
+/// Decided more than 24 hours after the request was raised, or still waiting past them (withdrawn past them, undecided):
+/// counted from the request's own time, so a request whose first-dose window carried over from another is not late for it.
+/// </param>
 /// <param name="CultureSentPercent">Of the justified ones, how many had a culture sent before the antibiotic.</param>
 public sealed record StewardshipReport(
     DateOnly From,

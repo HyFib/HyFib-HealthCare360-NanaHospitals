@@ -115,7 +115,10 @@ public sealed class AppointmentBookingService(
             : await CancelAsync(appointment, code, reason, by, notifyPatient, ct);
     }
 
-    /// <summary>Cancels, tells the patient, and offers the freed slot to the waitlist — all in one unit of work.</summary>
+    /// <summary>
+    /// Cancels, tells the patient, and offers the freed slot to the waitlist — all in one transaction, in which the offer reads
+    /// the doctor's schedule under the doctor's lock (<see cref="WaitlistService.OfferFreedSlotAsync"/>).
+    /// </summary>
     public async Task<Result<Appointment>> CancelAsync(Appointment appointment, CancellationReason code, string? reason, CancellationSource by, bool notifyPatient, CancellationToken ct)
     {
         var now = time.GetUtcNow();
@@ -130,8 +133,13 @@ public sealed class AppointmentBookingService(
             await notifier.CancelledAsync(appointment, ct);
         }
 
-        await waitlist.OfferFreedSlotAsync(appointment, now, ct);
-        await db.SaveChangesAsync(ct);
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            await waitlist.OfferFreedSlotAsync(appointment, now, ct);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
         await PublishAsync(appointment, ct);
         return appointment;
     }
@@ -203,6 +211,9 @@ public sealed class AppointmentBookingService(
             return error;
         }
 
+        // Read again: a check-in the database refused (another desk's visit saved first) leaves the unit of work cleared,
+        // and a booking no longer tracked would not be saved. One still tracked comes back as it is.
+        appointment = await db.Set<Appointment>().FirstAsync(a => a.Id == appointmentId, ct);
         var linked = appointment.CheckIn(open.Id, time.GetUtcNow());
         if (linked.IsFailure)
         {
@@ -305,6 +316,15 @@ public sealed class AppointmentBookingService(
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await AdvisoryLocks.AcquireAsync(db, [AdvisoryLocks.SlotKey(command.PractitionerId, command.StartsAt), AdvisoryLocks.PatientKey(command.PatientId)], ct);
+
+        // The doctor's schedule lock, shared, before the slot is worked out: a leave or a change to the doctor's sessions,
+        // which takes it alone, and this booking take turns. A booking made after the leave sees no slot; one made before it
+        // is there when the leave reads who it strands, and its patient is told. A reschedule frees the old doctor's slot,
+        // which the waitlist offer reads under that doctor's lock: both are taken here, in order.
+        string[] doctors = replacing is null
+            ? [AdvisoryLocks.DoctorKey(command.PractitionerId)]
+            : [AdvisoryLocks.DoctorKey(command.PractitionerId), AdvisoryLocks.DoctorKey(replacing.PractitionerId)];
+        await AdvisoryLocks.AcquireSharedAsync(db, doctors, ct);
 
         var mode = command.IsTelehealth ? ConsultationMode.Telehealth : ConsultationMode.InPerson;
         var slots = await availability.ComputeAsync(command.PractitionerId, new SlotQuery(date, date, now) { Mode = mode, IncludeFull = true }, ct);

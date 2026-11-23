@@ -80,7 +80,7 @@ public sealed class RecordHistoryTests(HospitalServer server)
         var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
         var tube = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-ELECTROLYTES");
         var lines = await LabVerificationTests.EnterAsync(lab, tube, new Dictionary<string, string> { ["NA"] = "138", ["K"] = "4.2", ["CL"] = "101", ["HCO3"] = "24" });
-        await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([.. lines.Select(l => l.ResultId)], null, null, Release: true));
+        await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest(lines.AsSeen(), null, null, Release: true));
         var order = await lab.GetAsync<LabOrderDetail>($"/api/v1/lab/orders/{(await lab.GetAsync<ResultSheet>($"/api/v1/lab/samples/{tube.Id}/results")).LabOrderId}");
         var reportId = order.ReportId.ShouldNotBeNull();
         var potassium = lines.Single(l => l.TestCode == "K");
@@ -151,7 +151,7 @@ public sealed class RecordHistoryTests(HospitalServer server)
 
         // Sodium verified and released alone: potassium and chloride stay unverified.
         var sodium = lines.Single(l => l.TestCode == "NA");
-        await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([sodium.ResultId], null, null, Release: true));
+        await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([sodium.AsSeen()], null, null, Release: true));
         var order = await lab.GetAsync<LabOrderDetail>($"/api/v1/lab/orders/{(await lab.GetAsync<ResultSheet>($"/api/v1/lab/samples/{tube.Id}/results")).LabOrderId}");
         var reportId = order.ReportId.ShouldNotBeNull();
         var potassium = lines.Single(l => l.TestCode == "K");
@@ -277,14 +277,14 @@ public sealed class RecordHistoryTests(HospitalServer server)
         await RefusedAsync(frontOffice, $"/api/v1/history/Nonsense/{patient.Id}", HttpStatusCode.NotFound);
 
         // A restricted (VIP) patient's history is closed to those the record is closed to.
-        var restricted = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        var restricted = await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: "Mrs.", FirstName: "Meenakshi", MiddleName: null, LastName: "History" + Letters(8), Gender: Gender.Female,
             DateOfBirth: new DateOnly(1970, 1, 1).AddDays(Random.Shared.Next(9000)), AgeYears: null, AgeMonths: null,
             Phone: "9" + Random.Shared.Next(100_000_000, 999_999_999), AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: true, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
         (await RefusedAsync(nurse, $"/api/v1/history/Patient/{restricted.Id}", HttpStatusCode.Forbidden)).ShouldBe("patient.restricted");
     }
 

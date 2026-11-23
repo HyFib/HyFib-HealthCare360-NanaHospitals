@@ -7,23 +7,29 @@ namespace HyFib.HealthCare360.Modules.Clinical.Services;
 /// The prescribing safety check for a medicine the ward puts on a patient's chart without an e-prescription
 /// (<see cref="IMedicationSafetyCheck"/>): the same checks, tables and current medicines as an e-prescription's signing
 /// (<see cref="PrescriptionSafetyService"/>), so a ward order finds what an e-prescription line of the same medicine would. A
-/// medicine picked from the drug master is named, and its form read, as the master has them. The controlled-drug notice is
-/// left out: it asks the prescriber to confirm the register entry an e-prescription makes, which a ward order does not.
+/// medicine picked from the drug master is named, and its form read, as the master has them. The doctor the order is
+/// written in the name of is checked as an e-prescription's prescriber is: a lapsed medical council registration is a
+/// blocking alert (<see cref="PrescriberRegistrationCheck"/>). The controlled-drug notice is left out: it asks the prescriber
+/// to confirm the register entry an e-prescription makes, which a ward order does not.
 /// </summary>
 internal sealed class WardMedicationSafety(HospitalDbContext db, PrescriptionSafetyService safety) : IMedicationSafetyCheck
 {
-    public async Task<MedicationSafetyResult> CheckAsync(Guid patientId, WardMedicine medicine, CancellationToken cancellationToken)
+    public async Task<MedicationSafetyResult> CheckAsync(Guid patientId, WardMedicine medicine, Guid? prescriberId, CancellationToken cancellationToken)
     {
         var master = medicine.DrugItemId is { } itemId
             ? await db.Set<Item>().AsNoTracking().Where(i => i.Id == itemId).Select(i => new { i.GenericName, i.DosageForm }).FirstOrDefaultAsync(cancellationToken)
             : null;
         var drug = PrescriptionSafetyService.ToSafetyDrug(medicine, genericName: master?.GenericName, dosageForm: master?.DosageForm);
         var input = await safety.BuildInputAsync(patientId, [drug], [], cancellationToken);
-        return new MedicationSafetyResult(
-        [
-            .. PrescriptionSafetyChecker.Check(input).Alerts
-                .Where(a => a.Kind != SafetyAlertKind.ControlledDrug)
-                .Select(a => new MedicationSafetyAlert(a.Key, a.Kind.ToString(), a.Severity.ToString(), a.IsBlocking, a.Message, a.Detail)),
-        ]);
+        var prescriber = prescriberId is { } doctorId ? await safety.PrescriberAlertAsync(doctorId, [], cancellationToken) : null;
+        return ForWard(PrescriberRegistrationCheck.With(PrescriptionSafetyChecker.Check(input), prescriber));
     }
+
+    /// <summary>The findings as a ward order's check reports them, naming no line (the order is one), without the controlled-drug notice.</summary>
+    internal static MedicationSafetyResult ForWard(SafetyCheckResult result) => new(
+    [
+        .. result.Alerts
+            .Where(a => a.Kind != SafetyAlertKind.ControlledDrug)
+            .Select(a => new MedicationSafetyAlert(a.Key, a.Kind.ToString(), a.Severity.ToString(), a.IsBlocking, a.Message, a.Detail)),
+    ]);
 }

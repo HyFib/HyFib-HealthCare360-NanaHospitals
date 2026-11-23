@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using HyFib.HealthCare360.Modules.SupplyChain.Domain;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Purchase;
 using HyFib.HealthCare360.Modules.SupplyChain.Services;
@@ -16,8 +17,16 @@ internal static class GoodsReceiptEndpoints
 
         group.MapGet("/", List).RequireAnyPermission(Readers);
         group.MapGet("/{id:guid}", Get).RequireAnyPermission(Readers);
+        // The vendor's receivable orders for items a receipt with no order brings: the form names them.
+        group.MapGet("/open-orders", async (Guid vendorId, Guid storeId, [FromQuery] Guid[] itemIds, GoodsReceiptService grns, CancellationToken ct) =>
+                TypedResults.Ok(await grns.OpenOrdersAsync(vendorId, storeId, itemIds.Distinct().ToList(), ct)))
+            .RequirePermission(SupplyChainPermissions.GrnReceive);
         group.MapPost("/", async (CreateGoodsReceiptRequest r, GoodsReceiptService grns, CancellationToken ct) =>
                 (await grns.CreateAsync(r, ct)).ToCreated(g => $"/api/v1/purchase/grns/{g.Id}"))
+            .RequirePermission(SupplyChainPermissions.GrnReceive).WithValidation<CreateGoodsReceiptRequest>();
+        // A receipt priced above its purchase order's rates is entered once a second person accepts the rates this asks for.
+        group.MapPost("/rate-variance-approval", async (CreateGoodsReceiptRequest r, GoodsReceiptService grns, CancellationToken ct) =>
+                (await grns.AskRateVarianceApprovalAsync(r, ct)).ToOk())
             .RequirePermission(SupplyChainPermissions.GrnReceive).WithValidation<CreateGoodsReceiptRequest>();
         // A receipt goes into stock when a second person approves the request this asks for (/api/v1/approvals).
         group.MapPost("/{id:guid}/approval", async (Guid id, GoodsReceiptService grns, CancellationToken ct) => (await grns.AskApprovalAsync(id, ct)).ToOk())

@@ -140,14 +140,14 @@ public sealed class SharedNumberTests(HospitalServer server)
     }
 
     private async Task<Guid> RegisterAsync(ApiClient frontOffice, string firstName, string phone) =>
-        (await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        (await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: null, FirstName: firstName, MiddleName: null, LastName: "Shared" + Letters(8), Gender: Gender.Female,
             DateOfBirth: new DateOnly(1950, 1, 1).AddDays(Random.Shared.Next(18000)), AgeYears: null, AgeMonths: null,
             Phone: phone, AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true))).Id;
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason))).Id;
 
     private async Task ProtectAsync(Guid patientId)
     {

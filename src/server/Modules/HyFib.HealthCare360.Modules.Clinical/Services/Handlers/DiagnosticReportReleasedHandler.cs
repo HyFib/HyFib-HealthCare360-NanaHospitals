@@ -5,7 +5,8 @@ namespace HyFib.HealthCare360.Modules.Clinical.Services.Handlers;
 
 /// <summary>
 /// A lab/imaging/cardiology report was released: complete the ordered line and put the report on the ordering doctor's
-/// "results to review" list (EMR-01). A re-released (amended) report re-opens the review so a changed result is seen. A
+/// "results to review" list (EMR-01). The doctor is the clinical order's; a test ordered at the lab counter has no clinical
+/// order, so the doctor the counter order names (the event's referring practitioner) takes its place. A re-released (amended) report re-opens the review so a changed result is seen. A
 /// report has one review, however many of its tests are released, together or one after another.
 /// </summary>
 internal sealed class DiagnosticReportReleasedHandler(HospitalDbContext db) : IDomainEventHandler<DiagnosticReportReleased>
@@ -26,15 +27,19 @@ internal sealed class DiagnosticReportReleasedHandler(HospitalDbContext db) : ID
         var review = db.Set<ResultReview>().Local.FirstOrDefault(r => r.ReportId == domainEvent.ReportId)
                      ?? await db.Set<ResultReview>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
                          .FirstOrDefaultAsync(r => r.ReportId == domainEvent.ReportId, cancellationToken);
+        var (practitionerId, facilityId) = ResultReview.Route(
+            order?.OrderingPractitionerId, order?.FacilityId, domainEvent.ReferringPractitionerId, domainEvent.FacilityId);
         if (review is not null)
         {
+            // A review filed before the doctor and facility reached the event (a counter order's) is completed here.
+            review.FillMissingRouting(practitionerId, facilityId);
             review.Reopen(domainEvent.Title, domainEvent.HasCriticalFindings, domainEvent.ReleasedAt);
             return;
         }
 
         db.Add(new ResultReview
         {
-            FacilityId = order?.FacilityId ?? Guid.Empty,
+            FacilityId = facilityId,
             PatientId = domainEvent.PatientId,
             ReportId = domainEvent.ReportId,
             Kind = domainEvent.Kind,
@@ -45,7 +50,7 @@ internal sealed class DiagnosticReportReleasedHandler(HospitalDbContext db) : ID
             OrderItemId = domainEvent.OrderItemId,
             VisitId = domainEvent.VisitId ?? order?.VisitId,
             EncounterId = order?.EncounterId,
-            PractitionerId = order?.OrderingPractitionerId,
+            PractitionerId = practitionerId,
         });
     }
 }

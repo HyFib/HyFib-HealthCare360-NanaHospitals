@@ -46,12 +46,12 @@ All paths below are under `/api/v1`. Lists accept `page`, `pageSize`, `search` w
 | `mrd.records` | Charts, deficiencies, record requests, archival, morbidity report | MrdOfficer, HospitalAdmin |
 | `mrd.births.record` | Record births in the hospital (Form 1; Form 3 for a still birth) | Doctor, Nurse, MrdOfficer |
 | `mrd.deaths.certify` | Certify the cause of death (MCCD, Form 4) | Doctor |
-| `mrd.deaths.confirm` | Confirm, as a second doctor, a death certificate another doctor certified, before it is reported | Doctor |
+| `mrd.deaths.confirm` | Confirm, as a second doctor, a death certificate another doctor certified, before it is reported; approve an emergency death closed without its certificate (pending the post-mortem, or through the emergency override) | Doctor |
 | `mrd.vital.register` | The births and deaths registers, and reporting them to the Registrar | MrdOfficer, HospitalAdmin |
 | `mrd.idsp.report` | Notifiable diseases (IDSP): the cases, the weekly P and L forms to IHIP, the outbreak alerts | MrdOfficer, QualityManager |
 | `clinical.er.board` | The ER board and the cases on it | Doctor, Nurse, FrontOffice, HospitalAdmin |
 | `clinical.er.triage` | Triage emergency patients on the ESI, and put them in a bay, move them and free it | Nurse, Doctor |
-| `clinical.er.disposition` | See emergency patients and decide where they go | Doctor |
+| `clinical.er.disposition` | See emergency patients and decide where they go; approve another doctor's request to close a case as absconded | Doctor |
 | `clinical.er.mlc` | Enter medico-legal cases in the MLC register and record the police intimation, a sexual-assault victim's examination and its report, and write and sign the wound certificate | Doctor |
 | `clinical.ams.approve` | Approve or reject restricted antibiotics and review antibiotic courses (grant it to the ID physician and clinical pharmacist the hospital names) | Pathologist |
 | `clinical.ams.read` | The stewardship queue and report | Doctor, Nurse, Pharmacist, Pathologist, QualityManager |
@@ -167,7 +167,7 @@ permissions, released-only rule, restricted-record guard and PHI audit apply as 
 | GET | `/clinical/prescriptions?patientId&encounterId&status&page` | emr.read | → `PagedResult<PrescriptionListItem>` |
 | GET / PUT | `/clinical/prescriptions/{id}` | emr.read / prescriptions.write | `UpdatePrescriptionRequest{notes, advice, refillsAllowed, items, version}` (drafts only) |
 | POST | `/clinical/prescriptions/{id}/check` | prescriptions.write | → `SafetyCheckResponse{isBlocked, requiresAcknowledgement, hasControlledDrugs, alerts[SafetyAlert]}` |
-| POST | `/clinical/prescriptions/{id}/sign` | prescriptions.sign | `SignPrescriptionRequest{overrideReason?, acknowledgeWarnings, confirmControlledDrugs, version}` → `SignPrescriptionResult{prescription, alerts}`; 422 `prescription.safety_block` / `prescription.warnings_unacknowledged` / `prescription.controlled_confirmation_required` with `data` = alerts; 422 `prescription.registration_missing` when the prescriber's practitioner record has no medical council registration number, which every prescription carries (MCI ethics regulations 2002, 1.4.1; refills too). The number and council are kept on the prescription as signed, and every copy shows them (the print, the portal, the QR check and the bytes the doctor signs with their DSC), whatever the practitioner record says later; 422 `prescription.generic_missing`, naming the medicine, when a line has no generic name: every physician prescribes by generic name (MCI ethics regulations 2002, 1.5, as amended in 2016), so the print names each medicine by it (a refill too); 403 `prescription.not_prescriber` |
+| POST | `/clinical/prescriptions/{id}/sign` | prescriptions.sign | `SignPrescriptionRequest{overrideReason?, acknowledgeWarnings, confirmControlledDrugs, version}` → `SignPrescriptionResult{prescription, alerts}`; 422 `prescription.safety_block` / `prescription.warnings_unacknowledged` / `prescription.controlled_confirmation_required` with `data` = alerts (a prescriber whose medical council registration HR shows as lapsed gets a blocking `Registration` alert, see *Prescribing safety*); 422 `prescription.registration_missing` when the prescriber's practitioner record has no medical council registration number, which every prescription carries (MCI ethics regulations 2002, 1.4.1; refills too). The number and council are kept on the prescription as signed, and every copy shows them (the print, the portal, the QR check and the bytes the doctor signs with their DSC), whatever the practitioner record says later; 422 `prescription.generic_missing`, naming the medicine, when a line has no generic name: every physician prescribes by generic name (MCI ethics regulations 2002, 1.5, as amended in 2016), so the print names each medicine by it (a refill too); 403 `prescription.not_prescriber` |
 | POST | `/clinical/prescriptions/{id}/cancel` | prescriptions.sign | `CancelPrescriptionRequest{reason}` |
 | POST | `/clinical/prescriptions/{id}/repeat` | prescriptions.write | → 201 new Draft |
 | POST | `/clinical/prescriptions/{id}/refill` | prescriptions.refill | `RefillPrescriptionRequest{overrideReason?, acknowledgeWarnings, confirmControlledDrugs}` → 201 `SignPrescriptionResult` (new signed prescription, `refillOfPrescriptionId`, in the original prescriber's name). Where the DSC is required its `finalCopyAvailable` is false: only that prescriber can make it printable, by signing it with their DSC (*Signing with the doctor's DSC*). 422 `prescription.generic_missing`, before the safety check, when a medicine still has no generic name once the drug master has named its own: one typed in without it before a prescription had to name it. A refill can't be edited, so the message says to repeat the prescription as a new draft and enter the generic name there 422 `prescription.refill_controlled` when a medicine is a controlled drug (Schedule H1 or X, or NDPS, as the drug master says at refill): the doctor writes a new prescription (maker-checker slice 5). A blocking alert found at refill is overridden (`overrideReason`) only by the doctor who wrote the prescription, signed in as themselves: anyone else gets 422 `prescription.refill_needs_prescriber` with `data` = alerts, nothing is used up, the doctor is told ("Refill held for your decision") and the refusal is audited (`prescription.refill_blocked`); another doctor repeats the prescription as their own. The refill records who issued it (`refilledByName`, `signedByUserId`; audited `prescription.refilled`) |
@@ -546,8 +546,10 @@ born dead, with the cause of the foetal death). A death is recorded with its med
 each; Part II, other significant conditions; the manner of death (pending investigation only for a medico-legal case);
 and, for a woman aged 15 to 49, whether she was pregnant or within six weeks of the end of a pregnancy. The certifying
 doctor is the signed-in user, with their council registration number. Certifying a death marks the patient deceased,
-and so does an admission discharged as *Expired* (`ExpiredDischargeHandler`, on `PatientDischarged`); a certificate
-entered in error takes that mark back. Only the person who recorded a birth, or the doctor who certified a death, can
+and so does an admission discharged as *Expired* (`ExpiredDischargeHandler`, on `PatientDischarged`) and an emergency case
+closed as died (from the certificate's time of death, or else the declared one, see *The emergency department*); a
+certificate entered in error takes the mark it made back, unless an emergency case of the patient closed as died stands.
+Only the person who recorded a birth, or the doctor who certified a death, can
 mark it entered in error (403 `vital.not_own_entry` for anyone else; `canMarkInError` on the record says whether the
 user may). Each event is to be reported to the Registrar within 21 days (`dueBy`), today
 through the Civil Registration System; medical records enters the registration number it gives, after which the entry
@@ -573,9 +575,11 @@ A certificate a second doctor confirmed is marked entered in error only when a s
 holder of `mrd.deaths.confirm` approves, never the one who asked, and until then the certificate and the patient's
 deceased status stand, and the certificate is neither corrected nor reported (409 `death.void_waiting`; the record shows
 `voidWaitingSince`). Approved, it leaves the register and the deceased mark is taken back only when no other certificate
-stands for the patient (audited `death.voided` with both names). An unconfirmed certificate is marked at once, as before;
-a reported one not at all (`vital.reported`). The ward closing a stay as expired reads the certificate's standing through
-`DeathCertificateStandings` (Inpatient's `/discharge/death-certificate`).
+stands for the patient and no emergency case of theirs was closed as died (audited `death.voided` with both names; the
+outcome says why the patient stays deceased). An unconfirmed certificate is marked at once, as before, with the same
+exception for an emergency death; a reported one not at all (`vital.reported`). The ward closing a stay as expired reads the certificate's standing through
+`DeathCertificateStandings` (Inpatient's `/discharge/death-certificate`), and so does the emergency department closing a
+case as died (`deathCertificate` on an open case).
 A facility with one doctor sets `mrd.deathCertificateConfirmation` to `false`: one doctor's certificate is then reported
 as certified.
 
@@ -773,14 +777,100 @@ the user may not open shows initials.
   algorithm's needs a reason, and both are kept. The triage vitals are written to the patient's vitals chart once.
   Triage can be repeated; the board shows the latest.
 * **The doctor** (`clinical.er.disposition`) marks when they first see the patient (`/seen`, which starts the visit),
-  and records the disposition (`/disposition`): discharged, admitted, referred to another hospital (named), LAMA,
-  absconded or died (these three with notes). The case leaves the board and the emergency visit closes; an admitted
-  patient's stay goes on as the admission's own visit. A patient must be triaged first, unless they died or absconded.
+  and records the disposition (`/disposition`, `DispositionRequest`): discharged, admitted, referred to another hospital
+  (named), LAMA, absconded or died (these three with notes). The case leaves the board and the emergency visit closes; an
+  admitted patient's stay goes on as the admission's own visit. A patient must be triaged first, unless they died or
+  absconded. The answer is 200 `EmergencyCaseDetail` with the case closed, or 202 `ApprovalRequestDto` for a closing a
+  second person decides (below).
   LAMA goes with `againstAdvice` (maker-checker, slice 8; 400 without it, 422 `er.lama_witness_required`): who signed
   the form (the patient, a relative named with the relationship, or "refused to sign"), the doctor who explained the
   risks (the doctor signed in, or their confirmation at the screen, `against_advice.doctor`), a witness who confirms
   with their own credentials (purpose `er.lama`, `clinical.er.triage`; never the doctor, `against_advice.witness_is_doctor`)
   and optionally the scanned form; the case keeps them (`againstAdvice` on `EmergencyCaseDetail`).
+* **A death or an abscondence is not on one person's word** (wave 3, as a stay on the ward closes: Inpatient's
+  `DischargeService`). The case (`EmergencyCase.ClosingLacks`/`Lacks`/`Dispose`, `ErDeath`, `ErDepartureRules`) never
+  closes as died or absconded on notes alone. What any closing needs is said first (422 `er.closed` for a case closed
+  meanwhile, 400 `notes` without them), then what the death or the abscondence rests on:
+  * A death goes with `diedAt`, the time of death as declared (400 without it; not in the future, nor more than a day
+    before the arrival), and closes at once only with the patient's death certificate (MCCD, Form 4) a second doctor
+    confirmed, or reported, or at a facility that asks for no confirmation (`DeathCertificateStandings`). Without a
+    certificate: 422 `er.death_certificate_required`; with one not yet confirmed, `er.death_certificate_unconfirmed` (with
+    the number and since when its confirmation waits); one naming a stay on the ward, `er.death_certificate_other_stay`
+    (whatever way of closing is asked for, the override included). One death, one time: with a certificate, the time
+    declared agrees with the certificate's time of death within 10 minutes (`ErDeath.CertificateTimeTolerance`), or the
+    closing is refused, 400 on `diedAt`, naming both times. The open case shows the certificate as it stands
+    (`deathCertificate`: number, `settled`, what the doctor is told, its `diedAt`, and `otherStay` for one naming a stay).
+  * With no certificate at all, a **medico-legal death whose post-mortem is pending** (`certificatePendingPostMortem`; 422
+    `er.postmortem_not_mlc` for a case that is not medico-legal) is asked for (202, kind
+    `clinical.er_death_pending_postmortem`, `ErDeathPendingPostMortemApproval`), as on the ward. Without a confirmed
+    certificate, **any other death** closes only through the **emergency override** (`overrideReason`, the doctor's
+    clinical reason, at least 10 characters; 400 shorter): asked for (202, kind `clinical.er_death_without_certificate`,
+    `ErDeathOverrideApproval`), its reason audited at once at Critical (`er.died_override_asked`). Either is approved by a
+    second doctor who confirms death certificates (`mrd.deaths.confirm`), never the one who asked; the case then shows its
+    certificate pending (`departure.deathCertificatePending`, with `certificatePendingPostMortem` or
+    `certificateOverrideReason`). A certificate confirmed meanwhile makes the approval fail (`approval.stale`): the case is
+    then closed at once with it; the way it was asked for is checked again (`ErDeath`, a certificate made since agreeing
+    with the time declared). The request tells the second doctor what they decide on: the closing (`Status`), the
+    `Time of death (declared)`, the `Death certificate` as it stands (not yet issued, or the one not yet confirmed with its
+    time of death), the clinical reason, the police told and the notes, on the approval's page.
+  * An **abscondence** is asked for (202, kind `clinical.er_absconded`, `ErAbscondedApproval`) and approved by another
+    doctor of the department (`clinical.er.disposition`), never the one who asked; if the patient comes back, the request
+    is withdrawn or rejected. Asking **releases the patient's bay** (the case stays on the board without one; a death keeps
+    its bay), so a patient who comes back and is put in any bay, even the one they left, changes the case and a later
+    approval is 422 `approval.stale`, and freeing the bay afterwards cannot stale the request. The board row
+    (`closingWaiting`) and the bay view (a death's bay) say *Closing as absconded/died, waiting for approval*, so whoever
+    sees the patient back withdraws or rejects it. An abscondence is also `approval.stale` when a vital sign, an order, a
+    note of the visit's encounters or a triage was recorded after it was asked for (`EmergencyCase.SeenSinceAsked`): the
+    patient was seen since.
+  * **Who approves.** An abscondence needs another holder of `clinical.er.disposition` (the Doctor role only, unlike the
+    ward, where a nurse in-charge may approve one); a death pending the post-mortem or through the override needs a
+    holder of `mrd.deaths.confirm` other than the asker. A facility with one doctor (`mrd.deathCertificateConfirmation` off)
+    therefore needs a second holder of `clinical.er.disposition` (ER abscondence) or `mrd.deaths.confirm` (death pending
+    post-mortem) to close those cases; otherwise the case stays on the board until the 7-day request expires and is asked
+    for again (it fails closed). Who may approve an ER abscondence beyond doctors (for example a senior nurse) is left for
+    the hospital to decide.
+  * A **medico-legal case** (its visit marked MLC, or in the MLC register) that ends in a death or an abscondence needs the
+    police told first: `policeIntimation {policeStation, intimatedAt, informedBy, reference?}` (who informed the police,
+    and the officer who took it; the GD or DD entry, if the station gave one), 422 `er.police_intimation_required` without
+    it. The police are told after the patient arrived and not in the future: an `intimatedAt` more than 5 minutes before
+    the arrival (another case's, or a mistyped date), or ahead of the server's clock, is 400 on
+    `policeIntimation.intimatedAt`, as the MLC register's own intimation is checked against the case's identification.
+    When the MLC register already records the intimation (`/mlc/intimation`), that one stands and nothing is typed again;
+    an intimation recorded with the closing is checked and kept all the same (one typed when asking is kept though the
+    register records its own before the approval).
+  * Until it is approved the case stays open on the board, and shows the request waiting (`pendingDisposition`: the
+    approval, who asked and when). Every closing of the case (`DisposeAsync`) is made under the case's lock (its visit's,
+    `EncounterLocks`), held to the commit, with the case read again under it: while a death or an abscondence waits for
+    approval, the case is closed no other way and no other closing is asked for (409 `approval.already_requested`, also for
+    a discharge, an admission, a referral or LAMA), so two doctors asking at the same moment, one as absconded and one as
+    died, leave one request, and a patient who died is not discharged meanwhile. Whoever asked withdraws it (the patient
+    came back), or it is decided first. A case changed since the doctor loaded it is 409 `concurrency`. A rejected or
+    withdrawn request changes nothing. Approved, in the approval's transaction (the approver must be able to open the
+    patient's record): only the case as it was asked for is closed (`ApprovalRequest.SubjectVersion`,
+    `EmergencyCase.StaleApproval`): one moved to a bay, triaged again or seen since makes the approval fail (422
+    `approval.stale`), so a patient thought gone who came back and was put in a bay stays on the board. Otherwise the case
+    closes as asked at the time it was asked for (`er.changed` is published after the commit, so the board and bays
+    update at once), the visit closes, the police intimation and the approver are kept on the
+    case (`departure`), and the closing is audited with both names (`er.died_pending_postmortem`, `er.died_override` at
+    Critical, `er.absconded`). A case closed meanwhile makes it fail (`er.closed`), as does one that has since become
+    medico-legal without the police told.
+  * Closed as died, at once or on approval, the patient is marked deceased (`PatientDeaths.MarkDeceasedAsync`) from the
+    certificate's time of death, or, without a certificate, the declared one, so bookings and messages to them stop; a
+    death closed at once is audited `er.died` with its certificate. An absconded patient is not. The department's closing
+    is its own declaration of the death: a certificate entered in error later (at once, or a confirmed one with a second
+    doctor's agreement) does not take back the deceased mark while a case of the patient closed as died stands
+    (`VitalRegistrationService`; the void's outcome says the patient stays deceased). A patient wrongly closed as died in the
+    ER (a certificate made on the wrong patient, the case closed on it) stays deceased too, as an ER case cannot be
+    reopened: it is corrected through the two-person deceased-status change on the patient record (Patients module); the
+    void's *What it reaches* and its outcome say so.
+  * On the case's *Doctor* tab (`DispositionSection`) a death asks for the time of death and shows the certificate as it
+    stands, with its time of death. The time of death and the police's time start empty and must be entered: nobody
+    declares a time by leaving the form as it opened. A time declared more than 10 minutes from the certificate's, or a
+    police time before the arrival, is said before anything is sent. Without a confirmed certificate the doctor waits for
+    it (nothing is sent), or chooses the post-mortem path (a medico-legal case with no certificate) or the emergency
+    override with its reason; a certificate naming a stay on the ward offers neither (it is corrected first). A
+    medico-legal case takes the police intimation unless the register records it. A closing that waits says *Ask for
+    approval*, and the case shows it waiting (who decides it, and the request) in the dialog's header and on the tab.
 * **Bays** (`ErBay`, `clinical.er_bays`). The department treats patients in bays (resuscitation, acute, minor, observation,
   isolation), each with a code painted on it, kept by whoever keeps the masters (`POST /bays`, `PUT /bays/{bayId}`,
   `masters.manage`; the board's *Bays…*). `GET /bays` lists them in board order with who is in each (initials for a
@@ -871,17 +961,70 @@ and teicoplanin; the facility setting `ams.restricted.extra` (comma-separated na
   prescriber's transaction, and alerts the `clinical.ams.approve` holders. The prescriber gives the justification
   (`POST /api/v1/ams/approvals/{id}/justification`: site, indication, empirical or targeted, culture sent). Someone other
   than the prescriber approves it for 1–42 days or rejects it with the alternative (`/decision`).
-* **The pharmacy.** First doses go out while the approval waits, for 24 hours from prescribing; after that, and always
-  once rejected, the OP dispense and the IP issue against the prescription are refused with 422
-  `ams.approval_required` (the Platform contract `IAntimicrobialStewardship`).
+* **The pharmacy.** First doses go out while the approval waits, for 24 hours from prescribing; after that, always once
+  rejected, and once an approval is over (the days approved have passed, or the review stopped the course), the OP
+  dispense and the IP issue against the prescription are refused with 422 `ams.approval_required` (the Platform contract
+  `IAntimicrobialStewardship`). An approval is judged by the same rule everywhere, at the counter, the ward's issue and
+  the MAR: in force within the days approved and not stopped at its review (`AntimicrobialApproval.InForce`), each with
+  its own reason (rejected; waited more than 24 hours; approval over; withdrawn).
+* **Ward orders.** A ward medication order of a restricted antibiotic (Inpatient's `MarService.AddOrderAsync`: the
+  doctor's own order, or a verbal or telephone one) raises the same `AntimicrobialApproval` through the Platform contract
+  (`IAntimicrobialStewardship.RequestForWardOrderAsync`, staged in the order's own save, the same restricted list
+  including `ams.restricted.extra`, the generic name read from the drug master when the medicine was picked from it), in
+  the same queue. It is marked as a ward order (`AntimicrobialApprovalDto.wardOrder`, `wardOrderId` on the row;
+  `prescriptionNumber` reads "Ward order"; `PrescriptionLineId` holds the order's id as its unique key), the 24 hours run
+  from the order, and the prescriber is the doctor the order is in the name of: the request records their account when
+  they have a single one and always the practitioner (`PrescribedByPractitionerId`), so the doctor justifies it, a nurse
+  who wrote their verbal order does not, and neither the account nor the practitioner can approve it. The justification,
+  the team's decision, the 72-hour and the culture reviews are a prescription line's. The same rule as the prescription's
+  for going ahead: the first doses within 24 hours of the order, then, once rejected, or once the approval is over, the
+  pharmacy's IP issue (`WardIssueRefusalAsync`) and charting a dose as given on the MAR (`DoseRefusalAsync`) are refused
+  with 422 `ams.approval_required`. The MAR asks only about a medicine stewardship covers (`CoversAsync`: a line with a
+  request of its own, or a restricted antibiotic) and bounds the time a dose is judged at: a slot the chart made at the
+  later of the time given and the slot less the grace period, an extra dose when it is recorded as given (see Inpatient's
+  MAR section). A dose dated after the 24 hours but before a rejection is refused as a pending one is (`ChartingRefusal`);
+  a dose of a slot given before the rejection, inside the 24 hours, is still recorded.
+* **By patient and antibiotic.** A chart line with no request of its own (a line the pharmacy made for a medicine issued
+  with no order, a dose of a drug typed in with no order) and the pharmacy's issue to a patient are judged on the patient and
+  the antibiotic: refused unless the patient has an approved request for it (in force: not stopped at its review, within
+  the days approved), or a pending one with its first 24 hours still running, from a prescription line or a ward order of
+  the same admission. An approval of an earlier stay covers nothing in the next one, even within its days: a readmitted
+  patient's restricted antibiotic goes through stewardship again. The match is on the drug master's item or generic name,
+  else the item's name. `RequestsForMedicinesAsync` returns the request that covers each chart line (its own, else the
+  patient's best for the antibiotic in the line's stay) with `DoseRefusal`, for the chart. The pharmacy's checks
+  (`IssueRefusalAsync`, `WardIssueRefusalAsync`) and the MAR's (`DoseRefusalAsync`) read the requests FOR SHARE, in the
+  transaction of the issue or of the dose charted as given, so whatever ends a request (a decision, a review that stops it, a
+  withdrawal, a merge) and an issue or a dose relying on it at the same moment take turns.
+* **Withdrawn.** A request still waiting for the team ends with its line: a ward order stopped (Inpatient calls
+  `IAntimicrobialStewardship.WithdrawForStoppedLineAsync` in the stop's save, for a ward order's request or the
+  prescription line its chart line came from), a prescription cancelled, and the end of the stay (the discharge, or an
+  admission cancelled in error) withdraw it (`AntimicrobialApprovalCloser`, in the raising module's transaction): status
+  `Withdrawn`, `withdrawnAt` and `withdrawnReason` on the DTO, out of the waiting and review queues (still listed in the
+  last 30 days), audited `ams.request_withdrawn`. Nothing is justified, decided or reviewed on it (422 `ams.withdrawn`),
+  and it covers no dose or issue. A request already decided is not withdrawn.
+* **Re-ordering.** The 24 hours are decided where requests are raised (`FirstDoseWindow`, for a prescription's line and a
+  ward order alike), from the patient's other requests for the same antibiotic in the same stay: the same admission, or
+  for an out-patient prescription with no admission the same visit (`AntimicrobialApproval.VisitId`). A new request
+  within 7 days of a rejection there starts with no first-dose window (`FirstDoseDueBy` at the request's own time,
+  `FollowsRejection`: approval is needed before any dose), and the window of a request raised while another there is still
+  waiting (raised in the last 7 days, not withdrawn) runs from the earliest's; when that window has already closed, the
+  refusal says the earlier request waited more than 24 hours, not that it was rejected. A request of another stay, one
+  more than 7 days old, or a withdrawn one carries nothing over: the new request has its own 24 hours. A UHID merge
+  repoints the requests to the surviving patient (`PatientsMergedHandler`). Without Clinical,
+  `NoAntimicrobialStewardship` stands in: no request, no refusal. There is no emergency override: a prescription has none.
+* **Known limit.** Antibiotics are matched on their generic name (the drug master's, else the name written): a medicine
+  typed in on the ward, or on a prescription, under a brand name alone with no generic name (for example
+  "Inj. Meronem 1 g") raises no request and is refused nothing. Pick the medicine from the drug master.
 * **Review.** A course falls due for review 72 hours after prescribing (the antibiotic time-out) or as soon as a
   culture result is released for the patient (the laboratory calls `AntimicrobialCultureReview` on release), with the
   isolate and the antibiotic's result on its antibiogram. The team or the prescriber records the decision: continue,
   narrow, broaden, switch to oral or stop; a change names the new antibiotic, and continuing one the isolate resists
   needs a reason.
-* **Report** (`GET /api/v1/ams/report?from&to`): restricted antibiotics by AWaRe group, approved, rejected and
-  waiting; the median hours to a decision and the decisions made late; the share with a culture sent; the reviews by
-  decision.
+* **Report** (`GET /api/v1/ams/report?from&to`): restricted antibiotics by AWaRe group, approved, rejected, waiting
+  and withdrawn; the median hours to a decision and the decisions made late (more than 24 hours after the request itself
+  was raised, or still waiting past them, or withdrawn undecided past them: a request whose first-dose window carried
+  over from an earlier one is counted from its own creation, not the carried deadline); the share with a culture sent;
+  the reviews by decision.
 * **Not built:** a time-out for antibiotics that are not restricted; days of therapy per 1000 patient-days (it needs
   the MAR's administrations); IV route of fosfomycin and minocycline (Reserve only intravenously) is not distinguished.
 
@@ -1065,6 +1208,7 @@ on the ward chart"; all facilities) and active drug/other allergies:
 | Methotrexate on a daily schedule | Major, **blocking** |
 | Route against the dosage form (the drug master's form for one of its medicines, else the line's, else its name): a line with no route; an injection with a route an injection is not ordered by (Oral, Nasogastric, Rectal, Topical…; its solution may be nebulised, inhaled or put into the nose, as adrenaline, acetylcysteine and colistin are nebulised and midazolam given into the nose); a tablet, capsule or syrup given IV, IM or SC. A form the master calls injectable (an injectable suspension) is an injection. `Other` stays open for intrathecal, intra-articular and similar | Major, **blocking** |
 | Schedule H1/X medicine | Info + explicit `confirmControlledDrugs` + controlled-drug register entry |
+| The prescriber's medical council registration has lapsed today (India), as HR records it (`IRegistrationStanding`, *The prescriber's registration* below): one alert over every line, first, kind `Registration`, naming the registration, its number and when it expired ("REGISTRATION: Dr. Arun Kumar's Tamil Nadu Medical Council registration no. 54321 expired on 15 Oct 2026, and no renewal is on record.") | Major, **blocking** |
 
 The editor fills a line's route from the drug master's dosage form when the form leaves no doubt (tablet: Oral, cream:
 Topical, inhaler or nebuliser: Inhalation, IV infusion: IV) and leaves it empty when it does not (an injection: IV, IM
@@ -1075,10 +1219,61 @@ Blocking alerts need `overrideReason` (≥ 10 characters; audited as `prescripti
 every other warning needs `acknowledgeWarnings`. The alerts shown at signing are stored on the prescription
 (`safety_alerts` jsonb). Only the prescribing doctor can sign.
 
+**The prescriber's registration.** A doctor practises, and so prescribes, only while registered with a medical council
+(the Tamil Nadu Medical Council, TNMC, another State Medical Council or the national register). The check, the dry run
+(`POST …/check`) and signing (`POST …/sign`) ask HR, through the Platform contract `IRegistrationStanding`, whether the
+prescriber's registration has lapsed today in India (`PrescriptionSafetyService.PrescriberAlertAsync`,
+`PrescriberRegistrationCheck`):
+* *Lapsed* means HR records at least one `MedicalCouncilRegistration` credential on the employee record that links the
+  practitioner that has expired before today, and none is valid today: a credential is valid from its issue date (when
+  recorded) to its expiry date (one expiring today is still valid; one with no expiry date is for life; a renewal issued
+  after today does not cover today). A renewal counts however HR recorded it, as a new credential or as new dates on the old one,
+  except that an edit never moves the issue date past the old expiry: a renewal after a gap is a new credential, so the gap
+  stays a lapse (`docs/modules/hr.md`, *A lapsed council registration*). A gap between an expiry and a later-dated renewal
+  is lapsed until the renewal's issue date. A registration not yet in force (issued after today, with nothing expired) is
+  treated exactly like none on record: it blocks nothing.
+* **No registration recorded is not a lapse**, and nothing is blocked for want of one: HR goes live in wave 6, after the
+  doctors start prescribing in wave 3, and the doctors' registrations are entered then. Without the HR module,
+  Platform's stand-in (`NullRegistrationStanding`) knows of none.
+* The alert is an ordinary blocking alert: 422 `prescription.safety_block` with it in `data`, and the doctor signs only
+  with `overrideReason` (≥ 10 characters), audited as `prescription.safety_override` at Critical with the alert in its
+  details. It covers every line, so the pharmacy holds each line until a pharmacist has read it, as for any alert a line
+  is signed over.
+* Pharmacy's own refills (a refill authorisation recorded on a dispensed prescription, a refill request approved) are issued
+  in the same doctor's name and are checked the same way, with the same override (`docs/modules/pharmacy.md`, *Refill rules*).
+* The override reason counts trimmed: at least 10 characters once its spaces are taken off, checked by the sign and refill
+  requests' validators and again when signing, so a reason of nine spaces and an "x" signs nothing.
+* Not built: the doctor who is lapsed overrides their own block with a reason and no second person, as HC360 asks for none on
+  a prescribing safety override; the Critical audit entry is what is reviewed. A doctor's OPD sessions and appointment
+  booking (Scheduling) are not checked: patients can still be booked, and the prescriptions are blocked at signing.
+* A refill is issued in the original prescriber's name and is checked for that doctor's registration: only that doctor,
+  signed in as themselves, overrides it; anyone else's refill is refused and sent back to them
+  (`prescription.refill_needs_prescriber`).
+* The practitioner record's own registration number (`prescription.registration_missing`) is a separate rule: it is what
+  the prescription prints, while HR's credential says whether the registration is still in force.
+
 The same checks serve a ward's medication order (`IMedicationSafetyCheck`, `WardMedicationSafety`): Inpatient asks before
 it writes one, and refuses it on a blocking alert unless the order gives its own override reason (see
 `docs/modules/inpatient.md`, *Safety check of a ward order*). The ward's frequency in words is read as a prescription
-line's (`WardFrequency`); the controlled-drug notice is left out.
+line's (`WardFrequency`); the controlled-drug notice is left out. The doctor the order is written in the name of (the
+`prescriberId` Inpatient passes: the doctor's own order, or the ordering doctor of a verbal or telephone order a nurse
+writes) is checked as an e-prescription's prescriber is, with the same `Registration` alert.
+
+They also serve what the pharmacy hands over (`IDispensingSafetyCheck`, `DispensingMedicationSafety`): a refill of an
+earlier prescription, when it is queued and again when it is dispensed, an e-prescription dispensed more than a day after
+it was signed, and a counter sale. The medicines are checked together, so two lines of one sale meet each other; for a
+registered patient also against their active allergies and current medicines: signed prescriptions but the one handed over
+(the one a refill repeats, or the one dispensed; for a Clinical refill prescription, `RefillOfPrescriptionId`, the source it repeats too, as at signing, and the pharmacy's sales of the source, which `MedicineDispensed.PrescriptionId` identifies), the ward's, and what the pharmacy dispensed to them in the last 30 days,
+which the pharmacy passes (`MedicineDispensed`: this module does not read its sales), each medicine once (one of the same
+ingredients as a medicine already counted is not counted again) and named in an alert as dispensed on its invoice. For a
+walk-in customer, line against line only. A medicine of the drug master is named, and its form read, as the master has
+them. For a prescription dispensed late (`SigningOverridesAcknowledged`), a finding its prescriber overrode at signing for
+a line (a blocking alert the prescription was signed over, kept with it) is reported again acknowledged
+(`acknowledgedAtSigning`), not blocking. An interaction or duplicate-therapy finding is matched by its ingredient pair and
+kind (`interaction:warfarin|aspirin`), not by the ids of the two medicines, so one met again under another id (the sale item
+of a refill's earlier course, the refill's own line) is still known; an allergy is matched by its line. Anything new blocks. The pharmacy is given the allergies (to the drug, its class, a
+cross-sensitivity), the interactions and duplicate therapy; dose and route are not checked (a sale has neither, and a
+prescription's were checked at signing). What the pharmacy does with what it finds is in `docs/modules/pharmacy.md`.
 
 ## Events
 
@@ -1104,7 +1299,7 @@ Handled (same transaction):
 | `VisitCancelled` (Patients) | `HealthCheckupVisitCancelledHandler`: the check-ups checked in on the visit are cancelled as their own cancellation does (package charge, then the tests not done, then the booking, with "Visit cancelled: …"), under the visit's lock. A check-up whose package charge is on a finalised bill is kept with its tests, since the patient has paid for them, and `healthcheck.manage` holders are told to cancel the bill or issue a credit note first. Diagnostics leaves a check-up's tests to its booking |
 | `PatientAdmitted` | opens the MRD chart of the admission |
 | `PatientDischarged` | sets chart discharge time and due date (+7 days), queues ICD coding (Pending), stamps the discharge summary |
-| `DiagnosticReportReleased` | completes the order line, with the report's id as its `resultReference`, and adds/re-opens a "result to review" for the ordering doctor, which is the report's *Result* on the timeline: one per report, however many of its tests are released, together (one announcement per test in the same save) or one after another. A critical result the doctor has not acknowledged keeps the review critical, whatever is released with it or after it |
+| `DiagnosticReportReleased` | completes the order line, with the report's id as its `resultReference`, and adds/re-opens a "result to review" for the ordering doctor (a test ordered at the lab counter has no clinical order: the review goes to the hospital doctor the counter order names, the event's `ReferringPractitionerId`, at the facility the report was made at; a review filed before that was carried is given its doctor and facility by the next release or amendment on the report), which is the report's *Result* on the timeline: one per report, however many of its tests are released, together (one announcement per test in the same save) or one after another. A critical result the doctor has not acknowledged keeps the review critical, whatever is released with it or after it |
 | `SurgeryCompleted` (SpecialtyCare) | `SurgeryCompletedHandler` records the operation as a `ProcedureRecord` (source `OperationTheatre`, performed at knife to skin, the surgeon as performer, the booking's side), once per booking (unique `surgery_booking_id`), in the latest encounter of the admission (or visit) that began before it ended. The booking's code is kept only when the procedure catalogue has it, since theatres often book with the hospital's tariff code |
 
 Real-time (ids only): `clinical.order.placed` / `clinical.order.changed` (facility), `pharmacy.prescription.signed` /

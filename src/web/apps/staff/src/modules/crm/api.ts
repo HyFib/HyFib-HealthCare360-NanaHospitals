@@ -120,6 +120,10 @@ export interface ConvertLeadRequest {
     dateOfBirth: string | null;
     ageYears: number | null;
     confirmedNotDuplicate: boolean;
+    /** Why the lead is not the person in the likely duplicates shown (at least 10 characters, audited). */
+    notDuplicateReason?: string | null;
+    /** The likely duplicates shown, which the confirmation covers. */
+    notDuplicateOf?: string[] | null;
   } | null;
   appointmentId: string | null;
 }

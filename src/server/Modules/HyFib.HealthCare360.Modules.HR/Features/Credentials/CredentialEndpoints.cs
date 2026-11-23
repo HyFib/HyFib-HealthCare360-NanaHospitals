@@ -1,3 +1,4 @@
+using System.Globalization;
 using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Modules.HR.Services;
 using HyFib.HealthCare360.Platform.Files;
@@ -76,7 +77,7 @@ internal static class CredentialEndpoints
             .Select(c => ToDto(c, employee.EmployeeCode, employee.FullName, today)).ToList());
     }
 
-    private static async Task<IResult> Create(Guid employeeId, SaveCredentialRequest request, HospitalDbContext db, CancellationToken ct)
+    private static async Task<IResult> Create(Guid employeeId, SaveCredentialRequest request, HospitalDbContext db, IAuditLogger audit, TimeProvider time, CancellationToken ct)
     {
         var employee = await db.Set<Employee>().Where(e => e.Id == employeeId).Select(e => new { e.FacilityId, e.Status }).FirstOrDefaultAsync(ct);
         if (employee is null)
@@ -94,14 +95,18 @@ internal static class CredentialEndpoints
             return Error.Field("fileId", "Upload the certificate first.").ToProblem();
         }
 
+        var credentials = await db.Set<Credential>().Where(c => c.EmployeeId == employeeId).ToListAsync(ct);
+        var today = time.LocalToday();
+        var before = CouncilRegistrations.LapsesOn(credentials, today);
         var credential = new Credential { FacilityId = employee.FacilityId, EmployeeId = employeeId };
         Apply(credential, request);
+        AuditLiftedLapses(audit, credential, "added", before, CouncilRegistrations.LapsesOn([.. credentials, credential], today));
         db.Add(credential);
         await db.SaveChangesAsync(ct);
         return TypedResults.Created($"/api/v1/hr/credentials/{credential.Id}", new { credential.Id });
     }
 
-    private static async Task<IResult> Update(Guid id, SaveCredentialRequest request, HospitalDbContext db, CancellationToken ct)
+    private static async Task<IResult> Update(Guid id, SaveCredentialRequest request, HospitalDbContext db, IAuditLogger audit, TimeProvider time, CancellationToken ct)
     {
         var credential = await db.Set<Credential>().FirstOrDefaultAsync(c => c.Id == id, ct);
         if (credential is null)
@@ -119,12 +124,23 @@ internal static class CredentialEndpoints
             db.SetExpectedVersion(credential, version);
         }
 
+        if (CouncilRegistrations.MovesIssueDatePastExpiry(credential.Type, credential.ExpiresOn, request.Type, request.IssuedOn))
+        {
+            return Error.Rule("credential.renewal_as_new",
+                "A renewal after the registration expired is recorded as a new credential, not as new dates on this one: add the renewed registration, so the gap between the two stays on record.").ToProblem();
+        }
+
+        // The employee's other credentials are read with this one: the lapse before and after is the employee's, not this credential's.
+        var credentials = await db.Set<Credential>().Where(c => c.EmployeeId == credential.EmployeeId).ToListAsync(ct);
+        var today = time.LocalToday();
+        var before = CouncilRegistrations.LapsesOn(credentials, today);
         Apply(credential, request);
+        AuditLiftedLapses(audit, credential, "edited", before, CouncilRegistrations.LapsesOn(credentials, today));
         await db.SaveChangesAsync(ct);
         return TypedResults.NoContent();
     }
 
-    private static async Task<IResult> Delete(Guid id, HospitalDbContext db, CancellationToken ct)
+    private static async Task<IResult> Delete(Guid id, HospitalDbContext db, IAuditLogger audit, TimeProvider time, CancellationToken ct)
     {
         var credential = await db.Set<Credential>().FirstOrDefaultAsync(c => c.Id == id, ct);
         if (credential is null)
@@ -132,10 +148,48 @@ internal static class CredentialEndpoints
             return Error.NotFound(nameof(Credential), id).ToProblem();
         }
 
+        var credentials = await db.Set<Credential>().Where(c => c.EmployeeId == credential.EmployeeId).ToListAsync(ct);
+        var today = time.LocalToday();
+        AuditLiftedLapses(audit, credential, "removed", CouncilRegistrations.LapsesOn(credentials, today),
+            CouncilRegistrations.LapsesOn(credentials.Where(c => c.Id != credential.Id), today));
+
         db.Remove(credential);
         await db.SaveChangesAsync(ct);
         return TypedResults.NoContent();
     }
+
+    /// <summary>
+    /// Audits at Warning every council lapse that this credential change lifts (<see cref="CouncilRegistrations.LapsesLifted"/>):
+    /// a registration added, edited (its dates, or its type) or removed. HR renews a registration this way too; the audit records
+    /// who, and the lapse no longer blocks prescribing or rostering, so someone reviews it.
+    /// </summary>
+    private static void AuditLiftedLapses(IAuditLogger audit, Credential credential, string action, IReadOnlyList<CouncilLapse> before, IReadOnlyList<CouncilLapse> after)
+    {
+        foreach (var lifted in CouncilRegistrations.LapsesLifted(before, after))
+        {
+            audit.Add(new AuditEntry(AuditCategories.Data, action == "removed" ? "credential.registration_removed" : "credential.registration_lapse_lifted",
+                $"{lifted.Registration.Describe()}: a credential ({credential.Type}, {credential.Name} no. {credential.Number}, " +
+                $"{(credential.ExpiresOn is null ? "no expiry date" : "expiring " + Day(credential.ExpiresOn))}) was {action}, so the lapse no longer blocks prescribing or rostering")
+            {
+                EntityType = nameof(Credential),
+                EntityId = credential.Id.ToString(),
+                Severity = AuditSeverity.Warning,
+                Details = new
+                {
+                    credential.EmployeeId,
+                    Action = action,
+                    LapsedType = lifted.Type,
+                    LapsedRegistration = lifted.Registration.Number,
+                    LapsedOn = lifted.Registration.ExpiredOn,
+                    NewType = credential.Type,
+                    NewIssuedOn = credential.IssuedOn,
+                    NewExpiresOn = credential.ExpiresOn,
+                },
+            });
+        }
+    }
+
+    private static string Day(DateOnly? date) => date?.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) ?? "no date";
 
     private static void Apply(Credential credential, SaveCredentialRequest request)
     {

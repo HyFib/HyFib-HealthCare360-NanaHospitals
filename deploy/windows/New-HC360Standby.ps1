@@ -23,8 +23,9 @@
          streams from the primary (pg_stat_wal_receiver).
     If a step up to the start fails, the data folder that was moved aside is put back and PostgreSQL started on it again.
 
-    Then install HC360 here with its service disabled: .\Install-HC360Server.ps1 -Standby. HC360 must never run against a
-    standby. To fail over, see docs/deployment/DEPLOYMENT.md, "Failing over to the standby".
+    Then install HC360 here with its service disabled: .\Install-HC360Server.ps1 -Standby -SecondaryBackupDir '\\NAS\HC360-Backups'
+    (the same second copy of the backups as the primary: the installer refuses to finish without one, unless
+    -NoSecondaryBackup acknowledges the risk). HC360 must never run against a standby. To fail over, see docs/deployment/DEPLOYMENT.md, "Failing over to the standby".
 
     Run it again to set the standby up again, for example after System health on the primary said it cannot catch up.
     On a machine whose PostgreSQL holds databases and is not a standby, such as the old primary after a failover, it
@@ -417,4 +418,4 @@ else {
 }
 Write-Host "    $asideNote"
 Write-Host 'Next: install HC360 here with its service disabled, and the hospital CA, so workstations trust it after a failover:'
-Write-Host '    .\Install-HC360Server.ps1 -Standby -HospitalCaFile <the CA exported on the primary>'
+Write-Host '    .\Install-HC360Server.ps1 -Standby -HospitalCaFile <the CA exported on the primary> -SecondaryBackupDir <the primary''s second copy>'

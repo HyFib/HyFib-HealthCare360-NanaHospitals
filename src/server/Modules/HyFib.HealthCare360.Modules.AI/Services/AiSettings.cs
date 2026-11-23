@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using HyFib.HealthCare360.Modules.AI.Services.Claude;
 using HyFib.HealthCare360.Platform.Settings;
@@ -35,11 +36,22 @@ internal static class AiSettingKeys
     public const string OpenAiSecret = "ai.openai.secret";
 
     /// <summary>
-    /// <c>true</c> once the facility has an AI processing agreement with the speech service it sends dictation to (a
-    /// data processing agreement under the DPDP Act 2023). Read for the facility, else for the hospital; off by default.
-    /// Server speech-to-text sends nothing without it. Turning it on waits for a second administrator (SettingGuard).
+    /// <c>true</c> once the facility has an AI processing agreement (a data processing agreement under the DPDP Act 2023)
+    /// with the AI services outside the hospital it sends to: the cloud text provider and the speech service. Read for the
+    /// facility, else for the hospital; off by default. Without it no text goes to a cloud model (a model inside the
+    /// hospital needs none, <see cref="OpenAiSettings.Local"/>) and server speech-to-text sends nothing. Turning it on
+    /// waits for a second administrator (SettingGuard).
     /// </summary>
     public const string ProcessingAgreement = "ai.processingAgreement";
+
+    /// <summary>
+    /// <c>true</c> to let text sent with no patient's record open go to the cloud model. Read for the facility, else for the
+    /// hospital; off unless explicitly true. Names can be removed only for the patient in context, so such text goes to the
+    /// model inside the hospital whenever one is set up, and otherwise nowhere while this is off. On, the identifiers
+    /// patterns find are still removed and the audit entry of each call says it had no patient. Turning it on waits for a
+    /// second administrator (SettingGuard).
+    /// </summary>
+    public const string CloudWithoutPatient = "ai.cloudWithoutPatient";
 
     public const string Speech = "ai.speech";
     public const string SpeechSecret = "ai.speech.secret";
@@ -57,10 +69,12 @@ internal static class AiProviders
 /// <summary>
 /// Resolved AI text settings for the current facility: the switch, the chosen provider and that provider's own settings.
 /// <see cref="Problem"/> is the provider's reason it cannot be used (no key, no address), looked for only while AI is
-/// on. <see cref="Endpoint"/> is the address requests are sent to, for providers configured with one.
+/// on. <see cref="Endpoint"/> is the address requests are sent to, for providers configured with one. <see cref="Local"/>
+/// is true for a model the hospital runs on its own network (<see cref="OpenAiSettings.Local"/>): text sent to it does not
+/// leave the hospital. Every other provider is a cloud service.
 /// </summary>
 internal sealed record AiTextSettings(
-    bool Enabled, string Provider, string Model, string? ApiKey, TimeSpan Timeout, Uri? Endpoint = null, string? Problem = null)
+    bool Enabled, string Provider, string Model, string? ApiKey, TimeSpan Timeout, Uri? Endpoint = null, string? Problem = null, bool Local = false)
 {
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(90);
 
@@ -94,6 +108,25 @@ internal sealed record OpenAiSettings
     public string? Model { get; init; }
 
     public int TimeoutSeconds { get; init; } = 90;
+
+    /// <summary>
+    /// <c>true</c> for a server on the hospital's own network (never Azure OpenAI or another outside service; saving it for
+    /// an address that is not a loopback or private IP address or a local name is refused, <see cref="LocalAiServer"/>): the local
+    /// model. Text sent to it does not leave the hospital, so it needs no processing agreement and takes what a cloud model
+    /// may not: requests with no patient open, and those about a restricted (VIP) or confidential patient. With a cloud
+    /// provider chosen (<c>ai.provider</c> <c>anthropic</c>), it takes only those. Off by default: a server is a cloud
+    /// service unless the hospital says otherwise, and saying so waits for a second administrator, as every change to
+    /// <c>ai.openai</c> does (SettingGuard).
+    /// </summary>
+    public bool Local { get; init; }
+
+    /// <summary>
+    /// <see cref="Local"/> and the address is one inside the hospital (<see cref="LocalAiServer.IsLocalAddress"/>): the
+    /// flag alone lifts every protection, so it counts only for a loopback or private address or a local name. A server
+    /// declared local on any other host is treated as the cloud service it is.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsLocal => Local && LocalAiServer.IsLocalAddress(BaseUrl);
 }
 
 /// <summary>
@@ -161,6 +194,13 @@ internal sealed record SpeechConfig(SpeechSettings Settings, Uri? Endpoint, stri
 {
     public bool IsUsable => Reason is null;
 
+    /// <summary>
+    /// The speech server is at an address inside the hospital, by the rule for a local text model
+    /// (<see cref="LocalAiServer.IsLocalAddress"/>), so dictation sent to it does not leave. HC360 cannot tell otherwise
+    /// whether a server runs inside the hospital, and there is no setting to declare it.
+    /// </summary>
+    public bool IsLocal => Endpoint is not null && LocalAiServer.IsLocalAddress(Endpoint.AbsoluteUri);
+
     public string? Reason =>
         !string.Equals(Settings.Provider, AiProviders.Whisper, StringComparison.OrdinalIgnoreCase)
             ? "Server speech-to-text is not configured; HC360 Desktop dictates with offline Windows speech."
@@ -215,7 +255,7 @@ internal sealed partial class AiSettingsReader(ISettingsService settings, ICurre
     {
         var server = await TryGetAsync<OpenAiSettings>(AiSettingKeys.OpenAi, cancellationToken) ?? new OpenAiSettings();
         var endpoint = AiEndpoint.ChatCompletions(server.BaseUrl);
-        var model = server.Model?.Trim() is { } name && OpenAiModelPattern().IsMatch(name) ? name : null;
+        var model = server.Model?.Trim() is { } name && LocalAiServer.IsModelName(name) ? name : null;
         var problem = endpoint is null
             ? "The AI server address (setting ai.openai.baseUrl) must be an https address without a user name, password or query (plain http only to localhost)."
             : model is null ? "No model is set for the AI server (setting ai.openai.model)."
@@ -224,8 +264,21 @@ internal sealed partial class AiSettingsReader(ISettingsService settings, ICurre
         // The key is decrypted only when it would actually be used. A server inside the hospital may need none.
         var apiKey = enabled && problem is null ? await ReadSecretAsync(AiSettingKeys.OpenAiSecret, "apiKey", cancellationToken) : null;
         return new AiTextSettings(enabled, AiProviders.OpenAi, model ?? string.Empty, apiKey, TimeSpan.FromSeconds(Math.Clamp(server.TimeoutSeconds, 10, 300)),
-            endpoint, enabled ? problem : null);
+            endpoint, enabled ? problem : null, server.IsLocal);
     }
+
+    /// <summary>Whether <c>ai.openai</c> says the server runs inside the hospital (<see cref="OpenAiSettings.IsLocal"/>); no key is read.</summary>
+    public async Task<bool> IsOpenAiLocalAsync(CancellationToken cancellationToken) =>
+        (await TryGetAsync<OpenAiSettings>(AiSettingKeys.OpenAi, cancellationToken))?.IsLocal == true;
+
+    /// <summary>
+    /// What the facility allows a cloud model, each off unless explicitly true: the AI processing agreement
+    /// (<c>ai.processingAgreement</c>) and text with no patient open (<c>ai.cloudWithoutPatient</c>). A malformed value is
+    /// off.
+    /// </summary>
+    public async Task<CloudRules> GetCloudRulesAsync(CancellationToken cancellationToken) => new(
+        await TryGetAsync<bool?>(AiSettingKeys.ProcessingAgreement, cancellationToken) == true,
+        await TryGetAsync<bool?>(AiSettingKeys.CloudWithoutPatient, cancellationToken) == true);
 
     public async Task<SpeechConfig> GetSpeechConfigAsync(CancellationToken cancellationToken)
     {
@@ -278,8 +331,4 @@ internal sealed partial class AiSettingsReader(ISettingsService settings, ICurre
 
     [GeneratedRegex("^[a-z0-9][a-z0-9.-]{1,63}$")]
     private static partial Regex ModelPattern();
-
-    /// <summary>Model names on OpenAI-compatible servers also use capitals, <c>_</c>, <c>:</c> (a tag) and <c>/</c> (an organisation).</summary>
-    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")]
-    private static partial Regex OpenAiModelPattern();
 }

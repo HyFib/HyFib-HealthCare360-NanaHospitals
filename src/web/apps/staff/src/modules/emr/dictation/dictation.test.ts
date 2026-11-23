@@ -392,6 +392,22 @@ describe('errors in plain words', () => {
     expect(dictationErrorMessage(problem(503, 'ai.speech_disabled'), 'speech')).toContain('server speech-to-text');
   });
 
+  it('says why a dictation was kept from the cloud AI service, and what to do', () => {
+    const noAgreement = problem(409, 'ai.no_processing_agreement');
+    expect(dictationErrorMessage(noAgreement, 'draft')).toContain('AI processing agreement');
+    expect(dictationErrorMessage(noAgreement, 'draft')).toContain('your dictation is still here');
+    expect(dictationErrorMessage(noAgreement, 'speech')).toContain('Type the dictation');
+    expect(dictationErrorMessage(problem(409, 'ai.patient_required'), 'draft')).toContain('Open the patient’s record');
+    const confidential = dictationErrorMessage(problem(409, 'ai.confidential_record'), 'draft');
+    expect(confidential).toContain('restricted or confidential');
+    expect(confidential).toContain('Write the note yourself');
+    // A restricted or confidential patient's recording is refused before any speech leaves: type the note instead.
+    const recording = dictationErrorMessage(problem(409, 'ai.patient_kept_from_cloud'), 'speech');
+    expect(recording).toContain('restricted or confidential');
+    expect(recording).toContain('Type the dictation instead');
+    expect(recording).toContain('Nothing was sent');
+  });
+
   it('asks again when a retry finds that the answer was not kept', () => {
     const notKept = problem(409, 'idempotency.answer_not_kept');
     expect(dictationErrorMessage(notKept, 'draft')).toBe(

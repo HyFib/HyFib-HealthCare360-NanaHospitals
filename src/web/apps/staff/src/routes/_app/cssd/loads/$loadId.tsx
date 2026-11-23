@@ -40,6 +40,7 @@ import {
   cssdApi,
   cssdKeys,
   cssdQueries,
+  EARLY_RELEASE_LABEL,
   ISSUE_STATUS_LABEL,
   LOAD_STATUS_LABEL,
   loadStatusTone,
@@ -48,6 +49,8 @@ import {
 } from '@/modules/cssd/api';
 import { IndicatorBadge } from '@/modules/cssd/IndicatorBadge';
 import { BiologicalIndicatorDialog, CompleteLoadDialog } from '@/modules/cssd/LoadDialogs';
+import { LoadFailureBanner } from '@/modules/cssd/LoadFailure';
+import { LoadHoldBanner } from '@/modules/cssd/LoadHold';
 import { printPackLabels } from '@/modules/cssd/print';
 import { daysToExpiry, METHOD_LABEL } from '@/modules/cssd/rules';
 import { ReasonDialog } from '@/modules/inpatient/ReasonDialog';
@@ -142,10 +145,13 @@ function LoadPage() {
   }
 
   const l = load.data;
-  const recallRequired = l.status === 'Failed' && l.releasedAt !== null;
   const canBi =
     canRelease && (l.status === 'Completed' || l.status === 'Released') && l.biologicalIndicator === 'Pending';
-  const releaseBlocked = l.status === 'Completed' && l.containsImplants && l.biologicalIndicator !== 'Pass';
+  const testCycle = l.packs.length === 0;
+  // Held by the biological monitoring rules: the banner says why, and offers the early release where there is one.
+  const releaseBlocked = l.status === 'Completed' && l.hold !== null;
+  const outOfUse = l.sterilizer?.outOfUse ?? null;
+  const startBlocked = outOfUse !== null && !testCycle;
 
   const print = () => printPackLabels(l).catch((error: unknown) => notify.error(error, 'Printing failed'));
 
@@ -154,7 +160,7 @@ function LoadPage() {
       <PageHeader
         title={`Load ${l.cycleNumber}`}
         icon={<FireRegular />}
-        subtitle={`${l.sterilizerName} · ${METHOD_LABEL[l.method]}${l.program ? ` · ${l.program}` : ''} · ${l.packs.length} packs`}
+        subtitle={`${l.sterilizerName} · ${METHOD_LABEL[l.method]}${l.program ? ` · ${l.program}` : ''} · ${testCycle ? 'BI test cycle (no packs)' : `${l.packs.length} packs`}`}
         breadcrumbs={[
           { label: 'Sterilizer loads', onClick: () => void navigate({ to: '/cssd/loads' }) },
           { label: l.cycleNumber },
@@ -168,7 +174,7 @@ function LoadPage() {
               <Button
                 appearance="primary"
                 icon={<PlayRegular />}
-                disabled={start.isPending}
+                disabled={start.isPending || startBlocked}
                 onClick={() => start.mutate()}
               >
                 Start cycle
@@ -179,7 +185,7 @@ function LoadPage() {
                 Record cycle result
               </Button>
             )}
-            {canRelease && l.status === 'Completed' && (
+            {canRelease && l.status === 'Completed' && !testCycle && (
               <Button
                 appearance="primary"
                 icon={<CheckmarkCircleRegular />}
@@ -203,27 +209,30 @@ function LoadPage() {
         }
       />
 
-      {recallRequired && (
+      <LoadFailureBanner
+        load={l}
+        onOpenLoad={(id) =>
+          void navigate({ to: '/cssd/loads/$loadId', params: { loadId: id }, search: { tab: 'recall' } })
+        }
+      />
+      {outOfUse && (l.status === 'Loaded' || l.status === 'Running') && (
         <MessageBar intent="error" layout="multiline">
           <MessageBarBody>
-            <MessageBarTitle>Recall: this load failed after release</MessageBarTitle>
-            {l.failureReason} Every issue of this load has been flagged. See the recall report for departments and
-            patients.
+            <MessageBarTitle>
+              {outOfUse.failedLoadId ? 'Sterilizer out of use' : `No passed BI test cycle on ${l.sterilizerName}`}
+            </MessageBarTitle>
+            {outOfUse.message}
+            {startBlocked ? ' This load cannot start until then.' : ''}
           </MessageBarBody>
         </MessageBar>
       )}
-      {l.status === 'Failed' && !recallRequired && (
+      <LoadHoldBanner load={l} canRelease={canRelease} />
+      {l.earlyRelease && (
         <MessageBar intent="warning" layout="multiline">
           <MessageBarBody>
-            <MessageBarTitle>Load failed</MessageBarTitle>
-            {l.failureReason} The packs were never released: send them back for reprocessing.
-          </MessageBarBody>
-        </MessageBar>
-      )}
-      {releaseBlocked && (
-        <MessageBar intent="warning">
-          <MessageBarBody>
-            This load contains implants: release it after the biological indicator passes.
+            <MessageBarTitle>Released early, {EARLY_RELEASE_LABEL[l.earlyRelease]}</MessageBarTitle>
+            {l.releasedByName ? `${l.releasedByName}: ` : ''}
+            {l.earlyReleaseReason} Record the patient each pack is used on.
           </MessageBarBody>
         </MessageBar>
       )}
@@ -253,7 +262,32 @@ function LoadPage() {
               ? `${formatDateTime(l.releasedAt)}${l.releasedByName ? ` by ${l.releasedByName}` : ''}`
               : null}
           </Item>
-          <Item label="Implants">{l.containsImplants ? 'Yes (quarantine until biological pass)' : 'No'}</Item>
+          <Item label="Implants">
+            {l.containsImplants ? 'Yes (released once its biological indicator passes)' : 'No'}
+          </Item>
+          <Item label="Biological indicator in the load">
+            {testCycle
+              ? 'Yes (BI test cycle, no packs)'
+              : l.carriesBiologicalIndicator === null
+                ? 'Not recorded (loaded before HC360 recorded it)'
+                : l.carriesBiologicalIndicator
+                  ? 'Yes'
+                  : 'No'}
+          </Item>
+          {l.class5Integrator && (
+            <Item label="Class 5 integrator">{l.class5Integrator === 'Pass' ? 'Passed' : 'Failed'}</Item>
+          )}
+          {l.sterilizer?.lastBiTest && (
+            <Item label="Sterilizer's last BI test">
+              {`${l.sterilizer.lastBiTest.cycleNumber} · ${formatDateTime(l.sterilizer.lastBiTest.startedAt)} · ${
+                l.sterilizer.lastBiTest.result === 'Pass'
+                  ? 'passed'
+                  : l.sterilizer.lastBiTest.result === 'Fail'
+                    ? 'failed'
+                    : 'pending'
+              }`}
+            </Item>
+          )}
           {l.notes && <Item label="Notes">{l.notes}</Item>}
         </div>
       </Section>
@@ -394,7 +428,10 @@ function RecallTab({ loadId }: { loadId: string }) {
     <div>
       {r && (
         <div className={styles.kpis}>
-          <KpiCard label="Issues of this load" value={r.issues.length} />
+          <KpiCard
+            label={r.loads && r.loads.length > 1 ? 'Issues in this recall' : 'Issues of this load'}
+            value={r.issues.length}
+          />
           <KpiCard
             label="Flagged for recall"
             value={r.issuesFlagged}
@@ -403,6 +440,51 @@ function RecallTab({ loadId }: { loadId: string }) {
           <KpiCard label="Acknowledged" value={`${r.issuesAcknowledged}/${r.issuesFlagged}`} />
           <KpiCard label="Patients exposed" value={r.patientsExposed} hint="For infection-control review" />
           <KpiCard label="Shelf packs withdrawn" value={r.packsOnShelfRecalled} />
+        </div>
+      )}
+      {r?.loads && r.loads.length > 1 && (
+        <div style={{ marginBottom: 12 }}>
+          <Text weight="semibold" block>
+            Look-back: {r.loads.length} loads on {r.sterilizerName ?? 'this sterilizer'} since its last passing
+            biological indicator
+          </Text>
+          <DataTable
+            ariaLabel="Loads in this recall"
+            rows={r.loads}
+            getRowId={(x) => x.loadId}
+            size="small"
+            onRowClick={(x) =>
+              void navigate({ to: '/cssd/loads/$loadId', params: { loadId: x.loadId }, search: { tab: 'recall' } })
+            }
+            columns={[
+              {
+                key: 'cycle',
+                header: 'Load',
+                width: 190,
+                render: (x) => <Text font="monospace">{x.cycleNumber}</Text>,
+              },
+              { key: 'started', header: 'Ran', render: (x) => (x.startedAt ? formatDateTime(x.startedAt) : '—') },
+              {
+                key: 'what',
+                header: 'In the recall',
+                render: (x) => (
+                  <span>
+                    {x.failedItsBi
+                      ? 'Its biological indicator failed'
+                      : x.releasedAt
+                        ? 'Recalled'
+                        : 'Failed before release'}
+                    {x.earlyRelease && (
+                      <Badge appearance="tint" color="warning" style={{ marginLeft: 6 }}>
+                        Released early
+                      </Badge>
+                    )}
+                  </span>
+                ),
+              },
+              { key: 'packs', header: 'Packs withdrawn', width: 140, render: (x) => x.packsRecalled },
+            ]}
+          />
         </div>
       )}
       <DataTable
@@ -416,7 +498,16 @@ function RecallTab({ loadId }: { loadId: string }) {
             key: 'pack',
             header: 'Pack',
             width: 190,
-            render: (i) => <Text font="monospace">{i.packNumber ?? '—'}</Text>,
+            render: (i) => (
+              <span>
+                <Text font="monospace">{i.packNumber ?? '—'}</Text>
+                {i.releasedEarly && (
+                  <Badge size="small" appearance="tint" color="warning" style={{ marginLeft: 6 }}>
+                    Released early
+                  </Badge>
+                )}
+              </span>
+            ),
           },
           {
             key: 'dept',

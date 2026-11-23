@@ -146,7 +146,7 @@ internal static class HealthCheckupReportDocument
         var parts = new List<Html>();
         if (results.Lab.Count > 0)
         {
-            parts.Add(Part("Laboratory results", results.Lab.Select(v => Result(v.ReportNumber, v.ReleasedAt, LabReportDocument.Body(v, releasedOnly: true)))));
+            parts.Add(Part("Laboratory results", results.Lab.Select(v => Result(LabReportDocument.Number(v, DocumentText.English), v.ReleasedAt, LabReportDocument.Body(v, releasedOnly: true)))));
         }
 
         if (results.Radiology.Count > 0)

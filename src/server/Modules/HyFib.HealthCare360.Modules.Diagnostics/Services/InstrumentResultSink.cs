@@ -46,7 +46,11 @@ namespace HyFib.HealthCare360.Modules.Diagnostics.Services;
 /// A sample id is a tube number the technician typed on the analyser, so it is checked before any tube is looked up
 /// (<see cref="TubeNumbers"/>): one whose check digit does not match finds no tube, not even the one whose number it is
 /// closest to. Its results are kept for the lab (<see cref="UnmatchedResultReason.MistypedTubeNumber"/>), and a host query
-/// for it is answered with no order, so the analyser shows no patient for it.
+/// for it is answered with no order, so the analyser shows no patient for it. A tube numbered before the check digit is
+/// found by its exact number only during the grace period (<see cref="TubeNumbers.LegacyGraceDaysSetting"/>); after it
+/// the results are kept for the lab too (<see cref="TubeNumbers.BeforeCheckDigitCode"/>). A result that does reach such a
+/// tube, or a tube whose number is one slip from an old tube still in the lab, is never auto-validated: it waits for a
+/// pathologist with a notice (<see cref="TubeNumbers.DoubtAsync"/>) that must be acknowledged, per result, when verifying.
 /// </para>
 /// </summary>
 internal sealed class InstrumentResultSink(
@@ -69,6 +73,28 @@ internal sealed class InstrumentResultSink(
     public const string UnmatchedEvent = "lab.results.unmatched";
 
     public async Task<Result> ReceiveAsync(InstrumentResultMessage message, CancellationToken cancellationToken)
+    {
+        // A sample is stored whole or not at all: when it fails (an exception, even from SaveChanges, or a refusal after
+        // the entities were changed) whatever it changed in the context is forgotten, so no later save through the same
+        // context (another sample, another caller) writes half of it.
+        try
+        {
+            var stored = await ReceiveSampleAsync(message, cancellationToken);
+            if (stored.IsFailure)
+            {
+                db.ChangeTracker.Clear();
+            }
+
+            return stored;
+        }
+        catch
+        {
+            db.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
+    private async Task<Result> ReceiveSampleAsync(InstrumentResultMessage message, CancellationToken cancellationToken)
     {
         var instrument = await FindInstrumentAsync(message.InstrumentCode, cancellationToken);
         if (instrument is null)
@@ -116,6 +142,15 @@ internal sealed class InstrumentResultSink(
         // A number whose check digit does not match finds no tube (only one numbered before tube numbers had a check digit).
         var matching = await tubeNumbers.MatchingAsync(barcode, cancellationToken);
         var tube = await db.Set<LabSample>().Where(matching).FirstOrDefaultAsync(cancellationToken);
+        if (tube is null && await tubeNumbers.IsClosedOldNumberAsync(barcode, cancellationToken))
+        {
+            notOnTube.AddRange(Values(message));
+            logger.LogWarning("Analyser {Instrument} sent sample {Barcode}, the number of a tube made before check digits, which is no longer found by it; its results are kept for the lab",
+                instrument.Code, barcode);
+            return await KeepAllAsync(instrument, message, tube: null, UnmatchedResultReason.MistypedTubeNumber,
+                TubeNumbers.BeforeCheckDigitByAnalyser(instrument.Code, barcode), cancellationToken);
+        }
+
         if (tube is null && TubeNumbers.IsMistyped(barcode))
         {
             notOnTube.AddRange(Values(message));
@@ -150,6 +185,7 @@ internal sealed class InstrumentResultSink(
         }
 
         var now = time.GetUtcNow();
+        var doubt = await tubeNumbers.DoubtAsync(tube, barcode, cancellationToken);
         if (tube.Status == SampleStatus.Collected)
         {
             var receivedAt = message.ReceivedAt > now ? now : message.ReceivedAt;
@@ -268,6 +304,8 @@ internal sealed class InstrumentResultSink(
                 InstrumentUnit = analyser.Unit,
                 TestUnit = test?.Unit,
                 InstrumentStatus = analyser.Status,
+                TubeHasNoCheckDigit = doubt.NoCheckDigit,
+                TubeNearOldTube = doubt.NearOldTube,
             });
             if (decision.Approved)
             {
@@ -318,7 +356,17 @@ internal sealed class InstrumentResultSink(
         var criticals = recorded.Where(r => r.IsCritical).Concat(calculated.Where(r => r.IsCritical && r.Status == LabResultStatus.Entered)).Distinct().ToList();
         if (criticals.Count > 0)
         {
-            await critical.AlertVerifiersAsync(await results.AlertsAsync(criticals, cancellationToken), cancellationToken);
+            try
+            {
+                await critical.AlertVerifiersAsync(await results.AlertsAsync(criticals, cancellationToken), cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The sample is committed: failing here would report it as not stored, the analyser would send it again, find
+                // it stored (HoldsReading) and nobody would be alerted. Logged as an error so the lost alert is seen.
+                logger.LogError(ex, "Sample {Barcode} from analyser {Instrument} is stored, but its critical-value alert could not be sent",
+                    barcode, instrument.Code);
+            }
         }
 
         await realtime.PublishAsync(tube.FacilityId, "lab.results.received", new { tube.LabOrderId, SampleId = tube.Id }, cancellationToken);

@@ -3,8 +3,8 @@ import { PATIENTS } from '../accessibility/fixtures/frontOffice';
 import { FACILITY_ID, paged, STAFF_USER, type FakeAnswers } from '../fakeApi';
 import { RECORD_ID } from '../roleAccessIds';
 
-// Doctors' weekly OPD sessions (one of them inactive), and the waitlist: one patient waiting, one offered a freed slot
-// (both can be booked or removed) and one already booked.
+// Doctors' weekly OPD sessions (one of them inactive), none changed with bookings left to move, and the waitlist: one
+// patient waiting, one offered a freed slot (both can be booked or removed) and one already booked.
 
 const now = Date.now();
 const daysFromNow = (days: number) => new Date(now + days * 86_400_000).toISOString().slice(0, 10);
@@ -114,5 +114,7 @@ const WAITLIST: WaitlistEntryDto[] = [
 
 export const ANSWERS: FakeAnswers = {
   'GET /api/v1/scheduling/schedules': SCHEDULES,
+  // No session change leaves bookings to move (schedulesStranded.test.tsx shows the list of those that do).
+  'GET /api/v1/scheduling/schedules/stranded': [],
   'GET /api/v1/scheduling/waitlist': paged(WAITLIST),
 };

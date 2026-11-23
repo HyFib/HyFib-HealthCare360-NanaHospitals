@@ -1,3 +1,4 @@
+using System.Globalization;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Platform.Security;
 using Npgsql;
@@ -81,11 +82,48 @@ internal sealed class PatientConfiguration : IEntityTypeConfiguration<Patient>
         b.HasIndex(x => x.Uhid, "UhidPrefix").HasOperators("varchar_pattern_ops").HasDatabaseName("ix_patients_uhid_prefix");
         b.HasIndex(x => x.Uhid, "UhidTrigram").HasMethod("gin").HasOperators("gin_trgm_ops").HasDatabaseName("ix_patients_uhid_trigram");
         b.HasIndex(x => x.Phone, "PhoneTrigram").HasMethod("gin").HasOperators("gin_trgm_ops").HasDatabaseName("ix_patients_phone_trigram");
+
+        // The records merged into a patient, whose tests and scans the patient's record shows (MergedRecords): looked up on
+        // every list of a patient's diagnostics, and few, so a partial index.
+        b.HasIndex(x => x.MergedIntoPatientId).HasFilter("merged_into_patient_id IS NOT NULL");
     }
 }
 
 internal sealed class VisitConfiguration : IEntityTypeConfiguration<Visit>
 {
+    /// <summary>
+    /// The hospital's calendar day (India) of the visit's <c>visited_at</c>, worked out by the database as a stored column.
+    /// A shadow property: the visit's own day is its <see cref="Visit.VisitedAt"/>, and this column is there for
+    /// <see cref="OneOpenVisitPerDay"/> and the check-in's look for the visit that index holds.
+    /// </summary>
+    public const string VisitDate = "VisitDate";
+
+    /// <summary>
+    /// One open out-patient visit (waiting or in consultation) per patient, facility, department and hospital day (PMS-03),
+    /// and so one queue token: the check-in looks for it under the patient's lock (<see cref="Services.FrontDeskLocks"/>),
+    /// and this index refuses the second of two check-ins at the same moment even from a path that took no lock. A visit
+    /// without a department is the same visit as another without one (nulls not distinct), as the check-in's look has it.
+    /// It holds from <see cref="OneOpenVisitPerDayFrom"/>.
+    /// </summary>
+    public const string OneOpenVisitPerDay = "ux_visits_one_open_out_patient_visit_per_day";
+
+    /// <summary>
+    /// The first hospital day <see cref="OneOpenVisitPerDay"/> holds, as the index's filter and the upgrade's check
+    /// (<see cref="OpenVisitDuplicates"/>) write it: the day of the release that brings the index, set when its migration is
+    /// made. Two open visits of one patient on an earlier day, as two desks checking the patient in at once could make before,
+    /// stay as they are, for the desk to close one of them; two on that day or later stop the upgrade before the index is
+    /// built, with the visits named (<see cref="OpenVisitDuplicates.StopUpgradeSql"/>). The check-in's own look under the
+    /// patient's lock holds every day.
+    /// </summary>
+    public const string OneOpenVisitPerDayFromDate = "2026-11-22";
+
+    /// <summary>The first hospital day <see cref="OneOpenVisitPerDay"/> holds (<see cref="OneOpenVisitPerDayFromDate"/>).</summary>
+    public static readonly DateOnly OneOpenVisitPerDayFrom = DateOnly.ParseExact(OneOpenVisitPerDayFromDate, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    /// <summary>Whether saving failed because the patient already has that open visit (<see cref="OneOpenVisitPerDay"/>).</summary>
+    public static bool SecondOpenVisit(DbUpdateException exception) =>
+        exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: OneOpenVisitPerDay };
+
     public void Configure(EntityTypeBuilder<Visit> b)
     {
         b.ToTable("visits", PatientsSchema.Name);
@@ -102,6 +140,14 @@ internal sealed class VisitConfiguration : IEntityTypeConfiguration<Visit>
         b.HasIndex(x => new { x.FacilityId, x.VisitedAt });
         b.HasIndex(x => new { x.PractitionerId, x.VisitedAt });
         b.HasIndex(x => x.AppointmentId);
+
+        // AT TIME ZONE with a named zone, then ::date, is immutable, as a stored column needs (timestamptz::date is not).
+        b.Property<DateOnly>(VisitDate).HasComputedColumnSql($"(visited_at AT TIME ZONE '{HospitalTimeZone.Id}')::date", stored: true);
+        b.HasIndex(nameof(Visit.PatientId), nameof(Visit.FacilityId), nameof(Visit.DepartmentId), VisitDate)
+            .IsUnique()
+            .HasFilter($"type = 'OutPatient' AND status IN ('Open', 'InProgress') AND is_deleted = false AND visit_date >= DATE '{OneOpenVisitPerDayFromDate}'")
+            .AreNullsDistinct(false)
+            .HasDatabaseName(OneOpenVisitPerDay);
     }
 }
 

@@ -161,7 +161,12 @@ public enum DiagnosticKind
     Cardiology,
 }
 
-/// <summary>A verified lab/radiology/cardiology report was released (Engagement notifies the patient; EHR shows it).</summary>
+/// <summary>
+/// A verified lab/radiology/cardiology report was released (Engagement notifies the patient; EHR shows it).
+/// <paramref name="ReferringPractitionerId"/> is the hospital doctor the order names (for a test ordered at the counter, with
+/// no clinical order behind it, the doctor the patient was referred by); Clinical files the report for that doctor when there
+/// is no clinical order to take the ordering doctor from. <paramref name="FacilityId"/> is the facility the report was made at.
+/// </summary>
 public sealed record DiagnosticReportReleased(
     Guid ReportId,
     DiagnosticKind Kind,
@@ -170,7 +175,9 @@ public sealed record DiagnosticReportReleased(
     Guid? OrderItemId,
     string Title,
     bool HasCriticalFindings,
-    DateTimeOffset ReleasedAt) : DomainEvent;
+    DateTimeOffset ReleasedAt,
+    Guid? ReferringPractitionerId = null,
+    Guid? FacilityId = null) : DomainEvent;
 
 /// <summary>The side of the body a procedure was done on, checked at site marking and WHO Time-out for surgery.</summary>
 public enum ProcedureSide

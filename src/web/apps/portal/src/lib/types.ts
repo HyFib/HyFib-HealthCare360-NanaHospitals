@@ -355,6 +355,8 @@ export interface TelehealthJoinResult {
   iceServers: IceServerDto[];
   waiting: WaitingParticipant[];
   recentMessages: TelehealthMessageDto[];
+  /** A guest's re-join credential, to keep for this tab and present on the next join (modules/video/rejoin.ts). */
+  rejoinToken?: string | null;
 }
 
 // ------------------------------------------------------------------ diagnostics

@@ -10,6 +10,13 @@ export type IndicatorResult = 'Pending' | 'Pass' | 'Fail';
 export type PackStatus = 'InProcess' | 'Available' | 'Issued' | 'Returned' | 'Recalled' | 'Reprocess';
 export type SetIssueStatus = 'Issued' | 'Used' | 'Returned' | 'Recalled';
 export type WashCycleStatus = 'Running' | 'Passed' | 'Failed';
+/** Why a load went out before the biological evidence the rules ask for, on a clinical reason. */
+export type EarlyReleaseKind = 'BeforeBiologicalIndicator' | 'BiologicalIndicatorOverdue';
+
+export const EARLY_RELEASE_LABEL: Record<EarlyReleaseKind, string> = {
+  BeforeBiologicalIndicator: 'before its biological indicator result',
+  BiologicalIndicatorOverdue: "with the sterilizer's BI test overdue",
+};
 
 export const LOAD_STATUSES: readonly LoadStatus[] = ['Loaded', 'Running', 'Completed', 'Released', 'Failed'];
 export const LOAD_STATUS_LABEL: Record<LoadStatus, string> = {
@@ -81,6 +88,8 @@ export interface InstrumentSetDto {
   instrumentCount: number;
   packsAvailable: number;
   version: number;
+  /** The set holds implants: every load with a pack of it is an implant load, released only once its BI passes. */
+  isImplantSet: boolean;
 }
 
 export interface SaveInstrumentSetRequest {
@@ -94,6 +103,10 @@ export interface SaveInstrumentSetRequest {
   notes: string | null;
   items: InstrumentSetItem[];
   version: number | null;
+  /** Left out, the set keeps its flag. */
+  isImplantSet?: boolean;
+  /** Needed to unmark an implant set: a clinical reason of at least 10 characters (audited at Critical). */
+  implantUnmarkReason?: string | null;
 }
 
 export interface CssdRequestLineDto {
@@ -175,6 +188,8 @@ export interface SterilePackDto {
   /** The wash cycle the pack's tray went through, when the load named it. */
   washCycleId: string | null;
   washCycleNumber: string | null;
+  /** Its load went out early, on a clinical reason: record the patient it is used on. */
+  releasedEarly: boolean;
 }
 
 export interface SetIssueDto {
@@ -237,6 +252,52 @@ export interface LoadListItem {
   failureReason: string | null;
   containsImplants: boolean;
   packs: number;
+  /** A BI went into the load; null for a load made before HC360 recorded it. */
+  carriesBiologicalIndicator: boolean | null;
+  earlyRelease: EarlyReleaseKind | null;
+  recalledByLoadId: string | null;
+}
+
+/** Why a completed load cannot be released on the rules now, and whether it may go out early on a clinical reason. */
+export interface ReleaseHold {
+  /** cssd.implant_quarantine, cssd.bi_overdue or cssd.load_in_lookback. */
+  code: string;
+  message: string;
+  canReleaseEarly: boolean;
+  /** Early release also needs a Class 5 integrator recorded as passed (an implant load). */
+  earlyReleaseNeedsIntegrator: boolean;
+}
+
+/**
+ * A sterilizer as its loads show it: its last BI test, whether one is due, and whether it takes only empty BI test cycles:
+ * out of use after a failed BI (`failedLoadId`), or with no passed BI test cycle on record yet (`failedLoadId` null).
+ */
+export interface SterilizerStatusDto {
+  name: string;
+  key: string;
+  method: SterilizationMethod;
+  lastLoadedAt: string;
+  lastBiTest: { loadId: string; cycleNumber: string; startedAt: string; result: IndicatorResult } | null;
+  biTestDue: boolean;
+  outOfUse: {
+    failedLoadId: string | null;
+    failedCycleNumber: string | null;
+    failedAt: string | null;
+    passes: number;
+    passesNeeded: number;
+    message: string;
+  } | null;
+  biIntervalDays: number;
+  requalificationPasses: number;
+  /** Hours within which a BI is read; one unread past them no longer counts as the sterilizer's BI test. */
+  biMaxIncubationHours: number;
+}
+
+/** The key the server tells a sterilizer by: its letters and digits in capitals ("Autoclave-1" is "AUTOCLAVE1"). */
+export function sterilizerKey(name: string): string {
+  const trimmed = name.trim();
+  const key = trimmed.replace(/[^A-Za-z0-9]+/g, '').toUpperCase();
+  return key.length > 0 ? key : trimmed;
 }
 
 export interface LoadDto {
@@ -264,6 +325,19 @@ export interface LoadDto {
   notes: string | null;
   packs: SterilePackDto[];
   version: number;
+  /** A BI (in a process challenge device) went into the load: a BI test cycle. Null for a load made before HC360 recorded it. */
+  carriesBiologicalIndicator: boolean | null;
+  class5Integrator: IndicatorResult | null;
+  earlyRelease: EarlyReleaseKind | null;
+  earlyReleaseReason: string | null;
+  /** The load whose failed BI recalled this one in its look-back. */
+  recalledByLoadId: string | null;
+  recalledByCycleNumber: string | null;
+  /** Why the completed load is held, if it is. */
+  hold: ReleaseHold | null;
+  sterilizer: SterilizerStatusDto | null;
+  /** The loads its failed BI failed or recalled in its look-back (a failed empty BI test cycle's too). */
+  loadsRecalledInLookBack: number;
 }
 
 export interface CreateLoadRequest {
@@ -273,8 +347,10 @@ export interface CreateLoadRequest {
   containsImplants: boolean;
   operatorName: string | null;
   notes: string | null;
-  /** `washCycleId`: the passed wash cycle the trays came from. */
+  /** `washCycleId`: the passed wash cycle the trays came from. Empty for a BI test cycle. */
   packs: { instrumentSetId: string; quantity: number; washCycleId: string | null }[];
+  /** A BI goes into the load; an implant load and a BI test cycle (no packs) must carry one. */
+  carriesBiologicalIndicator: boolean;
 }
 
 export interface WashCycleListItem {
@@ -359,6 +435,21 @@ export interface RecallItem {
   recallFlaggedAt: string | null;
   recallAcknowledgedAt: string | null;
   recallAction: string | null;
+  loadId: string;
+  cycleNumber: string | null;
+  releasedEarly: boolean;
+}
+
+/** A load the recall of a failed BI takes in: the failed load, and those its look-back recalled. */
+export interface RecallLoadDto {
+  loadId: string;
+  cycleNumber: string;
+  startedAt: string | null;
+  status: LoadStatus;
+  releasedAt: string | null;
+  earlyRelease: EarlyReleaseKind | null;
+  packsRecalled: number;
+  failedItsBi: boolean;
 }
 
 export interface RecallReport {
@@ -370,6 +461,10 @@ export interface RecallReport {
   issuesAcknowledged: number;
   patientsExposed: number;
   issues: RecallItem[];
+  sterilizerName: string | null;
+  recalledByLoadId: string | null;
+  recalledByCycleNumber: string | null;
+  loads: RecallLoadDto[] | null;
 }
 
 export interface LoadFilters {
@@ -406,6 +501,7 @@ export const cssdKeys = {
   recall: (id: string) => ['cssd', 'load', id, 'recall'] as const,
   washes: (filters: WashFilters) => ['cssd', 'washes', filters] as const,
   wash: (id: string) => ['cssd', 'wash', id] as const,
+  sterilizers: ['cssd', 'sterilizers'] as const,
 };
 
 export const cssdQueries = {
@@ -480,6 +576,13 @@ export const cssdQueries = {
       queryKey: cssdKeys.wash(id),
       queryFn: ({ signal }) => api.get<WashCycleDto>(`/api/v1/cssd/wash-cycles/${id}`, { signal }),
     }),
+  /** Each sterilizer's biological monitoring: its last BI test, a BI test due, out of use after a failed BI. */
+  sterilizers: () =>
+    queryOptions({
+      queryKey: cssdKeys.sterilizers,
+      queryFn: ({ signal }) => api.get<SterilizerStatusDto[]>('/api/v1/cssd/sterilizers', { signal }),
+      refetchInterval: 60_000,
+    }),
 };
 
 export const cssdApi = {
@@ -502,9 +605,14 @@ export const cssdApi = {
       pressureKpa: number | null;
       exposureMinutes: number;
       chemicalIndicator: 'Pass' | 'Fail';
+      /** The Class 5 integrator of the load's process challenge device; null when it had none. */
+      class5Integrator: 'Pass' | 'Fail' | null;
     },
   ) => api.post<LoadDto>(`/api/v1/cssd/loads/${id}/complete`, body),
   releaseLoad: (id: string) => api.post<LoadDto>(`/api/v1/cssd/loads/${id}/release`),
+  /** Releases a held load early, on a clinical reason of at least 10 characters (audited as critical). */
+  releaseLoadEarly: (id: string, reason: string) =>
+    api.post<LoadDto>(`/api/v1/cssd/loads/${id}/release-early`, { reason }),
   recordBiological: (id: string, body: { result: 'Pass' | 'Fail'; lot: string | null }) =>
     api.post<LoadDto>(`/api/v1/cssd/loads/${id}/biological-indicator`, body),
   abortLoad: (id: string, reason: string) => api.post<LoadDto>(`/api/v1/cssd/loads/${id}/abort`, { reason }),

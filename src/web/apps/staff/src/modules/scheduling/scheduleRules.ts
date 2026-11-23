@@ -1,5 +1,6 @@
-import { WEEKDAYS, type ScheduleDto, type Weekday } from './api';
-import { timeToMinutes, type IsoDate } from './dates';
+import { WEEKDAYS, type ScheduleDto, type StrandedSession, type Weekday } from './api';
+import { formatClock, timeToMinutes, type IsoDate } from './dates';
+import { weekdayShort } from './labels';
 
 /** Mirrors `DoctorSchedule` limits on the server. */
 export const MIN_SLOT_MINUTES = 5;
@@ -143,4 +144,23 @@ export function sortSessions<T extends { weekday: Weekday; startTime: string }>(
       WEEKDAYS.indexOf(a.weekday) - WEEKDAYS.indexOf(b.weekday) ||
       timeToMinutes(a.startTime) - timeToMinutes(b.startTime),
   );
+}
+
+/**
+ * How many bookings a changed or deleted session leaves to move, and how many of their patients are still to be told:
+ * "2 need a new time · 1 not told yet".
+ */
+export function strandedSessionCounts(session: { totalCount: number; waitingToBeTold: number }): string {
+  const needs = session.totalCount === 1 ? '1 needs a new time' : `${session.totalCount} need a new time`;
+  return session.waitingToBeTold > 0 ? `${needs} · ${session.waitingToBeTold} not told yet` : needs;
+}
+
+/**
+ * What the bookings of a row of the sessions with bookings to move were taken from, in words: "Sun 2:00 pm – 4:00 pm" for a
+ * weekly session, "Extra sessions" for those a doctor's extra sessions gave (withdrawn or cut since).
+ */
+export function strandedSessionText(session: Pick<StrandedSession, 'weekday' | 'startTime' | 'endTime'>): string {
+  return session.weekday
+    ? `${weekdayShort[session.weekday]} ${formatClock(session.startTime)} – ${formatClock(session.endTime)}`
+    : 'Extra sessions';
 }

@@ -410,11 +410,17 @@ public sealed class DiscountService(
         return amounts;
     }
 
-    /// <summary>Totals the bill would have with the requested discounts, without changing it.</summary>
+    /// <summary>
+    /// Totals the bill would have with the requested discounts, without changing it: as <see cref="Bill.SetUserDiscounts"/>
+    /// and <see cref="Bill.Recalculate"/> would make them, so the limit checked here is the one finalization checks. A credit
+    /// line keeps the discount its sale had (a negative line discount), which takes it out of the bill discount.
+    /// </summary>
     internal static BillTotals Preview(Bill bill, decimal? billPercent, decimal? billAmount, IReadOnlyDictionary<Guid, decimal> lineAmounts)
     {
         var ordered = bill.Lines.OrderBy(l => l.SortOrder).ToList();
-        var inputs = ordered.Select(l => l.ToInput() with { LineDiscount = lineAmounts.GetValueOrDefault(l.Id) }).ToList();
+        var inputs = ordered
+            .Select(l => l.ToInput() with { LineDiscount = l.GrossAmount < 0m ? Math.Min(l.LineDiscountAmount, 0m) : lineAmounts.GetValueOrDefault(l.Id) })
+            .ToList();
         var discount = billPercent is > 0 ? new BillDiscountInput(billPercent, null) : new BillDiscountInput(null, billAmount);
         return BillTotalsCalculator.Calculate(inputs, discount, new SplitTerms(bill.HasPayer, bill.CoPayPercent, bill.PayerCoverageLimit));
     }

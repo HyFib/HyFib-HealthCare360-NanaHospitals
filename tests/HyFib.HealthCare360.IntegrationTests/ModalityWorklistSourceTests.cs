@@ -78,7 +78,7 @@ public sealed class ModalityWorklistSourceTests(HospitalServer server)
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var phone = "9" + Digits();
-        return await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+        return await TestPatients.RegisterAsync(frontOffice, new RegisterPatientRequest(
             Title: null, FirstName: firstName, MiddleName: null, LastName: lastName, Gender: Gender.Female,
             DateOfBirth: new DateOnly(1950, 1, 1).AddDays(Random.Shared.Next(15_000)), AgeYears: null, AgeMonths: null,
             Phone: phone, AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
@@ -86,7 +86,7 @@ public sealed class ModalityWorklistSourceTests(HospitalServer server)
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null,
             PreferredLanguage: null, Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null,
             PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
     }
 
     /// <summary>A CT study scheduled at <paramref name="at"/>.</summary>

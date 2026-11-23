@@ -264,6 +264,26 @@ describe('DictationFlow', () => {
     expect(screen.getByRole('button', { name: 'Make SOAP draft' })).toBeEnabled();
   });
 
+  it('says why a confidential patient’s dictation was not sent to the cloud AI service, and keeps it', async () => {
+    vi.mocked(structureNote).mockRejectedValue(
+      new ApiError({
+        status: 409,
+        code: 'ai.confidential_record',
+        title: 'Not sent to a cloud AI service',
+        detail:
+          'This patient’s record is restricted or confidential, so nothing about the patient is sent to a cloud AI service.',
+      }),
+    );
+    renderFlow();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Dictation' }), 'Fever for three days');
+    await userEvent.click(screen.getByRole('button', { name: 'Make SOAP draft' }));
+
+    expect(
+      await screen.findByText(/Nothing was sent: this patient’s record is restricted or confidential/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Dictation' })).toHaveValue('Fever for three days');
+  });
+
   it('adds each spoken take at the end of the dictation, and Ctrl+Enter makes the draft', async () => {
     desktop.on = true;
     vi.mocked(bridge.dictate)

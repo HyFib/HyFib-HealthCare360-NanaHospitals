@@ -303,7 +303,7 @@ public sealed class CssdService(
         var end = IndiaClock.StartOfDayUtc(to.AddDays(1));
         var loads = await db.Set<SterilizationLoad>().AsNoTracking()
             .Where(l => l.LoadedAt >= start && l.LoadedAt < end)
-            .Select(l => new { l.Method, l.Status, l.BiologicalIndicator, l.ReleasedAt })
+            .Select(l => new { l.Method, l.Status, l.CarriesBiologicalIndicator, l.BiologicalIndicator, l.ReleasedAt })
             .ToListAsync(ct);
         var failed = loads.Count(l => l.Status == LoadStatus.Failed);
         var byMethod = loads.GroupBy(l => l.Method)
@@ -328,7 +328,7 @@ public sealed class CssdService(
             loads.Count(l => l.ReleasedAt != null),
             failed,
             loads.Count == 0 ? 0 : Math.Round(failed * 100m / loads.Count, 1, MidpointRounding.AwayFromZero),
-            loads.Count(l => l.BiologicalIndicator == IndicatorResult.Pending && l.Status is LoadStatus.Completed or LoadStatus.Released),
+            loads.Count(l => l.CarriesBiologicalIndicator != false && l.BiologicalIndicator == IndicatorResult.Pending && l.Status is LoadStatus.Completed or LoadStatus.Released),
             byMethod,
             await db.Set<SetIssue>().CountAsync(i => i.IssuedAt >= start && i.IssuedAt < end, ct),
             await db.Set<CssdRequest>().CountAsync(r => r.Status == CssdRequestStatus.Open || r.Status == CssdRequestStatus.PartiallyIssued, ct),

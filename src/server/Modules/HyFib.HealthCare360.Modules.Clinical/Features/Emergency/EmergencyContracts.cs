@@ -1,10 +1,14 @@
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Clinical.Domain.Emergency;
 using HyFib.HealthCare360.Modules.Clinical.Services;
+using HyFib.HealthCare360.Platform.Approvals;
 
 namespace HyFib.HealthCare360.Modules.Clinical.Features.Emergency;
 
-/// <summary>A patient on the ER board. Times are in minutes from arrival; a restricted patient the user may not open shows initials.</summary>
+/// <summary>
+/// A patient on the ER board. Times are in minutes from arrival; a restricted patient the user may not open shows initials.
+/// <paramref name="ClosingWaiting"/> is set while closing the case as died or absconded waits for a second person's approval.
+/// </summary>
 public sealed record ErBoardRow(
     Guid CaseId,
     Guid VisitId,
@@ -26,7 +30,8 @@ public sealed record ErBoardRow(
     bool MlcIntimationOverdue,
     uint Version,
     Guid? BayId = null,
-    string? BayCode = null);
+    string? BayCode = null,
+    EmergencyDisposition? ClosingWaiting = null);
 
 /// <summary>The department now: who is in it, most urgent first, and how many at each level.</summary>
 /// <param name="ByLevel">Patients at levels 1 to 5, in that order.</param>
@@ -121,11 +126,46 @@ public sealed record EmergencyCaseDetail(
     Guid? BayId = null,
     string? BayCode = null,
     DateTimeOffset? BayAssignedAt = null,
-    WoundCertificateDto? WoundCertificate = null);
+    WoundCertificateDto? WoundCertificate = null,
+    bool IsMlc = false,
+    ErDepartureDto? Departure = null,
+    ErPendingDisposition? PendingDisposition = null,
+    ErDeathCertificateDto? DeathCertificate = null);
+
+/// <summary>
+/// How a death or an abscondence closed the case (wave 3): the declared time of death and the death certificate it closed
+/// with, or that the certificate is pending (<paramref name="CertificatePendingPostMortem"/>, or through the emergency
+/// override, <paramref name="CertificateOverrideReason"/>); the police intimation recorded with it (null when the MLC
+/// register's own stood for it, or the case is not medico-legal); and the second person who approved.
+/// </summary>
+public sealed record ErDepartureDto(
+    DateTimeOffset? DiedAt,
+    string? DeathCertificateNumber,
+    bool DeathCertificatePending,
+    bool CertificatePendingPostMortem,
+    string? CertificateOverrideReason,
+    ErPoliceIntimation? PoliceIntimation,
+    string? ApprovedBy);
+
+/// <summary>The case's closing waiting for a second person (died without its certificate, or absconded): the request, who asked and when.</summary>
+public sealed record ErPendingDisposition(Guid ApprovalId, EmergencyDisposition Disposition, string Summary, string RequestedBy, DateTimeOffset RequestedAt);
+
+/// <summary>
+/// The patient's death certificate as the doctor closing an open case as died sees it: its number, whether the case can close
+/// with it (<paramref name="Settled"/>: confirmed by a second doctor, reported, or at a facility that asks for no confirmation),
+/// what the doctor is told, the time of death on it (the one declared must agree with it within 10 minutes, and the patient
+/// is marked deceased from it), and whether it names a stay on the ward (<paramref name="OtherStay"/>: the case then closes
+/// neither with it nor through the emergency override until the certificate is corrected).
+/// </summary>
+public sealed record ErDeathCertificateDto(Guid Id, string SerialNumber, bool Settled, string Status, DateTimeOffset DiedAt, bool OtherStay);
+
+/// <summary>The case closed (<paramref name="Closed"/>), or the request for a second person to approve closing it (<paramref name="Asked"/>, answered 202).</summary>
+public sealed record ErDispositionOutcome(EmergencyCaseDetail? Closed, ApprovalRequestDto? Asked);
 
 /// <summary>
 /// A bay of the emergency department and who is in it: the case, the patient (initials for a restricted record the user
-/// may not open), their level and since when. A free bay has no case.
+/// may not open), their level and since when. A free bay has no case. <paramref name="ClosingWaiting"/> is set while closing
+/// the case as died waits for approval (an abscondence frees the bay when it is asked for).
 /// </summary>
 public sealed record ErBayDto(
     Guid Id,
@@ -138,7 +178,8 @@ public sealed record ErBayDto(
     string? Uhid,
     int? Level,
     DateTimeOffset? Since,
-    uint Version);
+    uint Version,
+    EmergencyDisposition? ClosingWaiting = null);
 
 /// <summary>The department's bays in board order, with how many are free (in use, no patient) and taken.</summary>
 public sealed record ErBays(IReadOnlyList<ErBayDto> Bays, int Free, int Occupied);
@@ -220,9 +261,24 @@ public sealed record CaseVersionRequest(uint Version);
 
 /// <summary>
 /// Where the patient goes. LAMA goes with <paramref name="AgainstAdvice"/>: who signed the form (or that the patient
-/// refused), the doctor who explained the risks and a witness's confirmation (maker-checker, slice 8).
+/// refused), the doctor who explained the risks and a witness's confirmation (maker-checker, slice 8). A death goes with
+/// <paramref name="DiedAt"/>, the time of death as declared, and closes at once only with the patient's death certificate a
+/// second doctor confirmed; without one it is asked for, for a second doctor to approve: a medico-legal death whose
+/// certificate waits for the post-mortem (<paramref name="CertificatePendingPostMortem"/>), or any other through the
+/// emergency override (<paramref name="OverrideReason"/>, the clinical reason, at least 10 characters). An abscondence is
+/// asked for, for a second person to approve. A medico-legal death or abscondence goes with
+/// <paramref name="PoliceIntimation"/>, unless the MLC register already records the police intimation (wave 3).
 /// </summary>
-public sealed record DispositionRequest(EmergencyDisposition Disposition, string? Notes, string? ReferredTo, uint Version, AgainstAdviceRequest? AgainstAdvice = null);
+public sealed record DispositionRequest(
+    EmergencyDisposition Disposition,
+    string? Notes,
+    string? ReferredTo,
+    uint Version,
+    AgainstAdviceRequest? AgainstAdvice = null,
+    DateTimeOffset? DiedAt = null,
+    bool CertificatePendingPostMortem = false,
+    string? OverrideReason = null,
+    ErPoliceIntimation? PoliceIntimation = null);
 
 /// <summary>Opens or corrects the case's MLC entry. <paramref name="Version"/>: the entry's, when correcting one.</summary>
 /// <param name="ChildVictim">
@@ -314,6 +370,28 @@ public sealed class DispositionRequestValidator : AbstractValidator<DispositionR
         RuleFor(x => x.AgainstAdvice).NotNull().When(x => x.Disposition == EmergencyDisposition.Lama)
             .WithMessage("Record who signed the LAMA form (or that the patient refused to sign), and a witness who confirms with their own user name and password.");
         RuleFor(x => x.AgainstAdvice!).SetValidator(new AgainstAdviceRequestValidator()).When(x => x.AgainstAdvice is not null);
+
+        // A death or an abscondence (wave 3).
+        RuleFor(x => x.DiedAt).NotNull().When(x => x.Disposition == EmergencyDisposition.Died).WithMessage("Enter the time of death as declared.");
+        RuleFor(x => x.CertificatePendingPostMortem).Equal(false).When(x => x.Disposition != EmergencyDisposition.Died)
+            .WithMessage("Only a death waits for the post-mortem.");
+        RuleFor(x => x.OverrideReason).SafeText(500);
+        RuleFor(x => x.OverrideReason).Must(r => r!.Trim().Length >= ErDepartureRules.MinimumOverrideReason).When(x => !string.IsNullOrWhiteSpace(x.OverrideReason))
+            .WithMessage($"Give the clinical reason for closing the death without its certificate (at least {ErDepartureRules.MinimumOverrideReason} characters).");
+        RuleFor(x => x.OverrideReason).Empty().When(x => x.Disposition != EmergencyDisposition.Died || x.CertificatePendingPostMortem)
+            .WithMessage("The emergency override is for a death closed without its certificate whose post-mortem is not pending.");
+        RuleFor(x => x.PoliceIntimation!).SetValidator(new ErPoliceIntimationValidator()).When(x => x.PoliceIntimation is not null);
+    }
+}
+
+public sealed class ErPoliceIntimationValidator : AbstractValidator<ErPoliceIntimation>
+{
+    public ErPoliceIntimationValidator()
+    {
+        RuleFor(x => x.PoliceStation).NotEmpty().WithMessage("Name the police station that was told.").SafeText(200);
+        RuleFor(x => x.IntimatedAt).NotEmpty().WithMessage("Enter when the police were told.");
+        RuleFor(x => x.InformedBy).NotEmpty().WithMessage("Say who informed the police (and the officer who took it, if known).").SafeText(200);
+        RuleFor(x => x.Reference).SafeText(100);
     }
 }
 

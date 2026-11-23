@@ -349,6 +349,22 @@ const itemSchema = z
           'A Schedule X or NDPS medicine is on the Prohibited List: it is never prescribed in a teleconsultation.',
       });
     }
+    // As the server: the NDPS register names a narcotic or psychotropic by its generic name, filed under its schedule.
+    if (v.type === 'Drug' && (v.isControlled || v.schedule === 'X') && !v.genericName) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['genericName'],
+        message:
+          'A controlled (NDPS) or Schedule X medicine is entered in the NDPS register by its generic name: enter it.',
+      });
+    }
+    if (v.type === 'Drug' && v.isControlled && !['H', 'H1', 'X'].includes(v.schedule)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['schedule'],
+        message: 'A controlled (NDPS) medicine is sold only on a prescription: choose Schedule H, H1 or X.',
+      });
+    }
     if (v.maximumStock > 0 && v.minimumStock > v.maximumStock) {
       ctx.addIssue({ code: 'custom', path: ['minimumStock'], message: 'The minimum cannot be above the maximum.' });
     }

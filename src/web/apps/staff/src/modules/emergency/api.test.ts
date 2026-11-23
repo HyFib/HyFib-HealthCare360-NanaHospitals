@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { doctorWaitBreached, formatMinutes } from './api';
+import { closingWaitingText, doctorWaitBreached, formatMinutes } from './api';
 
 describe('formatMinutes', () => {
   it('shows minutes, then hours and minutes', () => {
@@ -17,5 +17,15 @@ describe('doctorWaitBreached', () => {
     expect(doctorWaitBreached(2, 40, true)).toBe(false);
     expect(doctorWaitBreached(3, 90, false)).toBe(false);
     expect(doctorWaitBreached(null, 90, false)).toBe(false);
+  });
+});
+
+describe('closingWaitingText', () => {
+  it('says on the board and the bay view that a death or an abscondence waits for approval', () => {
+    expect(closingWaitingText('Absconded')).toBe('Closing as absconded, waiting for approval');
+    expect(closingWaitingText('Died')).toBe('Closing as died, waiting for approval');
+    expect(closingWaitingText(null)).toBeNull();
+    expect(closingWaitingText(undefined)).toBeNull();
+    expect(closingWaitingText('Discharged')).toBeNull();
   });
 });

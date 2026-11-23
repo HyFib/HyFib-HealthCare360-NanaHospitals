@@ -152,6 +152,7 @@ public sealed class PatientsModule : IModule
         services.AddScoped<IPatientRecordAccess>(sp => sp.GetRequiredService<PatientAccessGuard>());
         services.AddScoped<VisitService>();
         services.AddScoped<PortalPatientScope>();
+        services.AddScoped<MergedRecords>();
         services.AddScoped<PortalFamilyService>();
         services.AddWitnessPurpose(FrontOfficeEndpoints.RecordSharingWitness);
         services.AddScoped<PortalLinkService>();

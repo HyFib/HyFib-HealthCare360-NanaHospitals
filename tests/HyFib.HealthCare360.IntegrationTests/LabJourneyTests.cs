@@ -121,19 +121,19 @@ public sealed class LabJourneyTests(HospitalServer server)
             (await ReachedAsync(doctor, patient.Id, tube.LabOrderId, LabJourney.Resulted.Key)).ShouldBeTrue();
 
             // The technician may not verify; the pathologist verifies only with the call to the doctor documented.
-            using (var technician = await lab.SendRawAsync(HttpMethod.Post, "/api/v1/lab/results/verify", new VerifyResultsRequest([line.ResultId], null, null, Release: true)))
+            using (var technician = await lab.SendRawAsync(HttpMethod.Post, "/api/v1/lab/results/verify", new VerifyResultsRequest([line.AsSeen()], null, null, Release: true)))
             {
                 technician.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
             }
 
-            using (var noCall = await pathologist.SendRawAsync(HttpMethod.Post, "/api/v1/lab/results/verify", new VerifyResultsRequest([line.ResultId], null, null, Release: true)))
+            using (var noCall = await pathologist.SendRawAsync(HttpMethod.Post, "/api/v1/lab/results/verify", new VerifyResultsRequest([line.AsSeen()], null, null, Release: true)))
             {
                 (await CodeAsync(noCall)).ShouldBe("lab.critical_call_required");
             }
 
             var call = new CriticalCallDetails("Dr. Demo Doctor", "Ordering doctor", practitionerId, CommunicationMethod.Phone, DateTimeOffset.UtcNow.AddMinutes(-2),
                 ReadBackConfirmed: true, "Patient asked to come back today");
-            var verified = await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([line.ResultId], null, call, Release: true));
+            var verified = await pathologist.PostAsync<VerificationOutcome>("/api/v1/lab/results/verify", new VerifyResultsRequest([line.AsSeen()], null, call, Release: true));
             (verified.Verified, verified.CriticalCallsRecorded).ShouldBe((1, 1));
             verified.ReleasedItemIds.ShouldHaveSingleItem();
         }

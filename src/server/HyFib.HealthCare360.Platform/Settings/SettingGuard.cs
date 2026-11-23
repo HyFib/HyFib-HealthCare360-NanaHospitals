@@ -220,6 +220,11 @@ public static class SettingGuard
             "Whether a second blood bank officer verifies a donation's screening results before its units leave quarantine, and issues blood one officer both grouped and cross-matched. Off, one officer does all of it, and what they release so is listed for the medical officer's review.",
             DefaultOn: true),
 
+        // BloodBankSettings.TwoSampleRule (the SpecialtyCare module): on unless set to false.
+        ["bloodbank.twoSampleRule"] = new SettingSwitch("Second sample for a patient's first blood group",
+            "Whether a patient with no blood group on record has the group confirmed on a second, separately drawn sample before group-specific red cells or plasma are cross-matched or issued. Off, blood goes on one sample's grouping, and a sample from the wrong patient is not found before it is given.",
+            DefaultOn: true),
+
         // AmbulanceService.WaiverApprovalSetting (the SupportServices module): on unless set to false.
         ["ambulance.waiverApproval"] = new SettingSwitch("Second person for an ambulance charge waived",
             "Whether waiving a completed trip's charge waits for a second person who approves waivers. Off, the desk waives the charge alone, audited.",
@@ -280,10 +285,17 @@ public static class SettingGuard
             "Whether clinical text and dictation are sent to the AI provider set up. Off, nothing leaves the hospital for AI.",
             DefaultOn: false, OnIsLooser: true),
 
-        // AiSettingKeys.ProcessingAgreement (the AI module): on, the facility's dictation goes to the speech service (only
-        // its speech, silence taken out); turning it on says the facility has signed a processing agreement with it.
+        // AiSettingKeys.ProcessingAgreement (the AI module): on, the facility's text may go to the cloud AI service and its
+        // dictation to the speech service (only its speech, silence taken out); turning it on says the facility has signed
+        // a processing agreement with them.
         ["ai.processingAgreement"] = new SettingSwitch("AI processing agreement",
-            "Whether the facility has an AI processing agreement with the speech service, so that its staff's dictation may be sent there. Off, no audio leaves the server.",
+            "Whether the facility has an AI processing agreement with the AI services outside the hospital, so that its staff's text may be sent to the cloud AI service and their dictation to the speech service. Off, no text goes to a cloud AI service (a model inside the hospital needs no agreement) and no audio leaves the server.",
+            DefaultOn: false, OnIsLooser: true),
+
+        // AiSettingKeys.CloudWithoutPatient (the AI module): on, text sent with no patient's record open goes to the cloud AI
+        // service with only the identifiers patterns can find removed; any name in it stays.
+        ["ai.cloudWithoutPatient"] = new SettingSwitch("Cloud AI with no patient open",
+            "Whether text typed or dictated with no patient's record open may be sent to the cloud AI service. Names are removed only for the patient whose record is open, so on, a name in such text reaches the service. Off, it goes to a model inside the hospital, or nowhere.",
             DefaultOn: false, OnIsLooser: true),
 
         // ---------------------------------------------------------------- limits
@@ -308,6 +320,11 @@ public static class SettingGuard
             "How much cash a cashier's drawer may be short at the shift's close before a supervisor must accept the shortage; 0 makes every shortage wait.",
             0m, v => Math.Max(v, 0m), v => "₹" + Money.FormatInr(v)),
 
+        // GoodsReceiptSettings.RateTolerancePercent (the SupplyChain module): read as 0 to 100 (RateTolerancePercentAsync).
+        ["supplychain.grn.rate_tolerance_percent"] = new SettingLimit("Goods receipt priced above its purchase order without approval",
+            "How far above the purchase order's net unit cost (the rate less the line's discount and free quantity), as a percentage, a goods receipt line may be priced before a second person must accept it; 0 makes every cost above the order's wait.",
+            0m, v => Math.Clamp(v, 0m, 100m), Percent),
+
         // DispensingService.MaxDiscountSetting and DefaultMaxDiscountPercent.
         ["pharmacy.discount.max_percent"] = new SettingLimit("Pharmacy discount limit",
             "The largest discount, as a percentage, the pharmacy counter may give on a sale.",
@@ -317,6 +334,24 @@ public static class SettingGuard
         ["supportservices.canteen.staffCreditLimit"] = new SettingLimit("Canteen credit per employee",
             "How much a member of staff may owe the canteen before paying; 0 removes the limit.",
             3000m, v => v <= 0m ? SettingLimit.NoLimit : v, v => v == SettingLimit.NoLimit ? "no limit" : "₹" + Money.FormatInr(v)),
+
+        // SterilizationService.BiIntervalSetting (the SupportServices module): kept to 1 to 7 days, 1 if not set. Longer, loads
+        // without a BI of their own go out on an older BI test of their sterilizer.
+        ["cssd.biIntervalDays"] = new SettingLimit("Days a sterilizer's BI test covers",
+            "How many hospital days a sterilizer's biological indicator test cycle covers the loads without a BI of their own that run after it (1: a BI on each day the sterilizer is used, as AAMI ST79 prefers; at most 7). Past it such a load is held until it is released early on a clinical reason.",
+            1m, v => Math.Clamp(v, 1m, 7m), v => Count(v, "day"), Whole: true),
+
+        // SterilizationService.RequalificationPassesSetting (the SupportServices module): kept to 1 to 10, 1 if not set. Fewer, a
+        // sterilizer whose BI failed takes loads again on fewer passing BI test cycles.
+        ["cssd.requalificationPasses"] = new SettingLimit("BI test passes after a failed BI",
+            "How many biological indicator test cycles in a row must pass after a failed BI before the sterilizer takes loads again (AAMI ST79 advises three after a failure with no cause found).",
+            1m, v => Math.Clamp(v, 1m, 10m), v => v == 1m ? "1 pass" : $"{Number(v)} passes in a row", LowerIsLooser: true, Whole: true),
+
+        // SterilizationService.BiMaxIncubationSetting (the SupportServices module): kept to 1 to 168 hours, 48 if not set. Longer,
+        // a BI left unread keeps counting as its sterilizer's BI test for longer, and CSSD is told later.
+        ["cssd.biMaxIncubationHours"] = new SettingLimit("Longest a biological indicator takes to read",
+            "Hours after a sterilizer cycle within which its biological indicator is read (48 if not set, at most 168 for ethylene oxide BIs). A BI still unread past it no longer counts as the sterilizer's BI test, so the loads without a BI of their own after it are held, and CSSD is told to read it.",
+            48m, v => Math.Clamp(v, 1m, 168m), v => Count(v, "hour"), Whole: true),
 
         // MarService.GraceSetting: 5 to 240 minutes, the default (30, MarRules.DefaultGrace) for any other.
         ["inpatient.marGraceMinutes"] = new SettingLimit("Grace before a dose shows overdue",
@@ -394,6 +429,11 @@ public static class SettingGuard
         ["lab.tubeCheckDigitSince"] = new SettingRedirect("Tubes numbered before the check digit",
             "When tube numbers started ending in a check digit: only a tube made before then is found by a number whose check digit does not match. Moved later, a tube number typed with one digit wrong can find another patient's tube again."),
 
+        // TubeNumbers.LegacyGraceDaysSetting (the Diagnostics module): how long after the switch a number that does not check
+        // may still find a tube numbered before it. Longer, and a mistyped number can find another patient's old tube.
+        ["lab.tubeLegacyGraceDays"] = new SettingRedirect("Grace period for tubes numbered before the check digit",
+            "Days after tube numbers gained their check digit in which a number that does not check may still find a tube numbered before it (3 when not set). Longer, a tube number typed with a digit wrong can find another patient's old tube."),
+
         // DoctorFeeService.TdsSetting: either way is wrong, so any change waits.
         ["doctorfees.tds.percent"] = new SettingRedirect("TDS on doctors' fees",
             "The income tax withheld from doctors' payouts (section 194J): too little leaves the hospital owing it, too much underpays the doctors."),
@@ -417,7 +457,8 @@ public static class SettingGuard
 
         // AiSettingKeys (the AI module): which provider gets clinical text and dictation, its address and keys.
         ["ai.provider"] = new SettingRedirect("AI provider", "Which AI service clinical text is sent to."),
-        ["ai.openai"] = new SettingRedirect("AI server", "The address of the OpenAI-compatible server clinical text is sent to."),
+        ["ai.openai"] = new SettingRedirect("AI server",
+            "The address of the OpenAI-compatible server clinical text is sent to, and whether it runs inside the hospital (local): a local server needs no processing agreement and is sent what a cloud service may not have, restricted and confidential patients' text included."),
         ["ai.speech"] = new SettingRedirect("Speech-to-text service", "The service, and its address, that dictation audio is sent to."),
         ["ai.anthropic.secret"] = new SettingRedirect("Anthropic API key", "The key clinical text is sent to Anthropic with."),
         ["ai.openai.secret"] = new SettingRedirect("AI server key", "The key clinical text is sent to the OpenAI-compatible server with."),

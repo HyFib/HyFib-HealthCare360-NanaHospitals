@@ -12,6 +12,7 @@ const MEROPENEM: AntimicrobialApproval = {
   uhid: 'NH26000110',
   prescriptionNumber: 'NHRX260000210',
   inpatient: true,
+  wardOrder: false,
   drugName: 'Meropenem 1 g Injection',
   antimicrobial: 'Meropenem',
   group: 'Watch',

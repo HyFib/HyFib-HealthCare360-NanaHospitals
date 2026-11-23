@@ -37,7 +37,7 @@ public sealed class MarQueryTests : IDisposable
 
     private MarService Mar => new(_db, Substitute.For<ISettingsService>(), Substitute.For<ICurrentUser>(), Substitute.For<IWitnessConfirmations>(),
         Substitute.For<IPermissionService>(), Substitute.For<INotificationService>(), Substitute.For<IAuditLogger>(), TimeProvider.System,
-        Substitute.For<IIncidentRegister>(), Substitute.For<IMedicationSafetyCheck>());
+        Substitute.For<IIncidentRegister>(), Substitute.For<IMedicationSafetyCheck>(), Substitute.For<IAntimicrobialStewardship>());
 
     [Fact]
     public void The_orders_kept_charted_ahead_are_read_with_whether_each_has_a_dose_for_patients_still_in_a_bed()

@@ -74,7 +74,8 @@ export const Route = createFileRoute('/_app/pharmacy/ndps')({
 });
 
 /**
- * The NDPS accounts of the essential narcotic drugs (NDPS Rules 52-O to 52-T, as amended in 2015): each store's day
+ * The NDPS accounts of the narcotic and psychotropic drugs (NDPS Rules 52-O to 52-T, as amended in 2015): every drug
+ * the item master marks controlled (NDPS) or Schedule X, and the essential narcotic drugs by their generic name; each store's day
  * (Form 3H), each patient's record (Form 3E), the year's return and next year's estimate (Form 3J), and the blind count
  * by two people at a change of shift.
  */
@@ -90,7 +91,7 @@ function NdpsPage() {
     <Page>
       <PageHeader
         title="Narcotic accounts (NDPS)"
-        subtitle="Morphine, fentanyl, methadone, oxycodone, codeine and hydrocodone: the day's account of each store (Form 3H), each patient's record (Form 3E), the annual return and next year's estimate (Form 3J), and the count at each change of shift."
+        subtitle="Every drug the item master marks controlled (NDPS) or Schedule X, and morphine, fentanyl, methadone, oxycodone, codeine and hydrocodone: the day's account of each store (Form 3H), each patient's record (Form 3E), the annual return and next year's estimate (Form 3J), and the count at each change of shift."
       />
       <TabList selectedValue={tab} onTabSelect={(_, d) => void navigate({ search: { tab: d.value as NdpsTab } })}>
         {tabs.includes('daily') && <Tab value="daily">Daily account (3H)</Tab>}
@@ -184,7 +185,7 @@ function DailyTab() {
         </FilterBar>
         {stores.data && stores.data.length === 0 && (
           <MessageBar intent="info" style={{ marginTop: 8 }}>
-            <MessageBarBody>No store has held an essential narcotic drug yet.</MessageBarBody>
+            <MessageBarBody>No store has held an NDPS drug yet.</MessageBarBody>
           </MessageBar>
         )}
         {account.data?.drugs.some((d) => !d.balanced) && (
@@ -197,7 +198,7 @@ function DailyTab() {
         )}
       </div>
       <DataTable<NdpsDailyDrug>
-        ariaLabel="Daily account of essential narcotic drugs"
+        ariaLabel="Daily account of NDPS drugs"
         rows={account.data?.drugs}
         loading={account.isLoading}
         error={account.error}
@@ -302,7 +303,7 @@ function AnnualTab() {
         </Caption1>
       </div>
       <DataTable<NdpsAnnualDrug>
-        ariaLabel="Annual return of essential narcotic drugs"
+        ariaLabel="Annual return of NDPS drugs"
         rows={report.data?.drugs}
         loading={report.isLoading}
         error={report.error}
@@ -397,7 +398,7 @@ function PatientTab() {
             },
           ]}
           emptyTitle="No narcotics dispensed"
-          emptyDescription="Nothing from the essential narcotic drugs was dispensed to this patient."
+          emptyDescription="No NDPS drug was dispensed to this patient."
         />
       )}
     </Section>

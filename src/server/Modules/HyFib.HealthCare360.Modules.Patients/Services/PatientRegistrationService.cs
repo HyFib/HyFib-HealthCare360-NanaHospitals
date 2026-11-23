@@ -52,6 +52,18 @@ public sealed class PatientRegistrationService(
     /// <summary>Audit action of a change to the patient's ABHA number or address.</summary>
     public const string AbhaChangedAction = "patient.abha_changed";
 
+    /// <summary>
+    /// Audit action of a registration the desk confirmed was not a likely duplicate the check found (a warning, with the
+    /// reason and the records named: <see cref="DuplicateConfirmation"/>).
+    /// </summary>
+    public const string NotDuplicateAction = "patient.not_duplicate_confirmed";
+
+    /// <summary>
+    /// Code of the refusal of an approved merge that would give the patient two open out-patient visits on one day in one
+    /// department (<see cref="OpenVisitClash"/>): the request waits, and is approved again once one of the two is closed.
+    /// </summary>
+    public const string MergeOpenVisitsCode = "patient.merge_open_visits";
+
     private const int StrongDuplicateScore = 75;
 
     public async Task<IReadOnlyList<DuplicateCandidate>> FindDuplicatesAsync(DuplicateCheckRequest check, Guid? excludeId, CancellationToken ct)
@@ -118,33 +130,34 @@ public sealed class PatientRegistrationService(
         var today = time.Today();
         var dob = PatientRules.ResolveDateOfBirth(input.DateOfBirth, input.AgeYears, input.AgeMonths, today, out _);
 
-        var identifierConflict = await CheckIdentifierConflictsAsync(input, null, ct);
-        if (identifierConflict is not null)
-        {
-            return identifierConflict;
-        }
-
         var photoProblem = await CheckPhotoAsync(input.PhotoFileId, null, ct);
         if (photoProblem is not null)
         {
             return photoProblem;
         }
 
-        if (!request.ConfirmedNotDuplicate)
+        // Two desks registering the same person at the same moment take turns from here to the commit, on a lock of each
+        // identity the duplicate check matches on: the second finds the first's record as a likely duplicate (or its ABHA
+        // or Aadhaar number in use), so neither registers the person a second time unseen.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await FrontDeskLocks.AcquireAsync(db, RegistrationLocks(input, dob), ct);
+
+        var identifierConflict = await CheckIdentifierConflictsAsync(input, null, ct);
+        if (identifierConflict is not null)
         {
-            var candidates = await FindDuplicatesAsync(
-                new DuplicateCheckRequest(input.FirstName, input.LastName, dob, input.Phone, null, null), null, ct);
-            var strong = candidates.Where(c => c.Score >= StrongDuplicateScore).ToList();
-            if (strong.Count > 0)
-            {
-                return Error.Conflict("patient.possible_duplicate", "This patient may already be registered. Review the matches before continuing.", strong);
-            }
+            return identifierConflict;
+        }
+
+        var candidates = await FindDuplicatesAsync(new DuplicateCheckRequest(input.FirstName, input.LastName, dob, input.Phone, null, null), null, ct);
+        var strong = candidates.Where(c => c.Score >= StrongDuplicateScore).ToList();
+        if (DuplicateConfirmation.Refusal(strong, request.ConfirmedNotDuplicate, request.NotDuplicateReason, request.NotDuplicateOf) is { } refused)
+        {
+            return refused;
         }
 
         var patient = new Patient { RegisteredFacilityId = facilityId, RegisteredAt = request.Paper?.RegisteredAt ?? time.GetUtcNow() };
         Apply(patient, input, today, isNew: true);
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (request.Paper is { } paper)
         {
             // Entered from the form filled in while HC360 was down: the UHID the patient already carries.
@@ -163,6 +176,11 @@ public sealed class PatientRegistrationService(
 
         patient.MarkRegistered();
         db.Add(patient);
+        if (strong.Count > 0)
+        {
+            AuditNotDuplicate(patient, strong, request.NotDuplicateReason!.Trim());
+        }
+
         db.Set<PatientConsent>().Add(new PatientConsent
         {
             PatientId = patient.Id,
@@ -468,8 +486,57 @@ public sealed class PatientRegistrationService(
                 $"{(source.Version != approval.SubjectVersion ? source.Uhid : target.Uhid)} was changed after this merge was asked for. Check that the two records are the same person, and ask again.");
         }
 
+        // Checked before anything is moved: the patient checked in under both records, the same day in the same department,
+        // would have two open visits and two tokens there, which the database refuses (VisitConfiguration.OneOpenVisitPerDay).
+        // Under both records' check-in locks (FrontDeskLocks.CheckIn), in the approval's transaction: a check-in under either
+        // UHID at this moment is either seen here, and the merge waits with the reason (patient.merge_open_visits) rather than
+        // failing on the index, or waits until the merge commits.
+        await FrontDeskLocks.AcquireAsync(db, [FrontDeskLocks.CheckIn(source.Id), FrontDeskLocks.CheckIn(target.Id)], ct);
+        var clashes = await OpenVisitClashesAsync(source.Id, target.Id, ct);
+        if (clashes.Count > 0)
+        {
+            return OpenVisitsClash(source, target, clashes);
+        }
+
         await MergeAsync(source, target, $"{asked.Reason} (asked for by {approval.RequestedByName}, approved by {currentUser.DisplayName ?? currentUser.UserName})", ct);
         return $"{source.Uhid} merged into {target.Uhid}";
+    }
+
+    /// <summary>The open out-patient visits of the duplicate and of the record kept that the merge would make one patient's on one day in one department.</summary>
+    private async Task<IReadOnlyList<OpenVisitClash>> OpenVisitClashesAsync(Guid duplicateId, Guid keptId, CancellationToken ct)
+    {
+        var open = await db.Set<Visit>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(v => (v.PatientId == duplicateId || v.PatientId == keptId) && v.Type == VisitType.OutPatient
+                        && (v.Status == VisitStatus.Open || v.Status == VisitStatus.InProgress))
+            .Select(v => new { v.PatientId, v.Id, v.VisitNumber, v.FacilityId, v.DepartmentId, Day = EF.Property<DateOnly>(v, VisitConfiguration.VisitDate) })
+            .ToListAsync(ct);
+        IEnumerable<OpenVisit> Of(Guid patientId) =>
+            open.Where(v => v.PatientId == patientId).Select(v => new OpenVisit(v.Id, v.VisitNumber, v.FacilityId, v.DepartmentId, v.Day));
+        return OpenVisitClash.Between(Of(duplicateId), Of(keptId));
+    }
+
+    /// <summary>
+    /// The merge waits (409, <see cref="MergeOpenVisitsCode"/>): the visits named, for the desk to close one of each pair
+    /// (complete or cancel it), and the request stays waiting to be approved again (<see cref="PatientMergeApproval"/>).
+    /// </summary>
+    private static Error OpenVisitsClash(Patient source, Patient target, IReadOnlyList<OpenVisitClash> clashes)
+    {
+        var pairs = string.Join("; ", clashes.Select(c =>
+            $"{c.Duplicate.VisitNumber} and {c.Kept.VisitNumber} on {c.Kept.Day.ToString("dd MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)}"));
+        return Error.Conflict(MergeOpenVisitsCode,
+            $"{source.Uhid} and {target.Uhid} each have an open out-patient visit on the same day in the same department ({pairs}). "
+            + "Close one of the two open visits first, then approve the merge again: it waits until then.",
+            new
+            {
+                visits = clashes.Select(c => new
+                {
+                    duplicateVisitId = c.Duplicate.Id,
+                    duplicateVisitNumber = c.Duplicate.VisitNumber,
+                    keptVisitId = c.Kept.Id,
+                    keptVisitNumber = c.Kept.VisitNumber,
+                    day = c.Kept.Day,
+                }).ToList(),
+            });
     }
 
     /// <summary>
@@ -623,6 +690,36 @@ public sealed class PatientRegistrationService(
             link.PatientId = target.Id;
         }
     }
+
+    /// <summary>
+    /// The front-desk locks of the person <paramref name="input"/> describes (<see cref="FrontDeskLocks.Registration"/>): the
+    /// ABHA and Aadhaar numbers by their blind indexes, as the identifier check reads them, never as digits.
+    /// </summary>
+    private IReadOnlyList<string> RegistrationLocks(PatientInput input, DateOnly? dateOfBirth) => FrontDeskLocks.Registration(
+        input.Phone,
+        input.FirstName,
+        dateOfBirth,
+        string.IsNullOrWhiteSpace(input.AbhaNumber) ? null : protector.BlindIndex(Masking.Normalize(input.AbhaNumber)),
+        string.IsNullOrWhiteSpace(input.AadhaarNumber) ? null : protector.FixedBlindIndex(Masking.Normalize(input.AadhaarNumber)));
+
+    /// <summary>
+    /// The desk registered <paramref name="patient"/> over strong matches it confirmed are somebody else: a warning in the
+    /// audit trail, with the reason and the records named by UHID (a restricted record's name is never copied here).
+    /// </summary>
+    private void AuditNotDuplicate(Patient patient, IReadOnlyList<DuplicateCandidate> strong, string reason)
+    {
+        var records = string.Join(", ", strong.Select(c => $"{c.Uhid} ({c.Reason.ToLowerInvariant()})"));
+        audit.Add(new AuditEntry(AuditCategories.Data, NotDuplicateAction, Fit($"Registered {patient.Uhid} as a different person from {records}: {reason}", 1000))
+        {
+            PatientId = patient.Id,
+            EntityType = nameof(Patient),
+            EntityId = patient.Id.ToString(),
+            Severity = AuditSeverity.Warning,
+            Details = new { reason, candidates = strong.Select(c => new { c.Id, c.Uhid, c.Score, c.Reason }).ToList() },
+        });
+    }
+
+    private static string Fit(string text, int length) => text.Length <= length ? text : text[..(length - 1)] + "…";
 
     private async Task<Error?> CheckIdentifierConflictsAsync(PatientInput input, Guid? excludeId, CancellationToken ct)
     {

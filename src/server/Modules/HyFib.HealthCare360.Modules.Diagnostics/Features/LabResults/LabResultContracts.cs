@@ -77,6 +77,9 @@ public sealed record ResultSheetLine(
     /// <summary>The value was calculated by HC360 from other results of the order and sample, never verified automatically.</summary>
     public bool IsCalculated { get; init; }
 
+    /// <summary>The analyser's result came for a tube whose number may have been mistyped (a notice is in <see cref="HeldReasons"/>): never verified in bulk.</summary>
+    public bool TubeNumberNotice { get; init; }
+
     /// <summary>The formula that fills this analyte ("Total protein − Albumin"); null for one that is measured.</summary>
     public string? Formula { get; init; }
 
@@ -85,6 +88,14 @@ public sealed record ResultSheetLine(
     /// tests. The server never stores it, nor calculates from it, until it is entered.
     /// </summary>
     public string? SuggestedValue { get; init; }
+
+    /// <summary>
+    /// What the doctor or ward was last told of this result when it is not the value it has now ("Potassium 7.2 mmol/L
+    /// (CriticalHigh)": a critical value phoned and then entered again): the call that corrects it is documented before the
+    /// result is verified, on its sample's own sheet, and it is never verified in bulk (<c>CriticalCalls</c>). Null when
+    /// nobody was told, or they were told this value.
+    /// </summary>
+    public string? Told { get; init; }
 }
 
 public sealed record ResultSheet(
@@ -111,11 +122,32 @@ public sealed record ResultEntry(
 public sealed record EnterResultsRequest(IReadOnlyList<ResultEntry> Entries);
 
 /// <summary>
-/// Pathologist sign-off. <see cref="QcOverrideReason"/> is needed only when QC is failing for an assay;
-/// <see cref="CriticalCall"/> only when a critical result has no documented call yet; <see cref="Release"/> releases
-/// the verified tests straight away (one step instead of two at the reporting desk).
+/// A result a verification signs off, as the verifier saw it: its id and the version of its line on the screen
+/// (<see cref="ResultSheetLine.Version"/>, the result's concurrency token). The version moves on with every change to the
+/// result: a value entered again (by hand, by an analyser or from the unmatched results), its flag, unit or remarks, what
+/// the analyser said with it, a value calculated again, withdrawn or reopened.
 /// </summary>
-public sealed record VerifyResultsRequest(IReadOnlyList<Guid> ResultIds, string? QcOverrideReason, CriticalCallDetails? CriticalCall, bool Release);
+public sealed record VerifiedResult(Guid ResultId, uint Version);
+
+/// <summary>
+/// Pathologist sign-off. Each of <see cref="Results"/> carries the version of the result the verifier saw
+/// (<see cref="VerifiedResult"/>): when a result still to verify has changed since, before the request or while it runs,
+/// nothing is verified (409 <c>lab.result_changed</c>, naming it), and the verifier opens the results again and looks at
+/// them as they are now. The results are those of one sample, as its result sheet shows them (422
+/// <c>lab.verify_one_sample</c> otherwise): only a bulk verification names results of several samples.
+/// <see cref="QcOverrideReason"/> is needed only when QC is failing for an assay; <see cref="CriticalCall"/> only when a
+/// critical result has no documented call yet; <see cref="Release"/> releases the verified tests straight away (one step
+/// instead of two at the reporting desk). When an analyser's result came for a tube whose number may have been mistyped,
+/// every result waiting on that tube (<see cref="ResultSheetLine.TubeNumberNotice"/>) is verified only when its id is in
+/// <see cref="AcknowledgedTubeNumberNoticeIds"/>: the results whose notice the sheet showed the pathologist. The sample's
+/// own result sheet sends them; a bulk verification does not. Each is audited. <see cref="Bulk"/> marks a bulk verification
+/// (the worklist's "Verify normal results"): it verifies only results that are normal (<c>BulkVerification</c>), and
+/// nothing when it names any other (422 <c>lab.bulk_not_normal</c>, naming them); it documents no call and acknowledges no
+/// notice.
+/// </summary>
+public sealed record VerifyResultsRequest(
+    IReadOnlyList<VerifiedResult> Results, string? QcOverrideReason, CriticalCallDetails? CriticalCall, bool Release,
+    IReadOnlyList<Guid>? AcknowledgedTubeNumberNoticeIds = null, bool Bulk = false);
 
 public sealed record VerificationOutcome(int Verified, int CriticalCallsRecorded, int QcOverrides, IReadOnlyList<Guid> ReleasedItemIds);
 
@@ -180,8 +212,26 @@ public sealed class VerifyResultsRequestValidator : AbstractValidator<VerifyResu
 {
     public VerifyResultsRequestValidator()
     {
-        RuleFor(x => x.ResultIds).NotEmpty().Must(ids => ids.Count <= 200).WithMessage("At most 200 results at a time.");
-        RuleForEach(x => x.ResultIds).NotEmpty();
+        RuleFor(x => x.Results).Cascade(CascadeMode.Stop).NotEmpty().Must(results => results.Count <= 200).WithMessage("At most 200 results at a time.");
+        RuleForEach(x => x.Results).NotNull().ChildRules(result =>
+        {
+            result.RuleFor(r => r.ResultId).NotEmpty();
+
+            // No row has version 0 (PostgreSQL gives no transaction that id): a result sent without its version says nothing
+            // of the value its verifier saw. A request in the old shape (result ids, no versions) names no results at all.
+            result.RuleFor(r => r.Version).NotEqual(0u)
+                .WithMessage("Send the version of the result the screen showed, so that a value changed since is not verified unseen.");
+        });
+        RuleFor(x => x.AcknowledgedTubeNumberNoticeIds!).Must(ids => ids.Count <= 200).WithMessage("At most 200 acknowledged results at a time.")
+            .When(x => x.AcknowledgedTubeNumberNoticeIds is not null);
+
+        // A bulk verification verifies normal results only: what an individual look documents is asked for on the sheet.
+        RuleFor(x => x.CriticalCall).Null()
+            .WithMessage("A bulk verification documents no critical call: verify a result that needs one on its sample's result sheet.")
+            .When(x => x.Bulk);
+        RuleFor(x => x.AcknowledgedTubeNumberNoticeIds).Must(ids => ids is null || ids.Count == 0)
+            .WithMessage("A bulk verification acknowledges no tube-number notice: verify such a result on its sample's result sheet.")
+            .When(x => x.Bulk);
         RuleFor(x => x.QcOverrideReason)
             .MinimumLength(10).WithMessage("Explain why results are released despite failed QC (at least 10 characters).")
             .SafeText(500)

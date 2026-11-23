@@ -50,6 +50,19 @@ public sealed class HealthCheckupReportDocumentTests
     }
 
     [Fact]
+    public void An_amended_lab_report_prints_its_revision_beside_the_number_and_an_original_does_not()
+    {
+        var original = Lab(released: true);
+        var amended = original with { ReportNumber = "NHLB2600078", Revision = 1, Status = LabReportStatus.Amended };
+
+        var html = HealthCheckupReportDocument.Results(Results() with { Lab = [original, amended] }).ToString();
+
+        html.ShouldContain("Report NHLB2600077 · Released");
+        html.ShouldContain("Report NHLB2600078 (revision 1) · Released");
+        html.ShouldNotContain("NHLB2600077 (revision");
+    }
+
+    [Fact]
     public async Task Every_released_result_follows_laid_out_as_in_its_own_report()
     {
         var html = (await HealthCheckupReportDocument.BuildAsync(Checkup(), Results(), Frame(), Ct)).ToHtml();

@@ -167,6 +167,29 @@ Keep the postgres password in the hospital's password safe.
     -SecondaryBackupDir '\\NAS\HC360-Backups'
 ```
 
+`-SecondaryBackupDir` (a NAS share or a USB disk) is the one copy of the backups that survives the server's own disk
+failing, so the installer **refuses to finish** an install whose settings end up with no
+`HealthCare360:Backup:SecondaryDirectory`: it stops before changing anything and says what to pass. A re-run or an
+upgrade whose settings already have the setting needs no parameter. Only a hospital that accepts that every backup
+stays on the server's own disk, and is lost with it, passes `-NoSecondaryBackup`: the installer then prints a
+prominent warning (again at the end) and writes an Application event log entry (source *HyFib HealthCare360*, event
+4101) saying who accepted the risk, and System health reports `backup.no_second_copy` as **critical** on a live
+server, told to IT on-call, until a second copy is set. The two parameters contradict each other; with a second copy
+already set, `-NoSecondaryBackup` changes nothing and the installer says so. The second copy must be a full path (a
+drive letter, or `\\server\share`) on another disk or a share: a blank or relative path, a folder on the server's own
+disk (the disk of the data folder, or of the backups' own folder, `HealthCare360:Backup:Directory`, read from the machine's
+`HC360_HealthCare360__Backup__Directory` variable first, as the service reads it), and a share on this computer itself
+(`\\localhost\...`, `\\127.0.0.1\...`, its own name, or one of its own addresses, such as `\\192.168.1.10\...` on the
+server at that address) are refused as no second copy; a device path such as `\\?\D:\copy` counts as its drive. Spaces around the folder are removed before it is checked
+and stored. The installer also accepts the folder set as the *machine's* `HC360_HealthCare360__Backup__SecondaryDirectory`
+environment variable (never one set only in the installer's own session or for the signed-in user: the service does not get
+those), which the server reads in preference to its settings file. With `-NoSecondaryBackup` on an upgrade whose setting is
+faulty in one of these ways, the installer clears the setting and says so, so that System health reports it. System health
+also reports `backup.no_second_copy` as critical for a setting of that kind, not only for a blank one.
+A training or test server (`HealthCare360:SeedDemoData`; on a fresh install, before there is a settings file, set the machine
+environment variable `HC360_HealthCare360__SeedDemoData` to `true`, or pass `-NoSecondaryBackup`) needs none. The standby is installed with the
+same `-SecondaryBackupDir` as the primary (section 9).
+
 The installer:
 - Creates a least-privilege database account. Once HC360 has started, the service signs in to it with its Windows
   account instead of a password (see "How the server signs in to the database" below).
@@ -552,6 +575,9 @@ On the server open `https://localhost:7360/`. The browser warns once, because th
    facility with one blood bank officer on duty sets `bloodbank.separateVerifier` to `false`: that officer then does both,
    and what they release so is listed on the Donations and Blood requests screens for the medical officer's review.
    Uncross-matched blood is released only on a doctor's own sign-in, so give doctors' accounts their practitioner record.
+   A patient with no blood group on record is grouped on two separately drawn samples before group-specific blood goes
+   (the two-sample rule), unless the facility's transfusion committee documents another policy and sets
+   `bloodbank.twoSampleRule` to `false`; ask the wards to label each sample with the time it was drawn and who drew it.
    A facility that does ultrasounds in pregnancy sets `pcpndt.registrationNumber` (for that facility) to its PCPNDT
    registration: until then Form F cannot be recorded, and those scans cannot start. Mark each obstetric ultrasound
    procedure "Ultrasound in pregnancy" under Radiology › Procedures and templates; the seeded obstetric and anomaly
@@ -563,14 +589,15 @@ On the server open `https://localhost:7360/`. The browser warns once, because th
    off a control another person's check relies on, lets more money out, or sends money, patients' data or critical
    alerts somewhere else. The screen asks why, says the change was asked for, and the setting stays as it is until
    another administrator approves it. They are: switching off `lab.separateVerifier`,
-   `mrd.deathCertificateConfirmation`, `bloodbank.separateVerifier`, `security.administrationRequiresDesktop`,
-   `lab.requirePaymentBeforeCollection` or `billing.shift.required`; switching on `ui.biometricUnlock` or `ai.enabled`;
+   `mrd.deathCertificateConfirmation`, `bloodbank.separateVerifier`, `bloodbank.twoSampleRule`, `security.administrationRequiresDesktop`,
+   `lab.requirePaymentBeforeCollection` or `billing.shift.required`; switching on `ui.biometricUnlock`, `ai.enabled`,
+   `ai.processingAgreement` or `ai.cloudWithoutPatient`;
    raising `billing.discount.defaultMaxPercent`, `pharmacy.discount.max_percent`, `billing.chargeCancel.approvalAbove`,
-   `billing.claimWriteOff.approvalAbove`, `billing.shift.shortageTolerance`, `supportservices.canteen.staffCreditLimit`, `security.maxSessionsPerUser`, `ui.idleLockMinutes`,
-   `inpatient.marGraceMinutes`, `inpatient.verbalOrderCountersignHours` or `lab.deltaCheckPercent` (0, for no limit or
-   no check, counts as the highest), or
-   lowering `lab.deltaCheckWindowDays`; clearing any of these, so the default decides; and any change at all to
-   `portal.baseUrl`, `doctorfees.tds.percent`, every `alerts.*` setting, every integration (`integrations.*`),
+   `billing.claimWriteOff.approvalAbove`, `billing.shift.shortageTolerance`, `supplychain.grn.rate_tolerance_percent`, `supportservices.canteen.staffCreditLimit`, `security.maxSessionsPerUser`, `ui.idleLockMinutes`,
+   `inpatient.marGraceMinutes`, `inpatient.verbalOrderCountersignHours`, `cssd.biIntervalDays`, `cssd.biMaxIncubationHours`
+   or `lab.deltaCheckPercent` (0, for no limit or no check, counts as the highest), or
+   lowering `lab.deltaCheckWindowDays` or `cssd.requalificationPasses`; clearing any of these, so the default decides; and any change at all to
+   `portal.baseUrl`, `doctorfees.tds.percent`, `lab.tubeCheckDigitSince`, `lab.tubeLegacyGraceDays`, every `alerts.*` setting, every integration (`integrations.*`),
    `abdm.gateway`, `ai.provider`, `ai.openai`, `ai.speech` and every credential (a `*.secret` setting, or one saved as
    secret). The other direction (a control switched on, a limit lowered) is saved at once, as is every other setting. So
    set the gateway keys, the alert numbers and the portal's address with a hospital administrator from step 6 at hand to
@@ -1166,7 +1193,10 @@ same shared folder, as a UNC path such as `\\NAS\HC360-BI`, on every server, and
 
 1. Tell users: HC360 is unavailable for a few minutes.
 2. Extract the new server package.
-3. Run `.\Install-HC360Server.ps1` again, **without** `-CreateDatabase`.
+3. Run `.\Install-HC360Server.ps1` again, **without** `-CreateDatabase`. A server whose settings have no second copy of
+   the backups (`Backup:SecondaryDirectory`, as an install made before this rule without `-SecondaryBackupDir`) is refused: the installer stops
+   before changing anything, and HC360 keeps running. Give `-SecondaryBackupDir '\\NAS\HC360-Backups'` (a full path on
+   another disk or a share), or `-NoSecondaryBackup` on each run to go without; the rules for the folder are in section 3.
 
 With several servers behind a reverse proxy, stop them all and upgrade the node that runs the jobs first (section 10,
 "Running several nodes").
@@ -1175,7 +1205,7 @@ The installer stops the service, replaces the program files, keeps configuration
 Every setting in `hc360.settings.json` stays as it is, including those added by hand (such as
 `HealthCare360:Pdf:BrowserPath`, the BI extract folder or a reporting replica) and protected values. Of its own
 settings, the installer changes only those given to it again as parameters (`-HttpsPort`, `-PortalHttpsPort`,
-`-FacilityCode`, `-FacilityName`, `-SecondaryBackupDir`), and `HealthCare360:Backup:PgDumpPath`, which follows the newest
+`-FacilityCode`, `-FacilityName`, `-SecondaryBackupDir`; `-NoSecondaryBackup` changes no setting), and `HealthCare360:Backup:PgDumpPath`, which follows the newest
 PostgreSQL under Program Files. One the file lacks is added, such as the portal's port. The same holds when it runs
 again for `-LabPorts`. Leave comments out of the file: Windows PowerShell cannot read them (the installer then stops
 before it changes anything), and they are lost when the file is rewritten.
@@ -1217,6 +1247,21 @@ A user with no facility chosen worked in every facility; now every facility is a
 is given by two people"), and an empty list is none. The upgrade gives **All facilities** to each user whose list was
 empty, so nobody loses access. Afterwards check them in Administration › Users and choose the facilities each works in:
 taking all facilities back to some applies at once, while giving all facilities waits for a second administrator.
+A cold-chain excursion now holds the store's cold-chain stock until each batch is decided (docs/modules/supplychain.md,
+*Cold chain*). The upgrade holds the stock of every excursion still open on a unit in use as it is installed, as if the
+excursion had just started: each cold-chain batch with stock in the unit's store waits for its decision (usable, with a
+second person's approval, or discard), in the excursion's own words. After the upgrade, decide those batches (Stores ›
+Cold chain, *Excursions to act on*). An excursion that had already ended before the upgrade holds nothing: deal with its
+stock as before.
+CSSD now releases and recalls loads by each sterilizer's biological indicators (supportservices.md, "Biological
+monitoring"), and a sterilizer with no passed empty BI test cycle on record takes nothing else. After the upgrade, at each
+facility, run one in each sterilizer before anything else goes into it (Sterilizer loads › New load, *BI test cycle with no
+packs*) and record its BI as soon as it is read: a rapid-readout BI brings the sterilizer into use within hours. Mark the
+implant sets in CSSD › Instrument sets (*Implant set*) before they are next loaded: the upgrade marks none, and a load is an
+implant load by its sets only once they are. Loads made before the upgrade whose BI is unread stay on the list of BIs to
+read; a load made before it is held in words that say its BI may be incubating. The upgrade closes the biological failures
+recorded before it (it sets `requalified_at` on each, to the first passing BI after it or else its own time), so loads in
+progress at the upgrade are not held by an old failure. The sterilizer list shows only sterilizers loaded in the last 90 days.
 Before the new version changes the database schema, it backs up the database and checks the backup (Administration ›
 Backups lists it as "before an update"). If that backup fails, for example because the disk is full, HC360 does not
 start and the database is not changed. The reason is in the log and in Windows Event Viewer.
@@ -1234,6 +1279,50 @@ says what is offered). A release without a signature (`.manifest.sig`) is not of
 any installed before self-update or with `-NoAutoUpdate`, with `Install-HC360Desktop.ps1` (or through your software
 distribution tool). Self-update replaces the program files only: run the installer again when a release's notes ask for
 it.
+
+### Before upgrading: two open visits of one patient on one day
+
+The release that brings the rule of one open out-patient visit per patient, department and day (PMS-03,
+[patients.md](../modules/patients.md#check-in)) builds a database index that refuses a second one. Before it, two desks
+checking the same patient in at the same moment could make two open visits and two tokens. Those from before the
+release's first day of the rule (22 November 2026 in this release; the release notes give it) stay as they are and do not
+stop the upgrade. A database that kept running the release before after that day, such as a pilot or a training copy,
+may hold such pairs from that day on, which the index would refuse.
+
+The upgrade checks first and changes nothing for them: when it finds any, it stops before building the index, rolls that
+step back, and names each patient's visits by UHID, day, department and visit number, in the log and in Windows Event
+Viewer ("The upgrade stopped before building the rule of one open out-patient visit ..."). HC360 then does not start.
+Put the previous version back as in "Going back", *To the release just before*, have the desk close the visits, and
+upgrade again.
+
+To avoid that stop, check before upgrading, with the previous version still running. In psql as `postgres`, on the
+hospital's database (`\c hc360`), run:
+
+```sql
+SELECT coalesce(p.uhid, d.patient_id::text) AS "Uhid", d.visit_day AS "Day", coalesce(f.code, d.facility_id::text) AS "Facility",
+       coalesce(dep.name, 'No department') AS "Department", d.visit_numbers AS "Visits"
+  FROM (SELECT v.patient_id, v.facility_id, v.department_id, (v.visited_at AT TIME ZONE 'Asia/Kolkata')::date AS visit_day,
+               string_agg(v.visit_number, ', ' ORDER BY v.visited_at, v.visit_number) AS visit_numbers
+          FROM patients.visits v
+         WHERE v.type = 'OutPatient' AND v.status IN ('Open', 'InProgress') AND v.is_deleted = false
+           AND (v.visited_at AT TIME ZONE 'Asia/Kolkata')::date >= DATE '2026-11-22'
+         GROUP BY v.patient_id, v.facility_id, v.department_id, (v.visited_at AT TIME ZONE 'Asia/Kolkata')::date
+        HAVING count(*) > 1) d
+  LEFT JOIN patients.patients p ON p.id = d.patient_id
+  LEFT JOIN org.facilities f ON f.id = d.facility_id
+  LEFT JOIN org.departments dep ON dep.id = d.department_id
+ ORDER BY d.visit_day, "Uhid", "Department";
+```
+
+It is the upgrade's own check (`OpenVisitDuplicates.FindSql` in the Patients module, word for word: a test compares the
+two), with the release's first day of the rule. A row whose *Facility* is a long id rather than a code is a visit whose
+facility is no longer in the masters; it still has to be closed. No rows: upgrade. Each row is a patient with two or
+more open visits that day in that department. Give the list to the front office. For each row, the desk finds the visits
+by their numbers in Front office › Today's visits, with the row's day chosen (or on the patient's page, by the UHID),
+keeps the visit the patient was seen under and closes each other one: *Close visit* when the patient was seen on it,
+otherwise *Cancel visit* with the reason "Checked in twice". Do not change the visits in the database by hand: closing
+them in HC360 closes their queue tokens and keeps the audit trail. Then run the query again, and upgrade once it finds
+nothing.
 
 ### Desktops and lab agents left on an old version
 
@@ -1355,10 +1444,11 @@ Rehearse these steps once, on a copy restored on a spare PC, before the first up
   the app, and System health warns once no backup has succeeded for 36 hours.
 - **Backups switched off, or no second copy.** With `Backup:Enabled` false in `hc360.settings.json`, no backup is made
   each night and none of the backup warnings below shows, so System health says so as a critical warning
-  (`backup.disabled`), told to IT on-call. With no `Backup:SecondaryDirectory` (installed without
-  `-SecondaryBackupDir`), every backup is on the server's own disk, and System health warns (`backup.no_second_copy`).
-  Run `Install-HC360Server.ps1` again with `-SecondaryBackupDir` to set it. Neither shows on a training server
-  (`SeedDemoData`).
+  (`backup.disabled`), told to IT on-call. With no `Backup:SecondaryDirectory` (installed with
+  `-NoSecondaryBackup`, as the installer refuses to finish otherwise), every backup is on the server's own disk, lost
+  with the database if that disk fails, and System health says so as a critical warning too
+  (`backup.no_second_copy`). Run `Install-HC360Server.ps1` again with `-SecondaryBackupDir` to set it. Neither shows
+  on a training server (`SeedDemoData`).
 - **A backup missed while the server was off** (a power cut, an update, a restart over 01:30) is caught up. HC360
   looks every quarter of an hour. Back inside the backup window, the four hours after the scheduled time (01:30 to
   05:30), it takes the backup at once. Back in the day, it leaves it to tonight's backup rather than load the server
@@ -1394,6 +1484,10 @@ Rehearse these steps once, on a copy restored on a spare PC, before the first up
   delete or edit the file: a disk without it is given a new id, which counts as a swap. With several servers
   (section 10), give every node the same `Backup:SecondaryDirectory`, since **Back up now** runs on the node that
   answers it.
+- **Go-live checklist: the second copy exists.** `HealthCare360:Backup:SecondaryDirectory` is set (the installer
+  refuses to finish without it unless `-NoSecondaryBackup` was passed: a live server installed with that switch
+  fails this item), System health shows no `backup.no_second_copy`, and **Administration › Backups** shows the
+  night's backup copied there.
 - **At go-live, test the copy warning.** Unplug the backup disk (or point a NAS path at a share that is off) and press
   **Back up now**: check that the Second copy column says "No", the in-app notice arrives, and System health shows
   `backup.copy_failed`. Plug the disk back in and back up again: the warning clears. Keep the result with the go-live
@@ -2122,7 +2216,9 @@ password. On the standby, in an elevated PowerShell in the `deploy` folder:
    run `Restore-HC360.ps1`, which would replace it with the backup's. If the old primary's disk can still be read, copy
    its `%ProgramData%\HyFib\HealthCare360\files` folder over the standby's too, keeping files already there: it has the
    documents uploaded since the backup.
-4. **Start HC360**: `.\Install-HC360Server.ps1`, without `-Standby`, from the same package. It enables and starts the
+4. **Start HC360**: `.\Install-HC360Server.ps1`, without `-Standby`, from the same package (a server whose settings
+   have no second copy of the backups stops before changing anything, and needs `-SecondaryBackupDir`, or
+   `-NoSecondaryBackup` again on each run). It enables and starts the
    service, checks that HC360 is ready, and prints the hospital CA fingerprint, the same as before. It refuses until
    step 3 is done. HC360 takes a full backup within five minutes of starting: the promoted server has none of its own.
    Where the primary archived the WAL, set it up here too: `.\Enable-HC360Replication.ps1 -WalArchive`; HC360 then takes
@@ -2213,7 +2309,8 @@ the **job lease**, so exactly one runs them at a time and another takes over if 
 
 **You need:**
 - Two or more API nodes and one job node, each as section 1 says, with HC360 installed by
-  `.\Install-HC360Server.ps1 -PostgresHost <the database server> -DatabaseSignIn Password -NoStart` (`-CreateDatabase`
+  `.\Install-HC360Server.ps1 -PostgresHost <the database server> -DatabaseSignIn Password -SecondaryBackupDir '\\NAS\HC360-Backups' -NoStart`
+  (the same second copy on every node, section 8; `-CreateDatabase`
   on the first only) and, on all but the first, `-HospitalCaFile` with the CA exported from the first (`certificates
   export-ca`, section 9), so that every node's certificate comes from the one hospital CA. `-NoStart` leaves the service
   stopped, and not starting with Windows, until step 5: a node started before its settings name its role and the shared

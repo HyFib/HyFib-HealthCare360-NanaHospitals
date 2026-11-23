@@ -1,6 +1,15 @@
-import { Avatar, Button, makeStyles, mergeClasses, Spinner, Text, tokens } from '@fluentui/react-components';
-import { ArrowClockwiseRegular, PersonAvailableRegular, Speaker2Regular, VideoOffRegular } from '@fluentui/react-icons';
+import { Avatar, Button, Caption1, makeStyles, mergeClasses, Spinner, Text, tokens } from '@fluentui/react-components';
+import {
+  ArrowClockwiseRegular,
+  PersonAvailableRegular,
+  PersonProhibitedRegular,
+  Speaker2Regular,
+  VideoOffRegular,
+} from '@fluentui/react-icons';
+import { formatTime } from '@hc360/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { AdmittedPerson } from './api';
+import { alreadyAdmittedNotice, roleLabel } from './labels';
 import type { CallState } from './TelehealthCall';
 
 const useStyles = makeStyles({
@@ -44,6 +53,28 @@ const useStyles = makeStyles({
     color: '#f5f5f5',
   },
   overlayText: { color: '#f5f5f5', maxWidth: '520px' },
+  queue: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '10px',
+    width: 'min(560px, 100%)',
+    maxHeight: '100%',
+    overflowY: 'auto',
+  },
+  queueList: { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '8px' },
+  queueItem: {
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: '10px',
+    padding: '8px 10px',
+    borderRadius: tokens.borderRadiusLarge,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    textAlign: 'left',
+  },
+  queueText: { display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 },
+  queueMeta: { color: '#d6d6d6' },
+  warning: { color: '#ffd666', maxWidth: '560px' },
   front: { zIndex: 3, backgroundColor: 'rgba(0, 0, 0, 0.45)' },
   banner: {
     position: 'absolute',
@@ -132,19 +163,32 @@ export interface VideoStageProps {
   state: CallState;
   patientName: string;
   earlyJoinMinutes: number;
+  /** Who the server has admitted to the call (the session's list): it stays when the patient's connection drops. */
+  admitted?: AdmittedPerson[];
   admitting: boolean;
-  onAdmit: (participantId?: string) => void;
+  onAdmit: (participantId: string) => void;
+  declining?: boolean;
+  onDecline: (participantId: string) => void;
   onRetryJoin: () => void;
   onReconnectVideo: () => void;
 }
 
-/** The patient's video with the doctor's own camera picture-in-picture, and a plain-language status overlay. */
+/**
+ * The patient's video with the doctor's own camera picture-in-picture, and a plain-language status overlay. While nobody
+ * is in the call (before it starts, or once the patient's connection dropped), the overlay lists everyone waiting, each
+ * by the name they gave and the time they joined, to admit or decline one by one: the SMS link reaches whoever it is
+ * forwarded to, so nobody is let in as "the first in the queue". The warning that whoever waits joined separately comes
+ * from the server's list of who is admitted, so it is there after a drop too.
+ */
 export function VideoStage({
   state,
   patientName,
   earlyJoinMinutes,
+  admitted = [],
   admitting,
   onAdmit,
+  declining = false,
+  onDecline,
   onRetryJoin,
   onReconnectVideo,
 }: VideoStageProps) {
@@ -153,7 +197,8 @@ export function VideoStage({
   const remoteHasVideo =
     Boolean(state.remoteStream?.getVideoTracks().some((track) => track.readyState === 'live')) &&
     !state.remoteAudioOnly;
-  const firstWaiting = state.waiting[0];
+  const notice = alreadyAdmittedNotice(admitted);
+  const dropped = admitted.find((person) => !person.inCall);
 
   let overlay: ReactNode = null;
   if (state.phase === 'joining') {
@@ -172,22 +217,68 @@ export function VideoStage({
     );
   } else if (state.phase === 'ended') {
     overlay = <Text className={styles.overlayText}>The consultation has ended.</Text>;
-  } else if (!state.remote && firstWaiting) {
+  } else if (!state.remote && state.waiting.length > 0) {
+    overlay = (
+      <div className={styles.queue} role="group" aria-label="Waiting to join">
+        <Text className={styles.overlayText} size={500} weight="semibold">
+          {state.waiting.length === 1
+            ? '1 person is waiting to join'
+            : `${state.waiting.length} people are waiting to join`}
+        </Text>
+        {notice ? (
+          <Text className={styles.warning}>{notice}</Text>
+        ) : (
+          <Text className={styles.overlayText}>
+            {state.waiting.length === 1
+              ? 'The link works for whoever it reaches: check who it is before you admit them.'
+              : 'Each one joined separately. Admit only someone you know, and decline anyone else.'}
+          </Text>
+        )}
+        <ul className={styles.queueList}>
+          {state.waiting.map((person) => (
+            <li key={person.participantId} className={styles.queueItem}>
+              <Avatar name={person.displayName} color="colorful" />
+              <span className={styles.queueText}>
+                <Text className={styles.overlayText} weight="semibold" truncate>
+                  {person.displayName}
+                </Text>
+                <Caption1 className={styles.queueMeta}>
+                  {roleLabel[person.role]} · joined {formatTime(person.joinedAt)}
+                </Caption1>
+              </span>
+              <Button
+                icon={<PersonProhibitedRegular />}
+                disabled={declining}
+                onClick={() => onDecline(person.participantId)}
+                aria-label={`Decline ${person.displayName}, joined ${formatTime(person.joinedAt)}`}
+              >
+                Decline
+              </Button>
+              <Button
+                appearance="primary"
+                icon={<PersonAvailableRegular />}
+                disabled={admitting}
+                onClick={() => onAdmit(person.participantId)}
+                aria-label={`Admit ${person.displayName}, joined ${formatTime(person.joinedAt)}`}
+              >
+                Admit
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  } else if (!state.remote && dropped) {
     overlay = (
       <>
-        <Avatar name={firstWaiting.displayName} size={72} color="colorful" />
-        <Text className={styles.overlayText} size={500} weight="semibold">
-          {firstWaiting.displayName} is in the waiting room
+        <Spinner appearance="inverted" size="small" aria-hidden />
+        <Text className={styles.overlayText} weight="semibold">
+          Waiting for {dropped.displayName} to reconnect
         </Text>
-        <Button
-          appearance="primary"
-          size="large"
-          icon={<PersonAvailableRegular />}
-          disabled={admitting}
-          onClick={() => onAdmit(firstWaiting.participantId)}
-        >
-          Admit and start
-        </Button>
+        <Text className={styles.overlayText}>
+          {dropped.leftAt ? `The connection was lost at ${formatTime(dropped.leftAt)}. ` : ''}
+          They come back into the call by themselves when it returns; you do not need to admit them.
+        </Text>
       </>
     );
   } else if (!state.remote) {

@@ -127,6 +127,17 @@ public sealed class LabReportDocumentTests
         body.ShouldContain("13.9</span> <span class=\"small\">(not verified)</span>");
     }
 
+    [Theory]
+    [InlineData(0, "NHLAB2600012")]
+    [InlineData(1, "NHLAB2600012 (revision 1)")]
+    [InlineData(2, "NHLAB2600012 (revision 2)")]
+    public void The_original_prints_its_number_alone_and_every_amendment_prints_its_revision(int revision, string printed)
+    {
+        var rows = LabReportDocument.PatientRows(Report() with { Revision = revision }).ToDictionary(r => r.Label, r => r.Value);
+
+        rows["Report no."].ShouldBe(printed);
+    }
+
     [Fact]
     public void The_patient_block_shows_the_revision_the_referrer_and_the_first_collection()
     {
@@ -151,9 +162,19 @@ public sealed class LabReportDocumentTests
     }
 
     [Fact]
+    public async Task An_amended_report_names_its_revision_in_the_title_and_on_every_page_footer()
+    {
+        var document = await LabReportDocument.BuildAsync(Report() with { Revision = 1 }, releasedOnly: true, Frame(), DocumentText.English, Ct);
+
+        document.Title.ShouldBe("Lab report NHLAB2600012 (revision 1)");
+        document.Footer.ShouldBe("Asha <Rao> · UHID NH-000123 · Lab report NHLAB2600012 (revision 1)");
+        document.FileName.ShouldBe("lab-report-NHLAB2600012");
+    }
+
+    [Fact]
     public async Task The_document_carries_the_letterhead_the_qr_code_and_a_footer_on_every_page()
     {
-        var document = await LabReportDocument.BuildAsync(Report(), releasedOnly: true, Frame(), DocumentText.English, Ct);
+        var document = await LabReportDocument.BuildAsync(Report() with { Revision = 0 }, releasedOnly: true, Frame(), DocumentText.English, Ct);
         var html = document.ToHtml();
 
         document.FileName.ShouldBe("lab-report-NHLAB2600012");
@@ -214,7 +235,7 @@ public sealed class LabReportDocumentTests
         var html = document.ToHtml();
 
         document.Language.ShouldBe("hi");
-        document.Title.ShouldBe("लैब रिपोर्ट NHLAB2600012");
+        document.Title.ShouldBe("लैब रिपोर्ट NHLAB2600012 (संशोधन 1)");
         document.FileName.ShouldBe("lab-report-NHLAB2600012");
         html.ShouldContain("<html lang=\"hi\">");
         html.ShouldContain("<h1 class=\"doc-title\">प्रयोगशाला रिपोर्ट</h1>");

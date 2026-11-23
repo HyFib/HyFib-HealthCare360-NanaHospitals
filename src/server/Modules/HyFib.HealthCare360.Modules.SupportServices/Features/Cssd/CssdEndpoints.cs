@@ -91,12 +91,13 @@ internal static class CssdEndpoints
 
         var set = new InstrumentSet { FacilityId = facilityId };
         Apply(set, request, code);
+        set.IsImplantSet = request.IsImplantSet == true;
         db.Add(set);
         await db.SaveChangesAsync(ct);
         return TypedResults.Created($"/api/v1/cssd/sets/{set.Id}", ToDto(set, 0));
     }
 
-    private static async Task<IResult> UpdateSet(Guid id, SaveInstrumentSetRequest request, HospitalDbContext db, CancellationToken ct)
+    private static async Task<IResult> UpdateSet(Guid id, SaveInstrumentSetRequest request, HospitalDbContext db, IAuditLogger audit, CancellationToken ct)
     {
         var set = await db.Set<InstrumentSet>().Include(s => s.Items).FirstOrDefaultAsync(s => s.Id == id, ct);
         if (set is null)
@@ -113,6 +114,17 @@ internal static class CssdEndpoints
         if (request.Version is { } version)
         {
             db.SetExpectedVersion(set, version);
+        }
+
+        var flag = set.ChangeImplantFlag(request.IsImplantSet, request.ImplantUnmarkReason);
+        if (flag.IsFailure)
+        {
+            return flag.Error!.ToProblem();
+        }
+
+        if (flag.Value)
+        {
+            audit.Add(CssdAudit.ImplantSetUnmarked(set, request.ImplantUnmarkReason!));
         }
 
         Apply(set, request, code);
@@ -180,7 +192,7 @@ internal static class CssdEndpoints
             .Take(500)
             .ToListAsync(ct);
         return TypedResults.Ok(rows.Select(r => new SterilePackDto(r.Pack.Id, r.Pack.PackNumber, r.Pack.LoadId, r.CycleNumber, r.Pack.InstrumentSetId, r.Name,
-            r.Pack.Status, r.Pack.SterileUntil, r.Pack.IsExpired(today), r.Pack.IssuedToDepartmentId, r.Pack.WashCycleId, r.WashNumber)).ToList());
+            r.Pack.Status, r.Pack.SterileUntil, r.Pack.IsExpired(today), r.Pack.IssuedToDepartmentId, r.Pack.WashCycleId, r.WashNumber, r.Pack.ReleasedEarly)).ToList());
     }
 
     private static async Task<IResult> ListIssues(Guid? departmentId, Guid? loadId, bool? openRecalls, [AsParameters] PageQuery query, HospitalDbContext db, CancellationToken ct)
@@ -248,5 +260,5 @@ internal static class CssdEndpoints
 
     private static InstrumentSetDto ToDto(InstrumentSet s, int available) => new(
         s.Id, s.Code, s.Name, s.Category, s.OwnerDepartmentId, s.Method, s.ShelfLifeDays, s.IsActive, s.Notes,
-        s.Items.OrderBy(i => i.SortOrder).Select(i => new InstrumentSetItemDto(i.Name, i.Quantity)).ToList(), s.InstrumentCount, available, s.Version);
+        s.Items.OrderBy(i => i.SortOrder).Select(i => new InstrumentSetItemDto(i.Name, i.Quantity)).ToList(), s.InstrumentCount, available, s.Version, s.IsImplantSet);
 }

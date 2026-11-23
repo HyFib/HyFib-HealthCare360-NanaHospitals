@@ -15,7 +15,9 @@ export type SafetyAlertKind =
   | 'DoseUnverified'
   | 'HighAlertMedication'
   | 'ControlledDrug'
-  | 'Route';
+  | 'Route'
+  /** The prescriber's medical council registration has lapsed, as HR records it. */
+  | 'Registration';
 
 export type SafetyAlertSeverity = 'Info' | 'Minor' | 'Moderate' | 'Major';
 
@@ -50,6 +52,7 @@ export const alertKindLabel: Record<SafetyAlertKind, string> = {
   HighAlertMedication: 'High-alert medicine',
   ControlledDrug: 'Schedule H1/X medicine',
   Route: 'Route',
+  Registration: "Prescriber's registration lapsed",
 };
 
 const SEVERITY_WEIGHT: Record<SafetyAlertSeverity, number> = { Major: 3, Moderate: 2, Minor: 1, Info: 0 };

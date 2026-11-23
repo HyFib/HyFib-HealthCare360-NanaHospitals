@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Visits;
+using HyFib.HealthCare360.Modules.Patients.Persistence;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Numbering;
@@ -53,10 +54,11 @@ public sealed class VisitService(
             return Error.Rule("patient.inactive", "Visits cannot be created for inactive or deceased patients.");
         }
 
-        // A visit entered from paper keeps the number and the time on the paper (downtime visit numbers).
+        // A visit entered from paper keeps the number and the time on the paper (downtime visit numbers). The day the check
+        // looks in is the hospital day of that same instant, read once: a second read of the clock at midnight would name the
+        // next day while the visit is saved on this one.
         var now = request.Paper?.At ?? time.GetUtcNow();
-        var today = request.Paper is null ? time.Today() : DateOnly.FromDateTime(HyFib.HealthCare360.Platform.Numbering.NumberFormat.ToHospitalTime(now).Date);
-        var dayStart = StartOfLocalDay(now);
+        var today = DateOnly.FromDateTime(HyFib.HealthCare360.Platform.Numbering.NumberFormat.ToHospitalTime(now).Date);
 
         // The desk names a third party that pays only when a second person already stands behind it: the patient's policy
         // or membership with it, in date today and verified by someone other than whoever recorded it (PayerChoice).
@@ -66,19 +68,6 @@ public sealed class VisitService(
             if (PayerChoice.Refusal(request.PayerType, request.PayerId, standing) is { } refused)
             {
                 return refused;
-            }
-        }
-
-        if (request.Type == VisitType.OutPatient)
-        {
-            var open = await db.Set<Visit>()
-                .Where(v => v.PatientId == request.PatientId && v.Type == VisitType.OutPatient && v.DepartmentId == request.DepartmentId
-                            && (v.Status == VisitStatus.Open || v.Status == VisitStatus.InProgress) && v.VisitedAt >= dayStart)
-                .Select(v => new { v.Id, v.VisitNumber })
-                .FirstOrDefaultAsync(ct);
-            if (open is not null)
-            {
-                return Error.Conflict("visit.already_open", $"This patient already has an open visit today in this department ({open.VisitNumber}).", new { visitId = open.Id });
             }
         }
 
@@ -108,6 +97,15 @@ public sealed class VisitService(
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+        // Two desks checking in the same patient at the same moment take turns from here to the commit, on the patient's
+        // lock: the second finds the first's open visit and gets it back, token and all, never a second visit or token.
+        // The database holds the same rule for a path that takes no lock (VisitConfiguration.OneOpenVisitPerDay).
+        await FrontDeskLocks.AcquireAsync(db, [FrontDeskLocks.CheckIn(patient.Id)], ct);
+        if (request.Type == VisitType.OutPatient && await AlreadyOpenAsync(patient.Id, request.DepartmentId, today, ct) is { } alreadyOpen)
+        {
+            return alreadyOpen;
+        }
 
         var visitId = Guid.CreateVersion7();
         string visitNumber;
@@ -188,7 +186,20 @@ public sealed class VisitService(
             }
         }
 
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (VisitConfiguration.SecondOpenVisit(ex))
+        {
+            // A visit saved by a path that took no lock: nothing of this one is kept (the modules that reacted to it in the
+            // same save included), and the desk is told of the visit the patient has.
+            await transaction.RollbackAsync(ct);
+            db.ChangeTracker.Clear();
+            return await AlreadyOpenAsync(patient.Id, request.DepartmentId, today, ct)
+                   ?? Error.Conflict("visit.already_open", "This patient already has an open visit today in this department.");
+        }
+
         await transaction.CommitAsync(ct);
 
         if (token is not null)
@@ -197,6 +208,25 @@ public sealed class VisitService(
         }
 
         return ToDetail(visit, token);
+    }
+
+    /// <summary>
+    /// The second check-in of an out-patient: the open visit they already have in the department that day, with its queue
+    /// token, so the second desk hands over the token the patient already holds; null when they have none.
+    /// </summary>
+    private async Task<Error?> AlreadyOpenAsync(Guid patientId, Guid? departmentId, DateOnly day, CancellationToken ct)
+    {
+        var open = await OpenOutPatientVisits(db, patientId, departmentId, day)
+            .Select(v => new { v.Id, v.VisitNumber, Token = db.Set<QueueToken>().Where(t => t.VisitId == v.Id).Select(t => t.Label).FirstOrDefault() })
+            .FirstOrDefaultAsync(ct);
+        if (open is null)
+        {
+            return null;
+        }
+
+        var token = open.Token is null ? string.Empty : $", token {open.Token}";
+        return Error.Conflict("visit.already_open", $"This patient already has an open visit today in this department ({open.VisitNumber}{token}).",
+            new { visitId = open.Id, visitNumber = open.VisitNumber, token = open.Token });
     }
 
     // An in-patient's visit is the admission's: it closes with the discharge, and Billing reads a cancelled in-patient visit
@@ -562,6 +592,16 @@ public sealed class VisitService(
         await realtime.PublishAsync(Topics.Queue(token.DepartmentId), called ? "queue.called" : "queue.changed", payload, ct);
         await realtime.ToFacilityAsync(token.FacilityId, "visits.changed", new { token.VisitId }, ct);
     }
+
+    /// <summary>
+    /// The patient's open out-patient visits (waiting or in consultation) in the department, at the user's facility, on the
+    /// hospital's <paramref name="day"/>: what <see cref="VisitConfiguration.OneOpenVisitPerDay"/> holds to one. A visit
+    /// without a department matches another without one.
+    /// </summary>
+    internal static IQueryable<Visit> OpenOutPatientVisits(HospitalDbContext db, Guid patientId, Guid? departmentId, DateOnly day) =>
+        db.Set<Visit>().Where(v => v.PatientId == patientId && v.Type == VisitType.OutPatient && v.DepartmentId == departmentId
+                                   && (v.Status == VisitStatus.Open || v.Status == VisitStatus.InProgress)
+                                   && EF.Property<DateOnly>(v, VisitConfiguration.VisitDate) == day);
 
     internal static DateTimeOffset StartOfLocalDay(DateTimeOffset utcNow)
     {

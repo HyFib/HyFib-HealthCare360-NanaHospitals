@@ -74,7 +74,16 @@ public sealed record AddLeadActivityRequest(LeadActivityType Type, DateTimeOffse
 public sealed record ChangeLeadStatusRequest(LeadStatus Status, string? LostReason);
 
 /// <summary>Details needed to register the lead as a new patient during conversion.</summary>
-public sealed record NewPatientDetails(Gender Gender, DateOnly? DateOfBirth, int? AgeYears, bool ConfirmedNotDuplicate);
+/// <param name="ConfirmedNotDuplicate">The likely duplicates the registration found were looked at, and the lead is somebody else.</param>
+/// <param name="NotDuplicateReason">Why (at least 10 characters when a strong match is found), kept in the audit trail with the records.</param>
+/// <param name="NotDuplicateOf">The records shown, which a confirmation needs and covers; one registered since, or any when none are named, is shown again.</param>
+public sealed record NewPatientDetails(
+    Gender Gender,
+    DateOnly? DateOfBirth,
+    int? AgeYears,
+    bool ConfirmedNotDuplicate,
+    string? NotDuplicateReason = null,
+    IReadOnlyList<Guid>? NotDuplicateOf = null);
 
 /// <summary>Convert to an existing patient, register a new one, and/or link the booked appointment.</summary>
 public sealed record ConvertLeadRequest(Guid? PatientId, NewPatientDetails? RegisterPatient, Guid? AppointmentId);
@@ -135,6 +144,8 @@ public sealed class ConvertLeadRequestValidator : AbstractValidator<ConvertLeadR
             RuleFor(x => x.RegisterPatient!.DateOfBirth).Must(d => d is null || d <= time.Today())
                 .WithMessage("Enter a valid date of birth.");
             RuleFor(x => x.RegisterPatient!.AgeYears).InclusiveBetween(0, 130);
+            RuleFor(x => x.RegisterPatient!.NotDuplicateReason).SafeText(500);
+            RuleFor(x => x.RegisterPatient!.NotDuplicateOf).Must(ids => ids is null || ids.Count <= 25).WithMessage("Name at most 25 records.");
         });
     }
 }

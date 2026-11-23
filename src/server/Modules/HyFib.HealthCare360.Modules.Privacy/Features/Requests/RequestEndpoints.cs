@@ -80,7 +80,7 @@ internal static class RequestEndpoints
 
         if (detail.PatientId is { } patientId)
         {
-            var access = await guard.EnsureCanOpenAsync(patientId, ct);
+            var access = await guard.EnsureCanOpenRecordKeptAsync(patientId, ct);
             if (access.IsFailure)
             {
                 return access.Error!.ToProblem();
@@ -127,7 +127,8 @@ internal static class RequestEndpoints
             return Error.Rule("privacy.no_patient", "This request is not linked to a patient record.").ToProblem();
         }
 
-        var access = await guard.EnsureCanOpenAsync(patientId, ct);
+        // The summary counts the clinical records and documents: the chart's rule (restricted, sensitive categories, break-the-glass), without naming the category.
+        var access = await guard.EnsureCanOpenDocumentsOfRecordKeptAsync(patientId, ct);
         if (access.IsFailure)
         {
             return access.Error!.ToProblem();
@@ -158,7 +159,7 @@ internal static class RequestEndpoints
             return Error.Rule("privacy.no_patient", "This request is not linked to a patient record.").ToProblem();
         }
 
-        var access = await guard.EnsureCanOpenAsync(patientId, ct);
+        var access = await guard.EnsureCanOpenRecordKeptAsync(patientId, ct);
         if (access.IsFailure)
         {
             return access.Error!.ToProblem();
@@ -177,7 +178,7 @@ internal static class RequestEndpoints
             return Error.NotFound(nameof(DataRequest), id).ToProblem();
         }
 
-        if (request.PatientId is { } patientId && (await guard.EnsureCanOpenAsync(patientId, ct)) is { IsFailure: true } denied)
+        if (request.PatientId is { } patientId && (await guard.EnsureCanOpenRecordKeptAsync(patientId, ct)) is { IsFailure: true } denied)
         {
             return denied.Error!.ToProblem();
         }

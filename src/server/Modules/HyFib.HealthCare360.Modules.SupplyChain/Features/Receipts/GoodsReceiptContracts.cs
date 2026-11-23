@@ -26,6 +26,10 @@ public sealed record GoodsReceiptLineInput(
 /// it into stock (<see cref="SupplyChainPermissions.GrnApprove"/>); otherwise it stays a draft until asked for.
 /// </param>
 /// <param name="VendorInvoiceAmount">The invoice's total as the supplier printed it, for the checker to compare.</param>
+/// <param name="RateVarianceReason">
+/// Asking for a second person to accept rates above the purchase order's (<c>POST rate-variance-approval</c>): why the
+/// supplier invoiced them, at least 10 characters.
+/// </param>
 public sealed record CreateGoodsReceiptRequest(
     Guid VendorId,
     Guid StoreId,
@@ -36,7 +40,8 @@ public sealed record CreateGoodsReceiptRequest(
     string? Remarks,
     IReadOnlyList<GoodsReceiptLineInput> Lines,
     bool SendForApproval,
-    decimal? VendorInvoiceAmount = null);
+    decimal? VendorInvoiceAmount = null,
+    string? RateVarianceReason = null);
 
 /// <param name="ApprovalId">The request for a second person to post it, when one was asked for.</param>
 public sealed record GoodsReceiptCreated(Guid Id, string Number, GoodsReceiptStatus Status, decimal NetAmount, Guid? ApprovalId = null);
@@ -118,6 +123,7 @@ public sealed class CreateGoodsReceiptRequestValidator : AbstractValidator<Creat
         RuleFor(x => x.StoreId).NotEmpty();
         RuleFor(x => x.VendorInvoiceNumber).NotEmpty().MaximumLength(40).WithMessage("Enter the vendor's invoice number.");
         RuleFor(x => x.Remarks).SafeText(1000);
+        RuleFor(x => x.RateVarianceReason).SafeText(500);
         RuleFor(x => x.VendorInvoiceAmount).GreaterThanOrEqualTo(0).WithMessage("Enter the invoice total as printed, or leave it empty.")
             .PrecisionScale(18, 2, true).WithMessage("Use at most 2 decimal places.");
         RuleFor(x => x.Lines).NotEmpty().WithMessage("Add at least one received item.")

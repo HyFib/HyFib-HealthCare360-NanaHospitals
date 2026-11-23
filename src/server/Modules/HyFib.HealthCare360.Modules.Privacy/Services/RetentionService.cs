@@ -69,6 +69,7 @@ public sealed class RetentionService(
     ISettingsService settings,
     IAuditLogger audit,
     ICurrentUser currentUser,
+    PatientAccessGuard guard,
     IOptions<PlatformOptions> options,
     TimeProvider time)
 {
@@ -267,10 +268,12 @@ public sealed class RetentionService(
             .Take(500)
             .ToListAsync(ct);
 
+        var hidden = await guard.HiddenNamesAsync(holds.Where(h => h.PatientId != null).Select(h => h.PatientId!.Value), ct);
         return new RetentionReview(
             due.Where(d => !d.Inpatient).Sum(d => d.Count),
             due.Where(d => d.Inpatient).Sum(d => d.Count),
-            [.. holds.Select(h => new ErasureHold(h.Id, h.RequestNumber, h.PatientId, h.Uhid, h.PrincipalName, h.RetainedUntil, h.RetainedPermanently,
+            [.. holds.Select(h => new ErasureHold(h.Id, h.RequestNumber, h.PatientId, h.Uhid,
+                h.PatientId is { } vipId && hidden.Contains(vipId) ? PatientNames.Restricted(h.PrincipalName) : h.PrincipalName, h.RetainedUntil, h.RetainedPermanently,
                 !h.RetainedPermanently && h.RetainedUntil <= today))]);
     }
 

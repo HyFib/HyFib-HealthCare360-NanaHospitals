@@ -6,6 +6,7 @@ import type { EInvoiceStamp, MissingIrn } from '@/modules/billing/einvoiceApi';
 import type { BatchStock, ExpiringBatch } from '@/modules/inventory/api';
 import type { DrugSchedule, StockMovementType } from '@/modules/inventory/labels';
 import type { PatientSummary } from '@/modules/patients/api';
+import type { DispensingAlert, DispensingSafetyCheck } from './dispensingSafety';
 import type { PaperSale } from './paperSale';
 import type { CounterTerminalSale, StartTerminalSaleRequest, TerminalSaleApi } from '@/lib/terminal/types';
 
@@ -142,6 +143,11 @@ export interface DispenseLineRequest {
   batchId: string | null;
   substitutionReason: string | null;
   prescriberConsent: boolean;
+  /**
+   * The clinical reason (at least 10 characters) for giving a substitute of another dosage form or release than the one
+   * prescribed; sent only once the server refused it (`pharmacy.substitution_form_mismatch`). Audited at Critical.
+   */
+  formOverrideReason?: string | null;
 }
 
 export interface DispenseRequest {
@@ -153,6 +159,12 @@ export interface DispenseRequest {
   confirmControlledDrugs: boolean;
   /** The number and time written on the paper sale, entered after a downtime; omitted for a dispensing made now. */
   paper?: PaperSale | null;
+  /**
+   * A refill, or an e-prescription dispensed more than a day after it was signed: the clinical reason (at least 10
+   * characters) for dispensing it over what the allergy and interaction check found; sent only when the check blocks it
+   * (`pharmacy.safety_block`). Audited at Critical.
+   */
+  safetyOverrideReason?: string | null;
 }
 
 export interface PharmacySaleCreated {
@@ -162,6 +174,17 @@ export interface PharmacySaleCreated {
   paidAmount: number;
   dueAmount: number;
   status: SaleStatus;
+  /**
+   * What the allergy and interaction check found, shown after the sale as before it: warnings, which needed no reason, and
+   * any blocking finding gone ahead over with the pharmacist's reason. Empty when it found nothing or did not check.
+   */
+  safetyAlerts?: DispensingAlert[];
+}
+
+/** A line about to be dispensed with the product chosen for it, as the allergy and interaction check reads it. */
+export interface DispensingSafetyCheckLine {
+  queueLineId: string;
+  itemId: string;
 }
 
 // ---------------------------------------------------------------------------------------------- counter and invoices
@@ -221,6 +244,11 @@ export interface CounterSaleRequest {
   buyer?: B2bBuyer | null;
   /** The number and time written on the paper sale, entered after a downtime; omitted for a sale made now. */
   paper?: PaperSale | null;
+  /**
+   * The clinical reason (at least 10 characters) for selling over what the allergy and interaction check found; sent only
+   * once the server refused the sale (`pharmacy.safety_block`). Audited at Critical.
+   */
+  safetyOverrideReason?: string | null;
 }
 
 /**
@@ -481,6 +509,8 @@ export interface IpIssueLineInput {
   queueLineId: string | null;
   substitutionReason: string | null;
   prescriberConsent: boolean;
+  /** As on a dispensing line: the clinical reason for issuing another dosage form or release than the one prescribed. */
+  formOverrideReason?: string | null;
 }
 
 export interface IpIssueRequest {
@@ -697,6 +727,38 @@ export const pharmacyKeys = {
   dashboard: ['pharmacy', 'dashboard'] as const,
 };
 
+/**
+ * What the allergy and interaction check finds before a hand-over (nothing is saved; the hand-over is checked again): a
+ * dispensing of the products chosen, a counter sale to the customer, a refill before it is approved.
+ */
+export const dispensingSafetyQueries = {
+  /** `paperAt`: the time on the paper when the dispensing is entered from a paper sale (the day since signing is measured to it). */
+  dispensing: (entryId: string, lines: DispensingSafetyCheckLine[], paperAt?: string) =>
+    queryOptions({
+      queryKey: ['pharmacy', 'queue', 'safety', entryId, lines, paperAt ?? null],
+      queryFn: ({ signal }) =>
+        api.post<DispensingSafetyCheck>(`${BASE}/queue/${entryId}/safety-check`, { lines, paperAt }, { signal }),
+      retry: false,
+      staleTime: 15_000,
+    }),
+  counterSale: (patientId: string | null, itemIds: string[]) =>
+    queryOptions({
+      queryKey: ['pharmacy', 'sales', 'safety', patientId, itemIds],
+      queryFn: ({ signal }) =>
+        api.post<DispensingSafetyCheck>(`${BASE}/sales/safety-check`, { patientId, itemIds }, { signal }),
+      retry: false,
+      staleTime: 15_000,
+    }),
+  refill: (requestId: string) =>
+    queryOptions({
+      queryKey: ['pharmacy', 'refills', 'safety', requestId],
+      queryFn: ({ signal }) =>
+        api.post<DispensingSafetyCheck>(`${BASE}/refills/${requestId}/safety-check`, undefined, { signal }),
+      retry: false,
+      staleTime: 0,
+    }),
+};
+
 export const pharmacyQueries = {
   dashboard: (storeId?: string | null) =>
     queryOptions({
@@ -851,8 +913,11 @@ export const pharmacyApi = {
     api.post<void>(`${BASE}/queue/${entryId}/dispensed-on-paper`, body),
   acknowledgeOverride: (entryId: string, lineId: string, note: string | null) =>
     api.post<void>(`${BASE}/queue/${entryId}/lines/${lineId}/acknowledge-override`, { note }),
-  authorizeRefills: (entryId: string, body: { refills: number; validUntil: string; note: string }) =>
-    api.post<void>(`${BASE}/queue/${entryId}/refills`, body),
+  /** 422 `refill.prescriber_registration_lapsed` over a doctor whose registration has lapsed: send again with `overrideReason` (the clinical reason, at least 10 characters). */
+  authorizeRefills: (
+    entryId: string,
+    body: { refills: number; validUntil: string; note: string; overrideReason?: string },
+  ) => api.post<void>(`${BASE}/queue/${entryId}/refills`, body),
   counterSale: (body: CounterSaleRequest) => api.post<PharmacySaleCreated>(`${BASE}/sales/counter`, body),
   collectPayment: (saleId: string, body: SalePayment) => api.post<void>(`${BASE}/sales/${saleId}/payments`, body),
   /**
@@ -873,7 +938,22 @@ export const pharmacyApi = {
     api.post<WardReturnCreated | ApprovalRequestDto>(`${BASE}/ip-issues/${issueId}/returns`, body),
   requestRefill: (body: { queueEntryId: string; preferredPickupDate: string | null; notes: string | null }) =>
     api.post<{ id: string; number: string }>(`${BASE}/refills`, body),
-  approveRefill: (id: string) => api.post<{ queueEntryId: string }>(`${BASE}/refills/${id}/approve`),
+  /**
+   * Approves a refill request. It is checked for allergies and interactions first (422 `pharmacy.safety_block` with what was
+   * found): `safetyOverrideReason` is the clinical reason for queuing it anyway. As `authorizeRefills`, it is refused in the
+   * name of a doctor whose registration has lapsed (422 `refill.prescriber_registration_lapsed`) until `overrideReason` is
+   * given. Both reasons are audited at Critical.
+   */
+  approveRefill: (id: string, reasons?: { overrideReason?: string | null; safetyOverrideReason?: string | null }) =>
+    api.post<{ queueEntryId: string; safetyAlerts?: DispensingAlert[] }>(
+      `${BASE}/refills/${id}/approve`,
+      reasons?.overrideReason || reasons?.safetyOverrideReason
+        ? {
+            ...(reasons.overrideReason ? { overrideReason: reasons.overrideReason } : {}),
+            ...(reasons.safetyOverrideReason ? { safetyOverrideReason: reasons.safetyOverrideReason } : {}),
+          }
+        : undefined,
+    ),
   rejectRefill: (id: string, reason: string) => api.post<void>(`${BASE}/refills/${id}/reject`, { reason }),
   exportRegister: (kind: 'controlled' | 'schedule-h', filters: RegisterFilters) =>
     api.blob(`${BASE}/registers/${kind}/export`, {

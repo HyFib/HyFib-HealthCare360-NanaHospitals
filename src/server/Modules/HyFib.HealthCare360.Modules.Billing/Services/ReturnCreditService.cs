@@ -51,7 +51,342 @@ public sealed class ReturnCreditService(
         }
 
         var elsewhere = await ChargedElsewhereAsync(db, bill, ct);
-        return credits.Where(c => ReturnCredits.IsCreditedOn(bill, c, elsewhere)).ToList();
+        var billOf = await BillsOfReturnedAsync(db, credits, ct);
+        return credits.Where(c => ReturnCredits.IsCreditedOn(bill, c, elsewhere, billOf)).ToList();
+    }
+
+    /// <summary>
+    /// For each return that names the charge it returns (<see cref="Charge.ReturnOfChargeId"/>), the bill that holds that
+    /// charge (none while it waits for one): which bill charged the returned unit (<see cref="ReturnCredits.IsCreditedOn"/>).
+    /// </summary>
+    internal static async Task<Dictionary<Guid, Guid?>> BillsOfReturnedAsync(HospitalDbContext db, IEnumerable<Charge> credits, CancellationToken ct)
+    {
+        var ids = credits.Where(c => c.ReturnOfChargeId is not null).Select(c => c.ReturnOfChargeId!.Value).Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var held = (await db.Set<Charge>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+                .Where(c => ids.Contains(c.Id))
+                .Select(c => new { c.Id, c.BillId })
+                .ToListAsync(ct))
+            .ToDictionary(c => c.Id, c => c.BillId);
+        foreach (var staged in db.Set<Charge>().Local.Where(c => ids.Contains(c.Id)))
+        {
+            held[staged.Id] = staged.BillId;
+        }
+
+        return held.ToDictionary(h => h.Key, h => h.Value);
+    }
+
+    /// <summary>
+    /// The discount each return gives back when it goes on a bill other than its sale's (<paramref name="targetBillId"/>), as a
+    /// negative line discount (<see cref="BillTotalsCalculator"/>): what its sale had off on the finalized bill that charged the
+    /// returned units, its share of the sale line's staff line discount and of that bill's bill discount
+    /// (<see cref="ReturnCredits.DiscountGivenBack"/>), as <see cref="ReturnCredits.Split"/> works it out for a bill a payer
+    /// shared. Without it the patient is refunded the units' price, more than was paid after a discount. Only returns that name
+    /// their charge have one; one of a charge on a draft has none (it goes on that draft, <see cref="ReturnCredits.Place"/>).
+    /// </summary>
+    internal static async Task<Dictionary<Guid, decimal>> DiscountSharesAsync(
+        HospitalDbContext db, Guid targetBillId, IEnumerable<Charge> returns, CancellationToken ct)
+    {
+        var credits = returns.Where(c => c.IsCredit && c.IsDiscountAllowed && c.ReturnOfChargeId is not null).ToList();
+        if (credits.Count == 0)
+        {
+            return [];
+        }
+
+        var billOf = await BillsOfReturnedAsync(db, credits, ct);
+        var billIds = billOf.Values.Where(b => b is { } id && id != targetBillId).Select(b => b!.Value).Distinct().ToList();
+        if (billIds.Count == 0)
+        {
+            return [];
+        }
+
+        var originals = await db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking().Include(b => b.Lines)
+            .Where(b => billIds.Contains(b.Id) && (b.Status == BillStatus.Finalized || b.Status == BillStatus.PartiallyPaid || b.Status == BillStatus.Paid))
+            .ToDictionaryAsync(b => b.Id, ct);
+        var shares = new Dictionary<Guid, decimal>();
+        var returnsOf = new Dictionary<Guid, List<Charge>>();
+        foreach (var credit in credits)
+        {
+            if (billOf.GetValueOrDefault(credit.ReturnOfChargeId!.Value) is not { } billId || !originals.TryGetValue(billId, out var original))
+            {
+                continue;
+            }
+
+            if (!returnsOf.TryGetValue(billId, out var others))
+            {
+                returnsOf[billId] = others = [.. (await ReturnsOfAsync(db, original, ct)).UnionBy(credits, c => c.Id)];
+            }
+
+            var share = ReturnCredits.DiscountGivenBack(original, credit, others);
+            if (share < 0m)
+            {
+                shares[credit.Id] = share;
+            }
+        }
+
+        return shares;
+    }
+
+    /// <summary>
+    /// Every return of what <paramref name="sale"/> charged that is not cancelled, wherever it is: a line of the bill itself (it
+    /// came back while the bill was a draft), credited on it, on another bill or waiting for one; those this unit of work
+    /// tracks as they are now. A sale's discounts are shared out over its returns in turn (<see cref="ReturnCredits.DiscountsReturned"/>).
+    /// An older return that names no charge is among them once it is on the bill.
+    /// </summary>
+    internal static async Task<List<Charge>> ReturnsOfAsync(HospitalDbContext db, Bill sale, CancellationToken ct)
+    {
+        var charged = sale.Lines.Where(l => l.Quantity > 0m).Select(l => l.ChargeId).ToHashSet();
+        var ids = charged.ToList();
+        var saved = await db.Set<Charge>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(c => c.Quantity < 0m && (c.BillId == sale.Id || (c.ReturnOfChargeId != null && ids.Contains(c.ReturnOfChargeId.Value))))
+            .ToListAsync(ct);
+        var tracked = db.Set<Charge>().Local.ToDictionary(c => c.Id);
+        return saved.Select(c => tracked.GetValueOrDefault(c.Id) ?? c)
+            .Concat(tracked.Values)
+            .DistinctBy(c => c.Id)
+            .Where(c => c.Quantity < 0m && c.Status != ChargeStatus.Cancelled
+                        && (c.BillId == sale.Id || (c.ReturnOfChargeId is { } returned && charged.Contains(returned))))
+            .ToList();
+    }
+
+    /// <summary>
+    /// The returns among <paramref name="named"/>, which name no charge (older data, one the migration could not link), that
+    /// by their name return what a finalized interim bill charged (<see cref="ReturnCredits.ReturnsInterimBilled"/>): a finalized
+    /// interim bill of the stay charged that service under that name, and nothing else of the stay did. What the database holds
+    /// is read, as saved.
+    /// </summary>
+    internal static async Task<HashSet<Guid>> InterimBilledByNameAsync(HospitalDbContext db, Guid admissionId, IEnumerable<Charge> named, CancellationToken ct)
+    {
+        var interimBills = db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(b => b.AdmissionId == admissionId && !b.IsFinalBill
+                        && (b.Status == BillStatus.Finalized || b.Status == BillStatus.PartiallyPaid || b.Status == BillStatus.Paid))
+            .Select(b => b.Id);
+        var charged = await db.Set<Charge>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(c => c.AdmissionId == admissionId && c.Quantity > 0m && c.Status != ChargeStatus.Cancelled)
+            .Select(c => new { c.Id, c.ServiceItemId, c.Description, OnInterim = c.BillId != null && interimBills.Contains(c.BillId.Value) })
+            .ToListAsync(ct);
+        var interimBilled = charged.Where(c => c.OnInterim).Select(c => c.Id).ToHashSet();
+        var interimItems = charged.Where(c => c.OnInterim).Select(c => new ChargedItem(c.ServiceItemId, c.Description)).ToHashSet();
+        var waiting = charged.Where(c => !c.OnInterim).Select(c => new ChargedItem(c.ServiceItemId, c.Description)).ToHashSet();
+        return named.Where(c => ReturnCredits.ReturnsInterimBilled(c, interimBilled, interimItems, waiting)).Select(c => c.Id).ToHashSet();
+    }
+
+    /// <summary>
+    /// The bills <paramref name="billIds"/> as <see cref="ReturnCredits.Place"/> sees them: a draft or finalized, the final
+    /// bill or another. A cancelled bill, or a draft discarded in this unit of work, holds nothing and is left out. Bills
+    /// this unit of work tracks are taken as they are now.
+    /// </summary>
+    internal static async Task<Dictionary<Guid, BillHolder>> HoldersAsync(HospitalDbContext db, IEnumerable<Guid> billIds, CancellationToken ct)
+    {
+        var ids = billIds.Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var bills = (await db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+                .Where(b => ids.Contains(b.Id))
+                .Select(b => new { b.Id, b.Status, b.IsFinalBill })
+                .ToListAsync(ct))
+            .ToDictionary(b => b.Id, b => (b.Status, b.IsFinalBill, Discarded: false));
+        foreach (var tracked in db.ChangeTracker.Entries<Bill>().Where(e => ids.Contains(e.Entity.Id)))
+        {
+            bills[tracked.Entity.Id] = (tracked.Entity.Status, tracked.Entity.IsFinalBill, tracked.State is EntityState.Deleted or EntityState.Detached);
+        }
+
+        return bills.Where(b => !b.Value.Discarded && b.Value.Status is not (BillStatus.Cancelled or BillStatus.Refunded))
+            .ToDictionary(b => b.Key, b => new BillHolder(b.Key, b.Value.Status == BillStatus.Draft, b.Value.IsFinalBill));
+    }
+
+    /// <summary>
+    /// A return on <paramref name="bill"/>, an in-patient draft, that is no longer where it belongs because the charge it
+    /// returns has moved since the bill was prepared (<see cref="ReturnCredits.Place"/>): an interim bill holding that charge
+    /// was finalized, cancelled or discarded, or the stay has gained a payer or a package that shares its final bill. A return
+    /// that names no charge, on the final bill or on the bill of returns where only the name rule put it, is checked by its
+    /// name (<see cref="ReturnCredits.PlaceByName"/>). The first such return with where its charge is, for the refusal
+    /// (<see cref="ReturnCredits.Refusal"/>); null when every return on the bill is where it belongs. What the database holds
+    /// is read, as committed: in the finalizing transaction, once the charges are locked (<see cref="LockReturnedAsync"/>), it
+    /// sees what a cancellation of their interim bill saved.
+    /// </summary>
+    internal static async Task<MisplacedReturn?> MisplacedReturnAsync(HospitalDbContext db, Bill bill, CancellationToken ct)
+    {
+        var returned = bill.Lines.Where(l => l.Quantity < 0m).Select(l => l.ChargeId).ToList();
+        if (returned.Count == 0)
+        {
+            return null;
+        }
+
+        var credits = await db.Set<Charge>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(c => returned.Contains(c.Id))
+            .OrderBy(c => c.ServiceDate).ThenBy(c => c.Id)
+            .ToListAsync(ct);
+        var chargedOn = await BillsOfReturnedAsync(db, credits, ct);
+        var holders = await HoldersAsync(db, chargedOn.Values.Where(b => b is not null).Select(b => b!.Value), ct);
+        var on = new BillHolder(bill.Id, IsDraft: true, bill.IsFinalBill);
+
+        // A payer or a package shares the final bill: a return of what the patient paid on an interim bill is not for it.
+        var shared = bill.IsFinalBill && ReturnCredits.CreditedOnTheBill(bill);
+        foreach (var credit in credits.Where(c => c.ReturnOfChargeId is { } original && chargedOn.ContainsKey(original)))
+        {
+            var chargeOn = chargedOn[credit.ReturnOfChargeId!.Value] is { } id && holders.TryGetValue(id, out var holder) ? holder : (BillHolder?)null;
+            if (ReturnCredits.Place(on, chargeOn, shared) != ReturnPlace.Stays)
+            {
+                return new MisplacedReturn(credit.Description, chargeOn, await NamedAsync(db, chargeOn, ct), ByName: false, await PatientInAsync(db, bill, ct),
+                    await SelfPayingAsync(db, bill, ct));
+            }
+        }
+
+        var named = credits.Where(c => c.ReturnOfChargeId is not { } original || !chargedOn.ContainsKey(original)).ToList();
+        if (named.Count == 0 || bill.AdmissionId is not { } admissionId || !(bill.IsFinalBill || bill.Notes == IpBillingService.InterimReturnsNote))
+        {
+            return null;
+        }
+
+        var byName = await InterimBilledByNameAsync(db, admissionId, named, ct);
+        var moved = named.FirstOrDefault(c => ReturnCredits.PlaceByName(on, byName.Contains(c.Id), shared) != ReturnPlace.Stays);
+        return moved is null
+            ? null
+            : new MisplacedReturn(moved.Description, byName.Contains(moved.Id) ? ReturnCredits.InterimBillByName : null, null, ByName: true, await PatientInAsync(db, bill, ct),
+                await SelfPayingAsync(db, bill, ct));
+    }
+
+    /// <summary>
+    /// A bill as the stay's bills show it to the billing desk, for a refusal: its number once finalized; a draft, which has no
+    /// number yet, by its kind and the day it was drafted. None for none.
+    /// </summary>
+    private static async Task<string?> NamedAsync(HospitalDbContext db, BillHolder? holder, CancellationToken ct)
+    {
+        if (holder is not { } bill)
+        {
+            return null;
+        }
+
+        var row = await db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(b => b.Id == bill.BillId)
+            .Select(b => new { b.BillNumber, b.CreatedAt })
+            .FirstOrDefaultAsync(ct);
+        return !bill.IsDraft ? row?.BillNumber
+            : bill.IsFinalBill ? "the draft final bill"
+            : row is null ? "another draft interim bill"
+            : $"the draft interim bill of {BillingTime.LocalDate(row.CreatedAt).ToString("d MMM yyyy", CultureInfo.InvariantCulture)}";
+    }
+
+    /// <summary>Whether the patient of <paramref name="bill"/>'s stay is still in: the discharge is not initiated, so no final bill is due yet.</summary>
+    /// <summary>Whether the stay of <paramref name="bill"/> has neither a payer nor a package, so an interim bill can still be drafted.</summary>
+    private static async Task<bool> SelfPayingAsync(HospitalDbContext db, Bill bill, CancellationToken ct)
+    {
+        if (bill.IpAccountId is not { } accountId)
+        {
+            return true;
+        }
+
+        var account = await db.Set<IpAccount>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .FirstOrDefaultAsync(a => a.Id == accountId, ct);
+        // As drafting an interim bill judges it (IpBillingService): a package, or a third party that pays (BillPayerTerms.HasPayer).
+        return account is null
+               || (account.PackageId is null
+                   && !(account.PayerId is not null && account.PayerType is PayerType.Insurance or PayerType.Corporate or PayerType.GovernmentScheme));
+    }
+
+    private static async Task<bool> PatientInAsync(HospitalDbContext db, Bill bill, CancellationToken ct) =>
+        bill.IpAccountId is { } accountId
+        && await db.Set<IpAccount>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .AnyAsync(a => a.Id == accountId && a.Status == IpAccountStatus.Open, ct);
+
+    /// <summary>
+    /// Locks, until the caller's transaction ends, the rows of the charges <paramref name="bill"/>'s returns return: those they
+    /// name, and, for a return that names none, the charges of the stay of the same service, any of which its name may return.
+    /// A cancellation of the interim bill that holds them locks them too (<see cref="LockChargesOnAsync"/>), so a finalization
+    /// and a cancellation at the same moment cannot both pass their check: the second waits for the first to commit, and its
+    /// check then sees what the first saved. Rows are locked in the order of their ids, so two callers never wait on each other.
+    /// </summary>
+    internal static async Task LockReturnedAsync(HospitalDbContext db, Bill bill, CancellationToken ct)
+    {
+        var returned = bill.Lines.Where(l => l.Quantity < 0m).Select(l => l.ChargeId).ToList();
+        var credits = await db.Set<Charge>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(c => returned.Contains(c.Id))
+            .Select(c => new { c.ReturnOfChargeId, c.ServiceItemId })
+            .ToListAsync(ct);
+        var originals = credits.Where(c => c.ReturnOfChargeId is not null).Select(c => c.ReturnOfChargeId!.Value).Distinct().ToArray();
+        var services = credits.Where(c => c.ReturnOfChargeId is null).Select(c => c.ServiceItemId).Distinct().ToArray();
+        var admissionId = bill.AdmissionId ?? Guid.Empty;
+        await db.Database.ExecuteSqlAsync($"""
+            SELECT 1 FROM billing.charges
+            WHERE id = ANY({originals}) OR (admission_id = {admissionId} AND service_item_id = ANY({services}) AND quantity > 0)
+            ORDER BY id FOR UPDATE
+            """, ct);
+    }
+
+    /// <summary>
+    /// Locks, until the caller's transaction ends, the rows of the charges on the bill <paramref name="billId"/>, as cancelling
+    /// it frees them: a finalization of a bill with a return of one of them waits for the cancellation, or the cancellation
+    /// for it (<see cref="LockReturnedAsync"/>). Rows are locked in the order of their ids.
+    /// </summary>
+    internal static Task LockChargesOnAsync(HospitalDbContext db, Guid billId, CancellationToken ct) =>
+        db.Database.ExecuteSqlAsync($"SELECT 1 FROM billing.charges WHERE bill_id = {billId} ORDER BY id FOR UPDATE", ct);
+
+    /// <summary>
+    /// A return of a charge on <paramref name="bill"/> that another bill has credited (finalized on it): its description and
+    /// that bill's number, or null when there is none. Cancelling the bill would free the charge to be billed again, to a
+    /// payer the stay has moved onto since, say, while the patient keeps the credit. A return that names no charge (older
+    /// data, one the migration could not link) is the bill's by its name: the bill charged that service under that name, and
+    /// nothing else of the stay did (<see cref="ReturnCredits.ReturnsInterimBilled"/>). What the database holds is read, as
+    /// committed: in the cancelling transaction, once the bill's charges are locked (<see cref="LockChargesOnAsync"/>), it sees
+    /// what a finalization of the bill of returns saved.
+    /// </summary>
+    internal static async Task<(string Description, string? BillNumber)?> CreditedElsewhereAsync(HospitalDbContext db, Bill bill, CancellationToken ct)
+    {
+        var onTheBill = db.Set<Charge>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(c => c.BillId == bill.Id).Select(c => c.Id);
+        var credited = await db.Set<Charge>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(c => c.Quantity < 0m && c.Status == ChargeStatus.Billed && c.BillId != bill.Id && c.ReturnOfChargeId != null
+                        && onTheBill.Contains(c.ReturnOfChargeId.Value))
+            .Select(c => new { c.Description, c.BillId })
+            .FirstOrDefaultAsync(ct);
+        var found = credited is null ? null : ((string Description, Guid? BillId)?)(credited.Description, credited.BillId);
+        if (found is null && bill.AdmissionId is { } admissionId)
+        {
+            found = await CreditedElsewhereByNameAsync(db, bill, admissionId, ct);
+        }
+
+        if (found is not { } elsewhere)
+        {
+            return null;
+        }
+
+        var number = await db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(b => b.Id == elsewhere.BillId)
+            .Select(b => b.BillNumber).FirstOrDefaultAsync(ct);
+        return (elsewhere.Description, number);
+    }
+
+    /// <summary>
+    /// A return of the stay that names no charge, credited on a bill other than <paramref name="bill"/>, that is the bill's by
+    /// its name (<see cref="ReturnCredits.ReturnsInterimBilled"/>): the bill charged that service under that name, and nothing
+    /// else of the stay did. Its description and bill; null when there is none.
+    /// </summary>
+    private static async Task<(string Description, Guid? BillId)?> CreditedElsewhereByNameAsync(HospitalDbContext db, Bill bill, Guid admissionId, CancellationToken ct)
+    {
+        var named = await db.Set<Charge>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(c => c.AdmissionId == admissionId && c.Quantity < 0m && c.Status == ChargeStatus.Billed && c.BillId != bill.Id && c.ReturnOfChargeId == null)
+            .OrderBy(c => c.ServiceDate).ThenBy(c => c.Id)
+            .ToListAsync(ct);
+        if (named.Count == 0)
+        {
+            return null;
+        }
+
+        var charged = await db.Set<Charge>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(c => c.AdmissionId == admissionId && c.Quantity > 0m && c.Status != ChargeStatus.Cancelled)
+            .Select(c => new { c.Id, c.ServiceItemId, c.Description, OnTheBill = c.BillId == bill.Id })
+            .ToListAsync(ct);
+        var onTheBill = charged.Where(c => c.OnTheBill).Select(c => c.Id).ToHashSet();
+        var itemsOnTheBill = charged.Where(c => c.OnTheBill).Select(c => new ChargedItem(c.ServiceItemId, c.Description)).ToHashSet();
+        var elsewhere = charged.Where(c => !c.OnTheBill).Select(c => new ChargedItem(c.ServiceItemId, c.Description)).ToHashSet();
+        var credited = named.FirstOrDefault(c => ReturnCredits.ReturnsInterimBilled(c, onTheBill, itemsOnTheBill, elsewhere));
+        return credited is null ? null : (credited.Description, credited.BillId);
     }
 
     /// <summary>
@@ -231,11 +566,17 @@ public sealed class ReturnCreditService(
             return Error.Rule("billing.no_returns_to_credit", $"No returns wait to be credited on bill {bill.BillNumber}.");
         }
 
-        var cover = await PackageCoverAsync(bill, returns, ct);
+        // Each return gives back what the package absorbed of it, the share of its sale line's staff discount that came with the
+        // units (a negative line discount) and its share of the bill discount, each in turn with the bill's other returns, those
+        // credited on it before included, so that together they give back no more than the package and the discounts did.
+        var ofTheBill = (await ReturnsOfAsync(db, bill, ct)).UnionBy(returns, c => c.Id).ToList();
+        var cover = await PackageCoverAsync(bill, [.. ofTheBill.Where(c => bill.Lines.All(l => l.ChargeId != c.Id))], ct);
         var isNonPayable = await coverage.NonPayableMatcherAsync(bill.HasPayer ? bill.PayerId : null, ct);
+        var discounts = ReturnCredits.DiscountsReturned(bill, ofTheBill, cover);
         var late = returns.Select(c => new LateReturn(c.Id, c.ServiceItemId, c.Description, c.UnitPrice,
-                new BillLineInput(c.GrossAmount, cover.GetValueOrDefault(c.Id), c.DiscountPercent, 0m, c.IsDiscountAllowed, c.TaxRate,
-                    !isNonPayable(c.ServiceItemId, c.Category))))
+                new BillLineInput(c.GrossAmount, cover.GetValueOrDefault(c.Id), c.DiscountPercent,
+                    -discounts.GetValueOrDefault(c.Id).Line, c.IsDiscountAllowed, c.TaxRate, !isNonPayable(c.ServiceItemId, c.Category)),
+                discounts.GetValueOrDefault(c.Id).ValueBefore))
             .ToList();
         var split = ReturnCredits.Split(bill, late, await CreditedBeforeAsync(bill, ct));
         if (split.IsFailure)
@@ -274,10 +615,11 @@ public sealed class ReturnCreditService(
     }
 
     /// <summary>
-    /// What the bill's package gives back of each return (negative): the stay's package on a final bill, the bill's own on
-    /// an OP bill, worked out over the bill's services and the returns as the bill worked it out (<see cref="PackageCalculator"/>).
+    /// What the bill's package gives back of each of its returns after it, <paramref name="late"/> (negative): the stay's
+    /// package on a final bill, the bill's own on an OP bill, worked out over the bill's services and all those returns in turn,
+    /// those credited on it before included (<see cref="ReturnCredits.PackageCover"/>).
     /// </summary>
-    private async Task<IReadOnlyDictionary<Guid, decimal>> PackageCoverAsync(Bill bill, List<Charge> returns, CancellationToken ct)
+    private async Task<IReadOnlyDictionary<Guid, decimal>> PackageCoverAsync(Bill bill, IReadOnlyCollection<Charge> late, CancellationToken ct)
     {
         var packageId = bill.PackageId ?? (bill.IsFinalBill && bill.IpAccountId is { } accountId
             ? await db.Set<IpAccount>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(a => a.Id == accountId).Select(a => a.PackageId).FirstOrDefaultAsync(ct)
@@ -285,18 +627,7 @@ public sealed class ReturnCreditService(
         var package = packageId is { } id
             ? await db.Set<Package>().AsNoTracking().Include(p => p.Inclusions).FirstOrDefaultAsync(p => p.Id == id, ct)
             : null;
-        if (package is null)
-        {
-            return new Dictionary<Guid, decimal>();
-        }
-
-        var usages = bill.Lines.Where(l => l.Category != ServiceCategory.Package)
-            .Select(l => new PackageUsage(l.Id, l.ServiceItemId, l.Category, l.Quantity, l.UnitPrice, l.GrossAmount, l.ServiceDate))
-            .Concat(returns.Select(c => new PackageUsage(c.Id, c.ServiceItemId, c.Category, c.Quantity, c.UnitPrice, c.GrossAmount, c.ServiceDate)));
-        var returned = returns.Select(c => c.Id).ToHashSet();
-        return PackageCalculator.Allocate(package.Price, package.Rules(), usages).Lines
-            .Where(a => returned.Contains(a.Key))
-            .ToDictionary(a => a.Key, a => a.Covered);
+        return package is null ? new Dictionary<Guid, decimal>() : ReturnCredits.PackageCover(bill, package.Price, package.Rules(), late);
     }
 
     /// <summary>What earlier credit notes took off each of the bill's lines.</summary>

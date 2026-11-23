@@ -35,6 +35,12 @@ public sealed class SettingGuardTests
         Waits("bloodbank.separateVerifier", Off, On).ShouldBeFalse();
         SettingGuard.Judge("bloodbank.separateVerifier", null, Off, secret: false).Summary.ShouldBe("Second blood bank officer: not set (on) → off");
 
+        // The two-sample rule too: a transfusion committee's other policy is put in force only with a second administrator.
+        Waits("bloodbank.twoSampleRule", null, Off).ShouldBeTrue("blood would then go on one sample's grouping");
+        Waits("bloodbank.twoSampleRule", Off, On).ShouldBeFalse();
+        SettingGuard.Judge("bloodbank.twoSampleRule", null, Off, secret: false).Summary
+            .ShouldBe("Second sample for a patient's first blood group: not set (on) → off");
+
         // Slice 15's second persons, on unless set to false: each is switched off only with a second administrator.
         foreach (var key in new[] { "ambulance.waiverApproval", "bloodbank.reactionDowngradeApproval", "dialysis.infectionStatusApproval" })
         {
@@ -59,6 +65,12 @@ public sealed class SettingGuardTests
         Waits("ui.biometricUnlock", On, Off).ShouldBeFalse();
         Waits("ai.enabled", Off, On).ShouldBeTrue("clinical text then leaves the hospital");
         Waits("ai.enabled", On, Off).ShouldBeFalse();
+
+        // Off unless true: on, a name typed with no patient open reaches the cloud AI service, as patterns cannot find it.
+        Waits("ai.cloudWithoutPatient", null, On).ShouldBeTrue("names typed with no patient open then reach the cloud AI service");
+        Waits("ai.cloudWithoutPatient", Off, On).ShouldBeTrue();
+        Waits("ai.cloudWithoutPatient", On, Off).ShouldBeFalse();
+        SettingGuard.Judge("ai.cloudWithoutPatient", null, On, secret: false).Summary.ShouldBe("Cloud AI with no patient open: not set (off) → on");
     }
 
     [Fact]
@@ -73,6 +85,21 @@ public sealed class SettingGuardTests
 
         SettingGuard.Judge("billing.discount.defaultMaxPercent", Number(10), Number(25), secret: false).Summary
             .ShouldBe("Own-authority discount limit: 10% → 25%");
+    }
+
+    [Fact]
+    public void Raising_how_far_above_its_order_a_goods_receipt_goes_in_without_a_second_person_waits_and_lowering_is_at_once()
+    {
+        const string key = "supplychain.grn.rate_tolerance_percent";
+        Waits(key, null, Number(5)).ShouldBeTrue("every cost above the order's waits unless set");
+        Waits(key, Number(0), Number(100)).ShouldBeTrue("one administrator could otherwise switch the second person off");
+        Waits(key, Number(5), Number(2)).ShouldBeFalse();
+        Waits(key, Number(5), Number(0)).ShouldBeFalse();
+        Waits(key, Number(100), Number(250)).ShouldBeFalse("read as 100% either way");
+        Waits(key, Number(5), null).ShouldBeTrue("cleared, the default decides and nobody looked at which");
+
+        SettingGuard.Judge(key, Number(0), Number(5), secret: false).Summary
+            .ShouldBe("Goods receipt priced above its purchase order without approval: 0% → 5%");
     }
 
     [Fact]
@@ -145,6 +172,28 @@ public sealed class SettingGuardTests
         // Fewer days back compare fewer results: lowering the look-back loosens the check.
         Waits("lab.deltaCheckWindowDays", Number(30), Number(7)).ShouldBeTrue();
         Waits("lab.deltaCheckWindowDays", Number(30), Number(90)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Loosening_a_sterilizers_biological_monitoring_waits()
+    {
+        // A BI test that covers more days lets loads without a BI of their own go out on an older test.
+        Waits("cssd.biIntervalDays", null, Number(7)).ShouldBeTrue();
+        Waits("cssd.biIntervalDays", Number(7), Number(1)).ShouldBeFalse("a BI on each day the sterilizer is used is stricter");
+        Waits("cssd.biIntervalDays", Number(1), Number(30)).ShouldBeTrue("above 7 it acts as 7, still longer than a day");
+
+        // Fewer passes after a failed BI bring a sterilizer back into use sooner.
+        Waits("cssd.requalificationPasses", Number(3), Number(1)).ShouldBeTrue();
+        Waits("cssd.requalificationPasses", null, Number(3)).ShouldBeFalse();
+        SettingGuard.Judge("cssd.requalificationPasses", Number(3), Number(1), secret: false).Summary
+            .ShouldBe("BI test passes after a failed BI: 3 passes in a row → 1 pass");
+
+        // A longer incubation lets a BI left unread count as the sterilizer's BI test for longer.
+        Waits("cssd.biMaxIncubationHours", null, Number(72)).ShouldBeTrue();
+        Waits("cssd.biMaxIncubationHours", Number(48), Number(24)).ShouldBeFalse("reading the BI sooner is stricter");
+        Waits("cssd.biMaxIncubationHours", Number(168), Number(500)).ShouldBeFalse("above 168 it acts as 168");
+        SettingGuard.Judge("cssd.biMaxIncubationHours", null, Number(72), secret: false).Summary
+            .ShouldBe("Longest a biological indicator takes to read: not set (48 hours) → 72 hours");
     }
 
     [Fact]

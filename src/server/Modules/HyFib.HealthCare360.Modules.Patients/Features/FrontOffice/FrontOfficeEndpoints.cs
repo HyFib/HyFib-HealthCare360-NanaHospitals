@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
+using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Files;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Notifications;
@@ -314,7 +315,7 @@ internal static class FrontOfficeEndpoints
 
     // ------------------------------------------------------------------ visitor passes
 
-    private static async Task<IResult> ListVisitorPasses([AsParameters] PageQuery query, bool? activeOnly, HospitalDbContext db, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> ListVisitorPasses([AsParameters] PageQuery query, bool? activeOnly, HospitalDbContext db, PatientAccessGuard guard, TimeProvider time, CancellationToken ct)
     {
         var page = query.ToRequest();
         var now = time.GetUtcNow();
@@ -340,7 +341,13 @@ internal static class FrontOfficeEndpoints
                     v.IdProofType, v.IdProofLast4, v.Purpose, v.Location, v.IsAttendant, v.ValidFrom, v.ValidUntil,
                     v.Status == VisitorPassStatus.Active && v.ValidUntil <= now ? VisitorPassStatus.Expired : v.Status, v.CheckedOutAt))
             .ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(result);
+
+        // A restricted (VIP) patient the user may not open shows as initials, as patient search does (R-3); the pass is printed from this.
+        // A pass of a patient since merged into a restricted record is judged by the record kept. The UHID stays, as in patient search.
+        var hidden = await guard.HiddenNamesAsync(result.Items.Where(v => v.PatientId != null).Select(v => v.PatientId!.Value), ct);
+        return TypedResults.Ok(result.Map(v => v.PatientId is { } id && hidden.Contains(id) && v.PatientName is { } name
+            ? v with { PatientName = PatientNames.Restricted(name) }
+            : v));
     }
 
     private static async Task<IResult> IssueVisitorPass(
@@ -628,11 +635,33 @@ internal static class FrontOfficeEndpoints
             await RevokeStandingAsync(db, patientId, consent.Type, null, RefusedLaterReason, user.UserId, consent.CapturedAt, ct);
         }
 
-        await db.SaveChangesAsync(ct);
+        await SaveConsentAsync(db, consent, ct);
         return TypedResults.Created($"/api/v1/patients/{patientId}/consents", new { consent.Id });
     }
 
     private const string RefusedLaterReason = "The patient refused when asked again.";
+
+    /// <summary>
+    /// Saves a consent given, refused or withdrawn. One to a high-risk procedure or to anaesthesia first takes the patient's
+    /// surgical consent lock (<see cref="SurgicalConsentLocks"/>), held to the commit: an incision reading the patient's
+    /// consents at the same moment either sees this change, or relied on what was there before and this is recorded after it.
+    /// </summary>
+    private static async Task SaveConsentAsync(HospitalDbContext db, PatientConsent consent, CancellationToken ct)
+    {
+        if (consent.Type is not (ConsentType.HighRiskProcedure or ConsentType.Anaesthesia))
+        {
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        await SurgicalConsentLocks.LockAsync(db, consent.PatientId, ct);
+        await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+    }
 
     /// <summary>
     /// Withdraws a consent (DPDP Act 2023 s6(4): as easy as giving it). It takes effect at once wherever the consent is
@@ -666,7 +695,7 @@ internal static class FrontOfficeEndpoints
             await RevokeStandingAsync(db, consent.PatientId, consent.Type, consent.Id, request.Reason, user.UserId, now, ct);
         }
 
-        await db.SaveChangesAsync(ct);
+        await SaveConsentAsync(db, consent, ct);
         return TypedResults.NoContent();
     }
 
@@ -685,12 +714,16 @@ internal static class FrontOfficeEndpoints
 
     // ------------------------------------------------------------------ documents
 
-    // Restricted (VIP) records: adding and removing documents need the access that lists them (the guard answers 404 for
-    // no patient). The data audit records each document added or removed, with the patient.
+    // Documents are of the clinical record: listing, adding and removing them all follow the chart's rule, restricted (VIP)
+    // records and sensitive categories, break-the-glass included (the guard answers 404 for no patient), for the patient and for
+    // the record kept when it was merged, as the files' routes do: the documents of a duplicate merged into a VIP record are not
+    // read or changed through the duplicate's id. The refusal does not name the category. The data audit records each document
+    // added or removed, with the patient.
 
     private static async Task<IResult> ListDocuments(Guid patientId, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
     {
-        var access = await guard.EnsureCanOpenAsync(patientId, ct);
+        // Documents are of the clinical record (reports, scans, letters): the chart's rule, the sensitive categories and break-the-glass included.
+        var access = await guard.EnsureCanOpenDocumentsOfRecordKeptAsync(patientId, ct);
         if (access.IsFailure)
         {
             return access.Error!.ToProblem();
@@ -711,7 +744,7 @@ internal static class FrontOfficeEndpoints
 
     private static async Task<IResult> AttachDocument(Guid patientId, AttachDocumentRequest request, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct)
     {
-        var access = await guard.EnsureCanOpenAsync(patientId, ct);
+        var access = await guard.EnsureCanOpenDocumentsOfRecordKeptAsync(patientId, ct);
         if (access.IsFailure)
         {
             return access.Error!.ToProblem();
@@ -752,7 +785,7 @@ internal static class FrontOfficeEndpoints
             return Error.NotFound("Document", documentId).ToProblem();
         }
 
-        var access = await guard.EnsureCanOpenAsync(document.PatientId, ct);
+        var access = await guard.EnsureCanOpenDocumentsOfRecordKeptAsync(document.PatientId, ct);
         if (access.IsFailure)
         {
             return access.Error!.ToProblem();

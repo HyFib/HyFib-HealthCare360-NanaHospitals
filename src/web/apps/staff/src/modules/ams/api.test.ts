@@ -23,4 +23,10 @@ describe('approvalState', () => {
       approvalState({ status: 'Rejected', approvalOverdue: false, reviewDue: false, reviewDecision: null }).label,
     ).toBe('Not approved');
   });
+
+  it('shows a request withdrawn when its order stopped as closed, not as waiting or overdue', () => {
+    expect(
+      approvalState({ status: 'Withdrawn', approvalOverdue: false, reviewDue: false, reviewDecision: null }),
+    ).toEqual({ label: 'Withdrawn', tone: 'subtle' });
+  });
 });

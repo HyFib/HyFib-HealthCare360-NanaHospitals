@@ -97,6 +97,7 @@ public sealed class InpatientModule : IModule
         services.AddScoped<MarService>();
         services.AddScoped<IMarChartAhead>(sp => sp.GetRequiredService<MarService>());
         services.AddScoped<IWardMedicines, WardMedicines>();
+        services.TryAddScoped<IAntimicrobialStewardship, NoAntimicrobialStewardship>();
         services.AddScoped<HyFib.HealthCare360.Modules.Patients.Domain.IDowntimePackSource, Features.DowntimePack.DowntimePackInpatient>();
         services.AddWitnessPurpose(MarService.DoseWitness);
         services.AddWitnessPurpose(DischargeService.AgainstAdviceWitness);
@@ -108,6 +109,8 @@ public sealed class InpatientModule : IModule
         services.AddHostedService<BedDayChargeJob>();
         services.AddHostedService<CountersignOverdueJob>();
         services.AddHostedService<EarlyWarningReminderJob>();
+        services.AddScoped<RestraintAlertService>();
+        services.AddHostedService<RestraintAlertJob>();
         services.AddHostedService<MarChartAheadJob>();
     }
 

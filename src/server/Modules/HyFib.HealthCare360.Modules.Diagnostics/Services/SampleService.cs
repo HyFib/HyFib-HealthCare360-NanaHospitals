@@ -174,7 +174,8 @@ internal sealed class SampleService(
                 : await db.Set<LabSample>().Where(await tubeNumbers.MatchingAsync(code, ct)).FirstOrDefaultAsync(ct);
             if (tube is null)
             {
-                var why = TubeNumbers.IsMistyped(code) ? TubeNumbers.MistypedMessage(code) : "No sample has this barcode.";
+                var why = await tubeNumbers.IsClosedOldNumberAsync(code, ct) ? TubeNumbers.BeforeCheckDigitMessage(code)
+                    : TubeNumbers.IsMistyped(code) ? TubeNumbers.MistypedMessage(code) : "No sample has this barcode.";
                 outcomes.Add(new ReceiveOutcome(code, false, null, why));
                 continue;
             }
@@ -293,6 +294,11 @@ internal sealed class SampleService(
         var tube = await db.Set<LabSample>().AsNoTracking().Where(await tubeNumbers.MatchingAsync(code, ct)).FirstOrDefaultAsync(ct);
         if (tube is null)
         {
+            if (await tubeNumbers.IsClosedOldNumberAsync(code, ct))
+            {
+                return Error.Rule(TubeNumbers.BeforeCheckDigitCode, TubeNumbers.BeforeCheckDigitMessage(code));
+            }
+
             return TubeNumbers.IsMistyped(code)
                 ? Error.Rule(TubeNumbers.MistypedCode, TubeNumbers.MistypedMessage(code))
                 : Error.NotFound(nameof(LabSample), code);

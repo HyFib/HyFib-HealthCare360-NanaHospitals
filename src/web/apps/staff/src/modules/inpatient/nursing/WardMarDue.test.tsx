@@ -92,6 +92,25 @@ describe("the ward's medication round", SCREEN_TESTS, () => {
     expect(screen.getAllByRole('button', { name: 'Not given' })).toHaveLength(2);
   });
 
+  it('offers no "Given" for a dose of a restricted antibiotic that stewardship holds, and says why', async () => {
+    fakeServer({
+      [`GET /api/v1/nursing/wards/${WARD_ID}/mar/due`]: [
+        dose({
+          entryId: '0192a000-0000-7000-8000-00000000f103',
+          drugName: 'Inj. Meropenem 1 g',
+          dose: '1 g',
+          route: 'IV',
+          heldBecause: 'ams.approval_required',
+        }),
+      ],
+    });
+    openRound();
+
+    expect(await screen.findByText('Held: antimicrobial stewardship approval needed', {}, SLOW)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Given' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Not given' })).toBeInTheDocument();
+  });
+
   it("shows a dose's notes and its order's instructions, such as what to confirm with the doctor first", async () => {
     fakeServer({
       [`GET /api/v1/nursing/wards/${WARD_ID}/mar/due`]: [

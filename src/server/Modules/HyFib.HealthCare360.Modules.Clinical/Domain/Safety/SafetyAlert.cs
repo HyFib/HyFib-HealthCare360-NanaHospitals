@@ -20,6 +20,9 @@ public enum SafetyAlertKind
 
     /// <summary>No route for an injection, or a route its dosage form contradicts (<see cref="RouteCheck"/>).</summary>
     Route,
+
+    /// <summary>The prescriber's medical council registration has lapsed, as HR records it (<see cref="PrescriberRegistrationCheck"/>).</summary>
+    Registration,
 }
 
 public enum SafetyAlertSeverity
@@ -43,7 +46,11 @@ public sealed record SafetyAlert(
     string? Detail,
     IReadOnlyList<Guid> ItemIds);
 
-/// <summary>A medicine as seen by the safety checks (a line being prescribed, or a current medication).</summary>
+/// <summary>
+/// A medicine as seen by the safety checks (a line being prescribed, or a current medication). A current one is named in an
+/// alert as prescribed on <see cref="PrescriptionNumber"/>, or, <see cref="IsDispensed"/>, as dispensed on that invoice by the
+/// pharmacy.
+/// </summary>
 public sealed record SafetyDrug(
     Guid Id,
     string DrugName,
@@ -58,12 +65,13 @@ public sealed record SafetyDrug(
     bool IsCurrentMedication = false,
     string? PrescriptionNumber = null,
     string? DosageForm = null,
-    string? ControlledSchedule = null)
+    string? ControlledSchedule = null,
+    bool IsDispensed = false)
 {
     public IReadOnlyList<string> Components { get; } = DrugNames.Components(GenericName, DrugName);
 
     public string Label => IsCurrentMedication
-        ? $"{DrugName} (already prescribed{(PrescriptionNumber is null ? string.Empty : $" on {PrescriptionNumber}")})"
+        ? $"{DrugName} (already {(IsDispensed ? "dispensed" : "prescribed")}{(PrescriptionNumber is null ? string.Empty : $" on {PrescriptionNumber}")})"
         : DrugName;
 }
 

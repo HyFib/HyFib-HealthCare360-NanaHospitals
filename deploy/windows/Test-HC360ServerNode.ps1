@@ -362,7 +362,7 @@ Invoke-Section 'Storage' 'System disk type' {
     }
     else {
         Add-Check 'Storage' 'Second disk for backup copies' 'Only the system disk' 'A second disk or a NAS share (-SecondaryBackupDir)' 'Warn' `
-            'Give Install-HC360Server.ps1 -SecondaryBackupDir a NAS share or a USB disk, or the only backups are on the disk they protect.'
+            'Give Install-HC360Server.ps1 -SecondaryBackupDir a NAS share or a USB disk: the installer refuses to finish without one, unless -NoSecondaryBackup acknowledges that the only backups are on the disk they protect (System health then reports it as critical).'
     }
 
     $unhealthy = @($facts.Disks | Where-Object { $_.Health -and $_.Health -ne 'Healthy' })

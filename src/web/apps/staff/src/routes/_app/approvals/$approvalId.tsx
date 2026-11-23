@@ -84,6 +84,12 @@ function subjectLink(
     // A goods receipt to post: its lines, batches and totals, to check against the supplier's invoice.
     case 'GoodsReceiptNote':
       return { label: 'Open the goods receipt', to: `/purchase/grns/${request.subjectId}` };
+    // Rates above a purchase order accepted for a supplier's invoice: the order the receipt is against, found by its number
+    // (the request's "Purchase order" detail), with the rates it was approved at.
+    case 'GoodsReceiptInvoice': {
+      const order = request.details.find((d) => d.label === 'Purchase order')?.value;
+      return order ? { label: 'Find the purchase order', to: '/purchase/orders', search: { search: order } } : null;
+    }
     // A setting changed: the request names it, what it controls, the value in force and the one asked; the settings
     // list shows the change waiting. Only those who may change settings decide it, and they may open the list.
     case 'SystemSetting':

@@ -50,6 +50,9 @@ public sealed class ClinicalModule : IModule
         services.AddScoped<ClinicalOrderService>();
         services.AddScoped<PrescriptionSafetyService>();
         services.AddScoped<IMedicationSafetyCheck, WardMedicationSafety>();
+
+        // The pharmacy's refills and counter sales get the allergy and interaction checks of an e-prescription's signing.
+        services.AddScoped<IDispensingSafetyCheck, DispensingMedicationSafety>();
         services.AddScoped<PrescriptionService>();
         services.AddScoped<DrugSafetyApprovals>();
         services.AddScoped<PrescriptionPrintBuilder>();

@@ -1,7 +1,7 @@
 import { Badge, Button, Caption1, Field, Select, Text, tokens } from '@fluentui/react-components';
 import { CheckmarkRegular, DismissRegular, GlobeRegular, PersonRegular } from '@fluentui/react-icons';
 import { formatDateOnly, formatRelative, humanize } from '@hc360/core';
-import { ConfirmDialog, DataTable, FilterBar, Page, PageHeader, Section, StatusBadge, useNotify } from '@hc360/ui';
+import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge, useNotify } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -14,7 +14,9 @@ import {
   type RefillRequestDto,
   type RefillStatus,
 } from '@/modules/pharmacy/api';
+import { ApproveRefillDialog } from '@/modules/pharmacy/ApproveRefillDialog';
 import { usePharmacyLive } from '@/modules/pharmacy/counter';
+import { splitAlerts, type DispensingAlert } from '@/modules/pharmacy/dispensingSafety';
 
 export const Route = createFileRoute('/_app/pharmacy/refills')({
   validateSearch: (s: Record<string, unknown>): { status?: RefillStatus; page?: number } => ({
@@ -42,22 +44,21 @@ function RefillsPage() {
     void queryClient.invalidateQueries({ queryKey: pharmacyKeys.dashboard });
   };
 
-  const approve = useMutation({
-    mutationFn: (request: RefillRequestDto) => pharmacyApi.approveRefill(request.id),
-    onSuccess: (result, request) => {
-      setApproving(null);
-      refresh();
-      notify.success(
-        `Refill for ${request.patientName} is in the queue`,
-        'The patient gets an SMS/WhatsApp that it is being prepared.',
-      );
-      void navigate({ to: '/pharmacy/queue/$entryId', params: { entryId: result.queueEntryId } });
-    },
-    onError: (error) => {
-      setApproving(null);
-      notify.error(error, 'Could not approve the refill');
-    },
-  });
+  const approved = (request: RefillRequestDto, queueEntryId: string, found: readonly DispensingAlert[]) => {
+    setApproving(null);
+    refresh();
+    // The warnings the check found went ahead without a reason: the dispensing shows them again, before and after.
+    const warnings = splitAlerts(found).warnings.length;
+    const shownAgain =
+      warnings === 0
+        ? ''
+        : ` The allergy and interaction check found ${warnings === 1 ? 'a warning' : `${warnings} warnings`}: shown again when it is dispensed, to tell the patient.`;
+    notify.success(
+      `Refill for ${request.patientName} is in the queue`,
+      `The patient gets an SMS/WhatsApp that it is being prepared.${shownAgain}`,
+    );
+    void navigate({ to: '/pharmacy/queue/$entryId', params: { entryId: queueEntryId } });
+  };
   const reject = useMutation({
     mutationFn: ({ request, reason }: { request: RefillRequestDto; reason: string }) =>
       pharmacyApi.rejectRefill(request.id, reason),
@@ -185,17 +186,13 @@ function RefillsPage() {
         />
       </Section>
 
-      <ConfirmDialog
-        open={approving !== null}
-        title={`Approve the refill for ${approving?.patientName ?? ''}?`}
-        confirmLabel="Approve and queue"
-        busy={approve.isPending}
-        onConfirm={() => approving && approve.mutate(approving)}
-        onCancel={() => setApproving(null)}
-      >
-        One of the authorised refills of prescription {approving?.prescriptionNumber} is used, and the full prescription
-        goes into the dispensing queue. The patient is told it is being prepared.
-      </ConfirmDialog>
+      {approving && (
+        <ApproveRefillDialog
+          request={approving}
+          onApproved={(queueEntryId, found) => approved(approving, queueEntryId, found)}
+          onClose={() => setApproving(null)}
+        />
+      )}
       {rejecting && (
         <ReasonDialog
           title={`Reject the refill for ${rejecting.patientName}?`}

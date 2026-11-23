@@ -94,7 +94,12 @@ internal sealed class SterilizationLoadConfiguration : IEntityTypeConfiguration<
         b.ToTable("sterilization_loads", SupportServicesSchema.Name);
         b.Property(x => x.CycleNumber).HasMaxLength(24);
         b.Property(x => x.SterilizerName).HasMaxLength(100);
+
+        // The sterilizer's key, computed from its typed name by the database (SterilizerKeys): the look-back and the out-of-use
+        // check find every load of a sterilizer however its name was typed, the loads saved before the key came in too.
+        b.Property(x => x.SterilizerKey).HasMaxLength(SterilizerKeys.MaxLength).HasComputedColumnSql(SterilizerKeys.Sql, stored: true);
         b.Property(x => x.Program).HasMaxLength(100);
+        b.Property(x => x.EarlyReleaseReason).HasMaxLength(1000);
         b.Property(x => x.TemperatureC).HasPrecision(5, 1);
         b.Property(x => x.PressureKpa).HasPrecision(7, 1);
         b.Property(x => x.BiologicalIndicatorLot).HasMaxLength(64);
@@ -103,10 +108,20 @@ internal sealed class SterilizationLoadConfiguration : IEntityTypeConfiguration<
         b.Property(x => x.FailureReason).HasMaxLength(300);
         b.Property(x => x.Notes).HasMaxLength(500);
         b.Ignore(x => x.RequiresRecall);
+        b.Ignore(x => x.IsTestCycle);
+        b.Ignore(x => x.IsBiTest);
+        b.Ignore(x => x.CycleValid);
+        b.Ignore(x => x.BiFailureAction);
         b.HasMany(x => x.Packs).WithOne().HasForeignKey(x => x.LoadId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.CycleNumber).IsUnique();
         b.HasIndex(x => new { x.Status, x.LoadedAt });
         b.HasIndex(x => x.BiologicalIndicator);
+        b.HasIndex(x => new { x.FacilityId, x.SterilizerKey, x.StartedAt });
+        b.HasIndex(x => x.RecalledByLoadId);
+
+        // The BIs still to be read that CSSD has not been told are overdue: what the overdue-BI job looks through each time.
+        b.HasIndex(x => x.CompletedAt)
+            .HasFilter("carries_biological_indicator AND biological_indicator = 'Pending' AND bi_overdue_alerted_at IS NULL");
     }
 }
 

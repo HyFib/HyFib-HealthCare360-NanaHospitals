@@ -1,3 +1,4 @@
+using System.Net;
 using HyFib.HealthCare360.Platform.Hosting;
 using HyFib.HealthCare360.Platform.Jobs;
 using HyFib.HealthCare360.Platform.Networking;
@@ -8,7 +9,7 @@ namespace HyFib.HealthCare360.Platform.Tests;
 
 /// <summary>
 /// System health on how the backups are set up (DED-16): switched off, which silenced every backup warning, is critical;
-/// no second disk or NAS is a warning; and the disks are told apart by the id each is given on its first copy, so where
+/// no second disk or NAS is critical on a live server; and the disks are told apart by the id each is given on its first copy, so where
 /// two take turns, one left in place past the weekly swap is flagged, while a NAS, the only disk, never is.
 /// </summary>
 public sealed class BackupDiskTests : IDisposable
@@ -37,15 +38,82 @@ public sealed class BackupDiskTests : IDisposable
     }
 
     [Fact]
-    public void No_second_disk_or_NAS_is_a_warning()
+    public void No_second_disk_or_NAS_is_critical_on_a_live_server_and_nothing_on_a_training_server()
     {
         var warning = SystemHealthBackups.SetUpWarnings(new BackupOptions { SecondaryDirectory = null }, allowsSimulators: false).ShouldHaveSingleItem();
 
-        (warning.Code, warning.Severity).ShouldBe((SystemHealthBackups.NoSecondCopyCode, "warning"));
+        (warning.Code, warning.Severity).ShouldBe((SystemHealthBackups.NoSecondCopyCode, "critical"));
+        warning.Message.ShouldContain("-NoSecondaryBackup");
+        SystemHealthBackups.SetUpWarnings(new BackupOptions { SecondaryDirectory = null }, allowsSimulators: true).ShouldBeEmpty();
         warning.Message.ShouldContain("-SecondaryBackupDir");
         SystemHealthBackups.SetUpWarnings(new BackupOptions { SecondaryDirectory = string.Empty }, allowsSimulators: false).ShouldHaveSingleItem().Code
             .ShouldBe(SystemHealthBackups.NoSecondCopyCode, "as the installer leaves it without -SecondaryBackupDir");
+        SystemHealthBackups.SetUpWarnings(new BackupOptions { SecondaryDirectory = "   " }, allowsSimulators: false).ShouldHaveSingleItem().Code
+            .ShouldBe(SystemHealthBackups.NoSecondCopyCode, "a blank setting is no second copy");
     }
+
+    [Theory]
+    [InlineData("backups2")]
+    [InlineData(@"\HC360-Copy")]
+    [InlineData(@"E:HC360-Copy")]
+    [InlineData(@"C:\HC360\backups-copy")]
+    [InlineData(@"c:/hc360/more")]
+    [InlineData(@"\\localhost\C$\HC360-Copy")]
+    [InlineData(@"\\127.0.0.1\share")]
+    [InlineData(@"\\127.1.2.3\share")]
+    [InlineData(@"\\.\C:\copy")]
+    [InlineData(@"\\?\C:\copy")]
+    [InlineData(@"\\?\UNC\localhost\share")]
+    [InlineData(@"\\.\share")]
+    public void A_second_copy_that_is_no_copy_is_critical_like_none(string secondary)
+    {
+        var warning = SystemHealthBackups.SetUpWarnings(new BackupOptions { SecondaryDirectory = secondary }, allowsSimulators: false, @"C:\HC360\backups")
+            .ShouldHaveSingleItem();
+
+        (warning.Code, warning.Severity).ShouldBe((SystemHealthBackups.NoSecondCopyCode, "critical"));
+        SystemHealthBackups.SetUpWarnings(new BackupOptions { SecondaryDirectory = secondary }, allowsSimulators: true, @"C:\HC360\backups").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_share_on_this_machine_by_its_name_is_no_second_copy()
+    {
+        SystemHealthBackups.SetUpWarnings(new BackupOptions { SecondaryDirectory = $@"\\{Environment.MachineName}\share" }, false, @"C:\b")
+            .ShouldHaveSingleItem().Severity.ShouldBe("critical");
+        SystemHealthBackups.SetUpWarnings(new BackupOptions { SecondaryDirectory = $@"\\{Environment.MachineName.ToLowerInvariant()}.corp.local\share" }, false, @"C:\b")
+            .ShouldHaveSingleItem().Severity.ShouldBe("critical");
+    }
+
+    [Theory]
+    [InlineData(@"\\192.168.1.10\HC360-Backups")]
+    [InlineData(@"\\::ffff:192.168.1.10\HC360-Backups")]
+    [InlineData(@"\\fe80--1s4.ipv6-literal.net\HC360-Backups")]
+    [InlineData(@"\\FE80--1.IPV6-LITERAL.NET\HC360-Backups")]
+    [InlineData(@"\\?\UNC\192.168.1.10\HC360-Backups")]
+    public void A_share_on_this_machine_by_one_of_its_addresses_is_no_second_copy(string secondary)
+    {
+        // The server is at 192.168.1.10 on the hospital's network (and fe80::1 on its own link): a share it serves itself, by
+        // that address, goes with its disk.
+        IPAddress[] own = [IPAddress.Parse("192.168.1.10"), IPAddress.Parse("fe80::1%4")];
+
+        SystemHealthBackups.SecondCopyFault(secondary, @"C:\HC360\backups", () => own).ShouldNotBeNull().ShouldContain("a share on this server itself");
+        SystemHealthBackups.SecondCopyFault(@"\\192.168.1.11\HC360-Backups", @"C:\HC360\backups", () => own).ShouldBeNull("another machine on the network");
+    }
+
+    [Theory]
+    [InlineData(@"E:\HC360-Copy", @"C:\HC360\backups")]
+    [InlineData(@"\\NAS\HC360-Backups", @"C:\HC360\backups")]
+    [InlineData(@"\\NAS\HC360-Backups", @"\\NAS\Other")]
+    [InlineData(@"  E:\HC360-Copy  ", @"D:\backups")]
+    public void A_full_path_on_another_volume_than_the_backups_raises_nothing(string secondary, string backups) =>
+        SystemHealthBackups.SetUpWarnings(new BackupOptions { SecondaryDirectory = secondary }, allowsSimulators: false, backups).ShouldBeEmpty();
+
+    [Theory]
+    [InlineData(@"d:\copy", @"D:\backups")]
+    [InlineData(@"\\nas\share\copy", @"\\NAS\SHARE\b")]
+    [InlineData(@"\\?\D:\copy", @"D:\backups")]
+    public void A_second_copy_on_the_volume_of_the_backups_is_critical(string secondary, string backups) =>
+        SystemHealthBackups.SetUpWarnings(new BackupOptions { SecondaryDirectory = secondary }, allowsSimulators: false, backups)
+            .ShouldHaveSingleItem().Message.ShouldContain("same disk or share");
 
     [Fact]
     public void Backups_set_up_with_a_second_copy_raise_nothing_and_a_training_server_nothing_at_all()

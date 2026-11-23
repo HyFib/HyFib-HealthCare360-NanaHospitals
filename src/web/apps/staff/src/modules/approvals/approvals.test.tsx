@@ -74,6 +74,21 @@ const GOODS_RECEIPT: ApprovalRequestDto = {
   requestedByName: 'Suresh Iyer',
 };
 
+/** Rates above a purchase order, asked to be accepted for one supplier's invoice: the approver can open the order. */
+const RATE_VARIANCE: ApprovalRequestDto = {
+  ...GOODS_RECEIPT,
+  kind: 'purchase.grn_rate_variance',
+  title: 'Goods receipt priced above the purchase order',
+  summary: 'Invoice SGP/26-27/1873 from Shree Ganesh Pharma Distributors priced above purchase order PO2600142',
+  details: [
+    { label: 'Purchase order', value: 'PO2600142' },
+    { label: 'Above the order in all', value: '₹150.00' },
+  ],
+  reason: 'The supplier raised the price of this batch.',
+  subjectType: 'GoodsReceiptInvoice',
+  subjectId: '0192a000-0000-7000-8000-00000000d0d0',
+};
+
 /** A guarded setting another administrator asked to change: the setting, what it controls, the value now and asked. */
 const SETTING_CHANGE: ApprovalRequestDto = {
   ...CREDIT_NOTE,
@@ -146,6 +161,43 @@ const INTERACTION_LOOSENED: ApprovalRequestDto = {
   requestedByName: 'Dr. Meera Iyer',
 };
 
+/**
+ * A medico-legal emergency death the doctor asks to close without its certificate (the emergency override, wave 3): the
+ * second doctor decides from what the request says, the closing, the time of death declared and the certificate as it
+ * stands, the police told and the clinical reason.
+ */
+const ER_DEATH: ApprovalRequestDto = {
+  ...CREDIT_NOTE,
+  kind: 'clinical.er_death_without_certificate',
+  title: 'Emergency death closed without its certificate',
+  summary: 'Emergency case of 21 Nov 2026, 9:30 am: close as died without its certificate (emergency override)',
+  details: [
+    { label: 'Patient', value: 'NH26000201 · Senthil Kumar' },
+    { label: 'Arrived', value: '21 Nov 2026, 9:30 am' },
+    { label: 'Status', value: 'in the emergency department → died' },
+    { label: 'Medico-legal', value: 'Yes, MLC no. NHMLC2600012' },
+    { label: 'Time of death (declared)', value: '21 Nov 2026, 9:40 am' },
+    {
+      label: 'Death certificate',
+      value:
+        'NHD2600042, waiting for a second doctor’s confirmation, time of death 21 Nov 2026, 9:40 am: closed without its confirmation through the emergency override',
+    },
+    {
+      label: 'Clinical reason (emergency override)',
+      value: 'Inquest waived by the police; family taking the body home tonight',
+    },
+    { label: 'Police told', value: 'Adyar, 21 Nov 2026, 9:55 am, informed by Dr. Iyer, by phone, ref. GD 52/2026' },
+    { label: 'Notes', value: 'Road accident; no signs of life on arrival' },
+  ],
+  reason: 'Inquest waived by the police; family taking the body home tonight',
+  subjectType: 'EmergencyCase',
+  subjectId: '0192a000-0000-7000-8000-00000000f201',
+  requestedByName: 'Dr. Meera Iyer',
+};
+
+/** A second doctor who confirms death certificates: approves an emergency death closed without its certificate. */
+const SECOND_DOCTOR = { ...STAFF_USER, roles: ['Doctor'], permissions: ['mrd.deaths.confirm'] };
+
 /** The pharmacy and therapeutics committee: approves the drug-safety tables loosened. */
 const COMMITTEE = { ...STAFF_USER, roles: ['Pharmacist'], permissions: ['clinical.drug_safety.approve'] };
 
@@ -160,6 +212,13 @@ const ACCOUNTANT = { ...STAFF_USER, roles: ['Accountant'], permissions: ['billin
 
 /** Checks goods receipts against the supplier's invoice and posts them into stock: that permission alone opens approvals. */
 const PURCHASE_OFFICER = { ...STAFF_USER, roles: ['PurchaseOfficer'], permissions: ['purchase.grn.approve'] };
+
+/** Approves purchase orders, and so the rates above one that a store asks to have accepted. */
+const PURCHASE_APPROVER = {
+  ...STAFF_USER,
+  roles: ['PurchaseOfficer'],
+  permissions: ['purchase.approve', 'purchase.manage'],
+};
 
 /** Asks for credit notes; may not approve them. */
 const CASHIER = { ...STAFF_USER, roles: ['Cashier'], permissions: ['billing.refunds.request'] };
@@ -239,6 +298,19 @@ describe('the approvals inbox', SCREEN_TESTS, () => {
     expect(posts()).toHaveLength(0);
   });
 
+  it('opens the purchase order a rate above it was asked for, from the request', async () => {
+    serve(RATE_VARIANCE, () => ({ ...RATE_VARIANCE, status: 'Approved', canDecide: false }));
+    const { router } = openScreen(`/approvals/${REQUEST_ID}`, PURCHASE_APPROVER);
+    const user = userEvent.setup();
+
+    expect(await screen.findByText('₹150.00', {}, SLOW)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Find the purchase order' }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/purchase/orders'));
+    expect(router.state.location.search).toMatchObject({ search: 'PO2600142' });
+    expect(posts()).toHaveLength(0);
+  });
+
   it('shows another administrator a setting asked to change, in words, and opens the settings', async () => {
     serve(SETTING_CHANGE, () => ({ ...SETTING_CHANGE, status: 'Approved', canDecide: false }));
     const { router } = openScreen(`/approvals/${REQUEST_ID}`, SETTINGS_ADMIN);
@@ -254,6 +326,30 @@ describe('the approvals inbox', SCREEN_TESTS, () => {
     await user.click(screen.getByRole('button', { name: 'Open the settings' }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/admin/settings'));
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('shows the second doctor an emergency death asked to close without its certificate: the closing, the time, the police and the reason', async () => {
+    serve(ER_DEATH, () => ({ ...ER_DEATH, status: 'Approved', canDecide: false }));
+    openScreen(`/approvals/${REQUEST_ID}`, SECOND_DOCTOR);
+
+    expect(
+      await screen.findByRole(
+        'heading',
+        { name: /close as died without its certificate \(emergency override\)/ },
+        SLOW,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('in the emergency department → died')).toBeInTheDocument();
+    expect(screen.getByText('Time of death (declared)')).toBeInTheDocument();
+    expect(screen.getByText('21 Nov 2026, 9:40 am')).toBeInTheDocument();
+    expect(screen.getByText(/NHD2600042, waiting for a second doctor.s confirmation/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Adyar, 21 Nov 2026, 9:55 am, informed by Dr. Iyer, by phone, ref. GD 52\/2026/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Clinical reason (emergency override)')).toBeInTheDocument();
+    expect(screen.getAllByText('Inquest waived by the police; family taking the body home tonight')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: /Approve/ })).toBeEnabled();
     expect(posts()).toHaveLength(0);
   });
 

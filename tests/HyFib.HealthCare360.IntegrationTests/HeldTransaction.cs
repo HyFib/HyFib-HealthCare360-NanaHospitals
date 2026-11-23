@@ -52,27 +52,20 @@ internal sealed class HeldTransaction(AsyncServiceScope scope, IDbContextTransac
     }
 
     /// <summary>
-    /// Waits until <paramref name="count"/> transactions wait on this one, directly or behind another that does, as
-    /// pg_blocking_pids shows it: the requests it stopped are then caught between their reads and their writes. The probe
-    /// runs each query in a transaction of its own, as PostgreSQL reads pg_stat_activity once per transaction.
+    /// Waits until another transaction waits for a row a transaction of the test holds, locked or written (pg_locks: a lock on
+    /// a transaction id that is not granted, in this database): the side of the race the test let go has reached that row.
     /// </summary>
-    public async Task WaitUntilBlockingAsync(HospitalServer server, int count)
+    public static async Task WaitUntilWaitedOnAsync(HospitalServer server)
     {
-        var held = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
-        var holder = await held.Database.SqlQuery<int>($"""SELECT pg_backend_pid() AS "Value" """).SingleAsync(Ct);
-        await using var probe = server.Services.CreateAsyncScope();
-        var db = probe.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
         for (var attempt = 0; attempt < 100; attempt++)
         {
             var waiting = await db.Database.SqlQuery<int>($"""
-                WITH RECURSIVE waiting AS (
-                    SELECT pid FROM pg_stat_activity WHERE {holder} = ANY(pg_blocking_pids(pid))
-                    UNION
-                    SELECT a.pid FROM pg_stat_activity a JOIN waiting w ON w.pid = ANY(pg_blocking_pids(a.pid))
-                )
-                SELECT count(*)::int AS "Value" FROM waiting
+                SELECT count(*)::int AS "Value" FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+                WHERE l.locktype = 'transactionid' AND NOT l.granted AND a.datname = current_database()
                 """).SingleAsync(Ct);
-            if (waiting >= count)
+            if (waiting > 0)
             {
                 return;
             }
@@ -80,8 +73,64 @@ internal sealed class HeldTransaction(AsyncServiceScope scope, IDbContextTransac
             await Task.Delay(100, Ct);
         }
 
-        throw new ShouldAssertException($"{count} transactions did not come to wait on the test's within 10 seconds.");
+        throw new ShouldAssertException("Nothing waited for the rows the test holds within 10 seconds.");
     }
+
+    /// <summary>
+    /// Waits until <paramref name="count"/> other transactions wait for rows a transaction of the test holds (pg_locks: a lock on
+    /// a transaction id or a row that is not granted, in this database, counted by session), for at most 30 seconds.
+    /// </summary>
+    public static async Task WaitUntilWaitedOnAsync(HospitalServer server, int count)
+    {
+        for (var attempt = 0; attempt < 600; attempt++)
+        {
+            await using var scope = server.Services.CreateAsyncScope();
+            var waiting = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Database.SqlQuery<int>($"""
+                SELECT count(DISTINCT l.pid)::int AS "Value" FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+                WHERE l.locktype IN ('transactionid', 'tuple') AND NOT l.granted AND a.datname = current_database()
+                """).SingleAsync(Ct);
+            if (waiting >= count)
+            {
+                return;
+            }
+
+            await Task.Delay(50, Ct);
+        }
+
+        throw new ShouldAssertException($"{count} transactions should wait for the rows the test holds within 30 seconds.");
+    }
+
+    /// <summary>
+    /// Waits until <paramref name="waiters"/> transactions wait for the advisory lock <paramref name="key"/> (a 64-bit key, as
+    /// the front-desk and scheduling locks take them), as pg_locks shows it: the other side of the race has reached its lock.
+    /// </summary>
+    public static async Task WaitUntilWaitedForAsync(HospitalServer server, long key, int waiters, string what)
+    {
+        var unsigned = (ulong)key;
+        long high = (long)(unsigned >> 32), low = (long)(unsigned & 0xFFFF_FFFF);
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            var waiting = await db.Database.SqlQuery<int>($"""
+                SELECT count(*)::int AS "Value" FROM pg_locks
+                WHERE locktype = 'advisory' AND NOT granted AND objsubid = 1 AND classid::bigint = {high} AND objid::bigint = {low}
+                  AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                """).SingleAsync(Ct);
+            if (waiting >= waiters)
+            {
+                return;
+            }
+
+            await Task.Delay(100, Ct);
+        }
+
+        throw new ShouldAssertException($"Fewer than {waiters} waited for {what} within 10 seconds: what was asked for took no turn on it.");
+    }
+
+    /// <summary>Runs <paramref name="sql"/> in the held transaction, which keeps what it wrote and locked until released or committed.</summary>
+    public async Task ExecuteAsync(FormattableString sql) =>
+        await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Database.ExecuteSqlAsync(sql, Ct);
 
     public async Task ReleaseAsync()
     {
