@@ -12,6 +12,9 @@
       start-up, at sign-in and every 4 hours, and may be started by users. Those parts need administrator rights, which
       CI has; without them they are skipped.
     - Read-MachinePolicy (Install-HC360Desktop.ps1): installing again keeps the machine policy's other entries.
+    - Resolve-DesktopPackage (Install-HC360Desktop.ps1): the workstation installer finds the package it was extracted with,
+      from a zip made as Publish-HC360.ps1 makes it and extracted to a folder of any name, as DEPLOYMENT.md section 5 runs
+      it.
     Exit code 1 when a check fails.
 #>
 $ErrorActionPreference = 'Stop'
@@ -36,6 +39,7 @@ function Get-FunctionText([string] $Script, [string] $Name) {
 . ([scriptblock]::Create((Get-FunctionText 'Install-HC360Desktop.ps1' 'Register-DesktopUpdateTask')))
 . ([scriptblock]::Create((Get-FunctionText 'Install-HC360Desktop.ps1' 'Set-UpdaterAcl')))
 . ([scriptblock]::Create((Get-FunctionText 'Install-HC360Desktop.ps1' 'Read-MachinePolicy')))
+. ([scriptblock]::Create((Get-FunctionText 'Install-HC360Desktop.ps1' 'Resolve-DesktopPackage')))
 
 Write-Host 'Installing again with -NoAutoUpdate keeps the rest of the machine policy'
 $policyFile = Join-Path ([System.IO.Path]::GetTempPath()) ('hc360-policy-' + [guid]::NewGuid().ToString('N') + '.json')
@@ -82,6 +86,43 @@ try {
     Set-Content -LiteralPath (Join-Path $extracted 'HC360-Desktop-1.10.0-win-x64.zip') -Value 'x'
     Set-Content -LiteralPath (Join-Path $downloads 'HC360-Desktop-1.9.0-win-x64.zip') -Value 'x'
     Assert ((Find-DesktopPackage $server) -eq (Join-Path $extracted 'HC360-Desktop-1.10.0-win-x64.zip')) 'the newest, by version number (1.10.0 after 1.9.0), beside the extracted package too'
+
+    Write-Host 'The workstation installer finds the HC360 Desktop package it was extracted with'
+    # The desktop package as Publish-HC360.ps1 makes it: the published folder, with the installer and the updater copied
+    # in, zipped from inside (Compress-Archive -Path <folder>\*), so the zip holds HC360Desktop.exe and the installer side
+    # by side at its root, with no "desktop" folder.
+    $published = Join-Path $root 'artifacts\desktop'
+    New-Item -ItemType Directory -Force -Path (Join-Path $published 'runtimes') | Out-Null
+    foreach ($name in @('HC360Desktop.exe', 'HC360DesktopUpdater.exe', 'Install-HC360Desktop.ps1', 'runtimes\WebView2Loader.dll')) {
+        Set-Content -LiteralPath (Join-Path $published $name) -Value 'x'
+    }
+    $desktopZip = Join-Path $root 'artifacts\HC360-Desktop-1.2.0-win-x64.zip'
+    Compress-Archive -Path (Join-Path $published '*') -DestinationPath $desktopZip
+    # Extracted to the folder Explorer's "Extract All" names after the zip, and to folders IT names otherwise; the installer
+    # is run from there (DEPLOYMENT.md section 5).
+    foreach ($folderName in @('HC360-Desktop-1.2.0-win-x64', 'desktop', 'HC360 Desktop 1.2.0')) {
+        $extractedTo = Join-Path $root "workstation\$folderName"
+        Expand-Archive -LiteralPath $desktopZip -DestinationPath $extractedTo
+        $expected = (Resolve-Path -LiteralPath $extractedTo).ProviderPath
+        Assert ((Resolve-DesktopPackage '' $extractedTo) -eq $expected) "from the folder the zip was extracted to, named '$folderName'"
+    }
+
+    # The server package's deploy folder carries the installer too: from there, a "desktop" folder beside it.
+    $serverRelease = Join-Path $root 'server-release'
+    $deployFolder = Join-Path $serverRelease 'deploy'
+    $desktopBeside = Join-Path $serverRelease 'desktop'
+    New-Item -ItemType Directory -Force -Path $deployFolder, $desktopBeside | Out-Null
+    Set-Content -LiteralPath (Join-Path $deployFolder 'Install-HC360Desktop.ps1') -Value 'x'
+    Assert ($null -eq (Resolve-DesktopPackage '' $deployFolder)) 'none from a folder without HC360Desktop.exe and no "desktop" folder beside it holding one'
+    Set-Content -LiteralPath (Join-Path $desktopBeside 'HC360Desktop.exe') -Value 'x'
+    Assert ((Resolve-DesktopPackage '' $deployFolder) -eq (Resolve-Path -LiteralPath $desktopBeside).ProviderPath) 'else the "desktop" folder beside the script''s folder, as a full path'
+
+    $workstationPackage = (Resolve-Path -LiteralPath (Join-Path $root 'workstation\HC360-Desktop-1.2.0-win-x64')).ProviderPath
+    Assert ((Resolve-DesktopPackage $workstationPackage $deployFolder) -eq $workstationPackage) '-PackagePath, when given, before the script''s own folder'
+    Assert ($null -eq (Resolve-DesktopPackage $deployFolder $workstationPackage)) 'a -PackagePath without HC360Desktop.exe is refused, never replaced by the script''s folder'
+    Push-Location -LiteralPath $workstationPackage
+    try { Assert ((Resolve-DesktopPackage '.' $deployFolder) -eq $workstationPackage) 'a relative -PackagePath is read from the current location' }
+    finally { Pop-Location }
 
     $principal = New-Object System.Security.Principal.WindowsPrincipal ([System.Security.Principal.WindowsIdentity]::GetCurrent())
     if (-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {

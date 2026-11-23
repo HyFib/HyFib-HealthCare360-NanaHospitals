@@ -32,7 +32,9 @@
 #>
 [CmdletBinding()]
 param(
-    [string] $PackagePath = (Join-Path $PSScriptRoot '..\desktop'),
+    # The extracted HC360 Desktop package. By default the folder this script is in, as HC360-Desktop-<version>-win-x64.zip
+    # extracts it (the script beside HC360Desktop.exe, in a folder of any name), else a "desktop" folder beside that folder.
+    [string] $PackagePath,
     [string] $InstallDir = (Join-Path $env:ProgramFiles 'HyFib\HC360 Desktop'),
     [string] $ServerUrl,
     [string] $CaFingerprint,
@@ -112,7 +114,26 @@ function Read-MachinePolicy([string] $Path) {
     return $policy
 }
 
-if (-not (Test-Path (Join-Path $PackagePath $Exe))) { throw "HC360 Desktop package not found at '$PackagePath'." }
+# The folder of the HC360 Desktop package to install: -PackagePath when it is given; otherwise the folder this script is
+# in, as the release's HC360-Desktop-<version>-win-x64.zip extracts it (the script beside HC360Desktop.exe, in a folder
+# of any name), else a "desktop" folder beside that folder. The full path, or $null when that folder holds no
+# HC360Desktop.exe: a -PackagePath that holds none is never replaced by another folder.
+function Resolve-DesktopPackage([string] $PackagePath, [string] $ScriptFolder, [string] $Exe = 'HC360Desktop.exe') {
+    $candidates = if ($PackagePath) { @($PackagePath) } else { @($ScriptFolder, (Join-Path $ScriptFolder '..\desktop')) }
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath (Join-Path $candidate $Exe) -PathType Leaf) {
+            return (Resolve-Path -LiteralPath $candidate).ProviderPath
+        }
+    }
+    return $null
+}
+
+$package = Resolve-DesktopPackage $PackagePath $PSScriptRoot $Exe
+if (-not $package) {
+    $looked = if ($PackagePath) { "'$PackagePath'" } else { "'$PSScriptRoot' or '$(Join-Path $PSScriptRoot '..\desktop')'" }
+    throw "HC360 Desktop package not found: no $Exe in $looked. Extract HC360-Desktop-<version>-win-x64.zip to a folder of its own and run this script from that folder, or give -PackagePath."
+}
+$PackagePath = $package
 if ($ServerUrl -and $ServerUrl -notmatch '^https://') { throw 'The server address must start with https://' }
 if ($StartPath -and ($StartPath -notmatch '^/' -or $StartPath -match '^//|://')) { throw 'StartPath must be an app path such as /display/queue' }
 $policyPath = Join-Path $env:ProgramData 'HyFib\HC360Desktop\policy.json'
