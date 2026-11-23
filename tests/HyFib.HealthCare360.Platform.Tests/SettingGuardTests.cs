@@ -172,6 +172,13 @@ public sealed class SettingGuardTests
         // Fewer days back compare fewer results: lowering the look-back loosens the check.
         Waits("lab.deltaCheckWindowDays", Number(30), Number(7)).ShouldBeTrue();
         Waits("lab.deltaCheckWindowDays", Number(30), Number(90)).ShouldBeFalse();
+
+        // A shorter least wait lets a corrective action be confirmed effective sooner after it was completed.
+        Waits("quality.capa.effectiveness_min_delay_days", Number(30), Number(1)).ShouldBeTrue();
+        Waits("quality.capa.effectiveness_min_delay_days", null, Number(7)).ShouldBeTrue("the default is 30 days");
+        Waits("quality.capa.effectiveness_min_delay_days", Number(30), Number(60)).ShouldBeFalse();
+        Waits("quality.capa.effectiveness_min_delay_days", Number(30), Number(0)).ShouldBeTrue("below 1 it acts as 1 day");
+        Waits("quality.capa.effectiveness_min_delay_days", Number(30), Number(5000)).ShouldBeFalse("above 365 it acts as 365 days");
     }
 
     [Fact]

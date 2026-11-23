@@ -1,9 +1,25 @@
 namespace HyFib.HealthCare360.Modules.Quality.Domain;
 
-/// <summary>Facts about an incident's investigation and CAPAs that the workflow needs.</summary>
-public sealed record IncidentProgress(bool RcaCompleted, int CapaCount, int OpenCapaCount)
+/// <summary>
+/// Facts about an incident's investigation and CAPAs that the workflow needs. <paramref name="CapaCount"/> counts the actions
+/// not cancelled; <paramref name="OpenCapaCount"/> those still open or sent back for rework; <paramref name="AwaitingCheckCount"/>
+/// those completed whose effectiveness nobody has yet checked (NABH: an action closes only on verified effectiveness).
+/// </summary>
+public sealed record IncidentProgress(bool RcaCompleted, int CapaCount, int OpenCapaCount, int AwaitingCheckCount = 0)
 {
     public static IncidentProgress None { get; } = new(false, 0, 0);
+
+    /// <summary>
+    /// Works the facts out from the statuses of the actions raised for the incident: a cancelled action counts for nothing, one
+    /// open or in progress (an action sent back for rework is in progress again) is open, one completed waits for its check, and
+    /// only a verified one is done.
+    /// </summary>
+    public static IncidentProgress From(bool rcaCompleted, IEnumerable<CapaStatus> capaStatuses)
+    {
+        var counted = capaStatuses.Where(s => s != CapaStatus.Cancelled).ToList();
+        return new IncidentProgress(rcaCompleted, counted.Count, counted.Count(s => s is CapaStatus.Open or CapaStatus.InProgress),
+            counted.Count(s => s == CapaStatus.Completed));
+    }
 }
 
 /// <summary>
@@ -64,9 +80,15 @@ public static class IncidentWorkflow
             return Error.Rule("incident.no_capa", "Add at least one corrective or preventive action first.");
         }
 
-        if (from == IncidentStatus.CapaInProgress && to == IncidentStatus.Closed && progress.OpenCapaCount > 0)
+        if (to == IncidentStatus.Closed && progress.OpenCapaCount > 0)
         {
-            return Error.Rule("incident.capa_open", $"{progress.OpenCapaCount} corrective/preventive action(s) are still open.");
+            return Error.Rule("incident.capa_open", $"{progress.OpenCapaCount} corrective/preventive action(s) are still open or sent back for rework.");
+        }
+
+        if (to == IncidentStatus.Closed && progress.AwaitingCheckCount > 0)
+        {
+            return Error.Rule("incident.capa_unverified",
+                $"{progress.AwaitingCheckCount} corrective/preventive action(s) are completed but wait for their effectiveness check: close the incident once each is verified effective.");
         }
 
         return Result.Success();

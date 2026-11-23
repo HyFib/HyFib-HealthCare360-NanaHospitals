@@ -111,11 +111,31 @@ public sealed class IncidentService(
             return Error.NotFound(nameof(Incident), id);
         }
 
+        // Closing counts the incident's actions under its lock, held to the commit: an action raised meanwhile is committed first
+        // and counted, or waits and finds the incident closed.
+        var closing = request.Status == IncidentStatus.Closed;
+        await using var transaction = closing && db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        if (closing)
+        {
+            await IncidentLocks.LockAsync(db, id, ct);
+        }
+
         var progress = await ProgressAsync(id, ct);
-        if (request.Status == IncidentStatus.Closed && incident.IsSentinel)
+        if (closing && incident.IsSentinel)
         {
             var check = IncidentWorkflow.CanMove(incident.Status, IncidentStatus.Closed, true, progress, request.Note);
-            return check.IsFailure ? check.Error! : await AskCloseAsync(incident, request.Note!.Trim(), progress, ct);
+            if (check.IsFailure)
+            {
+                return check.Error!;
+            }
+
+            var asked = await AskCloseAsync(incident, request.Note!.Trim(), progress, ct);
+            if (asked.IsSuccess && transaction is not null)
+            {
+                await transaction.CommitAsync(ct);
+            }
+
+            return asked;
         }
 
         var result = incident.MoveTo(request.Status, request.Note, progress, time.GetUtcNow());
@@ -125,6 +145,11 @@ public sealed class IncidentService(
         }
 
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
         await realtime.ToFacilityAsync(incident.FacilityId, "quality.incident.changed", new { incident.Id, incident.Status }, ct);
         return (ApprovalRequestDto?)null;
     }
@@ -145,7 +170,7 @@ public sealed class IncidentService(
             new("Why it is sentinel", incident.SentinelReason ?? "Sentinel event"),
             new("Status", $"{StatusWords(incident.Status)} → closed"),
             new("Root-cause analysis", progress.RcaCompleted ? "Completed" : "Not completed"),
-            new("Corrective actions", progress.CapaCount == 0 ? "None" : $"{progress.CapaCount}, {progress.OpenCapaCount} still open"),
+            new("Corrective actions", progress.CapaCount == 0 ? "None" : $"{progress.CapaCount}, {progress.OpenCapaCount} still open, {progress.AwaitingCheckCount} awaiting an effectiveness check"),
             new("Closing summary", note),
             new("Reported by", incident.IsAnonymous ? "Anonymous" : incident.ReporterName ?? "Unknown"),
             new("Why it waits", "A sentinel or never event is closed only when the quality manager agrees, never the person who asks nor the one who reported it"),
@@ -210,6 +235,7 @@ public sealed class IncidentService(
             return Stale(incident, "was closed already");
         }
 
+        await IncidentLocks.LockAsync(db, incident.Id, ct);
         var moved = incident.MoveTo(IncidentStatus.Closed, asked.Note, await ProgressAsync(incident.Id, ct), time.GetUtcNow());
         if (moved.IsFailure)
         {
@@ -443,9 +469,8 @@ public sealed class IncidentService(
     public async Task<IncidentProgress> ProgressAsync(Guid incidentId, CancellationToken ct)
     {
         var rcaCompleted = await db.Set<Investigation>().AnyAsync(i => i.IncidentId == incidentId && i.Status == InvestigationStatus.Completed, ct);
-        var capas = await db.Set<Capa>().Where(c => c.IncidentId == incidentId && c.Status != CapaStatus.Cancelled)
-            .Select(c => c.Status).ToListAsync(ct);
-        return new IncidentProgress(rcaCompleted, capas.Count, capas.Count(s => s is CapaStatus.Open or CapaStatus.InProgress));
+        var capas = await db.Set<Capa>().Where(c => c.IncidentId == incidentId).Select(c => c.Status).ToListAsync(ct);
+        return IncidentProgress.From(rcaCompleted, capas);
     }
 
     private static async Task<Result<IncidentReceipt>> CreateAsync(

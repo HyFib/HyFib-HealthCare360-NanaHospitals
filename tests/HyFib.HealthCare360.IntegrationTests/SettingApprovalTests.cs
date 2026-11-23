@@ -231,6 +231,8 @@ public sealed class SettingApprovalTests(HospitalServer server)
         Limit(ResultEvaluator.DeltaPercentSetting).Default.ShouldBe(ResultEvaluator.DefaultDeltaPercent);
         Limit(ResultEvaluator.DeltaWindowSetting).Default.ShouldBe(ResultEvaluator.DefaultDeltaWindowDays);
         Limit(AuthService.MaxSessionsSetting).Default.ShouldBe(AuthService.DefaultMaxSessions);
+        Limit(Modules.Quality.Domain.Capa.EffectivenessDelaySettingKey).Default.ShouldBe(Modules.Quality.Domain.Capa.DefaultEffectivenessDelayDays);
+        Limit(Modules.Quality.Domain.Capa.EffectivenessDelaySettingKey).LowerIsLooser.ShouldBeTrue();
         Limit(GoodsReceiptSettings.RateTolerancePercent).Default.ShouldBe(0m);
         Limit(AuthService.IdleLockMinutesSetting).Default.ShouldBe(AuthService.DefaultIdleLockMinutes);
 

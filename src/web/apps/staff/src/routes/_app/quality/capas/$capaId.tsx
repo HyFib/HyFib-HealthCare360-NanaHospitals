@@ -92,7 +92,7 @@ function CapaPage() {
           <Detail label="What was done" wide>
             {c.completionNote}
           </Detail>
-          <Detail label="Effectiveness check due">
+          <Detail label="Effectiveness can be checked from">
             {c.effectivenessCheckDue ? formatDateOnly(c.effectivenessCheckDue) : null}
           </Detail>
           <Detail label="Effective?">{c.isEffective === null ? null : c.isEffective ? 'Yes' : 'No'}</Detail>

@@ -10,9 +10,11 @@ using HyFib.HealthCare360.Modules.Quality.Domain.Hai;
 using HyFib.HealthCare360.Modules.Quality.Features.Audits;
 using HyFib.HealthCare360.Modules.Quality.Features.Capas;
 using HyFib.HealthCare360.Modules.Quality.Features.Hai;
+using HyFib.HealthCare360.Modules.Quality.Features.Incidents;
 using HyFib.HealthCare360.Modules.Quality.Features.Indicators;
 using HyFib.HealthCare360.Modules.Quality.Services;
 using HyFib.HealthCare360.Modules.Quality.Services.Indicators;
+using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Notifications;
@@ -250,12 +252,148 @@ public sealed class QualitySurveillanceTests(HospitalServer server)
         {
             // The owner holding the quality role still could not verify their own action: the CAPA register refuses it.
             var capa = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Capa>().IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == capaId, Ct);
-            capa.Verify(true, "self", ownerId, DateTimeOffset.UtcNow).Error!.Code.ShouldBe("capa.self_verification");
+            capa.Verify(true, "self", ownerId, DateTimeOffset.UtcNow, Today).Error!.Code.ShouldBe("capa.self_verification");
         }
 
+        await MakeEffectivenessCheckDueAsync(capaId);
         await quality.PostAsync($"/api/v1/quality/capas/{capaId}/verify", new VerifyCapaRequest(true, "Spot check of 12 beds: all dispensers full"));
         audit = await quality.PostAsync<AuditDetail>($"{Audits}/{audit.Id}/close", new AuditStepRequest(audit.Version));
         audit.Status.ShouldBe(AuditStatus.Closed);
+    }
+
+    [Fact]
+    public async Task An_incident_closes_only_when_its_completed_action_is_verified_effective_on_or_after_the_check_date()
+    {
+        var quality = await server.SignInAsync(HospitalServer.Users.QualityManager);
+        var reporter = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var owner = await server.SignInAsync(HospitalServer.Users.SecondNurse);
+        var ownerId = (await owner.GetAsync<AuthUser>("/api/v1/auth/me")).Id;
+        var incident = await reporter.PostAsync<IncidentReceipt>("/api/v1/quality/incidents", new ReportIncidentRequest(
+            IncidentType.Clinical, IncidentSeverity.Mild, DateTimeOffset.UtcNow.AddHours(-2), "Ward GWM", null, null, null,
+            "A patient slipped on a wet corridor floor and was not hurt.", "Floor dried, sign placed.", null, null, false, false));
+        var incidentPath = $"/api/v1/quality/incidents/{incident.Id}";
+
+        // Under review, then a corrective action raised for it moves the incident to "CAPA in progress".
+        await quality.PostAsync($"{incidentPath}/transition", new TransitionIncidentRequest(IncidentStatus.UnderReview, null));
+        var capaId = await quality.PostAsync<Guid>("/api/v1/quality/capas", new CreateCapaRequest(
+            CapaSource.Incident, incident.Id, null, CapaType.Corrective, "Mop only after placing wet-floor signs", ownerId, Today.AddDays(7)));
+        (await quality.GetAsync<IncidentDetail>(incidentPath)).Status.ShouldBe(IncidentStatus.CapaInProgress);
+
+        // A second action raised and then cancelled with its reason is not counted.
+        var cancelledId = await quality.PostAsync<Guid>("/api/v1/quality/capas", new CreateCapaRequest(
+            CapaSource.Incident, incident.Id, null, CapaType.Preventive, "Replace the corridor floor", ownerId, Today.AddDays(30)));
+        await quality.PostAsync($"/api/v1/quality/capas/{cancelledId}/cancel", new CancelCapaRequest("Not needed: the floor is sound"));
+
+        // Open: it does not close, and the refusal counts only the action that is not cancelled.
+        var closing = new TransitionIncidentRequest(IncidentStatus.Closed, "Corridor mopping routine changed");
+        using (var open = await quality.SendRawAsync(HttpMethod.Post, $"{incidentPath}/transition", closing))
+        {
+            open.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+            var text = await open.Content.ReadAsStringAsync(Ct);
+            text.ShouldContain("incident.capa_open");
+            text.ShouldContain("1 corrective/preventive action(s)");
+        }
+
+        // Completed by its owner but nobody has checked that it worked: still not closed, and the refusal says how many wait.
+        await owner.PostAsync($"/api/v1/quality/capas/{capaId}/start", new { });
+        await owner.PostAsync($"/api/v1/quality/capas/{capaId}/complete", new CompleteCapaRequest("Signs placed at every mopping; staff briefed"));
+        using (var completed = await quality.SendRawAsync(HttpMethod.Post, $"{incidentPath}/transition", closing))
+        {
+            completed.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+            var text = await completed.Content.ReadAsStringAsync(Ct);
+            text.ShouldContain("incident.capa_unverified");
+            text.ShouldContain("1 corrective/preventive action(s)");
+        }
+
+        (await quality.GetAsync<IncidentDetail>(incidentPath)).Status.ShouldBe(IncidentStatus.CapaInProgress);
+
+        // The check date is set when it is completed: effective is refused before it, on the day the action was done;
+        // the date may not be moved earlier than the least wait after completion.
+        var detail = await quality.GetAsync<CapaDetail>($"/api/v1/quality/capas/{capaId}");
+        detail.EffectivenessCheckDue.ShouldBe(Today.AddDays(Capa.DefaultEffectivenessDelayDays));
+        var verify = new VerifyCapaRequest(true, "No further slips on the corridor");
+        (await RefuseAsync(quality, HttpMethod.Post, $"/api/v1/quality/capas/{capaId}/verify", verify)).Code.ShouldBe("capa.effectiveness_too_early");
+        using (var tooEarly = await quality.SendRawAsync(HttpMethod.Put, $"/api/v1/quality/capas/{capaId}",
+                   new UpdateCapaRequest(detail.Action, detail.OwnerUserId, detail.DueDate, Today.AddDays(1), detail.Version)))
+        {
+            tooEarly.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            (await tooEarly.Content.ReadAsStringAsync(Ct)).ShouldContain("effectivenessCheckDue");
+        }
+
+        var unchanged = await quality.GetAsync<CapaDetail>($"/api/v1/quality/capas/{capaId}");
+        unchanged.Status.ShouldBe(CapaStatus.Completed);
+        unchanged.EffectivenessCheckDue.ShouldBe(Today.AddDays(Capa.DefaultEffectivenessDelayDays));
+        (await AuditedAsync(capaId, "quality.capa.effectiveness_due_changed")).ShouldBe(0);
+
+        // A later date is allowed and audited.
+        await quality.PutAsync($"/api/v1/quality/capas/{capaId}",
+            new UpdateCapaRequest(detail.Action, detail.OwnerUserId, detail.DueDate, Today.AddDays(40), detail.Version));
+        (await quality.GetAsync<CapaDetail>($"/api/v1/quality/capas/{capaId}")).EffectivenessCheckDue.ShouldBe(Today.AddDays(40));
+        (await AuditedAsync(capaId, "quality.capa.effectiveness_due_changed")).ShouldBe(1);
+
+        // On the check date a second person (not the owner) confirms it, and the incident closes.
+        await MakeEffectivenessCheckDueAsync(capaId);
+        await quality.PostAsync($"/api/v1/quality/capas/{capaId}/verify", verify);
+        (await quality.GetAsync<CapaDetail>($"/api/v1/quality/capas/{capaId}")).Status.ShouldBe(CapaStatus.Verified);
+
+        // Another action raised for the incident is found not effective on its check: it goes back for rework and, in progress
+        // again, holds the incident open until it is completed anew and verified.
+        var reworkId = await quality.PostAsync<Guid>("/api/v1/quality/capas", new CreateCapaRequest(
+            CapaSource.Incident, incident.Id, null, CapaType.Preventive, "Add a slip-resistant coating", ownerId, Today.AddDays(14)));
+        await owner.PostAsync($"/api/v1/quality/capas/{reworkId}/start", new { });
+        await owner.PostAsync($"/api/v1/quality/capas/{reworkId}/complete", new CompleteCapaRequest("Coating applied to the corridor"));
+        await quality.PostAsync($"/api/v1/quality/capas/{reworkId}/verify", new VerifyCapaRequest(false, "A second slip on the coated floor"));
+        (await quality.GetAsync<CapaDetail>($"/api/v1/quality/capas/{reworkId}")).Status.ShouldBe(CapaStatus.InProgress);
+        (await RefuseAsync(quality, HttpMethod.Post, $"{incidentPath}/transition", closing)).Code.ShouldBe("incident.capa_open");
+        await owner.PostAsync($"/api/v1/quality/capas/{reworkId}/complete", new CompleteCapaRequest("Coating replaced with a rated one"));
+        await MakeEffectivenessCheckDueAsync(reworkId);
+        await quality.PostAsync($"/api/v1/quality/capas/{reworkId}/verify", new VerifyCapaRequest(true, "No slips in the month since"));
+
+        await quality.PostAsync($"{incidentPath}/transition", closing);
+        (await quality.GetAsync<IncidentDetail>(incidentPath)).Status.ShouldBe(IncidentStatus.Closed);
+    }
+
+    [Fact]
+    public async Task Whoever_completed_an_action_cannot_verify_it_effective()
+    {
+        var quality = await server.SignInAsync(HospitalServer.Users.QualityManager);
+        var reporter = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var owner = await server.SignInAsync(HospitalServer.Users.SecondNurse);
+        var ownerId = (await owner.GetAsync<AuthUser>("/api/v1/auth/me")).Id;
+        var incident = await reporter.PostAsync<IncidentReceipt>("/api/v1/quality/incidents", new ReportIncidentRequest(
+            IncidentType.Clinical, IncidentSeverity.Mild, DateTimeOffset.UtcNow.AddHours(-2), "Ward GWM", null, null, null,
+            "A trolley blocked the corridor during a fire drill.", "Trolley moved.", null, null, false, false));
+        await quality.PostAsync($"/api/v1/quality/incidents/{incident.Id}/transition", new TransitionIncidentRequest(IncidentStatus.UnderReview, null));
+        var capaId = await quality.PostAsync<Guid>("/api/v1/quality/capas", new CreateCapaRequest(
+            CapaSource.Incident, incident.Id, null, CapaType.Corrective, "Mark a trolley bay in the corridor", ownerId, Today.AddDays(7)));
+
+        // The quality manager completes the owner's action: the same person cannot also confirm it worked.
+        await quality.PostAsync($"/api/v1/quality/capas/{capaId}/complete", new CompleteCapaRequest("Bay marked and staff briefed"));
+        await MakeEffectivenessCheckDueAsync(capaId);
+        var verify = new VerifyCapaRequest(true, "Bay kept clear for a month");
+        (await RefuseAsync(quality, HttpMethod.Post, $"/api/v1/quality/capas/{capaId}/verify", verify)).Code.ShouldBe("capa.self_verification");
+        (await quality.GetAsync<CapaDetail>($"/api/v1/quality/capas/{capaId}")).Status.ShouldBe(CapaStatus.Completed);
+
+        // Nor can the owner, who did not complete it: the owner is refused as before.
+        (await RefuseAsync(owner, HttpMethod.Post, $"/api/v1/quality/capas/{capaId}/verify", verify)).Status.ShouldBeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.UnprocessableEntity);
+    }
+
+    /// <summary>How many times an action was audited under the given action name.</summary>
+    private async Task<int> AuditedAsync(Guid capaId, string action)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking()
+            .CountAsync(a => a.Action == action && a.EntityId == capaId.ToString(), Ct);
+    }
+
+    /// <summary>Brings an action's effectiveness check date to today, as the days pass in the hospital.</summary>
+    private async Task MakeEffectivenessCheckDueAsync(Guid capaId)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var capa = await db.Set<Capa>().IgnoreQueryFilters().SingleAsync(c => c.Id == capaId, Ct);
+        capa.EffectivenessCheckDue = Today;
+        await db.SaveChangesAsync(Ct);
     }
 
     /// <summary>The answer is a refusal: its status and, when it has a body, its code.</summary>

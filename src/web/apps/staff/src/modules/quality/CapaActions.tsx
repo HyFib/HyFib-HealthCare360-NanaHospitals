@@ -6,7 +6,7 @@ import {
   PlayRegular,
   ShieldCheckmarkRegular,
 } from '@fluentui/react-icons';
-import { useSession } from '@hc360/core';
+import { formatDateOnly, todayIso, useSession } from '@hc360/core';
 import { useNotify } from '@hc360/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -14,7 +14,7 @@ import { usePermission } from '@/lib/permissions';
 import { ReasonDialog } from '@/modules/hr/shared/ReasonDialog';
 import { qualityApi, qualityKeys } from './api';
 import { QUALITY_PERMISSIONS, type CapaStatus } from './labels';
-import { capaActions } from './rules';
+import { capaActions, effectivenessCheckOpen } from './rules';
 
 export interface CapaLike {
   id: string;
@@ -22,6 +22,8 @@ export interface CapaLike {
   action: string;
   status: CapaStatus;
   ownerUserId: string;
+  /** The earliest day it can be confirmed effective; left out where the list does not carry it. */
+  effectivenessCheckDue?: string | null;
 }
 
 /**
@@ -43,7 +45,10 @@ export function CapaActionButtons({
   const isManager = usePermission(QUALITY_PERMISSIONS.capaManage);
   const actions = capaActions(capa.status, { isOwner: capa.ownerUserId === userId, isManager });
   const [dialog, setDialog] = useState<'complete' | 'verify' | 'cancel' | null>(null);
-  const [effective, setEffective] = useState<'yes' | 'no'>('yes');
+  const [chosen, setChosen] = useState<'yes' | 'no'>('yes');
+  // Before the check date only "not effective" can be recorded: the change has had no time to show results.
+  const canConfirm = effectivenessCheckOpen(capa.effectivenessCheckDue, todayIso());
+  const effective = canConfirm ? chosen : 'no';
   const [busy, setBusy] = useState(false);
 
   const run = async (work: () => Promise<unknown>, success: string, detail?: string) => {
@@ -120,7 +125,7 @@ export function CapaActionButtons({
         title={`Mark ${capa.capaNumber} as done`}
         description={capa.action}
         label="What was done"
-        hint="The quality team checks the effect about 30 days later."
+        hint="A second person checks the effect, from the check date: the hospital's least wait after completion, 30 days unless set otherwise."
         confirmLabel="Mark done"
         maxLength={2000}
         busy={busy}
@@ -151,11 +156,17 @@ export function CapaActionButtons({
         }
         onCancel={() => setDialog(null)}
       >
+        {capa.effectivenessCheckDue ? (
+          <Field label="Effectiveness can be checked from">{formatDateOnly(capa.effectivenessCheckDue)}</Field>
+        ) : null}
         <Field label="Result">
-          <RadioGroup value={effective} onChange={(_, d) => setEffective(d.value as 'yes' | 'no')} layout="horizontal">
-            <Radio value="yes" label="Effective: the problem has not come back" />
+          <RadioGroup value={effective} onChange={(_, d) => setChosen(d.value as 'yes' | 'no')} layout="horizontal">
+            <Radio value="yes" label="Effective: the problem has not come back" disabled={!canConfirm} />
             <Radio value="no" label="Not effective: needs more work" />
           </RadioGroup>
+          {!canConfirm && (
+            <span>Effective can be recorded only from the check date; not effective can be recorded any day.</span>
+          )}
         </Field>
       </ReasonDialog>
       <ReasonDialog

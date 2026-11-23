@@ -412,6 +412,12 @@ public static class SettingGuard
             "How many days back a result is compared with the patient's previous one; fewer days compare fewer results.",
             30m, v => Math.Clamp(v, 1m, 3650m), v => Count(v, "day"), LowerIsLooser: true, Whole: true),
 
+        // Capa.EffectivenessDelaySettingKey and DefaultEffectivenessDelayDays (the Quality module): kept to 1 to 365 days, 30 if not
+        // set. Fewer, a second person may confirm a corrective action effective sooner after it was completed.
+        ["quality.capa.effectiveness_min_delay_days"] = new SettingLimit("Least wait before a CAPA's effectiveness check",
+            "Days after a corrective or preventive action is completed before its effectiveness can be confirmed; fewer days judge it before the change can show results.",
+            30m, v => Math.Clamp(v, 1m, 365m), v => Count(v, "day"), LowerIsLooser: true, Whole: true),
+
         // AuthService.MaxSessionsSetting and DefaultMaxSessions: 0 (or less), no limit.
         ["security.maxSessionsPerUser"] = new SettingLimit("Sessions per staff account",
             "How many sessions one staff account may have at once (signing in once more ends the oldest); 0 removes the limit.",
