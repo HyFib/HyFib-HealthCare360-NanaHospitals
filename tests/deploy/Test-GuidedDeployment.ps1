@@ -8,7 +8,9 @@
     - its steps, in the go-live checklist's order, for a live server and for the load test's server, each run by a
       function the script defines;
     - its record: written, read back, and the step it goes on from;
-    - the release check, against SHA256SUMS.txt as Publish-HC360.ps1 writes it;
+    - the release check, against SHA256SUMS.txt as Publish-HC360.ps1 writes it, and against the hospital bundle's
+      prerequisites\SHA256SUMS.txt;
+    - the bundle's PostgreSQL installer, given to Install-PostgreSQL.ps1 with the SHA-256 the operator compared;
     - the preflight report, as Test-HC360ServerNode.ps1 writes it;
     - what stops an installation, and what the checks after the installation and after the restart find;
     - the CA fingerprint, the same as Install-HC360Server.ps1's;
@@ -44,6 +46,7 @@ function Get-ScriptParameters([string] $Script) {
 
 $functions = @('Get-DeploymentSteps', 'New-StepResult', 'New-DeploymentState', 'ConvertTo-RecordValue', 'Read-DeploymentState', 'Format-RecordTime', 'Save-DeploymentState',
     'Set-StepResult', 'Get-NextStep', 'Find-ReleaseSums', 'Test-ReleaseChecksums', 'Get-ReleaseCheckProblems',
+    'Find-PrerequisiteSums', 'Get-PrerequisiteCheckProblems', 'Get-BundledPostgresInstaller',
     'Read-PreflightReport', 'Get-PreflightVerdict', 'Get-PreflightAttention', 'Test-ComputerNameReady',
     'Get-InstallGuardProblems', 'ConvertTo-RuntimeVersion', 'Get-PostInstallProblems', 'Get-AfterRestartProblems',
     'Get-CertificateFingerprint', 'Format-Fingerprint', 'Set-TestServerSettings', 'New-WorkstationKitText')
@@ -117,6 +120,40 @@ try {
     $problems = @(Get-ReleaseCheckProblems @(Test-ReleaseChecksums $sums) -RequireDesktop)
     Assert (@($problems | Where-Object { $_ -match 'Desktop''s package' }).Count -eq 1) 'a live server needs HC360 Desktop''s package beside it'
     Assert (@(Get-ReleaseCheckProblems @(Test-ReleaseChecksums $sums)).Count -eq 0) 'the load test''s server does not'
+
+    Write-Host 'The hospital bundle''s installers are checked against prerequisites\SHA256SUMS.txt'
+    Assert ($null -eq (Find-PrerequisiteSums $sums)) 'a release not in a bundle has none'
+    Assert ($null -eq (Find-PrerequisiteSums $null)) 'nor does a package without SHA256SUMS.txt'
+    $prerequisites = Join-Path $download 'prerequisites'
+    New-Item -ItemType Directory -Force -Path $prerequisites | Out-Null
+    foreach ($name in @('postgresql-17.9-1-windows-x64.exe', 'postgresql-17.10-1-windows-x64.exe', 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe')) {
+        Set-Content -LiteralPath (Join-Path $prerequisites $name) -Value $name
+    }
+    $lines = @(Get-ChildItem -LiteralPath $prerequisites -Filter '*.exe' | ForEach-Object { '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name })
+    $lines += ('{0}  {1}' -f ('1' * 64), 'postgresql-16.12-1-windows-x64.exe')
+    Set-Content -LiteralPath (Join-Path $prerequisites 'SHA256SUMS.txt') -Value $lines -Encoding ASCII
+    $prerequisiteSums = Find-PrerequisiteSums $sums
+    Assert ($prerequisiteSums -eq (Join-Path $prerequisites 'SHA256SUMS.txt')) 'the bundle''s is found beside the release''s'
+    $prerequisiteRows = @(Test-ReleaseChecksums $prerequisiteSums)
+    Assert (@(Get-PrerequisiteCheckProblems $prerequisiteRows).Count -eq 0) 'nothing stops installers that match, nor one listed but not here'
+    $installer = Get-BundledPostgresInstaller $prerequisiteSums $prerequisiteRows '17'
+    $expected = (Get-FileHash -LiteralPath (Join-Path $prerequisites 'postgresql-17.10-1-windows-x64.exe') -Algorithm SHA256).Hash
+    Assert ($null -ne $installer -and $installer.File -eq 'postgresql-17.10-1-windows-x64.exe' -and $installer.Path -eq (Join-Path $prerequisites 'postgresql-17.10-1-windows-x64.exe')) "PostgreSQL 17's newest installer goes to Install-PostgreSQL.ps1 (found: $(if ($installer) { $installer.File }))"
+    Assert ($null -ne $installer -and $installer.Sha256 -eq $expected) 'with the SHA-256 from prerequisites\SHA256SUMS.txt, which the operator compared with HyFib''s'
+    Assert ($null -eq (Get-BundledPostgresInstaller $prerequisiteSums $prerequisiteRows '16')) 'none for a version listed but not here'
+    Assert ($null -eq (Get-BundledPostgresInstaller $null $prerequisiteRows '17')) 'none without the bundle''s checksums'
+    Set-Content -LiteralPath (Join-Path $prerequisites 'postgresql-17.10-1-windows-x64.exe') -Value 'changed'
+    $prerequisiteRows = @(Test-ReleaseChecksums $prerequisiteSums)
+    $problems = @(Get-PrerequisiteCheckProblems $prerequisiteRows)
+    Assert ($problems.Count -eq 1 -and $problems[0] -match 'postgresql-17\.10-1-windows-x64\.exe does not match') "a changed installer stops the release check (found: $($problems -join ' | '))"
+    $installer = Get-BundledPostgresInstaller $prerequisiteSums $prerequisiteRows '17'
+    Assert ($null -ne $installer -and $installer.File -eq 'postgresql-17.9-1-windows-x64.exe') 'and is never given to Install-PostgreSQL.ps1'
+
+    $releaseStep = (Get-FunctionText 'Invoke-HC360Deployment.ps1' 'Invoke-ReleaseStep')
+    Assert ($releaseStep -match 'prerequisites\\SHA256SUMS\.txt' -and $releaseStep -match 'Get-PrerequisiteCheckProblems') 'and checks the bundle''s installers, whose values the operator compares too'
+    $postgresStep = (Get-FunctionText 'Invoke-HC360Deployment.ps1' 'Invoke-PostgresStep')
+    Assert ($postgresStep -match '-InstallerPath \$installer\.Path -InstallerSha256 \$installer\.Sha256') 'the PostgreSQL step gives Install-PostgreSQL.ps1 the bundle''s installer and its SHA-256'
+
     Copy-Item -LiteralPath (Join-Path $download 'SHA256SUMS.txt') -Destination $extracted
     Assert ((Find-ReleaseSums $deploy) -eq (Join-Path $extracted 'SHA256SUMS.txt')) 'one in the folder the package was extracted to comes first'
 

@@ -12,12 +12,14 @@
     stops at the first step that does not pass.
 
     For the hospital's server (-Mode Live):
-      release        Checks the release files against SHA256SUMS.txt, and records that the operator compared its values
-                     with the ones HyFib sent another way (checklist A5, D1).
+      release        Checks the release files against SHA256SUMS.txt, and the hospital bundle's installers against
+                     prerequisites\SHA256SUMS.txt, and records that the operator compared the values with the ones HyFib
+                     sent another way (checklist A5, D1).
       preflight      Runs Test-HC360ServerNode.ps1, and stops on a Fail. Stops too while this computer is not yet named as
                      the workstations will reach it (-ComputerName): that name goes into every workstation's set-up.
-      postgresql     Installs PostgreSQL with Install-PostgreSQL.ps1 unless it is installed, measures how fast the disk
-                     commits (pg_test_fsync), and runs the preflight again for wal_sync_method (D2 to D4).
+      postgresql     Installs PostgreSQL with Install-PostgreSQL.ps1 unless it is installed, from the bundle's installer
+                     when it has one (no internet needed), measures how fast the disk commits (pg_test_fsync), and runs the
+                     preflight again for wal_sync_method (D2 to D4).
       guard          Stops while anything of an earlier installation is here: the HC360 service, its data folder, an
                      hc360 database, or, for a live server, the machine variable that switches demonstration data on. It
                      removes nothing: a test server is removed as LOAD-TESTS.md, "Removing the test server", says (E6).
@@ -25,8 +27,9 @@
       verify         Checks the service, the firewall rules, the .NET runtime the server carries, and the variable (F2).
       restart        Restarts Windows, which the network cards' power setting waits for (F3).
       after-restart  Checks that HC360 started with Windows, the scheduled tasks' results and the network cards (F3).
-      kit            Makes the workstation kit beside the package: the HC360 Desktop and lab agent packages, and the
-                     command for each kind of workstation with the server's address and the CA fingerprint filled in.
+      kit            Makes the workstation kit beside the package: the HC360 Desktop and lab agent packages, the bundle's
+                     WebView2 installer, and the command for each kind of workstation with the server's address and the
+                     CA fingerprint filled in.
       handover       Lists what is done by hand next: the first sign-in, the alerts, the backups and the rest (G to L).
 
     For the load test's server (-Mode TestServer; LOAD-TESTS.md, checklist E1): the same steps up to install, which
@@ -229,6 +232,38 @@ function Get-ReleaseCheckProblems($Rows, [switch] $RequireDesktop) {
     return $problems.ToArray()
 }
 
+# The hospital bundle's prerequisites\SHA256SUMS.txt, beside the release's SHA256SUMS.txt; $null when the release did
+# not come in a bundle (New-HC360HospitalBundle.ps1).
+function Find-PrerequisiteSums([string] $ReleaseSums) {
+    if (-not $ReleaseSums) { return $null }
+    $candidate = Join-Path (Split-Path -Parent $ReleaseSums) 'prerequisites\SHA256SUMS.txt'
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    return $null
+}
+
+# What stops the check of the bundle's installers: one that does not match its line. One that is not there does not:
+# Install-PostgreSQL.ps1 then uses winget, and a workstation with WebView2 needs no installer for it.
+function Get-PrerequisiteCheckProblems($Rows) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($row in @($Rows | Where-Object { $_.Present -and -not $_.Matches })) {
+        $problems.Add("prerequisites\$($row.File) does not match its line in prerequisites\SHA256SUMS.txt. Do not use it: copy the bundle again and check it.")
+    }
+    return $problems.ToArray()
+}
+
+# The bundle's PostgreSQL $Version installer, among the rows checked against prerequisites\SHA256SUMS.txt: its path, and
+# the SHA-256 the operator compared with HyFib's at the release step, for Install-PostgreSQL.ps1. The newest when there
+# are several; $null when the bundle has none that matches its line.
+function Get-BundledPostgresInstaller([string] $PrerequisiteSums, $Rows, [string] $Version) {
+    if (-not $PrerequisiteSums) { return $null }
+    $pattern = '^postgresql-(?<numbers>' + [regex]::Escape($Version) + '(?:\.\d+)+)-(?<build>\d+)-windows-x64\.exe$'
+    $matching = @($Rows | Where-Object { $_.Present -and $_.Matches -and $_.File -match $pattern })
+    if ($matching.Count -eq 0) { return $null }
+    $newest = $matching | Sort-Object -Descending -Property @{ Expression = { $null = $_.File -match $pattern; [version] $Matches['numbers'] } },
+        @{ Expression = { $null = $_.File -match $pattern; [int] $Matches['build'] } } | Select-Object -First 1
+    return [pscustomobject]@{ File = $newest.File; Path = (Join-Path (Split-Path -Parent $PrerequisiteSums) $newest.File); Sha256 = $newest.Expected }
+}
+
 # A preflight report (Test-HC360ServerNode.ps1 -OutFile).
 function Read-PreflightReport([string] $Path) { return (Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json) }
 
@@ -364,14 +399,16 @@ function New-WorkstationKitText([string] $ServerUrl, [string] $Fingerprint, [str
         'For each workstation (docs/deployment/NANA-THENI-GO-LIVE-CHECKLIST.md, steps G3 and I1):',
         '  1. Make its enrolment code: Administration > Devices > Enrol a device. After the first workstation, each code',
         '     waits for a second administrator''s approval.',
-        '  2. Copy the HC360-Desktop zip from this kit to the workstation, check it against SHA256SUMS.txt, run Unblock-File',
-        '     on it, and extract it to a folder of its own.',
+        '  2. Copy this kit to the workstation. Check the HC360-Desktop zip against SHA256SUMS.txt, run Unblock-File on it, and',
+        '     extract it to a folder of its own inside the kit: there HC360 Desktop''s installer finds the kit''s WebView2',
+        '     installer (prerequisites\) when the workstation needs it.',
         '  3. Open PowerShell as Administrator in that folder, and run:',
         '       Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned',
         "       Test-NetConnection $ComputerName -Port 7360",
         '       (Get-ItemProperty ''HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'' -ErrorAction SilentlyContinue).pv',
-        '     The first must end with "TcpTestSucceeded : True". If the second prints nothing, WebView2 is missing: copy',
-        '     Microsoft''s MicrosoftEdgeWebView2RuntimeInstallerX64.exe into the folder first.',
+        '     The first must end with "TcpTestSucceeded : True". If the second prints nothing, WebView2 is missing: the',
+        '     installer adds it from the kit''s prerequisites\ folder, or from MicrosoftEdgeWebView2RuntimeInstallerX64.exe',
+        '     copied into the extracted folder.',
         '  4. Then the line for the kind of workstation, below. HC360 Desktop asks for the code when it first starts.',
         '',
         'Reception, OPD, pharmacy, stores, wards, billing and administration:',
@@ -483,18 +520,27 @@ function Invoke-ReleaseStep {
     $sums = Find-ReleaseSums $PSScriptRoot
     if (-not $sums) { return (New-StepResult 'failed' 'SHA256SUMS.txt is not beside the package (in the folder it was extracted to, or the one above). Put the release''s SHA256SUMS.txt there, with the files it lists.') }
     $rows = @(Test-ReleaseChecksums $sums)
-    $rows | Select-Object File, Present, Matches | Format-Table -AutoSize | Out-String | Write-Host
+    $prerequisiteSums = Find-PrerequisiteSums $sums
+    $prerequisiteRows = @()
+    if ($prerequisiteSums) { $prerequisiteRows = @(Test-ReleaseChecksums $prerequisiteSums) }
+    $shown = @($rows | Select-Object File, Present, Matches) + @($prerequisiteRows | ForEach-Object { [pscustomobject]@{ File = "prerequisites\$($_.File)"; Present = $_.Present; Matches = $_.Matches } })
+    $shown | Format-Table -AutoSize | Out-String | Write-Host
     Save-Evidence 'release-checksums.json' $rows
-    $problems = @(Get-ReleaseCheckProblems $rows -RequireDesktop:($Mode -eq 'Live'))
+    if ($prerequisiteSums) { Save-Evidence 'prerequisite-checksums.json' $prerequisiteRows }
+    $problems = @(Get-ReleaseCheckProblems $rows -RequireDesktop:($Mode -eq 'Live')) + @(Get-PrerequisiteCheckProblems $prerequisiteRows)
     if ($problems.Count -gt 0) { return (New-StepResult 'failed' ($problems -join ' ')) }
     if (-not @($rows | Where-Object { $_.Present -and $_.File -like 'HC360-Server-*.zip' })) {
         Write-Warning 'The server''s zip is not beside SHA256SUMS.txt, so the files extracted from it cannot be checked here. Check a zip before extracting it (checklist D1).'
     }
-    Write-Host '    Compare each value in SHA256SUMS.txt with the one HyFib sent another way: by e-mail from a known HyFib address, or read out by phone (checklist A5).'
+    $lists = 'SHA256SUMS.txt'
+    if ($prerequisiteSums) { $lists = 'SHA256SUMS.txt and in prerequisites\SHA256SUMS.txt' }
+    Write-Host "    Compare each value in $lists with the one HyFib sent another way: by e-mail from a known HyFib address, or read out by phone (checklist A5)."
     if (-not (Confirm-Operator 'Type YES once they are the same')) {
-        return (New-StepResult 'failed' 'The values in SHA256SUMS.txt were not confirmed against the ones HyFib sent another way.')
+        return (New-StepResult 'failed' "The values in $lists were not confirmed against the ones HyFib sent another way.")
     }
-    return (New-StepResult 'done' ("{0} file(s) matched {1}, and its values were compared with the ones HyFib sent another way." -f @($rows | Where-Object { $_.Present }).Count, $sums))
+    $note = "{0} file(s) matched {1}" -f @($rows | Where-Object { $_.Present }).Count, $sums
+    if ($prerequisiteSums) { $note += (", {0} installer(s) matched {1}" -f @($prerequisiteRows | Where-Object { $_.Present }).Count, $prerequisiteSums) }
+    return (New-StepResult 'done' "$note, and the values were compared with the ones HyFib sent another way.")
 }
 
 function Invoke-PreflightStep {
@@ -525,7 +571,16 @@ function Invoke-PostgresStep {
     }
     else {
         $password = Get-PostgresPassword -New
-        & (Join-Path $PSScriptRoot 'Install-PostgreSQL.ps1') -SuperuserPassword $password -Version $PostgresVersion | Out-Host
+        $prerequisiteSums = Find-PrerequisiteSums (Find-ReleaseSums $PSScriptRoot)
+        $installer = $null
+        if ($prerequisiteSums) { $installer = Get-BundledPostgresInstaller $prerequisiteSums @(Test-ReleaseChecksums $prerequisiteSums) $PostgresVersion }
+        if ($installer) {
+            Write-Host "    From the bundle, without the internet: $($installer.File), with the SHA-256 compared with HyFib's at the release step."
+            & (Join-Path $PSScriptRoot 'Install-PostgreSQL.ps1') -SuperuserPassword $password -Version $PostgresVersion -InstallerPath $installer.Path -InstallerSha256 $installer.Sha256 | Out-Host
+        }
+        else {
+            & (Join-Path $PSScriptRoot 'Install-PostgreSQL.ps1') -SuperuserPassword $password -Version $PostgresVersion | Out-Host
+        }
     }
     $fsync = Join-Path $bin 'pg_test_fsync.exe'
     if (Test-Path -LiteralPath $fsync) {
@@ -617,6 +672,17 @@ function Invoke-KitStep {
     New-Item -ItemType Directory -Force -Path $KitDir | Out-Null
     $files = @(Get-ChildItem -LiteralPath $source -File | Where-Object { $_.Name -like 'HC360-Desktop-*' -or $_.Name -like 'HC360-LabAgent-*.zip' -or $_.Name -eq 'SHA256SUMS.txt' })
     foreach ($file in $files) { Copy-Item -LiteralPath $file.FullName -Destination $KitDir -Force }
+    # Microsoft's WebView2 installer, for workstations without WebView2 (Install-HC360Desktop.ps1 finds it there), with the
+    # bundle's checksums of its installers.
+    $webView2 = Join-Path $source 'prerequisites\MicrosoftEdgeWebView2RuntimeInstallerX64.exe'
+    if (Test-Path -LiteralPath $webView2 -PathType Leaf) {
+        $kitPrerequisites = Join-Path $KitDir 'prerequisites'
+        New-Item -ItemType Directory -Force -Path $kitPrerequisites | Out-Null
+        Copy-Item -LiteralPath $webView2 -Destination $kitPrerequisites -Force
+        $prerequisiteSums = Join-Path $source 'prerequisites\SHA256SUMS.txt'
+        if (Test-Path -LiteralPath $prerequisiteSums -PathType Leaf) { Copy-Item -LiteralPath $prerequisiteSums -Destination $kitPrerequisites -Force }
+        $files += Get-Item -LiteralPath $webView2
+    }
     $text = New-WorkstationKitText "https://$($ComputerName):7360/" $fingerprint $ComputerName (Get-Date -Format 'yyyy-MM-dd HH:mm')
     Set-Content -LiteralPath (Join-Path $KitDir 'INSTALL-WORKSTATIONS.txt') -Value $text -Encoding UTF8
     Set-Content -LiteralPath (Join-Path $EvidenceDir 'workstation-kit.txt') -Value $text -Encoding UTF8
