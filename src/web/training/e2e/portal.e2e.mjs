@@ -37,10 +37,10 @@ const LAB = 'w4-lab-technician';
 const OTHER = 'w4-radiographer';
 const video = (id) => join(ROOT, 'training/out', id, `${id}.mp4`);
 const ROSTER =
-  'sno,name,department,date,list\n1,Ranjani,OP,2026-11-20,A\n2,Ranjani,OT,2026-11-20,A\n3,K. Tamilselvan,HR,2026-11-20,A\n4,Meena,LAB,2026-11-20,A\n';
+  'sno,name,department,date,list\n1,Kavya,OP,2026-11-20,A\n2,Kavya,OT,2026-11-20,A\n3,K. Arulmozhi,HR,2026-11-20,A\n4,Meena,LAB,2026-11-20,A\n';
 const NEW_PASSWORD = {
   'meena.lab': 'Blue river tea 2026',
-  'tamilselvan.hr': 'Green hills 4 report',
+  'arulmozhi.hr': 'Green hills 4 report',
   'training.admin': 'Admin desk 77 lamp',
 };
 
@@ -400,18 +400,18 @@ test('progress: an implausible jump is refused, and the quiz stays shut below 90
 });
 
 test('five wrong passwords in a row lock the account for 15 minutes, with one message for every failure', async () => {
-  const wrong = await new Client().post('/training/api/login', { username: 'ranjani.ot', password: 'not-it-at-all' });
+  const wrong = await new Client().post('/training/api/login', { username: 'kavya.ot', password: 'not-it-at-all' });
   const message = wrong.data.message;
   assert.equal(wrong.status, 401);
   for (let i = 0; i < 4; i++) {
     assert.equal(
-      (await new Client().post('/training/api/login', { username: 'ranjani.ot', password: 'not-it-at-all' })).status,
+      (await new Client().post('/training/api/login', { username: 'kavya.ot', password: 'not-it-at-all' })).status,
       401,
     );
   }
   const locked = await new Client().post('/training/api/login', {
-    username: 'ranjani.ot',
-    password: credentials['ranjani.ot'].temporary_password,
+    username: 'kavya.ot',
+    password: credentials['kavya.ot'].temporary_password,
   });
   assert.equal(locked.status, 401, 'the right password, while locked');
   assert.equal(locked.data.message, message);
@@ -421,36 +421,36 @@ test('five wrong passwords in a row lock the account for 15 minutes, with one me
 
 test('the administrator resets a password (shown once, sessions revoked) and deactivates an account', async () => {
   const admin = await signedIn('training.admin');
-  const { client: ranjani } = await signIn('ranjani.op');
-  assert.equal((await ranjani.get('/training/api/me')).status, 403, 'password_change_required');
+  const { client: kavya } = await signIn('kavya.op');
+  assert.equal((await kavya.get('/training/api/me')).status, 403, 'password_change_required');
 
-  const reset = await admin.post('/training/api/admin/reset-password', { username: 'ranjani.op' });
+  const reset = await admin.post('/training/api/admin/reset-password', { username: 'kavya.op' });
   assert.equal(reset.status, 200);
   assert.match(reset.data.temporaryPassword, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
-  assert.equal((await ranjani.get('/training/api/me')).status, 401, 'the old session is revoked');
+  assert.equal((await kavya.get('/training/api/me')).status, 401, 'the old session is revoked');
   assert.equal(
     (
       await new Client().post('/training/api/login', {
-        username: 'ranjani.op',
-        password: credentials['ranjani.op'].temporary_password,
+        username: 'kavya.op',
+        password: credentials['kavya.op'].temporary_password,
       })
     ).status,
     401,
   );
-  const again = await signIn('ranjani.op', reset.data.temporaryPassword);
+  const again = await signIn('kavya.op', reset.data.temporaryPassword);
   assert.equal(again.mustChange, true);
 
-  assert.equal((await admin.post('/training/api/admin/deactivate', { username: 'ranjani.op' })).status, 200);
+  assert.equal((await admin.post('/training/api/admin/deactivate', { username: 'kavya.op' })).status, 200);
   assert.equal((await again.client.get('/training/api/me')).status, 401);
   assert.equal(
-    (await new Client().post('/training/api/login', { username: 'ranjani.op', password: reset.data.temporaryPassword }))
+    (await new Client().post('/training/api/login', { username: 'kavya.op', password: reset.data.temporaryPassword }))
       .status,
     401,
   );
-  assert.equal((await admin.post('/training/api/admin/activate', { username: 'ranjani.op' })).status, 200);
-  await signIn('ranjani.op', reset.data.temporaryPassword);
+  assert.equal((await admin.post('/training/api/admin/activate', { username: 'kavya.op' })).status, 200);
+  await signIn('kavya.op', reset.data.temporaryPassword);
   assert.equal((await admin.post('/training/api/admin/deactivate', { username: 'training.admin' })).status, 409);
-  assert.equal((await learner.post('/training/api/admin/reset-password', { username: 'ranjani.op' })).status, 403);
+  assert.equal((await learner.post('/training/api/admin/reset-password', { username: 'kavya.op' })).status, 403);
 });
 
 test('a learner may not read the report', async () => {
@@ -634,7 +634,7 @@ test('a passing retake, with the questions the first attempt did not ask (Chromi
 });
 
 test('the report shows exactly that, per person, per department and per question (API, CSV and Chromium)', async () => {
-  const hr = await signedIn('tamilselvan.hr');
+  const hr = await signedIn('arulmozhi.hr');
   // A report reader may watch any video.
   assert.equal(
     (await hr.request('GET', `/training/videos/${OTHER}.mp4`, { headers: { Range: 'bytes=0-99' } })).status,
@@ -664,7 +664,7 @@ test('the report shows exactly that, per person, per department and per question
 
   assert.deepEqual(
     data.people.map((p) => p.username).sort(),
-    ['meena.lab', 'ranjani.op', 'ranjani.ot', 'tamilselvan.hr'],
+    ['meena.lab', 'kavya.op', 'kavya.ot', 'arulmozhi.hr'],
     'the administrator, with no modules, is not a learner',
   );
   const department = (d) => data.departments.find((x) => x.department === d);
@@ -727,7 +727,7 @@ test('the report shows exactly that, per person, per department and per question
 
   // The report page, with the department filter.
   const page = await browser.newPage();
-  await signInPage(page, 'tamilselvan.hr', NEW_PASSWORD['tamilselvan.hr'], 'K. Tamilselvan');
+  await signInPage(page, 'arulmozhi.hr', NEW_PASSWORD['arulmozhi.hr'], 'K. Arulmozhi');
   await page.getByRole('link', { name: 'Report' }).click();
   await page.waitForURL(`${base}/training/report`);
   await page.locator('#departments tbody tr').first().waitFor();

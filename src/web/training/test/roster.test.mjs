@@ -39,30 +39,30 @@ describe('reading the roster', () => {
 
   test('takes name and department, accepts list, sno and date, and keeps employee_id and mobile', () => {
     const people = readRoster(
-      'S.No,Name,Department,Date,List,Employee ID,Mobile\n1,Ranjani,op,2026-11-20,A,E101,90000 01234\n2, K.  Tamilselvan ,Er ,,A,,\n',
+      'S.No,Name,Department,Date,List,Employee ID,Mobile\n1,Kavya,op,2026-11-20,A,E101,90000 01234\n2, K.  Arulmozhi ,Er ,,A,,\n',
     );
     assert.deepEqual(people, [
-      { row: 2, name: 'Ranjani', department: 'OP', employee_id: 'E101', mobile: '90000 01234' },
-      { row: 3, name: 'K. Tamilselvan', department: 'ER', employee_id: '', mobile: '' },
+      { row: 2, name: 'Kavya', department: 'OP', employee_id: 'E101', mobile: '90000 01234' },
+      { row: 3, name: 'K. Arulmozhi', department: 'ER', employee_id: '', mobile: '' },
     ]);
   });
 
   test('refuses a list without the columns, or a row without a name or department', () => {
-    assert.throws(() => readRoster('sno,fullname_x\n1,Ranjani\n'), /no "name" column.*no "department" column/);
-    assert.throws(() => readRoster('name,department\nRanjani,\n,OP\n'), /row 2: no department\nrow 3: no name/);
+    assert.throws(() => readRoster('sno,fullname_x\n1,Kavya\n'), /no "name" column.*no "department" column/);
+    assert.throws(() => readRoster('name,department\nKavya,\n,OP\n'), /row 2: no department\nrow 3: no name/);
   });
 });
 
 describe('the accounts', () => {
   test('roles from the department, HR may read the report, and the training administrator at the end', async () => {
-    const people = readRoster('name,department\nRanjani,OP\nRanjani,OT\nK. Tamilselvan,HR\nMeena,LAB\n');
+    const people = readRoster('name,department\nKavya,OP\nKavya,OT\nK. Arulmozhi,HR\nMeena,LAB\n');
     const accounts = await makeAccounts(people, options);
     assert.deepEqual(
       accounts.map((a) => [a.username, a.roles.join('+'), a.is_admin, a.can_report, a.modules.length]),
       [
-        ['ranjani.op', 'Nurse', 0, 0, 4],
-        ['ranjani.ot', 'OtCoordinator+Nurse', 0, 0, 5],
-        ['tamilselvan.hr', 'HrManager', 0, 1, 3],
+        ['kavya.op', 'Nurse', 0, 0, 4],
+        ['kavya.ot', 'OtCoordinator+Nurse', 0, 0, 5],
+        ['arulmozhi.hr', 'HrManager', 0, 1, 3],
         ['meena.lab', 'LabTechnician', 0, 0, 4],
         ['training.admin', '', 1, 1, 0],
       ],
@@ -79,15 +79,15 @@ describe('the accounts', () => {
   });
 
   test('a department not in departments.json stops it, naming the department and its rows', async () => {
-    const people = readRoster('name,department\nRanjani,OP\nMuthu,LAUNDRY\nKavi,laundry\nArun,STORES\n');
+    const people = readRoster('name,department\nKavya,OP\nMuthu,LAUNDRY\nKavi,laundry\nArun,STORES\n');
     await assert.rejects(makeAccounts(people, options), /LAUNDRY \(rows 3, 4\); STORES \(rows 5\)/);
   });
 
   test('--no-admin leaves the administrator out (for staff added later)', async () => {
-    const accounts = await makeAccounts(readRoster('name,department\nRanjani,OP\n'), { ...options, admin: false });
+    const accounts = await makeAccounts(readRoster('name,department\nKavya,OP\n'), { ...options, admin: false });
     assert.deepEqual(
       accounts.map((a) => a.username),
-      ['ranjani.op'],
+      ['kavya.op'],
     );
   });
 
@@ -118,7 +118,7 @@ describe('where it writes', () => {
 
   test('run as a script: refuses a folder in the repository, writes both files outside it, never overwrites', () => {
     const roster = join(work, 'roster.csv');
-    writeFileSync(roster, 'sno,name,department,date,list\n1,Ranjani,OP,,\n2,Ranjani,OT,,\n');
+    writeFileSync(roster, 'sno,name,department,date,list\n1,Kavya,OP,,\n2,Kavya,OT,,\n');
     const inside = spawnSync(process.execPath, [ROSTER, roster, join(REPOSITORY, 'src/web/training/accounts')], {
       encoding: 'utf8',
     });
@@ -128,8 +128,8 @@ describe('where it writes', () => {
     const out = join(work, 'out');
     execFileSync(process.execPath, [ROSTER, roster, out], { encoding: 'utf8' });
     const credentials = readFileSync(join(out, 'credentials.csv'), 'utf8');
-    assert.match(credentials, /^Ranjani,OP,ranjani\.op,/m);
-    assert.match(credentials, /^Ranjani,OT,ranjani\.ot,/m);
+    assert.match(credentials, /^Kavya,OP,kavya\.op,/m);
+    assert.match(credentials, /^Kavya,OT,kavya\.ot,/m);
     assert.match(credentials, /^Training administrator,ADMIN,training\.admin,/m);
     assert.equal(readFileSync(join(out, 'users.sql'), 'utf8').match(/^INSERT INTO users /gm).length, 3);
 

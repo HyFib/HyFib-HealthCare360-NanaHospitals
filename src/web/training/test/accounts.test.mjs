@@ -10,32 +10,32 @@ describe('user names', () => {
   test('the letters of the name, a full stop, and the department, in lower case', () => {
     assert.deepEqual(
       makeUsernames([
-        { name: 'Ranjani', department: 'OP' },
-        { name: 'Tamilselvan', department: 'ER' },
-        { name: 'Jeyabharathi', department: 'RECEPTION' },
+        { name: 'Kavya', department: 'OP' },
+        { name: 'Arulmozhi', department: 'ER' },
+        { name: 'Ponnivalli', department: 'RECEPTION' },
       ]),
-      ['ranjani.op', 'tamilselvan.er', 'jeyabharathi.reception'],
+      ['kavya.op', 'arulmozhi.er', 'ponnivalli.reception'],
     );
   });
 
-  test('two people called Ranjani in different departments: ranjani.op and ranjani.ot', () => {
+  test('two people called Kavya in different departments: kavya.op and kavya.ot', () => {
     assert.deepEqual(
       makeUsernames([
-        { name: 'Ranjani', department: 'OP' },
-        { name: 'Ranjani', department: 'OT' },
+        { name: 'Kavya', department: 'OP' },
+        { name: 'Kavya', department: 'OT' },
       ]),
-      ['ranjani.op', 'ranjani.ot'],
+      ['kavya.op', 'kavya.ot'],
     );
   });
 
-  test('a digit when the name is still taken: ranjani2.op, ranjani3.op', () => {
+  test('a digit when the name is still taken: kavya2.op, kavya3.op', () => {
     assert.deepEqual(
       makeUsernames([
-        { name: 'Ranjani', department: 'OP' },
-        { name: 'RANJANI', department: 'op' },
-        { name: 'Ranjani.', department: 'OP' },
+        { name: 'Kavya', department: 'OP' },
+        { name: 'KAVYA', department: 'op' },
+        { name: 'Kavya.', department: 'OP' },
       ]),
-      ['ranjani.op', 'ranjani2.op', 'ranjani3.op'],
+      ['kavya.op', 'kavya2.op', 'kavya3.op'],
     );
     assert.deepEqual(makeUsernames([{ name: 'Training', department: 'ADMIN' }], ['training.admin']), [
       'training2.admin',
@@ -43,11 +43,11 @@ describe('user names', () => {
   });
 
   test('initials are left out wherever they stand, and the given names are joined', () => {
-    assert.equal(nameKey('K. Tamilselvan'), 'tamilselvan');
-    assert.equal(nameKey('TAMILSELVAN.K'), 'tamilselvan');
-    assert.equal(nameKey('Tamil Selvan K'), 'tamilselvan');
-    assert.equal(nameKey('S.Jeya Bharathi'), 'jeyabharathi');
-    assert.equal(nameKey('M. K. S. Ranjani'), 'ranjani');
+    assert.equal(nameKey('K. Arulmozhi'), 'arulmozhi');
+    assert.equal(nameKey('ARULMOZHI.K'), 'arulmozhi');
+    assert.equal(nameKey('Arul Mozhi K'), 'arulmozhi');
+    assert.equal(nameKey('S.Ponni Valli'), 'ponnivalli');
+    assert.equal(nameKey('M. K. S. Kavya'), 'kavya');
     assert.equal(nameKey("D'Souza Mary"), 'dsouzamary');
     assert.equal(nameKey('Muthulakshmi Ramasubramanian'), 'muthulakshmi', 'joined only while 20 letters or fewer');
     assert.equal(nameKey('Élise'), 'elise');
@@ -63,23 +63,23 @@ describe('user names', () => {
 
 describe('a new password', () => {
   test('has at least 10 characters', () => {
-    assert.match(passwordProblem('short1234', 'ABCD-EFGH-JKLM', 'ranjani.op'), /at least 10/);
-    assert.equal(passwordProblem('long enough 1', 'ABCD-EFGH-JKLM', 'ranjani.op'), null);
+    assert.match(passwordProblem('short1234', 'ABCD-EFGH-JKLM', 'kavya.op'), /at least 10/);
+    assert.equal(passwordProblem('long enough 1', 'ABCD-EFGH-JKLM', 'kavya.op'), null);
     assert.equal(
-      passwordProblem('நான்கு சொற்கள் உள்ள', 'ABCD-EFGH-JKLM', 'ranjani.op'),
+      passwordProblem('நான்கு சொற்கள் உள்ள', 'ABCD-EFGH-JKLM', 'kavya.op'),
       null,
       'Tamil letters count once each',
     );
   });
 
   test('is not the temporary password it replaces', () => {
-    assert.match(passwordProblem('ABCD-EFGH-JKLM', 'ABCD-EFGH-JKLM', 'ranjani.op'), /not be the same/);
+    assert.match(passwordProblem('ABCD-EFGH-JKLM', 'ABCD-EFGH-JKLM', 'kavya.op'), /not be the same/);
   });
 
   test('does not contain the user name or the name in it, in any case', () => {
-    assert.match(passwordProblem('my ranjani.op pass', 'x', 'ranjani.op'), /user name/);
-    assert.match(passwordProblem('RANJANI-2026-ok', 'x', 'ranjani.op'), /user name/);
-    assert.equal(passwordProblem('my op password 1', 'x', 'ranjani.op'), null);
+    assert.match(passwordProblem('my kavya.op pass', 'x', 'kavya.op'), /user name/);
+    assert.match(passwordProblem('KAVYA-2026-ok', 'x', 'kavya.op'), /user name/);
+    assert.equal(passwordProblem('my op password 1', 'x', 'kavya.op'), null);
   });
 });
 

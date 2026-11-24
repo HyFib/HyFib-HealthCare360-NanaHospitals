@@ -46,7 +46,7 @@ gets each question's stem and options only, and the explanations only after the 
   starting within 5 seconds of the step's start. Their home page says which parts remain ("Watch again: 2:35 and 4:10").
 - **After a pass**, a person may take the quiz again for practice. The best score is kept.
 
-**Accounts.** HR gives each person a user name (`ranjani.op`) and a temporary password (`K7QH-M3XP-9RTD`). At the first
+**Accounts.** HR gives each person a user name (`kavya.op`) and a temporary password (`K7QH-M3XP-9RTD`). At the first
 sign-in the portal asks for a new password, and refuses everything else until it has one: at least 10 characters, not
 the temporary one, and without the person's user name or name. Five wrong passwords in a row lock the account for 15
 minutes; the message never says which part was wrong. A sign-in lasts 12 hours from the last use.
@@ -173,7 +173,7 @@ node --test src/web/training/e2e/portal.e2e.mjs    # the portal under wrangler d
 
 The unit tests cover the quiz draw (5 questions, every objective, the previous attempt avoided), the score and the 80%
 pass, the lock after a failed attempt and what unlocks it, the progress union and plausibility, the user names
-(two people called Ranjani become `ranjani.op` and `ranjani.ot`), that a hash made by `roster.mjs` (node:crypto) is one
+(two people called Kavya become `kavya.op` and `kavya.ot`), that a hash made by `roster.mjs` (node:crypto) is one
 the Worker (Web Crypto) accepts, and the committed content.
 
 The end-to-end test runs `wrangler dev` with `wrangler.local.jsonc`, a local D1 and R2 in a temporary folder, the

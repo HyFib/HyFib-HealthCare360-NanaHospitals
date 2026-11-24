@@ -9,8 +9,8 @@ const MAX_NAME_LETTERS = 20;
 
 /**
  * The name part of a user name: the letters of the first word(s) of the name, lower case, joined. Initials (one
- * letter, with or without a full stop) are left out, wherever they stand: "K. Tamil Selvan" and "TAMILSELVAN.K" both
- * give "tamilselvan". An apostrophe joins ("D'Souza" gives "dsouza"). Words are joined while the result stays within
+ * letter, with or without a full stop) are left out, wherever they stand: "K. Arul Mozhi" and "ARULMOZHI.K" both
+ * give "arulmozhi". An apostrophe joins ("D'Souza" gives "dsouza"). Words are joined while the result stays within
  * 20 letters (always at least the first).
  */
 export function nameKey(name) {
@@ -78,7 +78,7 @@ export function modulesForRoles(roles, roleModules, modules) {
 
 /**
  * Why a new password will not do, or null. At least 10 characters; not the password it replaces (the temporary one,
- * at the first sign-in); and without the user name, or the name before its full stop ("ranjani" of "ranjani.op").
+ * at the first sign-in); and without the user name, or the name before its full stop ("kavya" of "kavya.op").
  */
 export function passwordProblem(next, current, username) {
   const length = [...next].length;

@@ -5,7 +5,7 @@
 // roster.csv has a header row. It needs the columns name and department; list, sno and date may be there too and are
 // not used; employee_id and mobile, when there, are copied into credentials.csv to help HR hand out the passwords.
 //
-// For each person: a user name (lib/accounts.mjs: "ranjani.op", "tamilselvan.er"), a temporary password of 12
+// For each person: a user name (lib/accounts.mjs: "kavya.op", "arulmozhi.er"), a temporary password of 12
 // characters (XXXX-XXXX-XXXX, from crypto.randomBytes) and the HC360 roles of their department
 // (content/departments.json; a department not there stops the script and is named). HR staff may read the report.
 // Also the training administrator, training.admin, who may read the report and reset passwords and has no modules
