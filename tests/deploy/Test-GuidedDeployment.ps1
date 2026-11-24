@@ -46,7 +46,7 @@ function Get-ScriptParameters([string] $Script) {
 
 $functions = @('Get-DeploymentSteps', 'New-StepResult', 'New-DeploymentState', 'ConvertTo-RecordValue', 'Read-DeploymentState', 'Format-RecordTime', 'Save-DeploymentState',
     'Set-StepResult', 'Get-NextStep', 'Find-ReleaseSums', 'Test-ReleaseChecksums', 'Get-ReleaseCheckProblems',
-    'Find-PrerequisiteSums', 'Get-PrerequisiteCheckProblems', 'Get-BundledPostgresInstaller', 'Get-DesktopSignatureProblem',
+    'Find-PrerequisiteSums', 'Get-PrerequisiteCheckProblems', 'Get-BundledPostgresInstaller', 'Test-DesktopSignedManifest', 'Get-DesktopSignatureProblem',
     'Read-PreflightReport', 'Get-PreflightVerdict', 'Get-PreflightAttention', 'Test-ComputerNameReady',
     'Get-InstallGuardProblems', 'ConvertTo-RuntimeVersion', 'Get-PostInstallProblems', 'Get-AfterRestartProblems',
     'Get-CertificateFingerprint', 'Format-Fingerprint', 'Set-TestServerSettings', 'New-WorkstationKitText')
@@ -150,10 +150,22 @@ try {
     Assert ($null -ne $installer -and $installer.File -eq 'postgresql-17.9-1-windows-x64.exe') 'and is never given to Install-PostgreSQL.ps1'
 
     Write-Host 'A live server only from a release whose HC360 Desktop package the server verifies'
-    Assert ($null -eq (Get-DesktopSignatureProblem 0 'HC360-Desktop-1.2.0-win-x64.zip is HC360 Desktop 1.2.0, signed by HyFib and unchanged')) 'a package signed with a key the release trusts'
-    $problem = Get-DesktopSignatureProblem 2 'Refused: the package has no signed manifest.'
-    Assert ($null -ne $problem -and $problem -match 'not a signed release' -and $problem -match 'TestServer') "an unsigned build is refused, and the test server named instead (found: $problem)"
-    Assert ($null -ne (Get-DesktopSignatureProblem 1 'The file is in use.')) 'a package that could not be read is refused too'
+    $signedRows = @(
+        [pscustomobject]@{ File = 'HC360-Desktop-1.2.0-win-x64.zip'; Present = $true; Matches = $true },
+        [pscustomobject]@{ File = 'HC360-Desktop-1.2.0-win-x64.manifest.json'; Present = $true; Matches = $true },
+        [pscustomobject]@{ File = 'HC360-Desktop-1.2.0-win-x64.manifest.sig'; Present = $true; Matches = $true })
+    Assert (Test-DesktopSignedManifest $signedRows 'HC360-Desktop-1.2.0-win-x64.zip') 'a package with its manifest and signature, listed and matching, is a signed release''s'
+    Assert (-not (Test-DesktopSignedManifest @($signedRows[0]) 'HC360-Desktop-1.2.0-win-x64.zip')) 'one without them is not (an unsigned build)'
+    Assert (-not (Test-DesktopSignedManifest @($signedRows[0], $signedRows[1]) 'HC360-Desktop-1.2.0-win-x64.zip')) 'nor one with its manifest but no signature'
+    $changed = @($signedRows[0], $signedRows[1], [pscustomobject]@{ File = 'HC360-Desktop-1.2.0-win-x64.manifest.sig'; Present = $true; Matches = $false })
+    Assert (-not (Test-DesktopSignedManifest $changed 'HC360-Desktop-1.2.0-win-x64.zip')) 'nor one whose signature does not match SHA256SUMS.txt'
+    Assert ($null -eq (Get-DesktopSignatureProblem $true 0 'HC360-Desktop-1.2.0-win-x64.zip is HC360 Desktop 1.2.0, signed by HyFib and unchanged')) 'a package the server verifies as signed with a key the release trusts'
+    # Without its manifest, the server's check ends with exit code 1 ("missing"), as it did in the install test on Windows.
+    $problem = Get-DesktopSignatureProblem $false 1 ''
+    Assert ($null -ne $problem -and $problem -match 'not a signed release' -and $problem -match 'TestServer') "an unsigned build is refused as one, and the test server named instead (found: $problem)"
+    $problem = Get-DesktopSignatureProblem $true 2 'Refused: signed with a key this release does not trust.'
+    Assert ($null -ne $problem -and $problem -match 'not a signed release') 'a package signed with a key the release does not trust is refused'
+    Assert ($null -ne (Get-DesktopSignatureProblem $true 1 'The file is in use.')) 'and one that could not be read'
     $releaseStep = (Get-FunctionText 'Invoke-HC360Deployment.ps1' 'Invoke-ReleaseStep')
     Assert ($releaseStep -match "if \(\`$Mode -eq 'Live'\)" -and $releaseStep -match 'desktop verify --package') 'the release step has the server verify the package for a live server'
     Assert ($releaseStep -match 'prerequisites\\SHA256SUMS\.txt' -and $releaseStep -match 'Get-PrerequisiteCheckProblems') 'and checks the bundle''s installers, whose values the operator compares too'

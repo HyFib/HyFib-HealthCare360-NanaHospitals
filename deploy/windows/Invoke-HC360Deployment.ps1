@@ -265,14 +265,26 @@ function Get-BundledPostgresInstaller([string] $PrerequisiteSums, $Rows, [string
     return [pscustomobject]@{ File = $newest.File; Path = (Join-Path (Split-Path -Parent $PrerequisiteSums) $newest.File); Sha256 = $newest.Expected }
 }
 
-# What "HyFib.HealthCare360.Server.exe desktop verify" says of HC360 Desktop's package, as a problem for a live server:
-# $null when it is signed with a key this release trusts (exit code 0). Exit code 2 is a package it refuses: unsigned,
-# or signed with a key the release does not trust.
-function Get-DesktopSignatureProblem([int] $ExitCode, [string] $Output) {
-    if ($ExitCode -eq 0) { return $null }
-    if ($ExitCode -eq 2) {
-        return "This is not a signed release: HC360 Desktop's package is not signed with a key this release trusts ($Output). An unsigned build installs a test server (-Mode TestServer, checklist E), never the hospital's live server: install that from HyFib's signed release (checklist A1)."
+# Whether HC360 Desktop's package has its signed manifest beside it, as a signed release has: <package>.manifest.json and
+# <package>.manifest.sig, each listed in SHA256SUMS.txt and matching.
+function Test-DesktopSignedManifest($Rows, [string] $DesktopFile) {
+    $base = [System.IO.Path]::GetFileNameWithoutExtension($DesktopFile)
+    foreach ($name in "$base.manifest.json", "$base.manifest.sig") {
+        if (-not @($Rows | Where-Object { $_.File -eq $name -and $_.Present -and $_.Matches })) { return $false }
     }
+    return $true
+}
+
+# Why a live server must not be installed from this release's HC360 Desktop package, or $null when it may: the package
+# must have its signed manifest ($HasSignedManifest), and "HyFib.HealthCare360.Server.exe desktop verify" must find it
+# signed with a key this release trusts (exit code 0; 2 when it refuses the signature).
+function Get-DesktopSignatureProblem([bool] $HasSignedManifest, [int] $ExitCode, [string] $Output) {
+    $unsigned = 'An unsigned build installs a test server (-Mode TestServer, checklist E), never the hospital''s live server: install that from HyFib''s signed release (checklist A1).'
+    if (-not $HasSignedManifest) {
+        return "This is not a signed release: HC360 Desktop's package has no signed manifest beside it (.manifest.json and .manifest.sig, listed in SHA256SUMS.txt). $unsigned"
+    }
+    if ($ExitCode -eq 0) { return $null }
+    if ($ExitCode -eq 2) { return "This is not a signed release: HC360 Desktop's package is not signed with a key this release trusts ($Output). $unsigned" }
     return "HC360 Desktop's package could not be checked (exit code $ExitCode): $Output"
 }
 
@@ -548,15 +560,20 @@ function Invoke-ReleaseStep {
         # The server checks the package with the release keys built into it, as it does before it offers the package to
         # the workstations: an unsigned build (a pull request's, or one made by hand) stops here.
         $desktop = @($rows | Where-Object { $_.Present -and $_.File -like 'HC360-Desktop-*.zip' })[0]
-        $exe = Join-Path $PSScriptRoot '..\server\HyFib.HealthCare360.Server.exe'
-        $previous = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        try {
-            $output = (@(& $exe desktop verify --package (Join-Path (Split-Path -Parent $sums) $desktop.File) 2>&1) | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) -join ' '
-            $exitCode = $LASTEXITCODE
+        $signed = Test-DesktopSignedManifest $rows $desktop.File
+        $output = ''
+        $exitCode = -1
+        if ($signed) {
+            $exe = Join-Path $PSScriptRoot '..\server\HyFib.HealthCare360.Server.exe'
+            $previous = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+                $output = (@(& $exe desktop verify --package (Join-Path (Split-Path -Parent $sums) $desktop.File) 2>&1) | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) -join ' '
+                $exitCode = $LASTEXITCODE
+            }
+            finally { $ErrorActionPreference = $previous }
         }
-        finally { $ErrorActionPreference = $previous }
-        $problem = Get-DesktopSignatureProblem $exitCode $output
+        $problem = Get-DesktopSignatureProblem $signed $exitCode $output
         if ($problem) { return (New-StepResult 'failed' $problem) }
         Write-Host "    $output"
     }
