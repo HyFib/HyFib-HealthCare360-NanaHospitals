@@ -11,6 +11,9 @@ on:
       - .github/workflows/release.yml
       - deploy/windows/Publish-HC360.ps1
       - tools/release/**
+  # Run by hand (Actions > Release > Run workflow) on any branch or tag, it builds the same way and keeps the hospital
+  # bundle, unsigned like a pull request's, for a test server: the signing key is used only for a tag's push.
+  workflow_dispatch:
 
 # contents: write attaches the packages to the release. actions: read lets the CI check below read the workflow runs
 # (the job's own GITHUB_TOKEN; no new secret).
@@ -161,6 +164,46 @@ jobs:
           Get-ChildItem artifacts -File | Where-Object { $_.Name -like '*.cdx.json' -or $_.Name -like '*.manifest.json' -or $_.Name -like '*.manifest.sig' } | ForEach-Object {
             '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
           } | Add-Content artifacts/SHA256SUMS.txt -Encoding ascii
+
+      # The hospital bundle (tools/release/New-HC360HospitalBundle.ps1; docs/deployment/DEPLOYMENT.md, section 1): the
+      # packages with EnterpriseDB's PostgreSQL installer and Microsoft's WebView2 installer, each kept only signed by its
+      # maker, for a hospital network without the internet. A tag's is the signed release. Any other run's is an unsigned
+      # build, named so, for a test server and a trial workstation: the guided installer refuses to install a live server
+      # from it. Made before the release is attached, so a tag publishes only with its bundle.
+      - name: Make the hospital bundle
+        id: bundle
+        shell: pwsh
+        run: ./tools/release/New-HC360HospitalBundle.ps1 -ArtifactsDir artifacts -OutputDir artifacts-bundle
+
+      # Kept with this run, not attached to the release: about 1 GB, most of it the two installers, which are already
+      # compressed. The run's page has the download.
+      - name: Keep the hospital bundle
+        id: keep-bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.bundle.outputs.name }}
+          path: artifacts-bundle/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      # The zip's SHA-256, which START-HERE.txt has the hospital check first: HyFib sends it to the hospital another way,
+      # with the values in the summary above.
+      - name: Say the hospital bundle's checksum
+        shell: pwsh
+        env:
+          BUNDLE: ${{ steps.bundle.outputs.name }}
+          DIGEST: ${{ steps.keep-bundle.outputs.artifact-digest }}
+          DOWNLOAD: ${{ steps.keep-bundle.outputs.artifact-url }}
+        run: |
+          $sha256 = "$env:DIGEST" -replace '^sha256:', ''
+          Write-Host "$env:BUNDLE.zip  SHA-256 $sha256  $env:DOWNLOAD"
+          @(
+            "Download: [$env:BUNDLE.zip]($env:DOWNLOAD) (kept 14 days).",
+            '',
+            "SHA-256 of $env:BUNDLE.zip: ``$sha256``. START-HERE.txt has the hospital check the zip against it before anything else: send it another way, with the values above.",
+            ''
+          ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
 
       - name: Attach packages to the GitHub release
         if: github.event_name == 'push'
