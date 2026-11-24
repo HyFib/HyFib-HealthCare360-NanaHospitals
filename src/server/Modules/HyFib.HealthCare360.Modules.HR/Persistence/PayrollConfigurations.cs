@@ -87,6 +87,7 @@ internal sealed class PayrollRunConfiguration : IEntityTypeConfiguration<Payroll
 {
     public void Configure(EntityTypeBuilder<PayrollRun> b)
     {
+        b.Property(x => x.StatutoryRates).HasColumnType("jsonb");
         b.ToTable("payroll_runs", HrSchema.Name);
         b.Property(x => x.PaymentReference).HasMaxLength(100);
         b.Property(x => x.Notes).HasMaxLength(1000);

@@ -1,3 +1,5 @@
+using HyFib.HealthCare360.Modules.HR.Domain.Statutory;
+
 namespace HyFib.HealthCare360.Modules.HR.Domain;
 
 public enum PayrollRunStatus
@@ -49,6 +51,21 @@ public sealed class PayrollRun : AuditableEntity, IFacilityScoped
     /// until it is reopened and approved again).
     /// </summary>
     public DateTimeOffset? BankDetailsFixedAt { get; set; }
+
+    /// <summary>
+    /// The PF, ESI, EPS and EDLI rates and ceilings the payslips were worked out with, as JSON (<see cref="StatutoryRateSet"/>):
+    /// fixed each time the month is processed, so its returns (the ECR's EPS and EDLI split) are worked out with the same
+    /// values after the month is approved, whatever change to the rates is saved later. Null for a month processed before
+    /// the rates were kept (its returns read the rates in force for it).
+    /// </summary>
+    public string? StatutoryRates { get; set; }
+
+    /// <summary>The rates the payslips were worked out with (<see cref="StatutoryRates"/>), or null when none were kept.</summary>
+    public StatutoryRateSet? RatesUsed() =>
+        StatutoryRates is { Length: > 0 } json ? System.Text.Json.JsonSerializer.Deserialize<StatutoryRateSet>(json) : null;
+
+    /// <summary>Keeps the rates the payslips are being worked out with (<see cref="StatutoryRates"/>).</summary>
+    public void KeepRates(StatutoryRateSet rates) => StatutoryRates = System.Text.Json.JsonSerializer.Serialize(rates);
 
     public DateOnly PeriodStart => new(Year, Month, 1);
 

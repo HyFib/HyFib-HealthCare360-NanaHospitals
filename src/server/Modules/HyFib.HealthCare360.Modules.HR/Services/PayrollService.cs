@@ -108,6 +108,7 @@ public sealed class PayrollService(
         }
 
         var withErrors = processed.Count(p => p.HasErrors);
+        run.KeepRates(StatutoryRateSet.InForce(context.Rates, run.Year, run.Month));
         var result = run.MarkProcessed(currentUser.UserId, time.GetUtcNow(), processed.Count, processed.Sum(p => p.GrossEarnings),
             processed.Sum(p => p.TotalDeductions), processed.Sum(p => p.NetPay));
         if (result.IsFailure)

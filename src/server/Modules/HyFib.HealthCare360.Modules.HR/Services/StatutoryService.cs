@@ -260,8 +260,11 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
                 orderby p.EmployeeCode
                 select new EcrMemberMonth(e.Uan, p.EmployeeCode, p.EmployeeName, e.DateOfBirth, p.GrossEarnings, p.PfWage, p.EmployeePf, p.EmployerPf, p.LopDays, true))
             .ToListAsync(ct);
+        // The rates the approved payslips were worked out with, not the rates as they stand at export: a change saved later for
+        // the month does not split this month's contributions differently from its payslips.
         var configured = (await db.Set<StatutoryRateSetting>().AsNoTracking().ToListAsync(ct)).Select(r => r.ToSet());
-        var ecr = EcrFile.Build(members, run.Value.Year, run.Value.Month, StatutoryRateSet.InForce(configured, run.Value.Year, run.Value.Month));
+        var rates = run.Value.RatesUsed() ?? StatutoryRateSet.InForce(configured, run.Value.Year, run.Value.Month);
+        var ecr = EcrFile.Build(members, run.Value.Year, run.Value.Month, rates);
         await AuditFileAsync("statutory.ecr_exported", run.Value, $"EPFO ECR for {run.Value.Month:00}/{run.Value.Year}: {ecr.Lines.Count} member(s), EPF ₹{ecr.TotalEpf}, "
                                                                  + $"EPS ₹{ecr.TotalEps}, difference ₹{ecr.TotalDifference}", ct);
         return ($"ecr-{run.Value.Year}-{run.Value.Month:00}.txt", Encoding.UTF8.GetBytes(ecr.Text), ecr);

@@ -7,7 +7,10 @@ using HyFib.HealthCare360.Modules.HR.Features.Payroll;
 using HyFib.HealthCare360.Modules.HR.Features.Statutory;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Documents;
+using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace HyFib.HealthCare360.IntegrationTests;
 
@@ -79,6 +82,27 @@ public sealed class StatutoryReturnsTests(HospitalServer server)
         var ecr = await TextAsync(manager, $"{Statutory}/runs/{run}/ecr.txt");
         ecr.ShouldContain($"{uanB}#~#MURUGAN {Surname(b)}#~#16800#~#12000#~#12000#~#12000#~#1440#~#1000#~#440#~#0#~#0\n");
         ecr.ShouldContain($"{uanA}#~#LAKSHMI {Surname(a)}#~#132000#~#15000#~#15000#~#15000#~#1800#~#1250#~#550#~#0#~#0\n");
+
+        // A change to the rates saved for the month after it is approved (EPS at 5 %, EDLI wages up to ₹10,000) does not split
+        // the approved payslips' contributions differently: the ECR is worked out with the rates the payslips were.
+        var defaults = (await hr.GetAsync<StatutoryRatesDto>("/api/v1/hr/payroll/statutory-rates")).Default;
+        using (var changed = await hr.SendRawAsync(HttpMethod.Put, "/api/v1/hr/payroll/statutory-rates/2025-11-01", new SaveStatutoryRatesRequest(
+                   defaults.PfWageCeiling, defaults.PfEmployeeRate, defaults.PfEmployerRate, defaults.EsiWageCeiling, defaults.EsiDisabilityWageCeiling,
+                   defaults.EsiEmployeeRate, defaults.EsiEmployerRate, defaults.EpsWageCeiling, 10_000m, 0.05m, "Saved after approval", null)))
+        {
+            changed.StatusCode.ShouldBe(HttpStatusCode.NoContent, await changed.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        }
+
+        try
+        {
+            (await TextAsync(manager, $"{Statutory}/runs/{run}/ecr.txt")).ShouldBe(ecr, "the approved month's return does not change");
+        }
+        finally
+        {
+            await using var scope = server.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<StatutoryRateSetting>()
+                .Where(r => r.EffectiveFrom == new DateOnly(2025, 11, 1)).ExecuteDeleteAsync(TestContext.Current.CancellationToken);
+        }
 
         var esic = await TextAsync(manager, $"{Statutory}/runs/{run}/esic.csv");
         esic.ShouldContain($"{ipB},MURUGAN {Surname(b)},30,16800,0,\r\n");
