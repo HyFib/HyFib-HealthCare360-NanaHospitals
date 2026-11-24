@@ -216,6 +216,25 @@ public sealed class SmartOnFhirTests(HospitalServer server)
         (await FhirAsync(app, "Patient?name=Sharing", null)).Refusal.ShouldBe((403, "scope-insufficient"));
         (await FhirAsync(app, $"Patient?_id={patient}", null)).Status.ShouldBe(200);
 
+        // The patient made inactive (straight in the database: no save of the record touches its tokens): the token stops on
+        // its next request; active again, it reads on. An app is not authorized for an inactive record in the first place.
+        await PatientActiveAsync(patient, false);
+        using (var inactive = await RawFhirAsync(app, $"Patient/{patient}"))
+        {
+            inactive.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        }
+
+        await PatientActiveAsync(patient, true);
+        (await FhirAsync(app, $"Patient/{patient}", null)).Status.ShouldBe(200);
+        var otherUhid = (await frontOffice.GetAsync<JsonElement>($"/api/v1/patients/{other}")).GetProperty("uhid").GetString()!;
+        await PatientActiveAsync(other, false);
+        using (var refused = await staff.SendRawAsync(HttpMethod.Post, "/api/v1/smart/authorize",
+                   new SmartAuthorizeRequest(client.ClientId, "https://viewer.test/callback", "launch/patient patient/*.rs", "s3", challenge, "S256", otherUhid, Approve: true)))
+        {
+            refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            (await refused.Content.ReadAsStringAsync(Ct)).ShouldContain("inactive or was merged");
+        }
+
         // The code again: refused, and the token it was exchanged for stops working.
         (await TokenAsync(anonymous, new()
         {
@@ -510,6 +529,14 @@ public sealed class SmartOnFhirTests(HospitalServer server)
         db.Add(client);
         await db.SaveChangesAsync(Ct);
         return client.ClientId;
+    }
+
+    /// <summary>The patient made active or inactive straight in the database.</summary>
+    private async Task PatientActiveAsync(Guid patientId, bool active)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Patient>().IgnoreQueryFilters().Where(p => p.Id == patientId)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.IsActive, active), Ct)).ShouldBe(1);
     }
 
     /// <summary>The backend service's facility changed straight in the database: its grant for the facility before is gone.</summary>

@@ -32,7 +32,7 @@ public sealed class SmartGrantTests
 
     [Fact]
     public void A_patient_launch_token_stops_once_its_patient_is_no_longer_a_record_of_their_own() =>
-        (Stands with { PatientStands = false }).Refusal.ShouldBe("The patient the app was authorized for is no longer a record of their own (removed, or merged into another).");
+        (Stands with { PatientStands = false }).Refusal.ShouldBe("The patient the app was authorized for is no longer an active record of their own (removed, made inactive, or merged into another).");
 
     [Fact]
     public void An_account_no_longer_active_is_said_first() =>

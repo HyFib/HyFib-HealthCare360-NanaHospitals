@@ -31,7 +31,7 @@ internal sealed record SmartTokenInfo(SmartAccessToken Token, SmartClient Client
 /// <summary>
 /// What a token was issued on, as it stands at the request: the account it reads as is an active staff account, still
 /// assigned to the token's facility, which is still in use; a backend service's token is still its client's own (its
-/// integration account, at its facility); and a patient-launch token's patient is still a record of their own.
+/// integration account, at its facility); and a patient-launch token's patient is still an active record of their own.
 /// </summary>
 internal sealed record SmartGrant(bool AccountActive, bool AssignedToFacility, bool FacilityInUse, bool ClientsOwn, bool PatientStands)
 {
@@ -41,7 +41,7 @@ internal sealed record SmartGrant(bool AccountActive, bool AssignedToFacility, b
         : !AssignedToFacility ? "The account the token reads as no longer works in the token's facility."
         : !FacilityInUse ? "The token's facility is no longer in use."
         : !ClientsOwn ? "The client no longer reads as this account at this facility."
-        : !PatientStands ? "The patient the app was authorized for is no longer a record of their own (removed, or merged into another)."
+        : !PatientStands ? "The patient the app was authorized for is no longer an active record of their own (removed, made inactive, or merged into another)."
         : null;
 }
 
@@ -315,7 +315,7 @@ internal sealed class SmartAuthorization(HospitalDbContext db, IPermissionServic
              db.Set<UserFacility>().Any(f => f.UserId == t.UserId && f.FacilityId == t.FacilityId),
              db.Set<Facility>().Any(f => f.Id == t.FacilityId && f.IsActive),
              c.Kind != SmartClientKind.BackendService || (c.ServiceUserId == t.UserId && c.FacilityId == t.FacilityId),
-             t.PatientId == null || db.Set<Patient>().Any(p => p.Id == t.PatientId && p.MergedIntoPatientId == null))))
+             t.PatientId == null || db.Set<Patient>().Any(p => p.Id == t.PatientId && p.IsActive && p.MergedIntoPatientId == null))))
         .AsNoTracking();
 
     /// <summary>RFC 7009: revokes the token if the client it was issued to asks; says nothing either way.</summary>
