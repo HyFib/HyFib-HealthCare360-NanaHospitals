@@ -46,38 +46,56 @@ public sealed class RpmEscalationService(
     /// <summary>The audit trail's summary column.</summary>
     internal const int MaxSummaryLength = 1000;
 
-    /// <summary>The most alerts one pass reads: the open critical alerts of the last day below the last level.</summary>
-    private const int BatchSize = 500;
+    /// <summary>
+    /// The most alerts one pass climbs: the open critical alerts of the last day with a level due by their own facility's
+    /// escalation time, oldest first. Settable for tests.
+    /// </summary>
+    internal int BatchSize { get; set; } = 500;
 
-    /// <summary>Climbs every level due; returns how many alerts climbed.</summary>
+    /// <summary>
+    /// Climbs every level due; returns how many alerts climbed. Each facility's alerts are read with its own escalation time
+    /// before the batch is cut, so alerts of a facility that waits longer, not yet due, never fill the batch ahead of alerts due
+    /// elsewhere.
+    /// </summary>
     public async Task<int> EscalateDueAsync(CancellationToken ct)
     {
         var now = time.GetUtcNow();
         var raisedSince = now - RpmEscalation.Window;
-        var raisedBefore = now - TimeSpan.FromMinutes(RpmEscalation.MinMinutes);
 
         // Every facility's alerts (the job has no facility): both sources say so.
-        var candidates = await (
-                from a in db.Set<RpmAlert>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-                join e in db.Set<RpmEnrollment>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]) on a.EnrollmentId equals e.Id
-                where a.Status == RpmAlertStatus.Open && a.Severity == RpmAlertSeverity.Critical && a.EscalationLevel < RpmEscalation.FinalLevel
-                      && a.RaisedAt >= raisedSince && a.RaisedAt <= raisedBefore && e.Status == RpmEnrollmentStatus.Active
-                orderby a.RaisedAt
-                select new { a.Id, a.FacilityId })
-            .AsNoTracking()
-            .Take(BatchSize)
-            .ToListAsync(ct);
+        var open =
+            from a in db.Set<RpmAlert>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            join e in db.Set<RpmEnrollment>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]) on a.EnrollmentId equals e.Id
+            where a.Status == RpmAlertStatus.Open && a.Severity == RpmAlertSeverity.Critical && a.EscalationLevel < RpmEscalation.FinalLevel
+                  && a.RaisedAt >= raisedSince && e.Status == RpmEnrollmentStatus.Active
+            select a;
+        var facilities = await open.Select(a => a.FacilityId).Distinct().ToListAsync(ct);
+
+        var intervals = new Dictionary<Guid, TimeSpan>();
+        var candidates = new List<(Guid Id, Guid FacilityId, DateTimeOffset RaisedAt)>();
+        foreach (var facilityId in facilities)
+        {
+            var interval = intervals[facilityId] = await settings.AlertEscalationAsync(facilityId, ct);
+
+            // A level is due once the alert has waited the facility's interval once per level climbed and once more
+            // (RpmEscalation.Due): below the final level, an alert is at level 0 or 1.
+            var firstDue = now - interval;
+            var secondDue = now - (interval * 2);
+            candidates.AddRange((await open.Where(a => a.FacilityId == facilityId
+                        && ((a.EscalationLevel == RpmEscalation.None && a.RaisedAt <= firstDue)
+                            || (a.EscalationLevel == RpmEscalation.DepartmentHead && a.RaisedAt <= secondDue)))
+                    .OrderBy(a => a.RaisedAt)
+                    .Select(a => new { a.Id, a.FacilityId, a.RaisedAt })
+                    .AsNoTracking()
+                    .Take(BatchSize)
+                    .ToListAsync(ct))
+                .Select(a => (a.Id, a.FacilityId, a.RaisedAt)));
+        }
 
         var climbed = 0;
-        var intervals = new Dictionary<Guid, TimeSpan>();
-        foreach (var candidate in candidates)
+        foreach (var candidate in candidates.OrderBy(c => c.RaisedAt).Take(BatchSize))
         {
-            if (!intervals.TryGetValue(candidate.FacilityId, out var interval))
-            {
-                interval = await settings.AlertEscalationAsync(candidate.FacilityId, ct);
-                intervals[candidate.FacilityId] = interval;
-            }
-
+            var interval = intervals[candidate.FacilityId];
             if (await EscalationPass.TryAsync(() => EscalateAsync(candidate.Id, interval, ct), ex =>
                 {
                     // By id only: the log carries no patient data. The next pass tries the alert again.

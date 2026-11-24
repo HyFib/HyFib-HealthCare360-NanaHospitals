@@ -246,6 +246,45 @@ public sealed class RpmAlertEscalationTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task Alerts_not_yet_due_at_a_facility_that_waits_longer_never_fill_the_batch_ahead_of_one_due_elsewhere()
+    {
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var hospitalAdmin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var team = await ScenarioAsync(hospitalAdmin);
+        var annexe = await AnnexeInUseAsync(hospitalAdmin);
+        try
+        {
+            await using (var scope = server.Services.CreateAsyncScope())
+            {
+                await scope.ServiceProvider.GetRequiredService<ISettingsService>().SetAsync(VirtualCareSettings.AlertEscalationMinutesKey, 60, annexe, cancellationToken: Ct);
+            }
+
+            // The annexe's alert is older, but waits an hour there; the main hospital's, newer, is due after its 15 minutes.
+            var main = await MonitoredAsync(doctor, frontOffice, [team.Primary, team.TeamNurse], team.Primary);
+            var mainAlert = await CriticalAlertAsync(nurse, doctor, main.EnrollmentId);
+            var (_, annexeAlert) = await AnnexeAlertAsync(frontOffice, doctor, annexe, team.Primary);
+            await RaisedAgoAsync(annexeAlert, TimeSpan.FromMinutes(30));
+            await RaisedAgoAsync(mainAlert.Id, TimeSpan.FromMinutes(16));
+
+            // A batch of one: the alert not yet due does not take the place of the one that is.
+            await using (var scope = server.Services.CreateAsyncScope())
+            {
+                scope.ServiceProvider.GetRequiredService<RpmEscalationService>().BatchSize = 1;
+                await scope.ServiceProvider.GetRequiredService<VirtualCareMonitor>().EscalateUnacknowledgedAsync(Ct);
+            }
+
+            (await AlertAsync(doctor, mainAlert)).EscalationLevel.ShouldBe(RpmEscalation.DepartmentHead);
+            (await StoredAlertAsync(annexeAlert)).EscalationLevel.ShouldBe(RpmEscalation.None);
+        }
+        finally
+        {
+            await TakeOutOfUseAsync(hospitalAdmin, annexe);
+        }
+    }
+
+    [Fact]
     public async Task A_reading_saved_at_the_moment_the_job_climbs_its_alert_is_kept_and_not_refused()
     {
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
