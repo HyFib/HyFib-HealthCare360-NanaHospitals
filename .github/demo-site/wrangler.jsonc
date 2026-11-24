@@ -4,6 +4,13 @@
 // The first deploy creates the Worker and its Custom Domain, hc360.hyfib.com, for which Cloudflare makes the DNS record
 // and the certificate. Each deploy keeps the domain attached, so the deploy token can edit the hyfib.com zone's
 // Workers routes (src/web/demo/README.md).
+//
+// The staff training portal (src/web/training/README.md) is deployed from this file too, once the repository variable
+// TRAINING_D1_ID is set: the workflow then writes wrangler.portal.json from it with
+// src/web/training/scripts/deploy-config.mjs. That is this Worker, name, domain and assets, plus a script
+// (src/web/training/worker.mjs) that runs first for /training and /training/* only, the assets as the binding ASSETS,
+// the D1 database hc360-training (DB) and the R2 bucket hc360-training-videos (VIDEOS). Everything else is still
+// served by the static assets alone. Without the variable, this file is deployed as it is.
 {
 	"$schema": "./node_modules/wrangler/config-schema.json",
 	"name": "hc360-demo",
