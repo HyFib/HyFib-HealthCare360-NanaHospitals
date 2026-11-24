@@ -122,6 +122,13 @@ describe('bed alerts', () => {
     expect(bedAlertBadge('Mlc')).toEqual({ label: 'MLC', tone: 'warning' });
     expect(bedAlertBadge('NewServerAlert')).toEqual({ label: 'NewServerAlert', tone: 'informative' });
   });
+
+  it("names a child's paediatric score and a mother's maternity score, not NEWS2", () => {
+    expect(bedAlertBadge('PewsUrgent')).toEqual({ label: 'PEWS urgent', tone: 'danger' });
+    expect(bedAlertBadge('PewsEmergency')).toEqual({ label: 'PEWS emergency', tone: 'danger' });
+    expect(bedAlertBadge('MewsUrgent')).toEqual({ label: 'MEWS urgent', tone: 'danger' });
+    expect(bedAlertInfo('MewsEmergency').description).toMatch(/obstetric emergency/);
+  });
 });
 
 describe('occupancy', () => {

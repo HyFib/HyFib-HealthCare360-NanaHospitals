@@ -45,6 +45,12 @@ public sealed class TransfusionReaction : AuditableEntity, IFacilityScoped
     /// <summary>Severe reactions are escalated immediately to blood bank officers.</summary>
     public bool IsSerious => Severity >= ReactionSeverity.Severe;
 
+    /// <summary>
+    /// Whether an imputability implicates the unit (and so the donation): at least possible. Anything weaker, once the reaction
+    /// is closed, lets the blood bank lift the hold on the donation's other units; otherwise they are discarded.
+    /// </summary>
+    public static bool Implicates(ReactionImputability imputability) => imputability >= ReactionImputability.Possible;
+
     public Result StartInvestigation()
     {
         if (Status == ReactionStatus.Closed)

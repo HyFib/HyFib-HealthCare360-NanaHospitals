@@ -134,6 +134,14 @@ export interface BloodUnitDto {
   isExpired: boolean;
   /** In quarantine with results that clear it, until a second officer verifies them. */
   awaitingVerification: boolean;
+  /**
+   * On hold after a transfusion reaction to another unit of the same donation: not reserved, cross-matched, issued or
+   * started until a blood bank officer lifts the hold, or the reaction is closed as not related.
+   */
+  isOnHold: boolean;
+  /** Why it is held, e.g. "Reaction (Severe) reported to unit … of the same donation". */
+  holdReason: string | null;
+  holdReactionId: string | null;
 }
 
 export interface InventoryCell {
@@ -383,8 +391,13 @@ export interface CrossMatchDto {
   performedByUserId: string | null;
   performedByName: string | null;
   remarks: string | null;
+  /** Still stands now, as the server reckons it: compatible, and within 72 hours of when the sample was drawn. */
   isValid: boolean;
   chargeStatus: ChargeStatus;
+  /** When the patient's sample it was tested on was drawn, where recorded: its 72 hours run from then, not from the bench test. */
+  sampleDrawnAt: string | null;
+  /** The last moment it stands: 72 hours from when the sample was drawn. */
+  validUntil: string;
 }
 
 export interface BloodIssueDto {
@@ -448,6 +461,19 @@ export interface BloodRequestDetail {
   /** The first sample's draw, kept once a new sample's grouping replaced or confirmed it. */
   firstSampleDrawnAt: string | null;
   firstSampleDrawnBy: string | null;
+  /**
+   * The sample a fresh one replaced as the request's sample (a cross-match stands 72 hours from the draw, so a request kept
+   * open longer takes a fresh sample): when it was drawn, by whom, when it was received, and when it was replaced.
+   */
+  previousSampleDrawnAt: string | null;
+  previousSampleDrawnBy: string | null;
+  previousSampleReceivedAt: string | null;
+  sampleReplacedAt: string | null;
+  /**
+   * The draw a cross-match recorded now counts its 72 hours from: the request's sample, or the earlier of two draws where a
+   * second sample only confirmed the first. A compatible result is refused once it is more than 72 hours ago.
+   */
+  crossMatchDrawnAt: string | null;
   /** The patient had no group on record when the first sample was grouped (the two-sample rule, bloodbank.twoSampleRule). */
   secondSampleRequired: boolean;
   /** The second, separately drawn sample is not grouped yet. */
@@ -738,6 +764,9 @@ export const bloodApi = {
     api.post<void>(`/api/v1/blood-bank/donations/${donationId}/lab-results/verify`, { version }),
   discardUnit: (unitId: string, reason: string) =>
     api.post<void>(`/api/v1/blood-bank/units/${unitId}/discard`, { reason }),
+  /** A blood bank officer lifts a unit's hold after a reaction to another unit of its donation, with the reason (10+ characters). */
+  releaseHold: (unitId: string, reason: string) =>
+    api.post<void>(`/api/v1/blood-bank/units/${unitId}/release-hold`, { reason }),
   createRequest: (request: CreateBloodRequestRequest) =>
     api.post<{ id: string; requestNumber: string }>('/api/v1/blood-bank/requests', request),
   cancelRequest: (id: string, reason: string) => api.post<void>(`/api/v1/blood-bank/requests/${id}/cancel`, { reason }),

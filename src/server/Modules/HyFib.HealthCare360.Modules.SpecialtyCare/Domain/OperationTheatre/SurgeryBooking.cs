@@ -81,6 +81,16 @@ public sealed class SurgeryBooking : AuditableEntity, IFacilityScoped
     /// <summary>The swab, needle and instrument counts, each made by two members of the team.</summary>
     public List<SurgicalCount> Counts { get; set; } = [];
 
+    /// <summary>
+    /// The Sign-out was recorded with the counts marked "not applicable" for a procedure the hospital has not marked as needing no
+    /// counts: the operating surgeon's clinical reason, who gave it and when. Cleared with the checklist when it is redone.
+    /// </summary>
+    public string? CountsWaivedReason { get; set; }
+
+    public Guid? CountsWaivedByUserId { get; set; }
+    public string? CountsWaivedByName { get; set; }
+    public DateTimeOffset? CountsWaivedAt { get; set; }
+
     /// <summary>Final counts that did not tally, and how each was settled.</summary>
     public List<CountDiscrepancy> CountDiscrepancies { get; set; } = [];
 
@@ -311,7 +321,13 @@ public sealed class SurgeryBooking : AuditableEntity, IFacilityScoped
     /// (<see cref="AnaesthesiaConsentRequiredAtSignIn"/>).
     /// </summary>
     /// <param name="consents">The patient's consents on record, read as the phase is saved.</param>
-    public Result ConfirmSafety(SafetyPhase phase, IReadOnlyList<ChecklistInput> items, StaffStamp by, IReadOnlyCollection<ConsentOnRecord> consents)
+    /// <param name="countsPolicy">
+    /// What the procedure master and the one signing out say about the counts (<see cref="SurgicalCountsPolicy"/>); counts are
+    /// required, and "not applicable" refused, when it is not given.
+    /// </param>
+    public Result ConfirmSafety(
+        SafetyPhase phase, IReadOnlyList<ChecklistInput> items, StaffStamp by, IReadOnlyCollection<ConsentOnRecord> consents,
+        SurgicalCountsPolicy? countsPolicy = null)
     {
         if (IsPhaseComplete(phase))
         {
@@ -358,17 +374,31 @@ public sealed class SurgeryBooking : AuditableEntity, IFacilityScoped
             }
         }
 
+        // The counts item is judged once, when it is first answered: sending the whole phase again keeps what was confirmed.
+        var counting = phase == SafetyPhase.SignOut && !SafetyChecks.Any(e => e.Phase == phase && e.Key == SurgicalSafetyChecklist.CountsItem && e.State != ChecklistItemState.Pending)
+            ? items.FirstOrDefault(i => i.Key == SurgicalSafetyChecklist.CountsItem)
+            : null;
+        var waived = false;
         if (phase == SafetyPhase.SignOut)
         {
-            var counted = SurgicalCounts.CanConfirm(
-                items.FirstOrDefault(i => i.Key == SurgicalSafetyChecklist.CountsItem)?.State ?? ChecklistItemState.Pending, Counts, CountDiscrepancies);
+            var counted = SurgicalCounts.CanConfirm(counting?.State ?? ChecklistItemState.Pending, Counts, CountDiscrepancies, countsPolicy, counting?.Remarks);
             if (counted.IsFailure)
             {
                 return counted;
             }
+
+            waived = counting is not null && SurgicalCounts.NeedsSurgeonsReason(counting.State, countsPolicy);
         }
 
         var result = SurgicalSafetyChecklist.Apply(SafetyChecks, phase, items, by);
+        if (result.IsSuccess && waived)
+        {
+            CountsWaivedReason = counting!.Remarks!.Trim();
+            CountsWaivedByUserId = by.UserId;
+            CountsWaivedByName = by.Name;
+            CountsWaivedAt = by.At;
+        }
+
         if (result.IsFailure || !SurgicalSafetyChecklist.IsPhaseComplete(SafetyChecks, phase))
         {
             return result;
@@ -538,6 +568,9 @@ public sealed class SurgeryBooking : AuditableEntity, IFacilityScoped
         ChecklistVoids.Add(record);
         SafetyChecks = SurgicalSafetyChecklist.NewEntries();
         SignInCompletedAt = TimeOutCompletedAt = SignOutCompletedAt = null;
+        CountsWaivedReason = CountsWaivedByName = null;
+        CountsWaivedByUserId = null;
+        CountsWaivedAt = null;
         return record;
     }
 
@@ -560,11 +593,23 @@ public sealed class SurgeryBooking : AuditableEntity, IFacilityScoped
         }
     }
 
+    /// <summary>Whether the Sign-out's counts item has been confirmed "not applicable" (no count is added until it is reopened).</summary>
+    public bool CountsMarkedNotApplicable() =>
+        SafetyChecks.Any(e => e.Phase == SafetyPhase.SignOut && e.Key == SurgicalSafetyChecklist.CountsItem && e.State == ChecklistItemState.NotApplicable);
+
+    /// <summary>
+    /// Whether the Sign-out's counts item has been confirmed done, in a Sign-out sent in part: the counts it confirmed are
+    /// closed, so none is added after it (a category counted afterwards would never be checked again).
+    /// </summary>
+    public bool CountsConfirmed() =>
+        SafetyChecks.Any(e => e.Phase == SafetyPhase.SignOut && e.Key == SurgicalSafetyChecklist.CountsItem && e.State == ChecklistItemState.Done);
+
     /// <summary>Records one count, witnessed; a final count that does not tally opens a discrepancy.</summary>
     public Result<CountDiscrepancy?> RecordCount(SurgicalCount count)
     {
         ArgumentNullException.ThrowIfNull(count);
-        var allowed = SurgicalCounts.CanRecord(Status, SignOutCompletedAt is not null, Counts, count.Category, count.Stage, count.Number);
+        var allowed = SurgicalCounts.CanRecord(Status, SignOutCompletedAt is not null, Counts, count.Category, count.Stage, count.Number, CountsMarkedNotApplicable(),
+            CountsConfirmed());
         if (allowed.IsFailure)
         {
             return allowed.Error!;
@@ -657,6 +702,9 @@ public sealed class SurgeryBooking : AuditableEntity, IFacilityScoped
         InRoomAt = null;
         SafetyChecks = SurgicalSafetyChecklist.NewEntries();
         SignInCompletedAt = TimeOutCompletedAt = SignOutCompletedAt = null;
+        CountsWaivedReason = CountsWaivedByName = null;
+        CountsWaivedByUserId = null;
+        CountsWaivedAt = null;
         AnaesthesiaConsentRequiredAtSignIn = false;
         EndConsentWaiver();
         return Result.Success();

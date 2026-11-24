@@ -69,13 +69,37 @@ public enum BedAlert
     /// <summary>The latest NEWS2 is 7 or more: emergency response.</summary>
     News2Emergency,
 
-    /// <summary>An early-warning escalation is waiting for a clinician's response.</summary>
+    /// <summary>An early-warning escalation (NEWS2, PEWS or MEWS) is waiting for a clinician's response.</summary>
     EscalationOpen,
 
     /// <summary>A transfer to another ward is requested and waiting for the receiving ward.</summary>
     TransferPending,
+
+    /// <summary>A child's latest PEWS is medium or high (5–12, or a single parameter scored 4): urgent review.</summary>
+    PewsUrgent,
+
+    /// <summary>A child's latest PEWS is 13 or more: emergency response.</summary>
+    PewsEmergency,
+
+    /// <summary>The latest MEWS (pregnant, or within six weeks after a delivery) is low-medium or medium: urgent review.</summary>
+    MewsUrgent,
+
+    /// <summary>The latest MEWS is high (8 or more): obstetric emergency.</summary>
+    MewsEmergency,
 }
 
+/// <param name="News2Score">The latest NEWS2 of the stay, when NEWS2 is the chart the patient is scored on; null otherwise.</param>
+/// <param name="EarlyWarning">
+/// The latest early warning score of the stay on whichever chart scored it (NEWS2, PEWS for a child where the hospital has
+/// switched it on, MEWS in pregnancy and for six weeks after a delivery), with its name and the time of its set: the latest
+/// set that has a score, so it does not vanish when later observations have none. Its summary is null where the patient's
+/// chart is withheld from the user (a restricted or confidential record). Null when no set of the stay has a score.
+/// </param>
+/// <param name="EarlyWarningNote">
+/// Why the stay's latest observations have no score: "PEWS is not switched on at this hospital (the chart awaits clinical
+/// sign-off)" or "The observations at 11:30 have none of the PEWS parameters"; null when they have one, and with no
+/// observations this stay (both null).
+/// </param>
 public sealed record BedOccupant(
     Guid AdmissionId,
     string AdmissionNumber,
@@ -93,7 +117,9 @@ public sealed record BedOccupant(
     int? News2Score = null,
     News2Response? News2Response = null,
     bool News2Complete = false,
-    DateTimeOffset? News2At = null);
+    DateTimeOffset? News2At = null,
+    EarlyWarningLatest? EarlyWarning = null,
+    string? EarlyWarningNote = null);
 
 public sealed record BedBoardItem(
     Guid BedId,

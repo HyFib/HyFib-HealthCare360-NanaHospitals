@@ -250,7 +250,9 @@ public sealed class SessionControlTests(HospitalServer server)
     [Fact]
     public async Task An_administrator_can_sign_everybody_out_and_stays_signed_in()
     {
-        var hospitalAdmin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        // From the test's own address: the route counts against the address's sign-in attempts, which the run's other
+        // tests share on the default address.
+        var (hospitalAdmin, _) = await server.SignInNewSessionAsync(HospitalServer.Users.HospitalAdmin);
         using (var refused = await hospitalAdmin.SendRawAsync(HttpMethod.Post, "/api/v1/admin/sessions/end-all", new ReauthenticateRequest(server.Password)))
         {
             refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden);

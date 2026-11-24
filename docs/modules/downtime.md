@@ -329,8 +329,8 @@ in bed order:
 | Allergies: each active one with severity and reaction, or "No known allergies", or **ALLERGIES NOT RECORDED** | Clinical's allergies and NKA statement |
 | Isolation: an active isolation or infection-control alert, or "Isolation room" for a bed in one | Clinical's patient alerts, the ward's rooms |
 | Active medication orders, with every dose due before `windowEndsAt` (8 hours) and doses still due from before; *as needed* for SOS/PRN; CD, high-alert and *held: awaiting doctor* marked; a column to sign each dose given on paper | the MAR |
-| NEWS2: the latest score, the response it calls for, and when | the latest vital signs of the stay |
-| Pending tasks: open NEWS2 escalations, transfers waiting, overdue doses, orders waiting for countersignature, care-plan problems not yet evaluated this shift, the last handover's pending tasks | Inpatient |
+| Early warning score: the stay's latest score by its name (NEWS2 for an adult, PEWS for a child where the hospital has switched it on, MEWS in pregnancy and for six weeks after a delivery), its level, the response it calls for, and the time of the set that scored it: the latest set that has a score, so a child's PEWS stays after a temperature check PEWS cannot score. When the latest observations have no score, why ("The observations at 11:30 have none of the PEWS parameters"), alone when no set of the stay has a score ("PEWS is not switched on at this hospital (the chart awaits clinical sign-off)"); "no observations this stay" only when there are none | the vital signs of the stay |
+| Pending tasks: open early-warning escalations, transfers waiting, overdue doses, orders waiting for countersignature, care-plan problems not yet evaluated this shift, the last handover's pending tasks | Inpatient |
 | The care plan's active problems with their interventions | the care plan |
 
 The sheet is read fresh for each print (the 8 hours run from the print), and the print is audited

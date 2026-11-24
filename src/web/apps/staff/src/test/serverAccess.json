@@ -2014,6 +2014,7 @@
     "POST /api/v1/blood-bank/transfusions/{id:guid}/end bloodbank.transfuse",
     "POST /api/v1/blood-bank/transfusions/{id:guid}/observations bloodbank.transfuse",
     "POST /api/v1/blood-bank/units/{id:guid}/discard bloodbank.inventory.manage",
+    "POST /api/v1/blood-bank/units/{id:guid}/release-hold bloodbank.reactions.investigate",
     "POST /api/v1/bmw/accidents bmw.record|bmw.manage",
     "POST /api/v1/bmw/bags bmw.record",
     "POST /api/v1/bmw/bags/{id:guid}/void bmw.record|bmw.manage",

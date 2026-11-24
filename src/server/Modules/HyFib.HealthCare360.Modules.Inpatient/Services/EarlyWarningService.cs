@@ -2,16 +2,21 @@ using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.EarlyWarning;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Notifications;
+using HyFib.HealthCare360.Platform.Settings;
+using EarlyWarningSettings = HyFib.HealthCare360.Modules.Clinical.Services.EarlyWarningSettings;
 
 namespace HyFib.HealthCare360.Modules.Inpatient.Services;
 
 /// <summary>
-/// NEWS2 escalation on the ward. When vital signs taken during a stay score 5 or more, or 3 in a single parameter, an
-/// <see cref="EarlyWarningEscalation"/> is raised in the same transaction as the vital signs, and the stay's consultant and
-/// the facility's nurses in charge (<see cref="InpatientPermissions.NursingInCharge"/>) are told; a clinician other than
-/// whoever took them records the response.
+/// Early-warning escalation on the ward. When vital signs taken during a stay score at a level that calls for a doctor on
+/// the patient's chart (NEWS2 5 or more or 3 in a single parameter; for a child PEWS medium or above, where the hospital has
+/// switched PEWS on; in pregnancy and for six weeks after a delivery MEWS low-medium or above), an
+/// <see cref="EarlyWarningEscalation"/> is raised in the same transaction as the vital signs, naming the score, and the
+/// stay's consultant and the facility's nurses in charge (<see cref="InpatientPermissions.NursingInCharge"/>) are told; a
+/// clinician other than whoever took them records the response.
 /// </summary>
 public sealed class EarlyWarningService(
     HospitalDbContext db,
@@ -25,7 +30,19 @@ public sealed class EarlyWarningService(
     /// <summary>Runs in Clinical's unit of work (before commit): stages the escalation and tells the ward; never saves.</summary>
     public async Task RaiseAsync(VitalSignsRecorded recorded, CancellationToken ct)
     {
-        if (recorded.News2Total is not { } score || EarlyWarningEscalation.LevelFor(score, recorded.News2AnySingleParameterThree) is not { } level)
+        // The score on the patient's chart; an event that carries only the NEWS2 fields is NEWS2's.
+        var scored = recorded.EarlyWarning
+                     ?? (recorded.News2Total is { } news2
+                         ? new EarlyWarningResult(EarlyWarningChart.News2, news2, string.Empty,
+                             EarlyWarningEscalation.LevelFor(news2, recorded.News2AnySingleParameterThree) switch
+                             {
+                                 EscalationLevel.Emergency => EarlyWarningCall.Emergency,
+                                 EscalationLevel.Urgent => EarlyWarningCall.Urgent,
+                                 _ => EarlyWarningCall.None,
+                             },
+                             recorded.News2Complete, recorded.News2Summary ?? $"NEWS2 {news2}")
+                         : null);
+        if (scored is null || EarlyWarningEscalation.LevelFor(scored.Call) is not { } level)
         {
             return;
         }
@@ -40,6 +57,19 @@ public sealed class EarlyWarningService(
         if (admission is null)
         {
             return;
+        }
+
+        // A discharge decides on the stay's holds under its lock: the escalation takes the same lock and reads the stay again,
+        // so it either is seen by a discharge that has not committed yet, or is not raised on a stay a discharge has closed.
+        if (db.Database.CurrentTransaction is not null)
+        {
+            await EncounterLocks.LockAsync(db, [admission.Id], ct);
+            var status = await db.Set<Admission>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                .Where(a => a.Id == admission.Id).Select(a => a.Status).FirstAsync(ct);
+            if (status is not (AdmissionStatus.Admitted or AdmissionStatus.DischargeInitiated))
+            {
+                return;
+            }
         }
 
         // Levels are stored as words, so "at this level or above" is spelt out rather than compared.
@@ -62,10 +92,11 @@ public sealed class EarlyWarningService(
             VitalSignsId = recorded.VitalSignsId,
             VitalsRecordedAt = recorded.RecordedAt,
             VitalsRecordedBy = recorded.RecordedByUserId,
-            Score = score,
-            AnySingleParameterThree = recorded.News2AnySingleParameterThree,
-            IsScoreComplete = recorded.News2Complete,
-            Summary = recorded.News2Summary ?? $"NEWS2 {score}",
+            Chart = scored.Chart,
+            Score = scored.Total,
+            AnySingleParameterThree = scored.Chart == EarlyWarningChart.News2 && recorded.News2AnySingleParameterThree,
+            IsScoreComplete = scored.IsComplete,
+            Summary = scored.Summary.Length > SummaryLength ? scored.Summary[..SummaryLength] : scored.Summary,
             Level = level,
             Status = EscalationStatus.Open,
             RaisedAt = time.GetUtcNow(),
@@ -73,12 +104,10 @@ public sealed class EarlyWarningService(
         };
         db.Add(escalation);
 
-        var title = level == EscalationLevel.Emergency ? "NEWS2 emergency: respond now" : "NEWS2 urgent review";
-        await TellWardAsync(escalation, title,
-            level == EscalationLevel.Emergency
-                ? "Emergency response: review at once and call the rapid response team."
-                : "Urgent review by the ward's doctor.", ct);
-        await audit.WriteAsync(new AuditEntry(AuditCategories.Clinical, "inpatient.news2_escalated", $"{title}: {escalation.Summary}")
+        var title = EarlyWarningEscalation.TitleFor(scored.Chart, level);
+        await TellWardAsync(escalation, title, EarlyWarningEscalation.ActionFor(scored.Chart, level), ct);
+        await audit.WriteAsync(new AuditEntry(AuditCategories.Clinical, $"inpatient.{EarlyWarningEscalation.AuditKey(scored.Chart)}_escalated",
+            $"{title}: {escalation.Summary}")
         {
             PatientId = admission.PatientId,
             EntityType = nameof(EarlyWarningEscalation),
@@ -87,11 +116,40 @@ public sealed class EarlyWarningService(
         }, ct);
     }
 
+    /// <summary>The longest summary the escalation keeps (its column's length).</summary>
+    private const int SummaryLength = 200;
+
+    /// <summary>
+    /// Runs in Clinical's unit of work (before commit), as vital signs are marked entered in error: the escalation they raised
+    /// and nobody answered is closed (<see cref="EscalationStatus.EnteredInError"/>), so it holds no discharge and is not
+    /// reminded of; audited at Warning. One answered stays answered. Stages only; never saves.
+    /// </summary>
+    public async Task CloseForVitalsEnteredInErrorAsync(VitalSignsEnteredInError entered, CancellationToken ct)
+    {
+        var open = await db.Set<EarlyWarningEscalation>()
+            .IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(e => e.VitalSignsId == entered.VitalSignsId && e.Status == EscalationStatus.Open)
+            .ToListAsync(ct);
+        foreach (var escalation in open.Where(e => e.CloseAsEnteredInError(entered.Reason)))
+        {
+            await audit.WriteAsync(new AuditEntry(AuditCategories.Clinical,
+                $"inpatient.{EarlyWarningEscalation.AuditKey(escalation.Chart)}_closed_entered_in_error",
+                $"{escalation.Summary} closed with no response: its vital signs were entered in error ({entered.Reason})")
+            {
+                PatientId = escalation.PatientId,
+                EntityType = nameof(EarlyWarningEscalation),
+                EntityId = escalation.Id.ToString(),
+                Severity = AuditSeverity.Warning,
+            }, ct);
+        }
+    }
+
     /// <summary>
     /// The reminder: every escalation still open 30 minutes after it was raised (<see cref="EarlyWarningEscalation.ReminderAfter"/>,
     /// urgent or emergency) is told again, once, to the stay's consultant and the nurses in charge, marked as a
-    /// reminder and audited at Warning (<c>inpatient.news2_reminder</c>). One answered before its time is never reminded.
-    /// Run by <see cref="EarlyWarningReminderJob"/> every 5 minutes across facilities; returns how many it reminded of.
+    /// reminder and audited at Warning (<c>inpatient.news2_reminder</c>, <c>inpatient.pews_reminder</c>,
+    /// <c>inpatient.mews_reminder</c>). One answered before its time is never reminded. Run by
+    /// <see cref="EarlyWarningReminderJob"/> every 5 minutes across facilities; returns how many it reminded of.
     /// </summary>
     public async Task<int> RemindUnansweredAsync(CancellationToken ct)
     {
@@ -109,10 +167,8 @@ public sealed class EarlyWarningService(
             var waited = (int)(now - escalation.RaisedAt).TotalMinutes;
             escalation.ReminderSentAt = now;
             await TellWardAsync(escalation, $"Reminder: {escalation.Summary} unanswered for {waited} min",
-                "Nobody has recorded a response yet. " + (escalation.Level == EscalationLevel.Emergency
-                    ? "Emergency response: review at once and call the rapid response team."
-                    : "Urgent review by the ward's doctor."), ct);
-            await audit.WriteAsync(new AuditEntry(AuditCategories.Clinical, "inpatient.news2_reminder",
+                "Nobody has recorded a response yet. " + EarlyWarningEscalation.ActionFor(escalation.Chart, escalation.Level), ct);
+            await audit.WriteAsync(new AuditEntry(AuditCategories.Clinical, $"inpatient.{EarlyWarningEscalation.AuditKey(escalation.Chart)}_reminder",
                 $"{escalation.Summary} not answered {waited} minutes after it was raised; the ward was reminded")
             {
                 PatientId = escalation.PatientId,
@@ -169,7 +225,7 @@ public sealed class EarlyWarningService(
             return responded.Error!;
         }
 
-        await audit.WriteAsync(new AuditEntry(AuditCategories.Clinical, "inpatient.news2_responded",
+        await audit.WriteAsync(new AuditEntry(AuditCategories.Clinical, $"inpatient.{EarlyWarningEscalation.AuditKey(escalation.Chart)}_responded",
             $"Responded to {escalation.Summary} after {escalation.MinutesToRespond} min: {request.Outcome}")
         {
             PatientId = escalation.PatientId,
@@ -208,13 +264,19 @@ public sealed class EarlyWarningService(
         e.Id, e.AdmissionId, e.PatientId, uhid, e.WardId, wardName, bedLabel, e.VitalSignsId, e.VitalsRecordedAt, e.Score, e.AnySingleParameterThree,
         e.IsScoreComplete, e.Summary, e.Level, e.Status, e.RaisedAt,
         e.Status == EscalationStatus.Open ? (int)Math.Max(0, (now - e.VitalsRecordedAt).TotalMinutes) : null,
-        e.RespondedAt, e.RespondedByName, e.RespondedByDoctor, e.Outcome, e.Response, e.MinutesToRespond, e.Version, e.ReminderSentAt);
+        e.RespondedAt, e.RespondedByName, e.RespondedByDoctor, e.Outcome, e.Response, e.MinutesToRespond, e.Version, e.ReminderSentAt, e.Chart);
 
-    /// <summary>The latest NEWS2 of each stay's patient since admission, for the bed board, the round and the ward print.</summary>
-    internal async Task<Dictionary<Guid, News2Latest>> LatestAsync(IReadOnlyCollection<(Guid AdmissionId, Guid PatientId, DateTimeOffset AdmittedAt, DateOnly? DateOfBirth)> stays,
+    /// <summary>
+    /// The early warning score of each stay's patient since admission, on the chart the patient was scored on when each set
+    /// was taken (NEWS2, PEWS where the stay's facility has switched it on, or MEWS), for the bed board, the round and the
+    /// ward print (<see cref="StayEarlyWarning.Of"/>): the latest set that has a score, with its time, and why the latest
+    /// set has none when it has none. A stay with no observations since admission is left out.
+    /// </summary>
+    internal async Task<Dictionary<Guid, StayEarlyWarning>> LatestAsync(
+        IReadOnlyCollection<(Guid AdmissionId, Guid PatientId, Guid FacilityId, DateTimeOffset AdmittedAt, DateOnly? DateOfBirth)> stays,
         CancellationToken ct)
     {
-        var result = new Dictionary<Guid, News2Latest>();
+        var result = new Dictionary<Guid, StayEarlyWarning>();
         if (stays.Count == 0)
         {
             return result;
@@ -228,19 +290,52 @@ public sealed class EarlyWarningService(
                 .Select(g => g.OrderByDescending(v => v.RecordedAt).First())
                 .ToListAsync(ct))
             .ToDictionary(v => v.PatientId);
-        var today = IndiaClock.LocalDate(time.GetUtcNow());
+
+        var unscored = new List<(Guid AdmissionId, Guid PatientId, DateTimeOffset AdmittedAt, DateOnly? DateOfBirth, VitalSigns Newest)>();
         foreach (var stay in stays)
         {
-            if (latest.TryGetValue(stay.PatientId, out var vitals) && vitals.RecordedAt >= stay.AdmittedAt
-                && News2.Score(vitals.ToNews2Reading(), stay.DateOfBirth, today) is { } score)
+            if (!latest.TryGetValue(stay.PatientId, out var vitals) || vitals.RecordedAt < stay.AdmittedAt)
             {
-                result[stay.AdmissionId] = new News2Latest(score.Total, score.Response, score.IsComplete, vitals.RecordedAt);
+                continue;
             }
+
+            var shown = StayEarlyWarning.Of([vitals], stay.DateOfBirth);
+            if (shown.Note is null)
+            {
+                result[stay.AdmissionId] = shown;
+            }
+            else
+            {
+                unscored.Add((stay.AdmissionId, stay.PatientId, stay.AdmittedAt, stay.DateOfBirth, vitals));
+            }
+        }
+
+        if (unscored.Count == 0)
+        {
+            return result;
+        }
+
+        // A stay whose latest set scores nothing on its chart (a child's temperature check) keeps showing its latest set that
+        // scores: the earlier sets of those stays alone are read.
+        var earlier = (await ScorableSets(unscored.Select(u => u.PatientId).Distinct().ToList(), unscored.Min(u => u.AdmittedAt)).ToListAsync(ct))
+            .ToLookup(v => v.PatientId);
+        foreach (var stay in unscored)
+        {
+            var sets = earlier[stay.PatientId].Where(v => v.Id != stay.Newest.Id && v.RecordedAt >= stay.AdmittedAt).Prepend(stay.Newest).ToList();
+            result[stay.AdmissionId] = StayEarlyWarning.Of(sets, stay.DateOfBirth);
         }
 
         return result;
     }
-}
 
-/// <summary>The latest NEWS2 of a stay: its score, the response it calls for, whether all seven parameters were taken, and when.</summary>
-public sealed record News2Latest(int Score, News2Response Response, bool IsComplete, DateTimeOffset RecordedAt);
+    /// <summary>
+    /// The patients' sets since <paramref name="since"/> with something an early warning chart scores or escalates on (none
+    /// entered in error), newest first: supplemental oxygen alone is a MEWS concern (<see cref="Mews"/>).
+    /// </summary>
+    internal IQueryable<VitalSigns> ScorableSets(IReadOnlyCollection<Guid> patientIds, DateTimeOffset since) =>
+        db.Set<VitalSigns>().AsNoTracking()
+            .Where(v => patientIds.Contains(v.PatientId) && !v.IsEnteredInError && v.RecordedAt >= since
+                        && (v.RespiratoryRate != null || v.SpO2 != null || v.Pulse != null || v.SystolicBp != null || v.DiastolicBp != null
+                            || v.Temperature != null || v.Consciousness != null || v.RespiratoryDistress != null || v.OnSupplementalOxygen))
+            .OrderByDescending(v => v.RecordedAt);
+}

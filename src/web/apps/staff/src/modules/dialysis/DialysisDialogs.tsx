@@ -16,6 +16,7 @@ import {
   MessageBarTitle,
   Spinner,
   Text,
+  Textarea,
   tokens,
 } from '@fluentui/react-components';
 import { PersonAddRegular } from '@fluentui/react-icons';
@@ -33,7 +34,7 @@ import { PatientPicker, type PickedPatient } from '@/modules/patients/PatientPic
 import { dialysisApi, dialysisKeys, dialysisQueries, DIALYSIS_SHIFTS, type DialysisShift } from './api';
 import { MachinePicker, SeroBadge } from './DialysisBadges';
 import { DISINFECTION_METHODS, seroLabel, shiftLabel } from './labels';
-import { machineChoices, suggestMachine } from './logic';
+import { machineChoices, MIN_RESCREENING_REASON, rescreeningBlocksSession, suggestMachine } from './logic';
 
 const useStyles = makeStyles({
   body: { display: 'flex', flexDirection: 'column', gap: '12px' },
@@ -92,6 +93,14 @@ export function ScheduleSessionDialog({
   });
   const profile = useQuery({ ...dialysisQueries.profile(patient?.id ?? ''), enabled: Boolean(patient) });
   const board = useQuery({ ...dialysisQueries.board(date ?? todayIso()), enabled: Boolean(date) });
+  // A sero-negative patient whose re-screening will be overdue on the session's day is booked only on a doctor's clinical
+  // reason: judged on the date chosen, as the server judges the booking, not on today.
+  const [rescreeningReason, setRescreeningReason] = useState('');
+  const overdue = rescreeningBlocksSession(
+    profile.data?.seroStatus,
+    profile.data?.seroTestedOn ?? null,
+    date ?? todayIso(),
+  );
 
   const sero = profile.data?.seroStatus ?? null;
   const choices = machineChoices(board.data, sero, shift, 'schedule');
@@ -109,6 +118,7 @@ export function ScheduleSessionDialog({
         machineId: values.machineId,
         visitId: null,
         admissionId: null,
+        rescreeningReason: overdue ? rescreeningReason.trim() : null,
       }),
     onSuccess: (created) => {
       notify.success('Dialysis session booked');
@@ -173,7 +183,11 @@ export function ScheduleSessionDialog({
                   <SeroBadge sero={profile.data.seroStatus} long />
                   <Caption1 className={styles.muted}>
                     Dry weight {profile.data.dryWeightKg} kg · usual shift {shiftLabel[profile.data.shift]}
-                    {profile.data.seroRescreeningDue ? ' · sero re-screening is due' : ''}
+                    {overdue
+                      ? profile.data.seroRescreeningDue
+                        ? ' · sero re-screening is due'
+                        : ' · sero re-screening will be due by this date'
+                      : ''}
                   </Caption1>
                 </div>
               )}
@@ -230,6 +244,29 @@ export function ScheduleSessionDialog({
                   </Button>
                 </div>
               )}
+              {overdue && (
+                <>
+                  <MessageBar intent="warning" layout="multiline">
+                    <MessageBarBody>
+                      <MessageBarTitle>The sero re-screening is overdue</MessageBarTitle>
+                      Send a new sample and record the result. Until then only the nephrologist or the dialysis medical
+                      officer may book this sero-negative patient, with a clinical reason (audited, kept on the
+                      session).
+                    </MessageBarBody>
+                  </MessageBar>
+                  <Field
+                    label="Clinical reason to book without a current result"
+                    required
+                    hint={`For example: sample drawn, result pending. At least ${MIN_RESCREENING_REASON} characters.`}
+                  >
+                    <Textarea
+                      value={rescreeningReason}
+                      maxLength={500}
+                      onChange={(_, d) => setRescreeningReason(d.value)}
+                    />
+                  </Field>
+                </>
+              )}
               <ActionError error={schedule.error} />
             </DialogContent>
             <DialogActions>
@@ -239,7 +276,11 @@ export function ScheduleSessionDialog({
               <Button
                 type="submit"
                 appearance="primary"
-                disabled={schedule.isPending || Boolean(notEnrolled)}
+                disabled={
+                  schedule.isPending ||
+                  Boolean(notEnrolled) ||
+                  (overdue === true && rescreeningReason.trim().length < MIN_RESCREENING_REASON)
+                }
                 icon={schedule.isPending ? <Spinner size="tiny" aria-hidden /> : undefined}
               >
                 Book session

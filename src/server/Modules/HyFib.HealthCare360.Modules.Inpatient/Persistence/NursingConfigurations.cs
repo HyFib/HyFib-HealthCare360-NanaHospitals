@@ -145,6 +145,9 @@ internal sealed class EarlyWarningEscalationConfiguration : IEntityTypeConfigura
     public void Configure(EntityTypeBuilder<EarlyWarningEscalation> b)
     {
         b.ToTable("early_warning_escalations", InpatientSchema.Name);
+
+        // Escalations raised before the paediatric and maternity charts were all NEWS2's.
+        b.Property(x => x.Chart).HasDefaultValue(EarlyWarningChart.News2).HasSentinel(EarlyWarningChart.News2);
         b.Property(x => x.Summary).HasMaxLength(200);
         b.Property(x => x.RespondedByName).HasMaxLength(200);
         b.Property(x => x.Response).HasMaxLength(1000);

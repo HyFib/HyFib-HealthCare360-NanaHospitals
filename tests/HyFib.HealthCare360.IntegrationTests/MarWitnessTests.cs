@@ -18,6 +18,7 @@ using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
+using HyFib.HealthCare360.Server.Persistence.Migrations;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -177,6 +178,93 @@ public sealed class MarWitnessTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_prescription_line_typed_in_by_hand_is_charted_high_alert_and_one_nurse_alone_does_not_give_it()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var nurse = await RecordingNurseAsync();
+        var patient = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
+        var admission = await AdmitAsync(frontOffice, doctor, patient.Id);
+
+        // The doctor types the medicine into the in-patient prescription instead of picking it from the drug master, and
+        // marks it neither controlled nor high-alert. What it is cannot be known, so the chart handles it as the worst.
+        var draft = await doctor.PostAsync<PrescriptionDto>("/api/v1/clinical/prescriptions", new CreatePrescriptionRequest(
+            patient.Id, EncounterId: null, VisitId: null, AdmissionId: admission.Id, IsInpatient: true, PractitionerId: null, Notes: null, Advice: null,
+            RefillsAllowed: 0,
+            [
+                new PrescriptionItemRequest(
+                    DrugItemId: null, "Ondansetron 2 mg/ml Injection (typed in)", "Ondansetron", Strength: "2 mg/ml", "Injection", Route: "IV", Dose: "4 mg",
+                    DoseFrequency.BD, CustomFrequency: null, DosesPerDay: null, 2, Quantity: 4, Instructions: null, IsControlledDrug: false, ControlledSchedule: null),
+            ]));
+        await doctor.PostAsync<SignPrescriptionResult>($"/api/v1/clinical/prescriptions/{draft.Id}/sign",
+            new SignPrescriptionRequest(OverrideReason: null, AcknowledgeWarnings: true, ConfirmControlledDrugs: false, draft.Version));
+        var order = (await nurse.GetAsync<List<MedicationOrderDto>>($"/api/v1/nursing/admissions/{admission.Id}/medication-orders"))
+            .Single(o => o.PrescriptionId == draft.Id);
+        (order.DrugItemId, order.IsHighAlert, order.IsControlledDrug).ShouldBe((null, true, false));
+
+        // Given from the ward's stock, before the pharmacy supplies it: the nurse charts its doses, and records the first.
+        (await nurse.PostAsync<ScheduleResult>($"/api/v1/nursing/medication-orders/{order.Id}/schedule")).DosesAdded.ShouldBeGreaterThan(0);
+        var (doseId, version) = await FirstDueDoseAsync(order.Id);
+        var record = $"/api/v1/nursing/mar/{doseId}/record";
+
+        // Not by one nurse alone, nor as an extra dose given at once.
+        (await RefusalAsync(nurse, record, GivenNow(version, null))).ShouldBe("mar.witness_required");
+        (await RefusalAsync(nurse, $"/api/v1/nursing/admissions/{admission.Id}/mar", Extra(order.Id, null))).ShouldBe("mar.witness_required");
+        (await FirstDueDoseAsync(order.Id)).ShouldBe((doseId, version), "the refused dose is still due, unchanged");
+
+        // With a second nurse who confirms at her screen, the dose is recorded and names her.
+        var confirmed = await nurse.PostAsync<WitnessConfirmed>(Witness, Confirm(HospitalServer.Users.SecondNurse, patient.Id));
+        var given = await nurse.PostAsync<MarEntryDto>(record, GivenNow(version, confirmed.ConfirmationId));
+        (given.Status, given.WitnessName).ShouldBe((MarStatus.Given, confirmed.Name));
+        (await WitnessOfAsync(doseId)).ShouldBe(confirmed.UserId);
+    }
+
+    [Fact]
+    public async Task The_upgrade_marks_the_active_lines_charted_before_the_fix_from_an_unclassified_drug_high_alert()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var patient = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
+        var admission = await AdmitAsync(frontOffice, doctor, patient.Id);
+        static PrescriptionItemRequest TypedIn(string name) => new(
+            DrugItemId: null, $"{name} (typed in)", name, Strength: "500 mg", "Tablet", Route: "Oral", Dose: "1 tablet",
+            DoseFrequency.BD, CustomFrequency: null, DosesPerDay: null, 2, Quantity: 4, Instructions: null, IsControlledDrug: false, ControlledSchedule: null);
+        var draft = await doctor.PostAsync<PrescriptionDto>("/api/v1/clinical/prescriptions", new CreatePrescriptionRequest(
+            patient.Id, EncounterId: null, VisitId: null, AdmissionId: admission.Id, IsInpatient: true, PractitionerId: null, Notes: null, Advice: null,
+            RefillsAllowed: 0, [TypedIn("Paracetamol"), TypedIn("Pantoprazole"), TypedIn("Cetirizine"), TypedIn("Metformin")]));
+        await doctor.PostAsync<SignPrescriptionResult>($"/api/v1/clinical/prescriptions/{draft.Id}/sign",
+            new SignPrescriptionRequest(OverrideReason: null, AcknowledgeWarnings: true, ConfirmControlledDrugs: false, draft.Version));
+
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var lines = db.Set<MedicationOrder>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking().Where(o => o.PrescriptionId == draft.Id);
+        var charted = await lines.OrderBy(o => o.DrugName).Select(o => o.Id).ToListAsync(ct);
+        charted.Count.ShouldBe(4);
+        var (cetirizine, metformin, pantoprazole, paracetamol) = (charted[0], charted[1], charted[2], charted[3]);
+        var liveItem = await db.Set<Item>().AsNoTracking().OrderBy(i => i.Id).Select(i => i.Id).FirstAsync(ct);
+
+        // Stand for lines charted before the fix, all not high-alert: typed in (no item), naming an item the master no longer
+        // has, naming a live item of the master, and a typed-in line already stopped.
+        async Task Before(Guid id, Guid? itemId, MedicationOrderStatus status) =>
+            (await lines.Where(o => o.Id == id).ExecuteUpdateAsync(s => s
+                .SetProperty(o => o.IsHighAlert, false).SetProperty(o => o.DrugItemId, itemId).SetProperty(o => o.Status, status), ct)).ShouldBe(1);
+        await Before(paracetamol, null, MedicationOrderStatus.Active);
+        await Before(pantoprazole, Guid.NewGuid(), MedicationOrderStatus.Active);
+        await Before(cetirizine, liveItem, MedicationOrderStatus.Active);
+        await Before(metformin, null, MedicationOrderStatus.Stopped);
+
+        // What the upgrade runs (migration MarkUnclassifiedMedicationOrdersHighAlert).
+        await db.Database.ExecuteSqlRawAsync(MarkUnclassifiedMedicationOrdersHighAlert.Sql, ct);
+
+        var after = await lines.ToDictionaryAsync(o => o.Id, o => o.IsHighAlert, ct);
+        after[paracetamol].ShouldBeTrue("a typed-in line cannot be classified, so it is high-alert");
+        after[pantoprazole].ShouldBeTrue("an item the master no longer has cannot be classified either");
+        after[cetirizine].ShouldBeFalse("a live item keeps the master's class");
+        after[metformin].ShouldBeFalse("a stopped line is left as it was");
+    }
+
+    [Fact]
     public async Task A_medicine_the_pharmacy_issues_without_a_prescription_line_is_witnessed_as_the_drug_master_says()
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
@@ -320,8 +408,23 @@ public sealed class MarWitnessTests(HospitalServer server)
     private object Confirm(string userName, Guid? patientId, string? password = null, string? code = null, string purpose = "mar.dose") =>
         new { userName, password = password ?? server.Password, code, purpose, patientId };
 
-    private static RecordAdministrationRequest Given(MarEntryDto dose, Guid? witness) =>
-        new(MarStatus.Given, AdministeredAt: null, Reason: null, BatchNumber: "B-NDPS-7", WitnessConfirmationId: witness, Notes: null, dose.Version);
+    private static RecordAdministrationRequest Given(MarEntryDto dose, Guid? witness) => GivenNow(dose.Version, witness);
+
+    /// <summary>The dose of <paramref name="version"/> recorded as given now.</summary>
+    private static RecordAdministrationRequest GivenNow(uint version, Guid? witness) =>
+        new(MarStatus.Given, AdministeredAt: null, Reason: null, BatchNumber: "B-NDPS-7", WitnessConfirmationId: witness, Notes: null, version);
+
+    /// <summary>The order's first dose still due, whatever its day (the chart shows a day at a time), with its version.</summary>
+    private async Task<(Guid Id, uint Version)> FirstDueDoseAsync(Guid orderId)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var dose = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<MedicationAdministration>().IgnoreQueryFilters().AsNoTracking()
+            .Where(d => d.MedicationOrderId == orderId && d.Status == MarStatus.Due)
+            .OrderBy(d => d.ScheduledAt)
+            .Select(d => new { d.Id, d.Version })
+            .FirstAsync(Ct);
+        return (dose.Id, dose.Version);
+    }
 
     /// <summary>An extra dose of the order, given now.</summary>
     private static AddAdHocDoseRequest Extra(Guid? orderId, Guid? witness) => new(

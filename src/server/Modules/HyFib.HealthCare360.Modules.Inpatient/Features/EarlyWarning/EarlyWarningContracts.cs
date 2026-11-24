@@ -2,8 +2,11 @@ using HyFib.HealthCare360.Modules.Inpatient.Domain;
 
 namespace HyFib.HealthCare360.Modules.Inpatient.Features.EarlyWarning;
 
+/// <param name="AnySingleParameterThree">NEWS2 only: a single parameter scored 3.</param>
+/// <param name="Summary">Names the score: "NEWS2 6", "PEWS 9 (high)", "MEWS 3 (low-medium)".</param>
 /// <param name="OpenMinutes">For an open escalation, minutes since the vital signs were taken.</param>
 /// <param name="ReminderSentAt">When the ward was reminded that nobody had responded (30 minutes after it was raised).</param>
+/// <param name="Chart">The early warning chart that scored it: NEWS2, PEWS (a child under 16) or MEWS (pregnant or within six weeks after a delivery).</param>
 public sealed record EscalationDto(
     Guid Id,
     Guid AdmissionId,
@@ -29,7 +32,8 @@ public sealed record EscalationDto(
     string? Response,
     int? MinutesToRespond,
     uint Version,
-    DateTimeOffset? ReminderSentAt = null);
+    DateTimeOffset? ReminderSentAt = null,
+    EarlyWarningChart Chart = EarlyWarningChart.News2);
 
 /// <summary>Who responded is the signed-in user; the time is now.</summary>
 public sealed record RespondToEscalationRequest(EscalationOutcome Outcome, string Response, uint Version);

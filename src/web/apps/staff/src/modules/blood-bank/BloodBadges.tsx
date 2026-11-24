@@ -5,6 +5,7 @@ import { StatusBadge } from '@hc360/ui';
 import type {
   BloodRequestStatus,
   BloodRequestUrgency,
+  BloodUnitDto,
   BloodUnitStatus,
   DonorEligibilityOutcome,
   ReactionSeverity,
@@ -65,6 +66,26 @@ export function BloodGroupBadge({
 
 export function UnitStatusBadge({ status }: { status: BloodUnitStatus }) {
   return <StatusBadge status={status} tone={unitStatusTone[status]} label={unitStatusLabel[status]} />;
+}
+
+/**
+ * A unit on hold after a transfusion reaction to another unit of its donation, with why ("On hold (reaction to unit …)"):
+ * nothing is shown for a unit not on hold.
+ */
+export function OnHoldBadge({ unit }: { unit: Pick<BloodUnitDto, 'isOnHold' | 'holdReason'> }) {
+  if (!unit.isOnHold) {
+    return null;
+  }
+  return (
+    <span>
+      <StatusBadge status="OnHold" tone="danger" label="On hold (reaction)" />
+      {unit.holdReason && (
+        <Text size={200} block>
+          {unit.holdReason}
+        </Text>
+      )}
+    </span>
+  );
 }
 
 /** Screening status of a unit or donation: pending, cleared (all five non-reactive) or reactive with the markers. */

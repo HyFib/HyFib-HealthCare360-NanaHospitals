@@ -536,7 +536,7 @@ public sealed class CssdBiologicalMonitoringTests(HospitalServer server)
         var cssd = await server.SignInAsync(HospitalServer.Users.CssdTechnician);
         var sterilizer = $"Autoclave {Guid.NewGuid():N}";
         var major = await SetAsync(cssd, "MAJOR-TRAY");
-        var now = DateTimeOffset.UtcNow;
+        var now = SameIndiaDay(hoursBack: 3);
         await CssdSterilizers.QualifyAsync(server, cssd, sterilizer, now.AddDays(-1));
 
         // Today's BI test cycle, its BI still incubating, and a load without a BI of its own that goes out on it.
@@ -680,7 +680,7 @@ public sealed class CssdBiologicalMonitoringTests(HospitalServer server)
         var cssd = await server.SignInAsync(HospitalServer.Users.CssdTechnician);
         var sterilizer = $"Autoclave {Guid.NewGuid():N}";
         var major = await SetAsync(cssd, "MAJOR-TRAY");
-        var now = DateTimeOffset.UtcNow;
+        var now = SameIndiaDay(hoursBack: 2);
         await CssdSterilizers.QualifyAsync(server, cssd, sterilizer, now.AddDays(-1));
         var test = await RunAsync(cssd, Load(sterilizer, null, 0, biologicalIndicator: true), now.AddHours(-2));
         var load = await RunAsync(cssd, Load(sterilizer, major.Id, 2), now.AddHours(-1));
@@ -929,6 +929,18 @@ public sealed class CssdBiologicalMonitoringTests(HospitalServer server)
 
     private static async Task<Guid> DepartmentAsync(ApiClient api) =>
         (await api.GetAsync<List<LookupItem>>("/api/v1/masters/lookups/departments"))[0].Id;
+
+    /// <summary>
+    /// "Now" for a test whose loads must run on one India day, with the BI test cycle <paramref name="hoursBack"/> hours
+    /// earlier: the real time, unless that many hours back is already yesterday in India (just after midnight), when the
+    /// test's day is the evening before, ending at 23:50.
+    /// </summary>
+    private static DateTimeOffset SameIndiaDay(int hoursBack)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var midnight = IndiaClock.AtLocal(IndiaClock.LocalDate(now), TimeOnly.MinValue);
+        return now.AddHours(-hoursBack) >= midnight ? now : midnight.AddMinutes(-10);
+    }
 
     private sealed record LookupItem(Guid Id, string Code, string Name);
 

@@ -1,12 +1,12 @@
 import type * as Core from '@hc360/core';
-import { useSession, type AuthUser } from '@hc360/core';
+import { todayIso, useSession, type AuthUser } from '@hc360/core';
 import type * as Ui from '@hc360/ui';
 import type * as Router from '@tanstack/react-router';
 import type * as Lookups from '@/lib/lookups';
 import { Hc360ThemeProvider } from '@hc360/ui';
 import { expectNoAxeViolations } from '@hc360/ui/testing';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,8 +25,8 @@ import { asksForApproval, fromPatientDetail, recordChangesAsked } from './valida
 // The patient's record where a second person decides (maker-checker, slice 7), on the screens against a fake server: the
 // registration edit says what waits and asks for approval with a reason; the confidential-record card asks to take a
 // category out and shows it waiting; an allergy taken out of the checks or lowered asks for approval; DNR is offered
-// only to doctors, and taking it off asks a second doctor; clearing a stay's MLC flag asks the MLC register. The toasts
-// are outside the test.
+// only to doctors, and taking it off asks a second doctor; a pregnancy flag records the day she delivered; clearing a
+// stay's MLC flag asks the MLC register. The toasts are outside the test.
 
 vi.mock('@hc360/core', async (importOriginal) => ({
   ...(await importOriginal<typeof Core>()),
@@ -428,6 +428,39 @@ describe("the patient's record where a second person decides", SCREEN_TESTS, () 
     const add = await screen.findByRole('dialog', { name: 'Add patient alert' });
     await user.click(within(add).getByRole('combobox', { name: /^Alert/ }));
     expect(screen.queryByRole('option', { name: /Do not resuscitate/ })).not.toBeInTheDocument();
+  });
+
+  it('records on a pregnancy flag the day she delivered, which puts her on the postnatal maternity chart', async () => {
+    const deliveredOn = todayIso(-3);
+    server = fakeServer({
+      [`GET /api/v1/emr/patients/${PATIENT_ID}/alerts`]: [],
+      [`POST /api/v1/emr/patients/${PATIENT_ID}/alerts`]: {
+        id: '0192a000-0000-7000-8000-00000000f7c9',
+        patientId: PATIENT_ID,
+        type: 'Pregnancy',
+        title: 'Postnatal: delivered',
+        detail: null,
+        severity: 'Warning',
+        effectiveFrom: '2026-11-22T05:00:00Z',
+        expiresOn: null,
+        isActive: true,
+        isCurrent: true,
+        deactivatedAt: null,
+        deactivationReason: null,
+        deliveredOn,
+      } satisfies PatientAlertDto,
+    });
+    const user = userEvent.setup();
+    show(<AlertsTab patientId={PATIENT_ID} />, NURSE);
+    await user.click(await screen.findByRole('button', { name: 'Add alert' }, SLOW));
+    const add = await screen.findByRole('dialog', { name: 'Add patient alert' });
+    expect(within(add).queryByLabelText(/Delivered on/)).not.toBeInTheDocument();
+    await user.selectOptions(within(add).getByRole('combobox', { name: /^Alert/ }), 'Pregnancy');
+    fireEvent.change(await within(add).findByLabelText(/Delivered on/), { target: { value: deliveredOn } });
+    await expectNoAxeViolations();
+    await user.click(within(add).getByRole('button', { name: 'Add alert' }));
+    await waitFor(() => expect(server.requests.find((r) => r.method === 'POST')).toBeDefined());
+    expect(server.requests.find((r) => r.method === 'POST')?.body).toMatchObject({ type: 'Pregnancy', deliveredOn });
   });
 
   it("asks the MLC register to clear a stay's medico-legal flag, saying free treatment stays until then", async () => {

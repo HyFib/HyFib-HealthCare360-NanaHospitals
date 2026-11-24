@@ -1,9 +1,10 @@
-import type { Gender, PagedResult, PayerType, WristbandAllergies } from '@hc360/core';
+import { isApiError, type Gender, type PagedResult, type PayerType, type WristbandAllergies } from '@hc360/core';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { ApprovalRequestDto } from '@/modules/approvals/api';
 import type { AgainstAdviceRequest } from '@/modules/witness/againstAdvice';
 import type { BedAlert, BedStatus } from './bedState';
+import type { EarlyWarningLatest } from './wardCareApi';
 
 // ------------------------------------------------------------------ enums (strings, as the server sends them)
 
@@ -150,6 +151,48 @@ export interface CompleteDischargeRequest {
   absconded?: AbscondedReport | null;
   /** Expired, medico-legal, the certificate waiting for the post-mortem: a second doctor approves closing the stay. */
   certificatePendingPostMortem?: boolean;
+  /**
+   * A doctor's clinical reason (at least 10 characters) for a planned discharge over the holds a doctor may go over (an
+   * early-warning escalation nobody answered, tests drawn and not resulted); audited at Critical with the holds.
+   */
+  holdOverrideReason?: string | null;
+  /**
+   * The keys of the holds the doctor saw when giving the reason (each hold's key in the refusal's data.holds): a hold that
+   * opened since, or one that names more since, is refused again.
+   */
+  acknowledgedHolds?: string[] | null;
+}
+
+/** The least a doctor's reason for discharging over a clinical hold says, as the server counts it (trimmed). */
+export const HOLD_OVERRIDE_MIN = 10;
+
+/**
+ * Work that keeps the patient in the hospital, as a refused discharge names it: absolute holds (the theatre, a
+ * transfusion, the discharge summary, a restraint) are finished first; a doctor may discharge over an overridable one
+ * (an unanswered early-warning escalation, tests drawn and not resulted) with the clinical reason.
+ */
+export interface DischargeHold {
+  code: string;
+  message: string;
+  plannedDischargeOnly: boolean;
+  overridable: boolean;
+  /** What exactly the hold names (its escalations, its tests): what the doctor's acknowledgement sends back. */
+  key?: string | null;
+}
+
+/**
+ * What a doctor's acknowledgement of a hold names: its key (what exactly it names, so an escalation or a test that came
+ * since makes it a hold not yet seen), or its code where the server gave none.
+ */
+export const holdKey = (hold: DischargeHold): string => hold.key ?? hold.code;
+
+/** The holds a refused discharge carries in its problem's data; null for any other error. */
+export function dischargeHoldsOf(error: unknown): DischargeHold[] | null {
+  if (!isApiError(error) || error.status !== 422) {
+    return null;
+  }
+  const holds = (error.data as { holds?: unknown } | null | undefined)?.holds;
+  return Array.isArray(holds) && holds.length > 0 ? (holds as DischargeHold[]) : null;
 }
 
 /** The patient's death certificate as the ward sees it before closing the stay as expired, and why it waits. */
@@ -359,11 +402,15 @@ export interface BedOccupant {
   expectedDischargeDate: string | null;
   status: AdmissionStatus;
   payerType: PayerType;
-  /** The latest NEWS2 of the stay (null for a child, or with no observations yet). */
+  /** The latest NEWS2 of the stay, when NEWS2 is the patient's chart (null for a child or in pregnancy, or with no observations yet). */
   news2Score?: number | null;
   news2Response?: 'Routine' | 'Urgent' | 'Emergency' | null;
   news2Complete?: boolean;
   news2At?: string | null;
+  /** The latest early warning score on whichever chart scored the stay (NEWS2, PEWS, MEWS); null when no set of the stay has one. */
+  earlyWarning?: EarlyWarningLatest | null;
+  /** Why the stay's latest observations have no score ("The observations at 11:30 have none of the PEWS parameters"). */
+  earlyWarningNote?: string | null;
 }
 
 export interface BedBoardItem {
@@ -695,11 +742,15 @@ export interface WardRoundPatient {
   vitalsSeverity: VitalsSeverity | null;
   /** Up to three plain-language flags, most serious first. */
   vitalsFlags: string[];
-  /** The latest NEWS2 of the stay, the response it calls for, and whether an escalation waits for a response. */
+  /** The latest NEWS2 of the stay (when NEWS2 is the patient's chart), the response it calls for, and whether an escalation waits for a response. */
   news2Score?: number | null;
   news2Response?: 'Routine' | 'Urgent' | 'Emergency' | null;
   news2Complete?: boolean;
   hasOpenEscalation?: boolean;
+  /** The latest early warning score on whichever chart scored the stay (NEWS2, PEWS for a child, MEWS in pregnancy). */
+  earlyWarning?: EarlyWarningLatest | null;
+  /** Why the stay's latest observations have no score ("PEWS is not switched on at this hospital (the chart awaits clinical sign-off)"). */
+  earlyWarningNote?: string | null;
 }
 
 /** The doctor's (or the department's) in-patients, in the bed board's order. */

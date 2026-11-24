@@ -199,7 +199,11 @@ export type BedAlert =
   | 'News2Urgent'
   | 'News2Emergency'
   | 'EscalationOpen'
-  | 'TransferPending';
+  | 'TransferPending'
+  | 'PewsUrgent'
+  | 'PewsEmergency'
+  | 'MewsUrgent'
+  | 'MewsEmergency';
 
 export type AlertSeverity = 'danger' | 'warning' | 'informative';
 
@@ -256,13 +260,35 @@ export const BED_ALERT: Record<BedAlert, BedAlertInfo> = {
   },
   EscalationOpen: {
     label: 'Escalated',
-    description: 'A NEWS2 escalation is waiting for a clinician to respond',
+    description: 'An early-warning escalation (NEWS2, PEWS or MEWS) is waiting for a clinician to respond',
     severity: 'danger',
   },
   TransferPending: {
     label: 'Transfer asked',
     description: 'A move to another ward is waiting for the receiving ward to accept',
     severity: 'informative',
+  },
+  PewsUrgent: {
+    label: 'PEWS urgent',
+    description:
+      "The child's latest PEWS is medium or high (5–12, or one parameter scored 4): the nurse in charge and the ward doctor review",
+    severity: 'danger',
+  },
+  PewsEmergency: {
+    label: 'PEWS emergency',
+    description: "The child's latest PEWS is 13 or more: emergency response",
+    severity: 'danger',
+  },
+  MewsUrgent: {
+    label: 'MEWS urgent',
+    description:
+      'The latest maternity score is low-medium or medium (2–7): the midwife or nurse in charge and the obstetric doctor review',
+    severity: 'danger',
+  },
+  MewsEmergency: {
+    label: 'MEWS emergency',
+    description: 'The latest maternity score is high (8 or more): obstetric emergency',
+    severity: 'danger',
   },
 };
 

@@ -2,6 +2,7 @@ using System.Net;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.FrontOffice;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.BloodBank;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Dialysis;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.OperationTheatre;
@@ -15,6 +16,7 @@ using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Security;
 using HyFib.HealthCare360.SharedKernel;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace HyFib.HealthCare360.IntegrationTests;
 
@@ -76,8 +78,8 @@ public sealed class ClinicalEditVersionTests(HospitalServer server)
         var profilePath = $"/api/v1/dialysis/patients/{patient.Id}";
         SaveDialysisProfileRequest Profile(decimal dryWeightKg, uint? version) => new(
             DryWeightKg: dryWeightKg, VascularAccess: VascularAccessType.AVF, AccessSite: "Left radiocephalic", AccessCreatedOn: null,
-            ScheduleDays: [Weekday.Tuesday, Weekday.Friday], Shift: DialysisShift.Morning, SessionMinutes: 240, SeroStatus: SeroStatus.Negative,
-            SeroTestedOn: DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(-1), ReusePolicy: DialyzerReusePolicy.Reuse, MaxDialyzerUses: 8,
+            ScheduleDays: [Weekday.Tuesday, Weekday.Friday], Shift: DialysisShift.Morning, SessionMinutes: 240,
+            ReusePolicy: DialyzerReusePolicy.Reuse, MaxDialyzerUses: 8,
             NephrologistId: null, PrimaryDiagnosis: "CKD stage 5", AnticoagulationNotes: null, IsActive: true, Version: version);
 
         // Enrolment creates the profile, so there was nothing to load and no version to send. A second enrolment, by
@@ -88,6 +90,7 @@ public sealed class ClinicalEditVersionTests(HospitalServer server)
             await ShouldBeRefusedAsStaleAsync(unseen);
         }
 
+        await DialysisInfectionStatusTests.PutOnStatusAsync(server, doctor, patient.Id, SeroStatus.Negative);
         var enrolled = await doctor.GetAsync<DialysisProfileDto>(profilePath);
         enrolled.DryWeightKg.ShouldBe(62m);
         await doctor.PutAsync(profilePath, Profile(61.5m, enrolled.Version));
@@ -98,12 +101,13 @@ public sealed class ClinicalEditVersionTests(HospitalServer server)
 
         (await doctor.GetAsync<DialysisProfileDto>(profilePath)).DryWeightKg.ShouldBe(61.5m);
 
-        // A session far ahead, where no other session holds the machines in its shift. The charge nurse puts it on one
-        // machine; a second nurse, still looking at the board as it was, would move it to another.
+        // A session weeks ahead, where no other test's session is likely to hold the machines in its shift, and within the
+        // 90 days the patient's re-screening (today's results) covers: a booking is judged on its own day. The charge nurse
+        // puts it on one machine; a second nurse, still looking at the board as it was, would move it to another.
         var machines = (await nurse.GetAsync<List<DialysisMachineDto>>("/api/v1/dialysis/machines"))
             .Where(m => m.SeroDedication == SeroStatus.Negative).ToList();
         machines.Count.ShouldBeGreaterThanOrEqualTo(2);
-        var date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(400 + Random.Shared.Next(300));
+        var date = server.Services.GetRequiredService<TimeProvider>().Today().AddDays(30 + Random.Shared.Next(55));
         var session = await nurse.PostAsync<Created>("/api/v1/dialysis/sessions",
             new ScheduleDialysisRequest(patient.Id, date, DialysisShift.Morning, null, null, null));
         var sessionPath = $"/api/v1/dialysis/sessions/{session.Id}";

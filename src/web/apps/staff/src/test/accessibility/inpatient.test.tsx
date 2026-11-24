@@ -705,6 +705,39 @@ const VITALS: WardVitalsDto = {
     missing: [],
     summary: 'NEWS2 6',
   },
+  earlyWarning: {
+    chart: 'News2',
+    name: 'NEWS2',
+    band: 'SpO₂ scale 1',
+    total: 6,
+    level: 'medium',
+    call: 'Urgent',
+    isComplete: true,
+    parts: [{ parameter: 'Respiration', value: '22/min', points: 2 }],
+    missing: [],
+    concerns: [],
+    summary: 'NEWS2 6',
+    advice: 'Urgent review by the ward doctor; observations at least hourly.',
+  },
+  isEnteredInError: false,
+};
+
+/** A set with nothing the patient's chart scores (a temperature taken by a probe that failed, say): the server says so. */
+const UNSCORED_VITALS: WardVitalsDto = {
+  id: '0192a000-0000-7000-8000-000000000e12',
+  recordedAt: minutesAgo(5),
+  temperatureCelsius: null,
+  pulse: null,
+  respiratoryRate: null,
+  systolicBp: null,
+  diastolicBp: null,
+  spO2: null,
+  onSupplementalOxygen: false,
+  consciousness: null,
+  spO2Scale: 'Scale1',
+  news2: null,
+  earlyWarning: null,
+  earlyWarningNote: 'None of the NEWS2 parameters were taken',
   isEnteredInError: false,
 };
 
@@ -790,7 +823,12 @@ beforeEach(() => {
     'GET /api/v1/nursing/escalations': [ESCALATION],
     'GET /api/v1/inpatient/transfer-requests': [TRANSFER],
     [`GET /api/v1/nursing/admissions/${ASHA.admissionId}/escalations`]: [ESCALATION],
-    [`GET /api/v1/emr/patients/${ASHA.patientId}/vitals`]: { items: [VITALS], page: 1, pageSize: 50, totalCount: 1 },
+    [`GET /api/v1/emr/patients/${ASHA.patientId}/vitals`]: {
+      items: [UNSCORED_VITALS, VITALS],
+      page: 1,
+      pageSize: 50,
+      totalCount: 2,
+    },
     [`GET /api/v1/nursing/admissions/${ASHA.admissionId}/care-plan`]: CARE_PLAN,
     'GET /api/v1/nursing/care-plan/problems': CARE_PLAN_PROBLEMS,
   });
@@ -842,15 +880,19 @@ describe('in-patient screens', SCREEN_TESTS, () => {
     await expectNoAxeViolations();
   });
 
-  it('nursing station, observations with NEWS2 and an open escalation', async () => {
+  it('nursing station, observations with their early warning score and an open escalation', async () => {
     localStorage.setItem('hc360:nursing:ward', FEMALE_WARD);
     openScreen('/nursing');
     await userEvent.click(await screen.findByRole('button', { name: /^Bed FMW-01, Asha Devi/ }, SLOW));
-    await userEvent.click(await screen.findByRole('tab', { name: 'Observations (NEWS2)' }, SLOW));
-    expect(await screen.findByRole('table', { name: 'Observations with NEWS2' }, SLOW)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Observations (early warning)' }, SLOW));
+    expect(
+      await screen.findByRole('table', { name: 'Observations with early warning scores' }, SLOW),
+    ).toBeInTheDocument();
     expect(screen.getAllByText('NEWS2 6').length).toBeGreaterThan(0);
+    expect(screen.getByText('None of the NEWS2 parameters were taken')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Record response' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Consciousness (ACVPU)' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Respiratory distress (children, PEWS)' })).toBeInTheDocument();
     await expectNoAxeViolations();
   });
 

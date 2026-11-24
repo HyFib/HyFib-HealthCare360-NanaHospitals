@@ -19,7 +19,7 @@ import {
 } from '@fluentui/react-icons';
 import { formatTime, genderShort } from '@hc360/core';
 import type { ReactElement } from 'react';
-import type { BedBoardItem } from './api';
+import type { BedBoardItem, BedOccupant } from './api';
 import { BED_LEGEND, bedAlertInfo, bedStateInfo, sortAlerts, type BedIconKey, type BedTone } from './bedState';
 import { formatDuration, minutesSince } from './time';
 
@@ -323,13 +323,26 @@ function statusLine(bed: BedBoardItem, now: number): string | null {
   }
 }
 
+/**
+ * " · PEWS 9": the stay's latest early warning score by its name (NEWS2, PEWS or MEWS), with the time of its set
+ * (" · PEWS 9 at 10:00") when later observations have no score; nothing when no set of the stay has one.
+ */
+function earlyWarningText(occupant: BedOccupant): string {
+  if (occupant.earlyWarning) {
+    const at = occupant.earlyWarningNote ? ` at ${formatTime(occupant.earlyWarning.recordedAt)}` : '';
+    return ` · ${occupant.earlyWarning.name} ${occupant.earlyWarning.score}${at}`;
+  }
+  return typeof occupant.news2Score === 'number' ? ` · NEWS2 ${occupant.news2Score}` : '';
+}
+
 function describe(bed: BedBoardItem): string {
   const state = bedStateInfo(bed.status).label.toLowerCase();
   const who = bed.occupant
-    ? `, ${bed.occupant.patientName}, ${bed.occupant.age ?? 'age not known'} ${bed.occupant.gender}, day ${bed.occupant.lengthOfStayDays}`
+    ? `, ${bed.occupant.patientName}, ${bed.occupant.age ?? 'age not known'} ${bed.occupant.gender}, day ${bed.occupant.lengthOfStayDays}${earlyWarningText(bed.occupant).replace(' · ', ', ')}`
     : '';
+  const note = bed.occupant?.earlyWarningNote ? `. ${bed.occupant.earlyWarningNote}` : '';
   const alerts = bed.alerts.length ? `. Alerts: ${bed.alerts.map((a) => bedAlertInfo(a).label).join(', ')}` : '';
-  return `Bed ${bed.label}, ${state}${who}${alerts}`;
+  return `Bed ${bed.label}, ${state}${who}${note}${alerts}`;
 }
 
 /** One bed on the board. A real button: Tab reaches it, Enter or a tap opens its actions. */
@@ -369,8 +382,9 @@ export function BedTile({
             {occupant.age ?? '—'} / {genderShort[occupant.gender] ?? occupant.gender.charAt(0)} · Day{' '}
             {occupant.lengthOfStayDays}
             {occupant.consultantName ? ` · ${occupant.consultantName}` : ''}
-            {typeof occupant.news2Score === 'number' ? ` · NEWS2 ${occupant.news2Score}` : ''}
+            {earlyWarningText(occupant)}
           </Caption1>
+          {occupant.earlyWarningNote && <Caption1 className={styles.muted}>{occupant.earlyWarningNote}</Caption1>}
         </>
       ) : (
         line && <Caption1 className={styles.muted}>{line}</Caption1>

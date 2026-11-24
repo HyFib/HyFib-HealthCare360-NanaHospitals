@@ -62,7 +62,7 @@ export interface WardBloodUnit {
   volumeMl: number;
   expiresAt: string;
   isEmergencyRelease: boolean;
-  /** When the cross-match stops standing (72 hours); null for a unit released in an emergency. */
+  /** When the cross-match stops standing (72 hours from when the sample was drawn); null for a unit released in an emergency. */
   crossMatchValidUntil: string | null;
   issuedAt: string;
   issuedToName: string;

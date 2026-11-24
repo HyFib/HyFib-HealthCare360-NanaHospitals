@@ -10,7 +10,14 @@ import {
   type Letterhead,
 } from '@hc360/core';
 import { WARD_TYPE_LABEL } from './api';
-import type { DowntimePatient, DowntimeWard, DowntimeWardPack } from './wardCareApi';
+import {
+  earlyWarningCallText,
+  earlyWarningText,
+  type DowntimePatient,
+  type DowntimeWard,
+  type DowntimeWardPack,
+  type EarlyWarningLatest,
+} from './wardCareApi';
 
 const ALLERGY_TEXT: Record<DowntimePatient['allergyStatus'], string> = {
   Recorded: '',
@@ -55,14 +62,43 @@ function medicines(p: DowntimePatient): string {
   return `<table class="meds"><thead><tr><th>Medicine</th><th>Dose</th><th>Route</th><th>Frequency</th><th>Due (next 8 h)</th><th>Given by / time</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
+/** The latest score on the patient's chart (NEWS2 from a server that sends no other), or null when no set of the stay has one. */
+function latestScore(p: DowntimePatient): EarlyWarningLatest | null {
+  if (p.earlyWarning) {
+    return p.earlyWarning;
+  }
+  return p.news2
+    ? {
+        chart: 'News2',
+        name: 'NEWS2',
+        score: p.news2.score,
+        level: p.news2.response.toLowerCase(),
+        call: p.news2.response === 'Routine' ? 'None' : p.news2.response,
+        isComplete: p.news2.isComplete,
+        recordedAt: p.news2.recordedAt,
+        summary: `NEWS2 ${p.news2.score}`,
+      }
+    : null;
+}
+
+/**
+ * "PEWS 9 (high) at 10:00 — URGENT REVIEW": the score by its name, the chart's level for PEWS and MEWS, and what it asks,
+ * then why the latest observations have no score when they have none ("The observations at 11:30 have none of the PEWS
+ * parameters"); the reason alone when no set of the stay has a score ("PEWS is not switched on at this hospital …"), and
+ * "no observations this stay" only when there are none.
+ */
+function earlyWarningLine(score: EarlyWarningLatest | null, note: string | null | undefined): string {
+  if (!score) {
+    return `Early warning score: ${note ?? 'no observations this stay'}`;
+  }
+  const call = earlyWarningCallText(score.call);
+  const line = `${earlyWarningText({ ...score, total: score.score })} at ${formatTime(score.recordedAt)}${call ? ` — ${call}` : ''}`;
+  return note ? `${line}. ${note}` : line;
+}
+
 function patientBlock(p: DowntimePatient): string {
-  const news2 = p.news2
-    ? `NEWS2 ${p.news2.score}${p.news2.isComplete ? '' : ' (incomplete)'} at ${formatTime(p.news2.recordedAt)}${
-        p.news2.response === 'Routine'
-          ? ''
-          : ` — ${p.news2.response === 'Emergency' ? 'EMERGENCY RESPONSE' : 'URGENT REVIEW'}`
-      }`
-    : 'NEWS2: no observations this stay';
+  const score = latestScore(p);
+  const earlyWarning = earlyWarningLine(score, p.earlyWarningNote);
   const tasks = p.pendingTasks.length
     ? `<ul>${p.pendingTasks.map((t) => `<li>${escapeHtml(t)}</li>`).join('')}</ul>`
     : '<p class="muted">None.</p>';
@@ -85,7 +121,7 @@ function patientBlock(p: DowntimePatient): string {
     ${p.provisionalDiagnosis ? `<div>Diagnosis: ${escapeHtml(p.provisionalDiagnosis)}</div>` : ''}
     <div>${allergies(p)}</div>
     ${p.isolation ? `<div class="warn">Isolation: ${escapeHtml(p.isolation)}</div>` : ''}
-    <div class="${p.news2 && p.news2.response !== 'Routine' ? 'warn' : ''}">${escapeHtml(news2)}</div>
+    <div class="${score && score.call !== 'None' ? 'warn' : ''}">${escapeHtml(earlyWarning)}</div>
     ${medicines(p)}
     <div class="tasks"><strong>Pending tasks</strong>${tasks}</div>
     ${plan ? `<div class="tasks"><strong>Care plan</strong>${plan}</div>` : ''}
@@ -103,7 +139,8 @@ function wardBlock(ward: DowntimeWard): string {
 
 /**
  * The body of the pre-downtime ward print: per ward the census, and per patient the allergies, the active medicines with
- * the doses due in the next 8 hours (a column to sign as each is given on paper), NEWS2, pending tasks and the care plan.
+ * the doses due in the next 8 hours (a column to sign as each is given on paper), the latest early warning score by its name
+ * (NEWS2, PEWS or MEWS), pending tasks and the care plan.
  * Every value is escaped. Exported for the test.
  */
 export function downtimeBody(pack: DowntimeWardPack): string {

@@ -4,6 +4,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { formatTime } from '@hc360/core';
 import { expectNoAxeViolations } from '@hc360/ui/testing';
 import type { WardRoundPatient } from '@/modules/inpatient/api';
 import type { WorklistAppointment } from './api';
@@ -273,5 +274,46 @@ describe('WardRoundList', () => {
   it('says whose patients appear when there are none', () => {
     wrap(<WardRoundList {...props} round={round([])} isDepartment />);
     expect(screen.getByText('No in-patients in this department')).toBeInTheDocument();
+  });
+
+  it("keeps a child's PEWS with its time after a check it cannot score, and says why a stay has no score", async () => {
+    wrap(
+      <WardRoundList
+        {...props}
+        round={round([
+          inpatient({
+            patientName: 'Fever Kavya',
+            bedLabel: 'PW-01',
+            vitalsAt: '2026-10-02T04:30:00Z',
+            earlyWarning: {
+              chart: 'Pews',
+              name: 'PEWS',
+              score: 9,
+              level: 'high',
+              call: 'Urgent',
+              isComplete: true,
+              recordedAt: '2026-10-02T03:30:00Z',
+              summary: 'PEWS 9 (high)',
+            },
+            earlyWarningNote: 'The observations at 10:00 have none of the PEWS parameters',
+          }),
+          inpatient({
+            patientName: 'Unscored Arun',
+            bedLabel: 'PW-02',
+            vitalsAt: '2026-10-02T04:00:00Z',
+            earlyWarning: null,
+            earlyWarningNote: 'PEWS is not switched on at this hospital (the chart awaits clinical sign-off)',
+          }),
+        ])}
+      />,
+    );
+
+    const fever = screen.getByText('Fever Kavya').closest('tr')!;
+    expect(within(fever).getByText(`PEWS 9 (high) at ${formatTime('2026-10-02T03:30:00Z')}`)).toBeInTheDocument();
+    expect(within(fever).getByText(/The observations at 10:00 have none of the PEWS parameters/)).toBeInTheDocument();
+    const unscored = screen.getByText('Unscored Arun').closest('tr')!;
+    expect(within(unscored).getByText(/PEWS is not switched on at this hospital/)).toBeInTheDocument();
+    expect(within(unscored).queryByText(/no vitals this stay/)).not.toBeInTheDocument();
+    await expectNoAxeViolations();
   });
 });

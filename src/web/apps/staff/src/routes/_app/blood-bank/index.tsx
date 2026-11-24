@@ -92,6 +92,7 @@ function BloodStockPage() {
   const canRead = usePermission('bloodbank.read');
   const canRequest = usePermission('bloodbank.requests.create');
   const canManage = usePermission('bloodbank.inventory.manage');
+  const canReleaseHold = usePermission('bloodbank.reactions.investigate');
   const inventory = useQuery({ ...bloodQueries.inventory(), enabled: canRead });
 
   useLiveInvalidation(facilityId ? `facility:${facilityId}` : null, 'bloodbank.changed', [bloodKeys.all]);
@@ -257,7 +258,7 @@ function BloodStockPage() {
       </Section>
 
       <Section title="Find a unit" description="Scan a unit label to see its status, print a new label or discard it.">
-        <UnitLookup now={now} canManage={canManage} />
+        <UnitLookup now={now} canManage={canManage} canReleaseHold={canReleaseHold} />
       </Section>
     </Page>
   );

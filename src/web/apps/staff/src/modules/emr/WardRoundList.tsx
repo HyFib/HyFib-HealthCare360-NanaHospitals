@@ -25,7 +25,33 @@ import { inpatientKeys, type WardRound, type WardRoundPatient } from '@/modules/
 import { RecordVisitDialog } from '@/modules/inpatient/ConsultantVisits';
 import { dayOfStayLabel, roundSummaryText, sortRound, summariseRound, type RoundOrder } from './worklist';
 import { WorklistPatient } from './WorklistParts';
-import { news2Label, news2Tone } from '@/modules/inpatient/wardCareApi';
+import {
+  earlyWarningLabel,
+  earlyWarningText,
+  earlyWarningTone,
+  type EarlyWarningCall,
+} from '@/modules/inpatient/wardCareApi';
+
+/**
+ * The patient's latest early warning score by its name (NEWS2, PEWS for a child, MEWS in pregnancy), with the chart's
+ * level for PEWS and MEWS, and the time of its set when later observations have no score (the note says why); NEWS2's
+ * older fields from a server that sends no other; null when no set of the stay has a score.
+ */
+function roundEarlyWarning(p: WardRoundPatient): { label: string; call: EarlyWarningCall } | null {
+  if (p.earlyWarning) {
+    const at = p.earlyWarningNote ? ` at ${formatTime(p.earlyWarning.recordedAt)}` : '';
+    return {
+      label: `${earlyWarningText({ ...p.earlyWarning, total: p.earlyWarning.score })}${at}`,
+      call: p.earlyWarning.call,
+    };
+  }
+  return typeof p.news2Score === 'number'
+    ? {
+        label: earlyWarningLabel('NEWS2', p.news2Score, p.news2Complete ?? true),
+        call: p.news2Response === 'Emergency' || p.news2Response === 'Urgent' ? p.news2Response : 'None',
+      }
+    : null;
+}
 
 const useStyles = makeStyles({
   toolbar: {
@@ -237,9 +263,11 @@ export function WardRoundList({
  */
 function Today({ patient: p }: { patient: WardRoundPatient }) {
   const styles = useStyles();
+  const earlyWarning = roundEarlyWarning(p);
   const notes = [
     p.lastNoteAt ? `Note ${formatRelative(p.lastNoteAt)}` : 'No note this stay',
     p.vitalsAt ? null : 'no vitals this stay',
+    p.earlyWarningNote ?? null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -256,16 +284,15 @@ function Today({ patient: p }: { patient: WardRoundPatient }) {
           <Text>Not seen today</Text>
         </span>
       )}
-      {(p.vitalsSeverity || p.resultsToReview > 0 || typeof p.news2Score === 'number') && (
+      {(p.vitalsSeverity || p.resultsToReview > 0 || earlyWarning) && (
         <span className={styles.chips}>
-          {typeof p.news2Score === 'number' && (
+          {earlyWarning && (
             <Badge
               size="small"
-              appearance={p.news2Response === 'Routine' ? 'tint' : 'filled'}
-              color={news2Tone(p.news2Response)}
-              aria-label={`${news2Label(p.news2Score, p.news2Complete ?? true)}${p.hasOpenEscalation ? ', escalation waiting for a response' : ''}`}
+              appearance={earlyWarning.call === 'None' ? 'tint' : 'filled'}
+              color={earlyWarningTone(earlyWarning.call)}
             >
-              {news2Label(p.news2Score, p.news2Complete ?? true)}
+              {earlyWarning.label}
               {p.hasOpenEscalation ? ' · escalated' : ''}
             </Badge>
           )}

@@ -204,6 +204,16 @@ function SessionView({ session: s }: { session: DialysisSessionDetail }) {
         </MessageBar>
       )}
 
+      {s.rescreeningOverdue && (
+        <MessageBar intent="warning" layout="multiline">
+          <MessageBarBody>
+            <MessageBarTitle>Booked or started on an overdue re-screening</MessageBarTitle>
+            {s.rescreeningOverrideByName ? `${s.rescreeningOverrideByName}: ` : ''}
+            {s.rescreeningOverrideReason}
+          </MessageBarBody>
+        </MessageBar>
+      )}
+
       <Section title="Before dialysis" description="Weight, blood pressure and pulse before connecting.">
         <PreAssessmentPanel session={s} canRecord={canRecord} />
       </Section>

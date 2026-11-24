@@ -62,17 +62,20 @@ import {
   type CrossmatchMethod,
   type CrossmatchResult,
 } from './api';
-import { BloodGroupBadge, ExpiryText, TtiBadge, UnitStatusBadge } from './BloodBadges';
+import { BloodGroupBadge, ExpiryText, OnHoldBadge, TtiBadge, UnitStatusBadge } from './BloodBadges';
 import { componentLabel, componentShort, crossmatchMethodLabel, groupLabel } from './labels';
 import { printIssueSlip } from './print';
 import {
   compatibilityText,
+  CROSSMATCH_VALIDITY_HOURS,
   crossmatchValidity,
+  freshSampleProblem,
   isKnownGroup,
   issueCheck,
   ownChecksReason,
   returnOutcome,
   sampleDrawProblem,
+  sampleTooOldToCrossMatch,
   ttiState,
 } from './rules';
 
@@ -165,6 +168,13 @@ export function GroupingCard({ request, canGroup }: { request: BloodRequestDetai
         <Caption1 className={styles.muted}>
           Sample drawn {formatDateTime(request.sampleDrawnAt)} by {request.sampleDrawnBy ?? 'an unrecorded collector'}
           {request.sampleReceivedAt ? ` · received ${formatDateTime(request.sampleReceivedAt)}` : ''}
+        </Caption1>
+      )}
+      {grouped && request.sampleReplacedAt && (
+        <Caption1 className={styles.muted}>
+          A fresh sample: it replaced the sample{' '}
+          {drawnText(request.previousSampleDrawnAt, request.previousSampleDrawnBy)}. Cross-matches recorded since count
+          72 hours from the fresh sample’s draw.
         </Caption1>
       )}
       {disagreeing ? (
@@ -282,6 +292,9 @@ function GroupDialog({
   const notify = useNotify();
   const queryClient = useQueryClient();
   const userId = useSession((s) => s.user?.id);
+  // Another sample of a request already grouped (not a new or second one): drawn later and grouping the same, it becomes
+  // the request's sample, and cross-matches recorded after it count 72 hours from its draw.
+  const replacing = !newSample && isKnownGroup(request.patientBloodGroup) && request.groupedAt !== null;
   const second = newSample && request.awaitingSecondSample;
   // A later sample disagreed with the first: the sample grouped now decides, and must group the same as the first.
   const fresh = second && request.disagreeingSampleGroup !== null;
@@ -306,7 +319,14 @@ function GroupDialog({
   // (possible wrong blood in tube) before the server checks its draw time, so the same draw minute only warns: the screen
   // must let the officer record it.
   const disagrees = second && group !== '' && group !== request.patientBloodGroup;
-  const drawProblem = disagrees && drawnAt ? sampleDrawProblem(drawnIso, openedAt) : strictProblem;
+  // The request's own sample again, or an older tube, replaces nothing (a sample that groups otherwise goes to the server,
+  // which refuses it as possible wrong blood in tube and keeps a trace).
+  const replacingProblem =
+    replacing && drawnIso && group === request.patientBloodGroup
+      ? freshSampleProblem(drawnIso, request.sampleDrawnAt)
+      : null;
+  const drawProblem =
+    (disagrees && drawnAt ? sampleDrawProblem(drawnIso, openedAt) : strictProblem) ?? replacingProblem;
   const drawWarning = disagrees && !drawProblem ? strictProblem : null;
   const record = useMutation({
     mutationFn: () =>
@@ -324,7 +344,9 @@ function GroupDialog({
             ? 'Second sample grouped'
             : newSample
               ? 'New sample grouped'
-              : 'Patient grouped',
+              : replacing
+                ? 'Fresh sample grouped: it is now the request’s sample'
+                : 'Patient grouped',
       );
       void queryClient.invalidateQueries({ queryKey: bloodKeys.request(request.id) });
       void queryClient.invalidateQueries({ queryKey: bloodKeys.compatible(request.id) });
@@ -353,7 +375,9 @@ function GroupDialog({
                   ? 'Group the second sample'
                   : newSample
                     ? 'Group a new sample'
-                    : 'Group the patient’s sample'}
+                    : replacing
+                      ? 'Group another sample'
+                      : 'Group the patient’s sample'}
             <Caption1 block className={styles.muted}>
               {request.patientName} · {request.uhid} · {request.requestNumber}
             </Caption1>
@@ -367,7 +391,9 @@ function GroupDialog({
                     ? 'ABO and Rh(D) group of the second sample'
                     : newSample
                       ? 'ABO and Rh(D) group of the new sample'
-                      : 'ABO and Rh(D) group of this sample'
+                      : replacing
+                        ? 'ABO and Rh(D) group of the fresh sample'
+                        : 'ABO and Rh(D) group of this sample'
               }
               required
             >
@@ -416,7 +442,9 @@ function GroupDialog({
                   ? `The patient has no blood group on record. Group a second sample, drawn separately from the first (drawn ${request.sampleDrawnAt ? formatDateTime(request.sampleDrawnAt) : 'at an unrecorded time'} by ${request.sampleDrawnBy ?? 'an unrecorded collector'}), not the first tube again. It must group the same as the first; one that does not is refused as possible wrong blood in tube.`
                   : newSample
                     ? 'Group a sample freshly collected from the patient, not the first one. Its group replaces the first sample’s; one that matches neither the first sample nor the earlier requests is refused.'
-                    : 'A result that disagrees with an earlier grouping of this request is refused: it may be the wrong blood in the tube. Collect a fresh sample and investigate. One that disagrees with the patient’s earlier requests holds the request until another officer groups a new sample, and a patient with no group on record waits for a second sample.'}
+                    : replacing
+                      ? `A cross-match stands ${CROSSMATCH_VALIDITY_HOURS} hours from when the sample was drawn. A sample drawn after the request’s sample (${drawnText(request.sampleDrawnAt, request.sampleDrawnBy)}) that groups the same becomes the request’s sample, and cross-matches recorded after it count from its draw: take one when the sample is too old to cross-match on. The same tube grouped again changes nothing. One that groups otherwise is refused: it may be the wrong blood in the tube.`
+                      : 'A result that disagrees with an earlier grouping of this request is refused: it may be the wrong blood in the tube. Collect a fresh sample and investigate. One that disagrees with the patient’s earlier requests holds the request until another officer groups a new sample, and a patient with no group on record waits for a second sample.'}
             </Caption1>
             {discrepancy ? (
               <MessageBar intent="error" layout="multiline" politeness="assertive" icon={<ShieldErrorRegular />}>
@@ -541,6 +569,10 @@ function CrossMatchDialog({
   const styles = useStyles();
   const notify = useNotify();
   const queryClient = useQueryClient();
+  // The dialog reads the clock once when it opens: whether the sample is too old is judged as of then.
+  const [openedAt] = useState(() => Date.now());
+  const drawnAt = request.crossMatchDrawnAt;
+  const tooOld = sampleTooOldToCrossMatch(drawnAt, openedAt);
   const [method, setMethod] = useState<CrossmatchMethod>('AntiHumanGlobulin');
   const [result, setResult] = useState<CrossmatchResult | ''>('');
   const [remarks, setRemarks] = useState('');
@@ -599,9 +631,25 @@ function CrossMatchDialog({
             <Field label="Remarks">
               <Textarea value={remarks} onChange={(_, d) => setRemarks(d.value)} rows={2} maxLength={500} />
             </Field>
-            <Caption1 className={styles.muted}>
-              A compatible result reserves the unit for this patient for 72 hours.
-            </Caption1>
+            {tooOld && drawnAt ? (
+              <MessageBar intent="warning" layout="multiline">
+                <MessageBarBody>
+                  <MessageBarTitle>The sample is too old for a compatible result</MessageBarTitle>
+                  It was drawn {formatDateTime(drawnAt)}, more than {CROSSMATCH_VALIDITY_HOURS} hours ago: a compatible
+                  cross-match is refused. Draw a fresh sample from the patient and group it on this request (Group
+                  another sample), then cross-match on it.
+                </MessageBarBody>
+              </MessageBar>
+            ) : (
+              <Caption1 className={styles.muted}>
+                A compatible result reserves the unit for this patient. It stands {CROSSMATCH_VALIDITY_HOURS} hours from
+                when the sample was drawn
+                {drawnAt
+                  ? ` (${formatDateTime(drawnAt)}), until ${formatDateTime(new Date(Date.parse(drawnAt) + CROSSMATCH_VALIDITY_HOURS * 3_600_000).toISOString())}`
+                  : ''}
+                .
+              </Caption1>
+            )}
             <ActionError error={save.error} />
           </DialogContent>
           <DialogActions>
@@ -652,13 +700,25 @@ export function CrossMatchesTable({ crossMatches, now }: { crossMatches: CrossMa
             if (c.result !== 'Compatible') {
               return '—';
             }
-            const validity = crossmatchValidity(c.performedAt, now);
-            return c.isValid && validity.valid ? (
-              <span className={styles.valid}>
-                Until {formatDateTime(validity.expiresAt)} ({validity.hoursLeft} h left)
+            const validity = crossmatchValidity(c, now);
+            const drawn = c.sampleDrawnAt ? ` · sample drawn ${formatDateTime(c.sampleDrawnAt)}` : '';
+            return validity.valid ? (
+              <span>
+                <span className={styles.valid}>
+                  Until {formatDateTime(validity.expiresAt)} ({validity.hoursLeft} h left)
+                </span>
+                <Caption1 block className={styles.muted}>
+                  {CROSSMATCH_VALIDITY_HOURS} h from the draw{drawn}
+                </Caption1>
               </span>
             ) : (
-              <span className={styles.invalid}>Older than 72 h — repeat before issue</span>
+              <span>
+                <span className={styles.invalid}>Expired {formatDateTime(c.validUntil)}: repeat before issue</span>
+                <Caption1 block className={styles.muted}>
+                  More than {CROSSMATCH_VALIDITY_HOURS} h since the sample was drawn{drawn}. Group a fresh sample, then
+                  cross-match on it.
+                </Caption1>
+              </span>
             );
           },
         },
@@ -961,8 +1021,9 @@ function SingleSampleOverrideDialog({ request, onClose }: { request: BloodReques
 // ---------------------------------------------------------------- issue
 
 /**
- * The counter check: scan the unit, see every safety check the server will apply (cross-match within 72 h or a
- * valid emergency release, ABO/Rh, expiry, screening, reservation), name the person collecting it, and issue.
+ * The counter check: scan the unit, see every safety check the server will apply (a cross-match standing 72 hours from
+ * when the sample was drawn, as the server reckons it, or a valid emergency release; ABO/Rh, expiry, screening, a hold
+ * after a reaction to another unit of its donation, reservation), name the person collecting it, and issue.
  */
 export function IssuePanel({ request, now }: { request: BloodRequestDetail; now: number }) {
   const styles = useStyles();
@@ -978,23 +1039,14 @@ export function IssuePanel({ request, now }: { request: BloodRequestDetail; now:
   const u = unit.data && unit.data.unitNumber === number ? unit.data : null;
 
   const issuedIds = new Set(request.issues.filter((i) => !i.returnedAt).map((i) => i.componentId));
-  const ready = request.crossMatches.filter(
-    (c) =>
-      c.result === 'Compatible' &&
-      c.isValid &&
-      crossmatchValidity(c.performedAt, now).valid &&
-      !issuedIds.has(c.componentId),
-  );
+  const ready = request.crossMatches.filter((c) => crossmatchValidity(c, now).valid && !issuedIds.has(c.componentId));
   const latestCrossMatch = u
     ? request.crossMatches
         .filter((c) => c.componentId === u.id)
         .sort((a, b) => Date.parse(b.performedAt) - Date.parse(a.performedAt))[0]
     : undefined;
   const validCrossMatch =
-    !request.groupingHeld &&
-    latestCrossMatch &&
-    latestCrossMatch.result === 'Compatible' &&
-    crossmatchValidity(latestCrossMatch.performedAt, now).valid
+    !request.groupingHeld && latestCrossMatch && crossmatchValidity(latestCrossMatch, now).valid
       ? latestCrossMatch
       : undefined;
   const check = u
@@ -1016,6 +1068,7 @@ export function IssuePanel({ request, now }: { request: BloodRequestDetail; now:
           unitExpired: u.isExpired || Date.parse(u.expiresAt) <= now,
           ttiCleared: ttiState(u.tti).cleared,
           reservedForOtherRequest: u.status === 'Reserved' && u.reservedForRequestId !== request.id,
+          onHold: u.isOnHold,
           groupingHeld: request.groupingHeld,
           awaitingSecondSample: request.awaitingSecondSample,
           samplesDisagree: request.awaitingSecondSample && request.disagreeingSampleGroup !== null,
@@ -1118,10 +1171,11 @@ export function IssuePanel({ request, now }: { request: BloodRequestDetail; now:
             <UnitStatusBadge status={u.status} />
             <TtiBadge tti={u.tti} />
           </div>
+          <OnHoldBadge unit={u} />
           <Caption1>
             Expiry: <ExpiryText expiresAt={u.expiresAt} now={now} />
             {validCrossMatch
-              ? ` · cross-matched compatible ${formatDateTime(validCrossMatch.performedAt)}`
+              ? ` · cross-matched compatible ${formatDateTime(validCrossMatch.performedAt)}, valid until ${formatDateTime(validCrossMatch.validUntil)}`
               : ' · no valid cross-match'}
           </Caption1>
           {check && !check.allowed && (

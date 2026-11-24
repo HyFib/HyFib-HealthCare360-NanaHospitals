@@ -31,12 +31,13 @@ internal sealed class TheatreCases(HospitalServer server)
 
     /// <summary>The case booked and the patient received in pre-op; no consent is recorded yet.</summary>
     public async Task<Case> InPreOpAsync(
-        Laterality laterality, string procedure = "Inguinal hernia repair", string? level = null, SurgeryPriority priority = SurgeryPriority.Elective)
+        Laterality laterality, string procedure = "Inguinal hernia repair", string? level = null, SurgeryPriority priority = SurgeryPriority.Elective,
+        Guid? procedureServiceItemId = null)
     {
         var frontOffice = await server.SignInAsync(Users.FrontOffice);
         var nurse = await server.SignInAsync(Users.Nurse);
         var (patientId, visit) = await EmergencyDepartmentTests.EmergencyVisitAsync(frontOffice);
-        var c = await BookAsync(patientId, visit.Id, laterality, procedure, level, priority);
+        var c = await BookAsync(patientId, visit.Id, laterality, procedure, level, priority, procedureServiceItemId);
         await nurse.PostAsync($"{c.Path}/receive");
         return c;
     }
@@ -64,7 +65,8 @@ internal sealed class TheatreCases(HospitalServer server)
     /// random slot years ahead, where nothing else of the run should be. The surgeon and anaesthetist are the same in every
     /// case, so on the rare clash with another case (of another test, or of the same patient) another slot is tried.
     /// </summary>
-    private async Task<Case> BookAsync(Guid patientId, Guid visitId, Laterality laterality, string procedure, string? level, SurgeryPriority priority)
+    private async Task<Case> BookAsync(
+        Guid patientId, Guid visitId, Laterality laterality, string procedure, string? level, SurgeryPriority priority, Guid? procedureServiceItemId = null)
     {
         var doctor = await server.SignInAsync(Users.Doctor);
         var surgeonId = (await doctor.GetAsync<AuthUser>("/api/v1/auth/me")).PractitionerId.ShouldNotBeNull();
@@ -75,7 +77,7 @@ internal sealed class TheatreCases(HospitalServer server)
         {
             var start = new DateTimeOffset(DateTime.UtcNow.Date.AddDays(400 + Random.Shared.Next(1500)).AddMinutes(30 * Random.Shared.Next(40)), TimeSpan.Zero);
             using var response = await doctor.SendRawAsync(HttpMethod.Post, Bookings, new CreateSurgeryBookingRequest(
-                PatientId: patientId, AdmissionId: null, VisitId: visitId, ProcedureServiceItemId: null, ProcedureCode: null, ProcedureName: procedure,
+                PatientId: patientId, AdmissionId: null, VisitId: visitId, ProcedureServiceItemId: procedureServiceItemId, ProcedureCode: null, ProcedureName: procedure,
                 Laterality: laterality, Diagnosis: "For the theatre's checks", SurgeonId: surgeonId, AssistantIds: null, AnaesthetistId: anaesthetistId,
                 AnaesthesiaType: AnaesthesiaType.Spinal, Priority: priority, PreferredDate: null, TheatreId: theatre.Id,
                 ScheduledStart: start, ScheduledEnd: start.AddMinutes(90), Notes: null, SiteLevel: level));
@@ -153,9 +155,10 @@ internal sealed class TheatreCases(HospitalServer server)
     }
 
     /// <summary>Booked, pre-op done, signed in, timed out and knife to skin.</summary>
-    public async Task<Case> UnderWayAsync(Laterality laterality = Laterality.Right, string procedure = "Inguinal hernia repair")
+    public async Task<Case> UnderWayAsync(
+        Laterality laterality = Laterality.Right, string procedure = "Inguinal hernia repair", Guid? procedureServiceItemId = null)
     {
-        var c = await InPreOpAsync(laterality, procedure);
+        var c = await InPreOpAsync(laterality, procedure, procedureServiceItemId: procedureServiceItemId);
         await PreOpDoneAsync(c);
         await SignedInAndTimedOutAsync(c);
         await (await server.SignInAsync(Users.Doctor)).PostAsync($"{c.Path}/start");

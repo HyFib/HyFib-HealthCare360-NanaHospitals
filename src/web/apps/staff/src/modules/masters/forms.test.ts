@@ -286,6 +286,14 @@ describe('service form', () => {
     expect(toServiceRequest({ ...values, taxRate: '18' }, service, service.version).taxRate).toBe(18);
   });
 
+  it('keeps the flag of an operation that needs no counts, off for any other', () => {
+    expect(toServiceForm(null).needsNoSurgicalCounts).toBe(false);
+    expect(toServiceForm(service).needsNoSurgicalCounts).toBe(false);
+    const marked = toServiceForm({ ...service, needsNoSurgicalCounts: true });
+    expect(marked.needsNoSurgicalCounts).toBe(true);
+    expect(toServiceRequest(marked, service, service.version).needsNoSurgicalCounts).toBe(true);
+  });
+
   it('checks the SAC code and the code', () => {
     const result = serviceSchema.safeParse({ ...toServiceForm(null), code: 'LAB CBC', name: 'CBC', sacCode: '99931X' });
     expect(result.error?.issues.map((issue) => issue.path[0])).toEqual(expect.arrayContaining(['code', 'sacCode']));

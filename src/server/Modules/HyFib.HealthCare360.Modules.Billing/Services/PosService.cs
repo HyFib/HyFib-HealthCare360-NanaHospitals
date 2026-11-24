@@ -402,7 +402,24 @@ public sealed class PosService(
     /// The sale of <paramref name="owner"/> (null: Billing's own) as the terminal has it now; an approval of Billing's own
     /// is recorded as its receipt once.
     /// </summary>
+    /// <remarks>
+    /// The background re-check follows the same sales: when it saves the sale while this follow does, the follow reads the
+    /// sale again and follows it once more, rather than telling the cashier someone else changed it.
+    /// </remarks>
     internal async Task<Result<PosTransaction>> RefreshSaleAsync(Guid id, string? owner, CancellationToken ct)
+    {
+        try
+        {
+            return await FollowSaleAsync(id, owner, ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            return await FollowSaleAsync(id, owner, ct);
+        }
+    }
+
+    private async Task<Result<PosTransaction>> FollowSaleAsync(Guid id, string? owner, CancellationToken ct)
     {
         var sale = await db.Set<PosTransaction>().FirstOrDefaultAsync(s => s.Id == id && s.Owner == owner, ct);
         if (sale is null)

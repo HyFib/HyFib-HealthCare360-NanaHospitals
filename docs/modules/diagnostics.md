@@ -625,6 +625,18 @@ diagnostics screen.
   clinician's cancellation does (tube, analyser order, charge, Form F); a test registered at the lab counter is cancelled
   the same way directly. A charge already on a finalized bill (a final bill settled before the discharge) cannot be
   reversed: the refusal is logged and the bill is credited by the billing desk, as for any late cancellation.
+* **Tests drawn hold a planned discharge** (`PendingResultDischargeHolds`, this module's `IDischargeHoldSource`; the
+  rule is `PendingResults`). A test of the stay (ordered on the admission, or on its own in-patient visit, which it reads
+  from Inpatient's `IAdmissionDirectory`) that is drawn and has no released result (Collected, InLab, ResultsEntered or
+  Verified) holds the stay's planned discharge (home, or referred): Inpatient refuses it with 422
+  `discharge.results_pending`, naming each tube's tests, the tube (container and number) and when it was drawn, and a test
+  with no tube on record by its accession. Released or cancelled, a test holds nothing; one not drawn holds nothing either
+  (the discharge withdraws it, above). The hold is one a doctor may go over (`Overridable`): a doctor discharges anyway,
+  saying how the pending results will be followed up and by whom, and Inpatient audits it at Critical (see
+  [inpatient.md](inpatient.md), *Discharge*). A death, a patient who left against advice or absconded is not held
+  (`PlannedDischargeOnly`). Only the stay's own patient's orders count: an order of another patient tagged with this admission (a wrong
+  admission sent by a client) does not hold the stay and is not named on its screen or audit. Read in every facility,
+  removed rows left out.
 * **Merged patient records** (`MergedRecords`, Patients). When front office merges a duplicate UHID into another record,
   this module keeps the duplicate's records where they were made: lab orders, tubes, results and reports, imaging studies,
   Form F and radiology reports, cardiology studies and reports, call logs. Nothing is rewritten. A tube's barcode label, a

@@ -41,14 +41,18 @@ import {
   admissionApi,
   DISCHARGE_TYPE_LABEL,
   DISCHARGE_TYPES,
+  dischargeHoldsOf,
   dischargeIsAgainstAdvice,
   dischargeNeedsClearance,
   dischargeNeedsNotes,
   dischargeWaitsForApproval,
+  HOLD_OVERRIDE_MIN,
+  holdKey,
   inpatientKeys,
   inpatientQueries,
   isApprovalRequest,
   type AdmissionDetail,
+  type DischargeHold,
   type DischargeType,
 } from './api';
 import { fromIstInput, toIstInput } from './time';
@@ -228,6 +232,7 @@ const completeSchema = z
     relativeInformed: z.string().trim().max(200),
     certificatePendingPostMortem: z.boolean(),
     medicoLegal: z.boolean(),
+    holdOverrideReason: z.string().trim().max(1000),
   })
   .superRefine((v, ctx) => {
     if (dischargeNeedsNotes(v.dischargeType) && !v.notes) {
@@ -322,7 +327,9 @@ export function DeathCertificateStatus({ admissionId }: { admissionId: string })
  * slice 8): LAMA and DAMA record who signed, the doctor who explained the risks and a witness; Absconded is asked for,
  * with the report, and the nurse in charge approves; Expired closes with the death certificate a second doctor confirmed,
  * or, for a medico-legal death whose certificate waits for the post-mortem, is asked for and a second doctor approves. A
- * billing refusal is shown in the dialog with the outstanding amount, not as a passing toast.
+ * billing refusal is shown in the dialog with the outstanding amount, not as a passing toast. So are the holds a refused
+ * discharge names: when every one may be gone over (an unanswered early-warning escalation, tests drawn and not
+ * resulted), a doctor discharges anyway with the clinical reason, which the server audits.
  */
 export function CompleteDischargeDialog({
   admission,
@@ -340,6 +347,8 @@ export function CompleteDischargeDialog({
   const [nowInput] = useState(() => toIstInput(new Date()));
   const [againstAdvice, setAgainstAdvice] = useState<AgainstAdviceState>(EMPTY_AGAINST_ADVICE);
   const [declarationProblem, setDeclarationProblem] = useState<string | null>(null);
+  // What the last refusal said holds the stay, until the discharge type changes or the dialog closes.
+  const [holds, setHolds] = useState<DischargeHold[] | null>(null);
   const form = useForm<CompleteValues>({
     resolver: zodResolver(completeSchema),
     defaultValues: {
@@ -357,6 +366,7 @@ export function CompleteDischargeDialog({
       relativeInformed: '',
       certificatePendingPostMortem: false,
       medicoLegal: admission.isMlc,
+      holdOverrideReason: '',
     },
   });
   const [type, earlier, policeInformed, relativesInformed, pendingPostMortem] = useWatch({
@@ -370,6 +380,9 @@ export function CompleteDischargeDialog({
     enabled: open && type === 'Expired',
   });
   const canWaitForPostMortem = admission.isMlc && certificate.data?.deathId === null;
+  // Every hold of the refusal is one a doctor may go over: a doctor signed in gives the reason and discharges anyway.
+  const overridable = holds !== null && holds.every((h) => h.overridable);
+  const asksReason = overridable && doctorSignedIn;
 
   const complete = useMutation({
     mutationFn: (values: CompleteValues) =>
@@ -392,6 +405,9 @@ export function CompleteDischargeDialog({
               }
             : null,
         certificatePendingPostMortem: values.dischargeType === 'Expired' && values.certificatePendingPostMortem,
+        holdOverrideReason: asksReason && values.holdOverrideReason ? values.holdOverrideReason : null,
+        // The holds the doctor saw on this screen: one that opened since is shown to them again, with its own reason.
+        acknowledgedHolds: asksReason && values.holdOverrideReason && holds ? holds.map(holdKey) : null,
       }),
     onSuccess: (result) => {
       if (isApprovalRequest(result)) {
@@ -410,15 +426,32 @@ export function CompleteDischargeDialog({
       void queryClient.invalidateQueries({ queryKey: inpatientKeys.all });
       form.reset();
       setAgainstAdvice(EMPTY_AGAINST_ADVICE);
+      setHolds(null);
       onClose();
     },
     onError: (error) => {
+      const held = dischargeHoldsOf(error);
+      if (held) {
+        // A hold the doctor has not seen needs its own reason: the one written for the others is cleared. A hold of a
+        // kind already shown that names more (another escalation, another test) is one not seen: it has a new key.
+        const seen = new Set((holds ?? []).map(holdKey));
+        if (holds !== null && held.some((h) => !seen.has(holdKey(h)))) {
+          form.setValue('holdOverrideReason', '');
+        }
+        setHolds(held);
+      }
       applyServerErrors(error, form.setError);
     },
   });
 
   const submit = (values: CompleteValues) => {
     if (complete.isPending) {
+      return;
+    }
+    if (asksReason && values.holdOverrideReason.length < HOLD_OVERRIDE_MIN) {
+      form.setError('holdOverrideReason', {
+        message: `Give the clinical reason for discharging anyway (at least ${HOLD_OVERRIDE_MIN} characters).`,
+      });
       return;
     }
     const missing = dischargeIsAgainstAdvice(values.dischargeType)
@@ -436,10 +469,12 @@ export function CompleteDischargeDialog({
     isApiError(error) && error.code === 'discharge.billing_pending'
       ? ((error.data as { outstanding?: number } | undefined)?.outstanding ?? null)
       : null;
+  const heldError = dischargeHoldsOf(error) !== null;
   const close = () => {
     complete.reset();
     setAgainstAdvice(EMPTY_AGAINST_ADVICE);
     setDeclarationProblem(null);
+    setHolds(null);
     onClose();
   };
 
@@ -467,7 +502,14 @@ export function CompleteDischargeDialog({
                 name="dischargeType"
                 render={({ field }) => (
                   <Field label="How did the stay end?" required>
-                    <RadioGroup value={field.value} onChange={(_, d) => field.onChange(d.value)}>
+                    <RadioGroup
+                      value={field.value}
+                      onChange={(_, d) => {
+                        field.onChange(d.value);
+                        // The holds were said of the other way of ending: the next try finds this one's.
+                        setHolds(null);
+                      }}
+                    >
                       {DISCHARGE_TYPES.map((t) => {
                         const disabled = !initiated && dischargeNeedsClearance(t);
                         return (
@@ -605,7 +647,19 @@ export function CompleteDischargeDialog({
                   </MessageBarBody>
                 </MessageBar>
               )}
-              {error && !billingPending && !(isApiError(error) && error.isValidation) && (
+              {holds && <DischargeHolds holds={holds} overridable={overridable} doctor={doctorSignedIn} />}
+              {asksReason && (
+                <TextAreaField
+                  control={form.control}
+                  name="holdOverrideReason"
+                  label="Clinical reason to discharge anyway"
+                  hint="For results still to come: how they will be followed up, and by whom. It is recorded and reviewed."
+                  required
+                  rows={3}
+                  maxLength={1000}
+                />
+              )}
+              {error && !billingPending && !heldError && !(isApiError(error) && error.isValidation) && (
                 <MessageBar intent="error" layout="multiline">
                   <MessageBarBody>
                     <MessageBarTitle>
@@ -633,7 +687,13 @@ export function CompleteDischargeDialog({
                     : undefined
                 }
               >
-                {asksApproval ? 'Ask for approval' : type === 'Expired' ? 'Record death' : 'Complete discharge'}
+                {asksApproval
+                  ? 'Ask for approval'
+                  : type === 'Expired'
+                    ? 'Record death'
+                    : asksReason
+                      ? 'Discharge anyway'
+                      : 'Complete discharge'}
               </Button>
             </DialogActions>
           </DialogBody>
@@ -641,6 +701,41 @@ export function CompleteDischargeDialog({
         {guard.dialogs}
       </DialogSurface>
     </Dialog>
+  );
+}
+
+/**
+ * What holds the stay, as the refused discharge named it. An absolute hold is finished first (the theatre, a transfusion,
+ * the discharge summary, a restraint); when every hold may be gone over, a doctor discharges anyway with the reason.
+ */
+function DischargeHolds({
+  holds,
+  overridable,
+  doctor,
+}: {
+  holds: DischargeHold[];
+  overridable: boolean;
+  doctor: boolean;
+}) {
+  return (
+    <MessageBar intent={overridable ? 'warning' : 'error'} layout="multiline">
+      <MessageBarBody>
+        <MessageBarTitle>The discharge is held</MessageBarTitle>
+        <ul style={{ margin: '4px 0', paddingInlineStart: 20 }}>
+          {holds.map((hold, index) => (
+            <li key={`${hold.code}-${index}`}>
+              {hold.message}
+              {!hold.overridable && <strong> Finish this first.</strong>}
+            </li>
+          ))}
+        </ul>
+        {overridable
+          ? doctor
+            ? 'You may discharge the patient anyway, giving the clinical reason below.'
+            : "A doctor may discharge the patient anyway, giving the clinical reason: ask the patient's doctor."
+          : 'The patient leaves once these are done.'}
+      </MessageBarBody>
+    </MessageBar>
   );
 }
 

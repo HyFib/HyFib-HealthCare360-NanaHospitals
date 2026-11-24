@@ -61,6 +61,9 @@ const unit = (
   discardReason: null,
   isExpired: false,
   awaitingVerification: false,
+  isOnHold: false,
+  holdReason: null,
+  holdReactionId: null,
   ...extra,
 });
 
@@ -349,6 +352,11 @@ const REQUEST: BloodRequestDetail = {
   sampleReceivedAt: minutesAgo(4 * HOUR),
   firstSampleDrawnAt: null,
   firstSampleDrawnBy: null,
+  previousSampleDrawnAt: null,
+  previousSampleDrawnBy: null,
+  previousSampleReceivedAt: null,
+  sampleReplacedAt: null,
+  crossMatchDrawnAt: minutesAgo(5 * HOUR),
   secondSampleRequired: false,
   awaitingSecondSample: false,
   disagreeingSampleGroup: null,
@@ -380,6 +388,8 @@ const REQUEST: BloodRequestDetail = {
       remarks: null,
       isValid: true,
       chargeStatus: 'Posted',
+      sampleDrawnAt: minutesAgo(5 * HOUR),
+      validUntil: minutesAgo(5 * HOUR - 3 * DAY),
     },
   ],
   issues: [

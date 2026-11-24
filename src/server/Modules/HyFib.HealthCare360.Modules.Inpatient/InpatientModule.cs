@@ -104,6 +104,7 @@ public sealed class InpatientModule : IModule
         services.AddScoped<AdmissionAccess>();
         services.AddScoped<WardRoundQueries>();
         services.AddScoped<EarlyWarningService>();
+        services.AddScoped<IDischargeHoldSource, EarlyWarningDischargeHolds>();
         services.AddScoped<TransferService>();
         services.AddScoped<DowntimePrintService>();
         services.AddHostedService<BedDayChargeJob>();
