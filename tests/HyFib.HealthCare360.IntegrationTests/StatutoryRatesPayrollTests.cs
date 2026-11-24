@@ -326,6 +326,67 @@ public sealed class StatutoryRatesPayrollTests(HospitalServer server)
         }
     }
 
+    [Fact]
+    public async Task A_payroll_processed_before_a_designation_changes_category_or_before_the_upgrade_is_processed_again_before_approval()
+    {
+        var hr = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var components = (await hr.GetAsync<List<SalaryComponentDto>>($"{Payroll}/components")).ToDictionary(c => c.Code);
+        var code = "CAT" + Letters(8).ToUpperInvariant();
+        var designation = await hr.PostAsync<Created>("/api/v1/hr/designations", new SaveDesignationRequest(code, "Category test " + Letters(5), StaffCategory.Support, 9, true, null));
+        var request = Employee() with { DesignationId = designation.Id };
+        var employee = await hr.PostAsync<EmployeeCreated>("/api/v1/hr/employees/", request);
+        await AddStructureAsync(hr, components, employee.Id, 20_000m, esi: false, state: "TN");
+        var run = await RunAsync(hr, 2026, 8);
+        try
+        {
+            await hr.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{run}/process");
+            (await hr.GetAsync<PayrollRunDto>($"{Payroll}/runs/{run}")).Status.ShouldBe(PayrollRunStatus.Processed);
+
+            // The designation's category decides which minimum the payslip is compared with: moved to another category, the month
+            // goes back to draft and cannot be approved on payslips compared with the old one.
+            var saved = (await hr.GetAsync<List<DesignationDto>>("/api/v1/hr/designations")).Single(d => d.Id == designation.Id);
+            await hr.PutAsync($"/api/v1/hr/designations/{designation.Id}", new SaveDesignationRequest(code, saved.Name, StaffCategory.Medical, 9, true, saved.Version));
+            (await hr.GetAsync<PayrollRunDto>($"{Payroll}/runs/{run}")).Status.ShouldBe(PayrollRunStatus.Draft);
+            using (var stale = await hr.SendRawAsync(HttpMethod.Post, $"{Payroll}/runs/{run}/approve"))
+            {
+                stale.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+                (await stale.Content.ReadAsStringAsync(Ct)).ShouldContain("payroll.not_processed");
+            }
+
+            // Renamed only, the category as it was: nothing the payslips were worked out with changed, the month stays processed.
+            await hr.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{run}/process");
+            saved = (await hr.GetAsync<List<DesignationDto>>("/api/v1/hr/designations")).Single(d => d.Id == designation.Id);
+            await hr.PutAsync($"/api/v1/hr/designations/{designation.Id}", new SaveDesignationRequest(code, saved.Name + " II", StaffCategory.Medical, 9, true, saved.Version));
+            (await hr.GetAsync<PayrollRunDto>($"{Payroll}/runs/{run}")).Status.ShouldBe(PayrollRunStatus.Processed);
+
+            // The employee's own designation, and so their category, changes: the month goes back to draft too.
+            var detail = await hr.GetAsync<EmployeeDetail>($"/api/v1/hr/employees/{employee.Id}");
+            using (var moved = await hr.SendRawAsync(HttpMethod.Put, $"/api/v1/hr/employees/{employee.Id}",
+                       request with { DesignationId = null, Version = detail.Version }))
+            {
+                moved.StatusCode.ShouldBe(HttpStatusCode.NoContent, await moved.Content.ReadAsStringAsync(Ct));
+            }
+
+            (await hr.GetAsync<PayrollRunDto>($"{Payroll}/runs/{run}")).Status.ShouldBe(PayrollRunStatus.Draft);
+            await hr.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{run}/process");
+
+            // The upgrade's step: a month processed before minimum wages were checked goes back to draft. Run in a transaction that
+            // is rolled back, so the processed months of tests running alongside are left as they are.
+            await using var scope = server.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            await using var transaction = await db.Database.BeginTransactionAsync(Ct);
+            (await db.Database.ExecuteSqlRawAsync(
+                HyFib.HealthCare360.Server.Persistence.Migrations.AddWaveSixSevenSafetyAndPayrollFields.LegacyProcessedPayrollSql, Ct)).ShouldBeGreaterThanOrEqualTo(1);
+            (await db.Set<PayrollRun>().IgnoreQueryFilters().AsNoTracking().Where(r => r.Id == run).Select(r => r.Status).SingleAsync(Ct))
+                .ShouldBe(PayrollRunStatus.Draft);
+            await transaction.RollbackAsync(Ct);
+        }
+        finally
+        {
+            using var deleted = await hr.SendRawAsync(HttpMethod.Delete, $"{Payroll}/runs/{run}");
+        }
+    }
+
     private static decimal Deduction(PayslipDto slip, string code) => slip.Deductions.SingleOrDefault(d => d.Code == code)?.Amount ?? 0m;
 
     /// <summary>Saves a minimum wage: made at once (204), or asked for a second payroll approver (202) and then approved.</summary>

@@ -92,9 +92,9 @@ public sealed class PayrollRun : AuditableEntity, IFacilityScoped
     }
 
     /// <summary>
-    /// A change its payslips were worked out against (a minimum wage, the PF and ESI rates, or an employee's disability for the
-    /// ESI ceiling) is saved after the month was processed: the month goes
-    /// back to draft, to be processed again before it can be approved. A month not processed, or already approved, is left.
+    /// A change its payslips were worked out against (a minimum wage, the PF and ESI rates, an employee's designation, its staff
+    /// category or their employment type for the minimum wage, or their disability for the ESI ceiling) is saved after the month
+    /// was processed, or the month was processed before HC360 checked minimum wages: the month goes back to draft, to be processed again before it can be approved. A month not processed, or already approved, is left.
     /// </summary>
     public bool NeedsReprocessing()
     {

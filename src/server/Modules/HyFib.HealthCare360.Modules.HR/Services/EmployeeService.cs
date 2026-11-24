@@ -100,23 +100,19 @@ public sealed class EmployeeService(
         db.SetExpectedVersion(employee, version);
         var previousPin = employee.BiometricPin;
         var previousPractitionerId = employee.PractitionerId;
-        var previousDisability = (employee.HasDisability, employee.DisabilityValidUntil, employee.DisabilityCertificateNumber);
+        var previousPayInputs = PayInputsOf(employee);
         Apply(employee, request);
         if (previousPractitionerId is not null && previousPractitionerId != employee.PractitionerId)
         {
             await AuditPractitionerLinkMovedAsync(employee, previousPractitionerId.Value, ct);
         }
 
-        // The disability and its certificate decide the ESI ceiling a payslip is worked out with: a payroll already processed
-        // with the employee on it goes back to draft, to be processed again with them before it can be approved.
-        if (previousDisability != (employee.HasDisability, employee.DisabilityValidUntil, employee.DisabilityCertificateNumber))
+        // The designation (its staff category) and the employment type decide the minimum wage a payslip is compared with, and
+        // the disability and its certificate the ESI ceiling: a payroll already processed with the employee on it goes back to
+        // draft, to be processed again with them before it can be approved.
+        if (previousPayInputs != PayInputsOf(employee))
         {
-            var runs = db.Set<Payslip>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(p => p.EmployeeId == employee.Id).Select(p => p.PayrollRunId);
-            foreach (var run in await db.Set<PayrollRun>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-                         .Where(r => r.Status == PayrollRunStatus.Processed && runs.Contains(r.Id)).ToListAsync(ct))
-            {
-                run.NeedsReprocessing();
-            }
+            await PayrollReprocessing.SendBackRunsOfAsync(db, [employee.Id], ct);
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -384,6 +380,10 @@ public sealed class EmployeeService(
 
         return null;
     }
+
+    /// <summary>What of an employee a processed payroll's payslip was worked out with beyond the pay itself.</summary>
+    private static (Guid? DesignationId, EmploymentType EmploymentType, bool HasDisability, DateOnly? DisabilityValidUntil, string? Certificate)
+        PayInputsOf(Employee e) => (e.DesignationId, e.EmploymentType, e.HasDisability, e.DisabilityValidUntil, e.DisabilityCertificateNumber);
 
     private void Apply(Employee employee, SaveEmployeeRequest request)
     {

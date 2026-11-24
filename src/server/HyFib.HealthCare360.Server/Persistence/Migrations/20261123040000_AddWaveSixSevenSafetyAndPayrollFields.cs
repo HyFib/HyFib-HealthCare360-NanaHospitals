@@ -342,6 +342,7 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 column: "is_deleted");
 
             migrationBuilder.Sql(LegacyCompletedCapaSql);
+            migrationBuilder.Sql(LegacyProcessedPayrollSql);
         }
 
         /// <summary>
@@ -357,6 +358,17 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 effectiveness_check_due = NULL
             WHERE status = 'Completed'
               AND completed_by_user_id IS NULL;
+            """;
+
+        /// <summary>
+        /// Payrolls processed before HC360 compared payslips with the minimum wage have every payslip marked as neither held nor
+        /// unchecked, which approval trusts: they go back to draft, to be processed again (and so checked) before they can be
+        /// approved. Approved and paid months keep what they were worked out with. It is idempotent.
+        /// </summary>
+        internal const string LegacyProcessedPayrollSql = """
+            UPDATE hr.payroll_runs
+            SET status = 'Draft'
+            WHERE status = 'Processed';
             """;
 
         /// <inheritdoc />
