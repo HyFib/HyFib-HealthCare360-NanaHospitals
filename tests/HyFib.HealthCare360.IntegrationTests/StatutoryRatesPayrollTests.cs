@@ -269,6 +269,13 @@ public sealed class StatutoryRatesPayrollTests(HospitalServer server)
                 saved.StatusCode.ShouldBe(HttpStatusCode.NoContent, await saved.Content.ReadAsStringAsync(Ct));
             }
 
+            // The month was processed with today's rates: the change sends it back to draft, so it is not approved on them.
+            (await hr.GetAsync<PayrollRunDto>($"{Payroll}/runs/{run}")).Status.ShouldBe(PayrollRunStatus.Draft);
+            using (var stale = await hr.SendRawAsync(HttpMethod.Post, $"{Payroll}/runs/{run}/approve"))
+            {
+                (await stale.Content.ReadAsStringAsync(Ct)).ShouldContain("payroll.not_processed");
+            }
+
             await hr.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{run}/process");
             var notified = await PayslipAsync(hr, run, employee);
             notified.ShouldSatisfyAllConditions(

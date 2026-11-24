@@ -78,12 +78,24 @@ internal static class StatutoryRateEndpoints
         setting.EpsRate = set.EpsRate;
         setting.Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
 
+        // A payroll processed for a month these rates now cover (from this date until the next saved change) was worked out
+        // with the rates as they stood: it goes back to draft, so it is processed again with these before it can be approved.
+        // Every facility's. An approved month keeps the rates it was worked out with (PayrollRun.StatutoryRates).
+        var key = (from.Year * 100) + from.Month;
+        var next = await db.Set<StatutoryRateSetting>().AsNoTracking().Where(r => r.EffectiveFrom > from)
+            .OrderBy(r => r.EffectiveFrom).Select(r => (DateOnly?)r.EffectiveFrom).FirstOrDefaultAsync(ct);
+        var nextKey = next is { } until ? (until.Year * 100) + until.Month : int.MaxValue;
+        var reprocess = await db.Set<PayrollRun>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(r => r.Status == PayrollRunStatus.Processed && (r.Year * 100) + r.Month >= key && (r.Year * 100) + r.Month < nextKey)
+            .ToListAsync(ct);
+        var sentBack = reprocess.Count(r => r.NeedsReprocessing());
+
         audit.Add(new AuditEntry(AuditCategories.Admin, "payroll.statutory_rates_changed",
             $"PF and ESI rates and ceilings from {from:MMM yyyy}: PF ceiling ₹{Money.FormatInr(set.PfWageCeiling)}, ESI ceiling ₹{Money.FormatInr(set.EsiWageCeiling)} (₹{Money.FormatInr(set.EsiDisabilityWageCeiling)} with a disability)")
         {
             EntityType = nameof(StatutoryRateSetting),
             EntityId = from.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
-            Details = new { from = before, to = set, request.Notes },
+            Details = new { from = before, to = set, request.Notes, payrollsToProcessAgain = sentBack },
             Severity = AuditSeverity.Warning,
         });
         await db.SaveChangesAsync(ct);
