@@ -16,7 +16,7 @@
   "lufs": -16,
   "seconds": 393.7,
   "megabytes": 15.8,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "01-everyday-tools": {
   "passed": true,
@@ -33,9 +33,9 @@
   "wpm": 134.6,
   "maxCps": 16.2,
   "lufs": -16,
-  "seconds": 380.9,
-  "megabytes": 17.7,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "seconds": 381.6,
+  "megabytes": 17.8,
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "02-find-patient": {
   "passed": true,
@@ -54,7 +54,7 @@
   "lufs": -16,
   "seconds": 294.2,
   "megabytes": 13,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w1-pharmacist": {
   "passed": true,
@@ -73,7 +73,7 @@
   "lufs": -16,
   "seconds": 401.6,
   "megabytes": 19.6,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w4-radiographer": {
   "passed": true,
@@ -92,7 +92,7 @@
   "lufs": -16,
   "seconds": 199.7,
   "megabytes": 7.5,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w4-radiologist": {
   "passed": true,
@@ -111,7 +111,7 @@
   "lufs": -16,
   "seconds": 233.5,
   "megabytes": 9,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w5-dietitian": {
   "passed": true,
@@ -130,7 +130,7 @@
   "lufs": -16,
   "seconds": 244.4,
   "megabytes": 10.5,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w7-mis-analyst": {
   "passed": true,
@@ -149,7 +149,7 @@
   "lufs": -16,
   "seconds": 265.8,
   "megabytes": 12.5,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w4-pathologist": {
   "passed": true,
@@ -168,7 +168,7 @@
   "lufs": -16,
   "seconds": 283.8,
   "megabytes": 12.6,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w5-ot-coordinator": {
   "passed": true,
@@ -187,7 +187,7 @@
   "lufs": -16,
   "seconds": 356.8,
   "megabytes": 17.2,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w4-lab-technician": {
   "passed": true,
@@ -206,7 +206,7 @@
   "lufs": -16,
   "seconds": 285.5,
   "megabytes": 12.7,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w7-patient-portal": {
   "passed": true,
@@ -225,7 +225,7 @@
   "lufs": -16,
   "seconds": 295.7,
   "megabytes": 14.3,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w2-front-office": {
   "passed": true,
@@ -244,7 +244,7 @@
   "lufs": -16,
   "seconds": 357.7,
   "megabytes": 16.8,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w4-cardiologist": {
   "passed": true,
@@ -263,7 +263,7 @@
   "lufs": -16,
   "seconds": 288,
   "megabytes": 12.7,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w6-crm-executive": {
   "passed": true,
@@ -282,7 +282,7 @@
   "lufs": -16,
   "seconds": 296.9,
   "megabytes": 12.8,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w5-dialysis-technician": {
   "passed": true,
@@ -301,7 +301,7 @@
   "lufs": -16,
   "seconds": 429.5,
   "megabytes": 21.2,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w4-cardiology-technician": {
   "passed": true,
@@ -320,7 +320,7 @@
   "lufs": -16,
   "seconds": 251.5,
   "megabytes": 10.3,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w5-insurance-desk": {
   "passed": true,
@@ -339,7 +339,7 @@
   "lufs": -16,
   "seconds": 367.7,
   "megabytes": 16.1,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w5-physiotherapist": {
   "passed": true,
@@ -358,7 +358,7 @@
   "lufs": -16,
   "seconds": 319.4,
   "megabytes": 14.5,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w1-purchase-officer": {
   "passed": true,
@@ -371,13 +371,13 @@
    "format": true
   },
   "steps": 17,
-  "wer": 2.05,
-  "wpm": 133.9,
+  "wer": 2.45,
+  "wpm": 133.8,
   "maxCps": 15.8,
   "lufs": -16,
-  "seconds": 275,
-  "megabytes": 11.6,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "seconds": 276.5,
+  "megabytes": 11.7,
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w7-hospital-admin": {
   "passed": true,
@@ -396,7 +396,7 @@
   "lufs": -16,
   "seconds": 297.8,
   "megabytes": 14.1,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w7-system-admin": {
   "passed": true,
@@ -415,7 +415,7 @@
   "lufs": -16,
   "seconds": 393.9,
   "megabytes": 19.6,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w2-accountant": {
   "passed": true,
@@ -434,7 +434,7 @@
   "lufs": -16,
   "seconds": 299,
   "megabytes": 12.7,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w5-blood-bank-officer": {
   "passed": true,
@@ -453,7 +453,7 @@
   "lufs": -16,
   "seconds": 367.7,
   "megabytes": 17.1,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w2-billing": {
   "passed": true,
@@ -472,7 +472,7 @@
   "lufs": -16,
   "seconds": 363.3,
   "megabytes": 16.7,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w1-store-keeper": {
   "passed": true,
@@ -491,7 +491,7 @@
   "lufs": -16,
   "seconds": 359.5,
   "megabytes": 17.1,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w2-cashier": {
   "passed": true,
@@ -510,7 +510,7 @@
   "lufs": -16,
   "seconds": 316.4,
   "megabytes": 14.4,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w6-biomedical-engineer": {
   "passed": true,
@@ -529,7 +529,7 @@
   "lufs": -16,
   "seconds": 344.3,
   "megabytes": 17.5,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w6-cssd-technician": {
   "passed": true,
@@ -548,7 +548,7 @@
   "lufs": -16,
   "seconds": 386.3,
   "megabytes": 17.8,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w6-mrd-officer": {
   "passed": true,
@@ -567,7 +567,7 @@
   "lufs": -16,
   "seconds": 341.9,
   "megabytes": 14,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w6-canteen-manager": {
   "passed": true,
@@ -586,7 +586,7 @@
   "lufs": -16,
   "seconds": 309,
   "megabytes": 16.7,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w6-quality-manager": {
   "passed": true,
@@ -605,7 +605,7 @@
   "lufs": -16,
   "seconds": 301,
   "megabytes": 14.4,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w6-hr-manager": {
   "passed": true,
@@ -624,7 +624,7 @@
   "lufs": -16,
   "seconds": 284,
   "megabytes": 11.4,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w5-nurse": {
   "passed": true,
@@ -643,7 +643,7 @@
   "lufs": -16,
   "seconds": 367.1,
   "megabytes": 18,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  },
  "w3-doctor": {
   "passed": true,
@@ -662,6 +662,6 @@
   "lufs": -16,
   "seconds": 427.9,
   "megabytes": 22.4,
-  "madeBy": "package build of 23 Nov 2026 (one machine)"
+  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
  }
 }
