@@ -1,0 +1,320 @@
+﻿#Requires -Version 5.1
+#Requires -RunAsAdministrator
+<#
+.SYNOPSIS
+    Installs HC360 from a hospital bundle on a new Windows machine, the way the go-live checklist installs the server, and
+    checks the result. CI runs it on a fresh GitHub-hosted runner (.github/workflows/install-test.yml).
+
+.DESCRIPTION
+    NEVER RUN IT ON A HOSPITAL MACHINE. It removes the machine's PostgreSQL first, so that PostgreSQL comes from the
+    bundle as on a new server, then installs HC360 and HC360 Desktop, and removes HC360 again. It refuses to run anywhere
+    but a GitHub-hosted runner.
+
+    The operator's answers to the guided installer are given by this script (a Read-Host of its own), and every other
+    command is the one START-HERE.txt, the guided installer and LOAD-TESTS.md give. In order:
+      1. extracts the server package inside the bundle, as START-HERE.txt says;
+      2. runs the guided installer for a live server from the bundle, in a record of its own: an unsigned bundle must
+         stop at its first step, the release check, with nothing installed;
+      3. removes the runner's own PostgreSQL, and gives the machine the time zone and network profile the checklist
+         asks for (C3, C5);
+      4. runs the guided installer for the test server (-Mode TestServer), the load test's server of checklist E1. Its
+         preflight fails on a CI machine for want of BitLocker, a TPM and a server's hardware: when those are its only
+         failures, the step is recorded as done, with them in its note, and the guided installer runs again from the
+         next step, as an operator does once the record says why;
+      5. checks the server: every step done, HC360 running and starting with Windows, /health/ready, the hospital CA the
+         server hands out against the fingerprint in the record, the scheduled tasks, the firewall rules, the version,
+         and the installers the bundle carries as signed by EnterpriseDB and Microsoft;
+      6. installs HC360 Desktop as START-HERE.txt says for a trial workstation, and checks it;
+      7. removes the test server as LOAD-TESTS.md says ("Removing the test server"), and runs the guided installer's
+         guard step again: it must find nothing left of it.
+    Exit code 1 when a check fails. The records, the preflight reports and, when a step fails, the logs go to
+    -EvidenceDir for the workflow to keep. They hold no password.
+#>
+[CmdletBinding()]
+param(
+    # The folder New-HC360HospitalBundle.ps1 made the bundle in (its -OutputDir).
+    [Parameter(Mandatory)] [string] $BundleRoot,
+    # Where the records and logs are copied.
+    [string] $EvidenceDir = (Join-Path ([System.IO.Path]::GetTempPath()) 'hc360-install-test-evidence')
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+    throw 'This test removes PostgreSQL and installs HC360 on the machine it runs on: it runs only on a GitHub-hosted runner, never on a hospital machine.'
+}
+
+$script:failures = 0
+function Assert([bool] $Condition, [string] $Message) {
+    if ($Condition) { Write-Host "  ok    $Message" }
+    else { Write-Host "  FAIL  $Message" -ForegroundColor Red; $script:failures++ }
+}
+function Write-Part([string] $Message) { Write-Host ''; Write-Host "=== $Message" -ForegroundColor Cyan }
+
+# The guided installer's own functions for its record and the CA fingerprint, so that this script reads and writes the
+# record exactly as it does.
+$guidedPath = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\deploy\windows\Invoke-HC360Deployment.ps1')).Path
+$guidedAst = [System.Management.Automation.Language.Parser]::ParseFile($guidedPath, [ref] $null, [ref] $null)
+foreach ($name in 'ConvertTo-RecordValue', 'Read-DeploymentState', 'Save-DeploymentState', 'Set-StepResult', 'Get-CertificateFingerprint', 'Format-Fingerprint') {
+    $found = @($guidedAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $false))
+    if ($found.Count -ne 1) { throw "Invoke-HC360Deployment.ps1 no longer defines $name." }
+    . ([scriptblock]::Create($found[0].Extent.Text))
+}
+$desktopInstallerAst = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\deploy\windows\Install-HC360Desktop.ps1')).Path, [ref] $null, [ref] $null)
+. ([scriptblock]::Create(@($desktopInstallerAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-WebView2InstallerProblem' }, $false))[0].Extent.Text))
+
+# ---------------------------------------------------------------- the operator's answers
+
+# The guided installer and the uninstaller ask with Read-Host. This function answers in their place: a function is found
+# before the cmdlet of the same name, in every script this one runs. An unknown question stops the test.
+$global:HC360TestPassword = 'Ci-' + [guid]::NewGuid().ToString('N').Substring(0, 24)
+$global:HC360TestStepAnswers = New-Object System.Collections.Generic.Queue[string]
+function global:Read-Host {
+    [CmdletBinding()]
+    param([Parameter(Position = 0)] $Prompt, [switch] $AsSecureString, [switch] $MaskInput)
+    $text = "$Prompt".Trim()
+    if ($AsSecureString) {
+        Write-Host "    [answered] $text : (the test's PostgreSQL password)"
+        return (ConvertTo-SecureString $global:HC360TestPassword -AsPlainText -Force)
+    }
+    $answer = $null
+    if ($text -like 'Your name*') { $answer = 'CI install test' }
+    elseif ($text -like 'Run this step now*') {
+        $answer = 'y'
+        if ($global:HC360TestStepAnswers.Count -gt 0) { $answer = $global:HC360TestStepAnswers.Dequeue() }
+    }
+    elseif ($text -like 'Type YES*') { $answer = 'YES' }
+    elseif ($text -like 'Type DELETE HOSPITAL DATA*') { $answer = 'DELETE HOSPITAL DATA' }
+    if ($null -eq $answer) { throw "The install test has no answer for the question: $text" }
+    Write-Host "    [answered] $text : $answer"
+    return $answer
+}
+
+# Runs the guided installer with this script's answers. Its exit code says nothing when it ends well (it does not call
+# exit then): its record says what each step did.
+function Invoke-Guided([string] $Deploy, [hashtable] $Parameters) {
+    try { & (Join-Path $Deploy 'Invoke-HC360Deployment.ps1') @Parameters }
+    catch { Write-Host "    The guided installer stopped: $($_.Exception.Message)" -ForegroundColor Yellow }
+}
+
+function Get-StepStatus($State, [string] $Id) {
+    if ($null -eq $State -or -not $State['Steps'].Contains($Id)) { return $null }
+    return $State['Steps'][$Id]['Status']
+}
+
+function Get-StepNote($State, [string] $Id) {
+    if ($null -eq $State -or -not $State['Steps'].Contains($Id)) { return '(not run)' }
+    return "$($State['Steps'][$Id]['Note'])"
+}
+
+function Save-Evidence([string] $Path, [string] $Name) {
+    if (Test-Path -LiteralPath $Path) {
+        $target = Join-Path $EvidenceDir $Name
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+        Copy-Item -LiteralPath $Path -Destination $target -Recurse -Force
+    }
+}
+
+function Invoke-Curl([string[]] $Arguments) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { return (& curl.exe @Arguments 2>$null) }
+    finally { $ErrorActionPreference = $previous }
+}
+
+New-Item -ItemType Directory -Force -Path $EvidenceDir | Out-Null
+$bundles = @(Get-ChildItem -LiteralPath $BundleRoot -Directory -Filter 'HC360-Hospital-*')
+if ($bundles.Count -ne 1) { throw "$BundleRoot holds $($bundles.Count) bundles, not one." }
+$bundle = $bundles[0].FullName
+$manifest = Get-Content -LiteralPath (Join-Path $bundle 'bundle.json') -Raw | ConvertFrom-Json
+$server = "HC360-Server-$($manifest.Version)-$($manifest.Runtime)"
+$desktop = "HC360-Desktop-$($manifest.Version)-$($manifest.Runtime)"
+$serverPackage = Join-Path $bundle $server
+$deploy = Join-Path $serverPackage 'deploy'
+$record = Join-Path $serverPackage 'deployment-record'
+$statePath = Join-Path $record 'deployment-state.json'
+$postgresBin = Join-Path $env:ProgramFiles 'PostgreSQL\17\bin'
+Write-Host "Bundle $($bundles[0].Name): HC360 $($manifest.Version), signed: $($manifest.Signed), commit $($manifest.Commit)"
+
+try {
+    Write-Part '1. The server package, extracted inside the bundle as START-HERE.txt says'
+    Expand-Archive -LiteralPath (Join-Path $bundle "$server.zip") -DestinationPath $serverPackage
+    Assert (Test-Path -LiteralPath (Join-Path $deploy 'Invoke-HC360Deployment.ps1')) "the guided installer is in $server\deploy"
+
+    Write-Part '2. A live server from this bundle: an unsigned build stops at the release check'
+    $liveRecord = Join-Path $env:RUNNER_TEMP 'live-record'
+    Invoke-Guided $deploy @{ Mode = 'Live'; RecordDir = $liveRecord }
+    $live = Read-DeploymentState (Join-Path $liveRecord 'deployment-state.json')
+    if ($manifest.Signed) {
+        Write-Host '  skip  the bundle is signed: a live server may be installed from it'
+    }
+    else {
+        Assert ((Get-StepStatus $live 'release') -eq 'failed') "its release step did not pass (found: $(Get-StepStatus $live 'release'))"
+        $note = Get-StepNote $live 'release'
+        Assert ($note -match 'not a signed release') "because HC360 Desktop's package is not signed with a key this release trusts ($note)"
+        Assert ($null -ne $live -and @($live['Steps'].Keys).Count -eq 1) 'and no step after it ran'
+    }
+    Assert ($null -eq (Get-Service -Name 'HC360Server' -ErrorAction SilentlyContinue)) 'HC360 is not installed'
+    Save-Evidence $liveRecord 'live-record'
+
+    Write-Part '3. A new machine: no PostgreSQL, the time zone and network profile the checklist asks for'
+    foreach ($service in @(Get-Service -Name 'postgresql*' -ErrorAction SilentlyContinue)) { Stop-Service -Name $service.Name -Force -ErrorAction SilentlyContinue }
+    foreach ($root in @(Get-ChildItem -LiteralPath (Join-Path $env:ProgramFiles 'PostgreSQL') -Directory -ErrorAction SilentlyContinue)) {
+        $uninstaller = Join-Path $root.FullName 'uninstall-postgresql.exe'
+        if (Test-Path -LiteralPath $uninstaller) {
+            Write-Host "    Removing the runner's PostgreSQL $($root.Name)"
+            $process = Start-Process -FilePath $uninstaller -ArgumentList '--mode', 'unattended' -Wait -PassThru
+            Write-Host "    Its uninstaller ended with exit code $($process.ExitCode)"
+        }
+    }
+    $deadline = (Get-Date).AddMinutes(3)
+    while (@(Get-Service -Name 'postgresql*' -ErrorAction SilentlyContinue).Count -gt 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 5 }
+    foreach ($service in @(Get-Service -Name 'postgresql*' -ErrorAction SilentlyContinue)) { sc.exe delete $service.Name | Out-Null }
+    Remove-Item -LiteralPath (Join-Path $env:ProgramFiles 'PostgreSQL') -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath 'HKLM:\SOFTWARE\PostgreSQL' -Recurse -Force -ErrorAction SilentlyContinue
+    foreach ($variable in 'PGBIN', 'PGDATA', 'PGROOT', 'PGUSER', 'PGPASSWORD', 'PGHOST', 'PGPORT') {
+        Remove-Item -LiteralPath "Env:\$variable" -ErrorAction SilentlyContinue
+        [Environment]::SetEnvironmentVariable($variable, $null, 'Machine')
+    }
+    Assert (-not (Test-Path -LiteralPath (Join-Path $postgresBin 'psql.exe'))) 'no PostgreSQL under Program Files'
+    Assert (@(Get-Service -Name 'postgresql*' -ErrorAction SilentlyContinue).Count -eq 0) 'and no PostgreSQL service'
+    Set-TimeZone -Id 'India Standard Time'
+    try { Get-NetConnectionProfile | Where-Object { $_.NetworkCategory -eq 'Public' } | Set-NetConnectionProfile -NetworkCategory Private }
+    catch { Write-Host "    The network profile could not be made Private: $($_.Exception.Message)" -ForegroundColor Yellow }
+
+    Write-Part '4. The guided installer for the test server (checklist E1), from the bundle'
+    $guided = @{ Mode = 'TestServer'; ComputerName = $env:COMPUTERNAME; ConcurrentUsers = 10 }
+    Invoke-Guided $deploy $guided
+    $state = Read-DeploymentState $statePath
+    Assert ((Get-StepStatus $state 'release') -eq 'done') "the release check passed: $(Get-StepNote $state 'release')"
+    if ((Get-StepStatus $state 'preflight') -eq 'failed') {
+        # What a CI machine cannot have: BitLocker, a TPM, a server's processor, memory and disks, a UPS.
+        $expected = @('Processor cores', 'Memory', 'System disk size', 'System disk type', 'System disk mirrored', 'Free space', 'Second disk for backup copies',
+            'Disk write cache', 'BitLocker on every fixed disk', 'TPM', 'UPS on USB', 'Network profile')
+        $report = Get-Content -LiteralPath (Join-Path $record 'evidence\preflight-1.json') -Raw | ConvertFrom-Json
+        $failed = @($report.Checks | Where-Object { $_.Verdict -eq 'Fail' })
+        $unexpected = @($failed | Where-Object { $expected -notcontains $_.Check })
+        foreach ($check in $failed) { Write-Host "    preflight Fail: $($check.Check): $($check.Found)" }
+        Assert ($unexpected.Count -eq 0) "the preflight's only failures are what a CI machine lacks (other: $(@($unexpected | ForEach-Object { "$($_.Check): $($_.Found)" }) -join '; '))"
+        if ($unexpected.Count -eq 0) {
+            Set-StepResult $state 'preflight' 'done' 'CI install test' ("On a GitHub-hosted runner, which lacks them: " + (@($failed | ForEach-Object { $_.Check }) -join ', ') + '. Report in evidence\preflight-1.json.')
+            Save-DeploymentState $state $statePath
+            Invoke-Guided $deploy $guided
+            $state = Read-DeploymentState $statePath
+        }
+    }
+    foreach ($id in 'preflight', 'postgresql', 'guard', 'install', 'verify', 'handover') {
+        Assert ((Get-StepStatus $state $id) -eq 'done') "step $($id): $(Get-StepNote $state $id)"
+    }
+    $installed = (Get-StepStatus $state 'verify') -eq 'done'
+
+    Write-Part '5. The server'
+    Save-Evidence $record 'test-server-record'
+    $fingerprint = $null
+    if ($state) { $fingerprint = $state['CaFingerprint'] }
+    if ($installed) {
+        $service = Get-Service -Name 'HC360Server'
+        Assert ($service.Status -eq 'Running' -and "$($service.StartType)" -eq 'Automatic') "HC360 runs, and starts with Windows ($($service.Status), $($service.StartType))"
+        $ready = Invoke-Curl @('-sk', '-o', 'NUL', '-w', '%{http_code}', 'https://localhost:7360/health/ready')
+        Assert ("$ready" -eq '200') "https://localhost:7360/health/ready answers 200 (found: $ready)"
+        $caPath = Join-Path $env:RUNNER_TEMP 'hospital-ca.pem'
+        Invoke-Curl @('-sk', '-o', $caPath, 'https://localhost:7360/api/v1/system/ca-certificate') | Out-Null
+        $served = $null
+        if (Test-Path -LiteralPath $caPath) { try { $served = Get-CertificateFingerprint $caPath } catch { $served = "unreadable: $($_.Exception.Message)" } }
+        Assert ($fingerprint -and $served -eq $fingerprint) "the CA the server hands out is the one in the record ($(if ($fingerprint) { Format-Fingerprint $fingerprint }))"
+        $tasks = @(Get-ScheduledTask -TaskPath '\HyFib\' -ErrorAction SilentlyContinue | ForEach-Object { $_.TaskName })
+        $missing = @('HC360 disk encryption check', 'HC360 database watchdog', 'HC360 certificate probe' | Where-Object { $tasks -notcontains $_ })
+        Assert ($missing.Count -eq 0) "its scheduled tasks are registered (missing: $($missing -join ', '))"
+        $rules = @(Get-NetFirewallRule -Group 'HyFib HealthCare360' -ErrorAction SilentlyContinue)
+        Assert ($rules.Count -eq 3) "its firewall rules are there ($($rules.Count))"
+        $exe = Join-Path $env:ProgramFiles 'HyFib\HealthCare360\Server\HyFib.HealthCare360.Server.exe'
+        $version = "$((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion)"
+        Assert ($version -like "$($manifest.Version)*") "it is HC360 $($manifest.Version) (found: $version)"
+        Assert (Test-Path -LiteralPath (Join-Path $postgresBin 'psql.exe')) 'PostgreSQL 17 came from the bundle''s installer'
+    }
+    $postgresInstaller = @(Get-ChildItem -LiteralPath (Join-Path $bundle 'prerequisites') -Filter 'postgresql-17.*-windows-x64.exe')
+    foreach ($installer in $postgresInstaller) {
+        $signature = Get-AuthenticodeSignature -FilePath $installer.FullName
+        Write-Host "    $($installer.Name): signature $($signature.Status), $(if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject })"
+    }
+    $webView2 = Join-Path $bundle 'prerequisites\MicrosoftEdgeWebView2RuntimeInstallerX64.exe'
+    $signature = Get-AuthenticodeSignature -FilePath $webView2
+    $signer = ''
+    if ($signature.SignerCertificate) { $signer = $signature.SignerCertificate.Subject }
+    $problem = Get-WebView2InstallerProblem 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe' ([pscustomobject]@{ Status = "$($signature.Status)"; Signer = $signer })
+    Assert ($null -eq $problem) "Install-HC360Desktop.ps1 would run the bundle's WebView2 installer: $(if ($problem) { $problem } else { "signed by $signer" })"
+
+    Write-Part '6. A trial workstation, as START-HERE.txt says'
+    if ($installed -and $fingerprint) {
+        $desktopFolder = Join-Path $bundle $desktop
+        Expand-Archive -LiteralPath (Join-Path $bundle "$desktop.zip") -DestinationPath $desktopFolder
+        $serverUrl = "https://$($env:COMPUTERNAME):7360/"
+        try {
+            & (Join-Path $desktopFolder 'Install-HC360Desktop.ps1') -ServerUrl $serverUrl -CaFingerprint (Format-Fingerprint $fingerprint)
+            $desktopDone = $true
+        }
+        catch { Write-Host "    Install-HC360Desktop.ps1 stopped: $($_.Exception.Message)" -ForegroundColor Yellow; $desktopDone = $false }
+        Assert $desktopDone 'Install-HC360Desktop.ps1 ran to its end'
+        Assert (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'HyFib\HC360 Desktop\HC360Desktop.exe')) 'HC360 Desktop is in Program Files'
+        $policyPath = Join-Path $env:ProgramData 'HyFib\HC360Desktop\policy.json'
+        $policy = $null
+        if (Test-Path -LiteralPath $policyPath) { $policy = Get-Content -LiteralPath $policyPath -Raw | ConvertFrom-Json }
+        Assert ($null -ne $policy -and "$($policy.ServerUrl)" -eq $serverUrl) "its machine policy names the server ($(if ($policy) { $policy.ServerUrl }))"
+        Assert ($null -ne (Get-ScheduledTask -TaskPath '\HyFib\' -TaskName 'HC360 Desktop update' -ErrorAction SilentlyContinue)) 'its update task is registered'
+    }
+    else { Write-Host '  skip  HC360 is not installed' }
+
+    Write-Part '7. The test server removed as LOAD-TESTS.md says, then the guided installer''s guard'
+    if ($installed) {
+        & (Join-Path $deploy 'Uninstall-HC360Server.ps1') -RemoveData -Confirm:$false
+        [Environment]::SetEnvironmentVariable('HC360_HealthCare360__SeedDemoData', $null, 'Machine')
+        $env:PGPASSWORD = $global:HC360TestPassword
+        try {
+            $databases = @(& (Join-Path $postgresBin 'psql.exe') -h localhost -U postgres -d postgres -Atc "SELECT datname FROM pg_database WHERE datname = 'hc360' OR starts_with(datname, 'hc360_restore_test_')")
+            foreach ($database in $databases) { & (Join-Path $postgresBin 'dropdb.exe') -h localhost -U postgres --force $database }
+            foreach ($role in 'hc360_app', 'hc360_owner', 'hc360_restore') { & (Join-Path $postgresBin 'dropuser.exe') -h localhost -U postgres --if-exists $role }
+            $left = "$(& (Join-Path $postgresBin 'psql.exe') -h localhost -U postgres -d postgres -Atc "SELECT (SELECT count(*) FROM pg_database WHERE datname LIKE 'hc360%') + (SELECT count(*) FROM pg_roles WHERE rolname LIKE 'hc360%')")".Trim()
+        }
+        finally { Remove-Item -LiteralPath Env:\PGPASSWORD -ErrorAction SilentlyContinue }
+        Assert (-not (Test-Path -LiteralPath (Join-Path $env:ProgramData 'HyFib\HealthCare360'))) 'its data folder is gone'
+        Assert ($null -eq [Environment]::GetEnvironmentVariable('HC360_HealthCare360__SeedDemoData', 'Machine')) 'the demonstration-data variable is not set'
+        Assert ($left -eq '0') "no HC360 database or account is left (found: $left)"
+        Assert ($null -eq (Get-Service -Name 'HC360Server' -ErrorAction SilentlyContinue)) 'the HC360 service is gone'
+
+        # A new record, whose first steps are the ones done above, as when the live server is installed on this machine:
+        # the guided installer goes on from its guard, which must find nothing; its install step is then declined.
+        $done = Read-DeploymentState $statePath
+        Move-Item -LiteralPath $statePath -Destination (Join-Path $record 'deployment-state-test-server.json')
+        $fresh = [ordered]@{ Version = 1; Mode = 'TestServer'; ComputerName = $env:COMPUTERNAME; Started = (Get-Date).ToString('o'); CaFingerprint = $null; RestartRequestedAt = $null; Steps = [ordered]@{} }
+        foreach ($id in 'release', 'preflight', 'postgresql') { $fresh['Steps'][$id] = $done['Steps'][$id] }
+        Save-DeploymentState $fresh $statePath
+        $global:HC360TestStepAnswers.Enqueue('y')
+        $global:HC360TestStepAnswers.Enqueue('n')
+        Invoke-Guided $deploy $guided
+        $after = Read-DeploymentState $statePath
+        Assert ((Get-StepStatus $after 'guard') -eq 'done') "the guard finds nothing of the test server: $(Get-StepNote $after 'guard')"
+        Assert ($null -eq (Get-StepStatus $after 'install')) 'and the install step was declined, not run'
+        Save-Evidence $record 'after-removal-record'
+    }
+    else { Write-Host '  skip  HC360 is not installed' }
+}
+catch {
+    Write-Host "  FAIL  the test stopped: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host $_.ScriptStackTrace
+    $script:failures++
+}
+finally {
+    if ($script:failures) {
+        Save-Evidence (Join-Path $env:ProgramData 'HyFib\HealthCare360\logs') 'server-logs'
+        Save-Evidence (Join-Path $env:TEMP 'install-postgresql.log') 'install-postgresql.log'
+        foreach ($log in @(Get-ChildItem -LiteralPath $env:TEMP -Filter 'bitrock_installer*.log' -ErrorAction SilentlyContinue)) { Save-Evidence $log.FullName $log.Name }
+    }
+}
+
+if ($script:failures) {
+    Write-Host "$($script:failures) check(s) failed." -ForegroundColor Red
+    exit 1
+}
+Write-Host 'Every check passed.' -ForegroundColor Green
+exit 0

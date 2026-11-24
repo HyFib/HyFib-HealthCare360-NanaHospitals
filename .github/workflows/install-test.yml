@@ -1,0 +1,74 @@
+name: Install test
+
+# Installs HC360 from the hospital bundle on a new Windows machine, the way the go-live checklist installs the server:
+# PostgreSQL from the bundle's installer, then the guided installer's steps for the test server, then HC360 Desktop as a
+# trial workstation; checks that a live server is refused from an unsigned build, and that the test server's removal
+# leaves nothing behind (tests/deploy/Test-BundleInstall.ps1). The packages are built and bundled as the release builds
+# them, without its tests, which CI runs. Nothing is signed, published or kept but the run's records.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/install-test.yml
+      - deploy/windows/**
+      - tools/release/**
+      - tests/deploy/Test-BundleInstall.ps1
+  # Actions > Install test > Run workflow, on any branch.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push stops the older run, which it supersedes.
+concurrency:
+  group: install-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: Install from the hospital bundle on a new Windows machine
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: src/web/package.json
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: src/web/pnpm-lock.yaml
+
+      - name: Publish HC360 as the release does, without its tests
+        shell: pwsh
+        run: ./deploy/windows/Publish-HC360.ps1 -Configuration Release -SkipTests
+
+      # The same script the release workflow runs: the installers are downloaded and checked as signed by their makers.
+      - name: Make the hospital bundle
+        shell: pwsh
+        run: ./tools/release/New-HC360HospitalBundle.ps1 -ArtifactsDir artifacts -OutputDir "$env:RUNNER_TEMP\bundle" -SummaryPath ''
+
+      # In Windows PowerShell 5.1, the PowerShell a hospital server has: the operator's answers are given by the test.
+      - name: Install from the bundle as at the hospital
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/deploy/Test-BundleInstall.ps1 -BundleRoot "$env:RUNNER_TEMP\bundle" -EvidenceDir "$env:RUNNER_TEMP\evidence"
+          if ($LASTEXITCODE -ne 0) { throw 'The installation from the bundle did not pass (see above; the records are kept with the run).' }
+
+      # The guided installer's records and preflight reports, and the logs when a step failed. No password is in them.
+      - name: Keep the records
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: install-test-records
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: ignore
+          retention-days: 14
