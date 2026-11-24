@@ -334,10 +334,23 @@ internal sealed class MortuaryService(
     {
         var ids = bodies.Where(b => b.PatientId is not null).Select(b => b.PatientId!.Value).Distinct().ToList();
         var uhids = await db.Set<Patient>().AsNoTracking().Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Uhid, ct);
+
+        // A body still here that is not marked medico-legal is shown as one when the patient's MCCD calls the death medico-legal,
+        // as its release treats it; a released body carries what its release found (BodyRecord.Release).
+        var certified = new HashSet<Guid>();
+        foreach (var patientId in bodies.Where(b => b.Status != BodyStatus.Released && !b.IsMedicoLegal() && b.PatientId is not null)
+                     .Select(b => b.PatientId!.Value).Distinct())
+        {
+            if (await certificates.ForPatientAsync(patientId, ct) is { MedicoLegal: true })
+            {
+                certified.Add(patientId);
+            }
+        }
+
         var now = time.GetUtcNow();
         return bodies.Select(b => new BodyDto(
             b.Id, b.Number, b.PatientId, b.PatientId is { } p ? uhids.GetValueOrDefault(p) : null, b.Source, b.Name, b.Identified, b.Sex, b.AgeYears, b.DiedAt,
-            b.ReceivedAt, b.ReceivedByName, b.BroughtBy, b.IsMedicoLegal(), b.MlcNumber, b.PoliceStation, b.IdentificationMarks, b.Belongings, b.SlotCode, b.Status,
+            b.ReceivedAt, b.ReceivedByName, b.BroughtBy, b.IsMedicoLegal(b.PatientId is { } c && certified.Contains(c)), b.MlcNumber, b.PoliceStation, b.IdentificationMarks, b.Belongings, b.SlotCode, b.Status,
             b.Unclaimed(now), b.ReleasedAt, b.ReleasedTo, b.ReceivedBy, b.Relationship, b.IdProof, b.PoliceClearance, b.BelongingsHandedOver, b.ReleaseNotes,
             b.ReleasedByName, b.Version, b.ReleaseWitnessName)
         {

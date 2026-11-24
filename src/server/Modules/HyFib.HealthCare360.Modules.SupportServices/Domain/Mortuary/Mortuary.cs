@@ -378,6 +378,10 @@ public sealed class BodyRecord : AuditableEntity, IFacilityScoped
         Status = BodyStatus.Released;
         ReleasedAt = now;
         ReleaseMccdNumber = mccd;
+
+        // Released as a medico-legal body on the MCCD's word: the register and the slip say so from now on, whatever the MCCD
+        // says later.
+        IsMlc |= certifiedMedicoLegal;
         (ReleaseTagNumber, ReleaseTagUhid, ReleaseTagName, ReleaseTagAgeYears) = tag.Value;
         if (checks.Bill is { } bill)
         {

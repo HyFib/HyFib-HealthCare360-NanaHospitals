@@ -230,7 +230,7 @@ public sealed class MortuaryReleaseChecksTests(HospitalServer server)
         // The body is received as a non-medico-legal one (the visit was not marked), but the hospital's own certificate says otherwise.
         var body = await nurse.PostAsync<BodyDto>("/api/v1/mortuary/bodies", new ReceiveBodyRequest(
             BodySource.InHospitalDeath, patient.Id, null, true, null, null, null, "Ward 2 attender", false, null, null, null, null, slot));
-        body.IsMlc.ShouldBeFalse();
+        body.IsMlc.ShouldBeTrue("the register shows it medico-legal, as the MCCD says and the release treats it");
         var path = $"/api/v1/mortuary/bodies/{body.Id}/release";
         var check = await nurse.GetAsync<ReleaseCheckDto>(path.Replace("/release", "/release-check"));
         check.MedicoLegal.ShouldBeTrue();
@@ -253,6 +253,16 @@ public sealed class MortuaryReleaseChecksTests(HospitalServer server)
         var witness = await server.WitnessAsync(nurse, Users.SecondNurse, MortuaryService.ReleaseWitness.Key, patient.Id);
         var released = await nurse.PostAsync<BodyDto>(path, release with { Clearance = clearance, WitnessConfirmationId = witness.ConfirmationId });
         (released.Status, released.Clearance, released.MccdNumber, released.ReleaseWitnessName).ShouldBe((BodyStatus.Released, clearance, null, witness.Name));
+
+        // Released as medico-legal: the register and the slip say so, and keep saying so.
+        released.IsMlc.ShouldBeTrue();
+        (await nurse.GetAsync<PrintableDocumentDto>($"/api/v1/mortuary/bodies/{body.Id}/slip")).Html
+            .ShouldContain("""Medico-legal</span><span class="value">Yes""", Case.Sensitive);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<BodyRecord>().IgnoreQueryFilters()
+                .Where(b => b.Id == body.Id).Select(b => b.IsMlc).SingleAsync(Ct)).ShouldBeTrue("kept on the record at release");
+        }
     }
 
     [Fact]
