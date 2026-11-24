@@ -91,6 +91,21 @@ public sealed class PayrollRun : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
+    /// <summary>
+    /// A change its payslips were worked out against (a minimum wage) is saved after the month was processed: the month goes
+    /// back to draft, to be processed again before it can be approved. A month not processed, or already approved, is left.
+    /// </summary>
+    public bool NeedsReprocessing()
+    {
+        if (Status != PayrollRunStatus.Processed)
+        {
+            return false;
+        }
+
+        Status = PayrollRunStatus.Draft;
+        return true;
+    }
+
     public Result Approve(Guid approverUserId, DateTimeOffset now)
     {
         if (Status != PayrollRunStatus.Processed)

@@ -149,6 +149,15 @@ public sealed class StatutoryRatesPayrollTests(HospitalServer server)
             await SetMinimumWageAsync(hr, "TN", StaffCategory.Medical, "2026-03-01", 12_000m, expectApproval: true);
             (await hr.GetAsync<List<MinimumWageDto>>($"{Payroll}/minimum-wages?stateCode=TN")).ShouldContain(m => m.Category == StaffCategory.Medical && m.MonthlyWage == 12_000m);
 
+            // The month was processed against no minimum: the change sends it back to draft, so it is not approved on payslips
+            // checked against what the minimum was before; it is processed again first.
+            (await hr.GetAsync<PayrollRunDto>($"{Payroll}/runs/{run}")).Status.ShouldBe(PayrollRunStatus.Draft);
+            using (var stale = await hr.SendRawAsync(HttpMethod.Post, $"{Payroll}/runs/{run}/approve"))
+            {
+                stale.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+                (await stale.Content.ReadAsStringAsync(Ct)).ShouldContain("payroll.not_processed");
+            }
+
             // Another state's minimum does not reach this state's payslips.
             await SetMinimumWageAsync(hr, "KA", StaffCategory.Medical, "2026-03-01", 30_000m, expectApproval: true);
             (await hr.GetAsync<List<MinimumWageDto>>($"{Payroll}/minimum-wages?stateCode=KA")).Single(m => m.Category == StaffCategory.Medical).MonthlyWage.ShouldBe(30_000m);

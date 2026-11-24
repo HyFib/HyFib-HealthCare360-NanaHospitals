@@ -133,6 +133,14 @@ public sealed class PayrollService(
             return Error.Forbidden("auth.required", "Sign in first.");
         }
 
+        // Checked before the payslips: a month sent back to draft (a minimum wage changed after it was processed) is judged on
+        // payslips worked out again, never on the holds of its last processing.
+        if (run.Status == PayrollRunStatus.Draft)
+        {
+            return Error.Rule("payroll.not_processed",
+                "Process the payroll first: it is in draft, or was sent back to draft because a minimum wage it was checked against changed.");
+        }
+
         var errors = await db.Set<Payslip>().CountAsync(p => p.PayrollRunId == runId && p.HasErrors, ct);
         if (errors > 0)
         {

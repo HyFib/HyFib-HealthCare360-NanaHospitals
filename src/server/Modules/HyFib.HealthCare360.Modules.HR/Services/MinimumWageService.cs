@@ -95,6 +95,14 @@ public sealed class MinimumWageService(HospitalDbContext db, ICurrentUser curren
 
         setting.MonthlyWage = request.MonthlyWage;
         setting.Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
+
+        // A payroll processed for the month or later had its payslips checked against the minimum as it stood (held or not):
+        // it goes back to draft, so it is processed again against this one before it can be approved. Every facility's.
+        var key = (request.EffectiveFrom.Year * 100) + request.EffectiveFrom.Month;
+        var reprocess = await db.Set<PayrollRun>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(r => r.Status == PayrollRunStatus.Processed && (r.Year * 100) + r.Month >= key)
+            .ToListAsync(ct);
+        var sentBack = reprocess.Count(r => r.NeedsReprocessing());
         var words = Describe(request.StateCode, request.Category, request.EffectiveFrom, request.MonthlyWage);
         var approver = current.DisplayName ?? current.UserName ?? "Unknown user";
         audit.Add(new AuditEntry(AuditCategories.Admin, "payroll.minimum_wage_changed",
@@ -102,7 +110,16 @@ public sealed class MinimumWageService(HospitalDbContext db, ICurrentUser curren
         {
             EntityType = nameof(MinimumWageSetting),
             EntityId = $"{request.StateCode}/{request.Category}/{request.EffectiveFrom:yyyy-MM-dd}",
-            Details = new { before, after = request.MonthlyWage, request.Notes, approval = approval?.Id, requestedBy = approval?.RequestedBy, approvedBy = approval is null ? null : current.UserId },
+            Details = new
+            {
+                before,
+                after = request.MonthlyWage,
+                request.Notes,
+                approval = approval?.Id,
+                requestedBy = approval?.RequestedBy,
+                approvedBy = approval is null ? null : current.UserId,
+                payrollsToProcessAgain = sentBack,
+            },
             Severity = AuditSeverity.Warning,
         });
         if (approval is not null)
