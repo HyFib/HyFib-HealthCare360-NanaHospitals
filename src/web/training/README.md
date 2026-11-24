@@ -100,8 +100,10 @@ The commands use the repository's pinned Wrangler (`npm ci --prefix .github/demo
    Worker is deployed with the bucket bound to it).
 4. **The variable.** In this repository's **Settings › Secrets and variables › Actions › Variables**, add
    `TRAINING_D1_ID`, set to the `database_id` of step 1.
-5. **The videos:** `src/web/training/scripts/upload-videos.sh training/out` (or a folder of the packaged `<id>.mp4`
-   files). It uploads each video of `content/modules.json` as `videos/<id>.mp4` and lists any it did not find.
+5. **The videos:** `src/web/training/scripts/upload-videos.sh training/out`, or from the video package: unzip all its
+   parts in one place and give the script the `HC360-Training-Videos` folder they make. It uploads each video of
+   `content/modules.json` as `videos/<id>.mp4` (found in the folder or up to two folders down), lists any it did not
+   find, and uploads neither copy of a video it finds twice.
 6. **Deploy:** run the _Demo site_ workflow (**Actions › Demo site › Run workflow**). It applies the migrations, deploys,
    and checks that `/training` answers 200 and `/training/api/me` 401. Its summary lists each check.
 7. **The accounts.** With HR's staff list as a CSV file (columns `name,department`; `sno`, `date` and `list` may be there
