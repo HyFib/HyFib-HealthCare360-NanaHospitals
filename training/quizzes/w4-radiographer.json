@@ -74,16 +74,16 @@
     {
       "id": "w4-radiographer-q6",
       "objective": 2,
-      "step": "s004",
-      "stem": "HC360 records each step with your name and the time. What does this allow?",
+      "step": "s008",
+      "stem": "Something about the scan is worth telling the radiologist. What do you do?",
       "options": [
-        "The study can be followed from order to report",
-        "The patient can skip the UHID check",
-        "The radiologist can skip the report",
-        "The bill is paid at once"
+        "Add a note for the radiologist before you complete the scan",
+        "Phone the radiologist after the report is signed",
+        "Write it on the patient’s bill",
+        "Ask the front office to pass it on"
       ],
       "answer": 0,
-      "why": "HC360 records each step with your name and the time, so the study can be followed from order to report."
+      "why": "Add a note for the radiologist, if there is something to say, before you click Complete scan."
     },
     {
       "id": "w4-radiographer-q7",

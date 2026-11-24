@@ -5,7 +5,7 @@
       "id": "w2-cashier-q1",
       "objective": 1,
       "step": "s002",
-      "stem": "You open Cash shifts and you have no open shift. Why does HC360 ask you to open one?",
+      "stem": "You open Cash shifts and you have no open shift. When must you open one?",
       "options": [
         "Before you collect or pay out any money.",
         "You must open a shift before you read the day-end report.",

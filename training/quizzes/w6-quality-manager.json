@@ -63,7 +63,7 @@
       "step": "s010",
       "stem": "You plan an action and want to choose another staff member as its owner. What do you need?",
       "options": [
-        "Leave from the hospital administrator",
+        "Permission from the hospital administrator",
         "A second person to approve the choice",
         "Nothing; any owner can be chosen",
         "Access to the staff list"

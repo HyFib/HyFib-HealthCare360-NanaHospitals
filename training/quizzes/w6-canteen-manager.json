@@ -51,7 +51,7 @@
       "options": [
         "The price without GST",
         "The cost of the ingredients",
-        "The price plus the GST",
+        "The lower price that staff pay",
         "The price on the board, with GST"
       ],
       "answer": 3,
