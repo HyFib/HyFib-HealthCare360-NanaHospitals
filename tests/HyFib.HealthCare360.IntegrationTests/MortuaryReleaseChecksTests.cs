@@ -277,6 +277,7 @@ public sealed class MortuaryReleaseChecksTests(HospitalServer server)
         // A body with no patient record, brought dead: the police's case.
         var body = await nurse.PostAsync<BodyDto>("/api/v1/mortuary/bodies", new ReceiveBodyRequest(
             BodySource.BroughtDead, null, "Ravi Kumar, brought dead", true, "Male", 45, null, "Ambulance 108", false, null, null, "Mole on the neck", null, slot));
+        body.IsMlc.ShouldBeTrue("the register shows a body brought dead as medico-legal, as the release treats it");
         var path = $"/api/v1/mortuary/bodies/{body.Id}/release";
         var check = await nurse.GetAsync<ReleaseCheckDto>(path.Replace("/release", "/release-check"));
         (check.MedicoLegal, check.MccdRequiredFor.Count).ShouldBe((true, 0));
@@ -295,6 +296,9 @@ public sealed class MortuaryReleaseChecksTests(HospitalServer server)
         var witness = await server.WitnessAsync(nurse, Users.SecondNurse, MortuaryService.ReleaseWitness.Key, null);
         var released = await nurse.PostAsync<BodyDto>(path, release with { Clearance = clearance, WitnessConfirmationId = witness.ConfirmationId });
         (released.Status, released.Clearance).ShouldBe((BodyStatus.Released, clearance));
+        var slip = (await nurse.GetAsync<PrintableDocumentDto>($"/api/v1/mortuary/bodies/{body.Id}/slip")).Html;
+        slip.ShouldContain("""Medico-legal</span><span class="value">Yes""", Case.Sensitive,
+            "the slip agrees with the release: a body brought dead is medico-legal");
     }
 
     [Fact]

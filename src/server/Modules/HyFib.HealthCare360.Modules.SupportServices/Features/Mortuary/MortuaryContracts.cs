@@ -80,6 +80,7 @@ public sealed record BodyDto(
     DateTimeOffset ReceivedAt,
     string ReceivedByName,
     string? BroughtBy,
+    // Medico-legal as the release treats it (BodyRecord.IsMedicoLegal): marked so, or brought dead or by the police.
     bool IsMlc,
     string? MlcNumber,
     string? PoliceStation,

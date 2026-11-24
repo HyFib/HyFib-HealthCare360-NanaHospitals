@@ -241,7 +241,7 @@ internal sealed class MortuaryService(
             {
                 body.Number,
                 request.To,
-                body.IsMlc,
+                medicoLegal = body.IsMedicoLegal(),
                 body.PoliceClearance,
                 mccd = body.ReleaseMccdNumber,
                 tag = new { body.ReleaseTagNumber, body.ReleaseTagUhid, body.ReleaseTagName, body.ReleaseTagAgeYears },
@@ -337,7 +337,7 @@ internal sealed class MortuaryService(
         var now = time.GetUtcNow();
         return bodies.Select(b => new BodyDto(
             b.Id, b.Number, b.PatientId, b.PatientId is { } p ? uhids.GetValueOrDefault(p) : null, b.Source, b.Name, b.Identified, b.Sex, b.AgeYears, b.DiedAt,
-            b.ReceivedAt, b.ReceivedByName, b.BroughtBy, b.IsMlc, b.MlcNumber, b.PoliceStation, b.IdentificationMarks, b.Belongings, b.SlotCode, b.Status,
+            b.ReceivedAt, b.ReceivedByName, b.BroughtBy, b.IsMedicoLegal(), b.MlcNumber, b.PoliceStation, b.IdentificationMarks, b.Belongings, b.SlotCode, b.Status,
             b.Unclaimed(now), b.ReleasedAt, b.ReleasedTo, b.ReceivedBy, b.Relationship, b.IdProof, b.PoliceClearance, b.BelongingsHandedOver, b.ReleaseNotes,
             b.ReleasedByName, b.Version, b.ReleaseWitnessName)
         {

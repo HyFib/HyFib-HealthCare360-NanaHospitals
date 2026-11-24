@@ -135,7 +135,7 @@ internal static class BodyReleaseSlip
                 ("Sex, age", string.Join(", ", new[] { b.Sex, b.AgeYears is { } age ? $"{age} years" : null }.Where(s => s is not null))),
                 ("Died", b.DiedAt is { } died ? DocumentFormat.DateTime(died) : null),
                 ("Received", $"{DocumentFormat.DateTime(b.ReceivedAt)} by {b.ReceivedByName}"),
-                ("Medico-legal", b.IsMlc ? $"Yes, {b.MlcNumber} ({b.PoliceStation})" : "No"),
+                ("Medico-legal", b.IsMlc ? string.Join(", ", new[] { "Yes", b.MlcNumber, b.PoliceStation }.Where(s => !string.IsNullOrWhiteSpace(s))) : "No"),
                 ("Released", b.ReleasedAt is { } at ? DocumentFormat.DateTime(at) : null),
                 ("Released to", b.ReleasedTo?.ToString()),
                 ("Received by", b.Relationship is null ? b.ReceivedBy : $"{b.ReceivedBy} ({b.Relationship})"),
