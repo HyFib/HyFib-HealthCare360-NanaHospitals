@@ -345,7 +345,13 @@ public sealed class MortuaryReleaseChecksTests(HospitalServer server)
             var id = body.Id.ToString();
             (await db.Set<AuditEvent>().AsNoTracking().SingleAsync(e => e.EntityId == id && e.Action == "mortuary.body_released", Ct)).Severity
                 .ShouldBe(AuditSeverity.Warning);
-            (await QueuedDuesAlertsAsync(db, body.Number)).ShouldHaveSingleItem().Permission.ShouldBe(MortuaryService.BillingDuesPermission);
+            var alert = (await QueuedDuesAlertsAsync(db, body.Number)).ShouldHaveSingleItem();
+            alert.Permission.ShouldBe(MortuaryService.BillingDuesPermission);
+
+            // It opens the patient's bills with a balance due, a screen whoever manages inpatient billing can open (the mortuary
+            // needs a mortuary permission the billing role does not have).
+            alert.Link.ShouldBe($"/billing/bills?q={patient.Uhid}&due=true");
+            alert.Body.ShouldContain($"UHID {patient.Uhid}");
         }
 
         // The ward closes the stay as expired; the bed is cleaned.

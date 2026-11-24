@@ -299,11 +299,21 @@ internal sealed class MortuaryService(
             Math.Max(0m, bill.Outstanding), bill.DuesApproved, medicoLegal, clearanceFor);
     }
 
+    /// <summary>
+    /// The alert to billing of a body released with dues. It opens the bills with a balance due of the patient (by the UHID read
+    /// on the tag at release, which matched the patient's): a screen whoever manages inpatient billing can open, as the mortuary
+    /// is not.
+    /// </summary>
     private static SupportAlert DuesAlert(BodyRecord body) => new(
         BillingDuesPermission, body.FacilityId, $"Body {body.Number} released with dues outstanding",
-        $"{body.Name}'s body was released from the mortuary with Rs. {Money.FormatInr(body.ReleaseDuesAmount ?? 0m)} due on the bill and no approval of management to "
+        $"{body.Name}'s body" + (body.ReleaseTagUhid is { } uhid ? $" (UHID {uhid})" : string.Empty)
+        + $" was released from the mortuary with Rs. {Money.FormatInr(body.ReleaseDuesAmount ?? 0m)} due on the bill and no approval of management to "
         + "leave with the dues. The body is never held for dues: follow the dues up with the family and have management approve or waive them.",
-        "/mortuary", "warning", "billing");
+        DuesLink(body.ReleaseTagUhid), "warning", "billing");
+
+    /// <summary>The bills screen with a balance due, of the patient when the UHID is known.</summary>
+    internal static string DuesLink(string? uhid) =>
+        uhid is null ? "/billing/bills?due=true" : $"/billing/bills?q={Uri.EscapeDataString(uhid)}&due=true";
 
     /// <summary>The register: bodies in storage, or every body received from <paramref name="from"/> to <paramref name="to"/>.</summary>
     public async Task<IReadOnlyList<BodyDto>> RegisterAsync(BodyStatus? status, DateOnly from, DateOnly to, CancellationToken ct)
