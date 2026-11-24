@@ -56,7 +56,7 @@ function Write-Part([string] $Message) { Write-Host ''; Write-Host "=== $Message
 # record exactly as it does.
 $guidedPath = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\deploy\windows\Invoke-HC360Deployment.ps1')).Path
 $guidedAst = [System.Management.Automation.Language.Parser]::ParseFile($guidedPath, [ref] $null, [ref] $null)
-foreach ($name in 'ConvertTo-RecordValue', 'Read-DeploymentState', 'Save-DeploymentState', 'Set-StepResult', 'Get-CertificateFingerprint', 'Format-Fingerprint') {
+foreach ($name in 'ConvertTo-RecordValue', 'Read-DeploymentState', 'Save-DeploymentState', 'Set-StepResult', 'Get-CertificateFingerprint', 'Format-Fingerprint', 'Test-HealthReady') {
     $found = @($guidedAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $false))
     if ($found.Count -ne 1) { throw "Invoke-HC360Deployment.ps1 no longer defines $name." }
     . ([scriptblock]::Create($found[0].Extent.Text))
@@ -116,11 +116,48 @@ function Save-Evidence([string] $Path, [string] $Name) {
     }
 }
 
-function Invoke-Curl([string[]] $Arguments) {
-    $previous = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try { return (& curl.exe @Arguments 2>$null) }
-    finally { $ErrorActionPreference = $previous }
+# A GET to the server on this machine, as the installers make it: the hospital CA's certificate is not checked, for this
+# localhost request only. Its status code and content, or the error.
+function Invoke-Local([string] $Path, [string] $OutFile) {
+    [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
+    $previous = [System.Net.ServicePointManager]::ServerCertificateValidationCallback
+    try {
+        [System.Net.ServicePointManager]::ServerCertificateValidationCallback = { param($sender, $certificate, $chain, $errors) $true }
+        $arguments = @{ Uri = "https://localhost:7360$Path"; UseBasicParsing = $true; TimeoutSec = 15 }
+        if ($OutFile) { $arguments['OutFile'] = $OutFile; $arguments['PassThru'] = $true }
+        $response = Invoke-WebRequest @arguments
+        return [pscustomobject]@{ Status = [int] $response.StatusCode; Error = $null }
+    }
+    catch { return [pscustomobject]@{ Status = 0; Error = $_.Exception.Message } }
+    finally { [System.Net.ServicePointManager]::ServerCertificateValidationCallback = $previous }
+}
+
+# What the server and Windows say, when HC360 does not answer: written to the job's log and kept with the records.
+function Write-Diagnostics([string] $Name) {
+    $lines = New-Object System.Collections.Generic.List[string]
+    $service = Get-CimInstance Win32_Service -Filter "Name='HC360Server'" -ErrorAction SilentlyContinue
+    if ($service) { $lines.Add("Service HC360Server: $($service.State), process $($service.ProcessId), account $($service.StartName)") } else { $lines.Add('Service HC360Server: not installed') }
+    $listening = @(Get-NetTCPConnection -LocalPort 7360 -State Listen -ErrorAction SilentlyContinue)
+    $lines.Add("Listening on 7360: $(if ($listening.Count) { "yes, process $($listening[0].OwningProcess)" } else { 'no' })")
+    $probe = Invoke-Local '/health/ready'
+    $lines.Add("/health/ready from Windows PowerShell: $($probe.Status) $($probe.Error)")
+    $pwsh = Get-Command pwsh.exe -ErrorAction SilentlyContinue
+    if ($pwsh) {
+        $seven = & $pwsh.Source -NoProfile -Command "try { (Invoke-WebRequest -Uri 'https://localhost:7360/health/ready' -SkipCertificateCheck -TimeoutSec 15).StatusCode } catch { `$_.Exception.Message }"
+        $lines.Add("/health/ready from PowerShell 7: $seven")
+    }
+    $logs = Join-Path $env:ProgramData 'HyFib\HealthCare360\logs'
+    $newest = @(Get-ChildItem -LiteralPath $logs -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1)
+    if ($newest.Count) {
+        $lines.Add("The server's newest log, $($newest[0].Name), last 80 lines:")
+        foreach ($line in @(Get-Content -LiteralPath $newest[0].FullName -Tail 80 -Encoding UTF8)) { $lines.Add("  $line") }
+    }
+    else { $lines.Add("No server log in $logs") }
+    $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddHours(-2); Level = 1, 2, 3 } -MaxEvents 25 -ErrorAction SilentlyContinue)
+    $lines.Add("Application event log, errors and warnings of the last 2 hours: $($events.Count)")
+    foreach ($event in $events) { $lines.Add("  $($event.TimeCreated.ToString('HH:mm:ss')) $($event.ProviderName) $($event.Id): $((("$($event.Message)" -split "`r?`n")[0]))") }
+    $lines | ForEach-Object { Write-Host "    $_" }
+    Set-Content -LiteralPath (Join-Path $EvidenceDir "$Name.txt") -Value $lines -Encoding UTF8
 }
 
 New-Item -ItemType Directory -Force -Path $EvidenceDir | Out-Null
@@ -208,6 +245,9 @@ try {
         Assert ((Get-StepStatus $state $id) -eq 'done') "step $($id): $(Get-StepNote $state $id)"
     }
     $installed = (Get-StepStatus $state 'verify') -eq 'done'
+    Write-Host '    What the server and Windows say:'
+    Write-Diagnostics 'diagnostics-after-install'
+    Save-Evidence (Join-Path $env:ProgramData 'HyFib\HealthCare360\logs') 'server-logs'
 
     Write-Part '5. The server'
     Save-Evidence $record 'test-server-record'
@@ -216,10 +256,10 @@ try {
     if ($installed) {
         $service = Get-Service -Name 'HC360Server'
         Assert ($service.Status -eq 'Running' -and "$($service.StartType)" -eq 'Automatic') "HC360 runs, and starts with Windows ($($service.Status), $($service.StartType))"
-        $ready = Invoke-Curl @('-sk', '-o', 'NUL', '-w', '%{http_code}', 'https://localhost:7360/health/ready')
-        Assert ("$ready" -eq '200') "https://localhost:7360/health/ready answers 200 (found: $ready)"
+        Assert (Test-HealthReady) 'https://localhost:7360/health/ready answers 200, as the guided installer asks it'
         $caPath = Join-Path $env:RUNNER_TEMP 'hospital-ca.pem'
-        Invoke-Curl @('-sk', '-o', $caPath, 'https://localhost:7360/api/v1/system/ca-certificate') | Out-Null
+        $download = Invoke-Local '/api/v1/system/ca-certificate' $caPath
+        if ($download.Error) { Write-Host "    The CA could not be fetched: $($download.Error)" -ForegroundColor Yellow }
         $served = $null
         if (Test-Path -LiteralPath $caPath) { try { $served = Get-CertificateFingerprint $caPath } catch { $served = "unreadable: $($_.Exception.Message)" } }
         Assert ($fingerprint -and $served -eq $fingerprint) "the CA the server hands out is the one in the record ($(if ($fingerprint) { Format-Fingerprint $fingerprint }))"
