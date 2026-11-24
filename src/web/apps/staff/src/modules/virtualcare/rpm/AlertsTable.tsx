@@ -22,11 +22,13 @@ import { useState, type ReactNode } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { rpmApi, rpmKeys, type RpmAlertDto } from './api';
 import { alertSeverityText, alertStatusText } from './labels';
+import { escalationText } from './paging';
 
 const useStyles = makeStyles({
   stack: { display: 'flex', flexDirection: 'column', minWidth: 0 },
   muted: { color: tokens.colorNeutralForeground3 },
   critical: { color: tokens.colorPaletteRedForeground1 },
+  warn: { color: tokens.colorPaletteMarigoldForeground1 },
   actions: { display: 'flex', gap: '4px', justifyContent: 'flex-end' },
 });
 
@@ -108,6 +110,15 @@ export function AlertsTable(props: AlertsTableProps) {
                   <Caption1 className={styles.muted}>
                     Happened {a.occurrences} times, last {formatRelative(a.lastOccurredAt)}
                   </Caption1>
+                )}
+                {a.escalationLevel > 0 && (
+                  <Caption1 className={styles.critical} title={a.escalations ?? undefined}>
+                    {escalationText(a)}
+                    {a.escalatedAt ? `, ${formatRelative(a.escalatedAt)}` : ''}
+                  </Caption1>
+                )}
+                {a.pagingGap !== null && (
+                  <Caption1 className={a.nobodyPaged ? styles.critical : styles.warn}>{a.pagingGap}</Caption1>
                 )}
               </span>
             ),

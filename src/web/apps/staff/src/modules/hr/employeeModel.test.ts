@@ -45,6 +45,11 @@ const detail: EmployeeDetail = {
   defaultShiftId: 's1',
   weeklyOff: 'Sunday',
   isAttendanceExempt: false,
+  hasDisability: false,
+  disabilityCertificateNumber: null,
+  disabilityIssuedBy: null,
+  disabilityValidUntil: null,
+  disabilityCertificateFileId: null,
   paymentMode: 'BankTransfer',
   bankName: 'SBI',
   bankAccountMasked: 'XXXXXXXX1234',
@@ -84,6 +89,41 @@ describe('employee form rules', () => {
     });
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => issue.path.join('.'))).toEqual(['confirmAccountNumber']);
+  });
+
+  it('needs the certificate number when the employee is a person with a disability', () => {
+    const flagged = employeeFormSchema.safeParse({ ...valid, hasDisability: true });
+    expect(flagged.error?.issues.map((issue) => issue.path.join('.'))).toEqual(['disabilityCertificateNumber']);
+    const proven = { ...valid, hasDisability: true, disabilityCertificateNumber: ' UDID12345 ' };
+    expect(employeeFormSchema.safeParse(proven).success).toBe(true);
+    expect(formToRequest(employeeFormSchema.parse(proven), null)).toMatchObject({
+      hasDisability: true,
+      disabilityCertificateNumber: 'UDID12345',
+    });
+    expect(
+      formToRequest({ ...valid, disabilityCertificateNumber: 'left over' }, null).disabilityCertificateNumber,
+    ).toBeNull();
+  });
+
+  it('carries the issuer, the valid-until date and the scanned certificate only while the flag is set', () => {
+    const evidence = {
+      ...valid,
+      hasDisability: true,
+      disabilityCertificateNumber: 'UDID12345',
+      disabilityIssuedBy: ' District medical board, Theni ',
+      disabilityValidUntil: '2030-03-31',
+      disabilityCertificateFileId: 'file-1',
+    };
+    expect(formToRequest(employeeFormSchema.parse(evidence), null)).toMatchObject({
+      disabilityIssuedBy: 'District medical board, Theni',
+      disabilityValidUntil: '2030-03-31',
+      disabilityCertificateFileId: 'file-1',
+    });
+    expect(formToRequest({ ...evidence, hasDisability: false }, null)).toMatchObject({
+      disabilityIssuedBy: null,
+      disabilityValidUntil: null,
+      disabilityCertificateFileId: null,
+    });
   });
 
   it('refuses under-age joiners and confirmation before joining', () => {

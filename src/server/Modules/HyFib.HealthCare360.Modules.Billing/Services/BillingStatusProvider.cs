@@ -48,6 +48,51 @@ internal sealed class BillingStatusProvider(HospitalDbContext db, ChargeRefusals
             .SumAsync(b => b.DueAmount, cancellationToken);
 
     /// <summary>
+    /// What the patient owes in every facility of the group, as the discharge clearance counts it, and whether management approved
+    /// leaving with it. Each stay whose account is not closed counts its unbilled services (a final bill not yet finalized included:
+    /// a reserved charge is still unbilled) and the patient's due on its bills (<see cref="DischargeClearanceRules.Evaluate"/>);
+    /// dues on finalized or part-paid bills of a closed stay and of the outpatient department count too. A stay's approval is its IP
+    /// account's "discharge with dues" approval; an outpatient bill has none, and a stay that still owes without one is not approved.
+    /// </summary>
+    public async Task<PatientBillStanding> GetBillStandingAsync(Guid patientId, CancellationToken cancellationToken)
+    {
+        var accounts = await db.Set<IpAccount>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(a => a.PatientId == patientId && a.Status != IpAccountStatus.Closed && a.Status != IpAccountStatus.Cancelled)
+            .Select(a => new { a.AdmissionId, a.DischargeWithDuesApproved })
+            .ToListAsync(cancellationToken);
+        var outstanding = 0m;
+        var approved = true;
+        foreach (var account in accounts)
+        {
+            var owed = DischargeClearanceRules.Evaluate(await PositionAsync(db, account.AdmissionId, cancellationToken)).Outstanding;
+            if (owed > 0)
+            {
+                outstanding += owed;
+                approved &= account.DischargeWithDuesApproved;
+            }
+        }
+
+        var openStays = accounts.Select(a => a.AdmissionId).ToList();
+        var due = await db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(b => b.PatientId == patientId && (b.Status == BillStatus.Finalized || b.Status == BillStatus.PartiallyPaid) && b.DueAmount > 0
+                        && (b.AdmissionId == null || !openStays.Contains(b.AdmissionId.Value)))
+            .Select(b => new { b.AdmissionId, b.DueAmount })
+            .ToListAsync(cancellationToken);
+        if (due.Count > 0)
+        {
+            var stays = due.Where(d => d.AdmissionId != null).Select(d => d.AdmissionId!.Value).Distinct().ToList();
+            var withApproval = await db.Set<IpAccount>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+                .Where(a => stays.Contains(a.AdmissionId) && a.DischargeWithDuesApproved)
+                .Select(a => a.AdmissionId)
+                .ToListAsync(cancellationToken);
+            outstanding += due.Sum(d => d.DueAmount);
+            approved &= due.All(d => d.AdmissionId is { } id && withApproval.Contains(id));
+        }
+
+        return outstanding > 0 ? new PatientBillStanding(Money.Round(outstanding), approved) : new PatientBillStanding(0m, false);
+    }
+
+    /// <summary>
     /// Whether the stay may be discharged, as billing sees it. Never while an automatic charge of it stands refused
     /// (<see cref="ChargeRefusals"/>): the day would go unbilled, whatever else clears the stay (its services all on
     /// interim bills, say), as its final bill is not finalized over it.

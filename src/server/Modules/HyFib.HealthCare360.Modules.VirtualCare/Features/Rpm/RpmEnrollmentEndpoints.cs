@@ -179,10 +179,11 @@ internal static class RpmEnrollmentEndpoints
 
         await audit.PatientRecordAccessedAsync(enrollment.PatientId, "Viewed remote monitoring enrolment", ct);
 
+        // Who of the care team alerts can page (still active, with a mobile number), so the screen shows the gaps.
         var teamIds = enrollment.CareTeamPractitionerIds;
         var team = await db.Set<Practitioner>().AsNoTracking()
             .Where(p => teamIds.Contains(p.Id))
-            .Select(p => new { p.Id, p.DisplayName })
+            .Select(p => new { p.Id, p.DisplayName, p.IsActive, HasMobile = p.Phone != null && p.Phone.Trim() != string.Empty })
             .ToListAsync(ct);
         var thresholds = await db.Set<RpmThreshold>().AsNoTracking().Where(t => t.EnrollmentId == id).ToListAsync(ct);
         var devices = await db.Set<RpmDevice>().AsNoTracking().Where(d => d.EnrollmentId == id).OrderBy(d => d.SerialNumber).ToListAsync(ct);
@@ -192,7 +193,9 @@ internal static class RpmEnrollmentEndpoints
             enrollment.Id, enrollment.FacilityId, enrollment.PatientId, row.Uhid, row.FullName, row.Gender,
             row.DateOfBirth is { } dob ? Age.Format(dob, time.Today()) : null, Phone.Mask(row.Phone), enrollment.ProgramId, row.ProgramName, row.Kind,
             enrollment.Status, enrollment.StatusReason, enrollment.StartDate, enrollment.EndDate, enrollment.Goals, enrollment.Notes,
-            teamIds.Select(tid => new CareTeamMember(tid, team.FirstOrDefault(t => t.Id == tid)?.DisplayName ?? "Clinician", tid == enrollment.PrimaryPractitionerId)).ToList(),
+            teamIds.Select(tid => team.FirstOrDefault(t => t.Id == tid) is { } member
+                ? new CareTeamMember(tid, member.DisplayName, tid == enrollment.PrimaryPractitionerId, member.IsActive, member.HasMobile)
+                : new CareTeamMember(tid, "Clinician", tid == enrollment.PrimaryPractitionerId, IsActive: false, HasMobile: false)).ToList(),
             thresholds.OrderBy(t => t.Type).Select(t => ThresholdDto.From(t.Type, t.Range)).ToList(),
             devices.Select(RpmDeviceEndpoints.ToDto).ToList(),
             enrollment.LastReadingAt, enrollment.ThresholdsUpdatedAt, openAlerts, enrollment.Version));

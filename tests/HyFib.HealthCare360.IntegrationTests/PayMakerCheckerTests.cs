@@ -162,6 +162,7 @@ public sealed class PayMakerCheckerTests(HospitalServer server)
         try
         {
             await admin.PostAsync<PayrollProcessResult>($"/api/v1/hr/payroll/runs/{run}/process");
+            await server.ReleaseMinimumWageHoldsAsync(run);
             await manager.PostAsync($"/api/v1/hr/payroll/runs/{run}/approve");
 
             // The account changes after the approval, approved by a second person as it must be.

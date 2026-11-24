@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.HR.Domain;
+using HyFib.HealthCare360.Modules.HR.Services;
 
 namespace HyFib.HealthCare360.Modules.HR.Features.Employees;
 
@@ -50,6 +51,15 @@ internal static class DesignationEndpoints
         {
             designation = new Designation();
             db.Add(designation);
+        }
+
+        // The staff category decides the minimum wage a payslip is compared with: a payroll already processed with someone of
+        // this designation on it goes back to draft, to be processed again before it can be approved.
+        if (id is not null && designation.Category != request.Category)
+        {
+            var holders = await db.Set<Employee>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                .Where(e => e.DesignationId == designation.Id).Select(e => e.Id).ToListAsync(ct);
+            await PayrollReprocessing.SendBackRunsOfAsync(db, holders, ct);
         }
 
         designation.Code = code;

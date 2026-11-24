@@ -66,14 +66,14 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-289 permissions are declared. 1776 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+290 permissions are declared. 1781 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1776 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 204 | 1278 | Required (role) | Yes |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1781 | Required (role) | No, always in use |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 205 | 1283 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 87 | 525 | If the user sets it up | Yes |
-| `Nurse` | Nursing care, vitals, ward operations | 84 | 558 | If the user sets it up | Yes |
+| `Nurse` | Nursing care, vitals, ward operations | 84 | 559 | If the user sets it up | Yes |
 | `FrontOffice` | Registration, visits, queue and enquiries | 40 | 318 | If the user sets it up | Yes |
 | `Billing` | OP/IP billing and charge management | 25 | 226 | If the user sets it up | Yes |
 | `Cashier` | Payments, receipts and day-end closing | 18 | 173 | If the user sets it up | Yes |
@@ -96,7 +96,7 @@ all-access); the table shows the defaults.
 | `CanteenManager` | Canteen menu and sales | 14 | 91 | If the user sets it up | Yes |
 | `CssdTechnician` | Sterilisation cycles and instrument sets | 13 | 101 | If the user sets it up | Yes |
 | `BiomedicalEngineer` | Assets, maintenance and calibration | 9 | 98 | If the user sets it up | Yes |
-| `HrManager` | Employees, attendance, leave and payroll | 15 | 170 | Required (role) | Yes |
+| `HrManager` | Employees, attendance, leave and payroll | 15 | 174 | Required (role) | Yes |
 | `CrmExecutive` | Leads, follow-ups, campaigns and feedback | 23 | 160 | Required (administers) | Yes |
 | `QualityManager` | Incidents, risk register and quality indicators | 37 | 287 | Required (administers) | Yes |
 | `Accountant` | Accounts hand-off, doctor fees and Tally | 28 | 240 | Required (role) | Yes |
@@ -110,7 +110,7 @@ Each permission is listed with its name, by the area that declares it.
 - **`SuperAdmin`**: every permission (`*`), including those added by future updates.
 
 <details>
-<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (204 permissions)</summary>
+<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (205 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -158,7 +158,7 @@ Each permission is listed with its name, by the area that declares it.
 | Purchase | Approve purchase requisitions and purchase orders (`purchase.approve`); Check goods receipts against the supplier's invoice and post them into stock (not your own) (`purchase.grn.approve`); Receive goods against vendor invoices (GRN) (`purchase.grn.receive`); Vendors, purchase requisitions and purchase orders (`purchase.manage`) |
 | Quality | Keep the NABH audit checklists, schedule internal audits and close them (`quality.audits.manage`); Plan corrective/preventive actions and verify their effectiveness (`quality.capa.manage`); Record downtime of HC360 and drills of the downtime procedure, and sign off the back-entry of paper records (`quality.downtime.manage`); Record central lines, urinary catheters and ventilation put in and taken out (device days for infection surveillance) (`quality.hai.devices`); Review possible hospital-acquired infections against the NHSN definitions and see the HAI rates; receive positive-culture alerts (`quality.hai.manage`); Approve closing a sentinel or never event, and re-grading one out of sentinel, asked for by someone else (never one's own report) (`quality.incidents.approve`); Review, grade and investigate incidents; receive sentinel-event alerts; report device adverse events to MvPI (`quality.incidents.manage`); Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`); Define quality indicators and record their values (`quality.indicators.manage`); Maintain the risk register (`quality.risks.manage`) |
 | Radiology | View and export the monthly PCPNDT Form F register for the Appropriate Authority (`radiology.form_f.register`) |
-| Remote Monitoring | Enrol patients, set thresholds, register devices and record readings (`rpm.manage`) |
+| Remote Monitoring | Be told when a critical remote monitoring alert goes unacknowledged past the head of department (`rpm.alerts.escalation`); Enrol patients, set thresholds, register devices and record readings (`rpm.manage`) |
 | Scheduling | Book appointments and add patients to a doctor's waitlist (`scheduling.appointments.book`); Confirm, reschedule, cancel, check in and mark no-shows; overbook full slots (`scheduling.appointments.manage`); View appointment calendars, slots and waitlists (`scheduling.appointments.read`); Set up doctor OPD sessions, leave, blocks and extra sessions (`scheduling.schedules.manage`) |
 | Telehealth | View video consultations, their participants and chat (`telehealth.sessions.read`) |
 | Visits | Show the queue display board (kiosk/TV) (`queue.display`); Call, start and complete queue tokens (`queue.manage`); Approve cancelling a visit the doctor has started, asked for by someone else (a doctor approves only the visits they treat) (`visits.cancel.approve`); Create, cancel and complete visits (`visits.manage`); View visits and queues (`visits.read`) |

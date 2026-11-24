@@ -228,7 +228,7 @@ bills are excluded and returns reduce revenue.*
 | Id | Title | Inputs | Definition |
 |---|---|---|---|
 | `incident-rates` | Incident rates | Period, Facility, Department | Incidents by date occurred and type, harm (mild/moderate/severe/death), sentinel events, closure; **rate = incidents ÷ inpatient days × 1,000** |
-| `capa-closure` | CAPA closure | Period (this quarter), Facility | CAPAs raised by source: closed (completed/verified), on time, overdue, verified effective; closure % = closed ÷ (raised − cancelled) |
+| `capa-closure` | CAPA closure | Period (this quarter), Facility | CAPAs raised by source: closed (verified effective only), awaiting check (completed, effectiveness not yet checked), on time, overdue; closure % = closed ÷ (raised − cancelled); average days to close runs from raising to the effectiveness check |
 | `nabh-indicators` | NABH quality indicators | Period (this financial year), Facility | Every active indicator: latest value, period average, target, met/not met and trend (latest vs mean of up to three earlier values, in the indicator's direction) |
 | `top-diagnoses` | Top diagnoses (morbidity index) | Period, Facility, Department, Number of diagnoses (default 50) | ICD-coded provisional and final diagnoses (differentials excluded); patients = distinct patients; OP/IP split |
 

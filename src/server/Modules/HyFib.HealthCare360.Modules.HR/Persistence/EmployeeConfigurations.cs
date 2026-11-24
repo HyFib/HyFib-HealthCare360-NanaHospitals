@@ -33,6 +33,8 @@ internal sealed class EmployeeConfiguration : IEntityTypeConfiguration<Employee>
         b.Property(x => x.MiddleName).HasMaxLength(100);
         b.Property(x => x.LastName).HasMaxLength(100);
         b.Property(x => x.FullName).HasMaxLength(302);
+        b.Property(x => x.DisabilityCertificateNumber).HasMaxLength(40);
+        b.Property(x => x.DisabilityIssuedBy).HasMaxLength(200);
         b.Property(x => x.Phone).HasMaxLength(20);
         b.Property(x => x.Email).HasMaxLength(256);
         b.Property(x => x.EmergencyContactName).HasMaxLength(200);

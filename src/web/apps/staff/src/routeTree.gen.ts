@@ -288,7 +288,9 @@ import { Route as AppHrMePayslipsRouteImport } from './routes/_app/hr/me/payslip
 import { Route as AppHrMeTeamRouteImport } from './routes/_app/hr/me/team'
 import { Route as AppHrPayrollIndexRouteImport } from './routes/_app/hr/payroll/index'
 import { Route as AppHrPayrollComponentsRouteImport } from './routes/_app/hr/payroll/components'
+import { Route as AppHrPayrollMinimumWagesRouteImport } from './routes/_app/hr/payroll/minimum-wages'
 import { Route as AppHrPayrollProfessionalTaxRouteImport } from './routes/_app/hr/payroll/professional-tax'
+import { Route as AppHrPayrollStatutoryRatesRouteImport } from './routes/_app/hr/payroll/statutory-rates'
 import { Route as AppInpatientAdmissionsIndexRouteImport } from './routes/_app/inpatient/admissions/index'
 import { Route as AppInpatientAdmissionsAdmissionIdRouteImport } from './routes/_app/inpatient/admissions/$admissionId'
 import { Route as AppInsuranceClaimsIndexRouteImport } from './routes/_app/insurance/claims/index'
@@ -1791,10 +1793,22 @@ const AppHrPayrollComponentsRoute = AppHrPayrollComponentsRouteImport.update({
   path: '/hr/payroll/components',
   getParentRoute: () => AppRoute,
 } as any)
+const AppHrPayrollMinimumWagesRoute =
+  AppHrPayrollMinimumWagesRouteImport.update({
+    id: '/hr/payroll/minimum-wages',
+    path: '/hr/payroll/minimum-wages',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppHrPayrollProfessionalTaxRoute =
   AppHrPayrollProfessionalTaxRouteImport.update({
     id: '/hr/payroll/professional-tax',
     path: '/hr/payroll/professional-tax',
+    getParentRoute: () => AppRoute,
+  } as any)
+const AppHrPayrollStatutoryRatesRoute =
+  AppHrPayrollStatutoryRatesRouteImport.update({
+    id: '/hr/payroll/statutory-rates',
+    path: '/hr/payroll/statutory-rates',
     getParentRoute: () => AppRoute,
   } as any)
 const AppInpatientAdmissionsIndexRoute =
@@ -2416,7 +2430,9 @@ export interface FileRoutesByFullPath {
   '/hr/me/payslips': typeof AppHrMePayslipsRoute
   '/hr/me/team': typeof AppHrMeTeamRoute
   '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
+  '/hr/payroll/minimum-wages': typeof AppHrPayrollMinimumWagesRoute
   '/hr/payroll/professional-tax': typeof AppHrPayrollProfessionalTaxRoute
+  '/hr/payroll/statutory-rates': typeof AppHrPayrollStatutoryRatesRoute
   '/inpatient/admissions/$admissionId': typeof AppInpatientAdmissionsAdmissionIdRoute
   '/insurance/claims/$claimId': typeof AppInsuranceClaimsClaimIdRoute
   '/insurance/preauths/$preAuthId': typeof AppInsurancePreauthsPreAuthIdRoute
@@ -2764,7 +2780,9 @@ export interface FileRoutesByTo {
   '/hr/me/payslips': typeof AppHrMePayslipsRoute
   '/hr/me/team': typeof AppHrMeTeamRoute
   '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
+  '/hr/payroll/minimum-wages': typeof AppHrPayrollMinimumWagesRoute
   '/hr/payroll/professional-tax': typeof AppHrPayrollProfessionalTaxRoute
+  '/hr/payroll/statutory-rates': typeof AppHrPayrollStatutoryRatesRoute
   '/inpatient/admissions/$admissionId': typeof AppInpatientAdmissionsAdmissionIdRoute
   '/insurance/claims/$claimId': typeof AppInsuranceClaimsClaimIdRoute
   '/insurance/preauths/$preAuthId': typeof AppInsurancePreauthsPreAuthIdRoute
@@ -3114,7 +3132,9 @@ export interface FileRoutesById {
   '/_app/hr/me/payslips': typeof AppHrMePayslipsRoute
   '/_app/hr/me/team': typeof AppHrMeTeamRoute
   '/_app/hr/payroll/components': typeof AppHrPayrollComponentsRoute
+  '/_app/hr/payroll/minimum-wages': typeof AppHrPayrollMinimumWagesRoute
   '/_app/hr/payroll/professional-tax': typeof AppHrPayrollProfessionalTaxRoute
+  '/_app/hr/payroll/statutory-rates': typeof AppHrPayrollStatutoryRatesRoute
   '/_app/inpatient/admissions/$admissionId': typeof AppInpatientAdmissionsAdmissionIdRoute
   '/_app/insurance/claims/$claimId': typeof AppInsuranceClaimsClaimIdRoute
   '/_app/insurance/preauths/$preAuthId': typeof AppInsurancePreauthsPreAuthIdRoute
@@ -3464,7 +3484,9 @@ export interface FileRouteTypes {
     | '/hr/me/payslips'
     | '/hr/me/team'
     | '/hr/payroll/components'
+    | '/hr/payroll/minimum-wages'
     | '/hr/payroll/professional-tax'
+    | '/hr/payroll/statutory-rates'
     | '/inpatient/admissions/$admissionId'
     | '/insurance/claims/$claimId'
     | '/insurance/preauths/$preAuthId'
@@ -3812,7 +3834,9 @@ export interface FileRouteTypes {
     | '/hr/me/payslips'
     | '/hr/me/team'
     | '/hr/payroll/components'
+    | '/hr/payroll/minimum-wages'
     | '/hr/payroll/professional-tax'
+    | '/hr/payroll/statutory-rates'
     | '/inpatient/admissions/$admissionId'
     | '/insurance/claims/$claimId'
     | '/insurance/preauths/$preAuthId'
@@ -4161,7 +4185,9 @@ export interface FileRouteTypes {
     | '/_app/hr/me/payslips'
     | '/_app/hr/me/team'
     | '/_app/hr/payroll/components'
+    | '/_app/hr/payroll/minimum-wages'
     | '/_app/hr/payroll/professional-tax'
+    | '/_app/hr/payroll/statutory-rates'
     | '/_app/inpatient/admissions/$admissionId'
     | '/_app/insurance/claims/$claimId'
     | '/_app/insurance/preauths/$preAuthId'
@@ -6219,11 +6245,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppHrPayrollComponentsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/hr/payroll/minimum-wages': {
+      id: '/_app/hr/payroll/minimum-wages'
+      path: '/hr/payroll/minimum-wages'
+      fullPath: '/hr/payroll/minimum-wages'
+      preLoaderRoute: typeof AppHrPayrollMinimumWagesRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/hr/payroll/professional-tax': {
       id: '/_app/hr/payroll/professional-tax'
       path: '/hr/payroll/professional-tax'
       fullPath: '/hr/payroll/professional-tax'
       preLoaderRoute: typeof AppHrPayrollProfessionalTaxRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/hr/payroll/statutory-rates': {
+      id: '/_app/hr/payroll/statutory-rates'
+      path: '/hr/payroll/statutory-rates'
+      fullPath: '/hr/payroll/statutory-rates'
+      preLoaderRoute: typeof AppHrPayrollStatutoryRatesRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/inpatient/admissions/': {
@@ -6948,7 +6988,9 @@ interface AppRouteChildren {
   AppHrMePayslipsRoute: typeof AppHrMePayslipsRoute
   AppHrMeTeamRoute: typeof AppHrMeTeamRoute
   AppHrPayrollComponentsRoute: typeof AppHrPayrollComponentsRoute
+  AppHrPayrollMinimumWagesRoute: typeof AppHrPayrollMinimumWagesRoute
   AppHrPayrollProfessionalTaxRoute: typeof AppHrPayrollProfessionalTaxRoute
+  AppHrPayrollStatutoryRatesRoute: typeof AppHrPayrollStatutoryRatesRoute
   AppInpatientAdmissionsAdmissionIdRoute: typeof AppInpatientAdmissionsAdmissionIdRoute
   AppInsuranceClaimsClaimIdRoute: typeof AppInsuranceClaimsClaimIdRoute
   AppInsurancePreauthsPreAuthIdRoute: typeof AppInsurancePreauthsPreAuthIdRoute
@@ -7301,7 +7343,9 @@ const AppRouteChildren: AppRouteChildren = {
   AppHrMePayslipsRoute: AppHrMePayslipsRoute,
   AppHrMeTeamRoute: AppHrMeTeamRoute,
   AppHrPayrollComponentsRoute: AppHrPayrollComponentsRoute,
+  AppHrPayrollMinimumWagesRoute: AppHrPayrollMinimumWagesRoute,
   AppHrPayrollProfessionalTaxRoute: AppHrPayrollProfessionalTaxRoute,
+  AppHrPayrollStatutoryRatesRoute: AppHrPayrollStatutoryRatesRoute,
   AppInpatientAdmissionsAdmissionIdRoute:
     AppInpatientAdmissionsAdmissionIdRoute,
   AppInsuranceClaimsClaimIdRoute: AppInsuranceClaimsClaimIdRoute,

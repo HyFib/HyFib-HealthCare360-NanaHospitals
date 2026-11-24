@@ -43,11 +43,16 @@ import {
   categoryHint,
   handoverWeightProblem,
   parseBarcodes,
+  NO_SUB_CATEGORY,
+  SUB_CATEGORY_LABELS,
   WASTE_CATEGORIES,
+  YELLOW_SUB_CATEGORIES,
   type CategoryTotal,
+  type SubCategoryTotal,
   type WasteBag,
   type WasteCategory,
   type WasteHandover,
+  type WasteYellowSubCategory,
   weightMismatch,
 } from '@/modules/bmw/api';
 import { AccidentsPanel } from '@/modules/bmw/AccidentsPanel';
@@ -125,6 +130,28 @@ function Totals({ totals }: { totals: CategoryTotal[] }) {
   );
 }
 
+const subCategoryWords = (b: Pick<WasteBag, 'category' | 'yellowSubCategory'>) =>
+  b.category !== 'Yellow' ? null : b.yellowSubCategory ? SUB_CATEGORY_LABELS[b.yellowSubCategory] : NO_SUB_CATEGORY;
+
+/** The yellow bags by Schedule I sub-category: what the register and Form IV total. */
+function SubCategoryTotals({ totals }: { totals: SubCategoryTotal[] | undefined }) {
+  const rows = (totals ?? []).filter((t) => t.bags > 0);
+  return rows.length === 0 ? null : (
+    <div
+      role="group"
+      aria-label="Yellow bags by Schedule I sub-category"
+      style={{ display: 'flex', flexDirection: 'column', gap: 2 }}
+    >
+      <Text weight="semibold">Yellow by Schedule I sub-category</Text>
+      {rows.map((t) => (
+        <Caption1 key={t.subCategory ?? 'none'}>
+          {t.subCategory ? SUB_CATEGORY_LABELS[t.subCategory] : NO_SUB_CATEGORY}: {t.bags} · {kg(t.kg)}
+        </Caption1>
+      ))}
+    </div>
+  );
+}
+
 function StorageTab() {
   const notify = useNotify();
   const canRecord = usePermission(BMW_PERMISSIONS.record);
@@ -172,11 +199,14 @@ function StorageTab() {
           {
             key: 'category',
             header: 'Colour',
-            width: 110,
+            width: 200,
             render: (b) => (
-              <Badge appearance="tint" color={categoryColor[b.category]}>
-                {b.category}
-              </Badge>
+              <span>
+                <Badge appearance="tint" color={categoryColor[b.category]}>
+                  {b.category}
+                </Badge>
+                {subCategoryWords(b) && <Caption1 block>{subCategoryWords(b)}</Caption1>}
+              </span>
             ),
           },
           { key: 'source', header: 'From', render: (b) => b.source },
@@ -194,6 +224,9 @@ function StorageTab() {
                   </Badge>
                 )}
                 <Caption1 block>{b.collectedByName}</Caption1>
+                {b.overdue && b.overdueAlertOpen && (
+                  <Caption1 block>Nodal officer told: hand over to close the alert</Caption1>
+                )}
               </span>
             ),
           },
@@ -221,10 +254,11 @@ function RecordBagDialog({ onClose }: { onClose: () => void }) {
   const notify = useNotify();
   const queryClient = useQueryClient();
   const [category, setCategory] = useState<WasteCategory | ''>('');
+  const [subCategory, setSubCategory] = useState<WasteYellowSubCategory | ''>('');
   const [source, setSource] = useState('');
   const [weight, setWeight] = useState('');
   const [tried, setTried] = useState(false);
-  const problems = bagProblems({ category, source, weight });
+  const problems = bagProblems({ category, subCategory, source, weight });
   const valid = Object.values(problems).every((p) => p === null);
   const show = (p: string | null) => (tried ? (p ?? undefined) : undefined);
   const save = useMutation({
@@ -235,6 +269,7 @@ function RecordBagDialog({ onClose }: { onClose: () => void }) {
         source: source.trim(),
         weightKg: Number(weight),
         collectedAt: null,
+        yellowSubCategory: category === 'Yellow' && subCategory ? subCategory : null,
       }),
     onSuccess: (bag) => {
       void queryClient.invalidateQueries({ queryKey: bmwKeys.all });
@@ -269,7 +304,13 @@ function RecordBagDialog({ onClose }: { onClose: () => void }) {
                 validationMessage={show(problems.category)}
                 hint={category ? categoryHint[category] : undefined}
               >
-                <Select value={category} onChange={(_, d) => setCategory(d.value as WasteCategory | '')}>
+                <Select
+                  value={category}
+                  onChange={(_, d) => {
+                    setCategory(d.value as WasteCategory | '');
+                    setSubCategory('');
+                  }}
+                >
                   <option value="">Choose…</option>
                   {WASTE_CATEGORIES.map((c) => (
                     <option key={c} value={c}>
@@ -278,6 +319,21 @@ function RecordBagDialog({ onClose }: { onClose: () => void }) {
                   ))}
                 </Select>
               </Field>
+              {category === 'Yellow' && (
+                <Field label="Yellow sub-category" required validationMessage={show(problems.subCategory)}>
+                  <Select
+                    value={subCategory}
+                    onChange={(_, d) => setSubCategory(d.value as WasteYellowSubCategory | '')}
+                  >
+                    <option value="">Choose…</option>
+                    {YELLOW_SUB_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {SUB_CATEGORY_LABELS[c]}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              )}
               <Field
                 label="From"
                 required
@@ -634,6 +690,17 @@ function RegisterTab() {
           </Field>
           {register.data && <Totals totals={register.data.totals} />}
         </FilterBar>
+        {register.data && <SubCategoryTotals totals={register.data.yellowBySubCategory} />}
+        {register.data && (register.data.overdueBags ?? 0) > 0 && (
+          <MessageBar intent="error">
+            <MessageBarBody>
+              {register.data.overdueBags === 1
+                ? 'One bag of this month is'
+                : `${register.data.overdueBags} bags of this month are`}{' '}
+              still waiting beyond 48 hours: overdue for the treatment facility.
+            </MessageBarBody>
+          </MessageBar>
+        )}
         <Caption1>
           The month&apos;s register is to be published on the hospital&apos;s website (BMW Rules 2016, rule 4).
         </Caption1>
@@ -704,6 +771,7 @@ function AnnualTab() {
           <Text>Authorisation: {data.authorisationNumber ?? 'not set'}</Text>
           <Text>Treatment facility: {data.cbwtf ?? 'not set'}</Text>
           <Totals totals={data.totals} />
+          <SubCategoryTotals totals={data.yellowBySubCategory} />
           <Text>
             {kg(data.totalKg)} in the year, {kg(data.averageKgPerDay)} a day on average; {data.handovers} handovers,{' '}
             {data.lateBags} bags kept beyond 48 hours, {data.voidedBags} voided.

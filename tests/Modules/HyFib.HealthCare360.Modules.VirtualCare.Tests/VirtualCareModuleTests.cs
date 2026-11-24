@@ -14,7 +14,7 @@ public sealed class VirtualCareModuleTests
 
         names.ShouldAllBe(name => name.StartsWith("telehealth.", StringComparison.Ordinal) || name.StartsWith("rpm.", StringComparison.Ordinal));
         names.Distinct().Count().ShouldBe(names.Count);
-        names.Count.ShouldBe(6);
+        names.Count.ShouldBe(7);
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   capaActions,
+  effectivenessCheckOpen,
   capaTone,
   formatIndicatorValue,
   indicatorValue,
@@ -40,7 +41,7 @@ describe('incident rules', () => {
   });
 
   it('blocks moves the workflow refuses', () => {
-    const base = { isSentinel: false, rcaCompleted: false, capaCount: 0, openCapaCount: 0 };
+    const base = { isSentinel: false, rcaCompleted: false, capaCount: 0, openCapaCount: 0, awaitingCheckCount: 0 };
     expect(transitionBlocker('Reported', 'Investigation', base)).toBe('This move is not allowed.');
     expect(transitionBlocker('Investigation', 'Closed', base)).toBe('Complete the root-cause analysis first.');
     expect(transitionBlocker('UnderReview', 'Closed', { ...base, isSentinel: true })).toBe(
@@ -56,8 +57,32 @@ describe('incident rules', () => {
     );
     expect(
       transitionBlocker('CapaInProgress', 'Closed', { ...base, rcaCompleted: true, capaCount: 2, openCapaCount: 1 }),
-    ).toBe('1 action(s) are still open.');
+    ).toBe('1 action(s) are still open or sent back for rework.');
     expect(transitionBlocker('UnderReview', 'Investigation', base)).toBeNull();
+  });
+
+  it('keeps an incident open from any status while an action is open or waits for its effectiveness check', () => {
+    const base = { isSentinel: false, rcaCompleted: true, capaCount: 2, openCapaCount: 0, awaitingCheckCount: 0 };
+    for (const from of ['UnderReview', 'Investigation', 'CapaInProgress'] as const) {
+      expect(transitionBlocker(from, 'Closed', { ...base, openCapaCount: 1 })).toBe(
+        '1 action(s) are still open or sent back for rework.',
+      );
+      expect(transitionBlocker(from, 'Closed', { ...base, awaitingCheckCount: 2 })).toBe(
+        '2 action(s) wait for their effectiveness check.',
+      );
+      expect(transitionBlocker(from, 'Closed', { ...base, openCapaCount: 1, awaitingCheckCount: 1 })).toBe(
+        '1 action(s) are still open or sent back for rework.',
+      );
+      expect(transitionBlocker(from, 'Closed', base)).toBeNull();
+    }
+  });
+
+  it('confirms effectiveness only from the check date', () => {
+    expect(effectivenessCheckOpen('2026-10-25', '2026-10-24')).toBe(false);
+    expect(effectivenessCheckOpen('2026-10-25', '2026-10-25')).toBe(true);
+    expect(effectivenessCheckOpen('2026-10-25', '2026-11-02')).toBe(true);
+    expect(effectivenessCheckOpen(null, '2026-11-02')).toBe(false);
+    expect(effectivenessCheckOpen(undefined, '2026-11-02')).toBe(true);
   });
 
   it('lists what the analysis still needs', () => {

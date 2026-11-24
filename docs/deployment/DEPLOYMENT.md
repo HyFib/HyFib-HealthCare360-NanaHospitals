@@ -594,9 +594,9 @@ On the server open `https://localhost:7360/`. The browser warns once, because th
    `ai.processingAgreement` or `ai.cloudWithoutPatient`;
    raising `billing.discount.defaultMaxPercent`, `pharmacy.discount.max_percent`, `billing.chargeCancel.approvalAbove`,
    `billing.claimWriteOff.approvalAbove`, `billing.shift.shortageTolerance`, `supplychain.grn.rate_tolerance_percent`, `supportservices.canteen.staffCreditLimit`, `security.maxSessionsPerUser`, `ui.idleLockMinutes`,
-   `inpatient.marGraceMinutes`, `inpatient.verbalOrderCountersignHours`, `cssd.biIntervalDays`, `cssd.biMaxIncubationHours`
+   `inpatient.marGraceMinutes`, `inpatient.verbalOrderCountersignHours`, `rpm.alertEscalationMinutes`, `cssd.biIntervalDays`, `cssd.biMaxIncubationHours`
    or `lab.deltaCheckPercent` (0, for no limit or no check, counts as the highest), or
-   lowering `lab.deltaCheckWindowDays` or `cssd.requalificationPasses`; clearing any of these, so the default decides; and any change at all to
+   lowering `lab.deltaCheckWindowDays`, `cssd.requalificationPasses` or `quality.capa.effectiveness_min_delay_days`; clearing any of these, so the default decides; and any change at all to
    `portal.baseUrl`, `doctorfees.tds.percent`, `lab.tubeCheckDigitSince`, `lab.tubeLegacyGraceDays`, every `alerts.*` setting, every integration (`integrations.*`),
    `abdm.gateway`, `ai.provider`, `ai.openai`, `ai.speech` and every credential (a `*.secret` setting, or one saved as
    secret). The other direction (a control switched on, a limit lowered) is saved at once, as is every other setting. So

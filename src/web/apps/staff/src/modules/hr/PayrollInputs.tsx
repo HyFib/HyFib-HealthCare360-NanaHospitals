@@ -226,6 +226,11 @@ function AddInputDialog({ runId, onClose }: { runId: string; onClose: () => void
     if (!amount || Number.isNaN(value) || value < 0 || (needsHead && value === 0))
       next.amount = 'Enter an amount above zero.';
     if (kind === 'LopDaysOverride' && value > 31) next.amount = 'Loss-of-pay days must be between 0 and 31.';
+    if (kind === 'MinimumWageException') {
+      if (description.trim().length < 10)
+        next.description = 'Give the reason for paying below the minimum wage (at least 10 characters).';
+      if (value <= 0) next.amount = 'Enter the shortfall the exception accepts.';
+    }
     setErrors(next);
     if (Object.keys(next).length > 0 || !employee) {
       return;
@@ -338,14 +343,22 @@ function AddInputDialog({ runId, onClose }: { runId: string; onClose: () => void
                 />
               </Field>
               <Field
-                label={kind === 'LopDaysOverride' ? 'Loss-of-pay days' : 'Amount (₹)'}
+                label={
+                  kind === 'LopDaysOverride'
+                    ? 'Loss-of-pay days'
+                    : kind === 'MinimumWageException'
+                      ? 'Shortfall accepted, up to (₹)'
+                      : 'Amount (₹)'
+                }
                 required
                 hint={
                   kind === 'LopDaysOverride'
                     ? 'Replaces the loss of pay worked out from attendance.'
                     : kind === 'TdsOverride'
                       ? 'Replaces the projected TDS for this month.'
-                      : undefined
+                      : kind === 'MinimumWageException'
+                        ? 'The payslip is held while wages are below the minimum wage; a second person approves this exception.'
+                        : undefined
                 }
                 validationMessage={errors.amount}
                 validationState={errors.amount ? 'error' : 'none'}

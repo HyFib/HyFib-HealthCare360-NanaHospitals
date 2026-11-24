@@ -47,6 +47,9 @@ describe('payslip print', () => {
     bankAccountMasked: 'XXXXXXXX1234',
     warnings: [],
     hasErrors: false,
+    minimumWageShortfall: 0,
+    minimumWageHeld: false,
+    minimumWageUnchecked: false,
   };
 
   it('escapes every value and shows only masked identifiers', () => {

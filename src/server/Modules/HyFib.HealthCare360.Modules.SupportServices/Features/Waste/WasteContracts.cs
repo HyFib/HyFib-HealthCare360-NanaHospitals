@@ -21,6 +21,17 @@ public sealed record WasteBagDto(
     public decimal? HandoverWeightKg { get; init; }
 
     public bool WeightMismatch { get; init; }
+
+    /// <summary>The Schedule I sub-category of a yellow bag; null for the other colours and for a yellow bag recorded before sub-categories were kept.</summary>
+    public WasteYellowSubCategory? YellowSubCategory { get; init; }
+
+    /// <summary>When the nodal officer was told the bag was kept beyond 48 hours, and whether the alert is still open (the bag has not been handed over).</summary>
+    public DateTimeOffset? OverdueAlertedAt { get; init; }
+
+    public bool OverdueAlertOpen { get; init; }
+
+    /// <summary>When the bag is to be with the CBWTF by (48 hours after it was collected).</summary>
+    public DateTimeOffset HandoverDueAt { get; init; }
 }
 
 public sealed record WasteHandoverDto(
@@ -45,13 +56,23 @@ public sealed record WasteHandoverDto(
 
 public sealed record WasteCategoryTotal(WasteCategory Category, int Bags, decimal Kg);
 
+/// <summary>A yellow sub-category's bags and kilograms; <paramref name="SubCategory"/> is null for the yellow bags recorded before sub-categories were kept.</summary>
+public sealed record WasteSubCategoryTotal(WasteYellowSubCategory? SubCategory, string Label, int Bags, decimal Kg);
+
 /// <summary>The bags waiting in the storage area, the oldest first, with those kept beyond 48 hours.</summary>
 public sealed record PendingWaste(IReadOnlyList<WasteBagDto> Bags, IReadOnlyList<WasteCategoryTotal> ByCategory, int Overdue);
 
 public sealed record WasteDay(DateOnly Date, IReadOnlyList<WasteCategoryTotal> ByCategory, decimal TotalKg);
 
 /// <summary>The month's register, day by day and category by category: what the hospital publishes on its website (Rule 4).</summary>
-public sealed record WasteMonth(int Year, int Month, IReadOnlyList<WasteDay> Days, IReadOnlyList<WasteCategoryTotal> Totals, int Handovers, int LateBags);
+public sealed record WasteMonth(int Year, int Month, IReadOnlyList<WasteDay> Days, IReadOnlyList<WasteCategoryTotal> Totals, int Handovers, int LateBags)
+{
+    /// <summary>The month's yellow bags by Schedule I sub-category.</summary>
+    public IReadOnlyList<WasteSubCategoryTotal> YellowBySubCategory { get; init; } = [];
+
+    /// <summary>Bags of the month still waiting in the storage area beyond 48 hours: overdue for the CBWTF.</summary>
+    public int OverdueBags { get; init; }
+}
 
 /// <summary>The year's totals for the annual report to the State Pollution Control Board (Form IV, by 30 June).</summary>
 public sealed record WasteYear(
@@ -63,9 +84,17 @@ public sealed record WasteYear(
     decimal AverageKgPerDay,
     int Handovers,
     int LateBags,
-    int VoidedBags);
+    int VoidedBags)
+{
+    /// <summary>The year's yellow bags by Schedule I sub-category.</summary>
+    public IReadOnlyList<WasteSubCategoryTotal> YellowBySubCategory { get; init; } = [];
 
-public sealed record RecordWasteBagRequest(WasteCategory Category, Guid? DepartmentId, string? Source, decimal WeightKg, DateTimeOffset? CollectedAt);
+    public int OverdueBags { get; init; }
+}
+
+/// <param name="YellowSubCategory">Schedule I's sub-category (a) to (h): required for a yellow bag, and only for a yellow bag.</param>
+public sealed record RecordWasteBagRequest(
+    WasteCategory Category, Guid? DepartmentId, string? Source, decimal WeightKg, DateTimeOffset? CollectedAt, WasteYellowSubCategory? YellowSubCategory = null);
 
 public sealed record VoidWasteBagRequest(string Reason, uint Version);
 
@@ -104,13 +133,20 @@ public sealed record FormLine(string Number, string Item, string Answer);
 /// What HC360 does not keep (training given, the CBWTF's own treatment) is left for the hospital to fill.
 /// </summary>
 public sealed record FormIv(int Year, string HcfName, string? Address, string? AuthorisationNumber, string? HcfId, string? Cbwtf, int Beds, IReadOnlyList<FormLine> Lines,
-    IReadOnlyList<WasteCategoryTotal> Generated, IReadOnlyList<WasteCategoryTotal> HandedOver);
+    IReadOnlyList<WasteCategoryTotal> Generated, IReadOnlyList<WasteCategoryTotal> HandedOver)
+{
+    /// <summary>The yellow bags generated, and handed over, by Schedule I sub-category.</summary>
+    public IReadOnlyList<WasteSubCategoryTotal> YellowGenerated { get; init; } = [];
+
+    public IReadOnlyList<WasteSubCategoryTotal> YellowHandedOver { get; init; } = [];
+}
 
 internal sealed class RecordWasteBagRequestValidator : AbstractValidator<RecordWasteBagRequest>
 {
     public RecordWasteBagRequestValidator()
     {
         RuleFor(x => x.Category).IsInEnum();
+        RuleFor(x => x.YellowSubCategory).IsInEnum().When(x => x.YellowSubCategory is not null);
         RuleFor(x => x.Source).MaximumLength(120);
         RuleFor(x => x).Must(x => x.DepartmentId is not null || !string.IsNullOrWhiteSpace(x.Source))
             .WithName("source").WithMessage("Say where the waste came from: the department or the place.");

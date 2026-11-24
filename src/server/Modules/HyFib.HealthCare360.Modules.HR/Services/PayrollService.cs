@@ -22,6 +22,12 @@ public sealed class PayrollService(
     /// <summary>The bank file of a payroll approved before payment details were fixed at approval is refused.</summary>
     public const string BankDetailsNotFixedCode = "payroll.bank_details_not_fixed";
 
+    /// <summary>
+    /// The payroll is not approved while a payslip pays below the minimum wage, or cannot be compared with one (no designation,
+    /// no state, no minimum set), without an approved exception.
+    /// </summary>
+    public const string MinimumWageHeldCode = "payroll.below_minimum_wage";
+
     public async Task<Result<Guid>> CreateRunAsync(CreatePayrollRunRequest request, CancellationToken ct)
     {
         if (currentUser.FacilityId is not { } facilityId)
@@ -70,6 +76,7 @@ public sealed class PayrollService(
         var messages = new List<string>();
         var processed = new List<Payslip>();
         var skipped = 0;
+        var outcomes = new List<(Employee Employee, PayslipOutcome Outcome)>();
 
         foreach (var employee in context.Employees)
         {
@@ -88,9 +95,12 @@ public sealed class PayrollService(
                 db.Add(payslip);
             }
 
-            Compute(run, employee, structure, context, payslip);
+            outcomes.Add((employee, Compute(run, employee, structure, context, payslip)));
             processed.Add(payslip);
         }
+
+        messages.AddRange(MinimumWageMessages(run, outcomes.Select(o => o.Outcome).ToList()));
+        messages.AddRange(DisabilityMessages(run, outcomes, context));
 
         foreach (var stale in context.Existing.Values.Where(p => !processed.Contains(p)))
         {
@@ -98,6 +108,7 @@ public sealed class PayrollService(
         }
 
         var withErrors = processed.Count(p => p.HasErrors);
+        run.KeepRates(StatutoryRateSet.InForce(context.Rates, run.Year, run.Month));
         var result = run.MarkProcessed(currentUser.UserId, time.GetUtcNow(), processed.Count, processed.Sum(p => p.GrossEarnings),
             processed.Sum(p => p.TotalDeductions), processed.Sum(p => p.NetPay));
         if (result.IsFailure)
@@ -122,10 +133,31 @@ public sealed class PayrollService(
             return Error.Forbidden("auth.required", "Sign in first.");
         }
 
+        // Checked before the payslips: a month sent back to draft (a minimum wage changed after it was processed) is judged on
+        // payslips worked out again, never on the holds of its last processing.
+        if (run.Status == PayrollRunStatus.Draft)
+        {
+            return Error.Rule("payroll.not_processed",
+                "Process the payroll first: it is in draft, or was sent back to draft because something it was worked out with changed (a minimum wage, the PF and ESI rates, or an employee's disability).");
+        }
+
         var errors = await db.Set<Payslip>().CountAsync(p => p.PayrollRunId == runId && p.HasErrors, ct);
         if (errors > 0)
         {
             return Error.Rule("payroll.has_errors", $"{errors} payslip(s) have errors. Correct the inputs and process again before approving.");
+        }
+
+        // Wages below the state's minimum wage are held until a second person approves an exception, with a reason.
+        var held = await db.Set<Payslip>().AsNoTracking().Where(p => p.PayrollRunId == runId && p.MinimumWageHeld)
+            .OrderBy(p => p.EmployeeCode).Select(p => new { p.EmployeeCode, p.EmployeeName, p.MinimumWageShortfall, p.MinimumWageUnchecked }).ToListAsync(ct);
+        if (held.Count > 0)
+        {
+            var named = string.Join("; ", held.Take(5).Select(h => h.MinimumWageUnchecked
+                    ? $"{h.EmployeeCode} {h.EmployeeName} has no minimum wage to be compared with"
+                    : $"{h.EmployeeCode} {h.EmployeeName} ₹{Money.FormatInr(h.MinimumWageShortfall)} short"))
+                        + (held.Count > 5 ? $"; and {held.Count - 5} more" : string.Empty);
+            return Error.Rule(MinimumWageHeldCode,
+                $"{held.Count} payslip(s) pay below the minimum wage, or cannot be compared with one, and are held: {named}. Raise the pay, set the missing designation, state or minimum wage (HR → Payroll → Minimum wages), or add a minimum-wage exception with a reason for a second person to approve, then process again.");
         }
 
         var result = run.Approve(userId, time.GetUtcNow());
@@ -281,7 +313,25 @@ public sealed class PayrollService(
         IReadOnlyDictionary<Guid, Payslip> Existing,
         IReadOnlyDictionary<Guid, string> Departments,
         IReadOnlyDictionary<Guid, string> Designations,
-        PayrollTaxContext Tax);
+        PayrollTaxContext Tax,
+        IReadOnlyList<StatutoryRateSet> Rates,
+        IReadOnlyList<MinimumWageSetting> MinimumWageSettings,
+        IReadOnlyDictionary<Guid, StaffCategory> DesignationCategories)
+    {
+        /// <summary>
+        /// What the employee's payslip is compared with for the run's month: the minimum of the state on the salary structure
+        /// (its professional-tax state, as the module keeps state rules) and the designation's category, or why there is none
+        /// (a trainee on a stipend, no designation or a deleted one, no state, no minimum set).
+        /// </summary>
+        public MinimumWageCheck MinimumWageOf(PayrollRun run, Employee employee, EmployeeSalaryStructure structure)
+        {
+            StaffCategory? category = employee.DesignationId is { } designationId && DesignationCategories.TryGetValue(designationId, out var found) ? found : null;
+            return Domain.Statutory.MinimumWages.Check(MinimumWageSettings, employee.EmploymentType, category, structure.ProfessionalTaxState, run.Year, run.Month);
+        }
+    }
+
+    /// <summary>How a payslip was compared with the minimum wage, and what the disability certificate did to its ESI ceiling.</summary>
+    private sealed record PayslipOutcome(MinimumWageCheck Check, bool Held, bool DisabilityLapsed);
 
     private async Task<PayrollContext> LoadContextAsync(PayrollRun run, CancellationToken ct)
     {
@@ -335,6 +385,9 @@ public sealed class PayrollService(
         var departments = await db.Set<Department>().AsNoTracking().ToDictionaryAsync(d => d.Id, d => d.Name, ct);
         var designations = await db.Set<Designation>().AsNoTracking().ToDictionaryAsync(d => d.Id, d => d.Name, ct);
         var tax = await PayrollTaxContext.LoadAsync(db, run, ids, ct);
+        var rates = (await db.Set<StatutoryRateSetting>().AsNoTracking().ToListAsync(ct)).Select(r => r.ToSet()).ToList();
+        var minimumWageSettings = await db.Set<MinimumWageSetting>().AsNoTracking().ToListAsync(ct);
+        var categories = await db.Set<Designation>().AsNoTracking().ToDictionaryAsync(d => d.Id, d => d.Category, ct);
 
         return new PayrollContext(
             employees,
@@ -347,10 +400,13 @@ public sealed class PayrollService(
             existing,
             departments,
             designations,
-            tax);
+            tax,
+            rates,
+            minimumWageSettings,
+            categories);
     }
 
-    private static void Compute(PayrollRun run, Employee employee, EmployeeSalaryStructure structure, PayrollContext context, Payslip payslip)
+    private static PayslipOutcome Compute(PayrollRun run, Employee employee, EmployeeSalaryStructure structure, PayrollContext context, Payslip payslip)
     {
         var inputs = context.Inputs[employee.Id].ToList();
         var lopOverride = inputs.LastOrDefault(i => i.Kind == PayrollInputKind.LopDaysOverride)?.Amount;
@@ -377,11 +433,13 @@ public sealed class PayrollService(
             ? earlier
             : null;
 
+        var minimum = context.MinimumWageOf(run, employee, structure);
+        var disability = DisabilityEvidence.AppliesTo(employee.HasDisability, employee.DisabilityValidUntil, run.Year, run.Month);
         var calculation = new PayrollCalculationInput(
             run.Year, run.Month, lop.DaysInMonth, lop.PayableDays, lines, adjustments,
             new StatutoryProfile(structure.PfApplicable, structure.PfOnActualBasic, structure.EsiApplicable, schedule,
-                context.Tax.EsiCoveredInPeriod.Contains(employee.Id)),
-            structure.MonthlyTds, tdsOverride, earlierHalfYear);
+                context.Tax.EsiCoveredInPeriod.Contains(employee.Id), disability),
+            structure.MonthlyTds, tdsOverride, earlierHalfYear, StatutoryRateSet.InForce(context.Rates, run.Year, run.Month), minimum.Wage);
         var result = PayrollCalculator.Calculate(calculation);
         var warnings = new List<string>();
 
@@ -393,6 +451,33 @@ public sealed class PayrollService(
         }
 
         warnings.InsertRange(0, result.Warnings);
+
+        // Wages below the minimum wage are held, unless a second person approved an exception that covers the shortfall. So is a
+        // payslip that cannot be compared with a minimum at all (no designation, no state, no minimum set): an exception, with
+        // its reason, releases it.
+        var exceptions = inputs.Where(i => i.Kind == PayrollInputKind.MinimumWageException).Select(i => i.Amount).ToList();
+        var held = MinimumWages.Hold(minimum, result.MinimumWageShortfall, exceptions);
+        if (minimum.CannotBeChecked)
+        {
+            warnings.Add(held
+                ? $"Cannot be compared with a minimum wage ({Why(minimum, run)}): held until it is set or a second person approves an exception, with a reason."
+                : $"Cannot be compared with a minimum wage ({Why(minimum, run)}): an exception was approved.");
+        }
+        else if (minimum.Standing == MinimumWageStanding.Stipend)
+        {
+            warnings.Add("Trainee paid a stipend, not wages (Apprentices Act 1961): not compared with a minimum wage.");
+        }
+
+        if (result.MinimumWageShortfall > 0m)
+        {
+            var accepted = exceptions.DefaultIfEmpty(0m).Max();
+            var words = $"Wages ₹{Money.FormatInr(result.WagesForMinimum)} are ₹{Money.FormatInr(result.MinimumWageShortfall)} below the minimum wage of ₹{Money.FormatInr(minimum.Wage ?? 0m)} for {minimum.Category} staff in {minimum.StateCode}"
+                        + (lop.PayableDays < lop.DaysInMonth ? $" (pro-rated for {lop.PayableDays:0.##} payable days)" : string.Empty);
+            warnings.Add(held
+                ? $"{words}: held until a second person approves an exception, with a reason."
+                : $"{words}: an exception of up to ₹{Money.FormatInr(accepted)} was approved.");
+        }
+
         if (lop.MissingAttendanceDays > 0)
         {
             warnings.Add($"{lop.MissingAttendanceDays} day(s) without computed attendance were treated as absent.");
@@ -401,6 +486,12 @@ public sealed class PayrollService(
         if (employee.PaymentMode == SalaryPaymentMode.BankTransfer && employee.BankAccountCipher is null)
         {
             warnings.Add("Paid by bank transfer but no bank account is on record.");
+        }
+
+        var lapsed = DisabilityEvidence.Lapsed(employee.HasDisability, employee.DisabilityValidUntil, run.Year, run.Month);
+        if (lapsed)
+        {
+            warnings.Add($"The disability certificate was valid until {employee.DisabilityValidUntil:dd MMM yyyy}: the ordinary ESI ceiling applies from {new DateOnly(run.Year, run.Month, 1):MMM yyyy}. Add the renewed certificate to the employee record.");
         }
 
         payslip.EmployeeCode = employee.EmployeeCode;
@@ -427,6 +518,10 @@ public sealed class PayrollService(
         payslip.BankAccountMasked = employee.BankAccountMasked;
         payslip.Warnings = warnings;
         payslip.HasErrors = result.HasErrors;
+        payslip.MinimumWageShortfall = result.MinimumWageShortfall;
+        payslip.MinimumWage = minimum.Wage;
+        payslip.MinimumWageHeld = held;
+        payslip.MinimumWageUnchecked = minimum.CannotBeChecked;
         payslip.Lines.Clear();
         payslip.Lines.AddRange(result.Lines.Select(l => new PayslipLine
         {
@@ -439,6 +534,61 @@ public sealed class PayrollService(
             IsStatutory = l.IsStatutory,
             SortOrder = l.SortOrder,
         }));
+        return new PayslipOutcome(minimum, held, lapsed);
+    }
+
+    /// <summary>Why a payslip cannot be compared with a minimum wage, for its warning and the processing messages.</summary>
+    private static string Why(MinimumWageCheck check, PayrollRun run) => check.Standing switch
+    {
+        MinimumWageStanding.NoCategory => "the employee has no designation, or it was deleted, so there is no minimum-wage category",
+        MinimumWageStanding.NoState => "the salary structure has no state (its professional-tax state), so there is no state minimum",
+        _ => $"no minimum wage is set for {check.StateCode} {check.Category} staff from {new DateOnly(run.Year, run.Month, 1):MMM yyyy}",
+    };
+
+    /// <summary>The processing messages about the minimum wage: who is held and why, and who is not compared at all.</summary>
+    private static IEnumerable<string> MinimumWageMessages(PayrollRun run, IReadOnlyList<PayslipOutcome> outcomes)
+    {
+        const string where = "HR → Payroll → Minimum wages";
+        var month = new DateOnly(run.Year, run.Month, 1).ToString("MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+        var noCategory = outcomes.Count(o => o.Check.Standing == MinimumWageStanding.NoCategory && o.Held);
+        if (noCategory > 0)
+        {
+            yield return $"{noCategory} employee(s) have no minimum-wage category: their payslips are held until one is set or an exception is approved. Give them a designation in HR → Employees.";
+        }
+
+        var noState = outcomes.Count(o => o.Check.Standing == MinimumWageStanding.NoState && o.Held);
+        if (noState > 0)
+        {
+            yield return $"{noState} employee(s) have no state on their salary structure: their payslips are held until one is set or an exception is approved. Choose the professional-tax state in the structure.";
+        }
+
+        foreach (var group in outcomes.Where(o => o.Check.Standing == MinimumWageStanding.NoMinimum && o.Held)
+                     .GroupBy(o => (o.Check.StateCode, o.Check.Category)).OrderBy(g => g.Key.StateCode).ThenBy(g => g.Key.Category))
+        {
+            yield return $"No minimum wage is set for {group.Key.StateCode} {group.Key.Category} staff from {month}: {group.Count()} employee(s)' payslips are held until one is set ({where}) or an exception is approved.";
+        }
+
+        var shortBy = outcomes.Count(o => o.Check.Standing == MinimumWageStanding.Compared && o.Held);
+        if (shortBy > 0)
+        {
+            yield return $"{shortBy} payslip(s) pay below the minimum wage and are held until the pay is raised or an exception is approved.";
+        }
+
+        var stipend = outcomes.Count(o => o.Check.Standing == MinimumWageStanding.Stipend);
+        if (stipend > 0)
+        {
+            yield return $"{stipend} trainee(s) are paid a stipend, not wages (Apprentices Act 1961): they are not compared with a minimum wage.";
+        }
+    }
+
+    private static IEnumerable<string> DisabilityMessages(PayrollRun run, IReadOnlyList<(Employee Employee, PayslipOutcome Outcome)> outcomes, PayrollContext context)
+    {
+        var lapsed = outcomes.Count(o => o.Outcome.DisabilityLapsed);
+        if (lapsed > 0)
+        {
+            var ordinary = StatutoryRateSet.InForce(context.Rates, run.Year, run.Month).EsiWageCeiling;
+            yield return $"{lapsed} employee(s) have a disability certificate that was valid until before {new DateOnly(run.Year, run.Month, 1):MMM yyyy}: the ordinary ESI ceiling of ₹{Money.FormatInr(ordinary)} applies to them. Add the renewed certificate.";
+        }
     }
 
     private async Task<Result> ChangeAsync(Guid runId, Func<PayrollRun, Result> change, CancellationToken ct)

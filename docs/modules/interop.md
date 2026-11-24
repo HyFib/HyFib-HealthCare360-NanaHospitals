@@ -99,12 +99,31 @@ the `oauth-uris` extension).
 * **Tokens**: opaque, 15 minutes, stored as SHA-256, accepted by the FHIR API only. `POST /oauth2/introspect` (RFC 7662)
   and `POST /oauth2/revoke` (RFC 7009) answer the client the token was issued to (an assertion, or a public app's
   `client_id` for revocation). No refresh tokens are issued: an app asks again, a service mints a new assertion.
+* **Checked again on every request**: what a token was issued on is read again with each request it signs in, in one
+  query with the token (`SmartAuthorization.LookUpAsync`, `SmartGrant`): the account it reads as is an active staff
+  account, still assigned to the token's facility (as at issue, and as the FHIR API's facility check reads it: an account
+  given all facilities is assigned to none of them; see below), the facility is still in use (as signing in requires), the client is
+  active and, for a backend service, the token is still its own (its integration account, at its facility), and a
+  patient-launch token's patient is still a record of their own (not removed, not merged into another). Otherwise the
+  request fails authentication (401 `invalid_token`) and introspection answers `active: false`: a facility, a client's
+  grant or a patient taken away stops the token on its next request, not when it expires up to 15 minutes later. The
+  account's `fhir.read` is checked on each request by the endpoints' permission policy, as for a session.
+  The per-request facility rule is the one the token was issued under, not staff sign-in's: like token issue, and like the
+  FHIR API's `ReaderFacility`, it asks for a facility assignment of the account itself, and does not count *all
+  facilities* or the Super Administrator's all-access. Those accounts are not issued SMART tokens, and the FHIR API already
+  refuses them with 403 `facility-required`, because a token names one facility and a reader of every facility has no
+  single one to read as; counting them on each request would let a token be refused at issue and accepted afterwards, or
+  the reverse. Nothing is lost by it: an account that holds all facilities signs in to HC360 as before, only its SMART
+  token is not issued.
 * **Migration**: partners on a password-signed-in service user keep working. Registering a backend service with
   *replaces password sign-in* makes the FHIR API refuse that account's own sessions (403 `smart-required`) once the
   client is active.
 * Audit: `smart.client_registered`, `smart.client_approved`, `smart.client_suspended`, `smart.app_authorized`,
   `smart.token_issued`, `smart.token_refused`, beside the FHIR read audit, which names the account as before.
-* Tests: `SmartOnFhirTests` (IntegrationTests), `SmartScopeTests` (Interop.Tests), staff `modules/interop/smartAuthorize.test.tsx`.
+* Tests: `SmartOnFhirTests` (IntegrationTests: a token stops on its next request once its account no longer works in its
+  facility, the facility is taken out of use or its client's grant is re-pointed, while one for a facility still held reads
+  on), `SmartScopeTests` and `SmartGrantTests` (Interop.Tests; `QueryTranslationTests` checks the one query a token is
+  read with), staff `modules/interop/smartAuthorize.test.tsx`.
 
 ## Consent and access rules
 

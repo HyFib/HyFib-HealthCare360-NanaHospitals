@@ -298,7 +298,8 @@ active employees in the HR directory (unknown codes → field error on `employee
 
 ## Bio-medical waste — `/api/v1/bmw` (BMW Management Rules 2016, as amended in 2018)
 Each bag or container is weighed and bar-coded where the waste is generated (`bmw-bag` number), in its Schedule I
-colour: yellow (anatomical, soiled, discarded medicines, chemical, lab and cytotoxic), red (contaminated recyclable
+colour: yellow (anatomical, soiled, discarded medicines, chemical, lab and cytotoxic; each yellow bag also names its
+Schedule I sub-category, see below), red (contaminated recyclable
 plastics), white (sharps, in translucent puncture-proof containers) or blue (glassware and metallic implants). Bags wait
 in the storage area until the common bio-medical waste treatment facility (CBWTF) collects them; untreated waste is not
 kept beyond 48 hours, so older bags are flagged, and each handover counts the bags that were. A bag labelled in error is
@@ -309,15 +310,33 @@ Administration › Settings, are for the annual report (Form IV) due to the Stat
 | Method | Path | Permission | Request → Response |
 |---|---|---|---|
 | GET | `/bags?from&to` · `/bags/pending` | `bmw.record` or `bmw.manage` | → `WasteBagDto[]` (at most 92 days) / `PendingWaste` (oldest first, totals by colour, `overdue`) |
-| POST | `/bags` | `bmw.record` | `RecordWasteBagRequest{category, departmentId?, source?, weightKg, collectedAt?}` (more than 0, at most 50 kg; not in the future nor over a week old) → the bag with its bar code |
+| POST | `/bags` | `bmw.record` | `RecordWasteBagRequest{category, departmentId?, source?, weightKg, collectedAt?, yellowSubCategory?}` (more than 0, at most 50 kg; not in the future nor over a week old; `yellowSubCategory` required for a yellow bag and refused for the other colours, 400 `yellowSubCategory`) → the bag with its bar code |
 | POST | `/bags/{id}/void` | `bmw.record` or `bmw.manage` | `VoidWasteBagRequest{reason, version}`; 422 `bmw.bag_not_pending` once handed over |
 | GET | `/bags/{id}/label` | `bmw.record` or `bmw.manage` | → `WasteBagLabel` (bar code, category, colour, symbol, where filled, weight, date, HCF identifier, hospital); 422 `bmw.hcf_id_required` until `bmw.hcfId` or `bmw.authorisationNumber` is set |
 | GET · POST | `/handovers` | `bmw.manage` | → the last week's `WasteHandoverDto[]` (with each bag's two weights and `mismatchedBags`) / `HandOverWasteRequest{bags: [{barcode, weightKg}], cbwtf?, vehicleNumber, receivedBy, receiptNumber?}`: every bag must be waiting and is weighed again at the handover, once; the handover counts those kept beyond 48 hours and those whose weight differs |
-| GET | `/register?year&month` · `/register/export` | `bmw.manage` | → `WasteMonth` / CSV |
-| GET | `/annual?year` | `bmw.manage` | → `WasteYear` (Form IV totals by colour, average a day, handovers, late and voided bags) |
-| GET | `/annual/form-iv?year` | `bmw.manage` | → `FormIv`: the form's numbered items answered from the year's records |
+| GET | `/register?year&month` · `/register/export` | `bmw.manage` | → `WasteMonth` (by colour, `yellowBySubCategory`, `overdueBags`) / CSV (with the sub-category totals) |
+| GET | `/annual?year` | `bmw.manage` | → `WasteYear` (Form IV totals by colour and yellow sub-category, average a day, handovers, late and voided bags) |
+| GET | `/annual/form-iv?year` | `bmw.manage` | → `FormIv`: the form's numbered items answered from the year's records, with a line per yellow sub-category generated (3) and handed over (4(i)) |
 | GET · POST | `/accidents?year` · `/accidents` | `bmw.manage` · `bmw.record` or `bmw.manage` | → the year's `WasteAccidentDto[]` / `RecordWasteAccidentRequest` (Form I's items) → 201 |
 | GET | `/accidents/{id}/form-i` | `bmw.manage` | → `FormI`: the form's numbered items answered from the record |
+
+**Yellow sub-categories (Schedule I).** A yellow bag records which of the eight sub-categories it holds: (a) human
+anatomical waste, (b) animal anatomical waste, (c) soiled waste, (d) expired or discarded medicines, (e) chemical waste,
+(f) chemical liquid waste, (g) discarded linen, mattresses and beddings contaminated with blood or body fluid, (h)
+microbiology, biotechnology and other clinical laboratory waste. It is required for a new yellow bag and refused for the
+other colours; a yellow bag recorded before the sub-categories were kept has none and is totalled as "Sub-category not
+recorded" (no data step: the column is nullable, and the register shows them as such). The month's register, the CSV, the
+year's totals and Form IV (items 3 and 4(i)) total the yellow bags by sub-category, on the weights at handover for what
+was handed over.
+
+**The 48-hour limit (Rule 8).** Untreated waste is not kept beyond 48 hours from when the bag was collected (the
+`HandoverDueAt`, 48 hours on, shown in India time). `BmwOverdueJob` (every 15 minutes, on nodes that run jobs) tells each
+facility's BMW nodal officer (the holders of `bmw.manage`) of the bags newly past it, once per bag: the bags that went
+overdue at a facility since the last run are one in-app alert (warning, link `/bmw`) on the outbox, saved in the same
+transaction that marks each bag with `overdueAlertedAt` and audits it (`bmw.overdue`, warning), so a bag is never marked
+without its alert nor alerted twice. The storage area and the monthly register show such a bag as overdue, with its open
+alert (`overdueAlertOpen`) and the month's `overdueBags`; handing the bag over (or voiding it) closes the alert
+(`overdueAlertClosedAt`; the handover is audited `bmw.overdue_closed`) and the handover counts it in `lateBags`.
 
 **Labels.** Every bag's label (Schedule IV, as amended in 2018) carries the bar code, the category in white on black
 with its symbol (biohazard; cytotoxic for yellow), the hospital's HCF identifier (`bmw.hcfId`, the identifier for the
@@ -351,13 +370,50 @@ and the body is medico-legal if their last visit was. A body brought dead or by 
 unidentified one as "Unknown male, about 40"), and a medico-legal or police body names its police station. A body kept
 beyond 72 hours unreleased is shown as unclaimed, for the police to be told.
 
+What a release stands on. (1) **The MCCD.** The body of a patient who died in the hospital goes to the relatives, or for
+donation, only once the medical certificate of cause of death (Form 4/4A, issued in Clinical's death certificates) is
+issued and settled: confirmed by a second doctor where the facility asks for it, or reported to the Registrar
+(422 `mortuary.mccd_missing` / `mortuary.mccd_unconfirmed`). A medico-legal body goes to the police for the post-mortem
+without it, and to the relatives on the police's clearance. **Medico-legal means any of three things:** the body is marked
+medico-legal, it was brought dead or by the police (the police's case: Indian hospitals register brought-dead cases as
+medico-legal, so such a body goes to the relatives only on the police's clearance in parts with a witness, to the police on
+the officer's details, and is never donated), or the hospital's own certificate calls the death medico-legal (the MCCD's
+`medicoLegal`, whatever the last visit's MLC flag says). For such a body the MCCD is never the authority: relatives need the
+police's clearance and a witness, and donation is refused (`mortuary.mlc_donation`). The certificate is therefore always read
+for a patient's body; the release dialog shows the flag (`medicoLegal`). An unclaimed body goes to the municipality on the
+police's clearance. The certificate is read through the Platform contract `IDeathCertificateStatusSource` (Clinical
+implements it). A body brought dead or by the police is not received for a patient the hospital has in a bed, whose stay it
+closed as expired, or whose death it certified (422 `mortuary.died_in_hospital`): that body is received as an in-hospital
+death and released on its MCCD, so the source cannot be used to skip the certificate. (2) **The bill.** The release shows the patient's bill
+(`GET /bodies/{id}/release-check`) as settled, dues approved by management (the IP account's "discharge with dues"
+approval on every stay that still owes) or dues outstanding, and records it (`billStatus`, `duesAmount`), read through
+`IBillingStatusProvider.GetBillStandingAsync`. Dues are counted as the discharge clearance counts them: for each stay whose IP
+account is not closed, its unbilled services (a final bill not yet finalized, or still in draft, included: a patient who died
+on the ward is usually not billed yet) plus the patient's due on its bills, so a stay with unbilled charges is dues
+outstanding, never settled; dues on finalized or part-paid bills of a closed stay and of the outpatient department count too
+(an outpatient bill has no approval to leave with dues). **A body is never refused or delayed for dues.** Dues outstanding with no
+approval are audited at Warning on the release and flagged to the billing staff (`billing.ip.manage`) by an in-app alert.
+(3) **The tag.** The release records the two identifiers read from the tag on the body, and is refused when either does
+not match the body's record, so the wrong body is never handed over (422 `mortuary.tag_mismatch`): the tag number and
+the patient's UHID, or for a body with no patient record the name and age on the tag (the witness flow is unchanged). The
+refusal says which identifier did not match, never the record's value, so the mismatch cannot be fixed by retyping what the
+message says.
+(4) **The police's clearance** of a medico-legal body to the relatives (and of an unclaimed body to the municipality) is
+structured: the police station, the inquest or FIR number (with its digits), the officer's name and number, and the
+date (neither in the future nor before the death, or before the body's receipt where the time of death is not known; India
+dates), each required and none blank or placeholder text ("N/A", "xxx", "pending"; a run of one repeated letter is a
+placeholder, but "111" is a real buckle number, and "B2" a real station); it is kept on the
+release in parts (`clearance`, with `policeClearance` the same in one line), shown on the release register and printed
+on the slip.
+
 A body leaves to someone named, on the authority its case needs: relatives with their relationship and identity proof,
-and only an identified body; a medico-legal body to relatives only on the police's clearance (the inquest or post-mortem
-reference); the police for a post-mortem on the officer's name, number and station; the municipality, for an unclaimed
+and only an identified body; a medico-legal body to relatives only on the police's clearance (station, inquest or FIR
+number, officer, date); the police for a post-mortem on the officer's name, number and station; the municipality, for an unclaimed
 body, on the police's clearance; a medical college for body donation, never a medico-legal body. The release frees the
 slot, keeps the slot it was in for the register, and prints the release slip with the belongings handed over.
 
-A release on the police's clearance (a medico-legal body to the relatives, an unclaimed body to the municipality) is
+A release on the police's clearance (a medico-legal body, a body brought dead or by the police, or one the MCCD calls
+medico-legal, to the relatives; an unclaimed body to the municipality) is
 witnessed by a second member of the mortuary staff at the screen, with their own user name and password (maker-checker,
 slice 9; `POST /api/v1/auth/witness`, purpose `mortuary.release`, `mortuary.manage`), never the one who releases it. The
 body record (`releaseWitnessName`) and the slip name the witness, and every release is audited `mortuary.body_released`
@@ -368,9 +424,10 @@ with who released it and who witnessed.
 | GET | `/slots` | `mortuary.manage` or `mortuary.configure` | → `MortuarySlotDto[]` (who is in each, `unclaimed`) |
 | PUT | `/slots` | `mortuary.configure` | `SaveSlotsRequest{slots: [{id?, code, chamber?, isActive, version?}]}` (new slots without an id; changed ones with their version); 422 `mortuary.slot_occupied` |
 | GET | `/bodies?status&from&to` | `mortuary.manage` | → `BodyDto[]`: in storage, or received in the period (at most a year; default the last 30 days) |
-| POST | `/bodies` | `mortuary.manage` | `ReceiveBodyRequest{source, patientId?, name?, identified, sex?, ageYears?, diedAt?, broughtBy?, isMlc, mlcNumber?, policeStation?, identificationMarks?, belongings?, slotId}`; 422 `mortuary.death_not_recorded`, 409 `mortuary.slot_occupied` / `mortuary.already_in` |
+| POST | `/bodies` | `mortuary.manage` | `ReceiveBodyRequest{source, patientId?, name?, identified, sex?, ageYears?, diedAt?, broughtBy?, isMlc, mlcNumber?, policeStation?, identificationMarks?, belongings?, slotId}`; 422 `mortuary.death_not_recorded`, `mortuary.died_in_hospital`, 409 `mortuary.slot_occupied` / `mortuary.already_in` |
 | GET | `/bodies/{id}` | `mortuary.manage` | → `BodyDto` (a patient's body through the patient access guard) |
-| POST | `/bodies/{id}/release` | `mortuary.manage` | `ReleaseBodyRequest{to, receivedBy, relationship?, idProof?, policeClearance?, belongingsHandedOver, notes?, version, witnessConfirmationId?}`; 422 `mortuary.released`, `mortuary.unidentified`, `mortuary.mlc_donation`, `mortuary.witness_required`, `mortuary.witness_is_releaser`, `witness.confirmation_unusable` |
+| POST | `/bodies/{id}/release` | `mortuary.manage` | `ReleaseBodyRequest{to, receivedBy, relationship?, idProof?, clearance?{station, caseNumber, officerName, officerNumber, date}, belongingsHandedOver, notes?, version, witnessConfirmationId?, tag{tagNumber, uhid?, name?, ageYears?}}`; 400 for a clearance part or tag part missing or a placeholder; 422 `mortuary.released`, `mortuary.unidentified`, `mortuary.mlc_donation`, `mortuary.mccd_missing`, `mortuary.mccd_unconfirmed`, `mortuary.tag_mismatch`, `mortuary.witness_required`, `mortuary.witness_is_releaser`, `witness.confirmation_unusable` |
+| GET | `/bodies/{id}/release-check` | `mortuary.manage` | → `ReleaseCheckDto{mccdRequiredFor[], clearanceRequiredFor[], medicoLegal, mccd?{serialNumber, settled, words}, billStatus?, duesAmount?, duesApproved}`: what the release dialog shows before the body goes |
 | GET | `/bodies/{id}/slip` | `mortuary.manage` | → the release slip (`PrintableDocumentDto`), audited for a patient |
 
 Not built: embalming, the post-mortem itself, freezer temperature logging, and mortuary charges.

@@ -57,7 +57,7 @@ internal static class StatutoryEndpoints
                 (await s.SettleFullAndFinalAsync(employeeId, r, ct)).ToOk())
             .RequirePermission(HRPermissions.PayrollApprove).WithValidation<FullAndFinalRequest>();
         group.MapGet("/bonus/{financialYear:int}", async (int financialYear, decimal? ratePercent, decimal? minimumWage, StatutoryService s, CancellationToken ct) =>
-            (await s.BonusRegisterAsync(financialYear, ratePercent ?? StatutoryBonus.MinimumRate, minimumWage ?? 0, ct)).ToOk()).RequireAnyPermission(viewers);
+            (await s.BonusRegisterAsync(financialYear, ratePercent ?? StatutoryBonus.MinimumRate, minimumWage, ct)).ToOk()).RequireAnyPermission(viewers);
 
         group.MapGet("/runs/{runId:guid}/ecr", async (Guid runId, StatutoryService s, CancellationToken ct) =>
             Ok(await s.EcrAsync(runId, ct), f => new { f.Ecr.Lines, f.Ecr.Problems, f.Ecr.TotalEpf, f.Ecr.TotalEps, f.Ecr.TotalDifference }))

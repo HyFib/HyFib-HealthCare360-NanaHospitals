@@ -1,4 +1,13 @@
-import { Button, Checkbox, makeStyles, MessageBar, MessageBarBody, Spinner, tokens } from '@fluentui/react-components';
+import {
+  Button,
+  Checkbox,
+  Field,
+  makeStyles,
+  MessageBar,
+  MessageBarBody,
+  Spinner,
+  tokens,
+} from '@fluentui/react-components';
 import { SaveRegular, ShieldKeyholeRegular } from '@fluentui/react-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { humanize, useHotkey } from '@hc360/core';
@@ -15,7 +24,7 @@ import {
   useLeaveGuard,
 } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Controller, useForm, useWatch, type Control, type UseFormReturn } from 'react-hook-form';
 import { searchPractitioners, toOptions, useDepartments } from '@/lib/lookups';
 import { usePermission } from '@/lib/permissions';
@@ -30,6 +39,7 @@ import {
   TITLES,
   WEEKDAYS,
 } from './labels';
+import { DOCUMENT_ACCEPT, MAX_UPLOAD_BYTES, uploadFile } from './shared/files';
 import { UserPicker } from './shared/UserPicker';
 import { USER_DIRECTORY_PERMISSION, useUserName } from './shared/users';
 
@@ -73,7 +83,10 @@ export function EmployeeForm(props: EmployeeFormProps) {
     mode: 'onTouched',
   });
   const { control, handleSubmit } = form;
-  const [paymentMode, isNew, removePan] = useWatch({ control, name: ['paymentMode', 'isNew', 'removePan'] });
+  const [paymentMode, isNew, removePan, hasDisability] = useWatch({
+    control,
+    name: ['paymentMode', 'isNew', 'removePan', 'hasDisability'],
+  });
   const departments = useDepartments();
   const designations = useQuery(hrQueries.designations());
   const shifts = useQuery(hrQueries.shifts());
@@ -250,6 +263,30 @@ export function EmployeeForm(props: EmployeeFormProps) {
           <TextField control={control} name="uan" label="UAN (PF)" maxLength={12} hint="12 digits" />
           <TextField control={control} name="pfNumber" label="PF member number" maxLength={32} />
           <TextField control={control} name="esiNumber" label="ESI insurance number" maxLength={17} />
+          <SwitchField
+            control={control}
+            name="hasDisability"
+            label="Person with a disability (higher ESI wage ceiling)"
+          />
+          {hasDisability && (
+            <>
+              <TextField
+                control={control}
+                name="disabilityCertificateNumber"
+                label="Disability certificate (UDID) number"
+                maxLength={40}
+                hint="Kept as the evidence for the ₹25,000 ESI ceiling."
+              />
+              <TextField control={control} name="disabilityIssuedBy" label="Certificate issued by" maxLength={200} />
+              <DateField
+                control={control}
+                name="disabilityValidUntil"
+                label="Certificate valid until"
+                hint="Leave blank for a permanent certificate. The higher ceiling stops after this date."
+              />
+              <DisabilityCertificateFile control={control} form={form} />
+            </>
+          )}
         </FormGrid>
         {!isNew && props.onFile?.pan && (
           <Controller
@@ -361,5 +398,55 @@ function LinkedUserField({ control, disabled }: { control: Control<EmployeeFormV
         />
       )}
     />
+  );
+}
+
+/** The scanned disability certificate: uploaded to the encrypted file store as chosen, and kept on the employee. */
+function DisabilityCertificateFile({
+  control,
+  form,
+}: {
+  control: Control<EmployeeFormValues>;
+  form: UseFormReturn<EmployeeFormValues>;
+}) {
+  const fileId = useWatch({ control, name: 'disabilityCertificateFileId' });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const choose = async (chosen: File | null) => {
+    if (!chosen) {
+      return;
+    }
+    if (chosen.size > MAX_UPLOAD_BYTES) {
+      setError('The file is larger than 10 MB.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const uploaded = await uploadFile(chosen, 'hr-disability-certificate');
+      form.setValue('disabilityCertificateFileId', uploaded.id, { shouldDirty: true });
+    } catch {
+      setError('The certificate could not be uploaded. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Field
+      label={fileId ? 'Replace the scanned certificate' : 'Scanned certificate'}
+      hint={fileId ? 'A certificate is on file.' : 'PDF or photo, up to 10 MB.'}
+      validationMessage={error ?? undefined}
+      validationState={error ? 'error' : 'none'}
+    >
+      <input
+        type="file"
+        accept={DOCUMENT_ACCEPT}
+        aria-label="Scanned disability certificate"
+        disabled={busy}
+        onChange={(event) => void choose(event.target.files?.[0] ?? null)}
+      />
+    </Field>
   );
 }

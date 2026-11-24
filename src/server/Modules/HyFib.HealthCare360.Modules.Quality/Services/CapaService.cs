@@ -3,6 +3,7 @@ using HyFib.HealthCare360.Modules.Quality.Features.Capas;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Numbering;
+using HyFib.HealthCare360.Platform.Settings;
 using CapaEntity = HyFib.HealthCare360.Modules.Quality.Domain.Capa;
 
 namespace HyFib.HealthCare360.Modules.Quality.Services;
@@ -19,6 +20,8 @@ public sealed class CapaService(
     IPermissionService permissions,
     INotificationService notifications,
     IncidentService incidents,
+    ISettingsService settings,
+    IAuditLogger audit,
     TimeProvider time)
 {
     public async Task<Result<Guid>> CreateAsync(CreateCapaRequest request, CancellationToken ct)
@@ -49,6 +52,17 @@ public sealed class CapaService(
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (incident is not null)
+        {
+            // Under the incident's lock, held to the commit: an incident closing meanwhile counts this action or is found closed.
+            await IncidentLocks.LockAsync(db, incident.Id, ct);
+            await db.Entry(incident).ReloadAsync(ct);
+            if (incident.Status == IncidentStatus.Closed)
+            {
+                return Error.Field("incidentId", "Choose an open incident of this facility.");
+            }
+        }
+
         var capa = new CapaEntity
         {
             FacilityId = facilityId,
@@ -108,7 +122,26 @@ public sealed class CapaService(
         capa.Action = request.Action.Trim();
         capa.OwnerUserId = request.OwnerUserId;
         capa.DueDate = request.DueDate;
-        capa.EffectivenessCheckDue = request.EffectivenessCheckDue ?? capa.EffectivenessCheckDue;
+        var previousCheck = capa.EffectivenessCheckDue;
+        if (request.EffectivenessCheckDue is { } due && due != previousCheck)
+        {
+            var scheduled = capa.ScheduleEffectivenessCheck(due, capa.CompletedAt is { } done ? QualityClock.LocalDate(done) : null,
+                await MinEffectivenessDelayAsync(capa.FacilityId, ct));
+            if (scheduled.IsFailure)
+            {
+                return scheduled;
+            }
+
+            audit.Add(new AuditEntry(AuditCategories.Data, "quality.capa.effectiveness_due_changed",
+                $"Effectiveness check of {capa.CapaNumber} moved from {previousCheck?.ToString("yyyy-MM-dd") ?? "unset"} to {due:yyyy-MM-dd}")
+            {
+                EntityType = nameof(Capa),
+                EntityId = capa.Id.ToString(),
+                Severity = AuditSeverity.Warning,
+                Details = new { capa.CapaNumber, previous = previousCheck, due },
+            });
+        }
+
         await db.SaveChangesAsync(ct);
 
         if (ownerChanged && capa.OwnerUserId != currentUser.UserId)
@@ -125,12 +158,15 @@ public sealed class CapaService(
 
     public async Task<Result> CompleteAsync(Guid id, string note, CancellationToken ct)
     {
-        var result = await OwnerActionAsync(id, (capa, now) => capa.Complete(note, now, time.LocalToday()), ct);
+        var facility = await db.Set<CapaEntity>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(c => c.Id == id)
+            .Select(c => (Guid?)c.FacilityId).FirstOrDefaultAsync(ct);
+        var delay = await MinEffectivenessDelayAsync(facility, ct);
+        var result = await OwnerActionAsync(id, (capa, now) => capa.Complete(note, now, time.LocalToday(), currentUser.UserId ?? Guid.Empty, delay), ct);
         if (result.IsSuccess)
         {
             var capa = await db.Set<CapaEntity>().AsNoTracking().FirstAsync(c => c.Id == id, ct);
             await notifications.NotifyPermissionHoldersAsync(QualityPermissions.CapaManage, capa.FacilityId,
-                $"Action {capa.CapaNumber} completed", $"Check its effectiveness by {capa.EffectivenessCheckDue:dd MMM yyyy}.",
+                $"Action {capa.CapaNumber} completed", $"Check its effectiveness from {capa.EffectivenessCheckDue:dd MMM yyyy}.",
                 $"/quality/capas/{capa.Id}", "quality", "info", ct);
         }
 
@@ -150,7 +186,7 @@ public sealed class CapaService(
             return Error.NotFound(nameof(Capa), id);
         }
 
-        var result = capa.Verify(request.Effective, request.Note, userId, time.GetUtcNow());
+        var result = capa.Verify(request.Effective, request.Note, userId, time.GetUtcNow(), time.LocalToday());
         if (result.IsFailure)
         {
             return result;
@@ -210,6 +246,13 @@ public sealed class CapaService(
         }
 
         return result;
+    }
+
+    /// <summary>The least days between completing an action and checking it: the hospital's setting, from 1 to 365 days, default 30.</summary>
+    private async Task<int> MinEffectivenessDelayAsync(Guid? facilityId, CancellationToken ct)
+    {
+        var configured = await settings.GetAsync<int?>(CapaEntity.EffectivenessDelaySettingKey, facilityId, ct);
+        return Math.Clamp(configured ?? CapaEntity.DefaultEffectivenessDelayDays, 1, 365);
     }
 
     private Task<bool> IsActiveStaffAsync(Guid userId, CancellationToken ct) =>

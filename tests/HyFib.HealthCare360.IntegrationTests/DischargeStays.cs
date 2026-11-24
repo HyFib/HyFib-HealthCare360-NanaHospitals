@@ -28,8 +28,12 @@ internal static class DischargeStays
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    /// <summary>A new patient admitted by the front office under the doctor to a new bed of the men's general ward.</summary>
-    public static async Task<(PatientCreated Patient, AdmissionCreated Stay)> AdmitAsync(HospitalServer server, ApiClient frontOffice, ApiClient doctor, bool mlc = false)
+    /// <summary>
+    /// A new patient admitted by the front office under the doctor to a new bed of the men's general ward, at <paramref name="admittedAt"/>
+    /// (a late entry) when given.
+    /// </summary>
+    public static async Task<(PatientCreated Patient, AdmissionCreated Stay)> AdmitAsync(
+        HospitalServer server, ApiClient frontOffice, ApiClient doctor, bool mlc = false, DateTimeOffset? admittedAt = null)
     {
         var patient = await BirthsAndDeathsTests.RegisterAsync(frontOffice, Gender.Male, new DateOnly(1950, 1, 1));
         var consultantId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
@@ -40,7 +44,7 @@ internal static class DischargeStays
             DepartmentId: null, AdmittingPractitionerId: consultantId, ConsultantPractitionerId: consultantId,
             ProvisionalDiagnosis: "Community-acquired pneumonia", ReferredBy: null, PayerType: PayerType.Self, PayerId: null, PolicyNumber: null,
             IsMlc: mlc, MlcNumber: mlc ? $"MLC/{Random.Shared.Next(10_000, 99_999)}" : null, ExpectedDischargeDate: null, AttendantName: null,
-            AttendantRelation: null, AttendantPhone: null, AdmittedAt: null, Notes: null));
+            AttendantRelation: null, AttendantPhone: null, AdmittedAt: admittedAt, Notes: null));
         return (patient, stay);
     }
 

@@ -286,6 +286,32 @@ public sealed class QueryTranslationTests : IDisposable
         Order("gender").ShouldEndWith("END, p.registered_at DESC, p.id", Case.Sensitive, "then newest registrations first, then by id");
     }
 
+    /// <summary>
+    /// A SMART token is read on each request with one query that checks again all it was issued on: the account active, a
+    /// staff account, still assigned to the token's facility, the facility in use, the client active and, for a backend
+    /// service, the token its own, and a patient-launch token's patient neither removed nor merged away (gap review P1).
+    /// </summary>
+    [Fact]
+    public void A_smart_token_is_read_with_its_grant_checked_again_in_one_query()
+    {
+        var smart = new SmartAuthorization(_db, Substitute.For<IPermissionService>(), TimeProvider.System);
+
+        var sql = smart.Lookup(SmartAuthorization.Hash("hc360smart.token"), DateTimeOffset.UtcNow).ToQueryString();
+
+        sql.ShouldContain("interop.smart_access_tokens");
+        sql.ShouldContain("interop.smart_clients");
+        sql.ShouldContain("'Active'", Case.Sensitive, "the client's status, compared as its stored text");
+        sql.ShouldContain("revoked_at IS NULL");
+        sql.ShouldContain("identity.users");
+        sql.ShouldContain("'Staff'", Case.Sensitive, "a staff account, as at issue");
+        sql.ShouldContain("identity.user_facilities", Case.Sensitive, "the account still assigned to the token's facility");
+        sql.ShouldContain("org.facilities", Case.Sensitive, "the token's facility still in use");
+        sql.ShouldContain("service_user_id", Case.Sensitive, "a backend service's token still its client's own account's");
+        sql.ShouldContain("patients.patients", Case.Sensitive, "a patient-launch token's patient");
+        sql.ShouldContain("merged_into_patient_id IS NULL", Case.Sensitive, "not merged into another record");
+        sql.Split(';', StringSplitOptions.RemoveEmptyEntries).Count(s => s.Contains("SELECT", StringComparison.Ordinal)).ShouldBe(1, "one query, one round trip");
+    }
+
     /// <summary>The filter part of the SQL (the select list names every column; parameter values are comments above it).</summary>
     private static string Where(IQueryable<Patients.Domain.Patient> query)
     {

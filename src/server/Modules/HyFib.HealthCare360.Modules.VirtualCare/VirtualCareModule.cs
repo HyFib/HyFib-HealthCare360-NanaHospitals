@@ -20,6 +20,12 @@ public static class VirtualCarePermissions
     /// <summary>Acknowledge and resolve RPM alerts; holders also receive in-app alert notifications.</summary>
     public const string RpmAlerts = "rpm.alerts.manage";
 
+    /// <summary>
+    /// Receive the last level of a critical alert's escalation, when nobody acknowledged it (RPM-03): the facility's
+    /// oversight of clinical operations. No endpoint asks for it; it names who is told.
+    /// </summary>
+    public const string RpmAlertsEscalation = "rpm.alerts.escalation";
+
     private static readonly string[] Clinical = [SystemRoles.Doctor, SystemRoles.Nurse];
 
     internal static IEnumerable<PermissionDefinition> All { get; } =
@@ -30,6 +36,7 @@ public static class VirtualCarePermissions
         new(RpmRead, "Remote Monitoring", "View monitored patients, readings, trends and alerts", Clinical),
         new(RpmManage, "Remote Monitoring", "Enrol patients, set thresholds, register devices and record readings", [.. Clinical, SystemRoles.HospitalAdmin]),
         new(RpmAlerts, "Remote Monitoring", "Receive, acknowledge and resolve remote monitoring alerts", Clinical),
+        new(RpmAlertsEscalation, "Remote Monitoring", "Be told when a critical remote monitoring alert goes unacknowledged past the head of department", [SystemRoles.HospitalAdmin]),
     ];
 }
 
@@ -56,6 +63,7 @@ public sealed class VirtualCareModule : IModule
         services.AddScoped<TelehealthSessionService>();
         services.AddScoped<RpmEnrollmentService>();
         services.AddScoped<RpmAlertService>();
+        services.AddScoped<RpmEscalationService>();
         services.AddScoped<RpmIngestionService>();
         services.AddScoped<RpmInsights>();
         services.AddScoped<VirtualCareMonitor>();

@@ -8,15 +8,54 @@ namespace HyFib.HealthCare360.Modules.VirtualCare.Services;
 /// Stores readings and evaluates them (RPM-02/03). Each reading is converted to canonical units, checked for
 /// plausibility and for the device's capabilities, de-duplicated (devices retry after network drops), classified
 /// against the enrolment's limits, and alerts are raised — all in one transaction. A unique index on
-/// (enrolment, type, measurement time) is the final guard against duplicates from concurrent retries.
+/// (enrolment, type, measurement time) is the final guard against duplicates from concurrent retries. An alert is saved
+/// under its row version (PostgreSQL's <c>xmin</c>), and the escalation job climbs alerts in the background: a save that
+/// meets a climb made a moment before is tried again from the stored state, up to <see cref="MaxAttempts"/> times, rather
+/// than failing a batch of up to 500 readings.
 /// </summary>
 public sealed class RpmIngestionService(HospitalDbContext db, RpmAlertService alerts, TimeProvider time)
 {
     public const int MaxBatch = 500;
+
+    /// <summary>How many times a batch is tried when an alert it touches was changed (by an escalation or an acknowledgement) as it was saved.</summary>
+    public const int MaxAttempts = 3;
+
     private static readonly TimeSpan ClockSkew = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan MaxAge = TimeSpan.FromDays(30);
 
+    /// <remarks>
+    /// The enrolment and device passed in are tracked; after a retry they are read again, so a caller must not use them
+    /// once this returns.
+    /// </remarks>
     public async Task<Result<IngestResult>> IngestAsync(
+        RpmEnrollment enrollment,
+        RpmDevice? device,
+        IReadOnlyList<ReadingInput> inputs,
+        ReadingSource source,
+        Guid? recordedBy,
+        CancellationToken ct)
+    {
+        var (enrollmentId, deviceId) = (enrollment.Id, device?.Id);
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await IngestOnceAsync(enrollment, device, inputs, source, recordedBy, ct);
+            }
+            catch (DbUpdateConcurrencyException) when (attempt < MaxAttempts)
+            {
+                // An alert the readings touch was changed meanwhile (the job climbed it, a nurse acknowledged it): none of the
+                // batch was kept. Read what is stored now and evaluate the readings against it.
+                db.ChangeTracker.Clear();
+                enrollment = await db.Set<RpmEnrollment>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).FirstAsync(e => e.Id == enrollmentId, ct);
+                device = deviceId is { } id
+                    ? await db.Set<RpmDevice>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).FirstOrDefaultAsync(d => d.Id == id, ct)
+                    : null;
+            }
+        }
+    }
+
+    private async Task<Result<IngestResult>> IngestOnceAsync(
         RpmEnrollment enrollment,
         RpmDevice? device,
         IReadOnlyList<ReadingInput> inputs,

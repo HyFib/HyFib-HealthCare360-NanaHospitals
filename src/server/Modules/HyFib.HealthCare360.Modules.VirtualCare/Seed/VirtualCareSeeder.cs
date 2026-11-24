@@ -261,6 +261,16 @@ internal sealed class VirtualCareSeeder(IOptions<PlatformOptions> options, TimeP
         {
             alert.Acknowledge(null, "Called the patient; advised to repeat the reading after rest.", alert.LastOccurredAt.AddHours(2));
         }
+
+        // The critical ones are still open, but the demo's alerts are marked as already escalated: a demo or test server
+        // that starts hours after they were "raised" must not page the seeded staff or write Critical audit entries, whatever
+        // the time of day.
+        foreach (var alert in active.Values.Where(RpmEscalation.Applies))
+        {
+            alert.EscalationLevel = RpmEscalation.FinalLevel;
+            alert.EscalatedAt = alert.RaisedAt;
+            alert.Escalations = "Demo data: marked as already escalated, so that starting the demo pages nobody.";
+        }
     }
 
     private static decimal Round(double value) => Math.Round((decimal)value, 0, MidpointRounding.AwayFromZero);

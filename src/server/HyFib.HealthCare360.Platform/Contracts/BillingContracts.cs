@@ -130,6 +130,12 @@ public enum ChargeBillingState
 public sealed record DischargeClearance(bool Cleared, decimal Outstanding, string? Reason);
 
 /// <summary>
+/// A patient's bill as the mortuary shows it when a body is released: what is still due on the finalized bills in every
+/// facility, and whether management approved leaving with those dues (the IP account's approval on every stay that still owes).
+/// </summary>
+public sealed record PatientBillStanding(decimal Outstanding, bool DuesApproved);
+
+/// <summary>
 /// A class of bed a facility charges by the day, for its rate list: the bed charge, the nursing charge of each day and
 /// the charge of each consultant's ward-round visit in it, whether its wards are intensive care (no GST on room rent,
 /// <see cref="RoomCharge"/>), and the names of its wards.
@@ -158,6 +164,9 @@ public interface IBillingStatusProvider
     Task<IReadOnlyDictionary<string, ChargeBillingState>> GetStatesAsync(string sourceModule, IReadOnlyCollection<string> sourceReferences, CancellationToken cancellationToken);
 
     Task<decimal> GetOutstandingAsync(Guid patientId, CancellationToken cancellationToken);
+
+    /// <summary>The patient's dues and whether management approved them, for the mortuary (a body is never held for dues).</summary>
+    Task<PatientBillStanding> GetBillStandingAsync(Guid patientId, CancellationToken cancellationToken);
 
     Task<DischargeClearance> GetDischargeClearanceAsync(Guid admissionId, CancellationToken cancellationToken);
 
@@ -344,6 +353,8 @@ internal sealed class NullBillingStatusProvider : IBillingStatusProvider
         Task.FromResult<IReadOnlyDictionary<string, ChargeBillingState>>(sourceReferences.ToDictionary(r => r, _ => ChargeBillingState.NotFound));
 
     public Task<decimal> GetOutstandingAsync(Guid patientId, CancellationToken cancellationToken) => Task.FromResult(0m);
+
+    public Task<PatientBillStanding> GetBillStandingAsync(Guid patientId, CancellationToken cancellationToken) => Task.FromResult(new PatientBillStanding(0m, false));
 
     public Task<DischargeClearance> GetDischargeClearanceAsync(Guid admissionId, CancellationToken cancellationToken) =>
         Task.FromResult(new DischargeClearance(true, 0m, null));

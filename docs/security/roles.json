@@ -3,9 +3,9 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 289,
-    "guardedEndpoints": 1776,
-    "approvalKinds": 90
+    "permissions": 290,
+    "guardedEndpoints": 1781,
+    "approvalKinds": 91
   },
   "security": {
     "enforceMfa": true,
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1776,
+      "endpoints": 1781,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -227,6 +227,7 @@
         "queue.display",
         "queue.manage",
         "radiology.form_f.register",
+        "rpm.alerts.escalation",
         "rpm.manage",
         "scheduling.appointments.book",
         "scheduling.appointments.manage",
@@ -237,7 +238,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1278,
+      "endpoints": 1283,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -426,7 +427,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 558,
+      "endpoints": 559,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1045,7 +1046,7 @@
         "masters.read",
         "quality.incidents.report"
       ],
-      "endpoints": 170,
+      "endpoints": 174,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -2827,7 +2828,7 @@
         "HrManager"
       ],
       "administrative": false,
-      "endpoints": 37
+      "endpoints": 41
     },
     {
       "name": "hr.payroll.process",
@@ -2838,7 +2839,7 @@
         "HrManager"
       ],
       "administrative": false,
-      "endpoints": 30
+      "endpoints": 32
     },
     {
       "name": "hr.roster.manage",
@@ -3404,7 +3405,7 @@
         "Nurse"
       ],
       "administrative": false,
-      "endpoints": 6
+      "endpoints": 7
     },
     {
       "name": "mrd.births.record",
@@ -4501,6 +4502,16 @@
       "endpoints": 14
     },
     {
+      "name": "rpm.alerts.escalation",
+      "area": "Remote Monitoring",
+      "description": "Be told when a critical remote monitoring alert goes unacknowledged past the head of department",
+      "defaultRoles": [
+        "HospitalAdmin"
+      ],
+      "administrative": false,
+      "endpoints": 0
+    },
+    {
       "name": "rpm.alerts.manage",
       "area": "Remote Monitoring",
       "description": "Receive, acknowledge and resolve remote monitoring alerts",
@@ -4862,6 +4873,11 @@
     {
       "kind": "hr.leave_encash",
       "title": "Leave encashed",
+      "approvePermission": "hr.payroll.approve"
+    },
+    {
+      "kind": "hr.minimum_wage",
+      "title": "Minimum wage change",
       "approvePermission": "hr.payroll.approve"
     },
     {
