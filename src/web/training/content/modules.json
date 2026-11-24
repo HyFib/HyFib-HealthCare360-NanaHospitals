@@ -273,7 +273,7 @@
       "Check and approve the goods receipt that the store keeper entered.",
       "See the received goods in stock."
     ],
-    "seconds": 275,
+    "seconds": 276.5,
     "chapters": [
       {
         "title": "Introduction",
@@ -289,15 +289,15 @@
       },
       {
         "title": "See the goods in stock",
-        "start": 169.343
+        "start": 170.837
       },
       {
         "title": "Recap",
-        "start": 191.357
+        "start": 192.851
       },
       {
         "title": "Check yourself",
-        "start": 218.127
+        "start": 219.621
       }
     ],
     "steps": {
@@ -312,12 +312,12 @@
       "s009": 105.451,
       "s010": 121.065,
       "s011": 132.657,
-      "s012": 146.604,
-      "s013": 153.318,
-      "s014": 160.539,
-      "s015": 173.307,
-      "s016": 177.921,
-      "s017": 181.652
+      "s012": 148.098,
+      "s013": 154.812,
+      "s014": 162.033,
+      "s015": 174.801,
+      "s016": 179.415,
+      "s017": 183.146
     }
   },
   {

@@ -33,7 +33,8 @@ for (const file of readdirSync(join(TRAINING, 'storyboards'))
   boards.push((await import(pathToFileURL(join(TRAINING, 'storyboards', file)).href)).default);
 }
 // Shared videos first, then by go-live wave: the order of every learner's list.
-const order = (a, b) => (a.role === '*' ? 0 : 1) - (b.role === '*' ? 0 : 1) || a.wave - b.wave || a.id.localeCompare(b.id);
+const order = (a, b) =>
+  (a.role === '*' ? 0 : 1) - (b.role === '*' ? 0 : 1) || a.wave - b.wave || a.id.localeCompare(b.id);
 boards.sort(order);
 
 const modules = [];

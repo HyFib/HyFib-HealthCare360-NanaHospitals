@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Training report · HC360 training</title>
+    <link rel="icon" href="/training/static/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/training/static/app.css" />
+    <script type="module" src="/training/static/report.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <span class="brand">Nana Hospitals · HC360 training</span>
+      <nav id="nav"></nav>
+    </header>
+    <main class="wide">
+      <h1>Training report</h1>
+      <p id="generated" class="muted"></p>
+      <div id="message" hidden></div>
+      <div class="toolbar">
+        <div>
+          <label for="department">Department</label>
+          <select id="department">
+            <option value="">All departments</option>
+          </select>
+        </div>
+        <a id="csv" class="button secondary" href="/training/api/report.csv">Download CSV</a>
+      </div>
+
+      <h2>Departments</h2>
+      <div class="scroll">
+        <table id="departments">
+          <thead>
+            <tr>
+              <th>Department</th>
+              <th class="number">Staff</th>
+              <th class="number">Completed</th>
+              <th class="number">In progress</th>
+              <th class="number">Not started</th>
+              <th class="number">Modules passed</th>
+              <th class="number">Average best score</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <h2>Staff</h2>
+      <p class="muted">Open a name to see each module. Average best score: of the quizzes taken.</p>
+      <div id="people"></div>
+
+      <h2>Modules and questions</h2>
+      <p class="muted">
+        For all departments. Share right: of the times a question was asked, how often it was answered right. A question
+        that few answer right may need a clearer video step or a clearer question.
+      </p>
+      <div id="modules"></div>
+    </main>
+  </body>
+</html>

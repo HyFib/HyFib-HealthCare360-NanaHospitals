@@ -1,0 +1,3 @@
+# What local runs make (README.md, "Running it locally"): the folder wrangler dev serves, and Wrangler's own files.
+dist/
+.wrangler/
