@@ -1,0 +1,117 @@
+{
+  "module": "w4-radiographer",
+  "questions": [
+    {
+      "id": "w4-radiographer-q1",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Where do you see today's imaging studies and their status?",
+      "options": [
+        "In the Reporting worklist",
+        "In the Imaging worklist, under Radiology",
+        "On the patient's bill",
+        "In Lab reports"
+      ],
+      "answer": 1,
+      "why": "Open Radiology, then the Imaging worklist. Today's studies are listed with their status."
+    },
+    {
+      "id": "w4-radiographer-q2",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Dr. Arjun Mehta has just ordered a chest X-ray for Farah Sheikh. What status does it show?",
+      "options": [
+        "Ordered",
+        "Awaiting report",
+        "Released",
+        "Patient arrived"
+      ],
+      "answer": 0,
+      "why": "A new study for Farah Sheikh is Ordered. It waits for you."
+    },
+    {
+      "id": "w4-radiographer-q3",
+      "objective": 2,
+      "step": "s004",
+      "stem": "The patient reaches the department. What do you do before you click Patient arrived?",
+      "options": [
+        "Click Start scan",
+        "Record the radiation dose",
+        "Ask her name and check her UHID",
+        "Write a note for the radiologist"
+      ],
+      "answer": 2,
+      "why": "Ask her name and check her UHID, then click Patient arrived."
+    },
+    {
+      "id": "w4-radiographer-q4",
+      "objective": 2,
+      "step": "s005",
+      "stem": "You have clicked Patient arrived. What is the next step?",
+      "options": [
+        "Click Complete scan",
+        "Record the radiation dose",
+        "Open the Reporting worklist",
+        "Position the patient, then click Start scan"
+      ],
+      "answer": 3,
+      "why": "The next step for this study is Start scan. Position the patient, then click Start scan."
+    },
+    {
+      "id": "w4-radiographer-q5",
+      "objective": 2,
+      "step": "s007",
+      "stem": "The image is taken and you complete the scan. What do you record?",
+      "options": [
+        "The patient's weight",
+        "The radiation dose",
+        "The radiologist's name",
+        "The patient's blood pressure"
+      ],
+      "answer": 1,
+      "why": "When the image is taken, click Complete scan and record the radiation dose."
+    },
+    {
+      "id": "w4-radiographer-q6",
+      "objective": 2,
+      "step": "s004",
+      "stem": "HC360 records each step with your name and the time. What does this allow?",
+      "options": [
+        "The study can be followed from order to report",
+        "The patient can skip the UHID check",
+        "The radiologist can skip the report",
+        "The bill is paid at once"
+      ],
+      "answer": 0,
+      "why": "HC360 records each step with your name and the time, so the study can be followed from order to report."
+    },
+    {
+      "id": "w4-radiographer-q7",
+      "objective": 3,
+      "step": "s009",
+      "stem": "You click Complete scan at the end. What status does the study show?",
+      "options": [
+        "Ordered",
+        "Released",
+        "Awaiting report",
+        "Patient arrived"
+      ],
+      "answer": 2,
+      "why": "The status is now Awaiting report: the study is on the radiologist's reporting worklist."
+    },
+    {
+      "id": "w4-radiographer-q8",
+      "objective": 3,
+      "step": "s010",
+      "stem": "Fatima Begum's portable X-ray is Awaiting report. Who works on it next?",
+      "options": [
+        "The radiographer, who scans again",
+        "The ward nurse, who prints it",
+        "Billing, who closes the study",
+        "The radiologist, who writes the report"
+      ],
+      "answer": 3,
+      "why": "The study is Awaiting report. The radiologist writes the report next."
+    }
+  ]
+}

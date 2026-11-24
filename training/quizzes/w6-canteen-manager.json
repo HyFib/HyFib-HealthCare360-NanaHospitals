@@ -1,0 +1,117 @@
+{
+  "module": "w6-canteen-manager",
+  "questions": [
+    {
+      "id": "w6-canteen-manager-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "No printer is connected at the counter. What do you do about the receipt box?",
+      "options": [
+        "Keep the box ticked",
+        "Clear the box",
+        "Click Charge twice",
+        "Choose Credit"
+      ],
+      "answer": 1,
+      "why": "The receipt prints by itself. Clear this box if no printer is connected."
+    },
+    {
+      "id": "w6-canteen-manager-q2",
+      "objective": 1,
+      "step": "s012",
+      "stem": "A member of staff buys a dosa on credit. What do you choose and type?",
+      "options": [
+        "Visitor, Cash and the phone number",
+        "Staff, Cash and the UHID",
+        "Staff, Credit and the employee code",
+        "Visitor, Credit and the bill number"
+      ],
+      "answer": 2,
+      "why": "Choose Staff, then Credit as the way of paying, then type the employee code."
+    },
+    {
+      "id": "w6-canteen-manager-q3",
+      "objective": 1,
+      "step": "s010",
+      "stem": "You type an employee code at the counter. Where does HC360 take the name from?",
+      "options": [
+        "HR’s records",
+        "The last bill",
+        "The menu",
+        "The canteen register"
+      ],
+      "answer": 0,
+      "why": "HC360 checks the code with HR, and takes the name from HR’s records."
+    },
+    {
+      "id": "w6-canteen-manager-q4",
+      "objective": 2,
+      "step": "s018",
+      "stem": "You add Ragi koozh. What price do you type?",
+      "options": [
+        "The price without GST",
+        "The cost of the ingredients",
+        "The price plus the GST",
+        "The price on the board, with GST"
+      ],
+      "answer": 3,
+      "why": "Type the price. It includes GST, as on the menu board."
+    },
+    {
+      "id": "w6-canteen-manager-q5",
+      "objective": 2,
+      "step": "s013",
+      "stem": "Where do you see every item with its price, GST rate and code?",
+      "options": [
+        "Day report",
+        "Menu",
+        "Staff credit",
+        "Billing"
+      ],
+      "answer": 1,
+      "why": "Menu shows every item with its price, GST rate and code."
+    },
+    {
+      "id": "w6-canteen-manager-q6",
+      "objective": 2,
+      "step": "s020",
+      "stem": "Idli with sambar is not made today. What do you do on the Menu screen?",
+      "options": [
+        "Delete the item",
+        "Change its price to ₹0",
+        "Switch it off under On menu",
+        "Cancel its last bill"
+      ],
+      "answer": 2,
+      "why": "When an item is not made today, switch it off."
+    },
+    {
+      "id": "w6-canteen-manager-q7",
+      "objective": 3,
+      "step": "s021",
+      "stem": "A bill was cancelled today. Is it in the net sales on the Day report?",
+      "options": [
+        "Yes, as a negative amount",
+        "Yes, in the cash part only",
+        "Yes, until the month end",
+        "No, cancelled bills are not in the totals"
+      ],
+      "answer": 3,
+      "why": "Cancelled bills are not in the totals."
+    },
+    {
+      "id": "w6-canteen-manager-q8",
+      "objective": 3,
+      "step": "s023",
+      "stem": "At the month end, what do you download from Staff credit?",
+      "options": [
+        "The payroll file, with what each employee owes",
+        "The menu file with all prices",
+        "The day report for the month",
+        "The list of cancelled bills"
+      ],
+      "answer": 0,
+      "why": "Each month, download the payroll file here. It lists what every employee owes, for HR’s salary deduction."
+    }
+  ]
+}

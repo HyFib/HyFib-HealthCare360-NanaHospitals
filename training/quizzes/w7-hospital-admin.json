@@ -1,0 +1,117 @@
+{
+  "module": "w7-hospital-admin",
+  "questions": [
+    {
+      "id": "w7-hospital-admin-q1",
+      "objective": 1,
+      "step": "s004",
+      "stem": "You see the bed occupancy figure on the dashboard and want to know what is behind it. What do you do?",
+      "options": [
+        "Open Hospital setup",
+        "Open Approvals",
+        "Click the figure to open the report behind it",
+        "Choose Today in the Period list"
+      ],
+      "answer": 2,
+      "why": "Click a figure to open the report behind it."
+    },
+    {
+      "id": "w7-hospital-admin-q2",
+      "objective": 1,
+      "step": "s007",
+      "stem": "On the bed board, Fatima Begum is in bed GWF-01. How does HC360 mark her?",
+      "options": [
+        "Urgent on the early warning score, and escalated",
+        "Discharged, and the bed vacant",
+        "Waiting for approval",
+        "Overdue for payment"
+      ],
+      "answer": 0,
+      "why": "HC360 marks her as urgent on the early warning score, and as escalated."
+    },
+    {
+      "id": "w7-hospital-admin-q3",
+      "objective": 1,
+      "step": "s006",
+      "stem": "Where do you see every ward and bed, live?",
+      "options": [
+        "Analytics, then Executive dashboard",
+        "Hospital setup, then Services and prices",
+        "Approvals",
+        "In-patients, then Bed board"
+      ],
+      "answer": 3,
+      "why": "Open In-patients, then Bed board. Every ward and bed is shown, live."
+    },
+    {
+      "id": "w7-hospital-admin-q4",
+      "objective": 2,
+      "step": "s009",
+      "stem": "The system administrator asked for the Billing role for Meena Karthikeyan. Who must approve it?",
+      "options": [
+        "The system administrator who asked",
+        "A second person, such as you",
+        "Meena Karthikeyan herself",
+        "Nobody; it is given at once"
+      ],
+      "answer": 1,
+      "why": "The role is not given until a second person approves it. Nobody approves their own request."
+    },
+    {
+      "id": "w7-hospital-admin-q5",
+      "objective": 2,
+      "step": "s011",
+      "stem": "You open a request in Approvals. What do you check before you click Approve?",
+      "options": [
+        "Only the date it was asked",
+        "Only the user’s name",
+        "Whether other administrators have approved",
+        "What it gives, the reason, and who asked"
+      ],
+      "answer": 3,
+      "why": "Check the reason, and who asked. Approve only what you know is right."
+    },
+    {
+      "id": "w7-hospital-admin-q6",
+      "objective": 2,
+      "step": "s014",
+      "stem": "After you approve, Roles held now still says None. Why?",
+      "options": [
+        "The approval did not work",
+        "The role was taken away",
+        "It lists the roles from when it was asked",
+        "Meena Karthikeyan has no account"
+      ],
+      "answer": 2,
+      "why": "Roles held now lists the roles from when it was asked, so it still says None."
+    },
+    {
+      "id": "w7-hospital-admin-q7",
+      "objective": 3,
+      "step": "s016",
+      "stem": "Where do you find what the hospital charges, with its GST?",
+      "options": [
+        "Hospital setup, then Services and prices",
+        "Analytics, then Executive dashboard",
+        "Approvals, then the request",
+        "In-patients, then Bed board"
+      ],
+      "answer": 0,
+      "why": "Services and prices, under Hospital setup, lists everything the hospital charges for, with its base price and GST."
+    },
+    {
+      "id": "w7-hospital-admin-q8",
+      "objective": 3,
+      "step": "s018",
+      "stem": "You change the price of a consultation in Services and prices. What happens?",
+      "options": [
+        "It applies to patients at once",
+        "It waits for a second person to approve it",
+        "It is sent to the insurers",
+        "Only the system administrator can see it"
+      ],
+      "answer": 1,
+      "why": "A change to a price also waits for a second person to approve it."
+    }
+  ]
+}

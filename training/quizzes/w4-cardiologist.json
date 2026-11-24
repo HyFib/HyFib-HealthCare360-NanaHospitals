@@ -1,0 +1,117 @@
+{
+  "module": "w4-cardiologist",
+  "questions": [
+    {
+      "id": "w4-cardiologist-q1",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Many studies are on the Cardiology reporting worklist. Which comes first?",
+      "options": [
+        "The newest study",
+        "STAT studies, then the study waiting longest",
+        "The studies you started before",
+        "Studies in the order of the patient’s name"
+      ],
+      "answer": 1,
+      "why": "STAT studies come first, then the study that has waited longest."
+    },
+    {
+      "id": "w4-cardiologist-q2",
+      "objective": 1,
+      "step": "s005",
+      "stem": "You open Vimala Raghavan’s ECG study. What do you check first, and why?",
+      "options": [
+        "The heart rate, to save time",
+        "The tracing, because it shows the rhythm",
+        "The technician’s notes, because they show the QT interval",
+        "The name and the UHID, because a wrong-patient report can lead to wrong treatment"
+      ],
+      "answer": 3,
+      "why": "Check the patient first: the name and the UHID. A report on the wrong patient can lead to the wrong treatment."
+    },
+    {
+      "id": "w4-cardiologist-q3",
+      "objective": 2,
+      "step": "s006",
+      "stem": "The study shows why the doctor asked for Vimala Raghavan’s ECG. What is the reason?",
+      "options": [
+        "Exertional chest tightness for two weeks",
+        "A check before an operation",
+        "Fever for two weeks",
+        "Fainting after a fall"
+      ],
+      "answer": 0,
+      "why": "The study shows why the doctor asked for it: exertional chest tightness for two weeks."
+    },
+    {
+      "id": "w4-cardiologist-q4",
+      "objective": 2,
+      "step": "s007",
+      "stem": "Where do you click to look at the ECG tracing?",
+      "options": [
+        "In the technician’s notes",
+        "On the Sign and release button",
+        "Under Device output",
+        "In the report column of the worklist"
+      ],
+      "answer": 2,
+      "why": "The tracing is under Device output. Click it to look at it."
+    },
+    {
+      "id": "w4-cardiologist-q5",
+      "objective": 2,
+      "step": "s013",
+      "stem": "You have entered the heart rate and the QT interval. How do you fill in the corrected QT?",
+      "options": [
+        "Type it from the technician’s notes",
+        "Click Bazett, and HC360 calculates it",
+        "Wait for the treating doctor to give it",
+        "Measure it on the tracing after you close it"
+      ],
+      "answer": 1,
+      "why": "HC360 calculates the corrected QT from the QT interval and the heart rate. Click Bazett to fill it in."
+    },
+    {
+      "id": "w4-cardiologist-q6",
+      "objective": 2,
+      "step": "s014",
+      "stem": "How do you choose the rhythm and the axis for the report?",
+      "options": [
+        "With one click each",
+        "By typing them in the conclusion",
+        "By copying them from the technician’s notes",
+        "HC360 chooses them from the heart rate"
+      ],
+      "answer": 0,
+      "why": "Choose the rhythm with one click, and the axis the same way."
+    },
+    {
+      "id": "w4-cardiologist-q7",
+      "objective": 3,
+      "step": "s019",
+      "stem": "The tracing shows a critical finding and you turn on the critical finding switch. What must you do before you can sign?",
+      "options": [
+        "Ask a second cardiologist to check it",
+        "Ask the technician for a repeat tracing",
+        "Get the patient’s consent",
+        "Record the call to the treating doctor"
+      ],
+      "answer": 3,
+      "why": "HC360 then makes you record the call to the treating doctor before you can sign."
+    },
+    {
+      "id": "w4-cardiologist-q8",
+      "objective": 3,
+      "step": "s020",
+      "stem": "Release now is on when you click Sign and release. What happens?",
+      "options": [
+        "The report waits for the technician to check it",
+        "The report is signed, but only you can see it",
+        "The treating doctor sees the report at once",
+        "The report goes to the worklist as Not started"
+      ],
+      "answer": 2,
+      "why": "Release now is on, so the treating doctor sees the report at once. The report is signed with your name."
+    }
+  ]
+}

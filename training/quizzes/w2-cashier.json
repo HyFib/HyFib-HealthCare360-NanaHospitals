@@ -1,0 +1,117 @@
+{
+  "module": "w2-cashier",
+  "questions": [
+    {
+      "id": "w2-cashier-q1",
+      "objective": 1,
+      "step": "s002",
+      "stem": "You open Cash shifts and you have no open shift. Why does HC360 ask you to open one?",
+      "options": [
+        "Before you collect or pay out any money.",
+        "You must open a shift before you read the day-end report.",
+        "HC360 opens it for you after your first payment.",
+        "A shift is needed only for bills above ₹2,000."
+      ],
+      "answer": 0,
+      "why": "You have no open shift. HC360 asks you to open one before you collect or pay out money."
+    },
+    {
+      "id": "w2-cashier-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "When you open your shift, what do you type?",
+      "options": [
+        "The cash you expect to collect today.",
+        "The total of yesterday’s receipts.",
+        "The number of your counter.",
+        "The change float that you start with in the drawer."
+      ],
+      "answer": 3,
+      "why": "Type the change float that you start with in the drawer."
+    },
+    {
+      "id": "w2-cashier-q3",
+      "objective": 2,
+      "step": "s008",
+      "stem": "Two patients named Lakshmi are on the list. How do you know you bill the right one?",
+      "options": [
+        "Choose the first name in the list.",
+        "Check her UHID and age against her card.",
+        "Choose the one with the larger unpaid bill.",
+        "Ask her which doctor she saw."
+      ],
+      "answer": 1,
+      "why": "Check her UHID and age against her card, because two patients can have the same name."
+    },
+    {
+      "id": "w2-cashier-q4",
+      "objective": 2,
+      "step": "s012",
+      "stem": "HC360 shows ₹100.00 as the change to return. What do you do next?",
+      "options": [
+        "Click Collect, then count the change.",
+        "Click Done, then count the change.",
+        "Type ₹100 as the cash handed over.",
+        "Count the change, then click Collect."
+      ],
+      "answer": 3,
+      "why": "Count the change, then click Collect."
+    },
+    {
+      "id": "w2-cashier-q5",
+      "objective": 2,
+      "step": "s013",
+      "stem": "Your drawer started with ₹2,000.00. After a ₹2,400.00 payment it expects ₹4,400.00. Why?",
+      "options": [
+        "The ₹2,400.00 is added to the ₹2,000.00 float.",
+        "The change you gave is added to the float.",
+        "The ₹2,500.00 handed over is added to the float.",
+        "HC360 adds ₹2,400.00 twice."
+      ],
+      "answer": 0,
+      "why": "Your drawer now expects ₹4,400.00, and your shift has one receipt."
+    },
+    {
+      "id": "w2-cashier-q6",
+      "objective": 3,
+      "step": "s015",
+      "stem": "Where do you see how much cash your drawer should hold?",
+      "options": [
+        "In Cash shifts, before you open the shift.",
+        "In the Day-end report, as expected cash.",
+        "On the patient’s bill.",
+        "On the receipt you gave to the patient."
+      ],
+      "answer": 1,
+      "why": "Your line shows ₹2,400.00 collected and ₹4,400.00 expected cash in your drawer."
+    },
+    {
+      "id": "w2-cashier-q7",
+      "objective": 3,
+      "step": "s018",
+      "stem": "You closed your shift. Then another patient comes to pay. What do you do?",
+      "options": [
+        "Collect in the closed shift.",
+        "Open the closed shift again.",
+        "Open a new shift.",
+        "Collect and add it to the shift tomorrow."
+      ],
+      "answer": 2,
+      "why": "Closing is final: later collections need a new shift."
+    },
+    {
+      "id": "w2-cashier-q8",
+      "objective": 3,
+      "step": "s019",
+      "stem": "HC360 marks your closed shift Tallied. What does this mean?",
+      "options": [
+        "The shift has been checked by the accounts team.",
+        "The shift had more receipts than expected.",
+        "The cash you counted equals the expected cash.",
+        "The shift was closed without counting."
+      ],
+      "answer": 2,
+      "why": "Your shift is Closed. The counted cash equals the expected cash, and HC360 marks it Tallied."
+    }
+  ]
+}

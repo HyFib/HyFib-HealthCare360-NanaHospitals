@@ -1,0 +1,117 @@
+{
+  "module": "w4-radiologist",
+  "questions": [
+    {
+      "id": "w4-radiologist-q1",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Where do you find the imaging studies that wait for your report?",
+      "options": [
+        "In the Imaging worklist, under Ordered",
+        "In Lab reports",
+        "In the Reporting worklist, under Radiology",
+        "In the Critical call register"
+      ],
+      "answer": 2,
+      "why": "Open Radiology, then the Reporting worklist. Fatima Begum's chest X-ray waits there, with its report Not started."
+    },
+    {
+      "id": "w4-radiologist-q2",
+      "objective": 1,
+      "step": "s005",
+      "stem": "You open a study to report. Where do you read its images?",
+      "options": [
+        "On the report page itself",
+        "In the PACS viewer, opened from the study",
+        "In Lab reports",
+        "In the Imaging worklist"
+      ],
+      "answer": 1,
+      "why": "The images come from PACS. Open them in the PACS viewer to read them."
+    },
+    {
+      "id": "w4-radiologist-q3",
+      "objective": 2,
+      "step": "s004",
+      "stem": "You open Fatima Begum's study. What do you check first?",
+      "options": [
+        "The patient: the name and the UHID",
+        "The impression",
+        "The technique",
+        "The time of the scan"
+      ],
+      "answer": 0,
+      "why": "Check the patient first: Fatima Begum, UHID NH26000010. A report on the wrong patient is a danger."
+    },
+    {
+      "id": "w4-radiologist-q4",
+      "objective": 2,
+      "step": "s009",
+      "stem": "What is the impression in a report?",
+      "options": [
+        "A list of the patient's past scans",
+        "The way the images were taken",
+        "A full list of every finding",
+        "Your conclusion, in one line, for the doctor who reads only that"
+      ],
+      "answer": 3,
+      "why": "The impression is your conclusion, in one line, for the doctor who reads only that."
+    },
+    {
+      "id": "w4-radiologist-q5",
+      "objective": 2,
+      "step": "s006",
+      "stem": "In which order do you write the parts of the report?",
+      "options": [
+        "Impression, findings, comparison, technique",
+        "Technique, comparison, findings, impression",
+        "Findings, technique, impression, comparison",
+        "Comparison, impression, technique, findings"
+      ],
+      "answer": 1,
+      "why": "Write the technique, then the comparison, then the findings. Then the impression."
+    },
+    {
+      "id": "w4-radiologist-q6",
+      "objective": 2,
+      "step": "s011",
+      "stem": "You have signed and released a report and now see a mistake. What do you do?",
+      "options": [
+        "Edit the signed report",
+        "Delete the report",
+        "Add an addendum",
+        "Ask the radiographer to change it"
+      ],
+      "answer": 2,
+      "why": "A signed report is not edited: to correct it, add an addendum."
+    },
+    {
+      "id": "w4-radiologist-q7",
+      "objective": 3,
+      "step": "s010",
+      "stem": "You find something the doctor must know at once. What do you switch on?",
+      "options": [
+        "Critical finding",
+        "Release now",
+        "Technique",
+        "Comparison"
+      ],
+      "answer": 0,
+      "why": "Switch on Critical finding only if the doctor must know at once."
+    },
+    {
+      "id": "w4-radiologist-q8",
+      "objective": 3,
+      "step": "s010",
+      "stem": "Critical finding is on. What does HC360 ask you to do before you sign off?",
+      "options": [
+        "Ask the radiographer to scan again",
+        "Wait for the next morning",
+        "Send the report to billing",
+        "Call the treating doctor"
+      ],
+      "answer": 3,
+      "why": "HC360 asks you to call the treating doctor before you sign off."
+    }
+  ]
+}

@@ -1,0 +1,117 @@
+{
+  "module": "w6-cssd-technician",
+  "questions": [
+    {
+      "id": "w6-cssd-technician-q1",
+      "objective": 1,
+      "step": "s007",
+      "stem": "You count a tray against the sheet and an instrument is missing. What do you do?",
+      "options": [
+        "Receive the tray and say nothing",
+        "Enter it in HC360, which raises an alert",
+        "Add it later when the theatre calls",
+        "Remove it from the sheet"
+      ],
+      "answer": 1,
+      "why": "A missing or damaged instrument is entered here, and HC360 raises an alert."
+    },
+    {
+      "id": "w6-cssd-technician-q2",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Where do you receive used trays from the theatre and the wards?",
+      "options": [
+        "In Soiled receipt",
+        "In Issue packs",
+        "In Sterilizer loads",
+        "In Wash cycles"
+      ],
+      "answer": 0,
+      "why": "Open Soiled receipt. Used trays from the theatre and the wards are received here, and counted against the count sheet."
+    },
+    {
+      "id": "w6-cssd-technician-q3",
+      "objective": 2,
+      "step": "s015",
+      "stem": "You create a new load. Which wash cycle can you choose?",
+      "options": [
+        "Any wash from this morning",
+        "Any wash of the same set",
+        "Only a wash that passed",
+        "The newest wash, passed or not"
+      ],
+      "answer": 2,
+      "why": "Choose the wash cycle the trays came from. Only a wash that passed can be chosen."
+    },
+    {
+      "id": "w6-cssd-technician-q4",
+      "objective": 2,
+      "step": "s019",
+      "stem": "You record a cycle result. Where do you read the temperature and the exposure time?",
+      "options": [
+        "On the count sheet",
+        "On the pack label",
+        "On the wash cycle list",
+        "On the sterilizer's printout"
+      ],
+      "answer": 3,
+      "why": "When the cycle ends, read the printout. Type the temperature from the printout, and the exposure time."
+    },
+    {
+      "id": "w6-cssd-technician-q5",
+      "objective": 2,
+      "step": "s023",
+      "stem": "The chemical indicator in the pack fails. What happens to the load?",
+      "options": [
+        "It fails at once",
+        "It is released with a note",
+        "It waits for the biological indicator",
+        "It is released after a second check"
+      ],
+      "answer": 0,
+      "why": "A cycle outside the safe range, or a failed indicator, fails the load at once."
+    },
+    {
+      "id": "w6-cssd-technician-q6",
+      "objective": 2,
+      "step": "s028",
+      "stem": "The biological indicator of a released load fails. What does HC360 do?",
+      "options": [
+        "It recalls only the packs still on the shelf",
+        "It recalls every pack of the load and alerts the departments that hold them",
+        "It records the result and does nothing more",
+        "It fails the next load only"
+      ],
+      "answer": 1,
+      "why": "If it failed, HC360 would recall every pack of this load and alert the departments that hold them."
+    },
+    {
+      "id": "w6-cssd-technician-q7",
+      "objective": 3,
+      "step": "s032",
+      "stem": "You do not scan a label. Which pack do you pick to issue?",
+      "options": [
+        "The pack that expires first",
+        "The newest pack",
+        "Any pack from the shelf",
+        "The pack with the most instruments"
+      ],
+      "answer": 0,
+      "why": "Scan the label of the pack, or pick the pack that expires first."
+    },
+    {
+      "id": "w6-cssd-technician-q8",
+      "objective": 3,
+      "step": "s033",
+      "stem": "A load is recalled later. How can HC360 find where its packs went?",
+      "options": [
+        "It reads the count sheet",
+        "It checks the wash cycle list",
+        "It records which department has each issued pack",
+        "It asks the person who collected"
+      ],
+      "answer": 2,
+      "why": "HC360 records which department has the pack, so that it can be found if the load is ever recalled."
+    }
+  ]
+}

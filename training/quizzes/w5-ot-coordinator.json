@@ -1,0 +1,117 @@
+{
+  "module": "w5-ot-coordinator",
+  "questions": [
+    {
+      "id": "w5-ot-coordinator-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "The hospital has three theatres. Which one is the minor theatre?",
+      "options": [
+        "OT-1",
+        "OT-3",
+        "OT-2",
+        "None; all three are main theatres"
+      ],
+      "answer": 1,
+      "why": "OT-1 and OT-2 are main theatres, and OT-3 is the minor theatre."
+    },
+    {
+      "id": "w5-ot-coordinator-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "Doctors’ requests wait on the OT calendar for a theatre and a time. Which come first?",
+      "options": [
+        "The oldest requests",
+        "The shortest operations",
+        "Requests for the main theatres",
+        "Emergencies"
+      ],
+      "answer": 3,
+      "why": "Requests from doctors’ orders wait for a theatre and a time, emergencies first."
+    },
+    {
+      "id": "w5-ot-coordinator-q3",
+      "objective": 2,
+      "step": "s007",
+      "stem": "You find Senthil Kumar by UHID. What do you check before you choose him?",
+      "options": [
+        "The name and the age",
+        "The theatre and the time",
+        "The surgeon and the side",
+        "The diagnosis and the priority"
+      ],
+      "answer": 0,
+      "why": "Check the name and the age before you choose. Two patients can have the same name."
+    },
+    {
+      "id": "w5-ot-coordinator-q4",
+      "objective": 2,
+      "step": "s008",
+      "stem": "A patient is booked for a major operation. How do you enter the procedure so that its charge is posted?",
+      "options": [
+        "Type it in words only",
+        "Ask billing to add it later",
+        "Choose it from the service catalogue",
+        "Write it in the diagnosis box"
+      ],
+      "answer": 2,
+      "why": "For a major operation, choose it from the service catalogue, so that its charge is posted."
+    },
+    {
+      "id": "w5-ot-coordinator-q5",
+      "objective": 2,
+      "step": "s018",
+      "stem": "You click Book surgery. What does HC360 do before it saves?",
+      "options": [
+        "It saves first, and checks the theatre later",
+        "It checks for a double booking",
+        "It sends the case to the surgeon to approve",
+        "It books the next free theatre by itself"
+      ],
+      "answer": 1,
+      "why": "HC360 checks for a double booking before it saves."
+    },
+    {
+      "id": "w5-ot-coordinator-q6",
+      "objective": 2,
+      "step": "s014",
+      "stem": "Senthil Kumar’s case is set to Urgent. What does this do?",
+      "options": [
+        "Urgent cases are listed first everywhere",
+        "The case moves to a main theatre",
+        "An anaesthetist is added by HC360",
+        "The pre-operative checklist is skipped"
+      ],
+      "answer": 0,
+      "why": "Emergency and urgent cases are listed first everywhere."
+    },
+    {
+      "id": "w5-ot-coordinator-q7",
+      "objective": 3,
+      "step": "s019",
+      "stem": "Senthil Kumar’s surgery is booked. Which steps follow it on the day of surgery?",
+      "options": [
+        "The WHO Sign-in, the pre-operative checklist, then the Time-out",
+        "Billing, the WHO Sign-in, then the Sign-out",
+        "The WHO Time-out first, then the pre-operative checklist",
+        "The pre-operative checklist, the WHO Sign-in, the Time-out and the Sign-out"
+      ],
+      "answer": 3,
+      "why": "Next come the pre-operative checklist, the WHO Sign-in, the Time-out and the Sign-out."
+    },
+    {
+      "id": "w5-ot-coordinator-q8",
+      "objective": 3,
+      "step": "s021",
+      "stem": "The pre-operative checklist has ten items. Who marks them, and what does HC360 record with each change?",
+      "options": [
+        "The surgeon; the theatre number",
+        "The OT coordinator; the booking number",
+        "The ward or pre-op nurse; their name and the time",
+        "The anaesthetist; the name of the patient"
+      ],
+      "answer": 2,
+      "why": "The ward or pre-op nurse marks each item done, or not applicable where it is allowed. Their name and the time are recorded with every change."
+    }
+  ]
+}

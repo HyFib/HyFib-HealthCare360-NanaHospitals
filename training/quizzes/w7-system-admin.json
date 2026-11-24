@@ -1,0 +1,117 @@
+{
+  "module": "w7-system-admin",
+  "questions": [
+    {
+      "id": "w7-system-admin-q1",
+      "objective": 1,
+      "step": "s009",
+      "stem": "You click Create user for a new billing executive. What do you do with the temporary password?",
+      "options": [
+        "Send it to the user by SMS",
+        "Give it to the new user in person",
+        "Keep it, because it never changes",
+        "Write it in the reason box"
+      ],
+      "answer": 1,
+      "why": "HC360 shows a temporary password, once. Give it to the new user in person."
+    },
+    {
+      "id": "w7-system-admin-q2",
+      "objective": 1,
+      "step": "s012",
+      "stem": "The new billing executive’s role is waiting for approval. Can you approve it yourself?",
+      "options": [
+        "Yes, because you made the request",
+        "Yes, if you write a reason",
+        "No, the new user approves it",
+        "No, a second administrator must approve it"
+      ],
+      "answer": 3,
+      "why": "You cannot approve it yourself: a second administrator does."
+    },
+    {
+      "id": "w7-system-admin-q3",
+      "objective": 1,
+      "step": "s007",
+      "stem": "You choose the role for a new user. What is the rule?",
+      "options": [
+        "Give a role that fits the job, and nothing more",
+        "Give the biggest role, so work is never blocked",
+        "Give no role, and the user asks later",
+        "Give the same role as the last user"
+      ],
+      "answer": 0,
+      "why": "Give a role that fits the job, and nothing more."
+    },
+    {
+      "id": "w7-system-admin-q4",
+      "objective": 2,
+      "step": "s013",
+      "stem": "A user needs to do billing work. How do you give the access?",
+      "options": [
+        "Give single permissions one by one",
+        "Copy another user’s password",
+        "Give the user a role",
+        "Give the user all permissions"
+      ],
+      "answer": 2,
+      "why": "A role is a named set of permissions. Give users roles, not single permissions."
+    },
+    {
+      "id": "w7-system-admin-q5",
+      "objective": 2,
+      "step": "s014",
+      "stem": "You turn off the switch In use on the Billing role. What happens?",
+      "options": [
+        "Only new users lose the role",
+        "Everyone who holds it loses what it gives",
+        "Nothing; it is only a label",
+        "The role’s permissions are renamed"
+      ],
+      "answer": 1,
+      "why": "The switch In use turns the whole role off, and takes what it gives from everyone who holds it."
+    },
+    {
+      "id": "w7-system-admin-q6",
+      "objective": 2,
+      "step": "s015",
+      "stem": "A manager asks you to delete an audit log entry about a wrong sign-in. What can you do?",
+      "options": [
+        "Edit the entry",
+        "Delete it after approval",
+        "Hide it from the auditors",
+        "Nothing; entries cannot be edited or deleted"
+      ],
+      "answer": 3,
+      "why": "Entries in the audit log cannot be edited or deleted."
+    },
+    {
+      "id": "w7-system-admin-q7",
+      "objective": 3,
+      "step": "s019",
+      "stem": "System health warns that nobody holds the recovery key for the backups. What should you do?",
+      "options": [
+        "Make one, so the backups can be restored on new hardware",
+        "Turn off the backups",
+        "Ignore it; it is only a warning",
+        "Send the key to the auditors"
+      ],
+      "answer": 0,
+      "why": "Make a recovery key, so that the backups can be restored on new hardware."
+    },
+    {
+      "id": "w7-system-admin-q8",
+      "objective": 3,
+      "step": "s025",
+      "stem": "You turn off the patient portal under Features. What happens?",
+      "options": [
+        "Nothing, until a second administrator approves",
+        "Patients can still sign in until tonight",
+        "Patients cannot sign in, and it happens at once",
+        "Only the staff screens are turned off"
+      ],
+      "answer": 2,
+      "why": "A change applies at once. If you turn the patient portal off, patients cannot sign in."
+    }
+  ]
+}

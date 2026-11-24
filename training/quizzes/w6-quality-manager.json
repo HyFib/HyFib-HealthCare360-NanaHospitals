@@ -1,0 +1,117 @@
+{
+  "module": "w6-quality-manager",
+  "questions": [
+    {
+      "id": "w6-quality-manager-q1",
+      "objective": 1,
+      "step": "s004",
+      "stem": "A nurse reports a wrong-strength insulin vial, noticed before any dose was drawn. What is this?",
+      "options": [
+        "A serious event that harmed a patient",
+        "A medicine error that reached a patient",
+        "A near miss: no harm reached a patient",
+        "A complaint from a patient"
+      ],
+      "answer": 2,
+      "why": "The reporter’s words describe a near miss: noticed before any dose was drawn, so no harm reached a patient."
+    },
+    {
+      "id": "w6-quality-manager-q2",
+      "objective": 1,
+      "step": "s006",
+      "stem": "You click Start review on the near miss and confirm. What does the incident show now?",
+      "options": [
+        "Under review",
+        "Closed",
+        "Actions in progress",
+        "Reported by nurse"
+      ],
+      "answer": 0,
+      "why": "The incident is now Under review."
+    },
+    {
+      "id": "w6-quality-manager-q3",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Where do you see every incident that is not yet closed?",
+      "options": [
+        "On the Quality indicators page",
+        "In the Risk register",
+        "On the Actions tab of one incident",
+        "In Incidents, under Quality and safety"
+      ],
+      "answer": 3,
+      "why": "Incidents lists every incident that is not closed."
+    },
+    {
+      "id": "w6-quality-manager-q4",
+      "objective": 2,
+      "step": "s008",
+      "stem": "The insulin near miss harmed nobody. What do you do with it?",
+      "options": [
+        "Close it, because no harm happened",
+        "Plan an action, so it does not happen again",
+        "Wait until a patient is harmed",
+        "Leave it for the next indicator review"
+      ],
+      "answer": 1,
+      "why": "A near miss is a warning. You plan an action so that it does not happen again."
+    },
+    {
+      "id": "w6-quality-manager-q5",
+      "objective": 2,
+      "step": "s010",
+      "stem": "You plan an action and want to choose another staff member as its owner. What do you need?",
+      "options": [
+        "Leave from the hospital administrator",
+        "A second person to approve the choice",
+        "Nothing; any owner can be chosen",
+        "Access to the staff list"
+      ],
+      "answer": 3,
+      "why": "You can choose yourself. Choosing other staff needs access to the staff list."
+    },
+    {
+      "id": "w6-quality-manager-q6",
+      "objective": 2,
+      "step": "s012",
+      "stem": "A corrective action is done. When does the quality team check that it worked?",
+      "options": [
+        "About 30 days after it is done",
+        "On the day it is done",
+        "Before the due date",
+        "At the end of the year"
+      ],
+      "answer": 0,
+      "why": "About 30 days after it is done, the quality team checks that it worked."
+    },
+    {
+      "id": "w6-quality-manager-q7",
+      "objective": 3,
+      "step": "s019",
+      "stem": "Hand hygiene is 88% for October 2026. The target is 90% or more. How does HC360 mark it?",
+      "options": [
+        "On target",
+        "Not yet counted",
+        "Off target",
+        "Waiting for approval"
+      ],
+      "answer": 2,
+      "why": "It is marked Off target, because the target is 90% or more."
+    },
+    {
+      "id": "w6-quality-manager-q8",
+      "objective": 3,
+      "step": "s020",
+      "stem": "How is a risk worked out in the risk register?",
+      "options": [
+        "Impact plus controls",
+        "Likelihood times impact",
+        "Likelihood plus review date",
+        "Controls times impact"
+      ],
+      "answer": 1,
+      "why": "Risk is likelihood times impact, shown on a heat map."
+    }
+  ]
+}

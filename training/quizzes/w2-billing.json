@@ -1,0 +1,117 @@
+{
+  "module": "w2-billing",
+  "questions": [
+    {
+      "id": "w2-billing-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "You choose Lakshmi Narayanan in OP billing. What do you check before you collect?",
+      "options": [
+        "Her name only, as it is on the list.",
+        "Her mobile number on the bill.",
+        "Her name and UHID against her card.",
+        "Her doctor’s name on the bill."
+      ],
+      "answer": 2,
+      "why": "Check the name and the UHID against her card, so that you bill the right patient."
+    },
+    {
+      "id": "w2-billing-q2",
+      "objective": 1,
+      "step": "s010",
+      "stem": "A patient pays by UPI. Where do you find the 12-digit UTR?",
+      "options": [
+        "On the payment screen on her phone.",
+        "On her UHID card.",
+        "On the bill you printed.",
+        "On the bank statement of the hospital."
+      ],
+      "answer": 0,
+      "why": "Type the 12-digit UTR from the payment screen on her phone."
+    },
+    {
+      "id": "w2-billing-q3",
+      "objective": 1,
+      "step": "s011",
+      "stem": "HC360 records the payment and the bill is fully paid. What do you do next?",
+      "options": [
+        "Keep the receipt; the portal shows it to her.",
+        "Close your shift.",
+        "Collect an advance on her account.",
+        "Print the receipt and give it to the patient."
+      ],
+      "answer": 3,
+      "why": "Print the receipt from here, and give it to the patient."
+    },
+    {
+      "id": "w2-billing-q4",
+      "objective": 2,
+      "step": "s015",
+      "stem": "What does the running bill of an in-patient show?",
+      "options": [
+        "Only the charges the family has agreed to.",
+        "Every charge, as it is posted.",
+        "Only the final bill, when she goes home.",
+        "Only the advance that was paid."
+      ],
+      "answer": 1,
+      "why": "The running bill adds every charge as it is posted: laboratory, imaging, the bed, nursing and the doctor’s visit."
+    },
+    {
+      "id": "w2-billing-q5",
+      "objective": 2,
+      "step": "s019",
+      "stem": "Fatima Begum’s advance is collected. What happens to it when she goes home?",
+      "options": [
+        "It is given back to the family in cash.",
+        "It is moved to the OP counter.",
+        "It is counted as UPI collection.",
+        "It is set against her final bill."
+      ],
+      "answer": 3,
+      "why": "The advance is held on Fatima Begum’s account, and is set against her final bill when she goes home."
+    },
+    {
+      "id": "w2-billing-q6",
+      "objective": 3,
+      "step": "s022",
+      "stem": "Where in the day-end report do you see the advances collected for in-patients?",
+      "options": [
+        "At the top, next to the net collection.",
+        "In the list by payment mode only.",
+        "In the list by cashier only.",
+        "It is not shown in the report."
+      ],
+      "answer": 0,
+      "why": "The top of the report shows the net collection, and the IP advances collected."
+    },
+    {
+      "id": "w2-billing-q7",
+      "objective": 3,
+      "step": "s023",
+      "stem": "How does the day-end report list the collections?",
+      "options": [
+        "By patient name and by doctor.",
+        "By payment mode and by cashier.",
+        "By department and by bill number.",
+        "By time of day and by ward."
+      ],
+      "answer": 1,
+      "why": "Collections are listed by payment mode: cash, card and UPI. And by cashier."
+    },
+    {
+      "id": "w2-billing-q8",
+      "objective": 3,
+      "step": "s024",
+      "stem": "Your shift is still open and you read the day-end report. What does expected cash mean?",
+      "options": [
+        "What the patients still have to pay.",
+        "What you counted in the drawer.",
+        "What the drawer should hold.",
+        "What the bank will receive."
+      ],
+      "answer": 2,
+      "why": "The expected cash is what the drawer should hold. Your shift is still open, so the figures can still change."
+    }
+  ]
+}

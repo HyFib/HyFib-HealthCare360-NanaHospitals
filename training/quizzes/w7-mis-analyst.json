@@ -1,0 +1,117 @@
+{
+  "module": "w7-mis-analyst",
+  "questions": [
+    {
+      "id": "w7-mis-analyst-q1",
+      "objective": 1,
+      "step": "s004",
+      "stem": "The dashboard shows this month. A manager wants to see last week. What do you do?",
+      "options": [
+        "Open MIS reports and export to PDF",
+        "Change the period. Every figure changes with it",
+        "Click E-mail regularly",
+        "Wait until next month"
+      ],
+      "answer": 1,
+      "why": "Change the period to look at today, last week or last month. Every figure changes with it."
+    },
+    {
+      "id": "w7-mis-analyst-q2",
+      "objective": 1,
+      "step": "s003",
+      "stem": "Besides the figure, what does each dashboard tile show?",
+      "options": [
+        "The name of the manager",
+        "The beds in each ward",
+        "The patients’ names",
+        "A comparison with the previous period"
+      ],
+      "answer": 3,
+      "why": "Each tile shows a figure and compares it with the previous period."
+    },
+    {
+      "id": "w7-mis-analyst-q3",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Where do you open the executive dashboard?",
+      "options": [
+        "Analytics, then Executive dashboard",
+        "MIS reports, then Census by ward",
+        "Administration, then Users",
+        "Hospital setup, then Features"
+      ],
+      "answer": 0,
+      "why": "Open Analytics from the menu, then the Executive dashboard."
+    },
+    {
+      "id": "w7-mis-analyst-q4",
+      "objective": 2,
+      "step": "s006",
+      "stem": "You open Census by ward. What does the summary tell you?",
+      "options": [
+        "Each ward’s money earned this month",
+        "Which patients leave today",
+        "Beds occupied, beds vacant, and occupancy now",
+        "Who asked for the report"
+      ],
+      "answer": 2,
+      "why": "The summary says how many beds are occupied and vacant, and the occupancy now."
+    },
+    {
+      "id": "w7-mis-analyst-q5",
+      "objective": 2,
+      "step": "s007",
+      "stem": "You need the exact number for each ward in a report. Which tab do you choose?",
+      "options": [
+        "Summary",
+        "Export",
+        "Schedule",
+        "Table"
+      ],
+      "answer": 3,
+      "why": "Choose the Table tab to read the exact numbers for each ward."
+    },
+    {
+      "id": "w7-mis-analyst-q6",
+      "objective": 2,
+      "step": "s008",
+      "stem": "You read the Table tab of Census by ward. How many beds are occupied in the female general ward?",
+      "options": [
+        "One of twelve",
+        "Two of twelve",
+        "Six of twelve",
+        "Twelve of twelve"
+      ],
+      "answer": 0,
+      "why": "In the female general ward, one of twelve beds is occupied."
+    },
+    {
+      "id": "w7-mis-analyst-q7",
+      "objective": 3,
+      "step": "s011",
+      "stem": "You create a schedule and do not change the time. When is the report sent?",
+      "options": [
+        "Every week at 07:00",
+        "Every day at 07:00",
+        "Every day at 18:00",
+        "Every month at 00:00"
+      ],
+      "answer": 1,
+      "why": "The default is every day at 07:00."
+    },
+    {
+      "id": "w7-mis-analyst-q8",
+      "objective": 3,
+      "step": "s014",
+      "stem": "You click Create schedule. Where do you see it?",
+      "options": [
+        "On a dashboard tile",
+        "In the Census by ward table",
+        "In Scheduled e-mails",
+        "In the Export list"
+      ],
+      "answer": 2,
+      "why": "The schedule appears in Scheduled e-mails, with its time and the address it goes to."
+    }
+  ]
+}
