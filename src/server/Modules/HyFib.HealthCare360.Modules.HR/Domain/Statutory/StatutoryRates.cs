@@ -152,6 +152,19 @@ public static class MinimumWages
     /// <summary>Whether the employment is a stipend, not wages: a trainee under the Apprentices Act is not paid the minimum wage.</summary>
     public static bool IsStipend(EmploymentType type) => type == EmploymentType.Trainee;
 
+    /// <summary>
+    /// The state whose minimum wage applies to the employee for the month: the professional-tax state of the salary structure
+    /// in force during it (the latest begun by its last day and not ended before its first). A structure that starts later, or
+    /// one already ended, does not count; null when none was in force.
+    /// </summary>
+    public static string? StateInMonth(IEnumerable<(DateOnly From, DateOnly? To, string? State)> structures, int year, int month)
+    {
+        ArgumentNullException.ThrowIfNull(structures);
+        var first = new DateOnly(year, month, 1);
+        var last = first.AddMonths(1).AddDays(-1);
+        return structures.Where(s => s.From <= last && (s.To is null || s.To >= first)).OrderByDescending(s => s.From).Select(s => s.State).FirstOrDefault();
+    }
+
     /// <summary>The minimum monthly wage of the state and category in force for the month, or null when none is set.</summary>
     public static decimal? InForce(IEnumerable<MinimumWageSetting> settings, string stateCode, StaffCategory category, int year, int month)
     {

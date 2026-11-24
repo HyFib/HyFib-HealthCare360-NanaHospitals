@@ -344,4 +344,21 @@ public sealed class StatutoryRatesTests
         (set with { EdliWageCeiling = -1 }).Problem().ShouldNotBeNull();
         (set with { EpsRate = 1.2m }).Problem().ShouldNotBeNull();
     }
+
+    [Fact]
+    public void A_months_minimum_wage_follows_the_salary_structure_in_force_that_month_not_one_starting_later()
+    {
+        // Paid in Tamil Nadu to the end of March 2027, then moved to Kerala from April: the March bonus and a settlement
+        // with a last day in March use Tamil Nadu's minimum, though the Kerala structure is the newest.
+        (DateOnly, DateOnly?, string?)[] structures =
+            [(new DateOnly(2025, 4, 1), new DateOnly(2027, 3, 31), "TN"), (April2027, null, "KL")];
+
+        MinimumWages.StateInMonth(structures, 2027, 3).ShouldBe("TN");
+        MinimumWages.StateInMonth(structures, 2027, 4).ShouldBe("KL");
+        MinimumWages.StateInMonth(structures, 2025, 3).ShouldBeNull("no structure was in force before April 2025");
+
+        // A revision from mid-month counts for that month.
+        MinimumWages.StateInMonth([(new DateOnly(2025, 4, 1), new DateOnly(2026, 6, 14), "TN"), (new DateOnly(2026, 6, 15), null, "KA")], 2026, 6)
+            .ShouldBe("KA");
+    }
 }
