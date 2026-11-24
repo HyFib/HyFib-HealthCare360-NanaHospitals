@@ -387,10 +387,68 @@ public sealed class StatutoryRatesPayrollTests(HospitalServer server)
         }
     }
 
+    [Fact]
+    public async Task A_payslip_keeps_the_minimum_wage_it_was_compared_with_and_a_salary_structure_revision_sends_the_month_back()
+    {
+        var hr = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var components = (await hr.GetAsync<List<SalaryComponentDto>>($"{Payroll}/components")).ToDictionary(c => c.Code);
+        var code = "SNAP" + Letters(8).ToUpperInvariant();
+        var designation = await hr.PostAsync<Created>("/api/v1/hr/designations", new SaveDesignationRequest(code, "Snapshot test " + Letters(5), StaffCategory.Support, 9, true, null));
+        var employee = await hr.PostAsync<EmployeeCreated>("/api/v1/hr/employees/", Employee() with { DesignationId = designation.Id });
+        await AddStructureAsync(hr, components, employee.Id, 20_000m, esi: false, state: "GJ");
+        await SetMinimumWageAsync(hr, "GJ", StaffCategory.Support, "2026-09-01", 15_000m, expectApproval: null);
+        var run = await RunAsync(hr, 2026, 9);
+        try
+        {
+            // Processed, the payslip keeps the minimum it was compared with, and the month's minimum wage is that one.
+            await hr.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{run}/process");
+            (await KeptMinimumWageAsync(run, employee.Id)).ShouldBe(15_000m);
+            (await MinimumWageOfMonthAsync(employee.Id, 2026, 9)).ShouldBe(15_000m);
+
+            // The designation moved to a category with no minimum in that state: the month's minimum, as a register for the month
+            // (the statutory bonus) reads it, is still the one the payslip was compared with, not what the category gives today.
+            var saved = (await hr.GetAsync<List<DesignationDto>>("/api/v1/hr/designations")).Single(d => d.Id == designation.Id);
+            await hr.PutAsync($"/api/v1/hr/designations/{designation.Id}", new SaveDesignationRequest(code, saved.Name, StaffCategory.Medical, 9, true, saved.Version));
+            (await MinimumWageOfMonthAsync(employee.Id, 2026, 9)).ShouldBe(15_000m);
+
+            // Back to its category and processed again; a salary structure revision from that month, approved, sends it back to draft.
+            saved = (await hr.GetAsync<List<DesignationDto>>("/api/v1/hr/designations")).Single(d => d.Id == designation.Id);
+            await hr.PutAsync($"/api/v1/hr/designations/{designation.Id}", new SaveDesignationRequest(code, saved.Name, StaffCategory.Support, 9, true, saved.Version));
+            await hr.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{run}/process");
+            (await hr.GetAsync<PayrollRunDto>($"{Payroll}/runs/{run}")).Status.ShouldBe(PayrollRunStatus.Processed);
+            await AddStructureAsync(hr, components, employee.Id, 21_000m, esi: false, state: "GJ", from: new DateOnly(2026, 9, 1));
+            (await hr.GetAsync<PayrollRunDto>($"{Payroll}/runs/{run}")).Status.ShouldBe(PayrollRunStatus.Draft);
+            using (var stale = await hr.SendRawAsync(HttpMethod.Post, $"{Payroll}/runs/{run}/approve"))
+            {
+                stale.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+                (await stale.Content.ReadAsStringAsync(Ct)).ShouldContain("payroll.not_processed");
+            }
+        }
+        finally
+        {
+            await SetMinimumWageAsync(hr, "GJ", StaffCategory.Support, "2026-09-01", 0m, expectApproval: null);
+            using var deleted = await hr.SendRawAsync(HttpMethod.Delete, $"{Payroll}/runs/{run}");
+        }
+    }
+
+    private async Task<decimal?> KeptMinimumWageAsync(Guid run, Guid employeeId)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Payslip>().IgnoreQueryFilters().AsNoTracking()
+            .Where(p => p.PayrollRunId == run && p.EmployeeId == employeeId).Select(p => p.MinimumWage).SingleAsync(Ct);
+    }
+
+    private async Task<decimal> MinimumWageOfMonthAsync(Guid employeeId, int year, int month)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        return (await scope.ServiceProvider.GetRequiredService<HyFib.HealthCare360.Modules.HR.Services.StatutoryService>()
+            .DefaultMinimumWagesAsync([employeeId], year, month, Ct)).GetValueOrDefault(employeeId);
+    }
+
     private static decimal Deduction(PayslipDto slip, string code) => slip.Deductions.SingleOrDefault(d => d.Code == code)?.Amount ?? 0m;
 
     /// <summary>Saves a minimum wage: made at once (204), or asked for a second payroll approver (202) and then approved.</summary>
-    private async Task SetMinimumWageAsync(ApiClient hr, string state, StaffCategory category, string from, decimal wage, bool expectApproval)
+    private async Task SetMinimumWageAsync(ApiClient hr, string state, StaffCategory category, string from, decimal wage, bool? expectApproval)
     {
         var path = $"{Payroll}/minimum-wages/{state}/{category}/{from}";
         var version = (await hr.GetAsync<List<MinimumWageDto>>($"{Payroll}/minimum-wages?stateCode={state}"))
@@ -398,24 +456,25 @@ public sealed class StatutoryRatesPayrollTests(HospitalServer server)
         using var response = await hr.SendRawAsync(HttpMethod.Put, path, new SaveMinimumWageRequest(wage, "Test", version));
         if (response.StatusCode == HttpStatusCode.Accepted)
         {
-            expectApproval.ShouldBeTrue("this change was meant to be made at once");
+            expectApproval?.ShouldBeTrue("this change was meant to be made at once");
             var asked = await ApiClient.ReadAsync<ApprovalRequestDto>(response, HttpMethod.Put, path);
             await server.ApproveHrChangeAsync(asked.Id);
             return;
         }
 
         response.StatusCode.ShouldBe(HttpStatusCode.NoContent, await response.Content.ReadAsStringAsync(Ct));
-        expectApproval.ShouldBeFalse("this change was meant to wait for a second approver");
+        expectApproval?.ShouldBeFalse("this change was meant to wait for a second approver");
     }
 
     private static async Task<uint?> VersionAsync(ApiClient hr, string state, string from) =>
         (await hr.GetAsync<List<MinimumWageDto>>($"{Payroll}/minimum-wages?stateCode={state}"))
             .Single(m => m.Category == StaffCategory.Medical && m.EffectiveFrom == DateOnly.ParseExact(from, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)).Version;
 
-    private async Task AddStructureAsync(ApiClient hr, Dictionary<string, SalaryComponentDto> components, Guid employeeId, decimal basic, bool esi, bool pf = false, string? state = null)
+    private async Task AddStructureAsync(ApiClient hr, Dictionary<string, SalaryComponentDto> components, Guid employeeId, decimal basic, bool esi, bool pf = false, string? state = null,
+        DateOnly? from = null)
     {
         var structure = await hr.PostAsync<ApprovalRequestDto>($"/api/v1/hr/employees/{employeeId}/salary-structures", new SaveSalaryStructureRequest(
-            new DateOnly(2026, 1, 1), null, 0, PfApplicable: pf, PfOnActualBasic: false, EsiApplicable: esi, state, null,
+            from ?? new DateOnly(2026, 1, 1), null, 0, PfApplicable: pf, PfOnActualBasic: false, EsiApplicable: esi, state, null,
             [
                 new SalaryStructureLineInput(components["BASIC"].Id, basic),
                 new SalaryStructureLineInput(components["HRA"].Id, 40),

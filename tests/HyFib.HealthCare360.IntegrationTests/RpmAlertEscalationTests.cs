@@ -414,6 +414,19 @@ public sealed class RpmAlertEscalationTests(HospitalServer server)
         (await NoticesAsync(Link(named), deskUser)).ShouldHaveSingleItem()
             .Title.ShouldBe($"Critical alert: {partial.FirstName} ({partial.Uhid})");
 
+        // A mobile number added to the nurse between the alert being saved and its in-app notices going out: they still go to
+        // whoever the alert could not page when it was raised, as the alert recorded them, not to whoever has no number by then.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            (await db.Set<Practitioner>().Where(p => p.Id == noMobile).ExecuteUpdateAsync(s => s.SetProperty(p => p.Phone, "+919" + Digits(9)), Ct)).ShouldBe(1);
+            var stored = await db.Set<RpmAlert>().IgnoreQueryFilters().AsNoTracking().SingleAsync(a => a.Id == named.Id, Ct);
+            stored.UnpagedPractitionerIds.ShouldBe([noMobile]);
+            await scope.ServiceProvider.GetRequiredService<RpmAlertService>().NotifyInAppAsync([stored], Ct);
+        }
+
+        (await NoticesAsync(Link(named), deskUser)).Count.ShouldBe(2);
+
         // An enrolment left with no care team (straight in the database: the screens ask for one, an older record may have none).
         var lone = await MonitoredAsync(doctor, frontOffice, [withMobile], withMobile);
         await NoCareTeamAsync(lone.EnrollmentId);

@@ -519,6 +519,7 @@ public sealed class PayrollService(
         payslip.Warnings = warnings;
         payslip.HasErrors = result.HasErrors;
         payslip.MinimumWageShortfall = result.MinimumWageShortfall;
+        payslip.MinimumWage = minimum.Wage;
         payslip.MinimumWageHeld = held;
         payslip.MinimumWageUnchecked = minimum.CannotBeChecked;
         payslip.Lines.Clear();

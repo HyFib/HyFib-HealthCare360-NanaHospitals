@@ -451,24 +451,38 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
     }
 
     /// <summary>
-    /// Each employee's minimum monthly wage from <see cref="MinimumWageSetting"/> for the month: the state of the salary structure
-    /// in force that month (its professional-tax state, <see cref="MinimumWages.StateInMonth"/>) and their designation's category. Employees with none are left out (0 is used).
+    /// Each employee's minimum monthly wage for the month: the one their payslip of the month was compared with when processed
+    /// (<see cref="Payslip.MinimumWage"/>), so a register regenerated after a promotion, a move or a change of a designation's
+    /// category gives what it gave; otherwise, for a month with no such payslip, from <see cref="MinimumWageSetting"/>: the state of
+    /// the salary structure in force that month (its professional-tax state, <see cref="MinimumWages.StateInMonth"/>) and their
+    /// designation's category as it stands. Employees with none are left out (0 is used).
     /// </summary>
-    private async Task<Dictionary<Guid, decimal>> DefaultMinimumWagesAsync(IReadOnlyCollection<Guid> employeeIds, int year, int month, CancellationToken ct)
+    internal async Task<Dictionary<Guid, decimal>> DefaultMinimumWagesAsync(IReadOnlyCollection<Guid> employeeIds, int year, int month, CancellationToken ct)
     {
-        var settings = await db.Set<MinimumWageSetting>().AsNoTracking().ToListAsync(ct);
-        if (settings.Count == 0 || employeeIds.Count == 0)
+        if (employeeIds.Count == 0)
         {
             return [];
         }
 
-        var designations = await db.Set<Employee>().AsNoTracking().Where(e => employeeIds.Contains(e.Id)).Select(e => new { e.Id, e.DesignationId }).ToListAsync(ct);
+        var kept = (await (from p in db.Set<Payslip>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+                           join r in db.Set<PayrollRun>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]) on p.PayrollRunId equals r.Id
+                           where employeeIds.Contains(p.EmployeeId) && r.Year == year && r.Month == month && p.MinimumWage != null
+                           select new { p.EmployeeId, p.MinimumWage }).ToListAsync(ct))
+            .GroupBy(p => p.EmployeeId).ToDictionary(g => g.Key, g => g.First().MinimumWage!.Value);
+        var settings = await db.Set<MinimumWageSetting>().AsNoTracking().ToListAsync(ct);
+        if (settings.Count == 0 || kept.Count == employeeIds.Count)
+        {
+            return kept;
+        }
+
+        var designations = await db.Set<Employee>().AsNoTracking().Where(e => employeeIds.Contains(e.Id) && !kept.Keys.Contains(e.Id))
+            .Select(e => new { e.Id, e.DesignationId }).ToListAsync(ct);
         var categories = await db.Set<Designation>().AsNoTracking().ToDictionaryAsync(d => d.Id, d => d.Category, ct);
         var states = (await db.Set<EmployeeSalaryStructure>().AsNoTracking().Where(s => employeeIds.Contains(s.EmployeeId))
                 .Select(s => new { s.EmployeeId, s.EffectiveFrom, s.EffectiveTo, s.ProfessionalTaxState }).ToListAsync(ct))
             .GroupBy(s => s.EmployeeId)
             .ToDictionary(g => g.Key, g => MinimumWages.StateInMonth(g.Select(s => (s.EffectiveFrom, s.EffectiveTo, s.ProfessionalTaxState)), year, month));
-        var wages = new Dictionary<Guid, decimal>();
+        var wages = new Dictionary<Guid, decimal>(kept);
         foreach (var employee in designations)
         {
             if (employee.DesignationId is { } designationId && categories.TryGetValue(designationId, out var category)

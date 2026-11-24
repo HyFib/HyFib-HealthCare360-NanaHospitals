@@ -84,6 +84,12 @@ public sealed class RpmAlert : AuditableEntity, IFacilityScoped
     /// </summary>
     public List<Guid> PagedPractitionerIds { get; set; } = [];
 
+    /// <summary>
+    /// The care team members the alert could not page for want of a mobile number when it was raised (or turned critical), as
+    /// they were then: they are told in-app instead, whatever the care team or their numbers are by the time that is sent.
+    /// </summary>
+    public List<Guid> UnpagedPractitionerIds { get; set; } = [];
+
     public bool IsActive => Status is RpmAlertStatus.Open or RpmAlertStatus.Acknowledged;
 
     public static RpmAlert ForReading(RpmEnrollment enrollment, RpmReading reading, DateTimeOffset now)
@@ -214,12 +220,13 @@ public sealed class RpmAlert : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
-    /// <summary>Records who of the care team the alert paged by SMS and WhatsApp, and why the others were not.</summary>
+    /// <summary>Records who of the care team the alert paged by SMS and WhatsApp, who it could not for want of a mobile number, and why.</summary>
     public void RecordPaging(CareTeamPaging paging)
     {
         PagingGap = paging.Gap is { Length: > MaxPagingGapLength } gap ? gap[..MaxPagingGapLength] : paging.Gap;
         NobodyPaged = paging.NobodyPaged;
         PagedPractitionerIds = [.. paging.Paged.Select(m => m.PractitionerId)];
+        UnpagedPractitionerIds = [.. paging.WithoutMobile.Select(m => m.PractitionerId)];
     }
 
     private void AddNote(string? note)

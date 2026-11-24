@@ -22377,6 +22377,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("numeric(6,2)")
                         .HasColumnName("lop_days");
 
+                    b.Property<decimal?>("MinimumWage")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("minimum_wage");
+
                     b.Property<bool>("MinimumWageHeld")
                         .HasColumnType("boolean")
                         .HasColumnName("minimum_wage_held");
@@ -49509,6 +49514,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("unit");
+
+                    b.PrimitiveCollection<List<Guid>>("UnpagedPractitionerIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("unpaged_practitioner_ids");
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")

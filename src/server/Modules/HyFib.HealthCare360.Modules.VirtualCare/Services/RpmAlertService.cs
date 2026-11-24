@@ -130,7 +130,7 @@ public sealed class RpmAlertService(HospitalDbContext db, INotificationService n
                 var recipients = await AlertHandlersAsync(alert.FacilityId, ct);
                 if (alert.Kind == RpmAlertKind.Threshold)
                 {
-                    recipients.UnionWith(await UnpagedCareTeamAsync(alert.EnrollmentId, alert.FacilityId, ct));
+                    recipients.UnionWith(await StaffOfAsync(alert.UnpagedPractitionerIds, alert.FacilityId, ct));
                 }
 
                 await notifications.NotifyUsersAsync(recipients, title, body, Link(alert), Category, severity, ct);
@@ -283,17 +283,6 @@ public sealed class RpmAlertService(HospitalDbContext db, INotificationService n
                 Page(member, alert, label, alert.Message);
             }
         }
-    }
-
-    /// <summary>The staff accounts of the care team's active members with no mobile number: they cannot be paged, so they are told in-app.</summary>
-    private async Task<List<Guid>> UnpagedCareTeamAsync(Guid enrollmentId, Guid facilityId, CancellationToken ct)
-    {
-        var team = await db.Set<RpmEnrollment>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
-            .Where(e => e.Id == enrollmentId)
-            .Select(e => e.CareTeamPractitionerIds)
-            .FirstOrDefaultAsync(ct);
-        var paging = await CareTeamPagingAsync(team ?? [], ct);
-        return await StaffOfAsync([.. paging.WithoutMobile.Select(m => m.PractitionerId)], facilityId, ct);
     }
 
     private static string DeviceName(RpmDeviceType type) => type switch

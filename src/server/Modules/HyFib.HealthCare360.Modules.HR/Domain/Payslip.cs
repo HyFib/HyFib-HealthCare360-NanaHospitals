@@ -51,6 +51,13 @@ public sealed class Payslip : AuditableEntity, IFacilityScoped
     /// <summary>Blocks approval (for example deductions exceed earnings).</summary>
     public bool HasErrors { get; set; }
 
+    /// <summary>
+    /// The minimum monthly wage the payslip was compared with when it was processed (the state's, for the employee's category, in
+    /// force that month), or null when there was none. What the month's minimum was, whatever the designation or its category
+    /// later: a register for the month (the statutory bonus) uses it.
+    /// </summary>
+    public decimal? MinimumWage { get; set; }
+
     /// <summary>What the month's wages fall short of the state's minimum wage for the employee's category by (pro-rated by the days paid); 0 when they reach it.</summary>
     public decimal MinimumWageShortfall { get; set; }
 
