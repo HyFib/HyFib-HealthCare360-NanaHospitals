@@ -77,6 +77,13 @@ public sealed class RpmAlert : AuditableEntity, IFacilityScoped
     /// <summary>Nobody was paged by SMS or WhatsApp when the alert was raised (or turned critical).</summary>
     public bool NobodyPaged { get; set; }
 
+    /// <summary>
+    /// The care team members the alert paged by SMS and WhatsApp when it was raised (or turned critical), as they were then.
+    /// The escalation pages the department head only when the head was not one of them, whatever the care team is later.
+    /// Empty for an alert raised before they were kept: its escalation pages the head.
+    /// </summary>
+    public List<Guid> PagedPractitionerIds { get; set; } = [];
+
     public bool IsActive => Status is RpmAlertStatus.Open or RpmAlertStatus.Acknowledged;
 
     public static RpmAlert ForReading(RpmEnrollment enrollment, RpmReading reading, DateTimeOffset now)
@@ -212,6 +219,7 @@ public sealed class RpmAlert : AuditableEntity, IFacilityScoped
     {
         PagingGap = paging.Gap is { Length: > MaxPagingGapLength } gap ? gap[..MaxPagingGapLength] : paging.Gap;
         NobodyPaged = paging.NobodyPaged;
+        PagedPractitionerIds = [.. paging.Paged.Select(m => m.PractitionerId)];
     }
 
     private void AddNote(string? note)

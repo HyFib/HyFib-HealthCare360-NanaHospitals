@@ -49458,6 +49458,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("occurrences");
 
+                    b.PrimitiveCollection<List<Guid>>("PagedPractitionerIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("paged_practitioner_ids");
+
                     b.Property<string>("PagingGap")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")

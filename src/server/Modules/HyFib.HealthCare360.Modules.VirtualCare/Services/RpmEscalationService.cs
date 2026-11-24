@@ -234,7 +234,8 @@ public sealed class RpmEscalationService(
                 .Select(p => new CareTeamContact(p.Id, p.DisplayName, p.IsActive, p.Phone))
                 .FirstOrDefaultAsync(ct)
             : null;
-        var alreadyPaged = (await alerts.CareTeamPagingAsync(enrollment.CareTeamPractitionerIds, ct)).Paged.Select(m => m.PractitionerId).ToList();
+        // Who the alert paged when it was raised, as kept on it: not the care team as it is now, which may have changed since.
+        var alreadyPaged = alert.PagedPractitionerIds;
         var audience = RpmEscalationAudience.DepartmentHead(primary is not null, primary?.DisplayName, primary?.DepartmentId, headId, head, alreadyPaged);
         if (audience.Contact is not { } contact)
         {

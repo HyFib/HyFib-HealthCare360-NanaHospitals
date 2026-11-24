@@ -285,6 +285,34 @@ public sealed class RpmAlertEscalationTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_head_added_to_the_care_team_after_the_alert_was_raised_is_still_paged_at_the_first_level()
+    {
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var hospitalAdmin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var team = await ScenarioAsync(hospitalAdmin);
+        var monitored = await MonitoredAsync(doctor, frontOffice, [team.Primary, team.TeamNurse], team.Primary);
+        var alert = await CriticalAlertAsync(nurse, doctor, monitored.EnrollmentId);
+
+        // The department head joins the care team after the alert went out to the two who were on it: the head never had it.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var enrollment = await db.Set<RpmEnrollment>().IgnoreQueryFilters().SingleAsync(e => e.Id == monitored.EnrollmentId, Ct);
+            enrollment.CareTeamPractitionerIds = [team.Primary, team.TeamNurse, team.Head];
+            await db.SaveChangesAsync(Ct);
+        }
+
+        await RaisedAgoAsync(alert.Id, TimeSpan.FromMinutes(16));
+        await RunJobAsync();
+        var climbed = await AlertAsync(doctor, alert);
+        climbed.EscalationLevel.ShouldBe(RpmEscalation.DepartmentHead, "the head is paged at the first level, not taken as already paged");
+        climbed.Escalations.ShouldNotBeNull().ShouldContain($"level 1, the head of department {team.HeadName} paged by SMS and WhatsApp");
+        (await PagesAsync(monitored.Uhid)).Count(p => p.To == team.HeadPhone).ShouldBe(2);
+    }
+
+    [Fact]
     public async Task A_reading_saved_at_the_moment_the_job_climbs_its_alert_is_kept_and_not_refused()
     {
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
@@ -421,7 +449,7 @@ public sealed class RpmAlertEscalationTests(HospitalServer server)
             .Where(d => d.Id == department.Id).Select(d => d.FacilityId).SingleAsync(Ct);
         var headAccount = await AccountAsync(SystemRoles.FrontOffice, facilityId, head);
         var contactAccount = await AccountAsync(SystemRoles.HospitalAdmin, facilityId);
-        return new Team(primary, teamNurse, facilityId, headName, headPhone, headAccount, contactAccount);
+        return new Team(primary, teamNurse, facilityId, headName, headPhone, headAccount, contactAccount, head);
     }
 
     /// <summary>A new staff account with the role, working at the facility only, linked to the practitioner when one is given.</summary>
@@ -545,7 +573,7 @@ public sealed class RpmAlertEscalationTests(HospitalServer server)
 
     /// <summary>A department whose head, a doctor who is not of any care team, has a mobile number and an HC360 account; and an administrator account.</summary>
     private sealed record Team(
-        Guid Primary, Guid TeamNurse, Guid FacilityId, string HeadName, string HeadPhone, Guid HeadAccount, Guid ContactAccount);
+        Guid Primary, Guid TeamNurse, Guid FacilityId, string HeadName, string HeadPhone, Guid HeadAccount, Guid ContactAccount, Guid Head);
 
     private sealed record Page(NotificationChannel Channel, string To, string Reading, string Template, string? Minutes);
 
