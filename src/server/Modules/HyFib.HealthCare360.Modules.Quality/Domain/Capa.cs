@@ -145,6 +145,13 @@ public sealed class Capa : AuditableEntity, IFacilityScoped
             return Error.Forbidden("capa.self_verification", "The effectiveness check must be done by someone other than the action owner.");
         }
 
+        // Who completed it is not on record (completed before HC360 kept it): nobody can be shown to be someone else.
+        if (CompletedByUserId is null)
+        {
+            return Error.Rule("capa.completer_unknown",
+                "Who completed this action is not on record, so nobody can be shown to check its effectiveness independently. Complete it again first.");
+        }
+
         if (verifierUserId == CompletedByUserId)
         {
             return Error.Forbidden("capa.self_verification", "The effectiveness check must be done by someone other than the person who completed the action.");

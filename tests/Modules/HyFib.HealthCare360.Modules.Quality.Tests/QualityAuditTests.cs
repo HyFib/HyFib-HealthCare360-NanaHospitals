@@ -62,7 +62,7 @@ public sealed class QualityAuditTests
     {
         var owner = Guid.NewGuid();
         var today = new DateOnly(2026, 10, 5);
-        var capa = new Capa { OwnerUserId = owner, Status = CapaStatus.Completed, EffectivenessCheckDue = today };
+        var capa = new Capa { OwnerUserId = owner, Status = CapaStatus.Completed, CompletedByUserId = owner, EffectivenessCheckDue = today };
 
         capa.Verify(true, "Checked 20 charts", owner, Now, today).Error!.Code.ShouldBe("capa.self_verification");
         capa.Verify(true, "Checked 20 charts", Guid.NewGuid(), Now, today).IsSuccess.ShouldBeTrue();

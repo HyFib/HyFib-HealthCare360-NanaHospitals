@@ -211,4 +211,15 @@ public sealed class CapaTests
         capa.CompletedByUserId.ShouldBe(QualityManager);
         capa.Verify(true, "ok", QualityManager, Now, Today.AddDays(2 + Capa.DefaultEffectivenessDelayDays)).Error!.Code.ShouldBe("capa.self_verification");
     }
+
+    [Fact]
+    public void An_action_whose_completer_is_not_on_record_is_not_verified_by_anyone()
+    {
+        // Completed before HC360 kept who completed it: the quality manager may be the one who did.
+        var capa = Completed();
+        capa.CompletedByUserId = null;
+        var result = capa.Verify(true, "Corridor kept clear", QualityManager, Now, Due);
+        (result.IsFailure, result.Error!.Code).ShouldBe((true, "capa.completer_unknown"));
+        capa.Status.ShouldBe(CapaStatus.Completed);
+    }
 }

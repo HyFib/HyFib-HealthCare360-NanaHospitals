@@ -340,7 +340,24 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 schema: "hr",
                 table: "statutory_rate_settings",
                 column: "is_deleted");
+
+            migrationBuilder.Sql(LegacyCompletedCapaSql);
         }
+
+        /// <summary>
+        /// Actions completed before HC360 kept who completed them have no completer on record, so the rule that someone other
+        /// than whoever completed an action checks that it worked could not hold for them: the quality manager who completed one
+        /// could confirm it themselves. They go back in progress, with the note of what was done kept for whoever completes them
+        /// again; the effectiveness check then follows the new rules (its date, and a second person). It is idempotent.
+        /// </summary>
+        internal const string LegacyCompletedCapaSql = """
+            UPDATE quality.capas
+            SET status = 'InProgress',
+                completed_at = NULL,
+                effectiveness_check_due = NULL
+            WHERE status = 'Completed'
+              AND completed_by_user_id IS NULL;
+            """;
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)

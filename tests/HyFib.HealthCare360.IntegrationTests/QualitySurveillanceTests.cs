@@ -378,6 +378,44 @@ public sealed class QualitySurveillanceTests(HospitalServer server)
         (await RefuseAsync(owner, HttpMethod.Post, $"/api/v1/quality/capas/{capaId}/verify", verify)).Status.ShouldBeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.UnprocessableEntity);
     }
 
+    [Fact]
+    public async Task An_action_completed_before_its_completer_was_kept_goes_back_in_progress_on_the_upgrade_and_is_completed_again()
+    {
+        var quality = await server.SignInAsync(HospitalServer.Users.QualityManager);
+        var reporter = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var owner = await server.SignInAsync(HospitalServer.Users.SecondNurse);
+        var ownerId = (await owner.GetAsync<AuthUser>("/api/v1/auth/me")).Id;
+        var incident = await reporter.PostAsync<IncidentReceipt>("/api/v1/quality/incidents", new ReportIncidentRequest(
+            IncidentType.Clinical, IncidentSeverity.Mild, DateTimeOffset.UtcNow.AddHours(-2), "Ward GWM", null, null, null,
+            "A wet floor sign was missing after mopping.", "Sign placed.", null, null, false, false));
+        await quality.PostAsync($"/api/v1/quality/incidents/{incident.Id}/transition", new TransitionIncidentRequest(IncidentStatus.UnderReview, null));
+        var capaId = await quality.PostAsync<Guid>("/api/v1/quality/capas", new CreateCapaRequest(
+            CapaSource.Incident, incident.Id, null, CapaType.Corrective, "Keep a sign on every mopping trolley", ownerId, Today.AddDays(7)));
+
+        // Completed by the quality manager before the upgrade, which kept nobody's name: stand for it, then run the upgrade's step.
+        await quality.PostAsync($"/api/v1/quality/capas/{capaId}/complete", new CompleteCapaRequest("Signs fixed to the trolleys"));
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            (await db.Set<Capa>().IgnoreQueryFilters().Where(c => c.Id == capaId)
+                .ExecuteUpdateAsync(c => c.SetProperty(x => x.CompletedByUserId, (Guid?)null), Ct)).ShouldBe(1);
+            (await db.Database.ExecuteSqlRawAsync(
+                HyFib.HealthCare360.Server.Persistence.Migrations.AddWaveSixSevenSafetyAndPayrollFields.LegacyCompletedCapaSql, Ct)).ShouldBeGreaterThanOrEqualTo(1);
+        }
+
+        // Back in progress, with what was done kept; the quality manager cannot confirm it as it stood.
+        var reopened = await quality.GetAsync<CapaDetail>($"/api/v1/quality/capas/{capaId}");
+        (reopened.Status, reopened.CompletionNote).ShouldBe((CapaStatus.InProgress, "Signs fixed to the trolleys"));
+        (await RefuseAsync(quality, HttpMethod.Post, $"/api/v1/quality/capas/{capaId}/verify", new VerifyCapaRequest(true, "Signs in place")))
+            .Code.ShouldBe("capa.not_completed");
+
+        // The owner completes it again, so someone else may confirm it worked once the check date comes.
+        await owner.PostAsync($"/api/v1/quality/capas/{capaId}/complete", new CompleteCapaRequest("Signs fixed to the trolleys; staff briefed"));
+        await MakeEffectivenessCheckDueAsync(capaId);
+        await quality.PostAsync($"/api/v1/quality/capas/{capaId}/verify", new VerifyCapaRequest(true, "No missing signs in a month"));
+        (await quality.GetAsync<CapaDetail>($"/api/v1/quality/capas/{capaId}")).Status.ShouldBe(CapaStatus.Verified);
+    }
+
     /// <summary>How many times an action was audited under the given action name.</summary>
     private async Task<int> AuditedAsync(Guid capaId, string action)
     {
