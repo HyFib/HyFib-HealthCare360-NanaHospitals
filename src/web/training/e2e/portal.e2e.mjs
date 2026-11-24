@@ -664,7 +664,7 @@ test('the report shows exactly that, per person, per department and per question
 
   assert.deepEqual(
     data.people.map((p) => p.username).sort(),
-    ['meena.lab', 'kavya.op', 'kavya.ot', 'arulmozhi.hr'],
+    ['arulmozhi.hr', 'kavya.op', 'kavya.ot', 'meena.lab'],
     'the administrator, with no modules, is not a learner',
   );
   const department = (d) => data.departments.find((x) => x.department === d);
