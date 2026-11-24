@@ -17,25 +17,37 @@ import { useNotify, useUnsavedChanges, useValuesChanged } from '@hc360/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { hrApi, hrKeys, type StatutoryRateSetDto } from './api';
-import { firstOfMonth, rateFormOf, rateRequestOf, validateRateForm, type RateFormValues } from './statutoryRates';
+import {
+  firstOfMonth,
+  rateFormOf,
+  rateRequestOf,
+  rateSetInForce,
+  validateRateForm,
+  withEffectiveMonth,
+  type RateFormValues,
+} from './statutoryRates';
 
 /**
- * A notified change to the PF, ESI, EPS or EDLI rates and ceilings, from the first of a month (payroll set-up). It starts
- * from the values in force; a payroll month uses the set in force for it, so a month processed again later does not change.
+ * A notified change to the PF, ESI, EPS or EDLI rates and ceilings, from the first of a month (payroll set-up). A new one
+ * starts from the saved set in force for the month chosen (the latest saved change before a month is chosen), so the rates
+ * not being changed are kept; a payroll month uses the set in force for it.
  */
 export function StatutoryRateDialog({
   set,
   defaults,
+  changes,
   onClose,
 }: {
   /** The saved change to edit, or null for a new one. */
   set: StatutoryRateSetDto | null;
   defaults: StatutoryRateSetDto;
+  /** The saved changes, which a new one starts from. */
+  changes: readonly StatutoryRateSetDto[];
   onClose: () => void;
 }) {
   const notify = useNotify();
   const queryClient = useQueryClient();
-  const [values, setValues] = useState<RateFormValues>(() => rateFormOf(set, defaults));
+  const [values, setValues] = useState<RateFormValues>(() => rateFormOf(set, rateSetInForce(changes, defaults, '')));
   const [busy, setBusy] = useState(false);
   const problems = validateRateForm(values);
   const patch = (change: Partial<RateFormValues>) => setValues((prev) => ({ ...prev, ...change }));
@@ -86,7 +98,7 @@ export function StatutoryRateDialog({
                   type="month"
                   value={values.effectiveMonth}
                   disabled={set !== null}
-                  onChange={(_, d) => patch({ effectiveMonth: d.value })}
+                  onChange={(_, d) => setValues((prev) => withEffectiveMonth(prev, d.value, changes, defaults))}
                   aria-label="Applies from"
                 />
               </Field>

@@ -138,6 +138,7 @@ function StatutoryRatesPage() {
         <StatutoryRateDialog
           set={editing === 'new' ? null : editing}
           defaults={data.default}
+          changes={data.changes}
           onClose={() => setEditing(null)}
         />
       )}

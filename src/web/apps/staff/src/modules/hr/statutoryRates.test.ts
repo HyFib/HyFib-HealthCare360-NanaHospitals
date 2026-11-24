@@ -8,9 +8,11 @@ import {
   percentToFraction,
   rateFormOf,
   rateRequestOf,
+  rateSetInForce,
   savedMinimumWage,
   validateMinimumWageForm,
   validateRateForm,
+  withEffectiveMonth,
 } from './statutoryRates';
 
 const DEFAULTS: StatutoryRateSetDto = {
@@ -102,6 +104,48 @@ describe('rate sets', () => {
     const form = rateFormOf(saved, DEFAULTS);
     expect(form).toMatchObject({ effectiveMonth: '2027-04', pfWageCeiling: '25000', notes: 'Notified' });
     expect(rateRequestOf(form, saved.version)).toMatchObject({ pfWageCeiling: 25000, notes: 'Notified', version: 3 });
+  });
+});
+
+describe('a new change starts from the set in force', () => {
+  const CHANGES: StatutoryRateSetDto[] = [
+    { ...DEFAULTS, effectiveFrom: '2027-04-01', esiWageCeiling: 25000, esiDisabilityWageCeiling: 30000, version: 2 },
+    { ...DEFAULTS, effectiveFrom: '2026-10-01', pfWageCeiling: 21000, epsWageCeiling: 21000, version: 1 },
+  ];
+
+  it('takes the latest saved change before a month is chosen, then the one in force for the month', () => {
+    expect(rateSetInForce(CHANGES, DEFAULTS, '').effectiveFrom).toBe('2027-04-01');
+    expect(rateSetInForce(CHANGES, DEFAULTS, '2027-01').effectiveFrom).toBe('2026-10-01');
+    expect(rateSetInForce(CHANGES, DEFAULTS, '2027-04').effectiveFrom).toBe('2027-04-01');
+    expect(rateSetInForce(CHANGES, DEFAULTS, '2026-09')).toBe(DEFAULTS);
+    expect(rateSetInForce([], DEFAULTS, '')).toBe(DEFAULTS);
+  });
+
+  it('keeps the rates not being changed, not the 2019 defaults', () => {
+    // A change from January 2027 to the ESI rate only: the PF ceiling of October 2026 is kept in what is saved.
+    const opened = rateFormOf(null, rateSetInForce(CHANGES, DEFAULTS, ''));
+    const january = { ...withEffectiveMonth(opened, '2027-01', CHANGES, DEFAULTS), esiEmployeePercent: '0.8' };
+    expect(rateRequestOf(january, null)).toMatchObject({
+      pfWageCeiling: 21000,
+      epsWageCeiling: 21000,
+      esiWageCeiling: 21000,
+      esiEmployeeRate: 0.008,
+    });
+  });
+
+  it('follows the month while the rates are untouched, and keeps rates already typed', () => {
+    const opened = rateFormOf(null, rateSetInForce(CHANGES, DEFAULTS, ''));
+    expect(opened.esiWageCeiling).toBe('25000');
+    const typed = { ...opened, pfEmployeePercent: '10' };
+    const moved = withEffectiveMonth(typed, '2027-01', CHANGES, DEFAULTS);
+    expect(moved).toMatchObject({ effectiveMonth: '2027-01', pfEmployeePercent: '10', esiWageCeiling: '25000' });
+    const followed = withEffectiveMonth(
+      withEffectiveMonth(opened, '2027-01', CHANGES, DEFAULTS),
+      '2027-05',
+      CHANGES,
+      DEFAULTS,
+    );
+    expect(followed).toMatchObject({ effectiveMonth: '2027-05', esiWageCeiling: '25000', pfWageCeiling: '15000' });
   });
 });
 

@@ -89,7 +89,7 @@ describe('payroll set-up: PF and ESI rates', SCREEN_TESTS, () => {
       'PUT /api/v1/hr/payroll/statutory-rates/2027-04-01': () => new Response(null, { status: 204 }),
     });
     const user = userEvent.setup();
-    show(<StatutoryRateDialog set={null} defaults={DEFAULTS} onClose={() => undefined} />);
+    show(<StatutoryRateDialog set={null} defaults={DEFAULTS} changes={[]} onClose={() => undefined} />);
 
     const dialog = await screen.findByRole('dialog', {}, SLOW);
     expect(within(dialog).getByRole('spinbutton', { name: 'ESI employer rate (%)' })).toHaveValue(3.25);
@@ -117,10 +117,37 @@ describe('payroll set-up: PF and ESI rates', SCREEN_TESTS, () => {
     });
   });
 
+  it('starts a new change from the saved change in force, so a change to one rate keeps the others', async () => {
+    const server = fakeServer({
+      'PUT /api/v1/hr/payroll/statutory-rates/2027-04-01': () => new Response(null, { status: 204 }),
+    });
+    const saved = {
+      ...DEFAULTS,
+      effectiveFrom: '2026-10-01',
+      esiWageCeiling: 25000,
+      esiDisabilityWageCeiling: 30000,
+      version: 1,
+    };
+    const user = userEvent.setup();
+    show(<StatutoryRateDialog set={null} defaults={DEFAULTS} changes={[saved]} onClose={() => undefined} />);
+
+    const dialog = await screen.findByRole('dialog', {}, SLOW);
+    expect(within(dialog).getByRole('spinbutton', { name: 'ESI wage ceiling (₹)' })).toHaveValue(25000);
+    await user.type(within(dialog).getByLabelText('Applies from'), '2027-04');
+    const rate = within(dialog).getByRole('spinbutton', { name: 'ESI employee rate (%)' });
+    await user.clear(rate);
+    await user.type(rate, '0.8');
+    await user.click(within(dialog).getByRole('button', { name: 'Save rates' }));
+
+    await waitFor(() => expect(server.requests.some((r) => r.method === 'PUT')).toBe(true));
+    const sent = server.requests.find((r) => r.method === 'PUT')?.body as Record<string, unknown>;
+    expect(sent).toMatchObject({ esiWageCeiling: 25000, esiDisabilityWageCeiling: 30000, esiEmployeeRate: 0.008 });
+  });
+
   it('refuses a rate over 100 % and a disability ceiling below the ordinary one', async () => {
     fakeServer({});
     const user = userEvent.setup();
-    show(<StatutoryRateDialog set={null} defaults={DEFAULTS} onClose={() => undefined} />);
+    show(<StatutoryRateDialog set={null} defaults={DEFAULTS} changes={[]} onClose={() => undefined} />);
 
     const dialog = await screen.findByRole('dialog', {}, SLOW);
     await user.type(within(dialog).getByLabelText('Applies from'), '2027-04');

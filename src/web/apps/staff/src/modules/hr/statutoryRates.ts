@@ -59,6 +59,57 @@ export function rateFormOf(set: StatutoryRateSetDto | null, fallback: StatutoryR
   };
 }
 
+/**
+ * The set a new change starts from: the saved change in force for the month it is to apply from (the latest from on or
+ * before its first day), or, before a month is chosen, the latest saved change; the defaults when no saved change applies.
+ * Saving writes the whole set, so starting from the set then in force keeps every rate and ceiling not being changed.
+ */
+export function rateSetInForce(
+  changes: readonly StatutoryRateSetDto[],
+  defaults: StatutoryRateSetDto,
+  month: string,
+): StatutoryRateSetDto {
+  const until = month === '' ? null : firstOfMonth(month);
+  return (
+    [...changes]
+      .filter((c) => until === null || c.effectiveFrom <= until)
+      .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom))
+      .at(-1) ?? defaults
+  );
+}
+
+const RATE_FIELDS = [
+  'pfWageCeiling',
+  'pfEmployeePercent',
+  'pfEmployerPercent',
+  'esiWageCeiling',
+  'esiDisabilityWageCeiling',
+  'esiEmployeePercent',
+  'esiEmployerPercent',
+  'epsWageCeiling',
+  'edliWageCeiling',
+  'epsPercent',
+] as const satisfies readonly (keyof RateFormValues)[];
+
+/**
+ * A new change's form after its month is chosen: the rates follow the set in force for that month while they are still the
+ * ones the form started from; rates already typed are kept.
+ */
+export function withEffectiveMonth(
+  values: RateFormValues,
+  month: string,
+  changes: readonly StatutoryRateSetDto[],
+  defaults: StatutoryRateSetDto,
+): RateFormValues {
+  const started = rateFormOf(null, rateSetInForce(changes, defaults, values.effectiveMonth));
+  const untouched = RATE_FIELDS.every((f) => values[f] === started[f]);
+  if (!untouched) {
+    return { ...values, effectiveMonth: month };
+  }
+  const next = rateFormOf(null, rateSetInForce(changes, defaults, month));
+  return { ...values, ...Object.fromEntries(RATE_FIELDS.map((f) => [f, next[f]])), effectiveMonth: month };
+}
+
 /** Why the form cannot be saved, in words (empty when it can). */
 export function validateRateForm(v: RateFormValues): string[] {
   const problems: string[] = [];
