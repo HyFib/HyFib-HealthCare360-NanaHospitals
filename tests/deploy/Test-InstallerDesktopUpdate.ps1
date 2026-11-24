@@ -16,7 +16,9 @@
       from a zip made as Publish-HC360.ps1 makes it and extracted to a folder of any name, as DEPLOYMENT.md section 5 runs
       it.
     - Find-WebView2Installer (Install-HC360Desktop.ps1): Microsoft's standalone WebView2 installer, which needs no
-      internet, is taken before the bootstrapper, which downloads the runtime.
+      internet, is taken before the bootstrapper, which downloads the runtime, from the package folder or the
+      prerequisites folder beside it (the hospital bundle's, the workstation kit's); Get-WebView2InstallerProblem runs it
+      only when Windows finds it validly signed by Microsoft.
     Exit code 1 when a check fails.
 #>
 $ErrorActionPreference = 'Stop'
@@ -43,6 +45,7 @@ function Get-FunctionText([string] $Script, [string] $Name) {
 . ([scriptblock]::Create((Get-FunctionText 'Install-HC360Desktop.ps1' 'Read-MachinePolicy')))
 . ([scriptblock]::Create((Get-FunctionText 'Install-HC360Desktop.ps1' 'Resolve-DesktopPackage')))
 . ([scriptblock]::Create((Get-FunctionText 'Install-HC360Desktop.ps1' 'Find-WebView2Installer')))
+. ([scriptblock]::Create((Get-FunctionText 'Install-HC360Desktop.ps1' 'Get-WebView2InstallerProblem')))
 
 Write-Host 'Installing again with -NoAutoUpdate keeps the rest of the machine policy'
 $policyFile = Join-Path ([System.IO.Path]::GetTempPath()) ('hc360-policy-' + [guid]::NewGuid().ToString('N') + '.json')
@@ -135,6 +138,24 @@ try {
     Assert ((Find-WebView2Installer $webView2Folder).Name -eq 'MicrosoftEdgeWebview2Setup.exe') 'the bootstrapper when it is the only one (it downloads the runtime)'
     Set-Content -LiteralPath (Join-Path $webView2Folder 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe') -Value 'x'
     Assert ((Find-WebView2Installer $webView2Folder).Name -eq 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe') 'the standalone installer before the bootstrapper (it needs no internet)'
+
+    # The package extracted inside the hospital bundle or the workstation kit, whose prerequisites folder has the installer.
+    $kit = Join-Path $root 'workstation-kit'
+    $inKit = Join-Path $kit 'HC360-Desktop-1.2.0-win-x64'
+    New-Item -ItemType Directory -Force -Path $inKit, (Join-Path $kit 'prerequisites') | Out-Null
+    Assert ($null -eq (Find-WebView2Installer $inKit)) 'none in the kit before the installer is put there'
+    Set-Content -LiteralPath (Join-Path $kit 'prerequisites\MicrosoftEdgeWebView2RuntimeInstallerX64.exe') -Value 'x'
+    Assert ((Find-WebView2Installer $inKit).FullName -eq (Join-Path $kit 'prerequisites\MicrosoftEdgeWebView2RuntimeInstallerX64.exe')) 'the standalone installer in the prerequisites folder beside the package'
+    Set-Content -LiteralPath (Join-Path $inKit 'MicrosoftEdgeWebview2Setup.exe') -Value 'x'
+    Assert ((Find-WebView2Installer $inKit).Name -eq 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe') 'and still before a bootstrapper in the package folder'
+
+    Write-Host 'The WebView2 installer runs only signed by Microsoft'
+    $microsoft = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US'
+    Assert ($null -eq (Get-WebView2InstallerProblem 'w.exe' ([pscustomobject]@{ Status = 'Valid'; Signer = $microsoft }))) 'validly signed by Microsoft'
+    Assert ($null -ne (Get-WebView2InstallerProblem 'w.exe' ([pscustomobject]@{ Status = 'NotSigned'; Signer = '' }))) 'never unsigned'
+    Assert ($null -ne (Get-WebView2InstallerProblem 'w.exe' ([pscustomobject]@{ Status = 'HashMismatch'; Signer = $microsoft }))) 'never changed after it was signed'
+    Assert ($null -ne (Get-WebView2InstallerProblem 'w.exe' ([pscustomobject]@{ Status = 'Valid'; Signer = 'CN=Microsoft Corporation Fan Club, O=Not Microsoft, C=US' }))) 'never signed by someone else'
+    Assert ($null -ne (Get-WebView2InstallerProblem 'w.exe' ([pscustomobject]@{ Status = 'Valid'; Signer = 'CN=Tools, O=Microsoft Corporation Fan Club, C=US' }))) 'nor by an organisation whose name only starts like Microsoft''s'
 
     $principal = New-Object System.Security.Principal.WindowsPrincipal ([System.Security.Principal.WindowsIdentity]::GetCurrent())
     if (-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
