@@ -13,8 +13,9 @@
 
     For the hospital's server (-Mode Live):
       release        Checks the release files against SHA256SUMS.txt, and the hospital bundle's installers against
-                     prerequisites\SHA256SUMS.txt, and records that the operator compared the values with the ones HyFib
-                     sent another way (checklist A5, D1).
+                     prerequisites\SHA256SUMS.txt. For a live server, checks too that HC360 Desktop's package is signed
+                     with a key this release trusts: an unsigned build installs a test server, never the live one. Records
+                     that the operator compared the values with the ones HyFib sent another way (checklist A5, D1).
       preflight      Runs Test-HC360ServerNode.ps1, and stops on a Fail. Stops too while this computer is not yet named as
                      the workstations will reach it (-ComputerName): that name goes into every workstation's set-up.
       postgresql     Installs PostgreSQL with Install-PostgreSQL.ps1 unless it is installed, from the bundle's installer
@@ -262,6 +263,17 @@ function Get-BundledPostgresInstaller([string] $PrerequisiteSums, $Rows, [string
     $newest = $matching | Sort-Object -Descending -Property @{ Expression = { $null = $_.File -match $pattern; [version] $Matches['numbers'] } },
         @{ Expression = { $null = $_.File -match $pattern; [int] $Matches['build'] } } | Select-Object -First 1
     return [pscustomobject]@{ File = $newest.File; Path = (Join-Path (Split-Path -Parent $PrerequisiteSums) $newest.File); Sha256 = $newest.Expected }
+}
+
+# What "HyFib.HealthCare360.Server.exe desktop verify" says of HC360 Desktop's package, as a problem for a live server:
+# $null when it is signed with a key this release trusts (exit code 0). Exit code 2 is a package it refuses: unsigned,
+# or signed with a key the release does not trust.
+function Get-DesktopSignatureProblem([int] $ExitCode, [string] $Output) {
+    if ($ExitCode -eq 0) { return $null }
+    if ($ExitCode -eq 2) {
+        return "This is not a signed release: HC360 Desktop's package is not signed with a key this release trusts ($Output). An unsigned build installs a test server (-Mode TestServer, checklist E), never the hospital's live server: install that from HyFib's signed release (checklist A1)."
+    }
+    return "HC360 Desktop's package could not be checked (exit code $ExitCode): $Output"
 }
 
 # A preflight report (Test-HC360ServerNode.ps1 -OutFile).
@@ -531,6 +543,22 @@ function Invoke-ReleaseStep {
     if ($problems.Count -gt 0) { return (New-StepResult 'failed' ($problems -join ' ')) }
     if (-not @($rows | Where-Object { $_.Present -and $_.File -like 'HC360-Server-*.zip' })) {
         Write-Warning 'The server''s zip is not beside SHA256SUMS.txt, so the files extracted from it cannot be checked here. Check a zip before extracting it (checklist D1).'
+    }
+    if ($Mode -eq 'Live') {
+        # The server checks the package with the release keys built into it, as it does before it offers the package to
+        # the workstations: an unsigned build (a pull request's, or one made by hand) stops here.
+        $desktop = @($rows | Where-Object { $_.Present -and $_.File -like 'HC360-Desktop-*.zip' })[0]
+        $exe = Join-Path $PSScriptRoot '..\server\HyFib.HealthCare360.Server.exe'
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $output = (@(& $exe desktop verify --package (Join-Path (Split-Path -Parent $sums) $desktop.File) 2>&1) | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) -join ' '
+            $exitCode = $LASTEXITCODE
+        }
+        finally { $ErrorActionPreference = $previous }
+        $problem = Get-DesktopSignatureProblem $exitCode $output
+        if ($problem) { return (New-StepResult 'failed' $problem) }
+        Write-Host "    $output"
     }
     $lists = 'SHA256SUMS.txt'
     if ($prerequisiteSums) { $lists = 'SHA256SUMS.txt and in prerequisites\SHA256SUMS.txt' }

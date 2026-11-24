@@ -9,7 +9,7 @@
       function the script defines;
     - its record: written, read back, and the step it goes on from;
     - the release check, against SHA256SUMS.txt as Publish-HC360.ps1 writes it, and against the hospital bundle's
-      prerequisites\SHA256SUMS.txt;
+      prerequisites\SHA256SUMS.txt; a live server only from a release whose HC360 Desktop package the server verifies;
     - the bundle's PostgreSQL installer, given to Install-PostgreSQL.ps1 with the SHA-256 the operator compared;
     - the preflight report, as Test-HC360ServerNode.ps1 writes it;
     - what stops an installation, and what the checks after the installation and after the restart find;
@@ -46,7 +46,7 @@ function Get-ScriptParameters([string] $Script) {
 
 $functions = @('Get-DeploymentSteps', 'New-StepResult', 'New-DeploymentState', 'ConvertTo-RecordValue', 'Read-DeploymentState', 'Format-RecordTime', 'Save-DeploymentState',
     'Set-StepResult', 'Get-NextStep', 'Find-ReleaseSums', 'Test-ReleaseChecksums', 'Get-ReleaseCheckProblems',
-    'Find-PrerequisiteSums', 'Get-PrerequisiteCheckProblems', 'Get-BundledPostgresInstaller',
+    'Find-PrerequisiteSums', 'Get-PrerequisiteCheckProblems', 'Get-BundledPostgresInstaller', 'Get-DesktopSignatureProblem',
     'Read-PreflightReport', 'Get-PreflightVerdict', 'Get-PreflightAttention', 'Test-ComputerNameReady',
     'Get-InstallGuardProblems', 'ConvertTo-RuntimeVersion', 'Get-PostInstallProblems', 'Get-AfterRestartProblems',
     'Get-CertificateFingerprint', 'Format-Fingerprint', 'Set-TestServerSettings', 'New-WorkstationKitText')
@@ -149,7 +149,13 @@ try {
     $installer = Get-BundledPostgresInstaller $prerequisiteSums $prerequisiteRows '17'
     Assert ($null -ne $installer -and $installer.File -eq 'postgresql-17.9-1-windows-x64.exe') 'and is never given to Install-PostgreSQL.ps1'
 
+    Write-Host 'A live server only from a release whose HC360 Desktop package the server verifies'
+    Assert ($null -eq (Get-DesktopSignatureProblem 0 'HC360-Desktop-1.2.0-win-x64.zip is HC360 Desktop 1.2.0, signed by HyFib and unchanged')) 'a package signed with a key the release trusts'
+    $problem = Get-DesktopSignatureProblem 2 'Refused: the package has no signed manifest.'
+    Assert ($null -ne $problem -and $problem -match 'not a signed release' -and $problem -match 'TestServer') "an unsigned build is refused, and the test server named instead (found: $problem)"
+    Assert ($null -ne (Get-DesktopSignatureProblem 1 'The file is in use.')) 'a package that could not be read is refused too'
     $releaseStep = (Get-FunctionText 'Invoke-HC360Deployment.ps1' 'Invoke-ReleaseStep')
+    Assert ($releaseStep -match "if \(\`$Mode -eq 'Live'\)" -and $releaseStep -match 'desktop verify --package') 'the release step has the server verify the package for a live server'
     Assert ($releaseStep -match 'prerequisites\\SHA256SUMS\.txt' -and $releaseStep -match 'Get-PrerequisiteCheckProblems') 'and checks the bundle''s installers, whose values the operator compares too'
     $postgresStep = (Get-FunctionText 'Invoke-HC360Deployment.ps1' 'Invoke-PostgresStep')
     Assert ($postgresStep -match '-InstallerPath \$installer\.Path -InstallerSha256 \$installer\.Sha256') 'the PostgreSQL step gives Install-PostgreSQL.ps1 the bundle''s installer and its SHA-256'
