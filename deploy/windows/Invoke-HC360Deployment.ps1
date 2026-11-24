@@ -25,7 +25,8 @@
                      hc360 database, or, for a live server, the machine variable that switches demonstration data on. It
                      removes nothing: a test server is removed as LOAD-TESTS.md, "Removing the test server", says (E6).
       install        Runs Install-HC360Server.ps1 -CreateDatabase, and records the hospital CA fingerprint (F1).
-      verify         Checks the service, the firewall rules, the .NET runtime the server carries, and the variable (F2).
+      verify         Checks that HC360 answers /health/ready (waiting up to 10 minutes: its first start migrates the
+                     database), the service, the firewall rules, the .NET runtime the server carries, and the variable (F2).
       restart        Restarts Windows, which the network cards' power setting waits for (F3).
       after-restart  Checks that HC360 started with Windows, the scheduled tasks' results and the network cards (F3).
       kit            Makes the workstation kit beside the package: the HC360 Desktop and lab agent packages, the bundle's
@@ -92,6 +93,8 @@ $ServiceName = 'HC360Server'
 $SeedVariable = 'HC360_HealthCare360__SeedDemoData'
 $ServerTasks = @('HC360 disk encryption check', 'HC360 database watchdog', 'HC360 certificate probe')
 $EvidenceDir = Join-Path $RecordDir 'evidence'
+# How long the checks after the installation wait for HC360 to answer /health/ready.
+$ReadyMinutes = 10
 $script:PostgresPassword = $null
 $script:DeploymentState = $null
 $script:Operator = $null
@@ -353,6 +356,9 @@ function Get-PostInstallProblems([string] $Mode, $Facts, [version] $MinimumRunti
     elseif ($installed -lt $MinimumRuntime) { $problems.Add("The server carries .NET runtime $installed, older than $($MinimumRuntime): install a release built with $MinimumRuntime or later.") }
     if ($installed -and $packaged -and $installed -ne $packaged) { $problems.Add("The program folder carries runtime $installed but this package carries $($packaged): the installation did not copy this release.") }
     if ($Mode -eq 'Live' -and $Facts.SeedDemoData) { $problems.Add('The machine environment variable HC360_HealthCare360__SeedDemoData is set: clear it, then restart the HC360Server service.') }
+    if (-not $Facts.Ready) {
+        $problems.Add("HC360 did not answer https://localhost:7360/health/ready within $([math]::Round($Facts.ReadyWaitSeconds / 60)) minutes: its service runs, but it is not serving, or cannot reach its database. Read the newest file in $($Facts.LogFolder) and the Windows Application event log, put it right, then run this script again.")
+    }
     return $problems.ToArray()
 }
 
@@ -486,7 +492,40 @@ function Get-InstallGuardFacts {
     }
 }
 
+# Whether HC360 answers https://localhost:7360/health/ready with 200: up, and reaching its database. The certificate is the
+# hospital CA's, which this machine need not trust, so it is not checked, for this one localhost request (as
+# Install-HC360Server.ps1 does).
+function Test-HealthReady {
+    $uri = 'https://localhost:7360/health/ready'
+    try {
+        if ($PSVersionTable.PSVersion.Major -ge 6) { return (Invoke-WebRequest -Uri $uri -SkipCertificateCheck -TimeoutSec 10 -UseBasicParsing).StatusCode -eq 200 }
+        [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
+        $previous = [System.Net.ServicePointManager]::ServerCertificateValidationCallback
+        try {
+            [System.Net.ServicePointManager]::ServerCertificateValidationCallback = { param($sender, $certificate, $chain, $errors) $true }
+            return (Invoke-WebRequest -Uri $uri -UseBasicParsing -TimeoutSec 10).StatusCode -eq 200
+        }
+        finally { [System.Net.ServicePointManager]::ServerCertificateValidationCallback = $previous }
+    }
+    catch { return $false }
+}
+
+# Waits up to $Minutes for HC360 to answer /health/ready: its first start migrates the database, and a test server's
+# restart seeds the demonstration data. Whether it did, and after how many seconds.
+function Wait-HealthReady([int] $Minutes) {
+    $started = Get-Date
+    $waiting = $false
+    while ($true) {
+        $seconds = [int] ((Get-Date) - $started).TotalSeconds
+        if (Test-HealthReady) { return [pscustomobject]@{ Ready = $true; Seconds = $seconds } }
+        if ($seconds -ge $Minutes * 60) { return [pscustomobject]@{ Ready = $false; Seconds = $seconds } }
+        if (-not $waiting) { Write-Host "    Waiting for HC360 to answer https://localhost:7360/health/ready (up to $Minutes minutes)"; $waiting = $true }
+        Start-Sleep -Seconds 5
+    }
+}
+
 function Get-PostInstallFacts {
+    $readiness = Wait-HealthReady $ReadyMinutes
     $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
     $rules = @(Get-NetFirewallRule -Group 'HyFib HealthCare360' -ErrorAction SilentlyContinue | ForEach-Object {
             [pscustomobject]@{ Name = $_.DisplayName; Enabled = "$($_.Enabled)"; Profile = "$($_.Profile)" }
@@ -502,6 +541,7 @@ function Get-PostInstallFacts {
         ServiceStatus = $status; ServiceStartType = $startType; FirewallRules = $rules
         InstalledRuntime = $installedVersion; PackagedRuntime = $packagedVersion
         SeedDemoData = [Environment]::GetEnvironmentVariable($SeedVariable, 'Machine')
+        Ready = $readiness.Ready; ReadySeconds = $readiness.Seconds; ReadyWaitSeconds = $ReadyMinutes * 60; LogFolder = (Join-Path $DataDir 'logs')
     }
 }
 
@@ -678,7 +718,7 @@ function Invoke-VerifyStep {
     $problems = @(Get-PostInstallProblems $Mode $facts $MinimumRuntime)
     Save-Evidence 'post-install.json' ([ordered]@{ Facts = $facts; Problems = $problems })
     if ($problems.Count -gt 0) { return (New-StepResult 'failed' ($problems -join ' ')) }
-    return (New-StepResult 'done' "HC360Server running and starting automatically; 3 firewall rules, Private and Domain only; .NET runtime $($facts.InstalledRuntime).")
+    return (New-StepResult 'done' "HC360 answers /health/ready ($($facts.ReadySeconds) s after this check began); HC360Server running and starting automatically; 3 firewall rules, Private and Domain only; .NET runtime $($facts.InstalledRuntime).")
 }
 
 function Invoke-RestartStep {

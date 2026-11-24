@@ -226,6 +226,7 @@ try {
         ServiceStatus = 'Running'; ServiceStartType = 'Automatic'; SeedDemoData = $null
         FirewallRules = @((& $rule 'HC360 Server (HTTPS)' 'Domain, Private'), (& $rule 'HC360 Server (patient portal, HTTPS)' 'Domain, Private'), (& $rule 'HC360 Server discovery (mDNS)' 'Domain, Private'))
         InstalledRuntime = '10.0.15+f3c1a2b'; PackagedRuntime = '10.0.15+f3c1a2b'
+        Ready = $true; ReadySeconds = 40; ReadyWaitSeconds = 600; LogFolder = 'C:\ProgramData\HyFib\HealthCare360\logs'
     }
     Assert (@(Get-PostInstallProblems 'Live' $good '10.0.15').Count -eq 0) 'nothing is wrong with a good installation'
     $delayed = $good.PSObject.Copy(); $delayed.ServiceStartType = 'AutomaticDelayedStart'
@@ -238,7 +239,8 @@ try {
         @{ Change = { param($f) $f.FirewallRules = @((& $rule 'HC360 Server (HTTPS)' 'Domain, Private, Public'), $f.FirewallRules[1], $f.FirewallRules[2]) }; Pattern = 'not Private and Domain only'; About = 'a rule for Public networks' },
         @{ Change = { param($f) $f.InstalledRuntime = '10.0.14+a'; $f.PackagedRuntime = '10.0.14+a' }; Pattern = 'older than 10\.0\.15'; About = 'a runtime older than 10.0.15' },
         @{ Change = { param($f) $f.PackagedRuntime = '10.0.16+b' }; Pattern = 'did not copy this release'; About = 'a program folder that is not this release''s' },
-        @{ Change = { param($f) $f.SeedDemoData = 'true' }; Pattern = 'SeedDemoData is set'; About = 'the demonstration-data variable on a live server' }
+        @{ Change = { param($f) $f.SeedDemoData = 'true' }; Pattern = 'SeedDemoData is set'; About = 'the demonstration-data variable on a live server' },
+        @{ Change = { param($f) $f.Ready = $false; $f.ReadySeconds = 600 }; Pattern = 'did not answer https://localhost:7360/health/ready within 10 minutes.*HealthCare360\\logs'; About = 'a service that runs but does not serve, as on the first install test on Windows' }
     )
     foreach ($case in $bad) {
         $facts = $good.PSObject.Copy()
