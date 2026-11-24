@@ -58,11 +58,29 @@ $methods = @($ast.FindAll({ param($node) $node -is [System.Management.Automation
 Assert ($methods.Count -eq 0) "no method writes, deletes or starts anything ($($methods -join ' | '))"
 
 $names = 'Get-SizingProfile', 'Get-MinimumVerdict', 'Get-DiskMediaVerdict', 'Get-ComputerNameVerdict', 'Get-OsVerdict', 'Get-PowerHistoryVerdict', 'Get-AddressNote',
-    'Get-LinkSpeedMbps', 'Get-LinkSpeedVerdict', 'Get-LicenseStatusName', 'Get-ActivationVerdict', 'Get-WriteCacheVerdict', 'Get-WalSyncMethod', 'Get-WalSyncVerdict'
+    'Get-LinkSpeedMbps', 'Get-LinkSpeedVerdict', 'Get-LicenseStatusName', 'Get-ActivationVerdict', 'Get-WriteCacheVerdict', 'Get-WalSyncMethod', 'Get-WalSyncVerdict',
+    'Get-BundledPostgresInstallers'
 foreach ($name in $names) {
     $found = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $false))
     if ($found.Count -ne 1) { throw "Test-HC360ServerNode.ps1 no longer defines $name." }
     . ([scriptblock]::Create($found[0].Extent.Text))
+}
+
+Write-Host 'The PostgreSQL installer the hospital bundle carries'
+$bundleRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('hc360-preflight-bundle-' + [guid]::NewGuid().ToString('N'))
+try {
+    $deployFolder = Join-Path $bundleRoot 'HC360-Server-1.0.0-win-x64\deploy'
+    New-Item -ItemType Directory -Force -Path $deployFolder | Out-Null
+    Assert (@(Get-BundledPostgresInstallers $deployFolder).Count -eq 0) 'none outside a bundle'
+    New-Item -ItemType Directory -Force -Path (Join-Path $bundleRoot 'prerequisites') | Out-Null
+    foreach ($file in 'postgresql-17.7-1-windows-x64.exe', 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe', 'SHA256SUMS.txt') {
+        Set-Content -LiteralPath (Join-Path $bundleRoot "prerequisites\$file") -Value 'x'
+    }
+    $bundled = @(Get-BundledPostgresInstallers $deployFolder)
+    Assert ($bundled.Count -eq 1 -and $bundled[0] -eq 'postgresql-17.7-1-windows-x64.exe') "EnterpriseDB's installer in the bundle's prerequisites folder (found: $($bundled -join ', '))"
+}
+finally {
+    Remove-Item -LiteralPath $bundleRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host 'The SRS sizing profiles (section 3.2)'

@@ -17,7 +17,8 @@
       - a UPS reporting over USB, and how often in the last 30 days the machine lost power or was shut down or restarted;
       - the computer name, the time zone, a restart Windows is waiting for, and whether Windows is activated;
       - the ports HC360 needs, other database engines (the current software's data may be on this machine), remote-access
-        tools, Microsoft Edge (PDFs), WebView2 and winget.
+        tools, Microsoft Edge (PDFs), WebView2, and what PostgreSQL will be installed from (the hospital bundle's
+        installer, or winget).
     Each is graded against docs/deployment/DEPLOYMENT.md (section 1) and the SRS server sizing (section 3.2) for the number
     of staff using HC360 at once: Pass, Warn, Fail, Unknown (not readable, usually for want of Administrator rights) or
     Info (to know, not graded).
@@ -185,6 +186,16 @@ function Get-AddressNote([string] $Dhcp, [string] $IPv4, [string] $MacAddress) {
 }
 
 # A property's value, or $null when the object or the property is missing (strict mode refuses either).
+# EnterpriseDB's PostgreSQL installers in the hospital bundle, which Install-PostgreSQL.ps1 installs from without the
+# internet: in prerequisites\ in the folder the package was extracted to, or in the one above. Their names; none when
+# the package was not extracted from a bundle.
+function Get-BundledPostgresInstallers([string] $ScriptFolder) {
+    $extracted = [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($ScriptFolder.TrimEnd('\', '/')))
+    $folders = @($extracted, [System.IO.Path]::GetDirectoryName($extracted)) | Where-Object { $_ } | ForEach-Object { Join-Path $_ 'prerequisites' }
+    return @($folders | Where-Object { Test-Path -LiteralPath $_ -PathType Container } | ForEach-Object { Get-ChildItem -LiteralPath $_ -File } |
+            Where-Object { $_.Name -match '^postgresql-\d+(?:\.\d+)+-\d+-windows-x64\.exe$' } | ForEach-Object { $_.Name } | Sort-Object -Unique)
+}
+
 function Get-Value($Object, [string] $Name) {
     if ($null -eq $Object) { return $null }
     $property = $Object.PSObject.Properties[$Name]
@@ -632,10 +643,17 @@ Invoke-Section 'Software' 'WebView2 (HC360 Desktop on this machine)' {
     Add-Check 'Software' 'WebView2 (HC360 Desktop on this machine)' $found 'Needed only if staff also use HC360 Desktop here' 'Info'
 }
 
-Invoke-Section 'Software' 'winget (Install-PostgreSQL.ps1)' {
+Invoke-Section 'Software' 'PostgreSQL installer (Install-PostgreSQL.ps1)' {
+    $check = 'PostgreSQL installer (Install-PostgreSQL.ps1)'
+    $needed = 'The hospital bundle''s installer, or winget'
+    $bundled = @(Get-BundledPostgresInstallers $PSScriptRoot)
     $winget = Get-Command winget -ErrorAction SilentlyContinue
-    if ($winget) { Add-Check 'Software' 'winget (Install-PostgreSQL.ps1)' 'Available' 'Available' 'Pass' }
-    else { Add-Check 'Software' 'winget (Install-PostgreSQL.ps1)' 'Not found' 'Available' 'Warn' 'Install-PostgreSQL.ps1 installs PostgreSQL with winget: install "App Installer" from the Microsoft Store, or install PostgreSQL by hand.' }
+    if ($bundled.Count -gt 0) { Add-Check 'Software' $check "In the bundle: $($bundled -join ', ')" $needed 'Pass' }
+    elseif ($winget) { Add-Check 'Software' $check 'winget (downloads it from the internet)' $needed 'Pass' }
+    else {
+        Add-Check 'Software' $check 'No installer in the bundle, and no winget' $needed 'Warn' `
+            'Install-PostgreSQL.ps1 installs PostgreSQL from the hospital bundle''s prerequisites folder without the internet, else with winget. Copy EnterpriseDB''s installer (postgresql-17.<minor>-<build>-windows-x64.exe) into prerequisites\ beside the package, or install "App Installer" from the Microsoft Store.'
+    }
     $service = Get-Service -Name 'HC360Server' -ErrorAction SilentlyContinue
     if ($service) { Add-Check 'Software' 'HC360 already installed' "HC360Server ($($service.Status))" 'A new installation' 'Info' 'Run the installer as an upgrade (DEPLOYMENT.md section 7).' }
 }
