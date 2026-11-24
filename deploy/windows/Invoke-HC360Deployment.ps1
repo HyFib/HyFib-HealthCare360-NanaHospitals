@@ -494,24 +494,14 @@ function Get-InstallGuardFacts {
 
 # Whether HC360 answers https://localhost:7360/health/ready with 200: up, and reaching its database. The certificate is the
 # hospital CA's, which this machine need not trust, so it is not checked, for this one localhost request. As
-# Install-HC360Server.ps1's probe: in Windows PowerShell 5.1, TLS 1.3 is allowed besides TLS 1.2 (with TLS 1.2 alone it
-# could not connect on Windows Server 2025), and curl.exe asks again when .NET Framework still cannot connect.
+# Install-HC360Server.ps1's probe: Windows PowerShell 5.1 cannot skip the check with a script block (.NET Framework runs
+# it on a thread with no PowerShell runspace, and the request fails), so in 5.1 curl.exe asks.
 function Test-HealthReady {
     $uri = 'https://localhost:7360/health/ready'
     if ($PSVersionTable.PSVersion.Major -ge 6) {
         try { return (Invoke-WebRequest -Uri $uri -SkipCertificateCheck -TimeoutSec 10 -UseBasicParsing).StatusCode -eq 200 }
         catch { return $false }
     }
-    $protocols = [System.Net.SecurityProtocolType]::Tls12
-    if ([enum]::GetNames([System.Net.SecurityProtocolType]) -contains 'Tls13') { $protocols = $protocols -bor [System.Net.SecurityProtocolType] 'Tls13' }
-    [System.Net.ServicePointManager]::SecurityProtocol = $protocols
-    $previous = [System.Net.ServicePointManager]::ServerCertificateValidationCallback
-    try {
-        [System.Net.ServicePointManager]::ServerCertificateValidationCallback = { param($sender, $certificate, $chain, $errors) $true }
-        if ((Invoke-WebRequest -Uri $uri -UseBasicParsing -TimeoutSec 10).StatusCode -eq 200) { return $true }
-    }
-    catch { }
-    finally { [System.Net.ServicePointManager]::ServerCertificateValidationCallback = $previous }
     $curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $curl) { return $false }
     $preference = $ErrorActionPreference

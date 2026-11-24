@@ -143,28 +143,17 @@ function New-RandomSecret([int] $Bytes = 24) {
 
 # Local health probe: "live" when the server is up, "ready" when it also reaches the database. The certificate is issued
 # by the hospital's private CA, which this machine does not have to trust, so validation is skipped for this one
-# localhost request only.
-# Windows PowerShell 5.1 asks for TLS 1.2 alone unless told otherwise, and so could not connect to the server on Windows
-# Server 2025 while PowerShell 7 could (the install test, tests/deploy/Test-BundleInstall.ps1): the server was up, and
-# the installer waited 3 minutes and left the database sign-in on its password. In 5.1 the probe allows TLS 1.3 too, and
-# asks again with curl.exe (part of Windows since 2018) when .NET Framework still cannot connect.
+# localhost request only. PowerShell 7 skips it itself. Windows PowerShell 5.1 cannot skip it with a script block: .NET
+# Framework runs the certificate check on a thread with no PowerShell runspace, so every such request failed ("There is
+# no Runspace available to run scripts in this thread"), with TLS 1.2 as with TLS 1.3. The installer then waited 3
+# minutes for a server that was up, and left the database sign-in on its password (the install test,
+# tests/deploy/Test-BundleInstall.ps1). In 5.1 curl.exe asks, part of Windows since 2018 and of every Windows this
+# installer runs on.
 function Test-ServerHealth([int] $Port, [string] $Probe = 'live') {
     $uri = "https://localhost:$Port/health/$Probe"
     if ($PSVersionTable.PSVersion.Major -ge 6) {
         try { return (Invoke-WebRequest -Uri $uri -SkipCertificateCheck -TimeoutSec 5).StatusCode -eq 200 }
         catch { return $false }
-    }
-    $protocols = [System.Net.SecurityProtocolType]::Tls12
-    if ([enum]::GetNames([System.Net.SecurityProtocolType]) -contains 'Tls13') { $protocols = $protocols -bor [System.Net.SecurityProtocolType] 'Tls13' }
-    [System.Net.ServicePointManager]::SecurityProtocol = $protocols
-    $previous = [System.Net.ServicePointManager]::ServerCertificateValidationCallback
-    try {
-        [System.Net.ServicePointManager]::ServerCertificateValidationCallback = { param($sender, $certificate, $chain, $errors) $true }
-        if ((Invoke-WebRequest -Uri $uri -UseBasicParsing -TimeoutSec 5).StatusCode -eq 200) { return $true }
-    }
-    catch { }
-    finally {
-        [System.Net.ServicePointManager]::ServerCertificateValidationCallback = $previous
     }
     $curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $curl) { return $false }
