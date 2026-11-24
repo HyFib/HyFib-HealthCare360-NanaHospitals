@@ -8,7 +8,7 @@
 // training/storyboards/*.mjs, and training/curriculum/qa.json (each video's gates, wherever it was made: make.sh writes
 // training/out/<id>/qa.json; `--collect` copies those in).
 
-import { readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -25,14 +25,24 @@ for (const file of readdirSync(join(ROOT, 'training/storyboards')).filter((f) =>
   }
 }
 
+// A JSON file, or undefined when there is none. Read at once rather than checked first: the file could change between
+// the check and the read, or the write back.
+const readJson = (file) => {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return undefined;
+    throw error;
+  }
+};
+
 // Each video's checks: copied from training/out (videos made here) into qa.json, beside those reported from elsewhere.
 const qaFile = join(CURRICULUM, 'qa.json');
-const qa = existsSync(qaFile) ? JSON.parse(readFileSync(qaFile, 'utf8')) : {};
+const qa = readJson(qaFile) ?? {};
 if (process.argv.includes('--collect')) {
   for (const s of boards) {
-    const f = join(ROOT, 'training/out', s.id, 'qa.json');
-    if (existsSync(f)) {
-      const r = JSON.parse(readFileSync(f, 'utf8'));
+    const r = readJson(join(ROOT, 'training/out', s.id, 'qa.json'));
+    if (r) {
       qa[s.id] = {
         passed: r.passed,
         gates: r.gates,
