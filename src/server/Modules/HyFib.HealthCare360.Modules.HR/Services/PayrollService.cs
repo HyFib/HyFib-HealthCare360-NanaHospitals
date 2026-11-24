@@ -138,7 +138,7 @@ public sealed class PayrollService(
         if (run.Status == PayrollRunStatus.Draft)
         {
             return Error.Rule("payroll.not_processed",
-                "Process the payroll first: it is in draft, or was sent back to draft because a minimum wage or the PF and ESI rates it was worked out with changed.");
+                "Process the payroll first: it is in draft, or was sent back to draft because something it was worked out with changed (a minimum wage, the PF and ESI rates, or an employee's disability).");
         }
 
         var errors = await db.Set<Payslip>().CountAsync(p => p.PayrollRunId == runId && p.HasErrors, ct);

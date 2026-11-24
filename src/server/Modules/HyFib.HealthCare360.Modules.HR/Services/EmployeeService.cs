@@ -100,10 +100,23 @@ public sealed class EmployeeService(
         db.SetExpectedVersion(employee, version);
         var previousPin = employee.BiometricPin;
         var previousPractitionerId = employee.PractitionerId;
+        var previousDisability = (employee.HasDisability, employee.DisabilityValidUntil, employee.DisabilityCertificateNumber);
         Apply(employee, request);
         if (previousPractitionerId is not null && previousPractitionerId != employee.PractitionerId)
         {
             await AuditPractitionerLinkMovedAsync(employee, previousPractitionerId.Value, ct);
+        }
+
+        // The disability and its certificate decide the ESI ceiling a payslip is worked out with: a payroll already processed
+        // with the employee on it goes back to draft, to be processed again with them before it can be approved.
+        if (previousDisability != (employee.HasDisability, employee.DisabilityValidUntil, employee.DisabilityCertificateNumber))
+        {
+            var runs = db.Set<Payslip>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(p => p.EmployeeId == employee.Id).Select(p => p.PayrollRunId);
+            foreach (var run in await db.Set<PayrollRun>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                         .Where(r => r.Status == PayrollRunStatus.Processed && runs.Contains(r.Id)).ToListAsync(ct))
+            {
+                run.NeedsReprocessing();
+            }
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);

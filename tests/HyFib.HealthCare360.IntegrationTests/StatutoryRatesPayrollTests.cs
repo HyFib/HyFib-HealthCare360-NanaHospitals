@@ -39,13 +39,14 @@ public sealed class StatutoryRatesPayrollTests(HospitalServer server)
         }
 
         // A certificate that was valid until before the month: the ordinary ceiling applies again, and the run says so.
-        var lapsed = await hr.PostAsync<EmployeeCreated>("/api/v1/hr/employees/", Employee() with
+        var lapsedRequest = Employee() with
         {
             HasDisability = true,
             DisabilityCertificateNumber = "UDID" + Letters(8).ToUpperInvariant(),
             DisabilityIssuedBy = "District medical board, Theni",
             DisabilityValidUntil = new DateOnly(2026, 2, 28),
-        });
+        };
+        var lapsed = await hr.PostAsync<EmployeeCreated>("/api/v1/hr/employees/", lapsedRequest);
         await AddStructureAsync(hr, components, lapsed.Id, 16_000m, esi: true);
 
         var run = await RunAsync(hr, 2026, 3);
@@ -66,9 +67,22 @@ public sealed class StatutoryRatesPayrollTests(HospitalServer server)
         var lapsedSlip = await PayslipAsync(hr, run, lapsed);
         lapsedSlip.EsiWage.ShouldBe(0m);
         lapsedSlip.Warnings.ShouldContain(w => w.Contains("disability certificate was valid until 28 Feb 2026", StringComparison.Ordinal));
-        (await hr.GetAsync<EmployeeDetail>($"/api/v1/hr/employees/{lapsed.Id}")).ShouldSatisfyAllConditions(
+        var lapsedDetail = await hr.GetAsync<EmployeeDetail>($"/api/v1/hr/employees/{lapsed.Id}");
+        lapsedDetail.ShouldSatisfyAllConditions(
             e => e.DisabilityIssuedBy.ShouldBe("District medical board, Theni"),
             e => e.DisabilityValidUntil.ShouldBe(new DateOnly(2026, 2, 28)));
+
+        // The certificate is renewed after the month was processed: the month goes back to draft, and processed again, the
+        // renewed certificate brings the payslip under the disability ceiling.
+        using (var renewed = await hr.SendRawAsync(HttpMethod.Put, $"/api/v1/hr/employees/{lapsed.Id}",
+                   lapsedRequest with { DisabilityValidUntil = new DateOnly(2027, 3, 31), Version = lapsedDetail.Version }))
+        {
+            renewed.StatusCode.ShouldBe(HttpStatusCode.NoContent, await renewed.Content.ReadAsStringAsync(Ct));
+        }
+
+        (await hr.GetAsync<PayrollRunDto>($"{Payroll}/runs/{run}")).Status.ShouldBe(PayrollRunStatus.Draft);
+        await hr.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{run}/process");
+        (await PayslipAsync(hr, run, lapsed)).EsiWage.ShouldBe(24_000m);
 
         using var deleted = await hr.SendRawAsync(HttpMethod.Delete, $"{Payroll}/runs/{run}");
     }
