@@ -169,6 +169,13 @@ try {
     $releaseStep = (Get-FunctionText 'Invoke-HC360Deployment.ps1' 'Invoke-ReleaseStep')
     Assert ($releaseStep -match "if \(\`$Mode -eq 'Live'\)" -and $releaseStep -match 'desktop verify --package') 'the release step has the server verify the package for a live server'
     Assert ($releaseStep -match 'prerequisites\\SHA256SUMS\.txt' -and $releaseStep -match 'Get-PrerequisiteCheckProblems') 'and checks the bundle''s installers, whose values the operator compares too'
+    Write-Host 'The health probes reach the server from Windows PowerShell 5.1'
+    # With TLS 1.2 alone, Windows PowerShell 5.1 could not connect to the server on Windows Server 2025, where PowerShell 7
+    # could: the installer then waited 3 minutes for a server that was up (the install test, Test-BundleInstall.ps1).
+    foreach ($probe in @(@('Invoke-HC360Deployment.ps1', 'Test-HealthReady'), @('Install-HC360Server.ps1', 'Test-ServerHealth'))) {
+        $body = Get-FunctionText $probe[0] $probe[1]
+        Assert ($body -match "Tls13" -and $body -notmatch 'SecurityProtocol = \[System\.Net\.SecurityProtocolType\]::Tls12\s*$' -and $body -match "curl\.exe -CommandType Application" -and $body -match '--ssl-no-revoke') "$($probe[1]) ($($probe[0])) allows TLS 1.3 in 5.1, and asks curl.exe when .NET Framework cannot connect"
+    }
     $postgresStep = (Get-FunctionText 'Invoke-HC360Deployment.ps1' 'Invoke-PostgresStep')
     Assert ($postgresStep -match '-InstallerPath \$installer\.Path -InstallerSha256 \$installer\.Sha256') 'the PostgreSQL step gives Install-PostgreSQL.ps1 the bundle''s installer and its SHA-256'
 
