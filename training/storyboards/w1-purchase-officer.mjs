@@ -147,7 +147,7 @@ const story = {
         },
         {
           show: { role: 'row', name: /GRN NHGRN26000001/ },
-          say: 'The receipt is for ₹7,403.00 from Coromandel Surgicals. Check it against the vendor’s invoice before you approve: the items, the batches and the total.',
+          say: 'The receipt is for gloves and syringes from Coromandel Surgicals, ₹7,403.00. Check it against the vendor’s invoice before you approve: the items, the batches and the total.',
           zoom: 1.3,
         },
         {

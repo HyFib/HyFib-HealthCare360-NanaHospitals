@@ -155,7 +155,7 @@ export default {
         },
         {
           show: { text: 'Changes one person asks for and another approves; nobody approves their own' },
-          say: 'One person asks for a change, and another approves it. Nobody approves their own request. A refund, a discount above a limit, and new access to HC360 all work this way.',
+          say: 'One person asks for a change, and another approves it. Nobody approves their own request. A refund, a discount above a limit and new access to HC360 all need a second person.',
           zoom: 1.4,
         },
         {
