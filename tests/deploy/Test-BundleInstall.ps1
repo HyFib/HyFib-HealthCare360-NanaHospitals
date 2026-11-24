@@ -116,8 +116,9 @@ function Save-Evidence([string] $Path, [string] $Name) {
     }
 }
 
-# One request to the server on this machine from Windows PowerShell 5.1 (.NET Framework), with only the TLS versions given:
-# its status code, or the error and its cause. The hospital CA's certificate is not checked, for this localhost request.
+# One request to the server on this machine from Windows PowerShell 5.1 (.NET Framework) the way the installers made it
+# before: a script block as the certificate check, which .NET Framework runs on a thread with no PowerShell runspace. Its
+# status code, or the error and its cause, kept in the diagnostics to show why the installers ask curl.exe instead.
 function Invoke-FrameworkRequest([string] $Path, [string[]] $Protocols) {
     $value = 0
     foreach ($name in $Protocols) {
@@ -166,7 +167,8 @@ function Save-FromServer([string] $Path, [string] $OutFile) {
 }
 
 # What the server and Windows say, written to the job's log and kept with the records: the service and its port, which
-# clients and TLS versions reach /health/ready, the server's newest log, and the Application event log's errors.
+# clients reach /health/ready (curl.exe and PowerShell 7 with TLS 1.2 alone and with TLS 1.3: devices that know only TLS
+# 1.2 must reach the server too), the server's newest log, and the Application event log's errors.
 function Write-Diagnostics([string] $Name) {
     $lines = New-Object System.Collections.Generic.List[string]
     $service = Get-CimInstance Win32_Service -Filter "Name='HC360Server'" -ErrorAction SilentlyContinue
@@ -175,9 +177,7 @@ function Write-Diagnostics([string] $Name) {
     $lines.Add("Listening on 7360: $(if ($listening.Count) { "yes, process $($listening[0].OwningProcess)" } else { 'no' })")
     $lines.Add("OS: $((Get-CimInstance Win32_OperatingSystem).Caption) build $((Get-CimInstance Win32_OperatingSystem).BuildNumber); .NET Framework release $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -ErrorAction SilentlyContinue).Release)")
     $lines.Add("/health/ready, the guided installer's own check (Test-HealthReady): $(Test-HealthReady)")
-    $lines.Add("/health/ready, Windows PowerShell 5.1, TLS 1.2 only: $(Invoke-FrameworkRequest '/health/ready' @('Tls12'))")
-    $lines.Add("/health/ready, Windows PowerShell 5.1, TLS 1.3 only: $(Invoke-FrameworkRequest '/health/ready' @('Tls13'))")
-    $lines.Add("/health/ready, Windows PowerShell 5.1, TLS 1.2 or 1.3: $(Invoke-FrameworkRequest '/health/ready' @('Tls12', 'Tls13'))")
+    $lines.Add("/health/ready, Windows PowerShell 5.1 with a script block as the certificate check (the installers' old way): $(Invoke-FrameworkRequest '/health/ready' @('Tls12'))")
     $lines.Add("/health/ready, curl.exe, its defaults: $(Invoke-CurlRequest '/health/ready' @())")
     $lines.Add("/health/ready, curl.exe, TLS 1.2 only: $(Invoke-CurlRequest '/health/ready' @('--tlsv1.2', '--tls-max', '1.2'))")
     $lines.Add("/health/ready, curl.exe, TLS 1.3: $(Invoke-CurlRequest '/health/ready' @('--tlsv1.3'))")
