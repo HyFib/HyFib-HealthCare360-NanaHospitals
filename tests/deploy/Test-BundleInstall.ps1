@@ -116,45 +116,89 @@ function Save-Evidence([string] $Path, [string] $Name) {
     }
 }
 
-# A GET to the server on this machine, as the installers make it: the hospital CA's certificate is not checked, for this
-# localhost request only. Its status code and content, or the error.
-function Invoke-Local([string] $Path, [string] $OutFile) {
-    [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
+# One request to the server on this machine from Windows PowerShell 5.1 (.NET Framework), with only the TLS versions given:
+# its status code, or the error and its cause. The hospital CA's certificate is not checked, for this localhost request.
+function Invoke-FrameworkRequest([string] $Path, [string[]] $Protocols) {
+    $value = 0
+    foreach ($name in $Protocols) {
+        if ([enum]::GetNames([System.Net.SecurityProtocolType]) -notcontains $name) { return "($name is unknown to .NET Framework here)" }
+        $value = $value -bor [int] [System.Net.SecurityProtocolType] $name
+    }
+    [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType] $value
     $previous = [System.Net.ServicePointManager]::ServerCertificateValidationCallback
     try {
         [System.Net.ServicePointManager]::ServerCertificateValidationCallback = { param($sender, $certificate, $chain, $errors) $true }
-        $arguments = @{ Uri = "https://localhost:7360$Path"; UseBasicParsing = $true; TimeoutSec = 15 }
-        if ($OutFile) { $arguments['OutFile'] = $OutFile; $arguments['PassThru'] = $true }
-        $response = Invoke-WebRequest @arguments
-        return [pscustomobject]@{ Status = [int] $response.StatusCode; Error = $null }
+        return "$([int] (Invoke-WebRequest -Uri "https://localhost:7360$Path" -UseBasicParsing -DisableKeepAlive -TimeoutSec 15).StatusCode)"
     }
-    catch { return [pscustomobject]@{ Status = 0; Error = $_.Exception.Message } }
+    catch {
+        $cause = $_.Exception.InnerException
+        $text = $_.Exception.Message
+        if ($cause) { $text += " / $($cause.Message)"; if ($cause.InnerException) { $text += " / $($cause.InnerException.Message)" } }
+        return $text
+    }
     finally { [System.Net.ServicePointManager]::ServerCertificateValidationCallback = $previous }
 }
 
-# What the server and Windows say, when HC360 does not answer: written to the job's log and kept with the records.
+# One request with curl.exe (Windows' own TLS, Schannel), with its extra arguments: the status code, or curl's error.
+function Invoke-CurlRequest([string] $Path, [string[]] $Extra) {
+    $curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $curl) { return '(no curl.exe)' }
+    $preference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { return ((@(& $curl.Source -sS -k --ssl-no-revoke --max-time 15 -o NUL -w '%{http_code}' @Extra "https://localhost:7360$Path" 2>&1) | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) -join ' ') }
+    finally { $ErrorActionPreference = $preference }
+}
+
+# Downloads a file from the server on this machine: with curl.exe, else PowerShell 7. Whether it was downloaded.
+function Save-FromServer([string] $Path, [string] $OutFile) {
+    $curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $preference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        if ($curl) { & $curl.Source -sS -k --ssl-no-revoke --max-time 30 -o $OutFile "https://localhost:7360$Path" 2>&1 | Out-Null }
+        if (-not (Test-Path -LiteralPath $OutFile)) {
+            $pwsh = Get-Command pwsh.exe -ErrorAction SilentlyContinue
+            if ($pwsh) { & $pwsh.Source -NoProfile -Command "Invoke-WebRequest -Uri 'https://localhost:7360$Path' -SkipCertificateCheck -OutFile '$OutFile'" 2>&1 | Out-Null }
+        }
+    }
+    finally { $ErrorActionPreference = $preference }
+    return (Test-Path -LiteralPath $OutFile)
+}
+
+# What the server and Windows say, written to the job's log and kept with the records: the service and its port, which
+# clients and TLS versions reach /health/ready, the server's newest log, and the Application event log's errors.
 function Write-Diagnostics([string] $Name) {
     $lines = New-Object System.Collections.Generic.List[string]
     $service = Get-CimInstance Win32_Service -Filter "Name='HC360Server'" -ErrorAction SilentlyContinue
     if ($service) { $lines.Add("Service HC360Server: $($service.State), process $($service.ProcessId), account $($service.StartName)") } else { $lines.Add('Service HC360Server: not installed') }
     $listening = @(Get-NetTCPConnection -LocalPort 7360 -State Listen -ErrorAction SilentlyContinue)
     $lines.Add("Listening on 7360: $(if ($listening.Count) { "yes, process $($listening[0].OwningProcess)" } else { 'no' })")
-    $probe = Invoke-Local '/health/ready'
-    $lines.Add("/health/ready from Windows PowerShell: $($probe.Status) $($probe.Error)")
+    $lines.Add("OS: $((Get-CimInstance Win32_OperatingSystem).Caption) build $((Get-CimInstance Win32_OperatingSystem).BuildNumber); .NET Framework release $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -ErrorAction SilentlyContinue).Release)")
+    $lines.Add("/health/ready, the guided installer's own check (Test-HealthReady): $(Test-HealthReady)")
+    $lines.Add("/health/ready, Windows PowerShell 5.1, TLS 1.2 only: $(Invoke-FrameworkRequest '/health/ready' @('Tls12'))")
+    $lines.Add("/health/ready, Windows PowerShell 5.1, TLS 1.3 only: $(Invoke-FrameworkRequest '/health/ready' @('Tls13'))")
+    $lines.Add("/health/ready, Windows PowerShell 5.1, TLS 1.2 or 1.3: $(Invoke-FrameworkRequest '/health/ready' @('Tls12', 'Tls13'))")
+    $lines.Add("/health/ready, curl.exe, its defaults: $(Invoke-CurlRequest '/health/ready' @())")
+    $lines.Add("/health/ready, curl.exe, TLS 1.2 only: $(Invoke-CurlRequest '/health/ready' @('--tlsv1.2', '--tls-max', '1.2'))")
+    $lines.Add("/health/ready, curl.exe, TLS 1.3: $(Invoke-CurlRequest '/health/ready' @('--tlsv1.3'))")
     $pwsh = Get-Command pwsh.exe -ErrorAction SilentlyContinue
     if ($pwsh) {
-        $seven = & $pwsh.Source -NoProfile -Command "try { (Invoke-WebRequest -Uri 'https://localhost:7360/health/ready' -SkipCertificateCheck -TimeoutSec 15).StatusCode } catch { `$_.Exception.Message }"
-        $lines.Add("/health/ready from PowerShell 7: $seven")
+        foreach ($protocol in 'Tls12', 'Tls13') {
+            $seven = & $pwsh.Source -NoProfile -Command "try { (Invoke-WebRequest -Uri 'https://localhost:7360/health/ready' -SkipCertificateCheck -SslProtocol $protocol -TimeoutSec 15).StatusCode } catch { `$_.Exception.Message }"
+            $lines.Add("/health/ready, PowerShell 7, $protocol only: $seven")
+        }
     }
     $logs = Join-Path $env:ProgramData 'HyFib\HealthCare360\logs'
     $newest = @(Get-ChildItem -LiteralPath $logs -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1)
     if ($newest.Count) {
-        $lines.Add("The server's newest log, $($newest[0].Name), last 80 lines:")
-        foreach ($line in @(Get-Content -LiteralPath $newest[0].FullName -Tail 80 -Encoding UTF8)) { $lines.Add("  $line") }
+        $errors = @(Get-Content -LiteralPath $newest[0].FullName -Encoding UTF8 | Where-Object { $_ -match '"@l":"(Error|Fatal)"' } | Select-Object -Last 15)
+        $lines.Add("The server's newest log, $($newest[0].Name): its last errors ($($errors.Count)), then its last 20 lines:")
+        foreach ($line in $errors) { $lines.Add("  $line") }
+        foreach ($line in @(Get-Content -LiteralPath $newest[0].FullName -Tail 20 -Encoding UTF8)) { $lines.Add("  $line") }
     }
     else { $lines.Add("No server log in $logs") }
-    $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddHours(-2); Level = 1, 2, 3 } -MaxEvents 25 -ErrorAction SilentlyContinue)
-    $lines.Add("Application event log, errors and warnings of the last 2 hours: $($events.Count)")
+    $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddHours(-2); Level = 1, 2 } -MaxEvents 15 -ErrorAction SilentlyContinue)
+    $lines.Add("Application event log, errors of the last 2 hours: $($events.Count)")
     foreach ($event in $events) { $lines.Add("  $($event.TimeCreated.ToString('HH:mm:ss')) $($event.ProviderName) $($event.Id): $((("$($event.Message)" -split "`r?`n")[0]))") }
     $lines | ForEach-Object { Write-Host "    $_" }
     Set-Content -LiteralPath (Join-Path $EvidenceDir "$Name.txt") -Value $lines -Encoding UTF8
@@ -258,8 +302,7 @@ try {
         Assert ($service.Status -eq 'Running' -and "$($service.StartType)" -eq 'Automatic') "HC360 runs, and starts with Windows ($($service.Status), $($service.StartType))"
         Assert (Test-HealthReady) 'https://localhost:7360/health/ready answers 200, as the guided installer asks it'
         $caPath = Join-Path $env:RUNNER_TEMP 'hospital-ca.pem'
-        $download = Invoke-Local '/api/v1/system/ca-certificate' $caPath
-        if ($download.Error) { Write-Host "    The CA could not be fetched: $($download.Error)" -ForegroundColor Yellow }
+        if (-not (Save-FromServer '/api/v1/system/ca-certificate' $caPath)) { Write-Host '    The CA could not be fetched.' -ForegroundColor Yellow }
         $served = $null
         if (Test-Path -LiteralPath $caPath) { try { $served = Get-CertificateFingerprint $caPath } catch { $served = "unreadable: $($_.Exception.Message)" } }
         Assert ($fingerprint -and $served -eq $fingerprint) "the CA the server hands out is the one in the record ($(if ($fingerprint) { Format-Fingerprint $fingerprint }))"
