@@ -323,6 +323,16 @@ jobs:
           pwsh -NoProfile -File tests/deploy/Test-PostgresInstaller.ps1
           if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
 
+      # The hospital bundle (tools/release/New-HC360HospitalBundle.ps1): the release it takes, the installers it keeps, the
+      # folder it makes, and that the scripts installed from it find in it what they look for.
+      - name: Test the hospital bundle (New-HC360HospitalBundle.ps1)
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/deploy/Test-HospitalBundle.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in Windows PowerShell 5.1.' }
+          pwsh -NoProfile -File tests/deploy/Test-HospitalBundle.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
+
       # The guided installer, which runs the go-live checklist's server steps in order: its steps and record, what stops
       # an installation, the checks after it, the workstation kit, the parameters it gives the scripts it runs, and that
       # it removes nothing and keeps no transcript.
