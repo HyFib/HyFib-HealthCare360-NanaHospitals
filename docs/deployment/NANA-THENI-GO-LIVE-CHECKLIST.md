@@ -16,7 +16,7 @@ How to use it:
 - The longest path: the release (A), one day for F and G, one night for the first backup (H), days of data entry for the
   item master and the opening stock (J1, J2), then three working days of parallel run (K2).
 
-## Where things stand on 23 November 2026
+## Where things stand on 24 November 2026
 
 Read from the repository on that date, not from the site:
 
@@ -25,7 +25,9 @@ Read from the repository on that date, not from the site:
 | An installable release | **None.** The repository has no tag and no release. `ReleaseKeys.Trusted` is empty, so the release workflow refuses to publish (R2) | Phase B, and phase C with the preflight HyFib sends ahead of the release, can go ahead now. From D on, a package is needed: one HyFib builds for the test server (E), the signed release for the live server (F) and every workstation |
 | Readiness | "Not released, and not ready for patients" (release report, 18 November). 12 of its 15 blockers and highs were fixed on 19 November; the [gap review of 21 November](../reviews/GAP-REVIEW-2026-11-21.md) lists what is left, with new P0 findings by wave, and many were fixed on 21 and 22 November | HyFib's engineering lead confirms each finding of the waves going live against its fix and test (A1). This list does not judge them |
 | The workstation installer | Fixed with this checklist (`7dfde83d`). Run from the extracted desktop package, as DEPLOYMENT.md section 5 says, it stopped on every workstation: "HC360 Desktop package not found" | Install workstations from a release that has the fix |
-| WebView2 without the internet | Fixed with this checklist (`994ef4a5`). The release's package carries no WebView2 installer; the workstation installer now runs Microsoft's offline installer copied beside it | Only a PC without WebView2 needs it (G3). Windows 11 has it |
+| WebView2 without the internet | Fixed with this checklist (`994ef4a5`, `1a540fe1`). The release's package carries no WebView2 installer. The hospital bundle and the workstation kit do, and the workstation installer runs it, once Windows finds it signed by Microsoft | Only a PC without WebView2 needs it (G3). Windows 11 has it |
+| The hospital bundle | Added with this checklist (`a8d94f7f`, `56e4b68e`). Every run of the release workflow keeps one zip: the packages, EnterpriseDB's PostgreSQL installer, Microsoft's WebView2 installer, `START-HERE.txt` and checksums ([DEPLOYMENT.md](DEPLOYMENT.md) section 1, *The hospital bundle*). Until the signing key exists, it is an unsigned build, named so. The guided installer refuses a live server from it (`6ebaa144`), and installs PostgreSQL from it without the internet (`f9ae52b5`, `21e8d719`) | The package of D and E; the signed release's bundle for F |
+| An installation on Windows | Added with this checklist (`b151c40d`). The *Install test* workflow installs the bundle on a new Windows machine: PostgreSQL from the bundle, the guided installer for the test server, HC360 Desktop, the test server's removal and the guard after it. Before it, nothing had installed HC360 end to end on Windows | Evidence for D, E1 and E6, before the hospital's own run |
 | Removing the test server | Written with this checklist ([LOAD-TESTS.md](../testing/LOAD-TESTS.md), *Removing the test server*). Installing over it would keep its database and its demonstration-data switch | Step E6 |
 | The load test program | In no release package | A laptop with the source (B10, E4) |
 | A guided installer | Added with this checklist (`7b44bcdd`): `deploy\Invoke-HC360Deployment.ps1` runs the server's steps of phases D and F in order, asks before each, and keeps a record ("The guided installer" below) | Phases D to F, on the server |
@@ -90,13 +92,15 @@ records the evidence.
 - [ ] Time zone India Standard Time (C4).
 - [ ] One remote-access tool, protected; the others removed (C4).
 - [ ] Microsoft Edge installed, for the PDFs (C2).
-- [ ] winget available, or PostgreSQL installed by hand (C2, D2).
+- [ ] PostgreSQL's installer: in the hospital bundle (`prerequisites\`), or winget and the internet on the server
+  (C2, D2).
 - [ ] On the desk PC: a standard Windows account for the person who works at it (C4).
 
 **The release**
 - [ ] The signed release, with `SHA256SUMS.txt` (A4).
 - [ ] The checksums received another way, by e-mail or phone (A5).
-- [ ] WebView2 on each workstation (Windows 11 has it), or Microsoft's offline installer at hand (G3).
+- [ ] WebView2 on each workstation (Windows 11 has it), or Microsoft's offline installer at hand: the bundle and the
+  workstation kit carry it (G3).
 - [ ] For later waves, if doctors sign prescriptions with a DSC: the CCA India root certificates (DEPLOYMENT.md
   section 4, step 9).
 
@@ -147,15 +151,15 @@ do, as when they are run by hand. As Administrator, in the extracted package's `
 
 | Its step | Checklist | What it does, and what stops it |
 |---|---|---|
-| `release` | A5, D1 | Checks the files beside the package against `SHA256SUMS.txt`, and asks you to confirm that its values are the ones HyFib sent another way |
+| `release` | A5, D1 | Checks the files beside the package against `SHA256SUMS.txt`, and the bundle's installers against `prerequisites\SHA256SUMS.txt`, and asks you to confirm that their values are the ones HyFib sent another way. For a live server, stops unless the server verifies HC360 Desktop's package as signed with a key it trusts: an unsigned build installs a test server only |
 | `preflight` | C2, C6 | Runs the preflight. Stops on a Fail, and while the computer is not yet named `HC360-SRV`; asks you to confirm that a decision is written beside each Warn |
-| `postgresql` | D2 to D4 | Installs PostgreSQL unless it is installed, runs `pg_test_fsync`, and runs the preflight again for wal_sync_method |
+| `postgresql` | D2 to D4 | Installs PostgreSQL unless it is installed, from the bundle's installer without the internet, runs `pg_test_fsync`, and runs the preflight again for wal_sync_method |
 | `guard` | E6 | Stops while the HC360 service, its data folder, an `hc360` database or the demonstration-data variable is here. It removes nothing |
 | `install` | F1 | Runs `Install-HC360Server.ps1 -CreateDatabase`, and records the hospital CA fingerprint |
 | `verify` | F2 | Checks the service, the firewall rules, the .NET runtime and the variable |
 | `restart` | F3 | Restarts Windows when you say so: run the script again once it is back |
 | `after-restart` | F3 | Checks that HC360 started with Windows, the scheduled tasks' results and the network cards |
-| `kit` | G3, I1, I6 | Copies the HC360 Desktop and lab agent packages into `workstation-kit\`, with `INSTALL-WORKSTATIONS.txt`: each kind of workstation's command, the address and the fingerprint filled in |
+| `kit` | G3, I1, I6 | Copies the HC360 Desktop and lab agent packages, and the bundle's WebView2 installer, into `workstation-kit\`, with `INSTALL-WORKSTATIONS.txt`: each kind of workstation's command, the address and the fingerprint filled in |
 | `handover` | G to L | Lists the steps done by hand |
 
 `-Mode TestServer` installs the load test's server instead (E1): the same steps up to `install`, which passes
@@ -260,9 +264,11 @@ IT officer: __________ Date: __________
 
 ## D. The release files, and PostgreSQL
 
-Needs a package: for the test server, the release candidate or one HyFib built with `Publish-HC360.ps1`; for the live
-server (F), the signed release. PostgreSQL needs the internet (winget installs it), or is installed by hand. The guided
-installer runs D1 to D4 (its steps `release`, `preflight` and `postgresql`) once D1's package is extracted.
+Needs a package. For the test server, the hospital bundle of a run of HyFib's release workflow, unsigned until the
+signing key exists. For the live server (F), the signed release's bundle (DEPLOYMENT.md section 1, *The hospital
+bundle*). PostgreSQL is installed from the bundle's installer, without the internet; with only the release's files,
+winget installs it, and needs the internet. The guided installer runs D1 to D4 (its steps `release`, `preflight` and
+`postgresql`) once D1's package is extracted.
 
 - [ ] **D1. Check, unblock and extract the package** on IT's PC (DEPLOYMENT.md section 1, *The release files*). In the
   download folder:
@@ -278,6 +284,9 @@ installer runs D1 to D4 (its steps `release`, `preflight` and `postgresql`) once
   at A5. Then `Unblock-File` each checked zip, extract the server zip, and keep the desktop zip with its
   `.manifest.json` and `.manifest.sig` in the folder the server zip was extracted in. Work as Administrator in its
   `deploy` folder, in a window allowed to run scripts (C1).
+  From a hospital bundle, follow its `START-HERE.txt` instead. Check the bundle's zip against the SHA-256 HyFib sent,
+  then unblock and extract it, and extract the server zip inside it. The guided installer's `release` step then checks
+  `SHA256SUMS.txt` and `prerequisites\SHA256SUMS.txt`, as above.
 - [ ] **D2. Install PostgreSQL** (DEPLOYMENT.md section 2), and put the password in the hospital's password safe:
 
   ```powershell
@@ -407,9 +416,10 @@ approval.
   .\Install-HC360Desktop.ps1 -ServerUrl https://HC360-SRV:7360/ -CaFingerprint '<fingerprint from F1>' -DesktopShortcut
   ```
 
-  *Pass:* `TcpTestSucceeded : True`; the second line prints a WebView2 version (if it prints nothing, copy Microsoft's
-  `MicrosoftEdgeWebView2RuntimeInstallerX64.exe` into the folder first, and the installer installs it offline); HC360
-  Desktop opens, takes the code and names the computer, and `admin` signs in there. Do the rest of G in HC360 Desktop.
+  *Pass:* `TcpTestSucceeded : True`; the second line prints a WebView2 version (if it prints nothing, the installer
+  installs WebView2 offline: from the workstation kit's `prerequisites\` when the zip was extracted inside the kit, or
+  from Microsoft's `MicrosoftEdgeWebView2RuntimeInstallerX64.exe` copied into the folder); HC360 Desktop opens, takes the
+  code and names the computer, and `admin` signs in there. Do the rest of G in HC360 Desktop.
 - [ ] **G4. Make the backup recovery key, with two holders** (DEPLOYMENT.md section 3, *A new backup recovery key*):
   Administration › Backups › Recovery key › Make a new key; write it down, type it back, and keep the copy in the
   hospital safe. The second holder keeps a copy outside the building and types it in under *I hold this key*. Both put
@@ -588,6 +598,7 @@ None of these rests on HyFib's word, or on this list's:
 | The removal check | E6, H3 | PostgreSQL's catalogue and Windows |
 | The installation checks | F2, F3 | Windows' services, scheduled tasks, firewall and network cards |
 | The guided installer's record (`deployment-state.json`, `evidence\`) | D1 to F3 | What the scripts and Windows returned on the machine, with who ran each step and when |
+| The *Install test* workflow's run | D, E1, E6 | A new Windows machine that installed HC360 from the bundle alone, with the guided installer's record kept as the run's artifact |
 | The drill's times and the monitor's alarm | G11 | IT's phone, and a monitor outside the hospital |
 | Two restore drill reports, with their times | H3 | A restore on other hardware |
 | Each workstation's `Test-NetConnection` | I1 | Windows, on that workstation |

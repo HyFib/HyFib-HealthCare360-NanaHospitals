@@ -47,6 +47,24 @@ internet to work; SMS/WhatsApp, payment gateways, ABDM and the AI assistant use 
    every script until then. If `Get-ExecutionPolicy -List` shows a `MachinePolicy` or `UserPolicy`, a group policy
    decides instead: ask its administrator.
 
+**The hospital bundle.** HyFib's release workflow also makes one zip with everything a hospital network without the
+internet needs (`tools/release/New-HC360HospitalBundle.ps1`): the release's files and `SHA256SUMS.txt`; EnterpriseDB's
+PostgreSQL installer and Microsoft's WebView2 Runtime installer in `prerequisites\`, with a `SHA256SUMS.txt` of their
+own (each was kept only once Windows found it validly signed by its maker); `START-HERE.txt`; and `bundle.json`, which
+says where each file came from. The workflow run keeps it for 14 days: Actions > Release > the run > Artifacts. The
+run's summary gives the zip's SHA-256 and every file's SHA-256, for HyFib to send to the hospital another way.
+- Check the zip against that SHA-256 before anything else, then unblock and extract it.
+- Extract the server zip inside the bundle's folder. `START-HERE.txt` has the commands.
+- The guided installer (`deploy\Invoke-HC360Deployment.ps1`) then checks both checksum files, and installs PostgreSQL
+  from the bundle.
+
+A tag's bundle, `HC360-Hospital-<version>-win-x64`, is the signed release. Any other run's bundle is an unsigned build,
+named `…-unsigned-<commit>`: a pull request's, or one started by hand with *Run workflow*. It is for a test server and a
+trial workstation only. The guided installer refuses to install a live server from it, and HC360 Desktop installed from
+it never updates itself (section 5). The *Install test* workflow installs a bundle on a new Windows machine
+(`tests/deploy/Test-BundleInstall.ps1`): PostgreSQL from the bundle, the guided installer for a test server, HC360
+Desktop, and the test server's removal.
+
 **Read the machine first.** On the machine meant to be the server, from the release's `deploy` folder, in the PowerShell
 window of step 4, as Administrator:
 
@@ -132,8 +150,19 @@ Open **PowerShell as Administrator** in the extracted `deploy` folder:
 .\Install-PostgreSQL.ps1 -SuperuserPassword (Read-Host -AsSecureString 'New postgres password')
 ```
 
+On a server without the internet, give it EnterpriseDB's installer. In the hospital bundle it finds the one in
+`prerequisites\` by itself:
+
+```powershell
+.\Install-PostgreSQL.ps1 -SuperuserPassword (Read-Host -AsSecureString 'New postgres password') -InstallerPath D:\postgresql-17.7-1-windows-x64.exe
+```
+
 This does seven things:
-- Installs PostgreSQL through winget.
+- Installs PostgreSQL from EnterpriseDB's installer, with no internet needed: the hospital bundle's, or the one given
+  with `-InstallerPath`. It runs an installer only when it has the SHA-256 HyFib sent (`-InstallerSha256`, which the
+  guided installer passes from the bundle's `prerequisites\SHA256SUMS.txt` once its values are compared), or, without
+  that, when Windows finds it validly signed by EnterpriseDB. With no installer here, it installs through winget, which
+  needs the internet.
 - Restricts it to localhost, with scram-sha-256 authentication only. Only a warm standby is ever let in from the
   network, and only once it is set up (section 9).
 - Sizes its memory settings from the machine's RAM.
