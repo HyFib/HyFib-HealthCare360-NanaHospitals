@@ -10,8 +10,9 @@
 sections still describe `31eb025f`, unless they say otherwise.
 
 - **Every blocker and high finding of 18 November is fixed**, and so is every medium and low one (section 1.1).
-- **The gap review found 62 more gaps in the code.** 57 are fixed and 2 were found to be no defect. 3 wait on the
-  hospital's decision (section 1.2).
+- **The gap review found 62 more gaps in the code.** 56 are fixed and 2 were found to be no defect. 1 is fixed in part,
+  with the rest accepted: outbox redelivery, whose patient-record re-send is fixed while duplicate notifications remain
+  (section 8). 3 wait on the hospital's decision (section 1.2).
 - **CI.** CI passed on the final head of each of these pull requests before it merged. The candidate is `main` at
   `71468cc5`. A CI run on `main` at that commit had not finished when this was written, so none is cited here.
 
@@ -64,7 +65,7 @@ Written on 25 November 2026.
 | Database migrations | 149 | 171 |
 | Requirements | 173 Done, 10 Blocked | The same |
 | The review of 18 November | 3 blockers, 12 high, 14 medium, 3 low: all open | All fixed |
-| The gap review of 21 November | Not done | 62 gaps in the code: 57 fixed, 2 no defect, 3 wait on the hospital |
+| The gap review of 21 November | Not done | 62 gaps in the code: 56 fixed, 2 no defect, 1 fixed in part with the rest accepted (outbox redelivery), 3 wait on the hospital |
 
 The figures are counted with MODULE-ROLLOUT-PLAN.md's commands, at each commit.
 
@@ -158,7 +159,7 @@ As of 25 November, at `71468cc5`.
 | # | State | Shown by | Still needed |
 |---|---|---|---|
 | C | **Closed.** The 3 blockers and 12 high-severity defects of 18 November are fixed, each with a test, and so are the mediums and lows | Section 1.1's *Fixed in* column; #381, #385, #387, #388, #389, #390 and #401 | — |
-| G (new) | **Open, on the hospital's decisions.** The gap review's 62 gaps in the code: 57 fixed, 2 no defect, 3 waiting on the hospital | GAP-REVIEW-2026-11-21.md; *What changed since 21 November*; #383 to #401 | The hospital decides the WHO checklist's roles, MFA for clinical roles, and Theni's Professional Tax slabs (section 1.2) |
+| G (new) | **Open, on the hospital's decisions.** The gap review's 62 gaps in the code: 56 fixed, 2 no defect, 1 fixed in part with the rest accepted (outbox redelivery, section 8), 3 waiting on the hospital | GAP-REVIEW-2026-11-21.md; *What changed since 21 November*; #383 to #401 | The hospital decides the WHO checklist's roles, MFA for clinical roles, and Theni's Professional Tax slabs (section 1.2) |
 | D (new) | **Open.** The department switches are not built | MODULE-ROLLOUT-PLAN.md, items 1 to 6 | Built before wave 3, a separate project. Until then, roles keep the other departments closed (section 5) |
 | R2 | **Open.** `ReleaseKeys.Trusted` is still empty at `71468cc5`, so a tagged release stops at *Refuse to release an unsigned HC360 Desktop* | `src/shared/HyFib.HealthCare360.WindowsInterop/Updates/ReleaseKeys.cs` | **HyFib makes the key pair** (`Sign-HC360Release.ps1 -NewKey`). It stores the private key as the `HC360_RELEASE_SIGNING_KEY` secret, keeps a copy offline, and merges the public key into `ReleaseKeys.cs` (SECURITY.md, *Release signing key*). The first version each workstation installs must already trust it |
 | R6 | **To confirm.** Dependabot's alerts could not be read on 18 November, nor on 25 November. In what ships, CI's audits and the daily security audit (#29, on `31eb025f`) found nothing beyond the accepted picomatch advisory. `.github/security-advisories.json` still records none at `71468cc5` | The audits; `.github/security-advisories.json` | Read the alerts on the Security tab, then fix each, or write down why it neither ships nor runs in the release build |

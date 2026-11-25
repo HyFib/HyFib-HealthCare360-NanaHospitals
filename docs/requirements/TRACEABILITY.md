@@ -409,7 +409,8 @@ The rows above that a fix changed cite its commit.
 
 | Status | Gaps | Which |
 |---|---|---|
-| Fixed, with tests | 57 | Every P0 and P1 item that is a code defect (14 and 31), and 12 of the 17 P2 items (in #401) |
+| Fixed, with tests | 56 | Every P0 and P1 item that is a code defect (14 and 31), and 11 of the 17 P2 items (in #401) |
+| Fixed in part, the rest accepted | 1 | Outbox redelivery: the ABDM transfer no longer sends a patient's records again (#401); a message delivered again can still send the same SMS, WhatsApp message, e-mail or in-app alert, a low harm accepted in the readiness report (section 8) and documented in [OUTBOX-IDEMPOTENCY-2026-11-25.md](../reviews/OUTBOX-IDEMPOTENCY-2026-11-25.md) |
 | Checked, no defect | 2 | Portal feedback sent again is stored once, with one complaint (a test, #401); the income-tax rate tables match the Finance Acts (#401) |
 | Waiting on the hospital | 3 | Whether one user may confirm every role's part of the WHO surgical checklist; whether clinical roles must use MFA; Theni municipality's Professional Tax slabs (the seed uses ₹430 for ₹30,001 to ₹45,000, and Greater Chennai's sources differ, ₹425 or ₹430) |
 | **All** | **62** | |
