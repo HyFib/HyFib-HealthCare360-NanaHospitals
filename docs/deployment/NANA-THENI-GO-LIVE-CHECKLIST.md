@@ -263,11 +263,10 @@ Begins once B1 is decided. Nothing in this phase installs anything.
   *Activation* and *UPS on USB* pass; *Second disk for backup copies* lists the USB disk. *Keep:* the JSON report.
 
 **Gate C.** The machine is fit; the UPS and backup disks; its physical security (C4). Signed by the hospital IT
-officer: __________ Date: __________
-
-The server's disks are not encrypted (SECURITY.md, *Disk encryption*): whoever takes the server or its disk can read
-every patient record on it and the backups made there. The hospital accepts this risk, with the physical security of
-C4 in its place. Signed by the hospital administrator: __________ Date: __________
+officer: __________ Date: __________ The server's disks are not encrypted (SECURITY.md, *Disk encryption*): whoever
+takes the server or its disk can read every patient record on it and the backups made there. The hospital accepts
+this risk, with the physical security of C4 in its place. Signed by the hospital administrator: __________
+Date: __________
 
 ## D. The release files, and PostgreSQL
 
