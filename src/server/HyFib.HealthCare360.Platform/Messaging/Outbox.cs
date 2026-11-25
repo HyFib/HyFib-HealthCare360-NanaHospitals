@@ -243,6 +243,9 @@ public sealed class OutboxDispatcher : BackgroundService
     /// <summary>When each provider's delivery began its current message, while it is on one.</summary>
     private readonly ConcurrentDictionary<string, DateTimeOffset> _onMessageSince = new(StringComparer.Ordinal);
 
+    /// <summary>Since when each provider's delivery has failed outside its handler (taking or saving a message), until one goes through.</summary>
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _failingSince = new(StringComparer.Ordinal);
+
     private readonly IServiceScopeFactory _scopes;
     private readonly IOutboxStore _store;
     private readonly TimeProvider _time;
@@ -397,9 +400,13 @@ public sealed class OutboxDispatcher : BackgroundService
         }
     }
 
-    /// <summary>The providers whose delivery has been on one message for longer than <see cref="StuckAfter"/>, by name.</summary>
+    /// <summary>
+    /// The providers whose delivery has been on one message, or has failed at every try to take or save one, for longer than
+    /// <see cref="StuckAfter"/>, by name: their messages make no progress.
+    /// </summary>
     internal IReadOnlyList<string> Stuck(DateTimeOffset now) =>
-        [.. _onMessageSince.Where(p => now - p.Value > StuckAfter).Select(p => p.Key).Order(StringComparer.Ordinal)];
+        [.. _onMessageSince.Concat(_failingSince).Where(p => now - p.Value > StuckAfter).Select(p => p.Key).Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)];
 
     private async Task<bool> ProcessNextCoreAsync(OutboxProvider provider, CancellationToken stoppingToken)
     {
@@ -529,10 +536,16 @@ public sealed class OutboxDispatcher : BackgroundService
     {
         try
         {
-            while (!stoppingToken.IsCancellationRequested
-                   && CoolDowns.CoolingUntil(provider.Name, _time.GetUtcNow()) is null
-                   && await ProcessNextAsync(provider, stoppingToken))
+            while (!stoppingToken.IsCancellationRequested && CoolDowns.CoolingUntil(provider.Name, _time.GetUtcNow()) is null)
             {
+                var more = await ProcessNextAsync(provider, stoppingToken);
+
+                // Taken and saved (or nothing due): the provider's delivery works again.
+                _failingSince.TryRemove(provider.Name, out _);
+                if (!more)
+                {
+                    break;
+                }
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -542,6 +555,7 @@ public sealed class OutboxDispatcher : BackgroundService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Outbox delivery to {Provider} failed", provider.Name);
+            _failingSince.TryAdd(provider.Name, _time.GetUtcNow());
         }
     }
 

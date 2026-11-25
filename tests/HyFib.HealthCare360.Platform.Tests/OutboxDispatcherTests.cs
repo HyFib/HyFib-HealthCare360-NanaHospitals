@@ -88,6 +88,29 @@ public sealed class OutboxDispatcherTests
     }
 
     [Fact]
+    public async Task A_provider_whose_messages_cannot_be_taken_for_five_minutes_counts_as_stuck_until_one_is()
+    {
+        // The delivery fails outside the handler (taking the message), ends, and is started again every cycle: no message moves.
+        var sms = new Handler(Sms, OutboxLane.Internet, OutboxProviders.Sms);
+        using var outbox = new TestOutbox(sms);
+        outbox.Table.Add(Sms, Start);
+        outbox.Table.TakeFails = true;
+
+        await outbox.Dispatcher.DispatchOnceAsync(Ct);
+        outbox.Clock.Advance(TimeSpan.FromMinutes(5));
+        await outbox.Dispatcher.DispatchOnceAsync(Ct);
+        outbox.Dispatcher.Stuck(outbox.Clock.GetUtcNow()).ShouldBeEmpty();
+        outbox.Clock.Advance(TimeSpan.FromSeconds(1));
+        outbox.Dispatcher.Stuck(outbox.Clock.GetUtcNow()).ShouldBe([OutboxProviders.Sms]);
+
+        // Once a message is taken and delivered, it is not.
+        outbox.Table.TakeFails = false;
+        await outbox.Dispatcher.DispatchOnceAsync(Ct);
+        sms.Seen.ShouldHaveSingleItem();
+        outbox.Dispatcher.Stuck(outbox.Clock.GetUtcNow()).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task An_SMS_gateway_that_cannot_be_reached_cools_down_alone_while_the_e_mails_go()
     {
         var sms = new Handler(Sms, OutboxLane.Internet, OutboxProviders.Sms)
@@ -507,8 +530,16 @@ public sealed class OutboxDispatcherTests
             }
         }
 
+        /// <summary>While set, taking a message fails, as when the database refuses the statement.</summary>
+        public bool TakeFails { get; set; }
+
         public Task<IOutboxUnit?> TakeAsync(IReadOnlyCollection<string> types, DateTimeOffset now, DateTimeOffset? queuedAfter, CancellationToken ct)
         {
+            if (TakeFails)
+            {
+                throw new InvalidOperationException("The outbox could not be read.");
+            }
+
             lock (_gate)
             {
                 var next = _rows.Values
