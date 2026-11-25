@@ -446,9 +446,7 @@ describe('the data summary', () => {
   it('says the audit trail is kept permanently when it has no period, in each language', () => {
     const forever = { ...PERIODS, auditYears: null };
     expect(retentionText(category('x', 'Audit'), forever, en, fen)).toBe('Permanently, and never edited.');
-    expect(retentionText(category('x', 'Audit'), forever, hi, fhi)).toBe(
-      'हमेशा के लिए, और इसमें कभी बदलाव नहीं किया जाता।',
-    );
+    expect(retentionText(category('x', 'Audit'), forever, hi, fhi)).toBe('हमेशा के लिए, और इसमें कभी बदलाव नहीं किया जाता।');
     expect(retentionText(category('x', 'Audit'), forever, ta, fta)).toBe('நிரந்தரமாக, ஒருபோதும் திருத்தப்படாமல்.');
   });
 

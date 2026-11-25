@@ -151,8 +151,7 @@ export const recordMessages = defineMessages({
     'discharge.investigations': 'जाँचें और नतीजे',
     'discharge.condition': 'डिस्चार्ज के समय हालत',
     'discharge.medications': 'घर पर लेने वाली दवाएँ',
-    'discharge.medicationsNote':
-      'दवाएँ ठीक वैसे ही लें जैसा लिखा है। डॉक्टर से पूछे बिना कोई दवा बंद न करें या न बदलें।',
+    'discharge.medicationsNote': 'दवाएँ ठीक वैसे ही लें जैसा लिखा है। डॉक्टर से पूछे बिना कोई दवा बंद न करें या न बदलें।',
     'discharge.advice': 'सलाह',
     'discharge.followUp': 'फ़ॉलो-अप',
     'discharge.followUpOn': 'कृपया {date} को फ़ॉलो-अप के लिए आएँ।',
@@ -160,8 +159,7 @@ export const recordMessages = defineMessages({
     'discharge.emergency': 'अगर तबीयत ठीक न लगे, तो अस्पताल से संपर्क करें। इमरजेंसी में 108 पर कॉल करें।',
 
     'recordRequest.title': 'अपने रिकॉर्ड की कॉपी माँगें',
-    'recordRequest.lead':
-      'मेडिकल रिकॉर्ड विभाग से अपने अस्पताल के रिकॉर्ड की कॉपी माँगें। कॉपी तैयार होने पर वे आपसे संपर्क करेंगे।',
+    'recordRequest.lead': 'मेडिकल रिकॉर्ड विभाग से अपने अस्पताल के रिकॉर्ड की कॉपी माँगें। कॉपी तैयार होने पर वे आपसे संपर्क करेंगे।',
     'recordRequest.purpose': 'आपको यह किसलिए चाहिए?',
     'recordRequest.purpose.PatientCopy': 'अपने रिकॉर्ड के लिए',
     'recordRequest.purpose.PatientCopy.hint': 'घर पर रखने के लिए एक कॉपी',
@@ -224,8 +222,7 @@ export const recordMessages = defineMessages({
     'records.vaccine.given': '{date} அன்று செலுத்தப்பட்டது',
     'records.vaccine.nextDue': 'அடுத்த டோஸ் {date} அன்று',
     'records.discharge': 'டிஸ்சார்ஜ் சுருக்கங்கள்',
-    'records.discharge.none':
-      'டிஸ்சார்ஜ் சுருக்கங்கள் எதுவும் இல்லை. மருத்துவமனையில் தங்கிய பிறகு அவை இங்கே காட்டப்படும்.',
+    'records.discharge.none': 'டிஸ்சார்ஜ் சுருக்கங்கள் எதுவும் இல்லை. மருத்துவமனையில் தங்கிய பிறகு அவை இங்கே காட்டப்படும்.',
     'records.discharge.item': '{date} அன்று டிஸ்சார்ஜ் செய்யப்பட்டது',
     'records.discharge.itemUndated': 'டிஸ்சார்ஜ் சுருக்கம்',
     'records.note':
@@ -250,8 +247,7 @@ export const recordMessages = defineMessages({
     'discharge.followUp': 'மறு வருகை',
     'discharge.followUpOn': 'தயவுசெய்து {date} அன்று மறு வருகைக்கு வாருங்கள்.',
     'discharge.book': 'மறு வருகையை முன்பதிவு செய்யுங்கள்',
-    'discharge.emergency':
-      'உடல்நலம் சரியில்லை என்றால், மருத்துவமனையைத் தொடர்புகொள்ளுங்கள். அவசர நிலையில் 108 ஐ அழையுங்கள்.',
+    'discharge.emergency': 'உடல்நலம் சரியில்லை என்றால், மருத்துவமனையைத் தொடர்புகொள்ளுங்கள். அவசர நிலையில் 108 ஐ அழையுங்கள்.',
 
     'recordRequest.title': 'உங்கள் பதிவுகளின் நகலைக் கோருங்கள்',
     'recordRequest.lead':
@@ -269,8 +265,7 @@ export const recordMessages = defineMessages({
     'recordRequest.purpose.Other.hint': 'கீழே எங்களிடம் சொல்லுங்கள்',
     'recordRequest.purposeRequired': 'நகல் எதற்காக என்று தேர்ந்தெடுங்கள்.',
     'recordRequest.details': 'உங்களுக்கு என்ன தேவை?',
-    'recordRequest.detailsHint':
-      'எ.கா.: மார்ச் மாத டிஸ்சார்ஜ் சுருக்கம், அல்லது கடந்த ஆண்டின் அனைத்து ஆய்வக அறிக்கைகளும்.',
+    'recordRequest.detailsHint': 'எ.கா.: மார்ச் மாத டிஸ்சார்ஜ் சுருக்கம், அல்லது கடந்த ஆண்டின் அனைத்து ஆய்வக அறிக்கைகளும்.',
     'recordRequest.detailsRequired': 'உங்களுக்கு என்ன தேவை என்று சொல்லுங்கள்.',
     'recordRequest.detailsTooLong': 'தயவுசெய்து 1000 எழுத்துகளுக்குள் எழுதுங்கள்.',
     'recordRequest.submit': 'கோரிக்கையை அனுப்புங்கள்',

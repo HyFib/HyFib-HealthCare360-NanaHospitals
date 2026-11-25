@@ -517,8 +517,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.hub.erase': 'अपना डेटा मिटाने के लिए कहें',
     'myPrivacy.hub.erase.hint': 'संदेश, फ़ीडबैक, आपका नॉमिनी या आपका पोर्टल खाता, जहाँ कानून अनुमति देता है।',
     'myPrivacy.hub.concern': 'गोपनीयता से जुड़ी शिकायत करें',
-    'myPrivacy.hub.concern.hint':
-      'अगर आपको लगता है कि आपके डेटा का गलत इस्तेमाल हुआ या उसे सुरक्षित नहीं रखा गया, तो हमें बताएँ।',
+    'myPrivacy.hub.concern.hint': 'अगर आपको लगता है कि आपके डेटा का गलत इस्तेमाल हुआ या उसे सुरक्षित नहीं रखा गया, तो हमें बताएँ।',
     'myPrivacy.hub.more': 'आपके अनुरोध और आपकी पसंद',
     'myPrivacy.hub.requests': 'आपके अनुरोध',
     'myPrivacy.hub.requests.hint': 'अपने अनुरोधों की स्थिति देखें और हमारे जवाब पढ़ें।',
@@ -542,8 +541,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.contact.phone': 'फ़ोन',
     'myPrivacy.contact.address': 'पता',
     'myPrivacy.contact.reply': 'हम {days} दिनों के भीतर जवाब देते हैं।',
-    'myPrivacy.contact.board':
-      'हमारे जवाब के बाद भी आप संतुष्ट न हों, तो आप भारतीय डेटा संरक्षण बोर्ड में शिकायत कर सकते हैं।',
+    'myPrivacy.contact.board': 'हमारे जवाब के बाद भी आप संतुष्ट न हों, तो आप भारतीय डेटा संरक्षण बोर्ड में शिकायत कर सकते हैं।',
 
     'myPrivacy.data.title': 'हमारे पास आपका डेटा',
     'myPrivacy.data.subtitle': '{date} को तैयार किया गया',
@@ -600,11 +598,9 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.category.registration.description':
       'आपका नाम, जन्म तिथि, संपर्क विवरण, पता, आपातकालीन संपर्क, और आपके ABHA व आधार का विवरण (आधार के केवल आख़िरी 4 अंक)।',
     'myPrivacy.category.registration.purpose': 'आपकी पहचान करने और आपके सभी रिकॉर्ड एक साथ रखने के लिए।',
-    'myPrivacy.category.registration.basis':
-      'आपकी देखभाल के लिए ज़रूरी; कानून के अनुसार अस्पतालों को मरीज़ों के रिकॉर्ड रखने होते हैं।',
+    'myPrivacy.category.registration.basis': 'आपकी देखभाल के लिए ज़रूरी; कानून के अनुसार अस्पतालों को मरीज़ों के रिकॉर्ड रखने होते हैं।',
     'myPrivacy.category.visits.title': 'मुलाक़ातें और अपॉइंटमेंट',
-    'myPrivacy.category.visits.description':
-      'आप कब आए, किस विभाग और किस डॉक्टर से मिले, आपके अपॉइंटमेंट और कतार में आपकी जगह।',
+    'myPrivacy.category.visits.description': 'आप कब आए, किस विभाग और किस डॉक्टर से मिले, आपके अपॉइंटमेंट और कतार में आपकी जगह।',
     'myPrivacy.category.visits.purpose': 'आपकी मुलाक़ातें बुक करने और उन्हें ठीक से चलाने के लिए।',
     'myPrivacy.category.visits.basis': 'आपकी माँगी गई देखभाल देने के लिए ज़रूरी।',
     'myPrivacy.category.clinical.title': 'परामर्श और स्वास्थ्य रिकॉर्ड',
@@ -612,11 +608,9 @@ export const myPrivacyMessages = defineMessages({
       'आपके परामर्श, डॉक्टरों के नोट्स, निदान, एलर्जी, टीकाकरण, वाइटल साइन (जैसे BP और नब्ज़), जाँच व इलाज के आदेश और डिस्चार्ज सारांश।',
     'myPrivacy.category.clinical.purpose': 'आपकी बीमारी पहचानने और इलाज करने, और आपका मेडिकल रिकॉर्ड रखने के लिए।',
     'myPrivacy.category.medicines.title': 'पर्चे और दवाएँ',
-    'myPrivacy.category.medicines.description':
-      'आपके पर्चे, फ़ार्मेसी से मिली दवाएँ, दोबारा दी गई दवाएँ और लौटाई गई दवाएँ।',
+    'myPrivacy.category.medicines.description': 'आपके पर्चे, फ़ार्मेसी से मिली दवाएँ, दोबारा दी गई दवाएँ और लौटाई गई दवाएँ।',
     'myPrivacy.category.medicines.purpose': 'आपको सही दवाएँ सुरक्षित तरीके से देने के लिए।',
-    'myPrivacy.category.medicines.basis':
-      'आपकी देखभाल के लिए ज़रूरी; दवा कानूनों के तहत फ़ार्मेसी के रिकॉर्ड रखने होते हैं।',
+    'myPrivacy.category.medicines.basis': 'आपकी देखभाल के लिए ज़रूरी; दवा कानूनों के तहत फ़ार्मेसी के रिकॉर्ड रखने होते हैं।',
     'myPrivacy.category.tests.title': 'जाँचें और रिपोर्ट',
     'myPrivacy.category.tests.description': 'आपकी लैब जाँचें, एक्स-रे और स्कैन, दिल की जाँचें, उनके नतीजे और रिपोर्ट।',
     'myPrivacy.category.tests.purpose': 'आपकी जाँचें करने और उनके नतीजे आपको और आपके डॉक्टरों को बताने के लिए।',
@@ -626,8 +620,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.category.stays.purpose': 'अस्पताल में आपकी देखभाल करने के लिए।',
     'myPrivacy.category.procedures.title': 'सर्जरी और विशेष इलाज',
     'myPrivacy.category.procedures.description': 'आपकी सर्जरी और एनेस्थीसिया, खून चढ़ाना, डायलिसिस और फ़िज़ियोथेरेपी।',
-    'myPrivacy.category.procedures.purpose':
-      'प्रक्रियाओं और थेरेपी की योजना बनाने और उन्हें सुरक्षित रूप से करने के लिए।',
+    'myPrivacy.category.procedures.purpose': 'प्रक्रियाओं और थेरेपी की योजना बनाने और उन्हें सुरक्षित रूप से करने के लिए।',
     'myPrivacy.category.support.title': 'भोजन और सहायक सेवाएँ',
     'myPrivacy.category.support.description':
       'आपके डाइट ऑर्डर और भोजन, कैंटीन से ख़रीदारी, और आपके लिए इस्तेमाल हुए कीटाणुरहित उपकरण सेट।',
@@ -676,8 +669,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.category.accessLog.title': 'रिकॉर्ड देखने का लॉग',
     'myPrivacy.category.accessLog.description': 'आपका रिकॉर्ड किसने और कब खोला, बदला, प्रिंट किया या बाहर भेजा।',
     'myPrivacy.category.accessLog.purpose': 'आपका रिकॉर्ड सुरक्षित रखने और गलत इस्तेमाल पकड़ने के लिए।',
-    'myPrivacy.category.accessLog.basis':
-      'सुरक्षा के लिए ज़रूरी; इसे इस तरह रखा जाता है कि कोई भी छेड़छाड़ पकड़ में आ जाए।',
+    'myPrivacy.category.accessLog.basis': 'सुरक्षा के लिए ज़रूरी; इसे इस तरह रखा जाता है कि कोई भी छेड़छाड़ पकड़ में आ जाए।',
     'myPrivacy.category.privacy.title': 'गोपनीयता अनुरोध और सूचनाएँ',
     'myPrivacy.category.privacy.description':
       'आपके डेटा से जुड़े आपके अनुरोध, आपका नॉमिनी, और आपके डेटा के बारे में हमारी भेजी सूचनाएँ।',
@@ -702,8 +694,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.item.clinical.medical_records': 'मेडिकल रिकॉर्ड की फ़ाइलें',
     'myPrivacy.item.clinical.record_requests': 'आपके मेडिकल रिकॉर्ड के लिए अनुरोध',
     'myPrivacy.item.interop.abdm_link_requests': 'आपके ABHA से जोड़े गए रिकॉर्ड',
-    'myPrivacy.item.interop.abdm_transfers':
-      'ABDM के ज़रिए आपके रिकॉर्ड दूसरे स्वास्थ्य प्रदाता को भेजे जाने की संख्या',
+    'myPrivacy.item.interop.abdm_transfers': 'ABDM के ज़रिए आपके रिकॉर्ड दूसरे स्वास्थ्य प्रदाता को भेजे जाने की संख्या',
     'myPrivacy.item.clinical.prescriptions': 'दवा के पर्चे',
     'myPrivacy.item.pharmacy.sales': 'फ़ार्मेसी के बिल',
     'myPrivacy.item.pharmacy.refill_requests': 'दवा दोबारा लेने के अनुरोध',
@@ -761,8 +752,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.retention.medical':
       'ओपीडी मुलाक़ात के बाद कम से कम {outpatient} साल और अस्पताल में भर्ती के बाद {inpatient} साल; मेडिको-लीगल मामलों के रिकॉर्ड हमेशा के लिए।',
     'myPrivacy.retention.finance': 'बिल की तारीख से {years} साल, जैसा टैक्स कानून कहता है।',
-    'myPrivacy.retention.messages':
-      'संदेशों का लॉग {days} दिनों तक; फ़ीडबैक, शिकायतें और फ़ॉलो-अप कॉल आपके मेडिकल रिकॉर्ड के साथ।',
+    'myPrivacy.retention.messages': 'संदेशों का लॉग {days} दिनों तक; फ़ीडबैक, शिकायतें और फ़ॉलो-अप कॉल आपके मेडिकल रिकॉर्ड के साथ।',
     'myPrivacy.retention.years': '{years} साल तक, और इसमें कभी बदलाव नहीं किया जाता।',
     'myPrivacy.retention.permanently': 'हमेशा के लिए, और इसमें कभी बदलाव नहीं किया जाता।',
     'myPrivacy.retention.whileInUse': 'जब तक खाता खुला है।',
@@ -808,8 +798,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.new.who.FamilyMember.hint': 'जैसे मेरे पिता, माँ, पति या पत्नी',
     'myPrivacy.new.who.required': 'चुनें कि यह अनुरोध किसके लिए है।',
     'myPrivacy.new.yourName': 'आपका नाम',
-    'myPrivacy.new.yourName.hint':
-      'अस्पताल आपसे संपर्क करके यह पक्का कर सकता है कि आप {name} की ओर से अनुरोध कर सकते हैं।',
+    'myPrivacy.new.yourName.hint': 'अस्पताल आपसे संपर्क करके यह पक्का कर सकता है कि आप {name} की ओर से अनुरोध कर सकते हैं।',
     'myPrivacy.new.yourName.required': 'अपना नाम लिखें।',
     'myPrivacy.name.tooLong': 'कृपया नाम 200 अक्षरों से कम रखें।',
     'myPrivacy.new.fields': 'क्या ठीक करना है?',
@@ -855,8 +844,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.fieldHint.healthRecord':
       'जैसे मुलाक़ात या रिपोर्ट की तारीख, और क्या ठीक होना चाहिए। एक डॉक्टर इसकी समीक्षा करेंगे।',
     'myPrivacy.new.details.correction': 'कुछ और जो हमें जानना चाहिए?',
-    'myPrivacy.new.details.correction.hint':
-      'जैसे कोई दस्तावेज़ जिसमें सही विवरण हो, जिसे आप अगली मुलाक़ात पर ला सकते हैं।',
+    'myPrivacy.new.details.correction.hint': 'जैसे कोई दस्तावेज़ जिसमें सही विवरण हो, जिसे आप अगली मुलाक़ात पर ला सकते हैं।',
     'myPrivacy.new.details.erasure': 'आप क्या मिटवाना चाहते हैं?',
     'myPrivacy.new.details.erasure.hint': 'जैसे: सभी संदेश बंद करें और मेरा पोर्टल खाता बंद करें।',
     'myPrivacy.new.details.grievance': 'बताएँ कि आपके डेटा के साथ क्या गलत हुआ',
@@ -907,8 +895,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.request.replyBy': 'जवाब देने की आख़िरी तारीख',
     'myPrivacy.request.closed': 'कब बंद हुआ',
     'myPrivacy.request.by': 'किसने माँगा',
-    'myPrivacy.request.late':
-      'हमारा जवाब देर से आ रहा है, इसके लिए हमें खेद है। मदद चाहिए तो नीचे दिए गए संपर्क पर बात करें।',
+    'myPrivacy.request.late': 'हमारा जवाब देर से आ रहा है, इसके लिए हमें खेद है। मदद चाहिए तो नीचे दिए गए संपर्क पर बात करें।',
     'myPrivacy.request.asked': 'आपने क्या माँगा',
     'myPrivacy.request.was': 'पहले: {value}',
     'myPrivacy.request.to': 'बदलकर: {value}',
@@ -1012,14 +999,11 @@ export const myPrivacyMessages = defineMessages({
       'டிஜிட்டல் தனிப்பட்ட தரவுப் பாதுகாப்புச் சட்டம், 2023 கோருவதன்படி, {hospital} உங்கள் தனிப்பட்ட தரவைப் பாதுகாப்பாக வைத்திருக்கிறது. உங்களைப் பற்றி எங்களிடம் உள்ள தரவை இங்கே பார்க்கலாம், அதைத் திருத்தச் சொல்லலாம், சட்டம் அனுமதிக்கும் இடங்களில் அதை அழிக்கச் சொல்லலாம், புகார் தெரிவிக்கலாம், மேலும் ஒரு நியமனதாரரைக் குறிப்பிடலாம்.',
     'myPrivacy.hub.data': 'உங்கள் தரவும் உங்கள் உரிமைகளும்',
     'myPrivacy.hub.see': 'எங்களிடம் உள்ள தரவைப் பாருங்கள்',
-    'myPrivacy.hub.see.hint':
-      'இலவசச் சுருக்கம்: நாங்கள் எதை வைத்திருக்கிறோம், ஏன், எவ்வளவு காலம், அது யாருக்குக் கிடைத்தது.',
+    'myPrivacy.hub.see.hint': 'இலவசச் சுருக்கம்: நாங்கள் எதை வைத்திருக்கிறோம், ஏன், எவ்வளவு காலம், அது யாருக்குக் கிடைத்தது.',
     'myPrivacy.hub.correct': 'உங்கள் விவரங்களைத் திருத்துங்கள்',
-    'myPrivacy.hub.correct.hint':
-      'உங்கள் பெயர், பிறந்த தேதி, தொடர்பு விவரங்கள் அல்லது உங்கள் சுகாதாரப் பதிவில் உள்ள ஏதேனும் ஒன்று.',
+    'myPrivacy.hub.correct.hint': 'உங்கள் பெயர், பிறந்த தேதி, தொடர்பு விவரங்கள் அல்லது உங்கள் சுகாதாரப் பதிவில் உள்ள ஏதேனும் ஒன்று.',
     'myPrivacy.hub.erase': 'உங்கள் தரவை அழிக்கச் சொல்லுங்கள்',
-    'myPrivacy.hub.erase.hint':
-      'சட்டம் அனுமதிக்கும் இடங்களில்: செய்திகள், கருத்துகள், உங்கள் நியமனதாரர் அல்லது உங்கள் போர்ட்டல் கணக்கு.',
+    'myPrivacy.hub.erase.hint': 'சட்டம் அனுமதிக்கும் இடங்களில்: செய்திகள், கருத்துகள், உங்கள் நியமனதாரர் அல்லது உங்கள் போர்ட்டல் கணக்கு.',
     'myPrivacy.hub.concern': 'தனியுரிமை தொடர்பான புகார் தெரிவியுங்கள்',
     'myPrivacy.hub.concern.hint':
       'உங்கள் தரவு தவறாகப் பயன்படுத்தப்பட்டது அல்லது பாதுகாப்பாக வைக்கப்படவில்லை என்று நினைத்தால் எங்களிடம் சொல்லுங்கள்.',
@@ -1033,8 +1017,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.hub.nominee.name': 'நியமனதாரர்: {name}',
     'myPrivacy.hub.nominee.none': 'இன்னும் நியமனதாரர் யாரும் குறிப்பிடப்படவில்லை.',
     'myPrivacy.hub.messages': 'உங்களுக்கு வரும் செய்திகள்',
-    'myPrivacy.profile.hint':
-      'உங்கள் தரவைப் பாருங்கள், திருத்துங்கள், நியமனதாரரைக் குறிப்பிடுங்கள் அல்லது புகார் தெரிவியுங்கள்.',
+    'myPrivacy.profile.hint': 'உங்கள் தரவைப் பாருங்கள், திருத்துங்கள், நியமனதாரரைக் குறிப்பிடுங்கள் அல்லது புகார் தெரிவியுங்கள்.',
 
     'myPrivacy.notices.title': 'உங்கள் தரவு பற்றிய முக்கிய அறிவிப்பு',
     'myPrivacy.notices.sent': '{date} அன்று அனுப்பப்பட்டது · குறிப்பு எண் {reference}',
@@ -1106,8 +1089,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.category.registration.title': 'பதிவு விவரங்கள்',
     'myPrivacy.category.registration.description':
       'உங்கள் பெயர், பிறந்த தேதி, தொடர்பு விவரங்கள், முகவரி, அவசரகாலத் தொடர்பு, மேலும் உங்கள் ABHA மற்றும் ஆதார் விவரங்கள் (ஆதாரின் கடைசி 4 இலக்கங்கள் மட்டும்).',
-    'myPrivacy.category.registration.purpose':
-      'உங்களை அடையாளம் காணவும், உங்கள் எல்லாப் பதிவுகளையும் ஒன்றாக வைத்திருக்கவும்.',
+    'myPrivacy.category.registration.purpose': 'உங்களை அடையாளம் காணவும், உங்கள் எல்லாப் பதிவுகளையும் ஒன்றாக வைத்திருக்கவும்.',
     'myPrivacy.category.registration.basis':
       'உங்களுக்குச் சிகிச்சை அளிக்கத் தேவை; மருத்துவமனைகள் நோயாளிகளின் பதிவுகளைச் சட்டப்படி வைத்திருக்க வேண்டும்.',
     'myPrivacy.category.visits.title': 'வருகைகள் மற்றும் சந்திப்புகள்',
@@ -1118,14 +1100,12 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.category.clinical.title': 'ஆலோசனைகள் மற்றும் சுகாதாரப் பதிவுகள்',
     'myPrivacy.category.clinical.description':
       'உங்கள் ஆலோசனைகள், மருத்துவக் குறிப்புகள், நோயறிதல்கள், ஒவ்வாமைகள், தடுப்பூசிகள், உயிர்க் குறிகள் (BP, நாடித்துடிப்பு போன்றவை), பரிசோதனை மற்றும் சிகிச்சை ஆணைகள், டிஸ்சார்ஜ் சுருக்கங்கள்.',
-    'myPrivacy.category.clinical.purpose':
-      'உங்கள் நோயைக் கண்டறிந்து சிகிச்சை அளிக்கவும், உங்கள் மருத்துவப் பதிவைப் பராமரிக்கவும்.',
+    'myPrivacy.category.clinical.purpose': 'உங்கள் நோயைக் கண்டறிந்து சிகிச்சை அளிக்கவும், உங்கள் மருத்துவப் பதிவைப் பராமரிக்கவும்.',
     'myPrivacy.category.medicines.title': 'மருந்துச் சீட்டுகள் மற்றும் மருந்துகள்',
     'myPrivacy.category.medicines.description':
       'உங்கள் மருந்துச் சீட்டுகள், மருந்தகம் உங்களுக்கு வழங்கிய மருந்துகள், மருந்து மறுநிரப்புகள் மற்றும் திருப்பி அளித்தவை.',
     'myPrivacy.category.medicines.purpose': 'சரியான மருந்துகளைப் பாதுகாப்பாக உங்களுக்கு வழங்குவதற்காக.',
-    'myPrivacy.category.medicines.basis':
-      'உங்கள் சிகிச்சைக்குத் தேவை; மருந்தகப் பதிவுகள் மருந்துச் சட்டங்களின்படி கட்டாயம்.',
+    'myPrivacy.category.medicines.basis': 'உங்கள் சிகிச்சைக்குத் தேவை; மருந்தகப் பதிவுகள் மருந்துச் சட்டங்களின்படி கட்டாயம்.',
     'myPrivacy.category.tests.title': 'பரிசோதனைகள் மற்றும் அறிக்கைகள்',
     'myPrivacy.category.tests.description':
       'உங்கள் ஆய்வகப் பரிசோதனைகள், எக்ஸ்-ரே மற்றும் ஸ்கேன்கள், இதயப் பரிசோதனைகள், அவற்றின் முடிவுகள் மற்றும் அறிக்கைகள்.',
@@ -1138,8 +1118,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.category.procedures.title': 'அறுவை சிகிச்சை மற்றும் சிறப்புச் சிகிச்சை',
     'myPrivacy.category.procedures.description':
       'உங்கள் அறுவை சிகிச்சைகள் மற்றும் மயக்க மருந்து, இரத்தம் ஏற்றுதல், டயாலிசிஸ் மற்றும் பிசியோதெரபி.',
-    'myPrivacy.category.procedures.purpose':
-      'சிகிச்சை முறைகளையும் தெரபியையும் திட்டமிட்டுப் பாதுகாப்பாகச் செய்வதற்காக.',
+    'myPrivacy.category.procedures.purpose': 'சிகிச்சை முறைகளையும் தெரபியையும் திட்டமிட்டுப் பாதுகாப்பாகச் செய்வதற்காக.',
     'myPrivacy.category.support.title': 'உணவு மற்றும் துணைச் சேவைகள்',
     'myPrivacy.category.support.description':
       'உங்கள் உணவுமுறை ஆணைகள் மற்றும் உணவு, கேன்டீனில் வாங்கியவை, உங்களுக்குப் பயன்படுத்தப்பட்ட கிருமி நீக்கம் செய்யப்பட்ட கருவித் தொகுப்புகள்.',
@@ -1148,14 +1127,12 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.category.billing.title': 'பில்கள், கட்டணங்கள் மற்றும் காப்பீடு',
     'myPrivacy.category.billing.description':
       'உங்கள் பில்கள், கட்டணங்கள், பணத்திருப்பங்கள், முன்பணங்கள், காப்பீட்டுப் பாலிசிகள் மற்றும் கோரிக்கைகள் (க்ளெய்ம்கள்). மருத்துவமனையின் கணக்குகளில் (Tally) உங்கள் பில்கள் மற்றும் கட்டணங்களுடன் உங்கள் பெயரும் UHID-யும் பதிவாகும்; உங்கள் பதிவு கட்டுப்படுத்தப்பட்டதாகவோ ரகசியமானதாகவோ இருந்தால் UHID மட்டும்.',
-    'myPrivacy.category.billing.purpose':
-      'உங்களுக்கு பில் வழங்கவும், கட்டணம் பெறவும், காப்பீட்டுக் கோரிக்கைகளைக் கையாளவும்.',
+    'myPrivacy.category.billing.purpose': 'உங்களுக்கு பில் வழங்கவும், கட்டணம் பெறவும், காப்பீட்டுக் கோரிக்கைகளைக் கையாளவும்.',
     'myPrivacy.category.billing.basis': 'சேவையை வழங்கத் தேவை; நிதிப் பதிவுகளை வைத்திருக்க வரிச் சட்டம் கோருகிறது.',
     'myPrivacy.category.virtual.title': 'வீடியோ ஆலோசனைகள் மற்றும் தொலைதூரக் கண்காணிப்பு',
     'myPrivacy.category.virtual.description':
       'உங்கள் வீடியோ ஆலோசனைகள் மற்றும் அரட்டை, வீட்டில் உள்ள கண்காணிப்புக் கருவிகளின் அளவீடுகள்.',
-    'myPrivacy.category.virtual.purpose':
-      'வீடியோ மூலம் உங்களைப் பார்க்கவும், வருகைகளுக்கு இடையில் உங்கள் அளவீடுகளைக் கண்காணிக்கவும்.',
+    'myPrivacy.category.virtual.purpose': 'வீடியோ மூலம் உங்களைப் பார்க்கவும், வருகைகளுக்கு இடையில் உங்கள் அளவீடுகளைக் கண்காணிக்கவும்.',
     'myPrivacy.category.virtual.basis': 'உங்கள் சிகிச்சைக்குத் தேவை, வீடியோ ஆலோசனைக்கான உங்கள் ஒப்புதலுடன்.',
     'myPrivacy.category.communication.title': 'செய்திகள், கருத்துகள் மற்றும் தொடர் கவனிப்பு',
     'myPrivacy.category.communication.description':
@@ -1172,8 +1149,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.category.documents.title': 'ஆவணங்கள் மற்றும் புகைப்படங்கள்',
     'myPrivacy.category.documents.description':
       'நீங்கள் எங்களிடம் அளித்த அல்லது உங்கள் பதிவில் ஸ்கேன் செய்து சேர்க்கப்பட்ட ஆவணங்கள், மேலும் அடையாளத்திற்கான உங்கள் புகைப்படம்.',
-    'myPrivacy.category.documents.purpose':
-      'உங்கள் ஆவணங்களை உங்கள் பதிவுடன் வைத்திருக்கவும், உங்களைப் பாதுகாப்பாக அடையாளம் காணவும்.',
+    'myPrivacy.category.documents.purpose': 'உங்கள் ஆவணங்களை உங்கள் பதிவுடன் வைத்திருக்கவும், உங்களைப் பாதுகாப்பாக அடையாளம் காணவும்.',
     'myPrivacy.category.account.title': 'நோயாளி போர்ட்டல் கணக்கு',
     'myPrivacy.category.account.description':
       'உங்கள் போர்ட்டல் கணக்கு: நீங்கள் உள்நுழையப் பயன்படுத்தும் மொபைல் எண், நீங்கள் உள்நுழைந்த நேரங்கள், மேலும் வேறு எண்களிலிருந்து போர்ட்டலில் உங்கள் பதிவுகளைப் பார்க்கும் குடும்ப உறுப்பினர்கள்.',
@@ -1193,15 +1169,12 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.category.accessLog.title': 'பதிவு அணுகல் பதிவேடு',
     'myPrivacy.category.accessLog.description':
       'உங்கள் பதிவை யார் திறந்தார்கள், மாற்றினார்கள், அச்சிட்டார்கள் அல்லது ஏற்றுமதி செய்தார்கள், எப்போது.',
-    'myPrivacy.category.accessLog.purpose':
-      'உங்கள் பதிவைப் பாதுகாப்பாக வைத்திருக்கவும், தவறான பயன்பாட்டைக் கண்டறியவும்.',
-    'myPrivacy.category.accessLog.basis':
-      'பாதுகாப்புக்குத் தேவை; யாரும் மாற்றினால் தெரியவரும் வகையில் வைக்கப்படுகிறது.',
+    'myPrivacy.category.accessLog.purpose': 'உங்கள் பதிவைப் பாதுகாப்பாக வைத்திருக்கவும், தவறான பயன்பாட்டைக் கண்டறியவும்.',
+    'myPrivacy.category.accessLog.basis': 'பாதுகாப்புக்குத் தேவை; யாரும் மாற்றினால் தெரியவரும் வகையில் வைக்கப்படுகிறது.',
     'myPrivacy.category.privacy.title': 'தனியுரிமைக் கோரிக்கைகள் மற்றும் அறிவிப்புகள்',
     'myPrivacy.category.privacy.description':
       'உங்கள் தரவு பற்றிய உங்கள் கோரிக்கைகள், உங்கள் நியமனதாரர், உங்கள் தரவு பற்றி நாங்கள் உங்களுக்கு அனுப்பிய அறிவிப்புகள்.',
-    'myPrivacy.category.privacy.purpose':
-      'உங்கள் தனியுரிமைக் கோரிக்கைகளைக் கையாளவும், உங்களுக்குத் தகவல் தெரிவிக்கவும்.',
+    'myPrivacy.category.privacy.purpose': 'உங்கள் தனியுரிமைக் கோரிக்கைகளைக் கையாளவும், உங்களுக்குத் தகவல் தெரிவிக்கவும்.',
     'myPrivacy.category.privacy.basis': 'டிஜிட்டல் தனிப்பட்ட தரவுப் பாதுகாப்புச் சட்டம் 2023-இன்படி கட்டாயம்.',
 
     'myPrivacy.item.patients.patient_identity_checks': 'உங்கள் ஆதார் கைரேகை மூலம் அடையாளச் சரிபார்ப்புகள்',
@@ -1222,8 +1195,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.item.clinical.medical_records': 'மருத்துவப் பதிவுக் கோப்புகள்',
     'myPrivacy.item.clinical.record_requests': 'உங்கள் மருத்துவப் பதிவுகளுக்கான கோரிக்கைகள்',
     'myPrivacy.item.interop.abdm_link_requests': 'உங்கள் ABHA உடன் இணைக்கப்பட்ட பதிவுகள்',
-    'myPrivacy.item.interop.abdm_transfers':
-      'ABDM வழியாக உங்கள் பதிவுகள் மற்றொரு மருத்துவ சேவையாளருக்கு அனுப்பப்பட்ட முறைகள்',
+    'myPrivacy.item.interop.abdm_transfers': 'ABDM வழியாக உங்கள் பதிவுகள் மற்றொரு மருத்துவ சேவையாளருக்கு அனுப்பப்பட்ட முறைகள்',
     'myPrivacy.item.clinical.prescriptions': 'மருந்துச் சீட்டுகள்',
     'myPrivacy.item.pharmacy.sales': 'மருந்தக பில்கள்',
     'myPrivacy.item.pharmacy.refill_requests': 'மருந்து மறுநிரப்புக் கோரிக்கைகள்',
@@ -1378,11 +1350,9 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.new.details.correction.hint':
       'எடுத்துக்காட்டாக, சரியான விவரங்களைக் காட்டும் ஓர் ஆவணம்; அதை உங்கள் அடுத்த வருகையின்போது கொண்டு வரலாம்.',
     'myPrivacy.new.details.erasure': 'நாங்கள் எதை அழிக்க வேண்டும்?',
-    'myPrivacy.new.details.erasure.hint':
-      'எடுத்துக்காட்டு: எல்லாச் செய்திகளையும் நிறுத்தி, என் போர்ட்டல் கணக்கை மூடுங்கள்.',
+    'myPrivacy.new.details.erasure.hint': 'எடுத்துக்காட்டு: எல்லாச் செய்திகளையும் நிறுத்தி, என் போர்ட்டல் கணக்கை மூடுங்கள்.',
     'myPrivacy.new.details.grievance': 'உங்கள் தரவில் என்ன தவறு நடந்தது என்று சொல்லுங்கள்',
-    'myPrivacy.new.details.grievance.hint':
-      'என்ன நடந்தது, எப்போது, உங்களுக்குத் தெரிந்தால் யார் சம்பந்தப்பட்டிருந்தார்கள்.',
+    'myPrivacy.new.details.grievance.hint': 'என்ன நடந்தது, எப்போது, உங்களுக்குத் தெரிந்தால் யார் சம்பந்தப்பட்டிருந்தார்கள்.',
     'myPrivacy.new.details.required': 'இன்னும் சற்று விரிவாகச் சொல்லுங்கள்.',
     'myPrivacy.new.details.tooLong': 'இதை 4000 எழுத்துகளுக்குள் வைத்திருங்கள்.',
     'myPrivacy.new.erasure.can': 'நாங்கள் அழிக்கக்கூடியவை',
@@ -1440,8 +1410,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.request.history': 'இதுவரை நடந்தவை',
     'myPrivacy.request.withdraw': 'கோரிக்கையைத் திரும்பப் பெறுங்கள்',
     'myPrivacy.request.withdraw.title': 'இந்தக் கோரிக்கையைத் திரும்பப் பெற வேண்டுமா?',
-    'myPrivacy.request.withdraw.body':
-      'இதன் மீதான பணியை நிறுத்திவிடுவோம். எப்போது வேண்டுமானாலும் புதிய கோரிக்கை செய்யலாம்.',
+    'myPrivacy.request.withdraw.body': 'இதன் மீதான பணியை நிறுத்திவிடுவோம். எப்போது வேண்டுமானாலும் புதிய கோரிக்கை செய்யலாம்.',
     'myPrivacy.request.withdraw.keep': 'கோரிக்கையை வைத்திருங்கள்',
     'myPrivacy.request.withdrawn': 'உங்கள் கோரிக்கை திரும்பப் பெறப்பட்டது.',
     'myPrivacy.requester.Self': 'நோயாளி',
@@ -1486,8 +1455,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.nominee.viaPortal': '{date} அன்று போர்ட்டலில் குறிப்பிடப்பட்டார்',
     'myPrivacy.nominee.viaHospital': '{date} அன்று மருத்துவமனையால் பதிவு செய்யப்பட்டார்',
     'myPrivacy.nominee.none.title': 'நியமனதாரர் யாரும் குறிப்பிடப்படவில்லை',
-    'myPrivacy.nominee.none.body':
-      'நீங்கள் நம்பும் ஒருவரைக் குறிப்பிடலாம், எப்போது வேண்டுமானாலும் அவரை மாற்றலாம் அல்லது நீக்கலாம்.',
+    'myPrivacy.nominee.none.body': 'நீங்கள் நம்பும் ஒருவரைக் குறிப்பிடலாம், எப்போது வேண்டுமானாலும் அவரை மாற்றலாம் அல்லது நீக்கலாம்.',
     'myPrivacy.nominee.add': 'நியமனதாரரைக் குறிப்பிடுங்கள்',
     'myPrivacy.nominee.change': 'நியமனதாரரை மாற்றுங்கள்',
     'myPrivacy.nominee.remove': 'நியமனதாரரை நீக்குங்கள்',
@@ -1502,8 +1470,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.nominee.relationship': 'உங்களுடனான உறவுமுறை',
     'myPrivacy.nominee.relationship.hint': 'எடுத்துக்காட்டு: மனைவி, மகன், மகள் அல்லது சகோதரர்',
     'myPrivacy.nominee.relationshipLabel': 'உறவுமுறை',
-    'myPrivacy.nominee.contactHint':
-      'மருத்துவமனை அவரைத் தொடர்புகொள்ள, மொபைல் எண் அல்லது மின்னஞ்சல் முகவரியை அளியுங்கள்.',
+    'myPrivacy.nominee.contactHint': 'மருத்துவமனை அவரைத் தொடர்புகொள்ள, மொபைல் எண் அல்லது மின்னஞ்சல் முகவரியை அளியுங்கள்.',
     'myPrivacy.nominee.tell': 'நீங்கள் அவரை நியமனதாரராகக் குறிப்பிட்டுள்ளதை அவருக்குத் தெரியப்படுத்துங்கள்.',
     'myPrivacy.nominee.name.required': 'நியமனதாரரின் பெயரை உள்ளிடுங்கள்.',
     'myPrivacy.nominee.relationship.required': 'அவர் உங்களுக்கு என்ன உறவு என்பதைக் குறிப்பிடுங்கள்.',
@@ -1520,8 +1487,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.notice.on': '{date} அன்று',
     'myPrivacy.notice.found': '{date} அன்று இது எங்களுக்குத் தெரியவந்தது.',
     'myPrivacy.notice.data': 'எந்தத் தரவு சம்பந்தப்பட்டது',
-    'myPrivacy.notice.data.unknown':
-      'நாங்கள் இன்னும் கண்டறிந்து வருகிறோம்; மேலும் தெரியவரும்போது உங்களுக்குத் தெரிவிப்போம்.',
+    'myPrivacy.notice.data.unknown': 'நாங்கள் இன்னும் கண்டறிந்து வருகிறோம்; மேலும் தெரியவரும்போது உங்களுக்குத் தெரிவிப்போம்.',
     'myPrivacy.notice.consequences': 'இது உங்களுக்கு என்ன பாதிப்பை ஏற்படுத்தலாம்',
     'myPrivacy.notice.mitigation': 'நாங்கள் என்ன செய்கிறோம்',
     'myPrivacy.notice.steps': 'நீங்கள் என்ன செய்யலாம்',
