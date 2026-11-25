@@ -10,7 +10,8 @@ namespace HyFib.HealthCare360.Modules.Inpatient.Services;
 /// (<see cref="EarlyWarningService.RemindUnansweredAsync"/>) 30 minutes after it was raised, urgent or emergency, so a
 /// reminder is at most 5 minutes late. Runs only on nodes that run jobs (<see cref="PlatformOptions.RunsJobs"/>).
 /// </summary>
-internal sealed class EarlyWarningReminderJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, ILogger<EarlyWarningReminderJob> logger)
+internal sealed class EarlyWarningReminderJob(
+    IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, JobHeartbeats heartbeats, ILogger<EarlyWarningReminderJob> logger)
     : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
@@ -22,6 +23,7 @@ internal sealed class EarlyWarningReminderJob(IServiceScopeFactory scopeFactory,
             return;
         }
 
+        heartbeats.Expect(nameof(EarlyWarningReminderJob), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
@@ -33,6 +35,8 @@ internal sealed class EarlyWarningReminderJob(IServiceScopeFactory scopeFactory,
                 {
                     logger.LogInformation("Reminded the ward of {Count} early-warning escalations nobody has answered", reminded);
                 }
+
+                heartbeats.Beat(nameof(EarlyWarningReminderJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
