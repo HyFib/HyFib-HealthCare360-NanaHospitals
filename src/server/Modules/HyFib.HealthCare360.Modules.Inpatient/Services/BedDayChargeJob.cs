@@ -45,18 +45,20 @@ internal sealed class BedDayChargeJob(IServiceScopeFactory scopeFactory, IOption
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    /// <summary>Whether the last run had admissions to charge and every one of them failed.</summary>
+    /// <summary>Whether the last run had day charges or consultant visits to charge and every one of them failed.</summary>
     internal bool LastPassFailedEveryAdmission { get; private set; }
 
     internal async Task RunOnceAsync(CancellationToken ct)
     {
         IReadOnlyList<Guid> admissionIds;
         int visitsCharged;
+        int visitsPending;
         await using (var scope = scopeFactory.CreateAsyncScope())
         {
             var charges = scope.ServiceProvider.GetRequiredService<InpatientChargeService>();
             admissionIds = await charges.StaysDueAsync(ct);
             visitsCharged = await charges.RetryVisitChargesAsync(ct);
+            visitsPending = charges.LastVisitRetryAttempted;
         }
 
         var posted = 0;
@@ -76,7 +78,8 @@ internal sealed class BedDayChargeJob(IServiceScopeFactory scopeFactory, IOption
             }
         }
 
-        LastPassFailedEveryAdmission = admissionIds.Count > 0 && failed == admissionIds.Count;
+        // Every bed-day admission and every consultant visit tried failed (Billing refusing them all): nothing was charged.
+        LastPassFailedEveryAdmission = admissionIds.Count + visitsPending > 0 && failed == admissionIds.Count && visitsCharged == 0;
 
         if (posted > 0 || visitsCharged > 0)
         {
