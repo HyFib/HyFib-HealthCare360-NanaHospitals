@@ -57,7 +57,7 @@ $methods = @($ast.FindAll({ param($node) $node -is [System.Management.Automation
         Where-Object { $_.Member.Extent.Text -match '^(Write|Delete|Create|Move|Copy|Kill|Start|Set|Remove|Open)' } | ForEach-Object { $_.Extent.Text })
 Assert ($methods.Count -eq 0) "no method writes, deletes or starts anything ($($methods -join ' | '))"
 
-$names = 'Get-SizingProfile', 'Get-MinimumVerdict', 'Get-DiskMediaVerdict', 'Get-ComputerNameVerdict', 'Get-OsVerdict', 'Get-PowerHistoryVerdict', 'Get-AddressNote',
+$names = 'Get-SizingProfile', 'Get-MinimumVerdict', 'Get-DiskMediaVerdict', 'Get-ComputerNameNote', 'Get-OsVerdict', 'Get-PowerHistoryVerdict', 'Get-AddressNote',
     'Get-LinkSpeedMbps', 'Get-LinkSpeedVerdict', 'Get-LicenseStatusName', 'Get-ActivationVerdict', 'Get-WriteCacheVerdict', 'Get-WalSyncMethod', 'Get-WalSyncVerdict',
     'Get-BundledPostgresInstallers'
 foreach ($name in $names) {
@@ -102,9 +102,11 @@ Assert ((Get-OsVerdict 'Microsoft Windows 11 Pro' 26200) -eq 'Pass') 'Windows 11
 Assert ((Get-OsVerdict 'Microsoft Windows 11 Home Single Language' 26200) -eq 'Fail') 'Windows 11 Home fails (no BitLocker)'
 Assert ((Get-OsVerdict 'Microsoft Windows 10 Pro' 18363) -eq 'Fail') 'a build before 19041 fails, as the installer refuses it'
 Assert ((Get-OsVerdict 'Microsoft Windows Server 2022 Standard' 20348) -eq 'Pass') 'Windows Server 2022 passes'
-Assert ((Get-ComputerNameVerdict 'DESKTOP-RMI9PCM') -eq 'Warn') "Windows' own name DESKTOP-RMI9PCM is to be changed"
-Assert ((Get-ComputerNameVerdict 'WIN-1A2B3C4D5E6') -eq 'Warn') "Windows Server's own name too"
-Assert ((Get-ComputerNameVerdict 'HC360-SRV') -eq 'Pass') 'HC360-SRV is kept'
+$nameNote = Get-ComputerNameNote 'DESKTOP-RMI9PCM'
+Assert ($nameNote -match [regex]::Escape('https://DESKTOP-RMI9PCM:7360/') -and $nameNote -match 'Keep this name') "the server keeps the name it has, Windows' own DESKTOP-RMI9PCM too, and is never renamed once HC360 is installed"
+$nameCheck = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Add-Check' -and $node.Extent.Text -match "'Computer name'" }, $true))
+Assert ($nameCheck.Count -eq 1 -and $nameCheck[0].Extent.Text -match "'Info'") 'the computer name is reported, not graded: no rename is asked for'
+Assert ($ast.Extent.Text -notmatch 'Rename-Computer|Rename this PC') 'the preflight never asks for the computer to be renamed'
 
 Write-Host 'The disk that holds Windows, PostgreSQL and the data'
 Assert ((Get-DiskMediaVerdict 'SSD' 'NVMe') -eq 'Pass') 'an NVMe SSD passes'

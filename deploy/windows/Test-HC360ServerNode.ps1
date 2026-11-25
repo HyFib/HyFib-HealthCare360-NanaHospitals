@@ -112,11 +112,10 @@ function Get-WalSyncVerdict([string] $Method) {
     return 'Warn'
 }
 
-# Windows' own names (DESKTOP-XXXXXXX, WIN-XXXXXXXXXXX) are placeholders. Workstations, HC360's server certificate and
-# its mDNS announcement use the name, so it is chosen before HC360 is installed.
-function Get-ComputerNameVerdict([string] $Name) {
-    if ($Name -match '^(DESKTOP|LAPTOP|WIN)-[A-Z0-9]{7,11}$') { return 'Warn' }
-    return 'Pass'
+# The computer's name, which the server keeps whatever it is (Windows' own DESKTOP-XXXXXXX too): workstations, HC360's
+# server certificate and its mDNS announcement use it, so it is what must not change once HC360 is installed.
+function Get-ComputerNameNote([string] $Name) {
+    return "Workstations will reach HC360 at https://$($Name):7360/. Keep this name: renaming the server once HC360 is installed breaks the set-up of every workstation and device."
 }
 
 # Install-HC360Server.ps1 refuses Windows older than build 19041. Windows Home has no BitLocker (SRS SEC-05).
@@ -255,9 +254,7 @@ Invoke-Section 'Windows' 'Computer name' {
         Model = $system.Model
         Laptop = ($system.PCSystemType -eq 2)
     }
-    $verdict = Get-ComputerNameVerdict $env:COMPUTERNAME
-    $note = if ($verdict -eq 'Pass') { '' } else { 'Windows chose this name. Rename the computer (Settings > System > About > Rename this PC), e.g. HC360-SRV, and restart, before installing HC360.' }
-    Add-Check 'Windows' 'Computer name' $env:COMPUTERNAME 'A fixed name, e.g. HC360-SRV, set before installing' $verdict $note
+    Add-Check 'Windows' 'Computer name' $env:COMPUTERNAME 'The name it has, never changed once HC360 is installed' 'Info' (Get-ComputerNameNote $env:COMPUTERNAME)
 }
 
 Invoke-Section 'Windows' 'Time zone' {
