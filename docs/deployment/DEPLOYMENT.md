@@ -50,11 +50,16 @@ internet to work; SMS/WhatsApp, payment gateways, ABDM and the AI assistant use 
 **The hospital bundle.** HyFib's release workflow also makes one zip with everything a hospital network without the
 internet needs (`tools/release/New-HC360HospitalBundle.ps1`): the release's files and `SHA256SUMS.txt`; EnterpriseDB's
 PostgreSQL installer and Microsoft's WebView2 Runtime installer in `prerequisites\`, with a `SHA256SUMS.txt` of their
-own (each was kept only once Windows found it validly signed by its maker); `START-HERE.txt`; and `bundle.json`, which
-says where each file came from. The workflow run keeps it for 14 days: Actions > Release > the run > Artifacts. The
+own (each was kept only once Windows found it validly signed by its maker); `HC360-Setup-<version>-win-x64.exe`;
+`START-HERE.txt`; and `bundle.json`, which says where each file came from. The workflow run keeps it for 14 days: Actions > Release > the run > Artifacts. The
 run's summary gives the zip's SHA-256 and every file's SHA-256, for HyFib to send to the hospital another way.
 - Check the zip against that SHA-256 before anything else, then unblock and extract it.
-- Extract the server zip inside the bundle's folder. `START-HERE.txt` has the commands.
+- Double-click `HC360-Setup-<version>-win-x64.exe` in the bundle's folder, and let it make changes. It checks the
+  server zip against `SHA256SUMS.txt`, extracts it inside the bundle's folder, and starts the guided installer: for the
+  live server from a signed release, for a test server from an unsigned build. Run from PowerShell as Administrator,
+  it passes its arguments on to the guided installer (`-Plan`, `-ConcurrentUsers 60`). It is not code-signed: when the
+  zip was not unblocked, Windows says it protected the PC, and *More info*, *Run anyway* goes on. `START-HERE.txt`
+  also has the commands to do the same by hand.
 - The guided installer (`deploy\Invoke-HC360Deployment.ps1`) then checks both checksum files, and installs PostgreSQL
   from the bundle.
 

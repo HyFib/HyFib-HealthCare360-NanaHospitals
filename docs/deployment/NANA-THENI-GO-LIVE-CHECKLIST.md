@@ -26,7 +26,7 @@ Read from the repository on that date, not from the site:
 | Readiness | "Not released, and not ready for patients" (release report, 18 November). 12 of its 15 blockers and highs were fixed on 19 November; the [gap review of 21 November](../reviews/GAP-REVIEW-2026-11-21.md) lists what is left, with new P0 findings by wave, and many were fixed on 21 and 22 November | HyFib's engineering lead confirms each finding of the waves going live against its fix and test (A1). This list does not judge them |
 | The workstation installer | Fixed with this checklist (`7dfde83d`). Run from the extracted desktop package, as DEPLOYMENT.md section 5 says, it stopped on every workstation: "HC360 Desktop package not found" | Install workstations from a release that has the fix |
 | WebView2 without the internet | Fixed with this checklist (`994ef4a5`, `1a540fe1`). The release's package carries no WebView2 installer. The hospital bundle and the workstation kit do, and the workstation installer runs it, once Windows finds it signed by Microsoft | Only a PC without WebView2 needs it (G3). Windows 11 has it |
-| The hospital bundle | Added with this checklist (`a8d94f7f`, `56e4b68e`). Every run of the release workflow keeps one zip: the packages, EnterpriseDB's PostgreSQL installer, Microsoft's WebView2 installer, `START-HERE.txt` and checksums ([DEPLOYMENT.md](DEPLOYMENT.md) section 1, *The hospital bundle*). Until the signing key exists, it is an unsigned build, named so. The guided installer refuses a live server from it (`6ebaa144`), and installs PostgreSQL from it without the internet (`f9ae52b5`, `21e8d719`) | The package of D and E; the signed release's bundle for F |
+| The hospital bundle | Added with this checklist (`a8d94f7f`, `56e4b68e`). Every run of the release workflow keeps one zip: the packages, EnterpriseDB's PostgreSQL installer, Microsoft's WebView2 installer, `HC360-Setup` (double-clicked, it starts the guided installer), `START-HERE.txt` and checksums ([DEPLOYMENT.md](DEPLOYMENT.md) section 1, *The hospital bundle*). Until the signing key exists, it is an unsigned build, named so. The guided installer refuses a live server from it (`6ebaa144`), and installs PostgreSQL from it without the internet (`f9ae52b5`, `21e8d719`) | The package of D and E; the signed release's bundle for F |
 | An installation on Windows | Added with this checklist (`b151c40d`). The *Install test* workflow installs the bundle on a new Windows machine: PostgreSQL from the bundle, the guided installer for the test server, HC360 Desktop, the test server's removal and the guard after it. Before it, nothing had installed HC360 end to end on Windows | Evidence for D, E1 and E6, before the hospital's own run |
 | Removing the test server | Written with this checklist ([LOAD-TESTS.md](../testing/LOAD-TESTS.md), *Removing the test server*). Installing over it would keep its database and its demonstration-data switch | Step E6 |
 | The load test program | In no release package | A laptop with the source (B10, E4) |
@@ -142,7 +142,9 @@ records the evidence.
 
 `deploy\Invoke-HC360Deployment.ps1`, in the server package, runs the server's steps of phases D and F in order, asks
 before each one, and keeps a record. It installs nothing itself: `Install-PostgreSQL.ps1` and `Install-HC360Server.ps1`
-do, as when they are run by hand. As Administrator, in the extracted package's `deploy` folder:
+do, as when they are run by hand. From a hospital bundle, double-click its `HC360-Setup-<version>-win-x64.exe`: it
+checks and extracts the server package and starts the guided installer, and passes on any of the guided installer's
+arguments given to it from PowerShell. Or, as Administrator, in the extracted package's `deploy` folder:
 
 ```powershell
 .\Invoke-HC360Deployment.ps1 -Plan
@@ -291,8 +293,9 @@ winget installs it, and needs the internet. The guided installer runs D1 to D4 (
   `.manifest.json` and `.manifest.sig` in the folder the server zip was extracted in. Work as Administrator in its
   `deploy` folder, in a window allowed to run scripts (C1).
   From a hospital bundle, follow its `START-HERE.txt` instead. Check the bundle's zip against the SHA-256 HyFib sent,
-  then unblock and extract it, and extract the server zip inside it. The guided installer's `release` step then checks
-  `SHA256SUMS.txt` and `prerequisites\SHA256SUMS.txt`, as above.
+  then unblock and extract it, and double-click its `HC360-Setup-<version>-win-x64.exe`, which checks the server zip,
+  extracts it inside the bundle and starts the guided installer. Its `release` step then checks `SHA256SUMS.txt` and
+  `prerequisites\SHA256SUMS.txt`, as above.
 - [ ] **D2. Install PostgreSQL** (DEPLOYMENT.md section 2), and put the password in the hospital's password safe:
 
   ```powershell
