@@ -298,10 +298,13 @@ public sealed class OutboxDispatcher : BackgroundService
 
                 try
                 {
-                    foreach (var provider in await DueAsync(deliveries.Keys, stoppingToken))
+                    var due = await DueAsync(deliveries.Keys, stoppingToken);
+                    foreach (var provider in due)
                     {
                         deliveries[provider.Name] = DeliverAsync(provider, stoppingToken);
                     }
+
+                    ForgetFailuresWithNothingDue(due, deliveries.Keys, _time.GetUtcNow());
 
                     // A pass counts only while no provider's delivery is stuck on one message: one that hangs blocks its
                     // provider's messages, and the dispatcher stalls in System health.
@@ -397,6 +400,21 @@ public sealed class OutboxDispatcher : BackgroundService
         finally
         {
             _onMessageSince.TryRemove(provider.Name, out _);
+        }
+    }
+
+    /// <summary>
+    /// Forgets the failures of a provider that has nothing due any more (its message expired, went from another server, or is
+    /// held) and is neither delivering nor cooling down: no message of it is blocked, so it must not keep the dispatcher stalled.
+    /// </summary>
+    internal void ForgetFailuresWithNothingDue(IReadOnlyCollection<OutboxProvider> due, ICollection<string> running, DateTimeOffset now)
+    {
+        foreach (var name in _failingSince.Keys)
+        {
+            if (!running.Contains(name) && !due.Any(p => string.Equals(p.Name, name, StringComparison.Ordinal)) && CoolDowns.CoolingUntil(name, now) is null)
+            {
+                _failingSince.TryRemove(name, out _);
+            }
         }
     }
 

@@ -111,6 +111,26 @@ public sealed class OutboxDispatcherTests
     }
 
     [Fact]
+    public async Task A_provider_that_failed_and_then_has_nothing_due_is_not_left_stuck()
+    {
+        // Its message expired (or went from another server) after the failure: nothing of it is blocked any more.
+        var sms = new Handler(Sms, OutboxLane.Internet, OutboxProviders.Sms);
+        using var outbox = new TestOutbox(sms);
+        var message = outbox.Table.Add(Sms, Start, lifetime: TimeSpan.FromMinutes(3));
+        outbox.Table.TakeFails = true;
+        await outbox.Dispatcher.DispatchOnceAsync(Ct);
+        outbox.Table.TakeFails = false;
+        outbox.Clock.Advance(TimeSpan.FromMinutes(6));
+
+        // The dispatcher finds nothing due for it and forgets the failure.
+        var due = await outbox.Dispatcher.DueAsync([], Ct);
+        due.ShouldBeEmpty();
+        outbox.Dispatcher.ForgetFailuresWithNothingDue(due, [], outbox.Clock.GetUtcNow());
+        outbox.Dispatcher.Stuck(outbox.Clock.GetUtcNow()).ShouldBeEmpty();
+        sms.Seen.ShouldNotContain(message.Id);
+    }
+
+    [Fact]
     public async Task An_SMS_gateway_that_cannot_be_reached_cools_down_alone_while_the_e_mails_go()
     {
         var sms = new Handler(Sms, OutboxLane.Internet, OutboxProviders.Sms)
