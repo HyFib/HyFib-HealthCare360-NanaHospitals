@@ -31,6 +31,15 @@ public sealed class IncidentService(
     /// <summary>The refusal of a reviewer who was involved in the incident.</summary>
     public const string ReviewerInvolvedCode = "incident.reviewer_involved";
 
+    /// <summary>
+    /// Refuses a review action by someone involved in the incident: the review is independent of those it is about, whoever
+    /// acts on it (its reviewer or anyone else who manages incidents). Null when <paramref name="userId"/> was not involved.
+    /// </summary>
+    public static Error? InvolvedActor(Incident incident, Guid? userId) =>
+        userId is { } user && incident.InvolvedStaffUserIds.Contains(user)
+            ? Error.Rule(ReviewerInvolvedCode, "You were involved in this incident, so you cannot act on its review. Ask someone who was not.")
+            : null;
+
     /// <summary>A sentinel or never event closed, waiting for the quality manager.</summary>
     public const string SentinelCloseKind = "quality.sentinel_close";
 
@@ -77,10 +86,20 @@ public sealed class IncidentService(
             return Error.NotFound(nameof(Incident), id);
         }
 
+        if (InvolvedActor(incident, currentUser.UserId) is { } involved)
+        {
+            return involved;
+        }
+
         var problem = await ValidateReferencesAsync(request.DepartmentId, request.InvolvedStaffUserIds, ct);
         if (problem is not null)
         {
             return problem;
+        }
+
+        if (currentUser.UserId is { } actor && request.InvolvedStaffUserIds?.Contains(actor) == true)
+        {
+            return Error.Rule(ReviewerInvolvedCode, "You cannot name yourself among the staff involved while reviewing the incident. Ask someone who was not involved.");
         }
 
         // The reviewer reviews an incident they had no part in: naming them among the staff involved needs another reviewer first.
@@ -118,6 +137,11 @@ public sealed class IncidentService(
         if (incident is null)
         {
             return Error.NotFound(nameof(Incident), id);
+        }
+
+        if (InvolvedActor(incident, currentUser.UserId) is { } involved)
+        {
+            return involved;
         }
 
         // Closing counts the incident's actions under its lock, held to the commit: an action raised meanwhile is committed first
@@ -354,6 +378,11 @@ public sealed class IncidentService(
             return Error.NotFound(nameof(Incident), id);
         }
 
+        if (InvolvedActor(incident, currentUser.UserId) is { } involved)
+        {
+            return involved;
+        }
+
         if (!await db.Set<User>().AnyAsync(u => u.Id == request.UserId && u.IsActive && u.Type == UserType.Staff, ct))
         {
             return Error.Field("userId", "Choose an active staff user.");
@@ -389,6 +418,11 @@ public sealed class IncidentService(
         if (incident is null)
         {
             return Error.NotFound(nameof(Incident), incidentId);
+        }
+
+        if (InvolvedActor(incident, currentUser.UserId) is { } involved)
+        {
+            return involved;
         }
 
         if (incident.Status == IncidentStatus.Closed)
@@ -454,6 +488,11 @@ public sealed class IncidentService(
             return Error.NotFound(nameof(Investigation), incidentId);
         }
 
+        if (await InvolvedActorAsync(incidentId, ct) is { } involved)
+        {
+            return involved;
+        }
+
         var result = investigation.Complete(currentUser.UserId, time.GetUtcNow());
         if (result.IsSuccess)
         {
@@ -471,6 +510,11 @@ public sealed class IncidentService(
             return Error.NotFound(nameof(Investigation), incidentId);
         }
 
+        if (await InvolvedActorAsync(incidentId, ct) is { } involved)
+        {
+            return involved;
+        }
+
         var result = investigation.Reopen();
         if (result.IsSuccess)
         {
@@ -478,6 +522,13 @@ public sealed class IncidentService(
         }
 
         return result;
+    }
+
+    /// <summary><see cref="InvolvedActor"/> for the incident with this id, read for the check only.</summary>
+    internal async Task<Error?> InvolvedActorAsync(Guid incidentId, CancellationToken ct)
+    {
+        var incident = await db.Set<Incident>().AsNoTracking().FirstOrDefaultAsync(i => i.Id == incidentId, ct);
+        return incident is null ? null : InvolvedActor(incident, currentUser.UserId);
     }
 
     /// <summary>RCA and CAPA facts the workflow needs for an incident.</summary>

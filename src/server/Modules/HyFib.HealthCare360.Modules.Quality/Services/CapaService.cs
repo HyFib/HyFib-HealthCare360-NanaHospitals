@@ -44,6 +44,12 @@ public sealed class CapaService(
             {
                 return Error.Field("incidentId", "Choose an open incident of this facility.");
             }
+
+            // Deciding an incident's corrective actions is part of its review: not by someone involved in it.
+            if (IncidentService.InvolvedActor(incident, currentUser.UserId) is { } involved)
+            {
+                return involved;
+            }
         }
 
         if (request.RiskId is { } riskId && !await db.Set<Risk>().AnyAsync(r => r.Id == riskId, ct))
@@ -186,6 +192,11 @@ public sealed class CapaService(
             return Error.NotFound(nameof(Capa), id);
         }
 
+        if (await InvolvedInIncidentAsync(capa, ct) is { } involved)
+        {
+            return involved;
+        }
+
         var result = capa.Verify(request.Effective, request.Note, userId, time.GetUtcNow(), time.LocalToday());
         if (result.IsFailure)
         {
@@ -210,6 +221,11 @@ public sealed class CapaService(
             return Error.NotFound(nameof(Capa), id);
         }
 
+        if (await InvolvedInIncidentAsync(capa, ct) is { } involved)
+        {
+            return involved;
+        }
+
         var result = capa.Cancel(reason);
         if (result.IsSuccess)
         {
@@ -217,6 +233,21 @@ public sealed class CapaService(
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Checking or cancelling an incident's corrective action is part of the incident's review: refused to someone involved in
+    /// it (<see cref="IncidentService.InvolvedActor"/>). Null for an action of no incident.
+    /// </summary>
+    private async Task<Error?> InvolvedInIncidentAsync(CapaEntity capa, CancellationToken ct)
+    {
+        if (capa.IncidentId is not { } incidentId)
+        {
+            return null;
+        }
+
+        var incident = await db.Set<Incident>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking().FirstOrDefaultAsync(i => i.Id == incidentId, ct);
+        return incident is null ? null : IncidentService.InvolvedActor(incident, currentUser.UserId);
     }
 
     /// <summary>Owners act on their own actions; quality managers may act on any.</summary>
