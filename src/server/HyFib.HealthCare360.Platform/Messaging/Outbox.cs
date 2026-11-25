@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -233,6 +234,15 @@ public sealed class OutboxDispatcher : BackgroundService
 
     private static readonly TimeSpan IdleDelay = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// How long one message may hold up its provider before the dispatcher stops counting as working: far past the handler's
+    /// timeout, which is cooperative, so a handler that ignores it (or a commit that hangs) is caught.
+    /// </summary>
+    internal static readonly TimeSpan StuckAfter = TimeSpan.FromMinutes(5);
+
+    /// <summary>When each provider's delivery began its current message, while it is on one.</summary>
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _onMessageSince = new(StringComparer.Ordinal);
+
     private readonly IServiceScopeFactory _scopes;
     private readonly IOutboxStore _store;
     private readonly TimeProvider _time;
@@ -290,7 +300,16 @@ public sealed class OutboxDispatcher : BackgroundService
                         deliveries[provider.Name] = DeliverAsync(provider, stoppingToken);
                     }
 
-                    _heartbeats.Beat(nameof(OutboxDispatcher));
+                    // A pass counts only while no provider's delivery is stuck on one message: one that hangs blocks its
+                    // provider's messages, and the dispatcher stalls in System health.
+                    if (Stuck(_time.GetUtcNow()) is { Count: > 0 } stuck)
+                    {
+                        _logger.LogWarning("Outbox delivery is stuck on one message for over {Minutes} minutes: {Providers}", StuckAfter.TotalMinutes, string.Join(", ", stuck));
+                    }
+                    else
+                    {
+                        _heartbeats.Beat(nameof(OutboxDispatcher));
+                    }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
@@ -366,6 +385,23 @@ public sealed class OutboxDispatcher : BackgroundService
     /// messages are held, the internet lane takes only those queued since the hold began: the others stay as they were.
     /// </summary>
     internal async Task<bool> ProcessNextAsync(OutboxProvider provider, CancellationToken stoppingToken)
+    {
+        _onMessageSince[provider.Name] = _time.GetUtcNow();
+        try
+        {
+            return await ProcessNextCoreAsync(provider, stoppingToken);
+        }
+        finally
+        {
+            _onMessageSince.TryRemove(provider.Name, out _);
+        }
+    }
+
+    /// <summary>The providers whose delivery has been on one message for longer than <see cref="StuckAfter"/>, by name.</summary>
+    internal IReadOnlyList<string> Stuck(DateTimeOffset now) =>
+        [.. _onMessageSince.Where(p => now - p.Value > StuckAfter).Select(p => p.Key).Order(StringComparer.Ordinal)];
+
+    private async Task<bool> ProcessNextCoreAsync(OutboxProvider provider, CancellationToken stoppingToken)
     {
         // Asked for each message: the hold may come on while a provider's messages are going.
         DateTimeOffset? queuedAfter = null;

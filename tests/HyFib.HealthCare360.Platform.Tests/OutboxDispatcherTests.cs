@@ -56,6 +56,38 @@ public sealed class OutboxDispatcherTests
     }
 
     [Fact]
+    public async Task A_handler_that_ignores_its_timeout_and_hangs_counts_as_stuck_after_five_minutes()
+    {
+        // The handler's timeout is cooperative: one that ignores it holds its provider's messages up. The dispatcher must not
+        // count as working (its heartbeat) while it does.
+        var hanging = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sms = new Handler(Sms, OutboxLane.Internet, OutboxProviders.Sms)
+        {
+            Behaviour = async (_, _) =>
+            {
+                hanging.TrySetResult();
+                await release.Task;
+            },
+        };
+        using var outbox = new TestOutbox(sms);
+        outbox.Table.Add(Sms, Start);
+        var provider = (await outbox.Dispatcher.DueAsync([], Ct)).ShouldHaveSingleItem();
+
+        var delivery = outbox.Dispatcher.ProcessNextAsync(provider, Ct);
+        await hanging.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        outbox.Clock.Advance(TimeSpan.FromMinutes(5));
+        outbox.Dispatcher.Stuck(outbox.Clock.GetUtcNow()).ShouldBeEmpty();
+        outbox.Clock.Advance(TimeSpan.FromSeconds(1));
+        outbox.Dispatcher.Stuck(outbox.Clock.GetUtcNow()).ShouldBe([provider.Name]);
+
+        // Once it ends, nothing is stuck.
+        release.TrySetResult();
+        await delivery.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        outbox.Dispatcher.Stuck(outbox.Clock.GetUtcNow()).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task An_SMS_gateway_that_cannot_be_reached_cools_down_alone_while_the_e_mails_go()
     {
         var sms = new Handler(Sms, OutboxLane.Internet, OutboxProviders.Sms)
