@@ -91,11 +91,13 @@ public sealed class AlertHeartbeat(
         {
             try
             {
+                var before = State;
                 var state = await BeatAsync(force: false, stoppingToken);
 
-                // A pass counts unless it recorded a failure (JobHeartbeats): a heartbeat that went out, one not due yet, and
-                // none set (off) all did what there was to do.
-                if (PassCounts(state))
+                // A pass counts unless it made an attempt and that failed (JobHeartbeats): a heartbeat that went out, one not
+                // due yet (even after a failed one: the next attempt may be up to an hour away), and none set all did what
+                // there was to do.
+                if (PassCounts(before, state))
                 {
                     heartbeats.Beat(nameof(AlertHeartbeat));
                 }
@@ -109,13 +111,15 @@ public sealed class AlertHeartbeat(
     }
 
     /// <summary>
-    /// Whether a pass that ended in <paramref name="state"/> counts for the job heartbeat: it does when the feature is off or
-    /// not configured (no host) or the last attempt left no error; not when the heartbeat could not be sent.
+    /// Whether a pass from <paramref name="before"/> to <paramref name="state"/> counts for the job heartbeat: it does when the
+    /// feature is off or not configured (no host), when no attempt was due (the last attempt is the same), or when the
+    /// attempt left no error; not when an attempt was made and the heartbeat could not be sent.
     /// </summary>
-    internal static bool PassCounts(HeartbeatState state)
+    internal static bool PassCounts(HeartbeatState before, HeartbeatState state)
     {
+        ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(state);
-        return state.Host is null || state.LastError is null;
+        return state.Host is null || state.LastError is null || state.LastAttemptAt == before.LastAttemptAt;
     }
 
     /// <summary>Fetches the heartbeat address when it is due, or now with <paramref name="force"/>, and returns what happened.</summary>

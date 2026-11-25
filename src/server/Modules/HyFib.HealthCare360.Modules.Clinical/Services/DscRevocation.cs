@@ -382,6 +382,9 @@ public interface IDscOnlineRevocation
 
     /// <summary>Fetches the CRL at <paramref name="url"/>, or null when the CA cannot be reached.</summary>
     Task<byte[]?> FetchCrlAsync(string url, CancellationToken ct);
+
+    /// <summary>Whether CRLs are fetched online at all: false when switched off, the cached CRLs alone being used.</summary>
+    bool FetchesOnline => true;
 }
 
 /// <summary>
@@ -398,6 +401,9 @@ public sealed class DscOnlineRevocation(IConfiguration configuration, IHttpClien
     private DateTimeOffset _unreachableUntil = DateTimeOffset.MinValue;
 
     private bool Enabled => !string.Equals(configuration[ConfigurationKey], "false", StringComparison.OrdinalIgnoreCase);
+
+    /// <inheritdoc />
+    public bool FetchesOnline => Enabled;
 
     public Task<OnlineRevocationAnswer> CheckAsync(X509Certificate2 certificate, X509Certificate2Collection extra, DscTrustAnchors anchors, CancellationToken ct)
     {
@@ -601,8 +607,9 @@ internal sealed class DscCrlRefreshJob(
                 }
 
                 // A pass counts unless it had addresses to fetch and not one could be reached (JobHeartbeats): no address
-                // yet is nothing to do, and one CA that is down does not make the job look stalled.
-                if (asked == 0 || fetched > 0)
+                // yet, or fetching switched off (the cached CRLs alone are used), is nothing to do, and one CA that is down
+                // does not make the job look stalled.
+                if (asked == 0 || fetched > 0 || !online.FetchesOnline)
                 {
                     heartbeats.Beat(nameof(DscCrlRefreshJob));
                 }

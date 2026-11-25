@@ -167,8 +167,10 @@ internal sealed class PacsLinkJob(
         {
             try
             {
-                await LinkFacilityAsync(facilityId, ct);
-                linked++;
+                if (await LinkFacilityAsync(facilityId, ct))
+                {
+                    linked++;
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -178,7 +180,7 @@ internal sealed class PacsLinkJob(
 
         attempts.Prune(time.GetUtcNow() - ImagingService.ReconcileWindow - TimeSpan.FromDays(1));
 
-        // A pass counts for the heartbeat unless it failed for every facility it linked for (PACS down, or linking broken):
+        // A pass counts for the heartbeat unless it failed, or found PACS unreachable, for every facility it linked for:
         // then the job stalls in System health.
         LastPassFailedEveryFacility = facilities.Count > 0 && linked == 0;
         if (!LastPassFailedEveryFacility)
@@ -187,7 +189,8 @@ internal sealed class PacsLinkJob(
         }
     }
 
-    private async Task LinkFacilityAsync(Guid facilityId, CancellationToken ct)
+    /// <summary>Links a batch of the facility's studies; false when PACS could not be reached, so nothing could be linked.</summary>
+    private async Task<bool> LinkFacilityAsync(Guid facilityId, CancellationToken ct)
     {
         // One scope per facility: a fresh unit of work, and no facility filter (there is no signed-in user), so the
         // imaging service filters by the facility itself.
@@ -206,7 +209,7 @@ internal sealed class PacsLinkJob(
         var batch = PacsLinkSchedule.Pick(candidates, attempts.LastChecked, now, ImagingService.ReconcileBatchSize, RecheckAfter);
         if (batch.Count == 0)
         {
-            return;
+            return true;
         }
 
         var outcome = await imaging.LinkBatchAsync(facilityId, batch, ct);
@@ -235,5 +238,7 @@ internal sealed class PacsLinkJob(
                 "warning",
                 ct);
         }
+
+        return outcome.Unavailable is null;
     }
 }

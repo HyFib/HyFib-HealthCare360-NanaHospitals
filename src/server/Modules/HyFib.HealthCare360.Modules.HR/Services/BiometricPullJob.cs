@@ -50,7 +50,7 @@ internal sealed class BiometricPullJob(
         }
     }
 
-    /// <summary>Whether the last run had terminals to read and every one of them failed.</summary>
+    /// <summary>Whether the last run had terminals to read and not one of them could be read (each failed, or was unreachable).</summary>
     internal bool LastPassFailedEveryTerminal { get; private set; }
 
     internal async Task RunOnceAsync(CancellationToken ct)
@@ -82,6 +82,12 @@ internal sealed class BiometricPullJob(
                 if (result.Success && result.Punches is { Accepted: > 0 } punches)
                 {
                     logger.LogInformation("Read {Accepted} new punches from attendance terminal {DeviceId}", punches.Accepted, id);
+                }
+
+                // A terminal that could not be read (unreachable, or its address refused) is a failed read too.
+                if (!result.Success)
+                {
+                    Interlocked.Increment(ref failed);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
