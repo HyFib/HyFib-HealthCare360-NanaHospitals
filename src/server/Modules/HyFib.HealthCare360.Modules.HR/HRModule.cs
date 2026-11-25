@@ -7,6 +7,7 @@ using HyFib.HealthCare360.Modules.HR.Features.Rostering;
 using HyFib.HealthCare360.Modules.HR.Features.SelfService;
 using HyFib.HealthCare360.Modules.HR.Features.Statutory;
 using HyFib.HealthCare360.Modules.HR.Services;
+using HyFib.HealthCare360.Platform.Networking;
 using HyFib.HealthCare360.Platform.Numbering;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -58,6 +59,7 @@ public sealed class HRModule : IModule
         services.AddScoped<HrApprovers>();
         services.AddScoped<RosterService>();
         services.AddScoped<BiometricIngestionService>();
+        services.AddScoped<IHealthWarningSource, BiometricAddressWarnings>();
         services.AddScoped<BiometricPullService>();
         services.AddScoped<AttendanceService>();
         services.AddScoped<RegularisationService>();

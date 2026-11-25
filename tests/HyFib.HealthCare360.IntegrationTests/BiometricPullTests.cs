@@ -7,6 +7,7 @@ using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Modules.HR.Features.Attendance;
 using HyFib.HealthCare360.Modules.HR.Services;
 using HyFib.HealthCare360.Platform.Integrations;
+using HyFib.HealthCare360.Platform.Networking;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Settings;
@@ -128,23 +129,18 @@ public sealed class BiometricPullTests(HospitalServer server)
 
         // A terminal that pushes is not read; a cashier cannot read terminals.
         var serial = Serial();
-        var pushing = await hr.PostAsync<DeviceKeyIssued>("/api/v1/hr/biometric-devices", Terminal(serial, BiometricConnection.Push, null));
+        var pushing = await hr.PostAsync<DeviceKeyIssued>("/api/v1/hr/biometric-devices", Terminal(serial, BiometricConnection.Push, null, HospitalServer.OwnAddress));
         pushing.ApiKey.ShouldNotBeNullOrEmpty();
         (await ReadAsync(hr, pushing.DeviceId)).Error.ShouldBe("This terminal sends its punches; HC360 does not read it.");
         (await server.Anonymous().Http.GetAsync($"/iclock/cdata?SN={serial}&options=all", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden,
-            "the test client does not post from 10.20.30.99");
+            "a client with no address is not the terminal's");
         var cashier = await server.SignInAsync(HospitalServer.Users.Billing);
         using var forbidden = await cashier.SendRawAsync(HttpMethod.Post, $"/api/v1/hr/biometric-devices/{pushing.DeviceId}/read");
         forbidden.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        // Once it is set to be read, punches pushed in its name are refused, even with the key it had while it pushed. The test
-        // client calls from no address, so the terminal is first made one registered before addresses were required.
-        await using (var legacy = server.Services.CreateAsyncScope())
-        {
-            await Devices(legacy).Where(d => d.Id == pushing.DeviceId).ExecuteUpdateAsync(s => s.SetProperty(d => d.AllowedIpAddress, (string?)null), Ct);
-        }
-
-        var anonymous = server.Anonymous().Http;
+        // Once it is set to be read, punches pushed in its name are refused, even with the key it had while it pushed, from its
+        // own address.
+        var anonymous = server.Anonymous(ownAddress: true).Http;
         using (var accepted = await PushAsync(anonymous, serial, pushing.ApiKey!))
         {
             accepted.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -187,11 +183,7 @@ public sealed class BiometricPullTests(HospitalServer server)
     {
         var hr = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var serial = Serial();
-        var pushing = await hr.PostAsync<DeviceKeyIssued>("/api/v1/hr/biometric-devices", Terminal(serial, BiometricConnection.Push, null));
-        await using (var legacy = server.Services.CreateAsyncScope())
-        {
-            await Devices(legacy).Where(d => d.Id == pushing.DeviceId).ExecuteUpdateAsync(s => s.SetProperty(d => d.AllowedIpAddress, (string?)null), Ct);
-        }
+        var pushing = await hr.PostAsync<DeviceKeyIssued>("/api/v1/hr/biometric-devices", Terminal(serial, BiometricConnection.Push, null, HospitalServer.OwnAddress));
 
         // Someone punches with a PIN no employee was given, twice, and someone else once: an enrolment typo to fix.
         var twice = Pin();
@@ -202,7 +194,7 @@ public sealed class BiometricPullTests(HospitalServer server)
         }
 
         var now = DateTimeOffset.UtcNow;
-        using (var pushed = await PushAsync(server.Anonymous().Http, serial, pushing.ApiKey!,
+        using (var pushed = await PushAsync(server.Anonymous(ownAddress: true).Http, serial, pushing.ApiKey!,
                    new DevicePunchInput(twice, now.AddMinutes(-30), null, null),
                    new DevicePunchInput(twice, now.AddMinutes(-20), null, null),
                    new DevicePunchInput(once, now.AddMinutes(-10), null, null)))
@@ -221,21 +213,32 @@ public sealed class BiometricPullTests(HospitalServer server)
     }
 
     [Fact]
-    public async Task A_terminal_registered_without_an_address_is_pinned_to_the_first_one_it_calls_from()
+    public async Task A_terminal_with_no_address_set_is_refused_with_the_address_it_called_from_and_named_on_System_health()
     {
         var hr = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var serial = Serial();
-        var registered = await hr.PostAsync<DeviceKeyIssued>("/api/v1/hr/biometric-devices", Terminal(serial, BiometricConnection.Push, null));
+        var registered = await hr.PostAsync<DeviceKeyIssued>("/api/v1/hr/biometric-devices", Terminal(serial, BiometricConnection.Push, null) with { Name = $"Gate {serial}" });
         await using var scope = server.Services.CreateAsyncScope();
         await Devices(scope).Where(d => d.Id == registered.DeviceId).ExecuteUpdateAsync(s => s.SetProperty(d => d.AllowedIpAddress, (string?)null), Ct);
 
+        // Registered before the address was required: whatever calls first under the printed serial number is not taken on
+        // trust. The call is refused, and the log has the address it came from for HR to check.
         var ingestion = scope.ServiceProvider.GetRequiredService<BiometricIngestionService>();
-        (await ingestion.FindDeviceAsync(serial, IPAddress.Parse("10.20.30.41"), Ct)).ShouldNotBeNull();
-        (await Devices(scope).AsNoTracking().SingleAsync(d => d.Id == registered.DeviceId, Ct)).AllowedIpAddress.ShouldBe("10.20.30.41");
+        (await ingestion.FindDeviceAsync(serial, IPAddress.Parse("10.20.30.41"), Ct)).ShouldBeNull();
+        (await Devices(scope).AsNoTracking().SingleAsync(d => d.Id == registered.DeviceId, Ct)).AllowedIpAddress.ShouldBeNull("nothing is pinned");
+        var refusal = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<IntegrationLog>().AsNoTracking()
+            .Where(l => l.Integration == "biometric" && l.Reference == serial && l.Operation == "device.refused").Select(l => l.Error).SingleAsync(Ct);
+        refusal.ShouldNotBeNull().ShouldContain("It called from 10.20.30.41");
 
-        // A device on another address posting under the printed serial number is refused from then on.
-        (await ingestion.FindDeviceAsync(serial, IPAddress.Parse("10.20.30.66"), Ct)).ShouldBeNull();
+        // System health names it until the address is set.
+        var warnings = scope.ServiceProvider.GetServices<IHealthWarningSource>().OfType<BiometricAddressWarnings>().Single();
+        (await warnings.WarningsAsync(Ct)).ShouldContain(w => w.Code == BiometricAddressWarnings.Code && w.Message.Contains($"Gate {serial}"));
+
+        // HR sets the address it calls from: its punches are taken from there, and from nowhere else.
+        await Devices(scope).Where(d => d.Id == registered.DeviceId).ExecuteUpdateAsync(s => s.SetProperty(d => d.AllowedIpAddress, "10.20.30.41"), Ct);
         (await ingestion.FindDeviceAsync(serial, IPAddress.Parse("10.20.30.41"), Ct)).ShouldNotBeNull();
+        (await ingestion.FindDeviceAsync(serial, IPAddress.Parse("10.20.30.66"), Ct)).ShouldBeNull();
+        (await warnings.WarningsAsync(Ct)).ShouldNotContain(w => w.Message.Contains($"Gate {serial}"));
     }
 
     [Fact]
@@ -243,16 +246,11 @@ public sealed class BiometricPullTests(HospitalServer server)
     {
         var hr = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var serial = Serial();
-        var registered = await hr.PostAsync<DeviceKeyIssued>("/api/v1/hr/biometric-devices", Terminal(serial, BiometricConnection.Push, null) with { Name = $"Gate {serial}" });
+        var registered = await hr.PostAsync<DeviceKeyIssued>("/api/v1/hr/biometric-devices",
+            Terminal(serial, BiometricConnection.Push, null, HospitalServer.OwnAddress) with { Name = $"Gate {serial}" });
 
-        // The test client calls from no address, so the terminal is one registered before addresses were required.
-        await using (var scope = server.Services.CreateAsyncScope())
-        {
-            await Devices(scope).Where(d => d.Id == registered.DeviceId).ExecuteUpdateAsync(s => s.SetProperty(d => d.AllowedIpAddress, (string?)null), Ct);
-        }
-
-        // The terminal calls (an ADMS command poll), then nothing is heard from it for 40 minutes.
-        var anonymous = server.Anonymous().Http;
+        // The terminal calls from its address (an ADMS command poll), then nothing is heard from it for 40 minutes.
+        var anonymous = server.Anonymous(ownAddress: true).Http;
         (await anonymous.GetAsync($"/iclock/getrequest?SN={serial}", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         await using (var scope = server.Services.CreateAsyncScope())
         {
