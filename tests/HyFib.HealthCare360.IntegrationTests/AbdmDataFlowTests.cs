@@ -114,6 +114,7 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
             notices.Count.ShouldBe(2);
             notices[1].GetProperty("sessionStatus").GetString().ShouldBe("TRANSFERRED");
             notices[1].GetProperty("statusResponses").EnumerateArray().ShouldHaveSingleItem().GetProperty("hiStatus").GetString().ShouldBe("DELIVERED");
+            (await AuditCountAsync(patientId, AbdmDataFlowService.Shared, transaction)).ShouldBe(1, "the disclosure is audited once, with the outcome");
 
             // Once the consent is revoked, a request under it is refused.
             await CallAsync(AbdmGatewayCallbackEndpoints.ConsentNotifyPath, Notify(consentId, "REVOKED", address, patientId, reference));
@@ -186,6 +187,7 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
             Gateway.CallsTo(HttpAbdmGatewayClient.TransferNotifyPath)
                 .Single(c => c.Json().GetProperty("notification").GetProperty("transactionId").GetString() == cut).Json()
                 .GetProperty("notification").GetProperty("statusNotification").GetProperty("sessionStatus").GetString().ShouldBe("FAILED");
+            (await AuditCountAsync(patientId, AbdmDataFlowService.Interrupted, cut)).ShouldBe(1, "records may have reached the HIU: that is audited");
         }
         finally
         {
@@ -687,6 +689,13 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
     {
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         (await admin.SetFeatureAsync(FeatureKeys.Abdm, new SetFeatureRequest(enabled))).Enabled.ShouldBe(enabled);
+    }
+
+    private async Task<int> AuditCountAsync(Guid patientId, string action, string transaction)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking()
+            .CountAsync(a => a.PatientId == patientId && a.Action == action && a.EntityId == transaction, Ct);
     }
 
     private async Task<AuditEvent?> AuditAsync(Guid patientId, string action)

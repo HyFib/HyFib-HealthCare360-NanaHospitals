@@ -50,6 +50,9 @@ internal sealed class AbdmDataFlowService(
     public const string ConsentGrantIgnored = "abdm.consent_grant_ignored";
     public const string Shared = "abdm.shared";
 
+    /// <summary>The audit of a transfer interrupted after it began, whose records may have reached the HIU.</summary>
+    public const string Interrupted = "abdm.transfer_interrupted";
+
     public const string ErrorCode = "1000";
     public const string Granted = "GRANTED";
 
@@ -358,15 +361,15 @@ internal sealed class AbdmDataFlowService(
         transfer.CompletedAt = now;
         transfer.ResultsJson = JsonSerializer.Serialize(results, AbdmGatewayMessages.Json);
         transfer.Error = transferred ? null : Truncate(results.FirstOrDefault(r => r.HiStatus != "DELIVERED")?.Description ?? "Nothing to send.", 500);
-        await RecordOutcomeAsync(transfer, ct);
-        await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, Shared, $"Records sent through ABDM under the patient's consent: {delivered.Count}")
+        // The disclosure is audited in the same commit as the outcome: a run that stops between the two cannot leave records sent
+        // with no audit of them (a run delivered again finds the transfer ended, and only tells the gateway again).
+        await RecordOutcomeAsync(transfer, new AuditEntry(AuditCategories.PhiAccess, Shared, $"Records sent through ABDM under the patient's consent: {delivered.Count}")
         {
             PatientId = transfer.PatientId,
             EntityType = "abdm.transfer",
             EntityId = transfer.TransactionId,
             Details = new { api = "abdm", consent = consent.ConsentId, hiu = consent.HiuId, delivered, failed = results.Count - delivered.Count },
         }, ct);
-        await db.SaveChangesAsync(ct);
 
         await NotifyAsync(consent.ConsentId, transfer, transferred ? "TRANSFERRED" : "FAILED", results, now, ct);
     }
@@ -409,16 +412,27 @@ internal sealed class AbdmDataFlowService(
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AbdmTransferStatus.Sending), ct) == 1;
     }
 
-    /// <summary>The transfer's outcome, committed at once, before the gateway is told: a run delivered again finds it ended.</summary>
-    private async Task RecordOutcomeAsync(AbdmTransfer transfer, CancellationToken ct)
+    /// <summary>
+    /// The transfer's outcome and the audit of it, committed at once and together, before the gateway is told: a run delivered
+    /// again finds it ended. Nothing is written when another run ended it first.
+    /// </summary>
+    private async Task RecordOutcomeAsync(AbdmTransfer transfer, AuditEntry disclosure, CancellationToken ct)
     {
         await using var own = await contexts.CreateDbContextAsync(ct);
-        await own.Set<AbdmTransfer>().Where(t => t.Id == transfer.Id && t.Status == AbdmTransferStatus.Sending)
+        await using var commit = await own.Database.BeginTransactionAsync(ct);
+        var ended = await own.Set<AbdmTransfer>().Where(t => t.Id == transfer.Id && t.Status == AbdmTransferStatus.Sending)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(t => t.Status, transfer.Status)
                 .SetProperty(t => t.CompletedAt, transfer.CompletedAt)
                 .SetProperty(t => t.ResultsJson, transfer.ResultsJson)
                 .SetProperty(t => t.Error, transfer.Error), ct);
+        if (ended == 1)
+        {
+            audit.AddTo(own, disclosure);
+            await own.SaveChangesAsync(ct);
+        }
+
+        await commit.CommitAsync(ct);
     }
 
     /// <summary>
@@ -436,7 +450,15 @@ internal sealed class AbdmDataFlowService(
         transfer.CompletedAt = now;
         transfer.ResultsJson = JsonSerializer.Serialize(results, AbdmGatewayMessages.Json);
         transfer.Error = interrupted;
-        await RecordOutcomeAsync(transfer, ct);
+        // Records may have reached the HIU before the run stopped: that is audited, with the outcome, as a possible disclosure.
+        await RecordOutcomeAsync(transfer, new AuditEntry(AuditCategories.PhiAccess, Interrupted, "A transfer through ABDM was interrupted after it began: records may have reached the HIU")
+        {
+            PatientId = transfer.PatientId,
+            EntityType = "abdm.transfer",
+            EntityId = transfer.TransactionId,
+            Severity = AuditSeverity.Warning,
+            Details = new { api = "abdm", consent = transfer.ConsentId, hiu = consent?.HiuId },
+        }, ct);
         log.LogWarning("ABDM transfer {Transaction} was interrupted after it began; it is reported failed, not sent again", transfer.TransactionId);
         if (consent is null)
         {
