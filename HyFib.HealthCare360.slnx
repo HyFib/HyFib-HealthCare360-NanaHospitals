@@ -33,6 +33,9 @@
   <Folder Name="/src/agent/">
     <Project Path="src/agent/HyFib.HealthCare360.LabAgent/HyFib.HealthCare360.LabAgent.csproj" />
   </Folder>
+  <Folder Name="/src/setup/">
+    <Project Path="src/setup/HyFib.HealthCare360.Setup/HyFib.HealthCare360.Setup.csproj" />
+  </Folder>
   <Folder Name="/src/shared/">
     <Project Path="src/shared/HyFib.HealthCare360.WindowsInterop/HyFib.HealthCare360.WindowsInterop.csproj" />
   </Folder>
@@ -47,6 +50,7 @@
     <Project Path="tests/HyFib.HealthCare360.LabAgent.Tests/HyFib.HealthCare360.LabAgent.Tests.csproj" />
     <Project Path="tests/HyFib.HealthCare360.LoadTest.Tests/HyFib.HealthCare360.LoadTest.Tests.csproj" />
     <Project Path="tests/HyFib.HealthCare360.Platform.Tests/HyFib.HealthCare360.Platform.Tests.csproj" />
+    <Project Path="tests/HyFib.HealthCare360.Setup.Tests/HyFib.HealthCare360.Setup.Tests.csproj" />
   </Folder>
   <Folder Name="/tests/Modules/">
     <Project Path="tests/Modules/HyFib.HealthCare360.Modules.AI.Tests/HyFib.HealthCare360.Modules.AI.Tests.csproj" />
