@@ -435,6 +435,29 @@ public sealed class QualitySurveillanceTests(HospitalServer server)
     }
 
     /// <summary>The answer is a refusal: its status and, when it has a body, its code.</summary>
+    [Fact]
+    public async Task Nobody_involved_in_an_incident_reviews_it()
+    {
+        var quality = await server.SignInAsync(HospitalServer.Users.QualityManager);
+        var reporter = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var involvedId = (await (await server.SignInAsync(HospitalServer.Users.SecondNurse)).GetAsync<AuthUser>("/api/v1/auth/me")).Id;
+        var reviewerId = (await quality.GetAsync<AuthUser>("/api/v1/auth/me")).Id;
+        var incident = await reporter.PostAsync<IncidentReceipt>("/api/v1/quality/incidents", new ReportIncidentRequest(
+            IncidentType.Clinical, IncidentSeverity.Mild, DateTimeOffset.UtcNow.AddHours(-2), "Ward GWM", null, null, [involvedId],
+            "A dose was given an hour late.", "Patient reviewed.", null, null, false, false));
+        var path = $"/api/v1/quality/incidents/{incident.Id}";
+
+        // The nurse who gave the late dose does not review it.
+        (await RefuseAsync(quality, HttpMethod.Post, $"{path}/assign", new AssignIncidentRequest(involvedId))).Code.ShouldBe(IncidentService.ReviewerInvolvedCode);
+
+        // Someone else does; naming them among those involved afterwards needs another reviewer first.
+        await quality.PostAsync($"{path}/assign", new AssignIncidentRequest(reviewerId));
+        var detail = await quality.GetAsync<IncidentDetail>(path);
+        (await RefuseAsync(quality, HttpMethod.Put, path, new UpdateIncidentRequest(
+                IncidentType.Clinical, IncidentSeverity.Mild, null, false, "Ward GWM", null, null, [involvedId, reviewerId], detail.Version)))
+            .Code.ShouldBe(IncidentService.ReviewerInvolvedCode);
+    }
+
     private static async Task<(HttpStatusCode Status, string? Code)> RefuseAsync(ApiClient api, HttpMethod method, string path, object? body)
     {
         using var response = await api.SendRawAsync(method, path, body);

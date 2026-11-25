@@ -28,6 +28,9 @@ public sealed class IncidentService(
     IAuditLogger audit,
     TimeProvider time)
 {
+    /// <summary>The refusal of a reviewer who was involved in the incident.</summary>
+    public const string ReviewerInvolvedCode = "incident.reviewer_involved";
+
     /// <summary>A sentinel or never event closed, waiting for the quality manager.</summary>
     public const string SentinelCloseKind = "quality.sentinel_close";
 
@@ -78,6 +81,12 @@ public sealed class IncidentService(
         if (problem is not null)
         {
             return problem;
+        }
+
+        // The reviewer reviews an incident they had no part in: naming them among the staff involved needs another reviewer first.
+        if (incident.AssignedToUserId is { } reviewer && request.InvolvedStaffUserIds?.Contains(reviewer) == true)
+        {
+            return Error.Rule(ReviewerInvolvedCode, "The incident's reviewer cannot be among the staff involved in it. Assign it to someone else first.");
         }
 
         if (incident.IsSentinel && !SentinelRules.IsSentinel(request.Severity, request.SentinelKind, request.FlagAsSentinel))
@@ -348,6 +357,12 @@ public sealed class IncidentService(
         if (!await db.Set<User>().AnyAsync(u => u.Id == request.UserId && u.IsActive && u.Type == UserType.Staff, ct))
         {
             return Error.Field("userId", "Choose an active staff user.");
+        }
+
+        // A review is independent of those it is about: someone involved in the incident does not review it.
+        if (incident.InvolvedStaffUserIds.Contains(request.UserId))
+        {
+            return Error.Rule(ReviewerInvolvedCode, "This person was involved in the incident, so they cannot review it. Choose someone who was not.");
         }
 
         incident.AssignedToUserId = request.UserId;
