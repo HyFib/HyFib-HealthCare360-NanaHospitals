@@ -102,6 +102,9 @@ internal static class WaitlistEndpoints
         {
             Overbook = request.Overbook,
             WaitlistEntryId = entry.Id,
+
+            // A portal account's waitlist entry booked at the desk is still that account's booking.
+            BookedFor = entry.Channel == AppointmentChannel.Portal ? entry.CreatedBy : null,
         };
         return await AppointmentEndpoints.ToDetailResultAsync(await booking.BookAsync(command, ct), db, contacts, time, created: true, ct);
     }

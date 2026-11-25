@@ -37,6 +37,7 @@ using HyFib.HealthCare360.Modules.Scheduling.Features.Appointments;
 using HyFib.HealthCare360.Modules.Scheduling.Features.Availability;
 using HyFib.HealthCare360.Modules.Scheduling.Features.Portal;
 using HyFib.HealthCare360.Modules.Scheduling.Features.Schedules;
+using HyFib.HealthCare360.Modules.Scheduling.Features.Waitlist;
 using HyFib.HealthCare360.Modules.Scheduling.Services;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Stores;
 using HyFib.HealthCare360.Modules.SupplyChain.Services;
@@ -209,6 +210,47 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
                 afterMove.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
                 (await afterMove.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(PortalAppointmentEndpoints.UpcomingLimitCode);
             }
+        }
+        finally
+        {
+            await LimitAsync(null);
+        }
+    }
+
+    [Fact]
+    public async Task A_portal_waitlist_entry_booked_at_the_desk_counts_towards_the_accounts_limit()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var phone = "6" + RandomDigits(9);
+        var registered = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+            Title: "Ms.", FirstName: TestPatients.FirstName("Revathi"), MiddleName: null, LastName: "Waits" + RandomLetters(8), Gender: Gender.Female,
+            DateOfBirth: new DateOnly(1985, 1, 1).AddDays(Random.Shared.Next(365 * 15)), AgeYears: null, AgeMonths: null,
+            Phone: phone, AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
+            GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
+            EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
+            Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
+            ConfirmedNotDuplicate: false));
+        var doctorAccount = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var practitionerId = (await doctorAccount.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
+        var doctor = await frontOffice.GetAsync<PractitionerDto>($"/api/v1/masters/practitioners/{practitionerId}");
+        var slot = await FreeSlotTodayAsync(frontOffice, doctor, leadMinutes: 35);
+        var portal = await server.SignInToPortalAsync(phone);
+        var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(IndiaOffset).DateTime);
+
+        // The account joins the waitlist; the desk books the slot freed for it.
+        var entry = await portal.PostAsync<JsonElement>("/api/v1/portal/waitlist", new PortalJoinWaitlistRequest(
+            registered.Id, doctor.Id, today, today.AddDays(7), PreferredSession.Any, IsTelehealth: false, Notes: null));
+        await LimitAsync(1);
+        try
+        {
+            await frontOffice.PostAsync<JsonElement>($"/api/v1/scheduling/waitlist/{entry.GetProperty("id").GetGuid()}/book",
+                new BookFromWaitlistRequest(slot.StartsAt, AppointmentVisitType.New, "Freed slot"));
+
+            // That booking is the account's: at a limit of 1, it books no other.
+            using var another = await portal.SendRawAsync(HttpMethod.Post, "/api/v1/portal/appointments", new PortalBookAppointmentRequest(
+                registered.Id, doctor.Id, slot.StartsAt.AddHours(1), AppointmentVisitType.New, IsTelehealth: false, Complaint, PayOnline: false));
+            another.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+            (await another.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(PortalAppointmentEndpoints.UpcomingLimitCode);
         }
         finally
         {

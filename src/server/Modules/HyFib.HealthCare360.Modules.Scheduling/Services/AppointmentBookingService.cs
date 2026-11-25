@@ -22,6 +22,12 @@ public sealed record BookingCommand(
     /// <summary>Staff may knowingly put a patient into a full slot (needs <c>scheduling.appointments.manage</c>).</summary>
     public bool Overbook { get; init; }
 
+    /// <summary>
+    /// Whose booking it is, when not the signed-in user's: the portal account that joined the waitlist a slot is booked from,
+    /// so the booking counts towards that account's upcoming bookings.
+    /// </summary>
+    public Guid? BookedFor { get; init; }
+
     /// <summary>Apply online rules: only online-bookable doctors, cut-off, booking window, one booking per doctor per day.</summary>
     public bool Online { get; init; }
 
@@ -380,9 +386,9 @@ public sealed class AppointmentBookingService(
 
         var number = await numbers.NextAsync(SchedulingNumberSeries.Appointment, slot.FacilityId, ct);
 
-        // A rescheduled appointment stays the booking of whoever made it (who moved it is kept on the one it replaces): a portal
-        // account's booking moved by the desk still counts towards that account's upcoming bookings.
-        var bookedBy = replacing is not null ? replacing.BookedByUserId : currentUser.UserId;
+        // A rescheduled appointment stays the booking of whoever made it (who moved it is kept on the one it replaces), and one
+        // booked for a portal account (from its waitlist entry) is that account's: either still counts towards its limit.
+        var bookedBy = replacing is not null ? replacing.BookedByUserId : command.BookedFor ?? currentUser.UserId;
         var appointment = Appointment.Book(
             new AppointmentBooking(
                 slot.FacilityId, patient.Id, practitioner.Id, slot.DepartmentId, slot.ScheduleId, slot.StartsAt, slot.EndsAt, seat.Value,
