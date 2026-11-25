@@ -37,6 +37,7 @@ using HyFib.HealthCare360.Modules.Scheduling.Features.Appointments;
 using HyFib.HealthCare360.Modules.Scheduling.Features.Availability;
 using HyFib.HealthCare360.Modules.Scheduling.Features.Portal;
 using HyFib.HealthCare360.Modules.Scheduling.Features.Schedules;
+using HyFib.HealthCare360.Modules.Scheduling.Services;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Stores;
 using HyFib.HealthCare360.Modules.SupplyChain.Services;
 using HyFib.HealthCare360.Platform.Contracts;
@@ -157,6 +158,62 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
         op.Stages.ShouldAllBe(s => s.State == StageState.Done, "every hand-off of the visit happened");
         (await AppointmentAsync(frontOffice, patient.AppointmentId)).Status.ShouldBe(AppointmentStatus.Completed);
         await NothingIsLeftToPayAsync(patient, bill, sale);
+    }
+
+    [Fact]
+    public async Task One_portal_account_holds_only_so_many_upcoming_bookings_and_a_cancelled_one_frees_its_place()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var phone = "6" + RandomDigits(9);
+        var registered = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+            Title: "Ms.", FirstName: TestPatients.FirstName("Revathi"), MiddleName: null, LastName: "Limit" + RandomLetters(8), Gender: Gender.Female,
+            DateOfBirth: new DateOnly(1985, 1, 1).AddDays(Random.Shared.Next(365 * 15)), AgeYears: null, AgeMonths: null,
+            Phone: phone, AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
+            GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
+            EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
+            Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
+            ConfirmedNotDuplicate: false));
+        var doctorAccount = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var practitionerId = (await doctorAccount.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
+        var doctor = await frontOffice.GetAsync<PractitionerDto>($"/api/v1/masters/practitioners/{practitionerId}");
+        var slot = await FreeSlotTodayAsync(frontOffice, doctor, leadMinutes: 35);
+        var portal = await server.SignInToPortalAsync(phone);
+        PortalBookAppointmentRequest Request(DateTimeOffset at) =>
+            new(registered.Id, doctor.Id, at, AppointmentVisitType.New, IsTelehealth: false, Complaint, PayOnline: false);
+
+        // The limit is the administrator's (1 here, for the test; 5 by default), for every booking the account holds.
+        await LimitAsync(1);
+        try
+        {
+            var first = await portal.PostAsync<PortalBookingResult>("/api/v1/portal/appointments", Request(slot.StartsAt));
+            using (var second = await portal.SendRawAsync(HttpMethod.Post, "/api/v1/portal/appointments", Request(slot.StartsAt.AddHours(1))))
+            {
+                second.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+                (await second.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(PortalAppointmentEndpoints.UpcomingLimitCode);
+            }
+
+            // Cancelled, the booking no longer counts: the account books again.
+            await portal.PostAsync($"/api/v1/portal/appointments/{first.Appointment.Id}/cancel", new PortalCancelAppointmentRequest("Changed my plans"));
+            (await portal.PostAsync<PortalBookingResult>("/api/v1/portal/appointments", Request(slot.StartsAt))).Appointment.Status.ShouldBe(AppointmentStatus.Booked);
+        }
+        finally
+        {
+            await LimitAsync(null);
+        }
+    }
+
+    private async Task LimitAsync(int? limit)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var settings = scope.ServiceProvider.GetRequiredService<ISettingsService>();
+        if (limit is { } value)
+        {
+            await settings.SetAsync(SchedulingSettings.PortalUpcomingLimitKey, value, cancellationToken: TestContext.Current.CancellationToken);
+        }
+        else
+        {
+            await settings.RemoveAsync(SchedulingSettings.PortalUpcomingLimitKey, null, TestContext.Current.CancellationToken);
+        }
     }
 
     /// <summary>

@@ -16,6 +16,9 @@ internal static class PortalAppointmentEndpoints
 {
     private const int MaxRows = 100;
 
+    /// <summary>The refusal of a booking past the account's limit of upcoming bookings (<see cref="SchedulingSettings.PortalUpcomingLimitKey"/>).</summary>
+    public const string UpcomingLimitCode = "appointment.portal_limit";
+
     public static void Map(IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/portal/appointments").WithTags("Patient Portal").RequirePermission(PatientsPermissions.Portal)
@@ -102,6 +105,19 @@ internal static class PortalAppointmentEndpoints
         if (access.IsFailure)
         {
             return access.Error!.ToProblem();
+        }
+
+        // One account holds at most so many upcoming bookings, for the patient and their family together, in every facility.
+        var limit = await settings.PortalUpcomingLimitAsync(ct);
+        var now = time.GetUtcNow();
+        var upcoming = await db.Set<Appointment>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .CountAsync(a => a.BookedByUserId == user.UserId && a.Channel == AppointmentChannel.Portal && a.StartsAt > now
+                             && (a.Status == AppointmentStatus.Booked || a.Status == AppointmentStatus.Confirmed), ct);
+        if (upcoming >= limit)
+        {
+            return Error.Rule(UpcomingLimitCode,
+                $"You already have {upcoming} upcoming appointments booked online, the most one account may hold. Attend or cancel one first, or call the hospital.")
+                .ToProblem();
         }
 
         var command = new BookingCommand(
