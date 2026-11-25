@@ -28,7 +28,113 @@ public sealed class BloodComponent : AuditableEntity, IFacilityScoped
     public DateTimeOffset? DiscardedAt { get; set; }
     public string? DiscardReason { get; set; }
 
+    /// <summary>
+    /// The transfusion reaction that put this unit on hold (<see cref="PlaceHold"/>): another unit of the same donation caused
+    /// it, and what harmed that patient (bacteria, TRALI, the donor's plasma) may be in this unit too. The status is left
+    /// alone, so quarantine still means screening is not complete; a held unit can no longer be reserved, cross-matched,
+    /// issued or started, until a blood bank officer lifts the hold (<see cref="LiftHold"/>).
+    /// </summary>
+    public Guid? HoldReactionId { get; set; }
+
+    public DateTimeOffset? HeldAt { get; set; }
+    public string? HoldReason { get; set; }
+    public DateTimeOffset? HoldLiftedAt { get; set; }
+
+    /// <summary>
+    /// The reaction whose hold a blood bank officer lifted (<see cref="LiftHold"/>): the link is kept, so that the reaction,
+    /// closed later as implicating the donation, still reaches the unit (<see cref="ReactionHolds.Settle"/>), and a unit sent
+    /// back from the ward afterwards is not restocked.
+    /// </summary>
+    public Guid? LiftedReactionId { get; set; }
+
+    /// <summary>The shortest clinical reason a blood bank officer gives to lift a hold before the reaction is closed.</summary>
+    public const int MinimumHoldReleaseReason = 10;
+
+    public bool IsHeld => HoldReactionId is not null;
+
+    /// <summary>On hold and still in the blood bank's hands or on the ward: a discarded or expired unit is no longer offered anyway.</summary>
+    public bool IsOnHold => IsHeld && Status is not (BloodUnitStatus.Discarded or BloodUnitStatus.Expired);
+
     public bool IsExpiredAt(DateTimeOffset now) => now >= ExpiresAt;
+
+    /// <summary>
+    /// Holds a unit of the donation a reaction was reported against. A reservation is released (the request it was for is
+    /// returned in <paramref name="releasedFromRequestId"/>). Returns false for a unit that is already held, discarded or
+    /// expired. A unit whose hold an officer lifted earlier is held again.
+    /// </summary>
+    public bool PlaceHold(Guid reactionId, string reason, DateTimeOffset now, out Guid? releasedFromRequestId)
+    {
+        releasedFromRequestId = null;
+        if (IsHeld || Status is BloodUnitStatus.Discarded or BloodUnitStatus.Expired)
+        {
+            return false;
+        }
+
+        if (Status == BloodUnitStatus.Reserved)
+        {
+            releasedFromRequestId = ReservedForRequestId;
+            ReleaseReservation(now);
+        }
+
+        HoldReactionId = reactionId;
+        HeldAt = now;
+        HoldReason = reason.Trim();
+        HoldLiftedAt = null;
+        return true;
+    }
+
+    /// <summary>
+    /// Lifts the hold, for a reason of at least <see cref="MinimumHoldReleaseReason"/> characters, keeping the reaction it was
+    /// for (<see cref="LiftedReactionId"/>). Refused once that reaction was closed as implicating the donation
+    /// (<paramref name="closedAs"/>, <see cref="TransfusionReaction.Implicates"/>): the unit is discarded, not released.
+    /// </summary>
+    public Result LiftHold(string reason, DateTimeOffset now, ReactionImputability? closedAs = null)
+    {
+        if (!IsHeld)
+        {
+            return Error.Rule("bloodbank.unit_not_on_hold", $"Unit {UnitNumber} is not on hold.");
+        }
+
+        if (closedAs is { } imputability && TransfusionReaction.Implicates(imputability))
+        {
+            return Error.Rule("bloodbank.reaction_implicates_unit",
+                $"The reaction that put unit {UnitNumber} on hold was closed as {imputability}: its donation is implicated, so the hold is not lifted. The unit is discarded (from the ward, when it comes back).");
+        }
+
+        if ((reason?.Trim().Length ?? 0) < MinimumHoldReleaseReason)
+        {
+            return Error.Field("reason", $"Give the reason the hold is lifted (at least {MinimumHoldReleaseReason} characters).");
+        }
+
+        LiftedReactionId = HoldReactionId;
+        HoldReactionId = null;
+        HoldLiftedAt = now;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Keeps the unit held for another reaction to its donation that is still open, when the one holding it closes as not
+    /// implicating the donation (<see cref="ReactionHolds.Settle"/>).
+    /// </summary>
+    public void MoveHold(Guid reactionId)
+    {
+        if (IsHeld)
+        {
+            HoldReactionId = reactionId;
+        }
+    }
+
+    /// <summary>The unit is not on hold (<see cref="HoldReactionId"/>): checked before it is reserved, cross-matched or issued.</summary>
+    public Result EnsureUsable()
+    {
+        if (!IsHeld)
+        {
+            return Result.Success();
+        }
+
+        return Error.Rule("bloodbank.unit_on_hold",
+            $"Unit {UnitNumber} is on hold: another unit of the same donation caused a transfusion reaction. It is not reserved, cross-matched or issued until a blood bank officer lifts the hold.");
+    }
 
     public bool IsInStock => Status is BloodUnitStatus.Quarantine or BloodUnitStatus.Available or BloodUnitStatus.Reserved;
 
@@ -84,6 +190,12 @@ public sealed class BloodComponent : AuditableEntity, IFacilityScoped
 
     public Result Reserve(Guid requestId, DateTimeOffset now)
     {
+        var usable = EnsureUsable();
+        if (usable.IsFailure)
+        {
+            return usable;
+        }
+
         if (IsExpiredAt(now))
         {
             return Error.Rule("bloodbank.unit_expired", $"Unit {UnitNumber} has expired.");
@@ -120,6 +232,12 @@ public sealed class BloodComponent : AuditableEntity, IFacilityScoped
     /// <summary>Hands the unit over for transfusion. Compatibility is checked by <see cref="IssueCompatibility"/> before this.</summary>
     public Result Issue(Guid requestId, DateTimeOffset now)
     {
+        var usable = EnsureUsable();
+        if (usable.IsFailure)
+        {
+            return usable;
+        }
+
         if (IsExpiredAt(now))
         {
             return Error.Rule("bloodbank.unit_expired", $"Unit {UnitNumber} has expired and must not be transfused.");
@@ -166,6 +284,21 @@ public sealed class BloodComponent : AuditableEntity, IFacilityScoped
             MarkDiscarded(restock.Error?.Message ?? "Expired while issued.", returnedAt);
         }
 
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// A unit sent back from the ward that must not go back to stock, whatever the cold chain: the unit a transfusion reaction
+    /// was reported to, or one whose donation a closed reaction implicated. It is discarded for <paramref name="reason"/>.
+    /// </summary>
+    public Result DiscardReturned(string reason, DateTimeOffset returnedAt)
+    {
+        if (Status != BloodUnitStatus.Issued)
+        {
+            return Error.Rule("bloodbank.unit_not_issued", $"Unit {UnitNumber} is not issued.");
+        }
+
+        MarkDiscarded(reason, returnedAt);
         return Result.Success();
     }
 

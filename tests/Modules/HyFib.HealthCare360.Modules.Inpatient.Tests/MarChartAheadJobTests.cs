@@ -119,6 +119,31 @@ public sealed class MarChartAheadJobTests
         ward.DosesOf(first).ShouldBe([At(1, 21), At(2, 9)], "only what was charted when it was written");
     }
 
+    [Fact]
+    public async Task A_pass_counts_for_the_job_heartbeat_unless_every_order_failed()
+    {
+        var clock = new ManualClock(At(1, 9));
+        var ward = new Ward(clock);
+        var first = ward.Prescribed("Amoxicillin 500 mg", "500 mg", "TDS", clock.GetUtcNow(), days: 5);
+        var second = ward.Prescribed("Paracetamol 650 mg", "650 mg", "QID", clock.GetUtcNow(), days: 3);
+        ward.Issued(first);
+        ward.Issued(second);
+        clock.Advance(TimeSpan.FromHours(20));
+        await using var services = Services(ward);
+        var job = Job(services, clock);
+
+        // One order that cannot be charted does not make the job look stalled: the other was charted.
+        ward.Failing.Add(first.Id);
+        await job.RunOnceAsync(Ct);
+        job.LastPassFailedEveryOrder.ShouldBeFalse();
+
+        // Every order failing is a job that charts nothing: the pass does not count, and the job shows as stalled in time.
+        clock.Advance(MarChartAheadJob.Interval);
+        ward.Failing.Add(second.Id);
+        await job.RunOnceAsync(Ct);
+        job.LastPassFailedEveryOrder.ShouldBeTrue();
+    }
+
     private static async Task RunAsync(Ward ward, ManualClock clock, DateTimeOffset until)
     {
         await using var services = Services(ward);
@@ -133,7 +158,7 @@ public sealed class MarChartAheadJobTests
     private static ServiceProvider Services(Ward ward) => new ServiceCollection().AddScoped<IMarChartAhead>(_ => ward).BuildServiceProvider();
 
     private static MarChartAheadJob Job(ServiceProvider services, TimeProvider clock) =>
-        new(services.GetRequiredService<IServiceScopeFactory>(), Options.Create(new PlatformOptions()), clock, NullLogger<MarChartAheadJob>.Instance);
+        new(services.GetRequiredService<IServiceScopeFactory>(), Options.Create(new PlatformOptions()), clock, new JobHeartbeats(clock), NullLogger<MarChartAheadJob>.Instance);
 
     /// <summary>A clock the test turns.</summary>
     private sealed class ManualClock(DateTimeOffset start) : TimeProvider

@@ -28,6 +28,18 @@ public sealed class IncidentService(
     IAuditLogger audit,
     TimeProvider time)
 {
+    /// <summary>The refusal of a reviewer who was involved in the incident.</summary>
+    public const string ReviewerInvolvedCode = "incident.reviewer_involved";
+
+    /// <summary>
+    /// Refuses a review action by someone involved in the incident: the review is independent of those it is about, whoever
+    /// acts on it (its reviewer or anyone else who manages incidents). Null when <paramref name="userId"/> was not involved.
+    /// </summary>
+    public static Error? InvolvedActor(Incident incident, Guid? userId) =>
+        userId is { } user && incident.InvolvedStaffUserIds.Contains(user)
+            ? Error.Rule(ReviewerInvolvedCode, "You were involved in this incident, so you cannot act on its review. Ask someone who was not.")
+            : null;
+
     /// <summary>A sentinel or never event closed, waiting for the quality manager.</summary>
     public const string SentinelCloseKind = "quality.sentinel_close";
 
@@ -74,10 +86,26 @@ public sealed class IncidentService(
             return Error.NotFound(nameof(Incident), id);
         }
 
+        if (InvolvedActor(incident, currentUser.UserId) is { } involved)
+        {
+            return involved;
+        }
+
         var problem = await ValidateReferencesAsync(request.DepartmentId, request.InvolvedStaffUserIds, ct);
         if (problem is not null)
         {
             return problem;
+        }
+
+        if (currentUser.UserId is { } actor && request.InvolvedStaffUserIds?.Contains(actor) == true)
+        {
+            return Error.Rule(ReviewerInvolvedCode, "You cannot name yourself among the staff involved while reviewing the incident. Ask someone who was not involved.");
+        }
+
+        // The reviewer reviews an incident they had no part in: naming them among the staff involved needs another reviewer first.
+        if (incident.AssignedToUserId is { } reviewer && request.InvolvedStaffUserIds?.Contains(reviewer) == true)
+        {
+            return Error.Rule(ReviewerInvolvedCode, "The incident's reviewer cannot be among the staff involved in it. Assign it to someone else first.");
         }
 
         if (incident.IsSentinel && !SentinelRules.IsSentinel(request.Severity, request.SentinelKind, request.FlagAsSentinel))
@@ -111,11 +139,36 @@ public sealed class IncidentService(
             return Error.NotFound(nameof(Incident), id);
         }
 
+        if (InvolvedActor(incident, currentUser.UserId) is { } involved)
+        {
+            return involved;
+        }
+
+        // Closing counts the incident's actions under its lock, held to the commit: an action raised meanwhile is committed first
+        // and counted, or waits and finds the incident closed.
+        var closing = request.Status == IncidentStatus.Closed;
+        await using var transaction = closing && db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        if (closing)
+        {
+            await IncidentLocks.LockAsync(db, id, ct);
+        }
+
         var progress = await ProgressAsync(id, ct);
-        if (request.Status == IncidentStatus.Closed && incident.IsSentinel)
+        if (closing && incident.IsSentinel)
         {
             var check = IncidentWorkflow.CanMove(incident.Status, IncidentStatus.Closed, true, progress, request.Note);
-            return check.IsFailure ? check.Error! : await AskCloseAsync(incident, request.Note!.Trim(), progress, ct);
+            if (check.IsFailure)
+            {
+                return check.Error!;
+            }
+
+            var asked = await AskCloseAsync(incident, request.Note!.Trim(), progress, ct);
+            if (asked.IsSuccess && transaction is not null)
+            {
+                await transaction.CommitAsync(ct);
+            }
+
+            return asked;
         }
 
         var result = incident.MoveTo(request.Status, request.Note, progress, time.GetUtcNow());
@@ -125,6 +178,11 @@ public sealed class IncidentService(
         }
 
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
         await realtime.ToFacilityAsync(incident.FacilityId, "quality.incident.changed", new { incident.Id, incident.Status }, ct);
         return (ApprovalRequestDto?)null;
     }
@@ -145,7 +203,7 @@ public sealed class IncidentService(
             new("Why it is sentinel", incident.SentinelReason ?? "Sentinel event"),
             new("Status", $"{StatusWords(incident.Status)} → closed"),
             new("Root-cause analysis", progress.RcaCompleted ? "Completed" : "Not completed"),
-            new("Corrective actions", progress.CapaCount == 0 ? "None" : $"{progress.CapaCount}, {progress.OpenCapaCount} still open"),
+            new("Corrective actions", progress.CapaCount == 0 ? "None" : $"{progress.CapaCount}, {progress.OpenCapaCount} still open, {progress.AwaitingCheckCount} awaiting an effectiveness check"),
             new("Closing summary", note),
             new("Reported by", incident.IsAnonymous ? "Anonymous" : incident.ReporterName ?? "Unknown"),
             new("Why it waits", "A sentinel or never event is closed only when the quality manager agrees, never the person who asks nor the one who reported it"),
@@ -210,6 +268,7 @@ public sealed class IncidentService(
             return Stale(incident, "was closed already");
         }
 
+        await IncidentLocks.LockAsync(db, incident.Id, ct);
         var moved = incident.MoveTo(IncidentStatus.Closed, asked.Note, await ProgressAsync(incident.Id, ct), time.GetUtcNow());
         if (moved.IsFailure)
         {
@@ -239,6 +298,12 @@ public sealed class IncidentService(
             return Stale(incident, "is no longer sentinel");
         }
 
+        // The downgrade names who was involved, as it will stand: someone it names does not approve it either.
+        if (currentUser.UserId is { } approver && asked.Change.InvolvedStaffUserIds?.Contains(approver) == true)
+        {
+            return Error.Forbidden(ReviewerInvolvedCode, "This change names you among the staff involved, so someone else approves it: another quality manager.");
+        }
+
         var problem = await ValidateReferencesAsync(asked.Change.DepartmentId, asked.Change.InvolvedStaffUserIds, ct);
         if (problem is not null)
         {
@@ -264,6 +329,13 @@ public sealed class IncidentService(
         {
             return Error.Forbidden("incident.reporter_approves",
                 "You reported this incident, so someone else approves it: another quality manager.");
+        }
+
+        // Approving a sentinel incident's closing or downgrade is part of its review: not by someone involved in it. Refused as
+        // forbidden, as the reporter is, so the request waits for someone else.
+        if (InvolvedActor(incident, currentUser.UserId) is not null)
+        {
+            return Error.Forbidden(ReviewerInvolvedCode, "You were involved in this incident, so someone else approves it: another quality manager.");
         }
 
         if (request.SubjectVersion is { } version && incident.Version != version)
@@ -319,9 +391,20 @@ public sealed class IncidentService(
             return Error.NotFound(nameof(Incident), id);
         }
 
+        if (InvolvedActor(incident, currentUser.UserId) is { } involved)
+        {
+            return involved;
+        }
+
         if (!await db.Set<User>().AnyAsync(u => u.Id == request.UserId && u.IsActive && u.Type == UserType.Staff, ct))
         {
             return Error.Field("userId", "Choose an active staff user.");
+        }
+
+        // A review is independent of those it is about: someone involved in the incident does not review it.
+        if (incident.InvolvedStaffUserIds.Contains(request.UserId))
+        {
+            return Error.Rule(ReviewerInvolvedCode, "This person was involved in the incident, so they cannot review it. Choose someone who was not.");
         }
 
         incident.AssignedToUserId = request.UserId;
@@ -348,6 +431,11 @@ public sealed class IncidentService(
         if (incident is null)
         {
             return Error.NotFound(nameof(Incident), incidentId);
+        }
+
+        if (InvolvedActor(incident, currentUser.UserId) is { } involved)
+        {
+            return involved;
         }
 
         if (incident.Status == IncidentStatus.Closed)
@@ -413,6 +501,11 @@ public sealed class IncidentService(
             return Error.NotFound(nameof(Investigation), incidentId);
         }
 
+        if (await InvolvedActorAsync(incidentId, ct) is { } involved)
+        {
+            return involved;
+        }
+
         var result = investigation.Complete(currentUser.UserId, time.GetUtcNow());
         if (result.IsSuccess)
         {
@@ -430,6 +523,11 @@ public sealed class IncidentService(
             return Error.NotFound(nameof(Investigation), incidentId);
         }
 
+        if (await InvolvedActorAsync(incidentId, ct) is { } involved)
+        {
+            return involved;
+        }
+
         var result = investigation.Reopen();
         if (result.IsSuccess)
         {
@@ -439,13 +537,19 @@ public sealed class IncidentService(
         return result;
     }
 
+    /// <summary><see cref="InvolvedActor"/> for the incident with this id, read for the check only.</summary>
+    internal async Task<Error?> InvolvedActorAsync(Guid incidentId, CancellationToken ct)
+    {
+        var incident = await db.Set<Incident>().AsNoTracking().FirstOrDefaultAsync(i => i.Id == incidentId, ct);
+        return incident is null ? null : InvolvedActor(incident, currentUser.UserId);
+    }
+
     /// <summary>RCA and CAPA facts the workflow needs for an incident.</summary>
     public async Task<IncidentProgress> ProgressAsync(Guid incidentId, CancellationToken ct)
     {
         var rcaCompleted = await db.Set<Investigation>().AnyAsync(i => i.IncidentId == incidentId && i.Status == InvestigationStatus.Completed, ct);
-        var capas = await db.Set<Capa>().Where(c => c.IncidentId == incidentId && c.Status != CapaStatus.Cancelled)
-            .Select(c => c.Status).ToListAsync(ct);
-        return new IncidentProgress(rcaCompleted, capas.Count, capas.Count(s => s is CapaStatus.Open or CapaStatus.InProgress));
+        var capas = await db.Set<Capa>().Where(c => c.IncidentId == incidentId).Select(c => c.Status).ToListAsync(ct);
+        return IncidentProgress.From(rcaCompleted, capas);
     }
 
     private static async Task<Result<IncidentReceipt>> CreateAsync(

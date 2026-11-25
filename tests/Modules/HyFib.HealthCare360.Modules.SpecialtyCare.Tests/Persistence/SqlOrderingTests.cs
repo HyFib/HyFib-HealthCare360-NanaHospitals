@@ -16,7 +16,7 @@ public sealed class SqlOrderingTests
     {
         var rank = SqlOrdering.Rank<DialysisMachine, SeroStatus>(m => m.SeroDedication).Compile();
 
-        Enum.GetValues<SeroStatus>().Select(s => rank(new DialysisMachine { SeroDedication = s })).ShouldBe([0, 1, 2, 3]);
+        Enum.GetValues<SeroStatus>().Select(s => rank(new DialysisMachine { SeroDedication = s })).ShouldBe([0, 1, 2, 3, 4]);
     }
 
     [Fact]

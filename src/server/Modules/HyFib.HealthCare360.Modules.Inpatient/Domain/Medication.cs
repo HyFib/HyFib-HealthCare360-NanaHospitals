@@ -1,3 +1,5 @@
+using HyFib.HealthCare360.Platform.Contracts;
+
 namespace HyFib.HealthCare360.Modules.Inpatient.Domain;
 
 public enum MedicationOrderSource
@@ -62,20 +64,102 @@ public sealed class MedicationOrder : AuditableEntity, IFacilityScoped
 
     /// <summary>
     /// Schedule H1/X or narcotic: administration needs a witness (second nurse). From the drug master when the order names
-    /// an item of it; an order typed in on the ward without one is handled as high-alert (<see cref="IsHighAlert"/>), so the
-    /// flags cannot be cleared by typing a name instead of picking the drug.
+    /// an item of it; an order typed in without one is handled as high-alert (<see cref="IsHighAlert"/>), so the flags cannot
+    /// be cleared by typing a name instead of picking the drug.
     /// </summary>
     public bool IsControlledDrug { get; set; }
 
     /// <summary>
     /// A high-alert medicine (insulin, heparin, concentrated potassium chloride, chemotherapy…), from the drug master when the
-    /// order names an item of it: administration needs a witness (second nurse), as a controlled drug's does. A ward order
-    /// typed in without a drug-master item is always high-alert: what it is cannot be known, so it is handled as the worst.
+    /// order names an item of it: administration needs a witness (second nurse), as a controlled drug's does. A line the
+    /// master cannot class, a ward order or an e-prescription line typed in without a drug-master item, or one naming an item
+    /// the master no longer has, is always high-alert (<see cref="MarRules.DrugClass"/>): what it is cannot be known, so it
+    /// is handled as the worst.
     /// </summary>
     public bool IsHighAlert { get; set; }
 
     public MedicationOrderSource Source { get; set; }
     public MedicationOrderStatus Status { get; set; }
+
+    /// <summary>What a dose or frequency says when the doctor has not ordered one.</summary>
+    public const string AsDirected = "As directed";
+
+    /// <summary>What a line made for a medicine the pharmacy issued with no order says on the chart.</summary>
+    public const string PharmacyIssueWaits =
+        "Issued by the pharmacy with no prescription line and no order on the chart: no dose is charted. Confirm the dose and frequency with the doctor, who orders it.";
+
+    /// <summary>
+    /// The chart line of a signed in-patient prescription line (ChartPrescriptionAsync). Its class comes from the drug master
+    /// (<see cref="MarRules.DrugClass"/>): a line typed in by hand, or naming an item the master no longer has, is high-alert.
+    /// It is controlled as the master said at signing (Clinical reads it again then).
+    /// </summary>
+    public static MedicationOrder FromPrescriptionLine(
+        PrescriptionSigned signed, PrescriptionLine line, Guid facilityId, Guid admissionId, Guid patientId,
+        IReadOnlyDictionary<Guid, (bool Controlled, bool HighAlert)> master) => new()
+        {
+            FacilityId = facilityId,
+            AdmissionId = admissionId,
+            PatientId = patientId,
+            PrescriptionId = signed.PrescriptionId,
+            PrescriptionLineId = line.LineId,
+            DrugItemId = line.DrugItemId,
+            DrugName = Fit(line.DrugName, 200) ?? "Medicine",
+            GenericName = Fit(line.GenericName, 200),
+            Strength = Fit(line.Strength, 64),
+            Dose = Fit(line.Dose, 64) ?? AsDirected,
+            Route = Fit(line.Route, 32),
+            Frequency = Fit(line.Frequency, 32) ?? AsDirected,
+            DurationDays = line.DurationDays > 0 ? line.DurationDays : null,
+            StartAt = signed.SignedAt,
+            EndAt = line.DurationDays > 0 ? signed.SignedAt.AddDays(line.DurationDays) : null,
+            Instructions = Fit(line.Instructions, 500),
+            IsControlledDrug = line.IsControlledDrug,
+            IsHighAlert = MarRules.DrugClass(line.DrugItemId, master).HighAlert,
+            Source = MedicationOrderSource.Prescription,
+            Status = MedicationOrderStatus.Active,
+            OrderedByPractitionerId = signed.PractitionerId,
+        };
+
+    /// <summary>
+    /// The chart line made for a medicine the pharmacy issued with no line on the chart (ChartDispenseAsync): "as directed",
+    /// with no dose. It takes the drug's class from the master (<see cref="MarRules.DrugClass"/>); an item the master no
+    /// longer has is high-alert.
+    /// </summary>
+    public static MedicationOrder FromPharmacyIssue(
+        MedicationDispensed dispensed, DispensedLine line, Guid facilityId, Guid admissionId, Guid patientId,
+        IReadOnlyDictionary<Guid, (bool Controlled, bool HighAlert)> master)
+    {
+        var drug = MarRules.DrugClass(line.ItemId, master);
+        return new MedicationOrder
+        {
+            FacilityId = facilityId,
+            AdmissionId = admissionId,
+            PatientId = patientId,
+            DrugItemId = line.ItemId,
+            DrugName = Fit(line.ItemName, 200) ?? "Medicine",
+            IsControlledDrug = drug.Controlled,
+            IsHighAlert = drug.HighAlert,
+            Dose = AsDirected,
+            Frequency = AsDirected,
+            StartAt = dispensed.DispensedAt,
+            Instructions = PharmacyIssueWaits,
+            Source = MedicationOrderSource.Pharmacy,
+            Status = MedicationOrderStatus.Active,
+            LastDispensedAt = dispensed.DispensedAt,
+        };
+    }
+
+    /// <summary>Other modules' text may exceed this module's column sizes; truncating keeps their transaction from failing.</summary>
+    private static string? Fit(string? value, int max)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var trimmed = value.Trim();
+        return trimmed.Length <= max ? trimmed : trimmed[..max];
+    }
 
     /// <summary>The doctor in whose name the order is given: who countersigns it when someone else wrote it.</summary>
     public Guid? OrderedByPractitionerId { get; set; }
@@ -400,6 +484,23 @@ public static class MarRules
                    .ThenByDescending(o => o.StartAt)
                    .FirstOrDefault();
     }
+
+    /// <summary>
+    /// How a medicine the drug master cannot class is charted: typed in with no item of the master, or naming an item the
+    /// master no longer has, what it is cannot be known, so it is handled as the worst: high-alert, so its doses are
+    /// witnessed (<see cref="RequiresWitness"/>) and, ordered verbally, wait for the doctor. Not known to be controlled: a
+    /// line's own word (the signing check's, or the ward form's) can still add that.
+    /// </summary>
+    public static readonly (bool Controlled, bool HighAlert) Unclassified = (false, true);
+
+    /// <summary>
+    /// How the drug master classes the medicine a chart line names, from <paramref name="master"/> (the classes of the items
+    /// found in it: a controlled drug, a high-alert medicine): as the master says for an item it has, and
+    /// <see cref="Unclassified"/> for none or one it does not have. Every way a line reaches the chart takes its class from
+    /// here: a ward order, a signed e-prescription line and a medicine the pharmacy issued with no line on the chart.
+    /// </summary>
+    public static (bool Controlled, bool HighAlert) DrugClass(Guid? itemId, IReadOnlyDictionary<Guid, (bool Controlled, bool HighAlert)> master) =>
+        itemId is { } id && master.TryGetValue(id, out var drug) ? drug : Unclassified;
 
     /// <summary>
     /// Whether a dose given is witnessed by a second nurse: always for a dose with no order behind it (nobody prescribed it,

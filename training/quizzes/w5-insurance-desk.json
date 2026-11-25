@@ -1,0 +1,117 @@
+{
+  "module": "w5-insurance-desk",
+  "questions": [
+    {
+      "id": "w5-insurance-desk-q1",
+      "objective": 1,
+      "step": "s004",
+      "stem": "You want to know how much the insurers owe the hospital. Which tile do you read?",
+      "options": [
+        "Pre-authorisations waiting",
+        "Drafts",
+        "Claims pending",
+        "Questions from insurers"
+      ],
+      "answer": 2,
+      "why": "Claims pending shows how much the insurers owe the hospital."
+    },
+    {
+      "id": "w5-insurance-desk-q2",
+      "objective": 1,
+      "step": "s003",
+      "stem": "You submitted a pre-authorisation and the insurer has not answered. Where does the overview count it?",
+      "options": [
+        "In claims pending, as money owed",
+        "In drafts",
+        "In questions from insurers",
+        "In pre-authorisations that wait for the insurer"
+      ],
+      "answer": 3,
+      "why": "The tiles show pre-authorisations that wait for the insurer. After you submit, the status is Waiting for insurer."
+    },
+    {
+      "id": "w5-insurance-desk-q3",
+      "objective": 2,
+      "step": "s010",
+      "stem": "You type the policy number from the card. How do lists show it?",
+      "options": [
+        "Masked; HC360 stores it encrypted",
+        "In full, so anyone can check it",
+        "As the member id",
+        "Hidden until it is verified"
+      ],
+      "answer": 0,
+      "why": "HC360 stores the policy number encrypted, and lists show it masked."
+    },
+    {
+      "id": "w5-insurance-desk-q4",
+      "objective": 2,
+      "step": "s015",
+      "stem": "You type the co-pay for Fatima Begum’s policy. What is it?",
+      "options": [
+        "The part the insurer pays",
+        "The share of the bill the patient pays",
+        "The sum insured",
+        "The fee for the policy"
+      ],
+      "answer": 1,
+      "why": "The co-pay is the share of the bill that the patient pays herself."
+    },
+    {
+      "id": "w5-insurance-desk-q5",
+      "objective": 2,
+      "step": "s017",
+      "stem": "You recorded a policy. Why does a second person verify it with the insurer?",
+      "options": [
+        "To check the spelling of the name",
+        "To save your time",
+        "To stop one person creating cover that does not exist",
+        "To make the insurer pay faster"
+      ],
+      "answer": 2,
+      "why": "This keeps one person from creating cover that does not exist."
+    },
+    {
+      "id": "w5-insurance-desk-q6",
+      "objective": 3,
+      "step": "s023",
+      "stem": "When may you leave the admission empty on a pre-authorisation?",
+      "options": [
+        "When the patient has no policy",
+        "When the diagnosis is not known",
+        "When the cost is below ₹60,000",
+        "Only for a planned admission"
+      ],
+      "answer": 3,
+      "why": "Choose her admission. Leave it empty only for a planned admission."
+    },
+    {
+      "id": "w5-insurance-desk-q7",
+      "objective": 3,
+      "step": "s024",
+      "stem": "You type an estimated cost of ₹60,000. What does this figure mean?",
+      "options": [
+        "What you ask the insurer to approve",
+        "What the patient has already paid",
+        "The sum insured on the policy",
+        "The co-pay the patient owes"
+      ],
+      "answer": 0,
+      "why": "The estimated cost is what you ask the insurer to approve."
+    },
+    {
+      "id": "w5-insurance-desk-q8",
+      "objective": 3,
+      "step": "s029",
+      "stem": "You submitted a pre-authorisation to the insurer. When can you edit it again?",
+      "options": [
+        "Whenever you check it again",
+        "Never, even if asked",
+        "Only if the insurer asks a question",
+        "Only after the patient is discharged"
+      ],
+      "answer": 2,
+      "why": "After you submit, the request gets a number and cannot be edited unless the insurer asks a question."
+    }
+  ]
+}

@@ -65,16 +65,21 @@ public sealed record SavePractitionerRequest(
     bool IsActive, uint? Version, bool TakeOutOfUseAnyway = false);
 
 /// <param name="PendingPrice">The price terms waiting for a second person (maker-checker), on a single service's read.</param>
+/// <param name="NeedsNoSurgicalCounts">
+/// An operation the hospital has marked as needing no swab, needle or instrument counts: the WHO Sign-out may mark them not
+/// applicable. Off for every other service: counts are required.
+/// </param>
 public sealed record ServiceItemDto(
     Guid Id, string Code, string Name, string? ShortName, ServiceCategory Category, Guid? DepartmentId, decimal BasePrice, decimal TaxRate,
     string? SacCode, bool IsDiscountAllowed, bool IsPriceEditable, string? Description, bool IsActive, uint Version,
-    IReadOnlyDictionary<string, string> LocalNames, PendingServicePrice? PendingPrice = null);
+    IReadOnlyDictionary<string, string> LocalNames, PendingServicePrice? PendingPrice = null, bool NeedsNoSurgicalCounts = false);
 
 /// <param name="Reason">Why the price changes, for the person who approves it.</param>
+/// <param name="NeedsNoSurgicalCounts">Mark an operation as needing no counts; left out, the setting stands (a new service needs counts).</param>
 public sealed record SaveServiceItemRequest(
     string Code, string Name, string? ShortName, ServiceCategory Category, Guid? DepartmentId, decimal BasePrice, decimal TaxRate,
     string? SacCode, bool IsDiscountAllowed, bool IsPriceEditable, string? Description, bool IsActive, uint? Version,
-    IReadOnlyDictionary<string, string>? LocalNames = null, string? Reason = null);
+    IReadOnlyDictionary<string, string>? LocalNames = null, string? Reason = null, bool? NeedsNoSurgicalCounts = null);
 
 /// <summary>A language a service may be named in, and whether it is the local language of an active facility.</summary>
 public sealed record LocalLanguageItem(string Code, string Name, bool AtFacility);
@@ -966,7 +971,7 @@ internal static class OrganizationEndpoints
 
     private static readonly Expression<Func<ServiceItem, ServiceItemDto>> ToServiceDto = s => new ServiceItemDto(
         s.Id, s.Code, s.Name, s.ShortName, s.Category, s.DepartmentId, s.BasePrice, s.TaxRate, s.SacCode, s.IsDiscountAllowed,
-        s.IsPriceEditable, s.Description, s.IsActive, s.Version, s.LocalNames, null);
+        s.IsPriceEditable, s.Description, s.IsActive, s.Version, s.LocalNames, null, s.NeedsNoSurgicalCounts);
 
     private static async Task<IResult> ListServices(
         [AsParameters] PageQuery query, ServiceCategory? category, Guid? departmentId, bool? active, HospitalDbContext db, CancellationToken ct)
@@ -1058,6 +1063,7 @@ internal static class OrganizationEndpoints
         service.DepartmentId = request.DepartmentId;
         service.SacCode = Clean(request.SacCode);
         service.Description = Clean(request.Description);
+        service.NeedsNoSurgicalCounts = request.NeedsNoSurgicalCounts ?? service.NeedsNoSurgicalCounts;
 
         // What a patient pays changes only when two people agree (maker-checker): what only narrows the terms applies now,
         // the rest is asked for. A new service starts out of use at no price, and goes live at the price approved. While a

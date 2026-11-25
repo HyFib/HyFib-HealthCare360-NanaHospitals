@@ -14,6 +14,14 @@ public sealed record RevokeDischargeRequest(string Reason);
 /// <paramref name="Absconded"/> (last seen, who searched, police and relatives told) and waits for the nurse in charge;
 /// Expired needs the patient's death certificate confirmed by a second doctor, or, for a medico-legal death whose
 /// certificate waits for the post-mortem (<paramref name="CertificatePendingPostMortem"/>), a second doctor's approval.
+/// <paramref name="HoldOverrideReason"/>: a doctor's clinical reason (at least 10 characters) for a planned discharge over
+/// the clinical holds that let one go over them (an early-warning escalation nobody has answered, tests drawn and not
+/// resulted: say how the results will be followed up and by whom), audited at Critical with the holds; refused without
+/// it with the holds in the problem's <c>data</c> (<see cref="DischargeHoldsRefused"/>). Ignored when nothing holds the stay.
+/// <paramref name="AcknowledgedHolds"/>: the keys of the clinical holds the doctor saw (each hold's <c>key</c> in the
+/// refusal's <c>data.holds</c>: what exactly it names); a hold that applies and is not among them (a new one, or one naming
+/// an escalation or a test that came since) refuses the discharge again, with every hold, so the doctor sees it and gives a
+/// reason for it.
 /// </summary>
 public sealed record CompleteDischargeRequest(
     DischargeType DischargeType,
@@ -22,7 +30,9 @@ public sealed record CompleteDischargeRequest(
     bool NotifyPatient = true,
     AgainstAdviceRequest? AgainstAdvice = null,
     AbscondedReport? Absconded = null,
-    bool CertificatePendingPostMortem = false);
+    bool CertificatePendingPostMortem = false,
+    string? HoldOverrideReason = null,
+    IReadOnlyList<string>? AcknowledgedHolds = null);
 
 /// <summary>The stay closed (<paramref name="Discharged"/>), or the request for a second person to approve closing it (<paramref name="Asked"/>, answered 202).</summary>
 public sealed record DischargeOutcome(DischargeResult? Discharged, ApprovalRequestDto? Asked);
@@ -111,6 +121,10 @@ public sealed class CompleteDischargeRequestValidator : AbstractValidator<Comple
         RuleFor(x => x.Absconded!).SetValidator(new AbscondedReportValidator()).When(x => x.Absconded is not null);
         RuleFor(x => x.CertificatePendingPostMortem).Equal(false).When(x => x.DischargeType != DischargeType.Expired)
             .WithMessage("Only a death waits for the post-mortem.");
+        RuleFor(x => x.HoldOverrideReason).SafeText(1000);
+        RuleFor(x => x.HoldOverrideReason).Must(r => r!.Trim().Length >= DischargeHolds.MinimumOverrideReason)
+            .When(x => !string.IsNullOrWhiteSpace(x.HoldOverrideReason))
+            .WithMessage($"Give the clinical reason for discharging over the holds (at least {DischargeHolds.MinimumOverrideReason} characters): for results still to come, how they will be followed up and by whom.");
     }
 }
 

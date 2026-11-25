@@ -629,9 +629,9 @@ On the server open `https://localhost:7360/`. The browser warns once, because th
    `ai.processingAgreement` or `ai.cloudWithoutPatient`;
    raising `billing.discount.defaultMaxPercent`, `pharmacy.discount.max_percent`, `billing.chargeCancel.approvalAbove`,
    `billing.claimWriteOff.approvalAbove`, `billing.shift.shortageTolerance`, `supplychain.grn.rate_tolerance_percent`, `supportservices.canteen.staffCreditLimit`, `security.maxSessionsPerUser`, `ui.idleLockMinutes`,
-   `inpatient.marGraceMinutes`, `inpatient.verbalOrderCountersignHours`, `cssd.biIntervalDays`, `cssd.biMaxIncubationHours`
+   `inpatient.marGraceMinutes`, `inpatient.verbalOrderCountersignHours`, `rpm.alertEscalationMinutes`, `cssd.biIntervalDays`, `cssd.biMaxIncubationHours`
    or `lab.deltaCheckPercent` (0, for no limit or no check, counts as the highest), or
-   lowering `lab.deltaCheckWindowDays` or `cssd.requalificationPasses`; clearing any of these, so the default decides; and any change at all to
+   lowering `lab.deltaCheckWindowDays`, `cssd.requalificationPasses` or `quality.capa.effectiveness_min_delay_days`; clearing any of these, so the default decides; and any change at all to
    `portal.baseUrl`, `doctorfees.tds.percent`, `lab.tubeCheckDigitSince`, `lab.tubeLegacyGraceDays`, every `alerts.*` setting, every integration (`integrations.*`),
    `abdm.gateway`, `ai.provider`, `ai.openai`, `ai.speech` and every credential (a `*.secret` setting, or one saved as
    secret). The other direction (a control switched on, a limit lowered) is saved at once, as is every other setting. So
@@ -1314,6 +1314,18 @@ says what is offered). A release without a signature (`.manifest.sig`) is not of
 any installed before self-update or with `-NoAutoUpdate`, with `Install-HC360Desktop.ps1` (or through your software
 distribution tool). Self-update replaces the program files only: run the installer again when a release's notes ask for
 it.
+
+### Before upgrading: dialysis machines for patients awaiting serology
+
+A dialysis patient no longer starts as sero-negative: a new patient is *awaiting serology* until the verified results of the
+HBsAg, anti-HCV and HIV screens are recorded and a second person approves (specialtycare.md). Such a patient is dialysed
+only on a machine dedicated to patients awaiting serology. **Each dialysis unit must dedicate at least one machine to
+them before the release** (Dialysis › Machines, dedication *awaiting serology*, by someone who holds
+`dialysis.machines.manage`); with none, a patient enrolled after the upgrade cannot be booked (422
+`dialysis.no_awaiting_serology_machine`, which says so) until a result is recorded or a machine is set up. Patients
+already enrolled as sero-negative are not moved: they stay as they are, and a sero-negative patient whose last result is
+more than 90 days old (or who was never tested) is refused a booking or a start unless the nephrologist or a Consultant
+goes ahead with a clinical reason.
 
 ### Before upgrading: two open visits of one patient on one day
 

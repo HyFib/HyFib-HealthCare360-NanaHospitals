@@ -8,7 +8,14 @@ namespace HyFib.HealthCare360.Modules.Inpatient.Features.Rounds;
 /// doctor's own when the round is a doctor's, and anyone's when it is a department's. For a restricted (VIP) patient the
 /// name reads "Restricted patient", and the diagnosis and vital-sign details are left out, unless the user may open
 /// restricted records; for a patient in a sensitive category the user does not hold, the diagnosis and vital-sign details
-/// are left out (<see cref="IsConfidential"/>).
+/// are left out (<see cref="IsConfidential"/>). <paramref name="News2Score"/> and its response carry the latest NEWS2 when
+/// NEWS2 is the patient's chart; <paramref name="EarlyWarning"/> carries the latest early warning score on whichever chart
+/// scored the stay (NEWS2, PEWS for a child where the hospital has switched it on, MEWS in pregnancy and for six weeks after
+/// a delivery), with its name and the time of its set: the latest set that has a score, so it does not vanish when later
+/// observations have none. For a restricted or confidential record it comes as chart, name, score, level and call, with
+/// no summary (which names vital signs). <paramref name="EarlyWarningNote"/> says why the stay's latest observations have
+/// no score ("PEWS is not switched on at this hospital (the chart awaits clinical sign-off)", "The observations at 11:30
+/// have none of the PEWS parameters"); both are null with no observations this stay.
 /// </summary>
 public sealed record WardRoundPatient(
     Guid AdmissionId,
@@ -45,7 +52,9 @@ public sealed record WardRoundPatient(
     int? News2Score = null,
     News2Response? News2Response = null,
     bool News2Complete = false,
-    bool HasOpenEscalation = false)
+    bool HasOpenEscalation = false,
+    EarlyWarningLatest? EarlyWarning = null,
+    string? EarlyWarningNote = null)
 {
     /// <summary>
     /// A record in a sensitive category the user does not hold (HIV, mental health, MTP, sexual violence): named, as on the

@@ -7,7 +7,7 @@ Telehealth video consultations (WebRTC signalling, waiting room, chat) and Remot
 | Project | `src/server/Modules/HyFib.HealthCare360.Modules.VirtualCare` (layer 5, references Patients and Scheduling) |
 | Schema | `virtualcare` — `telehealth_sessions`, `telehealth_participants`, `telehealth_messages`, `rpm_programs`, `rpm_enrollments`, `rpm_devices`, `rpm_readings`, `rpm_thresholds`, `rpm_alerts` |
 | Requirements | TEL-01..06, RPM-01..05 |
-| Tests | `tests/Modules/HyFib.HealthCare360.Modules.VirtualCare.Tests` (join tokens, who goes straight back into a running call and whose waiting entry a browser takes over (`TelehealthRejoinTests`), a guest's name, judged character by character (`TelehealthGuestNameTests`), the server's list of who is admitted (`AdmittedPeopleTests`), the limit on failed guest joins (`GuestJoinLimiterTests`), session state machine, thresholds, units, adherence, FHIR and device parsers, device keys, ICE settings, alerts, permissions, prescription notice channels); end to end, `TeleconsultationJourneyTests`, `TelehealthGuestRejoinTests` (a second guest with the same link waits, sent nothing of the call, while the first is admitted, and is declined; a guest admitted by mistake is removed and does not come straight back; a guest admitted by mistake sets up video only with the doctor, and each admission is audited with who let whom in; a guest removed as his browser comes back, or as his screen catches up, is told he is out of the call and given none of its chat (the hub's group join held at that moment, `TelehealthGroupJoins`); an Admit and a Decline of one person never both apply; the same browser joining again while it waits keeps its one entry, which the connection it left behind never takes out of the waiting room, and goes into the call with its credential when the doctor admits the entry at that moment; failed joins lock the link whatever connection they come from, but never keep the admitted patient out), `RpmAlertJourneyTests` (an alert sent to the care team by SMS and WhatsApp, and a failed send tried again) `DeviceReadingSharingTests` (readings shared with another provider through the FHIR API, and moved by a merge of duplicate records), and `AbdmExportTests` and `AbdmDataFlowTests` (home readings as ABDM wellness records, a month at a time) in `tests/HyFib.HealthCare360.IntegrationTests` |
+| Tests | `tests/Modules/HyFib.HealthCare360.Modules.VirtualCare.Tests` (join tokens, who goes straight back into a running call and whose waiting entry a browser takes over (`TelehealthRejoinTests`), a guest's name, judged character by character (`TelehealthGuestNameTests`), the server's list of who is admitted (`AdmittedPeopleTests`), the limit on failed guest joins (`GuestJoinLimiterTests`), session state machine, thresholds, units, adherence, FHIR and device parsers, device keys, ICE settings, alerts, the escalation clock and levels of unacknowledged critical alerts (`RpmEscalationTests`), who of the care team an alert can page and what it records when it cannot (`CareTeamPagingTests`), permissions, prescription notice channels); end to end, `TeleconsultationJourneyTests`, `TelehealthGuestRejoinTests` (a second guest with the same link waits, sent nothing of the call, while the first is admitted, and is declined; a guest admitted by mistake is removed and does not come straight back; a guest admitted by mistake sets up video only with the doctor, and each admission is audited with who let whom in; a guest removed as his browser comes back, or as his screen catches up, is told he is out of the call and given none of its chat (the hub's group join held at that moment, `TelehealthGroupJoins`); an Admit and a Decline of one person never both apply; the same browser joining again while it waits keeps its one entry, which the connection it left behind never takes out of the waiting room, and goes into the call with its credential when the doctor admits the entry at that moment; failed joins lock the link whatever connection they come from, but never keep the admitted patient out), `RpmAlertJourneyTests` (an alert sent to the care team by SMS and WhatsApp, and a failed send tried again), `RpmAlertEscalationTests` (an unacknowledged critical alert climbing once per level, each to someone new, driven through the job, and an acknowledged one not; a resolved alert and a paused enrolment not; two servers climbing at the same moment climbing once; another facility's own time and people; a reading saved as the job climbs its alert kept; the escalation page's own template and its fall back; an alert that pages nobody saying why and telling the alert handlers at once, a member with no mobile number named and told in-app), `DeviceReadingSharingTests` (readings shared with another provider through the FHIR API, and moved by a merge of duplicate records), and `AbdmExportTests` and `AbdmDataFlowTests` (home readings as ABDM wellness records, a month at a time) in `tests/HyFib.HealthCare360.IntegrationTests` |
 
 ## Telehealth
 
@@ -198,7 +198,10 @@ Permission `portal.access`, scoped by `PortalPatientScope`.
 * **RpmThreshold** – per enrolment and type: min/max and critical min/max (validated order).
 * **RpmAlert** – `Threshold | DeviceSilence`, severity `Warning | Critical`, status `Open | Acknowledged | Resolved`,
   occurrences, acknowledged/resolved by/at, notes. One active alert per enrolment and type; repeats are counted,
-  a warning that turns critical is escalated, reopened and re-notified.
+  a warning that turns critical is escalated, reopened and re-notified. It records why the care team was not all paged
+  (`pagingGap`, `nobodyPaged`) and how far up the escalation ladder it climbed while nobody acknowledged it
+  (`escalationLevel` 0–2: none, the head of department, the escalation contacts; `escalatedAt`, and `escalations`, one line per level: when, who was told, who could not be
+  reached).
 
 ### Endpoints — `/api/v1/rpm`
 
@@ -208,7 +211,7 @@ Permission `portal.access`, scoped by `PortalPatientScope`.
 | GET | `/programs?activeOnly` | `rpm.read` | → `RpmProgramDto[]` |
 | POST / PUT | `/programs`, `/programs/{id}` | `rpm.manage` | `SaveRpmProgramRequest` → 201 `{ id }` / 204 |
 | GET | `/enrollments?status&programId&practitionerId&search` | `rpm.read` | → `PagedResult<RpmEnrollmentListItem>` (critical alerts first) |
-| GET | `/enrollments/{id}` | `rpm.read` | → `RpmEnrollmentDetail` (care team, thresholds, devices, open alerts); guard + PHI audit |
+| GET | `/enrollments/{id}` | `rpm.read` | → `RpmEnrollmentDetail` (care team: each member's `isPrimary`, `isActive`, `hasMobile`, so the screen shows who alerts cannot page; thresholds, devices, open alerts); guard + PHI audit |
 | POST | `/enrollments` | `rpm.manage` | `EnrollPatientRequest` (patientId, programId, careTeamPractitionerIds, primaryPractitionerId, startDate, goals, notes) → 201 `{ id }` |
 | PUT | `/enrollments/{id}` | `rpm.manage` | `UpdateEnrollmentRequest` (care team, status, statusReason — required to withdraw, goals, notes, **version**) → 204 |
 | DELETE | `/enrollments/{id}` | `rpm.manage` | only while it has no readings or alerts → 204 |
@@ -222,7 +225,7 @@ Permission `portal.access`, scoped by `PortalPatientScope`.
 | POST | `/devices/{id}/rotate-key` | `rpm.manage` | → `DeviceKeyIssued` |
 | POST | `/devices/{id}/assign` | `rpm.manage` | `AssignDeviceRequest { enrollmentId? }` (null = unassign) → 204 |
 | POST | `/devices/{id}/deactivate` | `rpm.manage` | → 204 (key stops working) |
-| GET | `/alerts?status&severity&enrollmentId&patientId` | `rpm.read` | active by default, critical first → `PagedResult<RpmAlertDto>` |
+| GET | `/alerts?status&severity&enrollmentId&patientId` | `rpm.read` | active by default, critical first → `PagedResult<RpmAlertDto>` (with `escalationLevel`, `escalatedAt`, `escalations`, `pagingGap`, `nobodyPaged`) |
 | POST | `/alerts/{id}/acknowledge` | `rpm.alerts.manage` | `AlertActionRequest { notes }` → 204 |
 | POST | `/alerts/{id}/resolve` | `rpm.alerts.manage` | `AlertActionRequest { notes }` → 204 |
 | POST | `/ingest` | anonymous, `RequireRateLimiting(RateLimitPolicies.Device)` (120 a minute per device key), header `X-Device-Key` | see below → `IngestResult { accepted, duplicates, rejected[], alertsRaised }` |
@@ -256,6 +259,73 @@ a mobile number (first name + UHID only), queued in the outbox in the ingestion 
 holder of `rpm.alerts.manage` in the facility after commit. A send that fails is tried again until it goes, for 6 hours,
 and the alert stays open in the queue meanwhile (`RpmAlertJourneyTests`).
 
+**Who could not be paged (RPM-03).** Paging no longer skips anyone in silence (`CareTeamPaging`). The alert records why
+the care team was not all paged (`pagingGap`): `Nobody was paged by SMS: no care team on file.`, `… nobody in the care team
+is still active.`, `… no mobile number for <names>.`, or, when the others were paged, `No mobile number for <names>: not
+paged by SMS.`; `nobodyPaged` says when nobody was. An alert that paged nobody tells the facility's alert handlers at once
+in-app, its notice saying so (`Critical alert, nobody paged: <first name> (<UHID>)`, body the reading and the reason). A
+member with no mobile number is still told in-app, on the HC360 accounts linked to their practitioner record that work in
+the facility. The enrolment screen names the gaps under the care team (no care team, no mobile number for X, X no longer
+active), with a warning when alerts page nobody by SMS (`RpmAlertEscalationTests`).
+
+**Escalation of unacknowledged critical alerts (RPM-03).** A critical alert left open (neither acknowledged nor resolved)
+for the facility's escalation time, `rpm.alertEscalationMinutes` (15 minutes unless set, kept to 5–240), climbs a level,
+and again each escalation time after it was raised, up to the last (`RpmEscalation`, `RpmEscalationService`):
+
+| Level | When (default) | Who is told |
+|---|---|---|
+| 0 | raised | the care team (above) |
+| 1 | 15 min | the **head of the primary clinician's department** (`Department.HeadPractitionerId` of the department on the primary clinician's practitioner record; the primary clinician is `PrimaryPractitionerId`, the care-team member responsible for the monitoring), when there is one, still active and not already paged with the care team: SMS and WhatsApp to the mobile in the practitioner master, in-app on their HC360 accounts in the facility |
+| 2, the last | 30 min | the facility's **escalation contacts**, the holders of `rpm.alerts.escalation` there, in-app as critical. Nobody holds it in the facility: the holders of `rpm.alerts.manage` there instead (a Super Administrator, who holds every permission, is not counted as a holder, or the fall back would never come) |
+
+Each level reaches someone the alert has not reached: the care team and the alert handlers (holders of `rpm.alerts.manage`,
+by default doctors and nurses) were told when it was raised, so neither is told again as an escalation. A level that reaches
+nobody (no primary clinician on file, the primary clinician without a department, a department without a head, a head no
+longer active or already paged with the care team, or one with neither a mobile number nor an account) does not hold the
+alert back: the next level is climbed at once, and the alert records why (`escalations`). No level pages the care team
+again. The last level is in-app only.
+
+**Who holds `rpm.alerts.escalation`.** The permission is given to the hospital administrator by default. HC360 has no medical
+superintendent or medical director role, so a hospital whose oversight of clinical operations sits with another role (a
+medical superintendent's, a coordinator's) gives the permission to that role in Administration › Roles and permissions, and
+may take it from the hospital administrator. No endpoint asks for it; it only names who is told, so giving it opens nothing
+else. The permission and the roles that get it are in `docs/security/ROLES.md`.
+
+**The page.** An escalation's SMS and WhatsApp use the template `rpm.alert_escalation` where the hospital has set it up for
+the channel, with the patient (first name and UHID), the reading without its "Critical: " (`Systolic BP 192 mmHg`, at most 29
+characters), the minutes (`31`) and the time of the last reading as separate variables. It is not built in: the hospital
+registers it with its SMS operator (its DLT template; Indian operators commonly cap each variable at 30 characters, which
+is why the reading and the minutes are separate and short) and, for WhatsApp, with Meta, then adds it under Administration ›
+Notification templates with the key `rpm.alert_escalation`, for example
+`HC360 RPM: {{patient}} {{reading}}, unacknowledged {{minutes}} min, last at {{time}}.` On a channel where it is not set up
+(or switched off) the page goes in the care team's `rpm.alert` with the reading alone, as the care team was paged; whether
+that template is registered with the operator or approved by Meta is the hospital's to check, not something HC360 knows.
+The in-app notice reads `Critical alert not acknowledged: <first name> (<UHID>)`, its body saying how long and to whom.
+
+A job that was stopped climbs straight to the level due. Each level is recorded on the alert (`escalations`) and audited
+(`rpm.alert_escalated`, Critical, with the level, how long, how many were paged and told, and who could not be reached; the
+summary is cut to the audit column's 1000 characters). Acknowledging or resolving the alert stops it, and so do pausing and
+ending the enrolment; a warning that turns critical starts the clock then. An alert raised more than a day ago is not
+escalated (older than the ladder, or the jobs were down a day); it stays first in the queue.
+
+Each level is claimed in the database, never in memory: the alert's new level is saved with the version it was read at
+(`xmin`), in the transaction that queues the level's SMS and WhatsApp, stores its in-app notices (`user_notifications`, the
+same database) and writes its audit entries. A second server climbing the same alert, or an acknowledgement or a reading
+saved meanwhile, makes that save fail and nothing of the level is kept or sent; the next pass reads the alert again. A
+restarted server finds the level on the alert and its notices stored: only the live push to the bell follows the commit. One
+alert that fails in a pass is logged by its id (never with patient data) and the pass goes on with the others.
+
+A reading saved while the job climbs the same alert (readings recur on the alert, and so change its row version) is not
+refused: ingestion evaluates the batch again against what is stored, up to 3 times, before it answers 409
+(`RpmIngestionService.MaxAttempts`). A nurse's acknowledgement made at the same moment as a climb still gets the platform's
+409 and is repeated.
+
+**On upgrade.** The first pass after an upgrade climbs the alerts that are open and critical at that moment, raised in the
+last day, as an alert unacknowledged for that long deserves: they are unacknowledged critical alerts, and each goes to the
+level its age calls for. The demo seed's critical alerts are stored as already escalated (level 2), so a demo or test server
+never pages whatever the time of day. If a hospital does not want the burst on upgrade, it acknowledges or resolves what is
+open first.
+
 ## Events handled
 
 | Event | Effect |
@@ -273,15 +343,21 @@ No events are raised. Real time: `telehealth.changed` on `Topics.Facility(facili
 | Template | Channels | Recipient |
 |---|---|---|
 | `telehealth.link` | SMS, WhatsApp | patient — values name, doctor, time, link, hospital; not sent when the record is in a protected category and another active patient shares the mobile number (`sent` is false; the patient joins from the patient portal) |
-| `rpm.alert` | SMS (default), WhatsApp (seeded here) | care team — patient, reading, time |
+| `rpm.alert` | SMS (default), WhatsApp (seeded here) | care team — patient, reading, time; also an escalation's page to the head of department on a channel where `rpm.alert_escalation` is not set up, with the reading alone |
+| `rpm.alert_escalation` | SMS, WhatsApp (not built in: the hospital registers it, see Escalation) | head of department — patient, reading (at most 29 characters), minutes, time |
 | `rpm.device_silent` | SMS, WhatsApp (seeded here) | patient — name, device, since |
 | `prescription.shared` | SMS (seeded here); WhatsApp (default) is sent by Clinical | patient — name, doctor, date |
 
 ## Background job
 
-`VirtualCareJobs` (every 15 minutes, only when `PlatformOptions.RunsJobs`): marks unstarted sessions `Missed` one hour
-after their end; raises a `DeviceSilence` alert once per silence for assigned devices of active enrolments with no
-contact for `rpm.deviceSilenceHours`, nudges the patient and notifies the care team in-app.
+`VirtualCareJobs` (only when `PlatformOptions.RunsJobs`). Every minute: climbs the escalation levels due of critical alerts
+nobody acknowledged (`VirtualCareMonitor.EscalateUnacknowledgedAsync`, across facilities, each level claimed in the
+database, above). Every 15 minutes: marks unstarted sessions `Missed` one hour after their end; raises a `DeviceSilence`
+alert once per silence for assigned devices of active enrolments with no contact for `rpm.deviceSilenceHours`, nudges the
+patient and notifies the care team in-app.
+
+Audit: `rpm.alert_escalated` (Critical) for each level an unacknowledged critical alert climbs, beside the alert's own data
+audit.
 
 ## Settings
 
@@ -290,6 +366,7 @@ contact for `rpm.deviceSilenceHours`, nudges the patient and notifies the care t
 | `telehealth.iceServers` | `[{"urls":["stun:stun.l.google.com:19302"]}]` | RTCIceServer array (STUN/TURN with username/credential); may be stored as a secret |
 | `telehealth.earlyJoinMinutes` | 30 | waiting room opens this long before the start |
 | `rpm.deviceSilenceHours` | 24 | silence alert threshold (1–720) |
+| `rpm.alertEscalationMinutes` | 15 | minutes a critical alert may stay unacknowledged before each level of its escalation (5–240); lengthening it, or clearing it, waits for a second administrator (`SettingGuard`) |
 | `portal.baseUrl` | — | the hospital's public https address, base of the join link |
 
 `portal.baseUrl` is the hospital's public https address (for example `https://care.nanahospitals.in`); patient links are `{base}/portal/...`.
@@ -305,6 +382,7 @@ It is read through the Platform helper `PortalAddress`, shared with Engagement, 
 | `rpm.read` | Doctor, Nurse |
 | `rpm.manage` | Doctor, Nurse, HospitalAdmin |
 | `rpm.alerts.manage` | Doctor, Nurse |
+| `rpm.alerts.escalation` | HospitalAdmin |
 
 ## Seed data
 

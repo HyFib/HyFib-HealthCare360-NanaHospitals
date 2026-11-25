@@ -82,12 +82,13 @@ public sealed class ProcessJobTests : IDisposable
     }
 
     // Windows may report the file in use for a moment after the script renamed it into place (a virus scanner reading
-    // a file it has just seen opens it without letting others read), so it is read again until the deadline.
+    // a file it has just seen opens it without letting others read), so it is read again until the deadline. A busy CI
+    // runner can take over a minute to start PowerShell and open a thousand files, so the deadline is generous.
     private async Task<string> ReadyAsync()
     {
         var ready = Path.Combine(_folder, "ready");
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        wait.CancelAfter(TimeSpan.FromSeconds(60));
+        wait.CancelAfter(TimeSpan.FromMinutes(5));
         while (true)
         {
             if (File.Exists(ready))

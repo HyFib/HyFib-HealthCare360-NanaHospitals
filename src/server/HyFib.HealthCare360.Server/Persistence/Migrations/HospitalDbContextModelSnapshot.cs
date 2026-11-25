@@ -12711,6 +12711,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("deleted_by");
 
+                    b.Property<DateOnly?>("DeliveredOn")
+                        .HasColumnType("date")
+                        .HasColumnName("delivered_on");
+
                     b.Property<string>("Detail")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -14372,6 +14376,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("notes");
 
+                    b.Property<string>("ObstetricStage")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("obstetric_stage");
+
                     b.Property<bool>("OnSupplementalOxygen")
                         .HasColumnType("boolean")
                         .HasColumnName("on_supplemental_oxygen");
@@ -14384,6 +14393,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("patient_id");
 
+                    b.Property<bool>("PewsEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("pews_enabled");
+
                     b.Property<int?>("Pulse")
                         .HasColumnType("integer")
                         .HasColumnName("pulse");
@@ -14395,6 +14408,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<Guid?>("RecordedByUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("recorded_by_user_id");
+
+                    b.Property<string>("RespiratoryDistress")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("respiratory_distress");
 
                     b.Property<int?>("RespiratoryRate")
                         .HasColumnType("integer")
@@ -21012,6 +21030,24 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("designation_id");
 
+                    b.Property<Guid?>("DisabilityCertificateFileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("disability_certificate_file_id");
+
+                    b.Property<string>("DisabilityCertificateNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("disability_certificate_number");
+
+                    b.Property<string>("DisabilityIssuedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("disability_issued_by");
+
+                    b.Property<DateOnly?>("DisabilityValidUntil")
+                        .HasColumnType("date")
+                        .HasColumnName("disability_valid_until");
+
                     b.Property<string>("Email")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -21065,6 +21101,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("gender");
+
+                    b.Property<bool>("HasDisability")
+                        .HasColumnType("boolean")
+                        .HasColumnName("has_disability");
 
                     b.Property<bool>("IsAttendanceExempt")
                         .HasColumnType("boolean")
@@ -22167,6 +22207,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("status");
 
+                    b.Property<string>("StatutoryRates")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("statutory_rates");
+
                     b.Property<decimal>("TotalDeductions")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -22332,6 +22376,24 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasPrecision(6, 2)
                         .HasColumnType("numeric(6,2)")
                         .HasColumnName("lop_days");
+
+                    b.Property<decimal?>("MinimumWage")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("minimum_wage");
+
+                    b.Property<bool>("MinimumWageHeld")
+                        .HasColumnType("boolean")
+                        .HasColumnName("minimum_wage_held");
+
+                    b.Property<decimal>("MinimumWageShortfall")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("minimum_wage_shortfall");
+
+                    b.Property<bool>("MinimumWageUnchecked")
+                        .HasColumnType("boolean")
+                        .HasColumnName("minimum_wage_unchecked");
 
                     b.Property<int>("MissingAttendanceDays")
                         .HasColumnType("integer")
@@ -22918,6 +22980,86 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.ToTable("shifts", "hr");
                 });
 
+            modelBuilder.Entity("HyFib.HealthCare360.Modules.HR.Domain.Statutory.MinimumWageSetting", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("category");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<decimal>("MonthlyWage")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("monthly_wage");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("StateCode")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
+                        .HasColumnName("state_code");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_minimum_wage_settings");
+
+                    b.HasIndex("IsDeleted")
+                        .HasDatabaseName("ix_minimum_wage_settings_is_deleted");
+
+                    b.HasIndex("StateCode", "Category", "EffectiveFrom")
+                        .IsUnique()
+                        .HasDatabaseName("ix_minimum_wage_settings_state_code_category_effective_from")
+                        .HasFilter("is_deleted = false");
+
+                    b.ToTable("minimum_wage_settings", "hr");
+                });
+
             modelBuilder.Entity("HyFib.HealthCare360.Modules.HR.Domain.Statutory.StatutoryEmployerProfile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -23086,6 +23228,119 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasDatabaseName("ix_statutory_employer_profiles_is_deleted");
 
                     b.ToTable("statutory_employer_profiles", "hr");
+                });
+
+            modelBuilder.Entity("HyFib.HealthCare360.Modules.HR.Domain.Statutory.StatutoryRateSetting", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<decimal>("EdliWageCeiling")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("edli_wage_ceiling");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
+                    b.Property<decimal>("EpsRate")
+                        .HasPrecision(7, 6)
+                        .HasColumnType("numeric(7,6)")
+                        .HasColumnName("eps_rate");
+
+                    b.Property<decimal>("EpsWageCeiling")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("eps_wage_ceiling");
+
+                    b.Property<decimal>("EsiDisabilityWageCeiling")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("esi_disability_wage_ceiling");
+
+                    b.Property<decimal>("EsiEmployeeRate")
+                        .HasPrecision(7, 6)
+                        .HasColumnType("numeric(7,6)")
+                        .HasColumnName("esi_employee_rate");
+
+                    b.Property<decimal>("EsiEmployerRate")
+                        .HasPrecision(7, 6)
+                        .HasColumnType("numeric(7,6)")
+                        .HasColumnName("esi_employer_rate");
+
+                    b.Property<decimal>("EsiWageCeiling")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("esi_wage_ceiling");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<decimal>("PfEmployeeRate")
+                        .HasPrecision(7, 6)
+                        .HasColumnType("numeric(7,6)")
+                        .HasColumnName("pf_employee_rate");
+
+                    b.Property<decimal>("PfEmployerRate")
+                        .HasPrecision(7, 6)
+                        .HasColumnType("numeric(7,6)")
+                        .HasColumnName("pf_employer_rate");
+
+                    b.Property<decimal>("PfWageCeiling")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("pf_wage_ceiling");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_statutory_rate_settings");
+
+                    b.HasIndex("EffectiveFrom")
+                        .IsUnique()
+                        .HasDatabaseName("ix_statutory_rate_settings_effective_from")
+                        .HasFilter("is_deleted = false");
+
+                    b.HasIndex("IsDeleted")
+                        .HasDatabaseName("ix_statutory_rate_settings_is_deleted");
+
+                    b.ToTable("statutory_rate_settings", "hr");
                 });
 
             modelBuilder.Entity("HyFib.HealthCare360.Modules.HR.Domain.Statutory.TaxDeclaration", b =>
@@ -24444,6 +24699,14 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<Guid?>("BedId")
                         .HasColumnType("uuid")
                         .HasColumnName("bed_id");
+
+                    b.Property<string>("Chart")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasDefaultValue("News2")
+                        .HasColumnName("chart");
 
                     b.Property<Guid?>("ConsultantPractitionerId")
                         .HasColumnType("uuid")
@@ -34347,6 +34610,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("completed_at");
 
+                    b.Property<Guid?>("CompletedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("completed_by_user_id");
+
                     b.Property<string>("CompletionNote")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)")
@@ -36660,6 +36927,23 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("facility_id");
 
+                    b.Property<DateTimeOffset?>("HeldAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("held_at");
+
+                    b.Property<DateTimeOffset?>("HoldLiftedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("hold_lifted_at");
+
+                    b.Property<Guid?>("HoldReactionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("hold_reaction_id");
+
+                    b.Property<string>("HoldReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("hold_reason");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean")
                         .HasColumnName("is_deleted");
@@ -36667,6 +36951,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<DateTimeOffset?>("IssuedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("issued_at");
+
+                    b.Property<Guid?>("LiftedReactionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lifted_reaction_id");
 
                     b.Property<DateTimeOffset>("PreparedAt")
                         .HasColumnType("timestamp with time zone")
@@ -36759,8 +37047,14 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.HasIndex("FacilityId")
                         .HasDatabaseName("ix_blood_components_facility_id");
 
+                    b.HasIndex("HoldReactionId")
+                        .HasDatabaseName("ix_blood_components_hold_reaction_id");
+
                     b.HasIndex("IsDeleted")
                         .HasDatabaseName("ix_blood_components_is_deleted");
+
+                    b.HasIndex("LiftedReactionId")
+                        .HasDatabaseName("ix_blood_components_lifted_reaction_id");
 
                     b.HasIndex("ReservedForRequestId")
                         .HasDatabaseName("ix_blood_components_reserved_for_request_id");
@@ -37080,6 +37374,19 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("platelet_count");
 
+                    b.Property<DateTimeOffset?>("PreviousSampleDrawnAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("previous_sample_drawn_at");
+
+                    b.Property<string>("PreviousSampleDrawnBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("previous_sample_drawn_by");
+
+                    b.Property<DateTimeOffset?>("PreviousSampleReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("previous_sample_received_at");
+
                     b.Property<DateTimeOffset?>("RegroupedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("regrouped_at");
@@ -37115,6 +37422,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<DateTimeOffset?>("SampleReceivedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("sample_received_at");
+
+                    b.Property<DateTimeOffset?>("SampleReplacedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sample_replaced_at");
 
                     b.Property<bool>("SecondSampleRequired")
                         .HasColumnType("boolean")
@@ -37296,6 +37607,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("result");
+
+                    b.Property<DateTimeOffset?>("SampleDrawnAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sample_drawn_at");
 
                     b.Property<string>("UnitNumber")
                         .IsRequired()
@@ -38763,6 +39078,24 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("readings");
 
+                    b.Property<bool>("RescreeningOverdue")
+                        .HasColumnType("boolean")
+                        .HasColumnName("rescreening_overdue");
+
+                    b.Property<string>("RescreeningOverrideByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("rescreening_override_by_name");
+
+                    b.Property<Guid?>("RescreeningOverrideByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rescreening_override_by_user_id");
+
+                    b.Property<string>("RescreeningOverrideReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("rescreening_override_reason");
+
                     b.Property<DateOnly>("ScheduledDate")
                         .HasColumnType("date")
                         .HasColumnName("scheduled_date");
@@ -39805,6 +40138,24 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("jsonb")
                         .HasColumnName("counts");
+
+                    b.Property<DateTimeOffset?>("CountsWaivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("counts_waived_at");
+
+                    b.Property<string>("CountsWaivedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("counts_waived_by_name");
+
+                    b.Property<Guid?>("CountsWaivedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("counts_waived_by_user_id");
+
+                    b.Property<string>("CountsWaivedReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("counts_waived_reason");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -48290,6 +48641,30 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("brought_by");
 
+                    b.Property<string>("ClearanceCaseNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("clearance_case_number");
+
+                    b.Property<DateOnly?>("ClearanceDate")
+                        .HasColumnType("date")
+                        .HasColumnName("clearance_date");
+
+                    b.Property<string>("ClearanceOfficerName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("clearance_officer_name");
+
+                    b.Property<string>("ClearanceOfficerNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("clearance_officer_number");
+
+                    b.Property<string>("ClearanceStation")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("clearance_station");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -48358,8 +48733,8 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnName("patient_id");
 
                     b.Property<string>("PoliceClearance")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
                         .HasColumnName("police_clearance");
 
                     b.Property<string>("PoliceStation")
@@ -48387,10 +48762,44 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("relationship");
 
+                    b.Property<string>("ReleaseBillStatus")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("release_bill_status");
+
+                    b.Property<decimal?>("ReleaseDuesAmount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("release_dues_amount");
+
+                    b.Property<string>("ReleaseMccdNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("release_mccd_number");
+
                     b.Property<string>("ReleaseNotes")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("release_notes");
+
+                    b.Property<int?>("ReleaseTagAgeYears")
+                        .HasColumnType("integer")
+                        .HasColumnName("release_tag_age_years");
+
+                    b.Property<string>("ReleaseTagName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("release_tag_name");
+
+                    b.Property<string>("ReleaseTagNumber")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("release_tag_number");
+
+                    b.Property<string>("ReleaseTagUhid")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("release_tag_uhid");
 
                     b.Property<string>("ReleaseWitnessName")
                         .HasMaxLength(200)
@@ -48772,6 +49181,14 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_deleted");
 
+                    b.Property<DateTimeOffset?>("OverdueAlertClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("overdue_alert_closed_at");
+
+                    b.Property<DateTimeOffset?>("OverdueAlertedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("overdue_alerted_at");
+
                     b.Property<string>("Source")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -48807,6 +49224,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasPrecision(9, 3)
                         .HasColumnType("numeric(9,3)")
                         .HasColumnName("weight_kg");
+
+                    b.Property<string>("YellowSubCategory")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("yellow_sub_category");
 
                     b.HasKey("Id")
                         .HasName("pk_waste_bags");
@@ -48991,6 +49413,19 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("enrollment_id");
 
+                    b.Property<DateTimeOffset?>("EscalatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("escalated_at");
+
+                    b.Property<int>("EscalationLevel")
+                        .HasColumnType("integer")
+                        .HasColumnName("escalation_level");
+
+                    b.Property<string>("Escalations")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("escalations");
+
                     b.Property<Guid>("FacilityId")
                         .HasColumnType("uuid")
                         .HasColumnName("facility_id");
@@ -49015,6 +49450,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("message");
 
+                    b.Property<bool>("NobodyPaged")
+                        .HasColumnType("boolean")
+                        .HasColumnName("nobody_paged");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
@@ -49023,6 +49462,16 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<int>("Occurrences")
                         .HasColumnType("integer")
                         .HasColumnName("occurrences");
+
+                    b.PrimitiveCollection<List<Guid>>("PagedPractitionerIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("paged_practitioner_ids");
+
+                    b.Property<string>("PagingGap")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("paging_gap");
 
                     b.Property<Guid>("PatientId")
                         .HasColumnType("uuid")
@@ -49066,6 +49515,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("unit");
 
+                    b.PrimitiveCollection<List<Guid>>("UnpagedPractitionerIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("unpaged_practitioner_ids");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -49102,6 +49556,9 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
 
                     b.HasIndex("FacilityId", "Status", "Severity")
                         .HasDatabaseName("ix_rpm_alerts_facility_id_status_severity");
+
+                    b.HasIndex("Status", "Severity", "RaisedAt")
+                        .HasDatabaseName("ix_rpm_alerts_status_severity_raised_at");
 
                     b.ToTable("rpm_alerts", "virtualcare");
                 });
@@ -52993,6 +53450,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
+
+                    b.Property<bool>("NeedsNoSurgicalCounts")
+                        .HasColumnType("boolean")
+                        .HasColumnName("needs_no_surgical_counts");
 
                     b.Property<string>("SacCode")
                         .HasMaxLength(16)

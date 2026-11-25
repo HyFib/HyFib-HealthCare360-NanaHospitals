@@ -190,6 +190,40 @@ public sealed class SignInHardeningTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_number_sent_ten_codes_in_a_day_gets_no_more_until_the_oldest_is_a_day_old()
+    {
+        // Three codes every 15 minutes, kept up all day, would be 1,440 guesses at one number: a day allows ten codes.
+        var phone = NewMobile();
+        var normalized = Phone.Normalize(phone);
+        var now = DateTimeOffset.UtcNow;
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            for (var hour = 1; hour <= 10; hour++)
+            {
+                db.Add(new AuthChallenge
+                {
+                    Kind = AuthChallengeKind.Otp,
+                    Phone = normalized,
+                    ClientType = "portal",
+                    CreatedAt = now.AddHours(-2 * hour),
+                    ExpiresAt = now.AddHours(-2 * hour).AddMinutes(5),
+                });
+            }
+
+            await db.SaveChangesAsync(Ct);
+        }
+
+        using var refused = await OnPortal().SendRawAsync(HttpMethod.Post, "/api/v1/auth/otp/request", new OtpRequest(phone));
+        refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json, Ct);
+        problem.GetProperty("code").GetString().ShouldBe("auth.otp_throttled");
+
+        // Until the oldest of the ten, sent 20 hours ago, is a day old: about four hours.
+        problem.GetProperty("data").GetProperty("retryAfterSeconds").GetInt32().ShouldBeInRange(4 * 3600 - 60, 4 * 3600 + 60);
+    }
+
+    [Fact]
     public async Task An_enrolment_code_sent_twice_at_once_enrols_one_device()
     {
         var admin = await server.SignInAsync(HospitalServer.Users.Admin);

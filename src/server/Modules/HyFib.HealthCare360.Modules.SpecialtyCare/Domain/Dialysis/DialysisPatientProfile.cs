@@ -21,7 +21,9 @@ public sealed class DialysisPatientProfile : AuditableEntity, IFacilityScoped
     public List<Weekday> ScheduleDays { get; set; } = [];
     public DialysisShift Shift { get; set; }
     public int SessionMinutes { get; set; } = 240;
-    public SeroStatus SeroStatus { get; set; }
+    /// <summary>Awaiting serology until a verified lab result puts a status on record: there is no default status.</summary>
+    public SeroStatus SeroStatus { get; set; } = SeroStatus.AwaitingSerology;
+
     public DateOnly? SeroTestedOn { get; set; }
 
     /// <summary>The verified lab result the infection status was last changed on (<see cref="InfectionStatusChange"/>).</summary>

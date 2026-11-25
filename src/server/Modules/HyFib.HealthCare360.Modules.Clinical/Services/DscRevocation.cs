@@ -382,6 +382,9 @@ public interface IDscOnlineRevocation
 
     /// <summary>Fetches the CRL at <paramref name="url"/>, or null when the CA cannot be reached.</summary>
     Task<byte[]?> FetchCrlAsync(string url, CancellationToken ct);
+
+    /// <summary>Whether CRLs are fetched online at all: false when switched off, the cached CRLs alone being used.</summary>
+    bool FetchesOnline => true;
 }
 
 /// <summary>
@@ -398,6 +401,9 @@ public sealed class DscOnlineRevocation(IConfiguration configuration, IHttpClien
     private DateTimeOffset _unreachableUntil = DateTimeOffset.MinValue;
 
     private bool Enabled => !string.Equals(configuration[ConfigurationKey], "false", StringComparison.OrdinalIgnoreCase);
+
+    /// <inheritdoc />
+    public bool FetchesOnline => Enabled;
 
     public Task<OnlineRevocationAnswer> CheckAsync(X509Certificate2 certificate, X509Certificate2Collection extra, DscTrustAnchors anchors, CancellationToken ct)
     {
@@ -563,6 +569,7 @@ internal sealed class DscCrlRefreshJob(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<DscCrlRefreshJob> logger) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromHours(6);
@@ -574,6 +581,7 @@ internal sealed class DscCrlRefreshJob(
             return;
         }
 
+        heartbeats.Expect(nameof(DscCrlRefreshJob), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
@@ -586,12 +594,24 @@ internal sealed class DscCrlRefreshJob(
                 var addresses = cache.Addresses()
                     .Concat(trust.Intermediates.Cast<X509Certificate2>().SelectMany(CertificateRevocationList.DistributionPoints))
                     .Distinct(StringComparer.Ordinal);
+                var asked = 0;
+                var fetched = 0;
                 foreach (var url in addresses)
                 {
+                    asked++;
                     if (await online.FetchCrlAsync(url, stoppingToken) is { } crl)
                     {
                         cache.Save(crl, url);
+                        fetched++;
                     }
+                }
+
+                // A pass counts unless it had addresses to fetch and not one could be reached (JobHeartbeats): no address
+                // yet, or fetching switched off (the cached CRLs alone are used), is nothing to do, and one CA that is down
+                // does not make the job look stalled.
+                if (asked == 0 || fetched > 0 || !online.FetchesOnline)
+                {
+                    heartbeats.Beat(nameof(DscCrlRefreshJob));
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

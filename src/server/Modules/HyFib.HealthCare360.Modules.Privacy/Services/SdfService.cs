@@ -552,7 +552,7 @@ internal sealed class SdfHealthWarnings(SdfService sdf) : IHealthWarningSource
 }
 
 /// <summary>Sends the review reminders once a day, after 09:00 IST, on the nodes that run jobs.</summary>
-internal sealed class SdfReminderJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, ILogger<SdfReminderJob> logger) : BackgroundService
+internal sealed class SdfReminderJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, JobHeartbeats heartbeats, ILogger<SdfReminderJob> logger) : BackgroundService
 {
     internal const string LastRunSetting = "privacy.sdf.reminders_last_run";
     internal const long LockKey = 4_247_603;
@@ -564,12 +564,14 @@ internal sealed class SdfReminderJob(IServiceScopeFactory scopeFactory, IOptions
             return;
         }
 
+        heartbeats.Expect(nameof(SdfReminderJob), TimeSpan.FromMinutes(15));
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(15), time);
         do
         {
             try
             {
                 await TickAsync(stoppingToken);
+                heartbeats.Beat(nameof(SdfReminderJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

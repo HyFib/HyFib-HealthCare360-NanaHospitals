@@ -8,7 +8,14 @@ namespace HyFib.HealthCare360.Modules.SpecialtyCare.Features.BloodBank;
 public sealed record BloodUnitDto(
     Guid Id, string UnitNumber, Guid DonationId, BloodComponentType ComponentType, BloodGroup BloodGroup, int VolumeMl, DateTimeOffset CollectedAt,
     DateTimeOffset ExpiresAt, BloodUnitStatus Status, TtiPanel Tti, string? StorageLocation, Guid? ReservedForRequestId, DateTimeOffset? IssuedAt,
-    string? DiscardReason, bool IsExpired, bool AwaitingVerification);
+    string? DiscardReason, bool IsExpired, bool AwaitingVerification)
+{
+    /// <summary>Held after a transfusion reaction to another unit of the same donation: not reserved, cross-matched or issued until the hold is lifted.</summary>
+    public bool IsOnHold { get; init; }
+
+    public string? HoldReason { get; init; }
+    public Guid? HoldReactionId { get; init; }
+}
 
 public sealed record DiscardUnitRequest(string Reason);
 
@@ -36,7 +43,14 @@ public sealed record BloodRequestListItem(
 
 public sealed record CrossMatchDto(
     Guid Id, Guid ComponentId, string UnitNumber, CrossmatchMethod Method, CrossmatchResult Result, DateTimeOffset PerformedAt,
-    Guid? PerformedByUserId, string? PerformedByName, string? Remarks, bool IsValid, ChargeStatus ChargeStatus);
+    Guid? PerformedByUserId, string? PerformedByName, string? Remarks, bool IsValid, ChargeStatus ChargeStatus)
+{
+    /// <summary>When the patient's sample it was tested on was drawn, if recorded.</summary>
+    public DateTimeOffset? SampleDrawnAt { get; init; }
+
+    /// <summary>The last moment it stands: 72 hours from the draw of the sample.</summary>
+    public DateTimeOffset ValidUntil { get; init; }
+}
 
 /// <param name="IssuedOnOwnChecks">Issued on checks the issuer alone made (no second officer at the facility), for the medical officer's review.</param>
 public sealed record BloodIssueDto(
@@ -71,6 +85,22 @@ public sealed record BloodRequestDetail(
     public DateTimeOffset? FirstSampleDrawnAt { get; init; }
 
     public string? FirstSampleDrawnBy { get; init; }
+
+    /// <summary>
+    /// The sample a fresh one replaced as the request's sample (a request kept open past the 72 hours a cross-match stands
+    /// from a draw takes a fresh sample): when it was drawn, by whom, when the blood bank received it, and when it was replaced.
+    /// </summary>
+    public DateTimeOffset? PreviousSampleDrawnAt { get; init; }
+
+    public string? PreviousSampleDrawnBy { get; init; }
+    public DateTimeOffset? PreviousSampleReceivedAt { get; init; }
+    public DateTimeOffset? SampleReplacedAt { get; init; }
+
+    /// <summary>
+    /// The draw a cross-match recorded now counts its 72 hours from: the request's sample, or the earlier of two draws where a
+    /// second sample only confirmed the first. A compatible result is refused once it is more than 72 hours ago.
+    /// </summary>
+    public DateTimeOffset? CrossMatchDrawnAt { get; init; }
 
     /// <summary>
     /// The patient had no group on record when the first sample was grouped (the two-sample rule): a second, separately drawn

@@ -358,6 +358,12 @@ public static class SettingGuard
             "Minutes after a dose's scheduled time before the medication chart shows it overdue to the nurses.",
             30m, v => v is >= 5m and <= 240m ? v : 30m, v => Count(v, "minute"), Whole: true),
 
+        // VirtualCareSettings.AlertEscalationMinutesKey (the VirtualCare module): kept to 5 to 240 minutes, 15 if not set
+        // (RpmEscalation). Longer, a critical remote monitoring alert nobody acknowledged waits longer before it goes further.
+        ["rpm.alertEscalationMinutes"] = new SettingLimit("Time before an unacknowledged critical RPM alert goes further",
+            "Minutes a critical remote monitoring alert may stay unacknowledged before it goes to the enrolment's primary clinician, and as long again before the facility's alert handlers are told and the care team is paged again.",
+            15m, v => Math.Clamp(v, 5m, 240m), v => Count(v, "minute"), Whole: true),
+
         // MarService.CountersignHoursSetting and DefaultCountersignHours: 1 to 72 hours, 24 for any other.
         ["inpatient.verbalOrderCountersignHours"] = new SettingLimit("Time to countersign a verbal order",
             "Hours within which the doctor countersigns a verbal or telephone medication order a nurse wrote in their name, or a nurse's stop of a medicine, before it is flagged and the ward's nurse in charge is told.",
@@ -411,6 +417,12 @@ public static class SettingGuard
         ["lab.deltaCheckWindowDays"] = new SettingLimit("Delta check look-back",
             "How many days back a result is compared with the patient's previous one; fewer days compare fewer results.",
             30m, v => Math.Clamp(v, 1m, 3650m), v => Count(v, "day"), LowerIsLooser: true, Whole: true),
+
+        // Capa.EffectivenessDelaySettingKey and DefaultEffectivenessDelayDays (the Quality module): kept to 1 to 365 days, 30 if not
+        // set. Fewer, a second person may confirm a corrective action effective sooner after it was completed.
+        ["quality.capa.effectiveness_min_delay_days"] = new SettingLimit("Least wait before a CAPA's effectiveness check",
+            "Days after a corrective or preventive action is completed before its effectiveness can be confirmed; fewer days judge it before the change can show results.",
+            30m, v => Math.Clamp(v, 1m, 365m), v => Count(v, "day"), LowerIsLooser: true, Whole: true),
 
         // AuthService.MaxSessionsSetting and DefaultMaxSessions: 0 (or less), no limit.
         ["security.maxSessionsPerUser"] = new SettingLimit("Sessions per staff account",

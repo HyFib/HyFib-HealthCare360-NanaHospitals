@@ -15,6 +15,8 @@ internal sealed class WasteBagConfiguration : IEntityTypeConfiguration<WasteBag>
         b.Property(x => x.HandoverWeightKg).HasPrecision(9, 3);
         b.Ignore(x => x.WeightDifferenceKg);
         b.Ignore(x => x.WeightMismatch);
+        b.Ignore(x => x.HandoverDueAt);
+        b.Ignore(x => x.OverdueAlertOpen);
         b.HasIndex(x => x.Barcode).IsUnique();
         b.HasIndex(x => new { x.FacilityId, x.Status, x.CollectedAt });
         b.HasIndex(x => x.HandoverId);

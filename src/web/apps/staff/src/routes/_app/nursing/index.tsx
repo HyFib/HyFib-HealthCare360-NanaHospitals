@@ -386,7 +386,7 @@ function PatientChart({
   const tabs: { id: ChartTab; label: string; show: boolean }[] = [
     { id: 'mar', label: 'MAR', show: canView },
     { id: 'medicines', label: 'Medicines', show: canView },
-    { id: 'obs', label: 'Observations (NEWS2)', show: canChart },
+    { id: 'obs', label: 'Observations (early warning)', show: canChart },
     { id: 'blood', label: 'Blood', show: canTransfuse },
     { id: 'notes', label: 'Notes', show: canChart },
     { id: 'handover', label: 'Handover', show: canChart },

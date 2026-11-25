@@ -82,6 +82,13 @@ export interface EmployeeDetail {
   defaultShiftId: string | null;
   weeklyOff: Weekday | null;
   isAttendanceExempt: boolean;
+  hasDisability: boolean;
+  disabilityCertificateNumber: string | null;
+  disabilityIssuedBy: string | null;
+  /** The last day the certificate is valid; the ₹25,000 ESI ceiling stops after it. null: a permanent certificate. */
+  disabilityValidUntil: string | null;
+  /** The scanned certificate in the encrypted file store. */
+  disabilityCertificateFileId: string | null;
   paymentMode: SalaryPaymentMode;
   bankName: string | null;
   bankAccountMasked: string | null;
@@ -139,6 +146,12 @@ export interface SaveEmployeeRequest {
   defaultShiftId: string | null;
   weeklyOff: Weekday | null;
   isAttendanceExempt: boolean;
+  /** Raises the ESI wage ceiling to the one for a person with a disability; needs the certificate number. */
+  hasDisability: boolean;
+  disabilityCertificateNumber: string | null;
+  disabilityIssuedBy: string | null;
+  disabilityValidUntil: string | null;
+  disabilityCertificateFileId: string | null;
   paymentMode: SalaryPaymentMode;
   /** null keeps the stored PAN, "" removes it. */
   pan: string | null;
@@ -713,6 +726,60 @@ export interface SaveSalaryComponentRequest {
   wageTreatment: WageTreatment;
 }
 
+/** A set of PF, ESI, EPS and EDLI rates (fractions: 0.12 is 12 %) and wage ceilings in force from a month. */
+export interface StatutoryRateSetDto {
+  effectiveFrom: string;
+  pfWageCeiling: number;
+  pfEmployeeRate: number;
+  pfEmployerRate: number;
+  esiWageCeiling: number;
+  esiDisabilityWageCeiling: number;
+  esiEmployeeRate: number;
+  esiEmployerRate: number;
+  epsWageCeiling: number;
+  edliWageCeiling: number;
+  epsRate: number;
+  notes: string | null;
+  version: number | null;
+}
+
+/** The defaults in force until a change is saved, and the changes saved. */
+export interface StatutoryRatesDto {
+  default: StatutoryRateSetDto;
+  changes: StatutoryRateSetDto[];
+}
+
+export interface SaveStatutoryRatesRequest {
+  pfWageCeiling: number;
+  pfEmployeeRate: number;
+  pfEmployerRate: number;
+  esiWageCeiling: number;
+  esiDisabilityWageCeiling: number;
+  esiEmployeeRate: number;
+  esiEmployerRate: number;
+  epsWageCeiling: number;
+  edliWageCeiling: number;
+  epsRate: number;
+  notes: string | null;
+  version: number | null;
+}
+
+/** A state's minimum monthly wage for a staff category from a month; 0 means none from then on. */
+export interface MinimumWageDto {
+  stateCode: string;
+  category: StaffCategory;
+  effectiveFrom: string;
+  monthlyWage: number;
+  notes: string | null;
+  version: number;
+}
+
+export interface SaveMinimumWageRequest {
+  monthlyWage: number;
+  notes: string | null;
+  version: number | null;
+}
+
 export interface ProfessionalTaxBandDto {
   incomeFrom: number;
   incomeTo: number | null;
@@ -841,6 +908,11 @@ export interface PayslipListItem {
   totalDeductions: number;
   netPay: number;
   hasErrors: boolean;
+  /** Paid below the minimum wage, or with none to be compared with, and no exception approved: the payroll cannot be approved. */
+  minimumWageHeld: boolean;
+  minimumWageShortfall: number;
+  /** Could not be compared with a minimum wage (no designation, no state, no minimum set). */
+  minimumWageUnchecked: boolean;
 }
 
 export interface PayslipLineDto {
@@ -882,6 +954,9 @@ export interface PayslipDto {
   bankAccountMasked: string | null;
   warnings: string[];
   hasErrors: boolean;
+  minimumWageShortfall: number;
+  minimumWageHeld: boolean;
+  minimumWageUnchecked: boolean;
 }
 
 // ------------------------------------------------------------------ self-service
@@ -1144,6 +1219,18 @@ export const hrQueries = {
       queryFn: ({ signal }) => api.get<SalaryComponentDto[]>('/api/v1/hr/payroll/components', { signal }),
       staleTime: MASTER_STALE,
     }),
+  statutoryRates: () =>
+    queryOptions({
+      queryKey: ['hr', 'payroll', 'statutory-rates'],
+      queryFn: ({ signal }) => api.get<StatutoryRatesDto>('/api/v1/hr/payroll/statutory-rates', { signal }),
+      staleTime: MASTER_STALE,
+    }),
+  minimumWages: () =>
+    queryOptions({
+      queryKey: ['hr', 'payroll', 'minimum-wages'],
+      queryFn: ({ signal }) => api.get<MinimumWageDto[]>('/api/v1/hr/payroll/minimum-wages', { signal }),
+      staleTime: MASTER_STALE,
+    }),
   professionalTax: () =>
     queryOptions({
       queryKey: ['hr', 'payroll', 'professional-tax'],
@@ -1318,6 +1405,20 @@ export const hrApi = {
     id
       ? api.put<void>(`/api/v1/hr/payroll/components/${id}`, request)
       : api.post<unknown>('/api/v1/hr/payroll/components', request),
+  /** The effective date is the first of a month (yyyy-MM-01). Rates are fractions. */
+  saveStatutoryRates: (effectiveFrom: string, request: SaveStatutoryRatesRequest) =>
+    api.put<void>(`/api/v1/hr/payroll/statutory-rates/${effectiveFrom}`, request),
+  /** Made at once (nothing back), or asked for a second payroll approver (the request): a lowered minimum, or one for a payroll not yet approved. */
+  saveMinimumWage: (
+    stateCode: string,
+    category: StaffCategory,
+    effectiveFrom: string,
+    request: SaveMinimumWageRequest,
+  ) =>
+    api.put<ApprovalRequestDto | undefined>(
+      `/api/v1/hr/payroll/minimum-wages/${encodeURIComponent(stateCode)}/${category}/${effectiveFrom}`,
+      request,
+    ),
   saveProfessionalTax: (stateCode: string, request: SaveProfessionalTaxRequest) =>
     api.put<void>(`/api/v1/hr/payroll/professional-tax/${encodeURIComponent(stateCode)}`, request),
   /** 202: a revision waits for someone else who approves payroll; nobody revises their own (`hr.pay_own`). */

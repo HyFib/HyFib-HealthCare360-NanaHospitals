@@ -1,0 +1,117 @@
+{
+  "module": "w4-pathologist",
+  "questions": [
+    {
+      "id": "w4-pathologist-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "You want to verify results. Which screen lists the samples with results to verify?",
+      "options": [
+        "Lab reports",
+        "Sample collection",
+        "Result entry",
+        "Receive samples"
+      ],
+      "answer": 2,
+      "why": "Open Result entry. Samples with results to verify are listed here."
+    },
+    {
+      "id": "w4-pathologist-q2",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Where can you see quickly how many samples wait for verification today?",
+      "options": [
+        "On the lab overview",
+        "In the Critical call register",
+        "In Sample collection",
+        "On the patient's wristband"
+      ],
+      "answer": 0,
+      "why": "The lab overview shows today's work: two samples wait for verification."
+    },
+    {
+      "id": "w4-pathologist-q3",
+      "objective": 2,
+      "step": "s005",
+      "stem": "You open the CRP sample to verify it. What do you check first?",
+      "options": [
+        "The reference range",
+        "The patient: the name and the UHID",
+        "The doctor's name",
+        "The technician's name"
+      ],
+      "answer": 1,
+      "why": "Check the patient first: Fatima Begum, UHID NH26000010."
+    },
+    {
+      "id": "w4-pathologist-q4",
+      "objective": 2,
+      "step": "s006",
+      "stem": "The CRP is 64.0 mg/L and HC360 flags it High. What do you do before you verify?",
+      "options": [
+        "Verify it at once, because HC360 flagged it",
+        "Ask the technician to change it",
+        "Leave it for the next day",
+        "Read the result against its range and check it is right"
+      ],
+      "answer": 3,
+      "why": "HC360 flags the result High. You read it, and verify it if it is right."
+    },
+    {
+      "id": "w4-pathologist-q5",
+      "objective": 2,
+      "step": "s010",
+      "stem": "A CBC has one value flagged High and the others are in range. When do you click Select all entered?",
+      "options": [
+        "Before you open the sample",
+        "After you have read all the values",
+        "After you read only the flagged value",
+        "After the doctor calls you"
+      ],
+      "answer": 1,
+      "why": "Check every flagged value. Click Select all entered after you have read the values."
+    },
+    {
+      "id": "w4-pathologist-q6",
+      "objective": 2,
+      "step": "s014",
+      "stem": "A result is a critical value. What does HC360 ask you to do before you verify it?",
+      "options": [
+        "Ask the technician to enter it again",
+        "Send the patient to billing",
+        "Record the call to the doctor",
+        "Wait for the next morning"
+      ],
+      "answer": 2,
+      "why": "A critical value is dangerous and cannot wait. HC360 asks you to record the call to the doctor before you verify it."
+    },
+    {
+      "id": "w4-pathologist-q7",
+      "objective": 3,
+      "step": "s013",
+      "stem": "Fatima Begum's samples are verified and released. Where do you see that her report is Released?",
+      "options": [
+        "In Lab reports",
+        "In Sample collection",
+        "In Result entry",
+        "In the Critical call register"
+      ],
+      "answer": 0,
+      "why": "Lab reports shows Fatima Begum's report as Released. The others are still In progress."
+    },
+    {
+      "id": "w4-pathologist-q8",
+      "objective": 3,
+      "step": "s014",
+      "stem": "Where do you find who was told about a critical value, how and when, with the read-back?",
+      "options": [
+        "On the lab overview",
+        "In Receive samples",
+        "In Lab reports, under In progress",
+        "In the Critical call register"
+      ],
+      "answer": 3,
+      "why": "The Critical call register lists who was told, how and when, with the read-back."
+    }
+  ]
+}

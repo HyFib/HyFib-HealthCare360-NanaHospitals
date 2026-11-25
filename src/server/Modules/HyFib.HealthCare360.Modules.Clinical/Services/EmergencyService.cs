@@ -8,6 +8,7 @@ using HyFib.HealthCare360.Platform.Documents;
 using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Numbering;
 using HyFib.HealthCare360.Platform.Organization;
+using HyFib.HealthCare360.Platform.Settings;
 using HyFib.HealthCare360.Platform.Realtime;
 using Npgsql;
 
@@ -57,6 +58,8 @@ internal sealed class EmergencyService(
     IApprovals approvals,
     IAuditLogger audit,
     ICurrentUser currentUser,
+    IAdmissionDirectory admissions,
+    ISettingsService settings,
     TimeProvider time)
 {
     public const string ChangedEvent = "er.changed";
@@ -481,6 +484,12 @@ internal sealed class EmergencyService(
                 Gcs = request.Gcs,
                 PainScore = request.PainScore,
                 Notes = $"ER triage, ESI level {triage.Level}",
+
+                // On the chart the set is scored on the patient's early warning chart: the maternity one in pregnancy.
+                ObstetricStage = await ObstetricRecords.StageAsync(db, admissions, c.PatientId, now, ct),
+
+                // A child's set is scored on PEWS as the switch stands where and when it is taken (VitalSigns.PewsEnabled).
+                PewsEnabled = await EarlyWarningSettings.PewsEnabledAsync(settings, c.FacilityId, ct),
             };
             db.Add(vitals);
             triage.VitalSignsId = vitals.Id;

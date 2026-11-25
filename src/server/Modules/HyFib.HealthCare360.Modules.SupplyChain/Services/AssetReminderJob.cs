@@ -19,6 +19,7 @@ internal sealed class AssetReminderJob(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<AssetReminderJob> logger) : BackgroundService
 {
     internal const string LastRunSetting = "supplychain.assets.reminders.last_run";
@@ -32,12 +33,14 @@ internal sealed class AssetReminderJob(
             return;
         }
 
+        heartbeats.Expect(nameof(AssetReminderJob), TimeSpan.FromMinutes(30));
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(30), time);
         do
         {
             try
             {
                 await RunIfDueAsync(stoppingToken);
+                heartbeats.Beat(nameof(AssetReminderJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

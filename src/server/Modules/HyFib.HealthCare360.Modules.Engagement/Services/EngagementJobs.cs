@@ -14,6 +14,7 @@ internal sealed class EngagementJobs(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<EngagementJobs> logger) : BackgroundService
 {
     internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
@@ -27,6 +28,7 @@ internal sealed class EngagementJobs(
             return;
         }
 
+        heartbeats.Expect(nameof(EngagementJobs), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
@@ -48,6 +50,8 @@ internal sealed class EngagementJobs(
                 {
                     logger.LogInformation("Engagement jobs: {Escalated} complaint(s) escalated, {Reminded} patient(s) reminded of a follow-up", escalated, reminded);
                 }
+
+                heartbeats.Beat(nameof(EngagementJobs));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

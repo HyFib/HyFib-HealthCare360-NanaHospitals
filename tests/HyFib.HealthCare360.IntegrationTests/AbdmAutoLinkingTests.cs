@@ -46,7 +46,7 @@ public sealed class AbdmAutoLinkingTests(HospitalServer server)
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var medicalRecords = await server.SignInAsync(HospitalServer.Users.MrdOfficer);
         var address = "anjali." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
 
         try
         {
@@ -98,7 +98,7 @@ public sealed class AbdmAutoLinkingTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var address = "rohit." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
 
         try
         {
@@ -136,7 +136,7 @@ public sealed class AbdmAutoLinkingTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var address = "farhan." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
         var consultation = await AbdmExportTests.ConsultAsync(doctor, patient.Id, sign: false);
         var paracetamol = await AbdmExportTests.DrugAsync(doctor, "Paracetamol", "DRG-PCM500");
         var prescription = await AbdmExportTests.PrescribeAsync(doctor, patient.Id, consultation,
@@ -175,11 +175,11 @@ public sealed class AbdmAutoLinkingTests(HospitalServer server)
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
-        var noAddress = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), null));
-        var vip = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients",
+        var noAddress = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), null));
+        var vip = await TestPatients.RegisterAsync(frontOffice,
             AbdmExportTests.Registration(AbdmExportTests.NewAbha(), "vip." + AbdmExportTests.Letters(8) + "@sbx") with { IsVip = true });
         var address = "suresh." + AbdmExportTests.Letters(8) + "@sbx";
-        var ordinary = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var ordinary = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
 
         try
         {
@@ -208,7 +208,7 @@ public sealed class AbdmAutoLinkingTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var address = "kavya." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
         var facilityId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("facilityId").GetGuid();
 
         // Completed before ABDM was on, so nothing was queued for them: a consultation, and a chest X-ray signed off.

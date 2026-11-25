@@ -37,4 +37,24 @@ public sealed class AbdmConsentLifecycleTests
     [InlineData(AbdmConsentRequestStatus.Granted)]
     public void A_live_consent_request_may_be_granted(AbdmConsentRequestStatus current) =>
         AbdmConsentLifecycle.MayChange(current, AbdmConsentRequestStatus.Granted).ShouldBeTrue();
+
+    [Fact]
+    public void A_consent_requests_erase_date_is_the_hospitals_calendar_day()
+    {
+        // Data to be erased after 10 March is erased at the end of 10 March IST (18:29:59 UTC), not 05:29 IST on 11 March.
+        var erase = AbdmConsentRequestService.EndOfDay(new DateOnly(2026, 3, 10));
+        erase.UtcDateTime.ShouldBe(new DateTime(2026, 3, 10, 18, 29, 59, DateTimeKind.Utc), TimeSpan.FromSeconds(1));
+        Inpatient.Domain.IndiaClock.LocalDate(erase).ShouldBe(new DateOnly(2026, 3, 10));
+    }
+
+    [Fact]
+    public void A_request_asked_again_keeps_the_erase_day_it_was_sent_with_whether_kept_as_a_UTC_or_an_IST_day()
+    {
+        // Kept before the change, as the end of the UTC day (31 March, 23:59:59 UTC = 1 April 05:29 IST): 31 March is meant.
+        var legacy = new DateTimeOffset(new DateOnly(2026, 3, 31).ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
+        AbdmConsentRequestService.EraseDay(legacy).ShouldBe(new DateOnly(2026, 3, 31));
+
+        // Kept as the end of the IST day now (31 March, 23:59:59 IST = 18:29 UTC).
+        AbdmConsentRequestService.EraseDay(AbdmConsentRequestService.EndOfDay(new DateOnly(2026, 3, 31))).ShouldBe(new DateOnly(2026, 3, 31));
+    }
 }

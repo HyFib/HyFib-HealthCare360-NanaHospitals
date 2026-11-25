@@ -259,6 +259,11 @@ export interface ServiceItemDto {
   localNames: Record<string, string>;
   /** The price terms waiting for someone who may approve prices (maker-checker), on a single service's read. */
   pendingPrice?: PendingServicePrice | null;
+  /**
+   * An operation the hospital has marked as needing no swab, needle or instrument counts: the theatre's WHO Sign-out may
+   * mark them not applicable. Off unless set: counts are required.
+   */
+  needsNoSurgicalCounts?: boolean;
 }
 
 /**

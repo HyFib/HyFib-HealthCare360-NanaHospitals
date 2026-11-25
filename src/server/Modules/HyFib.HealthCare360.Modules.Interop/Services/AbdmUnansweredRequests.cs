@@ -120,6 +120,7 @@ internal sealed class AbdmUnansweredRequestSweeper(
     IServiceScopeFactory scopeFactory,
     TimeProvider time,
     IOptions<PlatformOptions> options,
+    JobHeartbeats heartbeats,
     ILogger<AbdmUnansweredRequestSweeper> logger) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
@@ -131,12 +132,14 @@ internal sealed class AbdmUnansweredRequestSweeper(
             return;
         }
 
+        heartbeats.Expect(nameof(AbdmUnansweredRequestSweeper), Interval);
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<AbdmUnansweredRequests>().SweepAsync(stoppingToken);
+                heartbeats.Beat(nameof(AbdmUnansweredRequestSweeper));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

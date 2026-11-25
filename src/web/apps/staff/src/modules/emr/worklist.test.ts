@@ -103,6 +103,24 @@ describe('ward round', () => {
     expect(roundAttention(patient('nothing pending'))).toBe(0);
   });
 
+  it("puts a child's PEWS or a mother's MEWS emergency first as NEWS2's, and an urgent one after", () => {
+    const latest = (chart: 'News2' | 'Pews' | 'Mews', call: 'None' | 'Urgent' | 'Emergency') => ({
+      chart,
+      name: chart.toUpperCase(),
+      score: 9,
+      level: 'high',
+      call,
+      isComplete: true,
+      recordedAt: '2026-11-22T04:00:00Z',
+      summary: `${chart.toUpperCase()} 9 (high)`,
+    });
+    const pewsEmergency = roundAttention(patient('child, PEWS 14', { earlyWarning: latest('Pews', 'Emergency') }));
+    expect(pewsEmergency).toBe(roundAttention(patient('adult, NEWS2 8', { news2Response: 'Emergency' })));
+    expect(roundAttention(patient('mother, MEWS 4', { earlyWarning: latest('Mews', 'Urgent') }))).toBe(4);
+    expect(roundAttention(patient('child, PEWS 2', { earlyWarning: latest('Pews', 'None') }))).toBe(0);
+    expect(pewsEmergency).toBeGreaterThan(roundAttention(patient('abnormal vitals', { vitalsSeverity: 'Abnormal' })));
+  });
+
   it('keeps the bed order, or brings the most urgent first and keeps bed order among equals', () => {
     const round = [
       patient('bed 1'),

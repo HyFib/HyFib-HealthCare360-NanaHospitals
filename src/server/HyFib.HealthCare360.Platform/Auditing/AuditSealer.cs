@@ -255,7 +255,7 @@ public sealed class AuditChainService(HospitalDbContext db, AuditSealKey key, Au
 }
 
 /// <summary>Seals new audit events every few seconds, and anchors the chain's end outside the database every so often.</summary>
-internal sealed class AuditSealer(IServiceScopeFactory scopeFactory, TimeProvider time, IOptions<PlatformOptions> options, ILogger<AuditSealer> logger)
+internal sealed class AuditSealer(IServiceScopeFactory scopeFactory, TimeProvider time, IOptions<PlatformOptions> options, JobHeartbeats heartbeats, ILogger<AuditSealer> logger)
     : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -265,6 +265,7 @@ internal sealed class AuditSealer(IServiceScopeFactory scopeFactory, TimeProvide
             return;
         }
 
+        heartbeats.Expect(nameof(AuditSealer), TimeSpan.FromMinutes(1));
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5), time);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
@@ -283,6 +284,8 @@ internal sealed class AuditSealer(IServiceScopeFactory scopeFactory, TimeProvide
                     var interval = options.Value.Audit.AnchorInterval < TimeSpan.FromMinutes(1) ? TimeSpan.FromMinutes(1) : options.Value.Audit.AnchorInterval;
                     await scope.ServiceProvider.GetRequiredService<AuditChainService>().AnchorIfDueAsync(interval, stoppingToken);
                 }
+
+                heartbeats.Beat(nameof(AuditSealer));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

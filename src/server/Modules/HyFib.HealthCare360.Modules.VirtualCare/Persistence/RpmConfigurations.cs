@@ -99,10 +99,15 @@ internal sealed class RpmAlertConfiguration : IEntityTypeConfiguration<RpmAlert>
         b.Property(x => x.Unit).HasMaxLength(16);
         b.Property(x => x.Message).HasMaxLength(500);
         b.Property(x => x.Notes).HasMaxLength(RpmAlert.MaxNotesLength);
+        b.Property(x => x.Escalations).HasMaxLength(RpmAlert.MaxEscalationsLength);
+        b.Property(x => x.PagingGap).HasMaxLength(RpmAlert.MaxPagingGapLength);
         b.Ignore(x => x.IsActive);
         b.HasOne<RpmEnrollment>().WithMany().HasForeignKey(x => x.EnrollmentId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => new { x.FacilityId, x.Status, x.Severity });
         b.HasIndex(x => new { x.EnrollmentId, x.Status });
         b.HasIndex(x => x.RaisedAt);
+
+        // The escalation job's look every minute, across facilities, at the open critical alerts of the last day.
+        b.HasIndex(x => new { x.Status, x.Severity, x.RaisedAt });
     }
 }

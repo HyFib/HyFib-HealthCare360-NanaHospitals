@@ -19,6 +19,7 @@ internal sealed class RefillReminderJob(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<RefillReminderJob> logger) : BackgroundService
 {
     internal const int LeadDays = 3;
@@ -32,12 +33,14 @@ internal sealed class RefillReminderJob(
             return;
         }
 
+        heartbeats.Expect(nameof(RefillReminderJob), TimeSpan.FromMinutes(30));
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(30), time);
         do
         {
             try
             {
                 await RunIfDueAsync(stoppingToken);
+                heartbeats.Beat(nameof(RefillReminderJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

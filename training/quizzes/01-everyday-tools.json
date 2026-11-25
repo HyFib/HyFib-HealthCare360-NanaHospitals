@@ -1,0 +1,117 @@
+{
+  "module": "01-everyday-tools",
+  "questions": [
+    {
+      "id": "01-everyday-tools-q1",
+      "objective": 1,
+      "step": "s006",
+      "stem": "You apply for leave from Monday to Friday. A holiday falls on Wednesday. How are the days counted?",
+      "options": [
+        "HC360 counts them and leaves out holidays and weekly offs.",
+        "You count the days and type the number yourself.",
+        "HC360 counts every day, and HR corrects it later.",
+        "HC360 counts only the first and the last day."
+      ],
+      "answer": 0,
+      "why": "Choose the first and last day. HC360 counts the days for you, and leaves out holidays and weekly offs."
+    },
+    {
+      "id": "01-everyday-tools-q2",
+      "objective": 1,
+      "step": "s008",
+      "stem": "You sent a leave request and it shows Pending. You have changed your plans. What can you do?",
+      "options": [
+        "Apply again and wait for HR to cancel the first one.",
+        "Nothing; you cannot change a request you have sent.",
+        "Ask your reporting manager to delete your balance.",
+        "Withdraw it while it is pending."
+      ],
+      "answer": 3,
+      "why": "It shows as Pending under My requests. While it is pending, you can withdraw it."
+    },
+    {
+      "id": "01-everyday-tools-q3",
+      "objective": 1,
+      "step": "s003",
+      "stem": "Your bank account is wrong in My HR. Who can change it?",
+      "options": [
+        "You can, with the Edit button in My HR.",
+        "Only HR can change it.",
+        "Your reporting manager can change it.",
+        "The IT help desk can change it."
+      ],
+      "answer": 1,
+      "why": "Your bank account and PAN are shown masked, to keep them safe. Only HR can change them."
+    },
+    {
+      "id": "01-everyday-tools-q4",
+      "objective": 2,
+      "step": "s014",
+      "stem": "How do you write the description of an incident?",
+      "options": [
+        "Say who made the mistake, so that it is not repeated.",
+        "Write only the kind of incident; the team will ask.",
+        "Give your own opinion of why it happened.",
+        "Facts only, in order. There is no need to name anyone."
+      ],
+      "answer": 3,
+      "why": "Describe what happened, in the order it happened. Give the facts only. There is no need to name anyone."
+    },
+    {
+      "id": "01-everyday-tools-q5",
+      "objective": 2,
+      "step": "s017",
+      "stem": "You report an incident anonymously. What is true about this report?",
+      "options": [
+        "The quality team cannot contact you, so give details.",
+        "Your name is stored, but only the quality team sees it.",
+        "The quality team will call you for more details.",
+        "You cannot use the report number to follow it."
+      ],
+      "answer": 0,
+      "why": "Your name is then not stored with the report at all. You get a report number, but the quality team cannot contact you, so give enough detail."
+    },
+    {
+      "id": "01-everyday-tools-q6",
+      "objective": 2,
+      "step": "s019",
+      "stem": "You sent an incident report last week. Where do you follow it and see any action given to you?",
+      "options": [
+        "Under To decide in Approvals.",
+        "Under My reports and actions in Quality and safety.",
+        "Under My requests in My HR.",
+        "Under Asked by me in Approvals."
+      ],
+      "answer": 1,
+      "why": "Your reports are under My reports and actions. Here you can follow each report, and see any action the quality team gives you to do."
+    },
+    {
+      "id": "01-everyday-tools-q7",
+      "objective": 3,
+      "step": "s022",
+      "stem": "You asked for a refund, and your role may also approve changes. Who decides your refund?",
+      "options": [
+        "You, because your role may approve.",
+        "Nobody; a refund is done without approval.",
+        "A second person who may approve it.",
+        "HR, in My HR."
+      ],
+      "answer": 2,
+      "why": "One person asks for a change, and another approves it. Nobody approves their own request."
+    },
+    {
+      "id": "01-everyday-tools-q8",
+      "objective": 3,
+      "step": "s023",
+      "stem": "Where do you find the changes that are waiting for you to approve?",
+      "options": [
+        "Under Asked by me on the Approvals screen.",
+        "Under My requests in My HR.",
+        "Under To decide on the Approvals screen.",
+        "Under My reports and actions."
+      ],
+      "answer": 2,
+      "why": "If your role may approve a change, it waits for you under To decide, oldest first. Your own requests are under Asked by me."
+    }
+  ]
+}

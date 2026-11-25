@@ -90,7 +90,10 @@ export interface IncidentProgress {
   isSentinel: boolean;
   rcaCompleted: boolean;
   capaCount: number;
+  /** Actions still open or sent back for rework (Open, InProgress). */
   openCapaCount: number;
+  /** Actions completed whose effectiveness nobody has checked yet (Completed). */
+  awaitingCheckCount: number;
 }
 
 /**
@@ -111,8 +114,12 @@ export function transitionBlocker(from: IncidentStatus, to: IncidentStatus, p: I
   if (to === 'CapaInProgress' && p.capaCount === 0) {
     return 'Add at least one corrective or preventive action first.';
   }
-  if (from === 'CapaInProgress' && to === 'Closed' && p.openCapaCount > 0) {
-    return `${p.openCapaCount} action(s) are still open.`;
+  // From any status: an action still open or sent back for rework, or completed and not yet verified effective, keeps it open.
+  if (to === 'Closed' && p.openCapaCount > 0) {
+    return `${p.openCapaCount} action(s) are still open or sent back for rework.`;
+  }
+  if (to === 'Closed' && p.awaitingCheckCount > 0) {
+    return `${p.awaitingCheckCount} action(s) wait for their effectiveness check.`;
   }
   return null;
 }
@@ -142,6 +149,18 @@ export function investigationGaps(input: {
 }
 
 // ------------------------------------------------------------------ CAPA
+
+/**
+ * Whether an action completed with a check date can be confirmed effective on the given day (both "yyyy-MM-dd"): from the
+ * check date on (Capa.Verify). Not effective is accepted on any day. A missing date is not yet due; an unknown one (the
+ * list did not carry it) is left to the server.
+ */
+export function effectivenessCheckOpen(checkDue: string | null | undefined, today: string): boolean {
+  if (checkDue === undefined) {
+    return true;
+  }
+  return checkDue !== null && today >= checkDue;
+}
 
 export type CapaAction = 'start' | 'complete' | 'verify' | 'cancel' | 'edit';
 

@@ -353,6 +353,9 @@ public static class PlatformServiceCollectionExtensions
 
         // With several servers, each one's own part of System health, for the API node that answers (SCAL-01).
         services.AddSingleton<ServerNodeBoard>();
+
+        // When each background job last finished a pass: a job that stops is a System health warning (JobHeartbeats).
+        services.AddSingleton<JobHeartbeats>();
         services.AddHostedService<ServerNodeSharing>();
 
         // Every server watches its own network links (DED-06), whatever its role, and alerts under its own name.
@@ -396,6 +399,7 @@ public static class PlatformServiceCollectionExtensions
         services.TryAddScoped<IIncidentRegister, NullIncidentRegister>();
         services.TryAddScoped<ISurgeryAndTransfusionFacts, NullSurgeryAndTransfusionFacts>();
         services.TryAddScoped<IBillingStatusProvider, NullBillingStatusProvider>();
+        services.TryAddScoped<IDeathCertificateStatusSource, NullDeathCertificateStatusSource>();
         services.TryAddScoped<IPayerDirectory, NullPayerDirectory>();
         services.TryAddScoped<IPortalAccountResolver, NullPortalAccountResolver>();
         services.TryAddScoped<IVerifiedCodingSource, NullVerifiedCodingSource>();

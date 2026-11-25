@@ -63,6 +63,24 @@ public sealed class VitalSigns : AuditableEntity
     /// <summary>The NEWS2 oxygen-saturation scale: 2 only when a doctor has prescribed a target of 88–92 %.</summary>
     public SpO2Scale SpO2Scale { get; set; } = SpO2Scale.Scale1;
 
+    /// <summary>How hard a child is working to breathe, for the paediatric early warning score (PEWS); null when not assessed.</summary>
+    public RespiratoryDistress? RespiratoryDistress { get; set; }
+
+    /// <summary>
+    /// Pregnant, or within six weeks after a delivery, when the set was recorded (from her pregnancy flag, the birth
+    /// register or a maternity stay, <see cref="Obstetrics"/>): the set is scored on the maternity early warning score
+    /// (MEWS), never on NEWS2, with the postnatal pulse bands after a delivery. Null otherwise, and for sets recorded
+    /// before HC360 looked.
+    /// </summary>
+    public ObstetricStage? ObstetricStage { get; set; }
+
+    /// <summary>
+    /// PEWS was switched on where the set was recorded (Clinical's <c>clinical.pews.enabled</c>), kept with the set: a
+    /// child's set is scored on PEWS, and escalated, only when it was on then, and reads the same whatever the switch says
+    /// later. False for sets recorded before PEWS existed, when no child was scored on it.
+    /// </summary>
+    public bool PewsEnabled { get; set; }
+
     public string? Notes { get; set; }
     public bool IsEnteredInError { get; private set; }
     public string? EnteredInErrorReason { get; private set; }
@@ -82,19 +100,43 @@ public sealed class VitalSigns : AuditableEntity
 
         IsEnteredInError = true;
         EnteredInErrorReason = reason.Trim();
+
+        // The ward closes the escalation these vital signs raised, so a score that was never real holds nobody's discharge.
+        Raise(new VitalSignsEnteredInError(Id, PatientId, EnteredInErrorReason));
         return Result.Success();
     }
 
     public News2Reading ToNews2Reading() =>
         new(RespiratoryRate, SpO2, SpO2Scale, OnSupplementalOxygen, SystolicBp, Pulse, Consciousness, TemperatureCelsius);
 
+    public EarlyWarningReading ToEarlyWarningReading() =>
+        new(RespiratoryRate, SpO2, SpO2Scale, OnSupplementalOxygen, SystolicBp, DiastolicBp, Pulse, Consciousness, TemperatureCelsius, RespiratoryDistress);
+
+    /// <summary>The hospital's calendar day (India time) of <see cref="RecordedAt"/>: the day the set is scored for.</summary>
+    public DateOnly RecordedOn => EarlyWarning.HospitalDay(RecordedAt);
+
+    /// <summary>The early warning chart the set is scored on (<see cref="EarlyWarning.ChartFor"/>), by the age on <see cref="RecordedOn"/> and <see cref="ObstetricStage"/>.</summary>
+    public EarlyWarningChart ChartFor(DateOnly? dateOfBirth) => EarlyWarning.ChartFor(dateOfBirth, ObstetricStage, RecordedOn);
+
     /// <summary>
-    /// Tells the other modules a set of vital signs was taken, with its NEWS2 (null for a child or when nothing NEWS2 reads
-    /// was measured): the ward escalates an early-warning score that calls for a doctor. Call once, before saving.
+    /// The set's early warning score on the chart the patient was scored on when it was taken (<see cref="EarlyWarning"/>):
+    /// by the age on <see cref="RecordedOn"/> and <see cref="ObstetricStage"/>. Null when nothing that chart reads was
+    /// measured, or when the chart is PEWS and PEWS was not switched on when the set was recorded (<see cref="PewsEnabled"/>).
     /// </summary>
-    public void MarkRecorded(News2Score? news2) =>
-        Raise(new VitalSignsRecorded(Id, PatientId, FacilityId, RecordedAt, RecordedByUserId, news2?.Total, news2?.AnySingleParameterThree ?? false,
-            news2?.IsComplete ?? false, news2?.Summary));
+    public EarlyWarningScore? Score(DateOnly? dateOfBirth) =>
+        EarlyWarning.Score(ToEarlyWarningReading(), dateOfBirth, ObstetricStage, RecordedOn, PewsEnabled);
+
+    /// <summary>
+    /// Tells the other modules a set of vital signs was taken, with its early warning score (NEWS2, PEWS or MEWS; null
+    /// when nothing the chart reads was measured), and the NEWS2 fields when the chart is NEWS2: the ward escalates a score
+    /// that calls for an urgent review or an emergency response. Call once, before saving.
+    /// </summary>
+    public void MarkRecorded(EarlyWarningScore? score)
+    {
+        var news2 = score is { Chart: EarlyWarningChart.News2 } ? score : null;
+        Raise(new VitalSignsRecorded(Id, PatientId, FacilityId, RecordedAt, RecordedByUserId, news2?.Total, news2?.Parts.Any(p => p.Points == 3) ?? false,
+            news2?.IsComplete ?? false, news2?.Summary, score?.ToResult()));
+    }
 
     public VitalReading ToReading() => new(
         TemperatureCelsius, Pulse, RespiratoryRate, SystolicBp, DiastolicBp, SpO2, OnSupplementalOxygen, Bmi, PainScore,

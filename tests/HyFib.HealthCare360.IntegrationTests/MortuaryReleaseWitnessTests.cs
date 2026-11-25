@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.SupportServices.Domain.Mortuary;
 using HyFib.HealthCare360.Modules.SupportServices.Features.Mortuary;
 using HyFib.HealthCare360.Modules.SupportServices.Services;
@@ -34,8 +35,9 @@ public sealed class MortuaryReleaseWitnessTests(HospitalServer server)
         var body = await nurse.PostAsync<BodyDto>("/api/v1/mortuary/bodies", new ReceiveBodyRequest(
             BodySource.InHospitalDeath, patient.Id, null, true, null, null, null, "Ward 6 attender", IsMlc: true, "MLC 41/2026", "B2 Ashok Nagar", null,
             "Wallet, phone", slot));
-        var release = new ReleaseBodyRequest(ReleaseTo.Relatives, "Suresh Kumar", "Son", "Aadhaar XXXX-4410", "PM 211/2026, Govt. Rajaji Hospital", true, null,
-            body.Version);
+        var clearance = new PoliceClearanceDetails("B2 Ashok Nagar", "PM 211/2026", "SI Kannan", "4521", IndiaClock.LocalDate(DateTimeOffset.UtcNow));
+        var release = new ReleaseBodyRequest(ReleaseTo.Relatives, "Suresh Kumar", "Son", "Aadhaar XXXX-4410", clearance, true, null, body.Version, null,
+            new BodyTagReading(body.Number, patient.Uhid, null, null));
         var path = $"/api/v1/mortuary/bodies/{body.Id}/release";
 
         // The clearance typed by one nurse alone no longer releases the body.
@@ -50,13 +52,14 @@ public sealed class MortuaryReleaseWitnessTests(HospitalServer server)
         // A second nurse witnesses at the screen: the body goes, and the record, the slip and the audit trail name both.
         var witness = await server.WitnessAsync(nurse, Users.SecondNurse, MortuaryService.ReleaseWitness.Key, patient.Id);
         var released = await nurse.PostAsync<BodyDto>(path, release with { WitnessConfirmationId = witness.ConfirmationId });
-        (released.Status, released.PoliceClearance, released.ReleaseWitnessName).ShouldBe((BodyStatus.Released, "PM 211/2026, Govt. Rajaji Hospital", witness.Name));
+        (released.Status, released.PoliceClearance, released.ReleaseWitnessName).ShouldBe((BodyStatus.Released, clearance.Summary, witness.Name));
+        released.Clearance.ShouldBe(clearance);
         released.ReleasedByName.ShouldNotBe(witness.Name);
         var slip = await nurse.GetAsync<PrintableDocumentDto>($"/api/v1/mortuary/bodies/{body.Id}/slip");
         slip.Html.ShouldContain("Release witnessed by");
         slip.Html.ShouldContain(witness.Name);
         var audit = await AuditAsync(body.Id);
-        audit.ShouldContain($"by {released.ReleasedByName} on the police's clearance PM 211/2026");
+        audit.ShouldContain($"by {released.ReleasedByName} on the police's clearance Inquest/FIR PM 211/2026");
         audit.ShouldContain($"witnessed by {witness.Name}");
     }
 
@@ -69,8 +72,9 @@ public sealed class MortuaryReleaseWitnessTests(HospitalServer server)
         var body = await nurse.PostAsync<BodyDto>("/api/v1/mortuary/bodies", new ReceiveBodyRequest(
             BodySource.Police, null, "Unknown female, about 60", false, "Female", 60, null, "HC 2231, B2 police station", true, "MLC 52/2026", "B2 Ashok Nagar",
             "Mole on the right cheek", null, slot));
-        var release = new ReleaseBodyRequest(ReleaseTo.Municipality, "Corporation sanitary inspector", null, null, "Letter 91/2026, B2 Ashok Nagar", false, null,
-            body.Version);
+        var clearance = new PoliceClearanceDetails("B2 Ashok Nagar", "Letter 91/2026", "SI Kannan", "4521", IndiaClock.LocalDate(DateTimeOffset.UtcNow));
+        var release = new ReleaseBodyRequest(ReleaseTo.Municipality, "Corporation sanitary inspector", null, null, clearance, false, null, body.Version, null,
+            new BodyTagReading(body.Number, null, "Unknown female, about 60", 60));
         var path = $"/api/v1/mortuary/bodies/{body.Id}/release";
 
         (await BirthsAndDeathsTests.RefusalAsync(nurse, HttpMethod.Post, path, release)).ShouldBe("mortuary.witness_required");

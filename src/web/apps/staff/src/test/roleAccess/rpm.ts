@@ -165,8 +165,14 @@ const ENROLLMENT: RpmEnrollmentDetail = {
   goals: 'Home BP below 135/85 within 3 months.',
   notes: 'Takes amlodipine 5 mg and telmisartan 40 mg.',
   careTeam: [
-    { practitionerId: '0192a000-0000-7000-8000-0000000000d1', name: 'Dr. Meera Iyer', isPrimary: true },
-    { practitionerId: id('d2'), name: 'Dr. Anil Rao', isPrimary: false },
+    {
+      practitionerId: '0192a000-0000-7000-8000-0000000000d1',
+      name: 'Dr. Meera Iyer',
+      isPrimary: true,
+      isActive: true,
+      hasMobile: true,
+    },
+    { practitionerId: id('d2'), name: 'Dr. Anil Rao', isPrimary: false, isActive: true, hasMobile: false },
   ],
   thresholds: [BP_SYSTOLIC, BP_DIASTOLIC, PULSE],
   devices: DEVICES.slice(0, 1),
@@ -200,11 +206,21 @@ const alert = (
   acknowledgedAt: status === 'Open' ? null : minutesAgo(2 * HOUR),
   resolvedAt: status === 'Resolved' ? minutesAgo(HOUR) : null,
   notes: status === 'Open' ? null : 'Spoke to the patient; repeat reading advised.',
+  escalationLevel: 0,
+  escalatedAt: null,
+  escalations: null,
+  pagingGap: null,
+  nobodyPaged: false,
   ...extra,
 });
 
 const ALERTS: RpmAlertDto[] = [
-  alert('7401', 'Critical', 'Open', 186, 'Systolic BP 186 mmHg is above the critical limit of 180.'),
+  alert('7401', 'Critical', 'Open', 186, 'Systolic BP 186 mmHg is above the critical limit of 180.', {
+    escalationLevel: 1,
+    escalatedAt: minutesAgo(2 * HOUR + 45),
+    escalations: 'level 1, the primary clinician Dr. Meera Iyer paged by SMS and WhatsApp and told in HC360.',
+    pagingGap: 'No mobile number for Dr. Anil Rao: not paged by SMS.',
+  }),
   alert('7402', 'Warning', 'Acknowledged', 148, 'Systolic BP 148 mmHg is above 140.', {
     raisedAt: minutesAgo(DAY),
     lastOccurredAt: minutesAgo(15 * HOUR),

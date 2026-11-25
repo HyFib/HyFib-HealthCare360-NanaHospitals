@@ -1,5 +1,6 @@
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.Interop.Abdm;
+using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Interop.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
@@ -145,7 +146,7 @@ internal sealed class AbdmConsentRequestService(
             HiTypes = string.Join(",", input.HiTypes),
             DateFrom = new DateTimeOffset(input.From.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),
             DateTo = new DateTimeOffset(input.To.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero),
-            DataEraseAt = new DateTimeOffset(input.EraseAfter.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero),
+            DataEraseAt = EndOfDay(input.EraseAfter),
             RequesterPractitionerId = practitioner.Id,
             RequesterName = practitioner.DisplayName,
         };
@@ -211,7 +212,7 @@ internal sealed class AbdmConsentRequestService(
             failed.HiTypes.Split(',', StringSplitOptions.RemoveEmptyEntries),
             DateOnly.FromDateTime(failed.DateFrom.UtcDateTime),
             DateOnly.FromDateTime(failed.DateTo.UtcDateTime),
-            DateOnly.FromDateTime(failed.DataEraseAt.UtcDateTime));
+            EraseDay(failed.DataEraseAt));
         var valid = await validator.ValidateAsync(input, ct);
         return valid.IsValid
             ? await RequestAsync(patientId, input, ct)
@@ -463,4 +464,21 @@ internal sealed class AbdmConsentRequestService(
 
     private static string? Clip(string? text, int length) =>
         string.IsNullOrEmpty(text) ? text : text.Length > length ? text[..length] : text;
+
+    /// <summary>
+    /// The end of the day the requester chose to keep the records until, in India: data to be erased after 10 March is erased at
+    /// the end of 10 March IST, not 5½ hours into 11 March (the end of the UTC day). The records' date range is sent as the
+    /// gateway takes it, in whole UTC days.
+    /// </summary>
+    internal static DateTimeOffset EndOfDay(DateOnly date) => IndiaClock.AtLocal(date, TimeOnly.MaxValue);
+
+    /// <summary>
+    /// The day a stored erase date stands for. A request kept before its erase date became the hospital's (IST) day holds the
+    /// end of a UTC day (23:59 UTC); that day is the one meant, not the next IST day it falls in. The stored value itself is
+    /// left as it was sent, so a consent manager that answers late finds the terms it was given.
+    /// </summary>
+    internal static DateOnly EraseDay(DateTimeOffset dataEraseAt) =>
+        dataEraseAt.UtcDateTime.TimeOfDay >= new TimeSpan(23, 59, 0)
+            ? DateOnly.FromDateTime(dataEraseAt.UtcDateTime)
+            : IndiaClock.LocalDate(dataEraseAt);
 }

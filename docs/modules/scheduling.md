@@ -322,6 +322,7 @@ stale waitlist requests. The notices to stranded patients go through the outbox 
 |---|---|---|
 | `scheduling.onlineBookingCutoffMinutes` | 30 | online booking/changes close this long before the slot |
 | `scheduling.onlineBookingWindowDays` | 30 | how far ahead patients can book online |
+| `scheduling.portalUpcomingBookingLimit` | 5 | how many upcoming appointments one portal account may hold, for the patient and their family together (1–50) |
 | `portal.baseUrl` | — | the hospital's public https address, used in waitlist links (`{base}/portal/doctors/{practitionerId}`) |
 
 `portal.baseUrl` is the hospital's public https address (for example `https://care.nanahospitals.in`); patient links are `{base}/portal/...`.

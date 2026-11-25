@@ -82,6 +82,7 @@ public sealed class ClinicalModule : IModule
         services.AddScoped<ProcedureService>();
         services.AddScoped<VitalRegistrationService>();
         services.AddScoped<DeathCertificateStandings>();
+        services.Replace(ServiceDescriptor.Scoped<IDeathCertificateStatusSource, DeathCertificateStatusSource>());
         services.AddScoped<PatientFlagApprovals>();
         services.AddScoped<HyFib.HealthCare360.Modules.Patients.Services.IDeathCertificateLookup, DeathCertificateLookup>();
         services.AddScoped<NotifiableDiseases>();

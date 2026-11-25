@@ -10,7 +10,7 @@ import {
 } from '@fluentui/react-components';
 import { SaveRegular } from '@fluentui/react-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { todayIso } from '@hc360/core';
+import { formatDateOnly, todayIso } from '@hc360/core';
 import {
   ChoiceField,
   DateField,
@@ -41,12 +41,11 @@ import {
   dialysisQueries,
   DIALYSIS_SHIFTS,
   REUSE_POLICIES,
-  SERO_STATUSES,
   VASCULAR_ACCESS_TYPES,
   type DialysisProfileDto,
 } from './api';
 import { accessLabel, reuseLabel, seroLabel, shiftLabel, weekdayShort } from './labels';
-import { effectiveMaxUses, isRescreeningDue } from './logic';
+import { effectiveMaxUses } from './logic';
 
 const useStyles = makeStyles({
   stack: { display: 'flex', flexDirection: 'column', gap: '16px' },
@@ -65,8 +64,6 @@ const profileSchema = z
       .min(1, 'Choose the dialysis days.'),
     shift: z.enum(DIALYSIS_SHIFTS),
     sessionMinutes: z.number().nullable(),
-    seroStatus: z.enum(SERO_STATUSES),
-    seroTestedOn: z.string().nullable(),
     reusePolicy: z.enum(REUSE_POLICIES),
     maxDialyzerUses: z.number().nullable(),
     nephrologistId: z.string().nullable(),
@@ -80,15 +77,6 @@ const profileSchema = z
     }
     if (v.sessionMinutes === null || v.sessionMinutes < 60 || v.sessionMinutes > 720) {
       ctx.addIssue({ code: 'custom', path: ['sessionMinutes'], message: 'Enter 60 to 720 minutes.' });
-    }
-    if (!v.seroTestedOn) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['seroTestedOn'],
-        message: 'Enter the date of the sero test (HBsAg, HCV, HIV).',
-      });
-    } else if (v.seroTestedOn > todayIso()) {
-      ctx.addIssue({ code: 'custom', path: ['seroTestedOn'], message: 'The sero test date cannot be in the future.' });
     }
     if (v.reusePolicy === 'Reuse' && (v.maxDialyzerUses === null || v.maxDialyzerUses < 1 || v.maxDialyzerUses > 20)) {
       ctx.addIssue({ code: 'custom', path: ['maxDialyzerUses'], message: 'Enter 1 to 20 uses.' });
@@ -106,8 +94,6 @@ function toValues(profile: DialysisProfileDto | null): ProfileValues {
     scheduleDays: profile?.scheduleDays ?? ['Monday', 'Wednesday', 'Friday'],
     shift: profile?.shift ?? 'Morning',
     sessionMinutes: profile?.sessionMinutes ?? 240,
-    seroStatus: profile?.seroStatus ?? 'Negative',
-    seroTestedOn: profile?.seroTestedOn ?? null,
     reusePolicy: profile?.reusePolicy ?? 'Reuse',
     maxDialyzerUses: profile?.maxDialyzerUses ?? 8,
     nephrologistId: profile?.nephrologistId ?? null,
@@ -137,18 +123,16 @@ export function ProfileForm({
   // The profile as the form was filled, then as this user saved it: its version goes with the save. The page reads it
   // again in the background, and a version read so must never be sent with these values (REL-04).
   const [loaded, setLoaded] = useState(profile);
-  const [seroStatus, reusePolicy, maxDialyzerUses, seroTestedOn] = useWatch({
-    control: form.control,
-    name: ['seroStatus', 'reusePolicy', 'maxDialyzerUses', 'seroTestedOn'],
-  });
+  const [reusePolicy, maxDialyzerUses] = useWatch({ control: form.control, name: ['reusePolicy', 'maxDialyzerUses'] });
+  // The infection status is never typed in: a new patient is awaiting serology until a verified lab result puts one on record.
+  const seroStatus = loaded?.seroStatus ?? 'AwaitingSerology';
   const [nephrologistItems] = useState(() =>
     profile?.nephrologistId && profile.nephrologistName
       ? [{ id: profile.nephrologistId, code: '', name: profile.nephrologistName }]
       : undefined,
   );
   const effective = effectiveMaxUses(reusePolicy, seroStatus, maxDialyzerUses ?? 1);
-  const seroChanged = loaded !== null && loaded.seroStatus !== seroStatus;
-  const rescreenDue = seroTestedOn ? isRescreeningDue(seroTestedOn, todayIso()) : false;
+  const rescreenDue = loaded?.seroRescreeningDue ?? false;
 
   /** The profile as saved now fills the form: after this user's save, and on Reload after someone else's. */
   const refill = async () => {
@@ -171,8 +155,6 @@ export function ProfileForm({
         scheduleDays: v.scheduleDays,
         shift: v.shift,
         sessionMinutes: v.sessionMinutes ?? 240,
-        seroStatus: v.seroStatus,
-        seroTestedOn: v.seroTestedOn ?? todayIso(),
         reusePolicy: v.reusePolicy,
         maxDialyzerUses: v.reusePolicy === 'Reuse' ? (v.maxDialyzerUses ?? 1) : 1,
         nephrologistId: v.nephrologistId,
@@ -204,44 +186,22 @@ export function ProfileForm({
         title="Sero status and machine segregation"
         description="Hepatitis B, hepatitis C and HIV spread through shared machines, so each machine serves one category only."
       >
-        <FormGrid columns={2}>
-          <FullRow>
-            <ChoiceField
-              control={form.control}
-              name="seroStatus"
-              label="Sero status"
-              required
-              disabled={loaded !== null}
-              hint={
-                loaded !== null
-                  ? 'Once enrolled, the infection status changes only with the lab result (Change infection status); off a positive status it waits for a second person.'
-                  : undefined
-              }
-              options={SERO_STATUSES.map((s) => ({ value: s, label: seroLabel[s] }))}
-            />
-          </FullRow>
-          <DateField
-            control={form.control}
-            name="seroTestedOn"
-            label="Tested on"
-            required
-            max={todayIso()}
-            hint="Sero-negative patients are re-screened every 3 months."
-          />
-        </FormGrid>
-        {seroChanged && (
-          <MessageBar intent="warning" layout="multiline" style={{ marginTop: 12 }}>
-            <MessageBarBody>
-              <MessageBarTitle>Changing the sero status changes the machines this patient may use</MessageBarTitle>
-              From now on only {seroLabel[seroStatus].toLowerCase()} machines can be assigned. Sessions already booked
-              on a machine of another category are refused when they start — reassign them.
-            </MessageBarBody>
-          </MessageBar>
-        )}
-        {rescreenDue && !seroChanged && (
+        <MessageBar intent={seroStatus === 'AwaitingSerology' ? 'warning' : 'info'} layout="multiline">
+          <MessageBarBody>
+            <MessageBarTitle>
+              {seroLabel[seroStatus]}
+              {loaded?.seroTestedOn ? `, tested ${formatDateOnly(loaded.seroTestedOn)}` : ''}
+            </MessageBarTitle>
+            {seroStatus === 'AwaitingSerology'
+              ? 'No result is on record, so there is no infection status yet: the patient is dialysed only on a machine dedicated to patients awaiting serology. Send HBsAg, anti-HCV and HIV, then record the status with the verified result (Change infection status).'
+              : 'The infection status changes only with the verified lab result (Change infection status); off a positive status it waits for a second person.'}
+          </MessageBarBody>
+        </MessageBar>
+        {rescreenDue && (
           <MessageBar intent="warning" style={{ marginTop: 12 }}>
             <MessageBarBody>
-              The sero test is more than 3 months old. Arrange re-screening and update the date.
+              The sero test is more than 3 months old. Send a new sample and record the result: until then a
+              sero-negative patient is booked or started only on a doctor’s clinical reason.
             </MessageBarBody>
           </MessageBar>
         )}
@@ -320,12 +280,12 @@ export function ProfileForm({
             label="Maximum uses per dialyzer"
             min={1}
             max={20}
-            disabled={reusePolicy === 'SingleUse' || seroStatus === 'HBsAg'}
+            disabled={reusePolicy === 'SingleUse' || seroStatus === 'HBsAg' || seroStatus === 'AwaitingSerology'}
           />
         </FormGrid>
         <Caption1 className={styles.muted}>
-          {seroStatus === 'HBsAg'
-            ? 'HBsAg-positive patients never take part in reuse: every session uses a new dialyzer.'
+          {seroStatus === 'HBsAg' || seroStatus === 'AwaitingSerology'
+            ? 'HBsAg-positive patients, and those awaiting serology, never take part in reuse: every session uses a new dialyzer.'
             : `Each dialyzer is used ${effective === 1 ? 'once' : `up to ${effective} times`}, only for this patient.`}
         </Caption1>
       </Section>

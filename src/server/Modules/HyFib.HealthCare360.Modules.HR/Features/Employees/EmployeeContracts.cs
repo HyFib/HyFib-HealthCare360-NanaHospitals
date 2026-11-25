@@ -68,7 +68,12 @@ public sealed record EmployeeDetail(
     Guid? PhotoFileId,
     string? Notes,
     uint Version,
-    PendingPaymentDetails? PendingPaymentDetails = null);
+    PendingPaymentDetails? PendingPaymentDetails = null,
+    bool HasDisability = false,
+    string? DisabilityCertificateNumber = null,
+    string? DisabilityIssuedBy = null,
+    DateOnly? DisabilityValidUntil = null,
+    Guid? DisabilityCertificateFileId = null);
 
 public sealed record BankDetailsInput(string? BankName, string AccountNumber, string Ifsc);
 
@@ -76,6 +81,9 @@ public sealed record BankDetailsInput(string? BankName, string AccountNumber, st
 /// Create/update payload. <see cref="Pan"/>: null keeps the stored value, "" removes it. Bank details are accepted at
 /// creation only, and wait there for a second person as every later change does (the bank-details endpoint). A payment
 /// mode different from the one in force is asked for, not saved (maker-checker slice 11); a new employee's is saved.
+/// <see cref="HasDisability"/> raises the ESI wage ceiling for the employee and needs the certificate number as its evidence;
+/// the issuer, the date it is valid until (a temporary certificate: the higher ceiling stops after it) and the scanned
+/// certificate (a file in the encrypted store, as a credential keeps one) complete it.
 /// </summary>
 public sealed record SaveEmployeeRequest(
     string? Title,
@@ -110,7 +118,12 @@ public sealed record SaveEmployeeRequest(
     Guid? PhotoFileId,
     string? Notes,
     BankDetailsInput? Bank,
-    uint? Version);
+    uint? Version,
+    bool HasDisability = false,
+    string? DisabilityCertificateNumber = null,
+    string? DisabilityIssuedBy = null,
+    DateOnly? DisabilityValidUntil = null,
+    Guid? DisabilityCertificateFileId = null);
 
 /// <summary>
 /// Salary payment details as they should be, asked for a second person's approval (maker-checker slice 11).
@@ -180,6 +193,13 @@ public sealed class SaveEmployeeRequestValidator : AbstractValidator<SaveEmploye
         RuleFor(x => x.EsiNumber).Must(e => string.IsNullOrWhiteSpace(e) || HrIdentifiers.IsValidEsiNumber(e)).WithMessage("Enter a valid ESI insurance number.");
         RuleFor(x => x.PfNumber).Must(EmployeeRules.ValidPfNumber).WithMessage("Enter a valid PF member number.");
         RuleFor(x => x.Notes).SafeText(1000);
+        RuleFor(x => x.DisabilityCertificateNumber).NotEmpty().When(x => x.HasDisability)
+            .WithMessage("Enter the disability certificate (UDID) number: it is the evidence for the higher ESI ceiling.");
+        RuleFor(x => x.DisabilityIssuedBy).SafeText(200);
+        RuleFor(x => x.DisabilityValidUntil).Must(d => d is null || d.Value.Year >= 2000).WithMessage("Enter the date the disability certificate is valid until.");
+        RuleFor(x => x.DisabilityCertificateNumber).MaximumLength(40)
+            .Must(c => string.IsNullOrWhiteSpace(c) || c.Trim().All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '/' or ' '))
+            .WithMessage("Use letters, digits, '-' or '/'.");
         RuleFor(x => x.Bank!).SetValidator(new BankDetailsInputValidator()).When(x => x.Bank is not null);
     }
 }

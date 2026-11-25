@@ -15,7 +15,8 @@ and an e-prescription dispensed after a day (what its prescriber overrode at sig
 overridden only with a reason audited at Critical, warnings going ahead carried in the response and audited as shown, the
 pharmacy's own dispensings counted among what the patient takes, and the dosage form and release of a substitute;
 `PharmacyRefundApprovalTests` in `tests/HyFib.HealthCare360.IntegrationTests` proves the refunds and write-offs that wait
-for a second person, over the real API.
+for a second person, over the real API; `IpStayCheckTests` proves that an indent and an issue go only on the patient's
+own stay while it goes on (*The patient's own stay*).
 All stock movements go through SupplyChain's `StockService` (see `supplychain.md`) in the same transaction as the
 pharmacy document. The pharmacy never changes batch quantities itself. A pharmacy store's stock positions and its
 reorder, near-expiry and expired-stock reports (PH-04) are SupplyChain's stock screen (`/api/v1/inventory/stock`) and
@@ -317,11 +318,28 @@ Money out of the pharmacy, and stock written off, are made only when a second pe
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
 | GET | `/ward-indents?page&status&admissionId&includeClosed` · `/ward-indents/{id}?storeId` | `pharmacy.ip.issue` or `pharmacy.ip.indent` | → paged `WardIndentListItem` (STAT first, then oldest) · `WardIndentDetail` (lines with availability) |
-| POST | `/ward-indents` | `pharmacy.ip.indent` | `RaiseWardIndentRequest` (patientId, admissionId, visitId, wardName, bedLabel, urgency Routine/Stat, prescriptionId? (the in-patient e-prescription it supplies), remarks, lines[itemId, quantity, remarks]) → 201 `PharmacyDocumentCreated`; 400 on `prescriptionId` (not one of the admission's in-patient prescriptions) |
+| POST | `/ward-indents` | `pharmacy.ip.indent` | `RaiseWardIndentRequest` (patientId, admissionId, visitId, wardName, bedLabel, urgency Routine/Stat, prescriptionId? (the in-patient e-prescription it supplies), remarks, lines[itemId, quantity, remarks]) → 201 `PharmacyDocumentCreated`; 400 on `admissionId` (an admission of another patient, of another facility, or none: *The patient's own stay*); 422 `admission.closed` / `admission.cancelled` for a stay that has ended or was cancelled; 400 on `prescriptionId` (not one of the patient's in-patient prescriptions of the admission) |
 | POST | `/ward-indents/{id}/cancel` | `pharmacy.ip.issue` or `pharmacy.ip.indent` | `PharmacyReasonRequest` → 204 (what was already issued stays issued) |
 | GET | `/ip-issues?page&admissionId&patientId` · `/ip-issues/{id}` | same | → paged `IpIssueListItem` · `IpIssueDetail` (lines with charge ids, returns, `pending`: a ward return waiting for a second pharmacist) |
-| POST | `/ip-issues` | `pharmacy.ip.issue` | `IpIssueRequest` (storeId, wardIndentId? or queueEntryId?, patientId, admissionId, visitId, lines[itemId, quantity, batchId?, wardIndentLineId?, queueLineId?, substitutionReason, prescriberConsent, formOverrideReason?], confirmControlledDrugs) → 201 `IpIssueCreated` (id, number, totalAmount); an indent's line of a drug its prescription carries is issued for that prescription line (below). A substitute for a prescription line follows the dispensing rules, its dosage form and release included (422 `pharmacy.substitution_form_mismatch`; `pharmacy.form_override` audited at Critical against the issue) |
+| POST | `/ip-issues` | `pharmacy.ip.issue` | `IpIssueRequest` (storeId, wardIndentId? or queueEntryId?, patientId, admissionId, visitId, lines[itemId, quantity, batchId?, wardIndentLineId?, queueLineId?, substitutionReason, prescriberConsent, formOverrideReason?], confirmControlledDrugs) → 201 `IpIssueCreated` (id, number, totalAmount); 400 on `admissionId` and 422 `admission.closed` / `admission.cancelled` as for an indent, whatever the issue is against (a direct issue's patient and admission, an indent's, a prescription's); an indent's line of a drug its prescription carries is issued for that prescription line (below). A substitute for a prescription line follows the dispensing rules, its dosage form and release included (422 `pharmacy.substitution_form_mismatch`; `pharmacy.form_override` audited at Critical against the issue) |
 | POST | `/ip-issues/{id}/returns` | `pharmacy.ip.issue` | `WardReturnRequest` (lines[ipIssueLineId, quantity, restock], reason; each line once) → 201 `WardReturnCreated` (id, number, creditAmount) when every line is restocked; otherwise 202 `ApprovalRequestDto` (kind `pharmacy.ward_return`) for a second pharmacist |
+
+**The patient's own stay.** The ward names the patient and the admission an indent or a direct issue is for, and what
+the pharmacy issues is charged to that stay. So the stay must be the patient's own, in the facility the pharmacy serves,
+and still going on (admitted, or with the discharge begun, when take-home medicines go): `InpatientStays.Refusal`, read
+from Inpatient's `IAdmissionDirectory` (Platform contract: the stay's patient, facility, status and own visit; the
+pharmacy does not reference Inpatient). An admission of another patient, of another facility, or one nobody has is
+refused with a field error on `admissionId` (another patient's admission number is not named back), and a stay that has
+ended or was cancelled with 422 `admission.closed` / `admission.cancelled`, before anything is stored, moved or charged.
+An issue asks it of the stay it goes on however that was named: the direct issue's, the indent's (raised before this
+check, or for a stay that ended since), the in-patient prescription's (whose admission Clinical took from the client). It
+is asked again in the indent's or the issue's own transaction under the stay's lock (`EncounterLocks`), which the
+discharge and the cancellation take as well: a discharge saved at the same moment is either read by the indent or the
+issue, which is refused, or finds the indent pending and cancels it with the stay's others. A return from the ward follows
+the issue it reverses, after the discharge too, as before. **The visit** an indent or a direct issue names is the stay's
+own (`InpatientStays.VisitFor`): a `visitId` that is neither empty nor the stay's visit is refused with a field error on
+`visitId` before anything is stored; empty, the stay's visit is stored and charged (an indent or a prescription that
+carries a visit keeps it), so another patient's visit never carries this patient's medicine charges.
 
 **An indent for an e-prescription.** The ward raises an indent for an e-prescribed medicine with its prescription
 (`prescriptionId`): the staff app's indent form sets it when an active e-prescription line of the patient's chart names

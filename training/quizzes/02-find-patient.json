@@ -1,0 +1,117 @@
+{
+  "module": "02-find-patient",
+  "questions": [
+    {
+      "id": "02-find-patient-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "Which search is the surest way to find the right patient?",
+      "options": [
+        "The name, because it is easy to type.",
+        "The ABHA number, because it is on the card.",
+        "The town, because it is short.",
+        "The UHID, which is printed on the patient’s card."
+      ],
+      "answer": 3,
+      "why": "The UHID is the surest: it is printed on the patient’s card."
+    },
+    {
+      "id": "02-find-patient-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "You searched by name and one patient matches. What do you check before you open the record?",
+      "options": [
+        "Only the name, because only one patient matches.",
+        "The name, and the age or the mobile number.",
+        "The blood group and the date of the last visit.",
+        "Nothing; HC360 shows the right patient."
+      ],
+      "answer": 1,
+      "why": "Before you open a record, always check two things: the name, and the age or the mobile number. Two patients can have the same name."
+    },
+    {
+      "id": "02-find-patient-q3",
+      "objective": 2,
+      "step": "s006",
+      "stem": "You move from one screen to another inside the same patient’s record. What stays at the top?",
+      "options": [
+        "The journey with the stage of the visit.",
+        "The tabs with visits and documents.",
+        "The queue with the patient’s token.",
+        "The banner with the name, UHID, age and mobile number."
+      ],
+      "answer": 3,
+      "why": "The banner at the top shows who this is. It stays at the top of every screen for this patient."
+    },
+    {
+      "id": "02-find-patient-q4",
+      "objective": 2,
+      "step": "s007",
+      "stem": "What does the journey in the patient’s record show?",
+      "options": [
+        "Where the patient is in today’s visit or stay.",
+        "The patient’s past visits and consents.",
+        "Who opened the record and at what time.",
+        "How many patients are waiting in the queue."
+      ],
+      "answer": 0,
+      "why": "The journey shows where the patient is in today’s visit or stay: registered, seen by the doctor, tests, pharmacy and billing."
+    },
+    {
+      "id": "02-find-patient-q5",
+      "objective": 2,
+      "step": "s009",
+      "stem": "You open a patient’s record. What does HC360 write in the audit trail?",
+      "options": [
+        "Only the patient’s UHID.",
+        "Your name and the time.",
+        "The reason you gave for opening it.",
+        "Nothing, if you do not change anything."
+      ],
+      "answer": 1,
+      "why": "Every record you open is written in the audit trail, with your name and the time."
+    },
+    {
+      "id": "02-find-patient-q6",
+      "objective": 3,
+      "step": "s012",
+      "stem": "You want to know where a patient in a bed is now. Which screen do you open?",
+      "options": [
+        "Find patient, in Patients.",
+        "Today’s visits, in Front office.",
+        "Patients in hospital, in Front office.",
+        "The queue, in Front office."
+      ],
+      "answer": 2,
+      "why": "Patients in hospital shows everyone in the hospital now: out-patients, casualty, and the patients in a bed."
+    },
+    {
+      "id": "02-find-patient-q7",
+      "objective": 3,
+      "step": "s016",
+      "stem": "The queue shows “Now serving: GM-009”. What does that mean?",
+      "options": [
+        "Token GM-009 is next in the waiting list.",
+        "Token GM-009 has just checked in.",
+        "Token GM-009 is with the doctor now.",
+        "Token GM-009 has finished and gone home."
+      ],
+      "answer": 2,
+      "why": "Now serving is the token with the doctor: GM-009, Vimala Raghavan."
+    },
+    {
+      "id": "02-find-patient-q8",
+      "objective": 3,
+      "step": "s017",
+      "stem": "In what order is the waiting list in the queue?",
+      "options": [
+        "In token order.",
+        "In order of the patient’s age.",
+        "In the order of the patients’ names.",
+        "In order of the time each patient registered."
+      ],
+      "answer": 0,
+      "why": "The waiting list is in token order, with the time each patient checked in and how long they have waited."
+    }
+  ]
+}

@@ -33,6 +33,30 @@ public sealed class GatewayReconciliationRunner(
     /// <summary>At most this many records are looked at per step and run; the rest wait for the next run.</summary>
     private const int Batch = 200;
 
+    private int _attempted;
+    private int _failed;
+
+    /// <summary>
+    /// Whether this runner's step had records or facilities to work on and every one of them failed (the gateway down, or
+    /// its answers not storable): the step did not do its work, and the job's heartbeat waits (JobHeartbeats).
+    /// </summary>
+    public bool FailedEvery => _attempted > 0 && _failed >= _attempted;
+
+    /// <summary>The answer the gateway gives when it cannot be reached.</summary>
+    internal const string GatewayUnavailableCode = "billing.gateway_unavailable";
+
+    /// <summary>
+    /// Counts an answer returned rather than thrown as a failure when it is the gateway not answering; others (not paid
+    /// yet, not configured) are the gateway's answer, not a failure of the step.
+    /// </summary>
+    private void CountFailure(Error? error)
+    {
+        if (error?.Code == GatewayUnavailableCode)
+        {
+            _failed++;
+        }
+    }
+
     /// <summary>
     /// Payment links and portal checkouts still waiting for payment (or whose paid receipt could not be recorded): the
     /// gateway is asked again on <see cref="GatewayPolling"/>'s schedule, a paid one is recorded, and a portal checkout
@@ -54,9 +78,17 @@ public sealed class GatewayReconciliationRunner(
             }
 
             checkedCount++;
+            _attempted++;
             try
             {
                 var synced = await payments.SyncAsync(order, ct);
+                if (synced.IsFailure)
+                {
+                    // Nothing more to do with it; a gateway that did not answer is a failed check, as an exception is.
+                    CountFailure(synced.Error);
+                    continue;
+                }
+
                 if (synced.IsSuccess && ReferenceEquals(synced.Value, order) && order is { Kind: GatewayOrderKind.CheckoutOrder, IsAwaitingPayment: true, GatewayPaymentId: null })
                 {
                     if (!expiry.TryGetValue(order.FacilityId, out var hours))
@@ -74,6 +106,7 @@ public sealed class GatewayReconciliationRunner(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                _failed++;
                 logger.LogWarning(ex, "Could not re-check gateway order {OrderId}", order.OrderId);
                 db.ChangeTracker.Clear();
             }
@@ -131,12 +164,14 @@ public sealed class GatewayReconciliationRunner(
             }
 
             checkedCount++;
+            _attempted++;
             try
             {
-                await prepayments.ConfirmAsync(booking, ct);
+                CountFailure((await prepayments.ConfirmAsync(booking, ct)).Error);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                _failed++;
                 logger.LogWarning(ex, "Could not re-check the online payment of appointment {AppointmentId}", booking.Id);
                 db.ChangeTracker.Clear();
             }
@@ -177,12 +212,14 @@ public sealed class GatewayReconciliationRunner(
             }
 
             checkedCount++;
+            _attempted++;
             try
             {
-                await prepayments.ConfirmReplacedOrderAsync(booking, order, ct);
+                CountFailure((await prepayments.ConfirmReplacedOrderAsync(booking, order, ct)).Error);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                _failed++;
                 logger.LogWarning(ex, "Could not re-check earlier gateway order {OrderId} of appointment {AppointmentId}", order.OrderId, booking.Id);
                 db.ChangeTracker.Clear();
             }
@@ -203,12 +240,19 @@ public sealed class GatewayReconciliationRunner(
                 continue;
             }
 
+            _attempted++;
             try
             {
                 changed += await refunds.FollowAsync(refund, ct) ? 1 : 0;
+                if (refunds.LastReadFailed)
+                {
+                    // The gateway did not answer about it: a failed check, though the tracker kept the exception.
+                    _failed++;
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                _failed++;
                 logger.LogWarning(ex, "Could not follow gateway refund {GatewayRefundId}", refund.GatewayRefundId);
                 db.ChangeTracker.Clear();
             }
@@ -265,12 +309,14 @@ public sealed class GatewayReconciliationRunner(
 
             foreach (var day in new[] { today.AddDays(-1), today })
             {
+                _attempted++;
                 try
                 {
                     var fetched = await settlements.FetchAsync(facilityId, day, ct);
                     if (fetched.IsFailure)
                     {
-                        // Usually "not configured": nothing to reconcile for this facility.
+                        // Usually "not configured": nothing to reconcile for this facility. A gateway that did not answer is a failure.
+                        CountFailure(fetched.Error);
                         logger.LogDebug("Settlements of {Day} not read for facility {FacilityId}: {Reason}", day, facilityId, fetched.Error!.Message);
                         break;
                     }
@@ -279,6 +325,7 @@ public sealed class GatewayReconciliationRunner(
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    _failed++;
                     logger.LogWarning(ex, "Could not store the gateway's settlements of {Day} for facility {FacilityId}", day, facilityId);
                     db.ChangeTracker.Clear();
                 }
@@ -286,6 +333,7 @@ public sealed class GatewayReconciliationRunner(
 
             try
             {
+                // Reads HC360's own records only: not a gateway check, so neither counted as one nor as its failure.
                 await settlements.FindUnsettledReceiptsAsync(facilityId, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -314,12 +362,21 @@ public sealed class GatewayReconciliationRunner(
                 continue;
             }
 
+            _attempted++;
             try
             {
-                read += await disputes.FollowGatewayDisputesAsync(facilityId, ct) ?? 0;
+                // Null: no gateway's disputes could be read for a facility with reconciliation on, a failed read.
+                var disputesRead = await disputes.FollowGatewayDisputesAsync(facilityId, ct);
+                if (disputesRead is null)
+                {
+                    _failed++;
+                }
+
+                read += disputesRead ?? 0;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                _failed++;
                 logger.LogWarning(ex, "Could not follow the gateway's disputes for facility {FacilityId}", facilityId);
                 db.ChangeTracker.Clear();
             }
@@ -347,8 +404,12 @@ internal sealed class GatewayReconciliationJob(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<GatewayReconciliationJob> logger) : BackgroundService
 {
+    /// <summary>The heartbeat of the hourly steps (refunds, settlements, disputes), apart from the 5-minute payment steps'.</summary>
+    internal const string HourlyHeartbeat = nameof(GatewayReconciliationJob) + ".Hourly";
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!options.Value.RunsJobs)
@@ -356,36 +417,58 @@ internal sealed class GatewayReconciliationJob(
             return;
         }
 
+        // Two schedules, each with its own heartbeat: the payments every 5 minutes, the refunds, settlements and disputes hourly.
+        // An hourly step that fails every hour stalls on its own, whatever the 5-minute steps do.
+        heartbeats.Expect(nameof(GatewayReconciliationJob), GatewayPolling.Interval);
+        heartbeats.Expect(HourlyHeartbeat, TimeSpan.FromHours(1));
         using var timer = new PeriodicTimer(GatewayPolling.Interval, time);
         var first = true;
         do
         {
             var hourly = first || GatewayPolling.IsHourly(time.GetUtcNow());
             first = false;
-            await StepAsync("re-check open online payments", (runner, ct) => runner.RecheckOrdersAsync(ct), stoppingToken);
-            await StepAsync("re-check prepaid bookings", (runner, ct) => runner.RecheckBookingsAsync(ct), stoppingToken);
-            await StepAsync("re-check bookings' earlier orders", (runner, ct) => runner.RecheckReplacedOrdersAsync(ct), stoppingToken);
-            await StepAsync("follow chargebacks", (runner, ct) => runner.FollowChargebacksAsync(ct), stoppingToken);
+            var passed = await StepAsync("re-check open online payments", (runner, ct) => runner.RecheckOrdersAsync(ct), stoppingToken);
+            passed &= await StepAsync("re-check prepaid bookings", (runner, ct) => runner.RecheckBookingsAsync(ct), stoppingToken);
+            passed &= await StepAsync("re-check bookings' earlier orders", (runner, ct) => runner.RecheckReplacedOrdersAsync(ct), stoppingToken);
+            passed &= await StepAsync("follow chargebacks", (runner, ct) => runner.FollowChargebacksAsync(ct), stoppingToken);
             if (hourly)
             {
-                await StepAsync("follow gateway refunds", (runner, ct) => runner.FollowRefundsAsync(ct), stoppingToken);
-                await StepAsync("read gateway settlements", (runner, ct) => runner.FetchSettlementsAsync(ct), stoppingToken);
-                await StepAsync("read the gateway's disputes", (runner, ct) => runner.FollowGatewayDisputesAsync(ct), stoppingToken);
+                var hourlyPassed = await StepAsync("follow gateway refunds", (runner, ct) => runner.FollowRefundsAsync(ct), stoppingToken);
+                hourlyPassed &= await StepAsync("read gateway settlements", (runner, ct) => runner.FetchSettlementsAsync(ct), stoppingToken);
+                hourlyPassed &= await StepAsync("read the gateway's disputes", (runner, ct) => runner.FollowGatewayDisputesAsync(ct), stoppingToken);
+                if (hourlyPassed)
+                {
+                    heartbeats.Beat(HourlyHeartbeat);
+                }
+            }
+
+            if (passed)
+            {
+                heartbeats.Beat(nameof(GatewayReconciliationJob));
             }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    private async Task StepAsync(string name, Func<GatewayReconciliationRunner, CancellationToken, Task<int>> step, CancellationToken ct)
+    private async Task<bool> StepAsync(string name, Func<GatewayReconciliationRunner, CancellationToken, Task<int>> step, CancellationToken ct)
     {
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
-            await step(scope.ServiceProvider.GetRequiredService<GatewayReconciliationRunner>(), ct);
+            var runner = scope.ServiceProvider.GetRequiredService<GatewayReconciliationRunner>();
+            await step(runner, ct);
+            if (runner.FailedEvery)
+            {
+                logger.LogWarning("Gateway reconciliation step '{Step}' failed for everything it worked on; it runs again on the next tick", name);
+                return false;
+            }
+
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Gateway reconciliation step '{Step}' failed; it runs again on the next tick", name);
+            return false;
         }
     }
 }

@@ -99,6 +99,16 @@ internal static class WasteEndpoints
         }
 
         text.Append(',').Append(Kg(register.Totals.Sum(c => c.Kg))).Append("\r\n");
+
+        // The yellow bags by Schedule I sub-category, and what is still waiting beyond 48 hours.
+        text.Append("\r\nYellow by Schedule I sub-category,Bags,Kg\r\n");
+        foreach (var sub in register.YellowBySubCategory)
+        {
+            text.Append('"').Append(sub.SubCategory is { } s ? $"({WasteYellow.Letter(s)}) {sub.Label}" : sub.Label).Append("\",")
+                .Append(sub.Bags.ToString(CultureInfo.InvariantCulture)).Append(',').Append(Kg(sub.Kg)).Append("\r\n");
+        }
+
+        text.Append("Bags kept beyond 48 hours and still waiting,").Append(register.OverdueBags.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
         return TypedResults.File(
             [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(text.ToString())], "text/csv; charset=utf-8",
             string.Create(CultureInfo.InvariantCulture, $"bmw-register-{y}-{m:00}.csv"));

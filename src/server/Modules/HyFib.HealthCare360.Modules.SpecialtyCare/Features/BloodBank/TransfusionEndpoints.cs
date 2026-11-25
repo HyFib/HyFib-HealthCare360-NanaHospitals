@@ -58,6 +58,11 @@ internal static class TransfusionEndpoints
         group.MapPut("/reactions/{id:guid}/classification", async (Guid id, ClassifyReactionRequest r, ReactionClassificationService s, CancellationToken ct) =>
                 (await s.ClassifyAsync(id, r, ct)).ToHttpResult(o => o.Asked is { } asked ? TypedResults.Accepted($"/api/v1/approvals/{asked.Id}", asked) : TypedResults.NoContent()))
             .RequirePermission(SpecialtyCarePermissions.BloodBankReactionsInvestigate).WithValidation<ClassifyReactionRequest>();
+        // A unit held after a reaction to another unit of its donation: only the blood bank lifts it, with a reason (at least 10
+        // characters; audited at Critical). Closing the reaction as not related lifts it too.
+        group.MapPost("/units/{id:guid}/release-hold", async (Guid id, BloodReasonRequest r, TransfusionService s, CancellationToken ct) =>
+                (await s.ReleaseHoldAsync(id, r.Reason, ct)).ToNoContent())
+            .RequirePermission(SpecialtyCarePermissions.BloodBankReactionsInvestigate).WithValidation<BloodReasonRequest>();
         group.MapPost("/reactions/{id:guid}/close", async (Guid id, CloseReactionRequest r, TransfusionService s, CancellationToken ct) =>
                 (await s.CloseReactionAsync(id, r, ct)).ToNoContent())
             .RequirePermission(SpecialtyCarePermissions.BloodBankReactionsInvestigate).WithValidation<CloseReactionRequest>();
@@ -150,7 +155,7 @@ internal static class TransfusionEndpoints
             r.UnitsReserved, r.UnitsIssued, r.Urgency, r.Indication, r.RequiredBy, r.RequestedByName, r.HaemoglobinGdl, r.PlateletCount,
             r.PatientBloodGroup, r.GroupedAt, r.GroupedByUserId, r.GroupedByName, r.EarlierGroup, r.FirstSampleGroup, r.RegroupedAt, r.HeldGiven(contrary),
             r.EmergencyReleaseAuthorisedBy, r.EmergencyReleaseByUserId, r.EmergencyReleaseAt, r.EmergencyReleaseReason,
-            await settings.SeparateVerifierAsync(r.FacilityId, ct), r.Status, r.CancelReason, crossMatches.Select(c => ToDto(c, now)).ToList(),
+            await settings.SeparateVerifierAsync(r.FacilityId, ct), r.Status, r.CancelReason, crossMatches.Select(c => ToDto(c, now, r.CrossMatchDrawnAt)).ToList(),
             issues.Select(ToDto).ToList(), r.Version)
         {
             SampleDrawnAt = r.SampleDrawnAt,
@@ -158,6 +163,11 @@ internal static class TransfusionEndpoints
             SampleReceivedAt = r.SampleReceivedAt,
             FirstSampleDrawnAt = r.FirstSampleDrawnAt,
             FirstSampleDrawnBy = r.FirstSampleDrawnBy,
+            PreviousSampleDrawnAt = r.PreviousSampleDrawnAt,
+            PreviousSampleDrawnBy = r.PreviousSampleDrawnBy,
+            PreviousSampleReceivedAt = r.PreviousSampleReceivedAt,
+            SampleReplacedAt = r.SampleReplacedAt,
+            CrossMatchDrawnAt = r.CrossMatchDrawnAt,
             SecondSampleRequired = r.SecondSampleRequired,
             AwaitingSecondSample = r.AwaitingSecondSample,
             DisagreeingSampleGroup = disagreeing?.Group ?? r.DisagreeingSampleGroup,
@@ -195,6 +205,7 @@ internal static class TransfusionEndpoints
         var now = time.GetUtcNow();
         var candidates = await db.Set<BloodComponent>().AsNoTracking()
             .Where(c => c.ComponentType == request.ComponentType && c.ExpiresAt > now
+                        && c.HoldReactionId == null
                         && (c.Status == BloodUnitStatus.Available || (c.Status == BloodUnitStatus.Reserved && c.ReservedForRequestId == id)))
             .OrderBy(c => c.ExpiresAt)
             .Take(500)
@@ -247,9 +258,13 @@ internal static class TransfusionEndpoints
         }));
     }
 
-    private static CrossMatchDto ToDto(CrossMatch c, DateTimeOffset now) => new(
-        c.Id, c.ComponentId, c.UnitNumber, c.Method, c.Result, c.PerformedAt, c.PerformedByUserId, c.PerformedByName, c.Remarks, c.IsValidCompatibleAt(now),
-        c.ChargeStatus);
+    private static CrossMatchDto ToDto(CrossMatch c, DateTimeOffset now, DateTimeOffset? requestSampleDrawnAt = null) => new(
+        c.Id, c.ComponentId, c.UnitNumber, c.Method, c.Result, c.PerformedAt, c.PerformedByUserId, c.PerformedByName, c.Remarks,
+        c.IsValidCompatibleAt(now, requestSampleDrawnAt), c.ChargeStatus)
+    {
+        SampleDrawnAt = c.SampleDrawnAt,
+        ValidUntil = c.ValidUntil(requestSampleDrawnAt),
+    };
 
     private static BloodIssueDto ToDto(BloodIssue i) => new(
         i.Id, i.RequestId, i.ComponentId, i.UnitNumber, i.ComponentType, i.UnitBloodGroup, i.IsEmergencyRelease, i.IssuedAt, i.IssuedByName, i.IssuedToName,

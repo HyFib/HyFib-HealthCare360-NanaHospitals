@@ -202,6 +202,7 @@ internal sealed class DowntimePackJob(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<DowntimePackJob> logger) : BackgroundService
 {
     internal const int RunAfterHour = 2;
@@ -214,12 +215,19 @@ internal sealed class DowntimePackJob(
             return;
         }
 
+        heartbeats.Expect(nameof(DowntimePackJob), TimeSpan.FromMinutes(5));
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(5), time);
         do
         {
             try
             {
                 await TickAsync(stoppingToken);
+
+                // A pass counts unless every pack it tried to make failed (JobHeartbeats): nothing due is nothing to do.
+                if (!LastPassFailedEveryPack)
+                {
+                    heartbeats.Beat(nameof(DowntimePackJob));
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -228,6 +236,9 @@ internal sealed class DowntimePackJob(
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
+
+    /// <summary>Whether the last tick that tried to make packs failed for every one, and none has been made since.</summary>
+    internal bool LastPassFailedEveryPack { get; private set; }
 
     /// <summary>Makes what is due for each active facility now; returns how many packs were made.</summary>
     internal async Task<int> TickAsync(CancellationToken ct)
@@ -241,6 +252,7 @@ internal sealed class DowntimePackJob(
         }
 
         var made = 0;
+        var failed = 0;
         foreach (var facilityId in await FacilitiesAsync(ct))
         {
             if (_schedule.Due(facilityId, now, refreshMinutes) is not { } kind)
@@ -257,7 +269,19 @@ internal sealed class DowntimePackJob(
             {
                 // Not marked done: the nightly pack is tried again, not skipped until tomorrow.
                 _schedule.Failed(facilityId, now);
+                failed++;
             }
+        }
+
+        // A failure stands until a pack is made: the ticks while a failed pack waits out its retry cool-down have nothing due,
+        // and must not make the job look well again.
+        if (made > 0)
+        {
+            LastPassFailedEveryPack = false;
+        }
+        else if (failed > 0)
+        {
+            LastPassFailedEveryPack = true;
         }
 
         if (made > 0)

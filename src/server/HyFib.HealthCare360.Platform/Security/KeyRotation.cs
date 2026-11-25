@@ -1,5 +1,6 @@
 using System.Globalization;
 using HyFib.HealthCare360.Platform.Auditing;
+using HyFib.HealthCare360.Platform.Hosting;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.SharedKernel;
@@ -301,12 +302,17 @@ public sealed class FieldKeyMoveSignal
 /// this node, and every 15 minutes while anything is left (after a restart, or a pass that had to wait for a backup).
 /// Runs on nodes that run jobs.
 /// </summary>
-internal sealed class FieldKeyMoverService(IServiceScopeFactory scopes, FieldKeyMoveSignal signal, ILogger<FieldKeyMoverService> logger) : BackgroundService
+internal sealed class FieldKeyMoverService(IServiceScopeFactory scopes, FieldKeyMoveSignal signal, JobHeartbeats heartbeats, ILogger<FieldKeyMoverService> logger) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
 
+    /// <summary>Whether a pass moved nothing and could not move one or more values: it did none of its work.</summary>
+    internal static bool MovedNothingAndFailed(FieldKeyMoveResult moved) => moved.Values + moved.Documents == 0 && moved.Failed > 0;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        heartbeats.Expect(nameof(FieldKeyMoverService), Interval);
+
         // Let the server finish starting first.
         await signal.WaitAsync(TimeSpan.FromMinutes(1), stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
@@ -315,12 +321,20 @@ internal sealed class FieldKeyMoverService(IServiceScopeFactory scopes, FieldKey
             {
                 await using var scope = scopes.CreateAsyncScope();
                 var mover = scope.ServiceProvider.GetRequiredService<FieldKeyMover>();
+                var stuck = false;
                 if (!(await mover.CountAsync(stoppingToken)).IsEmpty)
                 {
                     var moved = await mover.MoveAsync(stoppingToken);
+                    stuck = MovedNothingAndFailed(moved);
                     logger.LogInformation(
                         "Moved {Values} encrypted values and {Documents} documents to the current data key ({Failed} could not be moved{Waiting})",
                         moved.Values, moved.Documents, moved.Failed, moved.DocumentsWaited ? "; documents wait for a backup to finish" : string.Empty);
+                }
+
+                // A pass counts unless it moved nothing and failed one or more (JobHeartbeats): nothing left to move is nothing to do.
+                if (!stuck)
+                {
+                    heartbeats.Beat(nameof(FieldKeyMoverService));
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

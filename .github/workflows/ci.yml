@@ -444,6 +444,11 @@ jobs:
       - name: Demo replay tests
         run: node --test "demo/**/*.test.ts"
 
+      # The staff training portal (src/web/training/README.md): its rules without Cloudflare (accounts, the quiz draw
+      # and scoring, the retake lock, progress). Its end-to-end run against wrangler dev is local (README.md).
+      - name: Training portal tests
+        run: node --test training/test/
+
       - name: Build
         run: pnpm -r --filter './apps/**' build
 

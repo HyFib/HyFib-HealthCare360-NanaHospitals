@@ -182,6 +182,12 @@ public sealed class ServiceItem : AuditableEntity
     public bool IsActive { get; set; } = true;
 
     /// <summary>
+    /// For an operation: the hospital has marked it as needing no swab, needle or instrument counts, so the WHO Sign-out may mark the
+    /// counts "not applicable". Counts are required unless this is set (a clinical safety setting, not part of the price terms).
+    /// </summary>
+    public bool NeedsNoSurgicalCounts { get; set; }
+
+    /// <summary>
     /// The name in local languages, by language code (<see cref="Localization.LocalLanguages"/>: "ta", "hi", "kn"). The
     /// rate list of a facility prints the one in its local language under the English name (Clinical Establishments
     /// Rules 2012, r.9(i): rates displayed in the local language as well as in English).

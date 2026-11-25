@@ -609,6 +609,9 @@ export function AllergiesTab({ patientId }: { patientId: string }) {
 /** Signs clinical notes: a doctor, who alone puts DNR on and asks for it to come off (slice 7). */
 const SIGNS_NOTES = 'clinical.encounters.sign';
 
+/** Six weeks: how long after a delivery she is scored on the maternity early warning chart (the server's rule too). */
+const POSTNATAL_DAYS = 42;
+
 const raiseAlertSchema = z
   .object({
     type: z.enum(['Dnr', 'FallRisk', 'Isolation', 'InfectionControl', 'Pregnancy', 'Custom']),
@@ -616,8 +619,18 @@ const raiseAlertSchema = z
     detail: z.string().max(500),
     severity: z.enum(['Info', 'Warning', 'Critical']).nullable(),
     expiresOn: z.string().nullable(),
+    deliveredOn: z.string().nullable(),
   })
   .superRefine((values, ctx) => {
+    if (values.type === 'Pregnancy' && values.deliveredOn) {
+      if (values.deliveredOn > todayIso() || values.deliveredOn < todayIso(-POSTNATAL_DAYS)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['deliveredOn'],
+          message: 'Enter the day she delivered: today or within the last six weeks.',
+        });
+      }
+    }
     if (values.type === 'Custom' && !values.title.trim()) {
       ctx.addIssue({ code: 'custom', path: ['title'], message: 'Give the alert a title.' });
     }
@@ -644,7 +657,8 @@ const DETAIL_HINT: Record<RaiseAlertValues['type'], string> = {
   FallRisk: 'Score or reason, e.g. Morse 55, on sedatives',
   Isolation: 'Precaution type: contact, droplet or airborne',
   InfectionControl: 'Organism or infection, e.g. MRSA, VRE, open TB',
-  Pregnancy: 'Gestation or LMP; set the expected delivery date as the end date',
+  Pregnancy:
+    'Gestation or LMP; set the expected delivery date as the end date. Her observations are scored on the maternity chart (MEWS)',
   Custom: 'What staff need to know',
 };
 
@@ -675,7 +689,7 @@ function RaiseAlertForm({ patientId, onClose }: { patientId: string; onClose: ()
   const queryClient = useQueryClient();
   const form = useForm<RaiseAlertValues>({
     resolver: zodResolver(raiseAlertSchema),
-    defaultValues: { type: 'FallRisk', title: '', detail: '', severity: null, expiresOn: null },
+    defaultValues: { type: 'FallRisk', title: '', detail: '', severity: null, expiresOn: null, deliveredOn: null },
   });
   const type = useWatch({ control: form.control, name: 'type' });
   // DNR records the treating doctor's decision: only someone who signs clinical notes puts it on (slice 7).
@@ -689,6 +703,7 @@ function RaiseAlertForm({ patientId, onClose }: { patientId: string; onClose: ()
         detail: values.detail.trim() || null,
         severity: values.severity,
         expiresOn: values.expiresOn,
+        deliveredOn: values.type === 'Pregnancy' ? values.deliveredOn : null,
       }),
     onSuccess: (alert) => {
       notify.success('Alert added', `${alert.title} now shows on the patient banner.`);
@@ -750,6 +765,16 @@ function RaiseAlertForm({ patientId, onClose }: { patientId: string; onClose: ()
               <DateField control={form.control} name="expiresOn" label="Until (optional)" min={todayIso()} />
             )}
           </FormGrid>
+          {type === 'Pregnancy' && (
+            <DateField
+              control={form.control}
+              name="deliveredOn"
+              label="Delivered on (if she has delivered)"
+              min={todayIso(-POSTNATAL_DAYS)}
+              max={todayIso()}
+              hint="For a delivery elsewhere, or not yet in the birth register: the postnatal maternity chart for six weeks after it"
+            />
+          )}
         </DialogContent>
         <DialogActions>
           <Button onClick={guard.requestClose} disabled={save.isPending}>

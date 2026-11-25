@@ -210,8 +210,8 @@ function Body({ onClose, context, capa }: { onClose: () => void; context?: CapaC
               <DateField
                 control={form.control}
                 name="effectivenessCheckDue"
-                label="Check effectiveness by"
-                hint="Set automatically 30 days after completion."
+                label="Effectiveness can be checked from"
+                hint="Set when the action is completed, the hospital's least wait after it (30 days unless set otherwise); it can be moved later but never earlier than that."
               />
             )}
           </FormGrid>

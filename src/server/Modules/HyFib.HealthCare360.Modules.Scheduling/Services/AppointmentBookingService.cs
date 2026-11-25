@@ -2,6 +2,7 @@ using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Visits;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Scheduling.Domain;
+using HyFib.HealthCare360.Modules.Scheduling.Features.Portal;
 using HyFib.HealthCare360.Platform.Numbering;
 using HyFib.HealthCare360.Platform.Realtime;
 using Npgsql;
@@ -21,6 +22,12 @@ public sealed record BookingCommand(
 {
     /// <summary>Staff may knowingly put a patient into a full slot (needs <c>scheduling.appointments.manage</c>).</summary>
     public bool Overbook { get; init; }
+
+    /// <summary>
+    /// Whose booking it is, when not the signed-in user's: the portal account that joined the waitlist a slot is booked from,
+    /// so the booking counts towards that account's upcoming bookings.
+    /// </summary>
+    public Guid? BookedFor { get; init; }
 
     /// <summary>Apply online rules: only online-bookable doctors, cut-off, booking window, one booking per doctor per day.</summary>
     public bool Online { get; init; }
@@ -104,6 +111,18 @@ public sealed class AppointmentBookingService(
             Online = command.Online,
             NotifyPatient = command.NotifyPatient,
         };
+        // A portal account's booking whose time has passed no longer counts towards its limit; moved ahead, it counts again, so
+        // it is held to the limit, under the account's lock, as a new booking is.
+        if (current is { Channel: AppointmentChannel.Portal, BookedByUserId: { } account } && current.StartsAt <= time.GetUtcNow()
+            && command.StartsAt > time.GetUtcNow())
+        {
+            return await PortalBookingLimit.BookWithinAsync(db, settings, time, account, () => PlaceAsync(booking, current, command.Reason, ct),
+                // The portal's own words (the patient may move it there), in every patient language.
+                upcoming => Error.Rule(PortalAppointmentEndpoints.UpcomingLimitCode,
+                    $"You already have {upcoming} upcoming appointments booked online, the most one account may hold. Attend or cancel one first, or call the hospital."),
+                ct);
+        }
+
         return await PlaceAsync(booking, current, command.Reason, ct);
     }
 
@@ -379,12 +398,16 @@ public sealed class AppointmentBookingService(
         }
 
         var number = await numbers.NextAsync(SchedulingNumberSeries.Appointment, slot.FacilityId, ct);
+
+        // A rescheduled appointment stays the booking of whoever made it (who moved it is kept on the one it replaces), and one
+        // booked for a portal account (from its waitlist entry) is that account's: either still counts towards its limit.
+        var bookedBy = replacing is not null ? replacing.BookedByUserId : command.BookedFor ?? currentUser.UserId;
         var appointment = Appointment.Book(
             new AppointmentBooking(
                 slot.FacilityId, patient.Id, practitioner.Id, slot.DepartmentId, slot.ScheduleId, slot.StartsAt, slot.EndsAt, seat.Value,
                 command.Channel, command.VisitType, command.IsTelehealth, slot.Room,
                 BookingRules.FeeFor(command.VisitType, practitioner.ConsultationFeeNew, practitioner.ConsultationFeeFollowUp),
-                Clean(command.Reason), Clean(command.Notes), currentUser.UserId),
+                Clean(command.Reason), Clean(command.Notes), bookedBy),
             number,
             now);
         db.Add(appointment);

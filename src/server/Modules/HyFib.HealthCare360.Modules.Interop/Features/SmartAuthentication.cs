@@ -30,7 +30,9 @@ internal static class SmartClaims
 /// <c>Authorization: Bearer</c>, on the FHIR API only. The token signs the request in as the account it was issued for
 /// (the staff member who authorized the app, or the backend service's integration account) at its facility, so the
 /// account's permissions, its facility and every patient's consent apply as they do to a session, and the token's
-/// scopes and patient narrow what it reads further. Staff session tokens (JWTs) go on to the platform's scheme as before.
+/// scopes and patient narrow what it reads further. What the token was issued on is checked again on every request, so a
+/// facility, a client or a patient record taken away stops it at once (<see cref="SmartAuthorization.LookUpAsync"/>).
+/// Staff session tokens (JWTs) go on to the platform's scheme as before.
 /// </summary>
 internal sealed class SmartAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
@@ -60,25 +62,22 @@ internal sealed class SmartAuthenticationHandler(
             return AuthenticateResult.Fail("SMART access tokens are accepted by the FHIR API only.");
         }
 
+        // Every request re-checks, in one query, all the token was issued on (SmartAuthorization.LookUpAsync): the account
+        // is active and still works in the token's facility, the facility is in use, the client is active and, for a
+        // backend service, the token still its own, and a patient-launch token's patient still a record of their own.
+        // A grant taken away stops the token on its next request, not when it expires.
         var smart = Context.RequestServices.GetRequiredService<SmartAuthorization>();
-        if (await smart.FindActiveAsync(BearerOf(Context), Context.RequestAborted) is not { } info)
+        var lookup = await smart.LookUpAsync(BearerOf(Context), Context.RequestAborted);
+        if (lookup.Info is not { } info)
         {
-            return AuthenticateResult.Fail("The access token is not active.");
-        }
-
-        var db = Context.RequestServices.GetRequiredService<HospitalDbContext>();
-        var account = await db.Set<User>().AsNoTracking().Where(u => u.Id == info.Token.UserId && u.IsActive)
-            .Select(u => new { u.UserName, u.DisplayName }).FirstOrDefaultAsync(Context.RequestAborted);
-        if (account is null)
-        {
-            return AuthenticateResult.Fail("The account the token reads as is no longer active.");
+            return AuthenticateResult.Fail(lookup.Refusal ?? SmartTokenLookup.NotActive.Refusal!);
         }
 
         List<Claim> claims =
         [
             new(HcClaims.UserId, info.Token.UserId.ToString()),
-            new(HcClaims.UserName, account.UserName),
-            new(HcClaims.DisplayName, account.DisplayName ?? account.UserName),
+            new(HcClaims.UserName, info.UserName),
+            new(HcClaims.DisplayName, info.DisplayName ?? info.UserName),
             new(HcClaims.Facility, info.Token.FacilityId.ToString()),
             new(HcClaims.UserType, HcClaims.StaffType),
             new(SmartClaims.Client, info.Client.Id.ToString()),

@@ -322,6 +322,7 @@
   "message.appointment.telehealth_unavailable": "ये डॉक्टर वीडियो परामर्श नहीं देते।",
   "message.appointment.telehealth_unavailable_named": "{doctor} वीडियो परामर्श नहीं देते।",
   "message.appointment.choose_patient": "चुनें कि अपॉइंटमेंट किसके लिए है।",
+  "message.appointment.portal_limit": "आपकी पहले से {count} आने वाली ऑनलाइन बुकिंग हैं, जो एक खाते की अधिकतम सीमा है। पहले किसी एक में आएँ या उसे रद्द करें, या अस्पताल को फ़ोन करें।",
   "message.appointment.choose_doctor": "डॉक्टर चुनें।",
   "message.appointment.choose_slot": "समय चुनें।",
   "message.appointment.video_consent": "वीडियो परामर्श बुक करने के लिए वीडियो पर परामर्श की सहमति दें।",

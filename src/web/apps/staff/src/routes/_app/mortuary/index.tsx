@@ -34,6 +34,11 @@ import { RequirePermission } from '@/modules/hr/shared/NoAccess';
 import { fromIstInput } from '@/modules/inpatient/time';
 import { errorMessage } from '@/modules/lab/common/errors';
 import {
+  BILL_STATUS_LABELS,
+  clearanceFromForm,
+  EMPTY_CLEARANCE,
+  EMPTY_TAG,
+  isMedicoLegal,
   MORTUARY_PERMISSIONS,
   MORTUARY_READERS,
   mortuaryApi,
@@ -44,11 +49,15 @@ import {
   RELEASE_LABELS,
   releaseProblems,
   SOURCE_LABELS,
+  tagFromForm,
   type Body,
   type BodySource,
   type BodyStatus,
+  type ClearanceForm,
   type MortuarySlot,
+  type ReleaseCheck,
   type ReleaseTo,
+  type TagForm,
 } from '@/modules/mortuary/api';
 import { PatientPicker, type PickedPatient } from '@/modules/patients/PatientPicker';
 import type { WitnessConfirmed } from '@/modules/witness/api';
@@ -401,6 +410,64 @@ function ReleaseDialog({ bodyId, onClose }: { bodyId: string; onClose: () => voi
   );
 }
 
+/**
+ * The MCCD and the bill, as the release finds them. The bill is shown and never a reason to hold the body: dues with no
+ * approval of management are flagged to billing when the body goes.
+ */
+function ReleaseStanding({
+  check,
+  to,
+  mccdProblem,
+}: {
+  check: ReleaseCheck | undefined;
+  to: ReleaseTo | '';
+  mccdProblem: string | undefined;
+}) {
+  if (!check) {
+    return null;
+  }
+  const asked = to !== '' && check.mccdRequiredFor.includes(to);
+  return (
+    <>
+      {check.mccd && (
+        <MessageBar intent={check.mccd.settled ? 'success' : asked ? 'error' : 'warning'}>
+          <MessageBarBody>
+            <MessageBarTitle>MCCD</MessageBarTitle>
+            {check.mccd.words}
+          </MessageBarBody>
+        </MessageBar>
+      )}
+      {!check.mccd && check.mccdRequiredFor.length > 0 && (
+        <MessageBar intent={asked ? 'error' : 'warning'}>
+          <MessageBarBody>
+            <MessageBarTitle>MCCD</MessageBarTitle>
+            Not issued yet: relatives take the body, and it is donated, only once the doctor has issued it.
+          </MessageBarBody>
+        </MessageBar>
+      )}
+      {mccdProblem && !check.mccd?.settled && (
+        <MessageBar intent="error">
+          <MessageBarBody>{mccdProblem}</MessageBarBody>
+        </MessageBar>
+      )}
+      {check.billStatus && (
+        <MessageBar intent={check.billStatus === 'DuesOutstanding' ? 'warning' : 'info'}>
+          <MessageBarBody>
+            <MessageBarTitle>Bill: {BILL_STATUS_LABELS[check.billStatus]}</MessageBarTitle>
+            {check.billStatus === 'Settled'
+              ? 'Nothing is due.'
+              : `Rs. ${(check.duesAmount ?? 0).toLocaleString('en-IN')} is due. The body is not held for dues${
+                  check.billStatus === 'DuesOutstanding'
+                    ? ': billing is told, as management has not approved leaving with them.'
+                    : '.'
+                }`}
+          </MessageBarBody>
+        </MessageBar>
+      )}
+    </>
+  );
+}
+
 function ReleaseForm({ body, onClose }: { body: Body; onClose: () => void }) {
   const notify = useNotify();
   const queryClient = useQueryClient();
@@ -409,18 +476,22 @@ function ReleaseForm({ body, onClose }: { body: Body; onClose: () => void }) {
   const [receivedBy, setReceivedBy] = useState('');
   const [relationship, setRelationship] = useState('');
   const [idProof, setIdProof] = useState('');
-  const [policeClearance, setPoliceClearance] = useState('');
+  const [clearance, setClearance] = useState<ClearanceForm>(EMPTY_CLEARANCE);
+  const [tag, setTag] = useState<TagForm>(EMPTY_TAG);
   const [handedOver, setHandedOver] = useState(true);
   const [notes, setNotes] = useState('');
   const [witness, setWitness] = useState<WitnessConfirmed | null>(null);
   const [tried, setTried] = useState(false);
-  const witnessed = needsPoliceClearance(body, to);
+  const check = useQuery({ ...mortuaryQueries.releaseCheck(body.id), staleTime: 0 });
+  const witnessed = needsPoliceClearance(body, to, check.data?.medicoLegal === true);
   const problems = releaseProblems(body, {
     to,
     receivedBy,
     relationship,
     idProof,
-    policeClearance,
+    clearance,
+    tag,
+    check: check.data,
     witnessed: witness !== null,
   });
   const valid = Object.values(problems).every((p) => p === null);
@@ -432,11 +503,12 @@ function ReleaseForm({ body, onClose }: { body: Body; onClose: () => void }) {
         receivedBy: receivedBy.trim(),
         relationship: blankToNull(relationship),
         idProof: blankToNull(idProof),
-        policeClearance: blankToNull(policeClearance),
+        clearance: witnessed ? clearanceFromForm(clearance) : null,
         belongingsHandedOver: handedOver,
         notes: blankToNull(notes),
         version: body.version,
         witnessConfirmationId: witnessed ? (witness?.confirmationId ?? null) : null,
+        tag: tagFromForm(body, tag),
       }),
     onSuccess: (released) => {
       void queryClient.invalidateQueries({ queryKey: mortuaryKeys.all });
@@ -480,6 +552,19 @@ function ReleaseForm({ body, onClose }: { body: Body; onClose: () => void }) {
                   </MessageBarBody>
                 </MessageBar>
               )}
+              {!body.isMlc && isMedicoLegal(body, check.data?.medicoLegal === true) && (
+                <MessageBar intent="warning">
+                  <MessageBarBody>
+                    <MessageBarTitle>Medico-legal</MessageBarTitle>
+                    {body.source === 'InHospitalDeath'
+                      ? "The hospital's own death certificate (MCCD) calls this death medico-legal"
+                      : 'A body brought dead, or by the police, is the police’s case'}
+                    : to the family only on the police&apos;s clearance, witnessed by a second member of staff, never on
+                    the MCCD; never for donation.
+                  </MessageBarBody>
+                </MessageBar>
+              )}
+              <ReleaseStanding check={check.data} to={to} mccdProblem={show(problems.mccd)} />
               <Field label="Released to" required validationMessage={show(problems.to)}>
                 <Select value={to} onChange={(_, d) => setTo(d.value as ReleaseTo | '')}>
                   <option value="">Choose…</option>
@@ -507,16 +592,94 @@ function ReleaseForm({ body, onClose }: { body: Body; onClose: () => void }) {
                   <Input value={idProof} maxLength={200} onChange={(_, d) => setIdProof(d.value)} />
                 </Field>
               )}
-              {((to === 'Relatives' && body.isMlc) || to === 'Municipality') && (
-                <Field
-                  label="Police clearance"
-                  required
-                  validationMessage={show(problems.policeClearance)}
-                  hint="The inquest or post-mortem reference, or the letter clearing disposal."
+              {witnessed && (
+                <fieldset
+                  style={{ border: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}
                 >
-                  <Input value={policeClearance} maxLength={200} onChange={(_, d) => setPoliceClearance(d.value)} />
-                </Field>
+                  <legend>
+                    <Text weight="semibold">Police clearance</Text>
+                  </legend>
+                  <Field label="Police station" required validationMessage={show(problems.clearanceStation)}>
+                    <Input
+                      value={clearance.station}
+                      maxLength={200}
+                      onChange={(_, d) => setClearance({ ...clearance, station: d.value })}
+                    />
+                  </Field>
+                  <Field
+                    label="Inquest or FIR number"
+                    required
+                    validationMessage={show(problems.clearanceCaseNumber)}
+                    hint="As the police wrote it, for example 211/2026."
+                  >
+                    <Input
+                      value={clearance.caseNumber}
+                      maxLength={100}
+                      onChange={(_, d) => setClearance({ ...clearance, caseNumber: d.value })}
+                    />
+                  </Field>
+                  <Field label="Officer's name" required validationMessage={show(problems.clearanceOfficerName)}>
+                    <Input
+                      value={clearance.officerName}
+                      maxLength={120}
+                      onChange={(_, d) => setClearance({ ...clearance, officerName: d.value })}
+                    />
+                  </Field>
+                  <Field label="Officer's number" required validationMessage={show(problems.clearanceOfficerNumber)}>
+                    <Input
+                      value={clearance.officerNumber}
+                      maxLength={40}
+                      onChange={(_, d) => setClearance({ ...clearance, officerNumber: d.value })}
+                    />
+                  </Field>
+                  <Field label="Date of the clearance" required validationMessage={show(problems.clearanceDate)}>
+                    <Input
+                      type="date"
+                      value={clearance.date}
+                      max={todayIso()}
+                      onChange={(_, d) => setClearance({ ...clearance, date: d.value })}
+                    />
+                  </Field>
+                </fieldset>
               )}
+              <fieldset
+                style={{ border: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}
+              >
+                <legend>
+                  <Text weight="semibold">Read the body&apos;s tag</Text>
+                </legend>
+                <Caption1>
+                  The wrong body is never handed over: both identifiers on the tag must match this record.
+                </Caption1>
+                <Field label="Tag number" required validationMessage={show(problems.tagNumber)}>
+                  <Input
+                    value={tag.tagNumber}
+                    maxLength={24}
+                    onChange={(_, d) => setTag({ ...tag, tagNumber: d.value })}
+                  />
+                </Field>
+                {body.patientId ? (
+                  <Field label="UHID on the tag" required validationMessage={show(problems.tagUhid)}>
+                    <Input value={tag.uhid} maxLength={40} onChange={(_, d) => setTag({ ...tag, uhid: d.value })} />
+                  </Field>
+                ) : (
+                  <>
+                    <Field label="Name or description on the tag" required validationMessage={show(problems.tagName)}>
+                      <Input value={tag.name} maxLength={200} onChange={(_, d) => setTag({ ...tag, name: d.value })} />
+                    </Field>
+                    {body.ageYears !== null && (
+                      <Field label="Age on the tag" required validationMessage={show(problems.tagAge)}>
+                        <Input
+                          inputMode="numeric"
+                          value={tag.ageYears}
+                          maxLength={3}
+                          onChange={(_, d) => setTag({ ...tag, ageYears: d.value })}
+                        />
+                      </Field>
+                    )}
+                  </>
+                )}
+              </fieldset>
               {witnessed && (
                 <>
                   <WitnessPanel
@@ -646,6 +809,13 @@ function RegisterTab() {
                   <Caption1 block>
                     {b.releasedTo && RELEASE_LABELS[b.releasedTo]}: {b.receivedBy}
                   </Caption1>
+                  {b.policeClearance && <Caption1 block>{b.policeClearance}</Caption1>}
+                  {b.mccdNumber && <Caption1 block>MCCD {b.mccdNumber}</Caption1>}
+                  {b.billStatus === 'DuesOutstanding' && (
+                    <Caption1 block>
+                      Dues Rs. {(b.duesAmount ?? 0).toLocaleString('en-IN')} outstanding, flagged to billing
+                    </Caption1>
+                  )}
                 </span>
               ) : (
                 <Badge appearance="tint" color={b.unclaimed ? 'danger' : 'informative'}>

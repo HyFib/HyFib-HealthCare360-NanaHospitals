@@ -21,6 +21,8 @@ export const PAYROLL_NAV: SubNavItem[] = [
   { label: 'Payroll runs', to: '/hr/payroll', permission: PAYROLL_VIEWERS },
   { label: 'Pay heads', to: '/hr/payroll/components', permission: PAYROLL_VIEWERS },
   { label: 'Professional tax', to: '/hr/payroll/professional-tax', permission: PAYROLL_VIEWERS },
+  { label: 'PF and ESI rates', to: '/hr/payroll/statutory-rates', permission: PAYROLL_VIEWERS },
+  { label: 'Minimum wages', to: '/hr/payroll/minimum-wages', permission: PAYROLL_VIEWERS },
 ];
 
 export const SELF_NAV: SubNavItem[] = [

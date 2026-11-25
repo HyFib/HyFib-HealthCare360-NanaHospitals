@@ -136,13 +136,20 @@ export const holidayKindLabel: Record<HolidayKind, string> = {
 export const PAYROLL_RUN_STATUSES = ['Draft', 'Processed', 'Approved', 'Paid', 'Locked'] as const;
 export type PayrollRunStatus = (typeof PAYROLL_RUN_STATUSES)[number];
 
-export const PAYROLL_INPUT_KINDS = ['Earning', 'Deduction', 'LopDaysOverride', 'TdsOverride'] as const;
+export const PAYROLL_INPUT_KINDS = [
+  'Earning',
+  'Deduction',
+  'LopDaysOverride',
+  'TdsOverride',
+  'MinimumWageException',
+] as const;
 export type PayrollInputKind = (typeof PAYROLL_INPUT_KINDS)[number];
 export const payrollInputKindLabel: Record<PayrollInputKind, string> = {
   Earning: 'One-off earning',
   Deduction: 'One-off deduction',
   LopDaysOverride: 'Loss-of-pay days (override)',
   TdsOverride: 'TDS for this month (override)',
+  MinimumWageException: 'Pay below the minimum wage (exception)',
 };
 
 export type PayrollInputSource = 'Manual' | 'Import' | 'Integration';

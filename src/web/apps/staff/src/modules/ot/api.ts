@@ -390,6 +390,12 @@ export interface SurgeryDetail {
   recoveryDestination?: RecoveryDestination | null;
   /** The patient's consent to the operation: what the consent item, the Sign-in, the Time-out and the incision need. */
   consent?: SurgicalConsentDto | null;
+  /** The hospital has marked this procedure as needing no counts: the Sign-out may mark them not applicable. */
+  countsNotApplicableAllowed?: boolean;
+  /** The Sign-out was recorded with no counts for a procedure that needs them: the operating surgeon's clinical reason. */
+  countsWaivedReason?: string | null;
+  countsWaivedByName?: string | null;
+  countsWaivedAt?: string | null;
 }
 
 /** One count, by one member of the theatre team and witnessed by a second at the same screen. */

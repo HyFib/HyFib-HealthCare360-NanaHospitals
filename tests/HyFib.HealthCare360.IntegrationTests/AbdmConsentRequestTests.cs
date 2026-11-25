@@ -36,8 +36,8 @@ public sealed class AbdmConsentRequestTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var address = "kiran." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
-        var noAddress = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), null));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var noAddress = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), null));
         var input = new AbdmConsentRequestInput("CAREMGT", ["OPConsultation", "DiagnosticReport"], new DateOnly(2024, 1, 1), new DateOnly(2026, 10, 1), DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)));
 
         try
@@ -192,7 +192,7 @@ public sealed class AbdmConsentRequestTests(HospitalServer server)
     public async Task Records_past_their_consents_erase_date_are_deleted_and_their_keys_dropped_and_others_kept()
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), "erase." + AbdmExportTests.Letters(8) + "@sbx"));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), "erase." + AbdmExportTests.Letters(8) + "@sbx"));
         var ct = TestContext.Current.CancellationToken;
         Guid expiredRecord, keptRecord, expiredRequest;
         await using (var scope = server.Services.CreateAsyncScope())

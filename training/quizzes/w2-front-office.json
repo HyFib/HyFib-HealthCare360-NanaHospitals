@@ -1,0 +1,117 @@
+{
+  "module": "w2-front-office",
+  "questions": [
+    {
+      "id": "w2-front-office-q1",
+      "objective": 1,
+      "step": "s002",
+      "stem": "A patient says she has not been here before. What do you do first?",
+      "options": [
+        "Click Register and issue UHID at once.",
+        "Open Register patient and type her name and mobile.",
+        "Ask her to bring a UHID card first.",
+        "Give her a token without making a record."
+      ],
+      "answer": 1,
+      "why": "Before a UHID is issued, HC360 looks for an existing record of the same person. Possible matches shows a likely match."
+    },
+    {
+      "id": "w2-front-office-q2",
+      "objective": 1,
+      "step": "s006",
+      "stem": "Possible matches shows Lakshmi Narayanan, who was seen this morning. What do you do?",
+      "options": [
+        "Register her again, with a new UHID.",
+        "Register her again and add a note.",
+        "Ask her to come back after the morning visit.",
+        "Open her existing record and check her in."
+      ],
+      "answer": 3,
+      "why": "Do not register her again: open her existing record, and check her in there."
+    },
+    {
+      "id": "w2-front-office-q3",
+      "objective": 2,
+      "step": "s009",
+      "stem": "Why is the patient’s mobile number important when you register her?",
+      "options": [
+        "It is also how she signs in to the patient portal.",
+        "It is her UHID number.",
+        "It decides her place in the queue.",
+        "It is printed as her token number."
+      ],
+      "answer": 0,
+      "why": "Her mobile number is also how she signs in to the patient portal."
+    },
+    {
+      "id": "w2-front-office-q4",
+      "objective": 2,
+      "step": "s011",
+      "stem": "A new patient does not know her date of birth. What do you do?",
+      "options": [
+        "Type today’s date as her date of birth.",
+        "Choose Age only, and type her age.",
+        "Leave it empty and save.",
+        "Ask her to come back with the date."
+      ],
+      "answer": 1,
+      "why": "If she does not know it, choose Age only, and type her age."
+    },
+    {
+      "id": "w2-front-office-q5",
+      "objective": 2,
+      "step": "s012",
+      "stem": "What must you do before you save a new patient’s registration?",
+      "options": [
+        "Verify her mobile number with a code.",
+        "Print her UHID card.",
+        "Give her the privacy notice and mark it as given.",
+        "Choose her department and doctor."
+      ],
+      "answer": 2,
+      "why": "Give her the privacy notice, which says what the hospital records and why, and mark that she was given it."
+    },
+    {
+      "id": "w2-front-office-q6",
+      "objective": 3,
+      "step": "s019",
+      "stem": "A pregnant woman wants to see a doctor today. What priority do you choose at check-in?",
+      "options": [
+        "Normal, because she is registered.",
+        "Normal, and she waits for her token.",
+        "Priority.",
+        "No priority; only senior citizens get it."
+      ],
+      "answer": 2,
+      "why": "Senior citizens, pregnant women and differently-abled patients get priority in the queue."
+    },
+    {
+      "id": "w2-front-office-q7",
+      "objective": 3,
+      "step": "s021",
+      "stem": "You clicked Check in and issue token. What do you do for the patient next?",
+      "options": [
+        "Print the token slip for her.",
+        "Print her UHID card again.",
+        "Click Verify mobile.",
+        "Click Call next patient."
+      ],
+      "answer": 0,
+      "why": "Her token is GM-012. It is also sent to her phone. Print the token slip for her."
+    },
+    {
+      "id": "w2-front-office-q8",
+      "objective": 3,
+      "step": "s025",
+      "stem": "The doctor is ready for the next patient. What do you do?",
+      "options": [
+        "Click Check in now for that patient.",
+        "Press Control S.",
+        "Open the patient’s record and issue a new token.",
+        "Click Call next patient, or press F2."
+      ],
+      "answer": 3,
+      "why": "When the doctor is ready for the next patient, click Call next patient, or press F2. The waiting-area screen shows the token."
+    }
+  ]
+}

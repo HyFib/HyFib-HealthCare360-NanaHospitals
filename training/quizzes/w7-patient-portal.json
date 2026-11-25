@@ -1,0 +1,117 @@
+{
+  "module": "w7-patient-portal",
+  "questions": [
+    {
+      "id": "w7-patient-portal-q1",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Which mobile number does a patient type to sign in to the portal?",
+      "options": [
+        "Any number he uses, if he knows the UHID.",
+        "The number of the person who came with him.",
+        "The number of the hospital.",
+        "The number he gave when he registered."
+      ],
+      "answer": 3,
+      "why": "He types the mobile number he gave the hospital when he registered."
+    },
+    {
+      "id": "w7-patient-portal-q2",
+      "objective": 1,
+      "step": "s003",
+      "stem": "The patient clicked Send code. What happens, and for how long is it good?",
+      "options": [
+        "A 6-digit code by SMS, which never expires.",
+        "A 6-digit code by SMS, which expires in five minutes.",
+        "A password by SMS, which expires in one day.",
+        "A code on the screen, which stays for five minutes."
+      ],
+      "answer": 1,
+      "why": "The hospital sends a 6-digit code by SMS to his phone. The code expires in five minutes."
+    },
+    {
+      "id": "w7-patient-portal-q3",
+      "objective": 1,
+      "step": "s005",
+      "stem": "The first time, the portal asks the patient to confirm who he is. What can he give?",
+      "options": [
+        "His password, or the UHID on the hospital card.",
+        "His bill number, or his date of birth.",
+        "His doctor’s name, or his UHID.",
+        "His date of birth, or the UHID on the hospital card."
+      ],
+      "answer": 3,
+      "why": "It asks for the date of birth, or the UHID on the hospital card."
+    },
+    {
+      "id": "w7-patient-portal-q4",
+      "objective": 2,
+      "step": "s012",
+      "stem": "The portal marks a result Above normal. What else does it show?",
+      "options": [
+        "The normal range, under the result.",
+        "The name of the medicine to take.",
+        "The date of the next test.",
+        "The name of the disease."
+      ],
+      "answer": 0,
+      "why": "The portal marks it Above normal, and shows the normal range under it."
+    },
+    {
+      "id": "w7-patient-portal-q5",
+      "objective": 2,
+      "step": "s013",
+      "stem": "A patient sees a report result and wants to know what it means for him. Who explains it?",
+      "options": [
+        "The portal, in a message below the result.",
+        "His doctor.",
+        "The pathologist who checked the report.",
+        "The pharmacist."
+      ],
+      "answer": 1,
+      "why": "The portal tells him that his doctor will explain what the results mean for him."
+    },
+    {
+      "id": "w7-patient-portal-q6",
+      "objective": 2,
+      "step": "s017",
+      "stem": "At the pharmacy, what does the patient show from his prescription?",
+      "options": [
+        "His UHID card, so the pharmacist can read the medicines.",
+        "The report of this morning.",
+        "The QR code, which the pharmacist scans.",
+        "The receipt number of his bill."
+      ],
+      "answer": 2,
+      "why": "He shows this QR code. The pharmacist scans it to check that the prescription is genuine."
+    },
+    {
+      "id": "w7-patient-portal-q7",
+      "objective": 3,
+      "step": "s021",
+      "stem": "Where does the patient find the receipt number of a bill?",
+      "options": [
+        "In the SMS with the code.",
+        "In the Reports menu.",
+        "In the bill, which he opens from Bills.",
+        "In the prescription."
+      ],
+      "answer": 2,
+      "why": "He opens the bill. The receipt number is here. He can download the bill or print the receipt."
+    },
+    {
+      "id": "w7-patient-portal-q8",
+      "objective": 3,
+      "step": "s022",
+      "stem": "The patient has finished using the portal on his phone. What should he do?",
+      "options": [
+        "Click Sign out, so others cannot see his records.",
+        "Close the page; the portal signs out by itself.",
+        "Send a new code to his number.",
+        "Nothing; there is no password to remember."
+      ],
+      "answer": 0,
+      "why": "When he is done, he clicks Sign out, so that nobody else can open his records on that phone."
+    }
+  ]
+}

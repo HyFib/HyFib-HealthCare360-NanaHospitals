@@ -13,6 +13,7 @@ internal sealed class BloodUnitExpiryJob(
     IServiceScopeFactory scopeFactory,
     TimeProvider time,
     IOptions<PlatformOptions> options,
+    JobHeartbeats heartbeats,
     ILogger<BloodUnitExpiryJob> logger) : BackgroundService
 {
     /// <summary>Local time of the daily run (a few minutes after midnight so "today" has rolled over everywhere).</summary>
@@ -25,6 +26,7 @@ internal sealed class BloodUnitExpiryJob(
             return;
         }
 
+        heartbeats.Expect(nameof(BloodUnitExpiryJob), TimeSpan.FromDays(1));
         await RunOnceAsync(stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -62,6 +64,7 @@ internal sealed class BloodUnitExpiryJob(
             await using var scope = scopeFactory.CreateAsyncScope();
             var expired = await scope.ServiceProvider.GetRequiredService<BloodInventoryService>().MarkExpiredUnitsAsync(ct);
             logger.LogInformation("Blood stock expiry check marked {Count} unit(s) as expired", expired);
+            heartbeats.Beat(nameof(BloodUnitExpiryJob));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

@@ -184,22 +184,21 @@ internal static class DialysisSetupEndpoints
 
         var since = time.GetUtcNow().AddDays(-InfectionStatusChange.MaxResultAgeDays - 1);
         var records = await merged.ShownWithAsync(patientId, ct);
-        var results = await db.Set<LabResult>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-            .Where(r => records.Contains(r.PatientId) && r.Status == LabResultStatus.Verified && r.VerifiedAt >= since)
-            .OrderByDescending(r => r.VerifiedAt).Take(200)
-            .Select(r => new { r.Id, r.TestCode, r.TestName, r.ValueText, r.NumericValue, r.Flag, r.VerifiedAt })
-            .ToListAsync(ct);
+        var results = await SerologyResults.ListAsync(db, records, since, ct);
         var today = time.Today();
         return TypedResults.Ok(results
             .Select(r => new
             {
                 r,
                 Infection = new[] { SeroStatus.HBsAg, SeroStatus.HCV, SeroStatus.HIV }.Cast<SeroStatus?>().FirstOrDefault(s => InfectionStatusChange.TestsFor(s!.Value, r.TestCode, r.TestName)),
-                On = HospitalClock.ToLocalDate(r.VerifiedAt!.Value),
             })
-            .Where(x => x.Infection is not null && InfectionStatusChange.Recent(x.On, today))
+            .Where(x => x.Infection is not null && InfectionStatusChange.Recent(x.r.TestedOn, today))
             .Select(x => new InfectionResultDto(x.r.Id, x.Infection!.Value, x.r.TestName, x.r.ValueText ?? x.r.NumericValue?.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                x.r.Flag?.ToString(), x.On))
+                x.r.Flag?.ToString(), x.r.VerifiedOn)
+            {
+                TestedOn = x.r.TestedOn,
+                SampleCollected = x.r.Collected,
+            })
             .ToList());
     }
 
@@ -223,7 +222,7 @@ internal static class DialysisSetupEndpoints
     private static DialysisProfileDto ToDto(
         DialysisPatientProfile d, string uhid, string name, Gender gender, DateOnly? dateOfBirth, IReadOnlyDictionary<Guid, string> names, DateOnly today) => new(
         d.Id, d.PatientId, uhid, name, gender, dateOfBirth is { } dob ? Age.Format(dob, today) : null, d.DryWeightKg, d.VascularAccess, d.AccessSite,
-        d.AccessCreatedOn, d.ScheduleDays, d.Shift, d.SessionMinutes, d.SeroStatus, d.SeroTestedOn, SeroSegregation.IsRescreeningDue(d.SeroTestedOn, today),
+        d.AccessCreatedOn, d.ScheduleDays, d.Shift, d.SessionMinutes, d.SeroStatus, d.SeroTestedOn, SeroSegregation.IsRescreeningDue(d.SeroStatus, d.SeroTestedOn, today),
         d.ReusePolicy, d.MaxDialyzerUses, d.EffectiveMaxDialyzerUses, d.NephrologistId, d.NephrologistId is { } n ? names.GetValueOrDefault(n) : null,
         d.PrimaryDiagnosis, d.AnticoagulationNotes, d.EnrolledOn, d.IsActive, d.Version)
         {

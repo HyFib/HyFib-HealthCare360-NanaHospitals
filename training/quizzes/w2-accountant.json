@@ -1,0 +1,117 @@
+{
+  "module": "w2-accountant",
+  "questions": [
+    {
+      "id": "w2-accountant-q1",
+      "objective": 1,
+      "step": "s002",
+      "stem": "A credit note of ₹200.00 waits in Approvals. Prakash Iyer asked for it. What do you do before you decide?",
+      "options": [
+        "Post it to Tally",
+        "Read the reason for the credit note",
+        "Ask Prakash Iyer to approve it",
+        "Check the day book"
+      ],
+      "answer": 1,
+      "why": "Read the reason before you decide. Nobody approves their own request."
+    },
+    {
+      "id": "w2-accountant-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "You click Approve a second time to confirm a credit note. What is made?",
+      "options": [
+        "A smaller credit note that you choose",
+        "A draft that needs approval again",
+        "A new bill for the patient",
+        "The credit note, as it was asked for"
+      ],
+      "answer": 3,
+      "why": "The credit note is made now, exactly as it was asked for."
+    },
+    {
+      "id": "w2-accountant-q3",
+      "objective": 1,
+      "step": "s003",
+      "stem": "You click Approve on the credit note. What does HC360 ask for?",
+      "options": [
+        "An optional note",
+        "The patient’s UHID",
+        "A bank reference",
+        "A reason that you must type"
+      ],
+      "answer": 0,
+      "why": "HC360 shows the request and asks for an optional note."
+    },
+    {
+      "id": "w2-accountant-q4",
+      "objective": 2,
+      "step": "s006",
+      "stem": "Where do you find a discount that waits for a decision?",
+      "options": [
+        "In Approvals, with the credit notes",
+        "In Tally export",
+        "In Billing, under Discount approvals",
+        "In the day book preview"
+      ],
+      "answer": 2,
+      "why": "Open Billing from the menu, then Discount approvals."
+    },
+    {
+      "id": "w2-accountant-q5",
+      "objective": 2,
+      "step": "s009",
+      "stem": "You click Approve on Ravi Kumar’s discount. What do you do before you click Approve discount?",
+      "options": [
+        "Post the day book",
+        "Type why you approve it",
+        "Lower the amount",
+        "Ask the patient"
+      ],
+      "answer": 1,
+      "why": "HC360 asks why you approve it. Type why you approve it, and then click Approve discount."
+    },
+    {
+      "id": "w2-accountant-q6",
+      "objective": 2,
+      "step": "s009",
+      "stem": "You type why you approve a discount. Who sees your reason?",
+      "options": [
+        "Only you",
+        "No one, it is deleted",
+        "Only the patient",
+        "Prakash Iyer; it is kept with the bill"
+      ],
+      "answer": 3,
+      "why": "Prakash Iyer sees your reason, and it is kept with the bill."
+    },
+    {
+      "id": "w2-accountant-q7",
+      "objective": 3,
+      "step": "s013",
+      "stem": "You open the day book preview for today. What should the debit and the credit be?",
+      "options": [
+        "The credit is a little more",
+        "Both are zero until posted",
+        "They are the same",
+        "The debit is the cash only"
+      ],
+      "answer": 2,
+      "why": "The day book lists 12 vouchers, and the debit and the credit are the same, ₹33,780.25."
+    },
+    {
+      "id": "w2-accountant-q8",
+      "objective": 3,
+      "step": "s017",
+      "stem": "You post a day to Tally, and some of its vouchers are already in Tally. What happens to them?",
+      "options": [
+        "They are updated, not duplicated",
+        "They are added again",
+        "They are deleted from Tally",
+        "The posting stops with an error"
+      ],
+      "answer": 0,
+      "why": "Vouchers already in Tally are updated, not duplicated."
+    }
+  ]
+}

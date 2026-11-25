@@ -52,7 +52,7 @@ else notifies.
 `Reported → UnderReview | Closed (duplicate/invalid)`, `UnderReview → Investigation | CapaInProgress | Closed`,
 `Investigation → CapaInProgress | Closed`, `CapaInProgress → Investigation | Closed`, `Closed → UnderReview`
 (reopen). Closing and reopening need a note. Leaving Investigation needs a completed RCA. CapaInProgress needs at
-least one CAPA. Closing from CapaInProgress needs every CAPA verified or cancelled. A sentinel event can be closed
+least one CAPA. Closing an incident (from any status, by any route, a sentinel event's approval included) needs every CAPA raised for it verified effective or cancelled: one still open or sent back for rework refuses with `incident.capa_open`, and one completed whose effectiveness nobody has checked refuses with `incident.capa_unverified`, naming how many wait. A sentinel event can be closed
 only after a completed RCA, from any status, Reported included (`incident.sentinel_needs_rca`; a duplicate of a
 sentinel report is re-graded out of sentinel first).
 
@@ -140,11 +140,13 @@ by hand); the in-vitro diagnostic device form.
 | GET | `/mine` | incidents.report | own actions (any facility), `includeClosed` |
 | GET | `/{id}` | capa.manage or the owner | → `CapaDetail` |
 | POST | `/` | capa.manage | `CreateCapaRequest {source: Incident|Risk|Audit|Complaint|IndicatorBreach|Other, incidentId, riskId, type: Corrective|Preventive, action, ownerUserId, dueDate}` → 201 id. The owner is notified. An incident under review or investigation moves to CapaInProgress when the workflow allows |
-| PUT | `/{id}` | capa.manage | `UpdateCapaRequest {action, ownerUserId, dueDate, effectivenessCheckDue, version}` |
+| PUT | `/{id}` | capa.manage | `UpdateCapaRequest {action, ownerUserId, dueDate, effectivenessCheckDue, version}`. Once the action is completed, `effectivenessCheckDue` may not be earlier than the completion date (India date) plus the least wait (400); a change is audited as `quality.capa.effectiveness_due_changed` |
 | POST | `/{id}/start` | owner or capa.manage | |
-| POST | `/{id}/complete` | owner or capa.manage | `CompleteCapaRequest {note}`; an effectiveness check is scheduled for +30 days and the quality team is notified |
-| POST | `/{id}/verify` | capa.manage, **not the owner** | `VerifyCapaRequest {effective, note}`. Not effective sends the action back to InProgress for rework and notifies the owner |
+| POST | `/{id}/complete` | owner or capa.manage | `CompleteCapaRequest {note}`; an effectiveness check is scheduled after the least wait (30 days unless the setting `quality.capa.effectiveness_min_delay_days` says otherwise, per facility or hospital-wide, kept to 1 to 365 days; lowering it waits for a second administrator) and the quality team is notified ("Check its effectiveness from {date}": the date is the earliest day, not a deadline). Who completed it is recorded (`CompletedByUserId`) |
+| POST | `/{id}/verify` | capa.manage, **not the owner and not whoever completed it** (403 `capa.self_verification`) | `VerifyCapaRequest {effective, note}`. Effective is accepted only on or after the effectiveness check date (India date), and never while the action has no check date; before it 422 `capa.effectiveness_too_early` names the date. Not effective may be recorded on any day and sends the action back to InProgress for rework and notifies the owner |
 | POST | `/{id}/cancel` | capa.manage | `CancelCapaRequest {reason}` |
+
+The incident's actions are counted under the incident's advisory lock (`IncidentLocks`), taken in the transaction of every close (transition, sentinel approval) and of raising an action for the incident (`CapaService.CreateAsync`), so an action raised while the incident closes is either counted by the close or finds the incident closed. The CAPA closure report (Analytics) counts only verified actions as closed and shows completed ones as awaiting their check.
 
 CAPA states: `Open → InProgress → Completed → Verified`, plus `Cancelled`. An action is overdue when it is open or in
 progress past its due date.

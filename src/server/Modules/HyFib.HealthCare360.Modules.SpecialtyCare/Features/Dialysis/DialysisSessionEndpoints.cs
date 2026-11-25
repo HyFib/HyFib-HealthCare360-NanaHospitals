@@ -64,7 +64,7 @@ internal static class DialysisSessionEndpoints
         var due = profiles
             .Where(p => p.ScheduleDays.Contains(weekday) && !booked.Contains((p.PatientId, p.Shift)))
             .OrderBy(p => p.Shift).ThenBy(p => p.FullName)
-            .Select(p => new DialysisDuePatient(p.PatientId, p.Uhid, p.FullName, p.SeroStatus, p.Shift, SeroSegregation.IsRescreeningDue(p.SeroTestedOn, time.Today())))
+            .Select(p => new DialysisDuePatient(p.PatientId, p.Uhid, p.FullName, p.SeroStatus, p.Shift, SeroSegregation.IsRescreeningDue(p.SeroStatus, p.SeroTestedOn, time.Today())))
             .ToList();
 
         return TypedResults.Ok(new DialysisBoard(
@@ -113,7 +113,7 @@ internal static class DialysisSessionEndpoints
             .ThenBy(SqlOrdering.Rank<DialysisSession, DialysisShift>(s => s.Shift))).ToPagedResultAsync(page, ct));
     }
 
-    private static async Task<IResult> Get(Guid id, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
+    private static async Task<IResult> Get(Guid id, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time, CancellationToken ct)
     {
         var row = await (
                 from x in db.Set<DialysisSession>().AsNoTracking()
@@ -134,6 +134,7 @@ internal static class DialysisSessionEndpoints
                     DialyzerSerial = z != null ? z.SerialNumber : null,
                     DialyzerMaxUses = z != null ? (int?)z.MaxUses : null,
                     Sero = d != null ? (SeroStatus?)d.SeroStatus : null,
+                    SeroTestedOn = d != null ? d.SeroTestedOn : null,
                     DryWeight = d != null ? (decimal?)d.DryWeightKg : null,
                 })
             .FirstOrDefaultAsync(ct);
@@ -150,12 +151,20 @@ internal static class DialysisSessionEndpoints
 
         await audit.PatientRecordAccessedAsync(row.s.PatientId, $"Viewed dialysis session {row.s.SessionNumber}", ct);
         var s = row.s;
+        var today = time.Today();
         return TypedResults.Ok(new DialysisSessionDetail(
             s.Id, s.SessionNumber, s.PatientId, row.Uhid, row.FullName, row.Sero, row.DryWeight, s.VisitId, s.AdmissionId, s.ScheduledDate, s.Shift, s.Status,
             s.MachineId, row.MachineCode, s.PreWeightKg, s.PreSystolic, s.PreDiastolic, s.PrePulse, s.PreTemperatureC, s.TargetUfMl, s.PreAssessedAt,
             s.Readings, s.PostWeightKg, s.PostSystolic, s.PostDiastolic, s.PostPulse, s.UfAchievedMl, s.HeparinLoadingUnits, s.HeparinHourlyUnits,
             s.DialyzerId, row.DialyzerSerial, s.DialyzerUseNumber, row.DialyzerMaxUses, s.Complications, s.ComplicationNotes, s.StartedAt, s.EndedAt,
-            s.DurationMinutes, s.PerformedByName, s.CancelReason, s.ChargeStatus, s.ChargeError, s.Version));
+            s.DurationMinutes, s.PerformedByName, s.CancelReason, s.ChargeStatus, s.ChargeError, s.Version)
+        {
+            RescreeningOverdue = s.RescreeningOverdue,
+            RescreeningOverrideReason = s.RescreeningOverrideReason,
+            RescreeningOverrideByName = s.RescreeningOverrideByName,
+            SeroTestedOn = row.SeroTestedOn,
+            SeroRescreeningOverdueNow = row.Sero is { } sero && SeroSegregation.BlocksSession(sero, row.SeroTestedOn, today),
+        });
     }
 
     private static IQueryable<DialysisSessionListItem> Rows(HospitalDbContext db, IQueryable<DialysisSession> sessions) =>

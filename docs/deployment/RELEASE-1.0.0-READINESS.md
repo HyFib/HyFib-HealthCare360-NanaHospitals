@@ -1,9 +1,22 @@
 # Release 1.0.0: readiness report
 
-**Status: not released, and not ready for patients.** Assessed again on 18 November 2026, for the candidate
-`31eb025f`, `main` after #377. Its CI run on `main` (#1215) passed all six jobs, with 12,473 tests.
+**Status: not released, and not ready for patients.** Updated on 25 November 2026, for the candidate `71468cc5`,
+`main` after #401. The assessment below was made on 18 November, for `31eb025f`, `main` after #377. Its CI run on
+`main` (#1215) passed all six jobs, with 12,473 tests.
 
-This assessment adds what the earlier ones did not have:
+**The update of 25 November.** It records the gap review of 21 November
+([GAP-REVIEW-2026-11-21.md](../reviews/GAP-REVIEW-2026-11-21.md)) and the pull requests that fixed it. They are in
+*What changed since 21 November*, *Where the blockers stand*, and sections 1, 1.1, 1.2, 2, 5, 7 and 8. The other
+sections still describe `31eb025f`, unless they say otherwise.
+
+- **Every blocker and high finding of 18 November is fixed**, and so is every medium and low one (section 1.1).
+- **The gap review found 62 more gaps in the code.** 56 are fixed and 2 were found to be no defect. 1 is fixed in part,
+  with the rest accepted: outbox redelivery, whose patient-record re-send is fixed while duplicate notifications remain
+  (section 8). 3 wait on the hospital's decision (section 1.2).
+- **CI.** CI passed on the final head of each of these pull requests before it merged. The candidate is `main` at
+  `71468cc5`. A CI run on `main` at that commit had not finished when this was written, so none is cited here.
+
+The assessment of 18 November added what the earlier ones did not have:
 
 - an independent review of the code on the paths where a defect harms a patient, money or privacy: medication, the
   laboratory, identity and access, and billing;
@@ -11,13 +24,14 @@ This assessment adds what the earlier ones did not have:
 - mutation testing of the safety rules, to see whether the tests catch a fault (section 3.5).
 
 **The review found 3 blockers and 12 high-severity defects** (section 1.1). Each was traced in the code by the
-reviewer, then checked again by the author of this report. None of them is caught by today's tests, and none is in
-the known limits.
+reviewer, then checked again by the author of this report. None of them was caught by the tests of 18 November, and
+none was in the known limits. Each is now fixed with a test (section 1.1).
 
-Three things stand between this candidate and patients:
+On 25 November, three things stand between this candidate and patients:
 
-1. **The code review's findings (C).** Every blocker and high finding is fixed before the first wave it touches goes
-   live, each with a test that fails before the fix (section 1.2). Wave 1 needs three at most.
+1. **What the code reviews left open (G and D).** Three decisions are the hospital's: one person confirming every
+   role's part of the WHO surgical checklist, MFA for clinical roles, and Theni's Professional Tax slabs. The department
+   switches are needed before wave 3 (section 1.2).
 2. **The release signing key (R2).** Only HyFib can make it. Until it exists, no release can be tagged.
 3. **The hospital's own evidence** (section 7): the machine's preflight, the UPS and backup disks, the load test on its
    hardware, a restore drill, the ASVS sign-off, and the staff's acceptance of each wave's journeys. None of these is
@@ -38,6 +52,75 @@ The appendix lists every source. What could not be checked is marked **to confir
 This report covers the first release to Nana Hospitals, Theni: the version, the evidence that it works, what stops it,
 and how it is built, installed and undone. [MODULE-ROLLOUT-PLAN.md](MODULE-ROLLOUT-PLAN.md) covers what goes live
 after it, one department at a time.
+
+## What changed since 21 November
+
+Written on 25 November 2026.
+
+| | 18 November (`31eb025f`) | 25 November (`71468cc5`) |
+|---|---|---|
+| .NET tests on the candidate | 12,473: 12,463 passed, 10 skipped | Not counted. CI passed on each pull request's final head; the run on `main` at `71468cc5` had not finished |
+| Endpoints, in route groups | 1,671 in 227 | 1,695 in 228 |
+| Tables, in schemas | 441 in 23 | 444 in 23 |
+| Database migrations | 149 | 171 |
+| Requirements | 173 Done, 10 Blocked | The same |
+| The review of 18 November | 3 blockers, 12 high, 14 medium, 3 low: all open | All fixed |
+| The gap review of 21 November | Not done | 62 gaps in the code: 56 fixed, 2 no defect, 1 fixed in part with the rest accepted (outbox redelivery), 3 wait on the hospital |
+
+The figures are counted with MODULE-ROLLOUT-PLAN.md's commands, at each commit.
+
+**Before the gap review: the fixes of 19 November** (#381, merge `c1a27c00`).
+
+- 12 of the 15 blockers and highs were fixed in full, each with a test:
+  - M1 `127f3dc2`, M2 `0ca7089a`, M4 `f027e7cf`, M5 `57362cdb`;
+  - L2 `46ddee04`, L3 `d137bbbe`;
+  - P1 `4d433b9c`, P2 `912b0fc8`, P3 `af3b02d2` and `cf8a6074`;
+  - B1 `2668bafe`, B2 `fc06680d`, B3 `950b1569`.
+- M3 (`6bd828cc`), L1 (`61fc7e35`, `2697a1d1`) and B4 (`4326e4e4`) were fixed in part. The gap review listed what
+  remained, and #385 and #387 fixed it.
+- B5 was fixed in passing by `2668bafe`: debit notes are posted to the Tally day book.
+
+**The gap review** (`09dcd4af`, 21 November, at `f26a6308`). Five reviewers read the code and tests of every area the
+review of 18 November did not reach, and checked its fixes.
+
+- It ranked 15 items P0, 32 P1 and 17 P2.
+- Two of them are not code defects: the department switches (a separate project, below) and the stale TRACEABILITY.md
+  (corrected with this update). That leaves 62 gaps in the code.
+
+**The fixes, merged in pull requests #383 to #401.** Each came with tests. Dates are UTC.
+
+| Pull request | Merged | Merge commit | What it fixed |
+|---|---|---|---|
+| #383 | 21 November | `0f186161` | The .NET 11 build: a release refuses any package (server, Desktop, its updater, lab agent) whose runtime is older than its ASP.NET Core packages (P0 2) |
+| #384 | 21 November | `3e9f6bd2` | Surgery needs recorded procedure and anaesthesia consent; a first blood group is confirmed on a second sample; a restraint follows the patient across transfer and discharge (P0 6, 7, 8) |
+| #385 | 21 November | `15d806c9` | Cold-chain stock quarantined on an excursion; a second backup copy is a go-live gate; an ER death or abscondence closes only on what the ward demands; a lapsed TNMC or TNNMC registration blocks prescribing and rostering; results on tubes numbered before the check digit are never auto-validated (P0 1, 3, 4, 5, 14) |
+| #386 | 22 November | `08ed2137` | Telehealth guests are admitted one by one, by name; AI text reaches a cloud model only under the agreement, never for VIP or sensitive patients (P0 12, 13) |
+| #387 | 22 November | `50da379b` | CSSD loads released and recalled by each sterilizer's biological indicators; restricted antibiotics on ward orders go through stewardship (M3); a late return of an interim-billed item is credited to whoever paid (B4) (P0 9, 10, 11) |
+| #388 | 22 November | `5ac34c6e` | M7, M8, M10, P4, P5; no double check-in; the duplicate override audited; a doctor's stranded patients told; a goods receipt above its order's rate held for a second person; concurrent stock issues tested |
+| #389 | 22 November | `970c544b` | L4, L5, L6, L7 and P6 |
+| #390 | 24 November | `f54ebb23` | M6, M9; the cross-match window runs from the sample's draw; a transfusion reaction stops the transfusion and holds its donation; dialysis serology from results only; OT counts; MEWS in pregnancy and PEWS behind a switch; discharge holds on escalations and pending results |
+| #399 | 24 November | `3037d9f5` | B6 (canteen sales in GSTR-1 and GSTR-3B); mortuary release; the 48-hour waste alert; an incident closed only on verified CAPA; PF and ESI rates and the minimum wage; RPM alerts escalated; SMART tokens re-checked |
+| #401 | 25 November | `71468cc5` | The P2 items: dates and ages on IST dates; NEWS2 reminders; a limit on a portal account's bookings; recording consent; job heartbeats; outbox redelivery ([OUTBOX-IDEMPOTENCY-2026-11-25.md](../reviews/OUTBOX-IDEMPOTENCY-2026-11-25.md)); attendance terminals; Expiry adjustments; incident reviewers; at most ten sign-in codes a day to one number. Portal feedback and the income-tax rates were checked and found right, with a test |
+
+**What is still open.**
+
+- **The hospital's decisions** (section 1.2):
+  - whether one user may confirm every role's part of the WHO surgical checklist;
+  - whether clinical roles must use MFA;
+  - Theni municipality's Professional Tax slabs. The seed uses ₹430 for ₹30,001 to ₹45,000, and Greater Chennai's
+    sources differ (₹425 or ₹430).
+- **The department switches** (MODULE-ROLLOUT-PLAN.md, items 1 to 6). A separate project, needed before wave 3.
+- **Follow-ups the fixes recorded:**
+  - an outbox message delivered again can send the same SMS, WhatsApp message or e-mail, or show the same in-app alert,
+    twice. Low harm, and documented in OUTBOX-IDEMPOTENCY-2026-11-25.md (section 8);
+  - PEWS is off (`clinical.pews.enabled`) until its respiration and heart-rate bands are transcribed from the NHS
+    England 2023 charts and signed off by the hospital's paediatricians;
+  - the admission sent by the client (M9) is not yet checked on coding, medical-record, and birth and death register
+    entries;
+  - FHIR reads and delta checks do not yet read across a merge (P6).
+- **Waiting on outside parties**, unchanged: ABDM credentials, an IRP or GSP sandbox, the WHO ICD-API and the licensed
+  ICD-10 file, UIDAI onboarding, the ASVS sign-off, the translation review, load timings on the hospital's machine, the
+  release signing key (R2), and the hospital's open Tally and laboratory questions.
 
 ## What changed since 16 November
 
@@ -71,23 +154,30 @@ Merged since, in pull requests #363 to #379:
 
 ## Where the blockers stand
 
+As of 25 November, at `71468cc5`.
+
 | # | State | Shown by | Still needed |
 |---|---|---|---|
-| C (new) | **Open.** 3 blockers and 12 high-severity defects in the code | Section 1.1: each finding traced in the code at `31eb025f`, and checked again | Fix each with a test, wave by wave (section 1.2) |
-| R2 | **Open.** `ReleaseKeys.Trusted` is still empty at `31eb025f`, so a tagged release stops at *Refuse to release an unsigned HC360 Desktop* | `src/shared/HyFib.HealthCare360.WindowsInterop/Updates/ReleaseKeys.cs` | **HyFib makes the key pair** (`Sign-HC360Release.ps1 -NewKey`). It stores the private key as the `HC360_RELEASE_SIGNING_KEY` secret, keeps a copy offline, and merges the public key into `ReleaseKeys.cs` (SECURITY.md, *Release signing key*). The first version each workstation installs must already trust it |
-| R6 | **To confirm.** Dependabot's alerts could not be read in this session. In what ships, CI's audits and the daily security audit (#29, on `31eb025f`) find nothing beyond the accepted picomatch advisory | The audits; `.github/security-advisories.json`, which records none | Read the alerts on the Security tab, then fix each, or write down why it neither ships nor runs in the release build |
-| R10 | **Open.** GitHub's CodeQL default setup still refuses the repository's own results. Run #1138's jobs say "The results are not uploaded to code scanning". Alerts 23 and 24 are still to be dismissed | CodeQL run #1138, on `31eb025f` | Someone allowed to manage security alerts dismisses 23 and 24, or code scanning moves to advanced setup only |
+| C | **Closed.** The 3 blockers and 12 high-severity defects of 18 November are fixed, each with a test, and so are the mediums and lows | Section 1.1's *Fixed in* column; #381, #385, #387, #388, #389, #390 and #401 | — |
+| G (new) | **Open, on the hospital's decisions.** The gap review's 62 gaps in the code: 56 fixed, 2 no defect, 1 fixed in part with the rest accepted (outbox redelivery, section 8), 3 waiting on the hospital | GAP-REVIEW-2026-11-21.md; *What changed since 21 November*; #383 to #401 | The hospital decides the WHO checklist's roles, MFA for clinical roles, and Theni's Professional Tax slabs (section 1.2) |
+| D (new) | **Open.** The department switches are not built | MODULE-ROLLOUT-PLAN.md, items 1 to 6 | Built before wave 3, a separate project. Until then, roles keep the other departments closed (section 5) |
+| R2 | **Open.** `ReleaseKeys.Trusted` is still empty at `71468cc5`, so a tagged release stops at *Refuse to release an unsigned HC360 Desktop* | `src/shared/HyFib.HealthCare360.WindowsInterop/Updates/ReleaseKeys.cs` | **HyFib makes the key pair** (`Sign-HC360Release.ps1 -NewKey`). It stores the private key as the `HC360_RELEASE_SIGNING_KEY` secret, keeps a copy offline, and merges the public key into `ReleaseKeys.cs` (SECURITY.md, *Release signing key*). The first version each workstation installs must already trust it |
+| R6 | **To confirm.** Dependabot's alerts could not be read on 18 November, nor on 25 November. In what ships, CI's audits and the daily security audit (#29, on `31eb025f`) found nothing beyond the accepted picomatch advisory. `.github/security-advisories.json` still records none at `71468cc5` | The audits; `.github/security-advisories.json` | Read the alerts on the Security tab, then fix each, or write down why it neither ships nor runs in the release build |
+| R10 | **Open on 18 November; not checked since.** GitHub's CodeQL default setup refused the repository's own results. Run #1138's jobs said "The results are not uploaded to code scanning". Alerts 23 and 24 were still to be dismissed | CodeQL run #1138, on `31eb025f` | Someone allowed to manage security alerts dismisses 23 and 24, or code scanning moves to advanced setup only |
 | S1 | Unchanged. The programs are not signed (Authenticode) | — | Send the checksums by a second channel with each release; a code-signing certificate later |
 
 R1, R3 to R5 and R7 to R9 were closed before 16 November, and stay closed. The report of 16 November gives each.
 
 ## 1. The answer in one page
 
-**Can HC360 be used in production? Not yet.** By every automatic measure, the code at `31eb025f` is a strong release
-candidate. But an independent review found defects that would harm patients, money or privacy in normal use, and no
-release can be made until the signing key exists.
+**Can HC360 be used in production? Not yet.** On 18 November an independent review of `31eb025f` found defects that
+would harm patients, money or privacy in normal use. On 21 November a second review, of the areas the first did not
+reach, found 62 more gaps. By 25 November every one of those defects is fixed at `71468cc5`, except three that wait on
+the hospital's decision. Still, no release can be made until the signing key exists, and none of the hospital's gates
+is evidenced yet.
 
-**What the evidence shows is sound.**
+**What the evidence shows is sound.** As found on 18 November, at `31eb025f`. These were not checked again on
+25 November; CI passed on the final head of each pull request since.
 
 - **CI run #1215 passed all six jobs.** 12,473 tests ran against a real PostgreSQL, with none failing. Both release-1
   journeys of SRS §9 pass. So do the watchdog, the certificate probe, the warm standby and the desktop updater checks.
@@ -128,22 +218,23 @@ release can be made until the signing key exists.
 
 **What stops it.**
 
-- The 15 defects of section 1.1.
 - The signing key (R2).
 - The hospital's gates and sign-offs (section 7), none of which is evidenced yet.
+- For the waves they touch: the hospital's three decisions (wave 3, 5 and 6) and the department switches (before
+  wave 3). Section 1.2 gives each.
+
+The 15 defects of section 1.1 no longer stop it: each is fixed with a test.
 
 **Recommendation**
 
-1. **Fix wave 1's findings first:** M4 (the controlled-drug registers after a downtime), P3 (sessions after a facility
-   is taken away), and B3 if wave 1 uses Tally. Then fix the rest wave by wave (section 1.2).
-   - Each fix comes with a test that fails before it.
-   - Before each wave, also add the tests section 3.5 names for the rules that wave uses.
-2. **HyFib's own steps:** make the signing key (R2), read Dependabot's alerts (R6), and have the two CodeQL alerts
+1. **HyFib's own steps:** make the signing key (R2), read Dependabot's alerts (R6), and have the two CodeQL alerts
    dismissed (R10).
-3. **Make a release candidate.** Tag `1.0.0-rc.1` on a commit with the wave-1 fixes whose CI passed. Install it on the
-   Theni machine for wave 0, with no patient data: the preflight, the load test and the restore drill.
-4. **Go live with wave 1** once the hospital's gates in section 7 are signed. Each later wave goes live once its own
-   findings are fixed and its staff have accepted its journeys.
+2. **Make a release candidate.** Tag `1.0.0-rc.1` on a commit of `main` at or after `71468cc5` whose own CI run on
+   `main` passed. Install it on the Theni machine for wave 0, with no patient data: the preflight, the second backup
+   copy, the load test and the restore drill.
+3. **Go live with wave 1** once the hospital's gates in section 7 are signed. Wave 1 needs no open finding closed.
+4. **Before each later wave:** settle what section 1.2's last column names for it, add the tests section 3.5 names for
+   the rules that wave uses, and have its staff accept its journeys.
 
 ### 1.1 What the code review found
 
@@ -153,6 +244,10 @@ release can be made until the signing key exists.
 - Every blocker and high finding below was then traced again in the code by the author of this report.
 - The medium findings are as the reviewers reported them.
 
+**Where they stand on 25 November.** Every finding below is fixed, each with a test. The tables give the commit of each
+blocker and high fix, and the lists the pull request of each medium and low one. The gap review of 21 November checked
+the fixes of 19 November against the code and found three only partly done (M3, L1, B4); #385 and #387 finished them.
+
 **Severity.**
 - *Blocker*: likely in normal use to harm a patient, put a result on the wrong patient, corrupt a statutory record, or
   show a restricted patient's record to staff not entitled to it.
@@ -160,57 +255,66 @@ release can be made until the signing key exists.
 
 **Blockers**
 
-| # | Area | What happens | Where | Stops |
-|---|---|---|---|---|
-| M1 | Medication | The medication chart (MAR) schedules only 24 hours of an order's doses each time the pharmacy issues it. The in-patient issue proposes the whole course, for example 10 vials for 5 days. From the second day the order is active but has no doses: nothing shows as due or overdue, and no missed dose is recorded. Doses come back only if a nurse presses *Schedule next 24 hours* on each order, each day | `Modules.Inpatient/Services/MarService.cs:53, 77–92, 666–681`; the quantity the issue proposes, `src/web/apps/staff/src/routes/_app/pharmacy/queue/$entryId.tsx:339` | Wave 5 |
-| L1 | Laboratory | A mistyped tube number puts a whole analyser run on another patient's tube. Theni uses no barcodes: the technician types the 10-digit number on the H500 and the C150. The numbers are sequential, with no check digit, so one wrong or swapped digit usually names a real tube drawn minutes before or after. The host query then sends that patient's order, the analyser echoes their UHID, and the patient check passes. Where the test and the analyser allow auto-validation, the results can be verified without a person seeing them | `Modules.Diagnostics/DiagnosticsNumberSeries.cs:22–28`; `Services/InstrumentResultSink.cs:105–143, 238–258, 592–602` | Wave 4 |
-| P1 | Privacy | The visit list and its search, a visit's details, a patient's visit history and payer, and the OPD queue show restricted (VIP) patients' full names, with no masking and no access log. The queue and a visit's details also show complaints. This reaches 22 of the 24 roles that read visits: all but the two that may open restricted records. SECURITY.md promises that "lists don't name them", and patient search and the doctor's worklist do mask them | `Modules.Patients/Features/Visits/VisitEndpoints.cs:13–25, 60–125, 140–181`; `Features/Queue/QueueEndpoints.cs:56, 92–106` | Wave 2 |
+| # | Area | What happens | Where | Stops | Fixed in |
+|---|---|---|---|---|---|
+| M1 | Medication | The medication chart (MAR) schedules only 24 hours of an order's doses each time the pharmacy issues it. The in-patient issue proposes the whole course, for example 10 vials for 5 days. From the second day the order is active but has no doses: nothing shows as due or overdue, and no missed dose is recorded. Doses come back only if a nurse presses *Schedule next 24 hours* on each order, each day | `Modules.Inpatient/Services/MarService.cs:53, 77–92, 666–681`; the quantity the issue proposes, `src/web/apps/staff/src/routes/_app/pharmacy/queue/$entryId.tsx:339` | Wave 5 | `127f3dc2` (#381) |
+| L1 | Laboratory | A mistyped tube number puts a whole analyser run on another patient's tube. Theni uses no barcodes: the technician types the 10-digit number on the H500 and the C150. The numbers are sequential, with no check digit, so one wrong or swapped digit usually names a real tube drawn minutes before or after. The host query then sends that patient's order, the analyser echoes their UHID, and the patient check passes. Where the test and the analyser allow auto-validation, the results can be verified without a person seeing them | `Modules.Diagnostics/DiagnosticsNumberSeries.cs:22–28`; `Services/InstrumentResultSink.cs:105–143, 238–258, 592–602` | Wave 4 | `61fc7e35`, `2697a1d1` (#381); tubes numbered before the check digit, `a5225a2e` (#385) |
+| P1 | Privacy | The visit list and its search, a visit's details, a patient's visit history and payer, and the OPD queue show restricted (VIP) patients' full names, with no masking and no access log. The queue and a visit's details also show complaints. This reaches 22 of the 24 roles that read visits: all but the two that may open restricted records. SECURITY.md promises that "lists don't name them", and patient search and the doctor's worklist do mask them | `Modules.Patients/Features/Visits/VisitEndpoints.cs:13–25, 60–125, 140–181`; `Features/Queue/QueueEndpoints.cs:56, 92–106` | Wave 2 | `4d433b9c` (#381) |
 
 **High**
 
-| # | Area | What happens | Where | Stops |
-|---|---|---|---|---|
-| M2 | Medication | When an order is stopped, an overdue dose of it stays due. It shows as an ordinary overdue dose, and it is accepted as given after the stop. Only doses scheduled from the stop on are cancelled, and the check before a dose never looks at the order's status | `MarService.cs:404–411, 966–973`; `Modules.Inpatient/Domain/Medication.cs:152–167` | Wave 5 |
-| M3 | Medication | Ward medication orders (the doctor's own, verbal or telephone) get no allergy, interaction, dose or antimicrobial check. Later e-prescriptions do not see them as current medicines either | `MarService.cs:122–217`; `Modules.Clinical/Services/PrescriptionSafetyService.cs:41–56` | Wave 5 |
-| M4 | Medication | A pharmacy sale entered from paper after a downtime writes its controlled-drug register line at the paper's time, but with the stock balance at the time it is entered. From then on, the H1, X and NDPS running balances, Form 3H and the narcotic count are wrong. The register is append-only, so the line cannot be corrected | `Modules.Pharmacy/Services/DispensingService.cs:443–444, 486`; `ControlledDrugRegisterService.cs:53, 64`; `NdpsService.cs:252–262` | **Wave 1** |
-| M5 | Medication | Every issue against a ward indent, and every direct issue, charts a new "As directed" order with a dose due at once, even when the drug is already on the chart. The ward's due list does not show the note to confirm it with the doctor | `MarService.cs:684–711`; `Modules.Pharmacy/Services/InpatientPharmacyService.cs:336–343` | Wave 5 |
-| L2 | Laboratory | A critical value phoned to the ward before verification can be changed, then verified on the old call: the check asks only whether the result was ever called. If the new value is not critical, the ward is never told that the value it was given was wrong | `Modules.Diagnostics/Services/LabResultService.cs:183–190` | Wave 4 |
-| L3 | Laboratory | An amended report is never sent to the patient. For walk-in and outside-referral orders, no one is told at all. The patient's "report ready" message is sent only at first release, and the doctor's notice needs a doctor named on the order | `Services/LabReportService.cs:305–335, 354, 412–418` | Wave 4 |
-| P2 | Privacy | Merging a VIP's duplicate into an unrestricted record lifts the restriction without the restriction-lift approval. The merge carries the sensitive categories, ABHA and Aadhaar over, but not the VIP flag, and nothing refuses to merge a restricted record | `Modules.Patients/Services/PatientRegistrationService.cs:425–447, 536–571` | Wave 2 |
-| P3 | Access | Taking a facility away from a user leaves their open sessions working in it for up to 12 hours. Only deactivating a user ends their sessions, and a refresh issues the same facility again. At a hospital with one facility the usual step is deactivation, which does end sessions, so the risk at Theni is lower | `Platform/Identity/AccessAdminEndpoints.cs:494–501, 532–537`; `AuthService.cs:777–875`; `PlatformServiceCollectionExtensions.cs:213–229` | Wave 1, as it touches every wave |
-| B1 | Billing | A bill cancelled after a credit note, a write-off, or a rejected claim's deduction is reversed again in full. Tally's ledgers end up wrong. GSTR-1 drops the invoice but still counts its credit notes, so it under-reports the GST | `Modules.Billing/Services/BillService.cs:421–457`; `TallyService.cs:164–179`; `GstReturnService.cs:144–167` | Wave 2 |
-| B2 | GST | A bill's place of supply follows the payer's GSTIN state. So taxable lines billed to a payer registered in another state carry IGST: room rent above ₹5,000 a day, for example. IGST Act s.12(4) puts health services where they are performed, so the tax is CGST and SGST of Tamil Nadu | `Services/BillPlaceOfSupply.cs`; `Domain/Bills.cs:300–315` | Wave 2, the first that bills payers |
-| B3 | Accounts | Paper bills, receipts from the manual book and paper pharmacy sales entered after their day went to Tally never reach Tally. They are dated by the paper, and nothing sends the day again | `BillService.cs:387`; `ReceiptService.cs:80–107`; `DispensingService.cs:486`; `TallyJobs.cs:144–169` | Wave 1 if it uses Tally; wave 2 |
-| B4 | Billing | A ward return after an insured or package stay's final bill becomes a supplementary bill on self-pay terms, with a negative amount. That amount is refundable to the patient, though the insurer or the package paid for the medicine. The refund still needs a second person's approval | `Services/IpBillingService.cs:554–569`; `Modules.Pharmacy/Services/InpatientPharmacyService.cs:640–656` | Wave 5 |
+| # | Area | What happens | Where | Stops | Fixed in |
+|---|---|---|---|---|---|
+| M2 | Medication | When an order is stopped, an overdue dose of it stays due. It shows as an ordinary overdue dose, and it is accepted as given after the stop. Only doses scheduled from the stop on are cancelled, and the check before a dose never looks at the order's status | `MarService.cs:404–411, 966–973`; `Modules.Inpatient/Domain/Medication.cs:152–167` | Wave 5 | `0ca7089a` (#381) |
+| M3 | Medication | Ward medication orders (the doctor's own, verbal or telephone) get no allergy, interaction, dose or antimicrobial check. Later e-prescriptions do not see them as current medicines either | `MarService.cs:122–217`; `Modules.Clinical/Services/PrescriptionSafetyService.cs:41–56` | Wave 5 | `6bd828cc` (#381); the stewardship check, `a03837a0` (#387) |
+| M4 | Medication | A pharmacy sale entered from paper after a downtime writes its controlled-drug register line at the paper's time, but with the stock balance at the time it is entered. From then on, the H1, X and NDPS running balances, Form 3H and the narcotic count are wrong. The register is append-only, so the line cannot be corrected | `Modules.Pharmacy/Services/DispensingService.cs:443–444, 486`; `ControlledDrugRegisterService.cs:53, 64`; `NdpsService.cs:252–262` | **Wave 1** | `f027e7cf` (#381) |
+| M5 | Medication | Every issue against a ward indent, and every direct issue, charts a new "As directed" order with a dose due at once, even when the drug is already on the chart. The ward's due list does not show the note to confirm it with the doctor | `MarService.cs:684–711`; `Modules.Pharmacy/Services/InpatientPharmacyService.cs:336–343` | Wave 5 | `57362cdb` (#381) |
+| L2 | Laboratory | A critical value phoned to the ward before verification can be changed, then verified on the old call: the check asks only whether the result was ever called. If the new value is not critical, the ward is never told that the value it was given was wrong | `Modules.Diagnostics/Services/LabResultService.cs:183–190` | Wave 4 | `46ddee04` (#381) |
+| L3 | Laboratory | An amended report is never sent to the patient. For walk-in and outside-referral orders, no one is told at all. The patient's "report ready" message is sent only at first release, and the doctor's notice needs a doctor named on the order | `Services/LabReportService.cs:305–335, 354, 412–418` | Wave 4 | `d137bbbe` (#381) |
+| P2 | Privacy | Merging a VIP's duplicate into an unrestricted record lifts the restriction without the restriction-lift approval. The merge carries the sensitive categories, ABHA and Aadhaar over, but not the VIP flag, and nothing refuses to merge a restricted record | `Modules.Patients/Services/PatientRegistrationService.cs:425–447, 536–571` | Wave 2 | `912b0fc8` (#381) |
+| P3 | Access | Taking a facility away from a user leaves their open sessions working in it for up to 12 hours. Only deactivating a user ends their sessions, and a refresh issues the same facility again. At a hospital with one facility the usual step is deactivation, which does end sessions, so the risk at Theni is lower | `Platform/Identity/AccessAdminEndpoints.cs:494–501, 532–537`; `AuthService.cs:777–875`; `PlatformServiceCollectionExtensions.cs:213–229` | Wave 1, as it touches every wave | `af3b02d2`, `cf8a6074` (#381) |
+| B1 | Billing | A bill cancelled after a credit note, a write-off, or a rejected claim's deduction is reversed again in full. Tally's ledgers end up wrong. GSTR-1 drops the invoice but still counts its credit notes, so it under-reports the GST | `Modules.Billing/Services/BillService.cs:421–457`; `TallyService.cs:164–179`; `GstReturnService.cs:144–167` | Wave 2 | `2668bafe` (#381) |
+| B2 | GST | A bill's place of supply follows the payer's GSTIN state. So taxable lines billed to a payer registered in another state carry IGST: room rent above ₹5,000 a day, for example. IGST Act s.12(4) puts health services where they are performed, so the tax is CGST and SGST of Tamil Nadu | `Services/BillPlaceOfSupply.cs`; `Domain/Bills.cs:300–315` | Wave 2, the first that bills payers | `fc06680d` (#381) |
+| B3 | Accounts | Paper bills, receipts from the manual book and paper pharmacy sales entered after their day went to Tally never reach Tally. They are dated by the paper, and nothing sends the day again | `BillService.cs:387`; `ReceiptService.cs:80–107`; `DispensingService.cs:486`; `TallyJobs.cs:144–169` | Wave 1 if it uses Tally; wave 2 | `950b1569` (#381) |
+| B4 | Billing | A ward return after an insured or package stay's final bill becomes a supplementary bill on self-pay terms, with a negative amount. That amount is refundable to the patient, though the insurer or the package paid for the medicine. The refund still needs a second person's approval | `Services/IpBillingService.cs:554–569`; `Modules.Pharmacy/Services/InpatientPharmacyService.cs:640–656` | Wave 5 | `4326e4e4` (#381); interim bills, `17e3b3eb` (#387) |
 
 **Medium, as the reviewers reported them**
 
 - **Medication:**
   - **M6.** An in-patient e-prescription line typed in, not picked from the drug master, is charted as neither
-    high-alert nor controlled unless "Controlled" is ticked, so its doses need no witness.
+    high-alert nor controlled unless "Controlled" is ticked, so its doses need no witness. *Fixed in #390
+    (`01852e4a`): it is charted high-alert, so its doses need a witness.*
   - **M7.** Refills approved by a pharmacist, and counter sales to a registered patient, get no allergy or interaction
-    check.
+    check. *Fixed in #388 (`8cb823b8`).*
   - **M8.** The substitution rule ignores dosage form and release: a tablet for an injection, or a plain tablet for a
-    modified-release one.
+    modified-release one. *Fixed in #388 (`8cb823b8`).*
   - **M9.** The admission named by the client is not checked against the patient on prescriptions, indents and direct
-    issues.
+    issues. *Fixed in #390 (`01852e4a`, `c92f9b1c`) for the pharmacy and Clinical's orders, in-patient prescriptions
+    and encounters. Coding, medical-record, and birth and death register entries are not checked yet.*
   - **M10.** The NDPS accounts and the shift count recognise an essential narcotic only by the item's optional generic
-    name. Wave 1's item master must give it on every narcotic.
+    name. Wave 1's item master must give it on every narcotic. *Fixed in #388 (`8cb823b8`): the accounts go by the
+    item's classification (controlled, NDPS, or Schedule X), and by the generic name only for an essential narcotic
+    kept on another schedule.*
 - **Laboratory:**
-  - **L4.** Results of orders registered at the lab counter never reach the ordering doctor's review list.
+  - **L4.** Results of orders registered at the lab counter never reach the ordering doctor's review list. *Fixed in
+    #389 (`ab88467d`).*
   - **L5.** Verification is not tied to the value the pathologist reviewed, and "verify normal results only" is
-    enforced only in the browser.
+    enforced only in the browser. *Fixed in #389 (`ad4aaee4`).*
   - **L6.** A sample that fails partway through an analyser message can be half saved by the next sample's save.
-  - **L7.** The first amended copy of a report prints without its revision number.
+    *Fixed in #389 (`f9d61db7`).*
+  - **L7.** The first amended copy of a report prints without its revision number. *Fixed in #389 (`ab88467d`).*
 - **Privacy:**
-  - **P4.** A patient's documents list applies the VIP rule but not the sensitive-category rule.
-  - **P5.** VIP names are not masked in the visitor-pass list or the privacy-request register.
+  - **P4.** A patient's documents list applies the VIP rule but not the sensitive-category rule. *Fixed in #388
+    (`01c13f1e`).*
+  - **P5.** VIP names are not masked in the visitor-pass list or the privacy-request register. *Fixed in #388
+    (`01c13f1e`).*
   - **P6.** A merge leaves the duplicate's laboratory and imaging records under the duplicate, by design. So the
-    surviving record's lab history, its portal and its DPDP summary miss them.
+    surviving record's lab history, its portal and its DPDP summary miss them. *Fixed in #389 (`8503cf33`): the record
+    kept shows them, to those who may open the duplicate. FHIR reads and delta checks do not read across a merge yet.*
 - **Billing:**
-  - **B5.** Debit notes are never posted to Tally, though GSTR-1 and the IRP get them.
-  - **B6.** The canteen's taxable sales are not in HC360's GSTR-1, GSTR-3B or their JSON.
-  - `docs/modules/billing.md` lists B5 and B6 as not covered yet. Section 2 now lists them too, for the release notes.
+  - **B5.** Debit notes are never posted to Tally, though GSTR-1 and the IRP get them. *Fixed in #381 (`2668bafe`).*
+  - **B6.** The canteen's taxable sales are not in HC360's GSTR-1, GSTR-3B or their JSON. *Fixed in #399
+    (`c5c68dcd`).*
 
 **Low, from the scans** (section 3.4):
 
@@ -219,42 +323,55 @@ release can be made until the signing key exists.
   midnight and 05:30 IST.
 - ABDM's consent records give the date their data is erased as a UTC date (`AbdmConsentRequestService.cs:214`).
 
+*All three fixed in #401 (`36bff0bb`, `a542ff90`): the ages are counted in completed years on the IST date, and the
+erase date is the end of the IST day.*
+
 ### 1.2 Which wave each finding stops
 
-Waves as in [MODULE-ROLLOUT-PLAN.md](MODULE-ROLLOUT-PLAN.md).
+Waves as in [MODULE-ROLLOUT-PLAN.md](MODULE-ROLLOUT-PLAN.md). Updated on 25 November, at `71468cc5`.
 
-- **Every blocker and high finding is fixed before the first wave it touches goes live.** No wave is accepted with one
-  open, and none is in the accepted risks (section 8).
-- **A medium finding** is fixed before its wave, or the wave's department in-charge signs a written procedure for it.
-  Section 7 gates both.
+- **Every finding a wave touches is fixed, or decided, before the wave goes live.** No wave is accepted with a blocker,
+  a high or a P0 open, and none is in the accepted risks (section 8).
+- **A decision the hospital owes** is made before the wave it touches, and written down by whoever section 7 names.
+- **A medium or P1 finding** that is ever found open again is fixed before its wave, or the wave's department in-charge
+  signs a written procedure for it. Today none is open.
 
-| Wave | Goes live | Fix first: every blocker and high | Medium: fixed, or a signed procedure |
-|---|---|---|---|
-| 0 Foundation | Install, preflight, load test, restore drill; no patient data | None (R2 for the tag) | — |
-| 1 Pharmacy and stores | Stores, pharmacy | M4, P3; B3 if Tally is used | M7 (counter sales), M8, M10 (the item master) |
-| 2 Front office and OP billing | Front office, appointments, billing, doctor fees | P1, P2, B1, B2, B3 | B5, P4, P5 |
-| 3 Doctors | EMR and e-prescribing, emergency | None | M8 (e-prescriptions dispensed) |
-| 4 Diagnostics | Laboratory, radiology, cardiology | L1, L2, L3 | L4 to L7, P6 |
-| 5 In-patient | Wards and nursing, insurance, theatre | M1, M2, M3, M5, B4 | M6, M9 |
-| 6 Back office | HR, support services, quality, MRD | None | B6 (the canteen) |
-| 7 Outside and insights | Portal, video, ABDM, MIS | None | — |
+The gap review's own findings are named here as it named them. Their pull requests are in *What changed since
+21 November*.
+
+| Wave | Goes live | Fixed: the review of 18 November | Fixed: the gap review of 21 November | Still open before it goes live |
+|---|---|---|---|---|
+| 0 Foundation | Install, preflight, load test, restore drill; no patient data | — | The .NET 11 build's runtime check (#383); a second backup copy as a go-live gate (#385); background jobs that stop are warned of on System health (#401) | R2, for the tag. The second backup copy set up (section 7) |
+| 1 Pharmacy and stores | Stores, pharmacy | M4, P3, B3; M7, M8, M10 | Cold-chain quarantine (#385); the goods receipt's rate, and concurrent stock issues tested (#388); Expiry adjustments only on expired batches (#401) | None in the code. The item master classifies every narcotic and psychotropic (section 5) |
+| 2 Front office and OP billing | Front office, appointments, billing, doctor fees | P1, P2, B1, B2, B3; B5, P4, P5 | No double check-in, the duplicate override audited, a doctor's leave told to the stranded patients (#388) | None |
+| 3 Doctors | EMR and e-prescribing, emergency | M8 (e-prescriptions dispensed) | An ER death or abscondence, a lapsed council registration (#385); the medico-legal age (#401) | **The department switches** (D). **MFA for clinical roles**: the hospital's decision |
+| 4 Diagnostics | Laboratory, radiology, cardiology | L1, L2, L3; L4 to L7, P6 | L1's tubes numbered before the check digit (#385) | None |
+| 5 In-patient | Wards and nursing, insurance, theatre | M1, M2, M3, M5, B4; M6, M9 | OT consent, the two-sample rule, restraints (#384); CSSD, M3's stewardship check, B4's interim bills (#387); the cross-match window, transfusion reactions, dialysis serology, OT counts, early warning in pregnancy and childhood, discharge holds (#390); NEWS2 reminders after a move (#401) | **One user confirming every role's part of the WHO checklist**: the hospital's decision. PEWS stays off until its bands are transcribed and signed off |
+| 6 Back office | HR, support services, quality, MRD | B6 (the canteen) | B6, the mortuary's release, the 48-hour waste alert, incidents and CAPA, PF, ESI and the minimum wage (#399); attendance terminals, incident reviewers, the age at death (#401); the income-tax rates checked (#401) | **Theni's Professional Tax slabs**: the hospital confirms them |
+| 7 Outside and insights | Portal, video, ABDM, MIS | — | Telehealth guests, and AI text, which also matters whenever AI is switched on (#386); RPM escalation and paging, SMART tokens (#399); the portal's booking limit, recording consent, ABDM's erase date and transfer, sign-in codes, outbox redelivery (#401); portal feedback checked (#401) | Duplicate SMS, WhatsApp, e-mail and in-app alerts on redelivery (accepted, section 8). ABDM's credentials |
 
 **Fixing L1.** A check digit inside the 10 digits (9 digits and a Damm or Verhoeff digit, checked before the tube is
 looked up) catches every single wrong digit and every swap of two neighbouring digits. While tube numbers are typed by
 hand, also keep auto-validation off on those analysers. Have the technician check the patient's name on the analyser's
 screen against the tube's label before each run.
 
+*How it was fixed.* Tube numbers now end in a Damm check digit, and a mistyped one is refused (`61fc7e35`,
+`2697a1d1`, #381). A result on a tube numbered before the switch, or on a new tube one slip away from an old one still
+in the lab, is never auto-validated: the pathologist acknowledges its tube-number notice result by result. The old
+numbers stop being found after `lab.tubeLegacyGraceDays`, 3 days by default (`a5225a2e`, #385). The advice to check
+the patient's name on the analyser's screen still stands.
+
 ## 2. What the release is
 
 | | |
 |---|---|
 | Product and version | HyFib HealthCare360 1.0.0 (`Directory.Build.props`) |
-| Candidate commit | `31eb025f` (`main`, 18 November 2026) |
+| Candidate commit | `71468cc5` (`main`, 25 November 2026, after #401). Assessed on 18 November at `31eb025f` |
 | Built by | `release.yml`, on a tag `v*.*.*`, on a Windows runner |
 | Packages | `HC360-Server-<version>-win-x64.zip`: the server, self-contained, with the staff app, the portal and the deployment scripts · `HC360-Desktop-<version>-win-x64.zip`: HC360 Desktop with its updater and installer, and its `.manifest.json` and `.manifest.sig` when signed · `HC360-LabAgent-<version>-win-x64.zip`: the lab agent for PCs with serial analysers · `SHA256SUMS.txt` · one CycloneDX SBOM for each package and web app |
 | The server machine needs | Windows 10 2004 or later; PostgreSQL 17, from `Install-PostgreSQL.ps1`; Microsoft Edge, for PDFs |
 | Workstations need | Windows 10 or 11 with the WebView2 runtime (Windows 11 has it) |
-| What it holds | The whole product: 18 modules, 1,671 endpoints in 227 route groups, 441 tables in 23 schemas, 149 database migrations, 43 groups of staff screens (counted at the candidate with MODULE-ROLLOUT-PLAN.md's commands) |
+| What it holds | The whole product: 18 modules, 1,695 endpoints in 228 route groups, 444 tables in 23 schemas, 171 database migrations, 43 groups of staff screens (counted at `71468cc5` with MODULE-ROLLOUT-PLAN.md's commands) |
 | Requirements | 183: 173 Done, 10 Blocked, none Partial or Missing ([TRACEABILITY.md](../requirements/TRACEABILITY.md)) |
 
 **Known limits.** These belong in the release notes:
@@ -267,9 +384,8 @@ screen against the tube's label before each run.
   - quality audit templates and starting an audit, an HAI case entered by hand, and registering SMART apps;
   - about 45 to 55 settings with no admin screen, among them `lab.requirePaymentBeforeCollection`,
     `inpatient.bedDayPolicy` and `doctorfees.tds.percent`.
-- **Not in the accounts yet** (`docs/modules/billing.md`):
-  - debit notes are not posted to Tally (B5);
-  - the canteen's taxable sales are not in the GST returns (B6).
+- **In the accounts since 18 November.** Debit notes are posted to Tally (B5, #381), and the canteen's sales are in
+  GSTR-1 and GSTR-3B (B6, #399). A debit note still has no printed document (TRACEABILITY.md).
 - **The HPR registry check** runs against its simulator until the hospital is connected to ABDM's HPR service, so a
   real doctor shows as not found.
 - **The review of 14 November's ten hardening items** (section D) are open. None is a blocker.
@@ -282,14 +398,14 @@ screen against the tube's label before each run.
   - The laboratory: L1 to L3 are unanswered, and the price list and the list of outsourced tests were not received.
   - Both answers documents give the detail.
 
-**A first release has no upgrade to test.** Its 149 migrations run on an empty database. The way an upgrade is undone
+**A first release has no upgrade to test.** Its 171 migrations run on an empty database. The way an upgrade is undone
 (section 6) first matters at 1.0.1.
 
 **No release notes exist.** For 1.0.0 they should say:
 
 - that this is the first release;
 - what it contains (TRACEABILITY.md);
-- its known limits (above, the Blocked rows, S1 and S2, and any finding of section 1.1 not yet fixed);
+- its known limits (above, the Blocked rows, S1 and S2, and what section 1.2 leaves open);
 - what the hospital must provide (the *Who must act* column of TRACEABILITY.md).
 
 ## 3. The evidence
@@ -314,7 +430,8 @@ CI run #1215, on `31eb025f`, 18 November 2026, 05:14 to 06:23 UTC. Every job pas
 - `InpatientJourneyTests.An_insured_patient_is_admitted_charged_for_the_stay_discharged_and_the_insurer_settles_the_claim`:
   admit → bed → charges → discharge bill → insurance claim.
 
-**What CI's tests do not reach.** None of the 15 findings of section 1.1 is caught by a test. Each is a hand-over
+**What CI's tests did not reach.** On 18 November, none of the 15 findings of section 1.1 was caught by a test. Each
+fix since came with one. Each is a hand-over
 between two parts of the product that the tests take one at a time, for example:
 
 - the pharmacy's issue and the ward's chart (M1, M5);
@@ -461,7 +578,7 @@ in rarer paths.
 
 ## 5. Installing 1.0.0 at Theni (waves 0 and 1)
 
-Follow [NANA-THENI-READINESS.md](NANA-THENI-READINESS.md), section 4. This release adds six things to it, and
+Follow [NANA-THENI-READINESS.md](NANA-THENI-READINESS.md), section 4. This release adds seven things to it, and
 [NANA-THENI-GO-LIVE-CHECKLIST.md](NANA-THENI-GO-LIVE-CHECKLIST.md) has both in one order:
 
 1. **In step 1, before anything runs.** Check the files against `SHA256SUMS.txt` and the copy HyFib sent another
@@ -476,9 +593,14 @@ Follow [NANA-THENI-READINESS.md](NANA-THENI-READINESS.md), section 4. This relea
    posted once a screen exists, or through screens HyFib builds first. Payable adjustments and stock levels for each
    store wait the same way. The item master's own reorder levels work.
 6. **The item master and the downtime kit (M4, M10).**
-   - Give every narcotic its generic name, as Form 3H names it.
-   - M4 is fixed before wave 1 (section 1.2). The parallel run's downtime drill then checks the registers after paper
-     sales of H1, X and NDPS drugs are entered.
+   - Class every narcotic and psychotropic in the item master as controlled (NDPS) or Schedule X. Since #388 the NDPS
+     accounts go by that classification (M10). An essential narcotic kept on another schedule, a codeine syrup on H1
+     for example, is found by its generic name, so give it as Form 3H names it.
+   - M4 is fixed (#381). The parallel run's downtime drill checks the registers after paper sales of H1, X and NDPS
+     drugs are entered.
+7. **A second copy of the backups** (#385). The installer refuses to finish without `-SecondaryBackupDir`, a NAS share
+   or another disk, unless `-NoSecondaryBackup` records that the risk is accepted. System health reports a missing or
+   useless second copy as critical on a live server.
 
 **Why wave 1 needs no other new code.** In wave 1, no live department hands work to one that is not live:
 
@@ -510,19 +632,23 @@ wave 3 the seams are many.
 
 | Gate | Evidence | Signed by |
 |---|---|---|
-| The wave's blocker and high findings fixed | Each finding of section 1.2's *Fix first* column, closed with a test that failed before the fix; CI green on the commit | HyFib engineering lead |
-| The wave's medium findings decided | Each finding of section 1.2's *Medium* column: fixed with a test, or a written procedure for it | The wave's department in-charge |
+| The wave's findings fixed | Each finding of section 1.2's two *Fixed* columns, closed with a test on `main` (done for every wave on 25 November); CI green on the tagged commit | HyFib engineering lead |
+| The department switches (before wave 3) | MODULE-ROLLOUT-PLAN.md items 1 to 6 built and tested, so a live EMR fills no worklist of a department still on paper | HyFib engineering lead |
+| MFA for clinical roles (before wave 3) | The hospital's decision, written down. Clinical roles it names are listed in the server's `MfaRequiredRoles` setting | The hospital's security officer |
+| The WHO surgical checklist's roles (before wave 5) | The hospital's decision on whether one user may confirm every role's part, written down. Today one user may; if a different person is wanted for each role, HyFib changes HC360 first | The OT in-charge, with the hospital's named decision-maker |
+| PEWS (before a child is scored, wave 5) | `clinical.pews.enabled` stays off until the bands are transcribed from the NHS England 2023 charts and signed | The hospital's paediatricians |
+| Professional Tax slabs (before wave 6) | Theni municipality's slabs confirmed against its notification, and the seed corrected if they differ | The accountant, with HR |
 | The blockers closed | R2's key in `ReleaseKeys.cs`; CI green on the tagged commit; Dependabot's alerts read, each fixed or written down (R6); CodeQL alerts 23 and 24 dismissed (R10) | HyFib engineering lead |
 | The release workflow works | A green run on `v1.0.0-rc.1`, with every file attached | HyFib engineering lead |
 | The checksums reached IT by a second channel | IT's note of the values compared | Hospital IT officer |
 | The machine is fit | The preflight with no Fail, and a decision against each Warn | Hospital IT officer |
-| UPS and backup disks | The preflight: *UPS on USB* passes; the USB disk is listed for backup copies | Hospital IT officer |
+| UPS and backup disks | The preflight: *UPS on USB* passes; the USB disk is listed for backup copies; the second backup copy is set (`-SecondaryBackupDir`) and System health shows no critical warning for it | Hospital IT officer |
 | The server physically secured, and the hospital's signed acceptance that its disks are not encrypted | Gate C of the go-live checklist | Hospital IT officer and hospital administrator |
 | Fast enough | The load test at 75 users meets PERF-01 | Hospital IT officer and HyFib |
 | The data survives a lost disk | The first night's backup verified, and restored on another PC | Hospital IT officer |
 | Alerts reach a person | The SMS sender registered on DLT, the on-call numbers set, the outside monitor live, and the alert drill's timings (NANA-THENI-READINESS.md, steps 12 to 16) | Hospital IT head |
 | Secure enough to hold patients | The ASVS L2 checklist, signed (SEC-06) | The hospital's security officer |
-| The item master is right | The H1 and X list reviewed; every narcotic's generic name given (M10) | Pharmacist-in-charge |
+| The item master is right | The H1 and X list reviewed; every narcotic and psychotropic classed as controlled (NDPS) or Schedule X, and each essential narcotic on another schedule given its generic name (M10, section 5) | Pharmacist-in-charge |
 | Supplier returns decided | How the stores return stock to suppliers in wave 1, written down (section 5) | Pharmacist-in-charge and the stores in-charge |
 | The wave's journeys accepted | The wave's staff ran a day's work on the training server, including a downtime drill, and signed it | Each department's in-charge |
 | Go | Every row above | The hospital's named decision-maker |
@@ -538,12 +664,29 @@ After go-live, the pharmacist-in-charge signs the parallel run (NANA-THENI-READI
 | Every workstation upgraded by hand | Only if R2 is put off | R2 is closed |
 | Programs not signed | The second channel for the checksums (S1) | A code-signing certificate |
 | Features with no screen (section 2) | Each belongs to a later wave, except supplier returns (section 5) | Their screens are built, wave by wave |
-| The medium findings of section 1.1 not yet fixed | Each is covered by a written procedure its wave's department in-charge signed (section 7). Blocker and high findings are never accepted: each is fixed first | Each is fixed |
+| The same SMS, WhatsApp message, e-mail or in-app alert sent twice when an outbox message is delivered again | Low harm, and documented handler by handler in OUTBOX-IDEMPOTENCY-2026-11-25.md, with the fix for each. The review found no other handler that repeats its work; the ABDM transfer, which sent the patient's records again, is fixed (#401) | Each handler is made to send once |
+| A wave's open decision not yet made (MFA for clinical roles, the WHO checklist's roles, Theni's Professional Tax slabs) | Only until the wave it touches; section 7 gates each. Blocker, high and P0 findings are never accepted: each is fixed first | The hospital decides |
+| PEWS off: children under 16 get no early warning score | Its respiration and heart-rate bands are provisional, checked against no published chart; while it is off the screens say why a child has no score | The paediatricians sign the bands |
+| The fixes' recorded follow-ups: the admission sent is not checked on coding, medical-record and birth and death register entries (M9); FHIR reads and delta checks do not read across a merge (P6) | Recorded as follow-ups when M9 and P6 were fixed (#390, #389) | Each is fixed |
 | picomatch GHSA-fc5q-39xc-vjpf (ReDoS) | Only build and test tools use it, on the repository's own patterns; nothing that ships contains it; no fixed version exists | 2 December 2026, or a fixed picomatch |
 | The ASVS L2 checklist's Partial and Gap rows | The security officer's sign-off decides each | SEC-06 is signed |
 | Translations not reviewed | Patients first see them in wave 7 | The reviewers |
 
 ## Appendix: sources
+
+For the update of 25 November 2026:
+
+- `git log --first-parent 31eb025f..71468cc5`: the merges of #381, #380, the .NET 11 updates, and #383 to #401. Each
+  merge commit is named in *What changed since 21 November*.
+- GitHub's check runs on each pull request's final head (#381 `6a84190b`, #383 `bb75644e`, #384 `ab30d7dd`, #385
+  `6765c1a1`, #386 `c36d13c3`, #387 `155e3663`, #388 `7033a037`, #389 `6883771e`, #390 `c94b2bc6`, #399 `076438e4`,
+  #401 `c7e5a34e`): 12 or 13 runs succeeded on each, and one on each was *neutral*. On #401's head the neutral one is
+  the check named *CodeQL*, GitHub's code scanning (R10); the others' names were not read.
+- The CI run on `main` at `71468cc5`: still running when read, so not cited.
+- GAP-REVIEW-2026-11-21.md, OUTBOX-IDEMPOTENCY-2026-11-25.md, and the fix commits' own messages.
+- At `71468cc5`: `ReleaseKeys.Trusted` holds only a commented example; `.github/security-advisories.json` records no
+  advisories; the figures in section 2, by MODULE-ROLLOUT-PLAN.md's commands; TRACEABILITY.md's verdicts, 173 Done and
+  10 Blocked.
 
 From GitHub, on 18 November 2026:
 

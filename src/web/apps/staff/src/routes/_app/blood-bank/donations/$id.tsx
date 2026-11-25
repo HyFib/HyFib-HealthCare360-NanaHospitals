@@ -45,6 +45,7 @@ function DonationView({ donation: d }: { donation: DonationDetail }) {
   const notify = useNotify();
   const now = useNow(60_000);
   const canManage = usePermission('bloodbank.inventory.manage');
+  const canReleaseHold = usePermission('bloodbank.reactions.investigate');
 
   return (
     <Page>
@@ -107,7 +108,7 @@ function DonationView({ donation: d }: { donation: DonationDetail }) {
       )}
 
       <Section title={`Units (${d.components.length})`} flush>
-        <ComponentsTable units={d.components} now={now} canManage={canManage} />
+        <ComponentsTable units={d.components} now={now} canManage={canManage} canReleaseHold={canReleaseHold} />
       </Section>
     </Page>
   );

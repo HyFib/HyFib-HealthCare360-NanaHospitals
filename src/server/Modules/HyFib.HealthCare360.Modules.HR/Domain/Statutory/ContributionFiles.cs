@@ -20,7 +20,9 @@ public sealed record EcrResult(string Text, IReadOnlyList<EcrLine> Lines, IReadO
 /// <summary>
 /// The EPFO ECR for a wage month. EPS takes 8.33 % of wages up to ₹15,000 from the employer's 12 % (para 3(2) of the EPF
 /// Scheme; EPS 1995, para 3), and the rest of the employer's share is the "EPF EPS difference". A member who has turned 58
-/// is out of the pension fund, so the whole employer share goes to EPF. EDLI wages stop at ₹15,000 as well. NCP
+/// is out of the pension fund, so the whole employer share goes to EPF. EDLI wages stop at ₹15,000 as well. The EPS rate and
+/// the EPS and EDLI ceilings are the defaults of <see cref="StatutoryRateSet.Default"/>; the file reads the set in force for
+/// its wage month (<see cref="StatutoryRateSet.InForce"/>), so a notified change needs no release. NCP
 /// (non-contributing) days are the month's loss-of-pay days, rounded to whole days. Members without a UAN cannot be
 /// filed and are listed as problems.
 /// </summary>
@@ -31,7 +33,7 @@ public static class EcrFile
     public const decimal EdliWageCeiling = 15_000m;
     public const int EpsAgeLimit = 58;
 
-    public static EcrResult Build(IEnumerable<EcrMemberMonth> members, int year, int month)
+    public static EcrResult Build(IEnumerable<EcrMemberMonth> members, int year, int month, StatutoryRateSet? rates = null)
     {
         ArgumentNullException.ThrowIfNull(members);
         var wageMonthStart = new DateOnly(year, month, 1);
@@ -45,7 +47,7 @@ public static class EcrFile
                 continue;
             }
 
-            lines.Add(Line(m, wageMonthStart));
+            lines.Add(Line(m, wageMonthStart, rates));
         }
 
         var text = new StringBuilder();
@@ -70,16 +72,17 @@ public static class EcrFile
         return new EcrResult(text.ToString(), lines, problems);
     }
 
-    public static EcrLine Line(EcrMemberMonth m, DateOnly wageMonthStart)
+    public static EcrLine Line(EcrMemberMonth m, DateOnly wageMonthStart, StatutoryRateSet? rates = null)
     {
         ArgumentNullException.ThrowIfNull(m);
+        rates ??= StatutoryRateSet.Default;
         var epf = Rupees(m.EpfWages);
         var inEps = m.EpsMember && !TurnedBefore(m.DateOfBirth, EpsAgeLimit, wageMonthStart);
-        var eps = inEps ? Math.Min(epf, (long)EpsWageCeiling) : 0;
-        var epsContribution = Rupees(eps * EpsRate);
+        var eps = inEps ? Math.Min(epf, (long)rates.EpsWageCeiling) : 0;
+        var epsContribution = Rupees(eps * rates.EpsRate);
         var employer = Rupees(m.EmployerPf);
         return new EcrLine(
-            HrIdentifiers.Normalize(m.Uan!), Name(m.Name), Rupees(m.GrossWages), epf, eps, Math.Min(epf, (long)EdliWageCeiling), Rupees(m.EmployeePf),
+            HrIdentifiers.Normalize(m.Uan!), Name(m.Name), Rupees(m.GrossWages), epf, eps, Math.Min(epf, (long)rates.EdliWageCeiling), Rupees(m.EmployeePf),
             Math.Min(epsContribution, employer), Math.Max(0, employer - epsContribution), Rupees(m.LopDays));
     }
 

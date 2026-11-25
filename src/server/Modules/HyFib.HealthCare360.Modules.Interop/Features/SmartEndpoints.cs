@@ -196,11 +196,20 @@ internal static class SmartEndpoints
         if (grant.LaunchPatient || grant.Scopes.Any(s => s.Context == SmartContext.Patient))
         {
             var uhid = request.PatientUhid?.Trim().ToUpperInvariant();
-            patientId = string.IsNullOrEmpty(uhid) ? null : await db.Set<Patient>().Where(p => p.Uhid == uhid).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct);
-            if (patientId is null)
+            var found = string.IsNullOrEmpty(uhid) ? null : await db.Set<Patient>().Where(p => p.Uhid == uhid)
+                .Select(p => new { p.Id, Stands = p.IsActive && p.MergedIntoPatientId == null }).FirstOrDefaultAsync(ct);
+            if (found is null)
             {
                 return Error.Field("patientUhid", "Enter the UHID of the patient whose record the app may read.").ToProblem();
             }
+
+            // A token for an inactive or merged-away record would read nothing (SmartGrant): it is not issued.
+            if (!found.Stands)
+            {
+                return Error.Field("patientUhid", "This patient's record is inactive or was merged into another: an app cannot be authorized for it.").ToProblem();
+            }
+
+            patientId = found.Id;
         }
 
         var code = await smart.IssueCodeAsync(client, userId, facilityId, patientId, grant, request.RedirectUri, request.CodeChallenge, ct);

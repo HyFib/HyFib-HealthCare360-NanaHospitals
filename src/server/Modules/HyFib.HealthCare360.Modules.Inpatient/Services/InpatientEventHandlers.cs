@@ -66,7 +66,14 @@ internal sealed class PatientsMergedHandler(HospitalDbContext db) : IDomainEvent
     }
 }
 
-/// <summary>Vital signs whose NEWS2 calls for a doctor raise an early-warning escalation for a patient in a bed.</summary>
+/// <summary>Vital signs marked entered in error close the escalation they raised, so it holds no discharge.</summary>
+internal sealed class VitalSignsEnteredInErrorHandler(EarlyWarningService earlyWarning) : IDomainEventHandler<VitalSignsEnteredInError>
+{
+    public Task HandleAsync(VitalSignsEnteredInError domainEvent, CancellationToken cancellationToken) =>
+        earlyWarning.CloseForVitalsEnteredInErrorAsync(domainEvent, cancellationToken);
+}
+
+/// <summary>Vital signs whose early warning score (NEWS2, PEWS or MEWS) calls for a doctor raise an early-warning escalation for a patient in a bed.</summary>
 internal sealed class VitalSignsRecordedHandler(EarlyWarningService earlyWarning) : IDomainEventHandler<VitalSignsRecorded>
 {
     public Task HandleAsync(VitalSignsRecorded domainEvent, CancellationToken cancellationToken) => earlyWarning.RaiseAsync(domainEvent, cancellationToken);
