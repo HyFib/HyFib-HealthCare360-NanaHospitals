@@ -19633,10 +19633,6 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("sentiment_score");
 
-                    b.Property<Guid?>("SubmissionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("submission_id");
-
                     b.Property<DateTimeOffset>("SubmittedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("submitted_at");
@@ -19679,11 +19675,6 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
 
                     b.HasIndex("IsDeleted")
                         .HasDatabaseName("ix_feedback_responses_is_deleted");
-
-                    b.HasIndex("SubmissionId")
-                        .IsUnique()
-                        .HasDatabaseName("ix_feedback_responses_submission_id")
-                        .HasFilter("submission_id IS NOT NULL");
 
                     b.HasIndex("DepartmentId", "SubmittedAt")
                         .HasDatabaseName("ix_feedback_responses_department_id_submitted_at");

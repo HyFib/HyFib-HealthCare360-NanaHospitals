@@ -22,8 +22,6 @@ function FeedbackFormPage() {
   const { profile } = useActiveProfile();
   const forms = useQuery(feedbackQueries.forms(profile.id));
   const [receipt, setReceipt] = useState<FeedbackReceipt | null>(null);
-  // One filling-in of the form: sent again (a double tap, a retry after a dropped connection), it is stored once.
-  const [submissionId] = useState(() => crypto.randomUUID());
   const back = <BackLink to="/my-feedback">{t('feedback.title')}</BackLink>;
   const form = forms.data?.find((candidate) => candidate.id === formId);
 
@@ -68,13 +66,7 @@ function FeedbackFormPage() {
           privacyNote={t('feedback.portalNote')}
           defaultPhone={profile.phone}
           onSubmit={async (body) => {
-            const result = await feedbackApi.submit({
-              patientId: profile.id,
-              formId: form.id,
-              visitId: null,
-              submissionId,
-              ...body,
-            });
+            const result = await feedbackApi.submit({ patientId: profile.id, formId: form.id, visitId: null, ...body });
             setReceipt(result);
             void queryClient.invalidateQueries({ queryKey: feedbackQueries.mine(profile.id).queryKey });
           }}

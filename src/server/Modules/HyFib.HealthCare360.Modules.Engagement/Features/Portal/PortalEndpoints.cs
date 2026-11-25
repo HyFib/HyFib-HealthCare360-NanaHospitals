@@ -104,63 +104,8 @@ internal static class PortalEndpoints
             departmentId = visit.DepartmentId;
         }
 
-        // The same filling-in sent again is answered with what it gave the first time: no second response, complaint or SMS.
-        if (request.SubmissionId is { } submissionId)
-        {
-            if (await SubmittedAsync(db, submissionId, request.PatientId, form, ct) is { } earlier)
-            {
-                return earlier;
-            }
-
-            if (await db.Set<FeedbackResponse>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AnyAsync(r => r.SubmissionId == submissionId, ct))
-            {
-                return Error.Conflict("feedback.submission_taken", "This feedback was already sent. Open the form again to send another.").ToProblem();
-            }
-
-            try
-            {
-                var first = await feedback.SubmitAsync(form, request.ToSubmission(),
-                    new FeedbackContext(FeedbackChannel.Portal, request.PatientId, request.VisitId, null, departmentId, null, submissionId), ct);
-                return first.ToHttpResult(o => TypedResults.Ok(new { o.ResponseId, o.ThankYou, o.ComplaintNumber }));
-            }
-            catch (DbUpdateException)
-            {
-                // Sent twice at the same moment: the other one was stored first.
-                if (await SubmittedAsync(db, submissionId, request.PatientId, form, ct) is { } raced)
-                {
-                    return raced;
-                }
-
-                throw;
-            }
-        }
-
         var outcome = await feedback.SubmitAsync(form, request.ToSubmission(),
             new FeedbackContext(FeedbackChannel.Portal, request.PatientId, request.VisitId, null, departmentId, null), ct);
         return outcome.ToHttpResult(o => TypedResults.Ok(new { o.ResponseId, o.ThankYou, o.ComplaintNumber }));
-    }
-
-    /// <summary>What a portal submission already stored gave (its response and complaint), or null when there is none of the patient's.</summary>
-    private static async Task<IResult?> SubmittedAsync(HospitalDbContext db, Guid submissionId, Guid patientId, FeedbackForm form, CancellationToken ct)
-    {
-        db.ChangeTracker.Clear();
-        var complaints = db.Set<Complaint>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]);
-        var earlier = await (
-                from r in db.Set<FeedbackResponse>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
-                where r.SubmissionId == submissionId && r.PatientId == patientId
-                select new
-                {
-                    r.Id,
-                    Complaint = complaints.Where(c => c.Id == r.ComplaintId).Select(c => c.ComplaintNumber).FirstOrDefault(),
-                })
-            .FirstOrDefaultAsync(ct);
-        return earlier is null
-            ? null
-            : TypedResults.Ok(new
-            {
-                ResponseId = earlier.Id,
-                ThankYou = string.IsNullOrWhiteSpace(form.ThankYouText) ? FeedbackService.DefaultThankYou : form.ThankYouText,
-                ComplaintNumber = earlier.Complaint,
-            });
     }
 }

@@ -124,12 +124,6 @@ public sealed class FeedbackResponse : AuditableEntity, IFacilityScoped
     public Guid? ComplaintId { get; set; }
     public Guid? InvitationId { get; set; }
 
-    /// <summary>
-    /// The portal's id of one filling-in of a form: a submission sent again (a double tap, a retry after a dropped connection)
-    /// is the same feedback, answered with what the first one gave, not a second response and complaint.
-    /// </summary>
-    public Guid? SubmissionId { get; set; }
-
     public FeedbackRatings Ratings => new(DoctorRating, NursingRating, FrontDeskRating, BillingRating, CleanlinessRating, FoodRating, OverallRating);
 
     public void SetRatings(FeedbackRatings ratings)
