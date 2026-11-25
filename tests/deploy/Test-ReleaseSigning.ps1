@@ -65,7 +65,8 @@ function Import-SigningKey([string] $Pem) {
 }
 
 # Stands in for GitHub CLI, first on the PATH of -NewKey's process: records each call in calls.txt, answers "secret
-# list" (refusing it while HC360_TEST_GH_REFUSE is set) and keeps what "secret set" reads on standard input.
+# list" (refusing it while HC360_TEST_GH_REFUSE is set) and keeps what "secret set" reads on standard input (refusing
+# that while HC360_TEST_GH_FAIL_SET is set).
 $fakeGh = Join-Path $root 'fake-gh'
 New-Item -ItemType Directory -Path $fakeGh | Out-Null
 Set-Content -LiteralPath (Join-Path $fakeGh 'gh.cmd') -Encoding ASCII -Value @(
@@ -79,7 +80,9 @@ if ($args[0] -eq 'secret' -and $args[1] -eq 'list') {
     exit 0
 }
 if ($args[0] -eq 'secret' -and $args[1] -eq 'set') {
-    [System.IO.File]::WriteAllText((Join-Path $PSScriptRoot 'secret.txt'), [Console]::In.ReadToEnd())
+    $text = [Console]::In.ReadToEnd()
+    if ($env:HC360_TEST_GH_FAIL_SET) { [Console]::Error.WriteLine('HTTP 403: Must have admin rights to Repository.'); exit 1 }
+    [System.IO.File]::WriteAllText((Join-Path $PSScriptRoot 'secret.txt'), $text)
     exit 0
 }
 exit 2
@@ -89,7 +92,7 @@ exit 2
 # it shows, as a person would, and types back what $Answer makes of the copy (given the lines shown and how many times
 # a key was shown). Returns its exit code, what it wrote, the key it last showed, how many times it showed one, the
 # stand-in's calls and the secret it was given, and what is left in the folder.
-function Invoke-NewKey([scriptblock] $Answer, [switch] $Refuse) {
+function Invoke-NewKey([scriptblock] $Answer, [switch] $Refuse, [switch] $FailSet) {
     $folder = Join-Path $root ('newkey-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Path $folder | Out-Null
     $calls = Join-Path $fakeGh 'calls.txt'
@@ -106,6 +109,7 @@ function Invoke-NewKey([scriptblock] $Answer, [switch] $Refuse) {
     $info.EnvironmentVariables['PATH'] = "$fakeGh;$env:PATH"
     $info.EnvironmentVariables['HC360_TEST_SHELL'] = $shell
     if ($Refuse) { $info.EnvironmentVariables['HC360_TEST_GH_REFUSE'] = '1' }
+    if ($FailSet) { $info.EnvironmentVariables['HC360_TEST_GH_FAIL_SET'] = '1' }
     $process = [System.Diagnostics.Process]::Start($info)
     try {
         $errors = $process.StandardError.ReadToEndAsync()
@@ -155,17 +159,21 @@ try {
     Assert ($refused.Shows -eq 0 -and $refused.Output -notmatch "BEGIN $PrivateKeyLabel") 'before it makes a key'
 
     $wrong = Invoke-NewKey -Answer { param($lines, $shows) @($lines[0], (Get-Typo $lines[1])) + @($lines | Select-Object -Skip 2) }
-    Assert ($wrong.ExitCode -ne 0 -and $wrong.Shows -eq 3 -and $wrong.Output -match 'Line\(s\) 2 of your copy differ') "a copy with a wrong letter is refused three times, naming its line (exit code $($wrong.ExitCode), shown $($wrong.Shows) times)"
+    Assert ($wrong.ExitCode -ne 0 -and $wrong.Shows -eq 3 -and $wrong.Output -match 'Line\(s\) 1 of your copy, counted from the line after BEGIN, differ') "a copy with a wrong letter is refused three times, naming its line (exit code $($wrong.ExitCode), shown $($wrong.Shows) times)"
+    Assert ($wrong.Output -match 'line 1 of \d+: ') 'it asks for the copy line by line, by number'
     Assert ($null -eq $wrong.Secret -and @($wrong.Calls | Where-Object { $_ -like 'secret set*' }).Count -eq 0) 'and nothing is stored'
 
-    $made = Invoke-NewKey -Answer { param($lines, $shows) if ($shows -eq 1) { @($lines[0], (Get-Typo $lines[1])) + @($lines | Select-Object -Skip 2) } else { $lines } }
-    Assert ($made.ExitCode -eq 0 -and $made.Shows -eq 2) "a copy put right is taken the second time (exit code $($made.ExitCode), shown $($made.Shows) times)$(if ($made.ExitCode -ne 0) { ': ' + $made.Output })"
+    # The first copy has its BEGIN and END lines and a wrong letter; the second only the lines between them, which is
+    # all it asks for: it stops at the last one, with no END line to wait for.
+    $made = Invoke-NewKey -Answer { param($lines, $shows) if ($shows -eq 1) { @($lines[0], (Get-Typo $lines[1])) + @($lines | Select-Object -Skip 2) } else { @($lines | Where-Object { $_ -notlike '-----*' }) } }
+    Assert ($made.ExitCode -eq 0 -and $made.Shows -eq 2) "a copy put right is taken the second time, without its BEGIN and END lines (exit code $($made.ExitCode), shown $($made.Shows) times)$(if ($made.ExitCode -ne 0) { ': ' + $made.Output })"
     $pem = "$($made.Secret)"
     # What it starts with, and its line endings, say what went wrong without showing the key.
     $start = (@($pem.ToCharArray() | Select-Object -First 3 | ForEach-Object { '{0:X4}' -f [int] $_ })) -join ' '
     Assert ($pem -match "^-----BEGIN $PrivateKeyLabel-----" -and $pem.Trim() -ceq ($made.Key -join "`n")) "GitHub CLI is given the key it showed, a PKCS#8 PEM, on standard input, with no byte order mark (it starts $start; $(([regex]::Matches($pem, "`r")).Count) CR)"
     Assert (@($made.Calls) -contains 'secret set HC360_RELEASE_SIGNING_KEY --repo HyFib/HyFib-HealthCare360-NanaHospitals') "as the release workflow's secret (calls: $($made.Calls -join '; '))"
-    Assert ($made.Left.Count -eq 0) "nothing is written where it runs (found: $(@($made.Left | ForEach-Object { $_.Name }) -join ', '))"
+    $leftNames = @($made.Left | ForEach-Object { $_.Name })
+    Assert ($leftNames.Count -eq 1 -and $leftNames[0] -like 'HC360-Release-Key-*-public.txt') "only the public key's file is written where it runs (found: $($leftNames -join ', '))"
     $keyBody = ($pem -split "`n")[1].Trim()
     $afterCopy = $made.Output.Substring($made.Output.LastIndexOf("-----END $PrivateKeyLabel-----") + 1)
     Assert ($afterCopy -notmatch [regex]::Escape($keyBody)) 'the key is not shown again once the copy matches'
@@ -181,8 +189,17 @@ try {
         $id = -join ($sha.ComputeHash($spki)[0..7] | ForEach-Object { $_.ToString('x2') })
         $sha.Dispose()
         Assert ($made.Output -match "Release signing key $id is stored") "with its id, $id"
+        $publicText = @($made.Left | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join ''
+        $saved = [regex]::Match($publicText, '-----BEGIN PUBLIC KEY-----(?<b>[\s\S]+?)-----END PUBLIC KEY-----').Groups['b'].Value -replace '\s', ''
+        Assert ($leftNames -contains "HC360-Release-Key-$id-public.txt" -and $saved -eq [Convert]::ToBase64String($spki) -and $publicText -notmatch $PrivateKeyLabel) 'and its file holds that public key and id, and nothing private'
+        $publicAt = $made.Output.IndexOf('-----BEGIN PUBLIC KEY-----')
+        Assert ($publicAt -ge 0 -and $publicAt -lt $made.Output.IndexOf("Release signing key $id is stored")) 'the public key is shown before the key is stored, so a failure there does not lose it'
     }
     finally { $signingKey.Dispose() }
+
+    $notStored = Invoke-NewKey -Answer { param($lines, $shows) $lines } -FailSet
+    Assert ($notStored.ExitCode -ne 0 -and $notStored.Output -match 'NOT stored' -and $notStored.Output -match 'Must have admin rights') "when GitHub CLI cannot store it, it says the key is NOT stored, and why (exit code $($notStored.ExitCode))"
+    Assert ($notStored.Output -match '-----BEGIN PUBLIC KEY-----' -and @($notStored.Left | Where-Object { $_.Name -like '*-public.txt' }).Count -eq 1 -and $null -eq $notStored.Secret) 'and the public key is shown and kept in its file all the same'
 
     Write-Host 'It does not start where PowerShell keeps a copy of the window'
     $scriptAst = [System.Management.Automation.Language.Parser]::ParseFile($signer, [ref] $null, [ref] $null)

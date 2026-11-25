@@ -183,17 +183,24 @@ function Clear-Window {
     [Console]::Out.Write("$([char]27)[3J")
 }
 
-# The copy typed or pasted back, line by line, up to its END line (or as much as came before the input ended).
-function Read-Copy {
+# The lines of the copy between its BEGIN and END lines, typed or pasted back: $Count of them, each asked for by its
+# number, so that it is plain when the copy is done. BEGIN and END lines typed as well, and empty lines, are passed over.
+# Fewer only when the input ends.
+function Read-CopyLines([int] $Count) {
     $copy = New-Object System.Collections.Generic.List[string]
-    while ($true) {
+    while ($copy.Count -lt $Count) {
+        [Console]::Out.Write("  line $($copy.Count + 1) of $($Count): ")
         $line = [Console]::In.ReadLine()
         if ($null -eq $line) { break }
         $line = $line.Trim()
-        if ($line) { $copy.Add($line) }
-        if ($line.StartsWith('-----END')) { break }
+        if ($line -and -not $line.StartsWith('-----')) { $copy.Add($line) }
     }
     return , $copy.ToArray()
+}
+
+# Waits for Enter, passing over a BEGIN or END line typed after the copy was read, so that it does not stand for Enter.
+function Wait-Enter {
+    do { $line = [Console]::In.ReadLine() } while ($null -ne $line -and $line.Trim().StartsWith('-----'))
 }
 
 # The numbers of the lines of $Copy that differ from the key's, capitals and small letters too.
@@ -237,40 +244,52 @@ if ($NewKey) {
     $lines = $pem -split "`n"
     $keyId = Get-KeyId $spki
 
-    Write-Host "Release signing key $keyId is made, in memory only: nothing of it is written to this computer's disk."
+    # The lines between BEGIN and END, which are the key's own: BEGIN and END are the same for every key.
+    $body = @($lines | Where-Object { -not $_.StartsWith('-----') })
+    Write-Host "Release signing key $keyId is made, in memory only: nothing of its private key is written to this computer's disk."
     Write-Host 'The copy you make now and the GitHub secret will be its only copies.'
     $matched = $false
     for ($attempt = 1; $attempt -le 3; $attempt++) {
         Write-Host ''
-        Write-Host 'Copy every line below exactly, capitals and small letters as they are, onto paper (or into the company'
-        Write-Host 'password manager). No photograph, no screen sharing. Then press Enter: the window is cleared.'
+        Write-Host "Copy all $($lines.Count) lines below exactly, capitals and small letters as they are, onto paper (or into the"
+        Write-Host 'company password manager). No photograph, no screen sharing. Then press Enter: the window is cleared.'
         Show-PrivateKey $lines
-        $null = [Console]::In.ReadLine()
+        Wait-Enter
         Clear-Window
-        Write-Host 'Type (or paste) your copy back, from its BEGIN line to its END line, pressing Enter after each line:'
-        $copy = Read-Copy
+        Write-Host "Type (or paste) the $($body.Count) lines of your copy between its BEGIN and END lines, pressing Enter after each:"
+        $copy = Read-CopyLines $body.Count
         Clear-Window
-        $different = @(Get-CopyDifferences $lines $copy)
+        $different = @(Get-CopyDifferences $body $copy)
         if ($different.Count -eq 0) { $matched = $true; break }
-        Write-Host "Line(s) $($different -join ', ') of your copy differ from the key." -ForegroundColor Yellow
-        if ($attempt -lt 3) { Write-Host 'The key is shown again: put those lines right in your copy, then type it back again.' }
+        Write-Host "Line(s) $($different -join ', ') of your copy, counted from the line after BEGIN, differ from the key." -ForegroundColor Yellow
+        if ($attempt -lt 3) { Write-Host 'The key is shown again: put those lines right in your copy, then type them back again.' }
     }
     if (-not $matched) { throw 'Your copy did not match the key three times, so nothing was stored and this key is discarded. Destroy that copy and run -NewKey again.' }
 
+    # The public key first, which is safe to share: shown, and kept in a file in this folder, so that it is there whatever
+    # happens next, and after this window is closed.
+    $publicPem = ConvertTo-Pem 'PUBLIC KEY' $spki
+    $public = @("Release signing key $keyId. Its PUBLIC key, safe to share, for src/shared/HyFib.HealthCare360.WindowsInterop/Updates/ReleaseKeys.cs:",
+        '', '        ReleaseKey.FromPem("""') + @(($publicPem -split "`n") | ForEach-Object { "            $_" }) + @('            """),')
+    Write-Host 'Your copy matches.' -ForegroundColor Green
+    Write-Host ''
+    foreach ($line in $public) { Write-Host $line }
+    Write-Host ''
+    $publicFile = Join-Path (Get-Location).ProviderPath "HC360-Release-Key-$keyId-public.txt"
+    try {
+        Write-Utf8File $publicFile (($public -join "`r`n") + "`r`n")
+        Write-Host "The public key and its id are also in $publicFile."
+    }
+    catch { Write-Host "The public key could not be saved in $publicFile ($($_.Exception.Message)): copy it from this window." -ForegroundColor Yellow }
+
+    Write-Host "Storing the private key as the $SecretName secret of $Repository ..."
     $stored = Invoke-Gh $ghPath @('secret', 'set', $SecretName, '--repo', $Repository) $pem
     if ($stored.ExitCode -ne 0) {
-        throw "GitHub CLI could not store the key ($("$($stored.Error)".Trim())). Your copy matches it: type it in as the secret $SecretName of $Repository (Settings › Secrets and variables › Actions), or destroy it and run -NewKey again."
+        throw "The private key is NOT stored: GitHub CLI says: $("$($stored.Error)".Trim()) Your paper copy matches the key, so nothing is lost: type it in as the secret $SecretName on GitHub (the repository's Settings › Secrets and variables › Actions), and the public key above holds. Or put right what GitHub CLI says and run this again, which makes a new key: then destroy this paper copy and the file."
     }
-    $publicPem = ConvertTo-Pem 'PUBLIC KEY' $spki
-    Write-Host "Your copy matches. Release signing key $keyId is stored as the $SecretName secret of $Repository."
-    Write-Host 'Keep your copy offline, in the safe or the company password manager: it is the only other copy of the key.'
-    Write-Host ''
-    Write-Host 'Next: add the public key to ReleaseKeys.Trusted in'
-    Write-Host 'src/shared/HyFib.HealthCare360.WindowsInterop/Updates/ReleaseKeys.cs, and release that version:'
-    Write-Host ''
-    Write-Host '        ReleaseKey.FromPem("""'
-    foreach ($line in ($publicPem -split "`n")) { Write-Host "            $line" }
-    Write-Host '            """),'
+    Write-Host "Release signing key $keyId is stored as the $SecretName secret of $Repository." -ForegroundColor Green
+    Write-Host 'Keep your paper copy offline, in the safe: with the secret, which nobody can read back, it is the key''s only copy.'
+    Write-Host 'Send the public key above, and its id, to whoever adds it to ReleaseKeys.cs. Never the private key.'
     exit 0
 }
 
