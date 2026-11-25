@@ -347,6 +347,7 @@ internal sealed class ScheduledReportJob(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<ScheduledReportJob> logger) : BackgroundService
 {
     private const int BatchSize = 10;
@@ -363,6 +364,7 @@ internal sealed class ScheduledReportJob(
             return;
         }
 
+        heartbeats.Expect(nameof(ScheduledReportJob), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
@@ -380,6 +382,8 @@ internal sealed class ScheduledReportJob(
                     await CheckKpiTargetsAsync(stoppingToken);
                     _lastKpiCheck = time.GetUtcNow();
                 }
+
+                heartbeats.Beat(nameof(ScheduledReportJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

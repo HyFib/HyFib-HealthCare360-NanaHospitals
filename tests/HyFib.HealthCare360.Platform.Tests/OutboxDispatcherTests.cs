@@ -684,7 +684,7 @@ public sealed class OutboxDispatcherTests
 
         /// <summary>Another dispatcher on the same table, as after a restart.</summary>
         public OutboxDispatcher NewDispatcher() =>
-            new(_services.GetRequiredService<IServiceScopeFactory>(), Table, Clock, Options.Create(new PlatformOptions()), NullLogger<OutboxDispatcher>.Instance);
+            new(_services.GetRequiredService<IServiceScopeFactory>(), Table, Clock, Options.Create(new PlatformOptions()), new JobHeartbeats(Clock), NullLogger<OutboxDispatcher>.Instance);
 
         public void Dispose()
         {

@@ -133,7 +133,7 @@ public sealed class MarChartAheadJobTests
     private static ServiceProvider Services(Ward ward) => new ServiceCollection().AddScoped<IMarChartAhead>(_ => ward).BuildServiceProvider();
 
     private static MarChartAheadJob Job(ServiceProvider services, TimeProvider clock) =>
-        new(services.GetRequiredService<IServiceScopeFactory>(), Options.Create(new PlatformOptions()), clock, NullLogger<MarChartAheadJob>.Instance);
+        new(services.GetRequiredService<IServiceScopeFactory>(), Options.Create(new PlatformOptions()), clock, new JobHeartbeats(clock), NullLogger<MarChartAheadJob>.Instance);
 
     /// <summary>A clock the test turns.</summary>
     private sealed class ManualClock(DateTimeOffset start) : TimeProvider

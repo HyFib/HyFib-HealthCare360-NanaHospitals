@@ -15,6 +15,7 @@ internal sealed class BiometricPullJob(
     IServiceScopeFactory scopeFactory,
     TimeProvider time,
     IOptions<PlatformOptions> options,
+    JobHeartbeats heartbeats,
     ILogger<BiometricPullJob> logger) : BackgroundService
 {
     /// <summary>How many terminals are read at the same time.</summary>
@@ -27,12 +28,14 @@ internal sealed class BiometricPullJob(
             return;
         }
 
+        heartbeats.Expect(nameof(BiometricPullJob), TimeSpan.FromMinutes(1));
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1), time);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             try
             {
                 await RunOnceAsync(stoppingToken);
+                heartbeats.Beat(nameof(BiometricPullJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

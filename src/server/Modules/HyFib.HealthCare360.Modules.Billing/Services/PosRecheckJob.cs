@@ -127,6 +127,7 @@ internal sealed class PosRecheckJob(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<PosRecheckJob> logger) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
@@ -138,6 +139,7 @@ internal sealed class PosRecheckJob(
             return;
         }
 
+        heartbeats.Expect(nameof(PosRecheckJob), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
@@ -145,6 +147,7 @@ internal sealed class PosRecheckJob(
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<PosRecheckRunner>().RecheckSalesAsync(stoppingToken);
+                heartbeats.Beat(nameof(PosRecheckJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

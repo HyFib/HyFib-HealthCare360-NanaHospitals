@@ -22,6 +22,7 @@ internal sealed class AppointmentReminderService(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<AppointmentReminderService> logger) : BackgroundService
 {
     internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
@@ -33,6 +34,7 @@ internal sealed class AppointmentReminderService(
             return;
         }
 
+        heartbeats.Expect(nameof(AppointmentReminderService), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
@@ -45,6 +47,8 @@ internal sealed class AppointmentReminderService(
                 {
                     logger.LogInformation("Queued {Count} appointment reminder(s)", sent);
                 }
+
+                heartbeats.Beat(nameof(AppointmentReminderService));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

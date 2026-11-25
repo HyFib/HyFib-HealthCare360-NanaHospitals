@@ -11,7 +11,7 @@ namespace HyFib.HealthCare360.Modules.Inpatient.Services;
 /// point, and a missed midnight (server restart, power cut) is caught up automatically. It also retries consultant-visit
 /// charges Billing could not accept earlier. Runs only on nodes that run jobs (<see cref="PlatformOptions.RunsJobs"/>).
 /// </summary>
-internal sealed class BedDayChargeJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, ILogger<BedDayChargeJob> logger)
+internal sealed class BedDayChargeJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, JobHeartbeats heartbeats, ILogger<BedDayChargeJob> logger)
     : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
@@ -23,12 +23,14 @@ internal sealed class BedDayChargeJob(IServiceScopeFactory scopeFactory, IOption
             return;
         }
 
+        heartbeats.Expect(nameof(BedDayChargeJob), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
             try
             {
                 await RunOnceAsync(stoppingToken);
+                heartbeats.Beat(nameof(BedDayChargeJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

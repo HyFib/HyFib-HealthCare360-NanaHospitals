@@ -16,6 +16,7 @@ internal sealed class CampaignDispatcher(
     IServiceScopeFactory scopeFactory,
     TimeProvider time,
     IOptions<PlatformOptions> options,
+    JobHeartbeats heartbeats,
     ILogger<CampaignDispatcher> logger) : BackgroundService
 {
     private const long LockKey = 4_247_501;
@@ -30,12 +31,14 @@ internal sealed class CampaignDispatcher(
             return;
         }
 
+        heartbeats.Expect(nameof(CampaignDispatcher), TimeSpan.FromMinutes(1));
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1), time);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             try
             {
                 await DispatchAsync(stoppingToken);
+                heartbeats.Beat(nameof(CampaignDispatcher));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

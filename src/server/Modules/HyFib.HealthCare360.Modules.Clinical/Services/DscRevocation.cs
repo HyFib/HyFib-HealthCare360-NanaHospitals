@@ -563,6 +563,7 @@ internal sealed class DscCrlRefreshJob(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<DscCrlRefreshJob> logger) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromHours(6);
@@ -574,6 +575,7 @@ internal sealed class DscCrlRefreshJob(
             return;
         }
 
+        heartbeats.Expect(nameof(DscCrlRefreshJob), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
@@ -593,6 +595,8 @@ internal sealed class DscCrlRefreshJob(
                         cache.Save(crl, url);
                     }
                 }
+
+                heartbeats.Beat(nameof(DscCrlRefreshJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

@@ -108,6 +108,7 @@ internal sealed class PrescriptionNoticeReleaseJob(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<PrescriptionNoticeReleaseJob> logger) : BackgroundService
 {
     /// <summary>A setting changed reaches every server within a minute; the patient hears a few minutes after that.</summary>
@@ -120,6 +121,7 @@ internal sealed class PrescriptionNoticeReleaseJob(
             return;
         }
 
+        heartbeats.Expect(nameof(PrescriptionNoticeReleaseJob), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
@@ -127,6 +129,7 @@ internal sealed class PrescriptionNoticeReleaseJob(
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<PrescriptionNoticeRelease>().ReleaseAsync(stoppingToken);
+                heartbeats.Beat(nameof(PrescriptionNoticeReleaseJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

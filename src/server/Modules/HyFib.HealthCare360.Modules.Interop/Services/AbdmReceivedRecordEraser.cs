@@ -14,6 +14,7 @@ internal sealed class AbdmReceivedRecordEraser(
     IServiceScopeFactory scopeFactory,
     TimeProvider time,
     IOptions<PlatformOptions> options,
+    JobHeartbeats heartbeats,
     ILogger<AbdmReceivedRecordEraser> logger) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromHours(1);
@@ -25,6 +26,7 @@ internal sealed class AbdmReceivedRecordEraser(
             return;
         }
 
+        heartbeats.Expect(nameof(AbdmReceivedRecordEraser), Interval);
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -35,6 +37,8 @@ internal sealed class AbdmReceivedRecordEraser(
                 {
                     logger.LogInformation("Erased {Count} record(s) received through ABDM past their consent's erase date", erased);
                 }
+
+                heartbeats.Beat(nameof(AbdmReceivedRecordEraser));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

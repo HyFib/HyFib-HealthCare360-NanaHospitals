@@ -237,23 +237,26 @@ public sealed class OutboxDispatcher : BackgroundService
     private readonly IOutboxStore _store;
     private readonly TimeProvider _time;
     private readonly IOptions<PlatformOptions> _options;
+    private readonly JobHeartbeats _heartbeats;
     private readonly ILogger<OutboxDispatcher> _logger;
     private IReadOnlyDictionary<string, OutboxHandlerInfo>? _handlers;
     private DateTimeOffset _nextExpiry = DateTimeOffset.MinValue;
     private bool _held;
 
-    public OutboxDispatcher(IServiceScopeFactory scopeFactory, TimeProvider time, IOptions<PlatformOptions> options, ILogger<OutboxDispatcher> logger)
-        : this(scopeFactory, new OutboxStore(scopeFactory), time, options, logger)
+    public OutboxDispatcher(
+        IServiceScopeFactory scopeFactory, TimeProvider time, IOptions<PlatformOptions> options, JobHeartbeats heartbeats, ILogger<OutboxDispatcher> logger)
+        : this(scopeFactory, new OutboxStore(scopeFactory), time, options, heartbeats, logger)
     {
     }
 
     internal OutboxDispatcher(
-        IServiceScopeFactory scopeFactory, IOutboxStore store, TimeProvider time, IOptions<PlatformOptions> options, ILogger<OutboxDispatcher> logger)
+        IServiceScopeFactory scopeFactory, IOutboxStore store, TimeProvider time, IOptions<PlatformOptions> options, JobHeartbeats heartbeats, ILogger<OutboxDispatcher> logger)
     {
         _scopes = scopeFactory;
         _store = store;
         _time = time;
         _options = options;
+        _heartbeats = heartbeats;
         _logger = logger;
     }
 
@@ -266,6 +269,8 @@ public sealed class OutboxDispatcher : BackgroundService
         {
             return;
         }
+
+        _heartbeats.Expect(nameof(OutboxDispatcher), TimeSpan.FromMinutes(1));
 
         // Each provider's delivery while it runs: one at a time per provider, as many providers at once as have messages due.
         var deliveries = new Dictionary<string, Task>(StringComparer.Ordinal);
@@ -284,6 +289,8 @@ public sealed class OutboxDispatcher : BackgroundService
                     {
                         deliveries[provider.Name] = DeliverAsync(provider, stoppingToken);
                     }
+
+                    _heartbeats.Beat(nameof(OutboxDispatcher));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {

@@ -102,6 +102,7 @@ internal sealed class PacsLinkJob(
     PacsLinkAttempts attempts,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<PacsLinkJob> logger) : BackgroundService
 {
     public const string AutoLinkSetting = "radiology.pacs.autoLink";
@@ -119,6 +120,7 @@ internal sealed class PacsLinkJob(
             return;
         }
 
+        heartbeats.Expect(nameof(PacsLinkJob), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         try
         {
@@ -170,6 +172,7 @@ internal sealed class PacsLinkJob(
         }
 
         attempts.Prune(time.GetUtcNow() - ImagingService.ReconcileWindow - TimeSpan.FromDays(1));
+        heartbeats.Beat(nameof(PacsLinkJob));
     }
 
     private async Task LinkFacilityAsync(Guid facilityId, CancellationToken ct)

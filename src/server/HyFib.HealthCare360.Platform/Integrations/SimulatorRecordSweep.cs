@@ -570,7 +570,7 @@ internal sealed record SimulatorRecordKind(string Code, string Title, string Sev
 /// went live on a database used for training finds them without anyone asking, and System health warns until they are
 /// signed off.
 /// </summary>
-internal sealed class SimulatorSweepJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, ILogger<SimulatorSweepJob> logger)
+internal sealed class SimulatorSweepJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, JobHeartbeats heartbeats, ILogger<SimulatorSweepJob> logger)
     : BackgroundService
 {
     public static readonly TimeSpan FirstAfter = TimeSpan.FromMinutes(10);
@@ -584,6 +584,7 @@ internal sealed class SimulatorSweepJob(IServiceScopeFactory scopeFactory, IOpti
             return;
         }
 
+        heartbeats.Expect(nameof(SimulatorSweepJob), FirstAfter > Interval ? FirstAfter : Interval);
         try
         {
             await Task.Delay(FirstAfter, time, stoppingToken);
@@ -598,6 +599,8 @@ internal sealed class SimulatorSweepJob(IServiceScopeFactory scopeFactory, IOpti
                     {
                         logger.LogWarning("The database holds {Count} record(s) made by simulators; System health says which", sweep.Total);
                     }
+
+                    heartbeats.Beat(nameof(SimulatorSweepJob));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

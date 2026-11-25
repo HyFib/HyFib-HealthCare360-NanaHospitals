@@ -22,7 +22,7 @@ internal interface IMarChartAhead
 /// the overdue doses. An issue or a ward order charts its first day as it is made. Runs only on nodes that run jobs
 /// (<see cref="PlatformOptions.RunsJobs"/>), and with several servers only on the one that holds the job lease.
 /// </summary>
-internal sealed class MarChartAheadJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, ILogger<MarChartAheadJob> logger)
+internal sealed class MarChartAheadJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, JobHeartbeats heartbeats, ILogger<MarChartAheadJob> logger)
     : BackgroundService
 {
     internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
@@ -34,12 +34,14 @@ internal sealed class MarChartAheadJob(IServiceScopeFactory scopeFactory, IOptio
             return;
         }
 
+        heartbeats.Expect(nameof(MarChartAheadJob), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
             try
             {
                 await RunOnceAsync(stoppingToken);
+                heartbeats.Beat(nameof(MarChartAheadJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

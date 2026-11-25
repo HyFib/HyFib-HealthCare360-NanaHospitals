@@ -18,6 +18,7 @@ internal sealed class RetentionJob(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<RetentionJob> logger) : BackgroundService
 {
     internal const string LastRunSetting = "privacy.retention.last_run";
@@ -31,12 +32,14 @@ internal sealed class RetentionJob(
             return;
         }
 
+        heartbeats.Expect(nameof(RetentionJob), TimeSpan.FromMinutes(2));
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(2), time);
         do
         {
             try
             {
                 await TickAsync(stoppingToken);
+                heartbeats.Beat(nameof(RetentionJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

@@ -508,7 +508,7 @@ public sealed class PartitionMaintenance(
 /// Runs <see cref="PartitionMaintenance"/> a minute after start and every six hours, on nodes that run jobs (SCAL-05), so
 /// next month's partitions are always there long before the month starts.
 /// </summary>
-internal sealed class PartitionMaintenanceJob(IServiceScopeFactory scopes, TimeProvider time, IOptions<PlatformOptions> options, ILogger<PartitionMaintenanceJob> logger)
+internal sealed class PartitionMaintenanceJob(IServiceScopeFactory scopes, TimeProvider time, IOptions<PlatformOptions> options, JobHeartbeats heartbeats, ILogger<PartitionMaintenanceJob> logger)
     : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromHours(6);
@@ -520,6 +520,7 @@ internal sealed class PartitionMaintenanceJob(IServiceScopeFactory scopes, TimeP
             return;
         }
 
+        heartbeats.Expect(nameof(PartitionMaintenanceJob), Interval);
         try
         {
             await Task.Delay(TimeSpan.FromMinutes(1), time, stoppingToken);
@@ -541,6 +542,8 @@ internal sealed class PartitionMaintenanceJob(IServiceScopeFactory scopes, TimeP
                 {
                     await maintenance.RunAsync(stoppingToken);
                 }
+
+                heartbeats.Beat(nameof(PartitionMaintenanceJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

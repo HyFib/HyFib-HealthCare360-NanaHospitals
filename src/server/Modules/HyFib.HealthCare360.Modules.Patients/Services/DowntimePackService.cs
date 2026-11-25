@@ -202,6 +202,7 @@ internal sealed class DowntimePackJob(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<DowntimePackJob> logger) : BackgroundService
 {
     internal const int RunAfterHour = 2;
@@ -214,12 +215,14 @@ internal sealed class DowntimePackJob(
             return;
         }
 
+        heartbeats.Expect(nameof(DowntimePackJob), TimeSpan.FromMinutes(5));
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(5), time);
         do
         {
             try
             {
                 await TickAsync(stoppingToken);
+                heartbeats.Beat(nameof(DowntimePackJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

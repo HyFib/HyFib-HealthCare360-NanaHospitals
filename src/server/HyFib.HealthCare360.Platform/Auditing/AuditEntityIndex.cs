@@ -133,7 +133,7 @@ public sealed class AuditEntityIndex(HospitalDbContext db, ILogger<AuditEntityIn
 /// Runs <see cref="AuditEntityIndex"/> two minutes after start and every six hours, on nodes that run jobs, until the
 /// index is complete; then only checks it (a partition made since takes it from the parent).
 /// </summary>
-internal sealed class AuditEntityIndexJob(IServiceScopeFactory scopes, TimeProvider time, IOptions<PlatformOptions> options, ILogger<AuditEntityIndexJob> logger)
+internal sealed class AuditEntityIndexJob(IServiceScopeFactory scopes, TimeProvider time, IOptions<PlatformOptions> options, JobHeartbeats heartbeats, ILogger<AuditEntityIndexJob> logger)
     : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromHours(6);
@@ -145,6 +145,7 @@ internal sealed class AuditEntityIndexJob(IServiceScopeFactory scopes, TimeProvi
             return;
         }
 
+        heartbeats.Expect(nameof(AuditEntityIndexJob), Interval);
         try
         {
             await Task.Delay(TimeSpan.FromMinutes(2), time, stoppingToken);
@@ -166,6 +167,8 @@ internal sealed class AuditEntityIndexJob(IServiceScopeFactory scopes, TimeProvi
                 {
                     await index.EnsureAsync(stoppingToken);
                 }
+
+                heartbeats.Beat(nameof(AuditEntityIndexJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

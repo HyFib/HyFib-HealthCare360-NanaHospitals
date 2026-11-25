@@ -347,6 +347,7 @@ internal sealed class GatewayReconciliationJob(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<GatewayReconciliationJob> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -356,36 +357,44 @@ internal sealed class GatewayReconciliationJob(
             return;
         }
 
+        heartbeats.Expect(nameof(GatewayReconciliationJob), GatewayPolling.Interval);
         using var timer = new PeriodicTimer(GatewayPolling.Interval, time);
         var first = true;
         do
         {
             var hourly = first || GatewayPolling.IsHourly(time.GetUtcNow());
             first = false;
-            await StepAsync("re-check open online payments", (runner, ct) => runner.RecheckOrdersAsync(ct), stoppingToken);
-            await StepAsync("re-check prepaid bookings", (runner, ct) => runner.RecheckBookingsAsync(ct), stoppingToken);
-            await StepAsync("re-check bookings' earlier orders", (runner, ct) => runner.RecheckReplacedOrdersAsync(ct), stoppingToken);
-            await StepAsync("follow chargebacks", (runner, ct) => runner.FollowChargebacksAsync(ct), stoppingToken);
+            var passed = await StepAsync("re-check open online payments", (runner, ct) => runner.RecheckOrdersAsync(ct), stoppingToken);
+            passed &= await StepAsync("re-check prepaid bookings", (runner, ct) => runner.RecheckBookingsAsync(ct), stoppingToken);
+            passed &= await StepAsync("re-check bookings' earlier orders", (runner, ct) => runner.RecheckReplacedOrdersAsync(ct), stoppingToken);
+            passed &= await StepAsync("follow chargebacks", (runner, ct) => runner.FollowChargebacksAsync(ct), stoppingToken);
             if (hourly)
             {
-                await StepAsync("follow gateway refunds", (runner, ct) => runner.FollowRefundsAsync(ct), stoppingToken);
-                await StepAsync("read gateway settlements", (runner, ct) => runner.FetchSettlementsAsync(ct), stoppingToken);
-                await StepAsync("read the gateway's disputes", (runner, ct) => runner.FollowGatewayDisputesAsync(ct), stoppingToken);
+                passed &= await StepAsync("follow gateway refunds", (runner, ct) => runner.FollowRefundsAsync(ct), stoppingToken);
+                passed &= await StepAsync("read gateway settlements", (runner, ct) => runner.FetchSettlementsAsync(ct), stoppingToken);
+                passed &= await StepAsync("read the gateway's disputes", (runner, ct) => runner.FollowGatewayDisputesAsync(ct), stoppingToken);
+            }
+
+            if (passed)
+            {
+                heartbeats.Beat(nameof(GatewayReconciliationJob));
             }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    private async Task StepAsync(string name, Func<GatewayReconciliationRunner, CancellationToken, Task<int>> step, CancellationToken ct)
+    private async Task<bool> StepAsync(string name, Func<GatewayReconciliationRunner, CancellationToken, Task<int>> step, CancellationToken ct)
     {
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
             await step(scope.ServiceProvider.GetRequiredService<GatewayReconciliationRunner>(), ct);
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Gateway reconciliation step '{Step}' failed; it runs again on the next tick", name);
+            return false;
         }
     }
 }

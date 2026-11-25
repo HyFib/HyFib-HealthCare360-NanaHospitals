@@ -19,6 +19,7 @@ internal sealed class VirtualCareJobs(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<VirtualCareJobs> logger) : BackgroundService
 {
     /// <summary>How often missed consultations and silent devices are looked for.</summary>
@@ -34,6 +35,7 @@ internal sealed class VirtualCareJobs(
             return;
         }
 
+        heartbeats.Expect(nameof(VirtualCareJobs), EscalationInterval);
         using var timer = new PeriodicTimer(EscalationInterval, time);
         DateTimeOffset? swept = null;
         do
@@ -46,6 +48,8 @@ internal sealed class VirtualCareJobs(
                 {
                     logger.LogInformation("Virtual care monitor: {Escalated} unacknowledged critical alert(s) escalated", escalated);
                 }
+
+                heartbeats.Beat(nameof(VirtualCareJobs));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

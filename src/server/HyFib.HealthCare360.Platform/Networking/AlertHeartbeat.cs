@@ -38,7 +38,7 @@ public sealed record HeartbeatState(
 /// hospital's own network; the fetch carries nothing but the address, and follows no redirect (<see cref="Http.OutboundHttp"/>).
 /// </summary>
 public sealed class AlertHeartbeat(
-    IServiceScopeFactory scopes, IHttpClientFactory http, IOptions<PlatformOptions> options, TimeProvider time, ILogger<AlertHeartbeat> logger,
+    IServiceScopeFactory scopes, IHttpClientFactory http, IOptions<PlatformOptions> options, TimeProvider time, JobHeartbeats heartbeats, ILogger<AlertHeartbeat> logger,
     IServerReadinessProbe? readiness = null)
     : BackgroundService
 {
@@ -85,12 +85,14 @@ public sealed class AlertHeartbeat(
             return;
         }
 
+        heartbeats.Expect(nameof(AlertHeartbeat), Tick);
         using var timer = new PeriodicTimer(Tick, time);
         do
         {
             try
             {
                 await BeatAsync(force: false, stoppingToken);
+                heartbeats.Beat(nameof(AlertHeartbeat));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

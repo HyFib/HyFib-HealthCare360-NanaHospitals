@@ -23,7 +23,8 @@ namespace HyFib.HealthCare360.Platform.Networking;
 /// alert reached is told it is over (<see cref="AlertIncidents"/>).
 /// </summary>
 internal sealed class SystemHealthAlerts(
-    IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, ILogger<SystemHealthAlerts> logger) : BackgroundService
+    IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, JobHeartbeats heartbeats, ILogger<SystemHealthAlerts> logger)
+    : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
 
@@ -45,12 +46,14 @@ internal sealed class SystemHealthAlerts(
             return;
         }
 
+        heartbeats.Expect(nameof(SystemHealthAlerts), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             try
             {
                 await CheckAsync(stoppingToken);
+                heartbeats.Beat(nameof(SystemHealthAlerts));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

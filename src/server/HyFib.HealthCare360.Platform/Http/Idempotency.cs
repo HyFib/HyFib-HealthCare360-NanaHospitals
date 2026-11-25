@@ -552,7 +552,7 @@ internal sealed class DatabaseIdempotencyStore(HospitalDbContext db) : IIdempote
 }
 
 /// <summary>Deletes expired idempotency records every hour.</summary>
-internal sealed class IdempotencyCleanupService(IServiceScopeFactory scopeFactory, TimeProvider time, IOptions<PlatformOptions> options, ILogger<IdempotencyCleanupService> logger)
+internal sealed class IdempotencyCleanupService(IServiceScopeFactory scopeFactory, TimeProvider time, IOptions<PlatformOptions> options, JobHeartbeats heartbeats, ILogger<IdempotencyCleanupService> logger)
     : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -562,6 +562,7 @@ internal sealed class IdempotencyCleanupService(IServiceScopeFactory scopeFactor
             return;
         }
 
+        heartbeats.Expect(nameof(IdempotencyCleanupService), TimeSpan.FromHours(1));
         using var timer = new PeriodicTimer(TimeSpan.FromHours(1), time);
         do
         {
@@ -575,6 +576,8 @@ internal sealed class IdempotencyCleanupService(IServiceScopeFactory scopeFactor
                 {
                     logger.LogDebug("Removed {Count} expired idempotency records", removed);
                 }
+
+                heartbeats.Beat(nameof(IdempotencyCleanupService));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

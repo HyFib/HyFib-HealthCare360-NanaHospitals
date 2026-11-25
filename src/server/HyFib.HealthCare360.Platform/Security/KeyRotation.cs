@@ -1,5 +1,6 @@
 using System.Globalization;
 using HyFib.HealthCare360.Platform.Auditing;
+using HyFib.HealthCare360.Platform.Hosting;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.SharedKernel;
@@ -301,12 +302,14 @@ public sealed class FieldKeyMoveSignal
 /// this node, and every 15 minutes while anything is left (after a restart, or a pass that had to wait for a backup).
 /// Runs on nodes that run jobs.
 /// </summary>
-internal sealed class FieldKeyMoverService(IServiceScopeFactory scopes, FieldKeyMoveSignal signal, ILogger<FieldKeyMoverService> logger) : BackgroundService
+internal sealed class FieldKeyMoverService(IServiceScopeFactory scopes, FieldKeyMoveSignal signal, JobHeartbeats heartbeats, ILogger<FieldKeyMoverService> logger) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        heartbeats.Expect(nameof(FieldKeyMoverService), Interval);
+
         // Let the server finish starting first.
         await signal.WaitAsync(TimeSpan.FromMinutes(1), stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
@@ -322,6 +325,8 @@ internal sealed class FieldKeyMoverService(IServiceScopeFactory scopes, FieldKey
                         "Moved {Values} encrypted values and {Documents} documents to the current data key ({Failed} could not be moved{Waiting})",
                         moved.Values, moved.Documents, moved.Failed, moved.DocumentsWaited ? "; documents wait for a backup to finish" : string.Empty);
                 }
+
+                heartbeats.Beat(nameof(FieldKeyMoverService));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
