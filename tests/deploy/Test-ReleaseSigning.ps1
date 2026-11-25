@@ -161,7 +161,9 @@ try {
     $made = Invoke-NewKey -Answer { param($lines, $shows) if ($shows -eq 1) { @($lines[0], (Get-Typo $lines[1])) + @($lines | Select-Object -Skip 2) } else { $lines } }
     Assert ($made.ExitCode -eq 0 -and $made.Shows -eq 2) "a copy put right is taken the second time (exit code $($made.ExitCode), shown $($made.Shows) times)$(if ($made.ExitCode -ne 0) { ': ' + $made.Output })"
     $pem = "$($made.Secret)"
-    Assert ($pem -match "^-----BEGIN $PrivateKeyLabel-----" -and $pem.Trim() -ceq ($made.Key -join "`n")) 'GitHub CLI is given the key it showed, a PKCS#8 PEM, on standard input'
+    # What it starts with, and its line endings, say what went wrong without showing the key.
+    $start = (@($pem.ToCharArray() | Select-Object -First 3 | ForEach-Object { '{0:X4}' -f [int] $_ })) -join ' '
+    Assert ($pem -match "^-----BEGIN $PrivateKeyLabel-----" -and $pem.Trim() -ceq ($made.Key -join "`n")) "GitHub CLI is given the key it showed, a PKCS#8 PEM, on standard input, with no byte order mark (it starts $start; $(([regex]::Matches($pem, "`r")).Count) CR)"
     Assert (@($made.Calls) -contains 'secret set HC360_RELEASE_SIGNING_KEY --repo HyFib/HyFib-HealthCare360-NanaHospitals') "as the release workflow's secret (calls: $($made.Calls -join '; '))"
     Assert ($made.Left.Count -eq 0) "nothing is written where it runs (found: $(@($made.Left | ForEach-Object { $_.Name }) -join ', '))"
     $keyBody = ($pem -split "`n")[1].Trim()

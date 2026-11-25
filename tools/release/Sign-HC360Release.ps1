@@ -169,8 +169,14 @@ function Invoke-Gh([string] $Path, [string[]] $Arguments, [string] $InputText) {
     try {
         $output = $process.StandardOutput.ReadToEndAsync()
         $errors = $process.StandardError.ReadToEndAsync()
-        if ($InputText) { $process.StandardInput.Write($InputText) }
-        $process.StandardInput.Close()
+        # Bytes, straight to the pipe: the writer Windows PowerShell gives standard input starts with a byte order mark
+        # where the console's code page is UTF-8, and that would become part of the secret.
+        $stdin = $process.StandardInput.BaseStream
+        if ($InputText) {
+            $bytes = [System.Text.Encoding]::ASCII.GetBytes($InputText)
+            $stdin.Write($bytes, 0, $bytes.Length)
+        }
+        $stdin.Close()
         $process.WaitForExit()
         return [pscustomobject]@{ ExitCode = $process.ExitCode; Output = $output.Result; Error = $errors.Result }
     }
