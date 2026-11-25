@@ -360,4 +360,14 @@ public sealed class MortuaryTests
         Release(body, To(body, ReleaseTo.BodyDonation)).IsSuccess.ShouldBeTrue();
         Release(body, To(body, ReleaseTo.BodyDonation)).Error!.Code.ShouldBe("mortuary.released");
     }
+
+    [Fact]
+    public void The_age_at_death_is_counted_on_the_date_of_death_in_india()
+    {
+        // Born 10 March 1990, died at 01:30 IST on 10 March 2026 (20:00 UTC on 9 March): 36 that day, not 35.
+        var dob = new DateOnly(1990, 3, 10);
+        Services.MortuaryService.AgeAtDeath(dob, new DateTimeOffset(2026, 3, 9, 20, 0, 0, TimeSpan.Zero)).ShouldBe(36);
+        Services.MortuaryService.AgeAtDeath(dob, new DateTimeOffset(2026, 3, 9, 18, 0, 0, TimeSpan.Zero)).ShouldBe(35, "23:30 IST on 9 March");
+    }
+
 }

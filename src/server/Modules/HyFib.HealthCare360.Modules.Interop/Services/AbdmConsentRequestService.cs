@@ -1,5 +1,6 @@
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.Interop.Abdm;
+using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Interop.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
@@ -143,9 +144,9 @@ internal sealed class AbdmConsentRequestService(
             Status = AbdmConsentRequestStatus.Sent,
             Purpose = input.Purpose,
             HiTypes = string.Join(",", input.HiTypes),
-            DateFrom = new DateTimeOffset(input.From.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),
-            DateTo = new DateTimeOffset(input.To.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero),
-            DataEraseAt = new DateTimeOffset(input.EraseAfter.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero),
+            DateFrom = StartOfDay(input.From),
+            DateTo = EndOfDay(input.To),
+            DataEraseAt = EndOfDay(input.EraseAfter),
             RequesterPractitionerId = practitioner.Id,
             RequesterName = practitioner.DisplayName,
         };
@@ -209,9 +210,9 @@ internal sealed class AbdmConsentRequestService(
         var input = new AbdmConsentRequestInput(
             failed.Purpose,
             failed.HiTypes.Split(',', StringSplitOptions.RemoveEmptyEntries),
-            DateOnly.FromDateTime(failed.DateFrom.UtcDateTime),
-            DateOnly.FromDateTime(failed.DateTo.UtcDateTime),
-            DateOnly.FromDateTime(failed.DataEraseAt.UtcDateTime));
+            IndiaClock.LocalDate(failed.DateFrom),
+            IndiaClock.LocalDate(failed.DateTo),
+            IndiaClock.LocalDate(failed.DataEraseAt));
         var valid = await validator.ValidateAsync(input, ct);
         return valid.IsValid
             ? await RequestAsync(patientId, input, ct)
@@ -463,4 +464,16 @@ internal sealed class AbdmConsentRequestService(
 
     private static string? Clip(string? text, int length) =>
         string.IsNullOrEmpty(text) ? text : text.Length > length ? text[..length] : text;
+
+    /// <summary>
+    /// The start of a day the requester chose, in India: the dates on the form are the hospital's calendar days, so a consent
+    /// for 10 March runs from 00:00 IST that day (not 05:30 IST, the UTC midnight).
+    /// </summary>
+    internal static DateTimeOffset StartOfDay(DateOnly date) => IndiaClock.StartOfDayUtc(date);
+
+    /// <summary>
+    /// The end of a day the requester chose, in India: data to be erased after 10 March is erased at the end of 10 March IST,
+    /// not 5½ hours into 11 March (the end of the UTC day).
+    /// </summary>
+    internal static DateTimeOffset EndOfDay(DateOnly date) => IndiaClock.AtLocal(date, TimeOnly.MaxValue);
 }

@@ -1,6 +1,7 @@
 using HyFib.HealthCare360.Modules.Clinical.Domain.Emergency;
 using HyFib.HealthCare360.Modules.Clinical.Services;
 using HyFib.HealthCare360.Platform.Documents;
+using HyFib.HealthCare360.SharedKernel;
 
 namespace HyFib.HealthCare360.Modules.Clinical.Features.Emergency;
 
@@ -138,8 +139,17 @@ internal static class MedicoLegalDocuments
             """)
         : DocumentParts.Signatories([new DocumentSignatory("Examining doctor", null, null, null)]);
 
-    private static string? Age(MedicoLegalRecord r) =>
-        r.Patient.DateOfBirth is { } dob ? $"{(int)((r.Entry.IdentifiedAt.Date - dob.ToDateTime(TimeOnly.MinValue)).TotalDays / 365.2425)} years" : null;
+    private static string? Age(MedicoLegalRecord r) => r.Patient.DateOfBirth is { } dob ? $"{AgeOn(dob, r.Entry.IdentifiedAt)} years" : null;
+
+    /// <summary>
+    /// Completed years on the day the patient was identified, in India: the birthday counts from that local date (not the
+    /// UTC date, nor days divided by 365.2425, which is a day out around birthdays).
+    /// </summary>
+    internal static int AgeOn(DateOnly dob, DateTimeOffset at)
+    {
+        var on = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, HospitalTimeZone.Zone).DateTime);
+        return on.Year - dob.Year - (on < dob.AddYears(on.Year - dob.Year) ? 1 : 0);
+    }
 
     private static string BroughtBy(MlcRecord m) => m.BroughtByName is { } name ? $"{m.BroughtBy}: {name}" : m.BroughtBy.ToString();
 
