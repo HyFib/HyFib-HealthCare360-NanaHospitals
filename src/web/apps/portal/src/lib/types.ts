@@ -1136,6 +1136,8 @@ export interface PortalFeedbackRequest extends SubmitFeedbackRequest {
   patientId: string;
   formId: string;
   visitId: string | null;
+  /** One filling-in of the form: the same feedback sent again (a double tap, a retry) is stored once. */
+  submissionId?: string | null;
 }
 
 export interface FeedbackReceipt {

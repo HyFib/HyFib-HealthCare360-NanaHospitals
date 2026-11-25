@@ -9,7 +9,7 @@ namespace HyFib.HealthCare360.Modules.Engagement.Services;
 public sealed record FeedbackSubmission(FeedbackRatings Ratings, int? Nps, string? Comment, string? ContactPhone, bool WantsCallback);
 
 /// <summary>Where the feedback came from and whom it concerns (all optional for anonymous QR/kiosk feedback).</summary>
-public sealed record FeedbackContext(FeedbackChannel Channel, Guid? PatientId, Guid? VisitId, Guid? AdmissionId, Guid? DepartmentId, Guid? InvitationId);
+public sealed record FeedbackContext(FeedbackChannel Channel, Guid? PatientId, Guid? VisitId, Guid? AdmissionId, Guid? DepartmentId, Guid? InvitationId, Guid? SubmissionId = null);
 
 public sealed record FeedbackOutcome(Guid ResponseId, bool IsLowScore, Sentiment Sentiment, string? ComplaintNumber, string ThankYou);
 
@@ -93,6 +93,7 @@ public sealed class FeedbackService(HospitalDbContext db, ComplaintService compl
             ContactPhone = contactPhone,
             WantsCallback = submission.WantsCallback,
             InvitationId = context.InvitationId,
+            SubmissionId = context.SubmissionId,
         };
         response.SetRatings(submission.Ratings);
 

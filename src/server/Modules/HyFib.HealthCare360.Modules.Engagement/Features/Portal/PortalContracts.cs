@@ -15,7 +15,8 @@ public sealed record PortalFeedbackRequest(
     int? Nps,
     string? Comment,
     bool WantsCallback,
-    string? ContactPhone)
+    string? ContactPhone,
+    Guid? SubmissionId = null)
 {
     public FeedbackSubmission ToSubmission() => new(Ratings?.ToRatings() ?? FeedbackRatings.None, Nps, Comment, ContactPhone, WantsCallback);
 }

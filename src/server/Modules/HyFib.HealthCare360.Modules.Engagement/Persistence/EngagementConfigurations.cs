@@ -148,6 +148,9 @@ internal sealed class FeedbackResponseConfiguration : IEntityTypeConfiguration<F
 
         // A personal link answers once, even if the patient double-submits (the second insert is a 409).
         b.HasIndex(x => x.InvitationId).IsUnique().HasFilter("invitation_id IS NOT NULL");
+
+        // A portal submission is stored once, whatever the times it is sent (FeedbackResponse.SubmissionId).
+        b.HasIndex(x => x.SubmissionId).IsUnique().HasFilter("submission_id IS NOT NULL");
     }
 }
 
