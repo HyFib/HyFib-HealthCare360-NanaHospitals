@@ -222,7 +222,12 @@ internal sealed class DowntimePackJob(
             try
             {
                 await TickAsync(stoppingToken);
-                heartbeats.Beat(nameof(DowntimePackJob));
+
+                // A pass counts unless every pack it tried to make failed (JobHeartbeats): nothing due is nothing to do.
+                if (!LastPassFailedEveryPack)
+                {
+                    heartbeats.Beat(nameof(DowntimePackJob));
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -231,6 +236,9 @@ internal sealed class DowntimePackJob(
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
+
+    /// <summary>Whether the last tick tried to make packs and every one of them failed.</summary>
+    internal bool LastPassFailedEveryPack { get; private set; }
 
     /// <summary>Makes what is due for each active facility now; returns how many packs were made.</summary>
     internal async Task<int> TickAsync(CancellationToken ct)
@@ -244,6 +252,7 @@ internal sealed class DowntimePackJob(
         }
 
         var made = 0;
+        var failed = 0;
         foreach (var facilityId in await FacilitiesAsync(ct))
         {
             if (_schedule.Due(facilityId, now, refreshMinutes) is not { } kind)
@@ -260,8 +269,11 @@ internal sealed class DowntimePackJob(
             {
                 // Not marked done: the nightly pack is tried again, not skipped until tomorrow.
                 _schedule.Failed(facilityId, now);
+                failed++;
             }
         }
+
+        LastPassFailedEveryPack = failed > 0 && made == 0;
 
         if (made > 0)
         {

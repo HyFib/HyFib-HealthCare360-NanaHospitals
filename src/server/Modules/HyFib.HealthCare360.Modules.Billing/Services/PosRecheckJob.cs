@@ -57,12 +57,16 @@ public sealed class PosRecheckRunner(
 
     private const int Batch = 200;
 
+    /// <summary>Whether the last re-check had sales to ask about and every one of them failed.</summary>
+    internal bool LastPassFailedEverySale { get; private set; }
+
     /// <summary>Asks the terminal about the open sales due a check; returns how many were asked about.</summary>
     public async Task<int> RecheckSalesAsync(CancellationToken ct)
     {
         var now = time.GetUtcNow();
         var timeouts = new Dictionary<Guid, TimeSpan>();
         var checkedCount = 0;
+        var failed = 0;
         foreach (var id in await DueSalesAsync(now, ct))
         {
             // Loaded one at a time: a sale that fails clears the unit of work, and must not take the others with it.
@@ -88,9 +92,11 @@ public sealed class PosRecheckRunner(
                 // A concurrent poll from the counter, or the terminal not answering: the next run asks again.
                 logger.LogWarning(ex, "Could not re-check terminal sale {TransactionId}", sale.TransactionId);
                 db.ChangeTracker.Clear();
+                failed++;
             }
         }
 
+        LastPassFailedEverySale = checkedCount > 0 && failed == checkedCount;
         return checkedCount;
     }
 
@@ -146,8 +152,14 @@ internal sealed class PosRecheckJob(
             try
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
-                await scope.ServiceProvider.GetRequiredService<PosRecheckRunner>().RecheckSalesAsync(stoppingToken);
-                heartbeats.Beat(nameof(PosRecheckJob));
+                var runner = scope.ServiceProvider.GetRequiredService<PosRecheckRunner>();
+                await runner.RecheckSalesAsync(stoppingToken);
+
+                // A pass counts unless every sale it asked about failed (JobHeartbeats).
+                if (!runner.LastPassFailedEverySale)
+                {
+                    heartbeats.Beat(nameof(PosRecheckJob));
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

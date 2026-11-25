@@ -588,15 +588,24 @@ internal sealed class DscCrlRefreshJob(
                 var addresses = cache.Addresses()
                     .Concat(trust.Intermediates.Cast<X509Certificate2>().SelectMany(CertificateRevocationList.DistributionPoints))
                     .Distinct(StringComparer.Ordinal);
+                var asked = 0;
+                var fetched = 0;
                 foreach (var url in addresses)
                 {
+                    asked++;
                     if (await online.FetchCrlAsync(url, stoppingToken) is { } crl)
                     {
                         cache.Save(crl, url);
+                        fetched++;
                     }
                 }
 
-                heartbeats.Beat(nameof(DscCrlRefreshJob));
+                // A pass counts unless it had addresses to fetch and not one could be reached (JobHeartbeats): no address
+                // yet is nothing to do, and one CA that is down does not make the job look stalled.
+                if (asked == 0 || fetched > 0)
+                {
+                    heartbeats.Beat(nameof(DscCrlRefreshJob));
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

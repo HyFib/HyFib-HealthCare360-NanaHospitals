@@ -30,7 +30,12 @@ internal sealed class BedDayChargeJob(IServiceScopeFactory scopeFactory, IOption
             try
             {
                 await RunOnceAsync(stoppingToken);
-                heartbeats.Beat(nameof(BedDayChargeJob));
+
+                // A pass counts unless every admission it had failed (JobHeartbeats).
+                if (!LastPassFailedEveryAdmission)
+                {
+                    heartbeats.Beat(nameof(BedDayChargeJob));
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -39,6 +44,9 @@ internal sealed class BedDayChargeJob(IServiceScopeFactory scopeFactory, IOption
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
+
+    /// <summary>Whether the last run had admissions to charge and every one of them failed.</summary>
+    internal bool LastPassFailedEveryAdmission { get; private set; }
 
     internal async Task RunOnceAsync(CancellationToken ct)
     {
@@ -52,6 +60,7 @@ internal sealed class BedDayChargeJob(IServiceScopeFactory scopeFactory, IOption
         }
 
         var posted = 0;
+        var failed = 0;
         foreach (var admissionId in admissionIds)
         {
             // One scope per admission: a failure (for example Billing rejecting a charge) never poisons the next one.
@@ -63,8 +72,11 @@ internal sealed class BedDayChargeJob(IServiceScopeFactory scopeFactory, IOption
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogWarning(ex, "Day charges for admission {AdmissionId} could not be posted", admissionId);
+                failed++;
             }
         }
+
+        LastPassFailedEveryAdmission = admissionIds.Count > 0 && failed == admissionIds.Count;
 
         if (posted > 0 || visitsCharged > 0)
         {

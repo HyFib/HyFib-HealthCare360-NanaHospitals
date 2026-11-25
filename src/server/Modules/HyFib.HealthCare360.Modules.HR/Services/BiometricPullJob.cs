@@ -35,7 +35,13 @@ internal sealed class BiometricPullJob(
             try
             {
                 await RunOnceAsync(stoppingToken);
-                heartbeats.Beat(nameof(BiometricPullJob));
+
+                // A pass counts unless every terminal it had failed: one unreachable terminal does not make the job look
+                // stalled, but a job that reads nothing at all does (JobHeartbeats).
+                if (!LastPassFailedEveryTerminal)
+                {
+                    heartbeats.Beat(nameof(BiometricPullJob));
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -43,6 +49,9 @@ internal sealed class BiometricPullJob(
             }
         }
     }
+
+    /// <summary>Whether the last run had terminals to read and every one of them failed.</summary>
+    internal bool LastPassFailedEveryTerminal { get; private set; }
 
     internal async Task RunOnceAsync(CancellationToken ct)
     {
@@ -63,6 +72,7 @@ internal sealed class BiometricPullJob(
         }
 
         // A few at a time: an unreachable terminal waits out its timeout without holding up the others.
+        var failed = 0;
         await Parallel.ForEachAsync(due, new ParallelOptions { MaxDegreeOfParallelism = ReadsAtOnce, CancellationToken = ct }, async (id, token) =>
         {
             try
@@ -77,8 +87,11 @@ internal sealed class BiometricPullJob(
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogError(ex, "Reading attendance terminal {DeviceId} failed; it is tried again at its next read", id);
+                Interlocked.Increment(ref failed);
             }
         });
+
+        LastPassFailedEveryTerminal = due.Count > 0 && failed == due.Count;
 
         await using (var scope = scopeFactory.CreateAsyncScope())
         {

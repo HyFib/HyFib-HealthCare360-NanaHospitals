@@ -91,8 +91,14 @@ public sealed class AlertHeartbeat(
         {
             try
             {
-                await BeatAsync(force: false, stoppingToken);
-                heartbeats.Beat(nameof(AlertHeartbeat));
+                var state = await BeatAsync(force: false, stoppingToken);
+
+                // A pass counts unless it recorded a failure (JobHeartbeats): a heartbeat that went out, one not due yet, and
+                // none set (off) all did what there was to do.
+                if (PassCounts(state))
+                {
+                    heartbeats.Beat(nameof(AlertHeartbeat));
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -100,6 +106,16 @@ public sealed class AlertHeartbeat(
             }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    /// <summary>
+    /// Whether a pass that ended in <paramref name="state"/> counts for the job heartbeat: it does when the feature is off or
+    /// not configured (no host) or the last attempt left no error; not when the heartbeat could not be sent.
+    /// </summary>
+    internal static bool PassCounts(HeartbeatState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return state.Host is null || state.LastError is null;
     }
 
     /// <summary>Fetches the heartbeat address when it is due, or now with <paramref name="force"/>, and returns what happened.</summary>

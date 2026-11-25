@@ -306,6 +306,9 @@ internal sealed class FieldKeyMoverService(IServiceScopeFactory scopes, FieldKey
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
 
+    /// <summary>Whether a pass moved nothing and could not move one or more values: it did none of its work.</summary>
+    internal static bool MovedNothingAndFailed(FieldKeyMoveResult moved) => moved.Values + moved.Documents == 0 && moved.Failed > 0;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         heartbeats.Expect(nameof(FieldKeyMoverService), Interval);
@@ -318,15 +321,21 @@ internal sealed class FieldKeyMoverService(IServiceScopeFactory scopes, FieldKey
             {
                 await using var scope = scopes.CreateAsyncScope();
                 var mover = scope.ServiceProvider.GetRequiredService<FieldKeyMover>();
+                var stuck = false;
                 if (!(await mover.CountAsync(stoppingToken)).IsEmpty)
                 {
                     var moved = await mover.MoveAsync(stoppingToken);
+                    stuck = MovedNothingAndFailed(moved);
                     logger.LogInformation(
                         "Moved {Values} encrypted values and {Documents} documents to the current data key ({Failed} could not be moved{Waiting})",
                         moved.Values, moved.Documents, moved.Failed, moved.DocumentsWaited ? "; documents wait for a backup to finish" : string.Empty);
                 }
 
-                heartbeats.Beat(nameof(FieldKeyMoverService));
+                // A pass counts unless it moved nothing and failed one or more (JobHeartbeats): nothing left to move is nothing to do.
+                if (!stuck)
+                {
+                    heartbeats.Beat(nameof(FieldKeyMoverService));
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

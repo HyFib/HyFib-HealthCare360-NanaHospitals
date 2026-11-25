@@ -86,6 +86,21 @@ public sealed class AuditAnchorMirror
         }
     }
 
+    /// <summary>
+    /// Whether a copy works: at least one configured target is not failing, or none is configured. After
+    /// <see cref="SyncAsync"/>, false means every copy failed.
+    /// </summary>
+    internal bool AnyCopyWorking
+    {
+        get
+        {
+            lock (_state)
+            {
+                return _targets.Count == 0 || _targets.Values.Any(t => t.FailingSince is null);
+            }
+        }
+    }
+
     /// <summary>An anchor was just appended to the anchor file: it is copied at once (<see cref="WaitForWrittenAsync"/>).</summary>
     internal void Written(AuditAnchor anchor)
     {
@@ -278,7 +293,13 @@ internal sealed class AuditAnchorMirrorService(AuditAnchorMirror mirror, IOption
             while (!stoppingToken.IsCancellationRequested)
             {
                 await mirror.SyncAsync(stoppingToken);
-                heartbeats.Beat(nameof(AuditAnchorMirrorService));
+
+                // A pass counts when a copy was made, or none is configured: every copy failing does not (JobHeartbeats).
+                if (mirror.AnyCopyWorking)
+                {
+                    heartbeats.Beat(nameof(AuditAnchorMirrorService));
+                }
+
                 var failing = mirror.Status.Targets.Any(t => t.FailingSince is not null);
                 await mirror.WaitForWrittenAsync(failing ? WhileFailing : Every, stoppingToken);
             }

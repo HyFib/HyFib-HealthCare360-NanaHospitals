@@ -513,6 +513,9 @@ internal sealed class PartitionMaintenanceJob(IServiceScopeFactory scopes, TimeP
 {
     public static readonly TimeSpan Interval = TimeSpan.FromHours(6);
 
+    /// <summary>Whether a run had tables to maintain and every one of them failed; null (the lock was not taken) is not a failure.</summary>
+    internal static bool EveryTableFailed(IReadOnlyList<PartitionPass>? passes) => passes is { Count: > 0 } && passes.All(p => p.Failed);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!options.Value.RunsJobs)
@@ -538,12 +541,18 @@ internal sealed class PartitionMaintenanceJob(IServiceScopeFactory scopes, TimeP
                 // As the schema's owner where it has one: adding a partition changes the table (DatabaseOwner).
                 await using var scope = scopes.CreateAsyncScope();
                 var maintenance = scope.ServiceProvider.GetRequiredService<DatabaseOwner>().Create<PartitionMaintenance>(scope.ServiceProvider, out var owner);
+                IReadOnlyList<PartitionPass>? passes;
                 await using (owner)
                 {
-                    await maintenance.RunAsync(stoppingToken);
+                    passes = await maintenance.RunAsync(stoppingToken);
                 }
 
-                heartbeats.Beat(nameof(PartitionMaintenanceJob));
+                // A pass counts unless every table it maintained failed (JobHeartbeats); no result (another node holds the lock)
+                // and a table left unfinished or in use do not.
+                if (!EveryTableFailed(passes))
+                {
+                    heartbeats.Beat(nameof(PartitionMaintenanceJob));
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

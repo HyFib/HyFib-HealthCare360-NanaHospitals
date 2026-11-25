@@ -370,6 +370,7 @@ internal sealed class ScheduledReportJob(
         {
             try
             {
+                LastKpiFailedEvery = false;
                 await RunDueAsync(stoppingToken);
                 if (time.GetUtcNow() - _lastPurge >= PurgeEvery)
                 {
@@ -383,7 +384,12 @@ internal sealed class ScheduledReportJob(
                     _lastKpiCheck = time.GetUtcNow();
                 }
 
-                heartbeats.Beat(nameof(ScheduledReportJob));
+                // A pass counts unless its work failed: every due schedule, or every facility's KPI targets, could not be done
+                // (JobHeartbeats). One that fails among others that went out does not make the job look stalled.
+                if (!LastPassFailed)
+                {
+                    heartbeats.Beat(nameof(ScheduledReportJob));
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -393,13 +399,24 @@ internal sealed class ScheduledReportJob(
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
+    /// <summary>Whether the last run of the due schedules, or of the KPI targets, had work and none of it could be done.</summary>
+    internal bool LastPassFailed => LastDueFailedEvery || LastKpiFailedEvery;
+
+    private bool LastDueFailedEvery { get; set; }
+
+    private bool LastKpiFailedEvery { get; set; }
+
     /// <summary>Checks the facilities' KPI targets against this month to date and tells owners of new breaches.</summary>
     internal async Task<int> CheckKpiTargetsAsync(CancellationToken ct)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<KpiTargetMonitor>().CheckAsync(time.GetUtcNow(), ct);
+        var monitor = scope.ServiceProvider.GetRequiredService<KpiTargetMonitor>();
+        var alerts = await monitor.CheckAsync(time.GetUtcNow(), ct);
+        LastKpiFailedEvery = monitor.LastCheckFailedEveryFacility;
+        return alerts;
     }
 
+    /// <summary>Sends the schedules that are due; the number of reports delivered.</summary>
     internal async Task<int> RunDueAsync(CancellationToken ct)
     {
         List<Guid> due;
@@ -416,18 +433,26 @@ internal sealed class ScheduledReportJob(
         }
 
         var delivered = 0;
+        var failed = 0;
         foreach (var scheduleId in due)
         {
-            if (await RunOneAsync(scheduleId, ct))
+            switch (await RunOneAsync(scheduleId, ct))
             {
-                delivered++;
+                case true:
+                    delivered++;
+                    break;
+                case false:
+                    failed++;
+                    break;
             }
         }
 
+        LastDueFailedEvery = failed > 0 && delivered == 0;
         return delivered;
     }
 
-    private async Task<bool> RunOneAsync(Guid scheduleId, CancellationToken ct)
+    /// <summary>One schedule: true when its report went out, false when it failed, null when it was not due or another node took it.</summary>
+    private async Task<bool?> RunOneAsync(Guid scheduleId, CancellationToken ct)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -436,7 +461,7 @@ internal sealed class ScheduledReportJob(
         var schedule = await db.Set<ReportSchedule>().FirstOrDefaultAsync(s => s.Id == scheduleId && s.IsActive, ct);
         if (schedule?.NextRunAt is not { } dueAt || dueAt > now)
         {
-            return false;
+            return null;
         }
 
         schedule.Reschedule(now);
@@ -447,7 +472,7 @@ internal sealed class ScheduledReportJob(
         catch (DbUpdateConcurrencyException)
         {
             // Another worker node claimed this run.
-            return false;
+            return null;
         }
 
         try
