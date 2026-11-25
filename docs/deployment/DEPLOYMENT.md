@@ -1336,6 +1336,51 @@ otherwise *Cancel visit* with the reason "Checked in twice". Do not change the v
 them in HC360 closes their queue tokens and keeps the audit trail. Then run the query again, and upgrade once it finds
 nothing.
 
+### Before upgrading: two unsigned encounters of one doctor on one visit
+
+The release that brings the rule of one unsigned encounter per visit and doctor (EMR-02,
+[clinical.md](../modules/clinical.md#one-open-encounter-per-visit-and-doctor)) builds a database index that refuses a
+second one. Before it, two starts of the same doctor's note on one visit at the same moment (two tabs or two devices)
+could make two unsigned encounters. Those started before the release's first day of the rule (23 November 2026 in this
+release; the release notes give it) stay as they are and do not stop the upgrade. A database that kept running the
+release before after that day, such as a pilot or a training copy, may hold such pairs from that day on, which the index
+would refuse.
+
+The upgrade checks first and changes nothing for them: when it finds any, it stops before building the index, rolls that
+step back, and names each doctor's encounters by UHID, visit number, doctor and the times they were started, in the log
+and in Windows Event Viewer ("The upgrade stopped before building the rule of one unsigned encounter ..."). HC360 then
+does not start. Put the previous version back as in "Going back", *To the release just before*, have the doctor sign the
+encounters, and upgrade again.
+
+To avoid that stop, check before upgrading, with the previous version still running. In psql as `postgres`, on the
+hospital's database (`\c hc360`), run:
+
+```sql
+SELECT coalesce(p.uhid, d.patient_id::text) AS "Uhid", coalesce(v.visit_number, d.visit_id::text) AS "Visit",
+       coalesce(pr.display_name, d.practitioner_id::text) AS "Doctor", d.started AS "Started"
+  FROM (SELECT e.visit_id, e.practitioner_id, (array_agg(e.patient_id ORDER BY e.started_at, e.id))[1] AS patient_id,
+               string_agg(to_char(e.started_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY HH24:MI'), ', ' ORDER BY e.started_at, e.id) AS started
+          FROM clinical.encounters e
+         WHERE e.visit_id IS NOT NULL AND e.status = 'InProgress' AND e.is_deleted = false
+           AND e.started_at >= TIMESTAMPTZ '2026-11-23 00:00:00+05:30'
+         GROUP BY e.visit_id, e.practitioner_id
+        HAVING count(*) > 1) d
+  LEFT JOIN patients.patients p ON p.id = d.patient_id
+  LEFT JOIN patients.visits v ON v.id = d.visit_id
+  LEFT JOIN org.practitioners pr ON pr.id = d.practitioner_id
+ ORDER BY "Uhid", "Visit", "Doctor";
+```
+
+It is the upgrade's own check (`OpenEncounterDuplicates.FindSql` in the Clinical module, word for word: a test compares
+the two), with the release's first day of the rule. A row whose *Visit* or *Doctor* is a long id rather than a visit
+number or a name is an encounter whose visit or doctor is no longer in the records; it still has to be signed. No rows:
+upgrade. Each row is a doctor with two or more unsigned encounters on that visit, started at the times listed. Give the
+list to the doctors, or to the medical records department to follow up. For each row, the doctor opens the patient's chart
+by the UHID, finds the visit's unsigned encounters, finishes the one they wrote in and signs it, and signs each other one
+after writing in its assessment that it was started twice (for example "Started twice; the note is the one started at
+10:05"). Do not change the encounters in the database by hand: a signed encounter is a medico-legal record, and signing
+it in HC360 keeps the audit trail. Then run the query again, and upgrade once it finds nothing.
+
 ### Desktops and lab agents left on an old version
 
 An update is offered to workstations and lab agents, not forced, so some stay behind. System health lists, as a warning

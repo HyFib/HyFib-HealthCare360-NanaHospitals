@@ -36,7 +36,7 @@ public sealed class AbhaVerificationTests(HospitalServer server)
         var noAbha = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), null) with { AbhaNumber = null });
         using var key = RSA.Create(2048);
         var seen = new List<(string Path, string LoginId)>();
-        var accountName = $"Meera {registration.LastName}";
+        var accountName = $"{registration.FirstName} {registration.LastName}";
         var accountYear = registration.DateOfBirth!.Value.Year;
         Gateway.Answer(call => AbhaService(call, key, seen, abha, () => (accountName, accountYear)));
 

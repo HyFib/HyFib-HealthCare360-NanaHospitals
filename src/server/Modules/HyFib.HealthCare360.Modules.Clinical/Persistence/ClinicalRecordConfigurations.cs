@@ -1,5 +1,7 @@
+using System.Globalization;
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using Npgsql;
 
 namespace HyFib.HealthCare360.Modules.Clinical.Persistence;
 
@@ -10,6 +12,38 @@ internal static class ClinicalSchema
 
 internal sealed class EncounterConfiguration : IEntityTypeConfiguration<Encounter>
 {
+    /// <summary>
+    /// One unsigned encounter per visit and doctor (EMR-02..07): starting an encounter looks for the doctor's open one on the
+    /// visit and continues it (<c>encounter.already_open</c>), and this index refuses the second of two starts at the same
+    /// moment, which both looked before either saved. A stay's encounters (no visit) are not held to it, nor is a signed,
+    /// amended or deleted one. It holds from <see cref="OneOpenPerVisitFrom"/>.
+    /// </summary>
+    public const string OneOpenPerVisitAndDoctor = "ux_encounters_one_open_per_visit_and_doctor";
+
+    /// <summary>
+    /// The first hospital day <see cref="OneOpenPerVisitAndDoctor"/> holds, from its start (midnight in India), as the index's
+    /// filter and the upgrade's check (<see cref="OpenEncounterDuplicates"/>) write it: the day of the release that brings the
+    /// index, set when its migration is made. Two unsigned encounters of one doctor on one visit started on an earlier day, as
+    /// two starts at the same moment could make before, stay as they are, for the doctor to sign one of them; two started on
+    /// that day or later stop the upgrade before the index is built, with the encounters named
+    /// (<see cref="OpenEncounterDuplicates.StopUpgradeSql"/>). The start's own look for the open encounter holds every day.
+    /// </summary>
+    public const string OneOpenPerVisitFromDate = "2026-11-23";
+
+    /// <summary>The first hospital day <see cref="OneOpenPerVisitAndDoctor"/> holds (<see cref="OneOpenPerVisitFromDate"/>).</summary>
+    public static readonly DateOnly OneOpenPerVisitFrom = DateOnly.ParseExact(OneOpenPerVisitFromDate, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    /// <summary>The start of <see cref="OneOpenPerVisitFromDate"/> in India (which keeps no summer time), as SQL writes it.</summary>
+    public const string OneOpenPerVisitFromInstant = $"TIMESTAMPTZ '{OneOpenPerVisitFromDate} 00:00:00+05:30'";
+
+    /// <summary>The encounters <see cref="OneOpenPerVisitAndDoctor"/> holds to one per visit and doctor: unsigned, not deleted, of a visit.</summary>
+    public const string OneOpenPerVisitFilter =
+        $"visit_id IS NOT NULL AND status = 'InProgress' AND is_deleted = false AND started_at >= {OneOpenPerVisitFromInstant}";
+
+    /// <summary>Whether saving failed because the doctor already has an unsigned encounter on the visit (<see cref="OneOpenPerVisitAndDoctor"/>).</summary>
+    public static bool SecondOpenEncounter(DbUpdateException exception) =>
+        exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: OneOpenPerVisitAndDoctor };
+
     public void Configure(EntityTypeBuilder<Encounter> b)
     {
         b.ToTable("encounters", ClinicalSchema.Name);
@@ -30,6 +64,10 @@ internal sealed class EncounterConfiguration : IEntityTypeConfiguration<Encounte
         b.HasIndex(x => new { x.PractitionerId, x.Status, x.StartedAt });
         b.HasIndex(x => x.VisitId);
         b.HasIndex(x => x.AdmissionId);
+        b.HasIndex(x => new { x.VisitId, x.PractitionerId })
+            .IsUnique()
+            .HasFilter(OneOpenPerVisitFilter)
+            .HasDatabaseName(OneOpenPerVisitAndDoctor);
     }
 }
 

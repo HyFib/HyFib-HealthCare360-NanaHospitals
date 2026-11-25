@@ -49,7 +49,7 @@ public sealed class AbdmProfileShareTests(HospitalServer server)
             }
 
             // The patient on record shares at the counter: a token, and the match by ABHA address.
-            var first = Answer(await CallAsync(Share(knownAddress, $"Meera {registration.LastName}", "F", registration.DateOfBirth!.Value.Year, registration.Phone, null)));
+            var first = Answer(await CallAsync(Share(knownAddress, $"{registration.FirstName} {registration.LastName}", "F", registration.DateOfBirth!.Value.Year, registration.Phone, null)));
             var ack = first.GetProperty("acknowledgement");
             ack.GetProperty("status").GetString().ShouldBe("SUCCESS");
             ack.GetProperty("abhaAddress").GetString().ShouldBe(knownAddress);
@@ -58,7 +58,7 @@ public sealed class AbdmProfileShareTests(HospitalServer server)
             ack.GetProperty("profile").GetProperty("context").GetString().ShouldBe(Counter);
 
             // Scanning again within the hour gives the same token.
-            var again = Answer(await CallAsync(Share(knownAddress, $"Meera {registration.LastName}", "F", registration.DateOfBirth!.Value.Year, registration.Phone, null)));
+            var again = Answer(await CallAsync(Share(knownAddress, $"{registration.FirstName} {registration.LastName}", "F", registration.DateOfBirth!.Value.Year, registration.Phone, null)));
             again.GetProperty("acknowledgement").GetProperty("profile").GetProperty("tokenNumber").GetString().ShouldBe(knownToken);
 
             // Someone new, with the date parts as strings (one of them empty), gets the next token and no match.
@@ -110,7 +110,7 @@ public sealed class AbdmProfileShareTests(HospitalServer server)
             }
 
             // Once dealt with, a new scan gets a new token.
-            var after = Answer(await CallAsync(Share(knownAddress, $"Meera {registration.LastName}", "F", registration.DateOfBirth!.Value.Year, registration.Phone, null)));
+            var after = Answer(await CallAsync(Share(knownAddress, $"{registration.FirstName} {registration.LastName}", "F", registration.DateOfBirth!.Value.Year, registration.Phone, null)));
             after.GetProperty("acknowledgement").GetProperty("profile").GetProperty("tokenNumber").GetString().ShouldNotBe(knownToken);
         }
         finally

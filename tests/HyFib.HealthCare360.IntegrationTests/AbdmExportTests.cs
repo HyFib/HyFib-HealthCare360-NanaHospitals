@@ -1758,8 +1758,14 @@ public sealed class AbdmExportTests(HospitalServer server)
             .FirstOrDefaultAsync(Ct);
     }
 
+    /// <summary>
+    /// A patient of the test alone, which most tests post straight to the registration API. The first name is one of its own
+    /// (<see cref="TestPatients.FirstName"/>): the duplicate check holds a registration with the same first name and date of
+    /// birth as a record already there until the desk names the records it was shown (FO-01), and over a run's many patients
+    /// two of these dates, drawn from ten years, often fall on the same day.
+    /// </summary>
     internal static RegisterPatientRequest Registration(string abha, string? address) => new(
-        Title: "Mrs.", FirstName: "Meera", MiddleName: null, LastName: "Abdm" + Letters(8), Gender: Gender.Female,
+        Title: "Mrs.", FirstName: TestPatients.FirstName("Meera"), MiddleName: null, LastName: "Abdm" + Letters(8), Gender: Gender.Female,
         DateOfBirth: new DateOnly(1980, 1, 1).AddDays(Random.Shared.Next(3650)), AgeYears: null, AgeMonths: null,
         Phone: "9" + Digits(9), AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
         GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
