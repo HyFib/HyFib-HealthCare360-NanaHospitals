@@ -9,6 +9,8 @@
                                            documents the installation follows (docs\, the go-live checklist among them)
       HC360-Desktop-<version>-win-x64.zip  HC360 Desktop (self-contained) + its updater + workstation installer
       HC360-LabAgent-<version>-win-x64.zip HC360 lab agent (self-contained) + installer, for PCs with serial analysers
+      HC360-Setup-<version>-win-x64.exe    the double-click start of the server's installation from the hospital
+                                           bundle (one self-contained file): it runs the guided installer
       SHA256SUMS.txt                       checksums to verify the downloads on the hospital network
     The release workflow then signs the HC360 Desktop package (tools/release/Sign-HC360Release.ps1), so that workstations
     can update themselves from the Server Node (SRS DED-18).
@@ -117,6 +119,22 @@ try {
     Assert-BundledRuntime $agentOut 'HC360LabAgent'
     Copy-Item (Join-Path $PSScriptRoot 'Install-HC360LabAgent.ps1') $agentOut
 
+    # HC360-Setup.exe starts the server's installation from the hospital bundle with a double-click: Windows asks for
+    # Administrator rights, and it runs the guided installer from the server package. One self-contained file, so its
+    # runtime is checked in its build output, as the updater's is.
+    Write-Step 'Publishing HC360-Setup.exe'
+    $setupOut = Join-Path $OutputDir 'setup'
+    Invoke-Checked 'Setup publish' {
+        dotnet publish src\setup\HyFib.HealthCare360.Setup\HyFib.HealthCare360.Setup.csproj -c $Configuration -r $Runtime --self-contained true -o $setupOut `
+            -p:DebugType=None -p:DebugSymbols=false
+    }
+    $setupConfig = Get-ChildItem (Join-Path $repo "src\setup\HyFib.HealthCare360.Setup\bin\$Configuration") -Recurse -Filter 'HC360-Setup.runtimeconfig.json' |
+        Where-Object { $_.Directory.Name -eq $Runtime } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $setupConfig) {
+        throw "HC360-Setup's runtimeconfig.json is not under its build output for $Runtime, so the runtime it carries cannot be checked."
+    }
+    Assert-BundledRuntime $setupConfig.DirectoryName 'HC360-Setup'
+
     Write-Step 'Packaging'
     $deployOut = Join-Path $OutputDir 'deploy'
     New-Item -ItemType Directory -Force -Path $deployOut | Out-Null
@@ -136,8 +154,9 @@ try {
     Compress-Archive -Path $serverOut, $deployOut, $docsOut -DestinationPath $serverZip
     Compress-Archive -Path (Join-Path $desktopOut '*') -DestinationPath $desktopZip
     Compress-Archive -Path (Join-Path $agentOut '*') -DestinationPath $agentZip
+    Copy-Item (Join-Path $setupOut 'HC360-Setup.exe') (Join-Path $OutputDir "HC360-Setup-$version-$Runtime.exe")
 
-    Get-ChildItem $OutputDir -Filter '*.zip' | ForEach-Object {
+    Get-ChildItem $OutputDir -File | Where-Object { $_.Extension -in '.zip', '.exe' } | ForEach-Object {
         '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
     } | Set-Content (Join-Path $OutputDir 'SHA256SUMS.txt') -Encoding ASCII
 

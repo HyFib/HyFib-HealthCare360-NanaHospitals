@@ -41,7 +41,7 @@ function Get-FunctionText([string] $RelativePath, [string] $Name) {
 
 $bundler = 'tools\release\New-HC360HospitalBundle.ps1'
 # Its constants, as the script sets them.
-foreach ($assignment in (Get-ScriptAst $bundler).EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -in @('$PackagePattern', '$PostgresPattern', '$WebView2Name', '$Utf8') }) {
+foreach ($assignment in (Get-ScriptAst $bundler).EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -in @('$PackagePattern', '$SetupPattern', '$PostgresPattern', '$WebView2Name', '$Utf8') }) {
     . ([scriptblock]::Create($assignment.Extent.Text))
 }
 foreach ($name in 'Test-SumsFile', 'Get-ReleaseFacts', 'Get-BundleName', 'Get-PostgresInstallerUrl', 'Find-NewestPostgresBuild', 'Get-PrerequisiteProblem',
@@ -58,10 +58,11 @@ foreach ($name in 'Find-ReleaseSums', 'Test-ReleaseChecksums', 'Get-ReleaseCheck
 . ([scriptblock]::Create((Get-FunctionText 'deploy\windows\Install-HC360Desktop.ps1' 'Find-WebView2Installer')))
 . ([scriptblock]::Create((Get-FunctionText 'deploy\windows\Test-HC360ServerNode.ps1' 'Get-BundledPostgresInstallers')))
 
-# A release folder as Publish-HC360.ps1 and the release workflow leave it: packages, an SBOM and SHA256SUMS.txt.
+# A release folder as Publish-HC360.ps1 and the release workflow leave it: packages, HC360-Setup, an SBOM and SHA256SUMS.txt.
 function New-FakeRelease([string] $Folder, [string] $Version, [switch] $Signed) {
     New-Item -ItemType Directory -Force -Path $Folder | Out-Null
-    $names = @("HC360-Server-$Version-win-x64.zip", "HC360-Desktop-$Version-win-x64.zip", "HC360-LabAgent-$Version-win-x64.zip", "HC360-Server-$Version-win-x64.cdx.json")
+    $names = @("HC360-Server-$Version-win-x64.zip", "HC360-Desktop-$Version-win-x64.zip", "HC360-LabAgent-$Version-win-x64.zip", "HC360-Setup-$Version-win-x64.exe",
+        "HC360-Server-$Version-win-x64.cdx.json")
     if ($Signed) { $names += @("HC360-Desktop-$Version-win-x64.manifest.json", "HC360-Desktop-$Version-win-x64.manifest.sig") }
     foreach ($name in $names) { Set-Content -LiteralPath (Join-Path $Folder $name) -Value "contents of $name" }
     $lines = @($names | ForEach-Object { '{0}  {1}' -f (Get-FileHash -LiteralPath (Join-Path $Folder $_) -Algorithm SHA256).Hash.ToLowerInvariant(), $_ })
@@ -75,8 +76,9 @@ try {
     New-FakeRelease $artifacts '1.0.0'
     $rows = @(Test-SumsFile (Join-Path $artifacts 'SHA256SUMS.txt'))
     $release = Get-ReleaseFacts $rows
-    Assert ($rows.Count -eq 4 -and @($rows | Where-Object { $_.Present -and $_.Matches }).Count -eq 4) 'every file SHA256SUMS.txt lists is read and matches'
+    Assert ($rows.Count -eq 5 -and @($rows | Where-Object { $_.Present -and $_.Matches }).Count -eq 5) 'every file SHA256SUMS.txt lists is read and matches'
     Assert ($release.Problems.Count -eq 0 -and $release.Version -eq '1.0.0' -and $release.Runtime -eq 'win-x64') "a whole release: HC360 1.0.0, win-x64 ($($release.Problems -join ' '))"
+    Assert ($release.Setup -eq 'HC360-Setup-1.0.0-win-x64.exe') "with its HC360-Setup program (found: $($release.Setup))"
     Assert (-not $release.Signed) 'unsigned without HC360 Desktop''s signed manifest'
     $signedArtifacts = Join-Path $root 'signed'
     New-FakeRelease $signedArtifacts '1.0.0' -Signed
@@ -103,6 +105,17 @@ try {
     Set-Content -LiteralPath (Join-Path $mixed 'SHA256SUMS.txt') -Value @($lines | Where-Object { $_ -notmatch 'LabAgent' }) -Encoding ASCII
     $problems = @((Get-ReleaseFacts @(Test-SumsFile (Join-Path $mixed 'SHA256SUMS.txt'))).Problems)
     Assert (@($problems | Where-Object { $_ -match '0 HC360-LabAgent package' }).Count -eq 1) 'and a release without the lab agent'
+    $noSetup = Join-Path $root 'no-setup'
+    New-FakeRelease $noSetup '1.0.0'
+    $sumsPath = Join-Path $noSetup 'SHA256SUMS.txt'
+    Set-Content -LiteralPath $sumsPath -Value @(Get-Content -LiteralPath $sumsPath | Where-Object { $_ -notmatch 'HC360-Setup' }) -Encoding ASCII
+    $problems = @((Get-ReleaseFacts @(Test-SumsFile $sumsPath)).Problems)
+    Assert (@($problems | Where-Object { $_ -match 'lists 0 HC360-Setup program' }).Count -eq 1) "and one without HC360-Setup (found: $($problems -join ' | '))"
+    Rename-Item -LiteralPath (Join-Path $noSetup 'HC360-Setup-1.0.0-win-x64.exe') -NewName 'HC360-Setup-0.9.0-win-x64.exe'
+    $lines = @(Get-ChildItem -LiteralPath $noSetup -File | Where-Object { $_.Name -ne 'SHA256SUMS.txt' } | ForEach-Object { '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name })
+    Set-Content -LiteralPath $sumsPath -Value $lines -Encoding ASCII
+    $problems = @((Get-ReleaseFacts @(Test-SumsFile $sumsPath)).Problems)
+    Assert (@($problems | Where-Object { $_ -match 'HC360-Setup-0\.9\.0-win-x64\.exe is not of the packages'' version' }).Count -eq 1) 'or with HC360-Setup of another version'
 
     Write-Host 'The bundle''s name says when it is unsigned'
     Assert ((Get-BundleName '1.0.0' 'win-x64' $true '0ddad72e2a81aa99940fa606d09fedcf46aa0093') -eq 'HC360-Hospital-1.0.0-win-x64') 'a signed release: its version only'
@@ -165,7 +178,7 @@ try {
     $prerequisiteRows = @(Test-SumsFile (Join-Path $bundle 'prerequisites\SHA256SUMS.txt'))
     Assert ($prerequisiteRows.Count -eq 2 -and @($prerequisiteRows | Where-Object { $_.Present -and $_.Matches }).Count -eq 2) 'prerequisites\SHA256SUMS.txt lists both installers, which match'
     $manifest = Get-Content -LiteralPath (Join-Path $bundle 'bundle.json') -Raw | ConvertFrom-Json
-    Assert ($manifest.Signed -eq $false -and $manifest.Commit -eq $commit -and $manifest.Version -eq '1.0.0' -and @($manifest.Files).Count -eq 6) 'bundle.json: unsigned, its commit and version, and six files'
+    Assert ($manifest.Signed -eq $false -and $manifest.Commit -eq $commit -and $manifest.Version -eq '1.0.0' -and @($manifest.Files).Count -eq 7) 'bundle.json: unsigned, its commit and version, and seven files'
     $postgresEntry = @($manifest.Files | Where-Object { $_.File -eq "prerequisites/$postgresFile" })
     Assert ($postgresEntry.Count -eq 1 -and $postgresEntry[0].Source -like 'https://get.enterprisedb.com/*' -and $postgresEntry[0].Signer -eq $edb.Signer -and $postgresEntry[0].Version -eq '17.10') 'and where each installer came from, who signed it, and its version'
 
@@ -200,7 +213,7 @@ try {
     Assert ($text -match 'NANA-THENI-GO-LIVE-CHECKLIST\.md') 'it points to the go-live checklist in the package'
     $guidedParameters = @((Get-ScriptAst $guided).ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
     $desktopParameters = @((Get-ScriptAst 'deploy\windows\Install-HC360Desktop.ps1').ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
-    function Get-Commands([string] $Text) { return @($Text -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^(Get-FileHash|Unblock-File|Expand-Archive|cd |Set-ExecutionPolicy|\.\\Invoke-HC360Deployment\.ps1|\.\\Install-HC360Desktop\.ps1)' }) }
+    function Get-Commands([string] $Text) { return @($Text -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^(Get-FileHash|Unblock-File|Expand-Archive|cd |Set-ExecutionPolicy|\.\\Invoke-HC360Deployment\.ps1|\.\\Install-HC360Desktop\.ps1|\.\\HC360-Setup-)' }) }
     # Each command parses, and gives the script it runs only parameters the script has.
     function Get-CommandProblems($Commands) {
         $problems = @()
@@ -210,7 +223,8 @@ try {
             if (@($errors).Count -gt 0) { $problems += "does not parse: $command"; continue }
             $call = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true))[0]
             $known = $null
-            if ($call.GetCommandName() -like '*Invoke-HC360Deployment.ps1') { $known = $guidedParameters }
+            # HC360-Setup passes its arguments on to the guided installer.
+            if ($call.GetCommandName() -like '*Invoke-HC360Deployment.ps1' -or $call.GetCommandName() -like '*HC360-Setup-*.exe') { $known = $guidedParameters }
             if ($call.GetCommandName() -like '*Install-HC360Desktop.ps1') { $known = $desktopParameters }
             if ($null -eq $known) { continue }
             $problems += @($call.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] -and $known -notcontains $_.ParameterName } | ForEach-Object { "-$($_.ParameterName) in: $command" })
@@ -218,7 +232,8 @@ try {
         return $problems
     }
     $commands = Get-Commands $text
-    Assert ($commands.Count -eq 12) "its commands: check, unblock and extract the zip, the server's five, the guided installer's plan and run, and the trial workstation's three (found $($commands.Count))"
+    Assert ($commands.Count -eq 14) "its commands: check, unblock and extract the zip, HC360-Setup with settings, the server's five by hand, the guided installer's plan and run, and the trial workstation's three (found $($commands.Count))"
+    Assert ($text -match 'double-click\s+HC360-Setup-1\.0\.0-win-x64\.exe' -and $text -match 'for a test server, which is all this build installs') 'it has HC360-Setup double-clicked first, for a test server from an unsigned build'
     $problems = @(Get-CommandProblems $commands)
     Assert ($problems.Count -eq 0) "each parses, and uses only the scripts' own parameters ($($problems -join ' | '))"
     Assert ($text -match [regex]::Escape(".\Install-HC360Desktop.ps1 -ServerUrl")) 'an unsigned build: a trial workstation installed by hand (the test server has no kit step)'
@@ -228,6 +243,7 @@ try {
     $signedMade = New-HospitalBundle $signedArtifacts $signedOutput (Get-ReleaseFacts $signedRows) $signedRows $prerequisites $commit '2026-11-24 10:00 UTC' 'tools/release/New-HC360HospitalBundle.ps1'
     $signedText = Get-Content -LiteralPath (Join-Path $signedMade.Path 'START-HERE.txt') -Raw
     Assert ($signedMade.Name -eq 'HC360-Hospital-1.0.0-win-x64' -and $signedText -notmatch 'UNSIGNED' -and $signedText -match '-SecondaryBackupDir' -and $signedText -notmatch '-Mode TestServer') 'a signed release: named by its version, and the live server''s command'
+    Assert ($signedText -match 'double-click\s+HC360-Setup-1\.0\.0-win-x64\.exe' -and $signedText -match 'for the hospital''s live server') 'and HC360-Setup double-clicked for the live server'
     $problems = @(Get-CommandProblems (Get-Commands $signedText))
     Assert ($problems.Count -eq 0 -and $signedText -match 'workstation-kit') "whose commands parse and use the scripts' own parameters, and the workstations from the kit ($($problems -join ' | '))"
     Assert ((Test-Path -LiteralPath (Join-Path $signedMade.Path 'HC360-Desktop-1.0.0-win-x64.manifest.sig')) -and (Get-Content -LiteralPath (Join-Path $signedMade.Path 'bundle.json') -Raw | ConvertFrom-Json).Signed) 'with HC360 Desktop''s signed manifest, and bundle.json says signed'

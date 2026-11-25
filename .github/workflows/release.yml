@@ -213,6 +213,7 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             artifacts/*.zip
+            artifacts/HC360-Setup-*.exe
             artifacts/*.manifest.json
             artifacts/*.manifest.sig
             artifacts/*.cdx.json

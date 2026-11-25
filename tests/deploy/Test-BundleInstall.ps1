@@ -12,7 +12,9 @@
 
     The operator's answers to the guided installer are given by this script (a Read-Host of its own), and every other
     command is the one START-HERE.txt, the guided installer and LOAD-TESTS.md give. In order:
-      1. extracts the server package inside the bundle, as START-HERE.txt says;
+      1. runs HC360-Setup from the bundle, as START-HERE.txt says, with -Plan: it must ask Windows for Administrator
+         rights (its manifest), check the server package against SHA256SUMS.txt, extract it inside the bundle, and start
+         the guided installer, for a test server when the bundle is unsigned;
       2. runs the guided installer for a live server from the bundle, in a record of its own: an unsigned bundle must
          stop at its first step, the release check, with nothing installed;
       3. removes the runner's own PostgreSQL, and gives the machine the time zone and network profile the checklist
@@ -219,9 +221,22 @@ $postgresBin = Join-Path $env:ProgramFiles 'PostgreSQL\17\bin'
 Write-Host "Bundle $($bundles[0].Name): HC360 $($manifest.Version), signed: $($manifest.Signed), commit $($manifest.Commit)"
 
 try {
-    Write-Part '1. The server package, extracted inside the bundle as START-HERE.txt says'
-    Expand-Archive -LiteralPath (Join-Path $bundle "$server.zip") -DestinationPath $serverPackage
-    Assert (Test-Path -LiteralPath (Join-Path $deploy 'Invoke-HC360Deployment.ps1')) "the guided installer is in $server\deploy"
+    Write-Part '1. HC360-Setup, double-clicked as START-HERE.txt says: it checks and extracts the server package, and starts the guided installer'
+    $setup = Join-Path $bundle "HC360-Setup-$($manifest.Version)-$($manifest.Runtime).exe"
+    Assert (Test-Path -LiteralPath $setup) "HC360-Setup is in the bundle: $(Split-Path -Leaf $setup)"
+    $setupText = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($setup))
+    Assert ($setupText.Contains('level="requireAdministrator"')) 'it has Windows ask for Administrator rights as it starts (its manifest)'
+    # -Plan is passed on to the guided installer, which lists its steps and changes nothing; --no-pause is HC360-Setup's own.
+    $ErrorActionPreference = 'Continue'
+    $planned = @(& $setup -Plan --no-pause 2>&1 | ForEach-Object { "$_" })
+    $plannedCode = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    $planned | ForEach-Object { Write-Host "    | $_" }
+    Assert ($plannedCode -eq 0) "it ends with the guided installer's exit code: 0 (found $plannedCode)"
+    Assert (@($planned | Where-Object { $_ -match 'matches its SHA-256 in SHA256SUMS\.txt' }).Count -eq 1) 'it checked the server package against SHA256SUMS.txt'
+    Assert (Test-Path -LiteralPath (Join-Path $deploy 'Invoke-HC360Deployment.ps1')) "it extracted the server package, with the guided installer in $server\deploy"
+    $mode = if ($manifest.Signed) { 'Live' } else { 'TestServer' }
+    Assert (@($planned | Where-Object { $_ -match "The guided installer's steps for a $mode installation" }).Count -eq 1) "and ran the guided installer, for a $mode installation from this bundle"
 
     Write-Part '2. A live server from this bundle: an unsigned build stops at the release check'
     $liveRecord = Join-Path $env:RUNNER_TEMP 'live-record'

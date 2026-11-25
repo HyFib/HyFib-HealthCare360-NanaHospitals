@@ -4,6 +4,7 @@
 //   HC360-Server-<version>-win-x64.cdx.json     the server package: the server, and the staff app and portal it serves
 //   HC360-Desktop-<version>-win-x64.cdx.json    HC360 Desktop, with its updater
 //   HC360-LabAgent-<version>-win-x64.cdx.json   the lab agent
+//   HC360-Setup-<version>-win-x64.cdx.json      HC360-Setup.exe, which starts the server's installation from the bundle
 //   HC360-Staff-<version>.cdx.json              the staff app on its own (it ships inside the server package)
 //   HC360-Portal-<version>.cdx.json             the patient portal on its own (likewise)
 //
@@ -39,6 +40,7 @@ const projects = {
   desktop: 'src/desktop/HyFib.HealthCare360.Desktop/HyFib.HealthCare360.Desktop.csproj',
   updater: 'src/desktop/HyFib.HealthCare360.DesktopUpdater/HyFib.HealthCare360.DesktopUpdater.csproj',
   labAgent: 'src/agent/HyFib.HealthCare360.LabAgent/HyFib.HealthCare360.LabAgent.csproj',
+  setup: 'src/setup/HyFib.HealthCare360.Setup/HyFib.HealthCare360.Setup.csproj',
 };
 
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -280,10 +282,12 @@ function main() {
     const desktop = dotnetBom(projects.desktop, 'HC360 Desktop', version, work);
     const updater = dotnetBom(projects.updater, 'HC360 Desktop updater', version, work);
     const labAgent = dotnetBom(projects.labAgent, 'HC360 lab agent', version, work);
+    const setup = dotnetBom(projects.setup, 'HC360 setup', version, work);
     const sboms = {
       [`HC360-Server-${version}-${runtime}.cdx.json`]: combine(server, [staff, portal]),
       [`HC360-Desktop-${version}-${runtime}.cdx.json`]: combine(desktop, [updater]),
       [`HC360-LabAgent-${version}-${runtime}.cdx.json`]: labAgent,
+      [`HC360-Setup-${version}-${runtime}.cdx.json`]: setup,
       [`HC360-Staff-${version}.cdx.json`]: staff,
       [`HC360-Portal-${version}.cdx.json`]: portal,
     };

@@ -11,6 +11,7 @@
       HC360-Hospital-<version>-win-x64\                         a signed release
       HC360-Hospital-<version>-win-x64-unsigned-<commit>\       any other build: a test server, never the live one
         START-HERE.txt   what to check, what to extract where, what to run, and what this bundle may be used for
+        HC360-Setup-<version>-win-x64.exe  double-clicked, starts the server's installation: the guided installer
         bundle.json      the version, the commit, signed or not, and each file's SHA-256 and where it came from
         SHA256SUMS.txt   with every file it lists: the server, HC360 Desktop (with its signed manifest, when it has one)
                          and lab agent packages and their SBOMs, exactly as the release has them
@@ -65,6 +66,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $PackagePattern = '^HC360-(?<kind>Server|Desktop|LabAgent)-(?<version>\d+\.\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.-]+)?)-(?<runtime>win-[a-z0-9]+)\.zip$'
+$SetupPattern = '^HC360-Setup-(?<version>\d+\.\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.-]+)?)-(?<runtime>win-[a-z0-9]+)\.exe$'
 $PostgresPattern = '^postgresql-(?<major>\d+)\.(?<minor>\d+)-(?<build>\d+)-windows-x64\.exe$'
 $WebView2Name = 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe'
 # Microsoft's link to the Evergreen Standalone Installer for x64, as the WebView2 download page gives it.
@@ -96,8 +98,9 @@ function Test-SumsFile([string] $SumsPath) {
 }
 
 # The release's packages among its files: the version and runtime their names share, and whether HC360 Desktop's package
-# is signed (its manifest and signature are release files). Problems when the release is not whole: a file SHA256SUMS.txt
-# lists that is missing or does not match, a package missing, or packages of different versions.
+# is signed (its manifest and signature are release files), and HC360-Setup.exe. Problems when the release is not whole: a
+# file SHA256SUMS.txt lists that is missing or does not match, a package or HC360-Setup.exe missing, or of different
+# versions.
 function Get-ReleaseFacts($Rows) {
     $problems = New-Object System.Collections.Generic.List[string]
     foreach ($row in @($Rows)) {
@@ -124,7 +127,12 @@ function Get-ReleaseFacts($Rows) {
         $names = @(@($Rows) | ForEach-Object { $_.File })
         $signed = ($names -contains "$desktop.manifest.json") -and ($names -contains "$desktop.manifest.sig")
     }
-    return [pscustomobject]@{ Version = $version; Runtime = $runtime; Signed = $signed; Problems = $problems.ToArray() }
+    $setups = @(@($Rows) | Where-Object { $_.File -match $SetupPattern } | ForEach-Object { $_.File })
+    $setup = $null
+    if ($setups.Count -ne 1) { $problems.Add("SHA256SUMS.txt lists $($setups.Count) HC360-Setup program(s), not one.") }
+    elseif ($version -and $setups[0] -ne "HC360-Setup-$version-$runtime.exe") { $problems.Add("$($setups[0]) is not of the packages' version, $version-$runtime.") }
+    else { $setup = $setups[0] }
+    return [pscustomobject]@{ Version = $version; Runtime = $runtime; Signed = $signed; Setup = $setup; Problems = $problems.ToArray() }
 }
 
 # The bundle's name: a signed release's says only its version; any other build says it is unsigned, and its commit.
@@ -187,7 +195,7 @@ function Format-SumsLines($Files) {
 }
 
 # START-HERE.txt: what to check, what to extract where, and what to run, for a signed release or an unsigned build.
-function New-StartHereText([string] $BundleName, [string] $Version, [string] $Runtime, [bool] $Signed, [string] $Commit, [string] $MadeAt, [string] $MadeBy, [string] $PostgresFile) {
+function New-StartHereText([string] $BundleName, [string] $Version, [string] $Runtime, [bool] $Signed, [string] $Commit, [string] $MadeAt, [string] $MadeBy, [string] $PostgresFile, [string] $SetupFile) {
     $server = "HC360-Server-$Version-$Runtime"
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add("HyFib HealthCare360 $Version, hospital bundle $BundleName")
@@ -218,7 +226,23 @@ function New-StartHereText([string] $BundleName, [string] $Version, [string] $Ru
             "     Unblock-File .\$BundleName.zip",
             "     Expand-Archive .\$BundleName.zip -DestinationPath C:\HC360-Release",
             '',
-            '2. The server. In PowerShell as Administrator:',
+            "2. The server. In File Explorer, open C:\HC360-Release\$BundleName and double-click",
+            "   $SetupFile, and let it make changes to this computer. It checks the server package against",
+            '   SHA256SUMS.txt, extracts it beside itself, and starts the guided installer, which asks before each step:')) { $lines.Add($line) }
+    if ($Signed) {
+        foreach ($line in @(
+                '   for the hospital''s live server, with its settings for 40 staff at once and the second copy of the backups',
+                '   in E:\HC360-Backups.')) { $lines.Add($line) }
+    }
+    else { $lines.Add('   for a test server, which is all this build installs.') }
+    foreach ($line in @(
+            '   If Windows says it protected your PC, the zip was not unblocked in step 1: choose More info, then Run anyway.',
+            '   For other settings, run it in PowerShell as Administrator, with them:',
+            "     cd C:\HC360-Release\$BundleName")) { $lines.Add($line) }
+    if ($Signed) { $lines.Add("     .\$SetupFile -ConcurrentUsers 60 -SecondaryBackupDir 'F:\HC360-Backups'") }
+    else { $lines.Add("     .\$SetupFile -ConcurrentUsers 60") }
+    foreach ($line in @(
+            '   Or the same by hand, in PowerShell as Administrator:',
             "     cd C:\HC360-Release\$BundleName",
             "     Expand-Archive .\$server.zip -DestinationPath .\$server",
             "     cd .\$server\deploy",
@@ -252,7 +276,8 @@ function New-StartHereText([string] $BundleName, [string] $Version, [string] $Ru
     foreach ($line in @(
             '',
             'In this bundle:',
-            '  SHA256SUMS.txt                HyFib''s packages and their SBOMs, as the release has them',
+            ('  {0,-30}{1}' -f $SetupFile, 'starts the server''s installation (step 2)'),
+            '  SHA256SUMS.txt                HyFib''s packages, HC360-Setup and their SBOMs, as the release has them',
             '  prerequisites\                EnterpriseDB''s PostgreSQL installer, and Microsoft''s WebView2 Runtime installer',
             '                                for workstations without it, both checked as signed by their makers',
             '  prerequisites\SHA256SUMS.txt  their checksums',
@@ -299,7 +324,7 @@ function New-HospitalBundle([string] $ArtifactsDir, [string] $OutputDir, $Releas
     $postgres = @($Prerequisites | Where-Object { $_.File -match $PostgresPattern } | ForEach-Object { $_.File })
     $postgresFile = 'postgresql-<version>-windows-x64.exe'
     if ($postgres.Count -gt 0) { $postgresFile = $postgres[0] }
-    [System.IO.File]::WriteAllText((Join-Path $bundle 'START-HERE.txt'), (New-StartHereText $name $Release.Version $Release.Runtime $Release.Signed $Commit $MadeAt $MadeBy $postgresFile), $Utf8)
+    [System.IO.File]::WriteAllText((Join-Path $bundle 'START-HERE.txt'), (New-StartHereText $name $Release.Version $Release.Runtime $Release.Signed $Commit $MadeAt $MadeBy $postgresFile $Release.Setup), $Utf8)
 
     $manifest = [ordered]@{
         Product = 'HyFib HealthCare360'; Bundle = $name; Version = $Release.Version; Runtime = $Release.Runtime
