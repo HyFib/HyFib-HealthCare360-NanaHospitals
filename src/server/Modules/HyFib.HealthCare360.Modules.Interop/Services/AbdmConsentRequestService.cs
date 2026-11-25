@@ -144,8 +144,8 @@ internal sealed class AbdmConsentRequestService(
             Status = AbdmConsentRequestStatus.Sent,
             Purpose = input.Purpose,
             HiTypes = string.Join(",", input.HiTypes),
-            DateFrom = StartOfDay(input.From),
-            DateTo = EndOfDay(input.To),
+            DateFrom = new DateTimeOffset(input.From.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),
+            DateTo = new DateTimeOffset(input.To.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero),
             DataEraseAt = EndOfDay(input.EraseAfter),
             RequesterPractitionerId = practitioner.Id,
             RequesterName = practitioner.DisplayName,
@@ -210,8 +210,8 @@ internal sealed class AbdmConsentRequestService(
         var input = new AbdmConsentRequestInput(
             failed.Purpose,
             failed.HiTypes.Split(',', StringSplitOptions.RemoveEmptyEntries),
-            IndiaClock.LocalDate(failed.DateFrom),
-            IndiaClock.LocalDate(failed.DateTo),
+            DateOnly.FromDateTime(failed.DateFrom.UtcDateTime),
+            DateOnly.FromDateTime(failed.DateTo.UtcDateTime),
             IndiaClock.LocalDate(failed.DataEraseAt));
         var valid = await validator.ValidateAsync(input, ct);
         return valid.IsValid
@@ -466,14 +466,9 @@ internal sealed class AbdmConsentRequestService(
         string.IsNullOrEmpty(text) ? text : text.Length > length ? text[..length] : text;
 
     /// <summary>
-    /// The start of a day the requester chose, in India: the dates on the form are the hospital's calendar days, so a consent
-    /// for 10 March runs from 00:00 IST that day (not 05:30 IST, the UTC midnight).
-    /// </summary>
-    internal static DateTimeOffset StartOfDay(DateOnly date) => IndiaClock.StartOfDayUtc(date);
-
-    /// <summary>
-    /// The end of a day the requester chose, in India: data to be erased after 10 March is erased at the end of 10 March IST,
-    /// not 5½ hours into 11 March (the end of the UTC day).
+    /// The end of the day the requester chose to keep the records until, in India: data to be erased after 10 March is erased at
+    /// the end of 10 March IST, not 5½ hours into 11 March (the end of the UTC day). The records' date range is sent as the
+    /// gateway takes it, in whole UTC days.
     /// </summary>
     internal static DateTimeOffset EndOfDay(DateOnly date) => IndiaClock.AtLocal(date, TimeOnly.MaxValue);
 }
