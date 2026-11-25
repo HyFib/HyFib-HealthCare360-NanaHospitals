@@ -63,7 +63,9 @@ public sealed class RadiologyImagesTests(HospitalServer server)
         longEntry.RequestedProcedureId.ShouldBe(DicomConventions.StudyCode(tooLong.Id));
 
         // The scheduled job links both: one by accession number, the other by the study UID the worklist sent.
-        await server.Services.GetServices<IHostedService>().OfType<PacsLinkJob>().Single().RunOnceAsync(TestContext.Current.CancellationToken);
+        var job = server.Services.GetServices<IHostedService>().OfType<PacsLinkJob>().Single();
+        await job.RunOnceAsync(TestContext.Current.CancellationToken);
+        job.LastPassFailedEveryFacility.ShouldBeFalse("a pass that linked counts for the job's heartbeat");
         var linked = await doctor.GetAsync<ImagingStudyDetail>($"/api/v1/radiology/studies/{fits.Id}");
         linked.PacsLinkedAt.ShouldNotBeNull();
         linked.Status.ShouldBe(ImagingStudyStatus.Acquired, "Images in PACS show the scan was done.");

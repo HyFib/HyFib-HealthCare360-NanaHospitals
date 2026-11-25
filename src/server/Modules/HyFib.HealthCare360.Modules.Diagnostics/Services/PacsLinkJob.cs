@@ -136,6 +136,9 @@ internal sealed class PacsLinkJob(
         }
     }
 
+    /// <summary>Whether the last pass failed for every facility it linked for: that pass did not count for the heartbeat.</summary>
+    internal bool LastPassFailedEveryFacility { get; private set; }
+
     internal async Task RunOnceAsync(CancellationToken ct)
     {
         List<Guid> facilities;
@@ -159,11 +162,13 @@ internal sealed class PacsLinkJob(
             return;
         }
 
+        var linked = 0;
         foreach (var facilityId in facilities)
         {
             try
             {
                 await LinkFacilityAsync(facilityId, ct);
+                linked++;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -172,7 +177,14 @@ internal sealed class PacsLinkJob(
         }
 
         attempts.Prune(time.GetUtcNow() - ImagingService.ReconcileWindow - TimeSpan.FromDays(1));
-        heartbeats.Beat(nameof(PacsLinkJob));
+
+        // A pass counts for the heartbeat unless it failed for every facility it linked for (PACS down, or linking broken):
+        // then the job stalls in System health.
+        LastPassFailedEveryFacility = facilities.Count > 0 && linked == 0;
+        if (!LastPassFailedEveryFacility)
+        {
+            heartbeats.Beat(nameof(PacsLinkJob));
+        }
     }
 
     private async Task LinkFacilityAsync(Guid facilityId, CancellationToken ct)
