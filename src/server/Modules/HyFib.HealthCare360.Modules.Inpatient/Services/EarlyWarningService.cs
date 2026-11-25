@@ -147,7 +147,7 @@ public sealed class EarlyWarningService(
     /// <summary>
     /// The reminder: every escalation still open 30 minutes after it was raised (<see cref="EarlyWarningEscalation.ReminderAfter"/>,
     /// urgent or emergency) is told again, once, to the stay's consultant and the nurses in charge, marked as a
-    /// reminder and audited at Warning (<c>inpatient.news2_reminder</c>, <c>inpatient.pews_reminder</c>,
+    /// reminder and audited at Warning, naming the ward and bed the patient is in now; a stay that has ended is not reminded of (<c>inpatient.news2_reminder</c>, <c>inpatient.pews_reminder</c>,
     /// <c>inpatient.mews_reminder</c>). One answered before its time is never reminded. Run by
     /// <see cref="EarlyWarningReminderJob"/> every 5 minutes across facilities; returns how many it reminded of.
     /// </summary>
@@ -155,9 +155,11 @@ public sealed class EarlyWarningService(
     {
         var now = time.GetUtcNow();
         var earliestDue = now - EarlyWarningEscalation.ReminderAfter;
+        var stays = db.Set<Admission>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]);
         var candidates = await db.Set<EarlyWarningEscalation>()
             .IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .Where(e => e.Status == EscalationStatus.Open && e.ReminderSentAt == null && e.RaisedAt <= earliestDue)
+            .Where(e => stays.Any(a => a.Id == e.AdmissionId && (a.Status == AdmissionStatus.Admitted || a.Status == AdmissionStatus.DischargeInitiated)))
             .OrderBy(e => e.RaisedAt)
             .Take(200)
             .ToListAsync(ct);
@@ -182,13 +184,20 @@ public sealed class EarlyWarningService(
         return due.Count;
     }
 
-    /// <summary>Tells the stay's consultant and the facility's nurses in charge, by UHID, ward and bed only (never the name).</summary>
+    /// <summary>
+    /// Tells the stay's consultant and the facility's nurses in charge, by UHID, ward and bed only (never the name). The ward and
+    /// bed are where the patient is now: a reminder after a transfer sends the nurses to the new bed, not the one the escalation
+    /// was raised in.
+    /// </summary>
     private async Task TellWardAsync(EarlyWarningEscalation escalation, string title, string action, CancellationToken ct)
     {
         var ignore = new[] { HospitalDbContext.FacilityFilter };
         var uhid = await db.Set<Patient>().IgnoreQueryFilters(ignore).Where(p => p.Id == escalation.PatientId).Select(p => p.Uhid).FirstAsync(ct);
-        var wardName = await db.Set<Ward>().IgnoreQueryFilters(ignore).Where(w => w.Id == escalation.WardId).Select(w => w.Name).FirstOrDefaultAsync(ct);
-        var bedLabel = await db.Set<Bed>().IgnoreQueryFilters(ignore).Where(b => b.Id == escalation.BedId).Select(b => b.Label).FirstOrDefaultAsync(ct);
+        var now = await db.Set<Admission>().IgnoreQueryFilters(ignore).Where(a => a.Id == escalation.AdmissionId)
+            .Select(a => new { a.WardId, a.BedId }).FirstOrDefaultAsync(ct);
+        var (wardId, bedId) = (now?.WardId ?? escalation.WardId, now?.BedId ?? escalation.BedId);
+        var wardName = await db.Set<Ward>().IgnoreQueryFilters(ignore).Where(w => w.Id == wardId).Select(w => w.Name).FirstOrDefaultAsync(ct);
+        var bedLabel = await db.Set<Bed>().IgnoreQueryFilters(ignore).Where(b => b.Id == bedId).Select(b => b.Label).FirstOrDefaultAsync(ct);
         var body = $"{uhid}, {wardName ?? "ward"} bed {bedLabel ?? "-"}: {escalation.Summary}. {action}";
         var link = $"/inpatient/admissions/{escalation.AdmissionId}";
         var severity = escalation.Level == EscalationLevel.Emergency ? "critical" : "warning";
