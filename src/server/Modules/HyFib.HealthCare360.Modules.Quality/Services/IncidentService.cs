@@ -298,6 +298,12 @@ public sealed class IncidentService(
             return Stale(incident, "is no longer sentinel");
         }
 
+        // The downgrade names who was involved, as it will stand: someone it names does not approve it either.
+        if (currentUser.UserId is { } approver && asked.Change.InvolvedStaffUserIds?.Contains(approver) == true)
+        {
+            return Error.Forbidden(ReviewerInvolvedCode, "This change names you among the staff involved, so someone else approves it: another quality manager.");
+        }
+
         var problem = await ValidateReferencesAsync(asked.Change.DepartmentId, asked.Change.InvolvedStaffUserIds, ct);
         if (problem is not null)
         {

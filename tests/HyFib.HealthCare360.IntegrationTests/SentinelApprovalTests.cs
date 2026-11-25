@@ -110,6 +110,31 @@ public sealed class SentinelApprovalTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task Someone_a_downgrade_names_among_those_involved_does_not_approve_it()
+    {
+        // The quality manager asks, naming the administrator among those involved: the administrator is refused, and it waits.
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var quality = await server.SignInAsync(Users.QualityManager);
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var adminId = (await admin.GetAsync<System.Text.Json.JsonElement>("/api/v1/auth/me")).GetProperty("id").GetGuid();
+        var incident = await ReportSentinelAsync(nurse, IncidentSeverity.Death, kind: null);
+        var path = $"/api/v1/quality/incidents/{incident.Id}";
+        var reported = await quality.GetAsync<IncidentDetail>(path);
+        var asked = await AskAsync(quality, path, new UpdateIncidentRequest(IncidentType.Clinical, IncidentSeverity.Mild, null, false, reported.Location, null,
+            reported.PatientId, [adminId], reported.Version)
+        { Reason = "The patient survived; the death was recorded in error." }, HttpMethod.Put);
+
+        using (var named = await admin.SendRawAsync(HttpMethod.Post, $"/api/v1/approvals/{asked.Id}/approve", new ApproveRequest("Agreed", asked.Version)))
+        {
+            named.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            (await named.Content.ReadAsStringAsync(Ct)).ShouldContain(HyFib.HealthCare360.Modules.Quality.Services.IncidentService.ReviewerInvolvedCode);
+        }
+
+        (await admin.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{asked.Id}")).Status.ShouldBe(ApprovalStatus.Pending);
+        (await quality.GetAsync<IncidentDetail>(path)).IsSentinel.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Re_grading_a_sentinel_event_out_of_sentinel_waits_with_a_reason_and_changes_nothing_until_approved()
     {
         var nurse = await server.SignInAsync(Users.Nurse);
