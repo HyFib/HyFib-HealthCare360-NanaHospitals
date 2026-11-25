@@ -85,6 +85,11 @@ export const employeeFormSchema = z
     defaultShiftId: z.string().nullable(),
     weeklyOff: z.enum(WEEKDAYS).nullable(),
     isAttendanceExempt: z.boolean(),
+    hasDisability: z.boolean(),
+    disabilityCertificateNumber: z.string().trim().max(40),
+    disabilityIssuedBy: z.string().trim().max(200),
+    disabilityValidUntil: z.string().nullable(),
+    disabilityCertificateFileId: z.string().nullable(),
     paymentMode: z.enum(PAYMENT_MODES),
     pan: z
       .string()
@@ -121,6 +126,13 @@ export const employeeFormSchema = z
           message: 'Employees must be at least 18 years old on the joining date.',
         });
       }
+    }
+    if (v.hasDisability && !v.disabilityCertificateNumber) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['disabilityCertificateNumber'],
+        message: 'Enter the disability certificate (UDID) number: it is the evidence for the higher ESI ceiling.',
+      });
     }
     if (v.confirmationDate && v.joiningDate && v.confirmationDate < v.joiningDate) {
       ctx.addIssue({ code: 'custom', path: ['confirmationDate'], message: 'Confirmation cannot be before joining.' });
@@ -173,6 +185,11 @@ export function emptyEmployeeForm(): EmployeeFormValues {
     defaultShiftId: null,
     weeklyOff: null,
     isAttendanceExempt: false,
+    hasDisability: false,
+    disabilityCertificateNumber: '',
+    disabilityIssuedBy: '',
+    disabilityValidUntil: null,
+    disabilityCertificateFileId: null,
     paymentMode: 'BankTransfer',
     pan: '',
     removePan: false,
@@ -225,6 +242,11 @@ export function employeeToForm(e: EmployeeDetail): EmployeeFormValues {
     defaultShiftId: e.defaultShiftId,
     weeklyOff: e.weeklyOff,
     isAttendanceExempt: e.isAttendanceExempt,
+    hasDisability: e.hasDisability,
+    disabilityCertificateNumber: e.disabilityCertificateNumber ?? '',
+    disabilityIssuedBy: e.disabilityIssuedBy ?? '',
+    disabilityValidUntil: e.disabilityValidUntil,
+    disabilityCertificateFileId: e.disabilityCertificateFileId,
     paymentMode: e.paymentMode,
     uan: e.uan ?? '',
     pfNumber: e.pfNumber ?? '',
@@ -282,6 +304,11 @@ export function formToRequest(v: EmployeeFormValues, version: number | null): Sa
     defaultShiftId: v.defaultShiftId,
     weeklyOff: v.weeklyOff,
     isAttendanceExempt: v.isAttendanceExempt,
+    hasDisability: v.hasDisability,
+    disabilityCertificateNumber: v.hasDisability ? orNull(v.disabilityCertificateNumber) : null,
+    disabilityIssuedBy: v.hasDisability ? orNull(v.disabilityIssuedBy) : null,
+    disabilityValidUntil: v.hasDisability ? v.disabilityValidUntil || null : null,
+    disabilityCertificateFileId: v.hasDisability ? v.disabilityCertificateFileId : null,
     paymentMode: v.paymentMode,
     pan,
     uan: v.uan.trim() ? normalizeIdentifier(v.uan) : null,

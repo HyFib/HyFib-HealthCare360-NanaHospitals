@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>My training · HC360 training</title>
+    <link rel="icon" href="/training/static/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/training/static/app.css" />
+    <script type="module" src="/training/static/home.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <span class="brand">Nana Hospitals · HC360 training</span>
+      <nav id="nav"></nav>
+    </header>
+    <main>
+      <h1 id="hello">My training</h1>
+      <p id="who" class="muted"></p>
+      <div id="message" hidden></div>
+      <div id="summary" class="panel summary" hidden></div>
+      <details class="panel" id="how">
+        <summary>How the training works</summary>
+        <ol class="steps">
+          <li>Watch each video. You can stop and come back later: the portal remembers what you watched.</li>
+          <li>When you have watched 90% of a video, its quiz opens. The quiz has 5 questions.</li>
+          <li>Answer 4 of the 5 questions right (80%) to pass.</li>
+          <li>
+            If you do not pass, the portal shows the parts of the video to watch again. Watch each part, then try the quiz
+            again.
+          </li>
+        </ol>
+      </details>
+      <h2>My modules</h2>
+      <ol id="modules" class="cards" aria-live="polite"></ol>
+    </main>
+  </body>
+</html>

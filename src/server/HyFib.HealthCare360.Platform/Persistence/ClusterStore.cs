@@ -290,7 +290,7 @@ internal sealed class MemoryClusterStore(IMemoryCache cache, TimeProvider time) 
 }
 
 /// <summary>Removes the entries of <see cref="IClusterStore"/> that ended, every ten minutes, on nodes that run jobs (SCAL-05).</summary>
-internal sealed class ClusterStoreCleanup(IServiceScopeFactory scopes, TimeProvider time, IOptions<PlatformOptions> options, ILogger<ClusterStoreCleanup> logger)
+internal sealed class ClusterStoreCleanup(IServiceScopeFactory scopes, TimeProvider time, IOptions<PlatformOptions> options, JobHeartbeats heartbeats, ILogger<ClusterStoreCleanup> logger)
     : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(10);
@@ -302,6 +302,7 @@ internal sealed class ClusterStoreCleanup(IServiceScopeFactory scopes, TimeProvi
             return;
         }
 
+        heartbeats.Expect(nameof(ClusterStoreCleanup), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         while (await WaitAsync(timer, stoppingToken))
         {
@@ -315,6 +316,8 @@ internal sealed class ClusterStoreCleanup(IServiceScopeFactory scopes, TimeProvi
                 {
                     logger.LogDebug("Removed {Count} ended cluster store entries", removed);
                 }
+
+                heartbeats.Beat(nameof(ClusterStoreCleanup));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

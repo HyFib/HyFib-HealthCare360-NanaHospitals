@@ -16,6 +16,7 @@ internal sealed class IndicatorComputationJob(
     IServiceScopeFactory scopeFactory,
     TimeProvider time,
     IOptions<PlatformOptions> options,
+    JobHeartbeats heartbeats,
     ILogger<IndicatorComputationJob> logger) : BackgroundService
 {
     /// <summary>Days at the start of a month during which the month just ended is computed again each night.</summary>
@@ -32,6 +33,7 @@ internal sealed class IndicatorComputationJob(
             return;
         }
 
+        heartbeats.Expect(nameof(IndicatorComputationJob), TimeSpan.FromMinutes(30));
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(30), time);
         do
         {
@@ -39,6 +41,7 @@ internal sealed class IndicatorComputationJob(
             var now = TimeZoneInfo.ConvertTime(time.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata"));
             if (_lastRun == today || today.Day > RefreshDays || TimeOnly.FromDateTime(now.DateTime) < RunAfter)
             {
+                heartbeats.Beat(nameof(IndicatorComputationJob));
                 continue;
             }
 
@@ -46,6 +49,7 @@ internal sealed class IndicatorComputationJob(
             {
                 await RunAsync(today.AddMonths(-1), stoppingToken);
                 _lastRun = today;
+                heartbeats.Beat(nameof(IndicatorComputationJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

@@ -1,0 +1,117 @@
+{
+  "module": "w6-crm-executive",
+  "questions": [
+    {
+      "id": "w6-crm-executive-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "A person phones about a health check-up. Why do you type her 10-digit mobile number?",
+      "options": [
+        "HC360 uses it as her patient number",
+        "It lets her sign in to the portal",
+        "It is needed to send her a campaign",
+        "It is how you call her back"
+      ],
+      "answer": 3,
+      "why": "The mobile number is how you call back."
+    },
+    {
+      "id": "w6-crm-executive-q2",
+      "objective": 1,
+      "step": "s007",
+      "stem": "You click Add lead for the new enquiry. What does the lead show?",
+      "options": [
+        "Stage Booked, with a patient number",
+        "Stage New, with its number",
+        "Stage Lost, until she calls again",
+        "Stage Converted, as a patient"
+      ],
+      "answer": 1,
+      "why": "The lead opens with its number and the stage New."
+    },
+    {
+      "id": "w6-crm-executive-q3",
+      "objective": 2,
+      "step": "s008",
+      "stem": "A patient goes home after treatment. When does HC360 add the follow-up call?",
+      "options": [
+        "On the day the patient goes home",
+        "One week after the patient goes home",
+        "Two days after the patient goes home",
+        "Only after you click Add follow-up call"
+      ],
+      "answer": 2,
+      "why": "Calls after discharge are added by HC360 two days after the patient goes home."
+    },
+    {
+      "id": "w6-crm-executive-q4",
+      "objective": 2,
+      "step": "s014",
+      "stem": "You add a follow-up call for Meenakshi Sundaram for today, 19 Nov. Where does it show?",
+      "options": [
+        "On the Due today list",
+        "In Campaigns, as a Draft",
+        "On the Leads pipeline",
+        "In the audit log"
+      ],
+      "answer": 0,
+      "why": "The call is on the Due today list."
+    },
+    {
+      "id": "w6-crm-executive-q5",
+      "objective": 3,
+      "step": "s020",
+      "stem": "A new campaign shows an audience of 0. Why?",
+      "options": [
+        "The message is too long",
+        "The campaign has no name",
+        "No patient has agreed to marketing messages yet",
+        "You did not click Schedule"
+      ],
+      "answer": 2,
+      "why": "The audience is 0 because no patient has agreed to marketing messages yet."
+    },
+    {
+      "id": "w6-crm-executive-q6",
+      "objective": 3,
+      "step": "s021",
+      "stem": "You wrote a campaign and click Schedule. What happens?",
+      "options": [
+        "It is sent at once to all patients",
+        "It asks for approval, and nothing is sent until then",
+        "It is sent at 10:00 the next day",
+        "It goes back to a lead"
+      ],
+      "answer": 1,
+      "why": "Schedule only asks for approval. Someone other than the author must approve it, and nothing is sent until then."
+    },
+    {
+      "id": "w6-crm-executive-q7",
+      "objective": 3,
+      "step": "s015",
+      "stem": "At what time may campaign messages be sent?",
+      "options": [
+        "Between 08:00 and 18:00",
+        "At any time of the day",
+        "Between 06:00 and 22:00",
+        "Between 10:00 and 21:00 only"
+      ],
+      "answer": 3,
+      "why": "Sending happens between 10:00 and 21:00 only."
+    },
+    {
+      "id": "w6-crm-executive-q8",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Which of these is a lead in Patient relations?",
+      "options": [
+        "An enquiry from the website, a call, a camp or a referral",
+        "A patient who is being admitted today",
+        "A person who agreed to campaigns",
+        "A call HC360 added after discharge"
+      ],
+      "answer": 0,
+      "why": "Leads are enquiries from the website, calls, camps and referrals."
+    }
+  ]
+}

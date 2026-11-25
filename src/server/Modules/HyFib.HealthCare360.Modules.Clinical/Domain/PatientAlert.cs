@@ -41,6 +41,12 @@ public sealed class PatientAlert : AuditableEntity
     /// <summary>Optional end date (for example the expected delivery date of a pregnancy flag).</summary>
     public DateOnly? ExpiresOn { get; set; }
 
+    /// <summary>
+    /// On a pregnancy flag, the day she delivered (elsewhere, or before the birth register has it): she is scored on the
+    /// maternity early warning chart, with its postnatal bands, for six weeks after it (<see cref="Obstetrics"/>).
+    /// </summary>
+    public DateOnly? DeliveredOn { get; set; }
+
     public Guid? RaisedByUserId { get; set; }
     public bool IsActive { get; private set; } = true;
     public DateTimeOffset? DeactivatedAt { get; private set; }

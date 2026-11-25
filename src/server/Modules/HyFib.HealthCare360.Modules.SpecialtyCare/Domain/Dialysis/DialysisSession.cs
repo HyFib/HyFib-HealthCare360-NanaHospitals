@@ -67,10 +67,44 @@ public sealed class DialysisSession : AuditableEntity, IFacilityScoped
     public string? PerformedByName { get; set; }
     public string? CancelReason { get; set; }
 
+    /// <summary>
+    /// The session was scheduled or started on an overdue re-screening of a sero-negative patient, by a doctor's clinical
+    /// reason (<see cref="SeroSegregation.CheckRescreening"/>): the reason and who gave it are kept.
+    /// </summary>
+    public bool RescreeningOverdue { get; set; }
+
+    public string? RescreeningOverrideReason { get; set; }
+    public Guid? RescreeningOverrideByUserId { get; set; }
+    public string? RescreeningOverrideByName { get; set; }
+
     public ChargeStatus ChargeStatus { get; set; }
     public string? ChargeError { get; set; }
 
     public int? DurationMinutes => StartedAt is { } start && EndedAt is { } end ? (int)Math.Round((end - start).TotalMinutes) : null;
+
+    /// <summary>
+    /// Scheduling: the patient's re-screening must be current, or a doctor goes ahead with a clinical reason
+    /// (<see cref="SeroSegregation.CheckRescreening"/>); the session then records that it was scheduled on an overdue re-screening.
+    /// </summary>
+    public Result CheckRescreening(SeroCheck sero)
+    {
+        var rescreened = SeroSegregation.CheckRescreening(sero);
+        if (rescreened.IsFailure)
+        {
+            return rescreened;
+        }
+
+        RecordRescreening(rescreened.Value, sero.Override);
+        return Result.Success();
+    }
+
+    private void RecordRescreening(bool overdue, RescreeningOverride? by)
+    {
+        RescreeningOverdue = overdue;
+        RescreeningOverrideReason = overdue ? by!.Reason!.Trim() : null;
+        RescreeningOverrideByUserId = overdue ? by!.ByUserId : null;
+        RescreeningOverrideByName = overdue ? by!.ByName : null;
+    }
 
     /// <summary>Allocates (or changes) the machine while the session is still only scheduled.</summary>
     public Result AssignMachine(DialysisMachine machine, SeroStatus patientStatus)
@@ -107,8 +141,11 @@ public sealed class DialysisSession : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
-    /// <summary>Connects the patient: sero-matched, disinfected machine; the patient's own usable dialyzer; pre-assessment done.</summary>
-    public Result Start(DialysisMachine machine, Dialyzer dialyzer, SeroStatus patientStatus, int? heparinLoadingUnits, int? heparinHourlyUnits, StaffStamp by)
+    /// <summary>
+    /// Connects the patient: sero-matched, disinfected machine; the patient's own usable dialyzer; pre-assessment done; the
+    /// sero-negative patient's re-screening current, or a doctor's clinical reason to go ahead without it.
+    /// </summary>
+    public Result Start(DialysisMachine machine, Dialyzer dialyzer, SeroCheck sero, int? heparinLoadingUnits, int? heparinHourlyUnits, StaffStamp by)
     {
         if (Status != DialysisSessionStatus.Scheduled)
         {
@@ -120,10 +157,16 @@ public sealed class DialysisSession : AuditableEntity, IFacilityScoped
             return Error.Rule("dialysis.pre_assessment_missing", "Record the pre-dialysis weight and blood pressure before starting.");
         }
 
-        var ready = machine.EnsureReadyFor(patientStatus);
+        var ready = machine.EnsureReadyFor(sero.Status);
         if (ready.IsFailure)
         {
             return ready;
+        }
+
+        var rescreened = SeroSegregation.CheckRescreening(sero);
+        if (rescreened.IsFailure)
+        {
+            return rescreened;
         }
 
         var use = dialyzer.Use(PatientId, by.At);
@@ -132,6 +175,7 @@ public sealed class DialysisSession : AuditableEntity, IFacilityScoped
             return use.Error!;
         }
 
+        RecordRescreening(rescreened.Value, sero.Override);
         machine.MarkInUse();
         MachineId = machine.Id;
         DialyzerId = dialyzer.Id;

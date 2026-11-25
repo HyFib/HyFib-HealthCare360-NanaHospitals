@@ -16,7 +16,14 @@ import {
   Text,
   tokens,
 } from '@fluentui/react-components';
-import { BeakerRegular, CheckmarkCircleRegular, DeleteRegular, EditRegular, PrintRegular } from '@fluentui/react-icons';
+import {
+  BeakerRegular,
+  CheckmarkCircleRegular,
+  DeleteRegular,
+  EditRegular,
+  LockOpenRegular,
+  PrintRegular,
+} from '@fluentui/react-icons';
 import { formatDateTime, useSession, type BloodGroup } from '@hc360/core';
 import { ConfirmDialog, DataTable, sameValues, useLeaveGuard, useNotify, useValuesChanged } from '@hc360/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -35,7 +42,7 @@ import {
   type TtiPanel,
   type TtiResult,
 } from './api';
-import { BloodGroupBadge, ExpiryText, TtiBadge, UnitStatusBadge } from './BloodBadges';
+import { BloodGroupBadge, ExpiryText, OnHoldBadge, TtiBadge, UnitStatusBadge } from './BloodBadges';
 import { componentLabel, groupLabel, ttiMarkers, ttiResultLabel } from './labels';
 import { printUnitLabels } from './print';
 import {
@@ -49,7 +56,7 @@ import {
   SHELF_LIFE_DAYS,
   ttiState,
 } from './rules';
-import { DiscardUnitDialog } from './UnitActions';
+import { DiscardUnitDialog, ReleaseHoldDialog } from './UnitActions';
 
 const useStyles = makeStyles({
   stack: { display: 'flex', flexDirection: 'column', gap: '12px' },
@@ -509,10 +516,25 @@ export function SeparationPanel({ donation, now }: { donation: DonationDetail; n
 
 // ---------------------------------------------------------------- components of a donation
 
-export function ComponentsTable({ units, now, canManage }: { units: BloodUnitDto[]; now: number; canManage: boolean }) {
+/**
+ * The units separated from a donation, with their status (and a hold after a reaction to another of them), labels, discards
+ * and releasing a hold (`canReleaseHold`: the blood bank officer who investigates reactions).
+ */
+export function ComponentsTable({
+  units,
+  now,
+  canManage,
+  canReleaseHold = false,
+}: {
+  units: BloodUnitDto[];
+  now: number;
+  canManage: boolean;
+  canReleaseHold?: boolean;
+}) {
   const styles = useStyles();
   const notify = useNotify();
   const [discarding, setDiscarding] = useState<BloodUnitDto | null>(null);
+  const [releasing, setReleasing] = useState<BloodUnitDto | null>(null);
   return (
     <>
       <DataTable
@@ -540,6 +562,7 @@ export function ComponentsTable({ units, now, canManage }: { units: BloodUnitDto
                     Awaiting verification
                   </Caption1>
                 )}
+                <OnHoldBadge unit={u} />
               </span>
             ),
           },
@@ -557,6 +580,15 @@ export function ComponentsTable({ units, now, canManage }: { units: BloodUnitDto
                 void printUnitLabels([u]).catch((error: unknown) => notify.error(error, 'Printing failed'))
               }
             />
+            {canReleaseHold && u.isOnHold && (
+              <Button
+                size="small"
+                appearance="subtle"
+                icon={<LockOpenRegular />}
+                aria-label={`Release the hold on ${u.unitNumber}`}
+                onClick={() => setReleasing(u)}
+              />
+            )}
             {canManage && canDiscardUnit(u.status) && (
               <Button
                 size="small"
@@ -571,6 +603,7 @@ export function ComponentsTable({ units, now, canManage }: { units: BloodUnitDto
         emptyTitle="No components prepared yet"
       />
       <DiscardUnitDialog unit={discarding} onClose={() => setDiscarding(null)} />
+      <ReleaseHoldDialog unit={releasing} onClose={() => setReleasing(null)} />
     </>
   );
 }

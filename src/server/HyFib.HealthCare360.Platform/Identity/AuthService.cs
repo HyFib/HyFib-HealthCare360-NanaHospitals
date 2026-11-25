@@ -289,6 +289,9 @@ public sealed class AuthService(
     public const int DefaultMaxSessions = 3;
 
     private const int MaxChallengeAttempts = 5;
+
+    /// <summary>Portal codes one number may be sent in 24 hours (each is <see cref="MaxChallengeAttempts"/> guesses).</summary>
+    internal const int MaxOtpCodesPerDay = 10;
     private static readonly TimeSpan MfaChallengeLifetime = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan OtpLifetime = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan RefreshReuseGrace = TimeSpan.FromSeconds(60);
@@ -664,6 +667,18 @@ public sealed class AuthService(
         {
             // Another code is allowed once the third latest leaves the 15 minutes: the portal counts down to then.
             var wait = recent[2].AddMinutes(15) - now;
+            var throttled = Error.Rule("auth.otp_throttled", "Too many codes requested for this number. Please wait a few minutes.");
+            return throttled with { Data = new { retryAfterSeconds = Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds)) } };
+        }
+
+        // And ten in a day: three every 15 minutes, kept up, would be 1,440 guesses a day at one number; ten codes are fifty.
+        var dayStart = now.AddDays(-1);
+        var today = await db.Set<AuthChallenge>()
+            .Where(c => c.Kind == AuthChallengeKind.Otp && c.Phone == phone && c.CreatedAt > dayStart)
+            .OrderByDescending(c => c.CreatedAt).Select(c => c.CreatedAt).Take(MaxOtpCodesPerDay).ToListAsync(ct);
+        if (today.Count >= MaxOtpCodesPerDay)
+        {
+            var wait = today[MaxOtpCodesPerDay - 1].AddDays(1) - now;
             var throttled = Error.Rule("auth.otp_throttled", "Too many codes requested for this number. Please wait a few minutes.");
             return throttled with { Data = new { retryAfterSeconds = Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds)) } };
         }

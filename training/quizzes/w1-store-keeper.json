@@ -1,0 +1,117 @@
+{
+  "module": "w1-store-keeper",
+  "questions": [
+    {
+      "id": "w1-store-keeper-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "The vendor’s delivery has arrived. What do you do after you open its order?",
+      "options": [
+        "Send it for approval",
+        "Add the goods to stock",
+        "Count the boxes against its lines",
+        "Type the expiry dates"
+      ],
+      "answer": 2,
+      "why": "Open the order and count the boxes against its lines. Then click Receive goods."
+    },
+    {
+      "id": "w1-store-keeper-q2",
+      "objective": 1,
+      "step": "s008",
+      "stem": "For each item on the receipt, what do you type from the pack?",
+      "options": [
+        "The batch number and the expiry date",
+        "The purchase order number and the rate",
+        "The vendor’s name and the GST",
+        "The invoice number and the total"
+      ],
+      "answer": 0,
+      "why": "For each item you type the batch number printed on the pack, and then the expiry date."
+    },
+    {
+      "id": "w1-store-keeper-q3",
+      "objective": 1,
+      "step": "s012",
+      "stem": "You sent the receipt for approval. Who can check it so that the goods go into stock?",
+      "options": [
+        "You, after you count again",
+        "Anyone in the ICU Store",
+        "The vendor who delivered",
+        "Someone else, such as the purchase officer"
+      ],
+      "answer": 3,
+      "why": "Goods go into stock only when someone other than you has checked them against the invoice, for example the purchase officer."
+    },
+    {
+      "id": "w1-store-keeper-q4",
+      "objective": 2,
+      "step": "s019",
+      "stem": "You approve an indent. What does HC360 do with the stock of the approved lines?",
+      "options": [
+        "It is issued at once",
+        "It is set aside, so no one else takes it",
+        "It stays free for other stores",
+        "It is returned to the vendor"
+      ],
+      "answer": 1,
+      "why": "The stock is set aside, so no one else takes it."
+    },
+    {
+      "id": "w1-store-keeper-q5",
+      "objective": 2,
+      "step": "s017",
+      "stem": "The indent asks for 50 IV cannulas. What does the last column show?",
+      "options": [
+        "How many the ICU Store already has",
+        "The rate of each item",
+        "How many the store has free",
+        "How many were issued last week"
+      ],
+      "answer": 2,
+      "why": "The last column shows how many the store has free."
+    },
+    {
+      "id": "w1-store-keeper-q6",
+      "objective": 2,
+      "step": "s021",
+      "stem": "You click Issue items. What do you type before Issue and print slip?",
+      "options": [
+        "The indent number",
+        "Your own name",
+        "The ward’s budget code",
+        "The name of the person who collects the goods"
+      ],
+      "answer": 3,
+      "why": "Type the name of the person who collects the goods. Then click Issue and print slip."
+    },
+    {
+      "id": "w1-store-keeper-q7",
+      "objective": 3,
+      "step": "s028",
+      "stem": "How often do you read the refrigerator thermometer and record the reading?",
+      "options": [
+        "Twice a day",
+        "Once a day",
+        "Once a week",
+        "Only when an alarm sounds"
+      ],
+      "answer": 0,
+      "why": "Read the thermometer twice a day, then click Record."
+    },
+    {
+      "id": "w1-store-keeper-q8",
+      "objective": 3,
+      "step": "s029",
+      "stem": "A refrigerator is kept between 2 and 8 °C. A reading is outside this range. What happens?",
+      "options": [
+        "The reading is only listed",
+        "The store’s in-charge is alerted",
+        "The refrigerator is deleted",
+        "The vendor is told"
+      ],
+      "answer": 1,
+      "why": "A reading outside the allowed range alerts the store’s in-charge."
+    }
+  ]
+}

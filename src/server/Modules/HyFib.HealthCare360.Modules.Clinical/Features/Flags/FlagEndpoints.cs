@@ -2,6 +2,7 @@ using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Clinical.Domain.Safety;
 using HyFib.HealthCare360.Modules.Clinical.Persistence;
 using HyFib.HealthCare360.Modules.Clinical.Services;
+using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Realtime;
@@ -306,15 +307,27 @@ internal static class FlagEndpoints
             return DnrDoctorOnly.ToProblem();
         }
 
+        // A pregnancy flag (and the day she delivered) moves her vital signs from NEWS2 to the maternity early warning chart:
+        // never on a record registered as male, where it would only be a mis-click.
+        if (request.Type == PatientAlertType.Pregnancy
+            && await db.Set<Patient>().AsNoTracking().AnyAsync(p => p.Id == patientId && p.Gender == Gender.Male, ct))
+        {
+            return PregnancyMaleRecord.ToProblem();
+        }
+
+        // A pregnancy flag with the day she delivered keeps her on the maternity early warning chart, and on the banner,
+        // for six weeks after it, unless an end date is given.
+        var deliveredOn = request.Type == PatientAlertType.Pregnancy ? request.DeliveredOn : null;
         var alert = new PatientAlert
         {
             PatientId = patientId,
             Type = request.Type,
-            Title = string.IsNullOrWhiteSpace(request.Title) ? DefaultTitle(request.Type) : request.Title.Trim(),
+            Title = string.IsNullOrWhiteSpace(request.Title) ? DefaultTitle(request.Type, deliveredOn) : request.Title.Trim(),
             Detail = request.Detail?.Trim(),
             Severity = request.Severity ?? PatientAlert.DefaultSeverity(request.Type),
             EffectiveFrom = time.GetUtcNow(),
-            ExpiresOn = request.ExpiresOn,
+            ExpiresOn = request.ExpiresOn ?? deliveredOn?.AddDays(Obstetrics.PostnatalDays),
+            DeliveredOn = deliveredOn,
             RaisedByUserId = user.UserId,
         };
         db.Add(alert);
@@ -371,15 +384,20 @@ internal static class FlagEndpoints
     private static readonly Error DnrDoctorOnly =
         Error.Forbidden("alert.dnr_doctor_only", "Only a doctor puts Do Not Resuscitate on or takes it off: it records the treating doctor's decision.");
 
+    private static readonly Error PregnancyMaleRecord =
+        Error.Field("type", "This patient is registered as male: a pregnancy flag goes only on a woman's record. Correct the registered sex first if it is wrong.");
+
     private static async Task<bool> SignsNotesAsync(ICurrentUser user, IPermissionService permissions, CancellationToken ct) =>
         user.UserId is { } userId && await permissions.HasPermissionAsync(userId, ClinicalPermissions.EncountersSign, ct);
 
-    private static string DefaultTitle(PatientAlertType type) => type switch
+    private static string DefaultTitle(PatientAlertType type, DateOnly? deliveredOn) => type switch
     {
         PatientAlertType.Dnr => "Do not resuscitate (DNR)",
         PatientAlertType.FallRisk => "Fall risk",
         PatientAlertType.Isolation => "Isolation precautions",
         PatientAlertType.InfectionControl => "Infection control",
+        PatientAlertType.Pregnancy when deliveredOn is { } delivered =>
+            $"Postnatal: delivered {delivered.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)}",
         PatientAlertType.Pregnancy => "Pregnant",
         _ => "Alert",
     };
@@ -391,5 +409,5 @@ internal static class FlagEndpoints
 
     internal static PatientAlertDto ToDto(PatientAlert a, DateOnly today) => new(
         a.Id, a.PatientId, a.Type, a.Title, a.Detail, a.Severity, a.EffectiveFrom, a.ExpiresOn, a.IsActive, a.IsCurrent(today), a.DeactivatedAt,
-        a.DeactivationReason);
+        a.DeactivationReason, DeliveredOn: a.DeliveredOn);
 }

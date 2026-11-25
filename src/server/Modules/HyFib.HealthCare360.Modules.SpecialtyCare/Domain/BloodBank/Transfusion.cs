@@ -58,17 +58,24 @@ public static class BedsideCheck
     }
 
     /// <summary>The unit is in date, its cross-match still stands (unless released in an emergency), and it has not been out too long.</summary>
-    public static Result Usable(DateTimeOffset now, DateTimeOffset issuedAt, DateTimeOffset expiresAt, bool emergencyRelease, CrossMatch? crossMatch)
+    public static Result Usable(DateTimeOffset now, DateTimeOffset issuedAt, DateTimeOffset expiresAt, bool emergencyRelease, CrossMatch? crossMatch,
+        DateTimeOffset? requestSampleDrawnAt = null, bool onHold = false)
     {
+        if (onHold)
+        {
+            return Error.Rule("bloodbank.unit_on_hold",
+                "The blood bank has put this unit on hold: another unit of the same donation caused a transfusion reaction. Do not start it: return it to the blood bank.");
+        }
+
         if (expiresAt <= now)
         {
             return Error.Rule("bloodbank.unit_expired", "The unit has expired. Do not start it: return it to the blood bank.");
         }
 
-        if (!emergencyRelease && crossMatch?.IsValidCompatibleAt(now) != true)
+        if (!emergencyRelease && crossMatch?.IsValidCompatibleAt(now, requestSampleDrawnAt) != true)
         {
             return Error.Rule("bloodbank.crossmatch_expired",
-                "The unit's cross-match is more than 72 hours old. Do not start it: return it, and send a new sample to the blood bank.");
+                "The unit's cross-match rests on a sample drawn more than 72 hours ago. Do not start it: return it, and send a new sample to the blood bank.");
         }
 
         return now - issuedAt > OutOfStorageLimit
@@ -160,6 +167,31 @@ public sealed class Transfusion : AuditableEntity, IFacilityScoped
         Observations.Add(observation);
         return Result.Success();
     }
+
+    /// <summary>
+    /// A reaction reported to the unit stops the transfusion that is running: the record moves to stopped with the reaction as
+    /// the reason and the volume given, so it can no longer be charted as running. One that already ended is left as it is.
+    /// </summary>
+    public bool StopForReaction(DateTimeOffset at, int? volumeMl, string reason, Guid? userId, string userName)
+    {
+        if (Status != TransfusionStatus.InProgress)
+        {
+            return false;
+        }
+
+        (Status, EndedAt, EndedByUserId, EndedByName, VolumeMl) = (TransfusionStatus.Stopped, at < StartedAt ? StartedAt : at, userId, userName, volumeMl);
+        StopReason = reason.Trim();
+        return true;
+    }
+
+    /// <summary>
+    /// The unit is put on hold while it runs, because another unit of its donation caused a reaction
+    /// (<see cref="BloodComponent.PlaceHold"/>): the record moves to stopped at once, with the hold as the reason, so it can no
+    /// longer be charted as running or completed as if nothing had happened. The volume given is not known yet. The ward,
+    /// told to, stops the bag at the bedside and returns it to the blood bank. One that already ended is left as it is.
+    /// </summary>
+    public bool StopForHold(DateTimeOffset at, string reason, Guid? userId, string userName) =>
+        StopForReaction(at, volumeMl: null, reason, userId, userName);
 
     /// <summary>
     /// Ends the transfusion, completed or stopped, with the volume given and a last set of observations. A unit of

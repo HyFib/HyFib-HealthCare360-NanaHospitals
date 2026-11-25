@@ -1,0 +1,26 @@
+// For local runs only: the end-to-end test (e2e/portal.e2e.mjs) and trying the portal on your own machine with
+// `wrangler dev`, a local D1 and a local R2 (README.md, "Running it locally"). It serves ./dist, which holds the demo
+// and the portal's pages as the deploy has them. The deployed configuration is written by the Demo site workflow
+// (scripts/deploy-config.mjs), not from this file.
+{
+  "name": "hc360-training-local",
+  "main": "./worker.mjs",
+  "compatibility_date": "2026-10-16",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/training", "/training/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "hc360-training",
+      // Any id does locally.
+      "database_id": "00000000-0000-4000-8000-000000000000",
+      "migrations_dir": "./migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "VIDEOS", "bucket_name": "hc360-training-videos" }],
+  "workers_dev": false,
+  "dev": { "ip": "127.0.0.1" }
+}

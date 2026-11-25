@@ -11,7 +11,7 @@ namespace HyFib.HealthCare360.Modules.Quality.Services;
 /// (<see cref="HaiService.ScanCulturesAsync"/>). The laboratory raises no event when a result is verified, so the alert comes
 /// within minutes rather than at once. Runs only on job-running nodes, under a cluster-wide lock; a result raises a case once.
 /// </summary>
-internal sealed class CultureAlertJob(IServiceScopeFactory scopeFactory, TimeProvider time, IOptions<PlatformOptions> options, ILogger<CultureAlertJob> logger)
+internal sealed class CultureAlertJob(IServiceScopeFactory scopeFactory, TimeProvider time, IOptions<PlatformOptions> options, JobHeartbeats heartbeats, ILogger<CultureAlertJob> logger)
     : BackgroundService
 {
     internal const long LockKey = 4_247_702;
@@ -23,6 +23,7 @@ internal sealed class CultureAlertJob(IServiceScopeFactory scopeFactory, TimePro
             return;
         }
 
+        heartbeats.Expect(nameof(CultureAlertJob), TimeSpan.FromMinutes(10));
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(10), time);
         do
         {
@@ -33,6 +34,7 @@ internal sealed class CultureAlertJob(IServiceScopeFactory scopeFactory, TimePro
                 await using var transaction = await db.Database.BeginTransactionAsync(stoppingToken);
                 if (!await db.Database.SqlQuery<bool>($"SELECT pg_try_advisory_xact_lock({LockKey}) AS \"Value\"").SingleAsync(stoppingToken))
                 {
+                    heartbeats.Beat(nameof(CultureAlertJob));
                     continue;
                 }
 
@@ -42,6 +44,8 @@ internal sealed class CultureAlertJob(IServiceScopeFactory scopeFactory, TimePro
                 {
                     logger.LogInformation("Raised {Count} suspected HAI cases from positive cultures", raised);
                 }
+
+                heartbeats.Beat(nameof(CultureAlertJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

@@ -112,17 +112,19 @@ type RoundFacts = Pick<
   WardRoundPatient,
   'vitalsSeverity' | 'hasCriticalResults' | 'resultsToReview' | 'seenToday' | 'status'
 > &
-  Partial<Pick<WardRoundPatient, 'news2Response' | 'hasOpenEscalation'>>;
+  Partial<Pick<WardRoundPatient, 'news2Response' | 'hasOpenEscalation' | 'earlyWarning'>>;
 
 /**
- * How much a patient needs the doctor now, for "most urgent first": critical vital signs or a critical result first,
- * then abnormal vital signs, then results waiting and patients not yet seen today. Zero means nothing is pending.
+ * How much a patient needs the doctor now, for "most urgent first": an emergency early warning score (NEWS2, PEWS or
+ * MEWS) or an open escalation, critical vital signs or a critical result first, then an urgent score and abnormal vital
+ * signs, then results waiting and patients not yet seen today. Zero means nothing is pending.
  */
 export function roundAttention(patient: RoundFacts): number {
   let score = 0;
-  if (patient.news2Response === 'Emergency' || patient.hasOpenEscalation) {
+  const call = patient.earlyWarning?.call ?? (patient.news2Response === 'Routine' ? 'None' : patient.news2Response);
+  if (call === 'Emergency' || patient.hasOpenEscalation) {
     score += 8;
-  } else if (patient.news2Response === 'Urgent') {
+  } else if (call === 'Urgent') {
     score += 4;
   }
   if (patient.vitalsSeverity === 'Critical') {

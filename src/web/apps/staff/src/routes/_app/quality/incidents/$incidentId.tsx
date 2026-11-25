@@ -106,6 +106,7 @@ function IncidentView({ incident: i }: { incident: IncidentDetail }) {
     rcaCompleted: i.investigationStatus === 'Completed',
     capaCount: i.capas.filter((c) => c.status !== 'Cancelled').length,
     openCapaCount: i.capas.filter((c) => c.status === 'Open' || c.status === 'InProgress').length,
+    awaitingCheckCount: i.capas.filter((c) => c.status === 'Completed').length,
   };
 
   const closingWaits = Boolean(i.closureAskedAt);

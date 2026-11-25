@@ -15,6 +15,7 @@ internal sealed class AttendanceComputationJob(
     IServiceScopeFactory scopeFactory,
     TimeProvider time,
     IOptions<PlatformOptions> options,
+    JobHeartbeats heartbeats,
     ILogger<AttendanceComputationJob> logger) : BackgroundService
 {
     private static readonly TimeOnly RunAfter = new(1, 30);
@@ -27,6 +28,7 @@ internal sealed class AttendanceComputationJob(
             return;
         }
 
+        heartbeats.Expect(nameof(AttendanceComputationJob), TimeSpan.FromMinutes(15));
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(15), time);
         do
         {
@@ -34,6 +36,7 @@ internal sealed class AttendanceComputationJob(
             var today = DateOnly.FromDateTime(now);
             if (_lastRun == today || TimeOnly.FromDateTime(now) < RunAfter)
             {
+                heartbeats.Beat(nameof(AttendanceComputationJob));
                 continue;
             }
 
@@ -41,6 +44,7 @@ internal sealed class AttendanceComputationJob(
             {
                 await RunAsync(today, stoppingToken);
                 _lastRun = today;
+                heartbeats.Beat(nameof(AttendanceComputationJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

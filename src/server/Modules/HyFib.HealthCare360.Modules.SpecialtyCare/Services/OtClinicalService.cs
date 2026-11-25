@@ -56,9 +56,60 @@ public sealed class OtClinicalService(
     /// Confirms WHO checklist items. The Sign-in (which confirms consent with the patient) and the Time-out are recorded only
     /// while the patient's consent to the operation is on record, or was waived in an emergency (<see cref="SurgicalConsent"/>).
     /// </summary>
-    public Task<Result> ConfirmSafetyAsync(Guid bookingId, SafetyPhase phase, RecordChecklistRequest request, CancellationToken ct) =>
-        UnderConsentLockAsync(bookingId, null,
-            (booking, consents) => booking.ConfirmSafety(phase, request.Items, currentUser.Stamp(time.GetUtcNow()), consents), ct);
+    public async Task<Result> ConfirmSafetyAsync(Guid bookingId, SafetyPhase phase, RecordChecklistRequest request, CancellationToken ct)
+    {
+        // The Sign-out's counts are "not applicable" only for a procedure the hospital has marked as needing no counts; for any
+        // other the operating surgeon may go ahead with a clinical reason, audited at Critical (SurgicalCounts.CanConfirm).
+        var plan = phase == SafetyPhase.SignOut ? await CountsPlanAsync(bookingId, ct) : null;
+        return await UnderConsentLockAsync(bookingId, null, (booking, consents) =>
+        {
+            if (plan is not null && (booking.ProcedureServiceItemId != plan.ProcedureId || booking.SurgeonId != plan.SurgeonId))
+            {
+                return Error.Conflict("surgery.changed", "The procedure or the surgeon of this operation changed while you were signing out. Open it again.");
+            }
+
+            var stamp = currentUser.Stamp(time.GetUtcNow());
+            var waivedBefore = booking.CountsWaivedAt;
+            var result = booking.ConfirmSafety(phase, request.Items, stamp, consents, plan?.Policy);
+            if (result.IsSuccess && booking.CountsWaivedAt is not null && booking.CountsWaivedAt != waivedBefore)
+            {
+                audit.Add(new AuditEntry(AuditCategories.Clinical, "surgery.counts_waived",
+                    Fit($"Surgery {booking.BookingNumber} ({booking.Site.Words}) signed out with the counts marked not applicable although the hospital has not marked "
+                        + $"this procedure as needing no counts, by the operating surgeon {booking.CountsWaivedByName}: {booking.CountsWaivedReason}", 1000))
+                {
+                    PatientId = booking.PatientId,
+                    EntityType = nameof(SurgeryBooking),
+                    EntityId = booking.Id.ToString(),
+                    Severity = AuditSeverity.Critical,
+                    Details = new { reason = booking.CountsWaivedReason, surgeon = booking.CountsWaivedByUserId, procedure = booking.ProcedureServiceItemId },
+                });
+            }
+
+            return result;
+        }, ct);
+    }
+
+    private sealed record CountsPlan(Guid? ProcedureId, Guid? SurgeonId, SurgicalCountsPolicy Policy);
+
+    /// <summary>
+    /// What the procedure master says about counts for the booking's procedure (no flag, no procedure on the master, or a
+    /// procedure that is not found: counts are required), and whether the one signing out is the case's surgeon, from their own
+    /// account linked to the surgeon's practitioner record.
+    /// </summary>
+    private async Task<CountsPlan?> CountsPlanAsync(Guid bookingId, CancellationToken ct)
+    {
+        var booking = await db.Set<SurgeryBooking>().AsNoTracking().Where(b => b.Id == bookingId)
+            .Select(b => new { b.ProcedureServiceItemId, b.SurgeonId }).FirstOrDefaultAsync(ct);
+        if (booking is null)
+        {
+            return null;
+        }
+
+        var noCounts = booking.ProcedureServiceItemId is { } itemId
+            && await db.Set<ServiceItem>().AsNoTracking().AnyAsync(s => s.Id == itemId && s.NeedsNoSurgicalCounts, ct);
+        var bySurgeon = currentUser.UserId is not null && booking.SurgeonId is { } surgeon && currentUser.PractitionerId == surgeon;
+        return new CountsPlan(booking.ProcedureServiceItemId, booking.SurgeonId, new SurgicalCountsPolicy(noCounts, bySurgeon));
+    }
 
     /// <summary>
     /// A checklist change that reads the patient's consents, made under the patient's surgical consent lock, held to the commit
@@ -420,7 +471,7 @@ public sealed class OtClinicalService(
 
         var now = time.GetUtcNow();
         var countId = Guid.CreateVersion7();
-        var allowed = SurgicalCounts.CanRecord(booking.Status, booking.SignOutCompletedAt is not null, booking.Counts, request.Category, request.Stage, request.Number);
+        var allowed = SurgicalCounts.CanRecord(booking.Status, booking.SignOutCompletedAt is not null, booking.Counts, request.Category, request.Stage, request.Number, booking.CountsMarkedNotApplicable());
         if (allowed.IsFailure)
         {
             return allowed;

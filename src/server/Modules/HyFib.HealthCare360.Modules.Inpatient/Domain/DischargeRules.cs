@@ -44,6 +44,88 @@ public static class DischargeRules
         type == DischargeType.Absconded || (type == DischargeType.Expired && certificatePendingPostMortem);
 }
 
+/// <summary>
+/// Whether a discharge goes while the stay's holds stand (<see cref="IDischargeHoldSource"/>). A hold that holds every
+/// ending (the theatre, a transfusion) holds this one; one that holds only a planned discharge holds only a planned one.
+/// An absolute hold refuses the discharge whatever is said. A clinical hold a doctor may go over (an early-warning
+/// escalation nobody answered, tests drawn and not resulted) refuses it too, unless a doctor gives the clinical reason for
+/// going anyway (at least <see cref="MinimumOverrideReason"/> characters); the discharge then goes over those holds, which
+/// the ward audits at Critical.
+/// </summary>
+public static class DischargeHolds
+{
+    public const int MinimumOverrideReason = 10;
+
+    /// <summary>A discharge over a clinical hold asked for by someone who is not a doctor.</summary>
+    public const string DoctorOnlyCode = "discharge.override_doctor_only";
+
+    /// <summary>
+    /// The holds a discharge of <paramref name="type"/> goes over (none when nothing holds it), or why it does not go.
+    /// <paramref name="byDoctor"/>: the one discharging is a doctor (a practitioner who signs encounters).
+    /// <paramref name="acknowledgedHolds"/>: the keys of the clinical holds the doctor saw when giving the reason
+    /// (<see cref="DischargeHold.Key"/>: what exactly each named, its escalations or its tests); a hold that applies now and
+    /// is not among them is refused again with every hold, so the screen shows it and the doctor gives a reason for it. One
+    /// that opened since the doctor last looked, of a new kind or naming an escalation or a test that came since, is not
+    /// gone over on a reason written for another.
+    /// </summary>
+    public static Result<IReadOnlyList<DischargeHold>> Decide(
+        DischargeType type, IReadOnlyList<DischargeHold> holds, string? overrideReason, bool byDoctor, IReadOnlyCollection<string>? acknowledgedHolds)
+    {
+        var planned = DischargeRules.IsPlanned(type);
+        var applying = holds.Where(h => planned || !h.PlannedDischargeOnly).ToList();
+        if (applying.Count == 0)
+        {
+            return Result<IReadOnlyList<DischargeHold>>.Ok([]);
+        }
+
+        var words = string.Join(" ", applying.Select(h => h.Message));
+        var refused = new DischargeHoldsRefused(applying);
+        if (applying.FirstOrDefault(h => !h.Overridable) is { } absolute)
+        {
+            return new Error(absolute.Code, words, ErrorType.BusinessRule) { Data = refused };
+        }
+
+        if ((overrideReason?.Trim().Length ?? 0) < MinimumOverrideReason)
+        {
+            return new Error(applying[0].Code,
+                $"{words} A doctor may discharge the patient anyway, giving the clinical reason (at least {MinimumOverrideReason} characters; for results still to come, how they will be followed up and by whom).",
+                ErrorType.BusinessRule)
+            {
+                Data = refused,
+            };
+        }
+
+        var unseen = applying.Where(h => acknowledgedHolds?.Contains(h.Key, StringComparer.Ordinal) != true).ToList();
+        if (unseen.Count > 0)
+        {
+            return new Error(unseen[0].Code,
+                $"{words} {(unseen.Count == 1 ? "This hold was" : "These holds were")} not on the screen when the reason was given: "
+                + $"{string.Join(" ", unseen.Select(h => h.Message))} Review {(unseen.Count == 1 ? "it" : "them")} and give the clinical reason again.",
+                ErrorType.BusinessRule)
+            {
+                Data = refused,
+            };
+        }
+
+        if (!byDoctor)
+        {
+            return new Error(DoctorOnlyCode, $"{words} Only a doctor discharges a patient over these holds, with the clinical reason: ask the patient's doctor.",
+                ErrorType.BusinessRule)
+            {
+                Data = refused,
+            };
+        }
+
+        return Result<IReadOnlyList<DischargeHold>>.Ok(applying);
+    }
+}
+
+/// <summary>
+/// What a refused discharge carries for the screen (the problem's <c>data</c>): every hold that applies, each saying
+/// whether a doctor may go over it with the clinical reason (<see cref="DischargeHold.Overridable"/>).
+/// </summary>
+public sealed record DischargeHoldsRefused(IReadOnlyList<DischargeHold> Holds);
+
 /// <summary>What closing a stay as expired needs, from the patient's death certificate (maker-checker, slice 8).</summary>
 public enum ExpiredDischargeOutcome
 {

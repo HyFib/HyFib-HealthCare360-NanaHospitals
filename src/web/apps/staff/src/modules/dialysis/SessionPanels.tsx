@@ -7,15 +7,17 @@ import {
   mergeClasses,
   MessageBar,
   MessageBarBody,
+  MessageBarTitle,
   Radio,
   RadioGroup,
   Spinner,
   Text,
+  Textarea,
   tokens,
 } from '@fluentui/react-components';
 import { AddRegular, BroomRegular, CheckmarkRegular, PlayRegular, SaveRegular } from '@fluentui/react-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { formatDateTime, formatNumber, formatTime } from '@hc360/core';
+import { formatDateOnly, formatDateTime, formatNumber, formatTime } from '@hc360/core';
 import {
   ConfirmDialog,
   DataTable,
@@ -49,7 +51,15 @@ import {
 import { MachinePicker } from './DialysisBadges';
 import { DisinfectionDialog } from './DialysisDialogs';
 import { complicationLabel } from './labels';
-import { checkDialyzer, machineChoices, nextUseLabel, suggestedUfMl, weightAboveDry, weightLossMl } from './logic';
+import {
+  checkDialyzer,
+  machineChoices,
+  MIN_RESCREENING_REASON,
+  nextUseLabel,
+  suggestedUfMl,
+  weightAboveDry,
+  weightLossMl,
+} from './logic';
 
 const useStyles = makeStyles({
   stack: { display: 'flex', flexDirection: 'column', gap: '12px' },
@@ -263,7 +273,10 @@ export function StartPanel({ session, canRecord }: { session: DialysisSessionDet
   const [heparinLoading, setHeparinLoading] = useState('');
   const [heparinHourly, setHeparinHourly] = useState('');
   const [disinfecting, setDisinfecting] = useState<{ id: string; code: string } | null>(null);
+  const [rescreeningReason, setRescreeningReason] = useState('');
 
+  // A sero-negative patient whose re-screening is overdue is started only on a doctor's clinical reason.
+  const overdue = session.seroRescreeningOverdueNow === true;
   const sero = session.seroStatus;
   const choices = machineChoices(board.data, sero, session.shift, 'start', session.id);
   const chosenMachine = choices.find((c) => c.id === machineId);
@@ -286,6 +299,7 @@ export function StartPanel({ session, canRecord }: { session: DialysisSessionDet
             : null,
         heparinLoadingUnits: heparinLoading ? Number(heparinLoading) : null,
         heparinHourlyUnits: heparinHourly ? Number(heparinHourly) : null,
+        rescreeningReason: overdue ? rescreeningReason.trim() : null,
       }),
     onSuccess: () => {
       notify.success('Dialysis started', 'The machine is now in use.');
@@ -304,6 +318,7 @@ export function StartPanel({ session, canRecord }: { session: DialysisSessionDet
       newArea,
       heparinLoading,
       heparinHourly,
+      rescreeningReason,
     }),
     busy: start.isPending,
   });
@@ -330,7 +345,8 @@ export function StartPanel({ session, canRecord }: { session: DialysisSessionDet
     Boolean(chosenMachine?.check.eligible) &&
     dialyzer !== null &&
     (dialyzer !== 'new' || (newSerial.trim().length > 0 && areaValid)) &&
-    heparinValid;
+    heparinValid &&
+    (!overdue || rescreeningReason.trim().length >= MIN_RESCREENING_REASON);
 
   return (
     <div className={styles.stack}>
@@ -414,6 +430,27 @@ export function StartPanel({ session, canRecord }: { session: DialysisSessionDet
           <InputLike value={heparinHourly} onChange={setHeparinHourly} type="number" />
         </Field>
       </FormGrid>
+
+      {overdue && (
+        <>
+          <MessageBar intent="warning" layout="multiline">
+            <MessageBarBody>
+              <MessageBarTitle>The sero re-screening is overdue</MessageBarTitle>
+              This sero-negative patient was last tested{' '}
+              {session.seroTestedOn ? formatDateOnly(session.seroTestedOn) : 'never'}. Send a new sample and record the
+              result (Change infection status). Until then only the nephrologist or the dialysis medical officer may go
+              ahead, with a clinical reason: it is audited and kept on the session.
+            </MessageBarBody>
+          </MessageBar>
+          <Field
+            label="Clinical reason to start without a current result"
+            required
+            hint={`For example: sample drawn, result pending. At least ${MIN_RESCREENING_REASON} characters.`}
+          >
+            <Textarea value={rescreeningReason} maxLength={500} onChange={(_, d) => setRescreeningReason(d.value)} />
+          </Field>
+        </>
+      )}
 
       <ActionError error={start.error} />
       <div className={styles.footer}>
@@ -807,6 +844,11 @@ export function SessionSummary({ session }: { session: DialysisSessionDetail }) 
       </Detail>
       <Detail label="Complication notes">{session.complicationNotes}</Detail>
       <Detail label="Performed by">{session.performedByName}</Detail>
+      <Detail label="Re-screening">
+        {session.rescreeningOverdue
+          ? `Overdue: gone ahead by ${session.rescreeningOverrideByName ?? 'a doctor'}: ${session.rescreeningOverrideReason ?? ''}`
+          : null}
+      </Detail>
       <Detail label="Kt/V">Not recorded (pre and post urea are not captured)</Detail>
     </DetailGrid>
   );

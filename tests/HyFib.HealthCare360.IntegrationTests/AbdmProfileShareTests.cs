@@ -31,7 +31,7 @@ public sealed class AbdmProfileShareTests(HospitalServer server)
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var knownAddress = "meera." + AbdmExportTests.Letters(8) + "@sbx";
         var registration = AbdmExportTests.Registration(AbdmExportTests.NewAbha(), knownAddress);
-        var known = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", registration);
+        var known = await TestPatients.RegisterAsync(frontOffice, registration);
         var newAddress = "arjun." + AbdmExportTests.Letters(8) + "@sbx";
         var newAbha = AbdmExportTests.NewAbha();
         var gatewayCaller = server.Anonymous(ownAddress: true);
@@ -93,7 +93,7 @@ public sealed class AbdmProfileShareTests(HospitalServer server)
             detail.Name.ShouldBe("Arjun Rao");
 
             // Registered from the share, once.
-            var created = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(newAbha, newAddress) with { FirstName = "Arjun", LastName = "Rao", Gender = Gender.Male });
+            var created = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(newAbha, newAddress) with { FirstName = "Arjun", LastName = "Rao", Gender = Gender.Male });
             var registered = await frontOffice.PostAsync<AbdmShareRow>($"/api/v1/abdm/shares/{newRow.Id}/registered", new AbdmShareRegisteredInput(created.Id));
             registered.Status.ShouldBe(AbdmShareStatus.Registered);
             registered.Patient.ShouldNotBeNull().Id.ShouldBe(created.Id);

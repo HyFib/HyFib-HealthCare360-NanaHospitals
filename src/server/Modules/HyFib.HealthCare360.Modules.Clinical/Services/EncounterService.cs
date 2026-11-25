@@ -20,6 +20,7 @@ public sealed class EncounterService(
     HospitalDbContext db,
     ClinicalAccess access,
     VisitService visits,
+    IAdmissionDirectory admissions,
     ICurrentUser currentUser,
     INotificationService notifications,
     ISettingsService settings,
@@ -76,6 +77,12 @@ public sealed class EncounterService(
         if ((request.PractitionerId ?? currentUser.PractitionerId) is not { } practitionerId)
         {
             return Error.Rule("practitioner.required", "Your user account is not linked to a doctor. Choose the treating practitioner.");
+        }
+
+        // An encounter of a stay is the patient's own: orders and prescriptions made in it take the stay from it.
+        if (await ClinicalStays.RefusalAsync(admissions, request.AdmissionId, request.PatientId, null, mustGoOn: false, "recorded", ct) is { } wrongStay)
+        {
+            return wrongStay;
         }
 
         var type = request.Type ?? EncounterType.OutPatient;

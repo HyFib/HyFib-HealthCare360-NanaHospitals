@@ -3,6 +3,7 @@ using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory.Rules;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.LabSamples;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Numbering;
 using HyFib.HealthCare360.Platform.Settings;
 
@@ -30,13 +31,25 @@ internal sealed class SampleService(
 {
     public const string RequirePaymentSetting = "lab.requirePaymentBeforeCollection";
 
+    /// <summary>
+    /// Collects the order's waiting tubes. A collection moves its tests from ordered to drawn, which a closing visit or
+    /// stay reads: a discharge leaves drawn tests to their results and holds a planned discharge for them, and withdraws
+    /// those not yet drawn (<see cref="PendingResults"/>). So the collection takes the encounter's lock before it reads
+    /// the order, as the closing does (<see cref="EncounterLocks"/>), and holds it to its commit: a collection committed
+    /// first is a hold the discharge finds, and one waiting for the discharge finds its tests withdrawn and draws nothing.
+    /// </summary>
     public async Task<Result<IReadOnlyList<SampleLabel>>> CollectAsync(Guid orderId, CollectSamplesRequest request, CancellationToken ct)
     {
-        var order = await db.Set<LabOrder>().Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == orderId, ct);
-        if (order is null)
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var encounter = await db.Set<LabOrder>().AsNoTracking().Where(o => o.Id == orderId)
+            .Select(o => new { o.VisitId, o.AdmissionId }).FirstOrDefaultAsync(ct);
+        if (encounter is null)
         {
             return Error.NotFound(nameof(LabOrder), orderId);
         }
+
+        await EncounterLocks.LockAsync(db, [encounter.VisitId, encounter.AdmissionId], ct);
+        var order = await db.Set<LabOrder>().Include(o => o.Items).FirstAsync(o => o.Id == orderId, ct);
 
         var tubes = await db.Set<LabSample>().Where(s => s.LabOrderId == orderId && s.Status == SampleStatus.Pending).ToListAsync(ct);
         if (request.SampleIds is { Count: > 0 } requested)
@@ -51,6 +64,12 @@ internal sealed class SampleService(
 
         var tubeIds = tubes.Select(s => s.Id).ToHashSet();
         var items = order.Items.Where(i => i.IsActive && i.SampleId is { } id && tubeIds.Contains(id)).ToList();
+        if (items.Count == 0 && order.Items.Any(i => i.SampleId is { } id && tubeIds.Contains(id)))
+        {
+            return Error.Rule("lab.nothing_to_collect",
+                "The tests on these samples have been cancelled (the visit or the stay has ended): there is nothing to draw.");
+        }
+
         var payment = await CheckPaymentAsync(order, items, ct);
         if (payment.IsFailure)
         {
@@ -86,6 +105,7 @@ internal sealed class SampleService(
 
         order.RefreshStatus(now);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         await realtime.PublishAsync(order.FacilityId, "lab.sample.collected", new { OrderId = order.Id, SampleIds = tubeIds }, ct);
         return Result<IReadOnlyList<SampleLabel>>.Ok(await LabelsAsync(order, tubes, ct));
     }

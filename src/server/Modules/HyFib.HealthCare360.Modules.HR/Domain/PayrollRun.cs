@@ -1,3 +1,5 @@
+using HyFib.HealthCare360.Modules.HR.Domain.Statutory;
+
 namespace HyFib.HealthCare360.Modules.HR.Domain;
 
 public enum PayrollRunStatus
@@ -50,6 +52,21 @@ public sealed class PayrollRun : AuditableEntity, IFacilityScoped
     /// </summary>
     public DateTimeOffset? BankDetailsFixedAt { get; set; }
 
+    /// <summary>
+    /// The PF, ESI, EPS and EDLI rates and ceilings the payslips were worked out with, as JSON (<see cref="StatutoryRateSet"/>):
+    /// fixed each time the month is processed, so its returns (the ECR's EPS and EDLI split) are worked out with the same
+    /// values after the month is approved, whatever change to the rates is saved later. Null for a month processed before
+    /// the rates were kept (its returns read the rates in force for it).
+    /// </summary>
+    public string? StatutoryRates { get; set; }
+
+    /// <summary>The rates the payslips were worked out with (<see cref="StatutoryRates"/>), or null when none were kept.</summary>
+    public StatutoryRateSet? RatesUsed() =>
+        StatutoryRates is { Length: > 0 } json ? System.Text.Json.JsonSerializer.Deserialize<StatutoryRateSet>(json) : null;
+
+    /// <summary>Keeps the rates the payslips are being worked out with (<see cref="StatutoryRates"/>).</summary>
+    public void KeepRates(StatutoryRateSet rates) => StatutoryRates = System.Text.Json.JsonSerializer.Serialize(rates);
+
     public DateOnly PeriodStart => new(Year, Month, 1);
 
     public DateOnly PeriodEnd => new(Year, Month, DateTime.DaysInMonth(Year, Month));
@@ -72,6 +89,22 @@ public sealed class PayrollRun : AuditableEntity, IFacilityScoped
         TotalDeductions = deductions;
         TotalNet = net;
         return Result.Success();
+    }
+
+    /// <summary>
+    /// A change its payslips were worked out against (a minimum wage, the PF and ESI rates, an employee's designation, its staff
+    /// category or their employment type for the minimum wage, or their disability for the ESI ceiling) is saved after the month
+    /// was processed, or the month was processed before HC360 checked minimum wages: the month goes back to draft, to be processed again before it can be approved. A month not processed, or already approved, is left.
+    /// </summary>
+    public bool NeedsReprocessing()
+    {
+        if (Status != PayrollRunStatus.Processed)
+        {
+            return false;
+        }
+
+        Status = PayrollRunStatus.Draft;
+        return true;
     }
 
     public Result Approve(Guid approverUserId, DateTimeOffset now)
@@ -153,6 +186,18 @@ public enum PayrollInputKind
 
     /// <summary>Replaces the projected monthly TDS for this month.</summary>
     TdsOverride,
+
+    /// <summary>
+    /// Accepts wages below the state's minimum wage for the month (Amount = the shortfall accepted up to, Description = the
+    /// reason, at least <see cref="MinimumWageExceptionRules.MinimumReasonLength"/> characters). Added only once a second person approves it.
+    /// </summary>
+    MinimumWageException,
+}
+
+/// <summary>What an exception for wages below the minimum wage needs.</summary>
+public static class MinimumWageExceptionRules
+{
+    public const int MinimumReasonLength = 10;
 }
 
 public enum PayrollInputSource

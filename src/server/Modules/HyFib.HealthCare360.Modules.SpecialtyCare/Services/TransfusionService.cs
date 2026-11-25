@@ -1,4 +1,5 @@
 using System.Globalization;
+using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.BloodBank;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Common;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Features.BloodBank;
@@ -176,12 +177,23 @@ public sealed class TransfusionService(
         }
         else
         {
+            var wasGrouped = bloodRequest.IsGrouped;
             var earlier = await EarlierGroupingsAsync(bloodRequest, ct);
             var needsSecondSample = !bloodRequest.IsGrouped
                                     && GroupingHistory.NeedsSecondSample(await settings.TwoSampleRuleAsync(bloodRequest.FacilityId, ct), draw, earlier,
                                         by.UserId, await settings.SeparateVerifierAsync(bloodRequest.FacilityId, ct));
             result = bloodRequest.RecordGrouping(request.BloodGroup, by, GroupingHistory.Disagreement(request.BloodGroup, earlier.Select(e => e.Group)),
                 draw, needsSecondSample);
+
+            // On a request already grouped, a sample that groups the same and was drawn later is a fresh sample: it becomes the
+            // request's sample, the one replaced kept, and cross-matches recorded from now count from its draw.
+            if (result.IsSuccess && wasGrouped)
+            {
+                audit.Add(RequestAudit(bloodRequest, "bloodbank.fresh_sample_grouped",
+                    $"Fresh sample for {bloodRequest.RequestNumber} grouped {bloodRequest.PatientBloodGroup} by {by.Name}, drawn {Instant(bloodRequest.SampleDrawnAt)} by {bloodRequest.SampleDrawnBy}, as the request's group: "
+                    + $"it replaces the sample drawn {Instant(bloodRequest.PreviousSampleDrawnAt)} by {bloodRequest.PreviousSampleDrawnBy ?? "an unrecorded collector"}, and a cross-match recorded from now counts {(int)CrossMatch.Validity.TotalHours} hours from its draw",
+                    AuditSeverity.Info));
+            }
         }
 
         // Any other refusal grouped no sample: nothing is saved. A sample sent as a new one to a request that waits for nothing
@@ -497,13 +509,29 @@ public sealed class TransfusionService(
             return Error.Field("componentId", $"Choose a {bloodRequest.ComponentType} unit.");
         }
 
+        // A unit held after a reaction to another unit of its donation is not cross-matched, whatever the result.
+        var usable = unit.EnsureUsable();
+        if (usable.IsFailure)
+        {
+            return usable.Error!;
+        }
+
         var consistent = CrossMatch.EnsureConsistent(request.Result, unit.ComponentType, unit.BloodGroup, bloodRequest.PatientBloodGroup);
         if (consistent.IsFailure)
         {
             return consistent.Error!;
         }
 
+        // The 72 hours run from the draw of the patient's sample, not from the bench test (from the earlier of two draws where a
+        // second sample only confirmed the first): a compatible result on a sample drawn more than that ago is out of date as it
+        // is recorded, and the way on is a fresh sample grouped on this request.
         var now = time.GetUtcNow();
+        var fresh = CrossMatch.EnsureSampleFresh(request.Result, bloodRequest.CrossMatchDrawnAt, now);
+        if (fresh.IsFailure)
+        {
+            return fresh.Error!;
+        }
+
         var alreadyReserved = unit.Status == BloodUnitStatus.Reserved && unit.ReservedForRequestId == requestId;
         if (request.Result == CrossmatchResult.Compatible)
         {
@@ -535,6 +563,7 @@ public sealed class TransfusionService(
             Method = request.Method,
             Result = request.Result,
             PerformedAt = now,
+            SampleDrawnAt = bloodRequest.CrossMatchDrawnAt,
             PerformedByUserId = stamp.UserId,
             PerformedByName = stamp.Name,
             Remarks = string.IsNullOrWhiteSpace(request.Remarks) ? null : request.Remarks.Trim(),
@@ -598,7 +627,7 @@ public sealed class TransfusionService(
             .OrderByDescending(c => c.PerformedAt)
             .ToListAsync(ct);
         var latest = crossMatches.FirstOrDefault();
-        var validCrossMatch = !held && latest is not null && latest.IsValidCompatibleAt(now) ? latest : null;
+        var validCrossMatch = !held && latest is not null && latest.IsValidCompatibleAt(now, bloodRequest.CrossMatchDrawnAt) ? latest : null;
 
         var compatibility = IssueCompatibility.Check(new IssueContext(
             unit.ComponentType, unit.BloodGroup, bloodRequest.GroupForIssueGiven(contrary), validCrossMatch is not null, bloodRequest.EmergencyReleaseAuthorised));
@@ -703,7 +732,11 @@ public sealed class TransfusionService(
 
     /// <summary>
     /// Unit sent back unused: restocked only within the cold-chain window (charge withdrawn), otherwise discarded as
-    /// wastage (the charge stands, since the unit can no longer be used for anyone).
+    /// wastage (the charge stands, since the unit can no longer be used for anyone). Never restocked, whatever the cold
+    /// chain, when a transfusion reaction was reported to it, or a closed reaction implicates its donation (its hold, or the
+    /// hold an officer lifted from it, belongs to a reaction closed as possible, probable or definite): discarded, audited at
+    /// Critical (<see cref="NotForStockAsync"/>). Saved under the donation's lock (<see cref="BloodDonationLocks"/>): a
+    /// reaction closed at the same moment is either seen here, or finds the unit back in stock and discards it.
     /// </summary>
     public async Task<Result<BloodIssue>> ReturnAsync(Guid issueId, ReturnBloodRequest request, CancellationToken ct)
     {
@@ -720,10 +753,14 @@ public sealed class TransfusionService(
                 $"Unit {issue.UnitNumber} was started on the ward and cannot be returned to stock. End the transfusion there, and report a reaction if there was one.");
         }
 
+        var donationId = await db.Set<BloodComponent>().AsNoTracking().Where(c => c.Id == issue.ComponentId).Select(c => c.DonationId).FirstAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await BloodDonationLocks.LockAsync(db, donationId, ct);
         var unit = await db.Set<BloodComponent>().FirstAsync(c => c.Id == issue.ComponentId, ct);
         var bloodRequest = await db.Set<BloodRequest>().FirstAsync(r => r.Id == issue.RequestId, ct);
         var now = time.GetUtcNow();
-        var returned = unit.Return(issue.IssuedAt, now, request.TemperatureMaintained);
+        var notForStock = await NotForStockAsync(issue, unit, ct);
+        var returned = notForStock is { } why ? unit.DiscardReturned($"Not restocked: {why}", now) : unit.Return(issue.IssuedAt, now, request.TemperatureMaintained);
         if (returned.IsFailure)
         {
             return returned.Error!;
@@ -737,6 +774,18 @@ public sealed class TransfusionService(
             return marked.Error!;
         }
 
+        if (notForStock is not null)
+        {
+            audit.Add(new AuditEntry(AuditCategories.Clinical, "bloodbank.returned_unit_discarded",
+                Clip($"Unit {unit.UnitNumber} returned from the ward by {currentUser.Stamp(now).Name} and discarded, not restocked: {notForStock}"))
+            {
+                EntityType = nameof(BloodComponent),
+                EntityId = unit.Id.ToString(),
+                PatientId = issue.PatientId,
+                Severity = AuditSeverity.Critical,
+            });
+        }
+
         bloodRequest.OnUnitReturned();
         if (restocked)
         {
@@ -745,8 +794,44 @@ public sealed class TransfusionService(
         }
 
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         await PublishAsync(issue.FacilityId, ct);
         return issue;
+    }
+
+    /// <summary>
+    /// Why a unit coming back from the ward must not go back to stock, whatever the cold chain, or null when it may: a
+    /// transfusion reaction was reported to it (paper-charted wards report one with no bedside record), or a reaction to any
+    /// unit of its donation was closed as implicating the donation (<see cref="ImplicatingReactionAsync"/>), whatever reaction
+    /// held the unit or its hold was lifted from.
+    /// </summary>
+    private async Task<string?> NotForStockAsync(BloodIssue issue, BloodComponent unit, CancellationToken ct)
+    {
+        if (await db.Set<TransfusionReaction>().AnyAsync(r => r.IssueId == issue.Id, ct))
+        {
+            return $"a transfusion reaction was reported to unit {unit.UnitNumber}";
+        }
+
+        return await ImplicatingReactionAsync(unit.DonationId, ct) is { } implicating
+            ? $"unit {implicating.UnitNumber} of the same donation caused a transfusion reaction, closed as {implicating.Imputability}"
+            : null;
+    }
+
+    /// <summary>
+    /// A reaction to a unit of the donation closed as implicating it (<see cref="TransfusionReaction.Implicates"/>), or null.
+    /// Once there is one the donation is implicated for good: none of its units is restocked, and no hold on one is lifted.
+    /// </summary>
+    private async Task<(string UnitNumber, ReactionImputability Imputability)?> ImplicatingReactionAsync(Guid donationId, CancellationToken ct)
+    {
+        var closed = await (
+                from r in db.Set<TransfusionReaction>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                join c in db.Set<BloodComponent>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]) on r.ComponentId equals c.Id
+                where c.DonationId == donationId && r.Status == ReactionStatus.Closed
+                select new { r.UnitNumber, r.Imputability })
+            .ToListAsync(ct);
+        return closed.FirstOrDefault(r => TransfusionReaction.Implicates(r.Imputability)) is { } implicating
+            ? (implicating.UnitNumber, implicating.Imputability)
+            : null;
     }
 
     public async Task<Result<TransfusionReaction>> ReportReactionAsync(Guid issueId, ReportReactionRequest request, CancellationToken ct)
@@ -763,6 +848,24 @@ public sealed class TransfusionService(
         }
 
         var stamp = currentUser.Stamp(time.GetUtcNow());
+
+        // A transfusion still running on the ward is stopped by the report, with the reaction as the reason and the volume
+        // given: it can no longer be charted as running. One that already ended is left as it is.
+        var transfusion = await db.Set<Transfusion>().FirstOrDefaultAsync(t => t.IssueId == issue.Id, ct);
+        var stoppedOnWard = transfusion?.StopForReaction(stamp.At, request.VolumeTransfusedMl,
+            Clip($"Transfusion reaction reported ({request.Severity}): {string.Join(", ", request.Symptoms.Distinct())}", 500), stamp.UserId, stamp.Name ?? "Staff") == true;
+        if (stoppedOnWard)
+        {
+            audit.Add(new AuditEntry(AuditCategories.Clinical, "bloodbank.transfusion_stopped",
+                Clip($"Unit {transfusion!.UnitNumber} stopped by a reaction report ({request.Severity}) after {request.VolumeTransfusedMl?.ToString(CultureInfo.InvariantCulture) ?? "an unrecorded volume of"} ml", 1000))
+            {
+                EntityType = nameof(Transfusion),
+                EntityId = transfusion.Id.ToString(),
+                PatientId = transfusion.PatientId,
+                Severity = AuditSeverity.Warning,
+            });
+        }
+
         var reaction = new TransfusionReaction
         {
             FacilityId = issue.FacilityId,
@@ -776,7 +879,7 @@ public sealed class TransfusionService(
             OnsetAt = request.OnsetAt,
             Symptoms = request.Symptoms.Distinct().ToList(),
             Vitals = string.IsNullOrWhiteSpace(request.Vitals) ? null : request.Vitals.Trim(),
-            TransfusionStopped = request.TransfusionStopped,
+            TransfusionStopped = request.TransfusionStopped || stoppedOnWard,
             VolumeTransfusedMl = request.VolumeTransfusedMl,
             ActionsTaken = string.IsNullOrWhiteSpace(request.ActionsTaken) ? null : request.ActionsTaken.Trim(),
             Severity = request.Severity,
@@ -788,12 +891,14 @@ public sealed class TransfusionService(
         // The reaction is also an incident in the Quality register (NABH COP: transfusion reactions reported and analysed), raised
         // in the same save so one is never kept without the other.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var siblings = await HoldSiblingsAsync(reaction, issue, stamp, ct);
         await db.SaveChangesAsync(ct);
         var raised = await incidents.ReportAsync(new ReportedSafetyEvent(
             reaction.FacilityId, reaction.PatientId, SafetyEventKind.TransfusionReaction, ReactionHarm.Of(reaction.Severity), reaction.OnsetAt,
             "Where the unit was transfused",
             $"Transfusion reaction to unit {reaction.UnitNumber} ({reaction.Severity}): {string.Join(", ", reaction.Symptoms)}."
-            + (reaction.TransfusionStopped ? " Transfusion stopped." : string.Empty),
+            + (reaction.TransfusionStopped ? " Transfusion stopped." : string.Empty)
+            + (siblings.Held > 0 ? $" {siblings.Held} other unit(s) of the same donation put on hold." : string.Empty),
             reaction.ActionsTaken, "SpecialtyCare", nameof(TransfusionReaction), reaction.Id, $"Unit {reaction.UnitNumber}"), ct);
         if (raised.IsFailure)
         {
@@ -806,8 +911,294 @@ public sealed class TransfusionService(
             reaction.IsSerious ? "Serious transfusion reaction" : "Transfusion reaction reported",
             $"Unit {issue.UnitNumber}: {reaction.Severity} reaction reported. Investigate and send the bag and post-transfusion sample to the blood bank.",
             "/blood-bank/reactions?status=Reported", "bloodbank", reaction.IsSerious ? "critical" : "warning", ct);
+        await NotifySiblingHoldsAsync(issue, siblings, ct);
+        await PublishAsync(issue.FacilityId, ct);
         return reaction;
     }
+
+    private static readonly BloodUnitStatus[] Holdable =
+        [BloodUnitStatus.Quarantine, BloodUnitStatus.Available, BloodUnitStatus.Reserved, BloodUnitStatus.Issued];
+
+    /// <summary>
+    /// A reaction to one unit puts the other components of the same donation on hold (<see cref="BloodComponent.PlaceHold"/>):
+    /// bacteria, TRALI or what the donor's plasma carries may be in them too. In stock they cannot be reserved, cross-matched or
+    /// issued; a reservation is released and its request told; ones already issued and not yet transfused are listed for the
+    /// blood bank to recall, and one being transfused is stopped in its record (<see cref="Transfusion.StopForHold"/>), audited
+    /// at Critical. Audited at Critical where a unit is already on the ward. Returns who is told once it is saved.
+    /// Read and held under the donation's lock (<see cref="BloodDonationLocks"/>), held to the commit: a close of another
+    /// reaction to the donation saved at the same moment either sees this one, and keeps its units held, or lifts them first.
+    /// </summary>
+    private async Task<SiblingHolds> HoldSiblingsAsync(TransfusionReaction reaction, BloodIssue issue, StaffStamp by, CancellationToken ct)
+    {
+        var donationId = await db.Set<BloodComponent>().AsNoTracking().Where(c => c.Id == issue.ComponentId).Select(c => c.DonationId).FirstAsync(ct);
+        await BloodDonationLocks.LockAsync(db, donationId, ct);
+        var siblings = await db.Set<BloodComponent>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(c => c.DonationId == donationId && c.Id != issue.ComponentId && Holdable.Contains(c.Status))
+            .ToListAsync(ct);
+        var reason = $"Reaction ({reaction.Severity}) reported to unit {issue.UnitNumber} of the same donation";
+        var held = new List<BloodComponent>();
+        var lostReservations = new List<Guid>();
+        foreach (var sibling in siblings)
+        {
+            if (sibling.PlaceHold(reaction.Id, reason, by.At, out var releasedFrom))
+            {
+                held.Add(sibling);
+                if (releasedFrom is { } requestId)
+                {
+                    lostReservations.Add(requestId);
+                }
+            }
+        }
+
+        var requests = await db.Set<BloodRequest>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(r => lostReservations.Contains(r.Id)).ToListAsync(ct);
+        var told = new List<ReservationLost>();
+        foreach (var request in requests)
+        {
+            var count = lostReservations.Count(id => id == request.Id);
+            for (var i = 0; i < count; i++)
+            {
+                request.OnReservationReleased();
+            }
+
+            told.Add(new ReservationLost(request.Id, request.RequestNumber, request.RequestedByPractitionerId, count));
+        }
+
+        var issuedIds = held.Where(h => h.Status == BloodUnitStatus.Issued).Select(h => h.Id).ToList();
+        var recalls = new List<RecallUnit>();
+        var stopped = new List<Transfusion>();
+        if (issuedIds.Count > 0)
+        {
+            var issues = await db.Set<BloodIssue>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                .Where(i => issuedIds.Contains(i.ComponentId) && i.ReturnedAt == null).ToListAsync(ct);
+            var issueIds = issues.Select(i => i.Id).ToList();
+            var running = await db.Set<Transfusion>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                .Where(t => issueIds.Contains(t.IssueId)).ToListAsync(ct);
+            var transfusions = running.ToDictionary(t => t.IssueId, t => t.Status);
+
+            // A held unit being transfused is stopped in its record with the hold, in this transaction: it can no longer be
+            // charted as running or completed. The ward is told to stop the bag itself (NotifySiblingHoldsAsync).
+            var holdReason = Clip($"Unit on hold: unit {issue.UnitNumber} of the same donation caused a transfusion reaction ({reaction.Severity}). "
+                                  + "Stop the bag, assess the patient and return the bag to the blood bank.", 500);
+            stopped = [.. running.Where(t => t.StopForHold(by.At, holdReason, by.UserId, by.Name))];
+            var open = issues.Where(i => !transfusions.TryGetValue(i.Id, out var status) || status == TransfusionStatus.InProgress).ToList();
+            var patientIds = open.Select(i => i.PatientId).Distinct().ToList();
+            var patients = await db.Set<Patient>().AsNoTracking()
+                .Where(p => patientIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => new { p.Uhid, p.FullName, p.IsVip }, ct);
+            var openRequestIds = open.Select(i => i.RequestId).Distinct().ToList();
+            var requestedBy = await db.Set<BloodRequest>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                .Where(r => openRequestIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.RequestedByPractitionerId, ct);
+            recalls =
+            [
+                .. open.Select(i => patients.TryGetValue(i.PatientId, out var patient)
+                    ? new RecallUnit(i.UnitNumber, i.RequestId, patient.Uhid, patient.FullName, patient.IsVip, requestedBy.GetValueOrDefault(i.RequestId), transfusions.ContainsKey(i.Id))
+                    : new RecallUnit(i.UnitNumber, i.RequestId, "(not found)", "the patient", true, requestedBy.GetValueOrDefault(i.RequestId), transfusions.ContainsKey(i.Id))),
+            ];
+        }
+
+        if (held.Count > 0)
+        {
+            var onWard = held.Any(h => h.Status == BloodUnitStatus.Issued);
+            audit.Add(new AuditEntry(AuditCategories.Clinical, "bloodbank.donation_units_held",
+                Clip($"Reaction ({reaction.Severity}) to unit {issue.UnitNumber}: {held.Count} other unit(s) of the same donation put on hold ({string.Join(", ", held.Select(h => h.UnitNumber))})"
+                     + (told.Count > 0 ? $"; reservations released for {string.Join(", ", told.Select(t => t.RequestNumber))}" : string.Empty)
+                     + (recalls.Count > 0 ? $"; to recall from the ward: {string.Join(", ", recalls.Select(r => r.UnitNumber))}" : string.Empty)
+                     + (stopped.Count > 0 ? $"; transfusions stopped: {string.Join(", ", stopped.Select(t => t.UnitNumber))}" : string.Empty), 1000))
+            {
+                EntityType = nameof(TransfusionReaction),
+                EntityId = reaction.Id.ToString(),
+                PatientId = reaction.PatientId,
+                Severity = onWard ? AuditSeverity.Critical : AuditSeverity.Warning,
+            });
+        }
+
+        foreach (var transfusion in stopped)
+        {
+            audit.Add(new AuditEntry(AuditCategories.Clinical, "bloodbank.transfusion_stopped",
+                Clip($"Unit {transfusion.UnitNumber} stopped while it ran: put on hold for a reaction ({reaction.Severity}) to unit {issue.UnitNumber} of the same donation", 1000))
+            {
+                EntityType = nameof(Transfusion),
+                EntityId = transfusion.Id.ToString(),
+                PatientId = transfusion.PatientId,
+                Severity = AuditSeverity.Critical,
+            });
+        }
+
+        return new SiblingHolds(held.Count, told, recalls);
+    }
+
+    /// <summary>
+    /// Tells the ward, the blood bank and the requesting doctors which units not to use or to recall
+    /// (<see cref="SiblingRecallNotices"/>): the facility-wide notices name the unit and the patient's UHID only; the
+    /// requesting doctor's own notice names the patient too, restricted for a restricted (VIP) patient.
+    /// </summary>
+    private async Task NotifySiblingHoldsAsync(BloodIssue issue, SiblingHolds holds, CancellationToken ct)
+    {
+        foreach (var lost in holds.ReservationsLost)
+        {
+            if (lost.RequestedBy is { } doctor)
+            {
+                await NotifyDoctorAsync(doctor, "Reserved blood unit put on hold",
+                    $"{lost.RequestNumber}: {lost.Units} unit(s) reserved for it went on hold, as unit {issue.UnitNumber} of the same donation caused a transfusion reaction. The blood bank will cross-match another.",
+                    $"/blood-bank/requests/{lost.RequestId}", "warning", ct);
+            }
+        }
+
+        foreach (var recall in holds.Recalls)
+        {
+            var link = $"/blood-bank/requests/{recall.RequestId}";
+            await notifications.NotifyPermissionHoldersAsync(SpecialtyCarePermissions.BloodBankTransfuse, issue.FacilityId,
+                SiblingRecallNotices.WardTitle(recall.Transfusing),
+                SiblingRecallNotices.Ward(recall.UnitNumber, recall.Uhid, issue.UnitNumber, recall.Transfusing), link, "bloodbank", "critical", ct);
+            await notifications.NotifyPermissionHoldersAsync(SpecialtyCarePermissions.BloodBankIssue, issue.FacilityId, SiblingRecallNotices.BloodBankTitle,
+                SiblingRecallNotices.BloodBank(recall.UnitNumber, recall.Uhid, issue.UnitNumber, recall.Transfusing), link, "bloodbank", "critical", ct);
+            if (recall.RequestedBy is { } doctor)
+            {
+                await NotifyDoctorAsync(doctor, SiblingRecallNotices.WardTitle(recall.Transfusing),
+                    SiblingRecallNotices.Doctor(recall.UnitNumber, recall.Uhid, recall.FullName, recall.Restricted, issue.UnitNumber, recall.Transfusing),
+                    link, "critical", ct);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A blood bank officer lifts the hold on a unit before the reaction is closed, with the clinical reason (at least
+    /// <see cref="BloodComponent.MinimumHoldReleaseReason"/> characters), audited at Critical; the reaction it was for stays
+    /// linked (<see cref="BloodComponent.LiftedReactionId"/>). Refused (422 <c>bloodbank.reaction_implicates_unit</c>) once
+    /// any reaction to the donation was closed as implicating it: such a unit is discarded. Closing the reaction as not related
+    /// lifts the hold too (<see cref="CloseReactionAsync"/>). Under the donation's lock (<see cref="BloodDonationLocks"/>).
+    /// </summary>
+    public async Task<Result> ReleaseHoldAsync(Guid unitId, string reason, CancellationToken ct)
+    {
+        var donationId = await db.Set<BloodComponent>().AsNoTracking().Where(c => c.Id == unitId).Select(c => (Guid?)c.DonationId).FirstOrDefaultAsync(ct);
+        if (donationId is not { } donation)
+        {
+            return Error.NotFound(nameof(BloodComponent), unitId);
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await BloodDonationLocks.LockAsync(db, donation, ct);
+        var unit = await db.Set<BloodComponent>().FirstAsync(c => c.Id == unitId, ct);
+        var reactionId = unit.HoldReactionId;
+        // Implicated by any reaction to the donation, not only the one holding the unit: the hold is never lifted then.
+        var closedAs = (await ImplicatingReactionAsync(donation, ct))?.Imputability;
+        var now = time.GetUtcNow();
+        var lifted = unit.LiftHold(reason, now, closedAs);
+        if (lifted.IsFailure)
+        {
+            return lifted;
+        }
+
+        audit.Add(HoldAudit(unit, "bloodbank.unit_hold_lifted",
+            $"Hold on unit {unit.UnitNumber} (reaction {reactionId}) lifted by {currentUser.Stamp(now).Name}: {reason.Trim()}", AuditSeverity.Critical));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        await PublishAsync(unit.FacilityId, ct);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// When a reaction closes, the units of its donation are settled (<see cref="ReactionHolds.Settle"/>): implicating the
+    /// donation (<see cref="TransfusionReaction.Implicates"/>), every unit of the donation, whichever reaction held it or its
+    /// hold was lifted from, is settled: those still in stock are discarded and those on the ward end held for this reaction
+    /// (held again if they were lifted, moved to it from another reaction still open), to be discarded when they come back;
+    /// otherwise the units it holds are released, unless another reaction to the donation is still open, which then holds
+    /// them. Every change is audited. Read and changed under the donation's lock (<see cref="BloodDonationLocks"/>),
+    /// so a second reaction reported at the same moment is either seen here or holds the units again after.
+    /// </summary>
+    private async Task SettleHoldsAsync(TransfusionReaction reaction, ReactionImputability imputability, CancellationToken ct)
+    {
+        var donationId = await db.Set<BloodComponent>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(c => c.Id == reaction.ComponentId).Select(c => c.DonationId).FirstAsync(ct);
+        await BloodDonationLocks.LockAsync(db, donationId, ct);
+        var implicates = TransfusionReaction.Implicates(imputability);
+        // Implicating, the whole donation is settled, whichever reaction held each unit or its hold was lifted from (a unit can
+        // be lifted from one reaction, then held and lifted for another); otherwise only the units this reaction holds.
+        var donationUnits = db.Set<BloodComponent>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]);
+        var units = await (implicates
+                ? donationUnits.Where(c => c.DonationId == donationId && c.Id != reaction.ComponentId)
+                : donationUnits.Where(c => c.HoldReactionId == reaction.Id || c.LiftedReactionId == reaction.Id))
+            .ToListAsync(ct);
+        if (units.Count == 0)
+        {
+            return;
+        }
+
+        var otherOpen = implicates
+            ? null
+            : await (
+                    from r in db.Set<TransfusionReaction>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                    join c in db.Set<BloodComponent>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]) on r.ComponentId equals c.Id
+                    where c.DonationId == donationId && r.Id != reaction.Id && r.Status != ReactionStatus.Closed
+                    orderby r.ReportedAt
+                    select (Guid?)r.Id)
+                .FirstOrDefaultAsync(ct);
+        var now = time.GetUtcNow();
+        var name = currentUser.Stamp(now).Name;
+
+        // A unit whose hold was lifted may have been reserved for a request since: discarding it gives that request its
+        // reservation back to fill again, as every other discard of a reserved unit does.
+        var reservedFor = implicates
+            ? units.Where(u => u.Status == BloodUnitStatus.Reserved && u.ReservedForRequestId is not null).Select(u => u.ReservedForRequestId!.Value).Distinct().ToList()
+            : [];
+        var requests = reservedFor.Count == 0
+            ? new Dictionary<Guid, BloodRequest>()
+            : await db.Set<BloodRequest>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(r => reservedFor.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
+        foreach (var unit in units)
+        {
+            switch (ReactionHolds.Settle(unit, reaction.Id, implicates, otherOpen is not null))
+            {
+                case HoldSettlement.Discard:
+                    var lifted = !unit.IsHeld || unit.HoldReactionId != reaction.Id;
+                    if (unit.Status == BloodUnitStatus.Reserved && unit.ReservedForRequestId is { } requestId && requests.TryGetValue(requestId, out var request))
+                    {
+                        request.OnReservationReleased();
+                    }
+
+                    _ = unit.Discard($"The transfusion reaction to unit {reaction.UnitNumber} of the same donation was closed as {imputability}", now);
+                    audit.Add(HoldAudit(unit, "bloodbank.held_unit_discarded",
+                        $"Unit {unit.UnitNumber}{(lifted ? ", whose hold was lifted earlier," : string.Empty)} discarded on closing reaction {reaction.Id} to unit {reaction.UnitNumber} of the same donation, classified {imputability} by {name}",
+                        AuditSeverity.Critical));
+                    break;
+                case HoldSettlement.HoldAgain:
+                    unit.PlaceHold(reaction.Id, $"Reaction to unit {reaction.UnitNumber} of the same donation closed as {imputability}", now, out _);
+                    audit.Add(HoldAudit(unit, "bloodbank.unit_held_again",
+                        $"Unit {unit.UnitNumber}, on the ward after its hold was lifted, held again on closing reaction {reaction.Id} to unit {reaction.UnitNumber} of the same donation as {imputability}, by {name}: it is not started, and is discarded when it comes back",
+                        AuditSeverity.Critical));
+                    break;
+                case HoldSettlement.HoldForImplicatingReaction:
+                    var heldFor = unit.HoldReactionId;
+                    unit.MoveHold(reaction.Id);
+                    audit.Add(HoldAudit(unit, "bloodbank.unit_held_again",
+                        $"Unit {unit.UnitNumber}, on the ward and held for reaction {heldFor}, now held for reaction {reaction.Id} to unit {reaction.UnitNumber} of the same donation, closed as {imputability} by {name}: it is not started, its hold is not lifted, and it is discarded when it comes back",
+                        AuditSeverity.Critical));
+                    break;
+                case HoldSettlement.MoveToOpenReaction:
+                    unit.MoveHold(otherOpen!.Value);
+                    audit.Add(HoldAudit(unit, "bloodbank.unit_hold_moved",
+                        $"Unit {unit.UnitNumber} stays on hold: reaction {reaction.Id} to unit {reaction.UnitNumber} closed as {imputability} by {name}, but reaction {otherOpen.Value} to the same donation is still open",
+                        AuditSeverity.Warning));
+                    break;
+                case HoldSettlement.Lift:
+                    if (unit.LiftHold($"Reaction to unit {reaction.UnitNumber} of the same donation closed as {imputability} by {name}", now).IsSuccess)
+                    {
+                        audit.Add(HoldAudit(unit, "bloodbank.unit_hold_lifted",
+                            $"Hold on unit {unit.UnitNumber} lifted on closing reaction {reaction.Id} to unit {reaction.UnitNumber} of the same donation as {imputability} (not implicating the unit), by {name}",
+                            AuditSeverity.Critical));
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    private static AuditEntry HoldAudit(BloodComponent unit, string action, string summary, AuditSeverity severity) =>
+        new(AuditCategories.Clinical, action, Clip(summary))
+        {
+            EntityType = nameof(BloodComponent),
+            EntityId = unit.Id.ToString(),
+            Severity = severity,
+        };
 
     public Task<Result> InvestigateReactionAsync(Guid reactionId, CancellationToken ct) =>
         ChangeReactionAsync(reactionId, r => r.StartInvestigation(), ct);
@@ -851,7 +1242,12 @@ public sealed class TransfusionService(
             return closed;
         }
 
+        // The donation's holds are settled under its lock, held to the commit (BloodDonationLocks).
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await SettleHoldsAsync(reaction, request.Imputability, ct);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        await PublishAsync(reaction.FacilityId, ct);
         return Result.Success();
     }
 
@@ -976,7 +1372,7 @@ public sealed class TransfusionService(
         at is { } instant ? SpecialtyClock.ToLocal(instant).ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture) + " IST" : "at an unrecorded time";
 
     /// <summary>An audit summary within the audit trail's 1000 characters (reasons and names are long text).</summary>
-    private static string Clip(string summary) => summary.Length <= 1000 ? summary : summary[..999] + "…";
+    private static string Clip(string summary, int limit = 1000) => summary.Length <= limit ? summary : summary[..(limit - 1)] + "…";
 
     private static AuditEntry RequestAudit(BloodRequest bloodRequest, string action, string summary, AuditSeverity severity) =>
         new(AuditCategories.Clinical, action, Clip(summary))
@@ -992,6 +1388,17 @@ public sealed class TransfusionService(
 
     /// <param name="Registration">" (registration …)" for the audit trail, or empty when the practitioner list has none.</param>
     private sealed record SignedInDoctor(Guid Id, string DisplayName, string Registration);
+
+    /// <summary>The other units of a donation put on hold by a reaction, and who is told.</summary>
+    private sealed record SiblingHolds(int Held, IReadOnlyList<ReservationLost> ReservationsLost, IReadOnlyList<RecallUnit> Recalls);
+
+    private sealed record ReservationLost(Guid RequestId, string RequestNumber, Guid? RequestedBy, int Units);
+
+    /// <summary>
+    /// A held unit issued to a patient and not yet (or not fully) transfused: the patient's UHID for the facility-wide notices,
+    /// and the name (restricted for a restricted patient) for the requesting doctor's own.
+    /// </summary>
+    private sealed record RecallUnit(string UnitNumber, Guid RequestId, string Uhid, string FullName, bool Restricted, Guid? RequestedBy, bool Transfusing);
 
     /// <summary>What the blood bank and the requesting doctor are told once a request held for samples that disagree is saved.</summary>
     /// <param name="First">The group of the one sample the request rests on.</param>

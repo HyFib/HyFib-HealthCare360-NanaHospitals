@@ -156,6 +156,12 @@ public interface IAuditLogger
     /// <summary>Writes the entry immediately in its own transaction (reads, failed logins, security events).</summary>
     Task WriteAsync(AuditEntry entry, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Adds the entry to <paramref name="context"/>, a context of the caller's own: it is saved, and committed, with what the
+    /// caller saves there (an outcome committed outside the request's unit of work, and the audit of it, together).
+    /// </summary>
+    void AddTo(DbContext context, AuditEntry entry) => Add(entry);
+
     /// <summary>Records that the current user viewed/printed/exported part of a patient's record (PHI access).</summary>
     Task PatientRecordAccessedAsync(Guid patientId, string what, CancellationToken cancellationToken = default);
 }
@@ -169,6 +175,8 @@ internal sealed class AuditLogger(
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public void Add(AuditEntry entry) => db.Set<AuditEvent>().Add(Build(entry));
+
+    public void AddTo(DbContext context, AuditEntry entry) => context.Set<AuditEvent>().Add(Build(entry));
 
     public async Task WriteAsync(AuditEntry entry, CancellationToken cancellationToken = default)
     {

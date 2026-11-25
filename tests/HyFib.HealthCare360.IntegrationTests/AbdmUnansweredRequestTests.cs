@@ -36,7 +36,7 @@ public sealed class AbdmUnansweredRequestTests(HospitalServer server)
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var medicalRecords = await server.SignInAsync(HospitalServer.Users.MrdOfficer);
         var address = "nisha." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
         var consultation = await AbdmExportTests.ConsultAsync(doctor, patient.Id, sign: true);
 
         try
@@ -91,7 +91,7 @@ public sealed class AbdmUnansweredRequestTests(HospitalServer server)
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var medicalRecords = await server.SignInAsync(HospitalServer.Users.MrdOfficer);
         var address = "omkar." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
         var consultation = await AbdmExportTests.ConsultAsync(doctor, patient.Id, sign: true);
         var links = $"/api/v1/abdm/patients/{patient.Id}/links";
 
@@ -146,7 +146,7 @@ public sealed class AbdmUnansweredRequestTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var address = "deepa." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
         var input = new AbdmConsentRequestInput("CAREMGT", ["OPConsultation"], new DateOnly(2025, 1, 1), new DateOnly(2026, 10, 1), DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)));
         var requests = $"/api/v1/abdm/patients/{patient.Id}/consent-requests";
 

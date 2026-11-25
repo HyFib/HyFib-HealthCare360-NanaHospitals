@@ -76,7 +76,7 @@ public sealed class MarService(
     /// <summary>Where the orders waiting for a countersignature are listed in the staff app (the notifications link there).</summary>
     public const string CountersignaturesLink = "/nursing/countersignatures";
 
-    private const string AsDirected = "As directed";
+    private const string AsDirected = MedicationOrder.AsDirected;
     private const string Category = "nursing";
 
     private static readonly PractitionerKind[] Doctors = [.. PractitionerKinds.Doctors];
@@ -147,9 +147,9 @@ public sealed class MarService(
         var start = request.StartAt ?? now;
 
         // The drug master says whether a medicine is controlled or high-alert; what the form sends can only add care. One
-        // typed in without an item of the master is handled as high-alert: its doses are witnessed and, ordered verbally,
-        // wait for the doctor, so typing a name instead of picking the drug clears nothing.
-        (bool Controlled, bool HighAlert) drug = (false, true);
+        // typed in without an item of the master is handled as high-alert (MarRules.Unclassified): its doses are witnessed
+        // and, ordered verbally, wait for the doctor, so typing a name instead of picking the drug clears nothing.
+        var drug = MarRules.Unclassified;
         if (request.DrugItemId is { } itemId && !(await DrugClassesAsync([itemId], ct)).TryGetValue(itemId, out drug))
         {
             return Error.Field("drugItemId", "This medicine is not in the drug master. Choose it again, or type it in.");
@@ -749,7 +749,7 @@ public sealed class MarService(
     /// <summary>
     /// How the drug master classes these items: a controlled drug (Schedule H1 or X, or NDPS), and a high-alert medicine.
     /// An order copies it when it is made, so a dose given is witnessed whatever the form said. Items not in the master are
-    /// left out.
+    /// left out: <see cref="MarRules.DrugClass"/> charts them high-alert.
     /// </summary>
     private async Task<Dictionary<Guid, (bool Controlled, bool HighAlert)>> DrugClassesAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken ct)
     {
@@ -766,7 +766,12 @@ public sealed class MarService(
 
     // ------------------------------------------------------------------ integration events (stage only, never save)
 
-    /// <summary>Charts the lines of a signed in-patient prescription; doses are scheduled when pharmacy dispenses them.</summary>
+    /// <summary>
+    /// Charts the lines of a signed in-patient prescription; doses are scheduled when pharmacy dispenses them. A line takes
+    /// its class from the drug master (<see cref="MarRules.DrugClass"/>): one typed in by hand, or naming an item the master
+    /// no longer has, is high-alert, so its doses are witnessed. Only on the stay of the prescription's own patient: a
+    /// prescription naming another patient's stay puts nothing on that patient's chart.
+    /// </summary>
     public async Task ChartPrescriptionAsync(PrescriptionSigned signed, CancellationToken ct)
     {
         if (!signed.IsInpatient || signed.AdmissionId is not { } admissionId)
@@ -775,7 +780,7 @@ public sealed class MarService(
         }
 
         var admission = await ActiveAdmissionAsync(admissionId, ct);
-        if (admission is null)
+        if (admission is null || admission.Value.PatientId != signed.PatientId)
         {
             return;
         }
@@ -789,32 +794,7 @@ public sealed class MarService(
         var drugs = await DrugClassesAsync([.. signed.Lines.Where(l => l.DrugItemId is not null).Select(l => l.DrugItemId!.Value).Distinct()], ct);
         foreach (var line in signed.Lines.Where(l => !charted.Contains(l.LineId)))
         {
-            var drug = line.DrugItemId is { } itemId ? drugs.GetValueOrDefault(itemId) : default;
-            db.Add(new MedicationOrder
-            {
-                FacilityId = admission.Value.FacilityId,
-                AdmissionId = admissionId,
-                PatientId = admission.Value.PatientId,
-                PrescriptionId = signed.PrescriptionId,
-                PrescriptionLineId = line.LineId,
-                DrugItemId = line.DrugItemId,
-                DrugName = Fit(line.DrugName, 200) ?? "Medicine",
-                GenericName = Fit(line.GenericName, 200),
-                Strength = Fit(line.Strength, 64),
-                Dose = Fit(line.Dose, 64) ?? AsDirected,
-                Route = Fit(line.Route, 32),
-                Frequency = Fit(line.Frequency, 32) ?? AsDirected,
-                DurationDays = line.DurationDays > 0 ? line.DurationDays : null,
-                StartAt = signed.SignedAt,
-                EndAt = line.DurationDays > 0 ? signed.SignedAt.AddDays(line.DurationDays) : null,
-                Instructions = Fit(line.Instructions, 500),
-                // The line is controlled as the master said at signing (Clinical reads it again then); high-alert is the master's here.
-                IsControlledDrug = line.IsControlledDrug,
-                IsHighAlert = drug.HighAlert,
-                Source = MedicationOrderSource.Prescription,
-                Status = MedicationOrderStatus.Active,
-                OrderedByPractitionerId = signed.PractitionerId,
-            });
+            db.Add(MedicationOrder.FromPrescriptionLine(signed, line, admission.Value.FacilityId, admissionId, admission.Value.PatientId, drugs));
         }
     }
 
@@ -865,7 +845,9 @@ public sealed class MarService(
     /// supplies the order already there (a replacement ampoule of a STAT order charts nothing more), and makes no second line.
     /// Only when the chart has no line of the drug is one made for it, "as directed" and with no dose: the doctor orders the
     /// dose and frequency before any is given. That line takes the drug's class from the master, as one typed on the ward
-    /// does. For patients already in discharge, a medicine with no line is a take-home medicine and not put on the ward MAR.
+    /// does, and an item the master no longer has is charted high-alert (<see cref="MarRules.DrugClass"/>). For patients
+    /// already in discharge, a medicine with no line is a take-home medicine and not put on the ward MAR. Nothing is charted
+    /// on a stay that is not the issue's patient's.
     /// </summary>
     public async Task ChartDispenseAsync(MedicationDispensed dispensed, CancellationToken ct)
     {
@@ -875,7 +857,7 @@ public sealed class MarService(
         }
 
         var admission = await ActiveAdmissionAsync(admissionId, ct);
-        if (admission is null)
+        if (admission is null || admission.Value.PatientId != dispensed.PatientId)
         {
             return;
         }
@@ -904,35 +886,15 @@ public sealed class MarService(
                 continue;
             }
 
-            // A controlled or high-alert medicine issued this way is witnessed when given, as the master says.
-            var drug = drugs.GetValueOrDefault(line.ItemId);
-            var pharmacyOrder = new MedicationOrder
-            {
-                FacilityId = admission.Value.FacilityId,
-                AdmissionId = admissionId,
-                PatientId = admission.Value.PatientId,
-                DrugItemId = line.ItemId,
-                DrugName = Fit(line.ItemName, 200) ?? "Medicine",
-                IsControlledDrug = drug.Controlled,
-                IsHighAlert = drug.HighAlert,
-                Dose = AsDirected,
-                Frequency = AsDirected,
-                StartAt = dispensed.DispensedAt,
-                Instructions = PharmacyIssueWaits,
-                Source = MedicationOrderSource.Pharmacy,
-                Status = MedicationOrderStatus.Active,
-                LastDispensedAt = dispensed.DispensedAt,
-            };
+            // A controlled or high-alert medicine issued this way is witnessed when given, as the master says; so is one the
+            // master no longer has.
+            var pharmacyOrder = MedicationOrder.FromPharmacyIssue(dispensed, line, admission.Value.FacilityId, admissionId, admission.Value.PatientId, drugs);
             db.Add(pharmacyOrder);
 
             // Another batch of the same drug in this issue supplies the line just made.
             orders.Add(pharmacyOrder);
         }
     }
-
-    /// <summary>What a line made for a medicine the pharmacy issued with no order says on the chart.</summary>
-    internal const string PharmacyIssueWaits =
-        "Issued by the pharmacy with no prescription line and no order on the chart: no dose is charted. Confirm the dose and frequency with the doctor, who orders it.";
 
     public async Task<IReadOnlyList<WardMarItem>> WardDueAsync(Guid wardId, int withinMinutes, CancellationToken ct)
     {

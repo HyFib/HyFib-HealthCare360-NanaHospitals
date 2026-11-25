@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Training module · HC360 training</title>
+    <link rel="icon" href="/training/static/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/training/static/app.css" />
+    <script type="module" src="/training/static/module.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <span class="brand">Nana Hospitals · HC360 training</span>
+      <nav id="nav"></nav>
+    </header>
+    <main>
+      <p><a href="/training">← Back to my modules</a></p>
+      <h1 id="title">Training module</h1>
+      <p id="meta" class="muted"></p>
+      <div id="message" hidden></div>
+      <div class="player">
+        <video id="video" controls preload="metadata" playsinline controlslist="nodownload"></video>
+      </div>
+      <div class="meter" role="img" id="meter-box" aria-label="Watched"><span id="meter"></span></div>
+      <p id="watched" aria-live="polite"></p>
+
+      <section id="rewatch" class="message warn" hidden>
+        <h2>Watch these parts again</h2>
+        <p>
+          Before you try the quiz again, watch each part below for at least 30 seconds (or until the next step starts).
+          Start within 5 seconds of the time shown: the buttons do this for you.
+        </p>
+        <ul id="rewatch-list" class="chapters"></ul>
+      </section>
+
+      <section>
+        <h2>Chapters</h2>
+        <p class="muted">Choose a chapter to jump to it in the video.</p>
+        <ol id="chapters" class="chapters"></ol>
+      </section>
+
+      <section>
+        <h2>What you will learn</h2>
+        <ul id="objectives"></ul>
+      </section>
+
+      <section id="quiz" class="panel">
+        <h2>Quiz</h2>
+        <p id="quiz-intro"></p>
+        <div id="quiz-message" hidden></div>
+        <button type="button" id="start" disabled>Start the quiz</button>
+        <form id="quiz-form" novalidate hidden></form>
+        <div id="result" class="result" hidden></div>
+      </section>
+    </main>
+  </body>
+</html>

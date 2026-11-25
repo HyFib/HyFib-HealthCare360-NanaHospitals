@@ -38,7 +38,7 @@ public sealed record HeartbeatState(
 /// hospital's own network; the fetch carries nothing but the address, and follows no redirect (<see cref="Http.OutboundHttp"/>).
 /// </summary>
 public sealed class AlertHeartbeat(
-    IServiceScopeFactory scopes, IHttpClientFactory http, IOptions<PlatformOptions> options, TimeProvider time, ILogger<AlertHeartbeat> logger,
+    IServiceScopeFactory scopes, IHttpClientFactory http, IOptions<PlatformOptions> options, TimeProvider time, JobHeartbeats heartbeats, ILogger<AlertHeartbeat> logger,
     IServerReadinessProbe? readiness = null)
     : BackgroundService
 {
@@ -85,12 +85,22 @@ public sealed class AlertHeartbeat(
             return;
         }
 
+        heartbeats.Expect(nameof(AlertHeartbeat), Tick);
         using var timer = new PeriodicTimer(Tick, time);
         do
         {
             try
             {
-                await BeatAsync(force: false, stoppingToken);
+                var before = State;
+                var state = await BeatAsync(force: false, stoppingToken);
+
+                // A pass counts unless it made an attempt and that failed (JobHeartbeats): a heartbeat that went out, one not
+                // due yet (even after a failed one: the next attempt may be up to an hour away), and none set all did what
+                // there was to do.
+                if (PassCounts(before, state))
+                {
+                    heartbeats.Beat(nameof(AlertHeartbeat));
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -98,6 +108,18 @@ public sealed class AlertHeartbeat(
             }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    /// <summary>
+    /// Whether a pass from <paramref name="before"/> to <paramref name="state"/> counts for the job heartbeat: it does when the
+    /// feature is off or not configured (no host), when no attempt was due (the last attempt is the same), or when the
+    /// attempt left no error; not when an attempt was made and the heartbeat could not be sent.
+    /// </summary>
+    internal static bool PassCounts(HeartbeatState before, HeartbeatState state)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(state);
+        return state.Host is null || state.LastError is null || state.LastAttemptAt == before.LastAttemptAt;
     }
 
     /// <summary>Fetches the heartbeat address when it is due, or now with <paramref name="force"/>, and returns what happened.</summary>

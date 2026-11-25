@@ -1,0 +1,117 @@
+{
+  "module": "w6-biomedical-engineer",
+  "questions": [
+    {
+      "id": "w6-biomedical-engineer-q1",
+      "objective": 1,
+      "step": "s006",
+      "stem": "The ticket for infusion pump NHAS000007 is waiting for you. What do you click first?",
+      "options": [
+        "Mark resolved, then write what you did",
+        "Assign engineer, then type who repairs it",
+        "Start work, and assign someone later",
+        "Close the ticket window"
+      ],
+      "answer": 1,
+      "why": "You click Assign engineer and type who repairs it, you or the vendor’s engineer."
+    },
+    {
+      "id": "w6-biomedical-engineer-q2",
+      "objective": 1,
+      "step": "s014",
+      "stem": "You click Mark resolved on the pump ticket. What happens next?",
+      "options": [
+        "The ticket closes by itself",
+        "The vendor confirms it works",
+        "You close it before the ward checks",
+        "The ward confirms, then you close it"
+      ],
+      "answer": 3,
+      "why": "The ward then confirms that it works, and you close the ticket."
+    },
+    {
+      "id": "w6-biomedical-engineer-q3",
+      "objective": 1,
+      "step": "s013",
+      "stem": "You resolve a ticket and write the root cause. How does this help later?",
+      "options": [
+        "It helps to find equipment that fails again and again",
+        "It sets the date of the next calibration",
+        "It tells the vendor the price of the repair",
+        "It stops the downtime clock"
+      ],
+      "answer": 0,
+      "why": "The root cause helps to find equipment that fails again and again."
+    },
+    {
+      "id": "w6-biomedical-engineer-q4",
+      "objective": 2,
+      "step": "s019",
+      "stem": "You record the calibration of the CSSD autoclave. Which kind of laboratory should have calibrated it?",
+      "options": [
+        "Any laboratory near the hospital",
+        "Only the maker of the autoclave",
+        "A laboratory accredited by NABL",
+        "A laboratory chosen by the ward"
+      ],
+      "answer": 2,
+      "why": "Write the agency that calibrated it. Use a laboratory accredited by NABL."
+    },
+    {
+      "id": "w6-biomedical-engineer-q5",
+      "objective": 2,
+      "step": "s022",
+      "stem": "You click Record for the autoclave calibration. What happens in the list?",
+      "options": [
+        "It stays listed until next month",
+        "It leaves the list of calibrations that are due",
+        "It moves to Preventive maintenance",
+        "It is marked overdue"
+      ],
+      "answer": 1,
+      "why": "The autoclave leaves the list of calibrations that are due."
+    },
+    {
+      "id": "w6-biomedical-engineer-q6",
+      "objective": 3,
+      "step": "s024",
+      "stem": "The defibrillator’s maintenance is overdue. Where do you record the visit?",
+      "options": [
+        "On the Calibration tab, with Record calibration",
+        "In Breakdown tickets, with Mark resolved",
+        "In the Asset register, with Search",
+        "In Preventive maintenance, with Record visit"
+      ],
+      "answer": 3,
+      "why": "Open Preventive maintenance and click Record visit."
+    },
+    {
+      "id": "w6-biomedical-engineer-q7",
+      "objective": 3,
+      "step": "s027",
+      "stem": "You record a maintenance visit for the defibrillator. How is the date of the next visit set?",
+      "options": [
+        "HC360 sets it from the plan",
+        "You must type it in",
+        "The ward chooses it",
+        "It is the same date next year"
+      ],
+      "answer": 0,
+      "why": "HC360 sets the date of the next visit from the plan."
+    },
+    {
+      "id": "w6-biomedical-engineer-q8",
+      "objective": 3,
+      "step": "s029",
+      "stem": "You need the details of one piece of equipment. How do you find it in the Asset register?",
+      "options": [
+        "Ask the vendor for its number",
+        "Read the Falling due list",
+        "Search by name or tag, or scan its tag",
+        "Open the ward’s breakdown tickets"
+      ],
+      "answer": 2,
+      "why": "Search by name or tag. You can also scan the tag on the equipment."
+    }
+  ]
+}

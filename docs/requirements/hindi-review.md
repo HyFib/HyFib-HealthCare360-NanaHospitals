@@ -417,6 +417,7 @@ Points we would most like checked:
 | 164 | `message.idempotency.outcome_unknown_detail` | An earlier attempt of this request did not finish, so it may or may not have been saved: check before trying again. | इस अनुरोध की पिछली कोशिश पूरी नहीं हुई, इसलिए हो सकता है यह दर्ज हुआ हो या न हुआ हो: दोबारा कोशिश करने से पहले जाँच लें। | |
 | 165 | `message.idempotency.unreadable_answer_title` | This request was already processed | यह अनुरोध पहले ही पूरा हो चुका है | |
 | 166 | `message.idempotency.unreadable_answer_detail` | Reload the screen to see the result. | नतीजा देखने के लिए पेज दोबारा खोलें। | |
+| 167 | `message.appointment.portal_limit` | You already have {count} upcoming appointments booked online, the most one account may hold. Attend or cancel one first, or call the hospital. | आपकी पहले से {count} आने वाली ऑनलाइन बुकिंग हैं, जो एक खाते की अधिकतम सीमा है। पहले किसी एक में आएँ या उसे रद्द करें, या अस्पताल को फ़ोन करें। | |
 
 ## Portal text for confirming records on a number
 

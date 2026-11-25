@@ -9,10 +9,13 @@ round). Schema `inpatient`. Tests: `tests/Modules/HyFib.HealthCare360.Modules.In
 `InpatientJourneyTests`.
 
 It implements the Platform contracts `IRoomClassDirectory` (Billing's rate list), `IAdmissionDirectory` (whether a
-stay goes on, read in every facility: Clinical takes no order for a stay that is discharged or cancelled) and
-`IWardMedicines` (what the ward gives a patient that no signed e-prescription carries, for Clinical's prescribing safety
-check), and asks `IBillingStatusProvider` and every `IDischargeHoldSource` before it completes a discharge, and
-`IMedicationSafetyCheck` (Clinical) before it writes a ward medication order.
+stay goes on, its patient, facility and own visit, read in every facility: Clinical takes no order for a stay that is
+discharged or cancelled; the pharmacy indents and issues only on the patient's own stay in its facility while it goes
+on; the laboratory finds the stay's tests; and a patient's maternity stay on a day, a maternity admission or a stay whose
+bed history has her in a maternity ward that day, for the early warning chart Clinical scores her vital signs on) and `IWardMedicines` (what the ward gives a patient that no signed
+e-prescription carries, for Clinical's prescribing safety check), and one `IDischargeHoldSource` of its own (an
+unanswered early-warning escalation); it asks `IBillingStatusProvider` and every `IDischargeHoldSource` before it
+completes a discharge, and `IMedicationSafetyCheck` (Clinical) before it writes a ward medication order.
 
 ## Permissions
 
@@ -28,7 +31,7 @@ check), and asks `IBillingStatusProvider` and every `IDischargeHoldSource` befor
 | `nursing.chart` | Notes, handovers, intake/output, risk assessments, consultant visits | Nurse, Doctor |
 | `nursing.mar` | Medication chart and MAR | Nurse, Doctor |
 | `nursing.restraint.order` | Order a patient's restraint, renew it after seeing them again, and end it (MHCA 2017 s.97); the nurses' checks and the debrief are `nursing.chart` | Doctor |
-| `nursing.in_charge` | Ward nurse in charge: the verbal and telephone orders and nurses' stops not countersigned in time, listed and told of each; told of NEWS2 escalations and transfer requests; accepts or declines transfers into the ward | HospitalAdmin (give it to the ward sisters' role) |
+| `nursing.in_charge` | Ward nurse in charge: the verbal and telephone orders and nurses' stops not countersigned in time, listed and told of each; told of early-warning escalations (NEWS2, PEWS, MEWS) and transfer requests; accepts or declines transfers into the ward | HospitalAdmin (give it to the ward sisters' role) |
 
 "Read set" below = any of `inpatient.admissions.read`, `beds.manage`, `beds.housekeeping`, `nursing.chart`, `inpatient.masters.manage`.
 
@@ -68,9 +71,27 @@ check), and asks `IBillingStatusProvider` and every `IDischargeHoldSource` befor
 
 Bed board alerts (`BedAlert`): `Mlc`, `Restricted` (VIP — name shown as "Restricted patient" without `patients.restricted.read`),
 `HighFallRisk` (Morse ≥ 45), `PressureInjuryRisk` (Braden ≤ 12), `SeverePain` (≥ 7), `MedicationOverdue`,
-`DischargeInitiated`, `DischargeDueToday`, `ReservationExpired`, `CleaningDelayed` (> 60 min), `News2Urgent` / `News2Emergency`
-(the latest NEWS2 of the stay), `EscalationOpen` (a NEWS2 escalation waits for a response), `TransferPending` (a transfer
-to another ward waits for the receiving ward). `BedOccupant` carries `news2Score`, `news2Response`, `news2Complete` and `news2At`.
+`DischargeInitiated`, `DischargeDueToday`, `ReservationExpired`, `CleaningDelayed` (> 60 min), the latest early warning score
+of the stay on the patient's chart: `News2Urgent` / `News2Emergency` (NEWS2), `PewsUrgent` / `PewsEmergency` (a child's
+PEWS medium or high / emergency), `MewsUrgent` / `MewsEmergency` (MEWS low-medium or medium / high, pregnant or within six
+weeks after a delivery); `EscalationOpen` (an early-warning escalation waits for a response), `TransferPending` (a transfer
+to another ward waits for the receiving ward). `BedOccupant` carries `earlyWarning` (`EarlyWarningLatest{chart, name,
+score, level, call, isComplete, recordedAt, summary}`) and `earlyWarningNote`, as the ward round and the downtime sheet
+do (`EarlyWarningService.LatestAsync`, `StayEarlyWarning`):
+
+* `earlyWarning` is the stay's latest set **that has a score**, on whichever chart scored it, with that set's time
+  (`recordedAt`): a child's PEWS 9 stays, with its alert, after a temperature check PEWS cannot score. Null when no set of
+  the stay has a score;
+* `earlyWarningNote` says why the stay's latest observations have no score, when they have none: "The observations at
+  11:30 have none of the PEWS parameters", or "PEWS is not switched on at this hospital (the chart awaits clinical
+  sign-off)" for a child while the facility has not switched PEWS on (Clinical's `clinical.pews.enabled`). The tile shows
+  the score's time and the note;
+* both are null only with no observations this stay, the one case the screens call "no observations this stay";
+* for a restricted record, or one in a sensitive category, whose chart is withheld from the user
+  (`PatientAccessGuard.WithheldChartsAsync`), `earlyWarning` keeps the chart, name, score, level and call (and
+  `isComplete` and `recordedAt`, as the NEWS2 fields always had) with `summary` null: it names vital signs.
+
+When that chart is NEWS2, `news2Score`, `news2Response`, `news2Complete` and `news2At` carry the same score.
 
 ### Admissions — `/api/v1/inpatient/admissions`
 | Method | Path | Permission | Request → response |
@@ -123,17 +144,21 @@ section of the doctor's worklist (EMR-01, see the Clinical module).
 * **What needs attention**: `lastVisitAt` and `seenToday` (a consultant visit recorded today, IST); `lastNoteAt` (the
   latest clinical note or encounter during the stay); `resultsToReview` and `hasCriticalResults` (results of the stay
   not yet reviewed, whoever ordered them); the latest vital signs of the stay with their worst flag (`vitalsSeverity`)
-  and up to three flags in words (`VitalSignsAssessor`); the latest NEWS2 (`news2Score`, `news2Response`,
-  `news2Complete`) and whether an escalation waits (`hasOpenEscalation`): the staff app's "most urgent first" order puts an
-  emergency score or an open escalation first. On a doctor's round, visits and notes are the doctor's own; on a
+  and up to three flags in words (`VitalSignsAssessor`); the stay's early warning score as on the bed board
+  (`earlyWarning`, the latest set that has a score with its time: NEWS2, PEWS for a child where switched on, MEWS in
+  pregnancy and for six weeks after a delivery; `earlyWarningNote`, why the latest observations have none; and
+  `news2Score`, `news2Response`, `news2Complete` when it is NEWS2) and whether an escalation waits (`hasOpenEscalation`):
+  the staff app's "most urgent first" order puts an emergency score or an open escalation first, and "no vitals this
+  stay" shows only when there are no observations. On a doctor's round, visits and notes are the doctor's own; on a
   department's, anyone's.
 * **Restricted (VIP) patients**, as on the bed board: unless the user may open restricted records, the name reads
-  "Restricted patient" and the diagnosis and vital-sign details are left out (`isRestricted: true`). The bed, UHID,
-  flags and what needs attention stay, and opening the chart asks for break-the-glass.
+  "Restricted patient" and the diagnosis and vital-sign details are left out (`isRestricted: true`); the early warning
+  score comes as chart, name, score, level and call, with `summary` null. The bed, UHID, flags and what needs attention
+  stay, and opening the chart asks for break-the-glass.
 * **Confidential records** (a sensitive category, R-4: HIV, mental health, MTP, sexual violence) the user does not hold
   every category of: the name stays, as on the bed board, and the diagnosis and vital-sign details are left out
-  (`isConfidential: true`). The chart's own rule decides (`PatientAccessGuard.WithheldChartsAsync`), so break-the-glass
-  still running opens the record on the round too.
+  (`isConfidential: true`), the early warning score's `summary` too. The chart's own rule decides
+  (`PatientAccessGuard.WithheldChartsAsync`), so break-the-glass still running opens the record on the round too.
 
 ### The care team of a stay (for Clinical's sign-off rules)
 `StayCareTeams` gives Clinical (`IStayCareTeams`) the doctors who answer for a stay: its consultant, the admitting doctor
@@ -147,7 +172,7 @@ work*). Recording a consultant visit (a cross-consultation) is what puts a docto
 | POST | `/initiate` | `inpatient.admissions.discharge` | `InitiateDischargeRequest` (expectedDischargeDate, notes) → `DischargeResult` (all due bed days are posted first) |
 | POST | `/revoke` | `inpatient.admissions.discharge` | `RevokeDischargeRequest` → `DischargeResult` |
 | GET | `/clearance` | discharge or admissions.read | → `DischargeClearanceDto` (from `IBillingStatusProvider`) |
-| POST | `/complete` | `inpatient.admissions.discharge` | `CompleteDischargeRequest` (dischargeType Normal/Referred/Lama/Dama/Absconded/Expired, dischargedAt ≤ 48 h back, notes — required for LAMA/DAMA/absconded, notifyPatient; `againstAdvice` for LAMA/DAMA, `absconded` for Absconded, `certificatePendingPostMortem` for a medico-legal death) → 200 `DischargeResult`, or 202 `ApprovalRequestDto` for Absconded (`inpatient.absconded`) and a death pending post-mortem (`inpatient.expired_pending_postmortem`); 422 `discharge.in_theatre` while the stay has a surgery in pre-op or in progress (the detail names each case), then 422 `discharge.billing_pending` (`data.outstanding`) until Billing clears; 422 `discharge.restraint_active` while a restraint is active (not for Expired, which ends the restraint with the recorded reason). Expired: 422 `discharge.death_certificate_required`, `discharge.death_certificate_unconfirmed`, `discharge.death_certificate_other_stay`, `discharge.postmortem_not_mlc`. Absconded: 422 `discharge.police_intimation_required` for a medico-legal stay. LAMA/DAMA: 422 `against_advice.doctor_required`, `against_advice.witness_is_doctor`, `witness.confirmation_unusable`. 409 `approval.already_requested` while a closing waits |
+| POST | `/complete` | `inpatient.admissions.discharge` | `CompleteDischargeRequest` (dischargeType Normal/Referred/Lama/Dama/Absconded/Expired, dischargedAt ≤ 48 h back, notes — required for LAMA/DAMA/absconded, notifyPatient; `againstAdvice` for LAMA/DAMA, `absconded` for Absconded, `certificatePendingPostMortem` for a medico-legal death; `holdOverrideReason`, a doctor's clinical reason of at least 10 characters for a planned discharge over the clinical holds, below) → 200 `DischargeResult`, or 202 `ApprovalRequestDto` for Absconded (`inpatient.absconded`) and a death pending post-mortem (`inpatient.expired_pending_postmortem`); 422 `discharge.in_theatre` while the stay has a surgery in pre-op or in progress (the detail names each case), then 422 `discharge.billing_pending` (`data.outstanding`) until Billing clears; 422 `discharge.restraint_active` while a restraint is active (not for Expired, which ends the restraint with the recorded reason). A planned discharge: 422 `discharge.early_warning_open` while an early-warning escalation of the stay has no response, 422 `discharge.results_pending` while tests drawn have no released result, each refusal carrying `data.holds` (`DischargeHoldsRefused`: every hold that applies, `{code, message, plannedDischargeOnly, overridable}`); 422 `discharge.override_doctor_only` for a reason given by someone who is not a doctor; 400 on `holdOverrideReason` for one shorter than 10 characters. Expired: 422 `discharge.death_certificate_required`, `discharge.death_certificate_unconfirmed`, `discharge.death_certificate_other_stay`, `discharge.postmortem_not_mlc`. Absconded: 422 `discharge.police_intimation_required` for a medico-legal stay. LAMA/DAMA: 422 `against_advice.doctor_required`, `against_advice.witness_is_doctor`, `witness.confirmation_unusable`. 409 `approval.already_requested` while a closing waits |
 | GET | `/death-certificate` | discharge or admissions.read | → `DischargeDeathCertificateDto` (the patient's certificate: number, `settled`, `forThisStay`, `confirmedBy`, `confirmationWaitingSince`, `medicoLegalStay`, `status` in words) |
 | GET | `/api/v1/inpatient/discharges/pending?wardId` | `inpatient.admissions.read` | → `PendingDischargeItem[]` |
 
@@ -173,20 +198,70 @@ discharge (Normal or Referred, `DischargeRules.IsPlanned`): a death, LAMA, DAMA 
 rules and is not held by it. **A planned discharge waits for the signed discharge summary** (Clinical's
 `DischargeSummaryDischargeHold`, NABH COP/MOM): 422 `discharge.summary_unsigned` while the stay's summary is unwritten or
 a draft; signed or amended, the stay closes. On by default; `clinical.discharge.signedSummaryRequired` set to false for
-the hospital or a facility turns it off, which a second administrator approves (SettingGuard). It asks again in its transaction,
+the hospital or a facility turns it off, which a second administrator approves (SettingGuard). **A planned discharge also
+waits on two clinical holds** (`DischargeHold.Overridable`, `PlannedDischargeOnly`): an early-warning escalation of the
+stay that nobody has answered (`EarlyWarningDischargeHolds`, this module: 422 `discharge.early_warning_open`, naming each
+open escalation, its summary, level and when it was raised; the hold is on the escalation, whatever score raised it),
+and tests drawn for the stay with no released result (Diagnostics' `PendingResultDischargeHolds`: 422
+`discharge.results_pending`, naming the tests, the tube and when it was drawn). Unlike the others, a doctor may discharge
+over these (`DischargeHolds.Decide`): a doctor (an account linked to a practitioner, holding `clinical.encounters.sign`)
+gives `holdOverrideReason`, the clinical reason for going anyway (at least 10 characters; for results still to come, how
+they will be followed up and by whom), and the discharge goes, audited `discharge.holds_overridden` at **Critical** with
+the holds as they stood, the reason and the doctor. Without it, or with a reason from anyone else (422
+`discharge.override_doctor_only`), the discharge is refused; an absolute hold beside them refuses it whatever reason is
+given (its code first). The theatre, a transfusion, the discharge summary and a restraint stay absolute. Every refusal
+by a hold source carries `data.holds` for the staff app's discharge dialog, which lists the holds and, when a doctor
+may go over every one, takes the reason (*Discharge anyway*); `DischargeHoldOverrideTests` runs both over the API.
+**The override is tied to the holds the doctor saw**: the request carries `acknowledgedHolds`, the `key` of each hold
+in the refusal's `data.holds` that the dialog showed. A hold's key says what exactly it names (`occurrence`: a short
+fingerprint of an early-warning hold's escalations or a pending-results hold's tests), or is its code when it names
+nothing more. A hold that applies now and whose key is not among them (a new kind of hold, or an escalation or a test
+that came after the doctor looked, which changes its hold's key) refuses the discharge again with 422 and every hold in
+`data.holds`, however good the reason; the dialog shows the holds again, clears the reason and asks for one that covers
+them. **An escalation whose vital signs are
+marked entered in error** (Clinical `POST /api/v1/emr/vitals/{id}/entered-in-error`, which raises
+`VitalSignsEnteredInError`) is closed with status `EnteredInError` and no response, audited `inpatient.news2_closed_entered_in_error`
+at Warning, so it holds no discharge and is not reminded of; one already answered stays answered. Inpatient asks every
+hold source again in its transaction,
 under the stay's lock (`EncounterLocks`, held to the commit), which the theatre also takes to receive the patient in
 pre-op or start the operation: a case taken into the theatre at the same moment is either seen, or finds the stay
-ended. Completion closes the visit,
+ended. The two clinical holds are not under that lock on their writing side: collecting a lab sample and recording vital
+signs do not take the stay's lock (they would serialise every bedside entry), so a tube drawn or an escalation raised in
+the instant the discharge commits can be missed by the hold. The window is the length of that one transaction; the tube
+and the escalation are on the chart and the ward is told as usual, only the discharge was not held. Completion closes the visit,
 closes the bed assignment and sends the bed to housekeeping.
 
-### NEWS2 escalation — `/api/v1/nursing`
-Vital signs are Clinical's (clinical.md, *NEWS2*): the nursing station's *Observations (NEWS2)* tab records them with
-ACVPU and the SpO₂ scale, and shows each entry's score. When a set taken during a stay (admitted or discharge in
-progress) scores 5 or more, or 3 in a single parameter, `VitalSignsRecordedHandler` raises an `EarlyWarningEscalation`
-in the vital signs' own transaction: `Urgent` (5–6, or a single 3) or `Emergency` (7+). The stay's consultant (their user
-accounts) and the facility's holders of `nursing.in_charge` are told at once, by UHID, ward and bed, never the name
-(severity `warning` / `critical`), audited `inpatient.news2_escalated` (Warning / Critical). One open escalation per stay
-and level: a later score at the same or a lower level raises nothing more; a rise from urgent to emergency raises another.
+### Early-warning escalation — `/api/v1/nursing`
+Vital signs are Clinical's (clinical.md, *Early warning scores*): the nursing station's *Observations (early warning)* tab
+records them with ACVPU, the SpO₂ scale and, for a child, respiratory distress, and shows each entry's score by its name
+on the patient's chart: NEWS2 for adults, PEWS for a child under 16 (by age band) where the facility has switched it on
+(`clinical.pews.enabled`; while it is off a child's sets have no score and raise no escalation, and the screens say why),
+MEWS for a woman pregnant or within six weeks after a delivery (from her pregnancy flag, the birth register or a
+maternity stay, which `AdmissionDirectory.MaternityStayAsync` gives Clinical: a maternity admission, or a stay whose
+bed history (`BedAssignment`) has her in a maternity ward on the day the observations were taken, whatever ward she is
+in now), never NEWS2 for her. A set with no score shows why in its place. PEWS's age bands, weights, levels and
+SpO₂ rows are the NHS England 2023 charts'; its respiration and heart-rate rows are provisional placeholders that do not
+come from those charts, to be replaced by a transcription of the four inpatient charts that the hospital's paediatricians
+sign off before PEWS is switched on (clinical.md, *Early warning scores*). When a set taken during a
+stay (admitted or discharge in progress) scores at a level that calls for a doctor on its chart, `VitalSignsRecordedHandler`
+raises an `EarlyWarningEscalation` in the vital signs' own transaction, one entity whatever the chart (`chart`: News2,
+Pews or Mews), named by its summary ("NEWS2 6", "PEWS 9 (high)", "MEWS 4 (low-medium)"):
+
+| Chart | `Urgent` | `Emergency` |
+|---|---|---|
+| NEWS2 | 5–6, or a single parameter scoring 3 | 7 or more |
+| PEWS | medium (5–8) or high (9–12, or a single parameter scoring 4) | emergency (13 or more) |
+| MEWS | low-medium (2–4) or medium (5–7), raised one level by reduced consciousness or oxygen | high (8 or more) |
+
+The stay's consultant (their user accounts) and the facility's holders of `nursing.in_charge` are told at once, by UHID,
+ward and bed, never the name (severity `warning` / `critical`): "NEWS2 urgent review" or "NEWS2 emergency: respond now",
+and the same with PEWS or MEWS, with what the chart asks (PEWS: the nurse in charge reviews the child now and the ward's
+doctor urgently, or the emergency call; MEWS: the midwife or nurse in charge and the obstetric doctor, or an obstetric
+emergency with the obstetrician and anaesthetist). Audited `inpatient.news2_escalated`, `inpatient.pews_escalated` or
+`inpatient.mews_escalated` (Warning / Critical). One open escalation per stay and level, whatever the chart: a later score
+at the same or a lower level raises nothing more; a rise from urgent to emergency raises another. A rise within the Urgent
+level (PEWS medium to high, MEWS low-medium to medium) therefore raises no second escalation and tells no more senior
+doctor: kept as it is for the clinicians' sign-off (clinical.md, *Early warning scores*).
 
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
@@ -194,19 +269,21 @@ and level: a later score at the same or a lower level raises nothing more; a ris
 | GET | `/admissions/{admissionId}/escalations` | `nursing.chart` or `nursing.in_charge` | → `EscalationDto[]` (restricted-record guard, PHI audit) |
 | POST | `/escalations/{id}/respond` | `nursing.chart` or `nursing.in_charge` | `RespondToEscalationRequest{outcome (ReviewedContinueObservation, TreatmentChanged, RapidResponseCalled, TransferToCriticalCare), response, version}` → `EscalationDto`. Who responded is the signed-in user (`respondedByDoctor` when the account is a practitioner's), when is now; `minutesToRespond` from the observations. 422 `escalation.self` for whoever took the observations (the escalation brings in a second clinician), `escalation.responded` when already answered; 409 `escalation.stale` |
 
-`EscalationDto{id, admissionId, patientId, uhid, ward, bed, vitalSignsId, vitalsRecordedAt, score, anySingleParameterThree,
-isScoreComplete, summary, level, status (Open, Responded), raisedAt, openMinutes, respondedAt, respondedByName,
-respondedByDoctor, outcome, response, minutesToRespond, version, reminderSentAt}`.
+`EscalationDto{id, admissionId, patientId, uhid, ward, bed, vitalSignsId, vitalsRecordedAt, score, anySingleParameterThree
+(NEWS2 only), isScoreComplete, summary, level, status (Open, Responded), raisedAt, openMinutes, respondedAt,
+respondedByName, respondedByDoctor, outcome, response, minutesToRespond, version, reminderSentAt, chart (News2, Pews,
+Mews)}`. The response is recorded, and audited (`inpatient.<chart>_responded`), the same way for every chart.
 
 **Reminder.** An escalation nobody has answered is told again, once, to the same people, titled "Reminder: NEWS2 …
-unanswered for N min": 30 minutes after it was raised, for an urgent review and an emergency alike. The time counts from when the escalation was raised, so vital signs entered late do not set
+unanswered for N min" (or PEWS …, MEWS …): 30 minutes after it was raised, for an urgent review and an emergency alike. The time counts from when the escalation was raised, so vital signs entered late do not set
 one off at once; one answered first is never reminded. `EarlyWarningReminderJob` checks every 5 minutes on nodes that run
 jobs, so a reminder is at most 5 minutes late; it records `reminderSentAt` on the escalation (shown on the ward's list)
-and audits `inpatient.news2_reminder` (Warning). It does not widen the circle (a duty doctor or the rapid response team)
-or repeat; the time-to-response stays on the record for the quality team's audit.
+and audits `inpatient.news2_reminder` (`inpatient.pews_reminder`, `inpatient.mews_reminder`; Warning). It does not widen
+the circle (a duty doctor or the rapid response team) or repeat; the time-to-response stays on the record for the quality
+team's audit.
 
-Not covered: children are not scored (PEWS); the ward's doctor is the
-stay's consultant, not a duty doctor (HC360 has no duty rota for wards).
+Not covered: the ward's doctor is the stay's consultant, not a duty doctor, paediatrician or obstetrician on call (HC360
+has no duty rota for wards).
 
 ### Transfer requests — `/api/v1/inpatient`
 A move to a bed of **another ward** is a hand-off between wards. The sending ward asks with the reason and a clinical
@@ -240,7 +317,9 @@ the nursing station's ward view.
 
 ### Downtime print — `GET /api/v1/inpatient/downtime-print?wardId` (`nursing.chart`)
 One ward's sheet, or every ward's as a pack: census, and per patient allergies, active orders with the doses due in the
-next 8 hours, pending tasks, NEWS2 and the care plan. See downtime.md, *The downtime ward sheet*.
+next 8 hours, pending tasks, the stay's early warning score as on the bed board (NEWS2, PEWS or MEWS, by name: the latest
+set that has a score with its time, `earlyWarning`, and why the latest observations have none, `earlyWarningNote`;
+`news2` when it is NEWS2) and the care plan. See downtime.md, *The downtime ward sheet*.
 
 ### Nursing care plan — `/api/v1/nursing` (all `nursing.chart`)
 Per stay, problems from a short list (`CarePlanProblems`: risk of falls, risk of pressure injury, acute pain, risk of
@@ -359,9 +438,12 @@ a conflicting save on one episode never drops or repeats the others.
 A controlled drug given (an order marked controlled: Schedule H1 or X, or NDPS) or a high-alert medicine given is
 witnessed by a second nurse, who proves who they are at the recording nurse's screen (ADR-014). An order that names an
 item of the drug master takes both flags from it when it is made, whatever the order form or the prescription line
-sent; so does the line made for a medicine the pharmacy issues that no line of the chart carries. A ward order typed in
-without an item of the master is always high-alert (its flags cannot be cleared by typing a name), and a dose with no
-order behind it is always witnessed. The witnesses type their own user name and password there, and
+sent; so does the line made for a medicine the pharmacy issues that no line of the chart carries. A medicine the master
+cannot class (`MarRules.DrugClass`) is always high-alert, however it reaches the chart: a ward order or a signed
+e-prescription line typed in without an item of the master, a line naming an item the master no longer has, a medicine
+the pharmacy issued whose item is no longer in it (its flags cannot be cleared by typing a name; an e-prescription line
+stays controlled as the signing check found it). A dose with no order behind it is always witnessed. The witnesses type
+their own user name and password there, and
 their authenticator code when their account has one (`POST /api/v1/auth/witness`, purpose `mar.dose`, with the
 patient). Whoever keeps the MAR may witness (`nursing.mar`: nurses and doctors), never the nurse recording. The answer is
 a confirmation the recording nurse sends with the dose as `witnessConfirmationId`. It is good once, for that nurse, that
@@ -507,11 +589,11 @@ fractions allowed), `Q4H`/`6 hourly`…, STAT (one dose), SOS/PRN/"As directed" 
 | `DischargeRevoked` | raised | when an initiated discharge is revoked: Billing opens the IP account again, so the stay is not settled while the patient is in |
 | `PatientDischarged` | raised and handled | `DischargeType` = `Normal`, `Referred`, `Lama`, `Dama`, `Absconded` or `Expired`; Diagnostics withdraws the stay's tests whose sample is not drawn. Handled here too: the stay's chart lines stop ("Patient discharged") and the doses scheduled from the discharge on are cancelled; doses that fell due before it stay for the nurse to document |
 | `VisitCreated` / `VisitCompleted` / `VisitCancelled` (Patients) | raised | the in-patient visit is created with Patients' numbering (`visit`, `{FAC}V{YY}{SEQ:7}`), completed on discharge, cancelled with the admission; the OPD visit the patient was admitted from is completed at admission |
-| `PrescriptionSigned` | handled | in-patient lines become medication-chart lines (no doses until dispensed) |
+| `PrescriptionSigned` | handled | in-patient lines become medication-chart lines (no doses until dispensed), each classed by the drug master (a line typed in, or naming an item the master no longer has, is high-alert); only on the stay of the prescription's own patient |
 | `PrescriptionCancelled` | handled | chart lines stopped, every dose still due cancelled, an overdue one too |
-| `MedicationDispensed` | handled | the line each medicine supplies gets its next 24 h of doses (then kept a day ahead, *The chart a day ahead*); a medicine on no line of the chart gets a line with no dose, for the doctor to order (*What the pharmacy issues*) |
+| `MedicationDispensed` | handled | the line each medicine supplies gets its next 24 h of doses (then kept a day ahead, *The chart a day ahead*); a medicine on no line of the chart gets a line with no dose, for the doctor to order (*What the pharmacy issues*); nothing is charted on a stay that is not the issue's patient's |
 | `PatientsMerged` (Patients) | handled | re-points patient ids across facilities |
-| `VitalSignsRecorded` (Clinical) | handled | an early-warning escalation for a patient in a bed when NEWS2 calls for a doctor (*NEWS2 escalation*) |
+| `VitalSignsRecorded` (Clinical) | handled | an early-warning escalation for a patient in a bed when the set's score (NEWS2, PEWS or MEWS) calls for a doctor (*Early-warning escalation*) |
 
 Real-time (ids/status only): `beds.changed` → `Topics.Beds(facilityId)` and `Topics.Ward(wardId)`
 `{ bedId, wardId, status }`; `admissions.changed` → facility `{ admissionId, status }`;
@@ -531,7 +613,7 @@ day) or `CalendarDay` (every calendar day touched). Due days are posted at disch
 clearance check, so the final bill is complete.
 
 ## Settings, numbers, notifications, jobs, seed
-* Settings: `inpatient.bedDayPolicy` (`MidnightCensus` | `CalendarDay`), `inpatient.marGraceMinutes` (5–240, default 30), `inpatient.verbalOrderCountersignHours` (1–72, default 24; lengthening either waits for a second administrator, SettingGuard).
+* Settings: `inpatient.bedDayPolicy` (`MidnightCensus` | `CalendarDay`), `inpatient.marGraceMinutes` (5–240, default 30), `inpatient.verbalOrderCountersignHours` (1–72, default 24; lengthening either waits for a second administrator, SettingGuard). The bed board, the round and the downtime sheet also read Clinical's `clinical.pews.enabled` for each stay's facility (off by default; clinical.md, *Early warning scores*).
 * Number series: `admission` → `{FAC}IP{YY}{SEQ:6}`, yearly reset.
 * Notifications (platform templates, by SMS and on WhatsApp once each WhatsApp template is switched on; in the patient's
   language): `admission.admitted` {name, ward, bed, doctor}; `discharge.completed` {name} (SMS, and on WhatsApp text only);
@@ -542,7 +624,7 @@ clearance check, so the final bill is complete.
 * Job: `CountersignOverdueJob` — every 15 minutes when `PlatformOptions.RunsJobs`: tells the doctor and the nurses in charge of each verbal or telephone order, and each nurse's stop, past its countersign time (once each); and the nurses in charge of each urgent transfer not accepted within the hour (once each).
 * Job: `MarChartAheadJob` — every 15 minutes when `PlatformOptions.RunsJobs` (with several servers, on the one holding the job lease): keeps each medication chart line a day ahead (*The chart a day ahead*). One line that cannot be charted is logged and never stops the others.
 * Job: `RestraintAlertJob` — every 5 minutes when `PlatformOptions.RunsJobs`: tells the nurses in charge, once for each overdue period, of each restraint check that is overdue, and the nurses in charge, the ordering doctor and the consultant of each restraint order that lapsed with the patient still restrained (*Restraints*).
-* Job: `EarlyWarningReminderJob` — every 5 minutes when `PlatformOptions.RunsJobs`: reminds the consultant and the nurses in charge, once, of each NEWS2 escalation unanswered after 30 minutes, urgent or emergency.
+* Job: `EarlyWarningReminderJob` — every 5 minutes when `PlatformOptions.RunsJobs`: reminds the consultant and the nurses in charge, once, of each early-warning escalation (NEWS2, PEWS or MEWS) unanswered after 30 minutes, urgent or emergency.
 * Job: `BedDayChargeJob` — runs at start-up and hourly when `PlatformOptions.RunsJobs`; posts missing bed/nursing days of active and recently discharged admissions (`InpatientChargeService.StaysDueAsync`) and retries unaccepted consultant-visit charges. A day or visit billing refuses is kept by billing until it is charged: System health warns of it, the stay's final bill and discharge wait for it, and the stay's days are posted again however long ago it ended (`docs/modules/billing.md`, automatic charges); a ward's bed charge, and the one a stay in progress took with its bed, can't be taken out of use meanwhile (`docs/modules/masters.md`). Each bed day tells Billing whether the bed was in a critical-care ward (`Ward.IsCriticalCareType`: ICU, NICU, PICU, HDU) or a room, which decides its GST (room rent above ₹5,000 a day, see `docs/modules/billing.md`).
 * Seed `InpatientSeeder` (Order 160, only with `SeedDemoData`): GWM General Ward — Male (12, BED-GEN), GWF General Ward — Female (12, BED-GEN), SPW Semi-Private (8 in 4 rooms, BED-SEMI), PVT Private (8 rooms, BED-PVT), DLX Deluxe (4 rooms, BED-DLX), ICU (8, BED-ICU, monitors, 4 ventilators), NICU (6, BED-NICU).
 

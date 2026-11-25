@@ -10,10 +10,13 @@ namespace HyFib.HealthCare360.Modules.Inpatient.Services;
 /// <summary>
 /// Read side of ward and bed management: the live bed board (WB-02), current occupancy, beds available for an
 /// admission or transfer, and the housekeeping queue. Restricted (VIP) patients appear as "Restricted patient" unless the
-/// user may open restricted records, so the board never leaks a confidential admission to the whole ward.
+/// user may open restricted records, so the board never leaks a confidential admission to the whole ward; for them, and
+/// for a patient in a sensitive category the user does not hold, the early warning score comes without its summary, which
+/// names vital signs.
 /// </summary>
 public sealed class BedBoardService(
-    HospitalDbContext db, IPermissionService permissions, MarService mar, EarlyWarningService earlyWarning, ICurrentUser currentUser, TimeProvider time)
+    HospitalDbContext db, IPermissionService permissions, MarService mar, EarlyWarningService earlyWarning, PatientAccessGuard guard, ICurrentUser currentUser,
+    TimeProvider time)
 {
     /// <summary>Beds waiting longer than this for cleaning are flagged (turnaround target).</summary>
     public static readonly TimeSpan CleaningTarget = TimeSpan.FromMinutes(60);
@@ -170,13 +173,20 @@ public sealed class BedBoardService(
             yield return BedAlert.Restricted;
         }
 
-        if (occupant.News2Response == News2Response.Emergency)
+        // The latest early warning score, on the chart the patient is scored on.
+        var earlyWarning = occupant.EarlyWarning switch
         {
-            yield return BedAlert.News2Emergency;
-        }
-        else if (occupant.News2Response == News2Response.Urgent)
+            { Chart: EarlyWarningChart.News2, Call: EarlyWarningCall.Emergency } => BedAlert.News2Emergency,
+            { Chart: EarlyWarningChart.News2, Call: EarlyWarningCall.Urgent } => BedAlert.News2Urgent,
+            { Chart: EarlyWarningChart.Pews, Call: EarlyWarningCall.Emergency } => BedAlert.PewsEmergency,
+            { Chart: EarlyWarningChart.Pews, Call: EarlyWarningCall.Urgent } => BedAlert.PewsUrgent,
+            { Chart: EarlyWarningChart.Mews, Call: EarlyWarningCall.Emergency } => BedAlert.MewsEmergency,
+            { Chart: EarlyWarningChart.Mews, Call: EarlyWarningCall.Urgent } => BedAlert.MewsUrgent,
+            _ => (BedAlert?)null,
+        };
+        if (earlyWarning is { } alert)
         {
-            yield return BedAlert.News2Urgent;
+            yield return alert;
         }
 
         if (occupant.Status == AdmissionStatus.DischargeInitiated)
@@ -208,6 +218,7 @@ public sealed class BedBoardService(
                     a.Id,
                     a.AdmissionNumber,
                     a.PatientId,
+                    a.FacilityId,
                     p.Uhid,
                     p.FullName,
                     p.Gender,
@@ -221,16 +232,26 @@ public sealed class BedBoardService(
                     a.IsMlc,
                 })
             .ToListAsync(ct);
-        var news2 = await earlyWarning.LatestAsync(rows.Select(r => (r.Id, r.PatientId, r.AdmittedAt, r.DateOfBirth)).ToList(), ct);
+        var scores = await earlyWarning.LatestAsync(rows.Select(r => (r.Id, r.PatientId, r.FacilityId, r.AdmittedAt, r.DateOfBirth)).ToList(), ct);
+        var withheldCharts = await guard.WithheldChartsAsync(rows.Select(r => r.PatientId).Distinct().ToList(), ct);
 
         var canSeeRestricted = currentUser.UserId is { } userId && await permissions.HasPermissionAsync(userId, PatientsPermissions.ReadRestricted, ct);
-        return rows.ToDictionary(r => r.Id, r => (
-            new BedOccupant(r.Id, r.AdmissionNumber, r.PatientId, r.Uhid, r.IsVip && !canSeeRestricted ? "Restricted patient" : r.FullName, r.Gender,
-                r.DateOfBirth is { } dob ? Age.Format(dob, today) : null, r.ConsultantName, r.AdmittedAt, LengthOfStay.Days(r.AdmittedAt, now),
-                r.ExpectedDischargeDate, r.Status, r.PayerType, news2.GetValueOrDefault(r.Id)?.Score, news2.GetValueOrDefault(r.Id)?.Response,
-                news2.GetValueOrDefault(r.Id)?.IsComplete ?? false, news2.GetValueOrDefault(r.Id)?.RecordedAt),
-            r.IsMlc,
-            r.IsVip));
+        return rows.ToDictionary(r => r.Id, r =>
+        {
+            // The NEWS2 fields carry NEWS2 alone; the early warning score carries whichever chart scored the stay, without its
+            // summary (which names vital signs) where the patient's chart is withheld from the user.
+            var found = scores.GetValueOrDefault(r.Id) ?? StayEarlyWarning.None;
+            var stay = withheldCharts.ContainsKey(r.PatientId) ? found.Withheld() : found;
+            var latest = stay.Latest;
+            var news2 = latest is { Chart: EarlyWarningChart.News2 } ? latest : null;
+            return (
+                new BedOccupant(r.Id, r.AdmissionNumber, r.PatientId, r.Uhid, r.IsVip && !canSeeRestricted ? "Restricted patient" : r.FullName, r.Gender,
+                    r.DateOfBirth is { } dob ? Age.Format(dob, today) : null, r.ConsultantName, r.AdmittedAt, LengthOfStay.Days(r.AdmittedAt, now),
+                    r.ExpectedDischargeDate, r.Status, r.PayerType, news2?.Score, EarlyWarningLatest.News2ResponseOf(news2), news2?.IsComplete ?? false,
+                    news2?.RecordedAt, latest, stay.Note),
+                r.IsMlc,
+                r.IsVip);
+        });
     }
 
     private async Task<Dictionary<Guid, List<BedAlert>>> ClinicalAlertsAsync(List<Guid> admissionIds, DateTimeOffset now, CancellationToken ct)

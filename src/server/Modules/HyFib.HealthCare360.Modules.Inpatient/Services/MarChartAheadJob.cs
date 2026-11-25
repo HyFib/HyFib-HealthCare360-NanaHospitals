@@ -22,7 +22,7 @@ internal interface IMarChartAhead
 /// the overdue doses. An issue or a ward order charts its first day as it is made. Runs only on nodes that run jobs
 /// (<see cref="PlatformOptions.RunsJobs"/>), and with several servers only on the one that holds the job lease.
 /// </summary>
-internal sealed class MarChartAheadJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, ILogger<MarChartAheadJob> logger)
+internal sealed class MarChartAheadJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, JobHeartbeats heartbeats, ILogger<MarChartAheadJob> logger)
     : BackgroundService
 {
     internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
@@ -34,12 +34,20 @@ internal sealed class MarChartAheadJob(IServiceScopeFactory scopeFactory, IOptio
             return;
         }
 
+        heartbeats.Expect(nameof(MarChartAheadJob), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
             try
             {
                 await RunOnceAsync(stoppingToken);
+
+                // A pass counts unless every order it had failed: one order that cannot be charted does not make the job look
+                // stalled, but a job that charts nothing at all does (JobHeartbeats).
+                if (!LastPassFailedEveryOrder)
+                {
+                    heartbeats.Beat(nameof(MarChartAheadJob));
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -48,6 +56,9 @@ internal sealed class MarChartAheadJob(IServiceScopeFactory scopeFactory, IOptio
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
+
+    /// <summary>Whether the last run had orders to chart and every one of them failed.</summary>
+    internal bool LastPassFailedEveryOrder { get; private set; }
 
     /// <summary>One run: the doses charted.</summary>
     internal async Task<int> RunOnceAsync(CancellationToken ct)
@@ -59,6 +70,7 @@ internal sealed class MarChartAheadJob(IServiceScopeFactory scopeFactory, IOptio
         }
 
         var charted = 0;
+        var failed = 0;
         foreach (var orderId in orderIds)
         {
             // One scope per order: one that fails (a dose a pharmacy issue charted at the same moment) never stops the next.
@@ -70,8 +82,11 @@ internal sealed class MarChartAheadJob(IServiceScopeFactory scopeFactory, IOptio
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogWarning(ex, "The doses of medication order {OrderId} could not be charted ahead", orderId);
+                failed++;
             }
         }
+
+        LastPassFailedEveryOrder = orderIds.Count > 0 && failed == orderIds.Count;
 
         if (charted > 0)
         {

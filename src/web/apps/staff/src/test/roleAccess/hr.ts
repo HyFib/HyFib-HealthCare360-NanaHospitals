@@ -12,6 +12,7 @@ import type {
   LeaveRequestDto,
   LeaveTypeDto,
   MyPayslipItem,
+  MinimumWageDto,
   MyProfileDto,
   PayrollInputDto,
   PayrollRunDto,
@@ -24,6 +25,7 @@ import type {
   SalaryComponentDto,
   SalaryStructureDto,
   ShiftDto,
+  StatutoryRatesDto,
   UnmatchedPinDto,
 } from '@/modules/hr/api';
 import { paged, STAFF_USER, type FakeAnswers, type FakeRequest } from '../fakeApi';
@@ -212,6 +214,11 @@ const EMPLOYEE: EmployeeDetail = {
   defaultShiftId: MORNING,
   weeklyOff: 'Sunday',
   isAttendanceExempt: false,
+  hasDisability: false,
+  disabilityCertificateNumber: null,
+  disabilityIssuedBy: null,
+  disabilityValidUntil: null,
+  disabilityCertificateFileId: null,
   paymentMode: 'BankTransfer',
   bankName: 'State Bank of India',
   bankAccountMasked: 'XXXXXXX4417',
@@ -620,6 +627,46 @@ const PROFESSIONAL_TAX: ProfessionalTaxScheduleDto[] = [
   },
 ];
 
+const STATUTORY_RATES: StatutoryRatesDto = {
+  default: {
+    effectiveFrom: '2019-07-01',
+    pfWageCeiling: 15_000,
+    pfEmployeeRate: 0.12,
+    pfEmployerRate: 0.12,
+    esiWageCeiling: 21_000,
+    esiDisabilityWageCeiling: 25_000,
+    esiEmployeeRate: 0.0075,
+    esiEmployerRate: 0.0325,
+    epsWageCeiling: 15_000,
+    edliWageCeiling: 15_000,
+    epsRate: 0.0833,
+    notes: null,
+    version: null,
+  },
+  changes: [
+    {
+      effectiveFrom: '2027-04-01',
+      pfWageCeiling: 25_000,
+      pfEmployeeRate: 0.12,
+      pfEmployerRate: 0.12,
+      esiWageCeiling: 30_000,
+      esiDisabilityWageCeiling: 35_000,
+      esiEmployeeRate: 0.0075,
+      esiEmployerRate: 0.0325,
+      epsWageCeiling: 25_000,
+      edliWageCeiling: 25_000,
+      epsRate: 0.0833,
+      notes: 'As notified',
+      version: 1,
+    },
+  ],
+};
+
+const MINIMUM_WAGES: MinimumWageDto[] = [
+  { stateCode: 'MH', category: 'Nursing', effectiveFrom: '2026-04-01', monthlyWage: 14_000, notes: null, version: 1 },
+  { stateCode: 'MH', category: 'Support', effectiveFrom: '2026-04-01', monthlyWage: 11_000, notes: null, version: 1 },
+];
+
 const STRUCTURES: SalaryStructureDto[] = [
   {
     id: id('3f'),
@@ -715,6 +762,9 @@ const PAYSLIPS: PayslipListItem[] = [
     totalDeductions: 3_040,
     netPay: 36_960,
     hasErrors: false,
+    minimumWageHeld: false,
+    minimumWageShortfall: 0,
+    minimumWageUnchecked: false,
   },
   {
     id: id('44'),
@@ -728,6 +778,9 @@ const PAYSLIPS: PayslipListItem[] = [
     totalDeductions: 1_916,
     netPay: 22_384,
     hasErrors: true,
+    minimumWageHeld: true,
+    minimumWageShortfall: 1_700,
+    minimumWageUnchecked: false,
   },
 ];
 
@@ -768,6 +821,9 @@ const PAYSLIP: PayslipDto = {
   bankAccountMasked: 'XXXXXXX4417',
   warnings: [],
   hasErrors: false,
+  minimumWageShortfall: 0,
+  minimumWageHeld: false,
+  minimumWageUnchecked: false,
 };
 
 // ------------------------------------------------------------------ the signed-in user's self-service
@@ -844,6 +900,8 @@ export const ANSWERS: FakeAnswers = {
   'GET /api/v1/hr/leave/requests': inStatus(LEAVE_REQUESTS),
   'GET /api/v1/hr/payroll/components': COMPONENTS,
   'GET /api/v1/hr/payroll/professional-tax': PROFESSIONAL_TAX,
+  'GET /api/v1/hr/payroll/statutory-rates': STATUTORY_RATES,
+  'GET /api/v1/hr/payroll/minimum-wages': MINIMUM_WAGES,
   'GET /api/v1/hr/payroll/runs': paged(RUNS),
   'GET /api/v1/hr/payroll/pending-changes': [],
   ...Object.fromEntries(RUNS.map((r) => [`GET /api/v1/hr/payroll/runs/${r.id}`, r])),

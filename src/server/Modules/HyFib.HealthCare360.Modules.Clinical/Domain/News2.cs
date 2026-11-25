@@ -63,13 +63,30 @@ public sealed record News2Score(
             return IsComplete ? text : text + " — incomplete";
         }
     }
+
+    /// <summary>
+    /// The same score as an early warning score: the chart's clinical risk in its own words (low 0–4, low-medium for a
+    /// single parameter scoring 3, medium 5–6, high 7 or more) and the response HC360 has always given it.
+    /// </summary>
+    public EarlyWarningScore ToEarlyWarning() => new(
+        EarlyWarningChart.News2, Scale == SpO2Scale.Scale2 ? "SpO₂ scale 2" : "SpO₂ scale 1", Total,
+        Total >= 7 ? "high" : Total >= 5 ? "medium" : AnySingleParameterThree ? "low-medium" : "low",
+        Response switch
+        {
+            News2Response.Emergency => EarlyWarningCall.Emergency,
+            News2Response.Urgent => EarlyWarningCall.Urgent,
+            _ => EarlyWarningCall.None,
+        },
+        IsComplete, [.. Parts.Select(p => new EarlyWarningPart(p.Parameter, p.Value, p.Points))], Missing, [], Summary, News2.AdviceFor(Response));
 }
 
 /// <summary>
 /// The National Early Warning Score 2 (Royal College of Physicians, 2017) from one set of vital signs: respiration rate,
 /// oxygen saturation (scale 1, or scale 2 when prescribed), air or supplemental oxygen, systolic blood pressure, pulse,
-/// consciousness (ACVPU) and temperature. NEWS2 is validated for adults aged 16 and over who are not pregnant; for a
-/// child it is not calculated (a paediatric score, PEWS, is not part of this release). Pure: the bands are the chart's.
+/// consciousness (ACVPU) and temperature. NEWS2 is validated for adults aged 16 and over who are not pregnant: it is not
+/// calculated for a child, and <see cref="EarlyWarning"/> scores a child on the paediatric chart (<see cref="Pews"/>) and a
+/// woman pregnant or within six weeks after a delivery on the maternity chart (<see cref="Mews"/>) instead. Pure: the
+/// bands are the chart's.
 /// </summary>
 public static class News2
 {
@@ -193,6 +210,14 @@ public static class News2
         total >= 7 ? News2Response.Emergency
         : total >= 5 || anySingleParameterThree ? News2Response.Urgent
         : News2Response.Routine;
+
+    /// <summary>What a response asks of the ward, in words.</summary>
+    public static string AdviceFor(News2Response response) => response switch
+    {
+        News2Response.Emergency => "Emergency response: the ward doctor reviews at once and the rapid response team is called.",
+        News2Response.Urgent => "Urgent review by the ward doctor; observations at least hourly.",
+        _ => "Routine monitoring.",
+    };
 
     public static string Describe(Consciousness level) => level switch
     {

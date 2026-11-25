@@ -48,7 +48,8 @@ public sealed class StockAdjustment : AuditableEntity, IFacilityScoped
 
     public StockMovementType MovementType => Reason == AdjustmentReason.Expiry ? StockMovementType.ExpiryWriteOff : StockMovementType.Adjustment;
 
-    public Result ValidateLines()
+    /// <param name="today">The hospital's date: an expiry write-off is for batches that have expired by then.</param>
+    public Result ValidateLines(DateOnly today)
     {
         if (Lines.Count == 0)
         {
@@ -64,6 +65,15 @@ public sealed class StockAdjustment : AuditableEntity, IFacilityScoped
         if (writeOffOnly && Lines.Any(l => l.QuantityChange > 0))
         {
             return Error.Rule("adjustment.reason_mismatch", $"A {Reason} adjustment can only reduce stock.");
+        }
+
+        // An expiry write-off takes stock off the books as expired: one of a batch still in date (or that has no expiry) would
+        // write off usable stock under the wrong reason, and the expiry reports would count it.
+        if (Reason == AdjustmentReason.Expiry && Lines.FirstOrDefault(l => l.ExpiryDate is not { } expiry || expiry >= today) is { } inDate)
+        {
+            return Error.Rule("adjustment.not_expired", inDate.ExpiryDate is { } date
+                ? $"Batch {inDate.BatchNumber} of {inDate.ItemName} expires on {date:dd-MM-yyyy}: an expiry write-off is only for expired stock. Choose the reason it is being written off for, or wait until it expires."
+                : $"Batch {inDate.BatchNumber} of {inDate.ItemName} has no expiry date: an expiry write-off is only for expired stock. Choose the reason it is being written off for.");
         }
 
         return Result.Success();

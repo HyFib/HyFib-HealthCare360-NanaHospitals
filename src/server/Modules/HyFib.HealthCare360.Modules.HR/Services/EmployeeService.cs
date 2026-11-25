@@ -1,6 +1,7 @@
 using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Modules.HR.Features.Employees;
 using HyFib.HealthCare360.Platform.Approvals;
+using HyFib.HealthCare360.Platform.Files;
 using ApprovalStatus = HyFib.HealthCare360.Modules.HR.Domain.ApprovalStatus;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Notifications;
@@ -99,10 +100,19 @@ public sealed class EmployeeService(
         db.SetExpectedVersion(employee, version);
         var previousPin = employee.BiometricPin;
         var previousPractitionerId = employee.PractitionerId;
+        var previousPayInputs = PayInputsOf(employee);
         Apply(employee, request);
         if (previousPractitionerId is not null && previousPractitionerId != employee.PractitionerId)
         {
             await AuditPractitionerLinkMovedAsync(employee, previousPractitionerId.Value, ct);
+        }
+
+        // The designation (its staff category) and the employment type decide the minimum wage a payslip is compared with, and
+        // the disability and its certificate the ESI ceiling: a payroll already processed with the employee on it goes back to
+        // draft, to be processed again with them before it can be approved.
+        if (previousPayInputs != PayInputsOf(employee))
+        {
+            await PayrollReprocessing.SendBackRunsOfAsync(db, [employee.Id], ct);
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -264,6 +274,11 @@ public sealed class EmployeeService(
             return Error.Field("designationId", "Choose an active designation.");
         }
 
+        if (request.HasDisability && request.DisabilityCertificateFileId is { } certificateId && !await db.Set<StoredFile>().AnyAsync(f => f.Id == certificateId, ct))
+        {
+            return Error.Field("disabilityCertificateFileId", "The scanned certificate was not found: upload it again.");
+        }
+
         if (request.DefaultShiftId is { } shiftId && !await db.Set<Shift>().AnyAsync(s => s.Id == shiftId && s.IsActive, ct))
         {
             return Error.Field("defaultShiftId", "Choose an active shift.");
@@ -366,6 +381,10 @@ public sealed class EmployeeService(
         return null;
     }
 
+    /// <summary>What of an employee a processed payroll's payslip was worked out with beyond the pay itself.</summary>
+    private static (Guid? DesignationId, EmploymentType EmploymentType, bool HasDisability, DateOnly? DisabilityValidUntil, string? Certificate)
+        PayInputsOf(Employee e) => (e.DesignationId, e.EmploymentType, e.HasDisability, e.DisabilityValidUntil, e.DisabilityCertificateNumber);
+
     private void Apply(Employee employee, SaveEmployeeRequest request)
     {
         employee.SetName(request.Title, request.FirstName, request.MiddleName, request.LastName);
@@ -389,6 +408,11 @@ public sealed class EmployeeService(
         employee.DefaultShiftId = request.DefaultShiftId;
         employee.WeeklyOff = request.WeeklyOff;
         employee.IsAttendanceExempt = request.IsAttendanceExempt;
+        employee.HasDisability = request.HasDisability;
+        employee.DisabilityCertificateNumber = request.HasDisability ? Clean(request.DisabilityCertificateNumber)?.ToUpperInvariant() : null;
+        employee.DisabilityIssuedBy = request.HasDisability ? Clean(request.DisabilityIssuedBy) : null;
+        employee.DisabilityValidUntil = request.HasDisability ? request.DisabilityValidUntil : null;
+        employee.DisabilityCertificateFileId = request.HasDisability ? request.DisabilityCertificateFileId : null;
         employee.Uan = string.IsNullOrWhiteSpace(request.Uan) ? null : HrIdentifiers.Normalize(request.Uan);
         employee.PfNumber = Clean(request.PfNumber)?.ToUpperInvariant();
         employee.EsiNumber = string.IsNullOrWhiteSpace(request.EsiNumber) ? null : HrIdentifiers.Normalize(request.EsiNumber);

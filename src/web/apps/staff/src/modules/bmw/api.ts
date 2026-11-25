@@ -9,6 +9,33 @@ export const WASTE_CATEGORIES = ['Yellow', 'Red', 'White', 'Blue'] as const;
 export type WasteCategory = (typeof WASTE_CATEGORIES)[number];
 export type WasteBagStatus = 'Collected' | 'HandedOver' | 'Voided';
 
+/** The yellow category's sub-categories (a) to (h) of Schedule I, in the server's order; a new yellow bag names one. */
+export const YELLOW_SUB_CATEGORIES = [
+  'HumanAnatomical',
+  'AnimalAnatomical',
+  'SoiledWaste',
+  'ExpiredMedicines',
+  'ChemicalWaste',
+  'ChemicalLiquidWaste',
+  'ContaminatedLinen',
+  'MicrobiologyWaste',
+] as const;
+export type WasteYellowSubCategory = (typeof YELLOW_SUB_CATEGORIES)[number];
+
+export const SUB_CATEGORY_LABELS: Record<WasteYellowSubCategory, string> = {
+  HumanAnatomical: '(a) Human anatomical waste',
+  AnimalAnatomical: '(b) Animal anatomical waste',
+  SoiledWaste: '(c) Soiled waste',
+  ExpiredMedicines: '(d) Expired or discarded medicines',
+  ChemicalWaste: '(e) Chemical waste',
+  ChemicalLiquidWaste: '(f) Chemical liquid waste',
+  ContaminatedLinen: '(g) Discarded linen, mattresses and beddings contaminated with blood or body fluid',
+  MicrobiologyWaste: '(h) Microbiology, biotechnology and other clinical laboratory waste',
+};
+
+/** A yellow bag recorded before the sub-categories were kept has none. */
+export const NO_SUB_CATEGORY = 'Sub-category not recorded';
+
 /** What goes in each colour (BMW Rules 2016, Schedule I), shown where the bag is weighed. */
 export const categoryHint: Record<WasteCategory, string> = {
   Yellow: 'Anatomical and soiled waste, discarded medicines, chemical, lab and cytotoxic waste',
@@ -34,10 +61,25 @@ export interface WasteBag {
   /** The weight on the scale at the handover, and whether it differs from where it was filled beyond the tolerance. */
   handoverWeightKg?: number | null;
   weightMismatch?: boolean;
+  /** Schedule I's sub-category of a yellow bag. */
+  yellowSubCategory?: WasteYellowSubCategory | null;
+  /** When the nodal officer was told the bag was kept beyond 48 hours; the alert is open until the bag is handed over. */
+  overdueAlertedAt?: string | null;
+  overdueAlertOpen?: boolean;
+  /** When the bag is to be with the treatment facility by. */
+  handoverDueAt?: string;
 }
 
 export interface CategoryTotal {
   category: WasteCategory;
+  bags: number;
+  kg: number;
+}
+
+/** The yellow bags of one sub-category; `subCategory` is null for yellow bags recorded before they were kept. */
+export interface SubCategoryTotal {
+  subCategory: WasteYellowSubCategory | null;
+  label: string;
   bags: number;
   kg: number;
 }
@@ -72,6 +114,9 @@ export interface WasteMonth {
   totals: CategoryTotal[];
   handovers: number;
   lateBags: number;
+  /** The month's yellow bags by Schedule I sub-category, and the bags still waiting beyond 48 hours. */
+  yellowBySubCategory?: SubCategoryTotal[];
+  overdueBags?: number;
 }
 
 export interface WasteYear {
@@ -84,6 +129,8 @@ export interface WasteYear {
   handovers: number;
   lateBags: number;
   voidedBags: number;
+  yellowBySubCategory?: SubCategoryTotal[];
+  overdueBags?: number;
 }
 
 export interface RecordBagRequest {
@@ -92,6 +139,8 @@ export interface RecordBagRequest {
   source: string | null;
   weightKg: number;
   collectedAt: string | null;
+  /** Required for a yellow bag, and only for a yellow bag. */
+  yellowSubCategory: WasteYellowSubCategory | null;
 }
 
 /** One bag scanned at the handover and weighed on the scale before the CBWTF's driver. */
@@ -195,6 +244,8 @@ export interface FormIv {
   lines: FormLine[];
   generated: CategoryTotal[];
   handedOver: CategoryTotal[];
+  yellowGenerated?: SubCategoryTotal[];
+  yellowHandedOver?: SubCategoryTotal[];
 }
 
 export const bmwKeys = {
@@ -257,11 +308,18 @@ export const BMW_PERMISSIONS = {
 
 export const BMW_READERS = [BMW_PERMISSIONS.record, BMW_PERMISSIONS.manage] as const;
 
-/** What stops a bag from being recorded: a category, where it came from, and a weight above 0 and at most 50 kg. */
-export function bagProblems(input: { category: string; source: string; weight: string }) {
+/**
+ * What stops a bag from being recorded: a category, a yellow bag's sub-category, where it came from, and a weight above 0 and
+ * at most 50 kg.
+ */
+export function bagProblems(input: { category: string; subCategory: string; source: string; weight: string }) {
   const kg = Number(input.weight);
   return {
     category: input.category ? null : 'Choose the colour of the bag.',
+    subCategory:
+      input.category === 'Yellow' && !input.subCategory
+        ? "Choose the yellow bag's Schedule I sub-category, (a) to (h)."
+        : null,
     source: input.source.trim() ? null : 'Say where the waste came from.',
     weight:
       input.weight.trim() && Number.isFinite(kg) && kg > 0 && kg <= 50

@@ -518,6 +518,8 @@ export interface PatientAlertDto {
   deactivationReason: string | null;
   /** DNR asked to be taken off: it stays on the banner until a second doctor agrees. */
   pendingChange?: PendingFlagChange | null;
+  /** On a pregnancy flag, the day she delivered: the maternity early warning chart's postnatal bands for six weeks. */
+  deliveredOn?: string | null;
 }
 
 export interface RaiseAlertRequest {
@@ -526,6 +528,8 @@ export interface RaiseAlertRequest {
   detail: string | null;
   severity: AlertSeverity | null;
   expiresOn: string | null;
+  /** Pregnancy flags only: the day she delivered, today or within the last six weeks. */
+  deliveredOn?: string | null;
 }
 
 export interface DiagnosisDto {

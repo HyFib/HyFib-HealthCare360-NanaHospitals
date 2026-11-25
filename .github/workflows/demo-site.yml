@@ -6,11 +6,18 @@ name: Demo site
 # Worker and its Custom Domain. The deploy token is set up once (src/web/demo/README.md); until it is in place, a run
 # says what is missing and deploys nothing. After a deploy, the live site is checked: each file as committed, each
 # header, and Cloudflare in front. Run by hand with "check only", it deploys nothing and checks the live site.
+#
+# With the repository variable TRAINING_D1_ID set (src/web/training/README.md), the same Worker also serves the staff
+# training portal at /training: its script runs for /training and /training/* only, with its D1 database and its R2
+# bucket of videos, and its pages are put beside the demo. The database's migrations are applied before the script is
+# deployed, and the live check also asks the portal for its sign-in page. Without the variable, the demo is deployed
+# exactly as before, static only, and the run's summary says the portal was left out.
 on:
   push:
     branches: [main]
     paths:
       - src/web/demo/site/**
+      - src/web/training/**
       - .github/demo-site/**
       - .github/scripts/demo-site-check.sh
       - .github/workflows/demo-site.yml
@@ -48,6 +55,7 @@ jobs:
       url: https://hc360.hyfib.com
     outputs:
       deployed: ${{ steps.deploy.outputs.deployed }}
+      portal: ${{ steps.deploy.outputs.portal }}
     steps:
       - name: Look for the Cloudflare credentials
         id: credentials
@@ -81,19 +89,35 @@ jobs:
         if: steps.credentials.outputs.ready == 'true'
         run: npm ci --prefix "$DEPLOY" --ignore-scripts --no-audit --no-fund
 
-      # dist/ is the committed folder and the headers file, which Cloudflare applies and does not serve.
+      # dist/ is the committed folder and the headers file, which Cloudflare applies and does not serve. With the
+      # training portal, dist/training/static/ holds its pages (src/web/training/ui), and the Worker is deployed from
+      # wrangler.portal.json, which src/web/training/scripts/deploy-config.mjs writes from wrangler.jsonc: the same
+      # Worker, domain and assets, with the portal's script, its D1 database (TRAINING_D1_ID) and its R2 bucket.
       - name: Deploy
         id: deploy
         if: steps.credentials.outputs.ready == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          TRAINING_D1_ID: ${{ vars.TRAINING_D1_ID }}
           WRANGLER_SEND_METRICS: "false"
         run: |
           rm -rf "$DEPLOY/dist"
           cp -R "$SITE" "$DEPLOY/dist"
           cp "$DEPLOY/_headers" "$DEPLOY/dist/_headers"
-          "$DEPLOY/node_modules/.bin/wrangler" deploy --config "$DEPLOY/wrangler.jsonc" --message "Demo site at $GITHUB_SHA"
+          if [ -n "$TRAINING_D1_ID" ]; then
+            mkdir -p "$DEPLOY/dist/training"
+            cp -R src/web/training/ui "$DEPLOY/dist/training/static"
+            node src/web/training/scripts/deploy-config.mjs "$DEPLOY/wrangler.jsonc" "$TRAINING_D1_ID" "$DEPLOY/wrangler.portal.json"
+            # The tables first: the script that is about to be deployed needs them.
+            "$DEPLOY/node_modules/.bin/wrangler" d1 migrations apply hc360-training --remote --config "$DEPLOY/wrangler.portal.json"
+            "$DEPLOY/node_modules/.bin/wrangler" deploy --config "$DEPLOY/wrangler.portal.json" --message "Demo site and training portal at $GITHUB_SHA"
+            echo "portal=true" >> "$GITHUB_OUTPUT"
+          else
+            "$DEPLOY/node_modules/.bin/wrangler" deploy --config "$DEPLOY/wrangler.jsonc" --message "Demo site at $GITHUB_SHA"
+            echo "portal=false" >> "$GITHUB_OUTPUT"
+            echo "The demo was deployed static only. The staff training portal at /training was not: set the repository variable TRAINING_D1_ID after the one-time setup in src/web/training/README.md." >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo "deployed=true" >> "$GITHUB_OUTPUT"
 
   check:
@@ -110,3 +134,40 @@ jobs:
 
       - name: Check the live site
         run: REPORT="$GITHUB_STEP_SUMMARY" bash .github/scripts/demo-site-check.sh "https://$DOMAIN" "$SITE" "$DEPLOY/_headers"
+
+      # The training portal, when this run deployed it (or, run by hand with "check only", when it is set up): its
+      # sign-in page answers, its API refuses a visitor who has not signed in, and its pages carry its own policy.
+      - name: Check the training portal
+        if: ${{ !cancelled() && (needs.publish.outputs.portal == 'true' || (inputs.check_only && vars.TRAINING_D1_ID != '')) }}
+        run: |
+          base="https://$DOMAIN"
+          failed=0
+          echo "## The training portal" >> "$GITHUB_STEP_SUMMARY"
+          # What a path answers, asked again (12 times, 10 s apart) while a new deploy reaches every server.
+          answer() {
+            local got=""
+            for ((try = 1; try <= 12; try++)); do
+              got=$(curl --silent --output /dev/null --write-out '%{http_code}' "$base$1" || true)
+              if [ "$got" = "$2" ] || [ "$try" -eq 12 ]; then
+                break
+              fi
+              sleep 10
+            done
+            if [ "$got" = "$2" ]; then
+              echo "- \`$1\` answers $2" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::error::$base$1 answered $got, not $2."
+              echo "- \`$1\`: **$got, not $2**" >> "$GITHUB_STEP_SUMMARY"
+              failed=1
+            fi
+          }
+          answer /training 200
+          answer /training/api/me 401
+          policy=$(curl --silent --dump-header - --output /dev/null "$base/training" | tr -d '\r' | grep -i '^content-security-policy:' | cut -d: -f2- | sed 's/^ *//' || true)
+          if [ "$policy" = "default-src 'self'; media-src 'self'; frame-ancestors 'none'" ]; then
+            echo "- \`/training\` sends \`Content-Security-Policy: $policy\`" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::$base/training sends Content-Security-Policy '$policy'."
+            failed=1
+          fi
+          exit "$failed"

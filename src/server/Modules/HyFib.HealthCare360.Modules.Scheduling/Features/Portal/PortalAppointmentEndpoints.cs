@@ -16,6 +16,9 @@ internal static class PortalAppointmentEndpoints
 {
     private const int MaxRows = 100;
 
+    /// <summary>The refusal of a booking past the account's limit of upcoming bookings (<see cref="SchedulingSettings.PortalUpcomingLimitKey"/>).</summary>
+    public const string UpcomingLimitCode = "appointment.portal_limit";
+
     public static void Map(IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/portal/appointments").WithTags("Patient Portal").RequirePermission(PatientsPermissions.Portal)
@@ -109,7 +112,10 @@ internal static class PortalAppointmentEndpoints
         {
             Online = true,
         };
-        var booked = await booking.BookAsync(command, ct);
+        var booked = await PortalBookingLimit.BookWithinAsync(db, settings, time, user.UserId, () => booking.BookAsync(command, ct),
+            upcoming => Error.Rule(UpcomingLimitCode,
+                $"You already have {upcoming} upcoming appointments booked online, the most one account may hold. Attend or cancel one first, or call the hospital."),
+            ct);
         if (booked.IsFailure)
         {
             return booked.Error!.ToProblem();

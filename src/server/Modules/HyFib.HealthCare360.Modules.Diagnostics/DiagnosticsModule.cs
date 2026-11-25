@@ -156,6 +156,9 @@ public sealed class DiagnosticsModule : IModule
         // The DICOM modality worklist server (Integrations) reads the studies still to be done.
         services.AddScoped<IModalityWorklistSource, ModalityWorklistSource>();
 
+        // Tests drawn and not resulted hold a stay's planned discharge (Inpatient asks every hold source).
+        services.AddScoped<IDischargeHoldSource, PendingResultDischargeHolds>();
+
         // Links new studies with their images in PACS every few minutes (jobs nodes only).
         services.AddSingleton<PacsLinkAttempts>();
         services.AddHostedService<PacsLinkJob>();

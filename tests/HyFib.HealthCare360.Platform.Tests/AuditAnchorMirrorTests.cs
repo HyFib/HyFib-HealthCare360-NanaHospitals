@@ -113,6 +113,32 @@ public sealed class AuditAnchorMirrorTests : IDisposable
     }
 
     [Fact]
+    public async Task A_pass_counts_for_the_job_heartbeat_when_a_copy_works_or_none_is_configured()
+    {
+        // None configured: nothing to do.
+        var none = new AuditAnchorMirror(new DataDirectories(Options(null)), Microsoft.Extensions.Options.Options.Create(Options(null)), TimeProvider.System);
+        await none.SyncAsync(TestContext.Current.CancellationToken);
+        none.AnyCopyWorking.ShouldBeTrue();
+
+        var share = Path.Combine(_root, "share");
+        var (anchors, mirror) = Make(Path.Combine(share, "anchors.log"));
+        anchors.Append(Anchor(1));
+        await mirror.SyncAsync(TestContext.Current.CancellationToken);
+        mirror.AnyCopyWorking.ShouldBeTrue();
+
+        // The only copy fails: the pass did not do its work, and the job shows as stalled in time.
+        Directory.Delete(share, recursive: true);
+        await File.WriteAllTextAsync(share, "not a folder", TestContext.Current.CancellationToken);
+        anchors.Append(Anchor(2));
+        await mirror.SyncAsync(TestContext.Current.CancellationToken);
+        mirror.AnyCopyWorking.ShouldBeFalse();
+
+        File.Delete(share);
+        await mirror.SyncAsync(TestContext.Current.CancellationToken);
+        mirror.AnyCopyWorking.ShouldBeTrue();
+    }
+
+    [Fact]
     public void A_live_server_that_copies_its_anchors_nowhere_is_told_so()
     {
         var off = new AnchorMirrorStatus(false, [], null);

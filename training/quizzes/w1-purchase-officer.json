@@ -1,0 +1,117 @@
+{
+  "module": "w1-purchase-officer",
+  "questions": [
+    {
+      "id": "w1-purchase-officer-q1",
+      "objective": 1,
+      "step": "s008",
+      "stem": "You enter the rate for one packet of gauze swabs. Where is it from, and does it include GST?",
+      "options": [
+        "The quotation; it includes GST",
+        "The requisition; it includes GST",
+        "The vendor’s quotation; it has no GST",
+        "The last invoice; it has no GST"
+      ],
+      "answer": 2,
+      "why": "Type the rate for one packet, from the vendor’s quotation. The rate does not include GST. HC360 adds the GST."
+    },
+    {
+      "id": "w1-purchase-officer-q2",
+      "objective": 1,
+      "step": "s009",
+      "stem": "You click Save and send for approval on the order. When does it go to the vendor?",
+      "options": [
+        "At once",
+        "After it is approved and sent",
+        "When the goods arrive",
+        "When the vendor replies"
+      ],
+      "answer": 1,
+      "why": "The order waits for a purchase approver. It goes to the vendor only after it is approved and sent."
+    },
+    {
+      "id": "w1-purchase-officer-q3",
+      "objective": 1,
+      "step": "s005",
+      "stem": "The item is already on the new order. What do you choose and enter yourself?",
+      "options": [
+        "The item and the quantity",
+        "The store and the approver",
+        "The vendor’s name and the delivery date",
+        "The vendor and the rate"
+      ],
+      "answer": 3,
+      "why": "The item is already on the order. Choose the vendor and enter the rate."
+    },
+    {
+      "id": "w1-purchase-officer-q4",
+      "objective": 2,
+      "step": "s010",
+      "stem": "Where do you find the goods receipt that waits for your decision?",
+      "options": [
+        "In Approvals",
+        "In Requisitions",
+        "In Stock and batches",
+        "In Purchase orders"
+      ],
+      "answer": 0,
+      "why": "Open Approvals. The goods receipt that Selvaraj Pandian entered waits there for your decision."
+    },
+    {
+      "id": "w1-purchase-officer-q5",
+      "objective": 2,
+      "step": "s011",
+      "stem": "You are about to approve the receipt for ₹7,403.00. What do you compare with the vendor’s invoice?",
+      "options": [
+        "The items, rate and delivery date",
+        "The batches, vendor name and GST",
+        "The items, the batches and the total",
+        "The requisition and the order number"
+      ],
+      "answer": 2,
+      "why": "Check it against the vendor’s invoice before you approve: the items, the batches and the total."
+    },
+    {
+      "id": "w1-purchase-officer-q6",
+      "objective": 2,
+      "step": "s014",
+      "stem": "You approved the goods receipt. What does the Goods receipts list show now?",
+      "options": [
+        "Draft; the store keeper must send it again",
+        "Sent to vendor",
+        "Waiting for approval",
+        "Posted; the batches are added to stock"
+      ],
+      "answer": 3,
+      "why": "The receipt is Posted. Posting adds the batches to stock."
+    },
+    {
+      "id": "w1-purchase-officer-q7",
+      "objective": 3,
+      "step": "s016",
+      "stem": "Where do you go to see the received gloves in stock?",
+      "options": [
+        "Purchase orders",
+        "Stock and batches, in Stores and inventory",
+        "Approvals",
+        "The Purchase overview"
+      ],
+      "answer": 1,
+      "why": "Open Stores and inventory from the menu, then Stock and batches, and search for the gloves."
+    },
+    {
+      "id": "w1-purchase-officer-q8",
+      "objective": 3,
+      "step": "s017",
+      "stem": "You search for the gloves. The Central Store has 4,000 gloves on hand. What does this include?",
+      "options": [
+        "All the gloves, with the new batch",
+        "Only the new batch",
+        "Only the older batches",
+        "Gloves that are ordered, not received"
+      ],
+      "answer": 0,
+      "why": "The Central Store has 4,000 gloves on hand, and the new batch is part of them."
+    }
+  ]
+}

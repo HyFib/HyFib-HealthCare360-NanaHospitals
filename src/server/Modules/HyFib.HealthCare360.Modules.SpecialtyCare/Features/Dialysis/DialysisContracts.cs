@@ -33,14 +33,30 @@ public sealed record DialysisProfileDto(
 }
 
 /// <summary>A verified HBsAg, HCV or HIV result of the patient, recent enough to change their infection status on.</summary>
-public sealed record InfectionResultDto(Guid Id, SeroStatus Infection, string TestName, string? Value, string? Flag, DateOnly VerifiedOn);
+public sealed record InfectionResultDto(Guid Id, SeroStatus Infection, string TestName, string? Value, string? Flag, DateOnly VerifiedOn)
+{
+    /// <summary>The clinical test date: when the sample was collected, or the verification day for a result with no sample.</summary>
+    public DateOnly TestedOn { get; init; }
+
+    /// <summary>Whether <see cref="TestedOn"/> is the sample's collection date.</summary>
+    public bool SampleCollected { get; init; }
+}
 
 /// <summary>Change the patient's infection status on the verified lab result that supports it.</summary>
-public sealed record ChangeInfectionStatusRequest(SeroStatus SeroStatus, Guid LabResultId, string Reason, uint Version);
+/// <remarks>
+/// <see cref="SeroStatus"/> is required (a missing one is refused, never read as sero-negative). For a patient awaiting serology,
+/// sero-negative rests on the latest verified result of each of the three screens (HBsAg, anti-HCV, HIV) from the last 90 days,
+/// all non-reactive; <see cref="LabResultId"/> is then one of them.
+/// </remarks>
+public sealed record ChangeInfectionStatusRequest(SeroStatus? SeroStatus, Guid LabResultId, string Reason, uint Version);
 
+/// <summary>
+/// Enrol or edit a dialysis patient. It carries no infection status: a new patient is awaiting serology until the lab result that
+/// supports a status is recorded (<see cref="ChangeInfectionStatusRequest"/>).
+/// </summary>
 public sealed record SaveDialysisProfileRequest(
     decimal DryWeightKg, VascularAccessType VascularAccess, string? AccessSite, DateOnly? AccessCreatedOn, IReadOnlyList<Weekday> ScheduleDays,
-    DialysisShift Shift, int SessionMinutes, SeroStatus SeroStatus, DateOnly SeroTestedOn, DialyzerReusePolicy ReusePolicy, int MaxDialyzerUses,
+    DialysisShift Shift, int SessionMinutes, DialyzerReusePolicy ReusePolicy, int MaxDialyzerUses,
     Guid? NephrologistId, string? PrimaryDiagnosis, string? AnticoagulationNotes, bool IsActive, uint? Version);
 
 public sealed record DialyzerDto(
@@ -51,14 +67,21 @@ public sealed record RegisterDialyzerRequest(string SerialNumber, string? Brand,
 
 public sealed record DialysisReasonRequest(string Reason);
 
-public sealed record ScheduleDialysisRequest(Guid PatientId, DateOnly ScheduledDate, DialysisShift Shift, Guid? MachineId, Guid? VisitId, Guid? AdmissionId);
+/// <param name="RescreeningReason">
+/// The nephrologist's or dialysis medical officer's clinical reason (at least 10 characters) to go ahead although the sero-negative
+/// patient's re-screening is overdue; without it an overdue patient is refused.
+/// </param>
+public sealed record ScheduleDialysisRequest(
+    Guid PatientId, DateOnly ScheduledDate, DialysisShift Shift, Guid? MachineId, Guid? VisitId, Guid? AdmissionId, string? RescreeningReason = null);
 
 public sealed record AssignDialysisMachineRequest(Guid MachineId, uint Version);
 
 public sealed record PreDialysisRequest(decimal WeightKg, int Systolic, int Diastolic, int Pulse, decimal? TemperatureC, int? TargetUfMl);
 
 /// <summary>Start with an existing (reused) dialyzer of this patient, or register a new one at the chair.</summary>
-public sealed record StartDialysisRequest(Guid MachineId, Guid? DialyzerId, RegisterDialyzerRequest? NewDialyzer, int? HeparinLoadingUnits, int? HeparinHourlyUnits);
+/// <param name="RescreeningReason">The clinical reason to start although the sero-negative patient's re-screening is overdue (as when scheduling).</param>
+public sealed record StartDialysisRequest(
+    Guid MachineId, Guid? DialyzerId, RegisterDialyzerRequest? NewDialyzer, int? HeparinLoadingUnits, int? HeparinHourlyUnits, string? RescreeningReason = null);
 
 public sealed record AddDialysisReadingsRequest(IReadOnlyList<DialysisReading> Readings);
 
@@ -79,7 +102,19 @@ public sealed record DialysisSessionDetail(
     IReadOnlyList<DialysisReading> Readings, decimal? PostWeightKg, int? PostSystolic, int? PostDiastolic, int? PostPulse, int? UfAchievedMl,
     int? HeparinLoadingUnits, int? HeparinHourlyUnits, Guid? DialyzerId, string? DialyzerSerial, int? DialyzerUseNumber, int? DialyzerMaxUses,
     IReadOnlyList<DialysisComplication> Complications, string? ComplicationNotes, DateTimeOffset? StartedAt, DateTimeOffset? EndedAt, int? DurationMinutes,
-    string? PerformedByName, string? CancelReason, ChargeStatus ChargeStatus, string? ChargeError, uint Version);
+    string? PerformedByName, string? CancelReason, ChargeStatus ChargeStatus, string? ChargeError, uint Version)
+{
+    /// <summary>The session was scheduled or started on an overdue re-screening of a sero-negative patient, on a doctor's reason.</summary>
+    public bool RescreeningOverdue { get; init; }
+
+    public string? RescreeningOverrideReason { get; init; }
+    public string? RescreeningOverrideByName { get; init; }
+
+    /// <summary>The patient's re-screening is overdue today: a start (or the booking) needs a doctor's clinical reason.</summary>
+    public bool SeroRescreeningOverdueNow { get; init; }
+
+    public DateOnly? SeroTestedOn { get; init; }
+}
 
 public sealed record DialysisBoardMachine(
     Guid Id, string Code, string? Station, SeroStatus SeroDedication, DialysisMachineStatus Status, bool NeedsDisinfection,
@@ -113,7 +148,9 @@ public sealed class ChangeInfectionStatusRequestValidator : AbstractValidator<Ch
 {
     public ChangeInfectionStatusRequestValidator()
     {
-        RuleFor(x => x.SeroStatus).IsInEnum();
+        RuleFor(x => x.SeroStatus).NotNull().WithMessage("Choose the infection status: negative, HBsAg, HCV or HIV.")
+            .IsInEnum().NotEqual(SeroStatus.AwaitingSerology)
+            .WithMessage("A status comes with a lab result: choose negative, HBsAg, HCV or HIV.");
         RuleFor(x => x.LabResultId).NotEmpty().WithMessage("Choose the lab result that supports the change.");
         RuleFor(x => x.Reason).NotEmpty().MinimumLength(5).SafeText(500);
         RuleFor(x => x.Version).SeenVersion();
@@ -122,15 +159,13 @@ public sealed class ChangeInfectionStatusRequestValidator : AbstractValidator<Ch
 
 public sealed class SaveDialysisProfileRequestValidator : AbstractValidator<SaveDialysisProfileRequest>
 {
-    public SaveDialysisProfileRequestValidator(TimeProvider time)
+    public SaveDialysisProfileRequestValidator()
     {
-        var today = time.Today().AddDays(1);
         RuleFor(x => x.DryWeightKg).InclusiveBetween(10m, 250m).WithMessage("Enter a dry weight between 10 and 250 kg.");
         RuleFor(x => x.AccessSite).SafeText(200);
         RuleFor(x => x.ScheduleDays).NotEmpty().WithMessage("Choose the dialysis days.")
             .Must(d => d.Distinct().Count() == d.Count && d.Count <= 7).WithMessage("Choose each day once.");
         RuleFor(x => x.SessionMinutes).InclusiveBetween(60, 720);
-        RuleFor(x => x.SeroTestedOn).LessThanOrEqualTo(today).WithMessage("The sero test date cannot be in the future.");
         RuleFor(x => x.MaxDialyzerUses).InclusiveBetween(1, 20);
         RuleFor(x => x.PrimaryDiagnosis).SafeText(300);
         RuleFor(x => x.AnticoagulationNotes).SafeText(1000);
@@ -155,7 +190,11 @@ public sealed class DialysisReasonRequestValidator : AbstractValidator<DialysisR
 
 public sealed class ScheduleDialysisRequestValidator : AbstractValidator<ScheduleDialysisRequest>
 {
-    public ScheduleDialysisRequestValidator() => RuleFor(x => x.PatientId).NotEmpty();
+    public ScheduleDialysisRequestValidator()
+    {
+        RuleFor(x => x.PatientId).NotEmpty();
+        RuleFor(x => x.RescreeningReason).SafeText(500);
+    }
 }
 
 public sealed class AssignDialysisMachineRequestValidator : AbstractValidator<AssignDialysisMachineRequest>
@@ -184,6 +223,7 @@ public sealed class StartDialysisRequestValidator : AbstractValidator<StartDialy
         RuleFor(x => x).Must(x => (x.DialyzerId is null) != (x.NewDialyzer is null))
             .WithName("dialyzerId").WithMessage("Choose the patient's dialyzer or register a new one (not both).");
         RuleFor(x => x.NewDialyzer!).SetValidator(new RegisterDialyzerRequestValidator()).When(x => x.NewDialyzer is not null);
+        RuleFor(x => x.RescreeningReason).SafeText(500);
         RuleFor(x => x.HeparinLoadingUnits).InclusiveBetween(0, 10_000);
         RuleFor(x => x.HeparinHourlyUnits).InclusiveBetween(0, 5_000);
     }

@@ -11,7 +11,7 @@ namespace HyFib.HealthCare360.Modules.SupportServices.Services;
 /// kitchen can prepare the early-morning round. It runs at start-up and hourly; generation is idempotent, so each run
 /// only picks up diet changes, admissions and discharges since the last one.
 /// </summary>
-internal sealed class DailyMealPlanJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, ILogger<DailyMealPlanJob> logger)
+internal sealed class DailyMealPlanJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, JobHeartbeats heartbeats, ILogger<DailyMealPlanJob> logger)
     : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
@@ -23,10 +23,12 @@ internal sealed class DailyMealPlanJob(IServiceScopeFactory scopeFactory, IOptio
             return;
         }
 
+        heartbeats.Expect(nameof(DailyMealPlanJob), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
             var today = IndiaClock.LocalDate(time.GetUtcNow());
+            var failed = false;
             foreach (var date in new[] { today, today.AddDays(1) })
             {
                 try
@@ -42,7 +44,13 @@ internal sealed class DailyMealPlanJob(IServiceScopeFactory scopeFactory, IOptio
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     logger.LogWarning(ex, "Meal plan generation for {Date} failed", date);
+                    failed = true;
                 }
+            }
+
+            if (!failed)
+            {
+                heartbeats.Beat(nameof(DailyMealPlanJob));
             }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));

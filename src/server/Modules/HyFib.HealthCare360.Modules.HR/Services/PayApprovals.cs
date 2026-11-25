@@ -243,6 +243,10 @@ public sealed class PayApprovals(
         }
 
         var structure = await structures.AddAsync(payload.EmployeeId, check.Value.FacilityId, payload.Structure, ct);
+
+        // The pay, and the state the minimum wage is looked up in, change from the structure's month: a payroll already processed
+        // for that month or after goes back to draft, to be processed again with it before it can be approved.
+        await PayrollReprocessing.SendBackFacilityRunsFromAsync(db, check.Value.FacilityId, payload.Structure.EffectiveFrom, ct);
         var words = await structures.DescribeAsync(payload.Structure, ct);
         Audit("payroll.salary_structure_added", nameof(EmployeeSalaryStructure), structure.Id,
             $"Salary structure of {await NameAsync(payload.EmployeeId, ct)}: {words}", request, new { payload.EmployeeId, payload.Structure });
@@ -391,6 +395,7 @@ public sealed class PayApprovals(
             PayrollInputKind.Earning => $"Earning {input.ComponentCode} ₹{Money.FormatInr(input.Amount)}",
             PayrollInputKind.Deduction => $"Deduction {input.ComponentCode} ₹{Money.FormatInr(input.Amount)}",
             PayrollInputKind.LopDaysOverride => $"Loss-of-pay days set to {input.Amount:0.##}",
+            PayrollInputKind.MinimumWageException => $"Wages below the minimum wage accepted up to ₹{Money.FormatInr(input.Amount)} short",
             _ => $"TDS for the month set to ₹{Money.FormatInr(input.Amount)}",
         };
     }
@@ -400,6 +405,7 @@ public sealed class PayApprovals(
         PayrollInputKind.Earning => "Additional earning",
         PayrollInputKind.LopDaysOverride => "Loss-of-pay override",
         PayrollInputKind.TdsOverride => "TDS override",
+        PayrollInputKind.MinimumWageException => "Minimum-wage exception",
         _ => "Deduction",
     };
 

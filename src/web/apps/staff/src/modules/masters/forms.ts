@@ -483,6 +483,8 @@ export const serviceSchema = z.object({
   isPriceEditable: z.boolean(),
   description: text(1000),
   isActive: z.boolean(),
+  /** An operation that needs no swab, needle or instrument counts (the theatre's Sign-out may then mark them not applicable). */
+  needsNoSurgicalCounts: z.boolean(),
   /** Why the price changes, for the person who approves it. */
   reason: text(500),
 });
@@ -525,6 +527,7 @@ export function toServiceForm(service: ServiceItemDto | null, languages: readonl
     isPriceEditable: terms?.isPriceEditable ?? false,
     description: service?.description ?? '',
     isActive: terms?.isActive ?? true,
+    needsNoSurgicalCounts: service?.needsNoSurgicalCounts ?? false,
     reason: '',
   };
 }
@@ -552,6 +555,7 @@ export function toServiceRequest(
     isPriceEditable: values.isPriceEditable,
     description: orNull(values.description),
     isActive: values.isActive,
+    needsNoSurgicalCounts: values.needsNoSurgicalCounts,
     version,
     reason: orNull(values.reason),
   };

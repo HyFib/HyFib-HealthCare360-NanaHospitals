@@ -8,17 +8,28 @@ using Microsoft.Extensions.Options;
 namespace HyFib.HealthCare360.Modules.VirtualCare.Services;
 
 /// <summary>
-/// Every 15 minutes: marks video consultations nobody started as missed, and raises device-silence alerts for RPM
-/// devices that have sent nothing for <c>rpm.deviceSilenceHours</c> (RPM-05, default 24 h). Runs only on nodes that run
-/// jobs; each device alerts once per silence (the flag clears on the next reading).
+/// Every minute: escalates critical RPM alerts nobody acknowledged within the facility's escalation time (RPM-03,
+/// <c>rpm.alertEscalationMinutes</c>, default 15; <see cref="RpmEscalationService"/>). Every 15 minutes: marks video
+/// consultations nobody started as missed, and raises device-silence alerts for RPM devices that have sent nothing for
+/// <c>rpm.deviceSilenceHours</c> (RPM-05, default 24 h). Runs only on nodes that run jobs; each device alerts once per
+/// silence (the flag clears on the next reading), and each level of an escalation is claimed in the database, so a second
+/// node or a restart never climbs it twice.
 /// </summary>
 internal sealed class VirtualCareJobs(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<VirtualCareJobs> logger) : BackgroundService
 {
+    /// <summary>How often missed consultations and silent devices are looked for.</summary>
     internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
+
+    /// <summary>How often unacknowledged critical alerts are looked at: their escalation time is counted in minutes.</summary>
+    internal static readonly TimeSpan EscalationInterval = TimeSpan.FromMinutes(1);
+
+    /// <summary>The heartbeat of the 15-minute sweep (missed consultations, silent devices), apart from escalation's.</summary>
+    internal const string SweepHeartbeat = nameof(VirtualCareJobs) + ".Sweep";
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -27,9 +38,37 @@ internal sealed class VirtualCareJobs(
             return;
         }
 
-        using var timer = new PeriodicTimer(Interval, time);
+        // Two schedules, each with its own heartbeat: escalation every minute, the sweep every 15 minutes. A sweep that fails
+        // every time stalls in System health even while escalation goes on.
+        heartbeats.Expect(nameof(VirtualCareJobs), EscalationInterval);
+        heartbeats.Expect(SweepHeartbeat, Interval);
+        using var timer = new PeriodicTimer(EscalationInterval, time);
+        DateTimeOffset? swept = null;
         do
         {
+            try
+            {
+                await using var scope = scopeFactory.CreateAsyncScope();
+                var escalated = await scope.ServiceProvider.GetRequiredService<VirtualCareMonitor>().EscalateUnacknowledgedAsync(stoppingToken);
+                if (escalated > 0)
+                {
+                    logger.LogInformation("Virtual care monitor: {Escalated} unacknowledged critical alert(s) escalated", escalated);
+                }
+
+                heartbeats.Beat(nameof(VirtualCareJobs));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Escalating unacknowledged RPM alerts failed; it will run again in {Minutes} minute(s)", EscalationInterval.TotalMinutes);
+            }
+
+            var now = time.GetUtcNow();
+            if (swept is { } last && now - last < Interval)
+            {
+                continue;
+            }
+
+            swept = now;
             try
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
@@ -40,6 +79,8 @@ internal sealed class VirtualCareJobs(
                 {
                     logger.LogInformation("Virtual care monitor: {Missed} missed consultation(s), {Silent} silent device(s)", missed, silent);
                 }
+
+                heartbeats.Beat(SweepHeartbeat);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -54,11 +95,15 @@ internal sealed class VirtualCareJobs(
 internal sealed class VirtualCareMonitor(
     HospitalDbContext db,
     RpmAlertService alerts,
+    RpmEscalationService escalations,
     VirtualCareSettings settings,
     TelehealthBroadcaster broadcaster,
     TimeProvider time)
 {
     private const int BatchSize = 200;
+
+    /// <summary>Climbs the escalation levels due of critical alerts nobody acknowledged; returns how many alerts climbed.</summary>
+    public Task<int> EscalateUnacknowledgedAsync(CancellationToken ct) => escalations.EscalateDueAsync(ct);
 
     public async Task<int> CloseMissedSessionsAsync(CancellationToken ct)
     {

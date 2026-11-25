@@ -243,6 +243,8 @@ const INFECTION_RESULTS: InfectionResultDto[] = [
     value: 'Non-reactive',
     flag: null,
     verifiedOn: today,
+    testedOn: today,
+    sampleCollected: true,
   },
 ];
 

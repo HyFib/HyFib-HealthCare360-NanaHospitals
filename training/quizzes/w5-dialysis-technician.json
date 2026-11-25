@@ -1,0 +1,117 @@
+{
+  "module": "w5-dialysis-technician",
+  "questions": [
+    {
+      "id": "w5-dialysis-technician-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "Mohammed Irfan is sero-negative. Which machine may he use?",
+      "options": [
+        "Any machine that is free",
+        "Any machine that is disinfected",
+        "Only a machine kept for the sero-negative category",
+        "Any machine the technician likes"
+      ],
+      "answer": 2,
+      "why": "Each machine is kept for one infection category. A patient uses only a machine of their own category."
+    },
+    {
+      "id": "w5-dialysis-technician-q2",
+      "objective": 1,
+      "step": "s005",
+      "stem": "Who can you find when you click Book session and search?",
+      "options": [
+        "Only patients enrolled in the dialysis unit",
+        "Any patient in the hospital",
+        "Only patients booked yesterday",
+        "Only patients who are in the ward now"
+      ],
+      "answer": 0,
+      "why": "Only patients enrolled in the dialysis unit can be booked."
+    },
+    {
+      "id": "w5-dialysis-technician-q3",
+      "objective": 1,
+      "step": "s007",
+      "stem": "You have booked the session, but the session has no machine. What must you do?",
+      "options": [
+        "Start dialysis on any free machine",
+        "Assign a machine of his infection category",
+        "Wait until the doctor assigns one",
+        "Book the session again"
+      ],
+      "answer": 1,
+      "why": "The session is booked, with no machine yet. HC360 asks for a machine of his category."
+    },
+    {
+      "id": "w5-dialysis-technician-q4",
+      "objective": 2,
+      "step": "s012",
+      "stem": "Before dialysis starts, which readings do you record first?",
+      "options": [
+        "Blood flow and fluid removed",
+        "Only the weight after dialysis",
+        "Only the dialyzer serial number",
+        "Weight, blood pressure, pulse and temperature"
+      ],
+      "answer": 3,
+      "why": "Write his weight before dialysis, then the blood pressure, the pulse and the temperature."
+    },
+    {
+      "id": "w5-dialysis-technician-q5",
+      "objective": 2,
+      "step": "s017",
+      "stem": "Mr. Irfan's dry weight is 62.5 kg and he weighs 64.2 kg. What target does HC360 offer?",
+      "options": [
+        "1,700 ml",
+        "640 ml",
+        "62.5 ml",
+        "1,600 ml"
+      ],
+      "answer": 0,
+      "why": "He is 1.7 kg above his dry weight. HC360 offers 1,700 ml as the target."
+    },
+    {
+      "id": "w5-dialysis-technician-q6",
+      "objective": 2,
+      "step": "s020",
+      "stem": "His dialyzer is single use. What do you do before you click Connect and start dialysis?",
+      "options": [
+        "Use the dialyzer from the last session",
+        "Skip the dialyzer step",
+        "Register a new dialyzer with its serial number",
+        "Register the machine number only"
+      ],
+      "answer": 2,
+      "why": "His dialyzer is single use, so register a new one. Type the dialyzer's serial number, or scan it."
+    },
+    {
+      "id": "w5-dialysis-technician-q7",
+      "objective": 3,
+      "step": "s023",
+      "stem": "How often do you record a reading during dialysis?",
+      "options": [
+        "Only at the start",
+        "Every hour",
+        "Every 4 hours",
+        "Only at the end"
+      ],
+      "answer": 1,
+      "why": "Every hour, record a reading: the blood pressure, the pulse and the blood flow."
+    },
+    {
+      "id": "w5-dialysis-technician-q8",
+      "objective": 3,
+      "step": "s035",
+      "stem": "The session is complete. What must you record for machine HD-01 before the next patient?",
+      "options": [
+        "The disinfection of the machine",
+        "The weight of the next patient",
+        "A new dialyzer for the machine",
+        "The bill for the session"
+      ],
+      "answer": 0,
+      "why": "HC360 does not connect the next patient to this machine until you record the disinfection."
+    }
+  ]
+}

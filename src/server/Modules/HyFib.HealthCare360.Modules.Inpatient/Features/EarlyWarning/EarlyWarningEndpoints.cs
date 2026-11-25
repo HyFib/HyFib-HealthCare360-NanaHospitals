@@ -2,7 +2,7 @@ using HyFib.HealthCare360.Modules.Inpatient.Services;
 
 namespace HyFib.HealthCare360.Modules.Inpatient.Features.EarlyWarning;
 
-/// <summary>/api/v1/nursing — NEWS2 early-warning escalations: the ward's open list, a stay's history, the response.</summary>
+/// <summary>/api/v1/nursing — early-warning escalations (NEWS2, PEWS, MEWS): the ward's open list, a stay's history, the response.</summary>
 internal static class EarlyWarningEndpoints
 {
     public static void Map(IEndpointRouteBuilder app)

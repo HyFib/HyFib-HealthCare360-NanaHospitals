@@ -20,6 +20,10 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Services;
 /// never double-charge), feeds the MAR through <see cref="MedicationDispensed"/>, and returns from the ward
 /// restock the batch and reverse the charge (cancel the untouched line, otherwise a negative credit line). A return with
 /// a line not restocked is a write-off, made only when a second pharmacist approves it (<see cref="WardReturnKind"/>).
+/// An indent and an issue go only on the patient's own stay, in this facility, while it goes on (<see cref="InpatientStays"/>,
+/// read from Inpatient's <see cref="IAdmissionDirectory"/>): however the stay is named (by the ward, by the indent, by the
+/// prescription), a wrong one is refused before anything is stored or charged, and once more under the stay's lock
+/// (<see cref="EncounterLocks"/>), which its discharge or cancellation takes as well.
 /// </summary>
 public sealed class InpatientPharmacyService(
     HospitalDbContext db,
@@ -30,6 +34,7 @@ public sealed class InpatientPharmacyService(
     PharmacyRealtime realtime,
     PatientAccessGuard guard,
     IAntimicrobialStewardship stewardship,
+    IAdmissionDirectory admissions,
     IApprovals approvals,
     IAuditLogger audit,
     ICurrentUser currentUser,
@@ -95,27 +100,50 @@ public sealed class InpatientPharmacyService(
             return access.Error!;
         }
 
+        // The stay the medicines and their charges go on: the patient's own, here, still going on.
+        var openStay = await StayAsync(request.PatientId, request.AdmissionId, facilityId, locked: false, ct);
+        if (openStay.IsFailure)
+        {
+            return openStay.Error!;
+        }
+
+        // The visit is the stay's own: one the client names that is not it is refused, and none is the stay's.
+        var indentVisit = InpatientStays.VisitFor(openStay.Value, request.VisitId);
+        if (indentVisit.IsFailure)
+        {
+            return indentVisit.Error!;
+        }
+
         var items = await InventoryQueries.ItemSummariesAsync(db, request.Lines.Select(l => l.ItemId), ct);
         if (request.Lines.Any(l => !items.TryGetValue(l.ItemId, out var item) || !item.IsActive))
         {
             return Error.Field("lines", "One of the items is unknown or inactive.");
         }
 
-        // An indent for an e-prescription names one of this stay's in-patient prescriptions.
+        // An indent for an e-prescription names one of this stay's in-patient prescriptions, the patient's own.
         if (request.PrescriptionId is { } prescriptionId
-            && !await db.Set<PharmacyQueueEntry>().AnyAsync(e => e.PrescriptionId == prescriptionId && e.IsInpatient && e.AdmissionId == request.AdmissionId, ct))
+            && !await db.Set<PharmacyQueueEntry>().AnyAsync(
+                e => e.PrescriptionId == prescriptionId && e.IsInpatient && e.AdmissionId == request.AdmissionId && e.PatientId == request.PatientId, ct))
         {
             return Error.Field("prescriptionId", "This is not one of the admission's in-patient prescriptions.");
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+        // Asked again under the stay's lock: a discharge or a cancellation saved meanwhile is read here, and one that follows
+        // finds this indent and cancels it with the stay's other pending indents.
+        if (await StayAsync(request.PatientId, request.AdmissionId, facilityId, locked: true, ct) is { IsFailure: true } endedStay)
+        {
+            return endedStay.Error!;
+        }
+
         var indent = new WardIndent
         {
             FacilityId = facilityId,
             Number = await numbers.NextAsync(PharmacyNumberSeries.WardIndent, facilityId, ct),
             PatientId = request.PatientId,
             AdmissionId = request.AdmissionId,
-            VisitId = request.VisitId,
+            VisitId = indentVisit.Value,
             WardName = request.WardName?.Trim(),
             BedLabel = request.BedLabel?.Trim(),
             Urgency = request.Urgency,
@@ -232,6 +260,32 @@ public sealed class InpatientPharmacyService(
             return access.Error!;
         }
 
+        // The stay the issue is charged to, however it was named (by the ward on a direct issue, by the indent, by the
+        // prescription): the patient's own, in this store's facility, still going on.
+        var stay = await StayAsync(patientId, admissionId, store.Value.FacilityId, locked: false, ct);
+        if (stay.IsFailure)
+        {
+            return stay.Error!;
+        }
+
+        // Charged to the stay's own visit: a direct issue naming another visit is refused, and none is the stay's; an indent
+        // or a queue entry is charged to the visit it carries only when that is the stay's own, otherwise to the stay's visit,
+        // so a prescription naming another of the patient's visits never moves the charge to that encounter.
+        if (request.WardIndentId is null && request.QueueEntryId is null)
+        {
+            var named = InpatientStays.VisitFor(stay.Value, visitId);
+            if (named.IsFailure)
+            {
+                return named.Error!;
+            }
+
+            visitId = named.Value;
+        }
+        else
+        {
+            visitId = InpatientStays.ChargedVisit(stay.Value, visitId);
+        }
+
         var itemIds = request.Lines.Select(l => l.ItemId)
             .Concat(entry?.Lines.Where(l => l.DrugItemId != null).Select(l => l.DrugItemId!.Value) ?? []);
         var items = await InventoryQueries.ItemSummariesAsync(db, itemIds, ct);
@@ -304,6 +358,13 @@ public sealed class InpatientPharmacyService(
         // rejection, a review that stops a course, or a withdrawal (a stopped order, a cancelled prescription, the end of the
         // stay) recorded as the vial is issued is either read here, and the issue refused, or recorded after it.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+        // Asked again under the stay's lock, before anything is moved or charged: a discharge or a cancellation saved
+        // meanwhile is read here, and one that follows waits for this issue.
+        if (await StayAsync(patientId, admissionId, store.Value.FacilityId, locked: true, ct) is { IsFailure: true } endedStay)
+        {
+            return endedStay.Error!;
+        }
 
         // A restricted antibiotic goes out for its first doses only while it waits for stewardship approval.
         var prescriptionLines = planned.Where(p => p.QueueLine is not null).Select(p => p.QueueLine!.PrescriptionLineId).ToList();
@@ -765,6 +826,22 @@ public sealed class InpatientPharmacyService(
         }
 
         return new WardReturnCreated(wardReturn.Id, wardReturn.Number, wardReturn.CreditAmount);
+    }
+
+    /// <summary>
+    /// The stay <paramref name="admissionId"/> as Inpatient's directory has it, or why it takes no indent or issue for
+    /// <paramref name="patientId"/> in <paramref name="facilityId"/> (<see cref="InpatientStays.Refusal"/>).
+    /// <paramref name="locked"/> asks it under the stay's lock, in the caller's transaction, held to its commit.
+    /// </summary>
+    private async Task<Result<StaySummary>> StayAsync(Guid patientId, Guid admissionId, Guid facilityId, bool locked, CancellationToken ct)
+    {
+        if (locked)
+        {
+            await EncounterLocks.LockAsync(db, [admissionId], ct);
+        }
+
+        var stay = await admissions.FindAsync(admissionId, ct);
+        return InpatientStays.Refusal(stay, patientId, facilityId) is { } refusal ? refusal : stay!;
     }
 
     private static Error IssueChanged(IpIssue issue) => Error.Rule("approval.stale",

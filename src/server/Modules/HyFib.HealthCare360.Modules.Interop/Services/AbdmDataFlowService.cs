@@ -41,13 +41,17 @@ internal sealed class AbdmDataFlowService(
     IOutbox outbox,
     IAuditLogger audit,
     TimeProvider time,
-    ILogger<AbdmDataFlowService> log)
+    ILogger<AbdmDataFlowService> log,
+    IDbContextFactory<HospitalDbContext> contexts)
 {
     public const string TransferType = "abdm.transfer";
     public const string ConsentGranted = "abdm.consent_granted";
     public const string ConsentEnded = "abdm.consent_ended";
     public const string ConsentGrantIgnored = "abdm.consent_grant_ignored";
     public const string Shared = "abdm.shared";
+
+    /// <summary>The audit of a transfer interrupted after it began, whose records may have reached the HIU.</summary>
+    public const string Interrupted = "abdm.transfer_interrupted";
 
     public const string ErrorCode = "1000";
     public const string Granted = "GRANTED";
@@ -218,12 +222,32 @@ internal sealed class AbdmDataFlowService(
         await SendAsync(acknowledged, ct);
     }
 
-    /// <summary>Makes, encrypts and sends the consented records, then reports to the gateway. Runs once per transfer.</summary>
+    /// <summary>
+    /// Makes, encrypts and sends the consented records, then reports to the gateway. Runs once per transfer, however often its
+    /// outbox message is delivered (at least once): the transfer is taken for sending, and its outcome recorded, each committed
+    /// at once on a connection of its own, not with the message. A run found taken but not ended was interrupted after it may
+    /// have sent records: it is reported failed, never sent again (the HIU asks again for a new transfer).
+    /// </summary>
     public async Task TransferAsync(Guid transferId, CancellationToken ct)
     {
-        var transfer = await db.Set<AbdmTransfer>().FirstOrDefaultAsync(t => t.Id == transferId, ct);
-        if (transfer is null || transfer.Status != AbdmTransferStatus.Acknowledged)
+        // Read, not tracked: its state is written on a connection of its own (ClaimAsync, RecordOutcomeAsync), not with the message.
+        var transfer = await db.Set<AbdmTransfer>().AsNoTracking().FirstOrDefaultAsync(t => t.Id == transferId, ct);
+        if (transfer is null)
         {
+            return;
+        }
+
+        // Ended, but its message is delivered again: the gateway may not have heard (the server stopped, or the gateway did not
+        // answer, before the message was marked delivered). Its final notice is sent again; nothing else is.
+        if (transfer.Status is AbdmTransferStatus.Transferred or AbdmTransferStatus.Failed)
+        {
+            await NotifyAgainAsync(transfer, ct);
+            return;
+        }
+
+        if (!await ClaimAsync(transferId, ct))
+        {
+            await EndInterruptedAsync(transfer, ct);
             return;
         }
 
@@ -337,25 +361,24 @@ internal sealed class AbdmDataFlowService(
         transfer.CompletedAt = now;
         transfer.ResultsJson = JsonSerializer.Serialize(results, AbdmGatewayMessages.Json);
         transfer.Error = transferred ? null : Truncate(results.FirstOrDefault(r => r.HiStatus != "DELIVERED")?.Description ?? "Nothing to send.", 500);
-        await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, Shared, $"Records sent through ABDM under the patient's consent: {delivered.Count}")
+        // The disclosure is audited in the same commit as the outcome: a run that stops between the two cannot leave records sent
+        // with no audit of them (a run delivered again finds the transfer ended, and only tells the gateway again).
+        var recorded = await RecordOutcomeAsync(transfer, new AuditEntry(AuditCategories.PhiAccess, Shared, $"Records sent through ABDM under the patient's consent: {delivered.Count}")
         {
             PatientId = transfer.PatientId,
             EntityType = "abdm.transfer",
             EntityId = transfer.TransactionId,
             Details = new { api = "abdm", consent = consent.ConsentId, hiu = consent.HiuId, delivered, failed = results.Count - delivered.Count },
         }, ct);
-        await db.SaveChangesAsync(ct);
 
-        var notified = await gateway.NotifyTransferAsync(new AbdmGatewayMessages.TransferNotify(new AbdmGatewayMessages.TransferNotification(
-            consent.ConsentId,
-            transfer.TransactionId,
-            HttpAbdmGatewayClient.Timestamp(now),
-            new AbdmGatewayMessages.Notifier("HIP", transfer.HipId),
-            new AbdmGatewayMessages.StatusNotification(transferred ? "TRANSFERRED" : "FAILED", transfer.HipId, results))), ct);
-        if (notified.IsFailure)
+        // Another run ended it first (this one overlapped it): the gateway hears the outcome that was recorded, not this run's.
+        if (!recorded)
         {
-            log.LogWarning("The ABDM gateway was not told of transfer {Transaction}: {Reason}", transfer.TransactionId, notified.Error!.Message);
+            await NotifyRecordedAsync(transfer.Id, ct);
+            return;
         }
+
+        await NotifyAsync(consent.ConsentId, transfer, transferred ? "TRANSFERRED" : "FAILED", results, now, ct);
     }
 
     /// <summary>Why the HIU's key material cannot be used, or null: ECDH on Curve25519, a key, a nonce, not expired.</summary>
@@ -385,6 +408,118 @@ internal sealed class AbdmDataFlowService(
         if (sent.IsFailure)
         {
             log.LogWarning("The answer to the ABDM gateway's {Step} call was not delivered: {Reason}", step, sent.Error!.Message);
+        }
+    }
+
+    /// <summary>Takes an acknowledged transfer for sending, committed at once; false when it was taken before.</summary>
+    private async Task<bool> ClaimAsync(Guid transferId, CancellationToken ct)
+    {
+        await using var own = await contexts.CreateDbContextAsync(ct);
+        return await own.Set<AbdmTransfer>().Where(t => t.Id == transferId && t.Status == AbdmTransferStatus.Acknowledged)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AbdmTransferStatus.Sending), ct) == 1;
+    }
+
+    /// <summary>
+    /// The transfer's outcome and the audit of it, committed at once and together, before the gateway is told: a run delivered
+    /// again finds it ended. Nothing is written when another run ended it first: false then.
+    /// </summary>
+    private async Task<bool> RecordOutcomeAsync(AbdmTransfer transfer, AuditEntry disclosure, CancellationToken ct)
+    {
+        await using var own = await contexts.CreateDbContextAsync(ct);
+        await using var commit = await own.Database.BeginTransactionAsync(ct);
+        var ended = await own.Set<AbdmTransfer>().Where(t => t.Id == transfer.Id && t.Status == AbdmTransferStatus.Sending)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.Status, transfer.Status)
+                .SetProperty(t => t.CompletedAt, transfer.CompletedAt)
+                .SetProperty(t => t.ResultsJson, transfer.ResultsJson)
+                .SetProperty(t => t.Error, transfer.Error), ct);
+        if (ended == 1)
+        {
+            audit.AddTo(own, disclosure);
+            await own.SaveChangesAsync(ct);
+        }
+
+        await commit.CommitAsync(ct);
+        return ended == 1;
+    }
+
+    /// <summary>Tells the gateway the outcome recorded for the transfer, read afresh: another run's, which ended it first.</summary>
+    private async Task NotifyRecordedAsync(Guid transferId, CancellationToken ct)
+    {
+        await using var own = await contexts.CreateDbContextAsync(ct);
+        if (await own.Set<AbdmTransfer>().AsNoTracking().FirstOrDefaultAsync(t => t.Id == transferId, ct) is { Status: AbdmTransferStatus.Transferred or AbdmTransferStatus.Failed } recorded)
+        {
+            await NotifyAgainAsync(recorded, ct);
+        }
+    }
+
+    /// <summary>
+    /// A transfer taken for sending whose run did not end: records may have reached the HIU. It is not sent again; it ends as
+    /// failed, and the gateway is told so, so the HIU can ask again.
+    /// </summary>
+    private async Task EndInterruptedAsync(AbdmTransfer transfer, CancellationToken ct)
+    {
+        const string interrupted = "The transfer was interrupted after it began. Ask again for the records.";
+        var consent = await db.Set<AbdmConsent>().AsNoTracking().FirstOrDefaultAsync(c => c.ConsentId == transfer.ConsentId, ct);
+        var references = consent is null ? [] : JsonSerializer.Deserialize<List<string>>(consent.CareContextsJson, AbdmGatewayMessages.Json) ?? [];
+        var results = references.Select(r => new AbdmGatewayMessages.CareContextStatus(r, "ERRORED", interrupted)).ToList();
+        var now = time.GetUtcNow();
+        transfer.Status = AbdmTransferStatus.Failed;
+        transfer.CompletedAt = now;
+        transfer.ResultsJson = JsonSerializer.Serialize(results, AbdmGatewayMessages.Json);
+        transfer.Error = interrupted;
+        // Records may have reached the HIU before the run stopped: that is audited, with the outcome, as a possible disclosure.
+        var recorded = await RecordOutcomeAsync(transfer, new AuditEntry(AuditCategories.PhiAccess, Interrupted, "A transfer through ABDM was interrupted after it began: records may have reached the HIU")
+        {
+            PatientId = transfer.PatientId,
+            EntityType = "abdm.transfer",
+            EntityId = transfer.TransactionId,
+            Severity = AuditSeverity.Warning,
+            Details = new { api = "abdm", consent = transfer.ConsentId, hiu = consent?.HiuId },
+        }, ct);
+        if (!recorded)
+        {
+            // The run it took for interrupted ended it after all: the gateway hears that run's outcome.
+            await NotifyRecordedAsync(transfer.Id, ct);
+            return;
+        }
+
+        log.LogWarning("ABDM transfer {Transaction} was interrupted after it began; it is reported failed, not sent again", transfer.TransactionId);
+        if (consent is null)
+        {
+            return;
+        }
+
+        await NotifyAsync(consent.ConsentId, transfer, "FAILED", results, now, ct);
+    }
+
+    /// <summary>Tells the gateway again how an ended transfer went, from what was recorded of it.</summary>
+    private async Task NotifyAgainAsync(AbdmTransfer transfer, CancellationToken ct)
+    {
+        var results = string.IsNullOrEmpty(transfer.ResultsJson)
+            ? []
+            : JsonSerializer.Deserialize<List<AbdmGatewayMessages.CareContextStatus>>(transfer.ResultsJson, AbdmGatewayMessages.Json) ?? [];
+        await NotifyAsync(transfer.ConsentId, transfer, transfer.Status == AbdmTransferStatus.Transferred ? "TRANSFERRED" : "FAILED", results,
+            transfer.CompletedAt ?? time.GetUtcNow(), ct);
+    }
+
+    /// <summary>
+    /// Tells the gateway how the transfer went. When it does not answer, the message fails, so the outbox delivers it again and
+    /// the notice is sent again (<see cref="NotifyAgainAsync"/>): a transfer the gateway never hears of stays open there.
+    /// </summary>
+    private async Task NotifyAsync(
+        string consentId, AbdmTransfer transfer, string sessionStatus, IReadOnlyList<AbdmGatewayMessages.CareContextStatus> results, DateTimeOffset at, CancellationToken ct)
+    {
+        var notified = await gateway.NotifyTransferAsync(new AbdmGatewayMessages.TransferNotify(new AbdmGatewayMessages.TransferNotification(
+            consentId,
+            transfer.TransactionId,
+            HttpAbdmGatewayClient.Timestamp(at),
+            new AbdmGatewayMessages.Notifier("HIP", transfer.HipId),
+            new AbdmGatewayMessages.StatusNotification(sessionStatus, transfer.HipId, [.. results]))), ct);
+        if (notified.IsFailure)
+        {
+            log.LogWarning("The ABDM gateway was not told of transfer {Transaction}: {Reason}", transfer.TransactionId, notified.Error!.Message);
+            throw new InvalidOperationException($"The ABDM gateway was not told of transfer {transfer.TransactionId}: {notified.Error!.Message}");
         }
     }
 }

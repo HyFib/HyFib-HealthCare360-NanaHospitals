@@ -212,6 +212,9 @@ public sealed class InpatientChargeService(
         return Result.Success();
     }
 
+    /// <summary>How many consultant visits the last <see cref="RetryVisitChargesAsync"/> tried to charge.</summary>
+    public int LastVisitRetryAttempted { get; private set; }
+
     /// <summary>
     /// Retries consultant-visit charges Billing did not accept earlier (while it was unreachable, or refused one): those of
     /// the last 7 days, every one of a stay in progress, and every one of a stay with a visit billing refused, whose final
@@ -219,6 +222,7 @@ public sealed class InpatientChargeService(
     /// </summary>
     public async Task<int> RetryVisitChargesAsync(CancellationToken ct)
     {
+        LastVisitRetryAttempted = 0;
         var since = time.GetUtcNow().AddDays(-7);
         var refused = await billing.GetStaysWithRefusedChargesAsync([DailyChargeKeys.ConsultantVisitSource], ct);
         var inProgress = db.Set<Admission>().Where(a => a.Status == AdmissionStatus.Admitted || a.Status == AdmissionStatus.DischargeInitiated).Select(a => a.Id);
@@ -244,6 +248,7 @@ public sealed class InpatientChargeService(
             if (admissions.TryGetValue(visit.AdmissionId, out var admission) && admission.Status != AdmissionStatus.Cancelled)
             {
                 visit.ServiceItemId ??= await ServiceItemIdAsync(visit.ServiceCode, ct);
+                LastVisitRetryAttempted++;
                 if (await PostVisitChargeAsync(visit, admission.VisitId, ct))
                 {
                     charged++;

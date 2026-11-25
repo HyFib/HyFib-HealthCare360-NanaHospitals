@@ -17,6 +17,7 @@ export const seroLabel: Record<SeroStatus, string> = {
   HBsAg: 'HBsAg positive',
   HCV: 'HCV positive',
   HIV: 'HIV positive',
+  AwaitingSerology: 'Awaiting serology',
 };
 
 /** How the server describes a sero category inside sentences ("dedicated to HBsAg-positive patients"). */
@@ -25,6 +26,7 @@ export const seroInSentence: Record<SeroStatus, string> = {
   HBsAg: 'HBsAg-positive',
   HCV: 'HCV-positive',
   HIV: 'HIV-positive',
+  AwaitingSerology: 'awaiting-serology',
 };
 
 export const seroShort: Record<SeroStatus, string> = {
@@ -32,6 +34,7 @@ export const seroShort: Record<SeroStatus, string> = {
   HBsAg: 'HBsAg +',
   HCV: 'HCV +',
   HIV: 'HIV +',
+  AwaitingSerology: 'Awaiting',
 };
 
 /** Distinct colours per segregation group; the label is always shown too (colour is never the only signal). */
@@ -40,6 +43,7 @@ export const seroTone: Record<SeroStatus, StatusTone> = {
   HBsAg: 'warning',
   HCV: 'severe',
   HIV: 'danger',
+  AwaitingSerology: 'informative',
 };
 
 export const accessLabel: Record<VascularAccessType, string> = {

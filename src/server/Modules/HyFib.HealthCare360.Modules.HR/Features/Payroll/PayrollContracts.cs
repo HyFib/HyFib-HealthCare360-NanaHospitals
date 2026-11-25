@@ -150,7 +150,10 @@ public sealed record PayslipListItem(
     decimal GrossEarnings,
     decimal TotalDeductions,
     decimal NetPay,
-    bool HasErrors);
+    bool HasErrors,
+    bool MinimumWageHeld = false,
+    decimal MinimumWageShortfall = 0m,
+    bool MinimumWageUnchecked = false);
 
 public sealed record PayslipLineDto(string Code, string Name, decimal FullAmount, decimal Amount, bool IsStatutory);
 
@@ -185,7 +188,10 @@ public sealed record PayslipDto(
     SalaryPaymentMode PaymentMode,
     string? BankAccountMasked,
     IReadOnlyList<string> Warnings,
-    bool HasErrors);
+    bool HasErrors,
+    decimal MinimumWageShortfall = 0m,
+    bool MinimumWageHeld = false,
+    bool MinimumWageUnchecked = false);
 
 public sealed class SaveSalaryComponentRequestValidator : AbstractValidator<SaveSalaryComponentRequest>
 {
@@ -280,6 +286,11 @@ public sealed class SavePayrollInputRequestValidator : AbstractValidator<SavePay
         RuleFor(x => x.Amount).InclusiveBetween(0, 31).When(x => x.Kind == PayrollInputKind.LopDaysOverride)
             .WithMessage("Loss-of-pay days must be between 0 and 31.");
         RuleFor(x => x.Amount).InclusiveBetween(0, PayrollInputCsvParser.MaxAmount).When(x => x.Kind == PayrollInputKind.TdsOverride);
+        RuleFor(x => x.Amount).GreaterThan(0).LessThanOrEqualTo(PayrollInputCsvParser.MaxAmount).When(x => x.Kind == PayrollInputKind.MinimumWageException)
+            .WithMessage("Enter the shortfall the exception accepts.");
+        RuleFor(x => x.Description).Must(d => d is not null && d.Trim().Length >= MinimumWageExceptionRules.MinimumReasonLength)
+            .When(x => x.Kind == PayrollInputKind.MinimumWageException)
+            .WithMessage($"Give the reason for paying below the minimum wage, at least {MinimumWageExceptionRules.MinimumReasonLength} characters.");
     }
 }
 

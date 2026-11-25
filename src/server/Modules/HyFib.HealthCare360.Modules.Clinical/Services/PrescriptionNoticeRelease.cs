@@ -36,11 +36,16 @@ public sealed class PrescriptionNoticeRelease(
     /// <summary>The most messages one look sends; the rest go on the next.</summary>
     public const int Batch = 200;
 
+    /// <summary>Whether the last look tried to send messages and could not send one of them.</summary>
+    internal bool LastPassFailedEveryMessage { get; private set; }
+
     /// <summary>Sends the messages held at the facilities that no longer require the DSC; returns how many were let go.</summary>
     public async Task<int> ReleaseAsync(CancellationToken ct)
     {
         var since = time.GetUtcNow() - Window;
         var released = 0;
+        var failed = 0;
+        LastPassFailedEveryMessage = false;
         foreach (var facilityId in await Held(since).Select(p => p.FacilityId).Distinct().ToListAsync(ct))
         {
             // A held prescription has no DSC signature (adding one sends the message), so it can be issued exactly when the
@@ -58,7 +63,15 @@ public sealed class PrescriptionNoticeRelease(
                 .ToListAsync(ct);
             foreach (var id in ids)
             {
-                released += await ReleaseOneAsync(id, ct) ? 1 : 0;
+                switch (await ReleaseOneAsync(id, ct))
+                {
+                    case true:
+                        released++;
+                        break;
+                    case false:
+                        failed++;
+                        break;
+                }
             }
 
             if (released >= Batch)
@@ -67,17 +80,19 @@ public sealed class PrescriptionNoticeRelease(
             }
         }
 
+        LastPassFailedEveryMessage = failed > 0 && released == 0;
         return released;
     }
 
     // Loaded and saved one at a time: one that fails clears the unit of work, and must not take the others with it.
-    private async Task<bool> ReleaseOneAsync(Guid id, CancellationToken ct)
+    // True when the message was sent, false when sending it failed, null when it was no longer held (nothing to send).
+    private async Task<bool?> ReleaseOneAsync(Guid id, CancellationToken ct)
     {
         var prescription = await db.Set<Prescription>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .FirstOrDefaultAsync(p => p.Id == id, ct);
         if (prescription is not { Status: PrescriptionStatus.Signed, PatientNoticeHeldAt: not null, DigitalSignature: null })
         {
-            return false;
+            return null;
         }
 
         try
@@ -108,6 +123,7 @@ internal sealed class PrescriptionNoticeReleaseJob(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<PrescriptionNoticeReleaseJob> logger) : BackgroundService
 {
     /// <summary>A setting changed reaches every server within a minute; the patient hears a few minutes after that.</summary>
@@ -120,13 +136,21 @@ internal sealed class PrescriptionNoticeReleaseJob(
             return;
         }
 
+        heartbeats.Expect(nameof(PrescriptionNoticeReleaseJob), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
             try
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
-                await scope.ServiceProvider.GetRequiredService<PrescriptionNoticeRelease>().ReleaseAsync(stoppingToken);
+                var release = scope.ServiceProvider.GetRequiredService<PrescriptionNoticeRelease>();
+                await release.ReleaseAsync(stoppingToken);
+
+                // A pass counts unless every message it tried to send failed (JobHeartbeats).
+                if (!release.LastPassFailedEveryMessage)
+                {
+                    heartbeats.Beat(nameof(PrescriptionNoticeReleaseJob));
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

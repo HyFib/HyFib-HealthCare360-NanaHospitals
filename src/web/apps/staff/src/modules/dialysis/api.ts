@@ -6,7 +6,8 @@ import type { ChargeOutcome, ChargeStatus, Weekday } from '@/modules/ot/shared/t
 
 // ---------------------------------------------------------------- enums (JSON strings)
 
-export const SERO_STATUSES = ['Negative', 'HBsAg', 'HCV', 'HIV'] as const;
+/** `AwaitingSerology`: no result on record yet (a new patient). A status is put on record only with its lab result. */
+export const SERO_STATUSES = ['Negative', 'HBsAg', 'HCV', 'HIV', 'AwaitingSerology'] as const;
 export type SeroStatus = (typeof SERO_STATUSES)[number];
 
 export const VASCULAR_ACCESS_TYPES = ['AVF', 'AVG', 'Catheter'] as const;
@@ -113,6 +114,10 @@ export interface InfectionResultDto {
   value: string | null;
   flag: string | null;
   verifiedOn: string;
+  /** When the sample was collected (a screen is as old as its specimen), or the verification day for a result with no sample. */
+  testedOn: string;
+  /** Whether testedOn is the sample's collection date. */
+  sampleCollected: boolean;
 }
 
 export interface SaveDialysisProfileRequest {
@@ -123,8 +128,6 @@ export interface SaveDialysisProfileRequest {
   scheduleDays: Weekday[];
   shift: DialysisShift;
   sessionMinutes: number;
-  seroStatus: SeroStatus;
-  seroTestedOn: string;
   reusePolicy: DialyzerReusePolicy;
   maxDialyzerUses: number;
   nephrologistId: string | null;
@@ -165,6 +168,8 @@ export interface ScheduleDialysisRequest {
   machineId: string | null;
   visitId: string | null;
   admissionId: string | null;
+  /** The nephrologist's or dialysis medical officer's clinical reason (10+ characters) to book on an overdue re-screening. */
+  rescreeningReason?: string | null;
 }
 
 export interface PreDialysisRequest {
@@ -182,6 +187,8 @@ export interface StartDialysisRequest {
   newDialyzer: RegisterDialyzerRequest | null;
   heparinLoadingUnits: number | null;
   heparinHourlyUnits: number | null;
+  /** The clinical reason (10+ characters) to start on an overdue re-screening of a sero-negative patient. */
+  rescreeningReason?: string | null;
 }
 
 export interface DialysisReading {
@@ -268,6 +275,13 @@ export interface DialysisSessionDetail {
   chargeStatus: ChargeStatus;
   chargeError: string | null;
   version: number;
+  /** The session was booked or started on an overdue re-screening, on a doctor's clinical reason. */
+  rescreeningOverdue?: boolean;
+  rescreeningOverrideReason?: string | null;
+  rescreeningOverrideByName?: string | null;
+  /** The patient's re-screening is overdue today: booking or starting needs a doctor's reason. */
+  seroRescreeningOverdueNow?: boolean;
+  seroTestedOn?: string | null;
 }
 
 export interface DialysisBoardMachine {

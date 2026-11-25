@@ -51,7 +51,7 @@ public static class AuditChainChecks
 /// Checks the whole audit chain once a day, an hour after the server starts and every 24 hours from then, on the server
 /// that runs the jobs: a record changed or removed in the database is found without anyone asking for a check.
 /// </summary>
-internal sealed class AuditChainCheckJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, ILogger<AuditChainCheckJob> logger)
+internal sealed class AuditChainCheckJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, JobHeartbeats heartbeats, ILogger<AuditChainCheckJob> logger)
     : BackgroundService
 {
     public static readonly TimeSpan FirstAfter = TimeSpan.FromHours(1);
@@ -65,6 +65,7 @@ internal sealed class AuditChainCheckJob(IServiceScopeFactory scopeFactory, IOpt
             return;
         }
 
+        heartbeats.Expect(nameof(AuditChainCheckJob), FirstAfter > Interval ? FirstAfter : Interval);
         try
         {
             await Task.Delay(FirstAfter, time, stoppingToken);
@@ -80,6 +81,8 @@ internal sealed class AuditChainCheckJob(IServiceScopeFactory scopeFactory, IOpt
                     {
                         logger.LogCritical("The audit trail failed its daily check: {Message}", result.Message);
                     }
+
+                    heartbeats.Beat(nameof(AuditChainCheckJob));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

@@ -188,4 +188,18 @@ public sealed class VitalSignsAssessorTests
         vitals.MarkEnteredInError("wrong patient").IsSuccess.ShouldBeTrue();
         vitals.MarkEnteredInError("again").Error!.Code.ShouldBe("vitals.already_voided");
     }
+
+    [Fact]
+    public void Vitals_marked_entered_in_error_tell_the_ward_once_so_the_escalation_they_raised_is_closed()
+    {
+        var vitals = new VitalSigns { PatientId = Guid.CreateVersion7() };
+
+        vitals.MarkEnteredInError("  wrong patient  ").IsSuccess.ShouldBeTrue();
+        vitals.MarkEnteredInError("again").IsFailure.ShouldBeTrue();
+
+        var told = vitals.DomainEvents.OfType<HyFib.HealthCare360.Platform.Contracts.VitalSignsEnteredInError>().ShouldHaveSingleItem();
+        told.VitalSignsId.ShouldBe(vitals.Id);
+        told.PatientId.ShouldBe(vitals.PatientId);
+        told.Reason.ShouldBe("wrong patient");
+    }
 }

@@ -10,6 +10,10 @@ public sealed class BloodInventoryService(HospitalDbContext db, INotificationSer
     /// <summary>Units expiring within this window are highlighted so they are issued first or moved to where they will be used.</summary>
     public static readonly TimeSpan ExpiringSoonWindow = TimeSpan.FromDays(3);
 
+    /// <summary>
+    /// Stock by component and group. A unit on hold after a reaction to another unit of its donation is neither available nor
+    /// expiring: the expiring list asks staff to use those units first, and a held unit is not used.
+    /// </summary>
     public async Task<BloodInventoryDashboard> DashboardAsync(CancellationToken ct)
     {
         var now = time.GetUtcNow();
@@ -23,14 +27,14 @@ public sealed class BloodInventoryService(HospitalDbContext db, INotificationSer
             .Select(g => new InventoryCell(
                 g.Key.ComponentType,
                 g.Key.BloodGroup,
-                g.Count(c => c.Status == BloodUnitStatus.Available),
+                g.Count(c => c.Status == BloodUnitStatus.Available && c.HoldReactionId == null),
                 g.Count(c => c.Status == BloodUnitStatus.Reserved),
                 g.Count(c => c.Status == BloodUnitStatus.Quarantine),
-                g.Count(c => c.Status != BloodUnitStatus.Quarantine && c.ExpiresAt <= soon)))
+                g.Count(c => c.Status != BloodUnitStatus.Quarantine && c.HoldReactionId == null && c.ExpiresAt <= soon)))
             .ToListAsync(ct);
 
         var expiring = await inStock
-            .Where(c => c.Status != BloodUnitStatus.Quarantine && c.ExpiresAt <= soon)
+            .Where(c => c.Status != BloodUnitStatus.Quarantine && c.HoldReactionId == null && c.ExpiresAt <= soon)
             .OrderBy(c => c.ExpiresAt)
             .Select(c => new ExpiringUnit(c.Id, c.UnitNumber, c.ComponentType, c.BloodGroup, c.ExpiresAt, c.Status))
             .Take(200)
@@ -49,8 +53,9 @@ public sealed class BloodInventoryService(HospitalDbContext db, INotificationSer
 
     /// <summary>
     /// Marks every in-stock unit past its expiry as expired (all facilities; the job has no signed-in user), releases
-    /// their reservations and tells each blood bank how many units expired and how many expire within 3 days.
-    /// Issue checks expiry independently, so this job is housekeeping rather than the safety gate.
+    /// their reservations and tells each blood bank how many units expired and how many expire within 3 days (units on hold
+    /// after a reaction left out: they are not to be used first). Issue checks expiry independently, so this job is
+    /// housekeeping rather than the safety gate.
     /// </summary>
     public async Task<int> MarkExpiredUnitsAsync(CancellationToken ct)
     {
@@ -81,7 +86,8 @@ public sealed class BloodInventoryService(HospitalDbContext db, INotificationSer
 
         var soon = now + ExpiringSoonWindow;
         var expiringByFacility = await db.Set<BloodComponent>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
-            .Where(c => c.ExpiresAt > now && c.ExpiresAt <= soon && (c.Status == BloodUnitStatus.Available || c.Status == BloodUnitStatus.Reserved))
+            .Where(c => c.ExpiresAt > now && c.ExpiresAt <= soon && c.HoldReactionId == null
+                        && (c.Status == BloodUnitStatus.Available || c.Status == BloodUnitStatus.Reserved))
             .GroupBy(c => c.FacilityId)
             .Select(g => new { FacilityId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.FacilityId, x => x.Count, ct);

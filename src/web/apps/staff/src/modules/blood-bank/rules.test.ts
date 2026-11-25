@@ -7,6 +7,7 @@ import {
   crossmatchValidity,
   expiryFor,
   expiryUrgency,
+  freshSampleProblem,
   isCompatible,
   issueCheck,
   ownChecksReason,
@@ -14,6 +15,7 @@ import {
   redCellsCompatible,
   returnOutcome,
   sampleDrawProblem,
+  sampleTooOldToCrossMatch,
   separationCheck,
   stockLevel,
   ttiState,
@@ -91,19 +93,44 @@ describe('compatibility display helper', () => {
   });
 });
 
-describe('cross-match validity', () => {
-  const performed = '2026-09-24T04:00:00.000Z';
+describe('cross-match validity (72 hours from when the sample was drawn, as the server reckons it)', () => {
+  // A sample drawn Monday 09:00 IST, cross-matched Wednesday 10:00 IST: the server says it stands until Thursday 09:00 IST,
+  // not Saturday 10:00 (72 hours from the bench test).
+  const drawn = '2026-11-16T03:30:00.000Z';
+  const validUntil = '2026-11-19T03:30:00.000Z';
+  const compatible = { result: 'Compatible' as const, isValid: true, validUntil };
 
-  it('is valid for 72 hours after a compatible result', () => {
-    const in71h = Date.parse(performed) + 71 * 3_600_000;
-    expect(crossmatchValidity(performed, in71h)).toEqual({
+  it('stands until the server’s limit, counted from the draw, with the hours left from it', () => {
+    const wednesdayBench = Date.parse('2026-11-18T04:30:00.000Z');
+    expect(crossmatchValidity(compatible, wednesdayBench)).toEqual({
       valid: true,
-      expiresAt: '2026-09-27T04:00:00.000Z',
-      hoursLeft: 1,
+      expiresAt: validUntil,
+      hoursLeft: 23,
     });
-    const in73h = Date.parse(performed) + 73 * 3_600_000;
-    expect(crossmatchValidity(performed, in73h).valid).toBe(false);
-    expect(crossmatchValidity(performed, in71h, false).valid).toBe(false);
+    expect(crossmatchValidity(compatible, Date.parse(validUntil) + 60_000).valid).toBe(false);
+    expect(crossmatchValidity(compatible, wednesdayBench + 70 * 3_600_000).valid).toBe(false);
+  });
+
+  it('requires the server’s isValid, and a compatible result', () => {
+    const now = Date.parse('2026-11-18T04:30:00.000Z');
+    expect(crossmatchValidity({ ...compatible, isValid: false }, now).valid).toBe(false);
+    expect(crossmatchValidity({ ...compatible, result: 'Incompatible' }, now).valid).toBe(false);
+  });
+
+  it('takes a fresh sample on a grouped request only when it was drawn after the request’s sample', () => {
+    const current = '2026-11-16T03:30:00.000Z';
+    expect(freshSampleProblem('2026-11-19T04:00:00.000Z', current)).toBeNull();
+    expect(freshSampleProblem('2026-11-16T03:30:40.000Z', current)).toMatch(
+      /the same sample grouped again changes nothing/,
+    );
+    expect(freshSampleProblem('2026-11-15T22:00:00.000Z', current)).toMatch(/an older tube does not replace it/);
+    expect(freshSampleProblem('2026-11-15T22:00:00.000Z', null)).toBeNull();
+  });
+
+  it('knows a sample too old for a compatible result to be recorded on it', () => {
+    expect(sampleTooOldToCrossMatch(drawn, Date.parse(drawn) + 72 * 3_600_000)).toBe(false);
+    expect(sampleTooOldToCrossMatch(drawn, Date.parse(drawn) + 73 * 3_600_000)).toBe(true);
+    expect(sampleTooOldToCrossMatch(null, Date.parse(drawn) + 100 * 3_600_000)).toBe(false);
   });
 });
 
@@ -128,7 +155,7 @@ describe('issue gate (mirrors IssueCompatibility and BloodComponent.Issue)', () 
     const check = issueCheck({ ...base, hasValidCompatibleCrossmatch: false });
     expect(check.allowed).toBe(false);
     expect(check.reasons).toContain(
-      'Red cells can only be issued against a compatible cross-match done in the last 72 hours.',
+      'Red cells can only be issued against a compatible cross-match, valid for 72 hours from when the sample was drawn.',
     );
   });
 
@@ -171,6 +198,13 @@ describe('issue gate (mirrors IssueCompatibility and BloodComponent.Issue)', () 
     expect(issueCheck({ ...plasma, unitGroup: 'OPositive', patientGroup: 'APositive' }).allowed).toBe(false);
   });
 
+  it('never issues a unit on hold after a reaction to another unit of its donation', () => {
+    expect(issueCheck({ ...base, unitStatus: 'Available', onHold: true }).reasons).toEqual([
+      'This unit is on hold: another unit of the same donation caused a transfusion reaction. It is not issued until a blood bank officer releases the hold.',
+    ]);
+    expect(issueCheck({ ...base, onHold: false }).allowed).toBe(true);
+  });
+
   it('never issues expired, unscreened or someone else’s units', () => {
     expect(issueCheck({ ...base, unitExpired: true }).allowed).toBe(false);
     expect(issueCheck({ ...base, ttiCleared: false, unitStatus: 'Quarantine' }).allowed).toBe(false);
@@ -204,7 +238,7 @@ describe('issue gate (mirrors IssueCompatibility and BloodComponent.Issue)', () 
     const waiting = { ...base, patientGroup: 'Unknown' as const, groupingHeld: true, awaitingSecondSample: true };
     expect(issueCheck({ ...waiting, hasValidCompatibleCrossmatch: false }).reasons).toEqual([
       'The patient has no blood group on record: a second, separately drawn sample confirms the group before group-specific blood is issued.',
-      'Red cells can only be issued against a compatible cross-match done in the last 72 hours.',
+      'Red cells can only be issued against a compatible cross-match, valid for 72 hours from when the sample was drawn.',
     ]);
     // The emergency release is not slowed: O Rh(D)-negative red cells and AB plasma still go.
     const released = {

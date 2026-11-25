@@ -50,6 +50,54 @@ public sealed class IncidentWorkflowTests
         IncidentWorkflow.CanMove(IncidentStatus.UnderReview, IncidentStatus.CapaInProgress, false, new IncidentProgress(false, 1, 1), null).IsSuccess.ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData(IncidentStatus.CapaInProgress)]
+    [InlineData(IncidentStatus.Investigation)]
+    [InlineData(IncidentStatus.UnderReview)]
+    public void A_completed_action_nobody_has_verified_blocks_closure_from_any_status(IncidentStatus from)
+    {
+        var result = IncidentWorkflow.CanMove(from, IncidentStatus.Closed, false, new IncidentProgress(true, 2, 0, 2), "done");
+
+        result.Error!.Code.ShouldBe("incident.capa_unverified");
+        result.Error.Message.ShouldStartWith("2 corrective/preventive action(s)");
+    }
+
+    [Fact]
+    public void Verified_and_cancelled_actions_do_not_block_closure_but_a_reworked_one_does()
+    {
+        // Verified actions count in CapaCount only; cancelled ones are not counted at all.
+        IncidentWorkflow.CanMove(IncidentStatus.CapaInProgress, IncidentStatus.Closed, false, new IncidentProgress(true, 2, 0, 0), "done").IsSuccess.ShouldBeTrue();
+        // An action found not effective is back in progress.
+        IncidentWorkflow.CanMove(IncidentStatus.CapaInProgress, IncidentStatus.Closed, false, new IncidentProgress(true, 2, 1, 0), "done").Error!.Code.ShouldBe("incident.capa_open");
+    }
+
+    [Fact]
+    public void Progress_is_worked_out_from_the_status_of_each_action()
+    {
+        // Verified and cancelled actions do not stand in the way; a cancelled one is not even counted.
+        var closes = IncidentProgress.From(true, [CapaStatus.Verified, CapaStatus.Cancelled]);
+        closes.ShouldBe(new IncidentProgress(true, 1, 0, 0));
+        IncidentWorkflow.CanMove(IncidentStatus.CapaInProgress, IncidentStatus.Closed, false, closes, "done").IsSuccess.ShouldBeTrue();
+
+        // A completed action waits for its effectiveness check.
+        var awaiting = IncidentProgress.From(true, [CapaStatus.Completed, CapaStatus.Cancelled]);
+        awaiting.AwaitingCheckCount.ShouldBe(1);
+        var unverified = IncidentWorkflow.CanMove(IncidentStatus.CapaInProgress, IncidentStatus.Closed, false, awaiting, "done");
+        unverified.Error!.Code.ShouldBe("incident.capa_unverified");
+        unverified.Error.Message.ShouldStartWith("1 corrective/preventive action(s)");
+
+        // An action found not effective by Verify(false) is in progress again: open.
+        var capa = new Capa { OwnerUserId = Guid.NewGuid(), Status = CapaStatus.Completed, EffectivenessCheckDue = new DateOnly(2026, 10, 1), CompletedByUserId = Guid.NewGuid() };
+        capa.Verify(false, "A fall the same night", Guid.NewGuid(), Now, new DateOnly(2026, 9, 25)).IsSuccess.ShouldBeTrue();
+        var reworked = IncidentProgress.From(true, [CapaStatus.Verified, capa.Status]);
+        reworked.OpenCapaCount.ShouldBe(1);
+        IncidentWorkflow.CanMove(IncidentStatus.CapaInProgress, IncidentStatus.Closed, false, reworked, "done").Error!.Code.ShouldBe("incident.capa_open");
+
+        // An open action blocks from any status; so does one nobody has started.
+        IncidentProgress.From(true, [CapaStatus.Open]).OpenCapaCount.ShouldBe(1);
+        IncidentProgress.From(false, []).ShouldBe(new IncidentProgress(false, 0, 0, 0));
+    }
+
     [Fact]
     public void Open_capas_block_closure()
     {

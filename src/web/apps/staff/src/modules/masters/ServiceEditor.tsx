@@ -325,6 +325,12 @@ export function ServiceFields({
         <TextAreaField control={control} name="description" label="Description" rows={3} maxLength={1000} />
         <SwitchField
           control={control}
+          name="needsNoSurgicalCounts"
+          label="Needs no swab, needle or instrument counts"
+          hint="For an operation only. Off, the theatre must record the counts and cannot mark them not applicable at the WHO Sign-out, unless the operating surgeon gives a clinical reason (audited)."
+        />
+        <SwitchField
+          control={control}
           name="isActive"
           label="In use"
           hint="A service not in use can't be added to new bills or orders. Bills already made keep it."

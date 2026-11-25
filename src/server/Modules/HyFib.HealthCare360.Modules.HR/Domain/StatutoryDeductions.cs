@@ -1,14 +1,20 @@
+using HyFib.HealthCare360.Modules.HR.Domain.Statutory;
+
 namespace HyFib.HealthCare360.Modules.HR.Domain;
 
 /// <summary>
 /// Employees' Provident Fund: 12 % of wages from the employee, matched by the employer, on wages capped at the ₹15,000
-/// ceiling unless higher contributions are opted for. Wages are as the Code on Social Security 2020 defines them
+/// ceiling unless higher contributions are opted for. The rates and the ceiling are the defaults of
+/// <see cref="StatutoryRateSet.Default"/>; payroll uses the set in force for its month (<see cref="StatutoryRateSet.InForce"/>),
+/// which a notified change replaces from its effective date without a release. Wages are as the Code on Social Security 2020 defines them
 /// (s.2(88)), in force since 21 November 2025, not basic pay alone. Contributions are rounded to the nearest rupee as
 /// EPFO does.
 /// </summary>
 public static class ProvidentFund
 {
+    /// <summary>The default ceiling (<see cref="StatutoryRateSet.Default"/>); payroll reads the one in force for its month.</summary>
     public const decimal WageCeiling = 15_000m;
+
     public const decimal EmployeeRate = 0.12m;
     public const decimal EmployerRate = 0.12m;
 
@@ -29,30 +35,49 @@ public static class ProvidentFund
     public static decimal Wages(decimal wages, decimal excluded) => wages + Math.Max(0, excluded - ((wages + excluded) / 2));
 
     /// <summary>The wages contributions are paid on: up to the ceiling, or in full on actual wages.</summary>
-    public static decimal Wage(decimal wages, bool onActualWages) =>
-        Math.Max(0, onActualWages ? wages : Math.Min(wages, WageCeiling));
+    public static decimal Wage(decimal wages, bool onActualWages) => Wage(wages, onActualWages, WageCeiling);
 
-    public static decimal EmployeeContribution(decimal pfWage) => RoundRupee(pfWage * EmployeeRate);
+    /// <summary>The wages contributions are paid on at the given ceiling: up to it, or in full on actual wages.</summary>
+    public static decimal Wage(decimal wages, bool onActualWages, decimal wageCeiling) =>
+        Math.Max(0, onActualWages ? wages : Math.Min(wages, wageCeiling));
 
-    public static decimal EmployerContribution(decimal pfWage) => RoundRupee(pfWage * EmployerRate);
+    public static decimal EmployeeContribution(decimal pfWage) => EmployeeContribution(pfWage, EmployeeRate);
+
+    public static decimal EmployeeContribution(decimal pfWage, decimal rate) => RoundRupee(pfWage * rate);
+
+    public static decimal EmployerContribution(decimal pfWage) => EmployerContribution(pfWage, EmployerRate);
+
+    public static decimal EmployerContribution(decimal pfWage, decimal rate) => RoundRupee(pfWage * rate);
 
     private static decimal RoundRupee(decimal amount) => Math.Round(amount, 0, MidpointRounding.AwayFromZero);
 }
 
 /// <summary>
-/// Employees' State Insurance (ESI Act 1948): employees whose contracted gross is at most ₹21,000 a month contribute
-/// 0.75 % of the wages actually earned, the employer 3.25 %. Coverage is judged on contracted gross so that a
+/// Employees' State Insurance (ESI Act 1948): employees whose contracted gross is at most ₹21,000 a month (₹25,000 for a
+/// person with a disability, ESIC notification) contribute 0.75 % of the wages actually earned, the employer 3.25 %; these
+/// are the defaults of <see cref="StatutoryRateSet.Default"/>, replaced from their effective date by the set in force for the
+/// payroll month. Coverage is judged on contracted gross so that a
 /// month with loss of pay does not pull someone into ESI. ESIC rounds contributions up to the next rupee.
 /// </summary>
 public static class EmployeeStateInsurance
 {
     public const decimal WageCeiling = 21_000m;
+
+    /// <summary>The default ceiling for an employee recorded as a person with a disability.</summary>
+    public const decimal DisabilityWageCeiling = 25_000m;
+
     public const decimal EmployeeRate = 0.0075m;
     public const decimal EmployerRate = 0.0325m;
 
-    public static bool IsCovered(decimal contractedMonthlyGross) => contractedMonthlyGross > 0 && contractedMonthlyGross <= WageCeiling;
+    public static bool IsCovered(decimal contractedMonthlyGross) => IsCovered(contractedMonthlyGross, WageCeiling);
 
-    public static decimal EmployeeContribution(decimal esiWage) => esiWage <= 0 ? 0 : Math.Ceiling(esiWage * EmployeeRate);
+    public static bool IsCovered(decimal contractedMonthlyGross, decimal wageCeiling) => contractedMonthlyGross > 0 && contractedMonthlyGross <= wageCeiling;
 
-    public static decimal EmployerContribution(decimal esiWage) => esiWage <= 0 ? 0 : Math.Ceiling(esiWage * EmployerRate);
+    public static decimal EmployeeContribution(decimal esiWage) => EmployeeContribution(esiWage, EmployeeRate);
+
+    public static decimal EmployeeContribution(decimal esiWage, decimal rate) => esiWage <= 0 ? 0 : Math.Ceiling(esiWage * rate);
+
+    public static decimal EmployerContribution(decimal esiWage) => EmployerContribution(esiWage, EmployerRate);
+
+    public static decimal EmployerContribution(decimal esiWage, decimal rate) => esiWage <= 0 ? 0 : Math.Ceiling(esiWage * rate);
 }

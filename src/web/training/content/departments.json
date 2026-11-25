@@ -1,0 +1,14 @@
+{
+  "OP": ["Nurse"],
+  "IP": ["Nurse"],
+  "ICU": ["Nurse"],
+  "ER": ["Nurse"],
+  "OT": ["OtCoordinator", "Nurse"],
+  "LAB": ["LabTechnician"],
+  "PHARMACY": ["Pharmacist"],
+  "RECEPTION": ["FrontOffice"],
+  "RECEPTIONIST": ["FrontOffice"],
+  "ACCOUNTS": ["Accountant"],
+  "ACCOUNTANT": ["Accountant"],
+  "HR": ["HrManager"]
+}

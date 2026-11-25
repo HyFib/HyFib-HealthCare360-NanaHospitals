@@ -101,6 +101,26 @@ public sealed class Employee : AuditableEntity, IFacilityScoped
     /// <summary>Visiting consultants and senior staff who do not punch; payroll ignores attendance-based LOP for them.</summary>
     public bool IsAttendanceExempt { get; set; }
 
+    /// <summary>
+    /// A person with a disability (RPwD Act 2016): ESI coverage is judged on the higher ceiling (ESIC notification). The
+    /// certificate (UDID or the medical board's number) is kept as the evidence.
+    /// </summary>
+    public bool HasDisability { get; set; }
+
+    public string? DisabilityCertificateNumber { get; set; }
+
+    /// <summary>Who issued the disability certificate (the medical board or the UDID authority).</summary>
+    public string? DisabilityIssuedBy { get; set; }
+
+    /// <summary>
+    /// The last day the disability certificate is valid (a temporary certificate); null for a permanent one. The higher ESI
+    /// ceiling stops applying to payroll months after it (<see cref="Statutory.DisabilityEvidence"/>).
+    /// </summary>
+    public DateOnly? DisabilityValidUntil { get; set; }
+
+    /// <summary>The scanned certificate in the encrypted file store, as a credential keeps one.</summary>
+    public Guid? DisabilityCertificateFileId { get; set; }
+
     public SalaryPaymentMode PaymentMode { get; set; }
     public string? BankName { get; set; }
 

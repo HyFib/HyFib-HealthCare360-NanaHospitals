@@ -65,6 +65,8 @@ internal sealed class DialysisSessionConfiguration : IEntityTypeConfiguration<Di
         b.Property(x => x.PerformedByName).HasMaxLength(SpecialtyCareSchema.Name200);
         b.Property(x => x.CancelReason).HasMaxLength(SpecialtyCareSchema.Reason);
         b.Property(x => x.ChargeError).HasMaxLength(SpecialtyCareSchema.Reason);
+        b.Property(x => x.RescreeningOverrideReason).HasMaxLength(SpecialtyCareSchema.Reason);
+        b.Property(x => x.RescreeningOverrideByName).HasMaxLength(SpecialtyCareSchema.Name200);
         b.Property(x => x.Readings).HasJsonRows();
         b.Property(x => x.Complications).HasJsonRows();
         b.Ignore(x => x.DurationMinutes);

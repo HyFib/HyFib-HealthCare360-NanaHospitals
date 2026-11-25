@@ -18,8 +18,19 @@ public sealed class SchedulingSettings(ISettingsService settings)
     /// <summary>How many days ahead patients can book online (default 30).</summary>
     public const string OnlineWindowKey = "scheduling.onlineBookingWindowDays";
 
+    /// <summary>
+    /// How many upcoming appointments one portal account may hold at a time, for the patient and their family together
+    /// (default 5): one account cannot fill a doctor's sessions with bookings it never keeps.
+    /// </summary>
+    public const string PortalUpcomingLimitKey = "scheduling.portalUpcomingBookingLimit";
+
     public const int DefaultCutoffMinutes = 30;
     public const int DefaultWindowDays = 30;
+    public const int DefaultPortalUpcomingLimit = 5;
+
+    /// <summary>The portal's limit of upcoming bookings per account (<see cref="PortalUpcomingLimitKey"/>), between 1 and 50.</summary>
+    public async Task<int> PortalUpcomingLimitAsync(CancellationToken ct) =>
+        Math.Clamp(await ReadIntAsync(PortalUpcomingLimitKey, null, DefaultPortalUpcomingLimit, ct), 1, 50);
 
     public async Task<OnlineBookingPolicy> OnlinePolicyAsync(Guid? facilityId, CancellationToken ct)
     {

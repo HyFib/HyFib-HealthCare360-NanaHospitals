@@ -12,19 +12,33 @@ public sealed class DialysisSessionTests
     private static DialysisMachine Machine(SeroStatus sero = SeroStatus.Negative) =>
         new() { Code = "HD-01", SeroDedication = sero, Status = DialysisMachineStatus.Available };
 
+    /// <summary>A patient whose status was confirmed today: the re-screening is not due.</summary>
+    private static SeroCheck Fresh(SeroStatus status) => SeroCheck.Current(status, TestData.Today);
+
+    private static SeroCheck Overdue(string? reason = null, bool doctor = true, SeroStatus status = SeroStatus.Negative) =>
+        new(status, TestData.Today.AddDays(-120), TestData.Today,
+            reason is null ? null : new RescreeningOverride(reason, Guid.CreateVersion7(), "Dr. Meena Iyer", doctor));
+
+    private static DialysisSession Ready()
+    {
+        var session = Scheduled();
+        session.RecordPreAssessment(new PreDialysisAssessment(60m, 140, 80, 80, null, null), TestData.Now).IsSuccess.ShouldBeTrue();
+        return session;
+    }
+
     private static Dialyzer OwnDialyzer() => new() { PatientId = Patient, SerialNumber = "FX8-1", MaxUses = 8 };
 
     private static DialysisSession Running(DialysisMachine machine)
     {
         var session = Scheduled();
         session.RecordPreAssessment(new PreDialysisAssessment(64.2m, 150, 90, 82, 36.8m, 2500), TestData.Now).IsSuccess.ShouldBeTrue();
-        session.Start(machine, OwnDialyzer(), SeroStatus.Negative, 2000, 500, TestData.Staff()).IsSuccess.ShouldBeTrue();
+        session.Start(machine, OwnDialyzer(), Fresh(SeroStatus.Negative), 2000, 500, TestData.Staff()).IsSuccess.ShouldBeTrue();
         return session;
     }
 
     [Fact]
     public void Session_cannot_start_without_the_pre_dialysis_assessment() =>
-        Scheduled().Start(Machine(), OwnDialyzer(), SeroStatus.Negative, null, null, TestData.Staff()).Error!.Code
+        Scheduled().Start(Machine(), OwnDialyzer(), Fresh(SeroStatus.Negative), null, null, TestData.Staff()).Error!.Code
             .ShouldBe("dialysis.pre_assessment_missing");
 
     [Fact]
@@ -34,7 +48,7 @@ public sealed class DialysisSessionTests
         session.RecordPreAssessment(new PreDialysisAssessment(60m, 140, 80, 80, null, null), TestData.Now).IsSuccess.ShouldBeTrue();
         var dialyzer = OwnDialyzer();
 
-        var result = session.Start(Machine(SeroStatus.Negative), dialyzer, SeroStatus.HCV, null, null, TestData.Staff());
+        var result = session.Start(Machine(SeroStatus.Negative), dialyzer, Fresh(SeroStatus.HCV), null, null, TestData.Staff());
 
         result.Error!.Code.ShouldBe("dialysis.sero_mismatch");
         session.Status.ShouldBe(DialysisSessionStatus.Scheduled);
@@ -66,7 +80,7 @@ public sealed class DialysisSessionTests
         session.RecordPreAssessment(new PreDialysisAssessment(60m, 140, 80, 80, null, null), TestData.Now).IsSuccess.ShouldBeTrue();
         var foreign = new Dialyzer { PatientId = Guid.CreateVersion7(), SerialNumber = "X", MaxUses = 8 };
 
-        session.Start(Machine(), foreign, SeroStatus.Negative, null, null, TestData.Staff()).Error!.Code.ShouldBe("dialyzer.other_patient");
+        session.Start(Machine(), foreign, Fresh(SeroStatus.Negative), null, null, TestData.Staff()).Error!.Code.ShouldBe("dialyzer.other_patient");
     }
 
     [Fact]
@@ -116,4 +130,114 @@ public sealed class DialysisSessionTests
     [Fact]
     public void Running_session_cannot_be_cancelled() =>
         Running(Machine()).Cancel("Too late", false).IsFailure.ShouldBeTrue();
+
+    [Fact]
+    public void Overdue_rescreening_of_a_sero_negative_patient_refuses_the_start_and_consumes_nothing()
+    {
+        var session = Ready();
+        var dialyzer = OwnDialyzer();
+        var machine = Machine();
+
+        var result = session.Start(machine, dialyzer, Overdue(), null, null, TestData.Staff());
+
+        result.Error!.Code.ShouldBe("dialysis.rescreening_overdue");
+        session.Status.ShouldBe(DialysisSessionStatus.Scheduled);
+        session.RescreeningOverdue.ShouldBeFalse();
+        dialyzer.UsesCount.ShouldBe(0);
+        machine.Status.ShouldBe(DialysisMachineStatus.Available);
+    }
+
+    [Fact]
+    public void A_patient_never_tested_is_overdue_too() =>
+        Ready().Start(Machine(), OwnDialyzer(), new SeroCheck(SeroStatus.Negative, null, TestData.Today), null, null, TestData.Staff()).Error!.Code
+            .ShouldBe("dialysis.rescreening_overdue");
+
+    [Fact]
+    public void A_doctors_clinical_reason_starts_the_session_and_the_session_records_it()
+    {
+        var session = Ready();
+
+        session.Start(Machine(), OwnDialyzer(), Overdue("  Sample drawn this morning, result pending  "), null, null, TestData.Staff()).IsSuccess.ShouldBeTrue();
+
+        session.Status.ShouldBe(DialysisSessionStatus.InProgress);
+        session.RescreeningOverdue.ShouldBeTrue();
+        session.RescreeningOverrideReason.ShouldBe("Sample drawn this morning, result pending");
+        session.RescreeningOverrideByName.ShouldBe("Dr. Meena Iyer");
+        session.RescreeningOverrideByUserId.ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData("pending")]
+    [InlineData("         ")]
+    public void A_reason_under_ten_characters_does_not_start_the_session(string reason)
+    {
+        var result = Ready().Start(Machine(), OwnDialyzer(), Overdue(reason), null, null, TestData.Staff());
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error!.Code.ShouldBeOneOf("dialysis.rescreening_overdue", "validation");
+    }
+
+    [Fact]
+    public void Only_a_doctor_goes_ahead_on_a_reason()
+    {
+        var session = Ready();
+
+        session.Start(Machine(), OwnDialyzer(), Overdue("Sample drawn, result pending", doctor: false), null, null, TestData.Staff()).Error!.Code
+            .ShouldBe("dialysis.rescreening_override_doctor");
+        session.Status.ShouldBe(DialysisSessionStatus.Scheduled);
+    }
+
+    [Fact]
+    public void A_current_rescreening_needs_no_reason_and_a_stale_override_is_cleared()
+    {
+        var session = Ready();
+        session.RescreeningOverdue = true;
+        session.RescreeningOverrideReason = "earlier";
+
+        session.Start(Machine(), OwnDialyzer(), Fresh(SeroStatus.Negative), null, null, TestData.Staff()).IsSuccess.ShouldBeTrue();
+
+        session.RescreeningOverdue.ShouldBeFalse();
+        session.RescreeningOverrideReason.ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_positive_patient_with_an_old_result_is_not_blocked_by_the_rescreening()
+    {
+        var session = Ready();
+
+        session.Start(Machine(SeroStatus.HCV), OwnDialyzer(), Overdue(status: SeroStatus.HCV), null, null, TestData.Staff()).IsSuccess.ShouldBeTrue();
+        session.RescreeningOverdue.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Scheduling_checks_the_rescreening_and_records_the_override()
+    {
+        Scheduled().CheckRescreening(Overdue()).Error!.Code.ShouldBe("dialysis.rescreening_overdue");
+
+        var session = Scheduled();
+        session.CheckRescreening(Overdue("Sample drawn, result pending")).IsSuccess.ShouldBeTrue();
+        session.RescreeningOverdue.ShouldBeTrue();
+        session.RescreeningOverrideReason.ShouldBe("Sample drawn, result pending");
+    }
+
+    [Fact]
+    public void A_patient_awaiting_serology_is_scheduled_and_started_only_on_an_awaiting_serology_machine()
+    {
+        foreach (var dedication in new[] { SeroStatus.Negative, SeroStatus.HBsAg, SeroStatus.HCV, SeroStatus.HIV })
+        {
+            Scheduled().AssignMachine(Machine(dedication), SeroStatus.AwaitingSerology).Error!.Code.ShouldBe("dialysis.sero_mismatch");
+            Ready().Start(Machine(dedication), OwnDialyzer(), new SeroCheck(SeroStatus.AwaitingSerology, null, TestData.Today), null, null, TestData.Staff())
+                .Error!.Code.ShouldBe("dialysis.sero_mismatch");
+        }
+
+        var awaiting = Machine(SeroStatus.AwaitingSerology);
+        Scheduled().AssignMachine(awaiting, SeroStatus.AwaitingSerology).IsSuccess.ShouldBeTrue();
+        var session = Ready();
+        session.Start(awaiting, OwnDialyzer(), new SeroCheck(SeroStatus.AwaitingSerology, null, TestData.Today), null, null, TestData.Staff()).IsSuccess.ShouldBeTrue();
+        session.RescreeningOverdue.ShouldBeFalse("a patient awaiting their first result has nothing to rescreen");
+    }
+
+    [Fact]
+    public void A_negative_patient_never_takes_the_awaiting_serology_machine() =>
+        Scheduled().AssignMachine(Machine(SeroStatus.AwaitingSerology), SeroStatus.Negative).Error!.Code.ShouldBe("dialysis.sero_mismatch");
 }

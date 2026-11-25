@@ -253,7 +253,7 @@ internal sealed class BloodBankStockReport : ReportDefinition
         "Blood bank stock (now)",
         ReportCategory.SpecialtyCare,
         "Units available by blood group and component, with reserved units, units still in quarantine and units expiring within 72 hours.",
-        "Available = screened units ready to issue. Reserved = cross-matched and held for a request. Quarantine = grouping or infection screening not complete. Expiring = available units that expire within 72 hours.",
+        "Available = screened units ready to issue. Reserved = cross-matched and held for a request. Quarantine = grouping or infection screening not complete. Expiring = available units that expire within 72 hours. A unit on hold after a transfusion reaction to another unit of its donation is counted neither as available nor as expiring.",
         Audience.Operations,
         [P.Facility()],
         [
@@ -280,10 +280,10 @@ internal sealed class BloodBankStockReport : ReportDefinition
                 .Select(g => new StockCell(
                     g.Key.BloodGroup,
                     g.Key.ComponentType,
-                    g.Count(c => c.Status == BloodUnitStatus.Available),
+                    g.Count(c => c.Status == BloodUnitStatus.Available && c.HoldReactionId == null),
                     g.Count(c => c.Status == BloodUnitStatus.Reserved),
                     g.Count(c => c.Status == BloodUnitStatus.Quarantine),
-                    g.Count(c => c.Status == BloodUnitStatus.Available && c.ExpiresAt <= soon))),
+                    g.Count(c => c.Status == BloodUnitStatus.Available && c.HoldReactionId == null && c.ExpiresAt <= soon))),
             ct);
 
         int Available(IEnumerable<StockCell> list, BloodComponentType type) => list.Where(c => c.Type == type).Sum(c => c.Available);

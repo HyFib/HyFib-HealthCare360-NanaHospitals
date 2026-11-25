@@ -56,6 +56,81 @@ public sealed class OutboxDispatcherTests
     }
 
     [Fact]
+    public async Task A_handler_that_ignores_its_timeout_and_hangs_counts_as_stuck_after_five_minutes()
+    {
+        // The handler's timeout is cooperative: one that ignores it holds its provider's messages up. The dispatcher must not
+        // count as working (its heartbeat) while it does.
+        var hanging = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sms = new Handler(Sms, OutboxLane.Internet, OutboxProviders.Sms)
+        {
+            Behaviour = async (_, _) =>
+            {
+                hanging.TrySetResult();
+                await release.Task;
+            },
+        };
+        using var outbox = new TestOutbox(sms);
+        outbox.Table.Add(Sms, Start);
+        var provider = (await outbox.Dispatcher.DueAsync([], Ct)).ShouldHaveSingleItem();
+
+        var delivery = outbox.Dispatcher.ProcessNextAsync(provider, Ct);
+        await hanging.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        outbox.Clock.Advance(TimeSpan.FromMinutes(5));
+        outbox.Dispatcher.Stuck(outbox.Clock.GetUtcNow()).ShouldBeEmpty();
+        outbox.Clock.Advance(TimeSpan.FromSeconds(1));
+        outbox.Dispatcher.Stuck(outbox.Clock.GetUtcNow()).ShouldBe([provider.Name]);
+
+        // Once it ends, nothing is stuck.
+        release.TrySetResult();
+        await delivery.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        outbox.Dispatcher.Stuck(outbox.Clock.GetUtcNow()).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_provider_whose_messages_cannot_be_taken_for_five_minutes_counts_as_stuck_until_one_is()
+    {
+        // The delivery fails outside the handler (taking the message), ends, and is started again every cycle: no message moves.
+        var sms = new Handler(Sms, OutboxLane.Internet, OutboxProviders.Sms);
+        using var outbox = new TestOutbox(sms);
+        outbox.Table.Add(Sms, Start);
+        outbox.Table.TakeFails = true;
+
+        await outbox.Dispatcher.DispatchOnceAsync(Ct);
+        outbox.Clock.Advance(TimeSpan.FromMinutes(5));
+        await outbox.Dispatcher.DispatchOnceAsync(Ct);
+        outbox.Dispatcher.Stuck(outbox.Clock.GetUtcNow()).ShouldBeEmpty();
+        outbox.Clock.Advance(TimeSpan.FromSeconds(1));
+        outbox.Dispatcher.Stuck(outbox.Clock.GetUtcNow()).ShouldBe([OutboxProviders.Sms]);
+
+        // Once a message is taken and delivered, it is not.
+        outbox.Table.TakeFails = false;
+        await outbox.Dispatcher.DispatchOnceAsync(Ct);
+        sms.Seen.ShouldHaveSingleItem();
+        outbox.Dispatcher.Stuck(outbox.Clock.GetUtcNow()).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_provider_that_failed_and_then_has_nothing_due_is_not_left_stuck()
+    {
+        // Its message expired (or went from another server) after the failure: nothing of it is blocked any more.
+        var sms = new Handler(Sms, OutboxLane.Internet, OutboxProviders.Sms);
+        using var outbox = new TestOutbox(sms);
+        var message = outbox.Table.Add(Sms, Start, lifetime: TimeSpan.FromMinutes(3));
+        outbox.Table.TakeFails = true;
+        await outbox.Dispatcher.DispatchOnceAsync(Ct);
+        outbox.Table.TakeFails = false;
+        outbox.Clock.Advance(TimeSpan.FromMinutes(6));
+
+        // The dispatcher finds nothing due for it and forgets the failure.
+        var due = await outbox.Dispatcher.DueAsync([], Ct);
+        due.ShouldBeEmpty();
+        outbox.Dispatcher.ForgetFailuresWithNothingDue(due, [], outbox.Clock.GetUtcNow());
+        outbox.Dispatcher.Stuck(outbox.Clock.GetUtcNow()).ShouldBeEmpty();
+        sms.Seen.ShouldNotContain(message.Id);
+    }
+
+    [Fact]
     public async Task An_SMS_gateway_that_cannot_be_reached_cools_down_alone_while_the_e_mails_go()
     {
         var sms = new Handler(Sms, OutboxLane.Internet, OutboxProviders.Sms)
@@ -475,8 +550,16 @@ public sealed class OutboxDispatcherTests
             }
         }
 
+        /// <summary>While set, taking a message fails, as when the database refuses the statement.</summary>
+        public bool TakeFails { get; set; }
+
         public Task<IOutboxUnit?> TakeAsync(IReadOnlyCollection<string> types, DateTimeOffset now, DateTimeOffset? queuedAfter, CancellationToken ct)
         {
+            if (TakeFails)
+            {
+                throw new InvalidOperationException("The outbox could not be read.");
+            }
+
             lock (_gate)
             {
                 var next = _rows.Values
@@ -684,7 +767,7 @@ public sealed class OutboxDispatcherTests
 
         /// <summary>Another dispatcher on the same table, as after a restart.</summary>
         public OutboxDispatcher NewDispatcher() =>
-            new(_services.GetRequiredService<IServiceScopeFactory>(), Table, Clock, Options.Create(new PlatformOptions()), NullLogger<OutboxDispatcher>.Instance);
+            new(_services.GetRequiredService<IServiceScopeFactory>(), Table, Clock, Options.Create(new PlatformOptions()), new JobHeartbeats(Clock), NullLogger<OutboxDispatcher>.Instance);
 
         public void Dispose()
         {

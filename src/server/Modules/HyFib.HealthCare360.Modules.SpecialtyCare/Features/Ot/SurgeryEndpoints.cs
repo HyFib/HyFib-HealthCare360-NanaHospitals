@@ -170,7 +170,9 @@ internal static class SurgeryEndpoints
             ? await db.Set<OperationTheatre>().AsNoTracking().Where(t => t.Id == theatreId).Select(t => t.Name).FirstOrDefaultAsync(ct)
             : null;
         var consents = await SurgicalConsentRecords.ForBookingAsync(db, booking, ct);
-        return TypedResults.Ok(ToDetail(booking, patients.GetValueOrDefault(booking.PatientId), names, theatre, consents));
+        var noCounts = booking.ProcedureServiceItemId is { } itemId
+            && await db.Set<ServiceItem>().AsNoTracking().AnyAsync(s => s.Id == itemId && s.NeedsNoSurgicalCounts, ct);
+        return TypedResults.Ok(ToDetail(booking, patients.GetValueOrDefault(booking.PatientId), names, theatre, consents, noCounts));
     }
 
     private static async Task<IResult> ForPatient(
@@ -217,7 +219,8 @@ internal static class SurgeryEndpoints
     }
 
     internal static SurgeryDetail ToDetail(
-        SurgeryBooking b, PatientSummary? patient, IReadOnlyDictionary<Guid, string> names, string? theatreName, IReadOnlyCollection<ConsentOnRecord> consents) => new(
+        SurgeryBooking b, PatientSummary? patient, IReadOnlyDictionary<Guid, string> names, string? theatreName, IReadOnlyCollection<ConsentOnRecord> consents,
+        bool countsNotApplicableAllowed = false) => new(
         b.Id, b.BookingNumber, patient, b.PatientId, b.AdmissionId, b.VisitId, b.OrderItemId, b.ProcedureServiceItemId, b.ProcedureCode, b.ProcedureName,
         b.Laterality, b.Diagnosis, b.SurgeonId, b.SurgeonId is { } s ? names.GetValueOrDefault(s) : null, b.AssistantIds, b.AnaesthetistId,
         b.AnaesthetistId is { } a ? names.GetValueOrDefault(a) : null, b.AnaesthesiaType, b.Priority, b.PreferredDate, b.TheatreId, theatreName,
@@ -231,7 +234,8 @@ internal static class SurgeryEndpoints
             p.Value.Select(i => ToItem(i, b.SafetyChecks.FirstOrDefault(e => e.Phase == p.Key && e.Key == i.Key))).ToList())).ToList(),
         b.Notes, b.CancelReason, b.PostponeReason, b.PostponeCount, b.ChargeStatus, b.ChargeError, b.Version,
         b.NurseId, b.NurseId is { } n ? names.GetValueOrDefault(n) : null, b.SiteLevel, b.Site.NeedsMarking, b.Counts, SurgicalCounts.Tally(b.Counts),
-        b.CountDiscrepancies, b.ChecklistVoids, b.InRecovery, b.RecoveryDischargedAt, b.RecoveryDestination, ToConsent(b, b.Consent(consents)));
+        b.CountDiscrepancies, b.ChecklistVoids, b.InRecovery, b.RecoveryDischargedAt, b.RecoveryDestination, ToConsent(b, b.Consent(consents)),
+        countsNotApplicableAllowed, b.CountsWaivedReason, b.CountsWaivedByName, b.CountsWaivedAt);
 
     /// <summary>
     /// The consent as the gates read it, and the waiver on the booking even when it no longer stands (no longer an emergency,

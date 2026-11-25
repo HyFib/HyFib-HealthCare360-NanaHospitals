@@ -16,6 +16,7 @@ internal sealed class CredentialExpiryAlertJob(
     IServiceScopeFactory scopeFactory,
     TimeProvider time,
     IOptions<PlatformOptions> options,
+    JobHeartbeats heartbeats,
     ILogger<CredentialExpiryAlertJob> logger) : BackgroundService
 {
     private static readonly TimeOnly RunAfter = new(8, 0);
@@ -29,6 +30,7 @@ internal sealed class CredentialExpiryAlertJob(
             return;
         }
 
+        heartbeats.Expect(nameof(CredentialExpiryAlertJob), TimeSpan.FromMinutes(30));
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(30), time);
         do
         {
@@ -36,6 +38,7 @@ internal sealed class CredentialExpiryAlertJob(
             var today = DateOnly.FromDateTime(now);
             if (_lastRun == today || TimeOnly.FromDateTime(now) < RunAfter)
             {
+                heartbeats.Beat(nameof(CredentialExpiryAlertJob));
                 continue;
             }
 
@@ -43,6 +46,7 @@ internal sealed class CredentialExpiryAlertJob(
             {
                 await RunAsync(today, stoppingToken);
                 _lastRun = today;
+                heartbeats.Beat(nameof(CredentialExpiryAlertJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

@@ -90,14 +90,15 @@ internal sealed class CapaClosureReport : ReportDefinition
         "capa-closure",
         "CAPA closure",
         ReportCategory.Quality,
-        "Corrective and preventive actions raised in the period by source: closed, closed on time, overdue and verified effective.",
-        "CAPAs raised in the period. Closed = completed or verified. On time = completed on or before the due date (IST). Overdue = still open after the due date. Closure % = closed ÷ (raised − cancelled).",
+        "Corrective and preventive actions raised in the period by source: closed (verified effective), those awaiting their effectiveness check, closed on time and overdue.",
+        "CAPAs raised in the period. Closed = verified effective by a second person: a completed action closes only when its effectiveness is verified. Awaiting check = completed, effectiveness not yet checked. On time = closed after being completed on or before the due date (IST). Overdue = still open after the due date. Closure % = closed ÷ (raised − cancelled). Average days to close = from raising to the effectiveness check.",
         Audience.Operations,
         [P.Period(ReportPeriods.ThisQuarter), P.Facility()],
         [
             C.Text("source", "Raised from"),
             C.Int("raised", "Raised"),
             C.Int("closed", "Closed"),
+            C.Int("awaitingCheck", "Awaiting check"),
             C.Int("onTime", "Closed on time"),
             C.Int("overdue", "Overdue"),
             C.Int("cancelled", "Cancelled"),
@@ -121,20 +122,21 @@ internal sealed class CapaClosureReport : ReportDefinition
                 .Select(g => new CapaRow(
                     g.Key,
                     g.Count(),
-                    g.Count(c => c.Status == CapaStatus.Completed || c.Status == CapaStatus.Verified),
-                    g.Count(c => (c.Status == CapaStatus.Completed || c.Status == CapaStatus.Verified) && c.CompletedAt != null
+                    g.Count(c => c.Status == CapaStatus.Verified),
+                    g.Count(c => c.Status == CapaStatus.Completed),
+                    g.Count(c => c.Status == CapaStatus.Verified && c.CompletedAt != null
                                  && DateOnly.FromDateTime(c.CompletedAt.Value.AddMinutes(AnalyticsClock.OffsetMinutes).UtcDateTime) <= c.DueDate),
                     g.Count(c => (c.Status == CapaStatus.Open || c.Status == CapaStatus.InProgress) && c.DueDate < today),
                     g.Count(c => c.Status == CapaStatus.Cancelled),
                     g.Count(c => c.IsEffective == true),
-                    g.Average(c => (c.Status == CapaStatus.Completed || c.Status == CapaStatus.Verified) && c.CompletedAt != null
-                        ? (double?)(c.CompletedAt.Value - c.CreatedAt).TotalDays
+                    g.Average(c => c.Status == CapaStatus.Verified && c.VerifiedAt != null
+                        ? (double?)(c.VerifiedAt.Value - c.CreatedAt).TotalDays
                         : null))),
             ct);
 
         var rows = groups.Select(g => Row(Labels.Humanize(g.Source.ToString()), g)).ToList();
         var total = new CapaRow(
-            default, groups.Sum(g => g.Raised), groups.Sum(g => g.Closed), groups.Sum(g => g.OnTime), groups.Sum(g => g.Overdue), groups.Sum(g => g.Cancelled),
+            default, groups.Sum(g => g.Raised), groups.Sum(g => g.Closed), groups.Sum(g => g.AwaitingCheck), groups.Sum(g => g.OnTime), groups.Sum(g => g.Overdue), groups.Sum(g => g.Cancelled),
             groups.Sum(g => g.Effective), null);
         return new ReportData(rows)
         {
@@ -142,7 +144,8 @@ internal sealed class CapaClosureReport : ReportDefinition
             Summary =
             [
                 new("raised", "CAPAs raised", total.Raised, ReportValueType.Integer),
-                new("closure", "Closed", KpiMath.Percent(total.Closed, total.Raised - total.Cancelled), ReportValueType.Percent),
+                new("closure", "Closed (verified effective)", KpiMath.Percent(total.Closed, total.Raised - total.Cancelled), ReportValueType.Percent),
+                new("awaitingCheck", "Awaiting effectiveness check", total.AwaitingCheck, ReportValueType.Integer),
                 new("onTimePercent", "Closed on time", KpiMath.Percent(total.OnTime, total.Closed), ReportValueType.Percent),
                 new("overdue", "Overdue now", total.Overdue, ReportValueType.Integer),
             ],
@@ -151,11 +154,11 @@ internal sealed class CapaClosureReport : ReportDefinition
 
     private static object?[] Row(string label, CapaRow g) =>
     [
-        label, g.Raised, g.Closed, g.OnTime, g.Overdue, g.Cancelled, g.Effective, KpiMath.Percent(g.Closed, g.Raised - g.Cancelled), KpiMath.Percent(g.OnTime, g.Closed),
+        label, g.Raised, g.Closed, g.AwaitingCheck, g.OnTime, g.Overdue, g.Cancelled, g.Effective, KpiMath.Percent(g.Closed, g.Raised - g.Cancelled), KpiMath.Percent(g.OnTime, g.Closed),
         Figures.Round1(g.AverageDaysToClose),
     ];
 
-    private sealed record CapaRow(CapaSource Source, int Raised, int Closed, int OnTime, int Overdue, int Cancelled, int Effective, double? AverageDaysToClose);
+    private sealed record CapaRow(CapaSource Source, int Raised, int Closed, int AwaitingCheck, int OnTime, int Overdue, int Cancelled, int Effective, double? AverageDaysToClose);
 }
 
 /// <summary>IRMS-06: NABH quality indicators recorded for the period, against their targets.</summary>

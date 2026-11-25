@@ -107,6 +107,7 @@ internal sealed class TallyDayBookScheduler(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<TallyDayBookScheduler> logger) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
@@ -125,6 +126,7 @@ internal sealed class TallyDayBookScheduler(
             return;
         }
 
+        heartbeats.Expect(nameof(TallyDayBookScheduler), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
@@ -132,6 +134,7 @@ internal sealed class TallyDayBookScheduler(
             {
                 await QueueYesterdayAsync(stoppingToken);
                 await RequeueStuckAsync(stoppingToken);
+                heartbeats.Beat(nameof(TallyDayBookScheduler));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

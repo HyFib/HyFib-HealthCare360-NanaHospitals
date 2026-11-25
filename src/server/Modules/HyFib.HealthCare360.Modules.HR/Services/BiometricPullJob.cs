@@ -15,6 +15,7 @@ internal sealed class BiometricPullJob(
     IServiceScopeFactory scopeFactory,
     TimeProvider time,
     IOptions<PlatformOptions> options,
+    JobHeartbeats heartbeats,
     ILogger<BiometricPullJob> logger) : BackgroundService
 {
     /// <summary>How many terminals are read at the same time.</summary>
@@ -27,12 +28,20 @@ internal sealed class BiometricPullJob(
             return;
         }
 
+        heartbeats.Expect(nameof(BiometricPullJob), TimeSpan.FromMinutes(1));
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1), time);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             try
             {
                 await RunOnceAsync(stoppingToken);
+
+                // A pass counts unless every terminal it had failed: one unreachable terminal does not make the job look
+                // stalled, but a job that reads nothing at all does (JobHeartbeats).
+                if (!LastPassFailedEveryTerminal)
+                {
+                    heartbeats.Beat(nameof(BiometricPullJob));
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -40,6 +49,9 @@ internal sealed class BiometricPullJob(
             }
         }
     }
+
+    /// <summary>Whether the last run had terminals to read and not one of them could be read (each failed, or was unreachable).</summary>
+    internal bool LastPassFailedEveryTerminal { get; private set; }
 
     internal async Task RunOnceAsync(CancellationToken ct)
     {
@@ -60,6 +72,7 @@ internal sealed class BiometricPullJob(
         }
 
         // A few at a time: an unreachable terminal waits out its timeout without holding up the others.
+        var failed = 0;
         await Parallel.ForEachAsync(due, new ParallelOptions { MaxDegreeOfParallelism = ReadsAtOnce, CancellationToken = ct }, async (id, token) =>
         {
             try
@@ -70,12 +83,21 @@ internal sealed class BiometricPullJob(
                 {
                     logger.LogInformation("Read {Accepted} new punches from attendance terminal {DeviceId}", punches.Accepted, id);
                 }
+
+                // A terminal that could not be read (unreachable, or its address refused) is a failed read too.
+                if (!result.Success)
+                {
+                    Interlocked.Increment(ref failed);
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogError(ex, "Reading attendance terminal {DeviceId} failed; it is tried again at its next read", id);
+                Interlocked.Increment(ref failed);
             }
         });
+
+        LastPassFailedEveryTerminal = due.Count > 0 && failed == due.Count;
 
         await using (var scope = scopeFactory.CreateAsyncScope())
         {

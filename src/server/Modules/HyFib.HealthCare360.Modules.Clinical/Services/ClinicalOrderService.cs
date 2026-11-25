@@ -88,6 +88,12 @@ public sealed class ClinicalOrderService(
             return Error.Field("visitId", "This visit does not belong to the patient.");
         }
 
+        // The stay the order and its charge go on is the patient's own, here (however it was named: sent, or the encounter's).
+        if (await ClinicalStays.RefusalAsync(admissions, admissionId, request.PatientId, facilityId, mustGoOn: false, "ordered", ct) is { } wrongStay)
+        {
+            return wrongStay;
+        }
+
         // Asked first, so the clinician hears it before anything else; asked again under the encounter's lock as the order
         // is made (CreateAsync), where it holds.
         if (await ClosedEncounterAsync(visitId, admissionId, locked: false, ct) is { } closed)

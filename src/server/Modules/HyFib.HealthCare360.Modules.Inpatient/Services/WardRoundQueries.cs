@@ -13,10 +13,11 @@ namespace HyFib.HealthCare360.Modules.Inpatient.Services;
 /// note, results not yet reviewed, how worrying the latest vital signs are, and the banner's safety flags. As on the bed
 /// board, a restricted (VIP) patient's name, diagnosis and vital-sign details are withheld unless the user may open
 /// restricted records, and a patient in a sensitive category the user does not hold (HIV, mental health, MTP, sexual
-/// violence) keeps the name but loses the diagnosis and vital-sign details; the bed, the UHID and what needs attention
-/// stay, and the chart opens with break-the-glass.
+/// violence) keeps the name but loses the diagnosis and vital-sign details (the early warning score comes as chart, name,
+/// score, level and call, without its summary); the bed, the UHID and what needs attention stay, and the chart opens with
+/// break-the-glass.
 /// </summary>
-public sealed class WardRoundQueries(HospitalDbContext db, PatientAccessGuard guard, TimeProvider time)
+public sealed class WardRoundQueries(HospitalDbContext db, PatientAccessGuard guard, EarlyWarningService earlyWarning, TimeProvider time)
 {
     internal const string RestrictedName = "Restricted patient";
 
@@ -69,6 +70,8 @@ public sealed class WardRoundQueries(HospitalDbContext db, PatientAccessGuard gu
             .ToListAsync(ct);
 
         var latestVitals = (await LatestVitals(patientIds, since).ToListAsync(ct)).ToDictionary(v => v.PatientId);
+        var scores = await earlyWarning.LatestAsync(
+            rows.Select(r => (r.Admission.Id, r.Admission.PatientId, r.Admission.FacilityId, r.Admission.AdmittedAt, r.DateOfBirth)).ToList(), ct);
         var escalated = (await db.Set<EarlyWarningEscalation>().AsNoTracking()
                 .Where(e => admissionIds.Contains(e.AdmissionId) && e.Status == EscalationStatus.Open)
                 .Select(e => e.AdmissionId)
@@ -94,9 +97,15 @@ public sealed class WardRoundQueries(HospitalDbContext db, PatientAccessGuard gu
                 var flags = reading is null
                     ? []
                     : VitalSignsAssessor.Assess(reading.ToReading(), r.DateOfBirth, today).OrderByDescending(f => f.Severity).ToList();
-                var news2 = reading is null ? null : News2.Score(reading.ToNews2Reading(), r.DateOfBirth, today);
                 var withheldWhy = withheldCharts.TryGetValue(a.PatientId, out var why) ? why : (ChartWithholding?)null;
                 var withheld = withheldWhy is not null;
+
+                // The latest set of the stay that has a score, and why the latest observations have none; without the summary
+                // (it names vital signs) where the chart is withheld.
+                var found = scores.GetValueOrDefault(a.Id) ?? StayEarlyWarning.None;
+                var stay = withheld ? found.Withheld() : found;
+                var score = stay.Latest;
+                var news2 = score is { Chart: EarlyWarningChart.News2 } ? score : null;
                 return new WardRoundPatient(
                     a.Id, a.AdmissionNumber, a.PatientId, r.Uhid, withheldWhy == ChartWithholding.Restricted ? RestrictedName : r.FullName, r.Gender,
                     r.DateOfBirth is { } dob ? Age.Format(dob, today) : null, a.WardId, r.WardName, r.BedLabel,
@@ -105,7 +114,7 @@ public sealed class WardRoundQueries(HospitalDbContext db, PatientAccessGuard gu
                     a.IsMlc, r.IsVip, a.ConsultantPractitionerId, r.ConsultantName, practitionerId is null || a.ConsultantPractitionerId == practitionerId,
                     r.HasAllergies, r.HasCriticalAlerts, lastVisit, lastVisit >= startOfToday, lastNote, pending.Count, pending.Any(x => x.HasCriticalFindings),
                     reading?.RecordedAt, flags.Count == 0 ? null : flags[0].Severity, withheld ? [] : [.. flags.Take(MaxVitalFlags).Select(f => f.Message)],
-                    news2?.Total, news2?.Response, news2?.IsComplete ?? false, escalated.Contains(a.Id))
+                    news2?.Score, EarlyWarningLatest.News2ResponseOf(news2), news2?.IsComplete ?? false, escalated.Contains(a.Id), score, stay.Note)
                 {
                     IsConfidential = withheldWhy == ChartWithholding.Confidential,
                 };

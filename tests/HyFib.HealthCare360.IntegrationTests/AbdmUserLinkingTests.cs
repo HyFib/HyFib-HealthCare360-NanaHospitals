@@ -38,7 +38,7 @@ public sealed class AbdmUserLinkingTests(HospitalServer server)
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var address = "ravi." + AbdmExportTests.Letters(8) + "@sbx";
         var registration = AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address);
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", registration);
+        var patient = await TestPatients.RegisterAsync(frontOffice, registration);
         var first = await AbdmExportTests.ConsultAsync(doctor, patient.Id, sign: true);
         var second = await AbdmExportTests.ConsultAsync(doctor, patient.Id, sign: true);
         await AbdmExportTests.ConsultAsync(doctor, patient.Id, sign: false);
@@ -127,7 +127,7 @@ public sealed class AbdmUserLinkingTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var registration = AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address: null);
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", registration);
+        var patient = await TestPatients.RegisterAsync(frontOffice, registration);
         var consultation = await AbdmExportTests.ConsultAsync(doctor, patient.Id, sign: true);
         var address = "meera." + AbdmExportTests.Letters(8) + "@sbx";
 

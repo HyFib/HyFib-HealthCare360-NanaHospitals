@@ -1388,17 +1388,26 @@ Nothing is sent when none has waited that long.
 ## GST returns
 `GstReturnService` builds the returns of the signed-in facility's GSTIN for a month, with every facility registered
 under it, from every `IGstReturnSource` (Billing's `BillingGstReturnSource`: bills, credit notes, debit notes; the
-pharmacy's `PharmacyGstReturnSource`: sales and returns) and every `IGstPurchaseSource` (the stores'
-`GoodsReceiptGstSource`). `GstReturnBuilder` classifies them as GSTN does:
+pharmacy's `PharmacyGstReturnSource`: sales and returns; the canteen's `CanteenGstReturnSource`: its bills) and every
+`IGstPurchaseSource` (the stores' `GoodsReceiptGstSource`). `GstReturnBuilder` classifies them as GSTN does:
 * **B2B** (4A): invoices to a registered buyer (a payer with a GSTIN, a pharmacy B2B buyer), taxable lines by rate.
 * **B2CL** (5): invoices to an unregistered buyer in another state above ₹1,00,000 (₹2,50,000 before 1 August 2024).
 * **B2CS** (7): other taxable supplies to unregistered buyers by place of supply and rate, with their notes netted in.
 * **CDNR / CDNUR** (9B): credit and debit notes to registered buyers; notes to unregistered buyers whose invoice was
   B2CL. Write-offs and notes issued after the s.34(2) limit are not GST notes and are left out.
-* **Table 8**: a bill line without GST is an exempt healthcare service; a medicine at 0% is nil-rated.
+* **Table 8**: a bill line without GST is an exempt healthcare service; a medicine at 0% is nil-rated; a canteen item at
+  0% is an exempt supply (table 8 and 3.1(c)), never part of the taxable totals.
 * **Table 12**: every line by HSN or SAC, unit (`NA` for services, `NOS` for medicines) and rate, credit notes taking
   off, split into B2B and B2C (GSTN, May 2025). A line without a code is listed as a problem.
-* **Table 13**: per series (OP bills, IP bills, pharmacy invoices, credit notes, pharmacy returns, debit notes) the first
+* **Canteen** (SupportServices, through the Platform contract `IGstReturnSource`; Billing does not reference it): each
+  canteen bill is an invoice to a consumer (the canteen records no buyer GSTIN), by its business date, in the place of
+  supply of its facility's GSTIN state, so it is a B2CS supply by rate (CGST and SGST), in the B2C HSN summary under the
+  item's HSN/SAC and in GSTR-3B 3.1(a) with its tax. A bill is cancelled only on its own business day and the
+  money goes back whole, so a cancelled bill is a cancelled invoice: it counts only in table 13 (series "Canteen bills")
+  and takes nothing from the month. A code starting with `99` (a SAC, such as the default 996333) is a service: unit `NA`,
+  quantity 0; an HSN (goods, such as 220190) keeps unit `NOS` and the quantity. A facility's bills reach only the return of
+  its own GSTIN.
+* **Table 13**: per series (OP bills, IP bills, pharmacy invoices, canteen bills, credit notes, pharmacy returns, debit notes) the first
   and last number, how many and how many cancelled. Cancelled documents count only here. A bill number reserved for a
   downtime (docs/modules/downtime.md) and voided unused, spoilt or returned with its block, is counted in the month it
   was voided in the total and as cancelled, so the From–To range accounts for every serial.
@@ -2249,7 +2258,7 @@ bill line, restrict; unique number), `bills.debit_amount` and `payer_debit_amoun
   the patient pays) needs none.
 * **Debit notes have no print yet.** A debit note has no printed document; the payer receivable ageing (insurance
   claims) does not add payer debit notes.
-* **GST returns.** The canteen's bills are not in them; amendments of earlier periods (B2BA, CDNRA), filing through a
+* **GST returns.** Amendments of earlier periods (B2BA, CDNRA), filing through a
   GSP, the rule 42 reversal and the GSTR-2B match are the accountant's. A series already in use with a stored number
   format longer than 16 characters keeps it until an administrator changes it.
 * **The annual return.** The GST of a bill can be reduced until 30 November after its financial year; when the

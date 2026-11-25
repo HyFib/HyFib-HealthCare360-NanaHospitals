@@ -63,3 +63,12 @@ public sealed class DeathCertificateStandings(HospitalDbContext db, ISettingsSer
             waiting, death.Status == VitalReportStatus.Reported);
     }
 }
+
+/// <summary>The certificate standing as the mortuary reads it (<see cref="IDeathCertificateStatusSource"/>).</summary>
+internal sealed class DeathCertificateStatusSource(DeathCertificateStandings standings) : IDeathCertificateStatusSource
+{
+    public async Task<DeathCertificateStatus?> ForPatientAsync(Guid patientId, CancellationToken cancellationToken) =>
+        await standings.ForPatientAsync(patientId, cancellationToken) is { } standing
+            ? new DeathCertificateStatus(standing.SerialNumber, standing.MedicoLegal, standing.Settled, standing.Words)
+            : null;
+}

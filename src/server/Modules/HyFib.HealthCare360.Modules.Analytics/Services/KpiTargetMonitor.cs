@@ -15,13 +15,19 @@ internal sealed class KpiTargetMonitor(HospitalDbContext db, KpiService kpis, IN
 {
     public const string Link = "/analytics";
 
+    /// <summary>Whether the last check had facilities with targets and could not read the figures of any one of them.</summary>
+    public bool LastCheckFailedEveryFacility { get; private set; }
+
     /// <summary>Checks all targets; returns how many owners' notifications were sent (one per KPI that got worse).</summary>
     public async Task<int> CheckAsync(DateTimeOffset now, CancellationToken ct)
     {
         var targets = await db.Set<KpiTarget>().IgnoreQueryFilters().Where(t => !t.IsDeleted).ToListAsync(ct);
         var alerts = 0;
+        var facilities = 0;
+        var failed = 0;
         foreach (var facility in targets.GroupBy(t => t.FacilityId))
         {
+            facilities++;
             IReadOnlyDictionary<string, decimal?> values;
             DateOnly from, to;
             try
@@ -31,6 +37,7 @@ internal sealed class KpiTargetMonitor(HospitalDbContext db, KpiService kpis, IN
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogWarning(ex, "The KPI targets of facility {FacilityId} could not be checked; they are checked again within the hour", facility.Key);
+                failed++;
                 continue;
             }
 
@@ -60,6 +67,8 @@ internal sealed class KpiTargetMonitor(HospitalDbContext db, KpiService kpis, IN
                 target.LastCheckedAt = now;
             }
         }
+
+        LastCheckFailedEveryFacility = facilities > 0 && failed == facilities;
 
         if (targets.Count > 0)
         {

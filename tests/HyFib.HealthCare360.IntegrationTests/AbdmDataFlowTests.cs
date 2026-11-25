@@ -100,6 +100,22 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
             (delivered.GetProperty("careContextReference").GetString(), delivered.GetProperty("hiStatus").GetString()).ShouldBe((reference, "DELIVERED"));
             (await AuditAsync(patientId, AbdmDataFlowService.Shared)).ShouldNotBeNull().EntityId.ShouldBe(transaction);
 
+            // Its outbox message delivered again (delivery is at least once, as after the server stopped before marking it
+            // delivered): no record is sent twice, and the gateway is told again how it went, in case it never heard.
+            await using (var scope = server.Services.CreateAsyncScope())
+            {
+                await scope.ServiceProvider.GetRequiredService<AbdmDataFlowService>().TransferAsync(transfer.Id, Ct);
+            }
+
+            Gateway.CallsTo(PushUrl).Count(c => c.Json().GetProperty("transactionId").GetString() == transaction).ShouldBe(1);
+            var notices = Gateway.CallsTo(HttpAbdmGatewayClient.TransferNotifyPath)
+                .Where(c => c.Json().GetProperty("notification").GetProperty("transactionId").GetString() == transaction)
+                .Select(c => c.Json().GetProperty("notification").GetProperty("statusNotification")).ToList();
+            notices.Count.ShouldBe(2);
+            notices[1].GetProperty("sessionStatus").GetString().ShouldBe("TRANSFERRED");
+            notices[1].GetProperty("statusResponses").EnumerateArray().ShouldHaveSingleItem().GetProperty("hiStatus").GetString().ShouldBe("DELIVERED");
+            (await AuditCountAsync(patientId, AbdmDataFlowService.Shared, transaction)).ShouldBe(1, "the disclosure is audited once, with the outcome");
+
             // Once the consent is revoked, a request under it is refused.
             await CallAsync(AbdmGatewayCallbackEndpoints.ConsentNotifyPath, Notify(consentId, "REVOKED", address, patientId, reference));
             var late = await CallAsync(AbdmGatewayCallbackEndpoints.HealthInformationRequestPath, Request(Guid.NewGuid().ToString(), consentId, hiu, PushUrl));
@@ -140,6 +156,38 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
             notice.GetProperty("sessionStatus").GetString().ShouldBe("FAILED");
             var errored = notice.GetProperty("statusResponses").EnumerateArray().ShouldHaveSingleItem();
             (errored.GetProperty("hiStatus").GetString(), errored.GetProperty("description").GetString()).ShouldBe(("ERRORED", "The consent is revoked."));
+
+            // A transfer taken for sending whose run never ended (the server stopped mid-push) may have reached the HIU: it is not
+            // sent again, it ends as failed, and the gateway is told so, so the HIU can ask again.
+            var cut = Guid.NewGuid().ToString();
+            Guid cutId;
+            await using (var scope = server.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+                var row = new AbdmTransfer
+                {
+                    TransactionId = cut,
+                    ConsentId = consentId,
+                    HipId = AbdmLinkingTests.HipId,
+                    PatientId = patientId,
+                    DataPushUrl = PushUrl,
+                    KeyMaterialJson = transfer.KeyMaterialJson,
+                    Status = AbdmTransferStatus.Sending,
+                    RequestedAt = DateTimeOffset.UtcNow,
+                };
+                db.Add(row);
+                await db.SaveChangesAsync(Ct);
+                cutId = row.Id;
+                await scope.ServiceProvider.GetRequiredService<AbdmDataFlowService>().TransferAsync(cutId, Ct);
+            }
+
+            var ended = await TransferAsync(cut);
+            (ended.Status, ended.Error).ShouldBe((AbdmTransferStatus.Failed, "The transfer was interrupted after it began. Ask again for the records."));
+            Gateway.CallsTo(PushUrl).ShouldNotContain(c => c.Json().GetProperty("transactionId").GetString() == cut);
+            Gateway.CallsTo(HttpAbdmGatewayClient.TransferNotifyPath)
+                .Single(c => c.Json().GetProperty("notification").GetProperty("transactionId").GetString() == cut).Json()
+                .GetProperty("notification").GetProperty("statusNotification").GetProperty("sessionStatus").GetString().ShouldBe("FAILED");
+            (await AuditCountAsync(patientId, AbdmDataFlowService.Interrupted, cut)).ShouldBe(1, "records may have reached the HIU: that is audited");
         }
         finally
         {
@@ -337,7 +385,7 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var address = "uma." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
         var enrollment = await AbdmExportTests.EnrolAsync(doctor, patient.Id);
         await LinkAsync(patient.Id, address, AbdmRecordType.HomeReadings, enrollment, "Home readings: Hypertension monitoring");
         var reference = AbdmLinkingService.ReferenceNumber(AbdmRecordType.HomeReadings, enrollment);
@@ -428,7 +476,7 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var address = "vani." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
         var enrollment = await AbdmExportTests.EnrolAsync(doctor, patient.Id);
         await LinkAsync(patient.Id, address, AbdmRecordType.HomeReadings, enrollment, "Home readings: Hypertension monitoring");
         var reference = AbdmLinkingService.ReferenceNumber(AbdmRecordType.HomeReadings, enrollment);
@@ -489,7 +537,7 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var address = "ravi." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
         Task<ClinicalNoteDto> Signed(ClinicalNoteDto note) =>
             doctor.PostAsync<ClinicalNoteDto>($"/api/v1/emr/notes/{note.Id}/sign", new SignNoteRequest(note.Version));
         var note = await Signed(await doctor.PostAsync<ClinicalNoteDto>($"/api/v1/emr/patients/{patient.Id}/notes",
@@ -505,7 +553,7 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var address = "asha." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
         var consultation = await AbdmExportTests.ConsultAsync(doctor, patient.Id, sign: true);
         await LinkAsync(patient.Id, address, AbdmRecordType.OpConsultation, consultation, "Consultation note");
         return (patient.Id, address, AbdmLinkingService.ReferenceNumber(AbdmRecordType.OpConsultation, consultation));
@@ -517,7 +565,7 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
         var address = "kiran." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
         var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromMinutes(330)).DateTime);
         var dose = await nurse.PostAsync<ImmunizationDto>($"/api/v1/emr/patients/{patient.Id}/immunizations", new RecordImmunizationRequest(
             null, "Td", "TD", 1, today, "IM", "Left deltoid", "TD2608-114", "Biological E. Limited", today.AddMonths(10), null, false, today.AddDays(28), null));
@@ -531,7 +579,7 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var billing = await server.SignInAsync(HospitalServer.Users.Billing);
         var address = "neha." + AbdmExportTests.Letters(8) + "@sbx";
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), address));
         var bill = await AbdmInvoiceExportTests.FinalizedBillAsync(frontOffice, billing, patient.Id, dressings: 1m);
         await LinkAsync(patient.Id, address, AbdmRecordType.Invoice, bill.Id, $"Bill: {bill.BillNumber}");
         return (patient.Id, address, AbdmLinkingService.ReferenceNumber(AbdmRecordType.Invoice, bill.Id), bill.BillNumber!);
@@ -626,7 +674,7 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
             await using var scope = server.Services.CreateAsyncScope();
             var transfer = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AbdmTransfer>().AsNoTracking()
                 .SingleAsync(t => t.TransactionId == transactionId, Ct);
-            if (transfer.Status != AbdmTransferStatus.Acknowledged)
+            if (transfer.Status is not (AbdmTransferStatus.Acknowledged or AbdmTransferStatus.Sending))
             {
                 return transfer;
             }
@@ -641,6 +689,13 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
     {
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         (await admin.SetFeatureAsync(FeatureKeys.Abdm, new SetFeatureRequest(enabled))).Enabled.ShouldBe(enabled);
+    }
+
+    private async Task<int> AuditCountAsync(Guid patientId, string action, string transaction)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking()
+            .CountAsync(a => a.PatientId == patientId && a.Action == action && a.EntityId == transaction, Ct);
     }
 
     private async Task<AuditEvent?> AuditAsync(Guid patientId, string action)

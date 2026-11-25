@@ -86,6 +86,21 @@ public sealed class AuditAnchorMirror
         }
     }
 
+    /// <summary>
+    /// Whether a copy works: at least one configured target is not failing, or none is configured. After
+    /// <see cref="SyncAsync"/>, false means every copy failed.
+    /// </summary>
+    internal bool AnyCopyWorking
+    {
+        get
+        {
+            lock (_state)
+            {
+                return _targets.Count == 0 || _targets.Values.Any(t => t.FailingSince is null);
+            }
+        }
+    }
+
     /// <summary>An anchor was just appended to the anchor file: it is copied at once (<see cref="WaitForWrittenAsync"/>).</summary>
     internal void Written(AuditAnchor anchor)
     {
@@ -255,7 +270,7 @@ public sealed class AuditAnchorMirror
 /// node that runs the jobs (the sealer) or by the API node that makes an approved purge. It copies at once when one is
 /// written, every five minutes otherwise, and every minute while a copy fails.
 /// </summary>
-internal sealed class AuditAnchorMirrorService(AuditAnchorMirror mirror, IOptions<PlatformOptions> options) : BackgroundService
+internal sealed class AuditAnchorMirrorService(AuditAnchorMirror mirror, IOptions<PlatformOptions> options, JobHeartbeats heartbeats) : BackgroundService
 {
     private static readonly TimeSpan Every = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan WhileFailing = TimeSpan.FromMinutes(1);
@@ -272,11 +287,19 @@ internal sealed class AuditAnchorMirrorService(AuditAnchorMirror mirror, IOption
             mirror.SendLastAgain();
         }
 
+        heartbeats.Expect(nameof(AuditAnchorMirrorService), Every);
         try
         {
             while (!stoppingToken.IsCancellationRequested)
             {
                 await mirror.SyncAsync(stoppingToken);
+
+                // A pass counts when a copy was made, or none is configured: every copy failing does not (JobHeartbeats).
+                if (mirror.AnyCopyWorking)
+                {
+                    heartbeats.Beat(nameof(AuditAnchorMirrorService));
+                }
+
                 var failing = mirror.Status.Targets.Any(t => t.FailingSince is not null);
                 await mirror.WaitForWrittenAsync(failing ? WhileFailing : Every, stoppingToken);
             }

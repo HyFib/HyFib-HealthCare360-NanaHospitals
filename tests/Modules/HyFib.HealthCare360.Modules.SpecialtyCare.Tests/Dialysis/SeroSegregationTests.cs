@@ -97,4 +97,68 @@ public sealed class SeroSegregationTests
     public void Running_machine_cannot_be_disinfected() =>
         new DialysisMachine { Code = "HD-01", Status = DialysisMachineStatus.InUse }.RecordDisinfection("Heat", TestData.Now).Error!.Code
             .ShouldBe("dialysis.machine_busy");
+
+    [Fact]
+    public void A_new_profile_has_no_status_by_default()
+    {
+        new DialysisPatientProfile().SeroStatus.ShouldBe(SeroStatus.AwaitingSerology);
+    }
+
+    [Fact]
+    public void Only_the_patients_nephrologist_or_a_consultant_may_override_an_overdue_rescreening()
+    {
+        var nephrologist = Guid.CreateVersion7();
+        var other = Guid.CreateVersion7();
+
+        // The patient's own nephrologist, of any kind (a resident or a visiting doctor included), and any Consultant.
+        SeroSegregation.MayOverride(nephrologist, true, false, nephrologist).ShouldBeTrue();
+        SeroSegregation.MayOverride(other, true, true, nephrologist).ShouldBeTrue();
+        SeroSegregation.MayOverride(other, true, true, null).ShouldBeTrue();
+
+        // A resident or a visiting doctor who is not the patient's nephrologist, an inactive practitioner, and an account with none.
+        SeroSegregation.MayOverride(other, true, false, nephrologist).ShouldBeFalse();
+        SeroSegregation.MayOverride(other, true, false, null).ShouldBeFalse();
+        SeroSegregation.MayOverride(nephrologist, false, true, nephrologist).ShouldBeFalse();
+        SeroSegregation.MayOverride(null, true, true, nephrologist).ShouldBeFalse();
+        SeroSegregation.CheckRescreening(new SeroCheck(SeroStatus.Negative, TestData.Today.AddDays(-200), TestData.Today,
+            new RescreeningOverride("Sample drawn, result pending", Guid.CreateVersion7(), "Dr. Resident", false))).Error!.Message
+            .ShouldContain("a resident or a visiting doctor may not");
+    }
+
+    [Fact]
+    public void Awaiting_serology_has_its_own_category_and_single_use_dialyzers()
+    {
+        SeroSegregation.Describe(SeroStatus.AwaitingSerology).ShouldBe("awaiting-serology");
+        SeroSegregation.AllowsDialyzerReuse(SeroStatus.AwaitingSerology).ShouldBeFalse();
+        new DialysisPatientProfile { SeroStatus = SeroStatus.AwaitingSerology, ReusePolicy = DialyzerReusePolicy.Reuse, MaxDialyzerUses = 8 }
+            .EffectiveMaxDialyzerUses.ShouldBe(1);
+        SeroSegregation.EnsureCompatible(SeroStatus.AwaitingSerology, SeroStatus.Negative, "HD-01").Error!.Message.ShouldContain("awaiting-serology");
+    }
+
+    [Fact]
+    public void Only_a_sero_negative_patient_with_an_overdue_rescreening_is_blocked()
+    {
+        var today = TestData.Today;
+        SeroSegregation.BlocksSession(SeroStatus.Negative, today.AddDays(-91), today).ShouldBeTrue();
+        SeroSegregation.BlocksSession(SeroStatus.Negative, null, today).ShouldBeTrue();
+        SeroSegregation.BlocksSession(SeroStatus.Negative, today.AddDays(-90), today).ShouldBeFalse();
+        SeroSegregation.BlocksSession(SeroStatus.HBsAg, today.AddDays(-400), today).ShouldBeFalse();
+        SeroSegregation.BlocksSession(SeroStatus.AwaitingSerology, null, today).ShouldBeFalse();
+        SeroSegregation.IsRescreeningDue(SeroStatus.AwaitingSerology, null, today).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Check_rescreening_says_whether_the_session_goes_ahead_on_an_override()
+    {
+        var today = TestData.Today;
+        var doctor = new RescreeningOverride("Sample drawn, result pending", Guid.CreateVersion7(), "Dr. Meena Iyer", true);
+
+        SeroSegregation.CheckRescreening(SeroCheck.Current(SeroStatus.Negative, today)).Value.ShouldBeFalse();
+        SeroSegregation.CheckRescreening(new SeroCheck(SeroStatus.Negative, today.AddDays(-200), today, doctor)).Value.ShouldBeTrue();
+        SeroSegregation.CheckRescreening(new SeroCheck(SeroStatus.Negative, today.AddDays(-200), today)).Error!.Code.ShouldBe("dialysis.rescreening_overdue");
+        SeroSegregation.CheckRescreening(new SeroCheck(SeroStatus.Negative, today.AddDays(-200), today, doctor with { Reason = "short" })).Error!.Code
+            .ShouldBe("validation");
+        SeroSegregation.CheckRescreening(new SeroCheck(SeroStatus.Negative, today.AddDays(-200), today, doctor with { IsDoctor = false })).Error!.Code
+            .ShouldBe("dialysis.rescreening_override_doctor");
+    }
 }

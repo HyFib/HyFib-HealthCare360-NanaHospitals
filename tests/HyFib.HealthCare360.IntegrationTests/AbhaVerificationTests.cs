@@ -32,8 +32,8 @@ public sealed class AbhaVerificationTests(HospitalServer server)
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var abha = AbdmExportTests.NewAbha();
         var registration = AbdmExportTests.Registration(abha, null);
-        var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", registration);
-        var noAbha = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", AbdmExportTests.Registration(AbdmExportTests.NewAbha(), null) with { AbhaNumber = null });
+        var patient = await TestPatients.RegisterAsync(frontOffice, registration);
+        var noAbha = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), null) with { AbhaNumber = null });
         using var key = RSA.Create(2048);
         var seen = new List<(string Path, string LoginId)>();
         var accountName = $"{registration.FirstName} {registration.LastName}";

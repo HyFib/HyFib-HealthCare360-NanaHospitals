@@ -23,7 +23,7 @@ public sealed class BioMedicalWasteTests(HospitalServer server)
         var now = DateTimeOffset.UtcNow;
 
         var yellow = await nurse.PostAsync<WasteBagDto>("/api/v1/bmw/bags",
-            new RecordWasteBagRequest(WasteCategory.Yellow, null, "Ward 3 dressing room", 2.45m, null));
+            new RecordWasteBagRequest(WasteCategory.Yellow, null, "Ward 3 dressing room", 2.45m, null, WasteYellowSubCategory.SoiledWaste));
         var white = await nurse.PostAsync<WasteBagDto>("/api/v1/bmw/bags",
             new RecordWasteBagRequest(WasteCategory.White, null, "Ward 3 dressing room", 0.8m, now.AddHours(-50)));
         var wrong = await nurse.PostAsync<WasteBagDto>("/api/v1/bmw/bags",

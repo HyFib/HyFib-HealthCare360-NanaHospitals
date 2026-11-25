@@ -69,6 +69,23 @@ public sealed class AlertHeartbeatTests
         AlertHeartbeat.Warning(Failing(5) with { Failures = 0, FailingSince = null, LastError = null }).ShouldBeNull();
     }
 
+    [Fact]
+    public void A_pass_counts_for_the_job_heartbeat_unless_it_recorded_a_failure()
+    {
+        // Off or not configured, and sent: the pass did what there was to do.
+        AlertHeartbeat.PassCounts(HeartbeatState.Off, HeartbeatState.Off).ShouldBeTrue();
+        var sent = Failing(0) with { FailingSince = null, LastError = null };
+        AlertHeartbeat.PassCounts(sent with { LastAttemptAt = Since }, sent).ShouldBeTrue();
+
+        // The fetch failed, or the database or web host did not answer so none was sent: the job shows as stalled in time.
+        AlertHeartbeat.PassCounts(sent with { LastAttemptAt = Since }, Failing(1)).ShouldBeFalse();
+        AlertHeartbeat.PassCounts(sent with { LastAttemptAt = Since },
+            Failing(0) with { FailingSince = null, LastError = "the database does not answer, so no heartbeat was sent." }).ShouldBeFalse();
+
+        // After a failed attempt, the ticks before the next one is due (up to an hour away) made no attempt: they count.
+        AlertHeartbeat.PassCounts(Failing(1), Failing(1)).ShouldBeTrue();
+    }
+
     private static HeartbeatState Failing(int failures) =>
         new("hc-ping.com", AlertHeartbeat.DefaultMinutes, Since.AddMinutes(10), Since.AddMinutes(-5), failures, Since, "no answer within 10 seconds.");
 }

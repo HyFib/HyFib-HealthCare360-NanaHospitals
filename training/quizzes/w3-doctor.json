@@ -1,0 +1,117 @@
+{
+  "module": "w3-doctor",
+  "questions": [
+    {
+      "id": "w3-doctor-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "Another patient has the same name as Anand Joseph. How do you make sure you have the right patient?",
+      "options": [
+        "Check the name and the complaint",
+        "Check the name and the UHID",
+        "Check the name and the token",
+        "Check the name and the temperature"
+      ],
+      "answer": 1,
+      "why": "Check the name and the UHID. Two patients can have the same name."
+    },
+    {
+      "id": "w3-doctor-q2",
+      "objective": 1,
+      "step": "s010",
+      "stem": "Anand Joseph’s temperature is marked Fever as you type it. Why does HC360 mark it?",
+      "options": [
+        "The value is outside the usual range for his age",
+        "The front desk already wrote fever as the complaint",
+        "HC360 has chosen the diagnosis for the doctor",
+        "The doctor must write fever in the history first"
+      ],
+      "answer": 0,
+      "why": "Values outside the usual range for his age are flagged as you type."
+    },
+    {
+      "id": "w3-doctor-q3",
+      "objective": 1,
+      "step": "s003",
+      "stem": "You click Call for Anand Joseph. What happens?",
+      "options": [
+        "His consultation note opens at once",
+        "His prescription is sent to the pharmacy",
+        "His blood count is ordered",
+        "His token GM-010 is called and the waiting-area screen shows it"
+      ],
+      "answer": 3,
+      "why": "Call asks him to come in: his token, GM-010, is called, and the waiting-area screen shows it. Start opens the note."
+    },
+    {
+      "id": "w3-doctor-q4",
+      "objective": 2,
+      "step": "s022",
+      "stem": "Anand Joseph’s prescription is saved as a draft. When does it go to the pharmacy?",
+      "options": [
+        "At once, when you save the draft",
+        "When the laboratory sees the order",
+        "When you click Sign prescription",
+        "When you click Finish"
+      ],
+      "answer": 2,
+      "why": "It is not sent to the pharmacy until you sign it. After Sign prescription, it is sent to the pharmacy."
+    },
+    {
+      "id": "w3-doctor-q5",
+      "objective": 2,
+      "step": "s023",
+      "stem": "What does Check safety look at before you sign a prescription?",
+      "options": [
+        "The allergies, the stock and the price of the medicine",
+        "Allergies, current medicines, interactions, duplicates and the maximum dose",
+        "The diagnosis, the vitals and the examination notes",
+        "The patient’s name, the UHID and the token"
+      ],
+      "answer": 1,
+      "why": "HC360 checks the allergies, the current medicines, interactions, duplicates and the maximum dose."
+    },
+    {
+      "id": "w3-doctor-q6",
+      "objective": 2,
+      "step": "s017",
+      "stem": "You click Place order for a blood count. Where does the order go?",
+      "options": [
+        "To the pharmacy and the front desk",
+        "To the laboratory only, after you sign the note",
+        "To the cardiology technician",
+        "Straight to the laboratory and to billing"
+      ],
+      "answer": 3,
+      "why": "It goes straight to the laboratory and to billing."
+    },
+    {
+      "id": "w3-doctor-q7",
+      "objective": 3,
+      "step": "s026",
+      "stem": "You have signed Anand Joseph’s note. Later you need to correct it. How is the correction recorded?",
+      "options": [
+        "The note is opened again and changed with no record",
+        "The signed note is deleted and a new one is written",
+        "As an amendment, with a reason",
+        "It is recorded in the pharmacy only"
+      ],
+      "answer": 2,
+      "why": "Signing locks the note. Later corrections are recorded as amendments, with a reason."
+    },
+    {
+      "id": "w3-doctor-q8",
+      "objective": 3,
+      "step": "s032",
+      "stem": "You have read Karthik Subramanian’s chest X-ray report. What do you click to record that you have seen it?",
+      "options": [
+        "Acknowledge",
+        "Finish",
+        "Sign encounter",
+        "Place order"
+      ],
+      "answer": 0,
+      "why": "Read the report, then click Acknowledge, to record that you have seen it. The X-ray leaves the list."
+    }
+  ]
+}
