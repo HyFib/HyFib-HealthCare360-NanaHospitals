@@ -379,12 +379,16 @@ public sealed class AppointmentBookingService(
         }
 
         var number = await numbers.NextAsync(SchedulingNumberSeries.Appointment, slot.FacilityId, ct);
+
+        // A rescheduled appointment stays the booking of whoever made it (who moved it is kept on the one it replaces): a portal
+        // account's booking moved by the desk still counts towards that account's upcoming bookings.
+        var bookedBy = replacing is not null ? replacing.BookedByUserId : currentUser.UserId;
         var appointment = Appointment.Book(
             new AppointmentBooking(
                 slot.FacilityId, patient.Id, practitioner.Id, slot.DepartmentId, slot.ScheduleId, slot.StartsAt, slot.EndsAt, seat.Value,
                 command.Channel, command.VisitType, command.IsTelehealth, slot.Room,
                 BookingRules.FeeFor(command.VisitType, practitioner.ConsultationFeeNew, practitioner.ConsultationFeeFollowUp),
-                Clean(command.Reason), Clean(command.Notes), currentUser.UserId),
+                Clean(command.Reason), Clean(command.Notes), bookedBy),
             number,
             now);
         db.Add(appointment);

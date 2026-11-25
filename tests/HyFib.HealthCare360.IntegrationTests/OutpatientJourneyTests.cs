@@ -194,7 +194,21 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
 
             // Cancelled, the booking no longer counts: the account books again.
             await portal.PostAsync($"/api/v1/portal/appointments/{first.Appointment.Id}/cancel", new PortalCancelAppointmentRequest("Changed my plans"));
-            (await portal.PostAsync<PortalBookingResult>("/api/v1/portal/appointments", Request(slot.StartsAt))).Appointment.Status.ShouldBe(AppointmentStatus.Booked);
+            var again = await portal.PostAsync<PortalBookingResult>("/api/v1/portal/appointments", Request(slot.StartsAt));
+            again.Appointment.Status.ShouldBe(AppointmentStatus.Booked);
+
+            // Moved by the desk to another time, it is still the account's booking: the account is still at its limit.
+            var availability = await frontOffice.GetAsync<List<PractitionerAvailability>>(
+                $"/api/v1/scheduling/slots?practitionerId={doctor.Id}&mode=InPerson&includeFull=false");
+            var later = availability.SelectMany(a => a.Slots).Where(s => s.Available > 0 && s.StartsAt > slot.StartsAt).MinBy(s => s.StartsAt);
+            later.ShouldNotBeNull("the doctor has a later free slot");
+            await frontOffice.PostAsync<JsonElement>($"/api/v1/scheduling/appointments/{again.Appointment.Id}/reschedule",
+                new RescheduleAppointmentRequest(later.StartsAt, null, null, "Doctor's clinic moved", NotifyPatient: false));
+            using (var afterMove = await portal.SendRawAsync(HttpMethod.Post, "/api/v1/portal/appointments", Request(slot.StartsAt)))
+            {
+                afterMove.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+                (await afterMove.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(PortalAppointmentEndpoints.UpcomingLimitCode);
+            }
         }
         finally
         {
