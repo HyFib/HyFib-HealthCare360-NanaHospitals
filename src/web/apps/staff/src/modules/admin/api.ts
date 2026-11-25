@@ -336,21 +336,6 @@ export interface WifiConnectionInfo {
   note: string | null;
 }
 
-/** BitLocker on one fixed disk of the server (Win32_EncryptableVolume). */
-export interface VolumeEncryption {
-  drive: string;
-  protection: 'Off' | 'On' | 'Unknown';
-  conversion:
-    'NotEncrypted' | 'Encrypted' | 'Encrypting' | 'Decrypting' | 'EncryptionPaused' | 'DecryptionPaused' | 'Unknown';
-}
-
-/** What the last disk encryption check recorded (SRS SEC-05). `available` is false when BitLocker is not installed. */
-export interface DiskEncryptionReport {
-  checkedAt: string;
-  available: boolean;
-  volumes: VolumeEncryption[];
-}
-
 /** Whether Administration can change the database password (SRS SEC-07), and when it was last changed. */
 export interface DatabasePasswordStatus {
   /** The PostgreSQL account the server signs in as. */
@@ -517,8 +502,6 @@ export interface SystemHealthReport {
     dataDirectory: string;
     freeBytes: number | null;
     totalBytes: number | null;
-    /** Null when the check has never run on this server, and on servers without Windows. */
-    encryption: DiskEncryptionReport | null;
   };
   backup: {
     enabled: boolean;

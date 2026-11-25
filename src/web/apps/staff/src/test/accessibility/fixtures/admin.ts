@@ -74,14 +74,6 @@ export const SYSTEM_HEALTH: SystemHealthReport = {
     dataDirectory: 'D:\\HC360\\data',
     freeBytes: 310 * GB,
     totalBytes: 931 * GB,
-    encryption: {
-      checkedAt: hoursAgo(5),
-      available: true,
-      volumes: [
-        { drive: 'C:', protection: 'On', conversion: 'Encrypted' },
-        { drive: 'D:', protection: 'On', conversion: 'Encrypted' },
-      ],
-    },
   },
   backup: {
     enabled: true,
