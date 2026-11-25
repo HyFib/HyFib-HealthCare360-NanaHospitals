@@ -18,7 +18,7 @@
       3. removes the runner's own PostgreSQL, and gives the machine the time zone and network profile the checklist
          asks for (C3, C5);
       4. runs the guided installer for the test server (-Mode TestServer), the load test's server of checklist E1. Its
-         preflight fails on a CI machine for want of BitLocker, a TPM and a server's hardware: when those are its only
+         preflight fails on a CI machine for want of a server's hardware: when those are its only
          failures, the step is recorded as done, with them in its note, and the guided installer runs again from the
          next step, as an operator does once the record says why;
       5. checks the server: every step done, HC360 running and starting with Windows, /health/ready, the hospital CA the
@@ -271,9 +271,9 @@ try {
     $state = Read-DeploymentState $statePath
     Assert ((Get-StepStatus $state 'release') -eq 'done') "the release check passed: $(Get-StepNote $state 'release')"
     if ((Get-StepStatus $state 'preflight') -eq 'failed') {
-        # What a CI machine cannot have: BitLocker, a TPM, a server's processor, memory and disks, a UPS.
+        # What a CI machine cannot have: a server's processor, memory and disks, a UPS.
         $expected = @('Processor cores', 'Memory', 'System disk size', 'System disk type', 'System disk mirrored', 'Free space', 'Second disk for backup copies',
-            'Disk write cache', 'BitLocker on every fixed disk', 'TPM', 'UPS on USB', 'Network profile')
+            'Disk write cache', 'UPS on USB', 'Network profile')
         $report = Get-Content -LiteralPath (Join-Path $record 'evidence\preflight-1.json') -Raw | ConvertFrom-Json
         $failed = @($report.Checks | Where-Object { $_.Verdict -eq 'Fail' })
         $unexpected = @($failed | Where-Object { $expected -notcontains $_.Check })
@@ -308,8 +308,9 @@ try {
         if (Test-Path -LiteralPath $caPath) { try { $served = Get-CertificateFingerprint $caPath } catch { $served = "unreadable: $($_.Exception.Message)" } }
         Assert ($fingerprint -and $served -eq $fingerprint) "the CA the server hands out is the one in the record ($(if ($fingerprint) { Format-Fingerprint $fingerprint }))"
         $tasks = @(Get-ScheduledTask -TaskPath '\HyFib\' -ErrorAction SilentlyContinue | ForEach-Object { $_.TaskName })
-        $missing = @('HC360 disk encryption check', 'HC360 database watchdog', 'HC360 certificate probe' | Where-Object { $tasks -notcontains $_ })
+        $missing = @('HC360 database watchdog', 'HC360 certificate probe' | Where-Object { $tasks -notcontains $_ })
         Assert ($missing.Count -eq 0) "its scheduled tasks are registered (missing: $($missing -join ', '))"
+        Assert ($tasks -notcontains 'HC360 disk encryption check') 'no disk encryption check is registered: BitLocker is not required'
         $rules = @(Get-NetFirewallRule -Group 'HyFib HealthCare360' -ErrorAction SilentlyContinue)
         Assert ($rules.Count -eq 3) "its firewall rules are there ($($rules.Count))"
         $exe = Join-Path $env:ProgramFiles 'HyFib\HealthCare360\Server\HyFib.HealthCare360.Server.exe'

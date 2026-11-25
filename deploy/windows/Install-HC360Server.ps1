@@ -29,8 +29,6 @@
       upgrade whose settings already have one needs no parameter. -NoSecondaryBackup acknowledges the risk and goes ahead
       with a prominent warning and an Application event log entry (System health reports it as critical on a live server). The second copy
       must be a full path on another disk or a share, not on this server's own disk; a training or test server (SeedDemoData) needs none.
-    - Checks that BitLocker protects the fixed disks, and registers the "HC360 disk encryption check" scheduled task,
-      which checks again as SYSTEM every day and at start-up for System health (SRS SEC-05).
     - Registers the "HC360Server" Windows service (virtual account NT SERVICE\HC360Server, delayed auto-start,
       automatic restart on failure) and its Event Log source.
     - Has Windows restart this machine's PostgreSQL service when its process fails, and registers the "HC360 database
@@ -1204,24 +1202,11 @@ if ($HospitalCaFile) {
     }
 }
 
-# ---------------------------------------------------------------- disk encryption
-# The keys that open HC360's stored data are on this machine, so its disks must be encrypted (SRS SEC-05). Reading
-# BitLocker's state needs administrator rights, which the service does not have: the check runs here, and then as
-# SYSTEM every day and at start-up, and System health shows what it found.
-Write-Step 'Checking BitLocker on the fixed disks'
-& $exe disk-encryption check --data-dir $DataDir | ForEach-Object { Write-Host "    $_" }
-switch ($LASTEXITCODE) {
-    0 { }
-    3 { Write-Warning 'BitLocker does not protect every fixed disk. Turn it on, with the TPM, for every disk that holds HC360 data, backups or the database. System health warns until it is on.' }
-    default { Write-Warning "The BitLocker check did not run (exit code $LASTEXITCODE). System health says so until the daily check runs." }
-}
-$taskAction = New-ScheduledTaskAction -Execute $exe -Argument "disk-encryption check --data-dir `"$($DataDir.TrimEnd('\'))`""
-$taskTriggers = @((New-ScheduledTaskTrigger -Daily -At '06:15'), (New-ScheduledTaskTrigger -AtStartup))
-$taskPrincipal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-$taskSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
-Register-ScheduledTask -TaskName 'HC360 disk encryption check' -TaskPath '\HyFib\' -Action $taskAction -Trigger $taskTriggers `
-    -Principal $taskPrincipal -Settings $taskSettings -Force `
-    -Description 'Records whether BitLocker protects the disks of the HC360 Server Node, for System health (SRS SEC-05).' | Out-Null
+# ---------------------------------------------------------------- disk encryption, no longer checked
+# HC360 does not require BitLocker (docs/security/SECURITY.md, "Disk encryption"). Earlier builds registered a daily
+# check of it, whose command the server no longer has, and kept what it found in config\disk-encryption.json.
+Get-ScheduledTask -TaskName 'HC360 disk encryption check' -TaskPath '\HyFib\' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false
+Remove-Item -LiteralPath (Join-Path $DataDir 'config\disk-encryption.json') -Force -ErrorAction SilentlyContinue
 
 # ---------------------------------------------------------------- HC360 Desktop for the workstations (SRS DED-18)
 # Workstations update themselves from the server, which needs HC360 Desktop's package for that: the one the release has

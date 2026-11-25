@@ -63,7 +63,7 @@ $registered = @(Get-InstallerTaskNames $ast)
 $uninstallerAst = [System.Management.Automation.Language.Parser]::ParseFile($uninstaller, [ref] $null, [ref] $null)
 $strings = $uninstallerAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true)
 $removed = @($strings | ForEach-Object { $_.Value } | Where-Object { $_ -like 'HC360 *' })
-Assert ($registered -contains 'HC360 certificate probe' -and $registered.Count -ge 3) "the installer's tasks are found ($($registered -join '; '))"
+Assert ($registered -contains 'HC360 certificate probe' -and $registered.Count -ge 2) "the installer's tasks are found ($($registered -join '; '))"
 foreach ($name in $registered) { Assert ($removed -contains $name) "Uninstall-HC360Server.ps1 removes '$name'" }
 
 $exe = (Resolve-Path -LiteralPath $Server).Path

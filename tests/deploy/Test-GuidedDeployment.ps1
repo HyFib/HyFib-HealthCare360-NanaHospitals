@@ -192,7 +192,7 @@ try {
         Checks = @(
             [pscustomobject][ordered]@{ Verdict = 'Pass'; Area = 'Storage'; Check = 'PostgreSQL wal_sync_method'; Found = 'fsync'; Needed = 'fsync or fdatasync'; Note = '' },
             [pscustomobject][ordered]@{ Verdict = 'Warn'; Area = 'Hardware'; Check = 'Processor cores'; Found = '6 cores'; Needed = '8 cores'; Note = 'The load test decides' },
-            [pscustomobject][ordered]@{ Verdict = 'Unknown'; Area = 'Security'; Check = 'TPM'; Found = 'Not read'; Needed = 'TPM 2.0, ready'; Note = '' },
+            [pscustomobject][ordered]@{ Verdict = 'Unknown'; Area = 'Storage'; Check = 'Disk write cache'; Found = 'Not read'; Needed = 'Off, or flushed at every commit'; Note = '' },
             [pscustomobject][ordered]@{ Verdict = 'Info'; Area = 'Network'; Check = 'Address'; Found = '10.0.5.10'; Needed = ''; Note = '' },
             [pscustomobject][ordered]@{ Verdict = 'Pass'; Area = 'Windows'; Check = 'Time zone'; Found = 'India Standard Time'; Needed = 'India Standard Time'; Note = '' })
     }
@@ -202,7 +202,7 @@ try {
     Assert ((Get-PreflightVerdict $read 'PostgreSQL wal_sync_method') -eq 'Pass') 'a check''s verdict is found by its name'
     Assert ($null -eq (Get-PreflightVerdict $read 'No such check')) 'a check the report does not have reads as none'
     $attention = @(Get-PreflightAttention $read | ForEach-Object { $_.Check })
-    Assert (($attention -join ',') -eq 'Processor cores,TPM') "Warn and Unknown need a decision, Pass and Info do not (found: $($attention -join ', '))"
+    Assert (($attention -join ',') -eq 'Processor cores,Disk write cache') "Warn and Unknown need a decision, Pass and Info do not (found: $($attention -join ', '))"
     Assert ((Test-ComputerNameReady 'hc360-srv' 'HC360-SRV') -and -not (Test-ComputerNameReady 'DESKTOP-RMI9PCM' 'HC360-SRV')) 'the computer''s name must be the one the workstations will reach, in any case'
     Write-Host 'The server keeps the name the computer has'
     $guidedParam = @((Get-ScriptAst 'Invoke-HC360Deployment.ps1').ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'ComputerName' })[0]
@@ -276,17 +276,16 @@ try {
     $task = { param($name, $result) [pscustomobject]@{ Name = $name; Present = $true; LastRunTime = ''; LastTaskResult = $result } }
     $after = [pscustomobject]@{
         LastBoot = (Get-Date).AddMinutes(-5).ToString('o'); ServiceStatus = 'Running'
-        Tasks = @((& $task 'HC360 disk encryption check' 0), (& $task 'HC360 database watchdog' 0), (& $task 'HC360 certificate probe' 0))
+        Tasks = @((& $task 'HC360 database watchdog' 0), (& $task 'HC360 certificate probe' 0))
         Adapters = @([pscustomobject]@{ Name = 'Ethernet'; AllowComputerToTurnOffDevice = 'Disabled' }, [pscustomobject]@{ Name = 'Wi-Fi'; AllowComputerToTurnOffDevice = 'Unsupported' })
     }
     Assert (@(Get-AfterRestartProblems $after $asked).Count -eq 0) 'nothing is wrong after a good restart'
     $restartCases = @(
         @{ Change = { param($f) $f.LastBoot = (Get-Date).AddMinutes(-20).ToString('o') }; Pattern = 'has not restarted'; About = 'a restart that did not happen' },
         @{ Change = { param($f) $f.ServiceStatus = 'Stopped' }; Pattern = 'did not start with Windows'; About = 'HC360 not started with Windows' },
-        @{ Change = { param($f) $f.Tasks = @((& $task 'HC360 disk encryption check' 3), $f.Tasks[1], $f.Tasks[2]) }; Pattern = 'BitLocker does not protect'; About = 'an unprotected disk (result 3)' },
-        @{ Change = { param($f) $f.Tasks = @($f.Tasks[0], (& $task 'HC360 database watchdog' 267011), $f.Tasks[2]) }; Pattern = 'has not run yet'; About = 'a task that has not run yet' },
-        @{ Change = { param($f) $f.Tasks = @($f.Tasks[0], $f.Tasks[1], (& $task 'HC360 certificate probe' 1)) }; Pattern = 'CA-ROLLOVER'; About = 'a certificate that needs attention' },
-        @{ Change = { param($f) $f.Tasks = @($f.Tasks[0], $f.Tasks[1], [pscustomobject]@{ Name = 'HC360 certificate probe'; Present = $false; LastRunTime = $null; LastTaskResult = $null }) }; Pattern = 'is missing'; About = 'a missing task' },
+        @{ Change = { param($f) $f.Tasks = @((& $task 'HC360 database watchdog' 267011), $f.Tasks[1]) }; Pattern = 'has not run yet'; About = 'a task that has not run yet' },
+        @{ Change = { param($f) $f.Tasks = @($f.Tasks[0], (& $task 'HC360 certificate probe' 1)) }; Pattern = 'CA-ROLLOVER'; About = 'a certificate that needs attention' },
+        @{ Change = { param($f) $f.Tasks = @($f.Tasks[0], [pscustomobject]@{ Name = 'HC360 certificate probe'; Present = $false; LastRunTime = $null; LastTaskResult = $null }) }; Pattern = 'is missing'; About = 'a missing task' },
         @{ Change = { param($f) $f.Adapters = @([pscustomobject]@{ Name = 'Ethernet'; AllowComputerToTurnOffDevice = 'Enabled' }) }; Pattern = 'turn these network cards off to save power: Ethernet'; About = 'a network card Windows may turn off' }
     )
     foreach ($case in $restartCases) {

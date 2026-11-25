@@ -93,7 +93,7 @@ $DataDir = Join-Path $env:ProgramData 'HyFib\HealthCare360'
 $InstallDir = Join-Path $env:ProgramFiles 'HyFib\HealthCare360\Server'
 $ServiceName = 'HC360Server'
 $SeedVariable = 'HC360_HealthCare360__SeedDemoData'
-$ServerTasks = @('HC360 disk encryption check', 'HC360 database watchdog', 'HC360 certificate probe')
+$ServerTasks = @('HC360 database watchdog', 'HC360 certificate probe')
 $EvidenceDir = Join-Path $RecordDir 'evidence'
 # How long the checks after the installation wait for HC360 to answer /health/ready.
 $ReadyMinutes = 10
@@ -392,9 +392,8 @@ function Get-AfterRestartProblems($Facts, [string] $RestartRequestedAt) {
         if (-not $task.Present) { $problems.Add("The scheduled task '$($task.Name)' (Task Scheduler, HyFib folder) is missing: run Install-HC360Server.ps1 again."); continue }
         $result = [int64] $task.LastTaskResult
         if ($result -eq 0) { continue }
-        if ($result -eq 267011) { $problems.Add("'$($task.Name)' has not run yet. The disk encryption check runs at start-up, the watchdog every minute: wait a few minutes, then run this script again."); continue }
+        if ($result -eq 267011) { $problems.Add("'$($task.Name)' has not run yet. The watchdog runs at start-up and every minute: wait a few minutes, then run this script again."); continue }
         $why = 'see the Application event log, source HyFib HealthCare360.'
-        if ($task.Name -eq 'HC360 disk encryption check' -and $result -eq 3) { $why = 'BitLocker does not protect every fixed disk: turn it on, with the TPM.' }
         if ($task.Name -eq 'HC360 certificate probe') { $why = 'the certificate the devices are served needs attention: see the Application event log, and docs/deployment/CA-ROLLOVER.md.' }
         $problems.Add(("'{0}' last ended with result {1} (0x{2:X}): {3}" -f $task.Name, $result, $result, $why))
     }
@@ -760,7 +759,7 @@ function Invoke-AfterRestartStep {
     $problems = @(Get-AfterRestartProblems $facts $script:DeploymentState['RestartRequestedAt'])
     Save-Evidence 'after-restart.json' ([ordered]@{ Facts = $facts; Problems = $problems })
     if ($problems.Count -gt 0) { return (New-StepResult 'failed' ($problems -join ' ')) }
-    return (New-StepResult 'done' 'HC360 started with Windows; the disk encryption check, the database watchdog and the certificate probe each ended with result 0; no network card may be turned off to save power.')
+    return (New-StepResult 'done' 'HC360 started with Windows; the database watchdog and the certificate probe each ended with result 0; no network card may be turned off to save power.')
 }
 
 function Invoke-KitStep {

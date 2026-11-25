@@ -11,7 +11,6 @@
         health and wear, and whether there is another disk for backup copies;
       - whether the system disk keeps writes in a cache a power cut would lose, and, once PostgreSQL is installed, the
         wal_sync_method it runs with (fsync flushes that cache at every commit);
-      - BitLocker on every fixed disk, and the TPM;
       - the network adapter in use (a cable and the speed it runs at, or WiFi and its standard), its profile (Private or
         Public), its address and MAC address (for the DHCP reservation);
       - a UPS reporting over USB, and how often in the last 30 days the machine lost power or was shut down or restarted;
@@ -27,7 +26,7 @@
     machine's name, model, disks, network addresses and MAC address, so send it to HyFib and keep it with the site's
     records, not in a public place.
 
-    Run it from an elevated prompt. Without Administrator rights, BitLocker, the TPM and the disks' wear read as Unknown.
+    Run it from an elevated prompt. Without Administrator rights, the disks' wear and write cache read as Unknown.
 
     Exit code 0 when no check failed, 1 when one did. Warn, Unknown and Info do not fail.
 
@@ -118,10 +117,10 @@ function Get-ComputerNameNote([string] $Name) {
     return "Workstations will reach HC360 at https://$($Name):7360/. Keep this name: renaming the server once HC360 is installed breaks the set-up of every workstation and device."
 }
 
-# Install-HC360Server.ps1 refuses Windows older than build 19041. Windows Home has no BitLocker (SRS SEC-05).
-function Get-OsVerdict([string] $Caption, [int] $Build) {
+# Install-HC360Server.ps1 refuses Windows older than build 19041. Any edition will do: BitLocker was the only reason for
+# Pro, and HC360 does not require it (docs/security/SECURITY.md, "Disk encryption").
+function Get-OsVerdict([int] $Build) {
     if ($Build -lt 19041) { return 'Fail' }
-    if ($Caption -match '\bHome\b') { return 'Fail' }
     return 'Pass'
 }
 
@@ -241,7 +240,7 @@ Invoke-Section 'Windows' 'Edition and build' {
         LastBoot = Format-When $os.LastBootUpTime
     }
     Add-Check 'Windows' 'Edition and build' "$($os.Caption) $($facts.Windows.DisplayVersion), build $($facts.Windows.Build)" `
-        'Windows 10 2004 or Server 2022 or later, Pro or above (BitLocker)' (Get-OsVerdict $os.Caption $build)
+        'Windows 10 2004 or Server 2022 or later' (Get-OsVerdict $build)
 }
 
 Invoke-Section 'Windows' 'Computer name' {
@@ -432,48 +431,6 @@ Invoke-Section 'Storage' 'Free space' {
     $free = [math]::Round($volume.FreeSpace / 1e9)
     $verdict = if ($free -ge 200) { 'Pass' } elseif ($free -ge 100) { 'Warn' } else { 'Fail' }
     Add-Check 'Storage' 'Free space' "$free GB free on $env:SystemDrive" '200 GB (database, documents, 30 nightly backups)' $verdict
-}
-
-Invoke-Section 'Security' 'BitLocker on every fixed disk' {
-    $needed = 'On, with the TPM, on every fixed disk, before HC360 holds patient data'
-    if (-not $isAdmin) { Add-Check 'Security' 'BitLocker on every fixed disk' 'Not read' $needed 'Unknown' $needsAdmin; return }
-    if (-not (Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue)) {
-        Add-Check 'Security' 'BitLocker on every fixed disk' 'BitLocker is not available on this Windows' $needed 'Fail' 'HC360 keeps the keys that open its stored data on this machine (SRS SEC-05): use Windows Pro or above, with BitLocker.'
-        return
-    }
-    # USB disks are left out, as HC360's own daily check leaves them out (DiskEncryption.cs): the backup copies on them
-    # are encrypted by HC360, and BitLocker counts a USB disk as removable even where Windows lists it as fixed.
-    $usb = @(Get-Disk | Where-Object { [string]$_.BusType -eq 'USB' } | Get-Partition -ErrorAction SilentlyContinue |
-            Where-Object { [string]$_.DriveLetter -match '^[A-Z]$' } | ForEach-Object { "$($_.DriveLetter):" })
-    $letters = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object { $_.DeviceID } | Where-Object { $usb -notcontains $_ })
-    $volumes = @(Get-BitLockerVolume -MountPoint $letters)
-    $facts.BitLocker = @($volumes | ForEach-Object {
-            [pscustomobject][ordered]@{
-                Volume = $_.MountPoint
-                Protection = [string]$_.ProtectionStatus
-                Status = [string]$_.VolumeStatus
-                Protectors = (@($_.KeyProtector) | ForEach-Object { [string]$_.KeyProtectorType }) -join ', '
-            }
-        })
-    $off = @($facts.BitLocker | Where-Object { $_.Protection -ne 'On' })
-    $found = ($facts.BitLocker | ForEach-Object { "$($_.Volume) $($_.Protection) ($($_.Status))" }) -join '; '
-    if ($usb.Count -gt 0) { $found += "; on USB, left out: $($usb -join ', ')" }
-    $note = if ($off.Count -eq 0) { '' } else { "Turn BitLocker on, with the TPM, for $(($off | ForEach-Object { $_.Volume }) -join ', '), and keep the recovery keys in the hospital's password safe, not on this machine. A disk that shows FullyEncrypted but Off is waiting for its key to be saved: finish turning it on." }
-    Add-Check 'Security' 'BitLocker on every fixed disk' $found $needed $(if ($off.Count -eq 0) { 'Pass' } else { 'Fail' }) $note
-}
-
-Invoke-Section 'Security' 'TPM' {
-    if (-not $isAdmin) { Add-Check 'Security' 'TPM' 'Not read' 'TPM 2.0, ready' 'Unknown' $needsAdmin; return }
-    $tpm = Get-Tpm
-    $version = try { [string](Get-CimInstance -Namespace 'root/cimv2/Security/MicrosoftTpm' -ClassName Win32_Tpm).SpecVersion } catch { '' }
-    $facts.Tpm = [ordered]@{ Present = [bool]$tpm.TpmPresent; Ready = [bool]$tpm.TpmReady; SpecVersion = $version }
-    $verdict = if ($tpm.TpmPresent -and $tpm.TpmReady) { 'Pass' } elseif ($tpm.TpmPresent) { 'Warn' } else { 'Fail' }
-    $note = switch ($verdict) {
-        'Warn' { 'The TPM is there but not ready: prepare it (tpm.msc) before turning BitLocker on.' }
-        'Fail' { 'No TPM: turn it on in the firmware settings (Intel PTT), or BitLocker needs a password at every start.' }
-        default { '' }
-    }
-    Add-Check 'Security' 'TPM' "Present: $($tpm.TpmPresent), ready: $($tpm.TpmReady)$(if ($version) { ", version $($version.Split(',')[0])" })" 'TPM 2.0, ready' $verdict $note
 }
 
 Invoke-Section 'Security' 'Remote access' {
