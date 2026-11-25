@@ -325,6 +325,13 @@ public sealed class IncidentService(
                 "You reported this incident, so someone else approves it: another quality manager.");
         }
 
+        // Approving a sentinel incident's closing or downgrade is part of its review: not by someone involved in it. Refused as
+        // forbidden, as the reporter is, so the request waits for someone else.
+        if (InvolvedActor(incident, currentUser.UserId) is not null)
+        {
+            return Error.Forbidden(ReviewerInvolvedCode, "You were involved in this incident, so someone else approves it: another quality manager.");
+        }
+
         if (request.SubjectVersion is { } version && incident.Version != version)
         {
             return Stale(incident, "was changed after this was asked for");
