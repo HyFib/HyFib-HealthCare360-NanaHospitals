@@ -16,8 +16,9 @@
                      prerequisites\SHA256SUMS.txt. For a live server, checks too that HC360 Desktop's package is signed
                      with a key this release trusts: an unsigned build installs a test server, never the live one. Records
                      that the operator compared the values with the ones HyFib sent another way (checklist A5, D1).
-      preflight      Runs Test-HC360ServerNode.ps1, and stops on a Fail. Stops too while this computer is not yet named as
-                     the workstations will reach it (-ComputerName): that name goes into every workstation's set-up.
+      preflight      Runs Test-HC360ServerNode.ps1, and stops on a Fail. The server keeps the name this computer has: it
+                     goes into HC360's certificate, the workstation kit and every workstation's set-up, so once HC360 is
+                     installed the guided installer stops if the name has changed.
       postgresql     Installs PostgreSQL with Install-PostgreSQL.ps1 unless it is installed, from the bundle's installer
                      when it has one (no internet needed), measures how fast the disk commits (pg_test_fsync), and runs the
                      preflight again for wal_sync_method (D2 to D4).
@@ -60,8 +61,9 @@
 param(
     # Live: the hospital's server. TestServer: a server for the load test, with demonstration data (LOAD-TESTS.md).
     [ValidateSet('Live', 'TestServer')] [string] $Mode = 'Live',
-    # The name the workstations will reach the server by. This computer must have it before HC360 is installed.
-    [string] $ComputerName = 'HC360-SRV',
+    # The name the workstations reach the server by: this computer's own name, which it keeps (it is not renamed). Given,
+    # it must be this computer's name: a check that the installation runs on the computer meant.
+    [string] $ComputerName = $env:COMPUTERNAME,
     # The most staff using HC360 at once, for the preflight's sizing.
     [ValidateRange(1, 1000)] [int] $ConcurrentUsers = 40,
     [string] $FacilityCode = 'NH',
@@ -304,9 +306,21 @@ function Get-PreflightVerdict($Report, [string] $Check) {
 # The preflight's checks that need a decision: Fail, Warn and Unknown.
 function Get-PreflightAttention($Report) { return @($Report.Checks | Where-Object { $_.Verdict -in @('Fail', 'Warn', 'Unknown') }) }
 
-# Whether this computer already has the name the workstations will reach it by (Windows ignores the case).
+# Whether this computer has the name the workstations will reach it by (Windows ignores the case).
 function Test-ComputerNameReady([string] $Current, [string] $Wanted) {
     return [string]::Equals($Current, $Wanted, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+# Why the installation must not go on under this computer's name, or $null when it may. Once HC360 is installed (the
+# record's install step done), its certificate, the workstation kit and every workstation reach the server by the name it
+# had then. Before that, a new name only replaces the recorded one.
+function Get-ComputerNameChangeProblem($State, [string] $Current) {
+    $recorded = "$($State['ComputerName'])"
+    if (-not $recorded -or (Test-ComputerNameReady $Current $recorded)) { return $null }
+    $install = $null
+    if ($State['Steps'].Contains('install')) { $install = $State['Steps']['install'] }
+    if ($null -eq $install -or $install['Status'] -ne 'done') { return $null }
+    return "HC360 was installed here when this computer was named $recorded; it is now named $Current. HC360's certificate, the workstation kit and every workstation reach the server as $recorded, so the server keeps that name: name the computer $recorded again and restart, then run this script again."
 }
 
 # What stops an installation, from what was read on this machine: ServiceExists, DataFolder and DataFolderExists,
@@ -631,7 +645,7 @@ function Invoke-ReleaseStep {
 
 function Invoke-PreflightStep {
     if (-not (Test-ComputerNameReady $env:COMPUTERNAME $ComputerName)) {
-        return (New-StepResult 'failed' "This computer is named $env:COMPUTERNAME, not $ComputerName, the name every workstation will be set up to reach. Rename it and restart (Rename-Computer -NewName $ComputerName -Restart), then run this script again (checklist C4).")
+        return (New-StepResult 'failed' "This computer is named $env:COMPUTERNAME, not $($ComputerName): run the guided installer on the computer named $ComputerName, or leave out -ComputerName to install HC360 here under this computer's own name.")
     }
     $report = Invoke-Preflight 'preflight-1.json'
     if ($null -eq $report) { return (New-StepResult 'failed' 'The preflight wrote no report.') }
@@ -838,6 +852,11 @@ $script:DeploymentState = Read-DeploymentState $statePath
 if (-not $script:DeploymentState) { $script:DeploymentState = New-DeploymentState $Mode $ComputerName }
 elseif ($script:DeploymentState['Mode'] -ne $Mode) {
     throw "The record in $RecordDir is for a $($script:DeploymentState['Mode']) installation, not $Mode. Run with -Reset to start a new record (the old one is kept), or give another -RecordDir."
+}
+else {
+    $nameProblem = Get-ComputerNameChangeProblem $script:DeploymentState $ComputerName
+    if ($nameProblem) { throw $nameProblem }
+    $script:DeploymentState['ComputerName'] = $ComputerName
 }
 
 $script:Operator = "$(Read-Host 'Your name, for the record')".Trim()

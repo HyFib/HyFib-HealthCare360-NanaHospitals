@@ -265,7 +265,8 @@ try {
     catch { Write-Host "    The network profile could not be made Private: $($_.Exception.Message)" -ForegroundColor Yellow }
 
     Write-Part '4. The guided installer for the test server (checklist E1), from the bundle'
-    $guided = @{ Mode = 'TestServer'; ComputerName = $env:COMPUTERNAME; ConcurrentUsers = 10 }
+    # No -ComputerName: the server keeps the name this machine has, as at the hospital.
+    $guided = @{ Mode = 'TestServer'; ConcurrentUsers = 10 }
     Invoke-Guided $deploy $guided
     $state = Read-DeploymentState $statePath
     Assert ((Get-StepStatus $state 'release') -eq 'done') "the release check passed: $(Get-StepNote $state 'release')"

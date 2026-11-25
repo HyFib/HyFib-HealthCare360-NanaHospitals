@@ -47,7 +47,7 @@ function Get-ScriptParameters([string] $Script) {
 $functions = @('Get-DeploymentSteps', 'New-StepResult', 'New-DeploymentState', 'ConvertTo-RecordValue', 'Read-DeploymentState', 'Format-RecordTime', 'Save-DeploymentState',
     'Set-StepResult', 'Get-NextStep', 'Find-ReleaseSums', 'Test-ReleaseChecksums', 'Get-ReleaseCheckProblems',
     'Find-PrerequisiteSums', 'Get-PrerequisiteCheckProblems', 'Get-BundledPostgresInstaller', 'Test-DesktopSignedManifest', 'Get-DesktopSignatureProblem',
-    'Read-PreflightReport', 'Get-PreflightVerdict', 'Get-PreflightAttention', 'Test-ComputerNameReady',
+    'Read-PreflightReport', 'Get-PreflightVerdict', 'Get-PreflightAttention', 'Test-ComputerNameReady', 'Get-ComputerNameChangeProblem',
     'Get-InstallGuardProblems', 'ConvertTo-RuntimeVersion', 'Get-PostInstallProblems', 'Get-AfterRestartProblems',
     'Get-CertificateFingerprint', 'Format-Fingerprint', 'Set-TestServerSettings', 'New-WorkstationKitText')
 foreach ($name in $functions) { . ([scriptblock]::Create((Get-FunctionText 'Invoke-HC360Deployment.ps1' $name))) }
@@ -204,6 +204,19 @@ try {
     $attention = @(Get-PreflightAttention $read | ForEach-Object { $_.Check })
     Assert (($attention -join ',') -eq 'Processor cores,TPM') "Warn and Unknown need a decision, Pass and Info do not (found: $($attention -join ', '))"
     Assert ((Test-ComputerNameReady 'hc360-srv' 'HC360-SRV') -and -not (Test-ComputerNameReady 'DESKTOP-RMI9PCM' 'HC360-SRV')) 'the computer''s name must be the one the workstations will reach, in any case'
+    Write-Host 'The server keeps the name the computer has'
+    $guidedParam = @((Get-ScriptAst 'Invoke-HC360Deployment.ps1').ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'ComputerName' })[0]
+    Assert ($null -ne $guidedParam -and "$($guidedParam.DefaultValue)" -eq '$env:COMPUTERNAME') "the server's name is this computer's own name unless given (found: $(if ($guidedParam) { $guidedParam.DefaultValue }))"
+    Assert ((Get-ScriptAst 'Invoke-HC360Deployment.ps1').Extent.Text -notmatch 'Rename-Computer') 'the guided installer never asks for the computer to be renamed'
+    $named = New-DeploymentState 'TestServer' 'DESKTOP-RMI9PCM'
+    Assert ($null -eq (Get-ComputerNameChangeProblem $named 'DESKTOP-RMI9PCM')) 'the same name goes on'
+    Assert ($null -eq (Get-ComputerNameChangeProblem $named 'desktop-rmi9pcm')) 'in any case, as Windows reads names'
+    Set-StepResult $named 'preflight' 'done' 'IT' 'ok'
+    Assert ($null -eq (Get-ComputerNameChangeProblem $named 'NANA-SERVER')) 'before HC360 is installed, a new name only replaces the recorded one'
+    Set-StepResult $named 'install' 'done' 'IT' 'Installed'
+    $problem = Get-ComputerNameChangeProblem $named 'NANA-SERVER'
+    Assert ($null -ne $problem -and $problem -match 'named DESKTOP-RMI9PCM' -and $problem -match 'now named NANA-SERVER') "once HC360 is installed, a renamed computer stops it, and the name it had is named (found: $problem)"
+    Assert ($null -eq (Get-ComputerNameChangeProblem (New-DeploymentState 'Live' '') 'NANA-SERVER')) 'a record without a name goes on'
 
     Write-Host 'An installation stops while anything of an earlier one is here'
     $clean = [pscustomobject]@{ ServiceExists = $false; DataFolder = 'C:\ProgramData\HyFib\HealthCare360'; DataFolderExists = $false; DatabaseExists = $false; SeedDemoData = $null }
