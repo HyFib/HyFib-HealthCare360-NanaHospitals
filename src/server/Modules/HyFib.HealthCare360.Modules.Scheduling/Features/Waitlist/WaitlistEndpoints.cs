@@ -111,7 +111,7 @@ internal static class WaitlistEndpoints
 
         // Booked for a portal account, it counts towards that account's limit, and takes its turn with the account's own bookings.
         var booked = command.BookedFor is { } account
-            ? await PortalAppointmentEndpoints.BookWithinPortalLimitAsync(db, settings, time, account, () => booking.BookAsync(command, ct),
+            ? await PortalBookingLimit.BookWithinAsync(db, settings, time, account, () => booking.BookAsync(command, ct),
                 upcoming => Error.Rule(PortalAppointmentEndpoints.UpcomingLimitCode,
                     $"The patient's portal account already holds {upcoming} upcoming online bookings, the most one account may hold. Ask them to cancel one, or book the slot as a desk appointment."),
                 ct)

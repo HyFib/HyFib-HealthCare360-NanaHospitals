@@ -2,6 +2,7 @@ using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Visits;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Scheduling.Domain;
+using HyFib.HealthCare360.Modules.Scheduling.Features.Portal;
 using HyFib.HealthCare360.Platform.Numbering;
 using HyFib.HealthCare360.Platform.Realtime;
 using Npgsql;
@@ -110,6 +111,18 @@ public sealed class AppointmentBookingService(
             Online = command.Online,
             NotifyPatient = command.NotifyPatient,
         };
+        // A portal account's booking whose time has passed no longer counts towards its limit; moved ahead, it counts again, so
+        // it is held to the limit, under the account's lock, as a new booking is.
+        if (current is { Channel: AppointmentChannel.Portal, BookedByUserId: { } account } && current.StartsAt <= time.GetUtcNow()
+            && command.StartsAt > time.GetUtcNow())
+        {
+            return await PortalBookingLimit.BookWithinAsync(db, settings, time, account, () => PlaceAsync(booking, current, command.Reason, ct),
+                // The portal's own words (the patient may move it there), in every patient language.
+                upcoming => Error.Rule(PortalAppointmentEndpoints.UpcomingLimitCode,
+                    $"You already have {upcoming} upcoming appointments booked online, the most one account may hold. Attend or cancel one first, or call the hospital."),
+                ct);
+        }
+
         return await PlaceAsync(booking, current, command.Reason, ct);
     }
 
