@@ -47,4 +47,14 @@ public sealed class AbdmConsentLifecycleTests
         Inpatient.Domain.IndiaClock.LocalDate(erase).ShouldBe(new DateOnly(2026, 3, 10));
     }
 
+    [Fact]
+    public void A_request_asked_again_keeps_the_erase_day_it_was_sent_with_whether_kept_as_a_UTC_or_an_IST_day()
+    {
+        // Kept before the change, as the end of the UTC day (31 March, 23:59:59 UTC = 1 April 05:29 IST): 31 March is meant.
+        var legacy = new DateTimeOffset(new DateOnly(2026, 3, 31).ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
+        AbdmConsentRequestService.EraseDay(legacy).ShouldBe(new DateOnly(2026, 3, 31));
+
+        // Kept as the end of the IST day now (31 March, 23:59:59 IST = 18:29 UTC).
+        AbdmConsentRequestService.EraseDay(AbdmConsentRequestService.EndOfDay(new DateOnly(2026, 3, 31))).ShouldBe(new DateOnly(2026, 3, 31));
+    }
 }

@@ -212,7 +212,7 @@ internal sealed class AbdmConsentRequestService(
             failed.HiTypes.Split(',', StringSplitOptions.RemoveEmptyEntries),
             DateOnly.FromDateTime(failed.DateFrom.UtcDateTime),
             DateOnly.FromDateTime(failed.DateTo.UtcDateTime),
-            IndiaClock.LocalDate(failed.DataEraseAt));
+            EraseDay(failed.DataEraseAt));
         var valid = await validator.ValidateAsync(input, ct);
         return valid.IsValid
             ? await RequestAsync(patientId, input, ct)
@@ -471,4 +471,14 @@ internal sealed class AbdmConsentRequestService(
     /// gateway takes it, in whole UTC days.
     /// </summary>
     internal static DateTimeOffset EndOfDay(DateOnly date) => IndiaClock.AtLocal(date, TimeOnly.MaxValue);
+
+    /// <summary>
+    /// The day a stored erase date stands for. A request kept before its erase date became the hospital's (IST) day holds the
+    /// end of a UTC day (23:59 UTC); that day is the one meant, not the next IST day it falls in. The stored value itself is
+    /// left as it was sent, so a consent manager that answers late finds the terms it was given.
+    /// </summary>
+    internal static DateOnly EraseDay(DateTimeOffset dataEraseAt) =>
+        dataEraseAt.UtcDateTime.TimeOfDay >= new TimeSpan(23, 59, 0)
+            ? DateOnly.FromDateTime(dataEraseAt.UtcDateTime)
+            : IndiaClock.LocalDate(dataEraseAt);
 }
