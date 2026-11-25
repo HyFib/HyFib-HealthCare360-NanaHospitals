@@ -208,6 +208,10 @@ try {
     $guidedParam = @((Get-ScriptAst 'Invoke-HC360Deployment.ps1').ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'ComputerName' })[0]
     Assert ($null -ne $guidedParam -and "$($guidedParam.DefaultValue)" -eq '$env:COMPUTERNAME') "the server's name is this computer's own name unless given (found: $(if ($guidedParam) { $guidedParam.DefaultValue }))"
     Assert ((Get-ScriptAst 'Invoke-HC360Deployment.ps1').Extent.Text -notmatch 'Rename-Computer') 'the guided installer never asks for the computer to be renamed'
+    # HC360-Setup.exe runs the guided installer with powershell.exe -File, where Windows PowerShell has no $PSScriptRoot
+    # yet while it reads the parameters.
+    $needRoot = @((Get-ScriptAst 'Invoke-HC360Deployment.ps1').ParamBlock.Parameters | Where-Object { $_.DefaultValue -and $_.DefaultValue.Extent.Text -match 'PSScriptRoot' } | ForEach-Object { $_.Name.VariablePath.UserPath })
+    Assert ($needRoot.Count -eq 0) "no parameter's default needs `$PSScriptRoot, which a script run with -File does not have yet in Windows PowerShell (found: $($needRoot -join ', '))"
     $named = New-DeploymentState 'TestServer' 'DESKTOP-RMI9PCM'
     Assert ($null -eq (Get-ComputerNameChangeProblem $named 'DESKTOP-RMI9PCM')) 'the same name goes on'
     Assert ($null -eq (Get-ComputerNameChangeProblem $named 'desktop-rmi9pcm')) 'in any case, as Windows reads names'

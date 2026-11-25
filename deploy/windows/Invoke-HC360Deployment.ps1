@@ -73,10 +73,11 @@ param(
     [ValidateSet('16', '17', '18')] [string] $PostgresVersion = '17',
     # The oldest .NET runtime the server may carry: the security release of 10 November 2026.
     [version] $MinimumRuntime = '10.0.15',
-    # Where the record goes: deployment-state.json, and the evidence in evidence\.
-    [string] $RecordDir = (Join-Path $PSScriptRoot '..\deployment-record'),
-    # Where the workstation kit goes (live server).
-    [string] $KitDir = (Join-Path $PSScriptRoot '..\workstation-kit'),
+    # Where the record goes: deployment-state.json, and the evidence in evidence\. By default deployment-record, beside
+    # the package's deploy folder.
+    [string] $RecordDir,
+    # Where the workstation kit goes (live server). By default workstation-kit, beside the package's deploy folder.
+    [string] $KitDir,
     # Lists the steps and what each has done, and changes nothing.
     [switch] $Plan,
     # Starts a new record; the old one is kept under a new name.
@@ -86,6 +87,10 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+# Here, not as the parameters' defaults: Windows PowerShell leaves $PSScriptRoot empty while it reads the parameters of a
+# script run with -File, as HC360-Setup.exe runs this one.
+if (-not $RecordDir) { $RecordDir = Join-Path $PSScriptRoot '..\deployment-record' }
+if (-not $KitDir) { $KitDir = Join-Path $PSScriptRoot '..\workstation-kit' }
 # Full paths, a relative one read from the current location (as PowerShell, not .NET, sees it).
 $RecordDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RecordDir)
 $KitDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($KitDir)
