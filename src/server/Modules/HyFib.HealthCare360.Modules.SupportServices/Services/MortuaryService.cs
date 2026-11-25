@@ -160,7 +160,7 @@ internal sealed class MortuaryService(
             body.Name = patient.FullName;
             body.Sex = patient.Gender.ToString();
             body.DiedAt = patient.DeceasedAt ?? request.DiedAt;
-            body.AgeYears = patient.DateOfBirth is { } dob && body.DiedAt is { } died ? AgeAt(dob, DateOnly.FromDateTime(died.UtcDateTime)) : request.AgeYears;
+            body.AgeYears = patient.DateOfBirth is { } dob && body.DiedAt is { } died ? AgeAtDeath(dob, died) : request.AgeYears;
 
             // A death after a medico-legal visit or stay is a medico-legal death.
             var lastVisit = await db.Set<Visit>().AsNoTracking().Where(v => v.PatientId == patientId).OrderByDescending(v => v.VisitedAt)
@@ -376,6 +376,9 @@ internal sealed class MortuaryService(
             DuesAmount = b.ReleaseDuesAmount,
         }).ToList();
     }
+
+    /// <summary>Completed years at death, on the date of death in India (a death at 01:30 IST is on that day, not the UTC day before).</summary>
+    internal static int AgeAtDeath(DateOnly dob, DateTimeOffset died) => AgeAt(dob, IndiaClock.LocalDate(died));
 
     private static int AgeAt(DateOnly dob, DateOnly on) => on.Year - dob.Year - (on < dob.AddYears(on.Year - dob.Year) ? 1 : 0);
 

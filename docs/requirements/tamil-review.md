@@ -428,6 +428,7 @@ Points we would most like checked:
 | 164 | `message.idempotency.outcome_unknown_detail` | An earlier attempt of this request did not finish, so it may or may not have been saved: check before trying again. | இந்தக் கோரிக்கையின் முந்தைய முயற்சி முடியவில்லை, எனவே இது சேமிக்கப்பட்டிருக்கலாம் அல்லது சேமிக்கப்படாமலும் இருக்கலாம்: மீண்டும் முயற்சி செய்வதற்கு முன் சரிபார்த்துக்கொள்ளுங்கள். | |
 | 165 | `message.idempotency.unreadable_answer_title` | This request was already processed | இந்தக் கோரிக்கை ஏற்கனவே முடிக்கப்பட்டுவிட்டது | |
 | 166 | `message.idempotency.unreadable_answer_detail` | Reload the screen to see the result. | பக்கத்தை மீண்டும் திறந்து முடிவைப் பாருங்கள். | |
+| 167 | `message.appointment.portal_limit` | You already have {count} upcoming appointments booked online, the most one account may hold. Attend or cancel one first, or call the hospital. | ஆன்லைனில் முன்பதிவு செய்த {count} வரவிருக்கும் சந்திப்புகள் ஏற்கனவே உங்களிடம் உள்ளன; ஒரு கணக்கில் இதுவே அதிகபட்சம். முதலில் ஒன்றில் கலந்துகொள்ளுங்கள் அல்லது அதை ரத்து செய்யுங்கள், அல்லது மருத்துவமனையை அழையுங்கள். | |
 
 ## Portal text for confirming records on a number
 

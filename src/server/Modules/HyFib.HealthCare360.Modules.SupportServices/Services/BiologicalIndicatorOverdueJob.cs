@@ -12,7 +12,7 @@ namespace HyFib.HealthCare360.Modules.SupportServices.Services;
 /// that run jobs (<see cref="PlatformOptions.RunsJobs"/>).
 /// </summary>
 internal sealed class BiologicalIndicatorOverdueJob(
-    IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, ILogger<BiologicalIndicatorOverdueJob> logger)
+    IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, JobHeartbeats heartbeats, ILogger<BiologicalIndicatorOverdueJob> logger)
     : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
@@ -24,6 +24,7 @@ internal sealed class BiologicalIndicatorOverdueJob(
             return;
         }
 
+        heartbeats.Expect(nameof(BiologicalIndicatorOverdueJob), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
@@ -35,6 +36,8 @@ internal sealed class BiologicalIndicatorOverdueJob(
                 {
                     logger.LogInformation("Told CSSD of {Count} biological indicators unread past the longest incubation", told);
                 }
+
+                heartbeats.Beat(nameof(BiologicalIndicatorOverdueJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

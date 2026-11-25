@@ -26,7 +26,8 @@ public sealed class BiometricIngestionService(HospitalDbContext db, TimeProvider
 
     /// <summary>
     /// The registered, active device with this serial that sends its punches, or null: also when the request comes
-    /// from a non-allowed IP, or the terminal is one HC360 reads (it sends nothing, so a push in its name is refused).
+    /// from a non-allowed IP, when no address is set for the terminal, or the terminal is one HC360 reads (it sends nothing,
+    /// so a push in its name is refused).
     /// </summary>
     public async Task<BiometricDevice?> FindDeviceAsync(string? serialNumber, IPAddress? remoteIp, CancellationToken ct)
     {
@@ -39,22 +40,14 @@ public sealed class BiometricIngestionService(HospitalDbContext db, TimeProvider
         var device = await db.Set<BiometricDevice>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
             .FirstOrDefaultAsync(d => d.SerialNumber == serial, ct);
 
-        // A terminal registered before its address was required is pinned to the address it first calls from: a serial
-        // number is printed on the device, so on its own it lets anything on the network post punches (R-5).
-        if (device is { Connection: BiometricConnection.Push, IsActive: true, AllowedIpAddress: null } && NormalizeIp(remoteIp) is { } first)
-        {
-            var pinned = await db.Set<BiometricDevice>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).FirstAsync(d => d.Id == device.Id, ct);
-            pinned.AllowedIpAddress = first;
-            await db.SaveChangesAsync(ct);
-            device.AllowedIpAddress = first;
-            await integrationLog.LogAsync(new IntegrationLogEntry(IntegrationName, "zkteco-adms", "device.address_pinned", IntegrationDirection.Inbound, true,
-                Reference: serial, FacilityId: device.FacilityId), ct);
-        }
-
+        // A terminal registered before its address was required pushes nothing until HR sets the address it calls from: a serial
+        // number is printed on the device, and taking the first address that calls in would trust whatever called first (R-5).
         var refusal = device switch
         {
             null => "Unregistered serial number.",
             { Connection: BiometricConnection.Pull } => "The terminal is set to be read by HC360, so it may not push.",
+            { AllowedIpAddress: null } => $"No address is set for this terminal, so its punches are refused. It called from {NormalizeIp(remoteIp) ?? "an unknown address"}: "
+                + "if that is the terminal, set it under HR, Attendance terminals.",
             _ when !device.IsActive
                    || (device.AllowedIpAddress is { } allowed && !string.Equals(allowed, NormalizeIp(remoteIp), StringComparison.OrdinalIgnoreCase))
                 => "Device inactive or request from a non-allowed address.",

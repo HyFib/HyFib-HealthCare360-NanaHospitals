@@ -1615,6 +1615,9 @@ public sealed class HospitalServer : IAsyncLifetime
         }
     }
 
+    /// <summary>The address the running test's clients made with <c>ownAddress</c> call from (<see cref="AddressOfCurrentTest"/>).</summary>
+    public static string OwnAddress => AddressOfCurrentTest();
+
     // A private address that stays the same for the whole of the running test, and differs from other tests'.
     private static string AddressOfCurrentTest()
     {

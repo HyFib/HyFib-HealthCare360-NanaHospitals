@@ -101,4 +101,17 @@ public sealed class EmergencyMedicoLegalTests
     private static WoundInjury Injury(int number, InjuryKind kind, InjuryNature nature) =>
         new(number, kind, "Left forearm, 5 cm above the wrist", "4 x 1 x 0.5 cm", "Margins irregular, bleeding", InjuryWeapon.Blunt, "Fresh, within 6 hours",
             nature, null, null);
+
+    [Fact]
+    public void The_medico_legal_age_is_completed_years_on_the_day_in_india()
+    {
+        var dob = new DateOnly(2008, 3, 10);
+
+        // Identified at 01:00 IST on 10 March 2026 (19:30 UTC on 9 March): 18 that day, which decides who signs for them.
+        Features.Emergency.MedicoLegalDocuments.AgeOn(dob, new DateTimeOffset(2026, 3, 9, 19, 30, 0, TimeSpan.Zero)).ShouldBe(18);
+
+        // The day before the 18th birthday is still 17.
+        Features.Emergency.MedicoLegalDocuments.AgeOn(new DateOnly(2008, 3, 1), new DateTimeOffset(2026, 2, 28, 12, 0, 0, TimeSpan.Zero)).ShouldBe(17);
+    }
+
 }

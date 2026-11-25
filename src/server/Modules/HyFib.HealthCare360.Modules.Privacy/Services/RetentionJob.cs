@@ -18,6 +18,7 @@ internal sealed class RetentionJob(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<RetentionJob> logger) : BackgroundService
 {
     internal const string LastRunSetting = "privacy.retention.last_run";
@@ -31,12 +32,20 @@ internal sealed class RetentionJob(
             return;
         }
 
+        heartbeats.Expect(nameof(RetentionJob), TimeSpan.FromMinutes(2));
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(2), time);
         do
         {
             try
             {
                 await TickAsync(stoppingToken);
+
+                // A pass counts unless a clean-up ran and failed (JobHeartbeats); one that was not due, or whose lock another
+                // server holds, has done what there was to do.
+                if (!LastPassFailed)
+                {
+                    heartbeats.Beat(nameof(RetentionJob));
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -46,8 +55,12 @@ internal sealed class RetentionJob(
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
+    /// <summary>Whether the last tick ran the clean-up and it recorded an error.</summary>
+    internal bool LastPassFailed { get; private set; }
+
     internal async Task TickAsync(CancellationToken ct)
     {
+        LastPassFailed = false;
         await using var scope = scopeFactory.CreateAsyncScope();
         var settings = scope.ServiceProvider.GetRequiredService<ISettingsService>();
         var now = PatientQueries.IndiaTime(time);
@@ -73,7 +86,10 @@ internal sealed class RetentionJob(
                 var retention = scope.ServiceProvider.GetRequiredService<RetentionService>();
                 var request = requested ? await retention.TakeRunRequestAsync(ct) : null;
                 var run = await retention.RunAsync(request is null ? RetentionRunTrigger.Scheduled : RetentionRunTrigger.Manual, request?.UserId, ct);
-                if (scheduled)
+                LastPassFailed = run.Error is not null;
+
+                // A clean-up that failed is not marked done for today: it runs again at the next tick.
+                if (scheduled && !LastPassFailed)
                 {
                     await settings.SetAsync(LastRunSetting, today, null, false, ct);
                 }

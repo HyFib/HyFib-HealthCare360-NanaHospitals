@@ -159,7 +159,7 @@ public sealed class RestraintAlertService(HospitalDbContext db, INotificationSer
 }
 
 /// <summary>Every 5 minutes runs <see cref="RestraintAlertService"/>. Runs only on nodes that run jobs (<see cref="PlatformOptions.RunsJobs"/>).</summary>
-internal sealed class RestraintAlertJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, ILogger<RestraintAlertJob> logger)
+internal sealed class RestraintAlertJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, JobHeartbeats heartbeats, ILogger<RestraintAlertJob> logger)
     : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
@@ -171,6 +171,7 @@ internal sealed class RestraintAlertJob(IServiceScopeFactory scopeFactory, IOpti
             return;
         }
 
+        heartbeats.Expect(nameof(RestraintAlertJob), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
@@ -182,6 +183,8 @@ internal sealed class RestraintAlertJob(IServiceScopeFactory scopeFactory, IOpti
                 {
                     logger.LogInformation("Raised {Count} restraint alerts (overdue checks, lapsed orders)", raised);
                 }
+
+                heartbeats.Beat(nameof(RestraintAlertJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

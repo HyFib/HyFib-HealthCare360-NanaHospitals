@@ -774,6 +774,44 @@ public sealed class WardCareTests(HospitalServer server)
         (await AuditAsync(unanswered.PatientId)).Count(a => a.Action == "inpatient.news2_reminder").ShouldBe(1);
     }
 
+    [Fact]
+    public async Task A_reminder_names_the_bed_the_patient_is_in_now_and_a_stay_that_has_ended_is_not_reminded_of()
+    {
+        var (frontOffice, doctor, nurse) = await StaffAsync();
+        var moved = await AdmitAsync(frontOffice, doctor, "GWF");
+        var ended = await AdmitAsync(frontOffice, doctor, "GWF");
+        foreach (var stay in new[] { moved, ended })
+        {
+            await RecordAsync(nurse, stay.PatientId, rr: 22, spo2: 95, oxygen: true, sbp: 118, pulse: 88, Consciousness.Alert, 37.4m);
+            await BackdateRaisedAsync((await EscalationsAsync(nurse, stay.Id)).ShouldHaveSingleItem().Id, TimeSpan.FromMinutes(31));
+        }
+
+        // The first patient moved to a bed in another ward since the escalation was raised; the second's stay ended (straight in
+        // the database: a discharge overriding the open escalation, recorded with its reason).
+        var oldBed = (await BedAsync(nurse, moved)).Label;
+        var newBed = await TestBeds.AddAsync(server, "GWM");
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var newWard = await db.Set<Bed>().IgnoreQueryFilters().Where(b => b.Id == newBed.BedId).Select(b => b.WardId).SingleAsync(Ct);
+            (await db.Set<Admission>().IgnoreQueryFilters().Where(a => a.Id == moved.Id)
+                .ExecuteUpdateAsync(a => a.SetProperty(x => x.WardId, newWard).SetProperty(x => x.BedId, newBed.BedId), Ct)).ShouldBe(1);
+            (await db.Set<Admission>().IgnoreQueryFilters().Where(a => a.Id == ended.Id)
+                .ExecuteUpdateAsync(a => a.SetProperty(x => x.Status, AdmissionStatus.Discharged), Ct)).ShouldBe(1);
+        }
+
+        await RemindAsync();
+
+        // The reminder sends the nurses to the bed the patient is in now, not the one the escalation was raised in.
+        var reminder = (await NotificationsAsync($"/inpatient/admissions/{moved.Id}")).First(n => n.Title.StartsWith("Reminder:"));
+        reminder.Body.ShouldNotBeNull().ShouldContain($"bed {newBed.Label}:");
+        reminder.Body.ShouldNotContain($"bed {oldBed}:");
+
+        // Nobody is sent to a bed the patient has left: the ended stay is not reminded of.
+        (await EscalationsAsync(nurse, ended.Id)).Single().ReminderSentAt.ShouldBeNull();
+        (await NotificationsAsync($"/inpatient/admissions/{ended.Id}")).ShouldNotContain(n => n.Title.StartsWith("Reminder:"));
+    }
+
     // ---------------------------------------------------------------------- transfers
 
     [Fact]

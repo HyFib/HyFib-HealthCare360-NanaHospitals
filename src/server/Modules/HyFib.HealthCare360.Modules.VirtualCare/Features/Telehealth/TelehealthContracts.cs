@@ -118,7 +118,11 @@ public sealed record EndTelehealthSessionRequest(string? QualityNotes);
 
 public sealed record CancelTelehealthSessionRequest(string Reason);
 
-public sealed record RecordingConsentRequest(bool Granted);
+/// <summary>
+/// The patient's answer to being recorded (TEL-05). <paramref name="Statement"/> is what the patient was asked and agreed to,
+/// needed when they agree: the record keeps their words, not only a tick.
+/// </summary>
+public sealed record RecordingConsentRequest(bool Granted, string? Statement = null);
 
 /// <summary>
 /// The patient's consent to be seen by video, given by voice to the doctor at the start of the call (Telemedicine Practice
@@ -212,6 +216,11 @@ public sealed class EndTelehealthSessionRequestValidator : AbstractValidator<End
 public sealed class CancelTelehealthSessionRequestValidator : AbstractValidator<CancelTelehealthSessionRequest>
 {
     public CancelTelehealthSessionRequestValidator() => RuleFor(x => x.Reason).NotEmpty().WithMessage("Enter a reason.").SafeText(300);
+}
+
+public sealed class RecordingConsentRequestValidator : AbstractValidator<RecordingConsentRequest>
+{
+    public RecordingConsentRequestValidator() => RuleFor(x => x.Statement).SafeText(1000);
 }
 
 public sealed class PostTelehealthMessageRequestValidator : AbstractValidator<PostTelehealthMessageRequest>

@@ -225,8 +225,8 @@ export const telehealthApi = {
   cancel: (id: string, reason: string) =>
     api.post<TelehealthSessionDetail>(`${BASE}/sessions/${id}/cancel`, { reason }),
   resendLink: (id: string) => api.post<TelehealthLinkIssued>(`${BASE}/sessions/${id}/resend-link`),
-  recordingConsent: (id: string, granted: boolean) =>
-    api.post<void>(`${BASE}/sessions/${id}/recording-consent`, { granted }),
+  recordingConsent: (id: string, granted: boolean, statement: string | null = null) =>
+    api.post<void>(`${BASE}/sessions/${id}/recording-consent`, { granted, statement }),
   telehealthConsent: (id: string, notes: string) =>
     api.post<TelehealthSessionDetail>(`${BASE}/sessions/${id}/telehealth-consent`, { notes }),
   postMessage: (id: string, text: string) =>

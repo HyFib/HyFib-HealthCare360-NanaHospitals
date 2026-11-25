@@ -163,7 +163,8 @@ public sealed class SystemHealthService(
     IEnumerable<IOutboxHandler> outboxHandlers,
     TimeProvider time,
     JobLeadership? jobs = null,
-    IRecoveryKeyCustodyWarnings? recoveryKeyCustody = null)
+    IRecoveryKeyCustodyWarnings? recoveryKeyCustody = null,
+    JobHeartbeats? heartbeats = null)
 {
     private static readonly DateTimeOffset StartedAt = DateTimeOffset.UtcNow;
 
@@ -594,6 +595,12 @@ public sealed class SystemHealthService(
         if (power is { Available: true, OnBattery: true })
         {
             services.Add(new("power.battery", "critical", $"Running on UPS/battery power ({power.ChargePercent}% remaining)."));
+        }
+
+        // The background jobs, on the server that runs them now: one that has stopped finishing its work (JobHeartbeats).
+        if (options.Value.RunsJobs && (jobs is null || jobs.IsActive) && heartbeats?.Warning(now) is { } stalled)
+        {
+            services.Add(stalled);
         }
 
         return new ThisServer(server, network, storage, certificate, power, machine, link, services);

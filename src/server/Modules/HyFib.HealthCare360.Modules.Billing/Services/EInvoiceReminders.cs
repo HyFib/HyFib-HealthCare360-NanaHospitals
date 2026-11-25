@@ -100,6 +100,7 @@ internal sealed class EInvoiceReminderJob(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<EInvoiceReminderJob> logger) : BackgroundService
 {
     internal const long LockKey = 4_247_201;
@@ -116,6 +117,7 @@ internal sealed class EInvoiceReminderJob(
             return;
         }
 
+        heartbeats.Expect(nameof(EInvoiceReminderJob), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
@@ -126,6 +128,8 @@ internal sealed class EInvoiceReminderJob(
                 {
                     logger.LogInformation("Queued the reminder of e-invoices waiting for an IRN for {Count} facilities", queued);
                 }
+
+                heartbeats.Beat(nameof(EInvoiceReminderJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

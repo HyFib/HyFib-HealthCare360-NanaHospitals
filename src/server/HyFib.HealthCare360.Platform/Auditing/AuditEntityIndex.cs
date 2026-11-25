@@ -27,6 +27,9 @@ public sealed class AuditEntityIndex(HospitalDbContext db, ILogger<AuditEntityIn
     /// <summary>How long one partition's build may take: a month of a busy hospital's trail is millions of rows.</summary>
     private static readonly TimeSpan BuildTimeout = TimeSpan.FromHours(1);
 
+    /// <summary>Whether the last pass had partitions to build and every one of them failed.</summary>
+    internal bool LastPassFailedEveryPartition { get; private set; }
+
     /// <summary>
     /// Builds what is missing. True when the index is complete; false when it is not yet (a partition's build failed and is
     /// left to the next pass) or another node is building it now.
@@ -61,6 +64,7 @@ public sealed class AuditEntityIndex(HospitalDbContext db, ILogger<AuditEntityIn
 
     private async Task<bool> BuildAsync(CancellationToken ct)
     {
+        LastPassFailedEveryPartition = false;
         var partitioned = await db.Database.SqlQuery<bool>(
             $"SELECT c.relkind = 'p' AS \"Value\" FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'audit' AND c.relname = 'audit_events'")
             .SingleOrDefaultAsync(ct);
@@ -86,6 +90,7 @@ public sealed class AuditEntityIndex(HospitalDbContext db, ILogger<AuditEntityIn
             ORDER BY c.relname
             """).ToListAsync(ct);
 
+        var failed = 0;
         foreach (var partition in partitions)
         {
             var index = $"{partition}_entity_idx";
@@ -99,8 +104,11 @@ public sealed class AuditEntityIndex(HospitalDbContext db, ILogger<AuditEntityIn
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogWarning(ex, "Audit trail index for record history: {Partition} not built; the next pass tries again", partition);
+                failed++;
             }
         }
+
+        LastPassFailedEveryPartition = partitions.Count > 0 && failed == partitions.Count;
 
         return await IsValidAsync(Name, ct);
     }
@@ -133,7 +141,7 @@ public sealed class AuditEntityIndex(HospitalDbContext db, ILogger<AuditEntityIn
 /// Runs <see cref="AuditEntityIndex"/> two minutes after start and every six hours, on nodes that run jobs, until the
 /// index is complete; then only checks it (a partition made since takes it from the parent).
 /// </summary>
-internal sealed class AuditEntityIndexJob(IServiceScopeFactory scopes, TimeProvider time, IOptions<PlatformOptions> options, ILogger<AuditEntityIndexJob> logger)
+internal sealed class AuditEntityIndexJob(IServiceScopeFactory scopes, TimeProvider time, IOptions<PlatformOptions> options, JobHeartbeats heartbeats, ILogger<AuditEntityIndexJob> logger)
     : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromHours(6);
@@ -145,6 +153,7 @@ internal sealed class AuditEntityIndexJob(IServiceScopeFactory scopes, TimeProvi
             return;
         }
 
+        heartbeats.Expect(nameof(AuditEntityIndexJob), Interval);
         try
         {
             await Task.Delay(TimeSpan.FromMinutes(2), time, stoppingToken);
@@ -162,9 +171,17 @@ internal sealed class AuditEntityIndexJob(IServiceScopeFactory scopes, TimeProvi
                 // As the schema's owner where it has one: an index is the owner's to make (DatabaseOwner).
                 await using var scope = scopes.CreateAsyncScope();
                 var index = scope.ServiceProvider.GetRequiredService<DatabaseOwner>().Create<AuditEntityIndex>(scope.ServiceProvider, out var owner);
+                var failedEvery = false;
                 await using (owner)
                 {
                     await index.EnsureAsync(stoppingToken);
+                    failedEvery = index.LastPassFailedEveryPartition;
+                }
+
+                // A pass counts unless every partition it had to build failed (JobHeartbeats); another node holding the lock does not.
+                if (!failedEvery)
+                {
+                    heartbeats.Beat(nameof(AuditEntityIndexJob));
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

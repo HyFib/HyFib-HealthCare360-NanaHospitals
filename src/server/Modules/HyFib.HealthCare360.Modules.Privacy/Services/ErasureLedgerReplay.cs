@@ -242,7 +242,7 @@ internal sealed class ErasureLedgerSeeder(ErasureLedgerReplay replay, ILogger<Er
 }
 
 /// <summary>Replays the erasure ledger every hour on the nodes that run jobs (a restore made with the server running is caught too).</summary>
-internal sealed class ErasureLedgerJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, ILogger<ErasureLedgerJob> logger) : BackgroundService
+internal sealed class ErasureLedgerJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, JobHeartbeats heartbeats, ILogger<ErasureLedgerJob> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -251,6 +251,7 @@ internal sealed class ErasureLedgerJob(IServiceScopeFactory scopeFactory, IOptio
             return;
         }
 
+        heartbeats.Expect(nameof(ErasureLedgerJob), TimeSpan.FromHours(1));
         using var timer = new PeriodicTimer(TimeSpan.FromHours(1), time);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
@@ -258,6 +259,7 @@ internal sealed class ErasureLedgerJob(IServiceScopeFactory scopeFactory, IOptio
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<ErasureLedgerReplay>().RunAsync(stoppingToken);
+                heartbeats.Beat(nameof(ErasureLedgerJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

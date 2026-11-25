@@ -11,7 +11,7 @@ namespace HyFib.HealthCare360.Modules.Inpatient.Services;
 /// such an order is listed and flagged, never kept silently. It also tells the nurses in charge of each urgent move to or
 /// from critical care not accepted by the receiving ward within the hour (<see cref="TransferService.NotifyOverdueAcceptancesAsync"/>). Runs only on nodes that run jobs (<see cref="PlatformOptions.RunsJobs"/>).
 /// </summary>
-internal sealed class CountersignOverdueJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, ILogger<CountersignOverdueJob> logger)
+internal sealed class CountersignOverdueJob(IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, JobHeartbeats heartbeats, ILogger<CountersignOverdueJob> logger)
     : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
@@ -23,6 +23,7 @@ internal sealed class CountersignOverdueJob(IServiceScopeFactory scopeFactory, I
             return;
         }
 
+        heartbeats.Expect(nameof(CountersignOverdueJob), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
@@ -40,6 +41,8 @@ internal sealed class CountersignOverdueJob(IServiceScopeFactory scopeFactory, I
                 {
                     logger.LogInformation("Told nurses in charge of {Count} urgent transfers not accepted within the hour", transfers);
                 }
+
+                heartbeats.Beat(nameof(CountersignOverdueJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

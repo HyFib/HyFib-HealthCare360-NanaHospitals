@@ -22,9 +22,13 @@ public sealed class GatewayRefundTracker(
     TimeProvider time,
     ILogger<GatewayRefundTracker> logger)
 {
+    /// <summary>Whether the last <see cref="FollowAsync"/> could not read the refund's status from the gateway.</summary>
+    internal bool LastReadFailed { get; private set; }
+
     /// <summary>Asks the gateway where the refund stands and records what changed. Returns true when it changed. Saves.</summary>
     internal async Task<bool> FollowAsync(Refund refund, CancellationToken ct)
     {
+        LastReadFailed = false;
         if (refund.GatewayRefundId is not { } gatewayRefundId || !refund.IsGatewayRefundOpen || services.GetService<IPaymentGateway>() is not { } gateway)
         {
             return false;
@@ -38,6 +42,7 @@ public sealed class GatewayRefundTracker(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Could not read the status of gateway refund {GatewayRefundId}", gatewayRefundId);
+            LastReadFailed = true;
             return false;
         }
 

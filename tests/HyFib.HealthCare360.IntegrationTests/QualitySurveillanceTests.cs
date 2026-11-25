@@ -435,6 +435,60 @@ public sealed class QualitySurveillanceTests(HospitalServer server)
     }
 
     /// <summary>The answer is a refusal: its status and, when it has a body, its code.</summary>
+    [Fact]
+    public async Task Nobody_involved_in_an_incident_reviews_it()
+    {
+        var quality = await server.SignInAsync(HospitalServer.Users.QualityManager);
+        var reporter = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var involvedId = (await (await server.SignInAsync(HospitalServer.Users.SecondNurse)).GetAsync<AuthUser>("/api/v1/auth/me")).Id;
+        var reviewerId = (await quality.GetAsync<AuthUser>("/api/v1/auth/me")).Id;
+        var incident = await reporter.PostAsync<IncidentReceipt>("/api/v1/quality/incidents", new ReportIncidentRequest(
+            IncidentType.Clinical, IncidentSeverity.Mild, DateTimeOffset.UtcNow.AddHours(-2), "Ward GWM", null, null, [involvedId],
+            "A dose was given an hour late.", "Patient reviewed.", null, null, false, false));
+        var path = $"/api/v1/quality/incidents/{incident.Id}";
+
+        // The nurse who gave the late dose does not review it.
+        (await RefuseAsync(quality, HttpMethod.Post, $"{path}/assign", new AssignIncidentRequest(involvedId))).Code.ShouldBe(IncidentService.ReviewerInvolvedCode);
+
+        // Someone else does; naming them among those involved afterwards needs another reviewer first.
+        await quality.PostAsync($"{path}/assign", new AssignIncidentRequest(reviewerId));
+        var detail = await quality.GetAsync<IncidentDetail>(path);
+        (await RefuseAsync(quality, HttpMethod.Put, path, new UpdateIncidentRequest(
+                IncidentType.Clinical, IncidentSeverity.Mild, null, false, "Ward GWM", null, null, [involvedId, reviewerId], detail.Version)))
+            .Code.ShouldBe(IncidentService.ReviewerInvolvedCode);
+
+        // Nor does anyone involved act on its review without being assigned: a quality manager involved in an incident cannot
+        // edit it, move it on, analyse it, assign it, or decide its corrective actions.
+        var theirs = await reporter.PostAsync<IncidentReceipt>("/api/v1/quality/incidents", new ReportIncidentRequest(
+            IncidentType.Clinical, IncidentSeverity.Mild, DateTimeOffset.UtcNow.AddHours(-1), "Ward GWM", null, null, [reviewerId],
+            "A handover missed the allergy.", "Allergy re-checked.", null, null, false, false));
+        var theirsPath = $"/api/v1/quality/incidents/{theirs.Id}";
+        var theirsDetail = await quality.GetAsync<IncidentDetail>(theirsPath);
+        var refusals = new[]
+        {
+            await RefuseAsync(quality, HttpMethod.Put, theirsPath, new UpdateIncidentRequest(
+                IncidentType.Clinical, IncidentSeverity.Moderate, null, false, "Ward GWM", null, null, [reviewerId], theirsDetail.Version)),
+            await RefuseAsync(quality, HttpMethod.Post, $"{theirsPath}/transition", new TransitionIncidentRequest(IncidentStatus.UnderReview, "Reviewing")),
+            await RefuseAsync(quality, HttpMethod.Post, $"{theirsPath}/assign", new AssignIncidentRequest(involvedId)),
+            await RefuseAsync(quality, HttpMethod.Put, $"{theirsPath}/investigation", new SaveInvestigationRequest(
+                RcaMethod.FiveWhys, "Why was the allergy missed?", ["The handover sheet had no allergy line"], null, null, null, null)),
+            await RefuseAsync(quality, HttpMethod.Post, "/api/v1/quality/capas", new CreateCapaRequest(
+                CapaSource.Incident, theirs.Id, null, CapaType.Corrective, "Add an allergy line to the handover sheet", involvedId,
+                DateOnly.FromDateTime(DateTime.UtcNow).AddDays(14))),
+        };
+        refusals.Select(r => r.Code).ShouldAllBe(code => code == IncidentService.ReviewerInvolvedCode);
+
+        // A corrective action someone else planned for it is not replanned by them either.
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var capaId = await admin.PostAsync<Guid>("/api/v1/quality/capas", new CreateCapaRequest(
+            CapaSource.Incident, theirs.Id, null, CapaType.Corrective, "Add an allergy line to the handover sheet", involvedId,
+            DateOnly.FromDateTime(DateTime.UtcNow).AddDays(14)));
+        var capa = await admin.GetAsync<CapaDetail>($"/api/v1/quality/capas/{capaId}");
+        (await RefuseAsync(quality, HttpMethod.Put, $"/api/v1/quality/capas/{capaId}", new UpdateCapaRequest(
+                "Add an allergy line, later", involvedId, capa.DueDate.AddDays(30), null, capa.Version)))
+            .Code.ShouldBe(IncidentService.ReviewerInvolvedCode);
+    }
+
     private static async Task<(HttpStatusCode Status, string? Code)> RefuseAsync(ApiClient api, HttpMethod method, string path, object? body)
     {
         using var response = await api.SendRawAsync(method, path, body);

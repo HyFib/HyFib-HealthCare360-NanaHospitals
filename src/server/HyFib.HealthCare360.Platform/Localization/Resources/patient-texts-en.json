@@ -322,6 +322,7 @@
   "message.appointment.telehealth_unavailable": "This doctor does not offer video consultations.",
   "message.appointment.telehealth_unavailable_named": "{doctor} does not offer video consultations.",
   "message.appointment.choose_patient": "Choose who the appointment is for.",
+  "message.appointment.portal_limit": "You already have {count} upcoming appointments booked online, the most one account may hold. Attend or cancel one first, or call the hospital.",
   "message.appointment.choose_doctor": "Choose a doctor.",
   "message.appointment.choose_slot": "Choose a time slot.",
   "message.appointment.video_consent": "Agree to be seen by video to book a video consultation.",

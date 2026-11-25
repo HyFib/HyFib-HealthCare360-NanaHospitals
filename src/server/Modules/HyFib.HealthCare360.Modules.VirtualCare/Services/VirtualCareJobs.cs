@@ -19,6 +19,7 @@ internal sealed class VirtualCareJobs(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<VirtualCareJobs> logger) : BackgroundService
 {
     /// <summary>How often missed consultations and silent devices are looked for.</summary>
@@ -27,6 +28,9 @@ internal sealed class VirtualCareJobs(
     /// <summary>How often unacknowledged critical alerts are looked at: their escalation time is counted in minutes.</summary>
     internal static readonly TimeSpan EscalationInterval = TimeSpan.FromMinutes(1);
 
+    /// <summary>The heartbeat of the 15-minute sweep (missed consultations, silent devices), apart from escalation's.</summary>
+    internal const string SweepHeartbeat = nameof(VirtualCareJobs) + ".Sweep";
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!options.Value.RunsJobs)
@@ -34,6 +38,10 @@ internal sealed class VirtualCareJobs(
             return;
         }
 
+        // Two schedules, each with its own heartbeat: escalation every minute, the sweep every 15 minutes. A sweep that fails
+        // every time stalls in System health even while escalation goes on.
+        heartbeats.Expect(nameof(VirtualCareJobs), EscalationInterval);
+        heartbeats.Expect(SweepHeartbeat, Interval);
         using var timer = new PeriodicTimer(EscalationInterval, time);
         DateTimeOffset? swept = null;
         do
@@ -46,6 +54,8 @@ internal sealed class VirtualCareJobs(
                 {
                     logger.LogInformation("Virtual care monitor: {Escalated} unacknowledged critical alert(s) escalated", escalated);
                 }
+
+                heartbeats.Beat(nameof(VirtualCareJobs));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -69,6 +79,8 @@ internal sealed class VirtualCareJobs(
                 {
                     logger.LogInformation("Virtual care monitor: {Missed} missed consultation(s), {Silent} silent device(s)", missed, silent);
                 }
+
+                heartbeats.Beat(SweepHeartbeat);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

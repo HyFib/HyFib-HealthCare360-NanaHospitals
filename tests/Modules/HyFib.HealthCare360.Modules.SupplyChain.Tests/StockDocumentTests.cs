@@ -133,15 +133,38 @@ public sealed class StockDocumentTests
     }
 
     [Fact]
+    public void An_expiry_write_off_is_only_for_batches_that_have_expired()
+    {
+        var today = new DateOnly(2026, 11, 25);
+        var adjustment = new StockAdjustment { Reason = AdjustmentReason.Expiry };
+        adjustment.Lines.Add(new StockAdjustmentLine { ItemName = "Amoxicillin 500 mg", BatchNumber = "AMX2611", QuantityChange = -10, ExpiryDate = today });
+
+        // A batch that expires today is still in date; one with no expiry never expires.
+        var inDate = adjustment.ValidateLines(today);
+        inDate.Error!.Code.ShouldBe("adjustment.not_expired");
+        inDate.Error.Message.ShouldContain("Batch AMX2611 of Amoxicillin 500 mg expires on 25-11-2026");
+        adjustment.Lines[0].ExpiryDate = null;
+        adjustment.ValidateLines(today).Error!.Code.ShouldBe("adjustment.not_expired");
+
+        // Expired yesterday: written off as expired. The same in-date batch written off for damage is not an expiry.
+        adjustment.Lines[0].ExpiryDate = today.AddDays(-1);
+        adjustment.ValidateLines(today).IsSuccess.ShouldBeTrue();
+        adjustment.Lines[0].ExpiryDate = today.AddMonths(6);
+        adjustment.Reason = AdjustmentReason.Damage;
+        adjustment.ValidateLines(today).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
     public void Adjustments_need_a_second_person_and_write_offs_only_reduce_stock()
     {
         var requester = Guid.CreateVersion7();
+        var today = new DateOnly(2026, 11, 25);
         var adjustment = new StockAdjustment { Reason = AdjustmentReason.Expiry, RequestedByUserId = requester };
-        adjustment.Lines.Add(new StockAdjustmentLine { QuantityChange = 5 });
-        adjustment.ValidateLines().Error!.Code.ShouldBe("adjustment.reason_mismatch");
+        adjustment.Lines.Add(new StockAdjustmentLine { QuantityChange = 5, ExpiryDate = today.AddDays(-1) });
+        adjustment.ValidateLines(today).Error!.Code.ShouldBe("adjustment.reason_mismatch");
 
         adjustment.Lines[0].QuantityChange = -5;
-        adjustment.ValidateLines().IsSuccess.ShouldBeTrue();
+        adjustment.ValidateLines(today).IsSuccess.ShouldBeTrue();
         adjustment.MovementType.ShouldBe(StockMovementType.ExpiryWriteOff);
 
         adjustment.Approve(requester, Now).Error!.Code.ShouldBe("adjustment.self_approval");

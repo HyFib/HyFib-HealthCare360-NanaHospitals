@@ -14,6 +14,7 @@ internal sealed class ColdChainJob(
     IServiceScopeFactory scopeFactory,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<ColdChainJob> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -23,6 +24,7 @@ internal sealed class ColdChainJob(
             return;
         }
 
+        heartbeats.Expect(nameof(ColdChainJob), TimeSpan.FromMinutes(10));
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(10), time);
         do
         {
@@ -30,6 +32,7 @@ internal sealed class ColdChainJob(
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<ColdChainService>().AlertMissedAsync(stoppingToken);
+                heartbeats.Beat(nameof(ColdChainJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

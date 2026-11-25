@@ -11,7 +11,7 @@ namespace HyFib.HealthCare360.Modules.SupportServices.Services;
 /// Management Rules). Runs only on nodes that run jobs (<see cref="PlatformOptions.RunsJobs"/>).
 /// </summary>
 internal sealed class BmwOverdueJob(
-    IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, ILogger<BmwOverdueJob> logger) : BackgroundService
+    IServiceScopeFactory scopeFactory, IOptions<PlatformOptions> options, TimeProvider time, JobHeartbeats heartbeats, ILogger<BmwOverdueJob> logger) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
 
@@ -22,12 +22,14 @@ internal sealed class BmwOverdueJob(
             return;
         }
 
+        heartbeats.Expect(nameof(BmwOverdueJob), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
             try
             {
                 await RunOnceAsync(stoppingToken);
+                heartbeats.Beat(nameof(BmwOverdueJob));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

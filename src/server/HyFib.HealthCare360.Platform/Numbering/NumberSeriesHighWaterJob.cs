@@ -19,6 +19,7 @@ internal sealed class NumberSeriesHighWaterJob(
     NumberSeriesHighWaterMark mark,
     IOptions<PlatformOptions> options,
     TimeProvider time,
+    JobHeartbeats heartbeats,
     ILogger<NumberSeriesHighWaterJob> logger) : BackgroundService
 {
     /// <summary>How often the counters are read.</summary>
@@ -33,6 +34,7 @@ internal sealed class NumberSeriesHighWaterJob(
             return;
         }
 
+        heartbeats.Expect(nameof(NumberSeriesHighWaterJob), Interval);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
@@ -62,6 +64,7 @@ internal sealed class NumberSeriesHighWaterJob(
             // A new database has no facility until its first start has made one, and nothing was issued in it yet.
             if (await NumberSeriesHighWater.DatabaseIdAsync(db, cancellationToken) is not { } database)
             {
+                heartbeats.Beat(nameof(NumberSeriesHighWaterJob));
                 return false;
             }
 
@@ -72,6 +75,7 @@ internal sealed class NumberSeriesHighWaterJob(
                 _failing = false;
             }
 
+            heartbeats.Beat(nameof(NumberSeriesHighWaterJob));
             return written;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)

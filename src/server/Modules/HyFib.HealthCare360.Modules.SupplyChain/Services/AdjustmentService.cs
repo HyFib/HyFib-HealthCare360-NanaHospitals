@@ -293,7 +293,7 @@ public sealed class AdjustmentService(HospitalDbContext db, INumberSeries number
             Lines = lines,
             NetValue = lines.Sum(l => l.Value),
         };
-        var valid = adjustment.ValidateLines();
+        var valid = adjustment.ValidateLines(HospitalClock.Today(time));
         if (valid.IsFailure)
         {
             return valid.Error!;
