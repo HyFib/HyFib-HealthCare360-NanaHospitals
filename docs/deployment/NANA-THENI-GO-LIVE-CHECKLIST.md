@@ -88,7 +88,7 @@ records the evidence.
 **Windows on the server**
 - [ ] Windows 11 Pro, or Windows Server 2022 or later, activated with the hospital's licence (C4, C6).
 - [ ] Every update installed, and no restart pending (C4).
-- [ ] BitLocker on every fixed disk, with the TPM, and its recovery keys in the password safe (C4, C6, F3).
+- [ ] The server physically secured, since its disks are not encrypted, and the hospital's signed acceptance (C4, Gate C).
 - [ ] Time zone India Standard Time (C4).
 - [ ] One remote-access tool, protected; the others removed (C4).
 - [ ] Microsoft Edge installed, for the PDFs (C2).
@@ -246,9 +246,10 @@ Begins once B1 is decided. Nothing in this phase installs anything.
   - keep the machine's name (`hostname` shows it), and write it in Site values: it is not renamed. Once HC360 is
     installed, never rename it: HC360's certificate, the workstation kit and every workstation use the name;
   - Windows Update until nothing is pending;
-  - BitLocker on every fixed disk, with the TPM, and its recovery keys in the hospital's password safe; the USB backup
-    disks are left out, since HC360 encrypts the backups on them;
-  - Windows activated with the hospital's licence, Pro or above;
+  - the server physically secured, since its disks are not encrypted (SECURITY.md, *Disk encryption*): in a locked
+    room or cabinet; a firmware (UEFI) administrator password, start-up from its own disk only, USB and network
+    start-up off, Secure Boot on;
+  - Windows activated with the hospital's licence;
   - `Set-TimeZone -Id 'India Standard Time'`;
   - the network cable to a gigabit port of the switch (Cat5e or Cat6), the network profile Private, and a DHCP
     reservation for the MAC address the preflight reported;
@@ -257,11 +258,15 @@ Begins once B1 is decided. Nothing in this phase installs anything.
 - [ ] **C5. The network around it** (DEPLOYMENT.md section 1, *Network checklist*; readiness section 7): the switch the
   server is on and those to the wards on a UPS; guest WiFi cannot reach the server; mDNS (UDP 5353) crosses the switches
   (an IGMP querier on managed switches), or every workstation gets `-ServerUrl`; no client isolation on a clinical SSID.
-- [ ] **C6. Preflight, second run.** *Pass:* no Fail; *BitLocker on every fixed disk*, *Network connection* (1 Gbps),
+- [ ] **C6. Preflight, second run.** *Pass:* no Fail; *Network connection* (1 Gbps),
   *Activation* and *UPS on USB* pass; *Second disk for backup copies* lists the USB disk. *Keep:* the JSON report.
 
-**Gate C.** The machine is fit; the UPS and backup disks; BitLocker (release report, section 7). Signed by the hospital
-IT officer: __________ Date: __________
+**Gate C.** The machine is fit; the UPS and backup disks; its physical security (C4). Signed by the hospital IT
+officer: __________ Date: __________
+
+The server's disks are not encrypted (SECURITY.md, *Disk encryption*): whoever takes the server or its disk can read
+every patient record on it and the backups made there. The hospital accepts this risk, with the physical security of
+C4 in its place. Signed by the hospital administrator: __________ Date: __________
 
 ## D. The release files, and PostgreSQL
 
@@ -394,9 +399,8 @@ The guided installer runs F1 to F3, then makes the workstation kit for G3 and I1
   Get-NetAdapterPowerManagement | Format-Table Name, AllowComputerToTurnOffDevice
   ```
 
-  *Pass:* HC360 started with Windows; *HC360 disk encryption check* (it runs at start-up), *HC360 database watchdog* and
-  *HC360 certificate probe* each show result 0: every fixed disk is protected (3 means one is not), and the certificate
-  devices are served is good; every card shows `Disabled` (DEPLOYMENT.md section 3).
+  *Pass:* HC360 started with Windows; *HC360 database watchdog* and *HC360 certificate probe* each show result 0: the
+  certificate devices are served is good; every card shows `Disabled` (DEPLOYMENT.md section 3).
 
 ## G. First sign-in, the first workstation, and the security set-up
 

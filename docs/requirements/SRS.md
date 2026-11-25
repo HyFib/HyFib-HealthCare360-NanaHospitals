@@ -4,11 +4,20 @@
 |---|---|
 | Product | HyFib HealthCare360 (HC360) — Hospital Information & Management System |
 | Customer | Nana Hospitals |
-| Document revision | **2.1 — Windows application on a dedicated machine, on the hospital's cabled LAN or its WiFi** |
+| Document revision | **2.2 — Windows application on a dedicated machine, on the hospital's cabled LAN or its WiFi** |
 | Status | Baseline for implementation |
 | Owner | HyFib Product Engineering |
 
 ---
+
+## Revision 2.2 (25 November 2026) — no disk encryption
+
+HyFib decided on 25 November 2026 that HC360 does not require BitLocker on the Server Node. SEC-05 keeps encryption in
+transit and HC360's own encryption at rest (fields, backups, documents), and no longer asks for full-disk encryption:
+nothing installs, checks or reports BitLocker or the TPM, and the preflight no longer fails Windows Home for want of
+it. HC360's keys are on the same disk as the data, so whoever takes the server or its disk can read the records: the
+server's physical security takes its place, and the hospital accepts the risk in writing before go-live
+(docs/security/SECURITY.md, "Disk encryption").
 
 ## Revision 2.1 (12 November 2026) — a cabled LAN
 
@@ -133,7 +142,7 @@ Super Administrator, Hospital Administrator, Front Office Executive, Appointment
 | Medium | ≤ 150 beds / ≤ 75 users | 8 cores | 32 GB | 1 TB NVMe (mirrored) | WiFi 6E + Ethernet fallback |
 | Large | ≤ 300 beds / ≤ 150 users | 12+ cores | 64 GB | 2 TB NVMe RAID-1 + NAS backup | WiFi 6E/7 + Ethernet |
 
-All profiles: TPM 2.0 with BitLocker, UPS of at least 30 minutes, and an external backup target (USB drive or NAS).
+All profiles: a UPS of at least 30 minutes, an external backup target (USB drive or NAS), and a locked room or cabinet (no disk encryption is required: revision 2.2).
 
 ### 3.3 Requirements
 | ID | Requirement | Priority |
@@ -372,7 +381,7 @@ Every integration: configurable per facility, credentials encrypted at rest, a "
 | SEC-02 | Short-lived access tokens (≤ 15 min) with rotating refresh tokens (reuse detection revokes the token family) held in `HttpOnly; Secure; SameSite=Strict` cookies. Absolute session limit of 12 hours (one shift). |
 | SEC-03 | Granular permission-based authorisation enforced server-side on every endpoint, scoped by facility. Deny by default. |
 | SEC-04 | A tamper-evident audit trail (hash-chained) of logins, PHI reads (chart open, report view, print, export), data changes (before/after for sensitive fields), permission changes and break-glass access. It is append-only and kept permanently by default; super administrators may set a period of whole years instead, one asking and another approving, never fewer than 8 years (the period of the books of account whose changes it records; ADR-015). It cannot be edited through the application. Months older than the period are removed only by a purge a second super administrator approves, which exports them and re-anchors the chain first. |
-| SEC-05 | Encryption in transit (TLS 1.2+ everywhere, HSTS, certificate pinning in Desktop) and at rest (BitLocker on the Server Node, AES-256-GCM field encryption with a blind index for identifiers such as Aadhaar/ABHA/policy numbers, encrypted backups, encrypted document store). |
+| SEC-05 | Encryption in transit (TLS 1.2+ everywhere, HSTS, certificate pinning in Desktop) and at rest (AES-256-GCM field encryption with a blind index for identifiers such as Aadhaar/ABHA/policy numbers, encrypted backups, encrypted document store). Full-disk encryption of the Server Node is not required (revision 2.2): its physical security takes its place. |
 | SEC-06 | OWASP ASVS L2: validate all input server-side, use parameterised queries only, output encoding, strict CSP, security headers, rate limiting (login/OTP/public APIs), anti-automation on the portal, and generic error messages. |
 | SEC-07 | Secrets (DB password, integration keys, signing keys) are never in source control. They are stored in DPAPI-protected configuration or environment and rotated through the admin UI. |
 | SEC-08 | Only enrolled devices may use privileged staff features. Each device can be revoked. |

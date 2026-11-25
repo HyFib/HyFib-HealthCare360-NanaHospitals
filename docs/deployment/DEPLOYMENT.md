@@ -74,7 +74,7 @@ window of step 4, as Administrator:
 
 It changes nothing. It reads what Settings › About does not show and grades each item against this section and the SRS
 server sizing for that many users: which disk Windows is on and whether it is an NVMe SSD, a second disk for backup
-copies, BitLocker and the TPM, the network adapter (a cable and the speed it runs at, or WiFi) and profile, a UPS on
+copies, the network adapter (a cable and the speed it runs at, or WiFi) and profile, a UPS on
 USB, power cuts and shutdowns in the last 30 days, the ports HC360 needs, other database engines, remote-access tools,
 and whether Windows is activated. It writes a JSON report with no patient
 data in it, and exits with code 1 if a check failed. [NANA-THENI-READINESS.md](NANA-THENI-READINESS.md) shows how to
@@ -88,8 +88,10 @@ use the report for one hospital.
 - A UPS with a USB connection, so HC360 can see power cuts (Administration › System health).
 - Before go-live, a load test on the same hardware shows it meets the SRS response times with the hospital's number of
   users: install a test server there first and follow [docs/testing/LOAD-TESTS.md](../testing/LOAD-TESTS.md).
-- Windows with BitLocker (Pro, Enterprise or Server), turned on with the TPM for every fixed disk before HC360 holds
-  patient data. The keys that open HC360's stored data are on the same machine (SRS SEC-05).
+- A locked room or cabinet for the server, a firmware (UEFI) administrator password, and start-up from its own disk
+  only. HC360 does not require disk encryption, and the keys that open its stored data are on the same disk, so the
+  server's physical security is what protects the data on it ([SECURITY.md](../security/SECURITY.md), "Disk
+  encryption"). Any edition of Windows will do.
 - Windows activated with the hospital's licence. HC360 runs without it, but a hospital's server is to run licensed
   Windows: the preflight warns until it is (Settings › System › Activation, which needs the internet once).
 
@@ -227,10 +229,7 @@ The installer:
 - Writes the configuration, readable only by Administrators and the service. Secrets in it are protected with Windows
   DPAPI for this machine, so a copy of the file is no use on another computer (see "Changing a protected setting"
   below).
-- Checks that BitLocker protects every fixed disk, and warns if one is not. It registers the scheduled task
-  *HC360 disk encryption check* (in Task Scheduler › HyFib), which checks again as SYSTEM every day at 06:15 and at
-  start-up. Administration › System health shows what it found, and warns about a disk that is not protected or a
-  check that has stopped running.
+- Removes the *HC360 disk encryption check* task an earlier build registered: HC360 does not check BitLocker.
 - Registers the `HC360Server` Windows service, which restarts itself if it stops.
 - Has PostgreSQL started again if it stops without being shut down, within a minute, through the scheduled task
   *HC360 database watchdog* (see "When PostgreSQL stops" below).
@@ -1241,7 +1240,7 @@ PostgreSQL under Program Files. One the file lacks is added, such as the portal'
 again for `-LabPorts`. Leave comments out of the file: Windows PowerShell cannot read them (the installer then stops
 before it changes anything), and they are lost when the file is rewritten.
 It also protects any secret still written in plain text in the configuration (an installation from before this was
-done), and checks BitLocker again.
+done).
 Staff whose password is on the breach list built into the new version are asked to choose a new one at their next
 sign-in, before anything else (SECURITY.md, "Identity and sessions"). Warn them if many may be affected. In the same
 way, staff who must now use two-step verification and have not set it up are asked to at their next sign-in:
@@ -1990,7 +1989,7 @@ Documents uploaded after the latest backup are only on the old primary: copy the
 full backup by itself within five minutes of a rotation of the data encryption key (`Back up now` is not needed), and
 the same on a promoted standby, which has no backup of its own.
 
-**You need** a second machine like the first (section 1: Windows with BitLocker, a UPS, the same PostgreSQL version) on
+**You need** a second machine like the first (section 1: as physically secure, a UPS, the same PostgreSQL version) on
 the same network, with a DHCP reservation; a password for the replication account, 16 characters or more, kept in the
 hospital's password safe with the `postgres` one; and a USB drive to carry two files between the machines.
 
@@ -2585,8 +2584,6 @@ they keep the audit trail for a period (8 years at the least), after it exports 
 | "The database could not be reached to confirm the change" after Change password | HC360 kept the old password. If it cannot sign in to the database once the database is back, set a new password for its account as `postgres` (`\password hc360_app` in psql), write the connection string with it in plain text in `hc360.settings.json`, run `settings protect` and restart the `HC360Server` service |
 | `Install-HC360Server.ps1` stops at the start: "… hc360.settings.json is not valid JSON" | Nothing was changed, and HC360 keeps running. Correct the file where the message says (Windows PowerShell does not accept comments in it), then run the installer again |
 | Service will not start: "The setting … cannot be opened on this machine" | The configuration was copied from another server, or the value was damaged. Write that setting's plain value in `hc360.settings.json` and run `settings protect` (see "Changing a protected setting") |
-| "BitLocker is off on D:" or "BitLocker is not installed" (System health) | Turn on BitLocker, with the TPM, for that disk (Control Panel › BitLocker Drive Encryption). The warning clears after the next daily check, or run the *HC360 disk encryption check* task in Task Scheduler › HyFib |
-| "BitLocker was last checked on …" or "has not been checked" (System health) | Is the *HC360 disk encryption check* task in Task Scheduler › HyFib, enabled, and does its last run show success? Run `Install-HC360Server.ps1` again to recreate it |
 | "PostgreSQL stopped without being shut down" (System health, or Event Viewer › Application) | The watchdog started it again (see "When PostgreSQL stops"). PostgreSQL's log, in `log\` in its data folder, says why it stopped: often a full disk, or antivirus software that ended or locked `postgres.exe`. Exclude the PostgreSQL data folder and programs from scanning |
 | "… the database watchdog could not start it again" (System health) | PostgreSQL's log says why it does not start. Once the cause is fixed, start the PostgreSQL service in Services; the watchdog keeps trying every quarter of an hour |
 | "The database watchdog has not run since …" or "… watches the PostgreSQL service …, which is no longer on this server" (System health) | Is the *HC360 database watchdog* task in Task Scheduler › HyFib, enabled, and does its last run show success? After PostgreSQL was upgraded to a new version, run `Install-HC360Server.ps1` again: it watches the new service |

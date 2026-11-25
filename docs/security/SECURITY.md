@@ -10,7 +10,7 @@ do, and how to report a problem. Requirement IDs refer to `docs/requirements/SRS
   sniff traffic or impersonate the server.
 - **Shared workstations**: a nurses' station left signed in, or one staff member using another's session.
 - **Insiders** browsing records they have no reason to see, e.g. VIP or staff patients.
-- **Stolen or lost devices**: laptops, tablets, a backup disk.
+- **Stolen or lost devices**: laptops, tablets, a backup disk, the server or its disk (not encrypted: Disk encryption).
 - **Ransomware or disk failure** on the Server Node.
 - **Retries on flaky WiFi** creating duplicate bills, payments or orders (a data-integrity risk, not only a security one).
 
@@ -68,7 +68,7 @@ do, and how to report a problem. Requirement IDs refer to `docs/requirements/SRS
   from that address alone, over TLS (`hostssl`), with a SCRAM password; the account can stream the database and open
   none of it. The standby trusts exactly the primary's own PostgreSQL certificate (`sslmode=verify-ca`). Its PostgreSQL
   listens on localhost only, and HC360 there is disabled and refuses to start on a database in recovery. The standby
-  holds every patient record, so it needs the primary's physical security and BitLocker.
+  holds every patient record, so it needs the primary's physical security (Disk encryption).
 - **PostgreSQL on another machine only over TLS that checks the server** (ASVS V9.2.2): a PostgreSQL connection string
   to a host that is not this machine (localhost, 127.0.0.0/8, ::1 or a Unix socket) must say `SSL Mode=VerifyFull`, or
   `Require`/`VerifyCA` with a pinned `Root Certificate`, or the server does not start and names the setting
@@ -1970,10 +1970,26 @@ Protection Act 2023 and the DPDP Rules 2025 (in force for hospitals from May 202
   logs. The settings file is written before the change is committed and put back if the commit fails, so the two agree.
   When a failed commit cannot be checked because the database is out of reach, the old password is kept and the server
   log says how to recover. New connections use the new password at once, and each change is audited.
-- **BitLocker** must protect every fixed disk of the Server Node (SRS SEC-05). Reading BitLocker's state needs
-  administrator rights, which the service does not have, so a scheduled task checks it as SYSTEM every day and at
-  start-up, and the installer checks it too. System health shows the result, and warns when a disk is not encrypted,
-  when protection is suspended or unfinished, and when the check has not run for three days.
+
+#### Disk encryption
+HC360 does not require BitLocker, or any full-disk encryption, on the Server Node: HyFib decided so on 25 November 2026
+(SRS revision 2.2, SEC-05). Nothing installs, checks or reports it, and HC360 needs no TPM. A hospital may still turn
+BitLocker on: HC360 works the same either way.
+
+What that leaves open. The keys HC360 keeps on the server (the data keys, the backup recovery key, the hospital CA's
+key, the settings file's secrets) are protected by machine DPAPI, on the same disk as the data, and someone who has
+the disk can unlock DPAPI away from the machine. So whoever takes the server or its disk can read every record in the
+database, the stored documents and the backups made with those keys, and can issue certificates the workstations
+trust. Field encryption still protects identifiers in a copy of the database alone, as HC360's backup encryption
+protects a copy of the backups alone. A server or disk that goes missing is a breach of patient data: rotate its keys,
+and make a new hospital CA (CA-ROLLOVER.md), which sets every workstation up again.
+
+In its place, the server's physical security (go-live checklist C4 and Gate C):
+- a locked room or cabinet, its key held by named staff;
+- a firmware (UEFI) administrator password, start-up from the internal disk only, USB and network start-up off and
+  Secure Boot on, so nobody can start another system on it to copy the disk;
+- a disk that leaves the hospital, for a repair, a replacement or at the machine's end, wiped first or destroyed;
+- the hospital's written acceptance of this risk before go-live.
 
 #### Release signing key
 HC360 Desktop updates itself from the Server Node (SRS DED-18), so workstations need no internet access. Each release's
@@ -2159,10 +2175,10 @@ CI runs these checks on every pull request and on main. A pull request cannot me
 ## 3. What the hospital must do
 
 1. Use WPA2/WPA3-Enterprise for the clinical SSID. Keep guests on a separate network that cannot reach the server.
-2. Keep the Server Node patched (Windows Update during a maintenance window), physically secured, and on a UPS. Turn on
-   BitLocker, with the TPM, for every disk that holds HC360 data, backups or the database: the keys that decrypt the
-   stored data live on the same disk (SRS SEC-05). Administration › System health warns until every fixed disk is
-   protected.
+2. Keep the Server Node patched (Windows Update during a maintenance window), on a UPS, and physically secured, since
+   its disks are not encrypted and the keys that decrypt the stored data live on the same disk (Disk encryption): a
+   locked room or cabinet, a firmware password, start-up from its own disk only, and any disk wiped or destroyed
+   before it leaves the hospital.
 3. Give each person their own account and the smallest set of roles. Review users and roles every quarter, and
    deactivate leavers the same day.
 4. Turn on two-step verification for everyone who handles finance or administration, not only administrators.

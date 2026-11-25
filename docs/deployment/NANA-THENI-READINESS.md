@@ -119,13 +119,13 @@ Put them beside the registers the pharmacy signs today:
 
 | | The photographs show | HC360 needs | Verdict |
 |---|---|---|---|
-| Windows | 11 Pro 25H2, build 26200.9711, 64-bit, installed 28-09-2025 | Windows 10 2004 or later; Pro or above for BitLocker | Meets |
+| Windows | 11 Pro 25H2, build 26200.9711, 64-bit, installed 28-09-2025 | Windows 10 2004 or later | Meets |
 | Processor | Intel Core i5-12400: 6 cores, 12 threads | 40 staff at once is SRS 3.2 Medium (26 to 75 users): 8 cores | **Two cores short.** The load test decides (below) |
 | Memory | 32 GB (31.7 GB usable), 3200 MT/s | 32 GB (Medium) | Meets |
 | Storage | 1.39 TB in all, 218 GB used | A 1 TB NVMe SSD (mirrored for Medium), plus a second disk or NAS for backup copies | **To confirm.** 1.39 TB is not a usual size for one drive, so there are probably several disks. Which one holds Windows, and whether it is an SSD, is not shown. PostgreSQL and HC360's data go on the Windows disk; the backup folder belongs on another (below, "How much backup space") |
 | Graphics | Intel UHD 730 | Not used | — |
 | Name | DESKTOP-RMI9PCM, a name Windows chose | A fixed name | Kept as it is: the hospital decided on 25 November 2026 not to rename it. Never renamed once HC360 is installed |
-| BitLocker, TPM | Not shown (Windows 11 Pro has both) | On for every fixed disk, with the TPM, before HC360 holds patient data | **To confirm** |
+| Physical security | Not shown | A locked room or cabinet, a firmware password, start-up from its own disk only: its disks are not encrypted (SECURITY.md, *Disk encryption*) | **To confirm** |
 | Network | On the hospital's cabled LAN (the hospital, 12 November); the cable's speed is not shown | A network cable to a gigabit port of the switch, running at 1 Gbps; the Private profile; a DHCP reservation | **Cabled. The speed is to confirm**: the preflight grades it |
 | Activation | "Activate Windows" across the screen (12 November); product ID ending AAOEM | Windows activated with the hospital's licence | **Not activated: activate before go-live** (below) |
 | UPS | None (the hospital's answer) | 30 minutes or more, connected by USB (SRS 3.2, every profile) | **Missing: buy before go-live** (below) |
@@ -163,8 +163,8 @@ If HC360 runs on this PC all the same, these are conditions of go-live, not advi
 The 12 November photograph shows "Activate Windows" over the desktop, and a product ID ending AAOEM: a key of the kind
 PC makers install, not activated. HC360 installs and runs on it, but a hospital's server is to run licensed Windows,
 and the preflight warns until it does. Activate it in Settings › System › Activation before go-live. Activation needs
-the internet once. A licence built into the PC is for the edition it was sold with: if that is Home, Windows 11 Pro
-(which BitLocker needs) needs a Pro licence or the upgrade to Pro.
+the internet once. A licence built into the PC is for the edition it was sold with: activate that
+edition.
 *Check:* Settings › System › Activation says Windows is activated, and the preflight's *Activation* passes.
 
 The same photograph shows a remote-access tool's toolbar on the server's screen. The preflight's *Remote access* lists
@@ -266,8 +266,8 @@ monitor is set up. The dates are against the release on 23 November.
    - Keep the machine's name, DESKTOP-RMI9PCM: it is not renamed (the hospital's decision, 25 November 2026), and
      never once HC360 is installed.
    - Run Windows Update until nothing is pending.
-   - Turn on BitLocker for every fixed disk, with the TPM, and keep the recovery keys in the hospital's password safe.
-     The USB backup disks are left out: HC360 encrypts the backups on them.
+   - Secure the server physically, since its disks are not encrypted (SECURITY.md, *Disk encryption*): a locked room
+     or cabinet, a firmware (UEFI) administrator password, start-up from its own disk only, Secure Boot on.
    - Give the two USB backup disks the same drive letter, e.g. `E:`.
    - Make a standard (not administrator) Windows account for the person who works at the PC (section 3).
    - Connect it to a gigabit port of the hospital's switch by a Cat5e or Cat6 cable, set the Private profile, and
@@ -277,7 +277,7 @@ monitor is set up. The dates are against the release on 23 November.
    - Set the time zone to India Standard Time.
    - Keep one remote-access tool, protected, and remove the rest.
 
-   *Check:* run the preflight again. Nothing fails, BitLocker passes, *Network connection* passes (the cable at 1 Gbps),
+   *Check:* run the preflight again. Nothing fails, *Network connection* passes (the cable at 1 Gbps),
    and *Activation* passes.
 4. **Check the release files again** if any were downloaded since step 1, for a newer release: the same check, and
    the same unblocking, as in step 1. The release installed must be the one checked.
