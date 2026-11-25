@@ -237,7 +237,7 @@ internal sealed class DowntimePackJob(
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    /// <summary>Whether the last tick tried to make packs and every one of them failed.</summary>
+    /// <summary>Whether the last tick that tried to make packs failed for every one, and none has been made since.</summary>
     internal bool LastPassFailedEveryPack { get; private set; }
 
     /// <summary>Makes what is due for each active facility now; returns how many packs were made.</summary>
@@ -273,7 +273,16 @@ internal sealed class DowntimePackJob(
             }
         }
 
-        LastPassFailedEveryPack = failed > 0 && made == 0;
+        // A failure stands until a pack is made: the ticks while a failed pack waits out its retry cool-down have nothing due,
+        // and must not make the job look well again.
+        if (made > 0)
+        {
+            LastPassFailedEveryPack = false;
+        }
+        else if (failed > 0)
+        {
+            LastPassFailedEveryPack = true;
+        }
 
         if (made > 0)
         {
