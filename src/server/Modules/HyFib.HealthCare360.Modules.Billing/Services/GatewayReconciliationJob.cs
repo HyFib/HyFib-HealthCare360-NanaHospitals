@@ -33,6 +33,15 @@ public sealed class GatewayReconciliationRunner(
     /// <summary>At most this many records are looked at per step and run; the rest wait for the next run.</summary>
     private const int Batch = 200;
 
+    private int _attempted;
+    private int _failed;
+
+    /// <summary>
+    /// Whether this runner's step had records or facilities to work on and every one of them failed (the gateway down, or
+    /// its answers not storable): the step did not do its work, and the job's heartbeat waits (JobHeartbeats).
+    /// </summary>
+    public bool FailedEvery => _attempted > 0 && _failed >= _attempted;
+
     /// <summary>
     /// Payment links and portal checkouts still waiting for payment (or whose paid receipt could not be recorded): the
     /// gateway is asked again on <see cref="GatewayPolling"/>'s schedule, a paid one is recorded, and a portal checkout
@@ -54,9 +63,17 @@ public sealed class GatewayReconciliationRunner(
             }
 
             checkedCount++;
+            _attempted++;
             try
             {
                 var synced = await payments.SyncAsync(order, ct);
+                if (synced.IsFailure)
+                {
+                    // The gateway did not answer about it (or refused): a failed check, as an exception is.
+                    _failed++;
+                    continue;
+                }
+
                 if (synced.IsSuccess && ReferenceEquals(synced.Value, order) && order is { Kind: GatewayOrderKind.CheckoutOrder, IsAwaitingPayment: true, GatewayPaymentId: null })
                 {
                     if (!expiry.TryGetValue(order.FacilityId, out var hours))
@@ -74,6 +91,7 @@ public sealed class GatewayReconciliationRunner(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                _failed++;
                 logger.LogWarning(ex, "Could not re-check gateway order {OrderId}", order.OrderId);
                 db.ChangeTracker.Clear();
             }
@@ -131,12 +149,14 @@ public sealed class GatewayReconciliationRunner(
             }
 
             checkedCount++;
+            _attempted++;
             try
             {
                 await prepayments.ConfirmAsync(booking, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                _failed++;
                 logger.LogWarning(ex, "Could not re-check the online payment of appointment {AppointmentId}", booking.Id);
                 db.ChangeTracker.Clear();
             }
@@ -177,12 +197,14 @@ public sealed class GatewayReconciliationRunner(
             }
 
             checkedCount++;
+            _attempted++;
             try
             {
                 await prepayments.ConfirmReplacedOrderAsync(booking, order, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                _failed++;
                 logger.LogWarning(ex, "Could not re-check earlier gateway order {OrderId} of appointment {AppointmentId}", order.OrderId, booking.Id);
                 db.ChangeTracker.Clear();
             }
@@ -203,12 +225,14 @@ public sealed class GatewayReconciliationRunner(
                 continue;
             }
 
+            _attempted++;
             try
             {
                 changed += await refunds.FollowAsync(refund, ct) ? 1 : 0;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                _failed++;
                 logger.LogWarning(ex, "Could not follow gateway refund {GatewayRefundId}", refund.GatewayRefundId);
                 db.ChangeTracker.Clear();
             }
@@ -265,6 +289,7 @@ public sealed class GatewayReconciliationRunner(
 
             foreach (var day in new[] { today.AddDays(-1), today })
             {
+                _attempted++;
                 try
                 {
                     var fetched = await settlements.FetchAsync(facilityId, day, ct);
@@ -279,17 +304,20 @@ public sealed class GatewayReconciliationRunner(
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    _failed++;
                     logger.LogWarning(ex, "Could not store the gateway's settlements of {Day} for facility {FacilityId}", day, facilityId);
                     db.ChangeTracker.Clear();
                 }
             }
 
+            _attempted++;
             try
             {
                 await settlements.FindUnsettledReceiptsAsync(facilityId, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                _failed++;
                 logger.LogWarning(ex, "Could not look for unsettled online receipts of facility {FacilityId}", facilityId);
                 db.ChangeTracker.Clear();
             }
@@ -314,12 +342,14 @@ public sealed class GatewayReconciliationRunner(
                 continue;
             }
 
+            _attempted++;
             try
             {
                 read += await disputes.FollowGatewayDisputesAsync(facilityId, ct) ?? 0;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                _failed++;
                 logger.LogWarning(ex, "Could not follow the gateway's disputes for facility {FacilityId}", facilityId);
                 db.ChangeTracker.Clear();
             }
@@ -388,7 +418,14 @@ internal sealed class GatewayReconciliationJob(
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
-            await step(scope.ServiceProvider.GetRequiredService<GatewayReconciliationRunner>(), ct);
+            var runner = scope.ServiceProvider.GetRequiredService<GatewayReconciliationRunner>();
+            await step(runner, ct);
+            if (runner.FailedEvery)
+            {
+                logger.LogWarning("Gateway reconciliation step '{Step}' failed for everything it worked on; it runs again on the next tick", name);
+                return false;
+            }
+
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
