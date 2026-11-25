@@ -1,0 +1,117 @@
+{
+  "module": "00-getting-started",
+  "questions": [
+    {
+      "id": "00-getting-started-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "Why should you never share your HC360 password with a colleague?",
+      "options": [
+        "HC360 will stop working for you for a day.",
+        "Only the IT help desk is allowed to know it.",
+        "Everything you do is recorded against your account.",
+        "The password changes each time it is shared."
+      ],
+      "answer": 2,
+      "why": "Everything you do in HC360 is recorded against your account, so the password is yours alone."
+    },
+    {
+      "id": "00-getting-started-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "You forgot your password. What do you do?",
+      "options": [
+        "Ask the IT help desk to reset it for you.",
+        "Type different passwords until one works.",
+        "Ask a colleague for their user name and password.",
+        "Wait fifteen minutes and the password resets itself."
+      ],
+      "answer": 0,
+      "why": "If you forget your password, the IT help desk resets it for you."
+    },
+    {
+      "id": "00-getting-started-q3",
+      "objective": 2,
+      "step": "s010",
+      "stem": "A cashier needs a screen that is not in the menu. What should the cashier do?",
+      "options": [
+        "Use a doctor’s account for that screen.",
+        "Restart HC360 and look in the menu again.",
+        "Wait; the menu changes during the day.",
+        "Ask the department in-charge."
+      ],
+      "answer": 3,
+      "why": "You see only what your role may use. If you need something that is not in your menu, ask your department in-charge."
+    },
+    {
+      "id": "00-getting-started-q4",
+      "objective": 2,
+      "step": "s014",
+      "stem": "You want to open a patient quickly and you know the mobile number. What do you do?",
+      "options": [
+        "Press Escape and type the mobile number.",
+        "Press Control K and type the mobile number.",
+        "Click the bell and type the mobile number.",
+        "Open each area in the menu and look for the patient."
+      ],
+      "answer": 1,
+      "why": "Press Control K to open the search box, then type a patient’s name, mobile number or UHID."
+    },
+    {
+      "id": "00-getting-started-q5",
+      "objective": 3,
+      "step": "s016",
+      "stem": "A number appears on the bell. What does it tell you?",
+      "options": [
+        "The connection to the server is weak.",
+        "Your screen will lock in that many minutes.",
+        "That many patients are waiting for a token.",
+        "You have unread alerts waiting for you."
+      ],
+      "answer": 3,
+      "why": "The bell shows alerts meant for you. A number on the bell means unread alerts."
+    },
+    {
+      "id": "00-getting-started-q6",
+      "objective": 3,
+      "step": "s018",
+      "stem": "The connection light turns red and a banner appears while you type. What happens to your work?",
+      "options": [
+        "It is kept on this computer, and HC360 reconnects on its own.",
+        "It is lost, so you must type it again.",
+        "It is sent to the IT help desk to save.",
+        "It is kept only if you sign out and sign in again."
+      ],
+      "answer": 0,
+      "why": "If the connection is lost, do not close the screen. What you are typing is kept on this computer, and HC360 reconnects on its own."
+    },
+    {
+      "id": "00-getting-started-q7",
+      "objective": 4,
+      "step": "s020",
+      "stem": "You must leave your desk for one minute. What do you do?",
+      "options": [
+        "Sign out, because locking is for longer breaks.",
+        "Choose Lock screen, or press Control, Shift and L.",
+        "Press Escape, so that the screen goes blank.",
+        "Nothing; HC360 locks the screen at once by itself."
+      ],
+      "answer": 1,
+      "why": "When you leave the desk, even for a minute, choose Lock screen, or press Control, Shift and L."
+    },
+    {
+      "id": "00-getting-started-q8",
+      "objective": 4,
+      "step": "s023",
+      "stem": "Your shift is over and you are going home. What do you do in HC360?",
+      "options": [
+        "Choose Lock screen and leave it locked.",
+        "Close the window and leave HC360 as it is.",
+        "Choose Sign out from your account menu.",
+        "Leave it; HC360 locks itself after ten minutes."
+      ],
+      "answer": 2,
+      "why": "At the end of your shift, choose Sign out."
+    }
+  ]
+}

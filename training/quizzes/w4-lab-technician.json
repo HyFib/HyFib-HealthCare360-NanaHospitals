@@ -1,0 +1,117 @@
+{
+  "module": "w4-lab-technician",
+  "questions": [
+    {
+      "id": "w4-lab-technician-q1",
+      "objective": 1,
+      "step": "s006",
+      "stem": "An out-patient has not paid for the order. When may you collect the tubes?",
+      "options": [
+        "Now, and the patient pays after the result",
+        "Only after the order is paid",
+        "After the patient shows the doctor's note",
+        "After the pathologist agrees"
+      ],
+      "answer": 1,
+      "why": "An out-patient must pay before the tubes are drawn. HC360 shows Payment pending and you send the patient to the billing counter."
+    },
+    {
+      "id": "w4-lab-technician-q2",
+      "objective": 1,
+      "step": "s005",
+      "stem": "Two patients can have the same name. What do you check before every blood draw?",
+      "options": [
+        "The name and the UHID",
+        "The name and the ward",
+        "The name and the age",
+        "The test and the tube colour"
+      ],
+      "answer": 0,
+      "why": "Check that this is the right patient: the name and the UHID. Two patients can have the same name."
+    },
+    {
+      "id": "w4-lab-technician-q3",
+      "objective": 1,
+      "step": "s009",
+      "stem": "Ravi Kumar needs a CBC and a dengue test. Which tubes do you collect?",
+      "options": [
+        "Two EDTA tubes",
+        "Two plain tubes",
+        "One EDTA tube and one plain tube",
+        "One plain tube for both tests"
+      ],
+      "answer": 2,
+      "why": "One EDTA tube for the CBC, and one plain tube for the dengue test."
+    },
+    {
+      "id": "w4-lab-technician-q4",
+      "objective": 1,
+      "step": "s010",
+      "stem": "You have collected the two tubes and printed the labels. When do you stick each label on its tube?",
+      "options": [
+        "When the tubes reach the lab",
+        "After the result is entered",
+        "When the pathologist asks",
+        "Before the patient leaves"
+      ],
+      "answer": 3,
+      "why": "Stick each printed label on its tube before the patient leaves."
+    },
+    {
+      "id": "w4-lab-technician-q5",
+      "objective": 2,
+      "step": "s013",
+      "stem": "The tubes reach the lab. How do you receive them in Receive samples?",
+      "options": [
+        "Type the patient's name once",
+        "Scan the label of each tube",
+        "Scan one tube for all of them",
+        "Click Done on the order"
+      ],
+      "answer": 1,
+      "why": "Scan the label of each tube. The tube is then received."
+    },
+    {
+      "id": "w4-lab-technician-q6",
+      "objective": 2,
+      "step": "s014",
+      "stem": "You have received the dengue tube. Where does it appear next?",
+      "options": [
+        "On the Sample collection list",
+        "In Lab reports as Released",
+        "On the Result entry worklist",
+        "On the Receive samples list"
+      ],
+      "answer": 2,
+      "why": "The tube is received. It now appears on the Result entry worklist."
+    },
+    {
+      "id": "w4-lab-technician-q7",
+      "objective": 3,
+      "step": "s017",
+      "stem": "You scan a tube in Result entry. What does the result sheet show you?",
+      "options": [
+        "The test, its reference range and the doctor's clinical notes",
+        "The patient's bill and payment",
+        "The pathologist's final report",
+        "Only the patient's name and UHID"
+      ],
+      "answer": 0,
+      "why": "The sheet shows the test, its reference range, and the clinical notes the doctor wrote."
+    },
+    {
+      "id": "w4-lab-technician-q8",
+      "objective": 3,
+      "step": "s019",
+      "stem": "You click Save results. What is the status of the result, and who works on it next?",
+      "options": [
+        "It is Released, and the doctor reads it",
+        "It is Entered, and you verify it too",
+        "It is Verified, and billing checks it",
+        "It is Entered, and the pathologist verifies it"
+      ],
+      "answer": 3,
+      "why": "The result is saved as Entered. The pathologist verifies it next."
+    }
+  ]
+}

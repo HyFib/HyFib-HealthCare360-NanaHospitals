@@ -1,0 +1,3812 @@
+{
+  "00-getting-started": [
+    {
+      "id": "00-getting-started-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "Why should you never share your HC360 password with a colleague?",
+      "options": [
+        "HC360 will stop working for you for a day.",
+        "Only the IT help desk is allowed to know it.",
+        "Everything you do is recorded against your account.",
+        "The password changes each time it is shared."
+      ],
+      "answer": 2,
+      "why": "Everything you do in HC360 is recorded against your account, so the password is yours alone."
+    },
+    {
+      "id": "00-getting-started-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "You forgot your password. What do you do?",
+      "options": [
+        "Ask the IT help desk to reset it for you.",
+        "Type different passwords until one works.",
+        "Ask a colleague for their user name and password.",
+        "Wait fifteen minutes and the password resets itself."
+      ],
+      "answer": 0,
+      "why": "If you forget your password, the IT help desk resets it for you."
+    },
+    {
+      "id": "00-getting-started-q3",
+      "objective": 2,
+      "step": "s010",
+      "stem": "A cashier needs a screen that is not in the menu. What should the cashier do?",
+      "options": [
+        "Use a doctor’s account for that screen.",
+        "Restart HC360 and look in the menu again.",
+        "Wait; the menu changes during the day.",
+        "Ask the department in-charge."
+      ],
+      "answer": 3,
+      "why": "You see only what your role may use. If you need something that is not in your menu, ask your department in-charge."
+    },
+    {
+      "id": "00-getting-started-q4",
+      "objective": 2,
+      "step": "s014",
+      "stem": "You want to open a patient quickly and you know the mobile number. What do you do?",
+      "options": [
+        "Press Escape and type the mobile number.",
+        "Press Control K and type the mobile number.",
+        "Click the bell and type the mobile number.",
+        "Open each area in the menu and look for the patient."
+      ],
+      "answer": 1,
+      "why": "Press Control K to open the search box, then type a patient’s name, mobile number or UHID."
+    },
+    {
+      "id": "00-getting-started-q5",
+      "objective": 3,
+      "step": "s016",
+      "stem": "A number appears on the bell. What does it tell you?",
+      "options": [
+        "The connection to the server is weak.",
+        "Your screen will lock in that many minutes.",
+        "That many patients are waiting for a token.",
+        "You have unread alerts waiting for you."
+      ],
+      "answer": 3,
+      "why": "The bell shows alerts meant for you. A number on the bell means unread alerts."
+    },
+    {
+      "id": "00-getting-started-q6",
+      "objective": 3,
+      "step": "s018",
+      "stem": "The connection light turns red and a banner appears while you type. What happens to your work?",
+      "options": [
+        "It is kept on this computer, and HC360 reconnects on its own.",
+        "It is lost, so you must type it again.",
+        "It is sent to the IT help desk to save.",
+        "It is kept only if you sign out and sign in again."
+      ],
+      "answer": 0,
+      "why": "If the connection is lost, do not close the screen. What you are typing is kept on this computer, and HC360 reconnects on its own."
+    },
+    {
+      "id": "00-getting-started-q7",
+      "objective": 4,
+      "step": "s020",
+      "stem": "You must leave your desk for one minute. What do you do?",
+      "options": [
+        "Sign out, because locking is for longer breaks.",
+        "Choose Lock screen, or press Control, Shift and L.",
+        "Press Escape, so that the screen goes blank.",
+        "Nothing; HC360 locks the screen at once by itself."
+      ],
+      "answer": 1,
+      "why": "When you leave the desk, even for a minute, choose Lock screen, or press Control, Shift and L."
+    },
+    {
+      "id": "00-getting-started-q8",
+      "objective": 4,
+      "step": "s023",
+      "stem": "Your shift is over and you are going home. What do you do in HC360?",
+      "options": [
+        "Choose Lock screen and leave it locked.",
+        "Close the window and leave HC360 as it is.",
+        "Choose Sign out from your account menu.",
+        "Leave it; HC360 locks itself after ten minutes."
+      ],
+      "answer": 2,
+      "why": "At the end of your shift, choose Sign out."
+    }
+  ],
+  "01-everyday-tools": [
+    {
+      "id": "01-everyday-tools-q1",
+      "objective": 1,
+      "step": "s006",
+      "stem": "You apply for leave from Monday to Friday. A holiday falls on Wednesday. How are the days counted?",
+      "options": [
+        "HC360 counts them and leaves out holidays and weekly offs.",
+        "You count the days and type the number yourself.",
+        "HC360 counts every day, and HR corrects it later.",
+        "HC360 counts only the first and the last day."
+      ],
+      "answer": 0,
+      "why": "Choose the first and last day. HC360 counts the days for you, and leaves out holidays and weekly offs."
+    },
+    {
+      "id": "01-everyday-tools-q2",
+      "objective": 1,
+      "step": "s008",
+      "stem": "You sent a leave request and it shows Pending. You have changed your plans. What can you do?",
+      "options": [
+        "Apply again and wait for HR to cancel the first one.",
+        "Nothing; you cannot change a request you have sent.",
+        "Ask your reporting manager to delete your balance.",
+        "Withdraw it while it is pending."
+      ],
+      "answer": 3,
+      "why": "It shows as Pending under My requests. While it is pending, you can withdraw it."
+    },
+    {
+      "id": "01-everyday-tools-q3",
+      "objective": 1,
+      "step": "s003",
+      "stem": "Your bank account is wrong in My HR. Who can change it?",
+      "options": [
+        "You can, with the Edit button in My HR.",
+        "Only HR can change it.",
+        "Your reporting manager can change it.",
+        "The IT help desk can change it."
+      ],
+      "answer": 1,
+      "why": "Your bank account and PAN are shown masked, to keep them safe. Only HR can change them."
+    },
+    {
+      "id": "01-everyday-tools-q4",
+      "objective": 2,
+      "step": "s014",
+      "stem": "How do you write the description of an incident?",
+      "options": [
+        "Say who made the mistake, so that it is not repeated.",
+        "Write only the kind of incident; the team will ask.",
+        "Give your own opinion of why it happened.",
+        "Facts only, in order. There is no need to name anyone."
+      ],
+      "answer": 3,
+      "why": "Describe what happened, in the order it happened. Give the facts only. There is no need to name anyone."
+    },
+    {
+      "id": "01-everyday-tools-q5",
+      "objective": 2,
+      "step": "s017",
+      "stem": "You report an incident anonymously. What is true about this report?",
+      "options": [
+        "The quality team cannot contact you, so give details.",
+        "Your name is stored, but only the quality team sees it.",
+        "The quality team will call you for more details.",
+        "You cannot use the report number to follow it."
+      ],
+      "answer": 0,
+      "why": "Your name is then not stored with the report at all. You get a report number, but the quality team cannot contact you, so give enough detail."
+    },
+    {
+      "id": "01-everyday-tools-q6",
+      "objective": 2,
+      "step": "s019",
+      "stem": "You sent an incident report last week. Where do you follow it and see any action given to you?",
+      "options": [
+        "Under To decide in Approvals.",
+        "Under My reports and actions in Quality and safety.",
+        "Under My requests in My HR.",
+        "Under Asked by me in Approvals."
+      ],
+      "answer": 1,
+      "why": "Your reports are under My reports and actions. Here you can follow each report, and see any action the quality team gives you to do."
+    },
+    {
+      "id": "01-everyday-tools-q7",
+      "objective": 3,
+      "step": "s022",
+      "stem": "You asked for a refund, and your role may also approve changes. Who decides your refund?",
+      "options": [
+        "You, because your role may approve.",
+        "Nobody; a refund is done without approval.",
+        "A second person who may approve it.",
+        "HR, in My HR."
+      ],
+      "answer": 2,
+      "why": "One person asks for a change, and another approves it. Nobody approves their own request."
+    },
+    {
+      "id": "01-everyday-tools-q8",
+      "objective": 3,
+      "step": "s023",
+      "stem": "Where do you find the changes that are waiting for you to approve?",
+      "options": [
+        "Under Asked by me on the Approvals screen.",
+        "Under My requests in My HR.",
+        "Under To decide on the Approvals screen.",
+        "Under My reports and actions."
+      ],
+      "answer": 2,
+      "why": "If your role may approve a change, it waits for you under To decide, oldest first. Your own requests are under Asked by me."
+    }
+  ],
+  "02-find-patient": [
+    {
+      "id": "02-find-patient-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "Which search is the surest way to find the right patient?",
+      "options": [
+        "The name, because it is easy to type.",
+        "The ABHA number, because it is on the card.",
+        "The town, because it is short.",
+        "The UHID, which is printed on the patient’s card."
+      ],
+      "answer": 3,
+      "why": "The UHID is the surest: it is printed on the patient’s card."
+    },
+    {
+      "id": "02-find-patient-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "You searched by name and one patient matches. What do you check before you open the record?",
+      "options": [
+        "Only the name, because only one patient matches.",
+        "The name, and the age or the mobile number.",
+        "The blood group and the date of the last visit.",
+        "Nothing; HC360 shows the right patient."
+      ],
+      "answer": 1,
+      "why": "Before you open a record, always check two things: the name, and the age or the mobile number. Two patients can have the same name."
+    },
+    {
+      "id": "02-find-patient-q3",
+      "objective": 2,
+      "step": "s006",
+      "stem": "You move from one screen to another inside the same patient’s record. What stays at the top?",
+      "options": [
+        "The journey with the stage of the visit.",
+        "The tabs with visits and documents.",
+        "The queue with the patient’s token.",
+        "The banner with the name, UHID, age and mobile number."
+      ],
+      "answer": 3,
+      "why": "The banner at the top shows who this is. It stays at the top of every screen for this patient."
+    },
+    {
+      "id": "02-find-patient-q4",
+      "objective": 2,
+      "step": "s007",
+      "stem": "What does the journey in the patient’s record show?",
+      "options": [
+        "Where the patient is in today’s visit or stay.",
+        "The patient’s past visits and consents.",
+        "Who opened the record and at what time.",
+        "How many patients are waiting in the queue."
+      ],
+      "answer": 0,
+      "why": "The journey shows where the patient is in today’s visit or stay: registered, seen by the doctor, tests, pharmacy and billing."
+    },
+    {
+      "id": "02-find-patient-q5",
+      "objective": 2,
+      "step": "s009",
+      "stem": "You open a patient’s record. What does HC360 write in the audit trail?",
+      "options": [
+        "Only the patient’s UHID.",
+        "Your name and the time.",
+        "The reason you gave for opening it.",
+        "Nothing, if you do not change anything."
+      ],
+      "answer": 1,
+      "why": "Every record you open is written in the audit trail, with your name and the time."
+    },
+    {
+      "id": "02-find-patient-q6",
+      "objective": 3,
+      "step": "s012",
+      "stem": "You want to know where a patient in a bed is now. Which screen do you open?",
+      "options": [
+        "Find patient, in Patients.",
+        "Today’s visits, in Front office.",
+        "Patients in hospital, in Front office.",
+        "The queue, in Front office."
+      ],
+      "answer": 2,
+      "why": "Patients in hospital shows everyone in the hospital now: out-patients, casualty, and the patients in a bed."
+    },
+    {
+      "id": "02-find-patient-q7",
+      "objective": 3,
+      "step": "s016",
+      "stem": "The queue shows “Now serving: GM-009”. What does that mean?",
+      "options": [
+        "Token GM-009 is next in the waiting list.",
+        "Token GM-009 has just checked in.",
+        "Token GM-009 is with the doctor now.",
+        "Token GM-009 has finished and gone home."
+      ],
+      "answer": 2,
+      "why": "Now serving is the token with the doctor: GM-009, Vimala Raghavan."
+    },
+    {
+      "id": "02-find-patient-q8",
+      "objective": 3,
+      "step": "s017",
+      "stem": "In what order is the waiting list in the queue?",
+      "options": [
+        "In token order.",
+        "In order of the patient’s age.",
+        "In the order of the patients’ names.",
+        "In order of the time each patient registered."
+      ],
+      "answer": 0,
+      "why": "The waiting list is in token order, with the time each patient checked in and how long they have waited."
+    }
+  ],
+  "w1-pharmacist": [
+    {
+      "id": "w1-pharmacist-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "Rajendran Pillai is at the counter and his prescription is open. What do you check first?",
+      "options": [
+        "The batch and expiry on the strip",
+        "His name, UHID and allergies",
+        "How he will pay the bill",
+        "How long he has waited"
+      ],
+      "answer": 1,
+      "why": "First check that this is the patient in front of you: the name, and the UHID on his card. Check the allergies too; if none are recorded, ask him."
+    },
+    {
+      "id": "w1-pharmacist-q2",
+      "objective": 1,
+      "step": "s008",
+      "stem": "Before you hand the strip to the patient, you scan it. What does HC360 check?",
+      "options": [
+        "That the patient has paid",
+        "That the batch expires soonest",
+        "That the allergy list is empty",
+        "That it is the medicine prescribed"
+      ],
+      "answer": 3,
+      "why": "You scan the strip, and HC360 checks that it is the medicine the doctor prescribed."
+    },
+    {
+      "id": "w1-pharmacist-q3",
+      "objective": 1,
+      "step": "s011",
+      "stem": "Mr. Pillai pays by UPI. What must you type before HC360 will dispense?",
+      "options": [
+        "The 12-digit UTR from his phone",
+        "The UHID from his card",
+        "The number of the bill",
+        "The doctor’s name"
+      ],
+      "answer": 0,
+      "why": "For UPI you type the 12-digit UTR from the payment screen on his phone. HC360 does not dispense until the payment has a reference."
+    },
+    {
+      "id": "w1-pharmacist-q4",
+      "objective": 2,
+      "step": "s017",
+      "stem": "Ten doses of ceftriaxone are prescribed but only four are in stock. What happens in HC360?",
+      "options": [
+        "Nothing is given until ten are in stock",
+        "Four are given and the other six are lost",
+        "Four are given now, six kept still to give",
+        "The doctor must write a new prescription"
+      ],
+      "answer": 2,
+      "why": "Only four are in stock, so four are given now. HC360 keeps the rest as still to give."
+    },
+    {
+      "id": "w1-pharmacist-q5",
+      "objective": 2,
+      "step": "s019",
+      "stem": "You click Issue to ward for Fatima Begum’s ceftriaxone. Where are the medicines charged?",
+      "options": [
+        "To the pharmacy’s own account",
+        "To Fatima Begum’s in-patient account",
+        "To the out-patient cash counter",
+        "To the female general ward store"
+      ],
+      "answer": 1,
+      "why": "The medicines are charged to Fatima Begum’s in-patient account."
+    },
+    {
+      "id": "w1-pharmacist-q6",
+      "objective": 2,
+      "step": "s014",
+      "stem": "Where in the dispensing queue do you find prescriptions for patients in the wards?",
+      "options": [
+        "On the first line of the queue",
+        "On the overview page",
+        "In the Drug registers",
+        "On the In-patients tab"
+      ],
+      "answer": 3,
+      "why": "In-patient prescriptions are on their own tab in the queue. You open In-patients."
+    },
+    {
+      "id": "w1-pharmacist-q7",
+      "objective": 3,
+      "step": "s022",
+      "stem": "Expiring soonest lists stock that expires in the next 90 days. What do you do with it?",
+      "options": [
+        "Keep it for the wards only",
+        "Throw it away at once",
+        "Sell it first, or return it to the vendor",
+        "Wait, and write it off on the expiry date"
+      ],
+      "answer": 2,
+      "why": "Sell these first, or return them to the vendor before they expire."
+    },
+    {
+      "id": "w1-pharmacist-q8",
+      "objective": 3,
+      "step": "s023",
+      "stem": "How do the statutory drug registers in HC360 get written?",
+      "options": [
+        "HC360 writes them by itself from every sale and issue",
+        "You type each entry at the end of the day",
+        "The store keeper copies the bills into them every week",
+        "You can correct a wrong entry yourself"
+      ],
+      "answer": 0,
+      "why": "HC360 writes them by itself, from every sale, issue, receipt and adjustment. Nobody can change them."
+    }
+  ],
+  "w1-purchase-officer": [
+    {
+      "id": "w1-purchase-officer-q1",
+      "objective": 1,
+      "step": "s008",
+      "stem": "You enter the rate for one packet of gauze swabs. Where is it from, and does it include GST?",
+      "options": [
+        "The quotation; it includes GST",
+        "The requisition; it includes GST",
+        "The vendor’s quotation; it has no GST",
+        "The last invoice; it has no GST"
+      ],
+      "answer": 2,
+      "why": "Type the rate for one packet, from the vendor’s quotation. The rate does not include GST. HC360 adds the GST."
+    },
+    {
+      "id": "w1-purchase-officer-q2",
+      "objective": 1,
+      "step": "s009",
+      "stem": "You click Save and send for approval on the order. When does it go to the vendor?",
+      "options": ["At once", "After it is approved and sent", "When the goods arrive", "When the vendor replies"],
+      "answer": 1,
+      "why": "The order waits for a purchase approver. It goes to the vendor only after it is approved and sent."
+    },
+    {
+      "id": "w1-purchase-officer-q3",
+      "objective": 1,
+      "step": "s005",
+      "stem": "The item is already on the new order. What do you choose and enter yourself?",
+      "options": [
+        "The item and the quantity",
+        "The store and the approver",
+        "The vendor’s name and the delivery date",
+        "The vendor and the rate"
+      ],
+      "answer": 3,
+      "why": "The item is already on the order. Choose the vendor and enter the rate."
+    },
+    {
+      "id": "w1-purchase-officer-q4",
+      "objective": 2,
+      "step": "s010",
+      "stem": "Where do you find the goods receipt that waits for your decision?",
+      "options": ["In Approvals", "In Requisitions", "In Stock and batches", "In Purchase orders"],
+      "answer": 0,
+      "why": "Open Approvals. The goods receipt that Selvaraj Pandian entered waits there for your decision."
+    },
+    {
+      "id": "w1-purchase-officer-q5",
+      "objective": 2,
+      "step": "s011",
+      "stem": "You are about to approve the receipt for ₹7,403.00. What do you compare with the vendor’s invoice?",
+      "options": [
+        "The items, rate and delivery date",
+        "The batches, vendor name and GST",
+        "The items, the batches and the total",
+        "The requisition and the order number"
+      ],
+      "answer": 2,
+      "why": "Check it against the vendor’s invoice before you approve: the items, the batches and the total."
+    },
+    {
+      "id": "w1-purchase-officer-q6",
+      "objective": 2,
+      "step": "s014",
+      "stem": "You approved the goods receipt. What does the Goods receipts list show now?",
+      "options": [
+        "Draft; the store keeper must send it again",
+        "Sent to vendor",
+        "Waiting for approval",
+        "Posted; the batches are added to stock"
+      ],
+      "answer": 3,
+      "why": "The receipt is Posted. Posting adds the batches to stock."
+    },
+    {
+      "id": "w1-purchase-officer-q7",
+      "objective": 3,
+      "step": "s016",
+      "stem": "Where do you go to see the received gloves in stock?",
+      "options": [
+        "Purchase orders",
+        "Stock and batches, in Stores and inventory",
+        "Approvals",
+        "The Purchase overview"
+      ],
+      "answer": 1,
+      "why": "Open Stores and inventory from the menu, then Stock and batches, and search for the gloves."
+    },
+    {
+      "id": "w1-purchase-officer-q8",
+      "objective": 3,
+      "step": "s017",
+      "stem": "You search for the gloves. The Central Store has 4,000 gloves on hand. What does this include?",
+      "options": [
+        "All the gloves, with the new batch",
+        "Only the new batch",
+        "Only the older batches",
+        "Gloves that are ordered, not received"
+      ],
+      "answer": 0,
+      "why": "The Central Store has 4,000 gloves on hand, and the new batch is part of them."
+    }
+  ],
+  "w1-store-keeper": [
+    {
+      "id": "w1-store-keeper-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "The vendor’s delivery has arrived. What do you do after you open its order?",
+      "options": [
+        "Send it for approval",
+        "Add the goods to stock",
+        "Count the boxes against its lines",
+        "Type the expiry dates"
+      ],
+      "answer": 2,
+      "why": "Open the order and count the boxes against its lines. Then click Receive goods."
+    },
+    {
+      "id": "w1-store-keeper-q2",
+      "objective": 1,
+      "step": "s008",
+      "stem": "For each item on the receipt, what do you type from the pack?",
+      "options": [
+        "The batch number and the expiry date",
+        "The purchase order number and the rate",
+        "The vendor’s name and the GST",
+        "The invoice number and the total"
+      ],
+      "answer": 0,
+      "why": "For each item you type the batch number printed on the pack, and then the expiry date."
+    },
+    {
+      "id": "w1-store-keeper-q3",
+      "objective": 1,
+      "step": "s012",
+      "stem": "You sent the receipt for approval. Who can check it so that the goods go into stock?",
+      "options": [
+        "You, after you count again",
+        "Anyone in the ICU Store",
+        "The vendor who delivered",
+        "Someone else, such as the purchase officer"
+      ],
+      "answer": 3,
+      "why": "Goods go into stock only when someone other than you has checked them against the invoice, for example the purchase officer."
+    },
+    {
+      "id": "w1-store-keeper-q4",
+      "objective": 2,
+      "step": "s019",
+      "stem": "You approve an indent. What does HC360 do with the stock of the approved lines?",
+      "options": [
+        "It is issued at once",
+        "It is set aside, so no one else takes it",
+        "It stays free for other stores",
+        "It is returned to the vendor"
+      ],
+      "answer": 1,
+      "why": "The stock is set aside, so no one else takes it."
+    },
+    {
+      "id": "w1-store-keeper-q5",
+      "objective": 2,
+      "step": "s017",
+      "stem": "The indent asks for 50 IV cannulas. What does the last column show?",
+      "options": [
+        "How many the ICU Store already has",
+        "The rate of each item",
+        "How many the store has free",
+        "How many were issued last week"
+      ],
+      "answer": 2,
+      "why": "The last column shows how many the store has free."
+    },
+    {
+      "id": "w1-store-keeper-q6",
+      "objective": 2,
+      "step": "s021",
+      "stem": "You click Issue items. What do you type before Issue and print slip?",
+      "options": [
+        "The indent number",
+        "Your own name",
+        "The ward’s budget code",
+        "The name of the person who collects the goods"
+      ],
+      "answer": 3,
+      "why": "Type the name of the person who collects the goods. Then click Issue and print slip."
+    },
+    {
+      "id": "w1-store-keeper-q7",
+      "objective": 3,
+      "step": "s028",
+      "stem": "How often do you read the refrigerator thermometer and record the reading?",
+      "options": ["Twice a day", "Once a day", "Once a week", "Only when an alarm sounds"],
+      "answer": 0,
+      "why": "Read the thermometer twice a day, then click Record."
+    },
+    {
+      "id": "w1-store-keeper-q8",
+      "objective": 3,
+      "step": "s029",
+      "stem": "A refrigerator is kept between 2 and 8 °C. A reading is outside this range. What happens?",
+      "options": [
+        "The reading is only listed",
+        "The store’s in-charge is alerted",
+        "The refrigerator is deleted",
+        "The vendor is told"
+      ],
+      "answer": 1,
+      "why": "A reading outside the allowed range alerts the store’s in-charge."
+    }
+  ],
+  "w2-accountant": [
+    {
+      "id": "w2-accountant-q1",
+      "objective": 1,
+      "step": "s002",
+      "stem": "A credit note of ₹200.00 waits in Approvals. Prakash Iyer asked for it. What do you do before you decide?",
+      "options": [
+        "Post it to Tally",
+        "Read the reason for the credit note",
+        "Ask Prakash Iyer to approve it",
+        "Check the day book"
+      ],
+      "answer": 1,
+      "why": "Read the reason before you decide. Nobody approves their own request."
+    },
+    {
+      "id": "w2-accountant-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "You click Approve a second time to confirm a credit note. What is made?",
+      "options": [
+        "A smaller credit note that you choose",
+        "A draft that needs approval again",
+        "A new bill for the patient",
+        "The credit note, as it was asked for"
+      ],
+      "answer": 3,
+      "why": "The credit note is made now, exactly as it was asked for."
+    },
+    {
+      "id": "w2-accountant-q3",
+      "objective": 1,
+      "step": "s003",
+      "stem": "You click Approve on the credit note. What does HC360 ask for?",
+      "options": ["An optional note", "The patient’s UHID", "A bank reference", "A reason that you must type"],
+      "answer": 0,
+      "why": "HC360 shows the request and asks for an optional note."
+    },
+    {
+      "id": "w2-accountant-q4",
+      "objective": 2,
+      "step": "s006",
+      "stem": "Where do you find a discount that waits for a decision?",
+      "options": [
+        "In Approvals, with the credit notes",
+        "In Tally export",
+        "In Billing, under Discount approvals",
+        "In the day book preview"
+      ],
+      "answer": 2,
+      "why": "Open Billing from the menu, then Discount approvals."
+    },
+    {
+      "id": "w2-accountant-q5",
+      "objective": 2,
+      "step": "s009",
+      "stem": "You click Approve on Ravi Kumar’s discount. What do you do before you click Approve discount?",
+      "options": ["Post the day book", "Type why you approve it", "Lower the amount", "Ask the patient"],
+      "answer": 1,
+      "why": "HC360 asks why you approve it. Type why you approve it, and then click Approve discount."
+    },
+    {
+      "id": "w2-accountant-q6",
+      "objective": 2,
+      "step": "s009",
+      "stem": "You type why you approve a discount. Who sees your reason?",
+      "options": ["Only you", "No one, it is deleted", "Only the patient", "Prakash Iyer; it is kept with the bill"],
+      "answer": 3,
+      "why": "Prakash Iyer sees your reason, and it is kept with the bill."
+    },
+    {
+      "id": "w2-accountant-q7",
+      "objective": 3,
+      "step": "s013",
+      "stem": "You open the day book preview for today. What should the debit and the credit be?",
+      "options": [
+        "The credit is a little more",
+        "Both are zero until posted",
+        "They are the same",
+        "The debit is the cash only"
+      ],
+      "answer": 2,
+      "why": "The day book lists 12 vouchers, and the debit and the credit are the same, ₹33,780.25."
+    },
+    {
+      "id": "w2-accountant-q8",
+      "objective": 3,
+      "step": "s017",
+      "stem": "You post a day to Tally, and some of its vouchers are already in Tally. What happens to them?",
+      "options": [
+        "They are updated, not duplicated",
+        "They are added again",
+        "They are deleted from Tally",
+        "The posting stops with an error"
+      ],
+      "answer": 0,
+      "why": "Vouchers already in Tally are updated, not duplicated."
+    }
+  ],
+  "w2-billing": [
+    {
+      "id": "w2-billing-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "You choose Lakshmi Narayanan in OP billing. What do you check before you collect?",
+      "options": [
+        "Her name only, as it is on the list.",
+        "Her mobile number on the bill.",
+        "Her name and UHID against her card.",
+        "Her doctor’s name on the bill."
+      ],
+      "answer": 2,
+      "why": "Check the name and the UHID against her card, so that you bill the right patient."
+    },
+    {
+      "id": "w2-billing-q2",
+      "objective": 1,
+      "step": "s010",
+      "stem": "A patient pays by UPI. Where do you find the 12-digit UTR?",
+      "options": [
+        "On the payment screen on her phone.",
+        "On her UHID card.",
+        "On the bill you printed.",
+        "On the bank statement of the hospital."
+      ],
+      "answer": 0,
+      "why": "Type the 12-digit UTR from the payment screen on her phone."
+    },
+    {
+      "id": "w2-billing-q3",
+      "objective": 1,
+      "step": "s011",
+      "stem": "HC360 records the payment and the bill is fully paid. What do you do next?",
+      "options": [
+        "Keep the receipt; the portal shows it to her.",
+        "Close your shift.",
+        "Collect an advance on her account.",
+        "Print the receipt and give it to the patient."
+      ],
+      "answer": 3,
+      "why": "Print the receipt from here, and give it to the patient."
+    },
+    {
+      "id": "w2-billing-q4",
+      "objective": 2,
+      "step": "s015",
+      "stem": "What does the running bill of an in-patient show?",
+      "options": [
+        "Only the charges the family has agreed to.",
+        "Every charge, as it is posted.",
+        "Only the final bill, when she goes home.",
+        "Only the advance that was paid."
+      ],
+      "answer": 1,
+      "why": "The running bill adds every charge as it is posted: laboratory, imaging, the bed, nursing and the doctor’s visit."
+    },
+    {
+      "id": "w2-billing-q5",
+      "objective": 2,
+      "step": "s019",
+      "stem": "Fatima Begum’s advance is collected. What happens to it when she goes home?",
+      "options": [
+        "It is given back to the family in cash.",
+        "It is moved to the OP counter.",
+        "It is counted as UPI collection.",
+        "It is set against her final bill."
+      ],
+      "answer": 3,
+      "why": "The advance is held on Fatima Begum’s account, and is set against her final bill when she goes home."
+    },
+    {
+      "id": "w2-billing-q6",
+      "objective": 3,
+      "step": "s022",
+      "stem": "Where in the day-end report do you see the advances collected for in-patients?",
+      "options": [
+        "At the top, next to the net collection.",
+        "In the list by payment mode only.",
+        "In the list by cashier only.",
+        "It is not shown in the report."
+      ],
+      "answer": 0,
+      "why": "The top of the report shows the net collection, and the IP advances collected."
+    },
+    {
+      "id": "w2-billing-q7",
+      "objective": 3,
+      "step": "s023",
+      "stem": "How does the day-end report list the collections?",
+      "options": [
+        "By patient name and by doctor.",
+        "By payment mode and by cashier.",
+        "By department and by bill number.",
+        "By time of day and by ward."
+      ],
+      "answer": 1,
+      "why": "Collections are listed by payment mode: cash, card and UPI. And by cashier."
+    },
+    {
+      "id": "w2-billing-q8",
+      "objective": 3,
+      "step": "s024",
+      "stem": "Your shift is still open and you read the day-end report. What does expected cash mean?",
+      "options": [
+        "What the patients still have to pay.",
+        "What you counted in the drawer.",
+        "What the drawer should hold.",
+        "What the bank will receive."
+      ],
+      "answer": 2,
+      "why": "The expected cash is what the drawer should hold. Your shift is still open, so the figures can still change."
+    }
+  ],
+  "w2-cashier": [
+    {
+      "id": "w2-cashier-q1",
+      "objective": 1,
+      "step": "s002",
+      "stem": "You open Cash shifts and you have no open shift. When must you open one?",
+      "options": [
+        "Before you collect or pay out any money.",
+        "You must open a shift before you read the day-end report.",
+        "HC360 opens it for you after your first payment.",
+        "A shift is needed only for bills above ₹2,000."
+      ],
+      "answer": 0,
+      "why": "You have no open shift. HC360 asks you to open one before you collect or pay out money."
+    },
+    {
+      "id": "w2-cashier-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "When you open your shift, what do you type?",
+      "options": [
+        "The cash you expect to collect today.",
+        "The total of yesterday’s receipts.",
+        "The number of your counter.",
+        "The change float that you start with in the drawer."
+      ],
+      "answer": 3,
+      "why": "Type the change float that you start with in the drawer."
+    },
+    {
+      "id": "w2-cashier-q3",
+      "objective": 2,
+      "step": "s008",
+      "stem": "Two patients named Lakshmi are on the list. How do you know you bill the right one?",
+      "options": [
+        "Choose the first name in the list.",
+        "Check her UHID and age against her card.",
+        "Choose the one with the larger unpaid bill.",
+        "Ask her which doctor she saw."
+      ],
+      "answer": 1,
+      "why": "Check her UHID and age against her card, because two patients can have the same name."
+    },
+    {
+      "id": "w2-cashier-q4",
+      "objective": 2,
+      "step": "s012",
+      "stem": "HC360 shows ₹100.00 as the change to return. What do you do next?",
+      "options": [
+        "Click Collect, then count the change.",
+        "Click Done, then count the change.",
+        "Type ₹100 as the cash handed over.",
+        "Count the change, then click Collect."
+      ],
+      "answer": 3,
+      "why": "Count the change, then click Collect."
+    },
+    {
+      "id": "w2-cashier-q5",
+      "objective": 2,
+      "step": "s013",
+      "stem": "Your drawer started with ₹2,000.00. After a ₹2,400.00 payment it expects ₹4,400.00. Why?",
+      "options": [
+        "The ₹2,400.00 is added to the ₹2,000.00 float.",
+        "The change you gave is added to the float.",
+        "The ₹2,500.00 handed over is added to the float.",
+        "HC360 adds ₹2,400.00 twice."
+      ],
+      "answer": 0,
+      "why": "Your drawer now expects ₹4,400.00, and your shift has one receipt."
+    },
+    {
+      "id": "w2-cashier-q6",
+      "objective": 3,
+      "step": "s015",
+      "stem": "Where do you see how much cash your drawer should hold?",
+      "options": [
+        "In Cash shifts, before you open the shift.",
+        "In the Day-end report, as expected cash.",
+        "On the patient’s bill.",
+        "On the receipt you gave to the patient."
+      ],
+      "answer": 1,
+      "why": "Your line shows ₹2,400.00 collected and ₹4,400.00 expected cash in your drawer."
+    },
+    {
+      "id": "w2-cashier-q7",
+      "objective": 3,
+      "step": "s018",
+      "stem": "You closed your shift. Then another patient comes to pay. What do you do?",
+      "options": [
+        "Collect in the closed shift.",
+        "Open the closed shift again.",
+        "Open a new shift.",
+        "Collect and add it to the shift tomorrow."
+      ],
+      "answer": 2,
+      "why": "Closing is final: later collections need a new shift."
+    },
+    {
+      "id": "w2-cashier-q8",
+      "objective": 3,
+      "step": "s019",
+      "stem": "HC360 marks your closed shift Tallied. What does this mean?",
+      "options": [
+        "The shift has been checked by the accounts team.",
+        "The shift had more receipts than expected.",
+        "The cash you counted equals the expected cash.",
+        "The shift was closed without counting."
+      ],
+      "answer": 2,
+      "why": "Your shift is Closed. The counted cash equals the expected cash, and HC360 marks it Tallied."
+    }
+  ],
+  "w2-front-office": [
+    {
+      "id": "w2-front-office-q1",
+      "objective": 1,
+      "step": "s002",
+      "stem": "A patient says she has not been here before. What do you do first?",
+      "options": [
+        "Click Register and issue UHID at once.",
+        "Open Register patient and type her name and mobile.",
+        "Ask her to bring a UHID card first.",
+        "Give her a token without making a record."
+      ],
+      "answer": 1,
+      "why": "Before a UHID is issued, HC360 looks for an existing record of the same person. Possible matches shows a likely match."
+    },
+    {
+      "id": "w2-front-office-q2",
+      "objective": 1,
+      "step": "s006",
+      "stem": "Possible matches shows Lakshmi Narayanan, who was seen this morning. What do you do?",
+      "options": [
+        "Register her again, with a new UHID.",
+        "Register her again and add a note.",
+        "Ask her to come back after the morning visit.",
+        "Open her existing record and check her in."
+      ],
+      "answer": 3,
+      "why": "Do not register her again: open her existing record, and check her in there."
+    },
+    {
+      "id": "w2-front-office-q3",
+      "objective": 2,
+      "step": "s009",
+      "stem": "Why is the patient’s mobile number important when you register her?",
+      "options": [
+        "It is also how she signs in to the patient portal.",
+        "It is her UHID number.",
+        "It decides her place in the queue.",
+        "It is printed as her token number."
+      ],
+      "answer": 0,
+      "why": "Her mobile number is also how she signs in to the patient portal."
+    },
+    {
+      "id": "w2-front-office-q4",
+      "objective": 2,
+      "step": "s011",
+      "stem": "A new patient does not know her date of birth. What do you do?",
+      "options": [
+        "Type today’s date as her date of birth.",
+        "Choose Age only, and type her age.",
+        "Leave it empty and save.",
+        "Ask her to come back with the date."
+      ],
+      "answer": 1,
+      "why": "If she does not know it, choose Age only, and type her age."
+    },
+    {
+      "id": "w2-front-office-q5",
+      "objective": 2,
+      "step": "s012",
+      "stem": "What must you do before you save a new patient’s registration?",
+      "options": [
+        "Verify her mobile number with a code.",
+        "Print her UHID card.",
+        "Give her the privacy notice and mark it as given.",
+        "Choose her department and doctor."
+      ],
+      "answer": 2,
+      "why": "Give her the privacy notice, which says what the hospital records and why, and mark that she was given it."
+    },
+    {
+      "id": "w2-front-office-q6",
+      "objective": 3,
+      "step": "s019",
+      "stem": "A pregnant woman wants to see a doctor today. What priority do you choose at check-in?",
+      "options": [
+        "Normal, because she is registered.",
+        "Normal, and she waits for her token.",
+        "Priority.",
+        "No priority; only senior citizens get it."
+      ],
+      "answer": 2,
+      "why": "Senior citizens, pregnant women and differently-abled patients get priority in the queue."
+    },
+    {
+      "id": "w2-front-office-q7",
+      "objective": 3,
+      "step": "s021",
+      "stem": "You clicked Check in and issue token. What do you do for the patient next?",
+      "options": [
+        "Print the token slip for her.",
+        "Print her UHID card again.",
+        "Click Verify mobile.",
+        "Click Call next patient."
+      ],
+      "answer": 0,
+      "why": "Her token is GM-012. It is also sent to her phone. Print the token slip for her."
+    },
+    {
+      "id": "w2-front-office-q8",
+      "objective": 3,
+      "step": "s025",
+      "stem": "The doctor is ready for the next patient. What do you do?",
+      "options": [
+        "Click Check in now for that patient.",
+        "Press Control S.",
+        "Open the patient’s record and issue a new token.",
+        "Click Call next patient, or press F2."
+      ],
+      "answer": 3,
+      "why": "When the doctor is ready for the next patient, click Call next patient, or press F2. The waiting-area screen shows the token."
+    }
+  ],
+  "w3-doctor": [
+    {
+      "id": "w3-doctor-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "Another patient has the same name as Anand Joseph. How do you make sure you have the right patient?",
+      "options": [
+        "Check the name and the complaint",
+        "Check the name and the UHID",
+        "Check the name and the token",
+        "Check the name and the temperature"
+      ],
+      "answer": 1,
+      "why": "Check the name and the UHID. Two patients can have the same name."
+    },
+    {
+      "id": "w3-doctor-q2",
+      "objective": 1,
+      "step": "s010",
+      "stem": "Anand Joseph’s temperature is marked Fever as you type it. Why does HC360 mark it?",
+      "options": [
+        "The value is outside the usual range for his age",
+        "The front desk already wrote fever as the complaint",
+        "HC360 has chosen the diagnosis for the doctor",
+        "The doctor must write fever in the history first"
+      ],
+      "answer": 0,
+      "why": "Values outside the usual range for his age are flagged as you type."
+    },
+    {
+      "id": "w3-doctor-q3",
+      "objective": 1,
+      "step": "s003",
+      "stem": "You click Call for Anand Joseph. What happens?",
+      "options": [
+        "His consultation note opens at once",
+        "His prescription is sent to the pharmacy",
+        "His blood count is ordered",
+        "His token GM-010 is called and the waiting-area screen shows it"
+      ],
+      "answer": 3,
+      "why": "Call asks him to come in: his token, GM-010, is called, and the waiting-area screen shows it. Start opens the note."
+    },
+    {
+      "id": "w3-doctor-q4",
+      "objective": 2,
+      "step": "s022",
+      "stem": "Anand Joseph’s prescription is saved as a draft. When does it go to the pharmacy?",
+      "options": [
+        "At once, when you save the draft",
+        "When the laboratory sees the order",
+        "When you click Sign prescription",
+        "When you click Finish"
+      ],
+      "answer": 2,
+      "why": "It is not sent to the pharmacy until you sign it. After Sign prescription, it is sent to the pharmacy."
+    },
+    {
+      "id": "w3-doctor-q5",
+      "objective": 2,
+      "step": "s023",
+      "stem": "What does Check safety look at before you sign a prescription?",
+      "options": [
+        "The allergies, the stock and the price of the medicine",
+        "Allergies, current medicines, interactions, duplicates and the maximum dose",
+        "The diagnosis, the vitals and the examination notes",
+        "The patient’s name, the UHID and the token"
+      ],
+      "answer": 1,
+      "why": "HC360 checks the allergies, the current medicines, interactions, duplicates and the maximum dose."
+    },
+    {
+      "id": "w3-doctor-q6",
+      "objective": 2,
+      "step": "s017",
+      "stem": "You click Place order for a blood count. Where does the order go?",
+      "options": [
+        "To the pharmacy and the front desk",
+        "To the laboratory only, after you sign the note",
+        "To the cardiology technician",
+        "Straight to the laboratory and to billing"
+      ],
+      "answer": 3,
+      "why": "It goes straight to the laboratory and to billing."
+    },
+    {
+      "id": "w3-doctor-q7",
+      "objective": 3,
+      "step": "s026",
+      "stem": "You have signed Anand Joseph’s note. Later you need to correct it. How is the correction recorded?",
+      "options": [
+        "The note is opened again and changed with no record",
+        "The signed note is deleted and a new one is written",
+        "As an amendment, with a reason",
+        "It is recorded in the pharmacy only"
+      ],
+      "answer": 2,
+      "why": "Signing locks the note. Later corrections are recorded as amendments, with a reason."
+    },
+    {
+      "id": "w3-doctor-q8",
+      "objective": 3,
+      "step": "s032",
+      "stem": "You have read Karthik Subramanian’s chest X-ray report. What do you click to record that you have seen it?",
+      "options": ["Acknowledge", "Finish", "Sign encounter", "Place order"],
+      "answer": 0,
+      "why": "Read the report, then click Acknowledge, to record that you have seen it. The X-ray leaves the list."
+    }
+  ],
+  "w4-cardiologist": [
+    {
+      "id": "w4-cardiologist-q1",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Many studies are on the Cardiology reporting worklist. Which comes first?",
+      "options": [
+        "The newest study",
+        "STAT studies, then the study waiting longest",
+        "The studies you started before",
+        "Studies in the order of the patient’s name"
+      ],
+      "answer": 1,
+      "why": "STAT studies come first, then the study that has waited longest."
+    },
+    {
+      "id": "w4-cardiologist-q2",
+      "objective": 1,
+      "step": "s005",
+      "stem": "You open Vimala Raghavan’s ECG study. What do you check first, and why?",
+      "options": [
+        "The heart rate, to save time",
+        "The tracing, because it shows the rhythm",
+        "The technician’s notes, because they show the QT interval",
+        "The name and the UHID, because a wrong-patient report can lead to wrong treatment"
+      ],
+      "answer": 3,
+      "why": "Check the patient first: the name and the UHID. A report on the wrong patient can lead to the wrong treatment."
+    },
+    {
+      "id": "w4-cardiologist-q3",
+      "objective": 2,
+      "step": "s006",
+      "stem": "The study shows why the doctor asked for Vimala Raghavan’s ECG. What is the reason?",
+      "options": [
+        "Exertional chest tightness for two weeks",
+        "A check before an operation",
+        "Fever for two weeks",
+        "Fainting after a fall"
+      ],
+      "answer": 0,
+      "why": "The study shows why the doctor asked for it: exertional chest tightness for two weeks."
+    },
+    {
+      "id": "w4-cardiologist-q4",
+      "objective": 2,
+      "step": "s007",
+      "stem": "Where do you click to look at the ECG tracing?",
+      "options": [
+        "In the technician’s notes",
+        "On the Sign and release button",
+        "Under Device output",
+        "In the report column of the worklist"
+      ],
+      "answer": 2,
+      "why": "The tracing is under Device output. Click it to look at it."
+    },
+    {
+      "id": "w4-cardiologist-q5",
+      "objective": 2,
+      "step": "s013",
+      "stem": "You have entered the heart rate and the QT interval. How do you fill in the corrected QT?",
+      "options": [
+        "Type it from the technician’s notes",
+        "Click Bazett, and HC360 calculates it",
+        "Wait for the treating doctor to give it",
+        "Measure it on the tracing after you close it"
+      ],
+      "answer": 1,
+      "why": "HC360 calculates the corrected QT from the QT interval and the heart rate. Click Bazett to fill it in."
+    },
+    {
+      "id": "w4-cardiologist-q6",
+      "objective": 2,
+      "step": "s014",
+      "stem": "How do you choose the rhythm and the axis for the report?",
+      "options": [
+        "With one click each",
+        "By typing them in the conclusion",
+        "By copying them from the technician’s notes",
+        "HC360 chooses them from the heart rate"
+      ],
+      "answer": 0,
+      "why": "Choose the rhythm with one click, and the axis the same way."
+    },
+    {
+      "id": "w4-cardiologist-q7",
+      "objective": 3,
+      "step": "s019",
+      "stem": "The tracing shows a critical finding and you turn on the critical finding switch. What must you do before you can sign?",
+      "options": [
+        "Ask a second cardiologist to check it",
+        "Ask the technician for a repeat tracing",
+        "Get the patient’s consent",
+        "Record the call to the treating doctor"
+      ],
+      "answer": 3,
+      "why": "HC360 then makes you record the call to the treating doctor before you can sign."
+    },
+    {
+      "id": "w4-cardiologist-q8",
+      "objective": 3,
+      "step": "s020",
+      "stem": "Release now is on when you click Sign and release. What happens?",
+      "options": [
+        "The report waits for the technician to check it",
+        "The report is signed, but only you can see it",
+        "The treating doctor sees the report at once",
+        "The report goes to the worklist as Not started"
+      ],
+      "answer": 2,
+      "why": "Release now is on, so the treating doctor sees the report at once. The report is signed with your name."
+    }
+  ],
+  "w4-cardiology-technician": [
+    {
+      "id": "w4-cardiology-technician-q1",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Vimala Raghavan’s ECG shows the status Ordered. What does that mean?",
+      "options": [
+        "The cardiologist has reported it",
+        "The tracing is attached",
+        "Nobody has recorded it yet",
+        "The recording is in progress"
+      ],
+      "answer": 2,
+      "why": "This one is Ordered. Nobody has recorded it yet."
+    },
+    {
+      "id": "w4-cardiology-technician-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "Vimala Raghavan is on your couch. Before you connect the electrodes, what do you check?",
+      "options": [
+        "Ask her name, and check the UHID on her card",
+        "Her name on the worklist only",
+        "The name of the machine",
+        "Her allergies and her medicines"
+      ],
+      "answer": 0,
+      "why": "Check that this is the patient on your couch. Ask her name, and check the UHID on her card."
+    },
+    {
+      "id": "w4-cardiology-technician-q3",
+      "objective": 1,
+      "step": "s001",
+      "stem": "You open Cardiology from the menu. What do you see?",
+      "options": [
+        "Only the studies that the cardiologist has signed",
+        "Only the ECGs you recorded last week",
+        "A list of the machines in the department",
+        "Today’s list of ECG, echo and stress tests"
+      ],
+      "answer": 3,
+      "why": "This is today’s list of ECG, echo and stress tests."
+    },
+    {
+      "id": "w4-cardiology-technician-q4",
+      "objective": 2,
+      "step": "s009",
+      "stem": "Which files from the machine can HC360 accept?",
+      "options": [
+        "PDF files only",
+        "PDF, images, DICOM and SCP-ECG files",
+        "Images and video files",
+        "Word and Excel files"
+      ],
+      "answer": 1,
+      "why": "HC360 accepts PDF, images, DICOM and SCP-ECG files."
+    },
+    {
+      "id": "w4-cardiology-technician-q5",
+      "objective": 2,
+      "step": "s007",
+      "stem": "You click Start recording and the machine is typed. What does the status show now?",
+      "options": [
+        "Awaiting report",
+        "Ordered, with your name",
+        "Completed, with the machine name",
+        "Recording, with your name as the technician"
+      ],
+      "answer": 3,
+      "why": "The status is now Recording, with your name as the technician."
+    },
+    {
+      "id": "w4-cardiology-technician-q6",
+      "objective": 2,
+      "step": "s010",
+      "stem": "You choose the machine’s files and click Attach. Where does the tracing appear?",
+      "options": [
+        "On the worklist only",
+        "On the cardiologist’s desk only",
+        "Under Device output, stored with the patient’s record",
+        "On the patient’s card"
+      ],
+      "answer": 2,
+      "why": "The tracing is stored with the patient’s record, and appears under Device output."
+    },
+    {
+      "id": "w4-cardiology-technician-q7",
+      "objective": 3,
+      "step": "s011",
+      "stem": "No tracing is attached to Vimala Raghavan’s study. What happens when you try to complete it?",
+      "options": [
+        "The cardiologist can attach it later",
+        "It cannot be completed until a tracing is attached",
+        "It is completed, with a note to the cardiologist",
+        "It is completed, and the status stays Recording"
+      ],
+      "answer": 1,
+      "why": "The study cannot be completed without a tracing."
+    },
+    {
+      "id": "w4-cardiology-technician-q8",
+      "objective": 3,
+      "step": "s013",
+      "stem": "You click Complete study. What is the status now, and where does the study go?",
+      "options": [
+        "Awaiting report, on the cardiologist’s reporting worklist",
+        "Recording, on the technician’s worklist",
+        "Ordered, on today’s cardiology list",
+        "Reported, on the treating doctor’s worklist"
+      ],
+      "answer": 0,
+      "why": "The status is now Awaiting report. The study is on the cardiologist’s reporting worklist."
+    }
+  ],
+  "w4-lab-technician": [
+    {
+      "id": "w4-lab-technician-q1",
+      "objective": 1,
+      "step": "s006",
+      "stem": "An out-patient has not paid for the order. When may you collect the tubes?",
+      "options": [
+        "Now, and the patient pays after the result",
+        "Only after the order is paid",
+        "After the patient shows the doctor's note",
+        "After the pathologist agrees"
+      ],
+      "answer": 1,
+      "why": "An out-patient must pay before the tubes are drawn. HC360 shows Payment pending and you send the patient to the billing counter."
+    },
+    {
+      "id": "w4-lab-technician-q2",
+      "objective": 1,
+      "step": "s005",
+      "stem": "Two patients can have the same name. What do you check before every blood draw?",
+      "options": [
+        "The name and the UHID",
+        "The name and the ward",
+        "The name and the age",
+        "The test and the tube colour"
+      ],
+      "answer": 0,
+      "why": "Check that this is the right patient: the name and the UHID. Two patients can have the same name."
+    },
+    {
+      "id": "w4-lab-technician-q3",
+      "objective": 1,
+      "step": "s009",
+      "stem": "Ravi Kumar needs a CBC and a dengue test. Which tubes do you collect?",
+      "options": [
+        "Two EDTA tubes",
+        "Two plain tubes",
+        "One EDTA tube and one plain tube",
+        "One plain tube for both tests"
+      ],
+      "answer": 2,
+      "why": "One EDTA tube for the CBC, and one plain tube for the dengue test."
+    },
+    {
+      "id": "w4-lab-technician-q4",
+      "objective": 1,
+      "step": "s010",
+      "stem": "You have collected the two tubes and printed the labels. When do you stick each label on its tube?",
+      "options": [
+        "When the tubes reach the lab",
+        "After the result is entered",
+        "When the pathologist asks",
+        "Before the patient leaves"
+      ],
+      "answer": 3,
+      "why": "Stick each printed label on its tube before the patient leaves."
+    },
+    {
+      "id": "w4-lab-technician-q5",
+      "objective": 2,
+      "step": "s013",
+      "stem": "The tubes reach the lab. How do you receive them in Receive samples?",
+      "options": [
+        "Type the patient's name once",
+        "Scan the label of each tube",
+        "Scan one tube for all of them",
+        "Click Done on the order"
+      ],
+      "answer": 1,
+      "why": "Scan the label of each tube. The tube is then received."
+    },
+    {
+      "id": "w4-lab-technician-q6",
+      "objective": 2,
+      "step": "s014",
+      "stem": "You have received the dengue tube. Where does it appear next?",
+      "options": [
+        "On the Sample collection list",
+        "In Lab reports as Released",
+        "On the Result entry worklist",
+        "On the Receive samples list"
+      ],
+      "answer": 2,
+      "why": "The tube is received. It now appears on the Result entry worklist."
+    },
+    {
+      "id": "w4-lab-technician-q7",
+      "objective": 3,
+      "step": "s017",
+      "stem": "You scan a tube in Result entry. What does the result sheet show you?",
+      "options": [
+        "The test, its reference range and the doctor's clinical notes",
+        "The patient's bill and payment",
+        "The pathologist's final report",
+        "Only the patient's name and UHID"
+      ],
+      "answer": 0,
+      "why": "The sheet shows the test, its reference range, and the clinical notes the doctor wrote."
+    },
+    {
+      "id": "w4-lab-technician-q8",
+      "objective": 3,
+      "step": "s019",
+      "stem": "You click Save results. What is the status of the result, and who works on it next?",
+      "options": [
+        "It is Released, and the doctor reads it",
+        "It is Entered, and you verify it too",
+        "It is Verified, and billing checks it",
+        "It is Entered, and the pathologist verifies it"
+      ],
+      "answer": 3,
+      "why": "The result is saved as Entered. The pathologist verifies it next."
+    }
+  ],
+  "w4-pathologist": [
+    {
+      "id": "w4-pathologist-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "You want to verify results. Which screen lists the samples with results to verify?",
+      "options": ["Lab reports", "Sample collection", "Result entry", "Receive samples"],
+      "answer": 2,
+      "why": "Open Result entry. Samples with results to verify are listed here."
+    },
+    {
+      "id": "w4-pathologist-q2",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Where can you see quickly how many samples wait for verification today?",
+      "options": [
+        "On the lab overview",
+        "In the Critical call register",
+        "In Sample collection",
+        "On the patient's wristband"
+      ],
+      "answer": 0,
+      "why": "The lab overview shows today's work: two samples wait for verification."
+    },
+    {
+      "id": "w4-pathologist-q3",
+      "objective": 2,
+      "step": "s005",
+      "stem": "You open the CRP sample to verify it. What do you check first?",
+      "options": [
+        "The reference range",
+        "The patient: the name and the UHID",
+        "The doctor's name",
+        "The technician's name"
+      ],
+      "answer": 1,
+      "why": "Check the patient first: Fatima Begum, UHID NH26000010."
+    },
+    {
+      "id": "w4-pathologist-q4",
+      "objective": 2,
+      "step": "s006",
+      "stem": "The CRP is 64.0 mg/L and HC360 flags it High. What do you do before you verify?",
+      "options": [
+        "Verify it at once, because HC360 flagged it",
+        "Ask the technician to change it",
+        "Leave it for the next day",
+        "Read the result against its range and check it is right"
+      ],
+      "answer": 3,
+      "why": "HC360 flags the result High. You read it, and verify it if it is right."
+    },
+    {
+      "id": "w4-pathologist-q5",
+      "objective": 2,
+      "step": "s010",
+      "stem": "A CBC has one value flagged High and the others are in range. When do you click Select all entered?",
+      "options": [
+        "Before you open the sample",
+        "After you have read all the values",
+        "After you read only the flagged value",
+        "After the doctor calls you"
+      ],
+      "answer": 1,
+      "why": "Check every flagged value. Click Select all entered after you have read the values."
+    },
+    {
+      "id": "w4-pathologist-q6",
+      "objective": 2,
+      "step": "s014",
+      "stem": "A result is a critical value. What does HC360 ask you to do before you verify it?",
+      "options": [
+        "Ask the technician to enter it again",
+        "Send the patient to billing",
+        "Record the call to the doctor",
+        "Wait for the next morning"
+      ],
+      "answer": 2,
+      "why": "A critical value is dangerous and cannot wait. HC360 asks you to record the call to the doctor before you verify it."
+    },
+    {
+      "id": "w4-pathologist-q7",
+      "objective": 3,
+      "step": "s013",
+      "stem": "Fatima Begum's samples are verified and released. Where do you see that her report is Released?",
+      "options": ["In Lab reports", "In Sample collection", "In Result entry", "In the Critical call register"],
+      "answer": 0,
+      "why": "Lab reports shows Fatima Begum's report as Released. The others are still In progress."
+    },
+    {
+      "id": "w4-pathologist-q8",
+      "objective": 3,
+      "step": "s014",
+      "stem": "Where do you find who was told about a critical value, how and when, with the read-back?",
+      "options": [
+        "On the lab overview",
+        "In Receive samples",
+        "In Lab reports, under In progress",
+        "In the Critical call register"
+      ],
+      "answer": 3,
+      "why": "The Critical call register lists who was told, how and when, with the read-back."
+    }
+  ],
+  "w4-radiographer": [
+    {
+      "id": "w4-radiographer-q1",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Where do you see today's imaging studies and their status?",
+      "options": [
+        "In the Reporting worklist",
+        "In the Imaging worklist, under Radiology",
+        "On the patient's bill",
+        "In Lab reports"
+      ],
+      "answer": 1,
+      "why": "Open Radiology, then the Imaging worklist. Today's studies are listed with their status."
+    },
+    {
+      "id": "w4-radiographer-q2",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Dr. Arjun Mehta has just ordered a chest X-ray for Farah Sheikh. What status does it show?",
+      "options": ["Ordered", "Awaiting report", "Released", "Patient arrived"],
+      "answer": 0,
+      "why": "A new study for Farah Sheikh is Ordered. It waits for you."
+    },
+    {
+      "id": "w4-radiographer-q3",
+      "objective": 2,
+      "step": "s004",
+      "stem": "The patient reaches the department. What do you do before you click Patient arrived?",
+      "options": [
+        "Click Start scan",
+        "Record the radiation dose",
+        "Ask her name and check her UHID",
+        "Write a note for the radiologist"
+      ],
+      "answer": 2,
+      "why": "Ask her name and check her UHID, then click Patient arrived."
+    },
+    {
+      "id": "w4-radiographer-q4",
+      "objective": 2,
+      "step": "s005",
+      "stem": "You have clicked Patient arrived. What is the next step?",
+      "options": [
+        "Click Complete scan",
+        "Record the radiation dose",
+        "Open the Reporting worklist",
+        "Position the patient, then click Start scan"
+      ],
+      "answer": 3,
+      "why": "The next step for this study is Start scan. Position the patient, then click Start scan."
+    },
+    {
+      "id": "w4-radiographer-q5",
+      "objective": 2,
+      "step": "s007",
+      "stem": "The image is taken and you complete the scan. What do you record?",
+      "options": [
+        "The patient's weight",
+        "The radiation dose",
+        "The radiologist's name",
+        "The patient's blood pressure"
+      ],
+      "answer": 1,
+      "why": "When the image is taken, click Complete scan and record the radiation dose."
+    },
+    {
+      "id": "w4-radiographer-q6",
+      "objective": 2,
+      "step": "s008",
+      "stem": "Something about the scan is worth telling the radiologist. What do you do?",
+      "options": [
+        "Add a note for the radiologist before you complete the scan",
+        "Phone the radiologist after the report is signed",
+        "Write it on the patient’s bill",
+        "Ask the front office to pass it on"
+      ],
+      "answer": 0,
+      "why": "Add a note for the radiologist, if there is something to say, before you click Complete scan."
+    },
+    {
+      "id": "w4-radiographer-q7",
+      "objective": 3,
+      "step": "s009",
+      "stem": "You click Complete scan at the end. What status does the study show?",
+      "options": ["Ordered", "Released", "Awaiting report", "Patient arrived"],
+      "answer": 2,
+      "why": "The status is now Awaiting report: the study is on the radiologist's reporting worklist."
+    },
+    {
+      "id": "w4-radiographer-q8",
+      "objective": 3,
+      "step": "s010",
+      "stem": "Fatima Begum's portable X-ray is Awaiting report. Who works on it next?",
+      "options": [
+        "The radiographer, who scans again",
+        "The ward nurse, who prints it",
+        "Billing, who closes the study",
+        "The radiologist, who writes the report"
+      ],
+      "answer": 3,
+      "why": "The study is Awaiting report. The radiologist writes the report next."
+    }
+  ],
+  "w4-radiologist": [
+    {
+      "id": "w4-radiologist-q1",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Where do you find the imaging studies that wait for your report?",
+      "options": [
+        "In the Imaging worklist, under Ordered",
+        "In Lab reports",
+        "In the Reporting worklist, under Radiology",
+        "In the Critical call register"
+      ],
+      "answer": 2,
+      "why": "Open Radiology, then the Reporting worklist. Fatima Begum's chest X-ray waits there, with its report Not started."
+    },
+    {
+      "id": "w4-radiologist-q2",
+      "objective": 1,
+      "step": "s005",
+      "stem": "You open a study to report. Where do you read its images?",
+      "options": [
+        "On the report page itself",
+        "In the PACS viewer, opened from the study",
+        "In Lab reports",
+        "In the Imaging worklist"
+      ],
+      "answer": 1,
+      "why": "The images come from PACS. Open them in the PACS viewer to read them."
+    },
+    {
+      "id": "w4-radiologist-q3",
+      "objective": 2,
+      "step": "s004",
+      "stem": "You open Fatima Begum's study. What do you check first?",
+      "options": ["The patient: the name and the UHID", "The impression", "The technique", "The time of the scan"],
+      "answer": 0,
+      "why": "Check the patient first: Fatima Begum, UHID NH26000010. A report on the wrong patient is a danger."
+    },
+    {
+      "id": "w4-radiologist-q4",
+      "objective": 2,
+      "step": "s009",
+      "stem": "What is the impression in a report?",
+      "options": [
+        "A list of the patient's past scans",
+        "The way the images were taken",
+        "A full list of every finding",
+        "Your conclusion, in one line, for the doctor who reads only that"
+      ],
+      "answer": 3,
+      "why": "The impression is your conclusion, in one line, for the doctor who reads only that."
+    },
+    {
+      "id": "w4-radiologist-q5",
+      "objective": 2,
+      "step": "s006",
+      "stem": "In which order do you write the parts of the report?",
+      "options": [
+        "Impression, findings, comparison, technique",
+        "Technique, comparison, findings, impression",
+        "Findings, technique, impression, comparison",
+        "Comparison, impression, technique, findings"
+      ],
+      "answer": 1,
+      "why": "Write the technique, then the comparison, then the findings. Then the impression."
+    },
+    {
+      "id": "w4-radiologist-q6",
+      "objective": 2,
+      "step": "s011",
+      "stem": "You have signed and released a report and now see a mistake. What do you do?",
+      "options": [
+        "Edit the signed report",
+        "Delete the report",
+        "Add an addendum",
+        "Ask the radiographer to change it"
+      ],
+      "answer": 2,
+      "why": "A signed report is not edited: to correct it, add an addendum."
+    },
+    {
+      "id": "w4-radiologist-q7",
+      "objective": 3,
+      "step": "s010",
+      "stem": "You find something the doctor must know at once. What do you switch on?",
+      "options": ["Critical finding", "Release now", "Technique", "Comparison"],
+      "answer": 0,
+      "why": "Switch on Critical finding only if the doctor must know at once."
+    },
+    {
+      "id": "w4-radiologist-q8",
+      "objective": 3,
+      "step": "s010",
+      "stem": "Critical finding is on. What does HC360 ask you to do before you sign off?",
+      "options": [
+        "Ask the radiographer to scan again",
+        "Wait for the next morning",
+        "Send the report to billing",
+        "Call the treating doctor"
+      ],
+      "answer": 3,
+      "why": "HC360 asks you to call the treating doctor before you sign off."
+    }
+  ],
+  "w5-blood-bank-officer": [
+    {
+      "id": "w5-blood-bank-officer-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "A patient needs blood at once. The only unit of the group is in quarantine. What is the rule?",
+      "options": [
+        "Give it if the doctor asks urgently",
+        "A unit in quarantine is never given to a patient",
+        "Give it with two staff checking",
+        "Give it after the cross-match only"
+      ],
+      "answer": 1,
+      "why": "A unit in quarantine is never given to a patient. It waits for its group and its TTI results."
+    },
+    {
+      "id": "w5-blood-bank-officer-q2",
+      "objective": 1,
+      "step": "s008",
+      "stem": "Kavitha Raman entered the results of a donation. Who may verify them?",
+      "options": [
+        "A second officer who did not enter them",
+        "Kavitha Raman, after a second look",
+        "Any officer, even the one who entered them",
+        "The ward nurse who needs the unit"
+      ],
+      "answer": 0,
+      "why": "The units stay in quarantine until a second officer checks them. You did not enter these results, so you may verify them."
+    },
+    {
+      "id": "w5-blood-bank-officer-q3",
+      "objective": 1,
+      "step": "s007",
+      "stem": "What do you compare before you click Verify results?",
+      "options": [
+        "Only the group, with the worksheet",
+        "Only the markers, with the donor card",
+        "The group and every marker, with the worksheet and the analyser's printout",
+        "The group, with the patient's request"
+      ],
+      "answer": 2,
+      "why": "Compare the group and every marker with the worksheet and the analyser's printout."
+    },
+    {
+      "id": "w5-blood-bank-officer-q4",
+      "objective": 2,
+      "step": "s014",
+      "stem": "You choose a unit for Fatima Begum's transfusion. Which blood group do you rely on?",
+      "options": [
+        "The group recorded at registration",
+        "The group written on her old report",
+        "The group the ward nurse tells you",
+        "The group the blood bank found on her sample"
+      ],
+      "answer": 3,
+      "why": "Kavitha Raman grouped Fatima's sample as O+. HC360 never uses the group recorded at registration for a transfusion."
+    },
+    {
+      "id": "w5-blood-bank-officer-q5",
+      "objective": 2,
+      "step": "s017",
+      "stem": "You save a compatible cross-match. What happens to the unit?",
+      "options": [
+        "It is issued to the ward at once",
+        "It is reserved for her for 72 hours",
+        "It goes back to quarantine",
+        "It is reserved for 30 minutes"
+      ],
+      "answer": 1,
+      "why": "A compatible result reserves the unit for her for 72 hours."
+    },
+    {
+      "id": "w5-blood-bank-officer-q6",
+      "objective": 3,
+      "step": "s020",
+      "stem": "One officer grouped the sample, cross-matched the unit and now wants to issue it. Is this allowed?",
+      "options": [
+        "Yes, if the officer checks the unit twice",
+        "Yes, if the doctor asks for it urgently",
+        "No. One officer may not do all three on the same unit",
+        "No. Only the ward nurse may issue the unit"
+      ],
+      "answer": 2,
+      "why": "One officer may not group, cross-match and issue the same unit."
+    },
+    {
+      "id": "w5-blood-bank-officer-q7",
+      "objective": 3,
+      "step": "s021",
+      "stem": "A unit was issued but is not used. What must you do?",
+      "options": [
+        "Return it within 30 minutes with the cold chain kept",
+        "Keep it on the ward for the next patient",
+        "Return it within 72 hours",
+        "Throw it away and write no record"
+      ],
+      "answer": 0,
+      "why": "If the unit is not used, return it within 30 minutes with the cold chain kept."
+    },
+    {
+      "id": "w5-blood-bank-officer-q8",
+      "objective": 3,
+      "step": "s022",
+      "stem": "On the ward, who checks the patient's wristband and the bag before the transfusion starts?",
+      "options": ["The blood bank officer alone", "One nurse alone", "The patient's relative", "Two staff"],
+      "answer": 3,
+      "why": "On the ward, two staff check the patient's wristband and the bag before the transfusion starts."
+    }
+  ],
+  "w5-dialysis-technician": [
+    {
+      "id": "w5-dialysis-technician-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "Mohammed Irfan is sero-negative. Which machine may he use?",
+      "options": [
+        "Any machine that is free",
+        "Any machine that is disinfected",
+        "Only a machine kept for the sero-negative category",
+        "Any machine the technician likes"
+      ],
+      "answer": 2,
+      "why": "Each machine is kept for one infection category. A patient uses only a machine of their own category."
+    },
+    {
+      "id": "w5-dialysis-technician-q2",
+      "objective": 1,
+      "step": "s005",
+      "stem": "Who can you find when you click Book session and search?",
+      "options": [
+        "Only patients enrolled in the dialysis unit",
+        "Any patient in the hospital",
+        "Only patients booked yesterday",
+        "Only patients who are in the ward now"
+      ],
+      "answer": 0,
+      "why": "Only patients enrolled in the dialysis unit can be booked."
+    },
+    {
+      "id": "w5-dialysis-technician-q3",
+      "objective": 1,
+      "step": "s007",
+      "stem": "You have booked the session, but the session has no machine. What must you do?",
+      "options": [
+        "Start dialysis on any free machine",
+        "Assign a machine of his infection category",
+        "Wait until the doctor assigns one",
+        "Book the session again"
+      ],
+      "answer": 1,
+      "why": "The session is booked, with no machine yet. HC360 asks for a machine of his category."
+    },
+    {
+      "id": "w5-dialysis-technician-q4",
+      "objective": 2,
+      "step": "s012",
+      "stem": "Before dialysis starts, which readings do you record first?",
+      "options": [
+        "Blood flow and fluid removed",
+        "Only the weight after dialysis",
+        "Only the dialyzer serial number",
+        "Weight, blood pressure, pulse and temperature"
+      ],
+      "answer": 3,
+      "why": "Write his weight before dialysis, then the blood pressure, the pulse and the temperature."
+    },
+    {
+      "id": "w5-dialysis-technician-q5",
+      "objective": 2,
+      "step": "s017",
+      "stem": "Mr. Irfan's dry weight is 62.5 kg and he weighs 64.2 kg. What target does HC360 offer?",
+      "options": ["1,700 ml", "640 ml", "62.5 ml", "1,600 ml"],
+      "answer": 0,
+      "why": "He is 1.7 kg above his dry weight. HC360 offers 1,700 ml as the target."
+    },
+    {
+      "id": "w5-dialysis-technician-q6",
+      "objective": 2,
+      "step": "s020",
+      "stem": "His dialyzer is single use. What do you do before you click Connect and start dialysis?",
+      "options": [
+        "Use the dialyzer from the last session",
+        "Skip the dialyzer step",
+        "Register a new dialyzer with its serial number",
+        "Register the machine number only"
+      ],
+      "answer": 2,
+      "why": "His dialyzer is single use, so register a new one. Type the dialyzer's serial number, or scan it."
+    },
+    {
+      "id": "w5-dialysis-technician-q7",
+      "objective": 3,
+      "step": "s023",
+      "stem": "How often do you record a reading during dialysis?",
+      "options": ["Only at the start", "Every hour", "Every 4 hours", "Only at the end"],
+      "answer": 1,
+      "why": "Every hour, record a reading: the blood pressure, the pulse and the blood flow."
+    },
+    {
+      "id": "w5-dialysis-technician-q8",
+      "objective": 3,
+      "step": "s035",
+      "stem": "The session is complete. What must you record for machine HD-01 before the next patient?",
+      "options": [
+        "The disinfection of the machine",
+        "The weight of the next patient",
+        "A new dialyzer for the machine",
+        "The bill for the session"
+      ],
+      "answer": 0,
+      "why": "HC360 does not connect the next patient to this machine until you record the disinfection."
+    }
+  ],
+  "w5-dietitian": [
+    {
+      "id": "w5-dietitian-q1",
+      "objective": 1,
+      "step": "s007",
+      "stem": "Fatima Begum has no allergies recorded. What do you do before you choose a food?",
+      "options": [
+        "Choose any food, because none are recorded",
+        "Order the diet, and ask about allergies the next day",
+        "Ask the patient or her family about allergies",
+        "Ask the kitchen about allergies"
+      ],
+      "answer": 2,
+      "why": "Check the allergies before you choose a food. Here, no allergies are recorded, so ask the patient or her family."
+    },
+    {
+      "id": "w5-dietitian-q2",
+      "objective": 1,
+      "step": "s008",
+      "stem": "You choose the high-protein diet for Fatima Begum. What happens to the meal rounds?",
+      "options": [
+        "They fill in with the usual rounds of this diet",
+        "They stay empty until the kitchen adds them",
+        "They are copied from the last patient",
+        "They fill in only after you click Order diet"
+      ],
+      "answer": 0,
+      "why": "The meal rounds fill in with the usual rounds of this diet."
+    },
+    {
+      "id": "w5-dietitian-q3",
+      "objective": 1,
+      "step": "s009",
+      "stem": "How do you choose the food preference in the diet order?",
+      "options": [
+        "The one the kitchen prefers",
+        "The one the doctor writes in the referral",
+        "The same as the last patient’s",
+        "The one the patient tells you"
+      ],
+      "answer": 3,
+      "why": "Choose the food preference the patient tells you."
+    },
+    {
+      "id": "w5-dietitian-q4",
+      "objective": 2,
+      "step": "s012",
+      "stem": "You open Meal plans. Which meals has HC360 planned for Fatima Begum today?",
+      "options": [
+        "Breakfast, lunch and dinner",
+        "Lunch, the evening snack, dinner and bedtime milk",
+        "Only lunch and dinner",
+        "All the meals from this morning"
+      ],
+      "answer": 1,
+      "why": "HC360 has planned today’s remaining meals: lunch, the evening snack, dinner and bedtime milk."
+    },
+    {
+      "id": "w5-dietitian-q5",
+      "objective": 2,
+      "step": "s013",
+      "stem": "You change a patient’s diet. How do you see the new meal plan at once?",
+      "options": [
+        "Wait for one day",
+        "Ask the kitchen to print it again",
+        "Click Update plan",
+        "Order the first diet again"
+      ],
+      "answer": 2,
+      "why": "The plan refreshes by itself every hour. Click Update plan after you change a diet, to see the change now."
+    },
+    {
+      "id": "w5-dietitian-q6",
+      "objective": 2,
+      "step": "s012",
+      "stem": "You wrote an instruction for the kitchen in Fatima Begum’s diet order. Where is it printed in the meal plan?",
+      "options": [
+        "Only on the first meal of the day",
+        "Only on the diet order list",
+        "Only on the last meal of the day",
+        "On each meal"
+      ],
+      "answer": 3,
+      "why": "Your instruction is printed on each meal."
+    },
+    {
+      "id": "w5-dietitian-q7",
+      "objective": 3,
+      "step": "s014",
+      "stem": "You open Kitchen production. What does the kitchen see?",
+      "options": [
+        "Four meals to cook today, counted round by round",
+        "Only the diet orders, with no meals",
+        "The meals for the whole week",
+        "Only the meals already served"
+      ],
+      "answer": 0,
+      "why": "The kitchen sees four meals to cook today, all non-vegetarian, counted round by round."
+    },
+    {
+      "id": "w5-dietitian-q8",
+      "objective": 3,
+      "step": "s015",
+      "stem": "Where do you print the cooking list for the kitchen?",
+      "options": ["From Diet orders", "From Kitchen production", "From Meal plans", "From the patient’s chart"],
+      "answer": 1,
+      "why": "Print the cooking list for the kitchen from Kitchen production."
+    }
+  ],
+  "w5-insurance-desk": [
+    {
+      "id": "w5-insurance-desk-q1",
+      "objective": 1,
+      "step": "s004",
+      "stem": "You want to know how much the insurers owe the hospital. Which tile do you read?",
+      "options": ["Pre-authorisations waiting", "Drafts", "Claims pending", "Questions from insurers"],
+      "answer": 2,
+      "why": "Claims pending shows how much the insurers owe the hospital."
+    },
+    {
+      "id": "w5-insurance-desk-q2",
+      "objective": 1,
+      "step": "s003",
+      "stem": "You submitted a pre-authorisation and the insurer has not answered. Where does the overview count it?",
+      "options": [
+        "In claims pending, as money owed",
+        "In drafts",
+        "In questions from insurers",
+        "In pre-authorisations that wait for the insurer"
+      ],
+      "answer": 3,
+      "why": "The tiles show pre-authorisations that wait for the insurer. After you submit, the status is Waiting for insurer."
+    },
+    {
+      "id": "w5-insurance-desk-q3",
+      "objective": 2,
+      "step": "s010",
+      "stem": "You type the policy number from the card. How do lists show it?",
+      "options": [
+        "Masked; HC360 stores it encrypted",
+        "In full, so anyone can check it",
+        "As the member id",
+        "Hidden until it is verified"
+      ],
+      "answer": 0,
+      "why": "HC360 stores the policy number encrypted, and lists show it masked."
+    },
+    {
+      "id": "w5-insurance-desk-q4",
+      "objective": 2,
+      "step": "s015",
+      "stem": "You type the co-pay for Fatima Begum’s policy. What is it?",
+      "options": [
+        "The part the insurer pays",
+        "The share of the bill the patient pays",
+        "The sum insured",
+        "The fee for the policy"
+      ],
+      "answer": 1,
+      "why": "The co-pay is the share of the bill that the patient pays herself."
+    },
+    {
+      "id": "w5-insurance-desk-q5",
+      "objective": 2,
+      "step": "s017",
+      "stem": "You recorded a policy. Why does a second person verify it with the insurer?",
+      "options": [
+        "To check the spelling of the name",
+        "To save your time",
+        "To stop one person creating cover that does not exist",
+        "To make the insurer pay faster"
+      ],
+      "answer": 2,
+      "why": "This keeps one person from creating cover that does not exist."
+    },
+    {
+      "id": "w5-insurance-desk-q6",
+      "objective": 3,
+      "step": "s023",
+      "stem": "When may you leave the admission empty on a pre-authorisation?",
+      "options": [
+        "When the patient has no policy",
+        "When the diagnosis is not known",
+        "When the cost is below ₹60,000",
+        "Only for a planned admission"
+      ],
+      "answer": 3,
+      "why": "Choose her admission. Leave it empty only for a planned admission."
+    },
+    {
+      "id": "w5-insurance-desk-q7",
+      "objective": 3,
+      "step": "s024",
+      "stem": "You type an estimated cost of ₹60,000. What does this figure mean?",
+      "options": [
+        "What you ask the insurer to approve",
+        "What the patient has already paid",
+        "The sum insured on the policy",
+        "The co-pay the patient owes"
+      ],
+      "answer": 0,
+      "why": "The estimated cost is what you ask the insurer to approve."
+    },
+    {
+      "id": "w5-insurance-desk-q8",
+      "objective": 3,
+      "step": "s029",
+      "stem": "You submitted a pre-authorisation to the insurer. When can you edit it again?",
+      "options": [
+        "Whenever you check it again",
+        "Never, even if asked",
+        "Only if the insurer asks a question",
+        "Only after the patient is discharged"
+      ],
+      "answer": 2,
+      "why": "After you submit, the request gets a number and cannot be edited unless the insurer asks a question."
+    }
+  ],
+  "w5-nurse": [
+    {
+      "id": "w5-nurse-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "Fatima Begum’s allergies are not recorded on her chart. What do you do before you give any medicine?",
+      "options": [
+        "Give the medicine and watch her for a rash",
+        "Ask the doctor to record it later",
+        "Ask her about her allergies",
+        "Leave it, because none are recorded"
+      ],
+      "answer": 2,
+      "why": "Her allergies are not recorded: ask her, before you give any medicine."
+    },
+    {
+      "id": "w5-nurse-q2",
+      "objective": 1,
+      "step": "s014",
+      "stem": "Fatima Begum’s observations total 3, but her respiration rate alone scores 3. What does HC360 do?",
+      "options": [
+        "It raises an escalation, because one parameter scores 3",
+        "Nothing, because the total is below 5",
+        "It raises an escalation after the next set of observations",
+        "It asks the nurse to repeat the observations"
+      ],
+      "answer": 0,
+      "why": "HC360 raises an escalation when the total is 5 or more, or when any one parameter scores 3, even if the total is lower."
+    },
+    {
+      "id": "w5-nurse-q3",
+      "objective": 1,
+      "step": "s003",
+      "stem": "An escalation is waiting for Fatima Begum. Who can answer it?",
+      "options": [
+        "The nurse who took her observations",
+        "Any nurse, even the one who took them",
+        "The pharmacist on duty",
+        "A doctor, or a nurse who did not take them"
+      ],
+      "answer": 3,
+      "why": "A doctor, or a nurse who did not take the observations, answers it."
+    },
+    {
+      "id": "w5-nurse-q4",
+      "objective": 2,
+      "step": "s017",
+      "stem": "Fatima Begum’s ceftriaxone is charted for 9:00 pm. It is not yet that time. What do you do?",
+      "options": [
+        "Give it now, so the dose is not late",
+        "Do not give it before its time",
+        "Give half now and half at 9:00 pm",
+        "Give it now if she asks for it"
+      ],
+      "answer": 1,
+      "why": "The dose is not due yet. Never give a dose before its time."
+    },
+    {
+      "id": "w5-nurse-q5",
+      "objective": 2,
+      "step": "s018",
+      "stem": "Which are the five rights you check before you give a dose?",
+      "options": [
+        "Patient, medicine, dose, route and batch",
+        "Patient, medicine, dose, route and doctor",
+        "Patient, medicine, dose, route and time",
+        "Patient, medicine, ward, route and time"
+      ],
+      "answer": 2,
+      "why": "The five rights are the right patient, medicine, dose, route and time. The batch number comes from the pharmacy’s issue."
+    },
+    {
+      "id": "w5-nurse-q6",
+      "objective": 2,
+      "step": "s019",
+      "stem": "Ceftriaxone is a Schedule H1 medicine. What must happen before Record given can be used?",
+      "options": [
+        "A second nurse witnesses the dose with their own user name and password",
+        "The ward doctor signs the MAR first",
+        "The pharmacy confirms the batch number again",
+        "The same nurse types the password a second time"
+      ],
+      "answer": 0,
+      "why": "HC360 needs a second nurse to witness Schedule H1 doses. The witness types their own user name and password, and Record given stays locked until the witness confirms."
+    },
+    {
+      "id": "w5-nurse-q7",
+      "objective": 3,
+      "step": "s026",
+      "stem": "You click Give handover for Fatima Begum. What happens next?",
+      "options": [
+        "The handover goes to the doctor for approval",
+        "It is saved on her chart, and the receiving nurse acknowledges it",
+        "The handover is deleted when the shift ends",
+        "Her chart is closed until the morning"
+      ],
+      "answer": 1,
+      "why": "The handover is saved on her chart. The receiving nurse acknowledges it, and takes over responsibility for her."
+    },
+    {
+      "id": "w5-nurse-q8",
+      "objective": 3,
+      "step": "s022",
+      "stem": "Which four parts do you write in the handover?",
+      "options": [
+        "Situation, history, diagnosis and the doses given",
+        "Name, UHID, allergies and diet",
+        "Situation, vitals, medicines and visitors",
+        "Situation, background, assessment and what the next shift should do"
+      ],
+      "answer": 3,
+      "why": "You write the situation, the background, your assessment, and what the next shift should do."
+    }
+  ],
+  "w5-ot-coordinator": [
+    {
+      "id": "w5-ot-coordinator-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "The hospital has three theatres. Which one is the minor theatre?",
+      "options": ["OT-1", "OT-3", "OT-2", "None; all three are main theatres"],
+      "answer": 1,
+      "why": "OT-1 and OT-2 are main theatres, and OT-3 is the minor theatre."
+    },
+    {
+      "id": "w5-ot-coordinator-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "Doctors’ requests wait on the OT calendar for a theatre and a time. Which come first?",
+      "options": ["The oldest requests", "The shortest operations", "Requests for the main theatres", "Emergencies"],
+      "answer": 3,
+      "why": "Requests from doctors’ orders wait for a theatre and a time, emergencies first."
+    },
+    {
+      "id": "w5-ot-coordinator-q3",
+      "objective": 2,
+      "step": "s007",
+      "stem": "You find Senthil Kumar by UHID. What do you check before you choose him?",
+      "options": [
+        "The name and the age",
+        "The theatre and the time",
+        "The surgeon and the side",
+        "The diagnosis and the priority"
+      ],
+      "answer": 0,
+      "why": "Check the name and the age before you choose. Two patients can have the same name."
+    },
+    {
+      "id": "w5-ot-coordinator-q4",
+      "objective": 2,
+      "step": "s008",
+      "stem": "A patient is booked for a major operation. How do you enter the procedure so that its charge is posted?",
+      "options": [
+        "Type it in words only",
+        "Ask billing to add it later",
+        "Choose it from the service catalogue",
+        "Write it in the diagnosis box"
+      ],
+      "answer": 2,
+      "why": "For a major operation, choose it from the service catalogue, so that its charge is posted."
+    },
+    {
+      "id": "w5-ot-coordinator-q5",
+      "objective": 2,
+      "step": "s018",
+      "stem": "You click Book surgery. What does HC360 do before it saves?",
+      "options": [
+        "It saves first, and checks the theatre later",
+        "It checks for a double booking",
+        "It sends the case to the surgeon to approve",
+        "It books the next free theatre by itself"
+      ],
+      "answer": 1,
+      "why": "HC360 checks for a double booking before it saves."
+    },
+    {
+      "id": "w5-ot-coordinator-q6",
+      "objective": 2,
+      "step": "s014",
+      "stem": "Senthil Kumar’s case is set to Urgent. What does this do?",
+      "options": [
+        "Urgent cases are listed first everywhere",
+        "The case moves to a main theatre",
+        "An anaesthetist is added by HC360",
+        "The pre-operative checklist is skipped"
+      ],
+      "answer": 0,
+      "why": "Emergency and urgent cases are listed first everywhere."
+    },
+    {
+      "id": "w5-ot-coordinator-q7",
+      "objective": 3,
+      "step": "s019",
+      "stem": "Senthil Kumar’s surgery is booked. Which steps follow it on the day of surgery?",
+      "options": [
+        "The WHO Sign-in, the pre-operative checklist, then the Time-out",
+        "Billing, the WHO Sign-in, then the Sign-out",
+        "The WHO Time-out first, then the pre-operative checklist",
+        "The pre-operative checklist, the WHO Sign-in, the Time-out and the Sign-out"
+      ],
+      "answer": 3,
+      "why": "Next come the pre-operative checklist, the WHO Sign-in, the Time-out and the Sign-out."
+    },
+    {
+      "id": "w5-ot-coordinator-q8",
+      "objective": 3,
+      "step": "s021",
+      "stem": "The pre-operative checklist has ten items. Who marks them, and what does HC360 record with each change?",
+      "options": [
+        "The surgeon; the theatre number",
+        "The OT coordinator; the booking number",
+        "The ward or pre-op nurse; their name and the time",
+        "The anaesthetist; the name of the patient"
+      ],
+      "answer": 2,
+      "why": "The ward or pre-op nurse marks each item done, or not applicable where it is allowed. Their name and the time are recorded with every change."
+    }
+  ],
+  "w5-physiotherapist": [
+    {
+      "id": "w5-physiotherapist-q1",
+      "objective": 1,
+      "step": "s004",
+      "stem": "Lakshmi Narayanan’s referral is New, to be assessed. Can you write a treatment plan now?",
+      "options": [
+        "Yes, the doctor has already sent the referral",
+        "No, treatment is never planned without an assessment",
+        "Yes, if she tells you about her pain",
+        "Yes, after her first session"
+      ],
+      "answer": 1,
+      "why": "HC360 tells you the next step: treatment is never planned without an assessment."
+    },
+    {
+      "id": "w5-physiotherapist-q2",
+      "objective": 1,
+      "step": "s011",
+      "stem": "You click Save assessment for Lakshmi Narayanan. What do you see next?",
+      "options": [
+        "The referral is In treatment, and six sessions are booked",
+        "The referral is New, to be assessed again",
+        "The referral is Closed, and no plan is needed",
+        "The referral is Assessed, and a plan is needed"
+      ],
+      "answer": 3,
+      "why": "The assessment is saved with your name and the time. The referral is now Assessed, and a plan is needed."
+    },
+    {
+      "id": "w5-physiotherapist-q3",
+      "objective": 1,
+      "step": "s006",
+      "stem": "At the assessment, how do you ask Mrs. Narayanan about her pain?",
+      "options": [
+        "Ask how bad it is, from zero to ten",
+        "Ask her to describe it in one word",
+        "Ask her doctor for the score",
+        "Copy the pain from the referral"
+      ],
+      "answer": 0,
+      "why": "Ask how bad the pain is, from zero to ten. She says six."
+    },
+    {
+      "id": "w5-physiotherapist-q4",
+      "objective": 2,
+      "step": "s015",
+      "stem": "In Lakshmi Narayanan’s plan, Sessions planned is six. Where does this number come from?",
+      "options": [
+        "Her pain score of six",
+        "The usual number for knee pain",
+        "The number the doctor prescribed",
+        "The number of modalities you choose"
+      ],
+      "answer": 2,
+      "why": "Sessions planned is six, the number the doctor prescribed."
+    },
+    {
+      "id": "w5-physiotherapist-q5",
+      "objective": 2,
+      "step": "s020",
+      "stem": "You book all six of Lakshmi Narayanan’s sessions. What is the referral’s status now?",
+      "options": ["Assessed", "In treatment", "New", "Attended"],
+      "answer": 1,
+      "why": "Six sessions are booked, and the referral is In treatment."
+    },
+    {
+      "id": "w5-physiotherapist-q6",
+      "objective": 2,
+      "step": "s018",
+      "stem": "You choose the date and time of the first session. What does HC360 show next?",
+      "options": [
+        "Every session it will book",
+        "Only the first session",
+        "The pain score of each session",
+        "A bill for the six sessions"
+      ],
+      "answer": 0,
+      "why": "HC360 lists every session it will book. The plan allows six sessions, so you book all six."
+    },
+    {
+      "id": "w5-physiotherapist-q7",
+      "objective": 3,
+      "step": "s024",
+      "stem": "At Lakshmi Narayanan’s session, which pain do you write?",
+      "options": [
+        "Only her pain before the treatment",
+        "Only the pain from the assessment",
+        "Her pain before and after the treatment",
+        "Her pain on the next day"
+      ],
+      "answer": 2,
+      "why": "Write her pain before the treatment, and her pain after it."
+    },
+    {
+      "id": "w5-physiotherapist-q8",
+      "objective": 3,
+      "step": "s025",
+      "stem": "What do you write in the progress note of a session?",
+      "options": [
+        "The pain scores and the date of the referral",
+        "The doctor’s name, the plan and the date",
+        "The sessions still to be booked",
+        "The treatment given, how she responded, and the home exercises"
+      ],
+      "answer": 3,
+      "why": "Write a progress note: the treatment given, how she responded, and the home exercises."
+    }
+  ],
+  "w6-biomedical-engineer": [
+    {
+      "id": "w6-biomedical-engineer-q1",
+      "objective": 1,
+      "step": "s006",
+      "stem": "The ticket for infusion pump NHAS000007 is waiting for you. What do you click first?",
+      "options": [
+        "Mark resolved, then write what you did",
+        "Assign engineer, then type who repairs it",
+        "Start work, and assign someone later",
+        "Close the ticket window"
+      ],
+      "answer": 1,
+      "why": "You click Assign engineer and type who repairs it, you or the vendor’s engineer."
+    },
+    {
+      "id": "w6-biomedical-engineer-q2",
+      "objective": 1,
+      "step": "s014",
+      "stem": "You click Mark resolved on the pump ticket. What happens next?",
+      "options": [
+        "The ticket closes by itself",
+        "The vendor confirms it works",
+        "You close it before the ward checks",
+        "The ward confirms, then you close it"
+      ],
+      "answer": 3,
+      "why": "The ward then confirms that it works, and you close the ticket."
+    },
+    {
+      "id": "w6-biomedical-engineer-q3",
+      "objective": 1,
+      "step": "s013",
+      "stem": "You resolve a ticket and write the root cause. How does this help later?",
+      "options": [
+        "It helps to find equipment that fails again and again",
+        "It sets the date of the next calibration",
+        "It tells the vendor the price of the repair",
+        "It stops the downtime clock"
+      ],
+      "answer": 0,
+      "why": "The root cause helps to find equipment that fails again and again."
+    },
+    {
+      "id": "w6-biomedical-engineer-q4",
+      "objective": 2,
+      "step": "s019",
+      "stem": "You record the calibration of the CSSD autoclave. Which kind of laboratory should have calibrated it?",
+      "options": [
+        "Any laboratory near the hospital",
+        "Only the maker of the autoclave",
+        "A laboratory accredited by NABL",
+        "A laboratory chosen by the ward"
+      ],
+      "answer": 2,
+      "why": "Write the agency that calibrated it. Use a laboratory accredited by NABL."
+    },
+    {
+      "id": "w6-biomedical-engineer-q5",
+      "objective": 2,
+      "step": "s022",
+      "stem": "You click Record for the autoclave calibration. What happens in the list?",
+      "options": [
+        "It stays listed until next month",
+        "It leaves the list of calibrations that are due",
+        "It moves to Preventive maintenance",
+        "It is marked overdue"
+      ],
+      "answer": 1,
+      "why": "The autoclave leaves the list of calibrations that are due."
+    },
+    {
+      "id": "w6-biomedical-engineer-q6",
+      "objective": 3,
+      "step": "s024",
+      "stem": "The defibrillator’s maintenance is overdue. Where do you record the visit?",
+      "options": [
+        "On the Calibration tab, with Record calibration",
+        "In Breakdown tickets, with Mark resolved",
+        "In the Asset register, with Search",
+        "In Preventive maintenance, with Record visit"
+      ],
+      "answer": 3,
+      "why": "Open Preventive maintenance and click Record visit."
+    },
+    {
+      "id": "w6-biomedical-engineer-q7",
+      "objective": 3,
+      "step": "s027",
+      "stem": "You record a maintenance visit for the defibrillator. How is the date of the next visit set?",
+      "options": [
+        "HC360 sets it from the plan",
+        "You must type it in",
+        "The ward chooses it",
+        "It is the same date next year"
+      ],
+      "answer": 0,
+      "why": "HC360 sets the date of the next visit from the plan."
+    },
+    {
+      "id": "w6-biomedical-engineer-q8",
+      "objective": 3,
+      "step": "s029",
+      "stem": "You need the details of one piece of equipment. How do you find it in the Asset register?",
+      "options": [
+        "Ask the vendor for its number",
+        "Read the Falling due list",
+        "Search by name or tag, or scan its tag",
+        "Open the ward’s breakdown tickets"
+      ],
+      "answer": 2,
+      "why": "Search by name or tag. You can also scan the tag on the equipment."
+    }
+  ],
+  "w6-canteen-manager": [
+    {
+      "id": "w6-canteen-manager-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "No printer is connected at the counter. What do you do about the receipt box?",
+      "options": ["Keep the box ticked", "Clear the box", "Click Charge twice", "Choose Credit"],
+      "answer": 1,
+      "why": "The receipt prints by itself. Clear this box if no printer is connected."
+    },
+    {
+      "id": "w6-canteen-manager-q2",
+      "objective": 1,
+      "step": "s012",
+      "stem": "A member of staff buys a dosa on credit. What do you choose and type?",
+      "options": [
+        "Visitor, Cash and the phone number",
+        "Staff, Cash and the UHID",
+        "Staff, Credit and the employee code",
+        "Visitor, Credit and the bill number"
+      ],
+      "answer": 2,
+      "why": "Choose Staff, then Credit as the way of paying, then type the employee code."
+    },
+    {
+      "id": "w6-canteen-manager-q3",
+      "objective": 1,
+      "step": "s010",
+      "stem": "You type an employee code at the counter. Where does HC360 take the name from?",
+      "options": ["HR’s records", "The last bill", "The menu", "The canteen register"],
+      "answer": 0,
+      "why": "HC360 checks the code with HR, and takes the name from HR’s records."
+    },
+    {
+      "id": "w6-canteen-manager-q4",
+      "objective": 2,
+      "step": "s018",
+      "stem": "You add Ragi koozh. What price do you type?",
+      "options": [
+        "The price without GST",
+        "The cost of the ingredients",
+        "The lower price that staff pay",
+        "The price on the board, with GST"
+      ],
+      "answer": 3,
+      "why": "Type the price. It includes GST, as on the menu board."
+    },
+    {
+      "id": "w6-canteen-manager-q5",
+      "objective": 2,
+      "step": "s013",
+      "stem": "Where do you see every item with its price, GST rate and code?",
+      "options": ["Day report", "Menu", "Staff credit", "Billing"],
+      "answer": 1,
+      "why": "Menu shows every item with its price, GST rate and code."
+    },
+    {
+      "id": "w6-canteen-manager-q6",
+      "objective": 2,
+      "step": "s020",
+      "stem": "Idli with sambar is not made today. What do you do on the Menu screen?",
+      "options": ["Delete the item", "Change its price to ₹0", "Switch it off under On menu", "Cancel its last bill"],
+      "answer": 2,
+      "why": "When an item is not made today, switch it off."
+    },
+    {
+      "id": "w6-canteen-manager-q7",
+      "objective": 3,
+      "step": "s021",
+      "stem": "A bill was cancelled today. Is it in the net sales on the Day report?",
+      "options": [
+        "Yes, as a negative amount",
+        "Yes, in the cash part only",
+        "Yes, until the month end",
+        "No, cancelled bills are not in the totals"
+      ],
+      "answer": 3,
+      "why": "Cancelled bills are not in the totals."
+    },
+    {
+      "id": "w6-canteen-manager-q8",
+      "objective": 3,
+      "step": "s023",
+      "stem": "At the month end, what do you download from Staff credit?",
+      "options": [
+        "The payroll file, with what each employee owes",
+        "The menu file with all prices",
+        "The day report for the month",
+        "The list of cancelled bills"
+      ],
+      "answer": 0,
+      "why": "Each month, download the payroll file here. It lists what every employee owes, for HR’s salary deduction."
+    }
+  ],
+  "w6-crm-executive": [
+    {
+      "id": "w6-crm-executive-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "A person phones about a health check-up. Why do you type her 10-digit mobile number?",
+      "options": [
+        "HC360 uses it as her patient number",
+        "It lets her sign in to the portal",
+        "It is needed to send her a campaign",
+        "It is how you call her back"
+      ],
+      "answer": 3,
+      "why": "The mobile number is how you call back."
+    },
+    {
+      "id": "w6-crm-executive-q2",
+      "objective": 1,
+      "step": "s007",
+      "stem": "You click Add lead for the new enquiry. What does the lead show?",
+      "options": [
+        "Stage Booked, with a patient number",
+        "Stage New, with its number",
+        "Stage Lost, until she calls again",
+        "Stage Converted, as a patient"
+      ],
+      "answer": 1,
+      "why": "The lead opens with its number and the stage New."
+    },
+    {
+      "id": "w6-crm-executive-q3",
+      "objective": 2,
+      "step": "s008",
+      "stem": "A patient goes home after treatment. When does HC360 add the follow-up call?",
+      "options": [
+        "On the day the patient goes home",
+        "One week after the patient goes home",
+        "Two days after the patient goes home",
+        "Only after you click Add follow-up call"
+      ],
+      "answer": 2,
+      "why": "Calls after discharge are added by HC360 two days after the patient goes home."
+    },
+    {
+      "id": "w6-crm-executive-q4",
+      "objective": 2,
+      "step": "s014",
+      "stem": "You add a follow-up call for Meenakshi Sundaram for today, 19 Nov. Where does it show?",
+      "options": ["On the Due today list", "In Campaigns, as a Draft", "On the Leads pipeline", "In the audit log"],
+      "answer": 0,
+      "why": "The call is on the Due today list."
+    },
+    {
+      "id": "w6-crm-executive-q5",
+      "objective": 3,
+      "step": "s020",
+      "stem": "A new campaign shows an audience of 0. Why?",
+      "options": [
+        "The message is too long",
+        "The campaign has no name",
+        "No patient has agreed to marketing messages yet",
+        "You did not click Schedule"
+      ],
+      "answer": 2,
+      "why": "The audience is 0 because no patient has agreed to marketing messages yet."
+    },
+    {
+      "id": "w6-crm-executive-q6",
+      "objective": 3,
+      "step": "s021",
+      "stem": "You wrote a campaign and click Schedule. What happens?",
+      "options": [
+        "It is sent at once to all patients",
+        "It asks for approval, and nothing is sent until then",
+        "It is sent at 10:00 the next day",
+        "It goes back to a lead"
+      ],
+      "answer": 1,
+      "why": "Schedule only asks for approval. Someone other than the author must approve it, and nothing is sent until then."
+    },
+    {
+      "id": "w6-crm-executive-q7",
+      "objective": 3,
+      "step": "s015",
+      "stem": "At what time may campaign messages be sent?",
+      "options": [
+        "Between 08:00 and 18:00",
+        "At any time of the day",
+        "Between 06:00 and 22:00",
+        "Between 10:00 and 21:00 only"
+      ],
+      "answer": 3,
+      "why": "Sending happens between 10:00 and 21:00 only."
+    },
+    {
+      "id": "w6-crm-executive-q8",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Which of these is a lead in Patient relations?",
+      "options": [
+        "An enquiry from the website, a call, a camp or a referral",
+        "A patient who is being admitted today",
+        "A person who agreed to campaigns",
+        "A call HC360 added after discharge"
+      ],
+      "answer": 0,
+      "why": "Leads are enquiries from the website, calls, camps and referrals."
+    }
+  ],
+  "w6-cssd-technician": [
+    {
+      "id": "w6-cssd-technician-q1",
+      "objective": 1,
+      "step": "s007",
+      "stem": "You count a tray against the sheet and an instrument is missing. What do you do?",
+      "options": [
+        "Receive the tray and say nothing",
+        "Enter it in HC360, which raises an alert",
+        "Add it later when the theatre calls",
+        "Remove it from the sheet"
+      ],
+      "answer": 1,
+      "why": "A missing or damaged instrument is entered here, and HC360 raises an alert."
+    },
+    {
+      "id": "w6-cssd-technician-q2",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Where do you receive used trays from the theatre and the wards?",
+      "options": ["In Soiled receipt", "In Issue packs", "In Sterilizer loads", "In Wash cycles"],
+      "answer": 0,
+      "why": "Open Soiled receipt. Used trays from the theatre and the wards are received here, and counted against the count sheet."
+    },
+    {
+      "id": "w6-cssd-technician-q3",
+      "objective": 2,
+      "step": "s015",
+      "stem": "You create a new load. Which wash cycle can you choose?",
+      "options": [
+        "Any wash from this morning",
+        "Any wash of the same set",
+        "Only a wash that passed",
+        "The newest wash, passed or not"
+      ],
+      "answer": 2,
+      "why": "Choose the wash cycle the trays came from. Only a wash that passed can be chosen."
+    },
+    {
+      "id": "w6-cssd-technician-q4",
+      "objective": 2,
+      "step": "s019",
+      "stem": "You record a cycle result. Where do you read the temperature and the exposure time?",
+      "options": ["On the count sheet", "On the pack label", "On the wash cycle list", "On the sterilizer's printout"],
+      "answer": 3,
+      "why": "When the cycle ends, read the printout. Type the temperature from the printout, and the exposure time."
+    },
+    {
+      "id": "w6-cssd-technician-q5",
+      "objective": 2,
+      "step": "s023",
+      "stem": "The chemical indicator in the pack fails. What happens to the load?",
+      "options": [
+        "It fails at once",
+        "It is released with a note",
+        "It waits for the biological indicator",
+        "It is released after a second check"
+      ],
+      "answer": 0,
+      "why": "A cycle outside the safe range, or a failed indicator, fails the load at once."
+    },
+    {
+      "id": "w6-cssd-technician-q6",
+      "objective": 2,
+      "step": "s028",
+      "stem": "The biological indicator of a released load fails. What does HC360 do?",
+      "options": [
+        "It recalls only the packs still on the shelf",
+        "It recalls every pack of the load and alerts the departments that hold them",
+        "It records the result and does nothing more",
+        "It fails the next load only"
+      ],
+      "answer": 1,
+      "why": "If it failed, HC360 would recall every pack of this load and alert the departments that hold them."
+    },
+    {
+      "id": "w6-cssd-technician-q7",
+      "objective": 3,
+      "step": "s032",
+      "stem": "You do not scan a label. Which pack do you pick to issue?",
+      "options": [
+        "The pack that expires first",
+        "The newest pack",
+        "Any pack from the shelf",
+        "The pack with the most instruments"
+      ],
+      "answer": 0,
+      "why": "Scan the label of the pack, or pick the pack that expires first."
+    },
+    {
+      "id": "w6-cssd-technician-q8",
+      "objective": 3,
+      "step": "s033",
+      "stem": "A load is recalled later. How can HC360 find where its packs went?",
+      "options": [
+        "It reads the count sheet",
+        "It checks the wash cycle list",
+        "It records which department has each issued pack",
+        "It asks the person who collected"
+      ],
+      "answer": 2,
+      "why": "HC360 records which department has the pack, so that it can be found if the load is ever recalled."
+    }
+  ],
+  "w6-hr-manager": [
+    {
+      "id": "w6-hr-manager-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "Deepa Raman asks for two days of casual leave. What does HC360 do when you approve?",
+      "options": [
+        "It adds two days to her pay",
+        "It checks her leave balance again",
+        "It sends the request to another approver",
+        "It saves the days as sick leave"
+      ],
+      "answer": 1,
+      "why": "HC360 checks her balance again when you approve."
+    },
+    {
+      "id": "w6-hr-manager-q2",
+      "objective": 1,
+      "step": "s003",
+      "stem": "Where does HC360 list leave that waits for your decision, and in what order?",
+      "options": [
+        "In Attendance, newest first",
+        "On the Duty roster, by name",
+        "On the HR overview, oldest first",
+        "In Payroll, by month"
+      ],
+      "answer": 2,
+      "why": "Leave waiting for approval is listed on the HR overview, oldest first."
+    },
+    {
+      "id": "w6-hr-manager-q3",
+      "objective": 1,
+      "step": "s004",
+      "stem": "On the Leave screen, what do the waiting requests show?",
+      "options": [
+        "Only the name and the department",
+        "The balance of every employee",
+        "The shift and the department",
+        "The dates, the number of days and the reason"
+      ],
+      "answer": 3,
+      "why": "Waiting requests are listed with the dates, the number of days and the reason."
+    },
+    {
+      "id": "w6-hr-manager-q4",
+      "objective": 2,
+      "step": "s007",
+      "stem": "How much of a duty roster do you plan at one time?",
+      "options": [
+        "One department and one week",
+        "All departments for one week",
+        "One department for a month",
+        "One staff member for a year"
+      ],
+      "answer": 0,
+      "why": "The roster is planned for one department and one week at a time."
+    },
+    {
+      "id": "w6-hr-manager-q5",
+      "objective": 2,
+      "step": "s011",
+      "stem": "You chose the department and the week. How do you put Dr. Arjun Mehta on duty on Monday and Tuesday?",
+      "options": [
+        "Type his name in each day",
+        "Copy last week’s roster",
+        "Choose a shift, then click the days",
+        "Click Save roster first"
+      ],
+      "answer": 2,
+      "why": "Choose a shift to assign, then click the days. Then click Save roster."
+    },
+    {
+      "id": "w6-hr-manager-q6",
+      "objective": 2,
+      "step": "s013",
+      "stem": "You click Save roster. What does HC360 check first?",
+      "options": [
+        "That each person has leave left",
+        "For clashes, such as two shifts on one day",
+        "That the week is next week",
+        "That the punches are complete"
+      ],
+      "answer": 1,
+      "why": "HC360 checks for clashes first, such as two shifts on one day."
+    },
+    {
+      "id": "w6-hr-manager-q7",
+      "objective": 3,
+      "step": "s015",
+      "stem": "A staff member missed a punch at the terminal. How do they ask to fix the day?",
+      "options": [
+        "They tell the security guard",
+        "They edit the sheet in Attendance",
+        "They ask you to type it in Payroll",
+        "They ask for a correction from My HR"
+      ],
+      "answer": 3,
+      "why": "When a punch is missed, staff ask for a correction from My HR. You see it in the Corrections tab."
+    },
+    {
+      "id": "w6-hr-manager-q8",
+      "objective": 3,
+      "step": "s019",
+      "stem": "You created the October payroll. What happens to it next?",
+      "options": [
+        "You process it, another person approves it, it is paid",
+        "You approve it, you process it, it is paid",
+        "It is paid first, then another person approves it",
+        "It is locked first, then you process it"
+      ],
+      "answer": 0,
+      "why": "It opens as a draft. Next you process it, a second person approves it, and then it is paid and locked."
+    }
+  ],
+  "w6-mrd-officer": [
+    {
+      "id": "w6-mrd-officer-q1",
+      "objective": 1,
+      "step": "s006",
+      "stem": "You add the code A09.9 for Sunita Devi. How many principal diagnoses can one episode have?",
+      "options": [
+        "None, until the second coder adds one",
+        "Exactly one",
+        "One for each doctor who saw her",
+        "As many as the coder wants"
+      ],
+      "answer": 1,
+      "why": "An episode has exactly one principal diagnosis."
+    },
+    {
+      "id": "w6-mrd-officer-q2",
+      "objective": 1,
+      "step": "s007",
+      "stem": "You click Save codes on Sunita Devi’s episode. What happens next?",
+      "options": [
+        "The episode is closed and nothing more is needed",
+        "The episode goes back to the doctor",
+        "You verify it yourself the next day",
+        "A different coder must verify it"
+      ],
+      "answer": 3,
+      "why": "The episode is now Coded, and a second coder must verify it."
+    },
+    {
+      "id": "w6-mrd-officer-q3",
+      "objective": 1,
+      "step": "s005",
+      "stem": "The doctors recorded Sunita Devi’s diagnoses. How do you get them onto the coding screen?",
+      "options": [
+        "Choose them from the suggestions HC360 offers",
+        "Type each one again from the paper chart",
+        "Ask the doctor to enter the codes for you",
+        "Wait until the chart is completed"
+      ],
+      "answer": 0,
+      "why": "HC360 offers the recorded diagnoses as suggestions, so you do not retype them."
+    },
+    {
+      "id": "w6-mrd-officer-q4",
+      "objective": 2,
+      "step": "s009",
+      "stem": "Sunita Devi went home. Within how many days of discharge must her chart be completed?",
+      "options": ["3 days", "5 days", "7 days", "21 days"],
+      "answer": 2,
+      "why": "Charts are completed within 7 days of discharge."
+    },
+    {
+      "id": "w6-mrd-officer-q5",
+      "objective": 2,
+      "step": "s011",
+      "stem": "Check for gaps shows “Diagnosis missing” on a chart. What does this mean for the chart?",
+      "options": [
+        "It is completed, and the gap is only a warning",
+        "HC360 fixes the gap by itself after one day",
+        "It cannot be completed until the gap is resolved",
+        "You must type the diagnosis in yourself"
+      ],
+      "answer": 2,
+      "why": "The chart cannot be completed until the deficiency is resolved."
+    },
+    {
+      "id": "w6-mrd-officer-q6",
+      "objective": 2,
+      "step": "s011",
+      "stem": "Check for gaps finds a missing diagnosis on Sunita Devi’s chart. Whose worklist does it go on?",
+      "options": [
+        "Dr. Arjun Mehta’s worklist",
+        "The second coder’s worklist",
+        "Your own worklist",
+        "The Registrar’s worklist"
+      ],
+      "answer": 0,
+      "why": "The deficiency is on Dr. Arjun Mehta’s worklist."
+    },
+    {
+      "id": "w6-mrd-officer-q7",
+      "objective": 3,
+      "step": "s013",
+      "stem": "An insurer asks for Fatima Begum’s file for a claim. What do you do in HC360?",
+      "options": [
+        "Open the Coding queue and add a code",
+        "Open Patient charts and click Check for gaps",
+        "Open Births and add her name",
+        "Open Record requests and click New request"
+      ],
+      "answer": 3,
+      "why": "When a department, an insurer, a court or the patient asks for a file, you click New request in Record requests."
+    },
+    {
+      "id": "w6-mrd-officer-q8",
+      "objective": 3,
+      "step": "s020",
+      "stem": "You want to see the medico-legal case register. Which part of the menu do you open?",
+      "options": ["Births", "Emergency", "Record requests", "Patient charts"],
+      "answer": 1,
+      "why": "The medico-legal case register is under Emergency."
+    }
+  ],
+  "w6-quality-manager": [
+    {
+      "id": "w6-quality-manager-q1",
+      "objective": 1,
+      "step": "s004",
+      "stem": "A nurse reports a wrong-strength insulin vial, noticed before any dose was drawn. What is this?",
+      "options": [
+        "A serious event that harmed a patient",
+        "A medicine error that reached a patient",
+        "A near miss: no harm reached a patient",
+        "A complaint from a patient"
+      ],
+      "answer": 2,
+      "why": "The reporter’s words describe a near miss: noticed before any dose was drawn, so no harm reached a patient."
+    },
+    {
+      "id": "w6-quality-manager-q2",
+      "objective": 1,
+      "step": "s006",
+      "stem": "You click Start review on the near miss and confirm. What does the incident show now?",
+      "options": ["Under review", "Closed", "Actions in progress", "Reported by nurse"],
+      "answer": 0,
+      "why": "The incident is now Under review."
+    },
+    {
+      "id": "w6-quality-manager-q3",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Where do you see every incident that is not yet closed?",
+      "options": [
+        "On the Quality indicators page",
+        "In the Risk register",
+        "On the Actions tab of one incident",
+        "In Incidents, under Quality and safety"
+      ],
+      "answer": 3,
+      "why": "Incidents lists every incident that is not closed."
+    },
+    {
+      "id": "w6-quality-manager-q4",
+      "objective": 2,
+      "step": "s008",
+      "stem": "The insulin near miss harmed nobody. What do you do with it?",
+      "options": [
+        "Close it, because no harm happened",
+        "Plan an action, so it does not happen again",
+        "Wait until a patient is harmed",
+        "Leave it for the next indicator review"
+      ],
+      "answer": 1,
+      "why": "A near miss is a warning. You plan an action so that it does not happen again."
+    },
+    {
+      "id": "w6-quality-manager-q5",
+      "objective": 2,
+      "step": "s010",
+      "stem": "You plan an action and want to choose another staff member as its owner. What do you need?",
+      "options": [
+        "Permission from the hospital administrator",
+        "A second person to approve the choice",
+        "Nothing; any owner can be chosen",
+        "Access to the staff list"
+      ],
+      "answer": 3,
+      "why": "You can choose yourself. Choosing other staff needs access to the staff list."
+    },
+    {
+      "id": "w6-quality-manager-q6",
+      "objective": 2,
+      "step": "s012",
+      "stem": "A corrective action is done. When does the quality team check that it worked?",
+      "options": [
+        "About 30 days after it is done",
+        "On the day it is done",
+        "Before the due date",
+        "At the end of the year"
+      ],
+      "answer": 0,
+      "why": "About 30 days after it is done, the quality team checks that it worked."
+    },
+    {
+      "id": "w6-quality-manager-q7",
+      "objective": 3,
+      "step": "s019",
+      "stem": "Hand hygiene is 88% for October 2026. The target is 90% or more. How does HC360 mark it?",
+      "options": ["On target", "Not yet counted", "Off target", "Waiting for approval"],
+      "answer": 2,
+      "why": "It is marked Off target, because the target is 90% or more."
+    },
+    {
+      "id": "w6-quality-manager-q8",
+      "objective": 3,
+      "step": "s020",
+      "stem": "How is a risk worked out in the risk register?",
+      "options": [
+        "Impact plus controls",
+        "Likelihood times impact",
+        "Likelihood plus review date",
+        "Controls times impact"
+      ],
+      "answer": 1,
+      "why": "Risk is likelihood times impact, shown on a heat map."
+    }
+  ],
+  "w7-hospital-admin": [
+    {
+      "id": "w7-hospital-admin-q1",
+      "objective": 1,
+      "step": "s004",
+      "stem": "You see the bed occupancy figure on the dashboard and want to know what is behind it. What do you do?",
+      "options": [
+        "Open Hospital setup",
+        "Open Approvals",
+        "Click the figure to open the report behind it",
+        "Choose Today in the Period list"
+      ],
+      "answer": 2,
+      "why": "Click a figure to open the report behind it."
+    },
+    {
+      "id": "w7-hospital-admin-q2",
+      "objective": 1,
+      "step": "s007",
+      "stem": "On the bed board, Fatima Begum is in bed GWF-01. How does HC360 mark her?",
+      "options": [
+        "Urgent on the early warning score, and escalated",
+        "Discharged, and the bed vacant",
+        "Waiting for approval",
+        "Overdue for payment"
+      ],
+      "answer": 0,
+      "why": "HC360 marks her as urgent on the early warning score, and as escalated."
+    },
+    {
+      "id": "w7-hospital-admin-q3",
+      "objective": 1,
+      "step": "s006",
+      "stem": "Where do you see every ward and bed, live?",
+      "options": [
+        "Analytics, then Executive dashboard",
+        "Hospital setup, then Services and prices",
+        "Approvals",
+        "In-patients, then Bed board"
+      ],
+      "answer": 3,
+      "why": "Open In-patients, then Bed board. Every ward and bed is shown, live."
+    },
+    {
+      "id": "w7-hospital-admin-q4",
+      "objective": 2,
+      "step": "s009",
+      "stem": "The system administrator asked for the Billing role for Meena Karthikeyan. Who must approve it?",
+      "options": [
+        "The system administrator who asked",
+        "A second person, such as you",
+        "Meena Karthikeyan herself",
+        "Nobody; it is given at once"
+      ],
+      "answer": 1,
+      "why": "The role is not given until a second person approves it. Nobody approves their own request."
+    },
+    {
+      "id": "w7-hospital-admin-q5",
+      "objective": 2,
+      "step": "s011",
+      "stem": "You open a request in Approvals. What do you check before you click Approve?",
+      "options": [
+        "Only the date it was asked",
+        "Only the user’s name",
+        "Whether other administrators have approved",
+        "What it gives, the reason, and who asked"
+      ],
+      "answer": 3,
+      "why": "Check the reason, and who asked. Approve only what you know is right."
+    },
+    {
+      "id": "w7-hospital-admin-q6",
+      "objective": 2,
+      "step": "s014",
+      "stem": "After you approve, Roles held now still says None. Why?",
+      "options": [
+        "The approval did not work",
+        "The role was taken away",
+        "It lists the roles from when it was asked",
+        "Meena Karthikeyan has no account"
+      ],
+      "answer": 2,
+      "why": "Roles held now lists the roles from when it was asked, so it still says None."
+    },
+    {
+      "id": "w7-hospital-admin-q7",
+      "objective": 3,
+      "step": "s016",
+      "stem": "Where do you find what the hospital charges, with its GST?",
+      "options": [
+        "Hospital setup, then Services and prices",
+        "Analytics, then Executive dashboard",
+        "Approvals, then the request",
+        "In-patients, then Bed board"
+      ],
+      "answer": 0,
+      "why": "Services and prices, under Hospital setup, lists everything the hospital charges for, with its base price and GST."
+    },
+    {
+      "id": "w7-hospital-admin-q8",
+      "objective": 3,
+      "step": "s018",
+      "stem": "You change the price of a consultation in Services and prices. What happens?",
+      "options": [
+        "It applies to patients at once",
+        "It waits for a second person to approve it",
+        "It is sent to the insurers",
+        "Only the system administrator can see it"
+      ],
+      "answer": 1,
+      "why": "A change to a price also waits for a second person to approve it."
+    }
+  ],
+  "w7-mis-analyst": [
+    {
+      "id": "w7-mis-analyst-q1",
+      "objective": 1,
+      "step": "s004",
+      "stem": "The dashboard shows this month. A manager wants to see last week. What do you do?",
+      "options": [
+        "Open MIS reports and export to PDF",
+        "Change the period. Every figure changes with it",
+        "Click E-mail regularly",
+        "Wait until next month"
+      ],
+      "answer": 1,
+      "why": "Change the period to look at today, last week or last month. Every figure changes with it."
+    },
+    {
+      "id": "w7-mis-analyst-q2",
+      "objective": 1,
+      "step": "s003",
+      "stem": "Besides the figure, what does each dashboard tile show?",
+      "options": [
+        "The name of the manager",
+        "The beds in each ward",
+        "The patients’ names",
+        "A comparison with the previous period"
+      ],
+      "answer": 3,
+      "why": "Each tile shows a figure and compares it with the previous period."
+    },
+    {
+      "id": "w7-mis-analyst-q3",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Where do you open the executive dashboard?",
+      "options": [
+        "Analytics, then Executive dashboard",
+        "MIS reports, then Census by ward",
+        "Administration, then Users",
+        "Hospital setup, then Features"
+      ],
+      "answer": 0,
+      "why": "Open Analytics from the menu, then the Executive dashboard."
+    },
+    {
+      "id": "w7-mis-analyst-q4",
+      "objective": 2,
+      "step": "s006",
+      "stem": "You open Census by ward. What does the summary tell you?",
+      "options": [
+        "Each ward’s money earned this month",
+        "Which patients leave today",
+        "Beds occupied, beds vacant, and occupancy now",
+        "Who asked for the report"
+      ],
+      "answer": 2,
+      "why": "The summary says how many beds are occupied and vacant, and the occupancy now."
+    },
+    {
+      "id": "w7-mis-analyst-q5",
+      "objective": 2,
+      "step": "s007",
+      "stem": "You need the exact number for each ward in a report. Which tab do you choose?",
+      "options": ["Summary", "Export", "Schedule", "Table"],
+      "answer": 3,
+      "why": "Choose the Table tab to read the exact numbers for each ward."
+    },
+    {
+      "id": "w7-mis-analyst-q6",
+      "objective": 2,
+      "step": "s008",
+      "stem": "You read the Table tab of Census by ward. How many beds are occupied in the female general ward?",
+      "options": ["One of twelve", "Two of twelve", "Six of twelve", "Twelve of twelve"],
+      "answer": 0,
+      "why": "In the female general ward, one of twelve beds is occupied."
+    },
+    {
+      "id": "w7-mis-analyst-q7",
+      "objective": 3,
+      "step": "s011",
+      "stem": "You create a schedule and do not change the time. When is the report sent?",
+      "options": ["Every week at 07:00", "Every day at 07:00", "Every day at 18:00", "Every month at 00:00"],
+      "answer": 1,
+      "why": "The default is every day at 07:00."
+    },
+    {
+      "id": "w7-mis-analyst-q8",
+      "objective": 3,
+      "step": "s014",
+      "stem": "You click Create schedule. Where do you see it?",
+      "options": ["On a dashboard tile", "In the Census by ward table", "In Scheduled e-mails", "In the Export list"],
+      "answer": 2,
+      "why": "The schedule appears in Scheduled e-mails, with its time and the address it goes to."
+    }
+  ],
+  "w7-patient-portal": [
+    {
+      "id": "w7-patient-portal-q1",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Which mobile number does a patient type to sign in to the portal?",
+      "options": [
+        "Any number he uses, if he knows the UHID.",
+        "The number of the person who came with him.",
+        "The number of the hospital.",
+        "The number he gave when he registered."
+      ],
+      "answer": 3,
+      "why": "He types the mobile number he gave the hospital when he registered."
+    },
+    {
+      "id": "w7-patient-portal-q2",
+      "objective": 1,
+      "step": "s003",
+      "stem": "The patient clicked Send code. What happens, and for how long is it good?",
+      "options": [
+        "A 6-digit code by SMS, which never expires.",
+        "A 6-digit code by SMS, which expires in five minutes.",
+        "A password by SMS, which expires in one day.",
+        "A code on the screen, which stays for five minutes."
+      ],
+      "answer": 1,
+      "why": "The hospital sends a 6-digit code by SMS to his phone. The code expires in five minutes."
+    },
+    {
+      "id": "w7-patient-portal-q3",
+      "objective": 1,
+      "step": "s005",
+      "stem": "The first time, the portal asks the patient to confirm who he is. What can he give?",
+      "options": [
+        "His password, or the UHID on the hospital card.",
+        "His bill number, or his date of birth.",
+        "His doctor’s name, or his UHID.",
+        "His date of birth, or the UHID on the hospital card."
+      ],
+      "answer": 3,
+      "why": "It asks for the date of birth, or the UHID on the hospital card."
+    },
+    {
+      "id": "w7-patient-portal-q4",
+      "objective": 2,
+      "step": "s012",
+      "stem": "The portal marks a result Above normal. What else does it show?",
+      "options": [
+        "The normal range, under the result.",
+        "The name of the medicine to take.",
+        "The date of the next test.",
+        "The name of the disease."
+      ],
+      "answer": 0,
+      "why": "The portal marks it Above normal, and shows the normal range under it."
+    },
+    {
+      "id": "w7-patient-portal-q5",
+      "objective": 2,
+      "step": "s013",
+      "stem": "A patient sees a report result and wants to know what it means for him. Who explains it?",
+      "options": [
+        "The portal, in a message below the result.",
+        "His doctor.",
+        "The pathologist who checked the report.",
+        "The pharmacist."
+      ],
+      "answer": 1,
+      "why": "The portal tells him that his doctor will explain what the results mean for him."
+    },
+    {
+      "id": "w7-patient-portal-q6",
+      "objective": 2,
+      "step": "s017",
+      "stem": "At the pharmacy, what does the patient show from his prescription?",
+      "options": [
+        "His UHID card, so the pharmacist can read the medicines.",
+        "The report of this morning.",
+        "The QR code, which the pharmacist scans.",
+        "The receipt number of his bill."
+      ],
+      "answer": 2,
+      "why": "He shows this QR code. The pharmacist scans it to check that the prescription is genuine."
+    },
+    {
+      "id": "w7-patient-portal-q7",
+      "objective": 3,
+      "step": "s021",
+      "stem": "Where does the patient find the receipt number of a bill?",
+      "options": [
+        "In the SMS with the code.",
+        "In the Reports menu.",
+        "In the bill, which he opens from Bills.",
+        "In the prescription."
+      ],
+      "answer": 2,
+      "why": "He opens the bill. The receipt number is here. He can download the bill or print the receipt."
+    },
+    {
+      "id": "w7-patient-portal-q8",
+      "objective": 3,
+      "step": "s022",
+      "stem": "The patient has finished using the portal on his phone. What should he do?",
+      "options": [
+        "Click Sign out, so others cannot see his records.",
+        "Close the page; the portal signs out by itself.",
+        "Send a new code to his number.",
+        "Nothing; there is no password to remember."
+      ],
+      "answer": 0,
+      "why": "When he is done, he clicks Sign out, so that nobody else can open his records on that phone."
+    }
+  ],
+  "w7-system-admin": [
+    {
+      "id": "w7-system-admin-q1",
+      "objective": 1,
+      "step": "s009",
+      "stem": "You click Create user for a new billing executive. What do you do with the temporary password?",
+      "options": [
+        "Send it to the user by SMS",
+        "Give it to the new user in person",
+        "Keep it, because it never changes",
+        "Write it in the reason box"
+      ],
+      "answer": 1,
+      "why": "HC360 shows a temporary password, once. Give it to the new user in person."
+    },
+    {
+      "id": "w7-system-admin-q2",
+      "objective": 1,
+      "step": "s012",
+      "stem": "The new billing executive’s role is waiting for approval. Can you approve it yourself?",
+      "options": [
+        "Yes, because you made the request",
+        "Yes, if you write a reason",
+        "No, the new user approves it",
+        "No, a second administrator must approve it"
+      ],
+      "answer": 3,
+      "why": "You cannot approve it yourself: a second administrator does."
+    },
+    {
+      "id": "w7-system-admin-q3",
+      "objective": 1,
+      "step": "s007",
+      "stem": "You choose the role for a new user. What is the rule?",
+      "options": [
+        "Give a role that fits the job, and nothing more",
+        "Give the biggest role, so work is never blocked",
+        "Give no role, and the user asks later",
+        "Give the same role as the last user"
+      ],
+      "answer": 0,
+      "why": "Give a role that fits the job, and nothing more."
+    },
+    {
+      "id": "w7-system-admin-q4",
+      "objective": 2,
+      "step": "s013",
+      "stem": "A user needs to do billing work. How do you give the access?",
+      "options": [
+        "Give single permissions one by one",
+        "Copy another user’s password",
+        "Give the user a role",
+        "Give the user all permissions"
+      ],
+      "answer": 2,
+      "why": "A role is a named set of permissions. Give users roles, not single permissions."
+    },
+    {
+      "id": "w7-system-admin-q5",
+      "objective": 2,
+      "step": "s014",
+      "stem": "You turn off the switch In use on the Billing role. What happens?",
+      "options": [
+        "Only new users lose the role",
+        "Everyone who holds it loses what it gives",
+        "Nothing; it is only a label",
+        "The role’s permissions are renamed"
+      ],
+      "answer": 1,
+      "why": "The switch In use turns the whole role off, and takes what it gives from everyone who holds it."
+    },
+    {
+      "id": "w7-system-admin-q6",
+      "objective": 2,
+      "step": "s015",
+      "stem": "A manager asks you to delete an audit log entry about a wrong sign-in. What can you do?",
+      "options": [
+        "Edit the entry",
+        "Delete it after approval",
+        "Hide it from the auditors",
+        "Nothing; entries cannot be edited or deleted"
+      ],
+      "answer": 3,
+      "why": "Entries in the audit log cannot be edited or deleted."
+    },
+    {
+      "id": "w7-system-admin-q7",
+      "objective": 3,
+      "step": "s019",
+      "stem": "System health warns that nobody holds the recovery key for the backups. What should you do?",
+      "options": [
+        "Make one, so the backups can be restored on new hardware",
+        "Turn off the backups",
+        "Ignore it; it is only a warning",
+        "Send the key to the auditors"
+      ],
+      "answer": 0,
+      "why": "Make a recovery key, so that the backups can be restored on new hardware."
+    },
+    {
+      "id": "w7-system-admin-q8",
+      "objective": 3,
+      "step": "s025",
+      "stem": "You turn off the patient portal under Features. What happens?",
+      "options": [
+        "Nothing, until a second administrator approves",
+        "Patients can still sign in until tonight",
+        "Patients cannot sign in, and it happens at once",
+        "Only the staff screens are turned off"
+      ],
+      "answer": 2,
+      "why": "A change applies at once. If you turn the patient portal off, patients cannot sign in."
+    }
+  ]
+}

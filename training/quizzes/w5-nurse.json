@@ -1,0 +1,117 @@
+{
+  "module": "w5-nurse",
+  "questions": [
+    {
+      "id": "w5-nurse-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "Fatima Begum’s allergies are not recorded on her chart. What do you do before you give any medicine?",
+      "options": [
+        "Give the medicine and watch her for a rash",
+        "Ask the doctor to record it later",
+        "Ask her about her allergies",
+        "Leave it, because none are recorded"
+      ],
+      "answer": 2,
+      "why": "Her allergies are not recorded: ask her, before you give any medicine."
+    },
+    {
+      "id": "w5-nurse-q2",
+      "objective": 1,
+      "step": "s014",
+      "stem": "Fatima Begum’s observations total 3, but her respiration rate alone scores 3. What does HC360 do?",
+      "options": [
+        "It raises an escalation, because one parameter scores 3",
+        "Nothing, because the total is below 5",
+        "It raises an escalation after the next set of observations",
+        "It asks the nurse to repeat the observations"
+      ],
+      "answer": 0,
+      "why": "HC360 raises an escalation when the total is 5 or more, or when any one parameter scores 3, even if the total is lower."
+    },
+    {
+      "id": "w5-nurse-q3",
+      "objective": 1,
+      "step": "s003",
+      "stem": "An escalation is waiting for Fatima Begum. Who can answer it?",
+      "options": [
+        "The nurse who took her observations",
+        "Any nurse, even the one who took them",
+        "The pharmacist on duty",
+        "A doctor, or a nurse who did not take them"
+      ],
+      "answer": 3,
+      "why": "A doctor, or a nurse who did not take the observations, answers it."
+    },
+    {
+      "id": "w5-nurse-q4",
+      "objective": 2,
+      "step": "s017",
+      "stem": "Fatima Begum’s ceftriaxone is charted for 9:00 pm. It is not yet that time. What do you do?",
+      "options": [
+        "Give it now, so the dose is not late",
+        "Do not give it before its time",
+        "Give half now and half at 9:00 pm",
+        "Give it now if she asks for it"
+      ],
+      "answer": 1,
+      "why": "The dose is not due yet. Never give a dose before its time."
+    },
+    {
+      "id": "w5-nurse-q5",
+      "objective": 2,
+      "step": "s018",
+      "stem": "Which are the five rights you check before you give a dose?",
+      "options": [
+        "Patient, medicine, dose, route and batch",
+        "Patient, medicine, dose, route and doctor",
+        "Patient, medicine, dose, route and time",
+        "Patient, medicine, ward, route and time"
+      ],
+      "answer": 2,
+      "why": "The five rights are the right patient, medicine, dose, route and time. The batch number comes from the pharmacy’s issue."
+    },
+    {
+      "id": "w5-nurse-q6",
+      "objective": 2,
+      "step": "s019",
+      "stem": "Ceftriaxone is a Schedule H1 medicine. What must happen before Record given can be used?",
+      "options": [
+        "A second nurse witnesses the dose with their own user name and password",
+        "The ward doctor signs the MAR first",
+        "The pharmacy confirms the batch number again",
+        "The same nurse types the password a second time"
+      ],
+      "answer": 0,
+      "why": "HC360 needs a second nurse to witness Schedule H1 doses. The witness types their own user name and password, and Record given stays locked until the witness confirms."
+    },
+    {
+      "id": "w5-nurse-q7",
+      "objective": 3,
+      "step": "s026",
+      "stem": "You click Give handover for Fatima Begum. What happens next?",
+      "options": [
+        "The handover goes to the doctor for approval",
+        "It is saved on her chart, and the receiving nurse acknowledges it",
+        "The handover is deleted when the shift ends",
+        "Her chart is closed until the morning"
+      ],
+      "answer": 1,
+      "why": "The handover is saved on her chart. The receiving nurse acknowledges it, and takes over responsibility for her."
+    },
+    {
+      "id": "w5-nurse-q8",
+      "objective": 3,
+      "step": "s022",
+      "stem": "Which four parts do you write in the handover?",
+      "options": [
+        "Situation, history, diagnosis and the doses given",
+        "Name, UHID, allergies and diet",
+        "Situation, vitals, medicines and visitors",
+        "Situation, background, assessment and what the next shift should do"
+      ],
+      "answer": 3,
+      "why": "You write the situation, the background, your assessment, and what the next shift should do."
+    }
+  ]
+}

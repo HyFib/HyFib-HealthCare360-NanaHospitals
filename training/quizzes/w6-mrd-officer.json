@@ -1,0 +1,117 @@
+{
+  "module": "w6-mrd-officer",
+  "questions": [
+    {
+      "id": "w6-mrd-officer-q1",
+      "objective": 1,
+      "step": "s006",
+      "stem": "You add the code A09.9 for Sunita Devi. How many principal diagnoses can one episode have?",
+      "options": [
+        "None, until the second coder adds one",
+        "Exactly one",
+        "One for each doctor who saw her",
+        "As many as the coder wants"
+      ],
+      "answer": 1,
+      "why": "An episode has exactly one principal diagnosis."
+    },
+    {
+      "id": "w6-mrd-officer-q2",
+      "objective": 1,
+      "step": "s007",
+      "stem": "You click Save codes on Sunita Devi’s episode. What happens next?",
+      "options": [
+        "The episode is closed and nothing more is needed",
+        "The episode goes back to the doctor",
+        "You verify it yourself the next day",
+        "A different coder must verify it"
+      ],
+      "answer": 3,
+      "why": "The episode is now Coded, and a second coder must verify it."
+    },
+    {
+      "id": "w6-mrd-officer-q3",
+      "objective": 1,
+      "step": "s005",
+      "stem": "The doctors recorded Sunita Devi’s diagnoses. How do you get them onto the coding screen?",
+      "options": [
+        "Choose them from the suggestions HC360 offers",
+        "Type each one again from the paper chart",
+        "Ask the doctor to enter the codes for you",
+        "Wait until the chart is completed"
+      ],
+      "answer": 0,
+      "why": "HC360 offers the recorded diagnoses as suggestions, so you do not retype them."
+    },
+    {
+      "id": "w6-mrd-officer-q4",
+      "objective": 2,
+      "step": "s009",
+      "stem": "Sunita Devi went home. Within how many days of discharge must her chart be completed?",
+      "options": [
+        "3 days",
+        "5 days",
+        "7 days",
+        "21 days"
+      ],
+      "answer": 2,
+      "why": "Charts are completed within 7 days of discharge."
+    },
+    {
+      "id": "w6-mrd-officer-q5",
+      "objective": 2,
+      "step": "s011",
+      "stem": "Check for gaps shows “Diagnosis missing” on a chart. What does this mean for the chart?",
+      "options": [
+        "It is completed, and the gap is only a warning",
+        "HC360 fixes the gap by itself after one day",
+        "It cannot be completed until the gap is resolved",
+        "You must type the diagnosis in yourself"
+      ],
+      "answer": 2,
+      "why": "The chart cannot be completed until the deficiency is resolved."
+    },
+    {
+      "id": "w6-mrd-officer-q6",
+      "objective": 2,
+      "step": "s011",
+      "stem": "Check for gaps finds a missing diagnosis on Sunita Devi’s chart. Whose worklist does it go on?",
+      "options": [
+        "Dr. Arjun Mehta’s worklist",
+        "The second coder’s worklist",
+        "Your own worklist",
+        "The Registrar’s worklist"
+      ],
+      "answer": 0,
+      "why": "The deficiency is on Dr. Arjun Mehta’s worklist."
+    },
+    {
+      "id": "w6-mrd-officer-q7",
+      "objective": 3,
+      "step": "s013",
+      "stem": "An insurer asks for Fatima Begum’s file for a claim. What do you do in HC360?",
+      "options": [
+        "Open the Coding queue and add a code",
+        "Open Patient charts and click Check for gaps",
+        "Open Births and add her name",
+        "Open Record requests and click New request"
+      ],
+      "answer": 3,
+      "why": "When a department, an insurer, a court or the patient asks for a file, you click New request in Record requests."
+    },
+    {
+      "id": "w6-mrd-officer-q8",
+      "objective": 3,
+      "step": "s020",
+      "stem": "You want to see the medico-legal case register. Which part of the menu do you open?",
+      "options": [
+        "Births",
+        "Emergency",
+        "Record requests",
+        "Patient charts"
+      ],
+      "answer": 1,
+      "why": "The medico-legal case register is under Emergency."
+    }
+  ]
+}

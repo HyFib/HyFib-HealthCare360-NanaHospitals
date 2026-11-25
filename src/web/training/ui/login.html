@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sign in · HC360 training</title>
+    <link rel="icon" href="/training/static/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/training/static/app.css" />
+    <script type="module" src="/training/static/login.js"></script>
+  </head>
+  <body>
+    <header class="bar"><span class="brand">Nana Hospitals · HC360 training</span></header>
+    <main class="narrow">
+      <h1>Sign in</h1>
+      <p>Sign in to watch your HC360 training videos and take the quizzes.</p>
+      <p class="muted">Use the user name and password that HR gave you.</p>
+      <form id="sign-in" novalidate>
+        <label for="username">User name</label>
+        <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required />
+        <div id="message" hidden></div>
+        <button type="submit">Sign in</button>
+      </form>
+      <p class="muted">Forgot your password? Ask HR for a new one.</p>
+    </main>
+  </body>
+</html>

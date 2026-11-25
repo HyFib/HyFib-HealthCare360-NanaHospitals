@@ -1,0 +1,117 @@
+{
+  "module": "w5-physiotherapist",
+  "questions": [
+    {
+      "id": "w5-physiotherapist-q1",
+      "objective": 1,
+      "step": "s004",
+      "stem": "Lakshmi Narayanan’s referral is New, to be assessed. Can you write a treatment plan now?",
+      "options": [
+        "Yes, the doctor has already sent the referral",
+        "No, treatment is never planned without an assessment",
+        "Yes, if she tells you about her pain",
+        "Yes, after her first session"
+      ],
+      "answer": 1,
+      "why": "HC360 tells you the next step: treatment is never planned without an assessment."
+    },
+    {
+      "id": "w5-physiotherapist-q2",
+      "objective": 1,
+      "step": "s011",
+      "stem": "You click Save assessment for Lakshmi Narayanan. What do you see next?",
+      "options": [
+        "The referral is In treatment, and six sessions are booked",
+        "The referral is New, to be assessed again",
+        "The referral is Closed, and no plan is needed",
+        "The referral is Assessed, and a plan is needed"
+      ],
+      "answer": 3,
+      "why": "The assessment is saved with your name and the time. The referral is now Assessed, and a plan is needed."
+    },
+    {
+      "id": "w5-physiotherapist-q3",
+      "objective": 1,
+      "step": "s006",
+      "stem": "At the assessment, how do you ask Mrs. Narayanan about her pain?",
+      "options": [
+        "Ask how bad it is, from zero to ten",
+        "Ask her to describe it in one word",
+        "Ask her doctor for the score",
+        "Copy the pain from the referral"
+      ],
+      "answer": 0,
+      "why": "Ask how bad the pain is, from zero to ten. She says six."
+    },
+    {
+      "id": "w5-physiotherapist-q4",
+      "objective": 2,
+      "step": "s015",
+      "stem": "In Lakshmi Narayanan’s plan, Sessions planned is six. Where does this number come from?",
+      "options": [
+        "Her pain score of six",
+        "The usual number for knee pain",
+        "The number the doctor prescribed",
+        "The number of modalities you choose"
+      ],
+      "answer": 2,
+      "why": "Sessions planned is six, the number the doctor prescribed."
+    },
+    {
+      "id": "w5-physiotherapist-q5",
+      "objective": 2,
+      "step": "s020",
+      "stem": "You book all six of Lakshmi Narayanan’s sessions. What is the referral’s status now?",
+      "options": [
+        "Assessed",
+        "In treatment",
+        "New",
+        "Attended"
+      ],
+      "answer": 1,
+      "why": "Six sessions are booked, and the referral is In treatment."
+    },
+    {
+      "id": "w5-physiotherapist-q6",
+      "objective": 2,
+      "step": "s018",
+      "stem": "You choose the date and time of the first session. What does HC360 show next?",
+      "options": [
+        "Every session it will book",
+        "Only the first session",
+        "The pain score of each session",
+        "A bill for the six sessions"
+      ],
+      "answer": 0,
+      "why": "HC360 lists every session it will book. The plan allows six sessions, so you book all six."
+    },
+    {
+      "id": "w5-physiotherapist-q7",
+      "objective": 3,
+      "step": "s024",
+      "stem": "At Lakshmi Narayanan’s session, which pain do you write?",
+      "options": [
+        "Only her pain before the treatment",
+        "Only the pain from the assessment",
+        "Her pain before and after the treatment",
+        "Her pain on the next day"
+      ],
+      "answer": 2,
+      "why": "Write her pain before the treatment, and her pain after it."
+    },
+    {
+      "id": "w5-physiotherapist-q8",
+      "objective": 3,
+      "step": "s025",
+      "stem": "What do you write in the progress note of a session?",
+      "options": [
+        "The pain scores and the date of the referral",
+        "The doctor’s name, the plan and the date",
+        "The sessions still to be booked",
+        "The treatment given, how she responded, and the home exercises"
+      ],
+      "answer": 3,
+      "why": "Write a progress note: the treatment given, how she responded, and the home exercises."
+    }
+  ]
+}

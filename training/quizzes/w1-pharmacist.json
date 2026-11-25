@@ -1,0 +1,117 @@
+{
+  "module": "w1-pharmacist",
+  "questions": [
+    {
+      "id": "w1-pharmacist-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "Rajendran Pillai is at the counter and his prescription is open. What do you check first?",
+      "options": [
+        "The batch and expiry on the strip",
+        "His name, UHID and allergies",
+        "How he will pay the bill",
+        "How long he has waited"
+      ],
+      "answer": 1,
+      "why": "First check that this is the patient in front of you: the name, and the UHID on his card. Check the allergies too; if none are recorded, ask him."
+    },
+    {
+      "id": "w1-pharmacist-q2",
+      "objective": 1,
+      "step": "s008",
+      "stem": "Before you hand the strip to the patient, you scan it. What does HC360 check?",
+      "options": [
+        "That the patient has paid",
+        "That the batch expires soonest",
+        "That the allergy list is empty",
+        "That it is the medicine prescribed"
+      ],
+      "answer": 3,
+      "why": "You scan the strip, and HC360 checks that it is the medicine the doctor prescribed."
+    },
+    {
+      "id": "w1-pharmacist-q3",
+      "objective": 1,
+      "step": "s011",
+      "stem": "Mr. Pillai pays by UPI. What must you type before HC360 will dispense?",
+      "options": [
+        "The 12-digit UTR from his phone",
+        "The UHID from his card",
+        "The number of the bill",
+        "The doctor’s name"
+      ],
+      "answer": 0,
+      "why": "For UPI you type the 12-digit UTR from the payment screen on his phone. HC360 does not dispense until the payment has a reference."
+    },
+    {
+      "id": "w1-pharmacist-q4",
+      "objective": 2,
+      "step": "s017",
+      "stem": "Ten doses of ceftriaxone are prescribed but only four are in stock. What happens in HC360?",
+      "options": [
+        "Nothing is given until ten are in stock",
+        "Four are given and the other six are lost",
+        "Four are given now, six kept still to give",
+        "The doctor must write a new prescription"
+      ],
+      "answer": 2,
+      "why": "Only four are in stock, so four are given now. HC360 keeps the rest as still to give."
+    },
+    {
+      "id": "w1-pharmacist-q5",
+      "objective": 2,
+      "step": "s019",
+      "stem": "You click Issue to ward for Fatima Begum’s ceftriaxone. Where are the medicines charged?",
+      "options": [
+        "To the pharmacy’s own account",
+        "To Fatima Begum’s in-patient account",
+        "To the out-patient cash counter",
+        "To the female general ward store"
+      ],
+      "answer": 1,
+      "why": "The medicines are charged to Fatima Begum’s in-patient account."
+    },
+    {
+      "id": "w1-pharmacist-q6",
+      "objective": 2,
+      "step": "s014",
+      "stem": "Where in the dispensing queue do you find prescriptions for patients in the wards?",
+      "options": [
+        "On the first line of the queue",
+        "On the overview page",
+        "In the Drug registers",
+        "On the In-patients tab"
+      ],
+      "answer": 3,
+      "why": "In-patient prescriptions are on their own tab in the queue. You open In-patients."
+    },
+    {
+      "id": "w1-pharmacist-q7",
+      "objective": 3,
+      "step": "s022",
+      "stem": "Expiring soonest lists stock that expires in the next 90 days. What do you do with it?",
+      "options": [
+        "Keep it for the wards only",
+        "Throw it away at once",
+        "Sell it first, or return it to the vendor",
+        "Wait, and write it off on the expiry date"
+      ],
+      "answer": 2,
+      "why": "Sell these first, or return them to the vendor before they expire."
+    },
+    {
+      "id": "w1-pharmacist-q8",
+      "objective": 3,
+      "step": "s023",
+      "stem": "How do the statutory drug registers in HC360 get written?",
+      "options": [
+        "HC360 writes them by itself from every sale and issue",
+        "You type each entry at the end of the day",
+        "The store keeper copies the bills into them every week",
+        "You can correct a wrong entry yourself"
+      ],
+      "answer": 0,
+      "why": "HC360 writes them by itself, from every sale, issue, receipt and adjustment. Nobody can change them."
+    }
+  ]
+}
