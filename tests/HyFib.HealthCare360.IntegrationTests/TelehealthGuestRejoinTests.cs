@@ -690,6 +690,16 @@ public sealed class TelehealthGuestRejoinTests(HospitalServer server)
             ("telehealth.recording_consent_withdrawn", AuditSeverity.Warning),
         ]);
         trail[0].Summary.ShouldNotBeNull().ShouldContain("she agreed");
+
+        // The longest statement allowed is kept whole in the details; the summary is cut to fit its column.
+        var longest = "Asked whether she agrees to being recorded. " + new string('a', 1000 - 44);
+        await doctor.PostAsync(path, new RecordingConsentRequest(true, longest));
+        var given = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking()
+            .Where(e => e.EntityId == id && e.Action == "telehealth.recording_consent_given")
+            .OrderByDescending(e => e.Id).FirstAsync(Ct);
+        given.Summary.ShouldNotBeNull().Length.ShouldBe(1000);
+        given.Summary.ShouldEndWith("…");
+        given.Details.ShouldNotBeNull().ShouldContain(longest);
     }
 
     /// <summary>

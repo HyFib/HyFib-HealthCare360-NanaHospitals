@@ -284,10 +284,18 @@ public sealed class TelehealthSessionService(
             return result;
         }
 
+        // The summary fits its column (1000): a long statement is cut short there, and kept whole in the details.
+        const int AuditSummaryLength = 1000;
+        var summary = granted
+            ? $"Patient agreed to video consultation {session.Id} being recorded: {words}"
+            : withdrawn ? $"Patient withdrew their consent to video consultation {session.Id} being recorded" : $"Patient declined video consultation {session.Id} being recorded";
+        if (summary.Length > AuditSummaryLength)
+        {
+            summary = string.Concat(summary.AsSpan(0, AuditSummaryLength - 1), "…");
+        }
+
         audit.Add(new AuditEntry(AuditCategories.Clinical, granted ? "telehealth.recording_consent_given" : withdrawn ? "telehealth.recording_consent_withdrawn" : "telehealth.recording_declined",
-            granted
-                ? $"Patient agreed to video consultation {session.Id} being recorded: {words}"
-                : withdrawn ? $"Patient withdrew their consent to video consultation {session.Id} being recorded" : $"Patient declined video consultation {session.Id} being recorded")
+            summary)
         {
             PatientId = session.PatientId,
             EntityType = nameof(TelehealthSession),
