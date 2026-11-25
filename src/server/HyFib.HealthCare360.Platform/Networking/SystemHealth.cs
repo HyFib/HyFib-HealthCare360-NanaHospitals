@@ -48,10 +48,9 @@ public sealed record NetworkInfo(bool WifiSupported, WifiConnectionInfo? Wifi, D
 public sealed record DatabaseInfo(bool Reachable, string? Version, long? SizeBytes, int? Connections, string? LastMigration, string? Error);
 
 /// <summary>
-/// The data drive, and on Windows what the last BitLocker check recorded (<see cref="DiskEncryption"/>): null when it has
-/// never run, and always null on other systems.
+/// The data drive: where HC360 keeps its data, and how much room it has.
 /// </summary>
-public sealed record StorageInfo(string DataDirectory, long? FreeBytes, long? TotalBytes, DiskEncryptionReport? Encryption = null);
+public sealed record StorageInfo(string DataDirectory, long? FreeBytes, long? TotalBytes);
 
 public sealed record BackupInfo(bool Enabled, DateTimeOffset? LastSuccessAt, DateTimeOffset? LastFailureAt, string? LastError, long? LastSizeBytes);
 
@@ -546,14 +545,13 @@ public sealed class SystemHealthService(
             options.Value.HttpsPort, options.Value.PortalHttpsPort, options.Value.Network.EnableMdns,
             wifi.Cables, wifi.CableLost, wifi.LastCableDropAt, wifi.Cables is null ? null : wifi.LostCables);
 
-        var encryption = OperatingSystem.IsWindows() ? DiskEncryption.Load(DiskEncryption.PathIn(directories)) : null;
-        var storage = ReadStorage() with { Encryption = encryption };
+        var storage = ReadStorage();
         var certificate = new CertificateInfo(certificates.CaFingerprint, certificates.ServerExpiresAt, certificates.SubjectAlternativeNames,
             certificates.CaExpiresAt, certificates.PreviousCaFingerprint, certificates.PreviousCaExpiresAt, certificates.NextCaFingerprint);
         var power = ReadPower();
 
-        // The machine: its data drive, and BitLocker, the settings file's secrets and the database watchdog, which exist only
-        // on the Windows Server Node (SRS SEC-05, SEC-07, DED-01).
+        // The machine: its data drive, the settings file's secrets and the database watchdog, which exist only
+        // on the Windows Server Node (SRS SEC-07, DED-01).
         var machine = new List<HealthWarning>();
         if (storage.FreeBytes is { } free && storage.TotalBytes is { } total && total > 0 && free < total / 10)
         {
@@ -564,7 +562,6 @@ public sealed class SystemHealthService(
 
         if (OperatingSystem.IsWindows())
         {
-            machine.AddRange(DiskEncryption.Warnings(encryption, now));
             machine.AddRange(DatabaseWatchdog.Warnings(DatabaseWatchdog.Load(DatabaseWatchdog.PathIn(directories)), now));
             if (PlainSecrets() is { Count: > 0 } plain)
             {

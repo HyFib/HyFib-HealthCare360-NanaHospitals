@@ -369,7 +369,7 @@ the patient's name on the analyser's screen still stands.
 | Candidate commit | `71468cc5` (`main`, 25 November 2026, after #401). Assessed on 18 November at `31eb025f` |
 | Built by | `release.yml`, on a tag `v*.*.*`, on a Windows runner |
 | Packages | `HC360-Server-<version>-win-x64.zip`: the server, self-contained, with the staff app, the portal and the deployment scripts · `HC360-Desktop-<version>-win-x64.zip`: HC360 Desktop with its updater and installer, and its `.manifest.json` and `.manifest.sig` when signed · `HC360-LabAgent-<version>-win-x64.zip`: the lab agent for PCs with serial analysers · `SHA256SUMS.txt` · one CycloneDX SBOM for each package and web app |
-| The server machine needs | Windows 10 2004 or later (Pro or above, for BitLocker); PostgreSQL 17, from `Install-PostgreSQL.ps1`; Microsoft Edge, for PDFs |
+| The server machine needs | Windows 10 2004 or later; PostgreSQL 17, from `Install-PostgreSQL.ps1`; Microsoft Edge, for PDFs |
 | Workstations need | Windows 10 or 11 with the WebView2 runtime (Windows 11 has it) |
 | What it holds | The whole product: 18 modules, 1,695 endpoints in 228 route groups, 444 tables in 23 schemas, 171 database migrations, 43 groups of staff screens (counted at `71468cc5` with MODULE-ROLLOUT-PLAN.md's commands) |
 | Requirements | 183: 173 Done, 10 Blocked, none Partial or Missing ([TRACEABILITY.md](../requirements/TRACEABILITY.md)) |
@@ -578,7 +578,8 @@ in rarer paths.
 
 ## 5. Installing 1.0.0 at Theni (waves 0 and 1)
 
-Follow [NANA-THENI-READINESS.md](NANA-THENI-READINESS.md), section 4. This release adds seven things to it:
+Follow [NANA-THENI-READINESS.md](NANA-THENI-READINESS.md), section 4. This release adds seven things to it, and
+[NANA-THENI-GO-LIVE-CHECKLIST.md](NANA-THENI-GO-LIVE-CHECKLIST.md) has both in one order:
 
 1. **In step 1, before anything runs.** Check the files against `SHA256SUMS.txt` and the copy HyFib sent another
    way (S1). Unblock the checked zip, and let the window run scripts (R4; DEPLOYMENT.md section 1).
@@ -642,7 +643,7 @@ wave 3 the seams are many.
 | The checksums reached IT by a second channel | IT's note of the values compared | Hospital IT officer |
 | The machine is fit | The preflight with no Fail, and a decision against each Warn | Hospital IT officer |
 | UPS and backup disks | The preflight: *UPS on USB* passes; the USB disk is listed for backup copies; the second backup copy is set (`-SecondaryBackupDir`) and System health shows no critical warning for it | Hospital IT officer |
-| BitLocker on every fixed disk | The preflight | Hospital IT officer |
+| The server physically secured, and the hospital's signed acceptance that its disks are not encrypted | Gate C of the go-live checklist | Hospital IT officer and hospital administrator |
 | Fast enough | The load test at 75 users meets PERF-01 | Hospital IT officer and HyFib |
 | The data survives a lost disk | The first night's backup verified, and restored on another PC | Hospital IT officer |
 | Alerts reach a person | The SMS sender registered on DLT, the on-call numbers set, the outside monitor live, and the alert drill's timings (NANA-THENI-READINESS.md, steps 12 to 16) | Hospital IT head |

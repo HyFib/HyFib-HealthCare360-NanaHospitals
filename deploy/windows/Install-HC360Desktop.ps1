@@ -5,7 +5,12 @@
     Installs HC360 Desktop on a hospital workstation, kiosk or waiting-area TV PC.
 
 .DESCRIPTION
-    - Installs the Microsoft Edge WebView2 Runtime if it is missing (from the package, offline).
+    - Installs the Microsoft Edge WebView2 Runtime if it is missing (Windows 11 has it), from Microsoft's installer in the
+      package folder, or in the prerequisites folder beside it (the hospital bundle's, or the workstation kit's), once
+      Windows finds it validly signed by Microsoft: the Evergreen Standalone Installer
+      (MicrosoftEdgeWebView2RuntimeInstallerX64.exe) needs no internet, the Evergreen Bootstrapper
+      (MicrosoftEdgeWebview2Setup.exe) downloads the runtime. The release's package carries neither; the hospital bundle
+      carries the standalone installer.
     - Copies HC360 Desktop to Program Files and creates Start menu (and optionally desktop) shortcuts.
     - Registers hc360:// links so other applications can open HC360 screens.
     - Optionally writes a machine policy that pins the server and its CA fingerprint (no setup questions for staff),
@@ -32,7 +37,9 @@
 #>
 [CmdletBinding()]
 param(
-    [string] $PackagePath = (Join-Path $PSScriptRoot '..\desktop'),
+    # The extracted HC360 Desktop package. By default the folder this script is in, as HC360-Desktop-<version>-win-x64.zip
+    # extracts it (the script beside HC360Desktop.exe, in a folder of any name), else a "desktop" folder beside that folder.
+    [string] $PackagePath,
     [string] $InstallDir = (Join-Path $env:ProgramFiles 'HyFib\HC360 Desktop'),
     [string] $ServerUrl,
     [string] $CaFingerprint,
@@ -112,7 +119,56 @@ function Read-MachinePolicy([string] $Path) {
     return $policy
 }
 
-if (-not (Test-Path (Join-Path $PackagePath $Exe))) { throw "HC360 Desktop package not found at '$PackagePath'." }
+# The folder of the HC360 Desktop package to install: -PackagePath when it is given; otherwise the folder this script is
+# in, as the release's HC360-Desktop-<version>-win-x64.zip extracts it (the script beside HC360Desktop.exe, in a folder
+# of any name), else a "desktop" folder beside that folder. The full path, or $null when that folder holds no
+# HC360Desktop.exe: a -PackagePath that holds none is never replaced by another folder.
+function Resolve-DesktopPackage([string] $PackagePath, [string] $ScriptFolder, [string] $Exe = 'HC360Desktop.exe') {
+    $candidates = if ($PackagePath) { @($PackagePath) } else { @($ScriptFolder, (Join-Path $ScriptFolder '..\desktop')) }
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath (Join-Path $candidate $Exe) -PathType Leaf) {
+            return (Resolve-Path -LiteralPath $candidate).ProviderPath
+        }
+    }
+    return $null
+}
+
+# Microsoft's WebView2 Runtime installer copied into the package folder, or $null: the Evergreen Standalone Installer
+# first, which installs the runtime without the internet, else the Evergreen Bootstrapper, which downloads it.
+function Find-WebView2Installer([string] $Folder) {
+    # The package folder, then the prerequisites folder beside it: the hospital bundle's, or the workstation kit's, when
+    # the package was extracted inside one.
+    $folders = @($Folder)
+    $parent = Split-Path -Parent ([System.IO.Path]::GetFullPath($Folder.TrimEnd('\', '/')))
+    if ($parent) { $folders += Join-Path $parent 'prerequisites' }
+    foreach ($pattern in @('MicrosoftEdgeWebView2RuntimeInstallerX64*.exe', 'MicrosoftEdgeWebview2Setup*.exe')) {
+        foreach ($candidate in $folders) {
+            $found = Get-ChildItem -LiteralPath $candidate -Filter $pattern -File -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 1
+            if ($found) { return $found }
+        }
+    }
+    return $null
+}
+
+# Why Microsoft's WebView2 installer must not run, or $null when it may: it runs as Administrator, so only once Windows
+# finds it validly signed by Microsoft. $Signature has the Status and the Signer (the signing certificate's subject)
+# that Get-AuthenticodeSignature reports.
+function Get-WebView2InstallerProblem([string] $Name, $Signature) {
+    if ("$($Signature.Status)" -ne 'Valid') {
+        return "Windows does not find $Name validly signed (signature status: $($Signature.Status)), so it was not run. Download Microsoft's installer again from https://developer.microsoft.com/microsoft-edge/webview2/."
+    }
+    if ("$($Signature.Signer)" -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)') {
+        return "$Name is signed by '$($Signature.Signer)', not by Microsoft, so it was not run."
+    }
+    return $null
+}
+
+$package = Resolve-DesktopPackage $PackagePath $PSScriptRoot $Exe
+if (-not $package) {
+    $looked = if ($PackagePath) { "'$PackagePath'" } else { "'$PSScriptRoot' or '$(Join-Path $PSScriptRoot '..\desktop')'" }
+    throw "HC360 Desktop package not found: no $Exe in $looked. Extract HC360-Desktop-<version>-win-x64.zip to a folder of its own and run this script from that folder, or give -PackagePath."
+}
+$PackagePath = $package
 if ($ServerUrl -and $ServerUrl -notmatch '^https://') { throw 'The server address must start with https://' }
 if ($StartPath -and ($StartPath -notmatch '^/' -or $StartPath -match '^//|://')) { throw 'StartPath must be an app path such as /display/queue' }
 $policyPath = Join-Path $env:ProgramData 'HyFib\HC360Desktop\policy.json'
@@ -124,12 +180,21 @@ $webView2 = if (Test-Path $webView2Key) { Get-ItemProperty -Path $webView2Key -E
 $webView2Version = if ($webView2 -and ($webView2.PSObject.Properties.Name -contains 'pv')) { $webView2.pv } else { $null }
 $hasWebView2 = $webView2Version -and $webView2Version -ne '0.0.0.0'
 if (-not $hasWebView2) {
-    $bootstrapper = Get-ChildItem -Path $PackagePath -Filter 'MicrosoftEdgeWebview2Setup*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $bootstrapper) {
-        throw 'The Microsoft Edge WebView2 Runtime is not installed and no installer was found in the package. Install it from https://developer.microsoft.com/microsoft-edge/webview2/ and re-run.'
+    $webView2Installer = Find-WebView2Installer $PackagePath
+    if (-not $webView2Installer) {
+        throw "The Microsoft Edge WebView2 Runtime is not installed, and no installer for it is in $PackagePath or in the prerequisites folder beside it. On a computer with the internet, download Microsoft's Evergreen Standalone Installer (x64) from https://developer.microsoft.com/microsoft-edge/webview2/, copy MicrosoftEdgeWebView2RuntimeInstallerX64.exe into that folder, and run this script again: it installs the runtime from it without the internet."
     }
-    Write-Step 'Installing the Microsoft Edge WebView2 Runtime'
-    Start-Process -FilePath $bootstrapper.FullName -ArgumentList '/silent', '/install' -Wait
+    $signature = Get-AuthenticodeSignature -FilePath $webView2Installer.FullName
+    $signer = ''
+    if ($signature.SignerCertificate) { $signer = $signature.SignerCertificate.Subject }
+    $problem = Get-WebView2InstallerProblem $webView2Installer.Name ([pscustomobject]@{ Status = "$($signature.Status)"; Signer = $signer })
+    if ($problem) { throw $problem }
+    Write-Step "Installing the Microsoft Edge WebView2 Runtime ($($webView2Installer.FullName))"
+    $process = Start-Process -FilePath $webView2Installer.FullName -ArgumentList '/silent', '/install' -Wait -PassThru
+    $webView2 = if (Test-Path $webView2Key) { Get-ItemProperty -Path $webView2Key -ErrorAction SilentlyContinue } else { $null }
+    if (-not ($webView2 -and ($webView2.PSObject.Properties.Name -contains 'pv') -and $webView2.pv -and $webView2.pv -ne '0.0.0.0')) {
+        throw "The WebView2 Runtime installer ended (exit code $($process.ExitCode)), but the runtime is not installed. HC360 Desktop cannot run without it: install it by hand, then run this script again."
+    }
 }
 
 # ---------------------------------------------------------------- files
@@ -145,7 +210,7 @@ if ($running) {
 
 Write-Step "Copying HC360 Desktop to $InstallDir"
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-robocopy $PackagePath $InstallDir /MIR /XF 'MicrosoftEdgeWebview2Setup*.exe' 'Install-HC360Desktop.ps1' /NFL /NDL /NJH /NJS /NP /R:2 /W:2 | Out-Null
+robocopy $PackagePath $InstallDir /MIR /XF 'MicrosoftEdgeWebview2Setup*.exe' 'MicrosoftEdgeWebView2RuntimeInstaller*.exe' 'Install-HC360Desktop.ps1' /NFL /NDL /NJH /NJS /NP /R:2 /W:2 | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "Copying files failed (robocopy exit code $LASTEXITCODE)." }
 $exePath = Join-Path $InstallDir $Exe
 

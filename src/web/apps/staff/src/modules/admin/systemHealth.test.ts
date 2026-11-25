@@ -147,7 +147,7 @@ function server(machineName: string, role: string, reporting = true): ServerNode
       lastCableDropAt: null,
       lostCables: null,
     },
-    storage: { dataDirectory: 'C:\\data', freeBytes: 1, totalBytes: 2, encryption: null },
+    storage: { dataDirectory: 'C:\\data', freeBytes: 1, totalBytes: 2 },
     certificate: { caFingerprint: null, serverExpiresAt: null, subjectAlternativeNames: [], caExpiresAt: null },
     power: { available: false, onBattery: null, chargePercent: null, source: null },
     warnings: [],
@@ -241,9 +241,9 @@ describe('servers', () => {
   it('says how long a server has run, and when its data drive is nearly full', () => {
     expect(runningFor(47.6)).toBe('48 hours');
     expect(runningFor(72)).toBe('3 days');
-    expect(lowDiskSpace({ dataDirectory: 'D:', freeBytes: 9, totalBytes: 100, encryption: null })).toBe(true);
-    expect(lowDiskSpace({ dataDirectory: 'D:', freeBytes: 10, totalBytes: 100, encryption: null })).toBe(false);
-    expect(lowDiskSpace({ dataDirectory: 'D:', freeBytes: null, totalBytes: 100, encryption: null })).toBe(false);
+    expect(lowDiskSpace({ dataDirectory: 'D:', freeBytes: 9, totalBytes: 100 })).toBe(true);
+    expect(lowDiskSpace({ dataDirectory: 'D:', freeBytes: 10, totalBytes: 100 })).toBe(false);
+    expect(lowDiskSpace({ dataDirectory: 'D:', freeBytes: null, totalBytes: 100 })).toBe(false);
   });
 });
 

@@ -11,13 +11,13 @@
         health and wear, and whether there is another disk for backup copies;
       - whether the system disk keeps writes in a cache a power cut would lose, and, once PostgreSQL is installed, the
         wal_sync_method it runs with (fsync flushes that cache at every commit);
-      - BitLocker on every fixed disk, and the TPM;
       - the network adapter in use (a cable and the speed it runs at, or WiFi and its standard), its profile (Private or
         Public), its address and MAC address (for the DHCP reservation);
       - a UPS reporting over USB, and how often in the last 30 days the machine lost power or was shut down or restarted;
       - the computer name, the time zone, a restart Windows is waiting for, and whether Windows is activated;
       - the ports HC360 needs, other database engines (the current software's data may be on this machine), remote-access
-        tools, Microsoft Edge (PDFs), WebView2 and winget.
+        tools, Microsoft Edge (PDFs), WebView2, and what PostgreSQL will be installed from (the hospital bundle's
+        installer, or winget).
     Each is graded against docs/deployment/DEPLOYMENT.md (section 1) and the SRS server sizing (section 3.2) for the number
     of staff using HC360 at once: Pass, Warn, Fail, Unknown (not readable, usually for want of Administrator rights) or
     Info (to know, not graded).
@@ -26,7 +26,7 @@
     machine's name, model, disks, network addresses and MAC address, so send it to HyFib and keep it with the site's
     records, not in a public place.
 
-    Run it from an elevated prompt. Without Administrator rights, BitLocker, the TPM and the disks' wear read as Unknown.
+    Run it from an elevated prompt. Without Administrator rights, the disks' wear and write cache read as Unknown.
 
     Exit code 0 when no check failed, 1 when one did. Warn, Unknown and Info do not fail.
 
@@ -111,17 +111,16 @@ function Get-WalSyncVerdict([string] $Method) {
     return 'Warn'
 }
 
-# Windows' own names (DESKTOP-XXXXXXX, WIN-XXXXXXXXXXX) are placeholders. Workstations, HC360's server certificate and
-# its mDNS announcement use the name, so it is chosen before HC360 is installed.
-function Get-ComputerNameVerdict([string] $Name) {
-    if ($Name -match '^(DESKTOP|LAPTOP|WIN)-[A-Z0-9]{7,11}$') { return 'Warn' }
-    return 'Pass'
+# The computer's name, which the server keeps whatever it is (Windows' own DESKTOP-XXXXXXX too): workstations, HC360's
+# server certificate and its mDNS announcement use it, so it is what must not change once HC360 is installed.
+function Get-ComputerNameNote([string] $Name) {
+    return "Workstations will reach HC360 at https://$($Name):7360/. Keep this name: renaming the server once HC360 is installed breaks the set-up of every workstation and device."
 }
 
-# Install-HC360Server.ps1 refuses Windows older than build 19041. Windows Home has no BitLocker (SRS SEC-05).
-function Get-OsVerdict([string] $Caption, [int] $Build) {
+# Install-HC360Server.ps1 refuses Windows older than build 19041. Any edition will do: BitLocker was the only reason for
+# Pro, and HC360 does not require it (docs/security/SECURITY.md, "Disk encryption").
+function Get-OsVerdict([int] $Build) {
     if ($Build -lt 19041) { return 'Fail' }
-    if ($Caption -match '\bHome\b') { return 'Fail' }
     return 'Pass'
 }
 
@@ -185,6 +184,16 @@ function Get-AddressNote([string] $Dhcp, [string] $IPv4, [string] $MacAddress) {
 }
 
 # A property's value, or $null when the object or the property is missing (strict mode refuses either).
+# EnterpriseDB's PostgreSQL installers in the hospital bundle, which Install-PostgreSQL.ps1 installs from without the
+# internet: in prerequisites\ in the folder the package was extracted to, or in the one above. Their names; none when
+# the package was not extracted from a bundle.
+function Get-BundledPostgresInstallers([string] $ScriptFolder) {
+    $extracted = [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($ScriptFolder.TrimEnd('\', '/')))
+    $folders = @($extracted, [System.IO.Path]::GetDirectoryName($extracted)) | Where-Object { $_ } | ForEach-Object { Join-Path $_ 'prerequisites' }
+    return @($folders | Where-Object { Test-Path -LiteralPath $_ -PathType Container } | ForEach-Object { Get-ChildItem -LiteralPath $_ -File } |
+            Where-Object { $_.Name -match '^postgresql-\d+(?:\.\d+)+-\d+-windows-x64\.exe$' } | ForEach-Object { $_.Name } | Sort-Object -Unique)
+}
+
 function Get-Value($Object, [string] $Name) {
     if ($null -eq $Object) { return $null }
     $property = $Object.PSObject.Properties[$Name]
@@ -231,7 +240,7 @@ Invoke-Section 'Windows' 'Edition and build' {
         LastBoot = Format-When $os.LastBootUpTime
     }
     Add-Check 'Windows' 'Edition and build' "$($os.Caption) $($facts.Windows.DisplayVersion), build $($facts.Windows.Build)" `
-        'Windows 10 2004 or Server 2022 or later, Pro or above (BitLocker)' (Get-OsVerdict $os.Caption $build)
+        'Windows 10 2004 or Server 2022 or later' (Get-OsVerdict $build)
 }
 
 Invoke-Section 'Windows' 'Computer name' {
@@ -244,9 +253,7 @@ Invoke-Section 'Windows' 'Computer name' {
         Model = $system.Model
         Laptop = ($system.PCSystemType -eq 2)
     }
-    $verdict = Get-ComputerNameVerdict $env:COMPUTERNAME
-    $note = if ($verdict -eq 'Pass') { '' } else { 'Windows chose this name. Rename the computer (Settings > System > About > Rename this PC), e.g. HC360-SRV, and restart, before installing HC360.' }
-    Add-Check 'Windows' 'Computer name' $env:COMPUTERNAME 'A fixed name, e.g. HC360-SRV, set before installing' $verdict $note
+    Add-Check 'Windows' 'Computer name' $env:COMPUTERNAME 'The name it has, never changed once HC360 is installed' 'Info' (Get-ComputerNameNote $env:COMPUTERNAME)
 }
 
 Invoke-Section 'Windows' 'Time zone' {
@@ -426,48 +433,6 @@ Invoke-Section 'Storage' 'Free space' {
     Add-Check 'Storage' 'Free space' "$free GB free on $env:SystemDrive" '200 GB (database, documents, 30 nightly backups)' $verdict
 }
 
-Invoke-Section 'Security' 'BitLocker on every fixed disk' {
-    $needed = 'On, with the TPM, on every fixed disk, before HC360 holds patient data'
-    if (-not $isAdmin) { Add-Check 'Security' 'BitLocker on every fixed disk' 'Not read' $needed 'Unknown' $needsAdmin; return }
-    if (-not (Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue)) {
-        Add-Check 'Security' 'BitLocker on every fixed disk' 'BitLocker is not available on this Windows' $needed 'Fail' 'HC360 keeps the keys that open its stored data on this machine (SRS SEC-05): use Windows Pro or above, with BitLocker.'
-        return
-    }
-    # USB disks are left out, as HC360's own daily check leaves them out (DiskEncryption.cs): the backup copies on them
-    # are encrypted by HC360, and BitLocker counts a USB disk as removable even where Windows lists it as fixed.
-    $usb = @(Get-Disk | Where-Object { [string]$_.BusType -eq 'USB' } | Get-Partition -ErrorAction SilentlyContinue |
-            Where-Object { [string]$_.DriveLetter -match '^[A-Z]$' } | ForEach-Object { "$($_.DriveLetter):" })
-    $letters = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object { $_.DeviceID } | Where-Object { $usb -notcontains $_ })
-    $volumes = @(Get-BitLockerVolume -MountPoint $letters)
-    $facts.BitLocker = @($volumes | ForEach-Object {
-            [pscustomobject][ordered]@{
-                Volume = $_.MountPoint
-                Protection = [string]$_.ProtectionStatus
-                Status = [string]$_.VolumeStatus
-                Protectors = (@($_.KeyProtector) | ForEach-Object { [string]$_.KeyProtectorType }) -join ', '
-            }
-        })
-    $off = @($facts.BitLocker | Where-Object { $_.Protection -ne 'On' })
-    $found = ($facts.BitLocker | ForEach-Object { "$($_.Volume) $($_.Protection) ($($_.Status))" }) -join '; '
-    if ($usb.Count -gt 0) { $found += "; on USB, left out: $($usb -join ', ')" }
-    $note = if ($off.Count -eq 0) { '' } else { "Turn BitLocker on, with the TPM, for $(($off | ForEach-Object { $_.Volume }) -join ', '), and keep the recovery keys in the hospital's password safe, not on this machine. A disk that shows FullyEncrypted but Off is waiting for its key to be saved: finish turning it on." }
-    Add-Check 'Security' 'BitLocker on every fixed disk' $found $needed $(if ($off.Count -eq 0) { 'Pass' } else { 'Fail' }) $note
-}
-
-Invoke-Section 'Security' 'TPM' {
-    if (-not $isAdmin) { Add-Check 'Security' 'TPM' 'Not read' 'TPM 2.0, ready' 'Unknown' $needsAdmin; return }
-    $tpm = Get-Tpm
-    $version = try { [string](Get-CimInstance -Namespace 'root/cimv2/Security/MicrosoftTpm' -ClassName Win32_Tpm).SpecVersion } catch { '' }
-    $facts.Tpm = [ordered]@{ Present = [bool]$tpm.TpmPresent; Ready = [bool]$tpm.TpmReady; SpecVersion = $version }
-    $verdict = if ($tpm.TpmPresent -and $tpm.TpmReady) { 'Pass' } elseif ($tpm.TpmPresent) { 'Warn' } else { 'Fail' }
-    $note = switch ($verdict) {
-        'Warn' { 'The TPM is there but not ready: prepare it (tpm.msc) before turning BitLocker on.' }
-        'Fail' { 'No TPM: turn it on in the firmware settings (Intel PTT), or BitLocker needs a password at every start.' }
-        default { '' }
-    }
-    Add-Check 'Security' 'TPM' "Present: $($tpm.TpmPresent), ready: $($tpm.TpmReady)$(if ($version) { ", version $($version.Split(',')[0])" })" 'TPM 2.0, ready' $verdict $note
-}
-
 Invoke-Section 'Security' 'Remote access' {
     $pattern = 'AnyDesk|TeamViewer|RustDesk|UltraViewer|Splashtop|chromoting|Chrome Remote Desktop|ScreenConnect|RemotePC|AeroAdmin|LogMeIn|Zoho Assist'
     $tools = @(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $pattern -or $_.DisplayName -match $pattern } |
@@ -632,10 +597,17 @@ Invoke-Section 'Software' 'WebView2 (HC360 Desktop on this machine)' {
     Add-Check 'Software' 'WebView2 (HC360 Desktop on this machine)' $found 'Needed only if staff also use HC360 Desktop here' 'Info'
 }
 
-Invoke-Section 'Software' 'winget (Install-PostgreSQL.ps1)' {
+Invoke-Section 'Software' 'PostgreSQL installer (Install-PostgreSQL.ps1)' {
+    $check = 'PostgreSQL installer (Install-PostgreSQL.ps1)'
+    $needed = 'The hospital bundle''s installer, or winget'
+    $bundled = @(Get-BundledPostgresInstallers $PSScriptRoot)
     $winget = Get-Command winget -ErrorAction SilentlyContinue
-    if ($winget) { Add-Check 'Software' 'winget (Install-PostgreSQL.ps1)' 'Available' 'Available' 'Pass' }
-    else { Add-Check 'Software' 'winget (Install-PostgreSQL.ps1)' 'Not found' 'Available' 'Warn' 'Install-PostgreSQL.ps1 installs PostgreSQL with winget: install "App Installer" from the Microsoft Store, or install PostgreSQL by hand.' }
+    if ($bundled.Count -gt 0) { Add-Check 'Software' $check "In the bundle: $($bundled -join ', ')" $needed 'Pass' }
+    elseif ($winget) { Add-Check 'Software' $check 'winget (downloads it from the internet)' $needed 'Pass' }
+    else {
+        Add-Check 'Software' $check 'No installer in the bundle, and no winget' $needed 'Warn' `
+            'Install-PostgreSQL.ps1 installs PostgreSQL from the hospital bundle''s prerequisites folder without the internet, else with winget. Copy EnterpriseDB''s installer (postgresql-17.<minor>-<build>-windows-x64.exe) into prerequisites\ beside the package, or install "App Installer" from the Microsoft Store.'
+    }
     $service = Get-Service -Name 'HC360Server' -ErrorAction SilentlyContinue
     if ($service) { Add-Check 'Software' 'HC360 already installed' "HC360Server ($($service.Status))" 'A new installation' 'Info' 'Run the installer as an upgrade (DEPLOYMENT.md section 7).' }
 }

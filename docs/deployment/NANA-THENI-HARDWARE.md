@@ -64,7 +64,7 @@ on-site service.
 | System and data disks (C:) | **2 × 1.92 TB enterprise SSD** (NVMe or SATA, read-intensive, *with power-loss protection*), **RAID-1** on the hardware RAID controller | SRS Medium asks 1 TB mirrored. 1.92 TB holds the live data for 5 years at the baseline (~0.9 TB) with the 10 % free System health wants. Power-loss protection lets PostgreSQL's flushes complete safely and quickly (`pg_test_fsync` shows it) |
 | Backup and WAL disks (D:) | **2 × 4 TB enterprise 7,200 rpm SATA HDD, RAID-1** | The server's 30 nights of backups (0.73 TB at year 3, 1.0 TB after a key rotation, about 1.5 TB at year 5), the WAL archive (≥ 1.5 GB a day) and weekly base backups, if point-in-time recovery is turned on (DEPLOYMENT.md section 9). On disks other than the database's, so one failure does not take both |
 | RAID controller | Hardware RAID with a cache protected by battery or flash (PERC H355 / HPE MR408i class) | Mirrors both pairs; a failed disk is replaced while running |
-| TPM | **TPM 2.0 module fitted** (often an option on tower servers: check the quote) | BitLocker with the TPM on every fixed disk before patient data (DEPLOYMENT.md section 1, SRS SEC-05) |
+| TPM | TPM 2.0 where the server runs Windows 11, which needs it | Windows 11's own requirement: HC360 needs none, and does not require disk encryption (SRS SEC-05) |
 | Network | 2 × 1 GbE onboard; one cable to a gigabit port of the core switch | DEPLOYMENT.md section 1: 1 Gbps passes, 100 Mbps warns |
 | Remote management | iDRAC / iLO / XCC basic, on its own port, on the hospital LAN only, never the internet | IT can power-cycle and see the console without a remote-access tool on Windows |
 | Power supply | Redundant, hot-plug (2 ×) | One failed supply does not stop the hospital |
@@ -102,7 +102,7 @@ Without a standby, a failed server means new hardware, a restore of the last nig
 and hours of work (SRS REL-02). With one, about half an hour and under a second's worth of data (DEPLOYMENT.md
 section 9, SRS DED-20).
 
-A second machine like A, with: the same CPU and 32 GB ECC; **2 × 1.92 TB enterprise SSD RAID-1**; TPM 2.0; the same
+A second machine like A, with: the same CPU and 32 GB ECC; **2 × 1.92 TB enterprise SSD RAID-1**; the same
 Windows; its own **1 kVA online UPS**. It needs no backup disks: on a failover it reads the keys and documents from the
 USB disk or the bucket. Put it in another room or block from the primary.
 
@@ -200,8 +200,7 @@ mirror and restart the `HC360Server` service:
 ```
 
 Then set up the off-site copy (section 3). If point-in-time recovery is wanted:
-`.\Enable-HC360Replication.ps1 … -WalArchiveDirectory D:\HC360-WAL` (DEPLOYMENT.md section 9). BitLocker on C: and D:,
-not on the USB disks (HC360 encrypts what is on them). Copy whole backup folders, never a `.hc360bak` file alone: a
+`.\Enable-HC360Replication.ps1 … -WalArchiveDirectory D:\HC360-WAL` (DEPLOYMENT.md section 9). Copy whole backup folders, never a `.hc360bak` file alone: a
 backup without its `blobs\` folder cannot put the documents back.
 
 ## 5. Decisions for the hospital
@@ -222,7 +221,7 @@ None of these depends on the vendor's or HyFib's word:
 
 | Claim | Shown by |
 |---|---|
-| The server meets SRS Medium | `Test-HC360ServerNode.ps1 -ConcurrentUsers 40`: no Fail; cores, RAM, NVMe/SSD, TPM, BitLocker, UPS on USB, second disk, 1 Gbps all pass |
+| The server meets SRS Medium | `Test-HC360ServerNode.ps1 -ConcurrentUsers 40`: no Fail; cores, RAM, NVMe/SSD, UPS on USB, second disk, 1 Gbps all pass |
 | It is fast enough for 40 staff | The load test at 75 users on this hardware (docs/testing/LOAD-TESTS.md): p95 ≤ 300 ms reads, ≤ 600 ms writes |
 | The SSDs flush safely and fast | `pg_test_fsync`: thousands of flushes a second on the RAID-1 SSDs, hundreds at most on a disk without power-loss protection |
 | The UPS holds 30 minutes and HC360 sees it | Mains off with the server under load: the time to the UPS's low-battery shutdown, and Administration › System health showing the power cut |

@@ -17,9 +17,13 @@
     before it publishes anything, since no release is made unsigned; a pull request's run of the release build goes on
     unsigned. HC360 Desktop never installs an unsigned package by itself.
 
-    -NewKey makes HyFib's key pair, once. The private key goes to -KeyPath, a new file only the current user can read: put
-    it in the HC360_RELEASE_SIGNING_KEY secret, keep a copy offline, and delete the file. The public key is printed, with
-    its id, for src/shared/HyFib.HealthCare360.WindowsInterop/Updates/ReleaseKeys.cs.
+    -NewKey makes HyFib's key pair, once, without writing the private key to any disk, so the computer needs no disk
+    encryption. The key is made in memory and shown once in the window, for a copy kept offline (on paper in the safe, or
+    in the company password manager); the copy is typed or pasted back and compared line by line before anything is
+    stored. Then GitHub CLI (gh) stores the key as the release workflow's secret, reading it on standard input, and the
+    window is cleared. The script never puts the key on a command line, the clipboard, a file or PowerShell's output,
+    and does not start while PowerShell transcription or module logging is on by policy. The public key is printed,
+    with its id, for src/shared/HyFib.HealthCare360.WindowsInterop/Updates/ReleaseKeys.cs.
 
     Windows only (Windows CNG handles the keys), in Windows PowerShell 5.1 and PowerShell 7. Exit code 1 when it fails.
 
@@ -28,8 +32,9 @@
     .\tools\release\Sign-HC360Release.ps1 -ArtifactsDir .\artifacts
 
 .EXAMPLE
-    # Once, on a computer HyFib trusts with the key: makes the key pair.
-    .\tools\release\Sign-HC360Release.ps1 -NewKey -KeyPath E:\hc360-release-signing.key
+    # Once, on a computer HyFib controls, with GitHub CLI signed in as an administrator of the repository: makes the key
+    # pair, has you copy the private key and type the copy back, then stores the key as the release workflow's secret.
+    .\tools\release\Sign-HC360Release.ps1 -NewKey
 #>
 [CmdletBinding(DefaultParameterSetName = 'Sign')]
 param(
@@ -42,7 +47,11 @@ param(
     # release of HC360 Desktop works with every server of its minor version.
     [Parameter(ParameterSetName = 'Sign')] [string] $MinimumServerVersion,
     [Parameter(ParameterSetName = 'NewKey', Mandatory)] [switch] $NewKey,
-    [Parameter(ParameterSetName = 'NewKey', Mandatory)] [string] $KeyPath
+    # The repository whose release workflow signs with the key, and its secret that holds the key. A key made to replace
+    # the current one goes to a secret of its own until the release that trusts it is out (docs/security/SECURITY.md,
+    # "Rotating it").
+    [Parameter(ParameterSetName = 'NewKey')] [ValidatePattern('^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$')] [string] $Repository = 'HyFib/HyFib-HealthCare360-NanaHospitals',
+    [Parameter(ParameterSetName = 'NewKey')] [ValidatePattern('^[A-Z][A-Z0-9_]*$')] [string] $SecretName = 'HC360_RELEASE_SIGNING_KEY'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -129,8 +138,91 @@ function Get-PackagedVersion([string] $Package) {
 }
 
 # ---------------------------------------------------------------- a new key pair (once)
+# What would keep a copy of what the window shows: PowerShell transcription or module logging turned on by policy, for
+# Windows PowerShell or PowerShell 7. Returns what is on, or $null. The key is written straight to the window, which a
+# transcript someone starts does not record; a policy may record more.
+function Get-LoggingPolicyProblem([string[]] $Roots = @('HKLM:\SOFTWARE\Policies', 'HKCU:\SOFTWARE\Policies')) {
+    $on = @(foreach ($root in $Roots) {
+            foreach ($shell in 'Microsoft\Windows\PowerShell', 'Microsoft\PowerShellCore') {
+                foreach ($setting in @(@('Transcription', 'EnableTranscripting'), @('ModuleLogging', 'EnableModuleLogging'))) {
+                    $key = Join-Path (Join-Path $root $shell) $setting[0]
+                    $value = Get-ItemProperty -LiteralPath $key -Name $setting[1] -ErrorAction SilentlyContinue
+                    if ($value -and "$($value.($setting[1]))" -eq '1') { "$key\$($setting[1])" }
+                }
+            }
+        })
+    if ($on.Count -eq 0) { return $null }
+    return "PowerShell keeps a copy of what this window shows here ($($on -join ', ') is on), so the key is not made on this computer. Make it where PowerShell transcription and module logging are off."
+}
+
+# Runs GitHub CLI, giving it $InputText on standard input, never on its command line. Returns its exit code and what it
+# wrote. PowerShell's own pipe to the program writes $OutputEncoding, here UTF-8 with no byte order mark: Windows
+# PowerShell's other way, a process started with its input redirected, sends a byte order mark first wherever the
+# console's code page is UTF-8, and that would become part of the secret.
+function Invoke-Gh([string] $Path, [string[]] $Arguments, [string] $InputText) {
+    $OutputEncoding = New-Object System.Text.UTF8Encoding $false
+    $ErrorActionPreference = 'Continue'
+    if ($InputText) { $written = $InputText | & $Path @Arguments 2>&1 }
+    else { $written = & $Path @Arguments 2>&1 }
+    $code = $LASTEXITCODE
+    $text = (@($written) | ForEach-Object { "$_" }) -join "`n"
+    return [pscustomobject]@{ ExitCode = $code; Output = $text; Error = $text }
+}
+
+# Shows the private key's lines straight in the window, not through PowerShell's output, so no transcript records them.
+function Show-PrivateKey([string[]] $Lines) {
+    [Console]::Out.WriteLine('')
+    foreach ($line in $Lines) { [Console]::Out.WriteLine("    $line") }
+    [Console]::Out.WriteLine('')
+}
+
+# Clears the window and the lines it keeps above it, so the key is not left in its scrollback.
+function Clear-Window {
+    if ([Console]::IsOutputRedirected) { return }
+    [Console]::Clear()
+    [Console]::Out.Write("$([char]27)[3J")
+}
+
+# The lines of the copy between its BEGIN and END lines, typed or pasted back: $Count of them, each asked for by its
+# number, so that it is plain when the copy is done. BEGIN and END lines typed as well, and empty lines, are passed over.
+# Fewer only when the input ends.
+function Read-CopyLines([int] $Count) {
+    $copy = New-Object System.Collections.Generic.List[string]
+    while ($copy.Count -lt $Count) {
+        [Console]::Out.Write("  line $($copy.Count + 1) of $($Count): ")
+        $line = [Console]::In.ReadLine()
+        if ($null -eq $line) { break }
+        $line = $line.Trim()
+        if ($line -and -not $line.StartsWith('-----')) { $copy.Add($line) }
+    }
+    return , $copy.ToArray()
+}
+
+# Waits for Enter, passing over a BEGIN or END line typed after the copy was read, so that it does not stand for Enter.
+function Wait-Enter {
+    do { $line = [Console]::In.ReadLine() } while ($null -ne $line -and $line.Trim().StartsWith('-----'))
+}
+
+# The numbers of the lines of $Copy that differ from the key's, capitals and small letters too.
+function Get-CopyDifferences([string[]] $Key, [string[]] $Copy) {
+    $count = [Math]::Max($Key.Count, $Copy.Count)
+    return @(for ($i = 0; $i -lt $count; $i++) {
+            $expected = if ($i -lt $Key.Count) { $Key[$i] } else { $null }
+            $typed = if ($i -lt $Copy.Count) { $Copy[$i] } else { $null }
+            if ($expected -cne $typed) { $i + 1 }
+        })
+}
+
 if ($NewKey) {
-    if (Test-Path -LiteralPath $KeyPath) { throw "$KeyPath already exists: a key file is never overwritten." }
+    if ($Host.Name -ne 'ConsoleHost') { throw 'Run -NewKey in a PowerShell window (Windows PowerShell or PowerShell 7), not in an editor.' }
+    $logging = Get-LoggingPolicyProblem
+    if ($logging) { throw $logging }
+    $gh = @(Get-Command gh -CommandType Application -ErrorAction SilentlyContinue)
+    if ($gh.Count -eq 0) { throw 'GitHub CLI is not installed: run "winget install --id GitHub.cli", open a new PowerShell window, run "gh auth login", then this again.' }
+    $ghPath = $gh[0].Source
+    $access = Invoke-Gh $ghPath @('secret', 'list', '--repo', $Repository)
+    if ($access.ExitCode -ne 0) { throw "GitHub CLI cannot manage the secrets of $Repository ($("$($access.Error)".Trim())). Run ""gh auth login"" as an administrator of the repository, then this again." }
+
     $parameters = New-Object System.Security.Cryptography.CngKeyCreationParameters
     $parameters.ExportPolicy = [System.Security.Cryptography.CngExportPolicies]::AllowPlaintextExport
     # No name ([NullString], as PowerShell would pass $null as ""): a key that lives only in this process, never one kept
@@ -143,34 +235,61 @@ if ($NewKey) {
     $key = New-Object System.Security.Cryptography.ECDsaCng $cng
     $spki = Get-SubjectPublicKeyInfo $key
     $pkcs8 = $cng.Export([System.Security.Cryptography.CngKeyBlobFormat]::Pkcs8PrivateBlob)
-    try {
-        # The file is made readable only by the current user before the key is written to it.
-        $null = New-Item -ItemType File -Path $KeyPath
-        $acl = New-Object System.Security.AccessControl.FileSecurity
-        $acl.SetAccessRuleProtection($true, $false)
-        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
-                    [System.Security.Principal.WindowsIdentity]::GetCurrent().User, 'FullControl', 'Allow')))
-        Set-Acl -LiteralPath $KeyPath -AclObject $acl
-        Write-Utf8File $KeyPath ((ConvertTo-Pem $PrivateKeyLabel $pkcs8) + "`n")
-    }
+    try { $pem = ConvertTo-Pem $PrivateKeyLabel $pkcs8 }
     finally {
         [Array]::Clear($pkcs8, 0, $pkcs8.Length)
         $key.Dispose()
         $cng.Dispose()
     }
+    $lines = $pem -split "`n"
+    $keyId = Get-KeyId $spki
+
+    # The lines between BEGIN and END, which are the key's own: BEGIN and END are the same for every key.
+    $body = @($lines | Where-Object { -not $_.StartsWith('-----') })
+    Write-Host "Release signing key $keyId is made, in memory only: nothing of its private key is written to this computer's disk."
+    Write-Host 'The copy you make now and the GitHub secret will be its only copies.'
+    $matched = $false
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        Write-Host ''
+        Write-Host "Copy all $($lines.Count) lines below exactly, capitals and small letters as they are, onto paper (or into the"
+        Write-Host 'company password manager). No photograph, no screen sharing. Then press Enter: the window is cleared.'
+        Show-PrivateKey $lines
+        Wait-Enter
+        Clear-Window
+        Write-Host "Type (or paste) the $($body.Count) lines of your copy between its BEGIN and END lines, pressing Enter after each:"
+        $copy = Read-CopyLines $body.Count
+        Clear-Window
+        $different = @(Get-CopyDifferences $body $copy)
+        if ($different.Count -eq 0) { $matched = $true; break }
+        Write-Host "Line(s) $($different -join ', ') of your copy, counted from the line after BEGIN, differ from the key." -ForegroundColor Yellow
+        if ($attempt -lt 3) { Write-Host 'The key is shown again: put those lines right in your copy, then type them back again.' }
+    }
+    if (-not $matched) { throw 'Your copy did not match the key three times, so nothing was stored and this key is discarded. Destroy that copy and run -NewKey again.' }
+
+    # The public key first, which is safe to share: shown, and kept in a file in this folder, so that it is there whatever
+    # happens next, and after this window is closed.
     $publicPem = ConvertTo-Pem 'PUBLIC KEY' $spki
-    Write-Host "Release signing key $(Get-KeyId $spki) made. Its private key is in $KeyPath (only you can read it)."
+    $public = @("Release signing key $keyId. Its PUBLIC key, safe to share, for src/shared/HyFib.HealthCare360.WindowsInterop/Updates/ReleaseKeys.cs:",
+        '', '        ReleaseKey.FromPem("""') + @(($publicPem -split "`n") | ForEach-Object { "            $_" }) + @('            """),')
+    Write-Host 'Your copy matches.' -ForegroundColor Green
     Write-Host ''
-    Write-Host 'Next:'
-    Write-Host "  1. Store the private key as the release workflow's secret, then delete the file:"
-    Write-Host "       Get-Content -Raw '$KeyPath' | gh secret set $KeyVariable --repo HyFib/HyFib-HealthCare360-NanaHospitals"
-    Write-Host '     Keep one copy offline (an encrypted USB drive in the safe, or the company password manager).'
-    Write-Host '  2. Add the public key to ReleaseKeys.Trusted in'
-    Write-Host '     src/shared/HyFib.HealthCare360.WindowsInterop/Updates/ReleaseKeys.cs, and release that version:'
+    foreach ($line in $public) { Write-Host $line }
     Write-Host ''
-    Write-Host '        ReleaseKey.FromPem("""'
-    $publicPem -split "`n" | ForEach-Object { Write-Host "            $_" }
-    Write-Host '            """),'
+    $publicFile = Join-Path (Get-Location).ProviderPath "HC360-Release-Key-$keyId-public.txt"
+    try {
+        Write-Utf8File $publicFile (($public -join "`r`n") + "`r`n")
+        Write-Host "The public key and its id are also in $publicFile."
+    }
+    catch { Write-Host "The public key could not be saved in $publicFile ($($_.Exception.Message)): copy it from this window." -ForegroundColor Yellow }
+
+    Write-Host "Storing the private key as the $SecretName secret of $Repository ..."
+    $stored = Invoke-Gh $ghPath @('secret', 'set', $SecretName, '--repo', $Repository) $pem
+    if ($stored.ExitCode -ne 0) {
+        throw "The private key is NOT stored: GitHub CLI says: $("$($stored.Error)".Trim()) Your paper copy matches the key, so nothing is lost: type it in as the secret $SecretName on GitHub (the repository's Settings › Secrets and variables › Actions), and the public key above holds. Or put right what GitHub CLI says and run this again, which makes a new key: then destroy this paper copy and the file."
+    }
+    Write-Host "Release signing key $keyId is stored as the $SecretName secret of $Repository." -ForegroundColor Green
+    Write-Host 'Keep your paper copy offline, in the safe: with the secret, which nobody can read back, it is the key''s only copy.'
+    Write-Host 'Send the public key above, and its id, to whoever adds it to ReleaseKeys.cs. Never the private key.'
     exit 0
 }
 

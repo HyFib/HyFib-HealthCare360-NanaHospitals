@@ -152,11 +152,6 @@ internal static class ServerCli
               HC360 is down, or cannot send its own alerts. Exit code 0 when all is well, 1 when a certificate needs
               planning, 2 when one needs action now or an address cannot be checked, as monitoring tools read it.
 
-          disk-encryption check [--data-dir <folder>]
-              Records whether BitLocker protects each fixed disk of this machine, for System health. It needs administrator
-              rights; the "HC360 disk encryption check" scheduled task runs it as SYSTEM every day and at start-up. Exit code
-              0 when every disk is protected, 3 when one is not.
-
           audit verify-export --in <hc360-audit-....json> [--anchors <anchors.log>]
               Checks an audit export (Administration > Audit log > Export for auditors) on any machine, without the
               database: every record's hash is that of its content and links to the one before, and each anchor in the
@@ -185,7 +180,7 @@ internal static class ServerCli
     private static readonly string[] Switches = ["--dry-run", "--confirm", "--event-log"];
 
     public static bool IsCommand(string argument) =>
-        argument is "backup" or "audit" or "catalogue" or "settings" or "database" or "certificates" or "disk-encryption" or "loadtest" or "desktop" or "help"
+        argument is "backup" or "audit" or "catalogue" or "settings" or "database" or "certificates" or "loadtest" or "desktop" or "help"
             or "--help" or "-h";
 
     public static async Task<int> RunAsync(string[] args)
@@ -217,7 +212,6 @@ internal static class ServerCli
                 ["database", "sign-in", "windows", ..] => ChangeDatabaseSignIn(options, windows: true),
                 ["database", "sign-in", "password", ..] => ChangeDatabaseSignIn(options, windows: false),
                 ["database", "watchdog", ..] when options.ContainsKey("service") && options.ContainsKey("pgdata") => WatchDatabase(options),
-                ["disk-encryption", "check", ..] => CheckDiskEncryption(options),
                 ["certificates", "export-ca", ..] when options.ContainsKey("out") => ExportCa(options),
                 ["certificates", "import-ca", ..] when options.ContainsKey("in") => ImportCa(options),
                 ["certificates", "new-ca", ..] => NewCa(options, confirmed),
@@ -1094,42 +1088,6 @@ internal static class ServerCli
     /// <summary>"AB12CD34…" as "AB12 CD34 …", as the installer prints it and HC360 Desktop shows it.</summary>
     private static string GroupFingerprint(string fingerprint) =>
         string.Join(' ', Enumerable.Range(0, fingerprint.Length / 4).Select(i => fingerprint.Substring(i * 4, 4)));
-
-    /// <summary>Records BitLocker's state of every fixed disk for System health (SRS SEC-05). Needs administrator rights.</summary>
-    private static int CheckDiskEncryption(Dictionary<string, string> options)
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            Console.Error.WriteLine("BitLocker exists only on Windows.");
-            return 1;
-        }
-
-        DiskEncryptionReport report;
-        try
-        {
-            report = DiskEncryption.Check(DateTimeOffset.UtcNow);
-        }
-        catch (UnauthorizedAccessException ex)
-        {
-            // Nothing is recorded, so System health keeps the last check that worked.
-            Console.Error.WriteLine($"{ex.Message} Run it from an elevated prompt.");
-            return 2;
-        }
-        catch (System.Management.ManagementException ex)
-        {
-            Console.Error.WriteLine($"BitLocker's state could not be read: {ex.Message}");
-            return 2;
-        }
-
-        var directories = new DataDirectories(new PlatformOptions { DataDirectory = options.GetValueOrDefault("data-dir") });
-        DiskEncryption.Save(DiskEncryption.PathIn(directories), report);
-        foreach (var line in DiskEncryption.Describe(report))
-        {
-            Console.WriteLine(line);
-        }
-
-        return DiskEncryption.AllProtected(report) ? 0 : 3;
-    }
 
     /// <summary>
     /// The first step of a restore: checks everything the later steps need (the archive, its manifest, the key, and that

@@ -59,7 +59,7 @@ function report(servers: ServerNodeHealth[] | null): SystemHealthReport {
       lastMigration: 'x',
       error: null,
     },
-    storage: { dataDirectory: 'C:\\ProgramData\\HyFib\\HealthCare360', freeBytes: 2, totalBytes: 4, encryption: null },
+    storage: { dataDirectory: 'C:\\ProgramData\\HyFib\\HealthCare360', freeBytes: 2, totalBytes: 4 },
     backup: {
       enabled: true,
       lastSuccessAt: '2026-10-21T01:30:00Z',

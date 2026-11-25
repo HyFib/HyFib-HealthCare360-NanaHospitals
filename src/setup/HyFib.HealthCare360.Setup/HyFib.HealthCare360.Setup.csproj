@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    HC360-Setup.exe: the double-click start of a server installation from the hospital bundle it sits in
+    (tools/release/New-HC360HospitalBundle.ps1). Windows asks for Administrator rights as it starts (app.manifest). It
+    checks the server package against the release's SHA256SUMS.txt, extracts it beside itself as START-HERE.txt does,
+    and runs the guided installer (deploy\Invoke-HC360Deployment.ps1) in Windows PowerShell, in its own window: the live
+    server from HyFib's signed release, a test server from an unsigned build. It installs nothing itself. Published as
+    one self-contained file (Publish-HC360.ps1), so the server needs no .NET to run it.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>HyFib.HealthCare360.Setup</RootNamespace>
+    <AssemblyName>HC360-Setup</AssemblyName>
+    <ApplicationIcon>..\..\desktop\HyFib.HealthCare360.Desktop\Assets\hc360.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PublishSingleFile>true</PublishSingleFile>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HyFib.HealthCare360.Setup.Tests" />
+  </ItemGroup>
+</Project>

@@ -57,12 +57,30 @@ $methods = @($ast.FindAll({ param($node) $node -is [System.Management.Automation
         Where-Object { $_.Member.Extent.Text -match '^(Write|Delete|Create|Move|Copy|Kill|Start|Set|Remove|Open)' } | ForEach-Object { $_.Extent.Text })
 Assert ($methods.Count -eq 0) "no method writes, deletes or starts anything ($($methods -join ' | '))"
 
-$names = 'Get-SizingProfile', 'Get-MinimumVerdict', 'Get-DiskMediaVerdict', 'Get-ComputerNameVerdict', 'Get-OsVerdict', 'Get-PowerHistoryVerdict', 'Get-AddressNote',
-    'Get-LinkSpeedMbps', 'Get-LinkSpeedVerdict', 'Get-LicenseStatusName', 'Get-ActivationVerdict', 'Get-WriteCacheVerdict', 'Get-WalSyncMethod', 'Get-WalSyncVerdict'
+$names = 'Get-SizingProfile', 'Get-MinimumVerdict', 'Get-DiskMediaVerdict', 'Get-ComputerNameNote', 'Get-OsVerdict', 'Get-PowerHistoryVerdict', 'Get-AddressNote',
+    'Get-LinkSpeedMbps', 'Get-LinkSpeedVerdict', 'Get-LicenseStatusName', 'Get-ActivationVerdict', 'Get-WriteCacheVerdict', 'Get-WalSyncMethod', 'Get-WalSyncVerdict',
+    'Get-BundledPostgresInstallers'
 foreach ($name in $names) {
     $found = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $false))
     if ($found.Count -ne 1) { throw "Test-HC360ServerNode.ps1 no longer defines $name." }
     . ([scriptblock]::Create($found[0].Extent.Text))
+}
+
+Write-Host 'The PostgreSQL installer the hospital bundle carries'
+$bundleRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('hc360-preflight-bundle-' + [guid]::NewGuid().ToString('N'))
+try {
+    $deployFolder = Join-Path $bundleRoot 'HC360-Server-1.0.0-win-x64\deploy'
+    New-Item -ItemType Directory -Force -Path $deployFolder | Out-Null
+    Assert (@(Get-BundledPostgresInstallers $deployFolder).Count -eq 0) 'none outside a bundle'
+    New-Item -ItemType Directory -Force -Path (Join-Path $bundleRoot 'prerequisites') | Out-Null
+    foreach ($file in 'postgresql-17.7-1-windows-x64.exe', 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe', 'SHA256SUMS.txt') {
+        Set-Content -LiteralPath (Join-Path $bundleRoot "prerequisites\$file") -Value 'x'
+    }
+    $bundled = @(Get-BundledPostgresInstallers $deployFolder)
+    Assert ($bundled.Count -eq 1 -and $bundled[0] -eq 'postgresql-17.7-1-windows-x64.exe') "EnterpriseDB's installer in the bundle's prerequisites folder (found: $($bundled -join ', '))"
+}
+finally {
+    Remove-Item -LiteralPath $bundleRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host 'The SRS sizing profiles (section 3.2)'
@@ -80,13 +98,15 @@ Assert ((Get-MinimumVerdict 6 $small.Cores $smallest.Cores) -eq 'Pass') 'six cor
 Assert ((Get-MinimumVerdict 6 $medium.Cores $smallest.Cores) -eq 'Warn') 'six cores warn for up to 75 users: the load test decides'
 Assert ((Get-MinimumVerdict 4 $medium.Cores $smallest.Cores) -eq 'Fail') 'four cores fail'
 Assert ((Get-MinimumVerdict 32 $medium.MemoryGB $smallest.MemoryGB) -eq 'Pass') '32 GB passes for up to 75 users'
-Assert ((Get-OsVerdict 'Microsoft Windows 11 Pro' 26200) -eq 'Pass') 'Windows 11 Pro, build 26200, passes'
-Assert ((Get-OsVerdict 'Microsoft Windows 11 Home Single Language' 26200) -eq 'Fail') 'Windows 11 Home fails (no BitLocker)'
-Assert ((Get-OsVerdict 'Microsoft Windows 10 Pro' 18363) -eq 'Fail') 'a build before 19041 fails, as the installer refuses it'
-Assert ((Get-OsVerdict 'Microsoft Windows Server 2022 Standard' 20348) -eq 'Pass') 'Windows Server 2022 passes'
-Assert ((Get-ComputerNameVerdict 'DESKTOP-RMI9PCM') -eq 'Warn') "Windows' own name DESKTOP-RMI9PCM is to be changed"
-Assert ((Get-ComputerNameVerdict 'WIN-1A2B3C4D5E6') -eq 'Warn') "Windows Server's own name too"
-Assert ((Get-ComputerNameVerdict 'HC360-SRV') -eq 'Pass') 'HC360-SRV is kept'
+Assert ((Get-OsVerdict 26200) -eq 'Pass') 'Windows 11 25H2 (build 26200) passes'
+Assert ((Get-OsVerdict 19041) -eq 'Pass') 'build 19041, the oldest the installer takes, passes, whatever the edition: BitLocker is not required'
+Assert ((Get-OsVerdict 18363) -eq 'Fail') 'a build before 19041 fails, as the installer refuses it'
+Assert ((Get-OsVerdict 20348) -eq 'Pass') 'Windows Server 2022 (build 20348) passes'
+$nameNote = Get-ComputerNameNote 'DESKTOP-RMI9PCM'
+Assert ($nameNote -match [regex]::Escape('https://DESKTOP-RMI9PCM:7360/') -and $nameNote -match 'Keep this name') "the server keeps the name it has, Windows' own DESKTOP-RMI9PCM too, and is never renamed once HC360 is installed"
+$nameCheck = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Add-Check' -and $node.Extent.Text -match "'Computer name'" }, $true))
+Assert ($nameCheck.Count -eq 1 -and $nameCheck[0].Extent.Text -match "'Info'") 'the computer name is reported, not graded: no rename is asked for'
+Assert ($ast.Extent.Text -notmatch 'Rename-Computer|Rename this PC') 'the preflight never asks for the computer to be renamed'
 
 Write-Host 'The disk that holds Windows, PostgreSQL and the data'
 Assert ((Get-DiskMediaVerdict 'SSD' 'NVMe') -eq 'Pass') 'an NVMe SSD passes'
@@ -170,9 +190,12 @@ try {
         Assert ($odd.Count -eq 0) "every verdict is Pass, Warn, Fail, Unknown or Info ($($odd -join '; '))"
         $graded = @($checks | ForEach-Object { $_.Check })
         foreach ($expected in 'Edition and build', 'Computer name', 'Time zone', 'Pending restart', 'Processor cores', 'Memory', 'System disk type',
-            'Free space', 'BitLocker on every fixed disk', 'TPM', 'Remote access', 'Network connection', 'Ports', 'Database engines',
+            'Free space', 'Remote access', 'Network connection', 'Ports', 'Database engines',
             'Microsoft Edge (PDFs)', 'UPS on USB', 'Power history', 'Activation') {
             Assert ($graded -contains $expected) "it grades $expected"
+        }
+        foreach ($gone in 'BitLocker on every fixed disk', 'TPM') {
+            Assert ($graded -notcontains $gone) "it does not grade $($gone): disk encryption is not required"
         }
         $failed = @($checks | Where-Object { $_.Verdict -eq 'Fail' }).Count
         Assert (($code -eq 1) -eq ($failed -gt 0)) "its exit code says whether a check failed ($failed failed, exit code $code)"

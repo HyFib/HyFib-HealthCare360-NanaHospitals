@@ -30,8 +30,9 @@ if ($service) {
     }
 }
 
-# Every scheduled task Install-HC360Server.ps1 registers, by name: HC360 Desktop's update task, in the same folder, is left
-# to its own uninstaller (tests/deploy/Test-CertificateProbeTask.ps1 checks the list against the installer).
+# Every scheduled task Install-HC360Server.ps1 registers, by name, and the disk encryption check earlier builds
+# registered: HC360 Desktop's update task, in the same folder, is left to its own uninstaller
+# (tests/deploy/Test-CertificateProbeTask.ps1 checks the list against the installer).
 foreach ($task in 'HC360 disk encryption check', 'HC360 database watchdog', 'HC360 certificate probe') {
     Get-ScheduledTask -TaskName $task -TaskPath '\HyFib\' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false
 }

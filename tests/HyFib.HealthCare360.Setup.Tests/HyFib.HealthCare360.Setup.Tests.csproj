@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\setup\HyFib.HealthCare360.Setup\HyFib.HealthCare360.Setup.csproj" />
+  </ItemGroup>
+</Project>

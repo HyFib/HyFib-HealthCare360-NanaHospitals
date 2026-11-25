@@ -5,8 +5,15 @@
     Installs PostgreSQL on the HC360 Server Node, reachable from this machine only, and tunes it for the hardware.
 
 .DESCRIPTION
-    Uses winget to install the EDB PostgreSQL build silently (the superuser password is passed through a temporary
-    option file readable only by Administrators, never on the command line), then:
+    Installs the EDB PostgreSQL build silently (the superuser password is passed through a temporary option file readable
+    only by Administrators, never on the command line), from EnterpriseDB's installer when one is here, so the server
+    needs no internet:
+      - -InstallerPath, or else the one in the hospital bundle: prerequisites\postgresql-<version>-<build>-windows-x64.exe
+        beside the extracted package (in the folder it was extracted to, or in the one above);
+      - it runs only when its SHA-256 is -InstallerSha256 (the guided installer passes the value from the bundle's
+        prerequisites\SHA256SUMS.txt, which the operator compared with HyFib's), or else when Windows finds it validly
+        signed by EnterpriseDB;
+    and with winget, which downloads it, when there is no installer here. Then:
       - listens on localhost only (HC360 is the only client; workstations never talk to the database),
       - enforces scram-sha-256 password authentication,
       - sizes memory settings from the installed RAM,
@@ -16,12 +23,22 @@
 
 .EXAMPLE
     .\Install-PostgreSQL.ps1 -SuperuserPassword (Read-Host -AsSecureString 'New postgres password')
+
+.EXAMPLE
+    # A server without the internet, with EnterpriseDB's installer copied from another computer
+    .\Install-PostgreSQL.ps1 -SuperuserPassword (Read-Host -AsSecureString 'New postgres password') -InstallerPath D:\postgresql-17.7-1-windows-x64.exe
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [securestring] $SuperuserPassword,
     [ValidateSet('16', '17', '18')] [string] $Version = '17',
-    [int] $Port = 5432
+    [int] $Port = 5432,
+    # EnterpriseDB's installer (postgresql-<version>-<build>-windows-x64.exe). By default the hospital bundle's, when the
+    # package was extracted from one; else winget downloads it.
+    [string] $InstallerPath,
+    # The installer's SHA-256 as HyFib sent it (the bundle's prerequisites\SHA256SUMS.txt, compared another way): an
+    # installer with it runs even where Windows cannot check EnterpriseDB's signature, one without it never does.
+    [string] $InstallerSha256
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,12 +55,80 @@ function Set-RestartOnFailure([string] $Name) {
     if ($LASTEXITCODE -ne 0) { Write-Warning "Windows did not take the restart-on-failure settings of the service $Name (sc.exe exit code $LASTEXITCODE)." }
 }
 
-if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-    throw 'winget is not available. Install "App Installer" from the Microsoft Store, or install PostgreSQL manually from https://www.postgresql.org/download/windows/ and re-run Install-HC360Server.ps1.'
+# EnterpriseDB's installer for PostgreSQL $Version in the hospital bundle: in prerequisites\ in the folder the package was
+# extracted to, or in the one above (the bundle's own folder). The newest when there are several; $null when none.
+function Find-PostgresInstaller([string] $ScriptFolder, [string] $Version) {
+    $pattern = '^postgresql-(?<numbers>' + [regex]::Escape($Version) + '(?:\.\d+)+)-(?<build>\d+)-windows-x64\.exe$'
+    $extracted = Split-Path -Parent ([System.IO.Path]::GetFullPath($ScriptFolder.TrimEnd('\', '/')))
+    $folders = @(@($extracted, (Split-Path -Parent $extracted)) | Where-Object { $_ } | ForEach-Object { Join-Path $_ 'prerequisites' } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Container } | Select-Object -Unique)
+    $found = @(foreach ($folder in $folders) { Get-ChildItem -LiteralPath $folder -File | Where-Object { $_.Name -match $pattern } })
+    if ($found.Count -eq 0) { return $null }
+    $newest = $found | Sort-Object -Descending -Property @{ Expression = { $null = $_.Name -match $pattern; [version] $Matches['numbers'] } },
+        @{ Expression = { $null = $_.Name -match $pattern; [int] $Matches['build'] } } | Select-Object -First 1
+    return $newest.FullName
+}
+
+# The major version an EnterpriseDB installer's name says (postgresql-17.7-1-windows-x64.exe: 17), or $null.
+function Get-InstallerMajorVersion([string] $FileName) {
+    if ($FileName -match '^postgresql-(?<major>\d+)(?:\.\d+)+-\d+-windows-x64\.exe$') { return $Matches['major'] }
+    return $null
+}
+
+# Why the installer must not run, or $null when it may: it is PostgreSQL $Version's, and has the SHA-256 HyFib sent
+# (-InstallerSha256), or, without one, Windows finds it validly signed by EnterpriseDB. $Signature has the Status and
+# the Signer (the signing certificate's subject) that Get-AuthenticodeSignature reports.
+function Get-InstallerProblem([string] $FileName, [string] $Version, [string] $ActualSha256, [string] $ExpectedSha256, $Signature) {
+    if ((Get-InstallerMajorVersion $FileName) -ne $Version) {
+        return "$FileName is not EnterpriseDB's installer for PostgreSQL $Version (postgresql-$Version.<minor>-<build>-windows-x64.exe)."
+    }
+    if ($ExpectedSha256) {
+        if ($ActualSha256.ToUpperInvariant() -ne $ExpectedSha256.Trim().ToUpperInvariant()) {
+            return "$FileName's SHA-256 is $ActualSha256, not the $ExpectedSha256 HyFib sent: it is not the installer HyFib checked. Do not use it: copy the bundle again."
+        }
+        return $null
+    }
+    if ("$($Signature.Status)" -ne 'Valid') {
+        return "Windows does not find $FileName validly signed (signature status: $($Signature.Status)). Use EnterpriseDB's installer as downloaded from https://www.enterprisedb.com/downloads/postgres-postgresql-downloads, or the hospital bundle's with the SHA-256 HyFib sent (-InstallerSha256)."
+    }
+    if ("$($Signature.Signer)" -notmatch '\bEnterpriseDB\b') {
+        return "$FileName is signed by '$($Signature.Signer)', not by EnterpriseDB: it is not PostgreSQL's Windows installer."
+    }
+    return $null
+}
+
+# What Windows says of the installer's Authenticode signature: its status, and who signed it.
+function Get-InstallerSignature([string] $Path) {
+    $signature = Get-AuthenticodeSignature -FilePath $Path
+    $signer = ''
+    if ($signature.SignerCertificate) { $signer = $signature.SignerCertificate.Subject }
+    return [pscustomobject]@{ Status = "$($signature.Status)"; Signer = $signer }
 }
 
 $plain = [System.Net.NetworkCredential]::new('', $SuperuserPassword).Password
 if ($plain.Length -lt 12) { throw 'Use a PostgreSQL superuser password of at least 12 characters.' }
+
+if ($InstallerPath) {
+    $InstallerPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallerPath)
+    if (-not (Test-Path -LiteralPath $InstallerPath -PathType Leaf)) { throw "There is no installer at $InstallerPath." }
+}
+else { $InstallerPath = Find-PostgresInstaller $PSScriptRoot $Version }
+
+if ($InstallerPath) {
+    $installerName = Split-Path -Leaf $InstallerPath
+    $actualSha256 = (Get-FileHash -LiteralPath $InstallerPath -Algorithm SHA256).Hash
+    $signature = Get-InstallerSignature $InstallerPath
+    Write-Host "    $installerName, SHA-256 $actualSha256"
+    Write-Host "    Signature: $($signature.Status)$(if ($signature.Signer) { ", $($signature.Signer)" })"
+    $problem = Get-InstallerProblem $installerName $Version $actualSha256 $InstallerSha256 $signature
+    if ($problem) { throw $problem }
+}
+elseif ($InstallerSha256) {
+    throw "No PostgreSQL $Version installer is here to check against -InstallerSha256: give it with -InstallerPath."
+}
+elseif (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+    throw "No PostgreSQL installer is here, and winget is not available to download one. Copy EnterpriseDB's installer (postgresql-$Version.<minor>-<build>-windows-x64.exe, from https://www.enterprisedb.com/downloads/postgres-postgresql-downloads) to this server and give it with -InstallerPath, or install ""App Installer"" from the Microsoft Store."
+}
 
 $optionFile = Join-Path $env:TEMP ("pg-options-{0}.txt" -f [guid]::NewGuid().ToString('N'))
 try {
@@ -61,10 +146,20 @@ try {
     $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule('BUILTIN\Administrators', 'FullControl', 'Allow')))
     Set-Acl -Path $optionFile -AclObject $acl
 
-    Write-Step "Installing PostgreSQL $Version (this takes a few minutes)"
-    winget install --exact --id "PostgreSQL.PostgreSQL.$Version" --accept-package-agreements --accept-source-agreements --silent `
-        --override "--optionfile `"$optionFile`""
-    if ($LASTEXITCODE -ne 0) { throw "winget failed with exit code $LASTEXITCODE." }
+    if ($InstallerPath) {
+        # The same option file winget passes it (--override below), so both install PostgreSQL the same way.
+        Write-Step "Installing PostgreSQL $Version from $installerName (this takes a few minutes)"
+        $process = Start-Process -FilePath $InstallerPath -ArgumentList @('--optionfile', "`"$optionFile`"") -Wait -PassThru
+        if ($process.ExitCode -ne 0) {
+            throw "The PostgreSQL installer failed with exit code $($process.ExitCode). Its log, install-postgresql.log, is in $env:TEMP."
+        }
+    }
+    else {
+        Write-Step "Installing PostgreSQL $Version with winget (this takes a few minutes)"
+        winget install --exact --id "PostgreSQL.PostgreSQL.$Version" --accept-package-agreements --accept-source-agreements --silent `
+            --override "--optionfile `"$optionFile`""
+        if ($LASTEXITCODE -ne 0) { throw "winget failed with exit code $LASTEXITCODE." }
+    }
 }
 finally {
     Remove-Item $optionFile -Force -ErrorAction SilentlyContinue

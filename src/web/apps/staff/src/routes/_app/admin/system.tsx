@@ -30,7 +30,6 @@ import { AlertDrills } from '@/modules/admin/AlertDrills';
 import { AlertIncidents } from '@/modules/admin/AlertIncidents';
 import { DatabasePassword } from '@/modules/admin/DatabasePassword';
 import { EncryptionKeys } from '@/modules/admin/EncryptionKeys';
-import { encryptionSummary } from '@/modules/admin/diskEncryption';
 import { healthDisplay } from '@/modules/admin/integrationsApi';
 import { OutboxHoldNotice } from '@/modules/admin/OutboxHoldNotice';
 import {
@@ -76,20 +75,6 @@ function Row({ label, children, tone }: { label: string; children: ReactNode; to
       <Caption1 className={styles.label}>{label}</Caption1>
       <Text className={tone ? styles[tone] : undefined}>{children ?? '—'}</Text>
     </>
-  );
-}
-
-/** BitLocker on a server's fixed disks, as the last daily check recorded it (SRS SEC-05). */
-function EncryptionRow({ report }: { report: NonNullable<SystemHealthReport['storage']['encryption']> }) {
-  const styles = useStyles();
-  const summary = encryptionSummary(report);
-  return (
-    <Row label="BitLocker" tone={summary.tone}>
-      {summary.text}
-      <Caption1 block className={styles.label}>
-        Checked {formatDateTime(report.checkedAt)}
-      </Caption1>
-    </Row>
   );
 }
 
@@ -233,7 +218,6 @@ function SystemHealthPage() {
               <Row label="Free space" tone={lowDiskSpace(h.storage) ? 'bad' : undefined}>
                 {formatBytes(h.storage.freeBytes)} of {formatBytes(h.storage.totalBytes)}
               </Row>
-              {h.storage.encryption && <EncryptionRow report={h.storage.encryption} />}
             </div>
           </Section>
         )}
@@ -409,7 +393,6 @@ function ServerCard({ node, onRemove }: { node: ServerNodeHealth; onRemove?: () 
         <Row label="Free space" tone={lowDiskSpace(node.storage) ? 'bad' : undefined}>
           {formatBytes(node.storage.freeBytes)} of {formatBytes(node.storage.totalBytes)}
         </Row>
-        {node.storage.encryption && <EncryptionRow report={node.storage.encryption} />}
         {(wifi || node.network.cables) && (
           <Row label={link.label} tone={link.tone === 'ok' ? undefined : link.tone}>
             {link.text}

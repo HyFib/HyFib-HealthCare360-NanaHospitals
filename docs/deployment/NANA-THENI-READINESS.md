@@ -119,13 +119,13 @@ Put them beside the registers the pharmacy signs today:
 
 | | The photographs show | HC360 needs | Verdict |
 |---|---|---|---|
-| Windows | 11 Pro 25H2, build 26200.9711, 64-bit, installed 28-09-2025 | Windows 10 2004 or later; Pro or above for BitLocker | Meets |
+| Windows | 11 Pro 25H2, build 26200.9711, 64-bit, installed 28-09-2025 | Windows 10 2004 or later | Meets |
 | Processor | Intel Core i5-12400: 6 cores, 12 threads | 40 staff at once is SRS 3.2 Medium (26 to 75 users): 8 cores | **Two cores short.** The load test decides (below) |
 | Memory | 32 GB (31.7 GB usable), 3200 MT/s | 32 GB (Medium) | Meets |
 | Storage | 1.39 TB in all, 218 GB used | A 1 TB NVMe SSD (mirrored for Medium), plus a second disk or NAS for backup copies | **To confirm.** 1.39 TB is not a usual size for one drive, so there are probably several disks. Which one holds Windows, and whether it is an SSD, is not shown. PostgreSQL and HC360's data go on the Windows disk; the backup folder belongs on another (below, "How much backup space") |
 | Graphics | Intel UHD 730 | Not used | — |
-| Name | DESKTOP-RMI9PCM, a name Windows chose | A fixed name, e.g. HC360-SRV | Rename before installing |
-| BitLocker, TPM | Not shown (Windows 11 Pro has both) | On for every fixed disk, with the TPM, before HC360 holds patient data | **To confirm** |
+| Name | DESKTOP-RMI9PCM, a name Windows chose | A fixed name | Kept as it is: the hospital decided on 25 November 2026 not to rename it. Never renamed once HC360 is installed |
+| Physical security | Not shown | A locked room or cabinet, a firmware password, start-up from its own disk only: its disks are not encrypted (SECURITY.md, *Disk encryption*) | **To confirm** |
 | Network | On the hospital's cabled LAN (the hospital, 12 November); the cable's speed is not shown | A network cable to a gigabit port of the switch, running at 1 Gbps; the Private profile; a DHCP reservation | **Cabled. The speed is to confirm**: the preflight grades it |
 | Activation | "Activate Windows" across the screen (12 November); product ID ending AAOEM | Windows activated with the hospital's licence | **Not activated: activate before go-live** (below) |
 | UPS | None (the hospital's answer) | 30 minutes or more, connected by USB (SRS 3.2, every profile) | **Missing: buy before go-live** (below) |
@@ -163,8 +163,8 @@ If HC360 runs on this PC all the same, these are conditions of go-live, not advi
 The 12 November photograph shows "Activate Windows" over the desktop, and a product ID ending AAOEM: a key of the kind
 PC makers install, not activated. HC360 installs and runs on it, but a hospital's server is to run licensed Windows,
 and the preflight warns until it does. Activate it in Settings › System › Activation before go-live. Activation needs
-the internet once. A licence built into the PC is for the edition it was sold with: if that is Home, Windows 11 Pro
-(which BitLocker needs) needs a Pro licence or the upgrade to Pro.
+the internet once. A licence built into the PC is for the edition it was sold with: activate that
+edition.
 *Check:* Settings › System › Activation says Windows is activated, and the preflight's *Activation* passes.
 
 The same photograph shows a remote-access tool's toolbar on the server's screen. The preflight's *Remote access* lists
@@ -239,6 +239,8 @@ Windows disk. Most of the backup space is then the 30 dumps, not the documents.
 ## 4. Deploying to this machine, step by step
 
 Each step ends with a check, and the next step starts only once it passes.
+[NANA-THENI-GO-LIVE-CHECKLIST.md](NANA-THENI-GO-LIVE-CHECKLIST.md) puts these steps in one order with DEPLOYMENT.md and
+the release report's gates, from the release to the first month live.
 
 **Steps 12 to 16, the alerts that reach IT's phone, start today (14 November), not after step 11.** The SMS in sections
 3, 4 and 7 does not exist until the hospital has an SMS gateway account and has registered its sender and its message
@@ -261,10 +263,11 @@ monitor is set up. The dates are against the release on 23 November.
    cache* is Pass, or a Warn that the installer's fsync setting covers (step 5): with no UPS yet, a power cut can lose
    work still in the disk's cache, which the UPS and that setting prevent.
 3. **Prepare Windows:**
-   - Rename the machine HC360-SRV and restart.
+   - Keep the machine's name, DESKTOP-RMI9PCM: it is not renamed (the hospital's decision, 25 November 2026), and
+     never once HC360 is installed.
    - Run Windows Update until nothing is pending.
-   - Turn on BitLocker for every fixed disk, with the TPM, and keep the recovery keys in the hospital's password safe.
-     The USB backup disks are left out: HC360 encrypts the backups on them.
+   - Secure the server physically, since its disks are not encrypted (SECURITY.md, *Disk encryption*): a locked room
+     or cabinet, a firmware (UEFI) administrator password, start-up from its own disk only, Secure Boot on.
    - Give the two USB backup disks the same drive letter, e.g. `E:`.
    - Make a standard (not administrator) Windows account for the person who works at the PC (section 3).
    - Connect it to a gigabit port of the hospital's switch by a Cat5e or Cat6 cable, set the Private profile, and
@@ -274,7 +277,7 @@ monitor is set up. The dates are against the release on 23 November.
    - Set the time zone to India Standard Time.
    - Keep one remote-access tool, protected, and remove the rest.
 
-   *Check:* run the preflight again. Nothing fails, BitLocker passes, *Network connection* passes (the cable at 1 Gbps),
+   *Check:* run the preflight again. Nothing fails, *Network connection* passes (the cable at 1 Gbps),
    and *Activation* passes.
 4. **Check the release files again** if any were downloaded since step 1, for a newer release: the same check, and
    the same unblocking, as in step 1. The release installed must be the one checked.
@@ -333,7 +336,7 @@ monitor is set up. The dates are against the release on 23 November.
    from its molecule against the H1 list, and fill in its manufacturer.
    *Check:* the pharmacist-in-charge reviews the H1 and X list before it is used.
 10. **Install the workstations** (DEPLOYMENT.md section 5), the pharmacy's first, and the lab PC (section 7).
-    *Check:* on each, `Test-NetConnection HC360-SRV -Port 7360` ends with `TcpTestSucceeded : True`, and HC360
+    *Check:* on each, `Test-NetConnection DESKTOP-RMI9PCM -Port 7360` ends with `TcpTestSucceeded : True`, and HC360
     Desktop's connection pill shows "Network: Cable · 1 Gbps" (or "100 Mbps" for a workstation on an older switch,
     which is enough for a workstation).
 11. **Run the registers in parallel** (section 2 above).
@@ -385,7 +388,7 @@ None of these depends on HyFib's word:
 | The machine is fit | The preflight's report, read from the machine itself; then the installer's own checks and Administration › System health |
 | Windows is licensed | Settings › System › Activation, and the preflight's *Activation* |
 | The server's cable is right, and its loss is noticed | The preflight's *Network connection* at 1 Gbps; the cable pulled at step 7: System health, then the SMS on IT's phone that it is back, saying when it was lost |
-| Every workstation reaches the server | `Test-NetConnection HC360-SRV -Port 7360` from each, and its connection pill showing the cable |
+| Every workstation reaches the server | `Test-NetConnection DESKTOP-RMI9PCM -Port 7360` from each, and its connection pill showing the cable |
 | It is fast enough | The load test on this machine (PERF-01), and pg_test_fsync's figures for its disk |
 | The data survives a failure | A backup verified, downloaded from the off-site bucket, then restored on another PC (step 8) |
 | Each night's backup leaves the server | The Backups screen's *Off site* column says Yes for each night's backup, and the bucket holds it, locked for 35 days. At each weekly swap, the disk going off site holds the last night's backup file, and `backup verify --in` passes on it (DEPLOYMENT.md section 8). That a missing copy is noticed: the disk unplugged at step 7, System health's `backup.offsite_stale`, and an alert drill's SMS on IT's phone for the critical alert |
@@ -451,8 +454,8 @@ HC360 was written for a server on WiFi (SRS assumption A-09). On a cabled LAN th
 | The server's cable | The preflight's *Network connection* | Pass: 1 Gbps. At 100 Mbps, change the cable (Cat5e or Cat6) or the switch port |
 | The switches stay up in a power cut | The switch the server is on, and those between it and the wards, on a UPS; then switch the mains off for five minutes | Workstations on UPS keep working, and HC360 Desktop shows no offline banner |
 | The server's cable loss is noticed | Section 4, step 7: pull the cable for a minute | System health shows "Cable disconnected"; once it is in, it says the cable is back, and IT's phone gets one SMS that it is connected again, saying when it was lost and when it was back |
-| Each workstation reaches the server | `Test-NetConnection HC360-SRV -Port 7360` on each | `TcpTestSucceeded : True` |
-| HC360 Desktop finds the server by itself | Setup on each workstation without `-ServerUrl` | It lists HC360-SRV. If not, multicast (mDNS) does not cross the switches: use `-ServerUrl` (DEPLOYMENT.md section 1) |
+| Each workstation reaches the server | `Test-NetConnection DESKTOP-RMI9PCM -Port 7360` on each | `TcpTestSucceeded : True` |
+| HC360 Desktop finds the server by itself | Setup on each workstation without `-ServerUrl` | It lists DESKTOP-RMI9PCM. If not, multicast (mDNS) does not cross the switches: use `-ServerUrl` (DEPLOYMENT.md section 1) |
 
 ### The lab PC
 
