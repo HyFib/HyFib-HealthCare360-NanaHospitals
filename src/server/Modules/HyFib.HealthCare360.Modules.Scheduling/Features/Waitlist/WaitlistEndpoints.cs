@@ -2,6 +2,7 @@ using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Scheduling.Domain;
 using HyFib.HealthCare360.Modules.Scheduling.Features.Appointments;
+using HyFib.HealthCare360.Modules.Scheduling.Features.Portal;
 using HyFib.HealthCare360.Modules.Scheduling.Services;
 
 namespace HyFib.HealthCare360.Modules.Scheduling.Features.Waitlist;
@@ -77,6 +78,7 @@ internal static class WaitlistEndpoints
         ICurrentUser user,
         HospitalDbContext db,
         PatientContactAccess contacts,
+        SchedulingSettings settings,
         TimeProvider time,
         CancellationToken ct)
     {
@@ -106,7 +108,15 @@ internal static class WaitlistEndpoints
             // A portal account's waitlist entry booked at the desk is still that account's booking.
             BookedFor = entry.Channel == AppointmentChannel.Portal ? entry.CreatedBy : null,
         };
-        return await AppointmentEndpoints.ToDetailResultAsync(await booking.BookAsync(command, ct), db, contacts, time, created: true, ct);
+
+        // Booked for a portal account, it counts towards that account's limit, and takes its turn with the account's own bookings.
+        var booked = command.BookedFor is { } account
+            ? await PortalAppointmentEndpoints.BookWithinPortalLimitAsync(db, settings, time, account, () => booking.BookAsync(command, ct),
+                upcoming => Error.Rule(PortalAppointmentEndpoints.UpcomingLimitCode,
+                    $"The patient's portal account already holds {upcoming} upcoming online bookings, the most one account may hold. Ask them to cancel one, or book the slot as a desk appointment."),
+                ct)
+            : await booking.BookAsync(command, ct);
+        return await AppointmentEndpoints.ToDetailResultAsync(booked, db, contacts, time, created: true, ct);
     }
 
     /// <summary>

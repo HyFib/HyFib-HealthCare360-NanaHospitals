@@ -251,6 +251,18 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
                 registered.Id, doctor.Id, slot.StartsAt.AddHours(1), AppointmentVisitType.New, IsTelehealth: false, Complaint, PayOnline: false));
             another.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
             (await another.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(PortalAppointmentEndpoints.UpcomingLimitCode);
+
+            // Nor does the desk book another of its waitlist entries past the limit.
+            var secondAccount = await server.SignInAsync(HospitalServer.Users.SecondDoctor);
+            var secondId = (await secondAccount.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
+            var second = await frontOffice.GetAsync<PractitionerDto>($"/api/v1/masters/practitioners/{secondId}");
+            var secondSlot = await FreeSlotTodayAsync(frontOffice, second, leadMinutes: 35);
+            var secondEntry = await portal.PostAsync<JsonElement>("/api/v1/portal/waitlist", new PortalJoinWaitlistRequest(
+                registered.Id, second.Id, today, today.AddDays(7), PreferredSession.Any, IsTelehealth: false, Notes: null));
+            using var overLimit = await frontOffice.SendRawAsync(HttpMethod.Post, $"/api/v1/scheduling/waitlist/{secondEntry.GetProperty("id").GetGuid()}/book",
+                new BookFromWaitlistRequest(secondSlot.StartsAt, AppointmentVisitType.New, "Freed slot"));
+            overLimit.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+            (await overLimit.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(PortalAppointmentEndpoints.UpcomingLimitCode);
         }
         finally
         {
