@@ -30,7 +30,8 @@ internal static class TelehealthEndpoints
         video.MapPost("/sessions", Create).RequirePermission(VirtualCarePermissions.TelehealthManage).WithValidation<CreateTelehealthSessionRequest>();
         video.MapPost("/sessions/{id:guid}/start", Start).RequirePermission(VirtualCarePermissions.TelehealthConsult);
         video.MapPost("/sessions/{id:guid}/resend-link", ResendLink).RequirePermission(VirtualCarePermissions.TelehealthManage);
-        video.MapPost("/sessions/{id:guid}/recording-consent", RecordConsent).RequirePermission(VirtualCarePermissions.TelehealthConsult);
+        video.MapPost("/sessions/{id:guid}/recording-consent", RecordConsent).RequirePermission(VirtualCarePermissions.TelehealthConsult)
+            .WithValidation<RecordingConsentRequest>();
         video.MapPost("/sessions/{id:guid}/telehealth-consent", RecordTelehealthConsent).RequirePermission(VirtualCarePermissions.TelehealthConsult)
             .WithValidation<TelehealthConsentRequest>();
         video.MapGet("/sessions/{id:guid}/messages", Messages).RequirePermission(VirtualCarePermissions.TelehealthRead);
@@ -118,7 +119,7 @@ internal static class TelehealthEndpoints
         (await sessions.ResendLinkAsync(id, ct)).ToOk();
 
     private static async Task<IResult> RecordConsent(Guid id, RecordingConsentRequest request, TelehealthSessionService sessions, CancellationToken ct) =>
-        (await sessions.RecordConsentAsync(id, request.Granted, ct)).ToNoContent();
+        (await sessions.RecordConsentAsync(id, request.Granted, request.Statement, ct)).ToNoContent();
 
     /// <summary>The patient's consent to be seen by video, given by voice at the start of the call; the session comes back with it.</summary>
     private static async Task<IResult> RecordTelehealthConsent(

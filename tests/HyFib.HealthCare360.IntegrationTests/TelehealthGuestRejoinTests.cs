@@ -660,6 +660,38 @@ public sealed class TelehealthGuestRejoinTests(HospitalServer server)
         }
     }
 
+    [Fact]
+    public async Task Consent_to_record_keeps_the_patients_words_and_every_answer_is_in_the_audit_trail()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var (sessionId, _) = await VideoConsultationNowAsync(frontOffice, doctor);
+        var path = $"/api/v1/telehealth/sessions/{sessionId}/recording-consent";
+
+        // Agreeing needs what the patient was asked and agreed to: a tick alone is not their consent.
+        using (var bare = await doctor.SendRawAsync(HttpMethod.Post, path, new RecordingConsentRequest(true)))
+        {
+            bare.StatusCode.ShouldBe(System.Net.HttpStatusCode.BadRequest);
+            (await bare.Content.ReadAsStringAsync(Ct)).ShouldContain("statement");
+        }
+
+        // Agreed with their words, then withdrawn: each answer is audited, the withdrawal at Warning.
+        await doctor.PostAsync(path, new RecordingConsentRequest(true, "Asked whether she agrees to the consultation being recorded; she agreed."));
+        await doctor.PostAsync(path, new RecordingConsentRequest(false));
+        await using var scope = server.Services.CreateAsyncScope();
+        var id = sessionId.ToString();
+        var trail = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking()
+            .Where(e => e.EntityId == id && e.Action.StartsWith("telehealth.recording"))
+            .OrderBy(e => e.Id)
+            .Select(e => new { e.Action, e.Severity, e.Summary })
+            .ToListAsync(Ct);
+        trail.Select(e => (e.Action, e.Severity)).ShouldBe([
+            ("telehealth.recording_consent_given", AuditSeverity.Info),
+            ("telehealth.recording_consent_withdrawn", AuditSeverity.Warning),
+        ]);
+        trail[0].Summary.ShouldNotBeNull().ShouldContain("she agreed");
+    }
+
     /// <summary>
     /// A video consultation with the doctor starting now, made at the desk without sending the link, with the patient's
     /// consent to be seen by video on record (so the doctor may admit her), and the token of its link.

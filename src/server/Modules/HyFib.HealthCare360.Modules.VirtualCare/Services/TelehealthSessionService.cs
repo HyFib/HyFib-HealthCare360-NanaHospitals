@@ -5,6 +5,7 @@ using HyFib.HealthCare360.Modules.Scheduling.Domain;
 using HyFib.HealthCare360.Modules.VirtualCare.Domain;
 using HyFib.HealthCare360.Modules.VirtualCare.Features.Telehealth;
 using HyFib.HealthCare360.Modules.VirtualCare.Hubs;
+using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Settings;
 
 namespace HyFib.HealthCare360.Modules.VirtualCare.Services;
@@ -22,6 +23,7 @@ public sealed class TelehealthSessionService(
     TelehealthBroadcaster broadcaster,
     ISettingsService settings,
     ICurrentUser currentUser,
+    IAuditLogger audit,
     TimeProvider time)
 {
     public const int DefaultDurationMinutes = 15;
@@ -251,7 +253,12 @@ public sealed class TelehealthSessionService(
         return session;
     }
 
-    public async Task<Result> RecordConsentAsync(Guid id, bool granted, CancellationToken ct)
+    /// <summary>
+    /// Records the patient's answer to the consultation being recorded (TEL-05). Agreeing needs what the patient was asked and
+    /// agreed to; every answer (agreed, declined, or a consent withdrawn) is audited with who took it, when and the words, so
+    /// the record shows each answer, not only the last one.
+    /// </summary>
+    public async Task<Result> RecordConsentAsync(Guid id, bool granted, string? statement, CancellationToken ct)
     {
         var session = await db.Set<TelehealthSession>().FirstOrDefaultAsync(s => s.Id == id, ct);
         if (session is null)
@@ -259,12 +266,36 @@ public sealed class TelehealthSessionService(
             return Error.NotFound(nameof(TelehealthSession), id);
         }
 
-        var result = session.RecordConsent(granted, currentUser.UserId, time.GetUtcNow());
-        if (result.IsSuccess)
+        var words = string.IsNullOrWhiteSpace(statement) ? null : statement.Trim();
+        if (granted && (words is null || words.Length < 10))
         {
-            await db.SaveChangesAsync(ct);
+            return Error.Field("statement", "Write what the patient was asked and agreed to: their consent to be recorded is kept in their words.");
         }
 
+        if (words is { Length: > 1000 })
+        {
+            return Error.Field("statement", "Keep the statement to 1000 characters.");
+        }
+
+        var withdrawn = !granted && session.RecordingConsent;
+        var result = session.RecordConsent(granted, currentUser.UserId, time.GetUtcNow());
+        if (result.IsFailure)
+        {
+            return result;
+        }
+
+        audit.Add(new AuditEntry(AuditCategories.Clinical, granted ? "telehealth.recording_consent_given" : withdrawn ? "telehealth.recording_consent_withdrawn" : "telehealth.recording_declined",
+            granted
+                ? $"Patient agreed to video consultation {session.Id} being recorded: {words}"
+                : withdrawn ? $"Patient withdrew their consent to video consultation {session.Id} being recorded" : $"Patient declined video consultation {session.Id} being recorded")
+        {
+            PatientId = session.PatientId,
+            EntityType = nameof(TelehealthSession),
+            EntityId = session.Id.ToString(),
+            Severity = withdrawn ? AuditSeverity.Warning : AuditSeverity.Info,
+            Details = new { granted, statement = words, takenBy = currentUser.UserId },
+        });
+        await db.SaveChangesAsync(ct);
         return result;
     }
 

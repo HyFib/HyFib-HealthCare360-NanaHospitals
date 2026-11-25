@@ -460,9 +460,14 @@ function EndSessionContent({
 
 // ------------------------------------------------------------------ recording consent
 
+/** What the doctor asks before a recording; editable, and kept in the audit trail with the answer. */
+export const RECORDING_CONSENT_NOTE =
+  'Asked whether the patient agrees to this consultation being recorded for their medical record. The patient agreed.';
+
 /**
  * Records whether the patient agreed to the consultation being recorded (TEL-05). HealthCare360 never records a
- * call; the consent authorises a recording made by other means, and it is kept with the session for audit.
+ * call; the consent authorises a recording made by other means. Agreeing keeps what the patient was asked and agreed to;
+ * every answer is in the audit trail.
  */
 export function RecordingConsentDialog({
   open,
@@ -475,8 +480,10 @@ export function RecordingConsentDialog({
 }) {
   const notify = useNotify();
   const queryClient = useQueryClient();
+  const [statement, setStatement] = useState(RECORDING_CONSENT_NOTE);
   const record = useMutation({
-    mutationFn: (granted: boolean) => telehealthApi.recordingConsent(sessionId, granted),
+    mutationFn: (granted: boolean) =>
+      telehealthApi.recordingConsent(sessionId, granted, granted ? statement.trim() : null),
     onSuccess: (_, granted) => {
       notify.success(
         granted ? 'Consent to record noted' : 'Patient declined recording',
@@ -496,6 +503,18 @@ export function RecordingConsentDialog({
           <DialogContent>
             Ask the patient: "Do you agree to this consultation being recorded for your medical record?" Record their
             answer. HealthCare360 does not record calls by itself.
+            <Field
+              label="What the patient was asked and agreed to"
+              hint="Kept with their answer if they agree."
+              style={{ marginTop: 12 }}
+            >
+              <Textarea
+                value={statement}
+                onChange={(_, d) => setStatement(d.value.slice(0, 1000))}
+                rows={3}
+                resize="vertical"
+              />
+            </Field>
           </DialogContent>
           <DialogActions>
             <Button onClick={onClose} disabled={record.isPending}>
@@ -504,7 +523,11 @@ export function RecordingConsentDialog({
             <Button onClick={() => record.mutate(false)} disabled={record.isPending}>
               Patient declines
             </Button>
-            <Button appearance="primary" onClick={() => record.mutate(true)} disabled={record.isPending}>
+            <Button
+              appearance="primary"
+              onClick={() => record.mutate(true)}
+              disabled={record.isPending || statement.trim().length < 10}
+            >
               Patient agrees
             </Button>
           </DialogActions>
