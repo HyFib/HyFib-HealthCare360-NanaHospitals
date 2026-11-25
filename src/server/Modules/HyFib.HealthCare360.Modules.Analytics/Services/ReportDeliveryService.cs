@@ -364,13 +364,15 @@ internal sealed class ScheduledReportJob(
             return;
         }
 
+        // Two schedules, each with its own heartbeat: the due reports every minute, the KPI targets every hour. A KPI check
+        // that fails every time stalls in System health even while the reports go out.
         heartbeats.Expect(nameof(ScheduledReportJob), Interval);
+        heartbeats.Expect(KpiHeartbeat, KpiTargetsEvery);
         using var timer = new PeriodicTimer(Interval, time);
         do
         {
             try
             {
-                LastKpiFailedEvery = false;
                 await RunDueAsync(stoppingToken);
                 if (time.GetUtcNow() - _lastPurge >= PurgeEvery)
                 {
@@ -382,11 +384,15 @@ internal sealed class ScheduledReportJob(
                 {
                     await CheckKpiTargetsAsync(stoppingToken);
                     _lastKpiCheck = time.GetUtcNow();
+                    if (!LastKpiFailedEvery)
+                    {
+                        heartbeats.Beat(KpiHeartbeat);
+                    }
                 }
 
-                // A pass counts unless its work failed: every due schedule, or every facility's KPI targets, could not be done
-                // (JobHeartbeats). One that fails among others that went out does not make the job look stalled.
-                if (!LastPassFailed)
+                // A pass counts unless every due schedule failed (JobHeartbeats). One that fails among others that went out does
+                // not make the job look stalled.
+                if (!LastDueFailedEvery)
                 {
                     heartbeats.Beat(nameof(ScheduledReportJob));
                 }
@@ -399,12 +405,14 @@ internal sealed class ScheduledReportJob(
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    /// <summary>Whether the last run of the due schedules, or of the KPI targets, had work and none of it could be done.</summary>
-    internal bool LastPassFailed => LastDueFailedEvery || LastKpiFailedEvery;
+    /// <summary>The heartbeat of the hourly KPI-target check, apart from the due reports'.</summary>
+    internal const string KpiHeartbeat = nameof(ScheduledReportJob) + ".KpiTargets";
 
-    private bool LastDueFailedEvery { get; set; }
+    /// <summary>Whether the last run of the due schedules had reports to send and none could be sent.</summary>
+    internal bool LastDueFailedEvery { get; private set; }
 
-    private bool LastKpiFailedEvery { get; set; }
+    /// <summary>Whether the last KPI-target check had facilities to check and every one failed.</summary>
+    internal bool LastKpiFailedEvery { get; private set; }
 
     /// <summary>Checks the facilities' KPI targets against this month to date and tells owners of new breaches.</summary>
     internal async Task<int> CheckKpiTargetsAsync(CancellationToken ct)
