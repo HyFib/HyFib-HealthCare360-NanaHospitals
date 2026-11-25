@@ -155,32 +155,18 @@ function Get-LoggingPolicyProblem([string[]] $Roots = @('HKLM:\SOFTWARE\Policies
     return "PowerShell keeps a copy of what this window shows here ($($on -join ', ') is on), so the key is not made on this computer. Make it where PowerShell transcription and module logging are off."
 }
 
-# Runs GitHub CLI, giving it $InputText on standard input, never on its command line. Returns its exit code and output.
+# Runs GitHub CLI, giving it $InputText on standard input, never on its command line. Returns its exit code and what it
+# wrote. PowerShell's own pipe to the program writes $OutputEncoding, here UTF-8 with no byte order mark: Windows
+# PowerShell's other way, a process started with its input redirected, sends a byte order mark first wherever the
+# console's code page is UTF-8, and that would become part of the secret.
 function Invoke-Gh([string] $Path, [string[]] $Arguments, [string] $InputText) {
-    $info = New-Object System.Diagnostics.ProcessStartInfo
-    $info.FileName = $Path
-    $info.Arguments = $Arguments -join ' '
-    $info.UseShellExecute = $false
-    $info.CreateNoWindow = $true
-    $info.RedirectStandardInput = $true
-    $info.RedirectStandardOutput = $true
-    $info.RedirectStandardError = $true
-    $process = [System.Diagnostics.Process]::Start($info)
-    try {
-        $output = $process.StandardOutput.ReadToEndAsync()
-        $errors = $process.StandardError.ReadToEndAsync()
-        # Bytes, straight to the pipe: the writer Windows PowerShell gives standard input starts with a byte order mark
-        # where the console's code page is UTF-8, and that would become part of the secret.
-        $stdin = $process.StandardInput.BaseStream
-        if ($InputText) {
-            $bytes = [System.Text.Encoding]::ASCII.GetBytes($InputText)
-            $stdin.Write($bytes, 0, $bytes.Length)
-        }
-        $stdin.Close()
-        $process.WaitForExit()
-        return [pscustomobject]@{ ExitCode = $process.ExitCode; Output = $output.Result; Error = $errors.Result }
-    }
-    finally { $process.Dispose() }
+    $OutputEncoding = New-Object System.Text.UTF8Encoding $false
+    $ErrorActionPreference = 'Continue'
+    if ($InputText) { $written = $InputText | & $Path @Arguments 2>&1 }
+    else { $written = & $Path @Arguments 2>&1 }
+    $code = $LASTEXITCODE
+    $text = (@($written) | ForEach-Object { "$_" }) -join "`n"
+    return [pscustomobject]@{ ExitCode = $code; Output = $text; Error = $text }
 }
 
 # Shows the private key's lines straight in the window, not through PowerShell's output, so no transcript records them.
@@ -271,7 +257,7 @@ if ($NewKey) {
     }
     if (-not $matched) { throw 'Your copy did not match the key three times, so nothing was stored and this key is discarded. Destroy that copy and run -NewKey again.' }
 
-    $stored = Invoke-Gh $ghPath @('secret', 'set', $SecretName, '--repo', $Repository) ($pem + "`n")
+    $stored = Invoke-Gh $ghPath @('secret', 'set', $SecretName, '--repo', $Repository) $pem
     if ($stored.ExitCode -ne 0) {
         throw "GitHub CLI could not store the key ($("$($stored.Error)".Trim())). Your copy matches it: type it in as the secret $SecretName of $Repository (Settings › Secrets and variables › Actions), or destroy it and run -NewKey again."
     }
