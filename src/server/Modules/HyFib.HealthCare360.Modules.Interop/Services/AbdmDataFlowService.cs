@@ -41,7 +41,8 @@ internal sealed class AbdmDataFlowService(
     IOutbox outbox,
     IAuditLogger audit,
     TimeProvider time,
-    ILogger<AbdmDataFlowService> log)
+    ILogger<AbdmDataFlowService> log,
+    IDbContextFactory<HospitalDbContext> contexts)
 {
     public const string TransferType = "abdm.transfer";
     public const string ConsentGranted = "abdm.consent_granted";
@@ -218,12 +219,24 @@ internal sealed class AbdmDataFlowService(
         await SendAsync(acknowledged, ct);
     }
 
-    /// <summary>Makes, encrypts and sends the consented records, then reports to the gateway. Runs once per transfer.</summary>
+    /// <summary>
+    /// Makes, encrypts and sends the consented records, then reports to the gateway. Runs once per transfer, however often its
+    /// outbox message is delivered (at least once): the transfer is taken for sending, and its outcome recorded, each committed
+    /// at once on a connection of its own, not with the message. A run found taken but not ended was interrupted after it may
+    /// have sent records: it is reported failed, never sent again (the HIU asks again for a new transfer).
+    /// </summary>
     public async Task TransferAsync(Guid transferId, CancellationToken ct)
     {
-        var transfer = await db.Set<AbdmTransfer>().FirstOrDefaultAsync(t => t.Id == transferId, ct);
-        if (transfer is null || transfer.Status != AbdmTransferStatus.Acknowledged)
+        // Read, not tracked: its state is written on a connection of its own (ClaimAsync, RecordOutcomeAsync), not with the message.
+        var transfer = await db.Set<AbdmTransfer>().AsNoTracking().FirstOrDefaultAsync(t => t.Id == transferId, ct);
+        if (transfer is null || transfer.Status is not (AbdmTransferStatus.Acknowledged or AbdmTransferStatus.Sending))
         {
+            return;
+        }
+
+        if (!await ClaimAsync(transferId, ct))
+        {
+            await EndInterruptedAsync(transfer, ct);
             return;
         }
 
@@ -337,6 +350,7 @@ internal sealed class AbdmDataFlowService(
         transfer.CompletedAt = now;
         transfer.ResultsJson = JsonSerializer.Serialize(results, AbdmGatewayMessages.Json);
         transfer.Error = transferred ? null : Truncate(results.FirstOrDefault(r => r.HiStatus != "DELIVERED")?.Description ?? "Nothing to send.", 500);
+        await RecordOutcomeAsync(transfer, ct);
         await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, Shared, $"Records sent through ABDM under the patient's consent: {delivered.Count}")
         {
             PatientId = transfer.PatientId,
@@ -385,6 +399,60 @@ internal sealed class AbdmDataFlowService(
         if (sent.IsFailure)
         {
             log.LogWarning("The answer to the ABDM gateway's {Step} call was not delivered: {Reason}", step, sent.Error!.Message);
+        }
+    }
+
+    /// <summary>Takes an acknowledged transfer for sending, committed at once; false when it was taken before.</summary>
+    private async Task<bool> ClaimAsync(Guid transferId, CancellationToken ct)
+    {
+        await using var own = await contexts.CreateDbContextAsync(ct);
+        return await own.Set<AbdmTransfer>().Where(t => t.Id == transferId && t.Status == AbdmTransferStatus.Acknowledged)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AbdmTransferStatus.Sending), ct) == 1;
+    }
+
+    /// <summary>The transfer's outcome, committed at once, before the gateway is told: a run delivered again finds it ended.</summary>
+    private async Task RecordOutcomeAsync(AbdmTransfer transfer, CancellationToken ct)
+    {
+        await using var own = await contexts.CreateDbContextAsync(ct);
+        await own.Set<AbdmTransfer>().Where(t => t.Id == transfer.Id && t.Status == AbdmTransferStatus.Sending)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.Status, transfer.Status)
+                .SetProperty(t => t.CompletedAt, transfer.CompletedAt)
+                .SetProperty(t => t.ResultsJson, transfer.ResultsJson)
+                .SetProperty(t => t.Error, transfer.Error), ct);
+    }
+
+    /// <summary>
+    /// A transfer taken for sending whose run did not end: records may have reached the HIU. It is not sent again; it ends as
+    /// failed, and the gateway is told so, so the HIU can ask again.
+    /// </summary>
+    private async Task EndInterruptedAsync(AbdmTransfer transfer, CancellationToken ct)
+    {
+        const string interrupted = "The transfer was interrupted after it began. Ask again for the records.";
+        var consent = await db.Set<AbdmConsent>().AsNoTracking().FirstOrDefaultAsync(c => c.ConsentId == transfer.ConsentId, ct);
+        var references = consent is null ? [] : JsonSerializer.Deserialize<List<string>>(consent.CareContextsJson, AbdmGatewayMessages.Json) ?? [];
+        var results = references.Select(r => new AbdmGatewayMessages.CareContextStatus(r, "ERRORED", interrupted)).ToList();
+        var now = time.GetUtcNow();
+        transfer.Status = AbdmTransferStatus.Failed;
+        transfer.CompletedAt = now;
+        transfer.ResultsJson = JsonSerializer.Serialize(results, AbdmGatewayMessages.Json);
+        transfer.Error = interrupted;
+        await RecordOutcomeAsync(transfer, ct);
+        log.LogWarning("ABDM transfer {Transaction} was interrupted after it began; it is reported failed, not sent again", transfer.TransactionId);
+        if (consent is null)
+        {
+            return;
+        }
+
+        var notified = await gateway.NotifyTransferAsync(new AbdmGatewayMessages.TransferNotify(new AbdmGatewayMessages.TransferNotification(
+            consent.ConsentId,
+            transfer.TransactionId,
+            HttpAbdmGatewayClient.Timestamp(now),
+            new AbdmGatewayMessages.Notifier("HIP", transfer.HipId),
+            new AbdmGatewayMessages.StatusNotification("FAILED", transfer.HipId, results))), ct);
+        if (notified.IsFailure)
+        {
+            log.LogWarning("The ABDM gateway was not told of transfer {Transaction}: {Reason}", transfer.TransactionId, notified.Error!.Message);
         }
     }
 }

@@ -250,6 +250,12 @@ public enum AbdmTransferStatus
 
     /// <summary>The documents could not all be made or sent; <see cref="AbdmTransfer.Error"/> says why.</summary>
     Failed,
+
+    /// <summary>
+    /// Taken for sending: the records may be on their way to the HIU. One found so again was interrupted (the server stopped,
+    /// or its run was cut short) and is never sent a second time; it ends as failed.
+    /// </summary>
+    Sending,
 }
 
 /// <summary>

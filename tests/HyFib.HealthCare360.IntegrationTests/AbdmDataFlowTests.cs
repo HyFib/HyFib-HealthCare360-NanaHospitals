@@ -100,6 +100,16 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
             (delivered.GetProperty("careContextReference").GetString(), delivered.GetProperty("hiStatus").GetString()).ShouldBe((reference, "DELIVERED"));
             (await AuditAsync(patientId, AbdmDataFlowService.Shared)).ShouldNotBeNull().EntityId.ShouldBe(transaction);
 
+            // Its outbox message delivered again (delivery is at least once): nothing is sent twice, and the gateway is told once.
+            await using (var scope = server.Services.CreateAsyncScope())
+            {
+                await scope.ServiceProvider.GetRequiredService<AbdmDataFlowService>().TransferAsync(transfer.Id, Ct);
+            }
+
+            Gateway.CallsTo(PushUrl).Count(c => c.Json().GetProperty("transactionId").GetString() == transaction).ShouldBe(1);
+            Gateway.CallsTo(HttpAbdmGatewayClient.TransferNotifyPath)
+                .Count(c => c.Json().GetProperty("notification").GetProperty("transactionId").GetString() == transaction).ShouldBe(1);
+
             // Once the consent is revoked, a request under it is refused.
             await CallAsync(AbdmGatewayCallbackEndpoints.ConsentNotifyPath, Notify(consentId, "REVOKED", address, patientId, reference));
             var late = await CallAsync(AbdmGatewayCallbackEndpoints.HealthInformationRequestPath, Request(Guid.NewGuid().ToString(), consentId, hiu, PushUrl));
@@ -140,6 +150,37 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
             notice.GetProperty("sessionStatus").GetString().ShouldBe("FAILED");
             var errored = notice.GetProperty("statusResponses").EnumerateArray().ShouldHaveSingleItem();
             (errored.GetProperty("hiStatus").GetString(), errored.GetProperty("description").GetString()).ShouldBe(("ERRORED", "The consent is revoked."));
+
+            // A transfer taken for sending whose run never ended (the server stopped mid-push) may have reached the HIU: it is not
+            // sent again, it ends as failed, and the gateway is told so, so the HIU can ask again.
+            var cut = Guid.NewGuid().ToString();
+            Guid cutId;
+            await using (var scope = server.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+                var row = new AbdmTransfer
+                {
+                    TransactionId = cut,
+                    ConsentId = consentId,
+                    HipId = AbdmLinkingTests.HipId,
+                    PatientId = patientId,
+                    DataPushUrl = PushUrl,
+                    KeyMaterialJson = transfer.KeyMaterialJson,
+                    Status = AbdmTransferStatus.Sending,
+                    RequestedAt = DateTimeOffset.UtcNow,
+                };
+                db.Add(row);
+                await db.SaveChangesAsync(Ct);
+                cutId = row.Id;
+                await scope.ServiceProvider.GetRequiredService<AbdmDataFlowService>().TransferAsync(cutId, Ct);
+            }
+
+            var ended = await TransferAsync(cut);
+            (ended.Status, ended.Error).ShouldBe((AbdmTransferStatus.Failed, "The transfer was interrupted after it began. Ask again for the records."));
+            Gateway.CallsTo(PushUrl).ShouldNotContain(c => c.Json().GetProperty("transactionId").GetString() == cut);
+            Gateway.CallsTo(HttpAbdmGatewayClient.TransferNotifyPath)
+                .Single(c => c.Json().GetProperty("notification").GetProperty("transactionId").GetString() == cut).Json()
+                .GetProperty("notification").GetProperty("statusNotification").GetProperty("sessionStatus").GetString().ShouldBe("FAILED");
         }
         finally
         {
@@ -626,7 +667,7 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
             await using var scope = server.Services.CreateAsyncScope();
             var transfer = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AbdmTransfer>().AsNoTracking()
                 .SingleAsync(t => t.TransactionId == transactionId, Ct);
-            if (transfer.Status != AbdmTransferStatus.Acknowledged)
+            if (transfer.Status is not (AbdmTransferStatus.Acknowledged or AbdmTransferStatus.Sending))
             {
                 return transfer;
             }
