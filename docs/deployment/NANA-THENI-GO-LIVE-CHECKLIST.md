@@ -182,9 +182,10 @@ data and decisions, and the parallel run).
   failed before the fix; each medium is fixed, or covered by a written procedure its department in-charge signs.
   *Pass:* the list, each finding with its commit, and CI green on `main`. *Owner:* HyFib's engineering lead.
 - [ ] **A2. Make the release signing key (R2)**, once, as SECURITY.md (*Release signing key*) says:
-  `.\tools\release\Sign-HC360Release.ps1 -NewKey -KeyPath E:\hc360-release-signing.key`, with `E:` a drive kept offline.
-  The private key becomes the `HC360_RELEASE_SIGNING_KEY` secret, with that copy kept offline, and the public key is
-  merged into `ReleaseKeys.cs`. *Pass:* `ReleaseKeys.Trusted` holds it on `main`. A workstation updates itself only from
+  `.\tools\release\Sign-HC360Release.ps1 -NewKey`, on a HyFib computer with GitHub CLI signed in. The key is shown once,
+  copied onto paper (or into the company password manager) and typed back; it then becomes the
+  `HC360_RELEASE_SIGNING_KEY` secret, with nothing of it on the computer's disk, the copy is kept offline, and the
+  public key is merged into `ReleaseKeys.cs`. *Pass:* `ReleaseKeys.Trusted` holds it on `main`. A workstation updates itself only from
   a version that trusts the key, so every workstation's first HC360 Desktop comes from a signed release.
 - [ ] **A3. R6 and R10.** Dependabot's alerts read, each fixed or written down; CodeQL alerts 23 and 24 dismissed.
 - [ ] **A4. Set the version, then tag it.** `<Version>` and `<InformationalVersion>` in `Directory.Build.props` become

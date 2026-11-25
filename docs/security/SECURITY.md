@@ -2019,12 +2019,16 @@ a signature, before this, are upgraded with `Install-HC360Desktop.ps1`. IT can t
 `"autoUpdate": false` in its policy (`Install-HC360Desktop.ps1 -NoAutoUpdate`).
 
 **Setting up the key, once (HyFib):**
-1. On a computer HyFib trusts with the key, run `.\tools\release\Sign-HC360Release.ps1 -NewKey -KeyPath <file>`, with
-   the file on an encrypted drive. It writes the private key there, readable only by you, and prints the public key.
-2. Store the private key as the release workflow's secret, then delete the file:
-   `Get-Content -Raw <file> | gh secret set HC360_RELEASE_SIGNING_KEY --repo HyFib/HyFib-HealthCare360-NanaHospitals`
-   (or Settings › Secrets and variables › Actions). Keep one copy offline: an encrypted USB drive in the safe, or the
-   company password manager.
+1. On a computer HyFib controls, install GitHub CLI and sign in as an administrator of the repository
+   (`winget install --id GitHub.cli`, then `gh auth login`). Then, in a PowerShell window with no screen sharing, run
+   `.\tools\release\Sign-HC360Release.ps1 -NewKey`. The key is made in memory and shown once: copy it onto paper (or
+   into the company password manager), press Enter, and type or paste the copy back. Only a copy that matches line by
+   line, capitals too, is taken. The script then stores the key as the release workflow's secret
+   `HC360_RELEASE_SIGNING_KEY` with GitHub CLI, from standard input, and prints the public key with its id. Nothing of
+   the private key is written to the computer's disk, so it needs neither disk encryption nor a USB drive; the script
+   does not start where PowerShell transcription or module logging is on.
+2. Keep the copy offline: sealed in the safe, or in the company password manager. With the secret, which nobody can
+   read back, it is the key's only copy. Never photograph it, send it, or keep it on a computer.
 3. Add the printed public key to `ReleaseKeys.Trusted` and merge that before tagging the first release. The release
    workflow stops without the secret, checks each signature against the keys built into that same release, and fails
    when the key is not among them, rather than publish a package no workstation would take.
@@ -2033,8 +2037,10 @@ Make the key on a computer HyFib controls, never in a CI job or a hosted develop
 pass through any log, transcript or shared machine.
 
 **Rotating it** (every few years, at once if it may be exposed, or when someone who held it leaves): make a new pair as
-above, add the new public key beside the old one and release that version signed with the old key; then replace the
-secret with the new key, and remove the old public key a release or two later, once every workstation runs a version
+above with `-SecretName HC360_RELEASE_SIGNING_KEY_NEXT`, so that the current key still signs; add the new public key
+beside the old one and release that version signed with the old key; then replace the `HC360_RELEASE_SIGNING_KEY`
+secret with the new key, typed in from its copy (Settings › Secrets and variables › Actions), delete
+`HC360_RELEASE_SIGNING_KEY_NEXT`, and remove the old public key a release or two later, once every workstation runs a version
 that trusts the new one. A key that was exposed is removed from `ReleaseKeys.Trusted` in the next release; until a
 workstation has that release it still trusts the old key, so tell hospitals to upgrade.
 

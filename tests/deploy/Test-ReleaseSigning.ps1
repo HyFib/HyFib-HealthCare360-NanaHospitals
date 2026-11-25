@@ -5,9 +5,11 @@
     PowerShell 7; the release workflow runs the script in PowerShell 7.
 
 .DESCRIPTION
-    Makes a key pair with -NewKey, as HyFib does once, then signs a package like the release's (its HC360Desktop.exe is
-    a copy of a Windows program, so it has a product version) with the key given as the workflow gives its secret: in
-    the environment. Checks the manifest and the signature, that a changed manifest no longer verifies, that the key
+    Makes a key pair with -NewKey, as HyFib does once: with a stand-in for GitHub CLI, a copy of the key typed back (a
+    copy with a wrong letter is refused and nothing is stored), and nothing written to disk. Checks that it does not
+    start where PowerShell transcription or module logging is on by policy. Then signs a package like the release's
+    (its HC360Desktop.exe is a copy of a Windows program, so it has a product version) with that key given as the
+    workflow gives its secret: in the environment. Checks the manifest and the signature, that a changed manifest no longer verifies, that the key
     appears in no output, and that without the key the release is built unsigned and says so. Each run of the script is
     a process of its own, as in the workflow. SigningScriptTests (Desktop.Tests) checks that HC360's own code verifies
     what it signs. Exit code 1 when a check fails.
@@ -62,22 +64,144 @@ function Import-SigningKey([string] $Pem) {
     return New-Object System.Security.Cryptography.ECDsaCng $cng
 }
 
+# Stands in for GitHub CLI, first on the PATH of -NewKey's process: records each call in calls.txt, answers "secret
+# list" (refusing it while HC360_TEST_GH_REFUSE is set) and keeps what "secret set" reads on standard input.
+$fakeGh = Join-Path $root 'fake-gh'
+New-Item -ItemType Directory -Path $fakeGh | Out-Null
+Set-Content -LiteralPath (Join-Path $fakeGh 'gh.cmd') -Encoding ASCII -Value @(
+    '@echo off',
+    '"%HC360_TEST_SHELL%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0fake-gh.ps1" %*',
+    'exit /b %ERRORLEVEL%')
+Set-Content -LiteralPath (Join-Path $fakeGh 'fake-gh.ps1') -Encoding UTF8 -Value @'
+Add-Content -LiteralPath (Join-Path $PSScriptRoot 'calls.txt') -Value ($args -join ' ')
+if ($args[0] -eq 'secret' -and $args[1] -eq 'list') {
+    if ($env:HC360_TEST_GH_REFUSE) { [Console]::Error.WriteLine('HTTP 403: Resource not accessible by integration'); exit 1 }
+    exit 0
+}
+if ($args[0] -eq 'secret' -and $args[1] -eq 'set') {
+    [System.IO.File]::WriteAllText((Join-Path $PSScriptRoot 'secret.txt'), [Console]::In.ReadToEnd())
+    exit 0
+}
+exit 2
+'@
+
+# Runs -NewKey as HyFib does, in a process of its own and an empty folder, with the stand-in GitHub CLI. Copies each key
+# it shows, as a person would, and types back what $Answer makes of the copy (given the lines shown and how many times
+# a key was shown). Returns its exit code, what it wrote, the key it last showed, how many times it showed one, the
+# stand-in's calls and the secret it was given, and what is left in the folder.
+function Invoke-NewKey([scriptblock] $Answer, [switch] $Refuse) {
+    $folder = Join-Path $root ('newkey-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    New-Item -ItemType Directory -Path $folder | Out-Null
+    $calls = Join-Path $fakeGh 'calls.txt'
+    $secret = Join-Path $fakeGh 'secret.txt'
+    Remove-Item -LiteralPath $calls, $secret -ErrorAction SilentlyContinue
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $shell
+    $info.Arguments = "-NoProfile -ExecutionPolicy Bypass -File ""$signer"" -NewKey"
+    $info.WorkingDirectory = $folder
+    $info.UseShellExecute = $false
+    $info.RedirectStandardInput = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.EnvironmentVariables['PATH'] = "$fakeGh;$env:PATH"
+    $info.EnvironmentVariables['HC360_TEST_SHELL'] = $shell
+    if ($Refuse) { $info.EnvironmentVariables['HC360_TEST_GH_REFUSE'] = '1' }
+    $process = [System.Diagnostics.Process]::Start($info)
+    try {
+        $errors = $process.StandardError.ReadToEndAsync()
+        $output = New-Object System.Text.StringBuilder
+        $shown = $null
+        $key = @()
+        $shows = 0
+        while ($null -ne ($line = $process.StandardOutput.ReadLine())) {
+            [void]$output.AppendLine($line)
+            $text = $line.Trim()
+            if ($text -eq "-----BEGIN $PrivateKeyLabel-----") { $shown = New-Object System.Collections.Generic.List[string] }
+            if ($null -ne $shown -and $text) { $shown.Add($text) }
+            if ($null -ne $shown -and $text -eq "-----END $PrivateKeyLabel-----") {
+                $key = $shown.ToArray()
+                $shown = $null
+                $shows++
+                # Enter once the key is copied, then the copy, a line at a time.
+                $process.StandardInput.WriteLine('')
+                foreach ($typed in @(& $Answer $key $shows)) { $process.StandardInput.WriteLine($typed) }
+                $process.StandardInput.Flush()
+            }
+        }
+        $process.WaitForExit()
+        return [pscustomobject]@{
+            ExitCode = $process.ExitCode
+            Output = $output.ToString() + $errors.Result
+            Key = $key
+            Shows = $shows
+            Calls = $(if (Test-Path -LiteralPath $calls) { @(Get-Content -LiteralPath $calls) } else { @() })
+            Secret = $(if (Test-Path -LiteralPath $secret) { [System.IO.File]::ReadAllText($secret) } else { $null })
+            Left = @(Get-ChildItem -LiteralPath $folder -Force)
+        }
+    }
+    finally { $process.Dispose() }
+}
+
+# A copy of a key line with its fifth letter wrong, as a person might copy it.
+function Get-Typo([string] $Line) {
+    $wrong = if ($Line[4] -ceq 'A') { 'B' } else { 'A' }
+    return $Line.Substring(0, 4) + $wrong + $Line.Substring(5)
+}
+
 try {
-    Write-Host 'HyFib makes its key pair once'
-    $keyPath = Join-Path $root 'hc360-release-signing.key'
-    $made = Invoke-Signer @('-NewKey', '-KeyPath', $keyPath)
-    Assert ($made.ExitCode -eq 0) "-NewKey succeeds (exit code $($made.ExitCode))"
-    $pem = Get-Content -LiteralPath $keyPath -Raw
-    Assert ($pem -match "^-----BEGIN $PrivateKeyLabel-----") 'the private key is written as a PKCS#8 PEM'
-    $acl = Get-Acl -LiteralPath $keyPath
-    $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
-    $rules = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
-    Assert ($acl.AreAccessRulesProtected -and $rules.Count -eq 1 -and $rules[0].IdentityReference -eq $me) 'only the current user may read the key file'
-    Assert ($made.Output -match '-----BEGIN PUBLIC KEY-----' -and $made.Output -match 'ReleaseKey\.FromPem') 'the public key is printed, ready for ReleaseKeys.cs'
+    Write-Host 'HyFib makes its key pair once, with nothing of the private key on disk'
+    $refused = Invoke-NewKey -Answer { param($lines, $shows) $lines } -Refuse
+    Assert ($refused.ExitCode -ne 0 -and $refused.Output -match 'cannot manage the secrets') "it stops when GitHub CLI cannot manage the repository's secrets (exit code $($refused.ExitCode))"
+    Assert ($refused.Shows -eq 0 -and $refused.Output -notmatch "BEGIN $PrivateKeyLabel") 'before it makes a key'
+
+    $wrong = Invoke-NewKey -Answer { param($lines, $shows) @($lines[0], (Get-Typo $lines[1])) + @($lines | Select-Object -Skip 2) }
+    Assert ($wrong.ExitCode -ne 0 -and $wrong.Shows -eq 3 -and $wrong.Output -match 'Line\(s\) 2 of your copy differ') "a copy with a wrong letter is refused three times, naming its line (exit code $($wrong.ExitCode), shown $($wrong.Shows) times)"
+    Assert ($null -eq $wrong.Secret -and @($wrong.Calls | Where-Object { $_ -like 'secret set*' }).Count -eq 0) 'and nothing is stored'
+
+    $made = Invoke-NewKey -Answer { param($lines, $shows) if ($shows -eq 1) { @($lines[0], (Get-Typo $lines[1])) + @($lines | Select-Object -Skip 2) } else { $lines } }
+    Assert ($made.ExitCode -eq 0 -and $made.Shows -eq 2) "a copy put right is taken the second time (exit code $($made.ExitCode), shown $($made.Shows) times)$(if ($made.ExitCode -ne 0) { ': ' + $made.Output })"
+    $pem = "$($made.Secret)"
+    Assert ($pem -match "^-----BEGIN $PrivateKeyLabel-----" -and $pem.Trim() -ceq ($made.Key -join "`n")) 'GitHub CLI is given the key it showed, a PKCS#8 PEM, on standard input'
+    Assert (@($made.Calls) -contains 'secret set HC360_RELEASE_SIGNING_KEY --repo HyFib/HyFib-HealthCare360-NanaHospitals') "as the release workflow's secret (calls: $($made.Calls -join '; '))"
+    Assert ($made.Left.Count -eq 0) "nothing is written where it runs (found: $(@($made.Left | ForEach-Object { $_.Name }) -join ', '))"
     $keyBody = ($pem -split "`n")[1].Trim()
-    Assert ($made.Output -notmatch [regex]::Escape($keyBody)) 'the private key is not printed'
-    $again = Invoke-Signer @('-NewKey', '-KeyPath', $keyPath)
-    Assert ($again.ExitCode -ne 0 -and (Get-Content -LiteralPath $keyPath -Raw) -eq $pem) 'an existing key file is never overwritten'
+    $afterCopy = $made.Output.Substring($made.Output.LastIndexOf("-----END $PrivateKeyLabel-----") + 1)
+    Assert ($afterCopy -notmatch [regex]::Escape($keyBody)) 'the key is not shown again once the copy matches'
+    $signingKey = Import-SigningKey $pem
+    try {
+        $point = $signingKey.ExportParameters($false).Q
+        $prefix = [byte[]] @(0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01, 0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE,
+            0x3D, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00, 0x04)
+        $spki = [byte[]] ($prefix + $point.X + $point.Y)
+        $printed = [regex]::Match($made.Output, '-----BEGIN PUBLIC KEY-----(?<b>[\s\S]+?)-----END PUBLIC KEY-----').Groups['b'].Value -replace '\s', ''
+        Assert ($printed -eq [Convert]::ToBase64String($spki) -and $made.Output -match 'ReleaseKey\.FromPem') 'the public key printed for ReleaseKeys.cs is the stored key''s'
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        $id = -join ($sha.ComputeHash($spki)[0..7] | ForEach-Object { $_.ToString('x2') })
+        $sha.Dispose()
+        Assert ($made.Output -match "Release signing key $id is stored") "with its id, $id"
+    }
+    finally { $signingKey.Dispose() }
+
+    Write-Host 'It does not start where PowerShell keeps a copy of the window'
+    $scriptAst = [System.Management.Automation.Language.Parser]::ParseFile($signer, [ref] $null, [ref] $null)
+    $policyCheck = $scriptAst.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-LoggingPolicyProblem' }, $true)
+    . ([scriptblock]::Create($policyCheck.Extent.Text))
+    $policies = 'HKCU:\Software\HC360-Test-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+    try {
+        Assert ($null -eq (Get-LoggingPolicyProblem @($policies))) 'with no policy it goes on'
+        $transcription = "$policies\Microsoft\Windows\PowerShell\Transcription"
+        New-Item -Path $transcription -Force | Out-Null
+        New-ItemProperty -LiteralPath $transcription -Name EnableTranscripting -Value 0 -PropertyType DWord | Out-Null
+        Assert ($null -eq (Get-LoggingPolicyProblem @($policies))) 'transcription turned off does not stop it'
+        Set-ItemProperty -LiteralPath $transcription -Name EnableTranscripting -Value 1
+        Assert ("$(Get-LoggingPolicyProblem @($policies))" -match 'Transcription\\EnableTranscripting') 'Windows PowerShell transcription turned on does'
+        Set-ItemProperty -LiteralPath $transcription -Name EnableTranscripting -Value 0
+        $moduleLogging = "$policies\Microsoft\PowerShellCore\ModuleLogging"
+        New-Item -Path $moduleLogging -Force | Out-Null
+        New-ItemProperty -LiteralPath $moduleLogging -Name EnableModuleLogging -Value 1 -PropertyType DWord | Out-Null
+        Assert ("$(Get-LoggingPolicyProblem @($policies))" -match 'PowerShellCore\\ModuleLogging') 'and so does PowerShell 7 module logging'
+    }
+    finally { Remove-Item -LiteralPath $policies -Recurse -Force -ErrorAction SilentlyContinue }
 
     Write-Host 'The release workflow signs the HC360 Desktop package with it'
     $release = New-Artifacts 'signed'
