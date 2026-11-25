@@ -94,7 +94,9 @@ use the report for one hospital.
   Windows: the preflight warns until it is (Settings › System › Activation, which needs the internet once).
 
 **Network checklist**:
-- The server gets a **DHCP reservation** (fixed IP) and keeps a fixed computer name, e.g. `HC360-SRV`.
+- The server gets a **DHCP reservation** (fixed IP) and keeps its computer name: the one it has, or one IT gives it
+  before HC360 is installed. Never rename it once HC360 is installed: HC360's certificate, the workstations' set-up and
+  every link use the name. In this guide `HC360-SRV` stands for the server's name.
 - The network profile on the server must be **Private**; the installer warns if it is Public.
 - Guest / patient WiFi must not be able to reach the server.
 - **From the internet, forward only the patient portal's port (7361)**, and only once patients or outside services need

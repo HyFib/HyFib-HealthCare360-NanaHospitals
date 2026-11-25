@@ -55,8 +55,9 @@ server — the load test registers patients.
        --accounts loadtest01,loadtest02,loadtest03,loadtest04,loadtest05,loadtest06,loadtest07,loadtest08 --test-server `
        --users 75 --ramp 2m --duration 10m --report load-test.md
    ```
-   `--ca` is the hospital CA certificate (from `https://HC360-SRV:7360/api/v1/system/ca-certificate`): the load test
-   trusts the server only through it, as HC360 Desktop does. Sign-in allows 10 a minute from one address, so the load
+   `HC360-SRV` stands for the server's computer name (at Nana Hospitals, the name it has: `DESKTOP-RMI9PCM`). `--ca` is
+   the hospital CA certificate (from `https://HC360-SRV:7360/api/v1/system/ca-certificate`): the load test trusts the
+   server only through it, as HC360 Desktop does. Sign-in allows 10 a minute from one address, so the load
    test waits when it must.
 
 The report lists each step's p50, p95, p99 and slowest time against its target, the lists' sizes, and the failed

@@ -124,7 +124,7 @@ Put them beside the registers the pharmacy signs today:
 | Memory | 32 GB (31.7 GB usable), 3200 MT/s | 32 GB (Medium) | Meets |
 | Storage | 1.39 TB in all, 218 GB used | A 1 TB NVMe SSD (mirrored for Medium), plus a second disk or NAS for backup copies | **To confirm.** 1.39 TB is not a usual size for one drive, so there are probably several disks. Which one holds Windows, and whether it is an SSD, is not shown. PostgreSQL and HC360's data go on the Windows disk; the backup folder belongs on another (below, "How much backup space") |
 | Graphics | Intel UHD 730 | Not used | — |
-| Name | DESKTOP-RMI9PCM, a name Windows chose | A fixed name, e.g. HC360-SRV | Rename before installing |
+| Name | DESKTOP-RMI9PCM, a name Windows chose | A fixed name | Kept as it is: the hospital decided on 25 November 2026 not to rename it. Never renamed once HC360 is installed |
 | BitLocker, TPM | Not shown (Windows 11 Pro has both) | On for every fixed disk, with the TPM, before HC360 holds patient data | **To confirm** |
 | Network | On the hospital's cabled LAN (the hospital, 12 November); the cable's speed is not shown | A network cable to a gigabit port of the switch, running at 1 Gbps; the Private profile; a DHCP reservation | **Cabled. The speed is to confirm**: the preflight grades it |
 | Activation | "Activate Windows" across the screen (12 November); product ID ending AAOEM | Windows activated with the hospital's licence | **Not activated: activate before go-live** (below) |
@@ -263,7 +263,8 @@ monitor is set up. The dates are against the release on 23 November.
    cache* is Pass, or a Warn that the installer's fsync setting covers (step 5): with no UPS yet, a power cut can lose
    work still in the disk's cache, which the UPS and that setting prevent.
 3. **Prepare Windows:**
-   - Rename the machine HC360-SRV and restart.
+   - Keep the machine's name, DESKTOP-RMI9PCM: it is not renamed (the hospital's decision, 25 November 2026), and
+     never once HC360 is installed.
    - Run Windows Update until nothing is pending.
    - Turn on BitLocker for every fixed disk, with the TPM, and keep the recovery keys in the hospital's password safe.
      The USB backup disks are left out: HC360 encrypts the backups on them.
@@ -335,7 +336,7 @@ monitor is set up. The dates are against the release on 23 November.
    from its molecule against the H1 list, and fill in its manufacturer.
    *Check:* the pharmacist-in-charge reviews the H1 and X list before it is used.
 10. **Install the workstations** (DEPLOYMENT.md section 5), the pharmacy's first, and the lab PC (section 7).
-    *Check:* on each, `Test-NetConnection HC360-SRV -Port 7360` ends with `TcpTestSucceeded : True`, and HC360
+    *Check:* on each, `Test-NetConnection DESKTOP-RMI9PCM -Port 7360` ends with `TcpTestSucceeded : True`, and HC360
     Desktop's connection pill shows "Network: Cable · 1 Gbps" (or "100 Mbps" for a workstation on an older switch,
     which is enough for a workstation).
 11. **Run the registers in parallel** (section 2 above).
@@ -387,7 +388,7 @@ None of these depends on HyFib's word:
 | The machine is fit | The preflight's report, read from the machine itself; then the installer's own checks and Administration › System health |
 | Windows is licensed | Settings › System › Activation, and the preflight's *Activation* |
 | The server's cable is right, and its loss is noticed | The preflight's *Network connection* at 1 Gbps; the cable pulled at step 7: System health, then the SMS on IT's phone that it is back, saying when it was lost |
-| Every workstation reaches the server | `Test-NetConnection HC360-SRV -Port 7360` from each, and its connection pill showing the cable |
+| Every workstation reaches the server | `Test-NetConnection DESKTOP-RMI9PCM -Port 7360` from each, and its connection pill showing the cable |
 | It is fast enough | The load test on this machine (PERF-01), and pg_test_fsync's figures for its disk |
 | The data survives a failure | A backup verified, downloaded from the off-site bucket, then restored on another PC (step 8) |
 | Each night's backup leaves the server | The Backups screen's *Off site* column says Yes for each night's backup, and the bucket holds it, locked for 35 days. At each weekly swap, the disk going off site holds the last night's backup file, and `backup verify --in` passes on it (DEPLOYMENT.md section 8). That a missing copy is noticed: the disk unplugged at step 7, System health's `backup.offsite_stale`, and an alert drill's SMS on IT's phone for the critical alert |
@@ -453,8 +454,8 @@ HC360 was written for a server on WiFi (SRS assumption A-09). On a cabled LAN th
 | The server's cable | The preflight's *Network connection* | Pass: 1 Gbps. At 100 Mbps, change the cable (Cat5e or Cat6) or the switch port |
 | The switches stay up in a power cut | The switch the server is on, and those between it and the wards, on a UPS; then switch the mains off for five minutes | Workstations on UPS keep working, and HC360 Desktop shows no offline banner |
 | The server's cable loss is noticed | Section 4, step 7: pull the cable for a minute | System health shows "Cable disconnected"; once it is in, it says the cable is back, and IT's phone gets one SMS that it is connected again, saying when it was lost and when it was back |
-| Each workstation reaches the server | `Test-NetConnection HC360-SRV -Port 7360` on each | `TcpTestSucceeded : True` |
-| HC360 Desktop finds the server by itself | Setup on each workstation without `-ServerUrl` | It lists HC360-SRV. If not, multicast (mDNS) does not cross the switches: use `-ServerUrl` (DEPLOYMENT.md section 1) |
+| Each workstation reaches the server | `Test-NetConnection DESKTOP-RMI9PCM -Port 7360` on each | `TcpTestSucceeded : True` |
+| HC360 Desktop finds the server by itself | Setup on each workstation without `-ServerUrl` | It lists DESKTOP-RMI9PCM. If not, multicast (mDNS) does not cross the switches: use `-ServerUrl` (DEPLOYMENT.md section 1) |
 
 ### The lab PC
 

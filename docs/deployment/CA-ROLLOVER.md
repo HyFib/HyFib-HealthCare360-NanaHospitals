@@ -67,6 +67,8 @@ Node's certificate stores.
 as a second pin until that expires. So a warm standby that has not been given the new CA yet still serves every device
 through it, and a device that switched never goes back to the old CA.
 
+`HC360-SRV` below stands for the server's computer name (at Nana Hospitals, the name it has: `DESKTOP-RMI9PCM`).
+
 | What | What it needs before the switch |
 | --- | --- |
 | HC360 Desktop and lab agents | Nothing: each takes the next CA by itself (above). Update those System health names as not saying, which run an older version. Look into those it names as without the next CA: each must reach the server; its log says when it took it ("The server prepared the next hospital CA …: … holds it for the switch"). Revoke, in Administration › Devices, a device that is gone for good: it then does not hold up the switch. |

@@ -37,9 +37,9 @@ Read from the repository on that date, not from the site:
 
 | | Nana Hospitals, Theni | From |
 |---|---|---|
-| Server name | `HC360-SRV` (today `DESKTOP-RMI9PCM`) | Readiness, section 4 step 3 |
-| Staff address | `https://HC360-SRV:7360/` | DEPLOYMENT.md section 1 |
-| Patient portal | `https://HC360-SRV:7361/portal/`, switched off in wave 1 | Release report, section 5 |
+| Server name | `DESKTOP-RMI9PCM`, the name the server has, kept: it is not renamed (the hospital's decision, 25 November 2026). Check it with `hostname` on the server, and use what it says if it differs. Never rename the server once HC360 is installed | Readiness, section 4 step 3 |
+| Staff address | `https://DESKTOP-RMI9PCM:7360/` | DEPLOYMENT.md section 1 |
+| Patient portal | `https://DESKTOP-RMI9PCM:7361/portal/`, switched off in wave 1 | Release report, section 5 |
 | Facility | Code `NH`, name `Nana Hospitals` | The installer's defaults |
 | Staff using HC360 at once | 40; the load test runs 75 | Readiness, section 6 |
 | Second copy of the backups | `E:\HC360-Backups`: two USB disks, both lettered `E:`, swapped weekly | Readiness, section 4 step 7 |
@@ -74,12 +74,12 @@ records the evidence.
 
 **Network**
 - [ ] The server on a cable to a gigabit switch port (Cat5e or Cat6), running at 1 Gbps (C4, C6).
-- [ ] A DHCP reservation for the server, and its fixed name `HC360-SRV` (C4).
+- [ ] A DHCP reservation for the server, and its name kept as it is, `DESKTOP-RMI9PCM` (C4).
 - [ ] The network profile Private (C4, C6).
 - [ ] Guest and patient WiFi cannot reach the server (C5).
 - [ ] mDNS (UDP 5353) crosses the switches, or every workstation gets `-ServerUrl` (C5).
 - [ ] No client isolation on a clinical SSID (C5).
-- [ ] Every workstation reaches `HC360-SRV` on port 7360 (G3, I1).
+- [ ] Every workstation reaches `DESKTOP-RMI9PCM` on port 7360 (G3, I1).
 - [ ] Going out from the server: NTP (UDP 123) to NPL and NIC, and HTTPS to the SMS gateway, the heartbeat monitor
   and the off-site bucket (G6, H1).
 - [ ] From the internet: port 7360 never forwarded; 7361 only when the patient portal goes live, in wave 7
@@ -152,7 +152,7 @@ do, as when they are run by hand. As Administrator, in the extracted package's `
 | Its step | Checklist | What it does, and what stops it |
 |---|---|---|
 | `release` | A5, D1 | Checks the files beside the package against `SHA256SUMS.txt`, and the bundle's installers against `prerequisites\SHA256SUMS.txt`, and asks you to confirm that their values are the ones HyFib sent another way. For a live server, stops unless the server verifies HC360 Desktop's package as signed with a key it trusts: an unsigned build installs a test server only |
-| `preflight` | C2, C6 | Runs the preflight. Stops on a Fail, and while the computer is not yet named `HC360-SRV`; asks you to confirm that a decision is written beside each Warn |
+| `preflight` | C2, C6 | Runs the preflight. Stops on a Fail; asks you to confirm that a decision is written beside each Warn. The server keeps this computer's own name: once HC360 is installed, the guided installer stops if the name has changed |
 | `postgresql` | D2 to D4 | Installs PostgreSQL unless it is installed, from the bundle's installer without the internet, runs `pg_test_fsync`, and runs the preflight again for wal_sync_method |
 | `guard` | E6 | Stops while the HC360 service, its data folder, an `hc360` database or the demonstration-data variable is here. It removes nothing |
 | `install` | F1 | Runs `Install-HC360Server.ps1 -CreateDatabase`, and records the hospital CA fingerprint |
@@ -243,7 +243,8 @@ Begins once B1 is decided. Nothing in this phase installs anything.
 - [ ] **C3. Connect the UPS by USB and one USB backup disk**, and give both disks the letter `E:` in Disk Management
   (step 2).
 - [ ] **C4. Prepare Windows** (step 3):
-  - rename the machine and restart: `Rename-Computer -NewName HC360-SRV -Restart`;
+  - keep the machine's name (`hostname` shows it), and write it in Site values: it is not renamed. Once HC360 is
+    installed, never rename it: HC360's certificate, the workstation kit and every workstation use the name;
   - Windows Update until nothing is pending;
   - BitLocker on every fixed disk, with the TPM, and its recovery keys in the hospital's password safe; the USB backup
     disks are left out, since HC360 encrypts the backups on them;
@@ -330,7 +331,7 @@ Uses the package of D1. The test server never holds patient data, and E6 removes
 - [ ] **E3. Fetch the test server's CA on the laptop, and check it:**
 
   ```powershell
-  curl.exe --insecure -o hc360-hospital-ca.crt https://HC360-SRV:7360/api/v1/system/ca-certificate
+  curl.exe --insecure -o hc360-hospital-ca.crt https://DESKTOP-RMI9PCM:7360/api/v1/system/ca-certificate
   $ca = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 (Resolve-Path .\hc360-hospital-ca.crt).Path
   -join ([System.Security.Cryptography.SHA256]::Create().ComputeHash($ca.RawData) | ForEach-Object { $_.ToString('X2') })
   ```
@@ -343,7 +344,7 @@ Uses the package of D1. The test server never holds patient data, and E6 removes
   ```powershell
   $env:HC360_LOADTEST_PASSWORD = Read-Host 'The load test accounts password'
   dotnet run --project tools/HyFib.HealthCare360.LoadTest -c Release -- run `
-      --server https://HC360-SRV:7360/ --ca .\hc360-hospital-ca.crt `
+      --server https://DESKTOP-RMI9PCM:7360/ --ca .\hc360-hospital-ca.crt `
       --accounts loadtest01,loadtest02,loadtest03,loadtest04,loadtest05,loadtest06,loadtest07,loadtest08 --test-server `
       --users 75 --ramp 2m --duration 10m --report load-test.md
   ```
@@ -411,9 +412,9 @@ approval.
   at D1 and extracted to a folder of its own. As Administrator, in that folder (DEPLOYMENT.md section 5):
 
   ```powershell
-  Test-NetConnection HC360-SRV -Port 7360
+  Test-NetConnection DESKTOP-RMI9PCM -Port 7360
   (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue).pv
-  .\Install-HC360Desktop.ps1 -ServerUrl https://HC360-SRV:7360/ -CaFingerprint '<fingerprint from F1>' -DesktopShortcut
+  .\Install-HC360Desktop.ps1 -ServerUrl https://DESKTOP-RMI9PCM:7360/ -CaFingerprint '<fingerprint from F1>' -DesktopShortcut
   ```
 
   *Pass:* `TcpTestSucceeded : True`; the second line prints a WebView2 version (if it prints nothing, the installer
@@ -513,7 +514,7 @@ only from the signed release (A2).
   - HC360 Desktop as at I1; then a code for a **Lab analyser agent**, and in the extracted lab agent package:
 
     ```powershell
-    .\Install-HC360LabAgent.ps1 -ServerUrl https://HC360-SRV:7360/ -CaFingerprint '<fingerprint>' `
+    .\Install-HC360LabAgent.ps1 -ServerUrl https://DESKTOP-RMI9PCM:7360/ -CaFingerprint '<fingerprint>' `
         -EnrolmentCode '<code>' -AgentName 'Lab PC'
     ```
 
