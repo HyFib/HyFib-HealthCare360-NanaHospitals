@@ -80,7 +80,7 @@
 
   <ItemGroup Label="Lab agent">
     <!-- Machine DPAPI for the lab agent's device secret (a Windows service has no user profile to protect it with). -->
-    <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
+    <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="11.0.0" />
   </ItemGroup>
 
   <ItemGroup Label="Testing">
