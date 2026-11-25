@@ -90,9 +90,10 @@ public static class IncomeTaxRates
             "Finance Act 2025: s.115BAC(1A) slabs from ₹4 lakh, s.87A rebate ₹60,000 up to ₹12 lakh with marginal relief."),
 
         // The Income-tax Act 2025 replaces the 1961 Act from 1 April 2026 (tax year 2026-27) and renumbers the sections
-        // (s.192 salary TDS becomes s.392, s.194J becomes s.393). The rates carried into it are those of FY 2025-26.
+        // (s.192 salary TDS becomes s.392, s.194J becomes s.393). The Finance Act 2026 (assent 30 March 2026) left the slabs, the
+        // rebate and the surcharge of FY 2025-26 as they were.
         new(2026, NewFrom2025, OldRegime, 0.04m, 150_000, 50_000, 25_000, 50_000, 25_000, 50_000, 10_000, 200_000,
-            "Income-tax Act 2025, First Schedule as enacted: the FY 2025-26 rates carried forward. Check against the Finance Act 2026."),
+            "Income-tax Act 2025 and Finance Act 2026: the FY 2025-26 slabs, rebate (₹60,000 up to ₹12 lakh, new regime) and surcharge, unchanged."),
     ];
 
     /// <summary>The financial year (its start year) a date falls in: April to March.</summary>
