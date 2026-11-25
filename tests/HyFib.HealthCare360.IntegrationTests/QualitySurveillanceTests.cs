@@ -477,6 +477,16 @@ public sealed class QualitySurveillanceTests(HospitalServer server)
                 DateOnly.FromDateTime(DateTime.UtcNow).AddDays(14))),
         };
         refusals.Select(r => r.Code).ShouldAllBe(code => code == IncidentService.ReviewerInvolvedCode);
+
+        // A corrective action someone else planned for it is not replanned by them either.
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var capaId = await admin.PostAsync<Guid>("/api/v1/quality/capas", new CreateCapaRequest(
+            CapaSource.Incident, theirs.Id, null, CapaType.Corrective, "Add an allergy line to the handover sheet", involvedId,
+            DateOnly.FromDateTime(DateTime.UtcNow).AddDays(14)));
+        var capa = await admin.GetAsync<CapaDetail>($"/api/v1/quality/capas/{capaId}");
+        (await RefuseAsync(quality, HttpMethod.Put, $"/api/v1/quality/capas/{capaId}", new UpdateCapaRequest(
+                "Add an allergy line, later", involvedId, capa.DueDate.AddDays(30), null, capa.Version)))
+            .Code.ShouldBe(IncidentService.ReviewerInvolvedCode);
     }
 
     private static async Task<(HttpStatusCode Status, string? Code)> RefuseAsync(ApiClient api, HttpMethod method, string path, object? body)

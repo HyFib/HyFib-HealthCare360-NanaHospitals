@@ -118,6 +118,12 @@ public sealed class CapaService(
             return Error.Rule("capa.closed", "Verified or cancelled actions cannot be changed.");
         }
 
+        // Replanning an incident's corrective action (what, who, by when) is part of its review, as creating it is.
+        if (await InvolvedInIncidentAsync(capa, ct) is { } involved)
+        {
+            return involved;
+        }
+
         if (!await IsActiveStaffAsync(request.OwnerUserId, ct))
         {
             return Error.Field("ownerUserId", "Choose an active staff member as owner.");
