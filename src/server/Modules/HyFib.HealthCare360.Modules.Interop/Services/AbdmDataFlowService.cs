@@ -229,8 +229,16 @@ internal sealed class AbdmDataFlowService(
     {
         // Read, not tracked: its state is written on a connection of its own (ClaimAsync, RecordOutcomeAsync), not with the message.
         var transfer = await db.Set<AbdmTransfer>().AsNoTracking().FirstOrDefaultAsync(t => t.Id == transferId, ct);
-        if (transfer is null || transfer.Status is not (AbdmTransferStatus.Acknowledged or AbdmTransferStatus.Sending))
+        if (transfer is null)
         {
+            return;
+        }
+
+        // Ended, but its message is delivered again: the gateway may not have heard (the server stopped, or the gateway did not
+        // answer, before the message was marked delivered). Its final notice is sent again; nothing else is.
+        if (transfer.Status is AbdmTransferStatus.Transferred or AbdmTransferStatus.Failed)
+        {
+            await NotifyAgainAsync(transfer, ct);
             return;
         }
 
@@ -360,16 +368,7 @@ internal sealed class AbdmDataFlowService(
         }, ct);
         await db.SaveChangesAsync(ct);
 
-        var notified = await gateway.NotifyTransferAsync(new AbdmGatewayMessages.TransferNotify(new AbdmGatewayMessages.TransferNotification(
-            consent.ConsentId,
-            transfer.TransactionId,
-            HttpAbdmGatewayClient.Timestamp(now),
-            new AbdmGatewayMessages.Notifier("HIP", transfer.HipId),
-            new AbdmGatewayMessages.StatusNotification(transferred ? "TRANSFERRED" : "FAILED", transfer.HipId, results))), ct);
-        if (notified.IsFailure)
-        {
-            log.LogWarning("The ABDM gateway was not told of transfer {Transaction}: {Reason}", transfer.TransactionId, notified.Error!.Message);
-        }
+        await NotifyAsync(consent.ConsentId, transfer, transferred ? "TRANSFERRED" : "FAILED", results, now, ct);
     }
 
     /// <summary>Why the HIU's key material cannot be used, or null: ECDH on Curve25519, a key, a nonce, not expired.</summary>
@@ -444,15 +443,36 @@ internal sealed class AbdmDataFlowService(
             return;
         }
 
+        await NotifyAsync(consent.ConsentId, transfer, "FAILED", results, now, ct);
+    }
+
+    /// <summary>Tells the gateway again how an ended transfer went, from what was recorded of it.</summary>
+    private async Task NotifyAgainAsync(AbdmTransfer transfer, CancellationToken ct)
+    {
+        var results = string.IsNullOrEmpty(transfer.ResultsJson)
+            ? []
+            : JsonSerializer.Deserialize<List<AbdmGatewayMessages.CareContextStatus>>(transfer.ResultsJson, AbdmGatewayMessages.Json) ?? [];
+        await NotifyAsync(transfer.ConsentId, transfer, transfer.Status == AbdmTransferStatus.Transferred ? "TRANSFERRED" : "FAILED", results,
+            transfer.CompletedAt ?? time.GetUtcNow(), ct);
+    }
+
+    /// <summary>
+    /// Tells the gateway how the transfer went. When it does not answer, the message fails, so the outbox delivers it again and
+    /// the notice is sent again (<see cref="NotifyAgainAsync"/>): a transfer the gateway never hears of stays open there.
+    /// </summary>
+    private async Task NotifyAsync(
+        string consentId, AbdmTransfer transfer, string sessionStatus, IReadOnlyList<AbdmGatewayMessages.CareContextStatus> results, DateTimeOffset at, CancellationToken ct)
+    {
         var notified = await gateway.NotifyTransferAsync(new AbdmGatewayMessages.TransferNotify(new AbdmGatewayMessages.TransferNotification(
-            consent.ConsentId,
+            consentId,
             transfer.TransactionId,
-            HttpAbdmGatewayClient.Timestamp(now),
+            HttpAbdmGatewayClient.Timestamp(at),
             new AbdmGatewayMessages.Notifier("HIP", transfer.HipId),
-            new AbdmGatewayMessages.StatusNotification("FAILED", transfer.HipId, results))), ct);
+            new AbdmGatewayMessages.StatusNotification(sessionStatus, transfer.HipId, [.. results]))), ct);
         if (notified.IsFailure)
         {
             log.LogWarning("The ABDM gateway was not told of transfer {Transaction}: {Reason}", transfer.TransactionId, notified.Error!.Message);
+            throw new InvalidOperationException($"The ABDM gateway was not told of transfer {transfer.TransactionId}: {notified.Error!.Message}");
         }
     }
 }

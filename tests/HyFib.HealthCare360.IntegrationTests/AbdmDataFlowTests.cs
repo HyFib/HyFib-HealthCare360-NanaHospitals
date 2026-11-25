@@ -100,15 +100,20 @@ public sealed class AbdmDataFlowTests(HospitalServer server)
             (delivered.GetProperty("careContextReference").GetString(), delivered.GetProperty("hiStatus").GetString()).ShouldBe((reference, "DELIVERED"));
             (await AuditAsync(patientId, AbdmDataFlowService.Shared)).ShouldNotBeNull().EntityId.ShouldBe(transaction);
 
-            // Its outbox message delivered again (delivery is at least once): nothing is sent twice, and the gateway is told once.
+            // Its outbox message delivered again (delivery is at least once, as after the server stopped before marking it
+            // delivered): no record is sent twice, and the gateway is told again how it went, in case it never heard.
             await using (var scope = server.Services.CreateAsyncScope())
             {
                 await scope.ServiceProvider.GetRequiredService<AbdmDataFlowService>().TransferAsync(transfer.Id, Ct);
             }
 
             Gateway.CallsTo(PushUrl).Count(c => c.Json().GetProperty("transactionId").GetString() == transaction).ShouldBe(1);
-            Gateway.CallsTo(HttpAbdmGatewayClient.TransferNotifyPath)
-                .Count(c => c.Json().GetProperty("notification").GetProperty("transactionId").GetString() == transaction).ShouldBe(1);
+            var notices = Gateway.CallsTo(HttpAbdmGatewayClient.TransferNotifyPath)
+                .Where(c => c.Json().GetProperty("notification").GetProperty("transactionId").GetString() == transaction)
+                .Select(c => c.Json().GetProperty("notification").GetProperty("statusNotification")).ToList();
+            notices.Count.ShouldBe(2);
+            notices[1].GetProperty("sessionStatus").GetString().ShouldBe("TRANSFERRED");
+            notices[1].GetProperty("statusResponses").EnumerateArray().ShouldHaveSingleItem().GetProperty("hiStatus").GetString().ShouldBe("DELIVERED");
 
             // Once the consent is revoked, a request under it is refused.
             await CallAsync(AbdmGatewayCallbackEndpoints.ConsentNotifyPath, Notify(consentId, "REVOKED", address, patientId, reference));
