@@ -226,7 +226,10 @@ function DevicesPage() {
               key: 'ip',
               header: 'Allowed address',
               priority: 'low',
-              render: (d) => (d.connection === 'Pull' ? '—' : (d.allowedIpAddress ?? 'First address it calls from')),
+              render: (d) =>
+                d.connection === 'Pull'
+                  ? '—'
+                  : (d.allowedIpAddress ?? 'Not set: its calls are refused until one is set'),
             },
           ]}
           rowActions={(d) => (
