@@ -42,6 +42,21 @@ public sealed class GatewayReconciliationRunner(
     /// </summary>
     public bool FailedEvery => _attempted > 0 && _failed >= _attempted;
 
+    /// <summary>The answer the gateway gives when it cannot be reached.</summary>
+    internal const string GatewayUnavailableCode = "billing.gateway_unavailable";
+
+    /// <summary>
+    /// Counts an answer returned rather than thrown as a failure when it is the gateway not answering; others (not paid
+    /// yet, not configured) are the gateway's answer, not a failure of the step.
+    /// </summary>
+    private void CountFailure(Error? error)
+    {
+        if (error?.Code == GatewayUnavailableCode)
+        {
+            _failed++;
+        }
+    }
+
     /// <summary>
     /// Payment links and portal checkouts still waiting for payment (or whose paid receipt could not be recorded): the
     /// gateway is asked again on <see cref="GatewayPolling"/>'s schedule, a paid one is recorded, and a portal checkout
@@ -69,8 +84,8 @@ public sealed class GatewayReconciliationRunner(
                 var synced = await payments.SyncAsync(order, ct);
                 if (synced.IsFailure)
                 {
-                    // The gateway did not answer about it (or refused): a failed check, as an exception is.
-                    _failed++;
+                    // Nothing more to do with it; a gateway that did not answer is a failed check, as an exception is.
+                    CountFailure(synced.Error);
                     continue;
                 }
 
@@ -152,7 +167,7 @@ public sealed class GatewayReconciliationRunner(
             _attempted++;
             try
             {
-                await prepayments.ConfirmAsync(booking, ct);
+                CountFailure((await prepayments.ConfirmAsync(booking, ct)).Error);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -200,7 +215,7 @@ public sealed class GatewayReconciliationRunner(
             _attempted++;
             try
             {
-                await prepayments.ConfirmReplacedOrderAsync(booking, order, ct);
+                CountFailure((await prepayments.ConfirmReplacedOrderAsync(booking, order, ct)).Error);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -295,7 +310,8 @@ public sealed class GatewayReconciliationRunner(
                     var fetched = await settlements.FetchAsync(facilityId, day, ct);
                     if (fetched.IsFailure)
                     {
-                        // Usually "not configured": nothing to reconcile for this facility.
+                        // Usually "not configured": nothing to reconcile for this facility. A gateway that did not answer is a failure.
+                        CountFailure(fetched.Error);
                         logger.LogDebug("Settlements of {Day} not read for facility {FacilityId}: {Reason}", day, facilityId, fetched.Error!.Message);
                         break;
                     }
@@ -345,7 +361,14 @@ public sealed class GatewayReconciliationRunner(
             _attempted++;
             try
             {
-                read += await disputes.FollowGatewayDisputesAsync(facilityId, ct) ?? 0;
+                // Null: no gateway's disputes could be read for a facility with reconciliation on, a failed read.
+                var disputesRead = await disputes.FollowGatewayDisputesAsync(facilityId, ct);
+                if (disputesRead is null)
+                {
+                    _failed++;
+                }
+
+                read += disputesRead ?? 0;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
