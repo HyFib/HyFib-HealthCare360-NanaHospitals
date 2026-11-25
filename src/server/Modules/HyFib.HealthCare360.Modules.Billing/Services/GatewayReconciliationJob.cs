@@ -244,6 +244,11 @@ public sealed class GatewayReconciliationRunner(
             try
             {
                 changed += await refunds.FollowAsync(refund, ct) ? 1 : 0;
+                if (refunds.LastReadFailed)
+                {
+                    // The gateway did not answer about it: a failed check, though the tracker kept the exception.
+                    _failed++;
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -326,14 +331,13 @@ public sealed class GatewayReconciliationRunner(
                 }
             }
 
-            _attempted++;
             try
             {
+                // Reads HC360's own records only: not a gateway check, so neither counted as one nor as its failure.
                 await settlements.FindUnsettledReceiptsAsync(facilityId, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _failed++;
                 logger.LogWarning(ex, "Could not look for unsettled online receipts of facility {FacilityId}", facilityId);
                 db.ChangeTracker.Clear();
             }
