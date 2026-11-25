@@ -202,6 +202,54 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
         }
     }
 
+    [Fact]
+    public async Task Two_portal_bookings_made_at_once_cannot_both_pass_the_limit()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var phone = "6" + RandomDigits(9);
+        var registered = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+            Title: "Ms.", FirstName: TestPatients.FirstName("Revathi"), MiddleName: null, LastName: "Race" + RandomLetters(8), Gender: Gender.Female,
+            DateOfBirth: new DateOnly(1985, 1, 1).AddDays(Random.Shared.Next(365 * 15)), AgeYears: null, AgeMonths: null,
+            Phone: phone, AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
+            GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
+            EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
+            Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
+            ConfirmedNotDuplicate: false));
+        // A free slot with each of two doctors (one patient books one appointment a day with a doctor).
+        var earliest = DateTimeOffset.UtcNow.AddMinutes(40);
+        var slots = new List<(Guid PractitionerId, DateTimeOffset StartsAt)>();
+        foreach (var user in new[] { HospitalServer.Users.Doctor, HospitalServer.Users.SecondDoctor })
+        {
+            var account = await server.SignInAsync(user);
+            var id = (await account.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
+            var availability = await frontOffice.GetAsync<List<PractitionerAvailability>>(
+                $"/api/v1/scheduling/slots?practitionerId={id}&mode=InPerson&includeFull=false");
+            var slot = availability.SelectMany(a => a.Slots).Where(s => s.Available > 0 && s.StartsAt > earliest).MinBy(s => s.StartsAt);
+            slot.ShouldNotBeNull($"{user} has a free slot");
+            slots.Add((id, slot.StartsAt));
+        }
+
+        var portal = await server.SignInToPortalAsync(phone);
+
+        // The limit is 1: of two bookings sent at once, from two tabs, one is made and the other refused.
+        await LimitAsync(1);
+        try
+        {
+            var answers = await Task.WhenAll(slots.Select(async slot =>
+            {
+                using var response = await portal.SendRawAsync(HttpMethod.Post, "/api/v1/portal/appointments", new PortalBookAppointmentRequest(
+                    registered.Id, slot.PractitionerId, slot.StartsAt, AppointmentVisitType.New, IsTelehealth: false, Complaint, PayOnline: false));
+                return (response.StatusCode, Body: await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            }));
+            answers.Count(a => a.StatusCode == HttpStatusCode.Created).ShouldBe(1, string.Join(" | ", answers.Select(a => a.Body)));
+            answers.Single(a => a.StatusCode != HttpStatusCode.Created).Body.ShouldContain(PortalAppointmentEndpoints.UpcomingLimitCode);
+        }
+        finally
+        {
+            await LimitAsync(null);
+        }
+    }
+
     private async Task LimitAsync(int? limit)
     {
         await using var scope = server.Services.CreateAsyncScope();

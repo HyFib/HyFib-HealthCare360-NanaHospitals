@@ -108,24 +108,44 @@ internal static class PortalAppointmentEndpoints
         }
 
         // One account holds at most so many upcoming bookings, for the patient and their family together, in every facility.
+        // Bookings of one account take turns under a lock on it, held on this connection from the count to the booking made, so
+        // two made at once (another tab, another phone) cannot both pass the count.
         var limit = await settings.PortalUpcomingLimitAsync(ct);
-        var now = time.GetUtcNow();
-        var upcoming = await db.Set<Appointment>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
-            .CountAsync(a => a.BookedByUserId == user.UserId && a.Channel == AppointmentChannel.Portal && a.StartsAt > now
-                             && (a.Status == AppointmentStatus.Booked || a.Status == AppointmentStatus.Confirmed), ct);
-        if (upcoming >= limit)
+        Result<Appointment> booked;
+        await db.Database.OpenConnectionAsync(ct);
+        try
         {
-            return Error.Rule(UpcomingLimitCode,
-                $"You already have {upcoming} upcoming appointments booked online, the most one account may hold. Attend or cancel one first, or call the hospital.")
-                .ToProblem();
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_lock(hashtextextended({"portal.bookings:" + user.UserId}, 0))", ct);
+            try
+            {
+                var now = time.GetUtcNow();
+                var upcoming = await db.Set<Appointment>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+                    .CountAsync(a => a.BookedByUserId == user.UserId && a.Channel == AppointmentChannel.Portal && a.StartsAt > now
+                                     && (a.Status == AppointmentStatus.Booked || a.Status == AppointmentStatus.Confirmed), ct);
+                if (upcoming >= limit)
+                {
+                    return Error.Rule(UpcomingLimitCode,
+                        $"You already have {upcoming} upcoming appointments booked online, the most one account may hold. Attend or cancel one first, or call the hospital.")
+                        .ToProblem();
+                }
+
+                var command = new BookingCommand(
+                    request.PatientId, request.PractitionerId, request.StartsAt, AppointmentChannel.Portal, request.VisitType, request.IsTelehealth, request.Reason, null)
+                {
+                    Online = true,
+                };
+                booked = await booking.BookAsync(command, ct);
+            }
+            finally
+            {
+                await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_unlock(hashtextextended({"portal.bookings:" + user.UserId}, 0))", CancellationToken.None);
+            }
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
         }
 
-        var command = new BookingCommand(
-            request.PatientId, request.PractitionerId, request.StartsAt, AppointmentChannel.Portal, request.VisitType, request.IsTelehealth, request.Reason, null)
-        {
-            Online = true,
-        };
-        var booked = await booking.BookAsync(command, ct);
         if (booked.IsFailure)
         {
             return booked.Error!.ToProblem();
