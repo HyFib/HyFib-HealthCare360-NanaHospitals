@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Interop.Abdm;
 using HyFib.HealthCare360.Modules.Interop.Domain;
 using HyFib.HealthCare360.Modules.Interop.Features;
@@ -186,6 +187,48 @@ public sealed class AbdmConsentRequestTests(HospitalServer server)
             await AbdmLinkingTests.RemoveGatewayAsync(server);
             await SwitchAsync(enabled: false);
         }
+    }
+
+    [Fact]
+    public async Task A_failed_request_kept_with_a_UTC_erase_date_is_moved_to_the_IST_day_it_stood_for_and_a_sent_one_is_left()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), "days." + AbdmExportTests.Letters(8) + "@sbx"));
+        var ct = TestContext.Current.CancellationToken;
+        AbdmConsentRequest Kept(AbdmConsentRequestStatus status) => new()
+        {
+            PatientId = patient.Id,
+            AbhaAddress = "days@sbx",
+            GatewayRequestId = Guid.NewGuid(),
+            Status = status,
+            Purpose = "CAREMGT",
+            HiTypes = "OPConsultation",
+            RequesterName = "Dr. Test",
+
+            // As kept before: 1 March to 10 March, erase after 31 March, as UTC days.
+            DateFrom = new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero),
+            DateTo = new DateTimeOffset(new DateOnly(2026, 3, 10).ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero),
+            DataEraseAt = new DateTimeOffset(new DateOnly(2026, 3, 31).ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero),
+        };
+        var failed = Kept(AbdmConsentRequestStatus.Failed);
+        var sent = Kept(AbdmConsentRequestStatus.Requested);
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        db.AddRange(failed, sent);
+        await db.SaveChangesAsync(ct);
+
+        // The upgrade's step, twice (it is idempotent): the failed request, which is asked again with its own dates, reads back
+        // as 1 to 10 March (UTC days, as the gateway takes them), erase after 31 March in India; the one the consent manager has
+        // keeps what was sent.
+        var sql = HyFib.HealthCare360.Server.Persistence.Migrations.ShiftLegacyAbdmConsentRequestDays.LegacyFailedConsentDaysSql;
+        (await db.Database.ExecuteSqlRawAsync(sql, ct)).ShouldBeGreaterThanOrEqualTo(1);
+        await db.Database.ExecuteSqlRawAsync(sql, ct);
+        var moved = await db.Set<AbdmConsentRequest>().IgnoreQueryFilters().AsNoTracking().SingleAsync(r => r.Id == failed.Id, ct);
+        (DateOnly.FromDateTime(moved.DateFrom.UtcDateTime), DateOnly.FromDateTime(moved.DateTo.UtcDateTime), IndiaClock.LocalDate(moved.DataEraseAt))
+            .ShouldBe((new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 10), new DateOnly(2026, 3, 31)));
+        moved.DataEraseAt.ShouldBe(AbdmConsentRequestService.EndOfDay(new DateOnly(2026, 3, 31)), TimeSpan.FromMilliseconds(1));
+        IndiaClock.LocalDate((await db.Set<AbdmConsentRequest>().IgnoreQueryFilters().AsNoTracking().SingleAsync(r => r.Id == sent.Id, ct)).DataEraseAt)
+            .ShouldBe(new DateOnly(2026, 4, 1), "the request the consent manager has keeps what was sent");
     }
 
     [Fact]
