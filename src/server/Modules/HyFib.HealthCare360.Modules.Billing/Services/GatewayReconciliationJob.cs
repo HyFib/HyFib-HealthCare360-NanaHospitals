@@ -407,6 +407,9 @@ internal sealed class GatewayReconciliationJob(
     JobHeartbeats heartbeats,
     ILogger<GatewayReconciliationJob> logger) : BackgroundService
 {
+    /// <summary>The heartbeat of the hourly steps (refunds, settlements, disputes), apart from the 5-minute payment steps'.</summary>
+    internal const string HourlyHeartbeat = nameof(GatewayReconciliationJob) + ".Hourly";
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!options.Value.RunsJobs)
@@ -414,7 +417,10 @@ internal sealed class GatewayReconciliationJob(
             return;
         }
 
+        // Two schedules, each with its own heartbeat: the payments every 5 minutes, the refunds, settlements and disputes hourly.
+        // An hourly step that fails every hour stalls on its own, whatever the 5-minute steps do.
         heartbeats.Expect(nameof(GatewayReconciliationJob), GatewayPolling.Interval);
+        heartbeats.Expect(HourlyHeartbeat, TimeSpan.FromHours(1));
         using var timer = new PeriodicTimer(GatewayPolling.Interval, time);
         var first = true;
         do
@@ -427,9 +433,13 @@ internal sealed class GatewayReconciliationJob(
             passed &= await StepAsync("follow chargebacks", (runner, ct) => runner.FollowChargebacksAsync(ct), stoppingToken);
             if (hourly)
             {
-                passed &= await StepAsync("follow gateway refunds", (runner, ct) => runner.FollowRefundsAsync(ct), stoppingToken);
-                passed &= await StepAsync("read gateway settlements", (runner, ct) => runner.FetchSettlementsAsync(ct), stoppingToken);
-                passed &= await StepAsync("read the gateway's disputes", (runner, ct) => runner.FollowGatewayDisputesAsync(ct), stoppingToken);
+                var hourlyPassed = await StepAsync("follow gateway refunds", (runner, ct) => runner.FollowRefundsAsync(ct), stoppingToken);
+                hourlyPassed &= await StepAsync("read gateway settlements", (runner, ct) => runner.FetchSettlementsAsync(ct), stoppingToken);
+                hourlyPassed &= await StepAsync("read the gateway's disputes", (runner, ct) => runner.FollowGatewayDisputesAsync(ct), stoppingToken);
+                if (hourlyPassed)
+                {
+                    heartbeats.Beat(HourlyHeartbeat);
+                }
             }
 
             if (passed)
