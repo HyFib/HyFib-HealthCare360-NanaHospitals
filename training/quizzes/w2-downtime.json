@@ -1,0 +1,117 @@
+{
+  "module": "w2-downtime",
+  "questions": [
+    {
+      "id": "w2-downtime-q1",
+      "objective": 1,
+      "step": "s007",
+      "stem": "The records officer clicks Issue for a new kit of UHIDs. What does HC360 do with those UHIDs?",
+      "options": [
+        "Takes them from the series now, so nobody else gets them",
+        "Keeps them free until a patient is registered on paper",
+        "Shares them with every desk until one uses them",
+        "Creates them when the paper is entered afterwards"
+      ],
+      "answer": 0,
+      "why": "HC360 takes the UHIDs from the series now, so it never gives them to anyone else."
+    },
+    {
+      "id": "w2-downtime-q2",
+      "objective": 1,
+      "step": "s002",
+      "stem": "A registration clerk wants to issue downtime UHIDs for her desk. What is true?",
+      "options": [
+        "She opens Downtime UHIDs at her desk and clicks Issue UHIDs",
+        "She asks the records officer, who sees Downtime UHIDs",
+        "She asks the cashier, who issues all the numbers by hand",
+        "She waits until HC360 is down, then issues them herself"
+      ],
+      "answer": 1,
+      "why": "The records officer and the hospital administrator see Downtime UHIDs. The desks do not."
+    },
+    {
+      "id": "w2-downtime-q3",
+      "objective": 1,
+      "step": "s015",
+      "stem": "The cashier counter needs numbers for the receipt book. What does the records officer choose in Issue numbers?",
+      "options": [
+        "Visit numbers, because each receipt is a visit",
+        "Pharmacy sale numbers, because it is money",
+        "Receipt numbers, and the name of the counter",
+        "OP bill numbers, because bills come first"
+      ],
+      "answer": 2,
+      "why": "Choose what the numbers are for, here Receipt numbers, and name the counter that keeps them."
+    },
+    {
+      "id": "w2-downtime-q4",
+      "objective": 2,
+      "step": "s017",
+      "stem": "The cashier counter has a block of receipt numbers. How does it use them during a downtime?",
+      "options": [
+        "Any number, as long as the date is written",
+        "In order, one for each paper, with the date and time",
+        "Only after HC360 shows the block as Entered",
+        "One number for all papers of the same patient"
+      ],
+      "answer": 1,
+      "why": "Each counter uses its numbers in order, one for each paper, with the date and time written on it."
+    },
+    {
+      "id": "w2-downtime-q5",
+      "objective": 2,
+      "step": "s010",
+      "stem": "A nurse needs to record doses given during a downtime. Where does she write them?",
+      "options": [
+        "On the registration form, under the UHID",
+        "On a blank form printed from the Back-entry tally",
+        "In the next UHID on the kit sheet",
+        "On the paper medication administration record form"
+      ],
+      "answer": 3,
+      "why": "The records officer prints blank paper forms, and the nurses have their own: the medication administration record."
+    },
+    {
+      "id": "w2-downtime-q6",
+      "objective": 3,
+      "step": "s020",
+      "stem": "A batch of paper is older than its back-entry window. What must happen before it is entered?",
+      "options": [
+        "Ask for a late back-entry, which a second person approves",
+        "The desk enters it with today's time instead",
+        "The records officer returns the block",
+        "The desk waits until the window is lengthened"
+      ],
+      "answer": 0,
+      "why": "Paper older than its window needs a second person's approval. Ask once for the whole batch."
+    },
+    {
+      "id": "w2-downtime-q7",
+      "objective": 3,
+      "step": "s019",
+      "stem": "When HC360 is back, which date and number does a desk enter for a paper?",
+      "options": [
+        "The time of entry and the next free number",
+        "The number and the time written on the paper",
+        "Only the time, as HC360 gives a new number",
+        "The number on the paper and today's date"
+      ],
+      "answer": 1,
+      "why": "Each desk enters its paper using the number and the time on the paper."
+    },
+    {
+      "id": "w2-downtime-q8",
+      "objective": 3,
+      "step": "s026",
+      "stem": "A counter has finished with its block. Two numbers were never used. What does the records officer do?",
+      "options": [
+        "Void each number by hand, then delete the block",
+        "Leave the block, since unused numbers do not matter",
+        "Click Return block, which voids what is not entered",
+        "Enter the two numbers as blank papers"
+      ],
+      "answer": 2,
+      "why": "Return block voids every number not entered as returned unused. Enter any paper still to come first."
+    }
+  ]
+}
