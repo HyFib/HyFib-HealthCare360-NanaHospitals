@@ -108,6 +108,33 @@ for (const r of [...roles].sort((a, b) => roleWave(a) - roleWave(b) || a.role.lo
 }
 out.push('');
 
+// The same paths by department. The departments are those of the hospital's staff list, each with the HC360 roles
+// its people work in (kept by hand for the training portal, which gives a person the videos of their department's
+// roles unless HR chooses others). A video that one of a department's roles requires is required.
+const departments = readJson(join(ROOT, 'src/web/training/content/departments.json')) ?? {};
+if (Object.keys(departments).length) {
+  const minutes = (list) => {
+    const seconds = list.reduce((n, v) => n + (qa[v.id]?.seconds ?? 0), 0);
+    const unmade = list.filter((v) => !qa[v.id]).length;
+    return seconds ? `${Math.round(seconds / 60)}${unmade ? ` (${unmade} not made yet)` : ''}` : '—';
+  };
+  out.push('## Learning paths, by department');
+  out.push('');
+  out.push('The departments of the hospital\'s staff list, with the HC360 roles of each as the training portal gives them');
+  out.push('(`src/web/training/content/departments.json`, kept by hand: HR confirms it). A person is given the required videos');
+  out.push('of every role of their department, in the order of the table above, and is offered the others.');
+  out.push('');
+  out.push('| Department | Roles | Required videos | Minutes | Also offered |');
+  out.push('|---|---|---:|---:|---:|');
+  for (const [department, names] of Object.entries(departments)) {
+    const paths = names.map((name) => pathFor(roles.find((r) => r.role === name), recorded));
+    const required = [...new Set(paths.flatMap((p) => p.required))];
+    const offered = [...new Set(paths.flatMap((p) => p.offered))].filter((v) => !required.includes(v));
+    out.push(`| ${department} | ${names.join(', ')} | ${required.length} | ${minutes(required)} | ${offered.length} |`);
+  }
+  out.push('');
+}
+
 out.push('## The videos');
 out.push('');
 out.push('| Video | For | Teaches | Length | Checks |');
