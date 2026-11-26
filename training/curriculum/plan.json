@@ -18,13 +18,6 @@
       "covers": ["/telehealth"]
     },
     {
-      "id": "w4-blood-bank-units-and-reactions",
-      "wave": 4,
-      "role": "BloodBankOfficer",
-      "title": "Blood bank: each unit's life, and transfusion reactions",
-      "covers": ["/blood-bank/units", "/blood-bank/reactions"]
-    },
-    {
       "id": "w5-ward-housekeeping-and-linen",
       "wave": 5,
       "role": "Nurse",
