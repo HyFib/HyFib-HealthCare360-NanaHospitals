@@ -25,14 +25,6 @@
       "covers": ["/blood-bank/units", "/blood-bank/reactions"]
     },
     {
-      "id": "w5-emergency",
-      "wave": 5,
-      "role": "Nurse",
-      "alsoFor": ["Doctor"],
-      "title": "Emergency: register, triage, treat and close an ER visit",
-      "covers": ["/emergency"]
-    },
-    {
       "id": "w5-admissions",
       "wave": 5,
       "role": "Nurse",

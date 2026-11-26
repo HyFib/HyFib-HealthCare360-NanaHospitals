@@ -1,0 +1,61 @@
+{
+  "module": "w5-emergency",
+  "questions": [
+    {
+      "id": "w5-emergency-q1", "objective": 1, "step": "s002",
+      "stem": "You open the ER board. Which patients does it list first?",
+      "options": ["Those who arrived longest ago", "Those who are not yet triaged", "Those with a medico-legal case", "Those who have seen a doctor"],
+      "answer": 1,
+      "why": "Patients who are not yet triaged come first. Then the rest are listed by ESI level and arrival."
+    },
+    {
+      "id": "w5-emergency-q2", "objective": 1, "step": "s004",
+      "stem": "A row in the MLC column is marked in red. What does it tell you?",
+      "options": ["The police are not yet told, after an hour", "The doctor has not yet seen the patient", "The patient left against medical advice", "The patient is not yet triaged"],
+      "answer": 0,
+      "why": "The MLC column marks a medico-legal case. A red mark means the police are not yet told, after an hour."
+    },
+    {
+      "id": "w5-emergency-q3", "objective": 1, "step": "s003",
+      "stem": "Which column of the board shows whether a doctor has seen the patient?",
+      "options": ["In ER", "Bay", "Doctor", "Complaint"],
+      "answer": 2,
+      "why": "The Doctor column shows who saw the patient, or that the patient is waiting. In ER shows the minutes in the department."
+    },
+    {
+      "id": "w5-emergency-q4", "objective": 2, "step": "s005",
+      "stem": "The front desk registers an emergency patient with an Emergency visit. What do you find on the ER board?",
+      "options": ["Nothing until you add the patient", "A case already open, not yet triaged", "A case already triaged by the front desk", "A case that waits for the doctor to open it"],
+      "answer": 1,
+      "why": "The visit opens a case on the board at once. Meenakshi Sundaram is there with chest pain, not triaged."
+    },
+    {
+      "id": "w5-emergency-q5", "objective": 2, "step": "s010",
+      "stem": "Triage a new arrival. Besides the decision points and the resources expected, what do you type?",
+      "options": ["The vital signs measured", "The name of the doctor", "The number of the bed", "The name of the police station"],
+      "answer": 0,
+      "why": "Tick the decision points, choose the resources you expect, and type the vital signs you measured. HC360 works out the ESI level."
+    },
+    {
+      "id": "w5-emergency-q6", "objective": 2, "step": "s013",
+      "stem": "You think the patient needs a different level from the one HC360 works out. What do you do?",
+      "options": ["Save the triage and tell the doctor", "Ask the doctor to change the level later", "Choose the level and give the reason", "Triage again until the level changes"],
+      "answer": 2,
+      "why": "Choose the level in the Level box and give the reason. HC360 keeps both levels."
+    },
+    {
+      "id": "w5-emergency-q7", "objective": 3, "step": "s014",
+      "stem": "A triaged patient is ready to go home. Who records where the patient goes?",
+      "options": ["The nurse who triaged", "The front desk", "The doctor, on the Doctor tab", "Whoever opens the case first"],
+      "answer": 2,
+      "why": "Only a doctor records where the patient goes. The nurse sees who has seen the patient."
+    },
+    {
+      "id": "w5-emergency-q8", "objective": 3, "step": "s019",
+      "stem": "A patient arrives injured in an assault. Who enters the medico-legal case?",
+      "options": ["The nurse, at triage", "The doctor, in the MLC register", "The police, at the board", "The front desk, at registration"],
+      "answer": 1,
+      "why": "The doctor enters who brought the patient, the cause, the injuries and the police station. The police are then informed and who took the call is recorded."
+    }
+  ]
+}
