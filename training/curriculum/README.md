@@ -53,40 +53,40 @@ of every role of their department, in the order of the table above, and is offer
 
 | Department | Roles | Required videos | Minutes | Also offered |
 |---|---|---:|---:|---:|
-| OP | Nurse | 15 | 24 (11 not made yet) | 38 |
-| IP | Nurse | 15 | 24 (11 not made yet) | 38 |
-| ICU | Nurse | 15 | 24 (11 not made yet) | 38 |
-| ER | Nurse | 15 | 24 (11 not made yet) | 38 |
-| OT | OtCoordinator, Nurse | 19 | 31 (14 not made yet) | 34 |
-| DOCTORS | Doctor | 11 | 25 (7 not made yet) | 33 |
-| LAB | LabTechnician | 7 | 23 (3 not made yet) | 5 |
-| PATHOLOGY | Pathologist | 6 | 23 (2 not made yet) | 9 |
-| RADIOLOGY | Radiographer | 6 | 21 (2 not made yet) | 3 |
-| CARDIOLOGY | CardiologyTechnician | 5 | 22 (1 not made yet) | 2 |
-| BLOOD BANK | BloodBankOfficer | 6 | 24 (2 not made yet) | 3 |
-| DIALYSIS | DialysisTechnician | 5 | 26 (1 not made yet) | 1 |
-| PHYSIOTHERAPY | Physiotherapist | 5 | 23 (1 not made yet) | 1 |
-| DIETARY | Dietitian | 5 | 22 (1 not made yet) | 3 |
-| PHARMACY | Pharmacist | 9 | 54 (1 not made yet) | 10 |
-| STORES | StoreKeeper | 7 | 42 (1 not made yet) | 6 |
-| PURCHASE | PurchaseOfficer | 5 | 25 (1 not made yet) | 7 |
-| RECEPTION | FrontOffice | 12 | 34 (6 not made yet) | 16 |
-| RECEPTIONIST | FrontOffice | 12 | 34 (6 not made yet) | 16 |
-| BILLING | Billing | 10 | 24 (6 not made yet) | 11 |
-| CASH COUNTER | Cashier | 8 | 23 (4 not made yet) | 10 |
-| INSURANCE | InsuranceDesk | 6 | 24 (2 not made yet) | 11 |
-| ACCOUNTS | Accountant | 9 | 36 (3 not made yet) | 13 |
-| ACCOUNTANT | Accountant | 9 | 36 (3 not made yet) | 13 |
-| HR | HrManager | 7 | 24 (3 not made yet) | 4 |
-| MRD | MrdOfficer | 9 | 24 (5 not made yet) | 10 |
-| QUALITY | QualityManager | 9 | 23 (5 not made yet) | 16 |
-| CSSD | CssdTechnician | 6 | 22 (3 not made yet) | 2 |
-| BIOMEDICAL | BiomedicalEngineer | 4 | 19 (1 not made yet) | 1 |
-| CANTEEN | CanteenManager | 4 | 18 (1 not made yet) | 4 |
-| CRM | CrmExecutive | 9 | 27 (4 not made yet) | 6 |
-| MIS | MisAnalyst | 5 | 17 (2 not made yet) | 1 |
-| ADMINISTRATION | HospitalAdmin | 12 | 29 (7 not made yet) | 67 |
-| IT | SuperAdmin | 8 | 31 (3 not made yet) | 83 |
+| OP | Nurse | 15 | 45 (8 not made yet) | 38 |
+| IP | Nurse | 15 | 45 (8 not made yet) | 38 |
+| ICU | Nurse | 15 | 45 (8 not made yet) | 38 |
+| ER | Nurse | 15 | 45 (8 not made yet) | 38 |
+| OT | OtCoordinator, Nurse | 19 | 52 (11 not made yet) | 34 |
+| DOCTORS | Doctor | 11 | 61 (1 not made yet) | 33 |
+| LAB | LabTechnician | 7 | 30 (2 not made yet) | 5 |
+| PATHOLOGY | Pathologist | 6 | 30 (1 not made yet) | 9 |
+| RADIOLOGY | Radiographer | 6 | 28 (1 not made yet) | 3 |
+| CARDIOLOGY | CardiologyTechnician | 5 | 29 | 2 |
+| BLOOD BANK | BloodBankOfficer | 6 | 31 (1 not made yet) | 3 |
+| DIALYSIS | DialysisTechnician | 5 | 33 | 1 |
+| PHYSIOTHERAPY | Physiotherapist | 5 | 30 | 1 |
+| DIETARY | Dietitian | 5 | 29 | 3 |
+| PHARMACY | Pharmacist | 9 | 61 | 10 |
+| STORES | StoreKeeper | 7 | 49 | 6 |
+| PURCHASE | PurchaseOfficer | 5 | 33 | 7 |
+| RECEPTION | FrontOffice | 12 | 65 (1 not made yet) | 16 |
+| RECEPTIONIST | FrontOffice | 12 | 65 (1 not made yet) | 16 |
+| BILLING | Billing | 10 | 59 | 11 |
+| CASH COUNTER | Cashier | 8 | 48 | 10 |
+| INSURANCE | InsuranceDesk | 6 | 31 (1 not made yet) | 11 |
+| ACCOUNTS | Accountant | 9 | 50 (1 not made yet) | 13 |
+| ACCOUNTANT | Accountant | 9 | 50 (1 not made yet) | 13 |
+| HR | HrManager | 7 | 31 (2 not made yet) | 4 |
+| MRD | MrdOfficer | 9 | 38 (3 not made yet) | 10 |
+| QUALITY | QualityManager | 9 | 30 (4 not made yet) | 16 |
+| CSSD | CssdTechnician | 6 | 29 (2 not made yet) | 2 |
+| BIOMEDICAL | BiomedicalEngineer | 4 | 26 | 1 |
+| CANTEEN | CanteenManager | 4 | 25 | 4 |
+| CRM | CrmExecutive | 9 | 40 (2 not made yet) | 6 |
+| MIS | MisAnalyst | 5 | 25 (1 not made yet) | 1 |
+| ADMINISTRATION | HospitalAdmin | 12 | 36 (6 not made yet) | 67 |
+| IT | SuperAdmin | 8 | 38 (2 not made yet) | 83 |
 
 ## The videos
 
@@ -95,38 +95,38 @@ of every role of their department, in the order of the table above, and is offer
 | `00-getting-started` Getting started with HC360 | All staff | Sign in with your own user name and password. Find your work from the home page, the menu and the search box. Read the bell and the connection light. Lock the screen when you leave the desk, and sign out at the end of your shift. | 6:34 | all 6 pass (WER 1.14%, 144.1 wpm) |
 | `01-everyday-tools` Tools every member of staff uses | All staff | Apply for leave, and see your attendance and payslips in My HR. Report an incident or a near miss, and follow what happens to it. Understand why some changes wait for a second person to approve them. | 6:22 | all 6 pass (WER 2.33%, 134.6 wpm) |
 | `02-find-patient` Find a patient and follow their visit | All patient-facing staff | Find a patient by UHID, mobile number or name, and check that it is the right person. Read the patient’s record: the banner, the journey and the tabs. See today’s visits, where each patient is, and the queue. | 4:54 | all 6 pass (WER 2.27%, 143.6 wpm) |
-| `03-in-the-browser` HC360 in your browser: the address, printing, and what to do when the connection is lost | All staff | Open HC360 at the hospital’s own address, and keep a shared computer safe. Print from the browser’s print window, and know which jobs still need HC360 Desktop. Keep your work and follow the banner when the connection to HC360 is lost. |  | not made yet |
+| `03-in-the-browser` HC360 in your browser: the address, printing, and what to do when the connection is lost | All staff | Open HC360 at the hospital’s own address, and keep a shared computer safe. Print from the browser’s print window, and know which jobs still need HC360 Desktop. Keep your work and follow the banner when the connection to HC360 is lost. | 7:12 | all 6 pass (WER 1.43%, 138 wpm) |
 | `04-authenticator` Sign in with an authenticator code | HR manager | Set up two-step verification at your first sign-in. Sign in with your password and the code from your phone. Know what to do when a code fails, or when the phone is lost. | 6:07 | all 6 pass (WER 2.86%, 139.6 wpm) |
 | `w1-pharmacist` Pharmacist: dispense, issue to the ward, keep the registers | Pharmacist | Dispense an out-patient e-prescription and take payment. Issue an in-patient prescription to the ward, including a controlled drug. Find the batches that expire soonest, and the drug registers HC360 keeps. | 6:42 | all 6 pass (WER 2.87%, 132 wpm) |
 | `w1-pharmacy-counter-sales` Pharmacy: counter sales, returns and refill requests | Pharmacist | Sell at the counter, and know which medicines need a prescription. Find an invoice and ask for a return against it. Check and approve a patient’s refill request. | 7:02 | all 6 pass (WER 3.7%, 128.2 wpm) |
 | `w1-pharmacy-drug-safety` Pharmacy: recalls, adverse reactions and antibiotic approvals | Pharmacist | Trace a recalled batch to the patients and stores that have it. Report a suspected adverse drug reaction, and record it as sent. Check an antibiotic approval, and decide a change to the drug safety tables. | 7:43 | all 6 pass (WER 3.23%, 128.6 wpm) |
 | `w1-pharmacy-ward-supply` Pharmacy: ward indents, in-patient issues and the narcotics accounts | Pharmacist | Issue a ward indent, with its controlled medicines. Take back unused medicines from the ward. Read the narcotics accounts, and count the narcotics at a change of shift. | 7:33 | all 6 pass (WER 4.15%, 132.9 wpm) |
-| `w1-purchase-officer` Purchase officer: order from a requisition, approve goods receipts | Purchase officer | Turn an approved requisition into a purchase order. Check and approve the goods receipt that the store keeper entered. See the received goods in stock. | 4:37 | all 6 pass (WER 2.45%, 133.8 wpm) |
+| `w1-purchase-officer` Purchase officer: order from a requisition, approve goods receipts | Purchase officer | Turn an approved requisition into a purchase order. Check and approve the goods receipt that the store keeper entered. See the received goods in stock. | 5:20 | all 6 pass (WER 2.24%, 134.9 wpm) |
 | `w1-store-keeper` Store keeper: receive goods, issue indents, keep the cold chain | Store keeper | Receive a vendor’s goods against a purchase order and send the receipt for approval. Approve and issue a ward store’s indent. Add a refrigerator and record its temperature. | 6:30 | all 6 pass (WER 3.55%, 130.4 wpm) |
 | `w1-stores-counts-and-reports` Stores: stock counts, adjustments and the inventory reports | Store keeper | Count a store’s stock, and send the differences for approval. Write off expired stock, and correct damaged stock with an adjustment. Read the inventory reports, and decide what each one is for. | 7:54 | all 6 pass (WER 4.37%, 128.7 wpm) |
 | `w1-stores-masters` Stores: items, categories, stores and vendors | Store keeper | Read an item’s marks and say what they change in the pharmacy, stores and purchase. Change an item’s reorder level, and know which changes wait for a second person. Add a category and a store, and change a vendor. | 7:31 | all 6 pass (WER 3.24%, 131.1 wpm) |
 | `w1-stores-stock-and-ledger` Stores: stock and batches, the ledger, transfers and requisitions | Store keeper | Read the store overview, and receive or send a transfer. Find an item’s batches and read its stock card. Raise a purchase requisition. | 7:28 | all 6 pass (WER 2.58%, 132.3 wpm) |
 | `w2-accountant` Accountant: approve credit notes and discounts, post the Tally day book | Accountant | Approve a credit note asked for at the billing counter. Approve a discount above the limit of the person who asked for it. Preview the day book and post it to Tally. | 4:59 | all 6 pass (WER 4.97%, 140.6 wpm) |
 | `w2-accounts-doctor-fees` Accounts: doctors’ fee rules, accruals, payouts and statements | Accountant | Read the sharing rules, and ask for a new rule that a second person must approve. Follow a doctor’s fees from the bill to the accrual, including a cancelled bill’s reversal. Prepare a doctor’s payout with a deduction, and give the doctor a statement. | 6:57 | all 6 pass (WER 4.89%, 128.7 wpm) |
-| `w2-accounts-gst-and-settlements` Accounts: GST e-invoices and returns, gateway and card settlements | Accountant | Tell which B2B invoices need an IRN, and read why the portal would refuse one. Check the month’s GST return before it is filed, and record the filing. Import the acquirer’s card and UPI settlement report, and review what does not match. |  | not made yet |
-| `w2-appointments-booking` Appointments: book, find, move and cancel | Front office | Read the day’s appointments and book a patient in a free slot. Find a booking on the calendar and move it to another time. Cancel a booking, with the reason HC360 asks for. |  | not made yet |
+| `w2-accounts-gst-and-settlements` Accounts: GST e-invoices and returns, gateway and card settlements | Accountant | Tell which B2B invoices need an IRN, and read why the portal would refuse one. Check the month’s GST return before it is filed, and record the filing. Import the acquirer’s card and UPI settlement report, and review what does not match. | 7:25 | all 6 pass (WER 3.93%, 138.5 wpm) |
+| `w2-appointments-booking` Appointments: book, find, move and cancel | Front office | Read the day’s appointments and book a patient in a free slot. Find a booking on the calendar and move it to another time. Cancel a booking, with the reason HC360 asks for. | 5:15 | all 6 pass (WER 3%, 135.9 wpm) |
 | `w2-appointments-waitlist-and-schedules` Appointments: the waitlist and doctors’ schedules | Front office | Put a patient on the waitlist, and book the slot that is offered when one opens. Read a doctor’s weekly schedule, and add a leave so that nobody is booked in it. | 4:22 | all 6 pass (WER 4.54%, 137.2 wpm) |
-| `w2-billing-advances-and-refunds` Billing: advances, refunds and payment links | Billing executive | Take an advance for an admitted patient. Ask for a refund, knowing that another person must approve it. Send a payment link from a bill, and read the status of the links. |  | not made yet |
-| `w2-billing-bills-and-receipts` Billing: the cashier desk, bills and receipts | Billing executive | Read the numbers on the cashier desk. Find a bill and read its status and its receipts. Find a receipt, and know when money can be taken back as not received. |  | not made yet |
-| `w2-billing-rate-list-and-packages` Billing: the rate list, PM-JAY procedures and packages | Billing executive | Find a service’s price for a self-paying patient on the Rate list. Find a PM-JAY procedure and its scheme rate. Read what a package holds, and map it to a PM-JAY procedure. |  | not made yet |
-| `w2-billing-tariffs` Billing: tariff plans, and which plan a patient is charged on | Billing executive | Read a tariff plan and its prices. Ask for a new price, and say who must approve it. Find which tariff plan a patient is charged on. |  | not made yet |
+| `w2-billing-advances-and-refunds` Billing: advances, refunds and payment links | Billing executive | Take an advance for an admitted patient. Ask for a refund, knowing that another person must approve it. Send a payment link from a bill, and read the status of the links. | 6:08 | all 6 pass (WER 3.89%, 130.6 wpm) |
+| `w2-billing-bills-and-receipts` Billing: the cashier desk, bills and receipts | Billing executive | Read the numbers on the cashier desk. Find a bill and read its status and its receipts. Find a receipt, and know when money can be taken back as not received. | 4:49 | all 6 pass (WER 4.5%, 137.8 wpm) |
+| `w2-billing-rate-list-and-packages` Billing: the rate list, PM-JAY procedures and packages | Billing executive | Find a service’s price for a self-paying patient on the Rate list. Find a PM-JAY procedure and its scheme rate. Read what a package holds, and map it to a PM-JAY procedure. | 5:37 | all 6 pass (WER 4.86%, 131.9 wpm) |
+| `w2-billing-tariffs` Billing: tariff plans, and which plan a patient is charged on | Billing executive | Read a tariff plan and its prices. Ask for a new price, and say who must approve it. Find which tariff plan a patient is charged on. | 4:43 | all 6 pass (WER 2.75%, 139 wpm) |
 | `w2-billing` Billing: collect a bill, take an advance, read the day-end report | Billing executive | Collect payment for an out-patient bill, including a UPI payment. Collect an advance on an in-patient’s running account. Read the day-end report to see what the counter has collected. | 6:03 | all 6 pass (WER 3.04%, 136.2 wpm) |
 | `w2-cashier` Cashier: open the shift, collect payments, close the day | Cashier | Open your cash shift. Collect a patient’s payment and give the change. Read the day-end report and close your shift. | 5:16 | all 6 pass (WER 2.35%, 139.6 wpm) |
-| `w2-downtime` When HC360 cannot be reached: downtime numbers and catching up | Medical records officer | Issue downtime UHIDs and visit, bill and receipt numbers, and say which desk keeps them. Write on paper during a downtime, under the numbers issued to your desk, with the date and time. Enter the paper when HC360 is back, and check that every number is entered, voided or returned. |  | not made yet |
-| `w2-front-desk-enquiries` Front office: the overview, enquiries and ABHA scan and share | Front office | Read the front office overview. Record an enquiry and follow it up until it is resolved. Read the ABHA scan and share screen, and say what the desk does with a share. |  | not made yet |
-| `w2-front-desk-visitors` Front office: visitor passes and the queue board | Front office | Issue a visitor or attendant pass, and close it. Open the queue board for the waiting hall, and say what it shows and what it hides. |  | not made yet |
+| `w2-downtime` When HC360 cannot be reached: downtime numbers and catching up | Medical records officer | Issue downtime UHIDs and visit, bill and receipt numbers, and say which desk keeps them. Write on paper during a downtime, under the numbers issued to your desk, with the date and time. Enter the paper when HC360 is back, and check that every number is entered, voided or returned. | 6:56 | all 6 pass (WER 4.54%, 133.8 wpm) |
+| `w2-front-desk-enquiries` Front office: the overview, enquiries and ABHA scan and share | Front office | Read the front office overview. Record an enquiry and follow it up until it is resolved. Read the ABHA scan and share screen, and say what the desk does with a share. | 5:37 | all 6 pass (WER 2.47%, 130.5 wpm) |
+| `w2-front-desk-visitors` Front office: visitor passes and the queue board | Front office | Issue a visitor or attendant pass, and close it. Open the queue board for the waiting hall, and say what it shows and what it hides. | 5:23 | all 6 pass (WER 3.63%, 137.1 wpm) |
 | `w2-front-office` Front office: register a patient and give a token | Front office | Check for an existing record before you register a patient. Register a new patient and issue the UHID. Check the patient in for a token, and call the next token from the queue. | 5:58 | all 6 pass (WER 3.89%, 135.5 wpm) |
 | `w2-health-checkups` Health check-ups: packages, bookings and corporate batches | Front office | Read a health package: what it holds and what it costs. Book a check-up for a patient on a day, and check the patient in. Follow the day’s check-ups on the overview. Book a company’s employees as one corporate batch. | 6:14 | all 6 pass (WER 3.01%, 129.8 wpm) |
-| `w3-doctor-registers-and-requests` Doctor: the controlled drug register, countersigning and blood requests | Doctor | Read the controlled drug register to find a Schedule H1 or X prescription. Countersign a verbal order that a nurse wrote in your name. Send a blood request to the blood bank. |  | not made yet |
-| `w3-doctor-templates-and-order-sets` Doctor: note templates and order sets | Doctor | Make your own note template, and find a template by its name. See what an order set holds, and add it to an order. Apply a template to a note without losing what you wrote. |  | not made yet |
+| `w3-doctor-registers-and-requests` Doctor: the controlled drug register, countersigning and blood requests | Doctor | Read the controlled drug register to find a Schedule H1 or X prescription. Countersign a verbal order that a nurse wrote in your name. Send a blood request to the blood bank. | 4:32 | all 6 pass (WER 4.24%, 127.5 wpm) |
+| `w3-doctor-templates-and-order-sets` Doctor: note templates and order sets | Doctor | Make your own note template, and find a template by its name. See what an order set holds, and add it to an order. Apply a template to a note without losing what you wrote. | 5:14 | all 6 pass (WER 2.3%, 137.4 wpm) |
 | `w3-doctor` Doctor: see a patient, prescribe and read results | Doctor | Open the next waiting patient, and write the consultation note with a coded diagnosis. Order a test, and write an e-prescription with HC360’s safety check. Sign the note, finish the visit, and read a result that has come back. | 7:10 | all 6 pass (WER 3.87%, 128.8 wpm) |
-| `w3-remote-monitoring` Remote monitoring: programmes, devices and alerts | Doctor | Enrol a patient in a monitoring programme, and check the alert limits. Read a monitored patient’s readings, and see which devices have gone silent. Mark an alert as seen, resolve it with what was done, and know how soon a critical alert must be answered. |  | not made yet |
-| `w3-video-consultations` Video consultations: start, consult and close a tele-visit | Doctor | Find your video consultations and read their status. Open a consultation, and record the patient’s consent before the call. Start the consultation, end it, and write the note and prescription against its visit. |  | not made yet |
+| `w3-remote-monitoring` Remote monitoring: programmes, devices and alerts | Doctor | Enrol a patient in a monitoring programme, and check the alert limits. Read a monitored patient’s readings, and see which devices have gone silent. Mark an alert as seen, resolve it with what was done, and know how soon a critical alert must be answered. | 6:54 | all 6 pass (WER 3.02%, 130.6 wpm) |
+| `w3-video-consultations` Video consultations: start, consult and close a tele-visit | Doctor | Find your video consultations and read their status. Open a consultation, and record the patient’s consent before the call. Start the consultation, end it, and write the note and prescription against its visit. | 5:29 | all 6 pass (WER 4.07%, 125.1 wpm) |
 | `w4-blood-bank-units-and-reactions` Blood bank: each unit’s life, and transfusion reactions | Blood bank officer | Find a blood unit by its number, read its status and expiry, and discard it with a reason. Explain why a unit is on hold after a reaction, and when its hold may be released. Investigate a reported transfusion reaction, and classify and close it. |  | not made yet |
 | `w4-cardiologist` Cardiologist: report an ECG and sign it | Cardiologist | Open the cardiology reporting worklist and choose a study. Read the tracing and write the ECG report. Sign the report and release it to the treating doctor. | 4:48 | all 6 pass (WER 3.15%, 129.2 wpm) |
 | `w4-cardiology-technician` Cardiology technician: record the ECG and send it for reporting | Cardiology technician | Find the studies waiting for you, and check the patient. Start a recording and attach the tracing from the machine. Complete the study so that it reaches the cardiologist. | 4:12 | all 6 pass (WER 4.12%, 132.6 wpm) |
