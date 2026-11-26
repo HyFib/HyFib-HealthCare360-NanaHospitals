@@ -51,6 +51,9 @@ export HC360_DEMO_PASSWORD HC360_DEMO_DB NODE_EXTRA_CA_CERTS
 # above, as server.sh reads it, so that a checkout named there is the one both of them use.
 APP_ROOT="${HC360_APP_ROOT:-$ROOT}"
 export HC360_APP_ROOT="$APP_ROOT"
+# The hospital's day. The storyboards name its dates (19 November 2026, a Thursday), so the morning is that day
+# whenever the server is built.
+DAY="${HC360_TRAINING_DAY:-2026-11-19}"
 
 step "the staff app and the patient portal (before the server: its build lists the files it serves)"
 if [ ! -f "$APP_ROOT/src/server/HyFib.HealthCare360.Server/wwwroot/index.html" ]; then
@@ -72,7 +75,7 @@ step "PostgreSQL for the training server"
 if [ ! -d "$PG_DATA" ]; then
   mkdir -p "$(dirname "$PG_DATA")" && chown postgres:postgres "$(dirname "$PG_DATA")"
   runuser -u postgres -- "$PG_BIN/initdb" -D "$PG_DATA" -U postgres --auth=trust -E UTF8 --locale=C.UTF-8 >"$LOG/initdb.log"
-  "$HERE/server.sh" clock 09:00
+  "$HERE/server.sh" clock 09:00 "$DAY"
   "$HERE/server.sh" db-start
   psql -h localhost -p 57360 -U postgres -qc "create role hc360 login password '$HC360_DB_PASSWORD' createdb;" \
     -c "create database hc360 owner hc360;"
@@ -83,10 +86,10 @@ if [ ! -f "$SNAPSHOTS/morning.moment" ]; then
   if [ ! -f "$SNAPSHOTS/story.moment" ]; then
     step "the demo seed, made at 9:00 am on an empty database"
     "$HERE/server.sh" stop
-    "$HERE/server.sh" clock 09:00
+    "$HERE/server.sh" clock 09:00 "$DAY"
     "$HERE/server.sh" start
     step "the morning, 9:01 to 11:10 am (src/web/demo/story.mjs)"
-    "$HERE/server.sh" clock 09:01
+    "$HERE/server.sh" clock 09:01 "$DAY"
     sleep 2
     (cd "$APP_ROOT/src/web" && DEMO_CLOCK_FILE="$FAKETIME_TIMESTAMP_FILE" node demo/story.mjs "$LOG/story.json")
     step "an account for each role the demo has none for"
