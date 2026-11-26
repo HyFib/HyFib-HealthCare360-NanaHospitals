@@ -24,11 +24,10 @@ export default {
   setup: async ({ api }) => {
     const nurse = await api('nurse');
     await nurse.get('/api/v1/quality/incidents/mine');
-    const { serverNow } = await import('../../src/web/demo/lib/api.mjs');
     await nurse.post('/api/v1/quality/incidents', {
       type: 'NearMiss',
       severity: 'NearMiss',
-      occurredAt: new Date(serverNow().getTime() - 3600e3).toISOString(),
+      occurredAt: '2026-11-19T10:10:00+05:30',
       location: 'Female general ward',
       description:
         'A wrong-strength insulin vial was in the ward trolley. A second nurse saw it before any dose was drawn.',
@@ -63,7 +62,7 @@ export default {
         },
         {
           click: { role: 'button', name: 'Start review' },
-          say: 'Click Start review.',
+          say: 'Staff who were involved in an incident cannot review it. Click Start review.',
           wait: { role: 'dialog' },
         },
         {
@@ -106,13 +105,13 @@ export default {
         },
         {
           show: { label: 'Due by' },
-          say: 'Every action has a due date. About 30 days after it is done, the quality team checks that it worked.',
+          say: 'Every action has a due date. After it is done, a second person checks that it worked. That check opens 30 days later, unless the hospital sets another wait.',
           zoom: 1.4,
         },
         {
           click: { role: 'button', name: 'Plan action' },
           say: 'Click Plan action.',
-          after: 'The action is on the incident, with its number and its due date. The incident moves to Actions in progress.',
+          after: 'The action is on the incident, with its number and its due date. The incident moves to Actions in progress. It cannot be closed while an action is open, or waits for its check.',
           wait: { role: 'table', name: 'Corrective and preventive actions' },
         },
       ],
@@ -163,7 +162,7 @@ export default {
   ],
   recap: [
     'Review every reported incident, including a near miss. Start the review so that it has an owner and a stage.',
-    'Plan a corrective action with an owner and a due date, and check about 30 days later that it worked.',
+    'Plan a corrective action with an owner and a due date, and have a second person check, from the check date, that it worked.',
     'Record the indicators that are entered by hand, and review the risk register by its dates.',
   ],
   check: [
@@ -173,7 +172,7 @@ export default {
     },
     {
       q: 'What does every corrective action have?',
-      a: 'An owner and a due date. The quality team checks about 30 days after it is done that it worked.',
+      a: 'An owner and a due date. A second person checks that it worked, from a check date 30 days after it is done unless set otherwise.',
     },
   ],
 };

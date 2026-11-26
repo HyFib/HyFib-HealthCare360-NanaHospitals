@@ -75,15 +75,15 @@
       "id": "w6-quality-manager-q6",
       "objective": 2,
       "step": "s012",
-      "stem": "A corrective action is done. When does the quality team check that it worked?",
+      "stem": "A corrective action is done. Who checks that it worked, and when?",
       "options": [
-        "About 30 days after it is done",
-        "On the day it is done",
-        "Before the due date",
-        "At the end of the year"
+        "A second person, from a check date 30 days later",
+        "The owner, on the day it is done",
+        "A second person, before the due date",
+        "The owner, at the end of the year"
       ],
       "answer": 0,
-      "why": "About 30 days after it is done, the quality team checks that it worked."
+      "why": "After it is done, a second person checks that it worked. That check opens 30 days later, unless the hospital sets another wait."
     },
     {
       "id": "w6-quality-manager-q7",
