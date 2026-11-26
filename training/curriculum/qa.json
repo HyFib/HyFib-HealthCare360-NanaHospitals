@@ -1480,5 +1480,81 @@
   "seconds": 399.4,
   "megabytes": 15.9,
   "app": "b3bcc3aa"
+ },
+ "w6-hr-shifts-designations-terminals": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 24,
+  "wer": 4.14,
+  "wpm": 127.8,
+  "maxCps": 15.3,
+  "lufs": -16,
+  "seconds": 316.1,
+  "megabytes": 13.2,
+  "app": "b3bcc3aa"
+ },
+ "w6-mrd-codes-and-morbidity": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 26,
+  "wer": 4.22,
+  "wpm": 129.8,
+  "maxCps": 15,
+  "lufs": -16,
+  "seconds": 410.8,
+  "megabytes": 21.9,
+  "app": "b3bcc3aa"
+ },
+ "w6-privacy-requests": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 35,
+  "wer": 3.04,
+  "wpm": 132.2,
+  "maxCps": 14.6,
+  "lufs": -16,
+  "seconds": 416.8,
+  "megabytes": 22.6,
+  "app": "b3bcc3aa"
+ },
+ "w6-quality-dashboard-and-capa": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 23,
+  "wer": 3.58,
+  "wpm": 136.7,
+  "maxCps": 14.9,
+  "lufs": -16,
+  "seconds": 310,
+  "megabytes": 14.1,
+  "app": "b3bcc3aa"
  }
 }
