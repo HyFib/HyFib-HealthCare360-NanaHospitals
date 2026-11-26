@@ -182,6 +182,11 @@
     "SD": "S D",
     "g/dL": "grams per decilitre",
     "mmol/L": "millimoles per litre",
-    "GCS": "G C S"
+    "GCS": "G C S",
+    "PAN": "pan",
+    "BLS": "B L S",
+    "ACLS": "A C L S",
+    "IFSC": "I F S C",
+    "TNNMC": "T N N M C"
   }
 }
