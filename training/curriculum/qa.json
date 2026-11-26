@@ -701,5 +701,24 @@
   "seconds": 447.8,
   "megabytes": 18,
   "app": "b3bcc3aa"
+ },
+ "w1-stores-masters": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 34,
+  "wer": 3.24,
+  "wpm": 131.1,
+  "maxCps": 15,
+  "lufs": -16,
+  "seconds": 451.1,
+  "megabytes": 21.8,
+  "app": "b3bcc3aa"
  }
 }
