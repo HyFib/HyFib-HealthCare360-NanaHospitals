@@ -682,5 +682,24 @@
   "seconds": 422.3,
   "megabytes": 17.3,
   "app": "b3bcc3aa"
+ },
+ "w1-stores-stock-and-ledger": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 26,
+  "wer": 2.58,
+  "wpm": 132.3,
+  "maxCps": 14.9,
+  "lufs": -16,
+  "seconds": 447.8,
+  "megabytes": 18,
+  "app": "b3bcc3aa"
  }
 }
