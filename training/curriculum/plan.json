@@ -18,14 +18,6 @@
       "covers": []
     },
     {
-      "id": "04-authenticator",
-      "wave": 0,
-      "role": "HrManager",
-      "alsoFor": ["SuperAdmin", "HospitalAdmin", "Accountant"],
-      "title": "Sign in with an authenticator code",
-      "covers": []
-    },
-    {
       "id": "w2-front-desk-services",
       "wave": 2,
       "role": "FrontOffice",
