@@ -306,11 +306,6 @@
       "covers": ["/analytics/kpis", "/analytics/kpi-targets", "/analytics/dashboards", "/analytics/extracts"]
     }
   ],
-  "extend": [
-    {
-      "id": "w4-lab-technician",
-      "add": ["/lab/reports", "/lab/critical-calls"]
-    }
-  ],
+  "extend": [],
   "waived": []
 }
