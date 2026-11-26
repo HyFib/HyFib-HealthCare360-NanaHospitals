@@ -60,13 +60,6 @@
       "covers": ["/ot/theatres", "/ot/implants"]
     },
     {
-      "id": "w6-mrd-codes-and-morbidity",
-      "wave": 6,
-      "role": "MrdOfficer",
-      "title": "Medical records: the ICD and procedure catalogues, and the morbidity report",
-      "covers": ["/mrd/icd", "/mrd/procedure-codes", "/mrd/morbidity"]
-    },
-    {
       "id": "w6-mrd-statutory-registers",
       "wave": 6,
       "role": "MrdOfficer",
