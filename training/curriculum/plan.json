@@ -24,13 +24,6 @@
       ]
     },
     {
-      "id": "w6-crm-referrals-and-patient-360",
-      "wave": 6,
-      "role": "CrmExecutive",
-      "title": "CRM: referring doctors and the patient 360 view",
-      "covers": ["/crm/referrals", "/crm/patients"]
-    },
-    {
       "id": "w7-privacy-administration",
       "wave": 7,
       "role": "HospitalAdmin",

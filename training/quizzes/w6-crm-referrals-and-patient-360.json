@@ -1,0 +1,117 @@
+{
+  "module": "w6-crm-referrals-and-patient-360",
+  "questions": [
+    {
+      "id": "w6-crm-referrals-and-patient-360-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "The front desk types a Referred by name that matches no registered doctor. Where do you find that name?",
+      "options": [
+        "On the Doctors tab, in a row marked as inactive",
+        "On the Patient 360 page of the referred patient",
+        "On the Names not matched tab, with its number of visits",
+        "On the Campaigns screen, under the audience list"
+      ],
+      "answer": 2,
+      "why": "Names not matched lists the Referred by names that match no registered doctor, with the number of visits for each."
+    },
+    {
+      "id": "w6-crm-referrals-and-patient-360-q2",
+      "objective": 1,
+      "step": "s009",
+      "stem": "The front desk often types Dr RK for Dr. R. Kumar. What do you do so that those visits count for him?",
+      "options": [
+        "Add Dr RK as another spelling on his record",
+        "Register Dr RK as a second doctor with the same clinic",
+        "Ask the front desk to retype each visit's Referred by name",
+        "Write Dr RK in the notes box of his record"
+      ],
+      "answer": 0,
+      "why": "Other spellings are the names the front desk may type for a doctor. Referrals are counted by matching them."
+    },
+    {
+      "id": "w6-crm-referrals-and-patient-360-q3",
+      "objective": 1,
+      "step": "s010",
+      "stem": "You add a one-word spelling to a doctor's record. How does HC360 match it against the Referred by text?",
+      "options": [
+        "The spelling may appear anywhere inside a longer text",
+        "The spelling must match the start of the longer text",
+        "The spelling is matched against the clinic name only",
+        "The spelling must match the whole text of the visit"
+      ],
+      "answer": 3,
+      "why": "A one-word spelling must match the whole text, as the screen says when you add it."
+    },
+    {
+      "id": "w6-crm-referrals-and-patient-360-q4",
+      "objective": 1,
+      "step": "s011",
+      "stem": "After you save Dr. R. Kumar, what does the Referrals column in the register show for him?",
+      "options": [
+        "The patients he treated at his own clinic this month",
+        "The visits whose Referred by text matches his name or a spelling",
+        "The number of campaign messages sent to his patients",
+        "The bills paid for patients he referred to the hospital"
+      ],
+      "answer": 1,
+      "why": "The Referrals column counts the visits that match the name or a spelling."
+    },
+    {
+      "id": "w6-crm-referrals-and-patient-360-q5",
+      "objective": 2,
+      "step": "s013",
+      "stem": "You open a referring doctor's page. What does it show about the patients he referred?",
+      "options": [
+        "The names and mobile numbers of the referred patients",
+        "The diagnosis of each referred patient",
+        "Only counts, never the list of referred patients",
+        "The bills of each referred patient, one by one"
+      ],
+      "answer": 2,
+      "why": "The page shows counts only: month by month, by department and by kind of visit. It never lists the patients."
+    },
+    {
+      "id": "w6-crm-referrals-and-patient-360-q6",
+      "objective": 2,
+      "step": "s012",
+      "stem": "On a doctor's page, how are the referrals counted?",
+      "options": [
+        "By patient, by bill amount and by ward bed",
+        "By campaign, by message and by call outcome",
+        "By complaint, by rating and by feedback date",
+        "Month by month, by department and by kind of visit"
+      ],
+      "answer": 3,
+      "why": "The page counts the referrals month by month, by department and by kind of visit."
+    },
+    {
+      "id": "w6-crm-referrals-and-patient-360-q7",
+      "objective": 3,
+      "step": "s018",
+      "stem": "What does HC360 do each time you open a patient's Patient 360 view?",
+      "options": [
+        "It sends the patient a message about the opening",
+        "It records the opening in the audit log",
+        "It adds a follow-up call for the patient",
+        "It asks a second person to approve the opening"
+      ],
+      "answer": 1,
+      "why": "The Patient 360 screen says that opening a patient's 360 view is recorded in the audit log."
+    },
+    {
+      "id": "w6-crm-referrals-and-patient-360-q8",
+      "objective": 3,
+      "step": "s023",
+      "stem": "The Communication section shows Marketing messages as Not agreed. What does that mean for a campaign?",
+      "options": [
+        "The patient is left out, because campaigns reach only patients who agreed",
+        "The patient still receives it, because campaigns reach every patient",
+        "The patient receives it after a second person approves it",
+        "The patient receives it only if a call is added first"
+      ],
+      "answer": 0,
+      "why": "A campaign reaches only patients who agreed to marketing messages."
+    }
+  ]
+}
