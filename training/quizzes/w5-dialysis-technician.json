@@ -7,10 +7,10 @@
       "step": "s012",
       "stem": "Mohammed Irfan has no screening result on record. Which machine may he use?",
       "options": [
-        "Any sero-negative machine that is free",
-        "Any machine that is disinfected",
+        "Any sero-negative machine that is free and disinfected",
+        "Any machine that is disinfected after the last patient",
         "Only the machine kept for patients awaiting serology",
-        "Any machine the technician likes"
+        "Any machine the technician likes, if the nurse agrees"
       ],
       "answer": 2,
       "why": "Each machine is kept for one infection category. Mr. Irfan has no screening result yet, so only the machine kept for patients awaiting serology is open."
@@ -49,9 +49,9 @@
       "step": "s015",
       "stem": "Before dialysis starts, which readings do you record first?",
       "options": [
-        "Blood flow and fluid removed",
-        "Only the weight after dialysis",
-        "Only the dialyzer serial number",
+        "Blood flow, fluid removed and the venous pressure",
+        "Only the weight, as it was after the last dialysis",
+        "Only the dialyzer serial number and the machine number",
         "Weight, blood pressure, pulse and temperature"
       ],
       "answer": 3,

@@ -21,9 +21,9 @@
       "step": "s003",
       "stem": "You submitted a pre-authorisation and the insurer has not answered. Where does the overview count it?",
       "options": [
-        "In claims pending, as money owed",
-        "In drafts",
-        "In questions from insurers",
+        "In claims pending, as money owed by the insurer",
+        "In drafts, as requests that were not yet sent",
+        "In questions from insurers, as queries awaiting you",
         "In pre-authorisations that wait for the insurer"
       ],
       "answer": 3,
@@ -49,10 +49,10 @@
       "step": "s015",
       "stem": "You type the co-pay for Fatima Begum’s policy. What is it?",
       "options": [
-        "The part the insurer pays",
+        "The part of the bill that the insurer pays",
         "The share of the bill the patient pays",
-        "The sum insured",
-        "The fee for the policy"
+        "The sum insured: the most the policy pays",
+        "The fee for the policy, paid once a year"
       ],
       "answer": 1,
       "why": "The co-pay is the share of the bill that the patient pays herself."
@@ -63,10 +63,10 @@
       "step": "s017",
       "stem": "You recorded a policy. Why does a second person verify it with the insurer?",
       "options": [
-        "To check the spelling of the name",
-        "To save your time",
+        "To check the spelling of the name and the policy number",
+        "To save your time when the insurer's portal is slow",
         "To stop one person creating cover that does not exist",
-        "To make the insurer pay faster"
+        "To make the insurer pay the claim faster after discharge"
       ],
       "answer": 2,
       "why": "This keeps one person from creating cover that does not exist."

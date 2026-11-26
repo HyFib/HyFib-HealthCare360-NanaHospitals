@@ -63,10 +63,10 @@
       "step": "s022",
       "stem": "You click Record for the autoclave calibration. What happens in the list?",
       "options": [
-        "It stays listed until next month",
+        "It stays listed as due until next month's round",
         "It leaves the list of calibrations that are due",
-        "It moves to Preventive maintenance",
-        "It is marked overdue"
+        "It moves to Preventive maintenance as a new task",
+        "It is marked overdue, in red, in the same list"
       ],
       "answer": 1,
       "why": "The autoclave leaves the list of calibrations that are due."

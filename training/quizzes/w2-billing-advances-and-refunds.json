@@ -22,9 +22,9 @@
       "stem": "You collect an advance for Fatima Begum. What happens to the money?",
       "options": [
         "It is held on her account and set against her final bill",
-        "It is paid out again at once",
-        "It waits for approval by accounts",
-        "It is added to a bill of the day"
+        "It is paid out again at once, as cash from the drawer",
+        "It waits for approval by accounts, and is then returned to her",
+        "It is added to the day's sales and not to her account"
       ],
       "answer": 0,
       "why": "The advance is held on her account, and is set against her final bill."
@@ -35,10 +35,10 @@
       "step": "s013",
       "stem": "A paid bill holds ₹600 more than it now costs. Where do you ask for the refund?",
       "options": [
-        "In Payment links",
-        "In Collect IP advance",
+        "In Payment links, on the bill, with Cancel link",
+        "In Collect IP advance, on the patient's account, with Refund",
         "In More bill actions on the bill, with Request refund",
-        "In Receipts, with Reprint"
+        "In Receipts, on the receipt of the payment, with Reprint"
       ],
       "answer": 2,
       "why": "On the bill, More bill actions offers Request refund for what the bill holds beyond its cost."
@@ -63,10 +63,10 @@
       "step": "s019",
       "stem": "A refund has been approved. What happens next?",
       "options": [
-        "The patient collects it from accounts",
-        "It is paid back on the bill at once",
+        "The patient collects it from accounts, with the receipt",
+        "It is paid back on the bill at once, by HC360 itself",
         "It moves to To pay out, and you pay it out at the counter",
-        "It waits for you to approve it again"
+        "It waits for you to approve it again, before any payout"
       ],
       "answer": 2,
       "why": "After approval, the refund moves to To pay out. You pay it out at the counter, and cash comes from your open shift."
@@ -92,9 +92,9 @@
       "stem": "What does Create link do?",
       "options": [
         "Asks the payment gateway for a link and sends it by SMS",
-        "Records the payment as cash at once",
-        "Prints the bill for the patient",
-        "Requests a refund for the bill"
+        "Records the payment as cash at once, on the open shift",
+        "Prints the bill for the patient, with a QR code to scan",
+        "Requests a refund for the bill, from the payment gateway"
       ],
       "answer": 0,
       "why": "Create link asks the payment gateway for a link, and sends it by SMS."
@@ -105,10 +105,10 @@
       "step": "s028",
       "stem": "A payment link shows Waiting for payment. What happens when the patient pays?",
       "options": [
-        "You must collect the money at the counter",
-        "It becomes Expired",
+        "You must still collect the money at the counter yourself",
+        "It becomes Expired, and you must create a new link",
         "It becomes Paid, and HC360 records the receipt by itself",
-        "A refund request is made"
+        "A refund request is made for the amount the patient paid"
       ],
       "answer": 2,
       "why": "A link is Waiting for payment until the patient pays. Then it is Paid, and HC360 records the receipt by itself."

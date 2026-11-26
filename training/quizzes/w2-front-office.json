@@ -36,9 +36,9 @@
       "stem": "Why is the patient’s mobile number important when you register her?",
       "options": [
         "It is also how she signs in to the patient portal.",
-        "It is her UHID number.",
-        "It decides her place in the queue.",
-        "It is printed as her token number."
+        "It is used as her UHID number in all the records.",
+        "It decides her place in the queue at the front desk.",
+        "It is printed as her token number on the queue slip."
       ],
       "answer": 0,
       "why": "Her mobile number is also how she signs in to the patient portal."
@@ -63,10 +63,10 @@
       "step": "s012",
       "stem": "What must you do before you save a new patient’s registration?",
       "options": [
-        "Verify her mobile number with a code.",
-        "Print her UHID card.",
+        "Verify her mobile number with a code sent by SMS.",
+        "Print her UHID card, and give it to her to sign.",
         "Give her the privacy notice and mark it as given.",
-        "Choose her department and doctor."
+        "Choose her department and doctor, to book the visit."
       ],
       "answer": 2,
       "why": "Give her the privacy notice, which says what the hospital records and why, and mark that she was given it."

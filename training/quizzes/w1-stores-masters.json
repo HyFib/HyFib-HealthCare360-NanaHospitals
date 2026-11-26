@@ -21,10 +21,10 @@
       "step": "s006",
       "stem": "You mark a new item as Narcotic or psychotropic. What follows in HC360?",
       "options": [
-        "Every movement of it is recorded in the controlled-drug register",
-        "Its GST rate is set to zero",
-        "Only the purchase officer can receive it",
-        "It is listed under a refrigerator in Cold chain"
+        "Every movement is recorded in the controlled-drug register",
+        "Its GST rate is set to zero for every sale of it",
+        "Only the purchase officer can receive it into stock",
+        "It is listed under a refrigerator, in the Cold chain list"
       ],
       "answer": 0,
       "why": "A narcotic or psychotropic item is always recorded in the controlled-drug register."
@@ -77,10 +77,10 @@
       "step": "s013",
       "stem": "You raise the reorder level of the gloves to 600. What does the level do?",
       "options": [
-        "It sets the most the store may hold",
+        "It sets the most that the store may hold of the item",
         "It marks the item Reorder when usable stock is at or below it",
-        "It blocks issues when stock is below it",
-        "It sets the price the vendor must charge"
+        "It blocks every issue of the item when stock is below it",
+        "It sets the price that the vendor must charge for the item"
       ],
       "answer": 1,
       "why": "The stock screen marks the item Reorder when its usable stock is at or below the reorder level."

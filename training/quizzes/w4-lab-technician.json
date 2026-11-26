@@ -49,10 +49,10 @@
       "step": "s023",
       "stem": "You are logging a critical call. When do you tick the read-back box?",
       "options": [
-        "Before you phone the doctor",
-        "When the result is entered",
+        "Before you phone the doctor, so the log is ready",
+        "When the result is entered in the result sheet",
         "After the doctor reads the result back to you",
-        "When the pathologist verifies it"
+        "When the pathologist verifies the result of the test"
       ],
       "answer": 2,
       "why": "Ask the doctor to read the result back to you. Only then tick this box."
@@ -92,9 +92,9 @@
       "stem": "You scan a tube in Result entry. What does the result sheet show you?",
       "options": [
         "The test, its reference range and the doctor's clinical notes",
-        "The patient's bill and payment",
-        "The pathologist's final report",
-        "Only the patient's name and UHID"
+        "The patient's bill, the payment and the test charge",
+        "The pathologist's final report and the comments on it",
+        "Only the patient's name, UHID, age, sex and the ward"
       ],
       "answer": 0,
       "why": "The sheet shows the test, its reference range, and the clinical notes the doctor wrote."

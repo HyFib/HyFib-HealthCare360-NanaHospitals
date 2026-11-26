@@ -78,9 +78,9 @@
       "stem": "Ceftriaxone is a Schedule H1 medicine. What must happen before Record given can be used?",
       "options": [
         "A second nurse witnesses the dose with their own user name and password",
-        "The ward doctor signs the MAR first",
-        "The pharmacy confirms the batch number again",
-        "The same nurse types the password a second time"
+        "The ward doctor signs the MAR first, with their own user name and password",
+        "The pharmacy confirms the batch number again with their own password",
+        "The same nurse types her own user name and password a second time"
       ],
       "answer": 0,
       "why": "HC360 needs a second nurse to witness Schedule H1 doses. The witness types their own user name and password, and Record given stays locked until the witness confirms."
@@ -91,10 +91,10 @@
       "step": "s026",
       "stem": "You click Give handover for Fatima Begum. What happens next?",
       "options": [
-        "The handover goes to the doctor for approval",
+        "The handover goes to the ward doctor, who must approve it first",
         "It is saved on her chart, and the receiving nurse acknowledges it",
-        "The handover is deleted when the shift ends",
-        "Her chart is closed until the morning"
+        "The handover is deleted when the shift ends, as it is only a note",
+        "Her chart is closed until the morning, so no one can add to it"
       ],
       "answer": 1,
       "why": "The handover is saved on her chart. The receiving nurse acknowledges it, and takes over responsibility for her."
@@ -105,9 +105,9 @@
       "step": "s022",
       "stem": "Which four parts do you write in the handover?",
       "options": [
-        "Situation, history, diagnosis and the doses given",
-        "Name, UHID, allergies and diet",
-        "Situation, vitals, medicines and visitors",
+        "Situation, history, diagnosis and the doses given since morning",
+        "Name, UHID, allergies, diet and the name of the doctor in charge",
+        "Situation, vitals, medicines and the visitors during the shift",
         "Situation, background, assessment and what the next shift should do"
       ],
       "answer": 3,

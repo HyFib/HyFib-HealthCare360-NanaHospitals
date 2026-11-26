@@ -22,9 +22,9 @@
       "stem": "Vimala Raghavan is on your couch. Before you connect the electrodes, what do you check?",
       "options": [
         "Ask her name, and check the UHID on her card",
-        "Her name on the worklist only",
-        "The name of the machine",
-        "Her allergies and her medicines"
+        "Check her name on the worklist, and nothing else",
+        "Check the name of the machine she is connected to",
+        "Check her allergies and her current medicines"
       ],
       "answer": 0,
       "why": "Check that this is the patient on your couch. Ask her name, and check the UHID on her card."
@@ -49,10 +49,10 @@
       "step": "s009",
       "stem": "Which files from the machine can HC360 accept?",
       "options": [
-        "PDF files only",
+        "PDF files only, printed from the machine",
         "PDF, images, DICOM and SCP-ECG files",
-        "Images and video files",
-        "Word and Excel files"
+        "Images and video files from the machine",
+        "Word and Excel files saved from the machine"
       ],
       "answer": 1,
       "why": "HC360 accepts PDF, images, DICOM and SCP-ECG files."
@@ -63,9 +63,9 @@
       "step": "s007",
       "stem": "You click Start recording and the machine is typed. What does the status show now?",
       "options": [
-        "Awaiting report",
-        "Ordered, with your name",
-        "Completed, with the machine name",
+        "Awaiting report, with the cardiologist's name",
+        "Ordered, with your name as the technician",
+        "Completed, with the name of the machine typed",
         "Recording, with your name as the technician"
       ],
       "answer": 3,
@@ -77,10 +77,10 @@
       "step": "s010",
       "stem": "You choose the machine’s files and click Attach. Where does the tracing appear?",
       "options": [
-        "On the worklist only",
-        "On the cardiologist’s desk only",
+        "On the worklist only, beside the status of the study",
+        "On the cardiologist’s desk only, as a message to read",
         "Under Device output, stored with the patient’s record",
-        "On the patient’s card"
+        "On the patient’s card, printed with the UHID and name"
       ],
       "answer": 2,
       "why": "The tracing is stored with the patient’s record, and appears under Device output."
@@ -106,9 +106,9 @@
       "stem": "You click Complete study. What is the status now, and where does the study go?",
       "options": [
         "Awaiting report, on the cardiologist’s reporting worklist",
-        "Recording, on the technician’s worklist",
-        "Ordered, on today’s cardiology list",
-        "Reported, on the treating doctor’s worklist"
+        "Recording, on the technician’s own worklist for today",
+        "Ordered, on today’s cardiology list of new orders",
+        "Reported, on the treating doctor’s worklist of results"
       ],
       "answer": 0,
       "why": "The status is now Awaiting report. The study is on the cardiologist’s reporting worklist."

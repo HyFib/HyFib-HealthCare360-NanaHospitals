@@ -36,9 +36,9 @@
       "stem": "Mr. Pillai pays by UPI. What must you type before HC360 will dispense?",
       "options": [
         "The 12-digit UTR from his phone",
-        "The UHID from his card",
-        "The number of the bill",
-        "The doctor’s name"
+        "The UHID from his registration card",
+        "The number of the printed bill",
+        "The doctor’s name from the prescription"
       ],
       "answer": 0,
       "why": "For UPI you type the 12-digit UTR from the payment screen on his phone. HC360 does not dispense until the payment has a reference."

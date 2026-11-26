@@ -49,9 +49,9 @@
       "step": "s013",
       "stem": "Two batches in your store expired last week. How do you write them off?",
       "options": [
-        "Delete the batches from the ledger",
-        "Type a count of zero for each batch",
-        "Ask the vendor to take them back",
+        "Delete the batches from the ledger, with a note",
+        "Type a count of zero for each batch in the count",
+        "Ask the vendor to take them back for credit",
         "Click Write off expired stock, and raise the write-off"
       ],
       "answer": 3,
@@ -63,10 +63,10 @@
       "step": "s011",
       "stem": "You raised an adjustment. Why can you not approve it yourself?",
       "options": [
-        "The approval is for another person, the hospital administrator",
-        "Adjustments are approved only on Mondays",
-        "You have to count the stock again first",
-        "The quantity is too small to approve"
+        "Another person, the hospital administrator, has to approve it",
+        "Adjustments are approved only on the first of the month",
+        "You have to count the stock again before approving",
+        "The quantity is too small for a store keeper to approve"
       ],
       "answer": 0,
       "why": "Corrections change stock only after someone other than the person who raised them approves. The adjustment waits for the hospital administrator."
@@ -91,10 +91,10 @@
       "step": "s024",
       "stem": "The Near expiry report shows stock that expires in 42 days. What do you decide?",
       "options": [
-        "Write it off now",
-        "Wait until it expires",
+        "Write it off now, because it will expire soon anyway",
+        "Wait until the day it expires, then write it off",
         "Sell it, move it to a ward, or return it to the vendor",
-        "Count the store again"
+        "Count the store again, and decide after the count"
       ],
       "answer": 2,
       "why": "Near expiry is for acting early: sell the stock, move it to a ward, or return it to the vendor."

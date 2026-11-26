@@ -78,9 +78,9 @@
       "stem": "A corrective action is done. Who checks that it worked, and when?",
       "options": [
         "A second person, from a check date 30 days later",
-        "The owner, on the day it is done",
-        "A second person, before the due date",
-        "The owner, at the end of the year"
+        "The owner, on the very day the action is done",
+        "A second person, before the due date of the action",
+        "The owner, in the yearly review at the end of the year"
       ],
       "answer": 0,
       "why": "After it is done, a second person checks that it worked. That check opens 30 days later, unless the hospital sets another wait."

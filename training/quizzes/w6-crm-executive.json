@@ -63,10 +63,10 @@
       "step": "s020",
       "stem": "A new campaign shows an audience of 0. Why?",
       "options": [
-        "The message is too long",
-        "The campaign has no name",
+        "The message is longer than the limit of one SMS",
+        "The campaign has no name, so it has no audience",
         "No patient has agreed to marketing messages yet",
-        "You did not click Schedule"
+        "You did not click Schedule after writing the message"
       ],
       "answer": 2,
       "why": "The audience is 0 because no patient has agreed to marketing messages yet."
@@ -77,10 +77,10 @@
       "step": "s021",
       "stem": "You wrote a campaign and click Schedule. What happens?",
       "options": [
-        "It is sent at once to all patients",
+        "It is sent at once, to all patients in the audience",
         "It asks for approval, and nothing is sent until then",
-        "It is sent at 10:00 the next day",
-        "It goes back to a lead"
+        "It is sent at 10:00 the next day, without any approval",
+        "It goes back to the leads list for the author to edit"
       ],
       "answer": 1,
       "why": "Schedule only asks for approval. Someone other than the author must approve it, and nothing is sent until then."
@@ -106,9 +106,9 @@
       "stem": "Which of these is a lead in Patient relations?",
       "options": [
         "An enquiry from the website, a call, a camp or a referral",
-        "A patient who is being admitted today",
-        "A person who agreed to campaigns",
-        "A call HC360 added after discharge"
+        "A patient who is being admitted today, and has a bed",
+        "A person who has agreed to receive the hospital's campaigns",
+        "A call that HC360 added after discharge, to ask about recovery"
       ],
       "answer": 0,
       "why": "Leads are enquiries from the website, calls, camps and referrals."

@@ -77,10 +77,10 @@
       "step": "s043",
       "stem": "The biological indicator of a released load fails. What does HC360 do?",
       "options": [
-        "It recalls only the packs still on the shelf",
+        "It recalls only the packs still on the CSSD shelf, and not the issued ones",
         "It recalls every pack of the load and alerts the departments that hold them",
-        "It records the result and does nothing more",
-        "It fails the next load only"
+        "It records the result, and does nothing more until you recall the packs",
+        "It fails the next load only, and leaves the released load untouched"
       ],
       "answer": 1,
       "why": "If it failed, HC360 would recall every pack of this load and alert the departments that hold them."
@@ -105,10 +105,10 @@
       "step": "s048",
       "stem": "A load is recalled later. How can HC360 find where its packs went?",
       "options": [
-        "It reads the count sheet",
-        "It checks the wash cycle list",
+        "It reads the count sheet kept by the sterile store",
+        "It checks the wash cycle list of the day's loads",
         "It records which department has each issued pack",
-        "It asks the person who collected"
+        "It asks the person who collected, and trusts his memory"
       ],
       "answer": 2,
       "why": "HC360 records which department has the pack, so that it can be found if the load is ever recalled."

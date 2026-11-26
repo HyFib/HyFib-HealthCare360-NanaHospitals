@@ -21,10 +21,10 @@
       "step": "s005",
       "stem": "You open a study to report. Where do you read its images?",
       "options": [
-        "On the report page itself",
+        "On the report page itself, under the findings",
         "In the PACS viewer, opened from the study",
-        "In Lab reports",
-        "In the Imaging worklist"
+        "In Lab reports, under the same patient",
+        "In the Imaging worklist, in the study row"
       ],
       "answer": 1,
       "why": "The images come from PACS. Open them in the PACS viewer to read them."
@@ -36,9 +36,9 @@
       "stem": "You open Fatima Begum's study. What do you check first?",
       "options": [
         "The patient: the name and the UHID",
-        "The impression",
-        "The technique",
-        "The time of the scan"
+        "The impression: the one-line conclusion",
+        "The technique: the views and contrast used",
+        "The scan: the date and the time taken"
       ],
       "answer": 0,
       "why": "Check the patient first: Fatima Begum, UHID NH26000010. A report on the wrong patient is a danger."
@@ -49,9 +49,9 @@
       "step": "s009",
       "stem": "What is the impression in a report?",
       "options": [
-        "A list of the patient's past scans",
-        "The way the images were taken",
-        "A full list of every finding",
+        "A list of the patient's past scans, for comparison with this one",
+        "The way the images were taken, with the dose and the contrast",
+        "A full list of every finding, in the order you saw them",
         "Your conclusion, in one line, for the doctor who reads only that"
       ],
       "answer": 3,

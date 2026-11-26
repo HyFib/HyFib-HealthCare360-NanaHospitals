@@ -91,9 +91,9 @@
       "step": "s025",
       "stem": "A bill was cancelled today. Is it in the net sales on the Day report?",
       "options": [
-        "Yes, as a negative amount",
-        "Yes, in the cash part only",
-        "Yes, until the month end",
+        "Yes, as a negative amount in the sales total",
+        "Yes, in the cash part of the sales only",
+        "Yes, until the month end, when it is removed",
         "No, cancelled bills are not in the totals"
       ],
       "answer": 3,
@@ -106,9 +106,9 @@
       "stem": "At the month end, what do you download from Staff credit?",
       "options": [
         "The payroll file, with what each employee owes",
-        "The menu file with all prices",
-        "The day report for the month",
-        "The list of cancelled bills"
+        "The menu file, with all the items and prices",
+        "The day report, with the sales of the month",
+        "The list of cancelled bills, with the reasons"
       ],
       "answer": 0,
       "why": "Each month, download the payroll file here. It lists what every employee owes, for HR’s salary deduction."

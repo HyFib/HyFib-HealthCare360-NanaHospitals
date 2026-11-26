@@ -78,9 +78,9 @@
       "stem": "A patient asks about a bill, and you do not know its number. How do you find it?",
       "options": [
         "Type the name, UHID or mobile number in Search",
-        "Read every row of Receipts",
-        "Wait for it to appear in Dues",
-        "Ask the cashier to print it first"
+        "Read every row of Receipts until you see the bill",
+        "Wait for it to appear in Dues, and then open it",
+        "Ask the cashier to print all the bills of the day"
       ],
       "answer": 0,
       "why": "Search in Bills takes the bill number, UHID, mobile number or name."
@@ -91,9 +91,9 @@
       "step": "s018",
       "stem": "A card payment on a receipt was never settled by the bank. What do you do on the Receipts screen?",
       "options": [
-        "Edit the amount on the receipt",
-        "Delete the receipt",
-        "Reprint it for accounts",
+        "Edit the amount on the receipt down to zero and save it",
+        "Delete the receipt, and write a note in the audit log",
+        "Reprint it for accounts, with a note that it failed",
         "Use Money not received, and let someone else approve"
       ],
       "answer": 3,

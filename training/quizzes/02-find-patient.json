@@ -35,9 +35,9 @@
       "step": "s006",
       "stem": "You move from one screen to another inside the same patient’s record. What stays at the top?",
       "options": [
-        "The journey with the stage of the visit.",
-        "The tabs with visits and documents.",
-        "The queue with the patient’s token.",
+        "The journey with the stage of the visit and the doctor.",
+        "The tabs with visits, documents and the latest results.",
+        "The queue with the patient’s token and the waiting time.",
         "The banner with the name, UHID, age and mobile number."
       ],
       "answer": 3,

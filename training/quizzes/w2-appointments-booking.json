@@ -63,10 +63,10 @@
       "step": "s009",
       "stem": "You have chosen the patient, the doctor and a free time. How do you book?",
       "options": [
-        "Click Done on the summary",
+        "Click Done on the summary, and then click Save",
         "Click Book appointment or press Control Enter",
-        "Click Check in",
-        "Press Escape to save"
+        "Click Check in, to confirm the time with the doctor",
+        "Press Escape, so that the window saves the booking"
       ],
       "answer": 1,
       "why": "Click Book appointment, or press Control Enter. The window then shows the time, the room and the appointment number."

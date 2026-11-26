@@ -7,10 +7,10 @@
       "step": "s004",
       "stem": "The dashboard shows this month. A manager wants to see last week. What do you do?",
       "options": [
-        "Open MIS reports and export to PDF",
+        "Open MIS reports and export last week to PDF",
         "Change the period. Every figure changes with it",
-        "Click E-mail regularly",
-        "Wait until next month"
+        "Click E-mail regularly to get last week's figures",
+        "Wait until next month, when the dashboard resets"
       ],
       "answer": 1,
       "why": "Change the period to look at today, last week or last month. Every figure changes with it."
@@ -21,9 +21,9 @@
       "step": "s003",
       "stem": "Besides the figure, what does each dashboard tile show?",
       "options": [
-        "The name of the manager",
-        "The beds in each ward",
-        "The patients’ names",
+        "The name of the manager who owns the tile",
+        "The beds in each ward of the hospital",
+        "The names of the patients behind the number",
         "A comparison with the previous period"
       ],
       "answer": 3,

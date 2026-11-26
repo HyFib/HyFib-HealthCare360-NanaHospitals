@@ -91,10 +91,10 @@
       "step": "s020",
       "stem": "Where do you go to see the received gloves in stock?",
       "options": [
-        "Purchase orders",
+        "Purchase orders, in the Purchasing section",
         "Stock and batches, in Stores and inventory",
-        "Approvals",
-        "The Purchase overview"
+        "Approvals, in the Requests section",
+        "The Purchase overview, in Purchasing"
       ],
       "answer": 1,
       "why": "Open Stores and inventory from the menu, then Stock and batches, and search for the gloves."
