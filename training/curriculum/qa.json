@@ -370,14 +370,14 @@
    "loudness": true,
    "format": true
   },
-  "steps": 17,
-  "wer": 2.45,
-  "wpm": 133.8,
+  "steps": 21,
+  "wer": 2.24,
+  "wpm": 134.9,
   "maxCps": 15.8,
   "lufs": -16,
-  "seconds": 276.5,
-  "megabytes": 11.7,
-  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
+  "seconds": 320.4,
+  "megabytes": 13.3,
+  "app": "b3bcc3aa"
  },
  "w7-hospital-admin": {
   "passed": true,
@@ -852,6 +852,25 @@
   "lufs": -16,
   "seconds": 463.4,
   "megabytes": 20.4,
+  "app": "b3bcc3aa"
+ },
+ "w2-front-desk-enquiries": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 26,
+  "wer": 2.47,
+  "wpm": 130.5,
+  "maxCps": 15.3,
+  "lufs": -16,
+  "seconds": 336.9,
+  "megabytes": 13.5,
   "app": "b3bcc3aa"
  }
 }
