@@ -115,6 +115,11 @@ export default {
         },
         {
           click: { role: 'button', name: 'Done' },
+          // The number HC360 gave the plain tube in this run (it ends in a check digit): read from the window.
+          before: async ({ page, state }) => {
+            const text = await page.getByRole('dialog', { name: 'Samples collected' }).innerText();
+            state.dengueTube = text.match(/PLAIN\s*(\d{10})/)[1];
+          },
           say: 'Click Done.',
         },
       ],
@@ -128,14 +133,14 @@ export default {
           wait: { role: 'textbox', name: 'Scan to receive' },
         },
         {
-          fill: [{ role: 'textbox', name: 'Scan to receive' }, '1000000003'],
-          say: 'Scan the label of each tube. Here, type the barcode of the dengue tube.',
+          fill: [{ role: 'textbox', name: 'Scan to receive' }, ({ state }) => state.dengueTube],
+          say: 'Scan the label of each tube. Here, type the number of the dengue tube.',
         },
         {
           press: 'Enter',
-          say: 'Press Enter.',
-          after: 'The tube is received. It now appears on the Result entry worklist.',
-          wait: { text: /1000000003/ },
+          say: 'Press Enter. Every tube number ends in a check digit. If HC360 refuses a number, check the number on the tube and type it again.',
+          after: 'The tube is received. HC360 shows the patient, Ravi Kumar, and the test, Dengue NS1 antigen.',
+          wait: { text: /^Received \d{10}$/ },
         },
         {
           nav: 'Result entry',
@@ -143,7 +148,7 @@ export default {
           wait: { role: 'textbox', name: 'Scan sample' },
         },
         {
-          fill: [{ role: 'textbox', name: 'Scan sample' }, '1000000003'],
+          fill: [{ role: 'textbox', name: 'Scan sample' }, ({ state }) => state.dengueTube],
           say: 'Scan the same tube to open its result sheet.',
         },
         {
