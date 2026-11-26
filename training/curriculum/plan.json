@@ -31,13 +31,6 @@
       ]
     },
     {
-      "id": "w2-health-checkups",
-      "wave": 2,
-      "role": "FrontOffice",
-      "title": "Health check-ups: packages, bookings and corporate batches",
-      "covers": ["/health-checkups", "/health-checkups/book", "/health-checkups/packages", "/health-checkups/corporate"]
-    },
-    {
       "id": "w2-downtime",
       "wave": 2,
       "role": "MrdOfficer",
