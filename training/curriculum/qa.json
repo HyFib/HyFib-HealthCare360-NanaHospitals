@@ -54,7 +54,7 @@
   "lufs": -16,
   "seconds": 294.2,
   "megabytes": 13,
-  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
+  "app": "b3bcc3aa"
  },
  "w1-pharmacist": {
   "passed": true,
