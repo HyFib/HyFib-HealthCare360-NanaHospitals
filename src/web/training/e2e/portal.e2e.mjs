@@ -1063,6 +1063,7 @@ test('HR changes a name, a department and roles, and the events say what', async
     department: 'STORES',
     roles: ['StoreKeeper'],
     videos: ROLES.StoreKeeper.required.length,
+    optionalVideos: ROLES.StoreKeeper.optional.length,
     changed: true,
   });
   assert.equal((await hr.post(staffApi('/update'), { username: 'arun.pharmacy', department: 'Laundry' })).status, 400);
@@ -1227,8 +1228,13 @@ test('a new account is "Never signed in" in the report until its first sign-in; 
     return { head, row: Object.fromEntries(head.map((h, i) => [h, rows[0][i]])) };
   };
   const first = await header();
-  assert.deepEqual(first.head.slice(-2), ['Last sign-in (IST)', 'Account created (IST)']);
-  assert.equal(first.head.length, 17);
+  assert.deepEqual(first.head.slice(-4), [
+    'Last sign-in (IST)',
+    'Account created (IST)',
+    'Optional videos',
+    'Optional videos passed',
+  ]);
+  assert.equal(first.head.length, 19);
   assert.deepEqual(first.head.slice(0, 3), ['Department', 'Name', 'User name']);
   assert.equal(first.row['Last sign-in (IST)'], '');
   assert.match(first.row['Account created (IST)'], dated);

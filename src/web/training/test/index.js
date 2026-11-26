@@ -9,3 +9,4 @@ import './progress.test.mjs';
 import './quiz.test.mjs';
 import './roster.test.mjs';
 import './staff.test.mjs';
+import './worker.test.mjs';

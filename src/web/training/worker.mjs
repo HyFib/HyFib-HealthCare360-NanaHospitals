@@ -147,6 +147,11 @@ async function route(cx) {
   if (/^\/training\/report\/person\/[a-z0-9._-]{1,64}$/.test(path)) {
     return signedIn(() => (auth.user.canReport ? staticPage(cx, 'person') : staticPage(cx, 'forbidden', 403)));
   }
+  if (path === '/training/curriculum') {
+    return signedIn(() =>
+      auth.user.canReport || auth.user.canManage ? staticPage(cx, 'curriculum') : staticPage(cx, 'forbidden', 403),
+    );
+  }
   if (path === '/training/staff') {
     return signedIn(() => (auth.user.canManage ? staticPage(cx, 'staff') : staticPage(cx, 'forbidden', 403)));
   }
@@ -176,6 +181,7 @@ const ROUTES = [
   ['POST', /^\/staff\/activate$/, (cx, auth, body) => setActive(cx, auth, body, true), { manager: true }],
   ['POST', /^\/staff\/rights$/, staffRights, { admin: true }],
   ['GET', /^\/staff\/events$/, staffEvents, { manager: true }],
+  ['GET', /^\/curriculum$/, curriculum, { viewer: true }],
 ];
 
 async function api(cx, path) {
@@ -200,6 +206,7 @@ async function api(cx, path) {
     if (
       (rules.reporter && !auth.user.canReport) ||
       (rules.manager && !auth.user.canManage) ||
+      (rules.viewer && !auth.user.canReport && !auth.user.canManage) ||
       (rules.admin && !auth.user.isAdmin)
     ) {
       return json({ error: 'forbidden', message: 'You do not have access to this.' }, 403);
@@ -381,10 +388,19 @@ async function changePassword(cx, auth, body) {
 
 // -------------------------------------------------------------------------------------------- modules and progress
 
-/** A person's modules, from their roles (content/roles.json): the shared ones first, then by go-live wave. */
-const assignedTo = (user) => videosForRoles(user.roles, ROLE_MODULES, MODULES).required;
+/**
+ * A person's videos, from their roles (content/roles.json): `required` and `optional`, each with the shared ones first,
+ * then by go-live wave. Only the required videos count towards anyone's completion; a person may open, watch and take
+ * the quiz of both kinds, and of no other.
+ */
+const videosOf = (roles) => videosForRoles(roles, ROLE_MODULES, MODULES);
+const optionalTo = (user) => videosOf(user.roles).optional;
+const isYours = (user, id) => {
+  const { required, optional } = videosOf(user.roles);
+  return required.includes(id) || optional.includes(id);
+};
 
-const mayWatch = (user, id) => user.canReport || assignedTo(user).includes(id);
+const mayWatch = (user, id) => user.canReport || isYours(user, id);
 
 /** The questions an attempt got wrong. */
 function wrongQuestions(attempt) {
@@ -502,14 +518,23 @@ const RULES = {
 };
 
 async function me(cx, auth) {
-  const modules = await statusesFor(cx, auth.user, assignedTo(auth.user));
-  return json({ user: publicUser(auth.user), modules, overall: overall(modules), rules: RULES });
+  const { required, optional } = videosOf(auth.user.roles);
+  const statuses = await statusesFor(cx, auth.user, [...required, ...optional]);
+  const modules = statuses.slice(0, required.length);
+  // `overall` counts the required videos only.
+  return json({
+    user: publicUser(auth.user),
+    modules,
+    optional: statuses.slice(required.length),
+    overall: overall(modules),
+    rules: RULES,
+  });
 }
 
 async function moduleInfo(cx, auth, _body, id) {
   const mod = MODULES.get(id);
   if (!mod) return json({ error: 'unknown_module' }, 404);
-  const assigned = assignedTo(auth.user).includes(id);
+  const assigned = isYours(auth.user, id);
   if (!assigned && !auth.user.canReport) {
     return json({ error: 'not_assigned', message: 'This module is not on your list.' }, 403);
   }
@@ -519,6 +544,7 @@ async function moduleInfo(cx, auth, _body, id) {
     user: publicUser(auth.user),
     module: { id, title, roleLabel, wave, objectives, seconds, chapters },
     assigned,
+    optional: optionalTo(auth.user).includes(id),
     status,
     rules: RULES,
   });
@@ -568,7 +594,7 @@ async function postProgress(cx, auth, body) {
   const db = cx.env.DB;
   const mod = MODULES.get(body.module);
   if (!mod) return json({ error: 'unknown_module' }, 404);
-  if (!assignedTo(auth.user).includes(mod.id)) return json({ error: 'not_assigned' }, 403);
+  if (!isYours(auth.user, mod.id)) return json({ error: 'not_assigned' }, 403);
   let ranges;
   try {
     ranges = cleanRanges(body.ranges, mod.seconds);
@@ -626,8 +652,7 @@ async function startQuiz(cx, auth, _body, id) {
   const db = cx.env.DB;
   const mod = MODULES.get(id);
   if (!mod) return json({ error: 'unknown_module' }, 404);
-  if (!assignedTo(auth.user).includes(id))
-    return json({ error: 'not_assigned', message: 'This module is not on your list.' }, 403);
+  if (!isYours(auth.user, id)) return json({ error: 'not_assigned', message: 'This module is not on your list.' }, 403);
   const [status] = await statusesFor(cx, auth.user, [id]);
   if (status.quiz === 'watch') {
     return json(
@@ -676,7 +701,7 @@ async function submitQuiz(cx, auth, body, id) {
   const db = cx.env.DB;
   const mod = MODULES.get(id);
   if (!mod) return json({ error: 'unknown_module' }, 404);
-  if (!assignedTo(auth.user).includes(id)) return json({ error: 'not_assigned' }, 403);
+  if (!isYours(auth.user, id)) return json({ error: 'not_assigned' }, 403);
   const attemptId = body.attemptId;
   const answers = body.answers;
   if (
@@ -746,16 +771,24 @@ function groupAttempts(rows, lastActivity) {
 }
 
 /**
- * One person's progress from what D1 holds, for the report and for the person's own page: each assigned module's
- * status, and the totals. `watched` and `attemptsOf` are keyed "<user id> <module>"; `lastActivity` by user id.
+ * One person's progress from what D1 holds, for the report and for the person's own page: the status of each required
+ * video and of each optional one, and the totals. The totals, the percentages and the status count the required
+ * videos only: what a person does with an optional video changes none of them. `watched` and `attemptsOf` are keyed
+ * "<user id> <module>", as is `viewed` (the modules with a post of progress); `lastActivity` is by user id.
  */
-function personProgress(row, { watched, attemptsOf, lastActivity }) {
+function personProgress(row, { watched, attemptsOf, lastActivity, viewed }) {
   const user = toUser(row);
-  const statuses = assignedTo(user).map((id) =>
-    moduleStatus(MODULES.get(id), watched.get(`${user.id} ${id}`) ?? 0, attemptsOf.get(`${user.id} ${id}`) ?? [], []),
-  );
+  const { required, optional } = videosOf(user.roles);
+  const statusOf = (id) =>
+    moduleStatus(MODULES.get(id), watched.get(`${user.id} ${id}`) ?? 0, attemptsOf.get(`${user.id} ${id}`) ?? [], []);
+  const statuses = required.map(statusOf);
+  const optionalStatuses = optional.map(statusOf);
   const passed = statuses.filter((s) => s.complete).length;
-  const started = statuses.some((s) => s.watchedPercent > 0 || s.attempts > 0) || lastActivity.has(user.id);
+  const touched = (s) => s.watchedPercent > 0 || s.attempts > 0 || viewed.has(`${user.id} ${s.id}`);
+  // Whether the required training is begun (the person's status); and whether the person has done anything at all
+  // (an account that has never been signed in to has not).
+  const begun = statuses.some(touched);
+  const started = begun || optionalStatuses.some(touched) || lastActivity.has(user.id);
   const person = {
     username: user.username,
     name: user.name,
@@ -768,15 +801,13 @@ function personProgress(row, { watched, attemptsOf, lastActivity }) {
     neverSignedIn: row.last_login_at == null && !!row.must_change && !started,
     assigned: statuses.length,
     passed,
+    optionalAssigned: optionalStatuses.length,
+    optionalPassed: optionalStatuses.filter((s) => s.complete).length,
     averageBest: average(statuses.filter((s) => s.bestScore != null).map((s) => s.bestScore)),
     status:
-      statuses.length && passed === statuses.length
-        ? STATUS.completed
-        : started
-          ? STATUS.inProgress
-          : STATUS.notStarted,
+      statuses.length && passed === statuses.length ? STATUS.completed : begun ? STATUS.inProgress : STATUS.notStarted,
   };
-  return { statuses, person };
+  return { statuses, optionalStatuses, person };
 }
 
 /** Everyone's progress: per person (with each module), per department, and per module (with each question). */
@@ -791,30 +822,30 @@ async function buildReport(cx) {
     db.prepare(
       'SELECT user_id, module, question_ids, answers, score, passed, started_at, submitted_at FROM attempts ORDER BY started_at, id',
     ),
-    db.prepare('SELECT user_id, MAX(at) AS last FROM views GROUP BY user_id'),
+    db.prepare('SELECT user_id, module, MAX(at) AS last FROM views GROUP BY user_id, module'),
   ]);
   const watched = new Map(progress.results.map((r) => [`${r.user_id} ${r.module}`, r.watched_seconds]));
-  const lastActivity = new Map(views.results.map((r) => [r.user_id, r.last]));
+  const viewed = new Set(views.results.map((r) => `${r.user_id} ${r.module}`));
+  const lastActivity = new Map();
+  for (const r of views.results) lastActivity.set(r.user_id, Math.max(lastActivity.get(r.user_id) ?? 0, r.last));
   const attemptsOf = groupAttempts(attempts.results, lastActivity);
 
+  const brief = (s) => ({
+    id: s.id,
+    title: s.title,
+    watchedPercent: s.watchedPercent,
+    attempts: s.attempts,
+    bestScore: s.bestScore,
+    firstScore: s.firstScore,
+    passed: s.passed,
+    passedAt: s.passedAt,
+    complete: s.complete,
+  });
   const people = [];
   for (const row of users.results) {
-    const { statuses, person } = personProgress(row, { watched, attemptsOf, lastActivity });
+    const { statuses, optionalStatuses, person } = personProgress(row, { watched, attemptsOf, lastActivity, viewed });
     if (!statuses.length) continue; // an account with no modules (the training administrator) is not a learner
-    people.push({
-      ...person,
-      modules: statuses.map((s) => ({
-        id: s.id,
-        title: s.title,
-        watchedPercent: s.watchedPercent,
-        attempts: s.attempts,
-        bestScore: s.bestScore,
-        firstScore: s.firstScore,
-        passed: s.passed,
-        passedAt: s.passedAt,
-        complete: s.complete,
-      })),
-    });
+    people.push({ ...person, modules: statuses.map(brief), optionalModules: optionalStatuses.map(brief) });
   }
 
   // Departments: the people whose accounts are active.
@@ -834,9 +865,18 @@ async function buildReport(cx) {
   }
 
   // Modules, with how each question was answered in every submitted attempt (to review the questions after a pilot).
+  // The statistics of a video count every attempt, whoever made it (a person for whom the video is optional too);
+  // "assigned", "started" and "completed" are of the people for whom it is required.
   const answered = new Map();
+  const submittedBy = new Map(); // module -> user id -> that person's submitted attempts, in the order sent
   for (const a of attempts.results) {
     if (a.submitted_at == null) continue;
+    if (!submittedBy.has(a.module)) submittedBy.set(a.module, new Map());
+    const byUser = submittedBy.get(a.module);
+    byUser.set(
+      a.user_id,
+      [...(byUser.get(a.user_id) ?? []), a].sort((x, y) => x.submitted_at - y.submitted_at),
+    );
     const ids = parseList(a.question_ids);
     const given = JSON.parse(a.answers ?? '[]');
     ids.forEach((qid, i) => {
@@ -852,7 +892,8 @@ async function buildReport(cx) {
   for (const mod of MODULE_LIST) {
     const learners = people.filter((p) => p.active && p.modules.some((m) => m.id === mod.id));
     const rows = learners.map((p) => p.modules.find((m) => m.id === mod.id));
-    const tried = rows.filter((m) => m.attempts > 0);
+    const optionalLearners = people.filter((p) => p.active && p.optionalModules.some((m) => m.id === mod.id));
+    const tries = [...(submittedBy.get(mod.id)?.values() ?? [])];
     const questions = (QUIZ[mod.id] ?? []).map((q) => {
       const n = answered.get(q.id) ?? { answered: 0, correct: 0 };
       return {
@@ -871,12 +912,13 @@ async function buildReport(cx) {
       title: mod.title,
       roleLabel: mod.roleLabel,
       assigned: learners.length,
+      optionalFor: optionalLearners.length,
       started: rows.filter((m) => m.watchedPercent > 0 || m.attempts > 0).length,
       completed: rows.filter((m) => m.complete).length,
-      attempts: rows.reduce((n, m) => n + m.attempts, 0),
-      averageBest: average(tried.map((m) => m.bestScore)),
-      firstAttemptPassRate: tried.length
-        ? Math.round((tried.filter((m) => m.firstScore >= PASS_PERCENT).length / tried.length) * 100)
+      attempts: tries.reduce((n, list) => n + list.length, 0),
+      averageBest: average(tries.map((list) => Math.max(...list.map((a) => a.score)))),
+      firstAttemptPassRate: tries.length
+        ? Math.round((tries.filter((list) => list[0].score >= PASS_PERCENT).length / tries.length) * 100)
         : null,
       questions,
     });
@@ -917,8 +959,9 @@ async function reportPerson(cx, auth, _body, username) {
   const lastActivity = new Map();
   if (views.results.length) lastActivity.set(row.id, Math.max(...views.results.map((r) => r.last)));
   const attemptsOf = groupAttempts(attempts.results, lastActivity);
-  const { statuses, person } = personProgress(row, { watched, attemptsOf, lastActivity });
-  const modules = statuses.map((s) => ({
+  const viewed = new Set(views.results.map((r) => `${row.id} ${r.module}`));
+  const { statuses, optionalStatuses, person } = personProgress(row, { watched, attemptsOf, lastActivity, viewed });
+  const detail = (s) => ({
     id: s.id,
     title: s.title,
     roleLabel: s.roleLabel,
@@ -952,8 +995,13 @@ async function reportPerson(cx, auth, _body, username) {
           : [],
       };
     }),
-  }));
-  return json({ user: publicUser(auth.user), person, modules });
+  });
+  return json({
+    user: publicUser(auth.user),
+    person,
+    modules: statuses.map(detail),
+    optional: optionalStatuses.map(detail),
+  });
 }
 
 const IST = new Intl.DateTimeFormat('en-GB', {
@@ -993,6 +1041,8 @@ async function reportCsv(cx) {
     'Last activity (IST)',
     'Last sign-in (IST)',
     'Account created (IST)',
+    'Optional videos',
+    'Optional videos passed',
   ];
   const lines = [header.map(csvCell).join(',')];
   for (const p of people) {
@@ -1017,6 +1067,8 @@ async function reportCsv(cx) {
           istTime(p.lastActivity),
           istTime(p.lastSignIn),
           istTime(p.createdAt),
+          p.optionalAssigned,
+          p.optionalPassed,
         ]
           .map(csvCell)
           .join(','),
@@ -1039,7 +1091,11 @@ const roleList = () =>
   Object.keys(ROLE_LABELS)
     .filter((id) => id !== 'Patient')
     .map((id) => ({ id, label: ROLE_LABELS[id] }));
-const videosFor = (roles) => videosForRoles(roles, ROLE_MODULES, MODULES).required.length;
+/** How many required and how many optional videos these roles give. */
+const videoCounts = (roles) => {
+  const { required, optional } = videosOf(roles);
+  return { videos: required.length, optionalVideos: optional.length };
+};
 const labels = (roles) => roles.map((r) => ROLE_LABELS[r] ?? r).join(' + ');
 
 const STAFF_COLUMNS =
@@ -1065,6 +1121,7 @@ function staffPerson(row, me) {
     mustChange: user.mustChange,
     createdAt: row.created_at,
     lastSignIn: row.last_login_at,
+    ...videoCounts(user.roles),
     manageable: mayManage(me, user),
   };
 }
@@ -1135,6 +1192,7 @@ function checkPeople(list, existing) {
         roles: [],
         username: null,
         videos: 0,
+        optionalVideos: 0,
         duplicateOf: null,
         problem,
       };
@@ -1150,7 +1208,7 @@ function checkPeople(list, existing) {
       department: placed.department,
       roles: placed.roles,
       username,
-      videos: videosFor(placed.roles),
+      ...videoCounts(placed.roles),
       duplicateOf,
       problem: null,
     };
@@ -1225,6 +1283,7 @@ async function staffCreate(cx, auth, body) {
       username: row.username,
       temporaryPassword: passwords[i],
       videos: row.videos,
+      optionalVideos: row.optionalVideos,
     })),
   });
 }
@@ -1275,7 +1334,7 @@ async function staffUpdate(cx, auth, body) {
       eventRow(db, cx, auth, 'updated', row, changes.join('; ')),
     ]);
   }
-  return json({ username: row.username, name, department, roles, videos: videosFor(roles), changed: !!changes.length });
+  return json({ username: row.username, name, department, roles, ...videoCounts(roles), changed: !!changes.length });
 }
 
 async function resetPassword(cx, auth, body) {
@@ -1374,5 +1433,32 @@ async function staffEvents(cx) {
       detail: e.detail,
     })),
     more: results.length > limit,
+  });
+}
+
+// -------------------------------------------------------------------------------------------------- the curriculum
+
+const videoInfo = (id) => {
+  const { title, roleLabel, wave, seconds } = MODULES.get(id);
+  return { id, title, roleLabel, wave, seconds };
+};
+
+/**
+ * What each department and each staff role is given: the departments (content/departments.json) with their roles, and
+ * every role except the patient with its label and its required and optional videos. Nothing about a person, and
+ * nothing of the quizzes.
+ */
+async function curriculum() {
+  const known = (ids) => ids.filter((id) => MODULES.has(id)).map(videoInfo);
+  return json({
+    departments: Object.entries(DEPARTMENTS).map(([department, roles]) => ({ department, roles })),
+    roles: Object.entries(ROLE_MODULES)
+      .filter(([id]) => id !== 'Patient')
+      .map(([id, { required, optional }]) => ({
+        id,
+        label: ROLE_LABELS[id] ?? id,
+        required: known(required),
+        optional: known(optional),
+      })),
   });
 }
