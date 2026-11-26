@@ -834,5 +834,24 @@
   "seconds": 373.8,
   "megabytes": 16.3,
   "app": "b3bcc3aa"
+ },
+ "w1-pharmacy-drug-safety": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 25,
+  "wer": 3.23,
+  "wpm": 128.6,
+  "maxCps": 15,
+  "lufs": -16,
+  "seconds": 463.4,
+  "megabytes": 20.4,
+  "app": "b3bcc3aa"
  }
 }
