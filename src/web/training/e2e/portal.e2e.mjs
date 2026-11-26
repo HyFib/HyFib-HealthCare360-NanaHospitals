@@ -42,7 +42,11 @@ const NEW_PASSWORD = {
   'meena.lab': 'Blue river tea 2026',
   'arulmozhi.hr': 'Green hills 4 report',
   'training.admin': 'Admin desk 77 lamp',
+  'ponnivalli.dietary': 'Sunrise tea cup 88',
 };
+/** Every temporary password the test sees made, to check that none is kept in the account events. */
+const secrets = [];
+const passwordOf = new Map();
 
 const work = mkdtempSync(join(tmpdir(), 'hc360-training-e2e-'));
 const state = join(work, 'state');
@@ -425,6 +429,7 @@ test('the administrator resets a password (shown once, sessions revoked) and dea
   assert.equal((await kavya.get('/training/api/me')).status, 403, 'password_change_required');
 
   const reset = await admin.post('/training/api/staff/reset-password', { username: 'kavya.op' });
+  secrets.push(reset.data.temporaryPassword);
   assert.equal(reset.status, 200);
   assert.match(reset.data.temporaryPassword, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
   assert.equal((await kavya.get('/training/api/me')).status, 401, 'the old session is revoked');
@@ -749,4 +754,489 @@ test('the report shows exactly that, per person, per department and per question
     '/training/api/report.csv?department=LAB',
   );
   await page.close();
+});
+
+// ------------------------------------------------------------------------------------------------ staff accounts (HR)
+
+/** Signed in again, with the password the person chose earlier in the run. */
+const again = async (username) => (await signIn(username, NEW_PASSWORD[username])).client;
+const PASSWORD_SHAPE = /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/;
+const staffApi = (path) => `/training/api/staff${path}`;
+const staffPeople = async (client) => (await client.get(staffApi(''))).data.people;
+const dated = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
+
+/** HR in Chromium, on the staff accounts page. */
+async function hrStaffPage() {
+  const context = await browser.newContext({ acceptDownloads: true });
+  const page = await context.newPage();
+  await signInPage(page, 'arulmozhi.hr', NEW_PASSWORD['arulmozhi.hr'], 'K. Arulmozhi');
+  await page.getByRole('link', { name: 'Staff accounts' }).click();
+  await page.waitForURL(`${base}/training/staff`);
+  await page.locator('#people tbody tr[data-user]').first().waitFor();
+  return { context, page };
+}
+
+test('HR adds one person in Chromium, and the person signs in, changes the password and sees their videos', async () => {
+  const { context, page } = await hrStaffPage();
+  await page.getByLabel('Name', { exact: true }).first().fill('Ponni  Valli');
+  await page.locator('#one-department').selectOption('DIETARY');
+  // The department's roles are ticked by themselves; the person's videos follow from them.
+  assert.deepEqual(await page.locator('#one-roles-box input:checked').evaluateAll((l) => l.map((x) => x.value)), [
+    'Dietitian',
+  ]);
+  await page.getByRole('button', { name: 'Create the account' }).click();
+  const result = page.locator('#one-result');
+  await result.getByText('User name:').waitFor();
+  const password = await result.locator('.secret').textContent();
+  secrets.push(password);
+  passwordOf.set('ponnivalli.dietary', password);
+  assert.match(password, PASSWORD_SHAPE);
+  assert.match(await result.textContent(), /ponnivalli\.dietary/);
+  assert.match(await result.textContent(), /shown only now/);
+  assert.equal(await result.getByRole('button', { name: 'Print slip' }).count(), 1);
+  assert.equal(await result.getByRole('button', { name: 'Copy' }).count(), 1);
+  // The new account is in the list, never signed in, and the slip holds what the person needs.
+  const row = page.locator('tr[data-user="ponnivalli.dietary"]');
+  await row.getByText('Never signed in').waitFor();
+  await row.getByText('Ponni Valli').waitFor();
+  await page.evaluate(() => (window.print = () => {}));
+  await result.getByRole('button', { name: 'Print slip' }).click();
+  const slip = await page.locator('#slips .slip').textContent();
+  assert.match(slip, new RegExp(`${base}/training`));
+  assert.match(slip, /Ponni Valli/);
+  assert.match(slip, /ponnivalli\.dietary/);
+  assert.ok(slip.includes(password));
+  assert.match(slip, /You will choose your own password at the first sign-in/);
+  await context.close();
+
+  const person = await browser.newPage();
+  await person.goto(`${base}/training`);
+  await person.getByLabel('User name').fill('ponnivalli.dietary');
+  await person.getByLabel('Password', { exact: true }).fill(password);
+  await person.getByRole('button', { name: 'Sign in' }).click();
+  await person.waitForURL(`${base}/training/change-password`);
+  await person.getByLabel('Password you signed in with').fill(password);
+  await person.getByLabel('New password', { exact: true }).fill(NEW_PASSWORD['ponnivalli.dietary']);
+  await person.getByLabel('New password again').fill(NEW_PASSWORD['ponnivalli.dietary']);
+  await person.getByRole('button', { name: 'Save my new password' }).click();
+  await person.waitForURL(`${base}/training`);
+  await person.getByRole('heading', { name: 'Hello, Ponni Valli' }).waitFor();
+  const cards = person.locator('#modules li.card');
+  await cards.first().waitFor();
+  assert.deepEqual(await cards.evaluateAll((li) => li.map((x) => x.dataset.module)), [
+    '00-getting-started',
+    '01-everyday-tools',
+    '02-find-patient',
+    'w5-dietitian',
+  ]);
+  assert.equal(await person.getByRole('link', { name: 'Staff accounts' }).count(), 0, 'no right, no link');
+  await person.close();
+});
+
+test('the list check refuses an unknown department and makes nothing; the corrected list makes the accounts', async () => {
+  const hr = await again('arulmozhi.hr');
+  const before = (await staffPeople(hr)).length;
+  const { context, page } = await hrStaffPage();
+  await page.locator('#many-text').fill('name\tdepartment\nArun\tPHARMACY\nMuthu\tLaundry\nMeena\tLAB\n');
+  await page.getByRole('button', { name: 'Check the list' }).click();
+  const rows = page.locator('#many-table tbody tr');
+  await rows.first().waitFor();
+  assert.equal(await rows.count(), 3);
+  assert.match(await rows.nth(1).textContent(), /"LAUNDRY" is not a department of the portal.*OP, IP, ICU/);
+  assert.equal(await page.locator('#many-create').isDisabled(), true);
+  assert.equal((await staffPeople(hr)).length, before, 'checking writes nothing');
+  // The same through the API: refused as a whole, nothing made.
+  const refused = await hr.post(staffApi('/create'), {
+    people: [
+      { name: 'Arun', department: 'PHARMACY' },
+      { name: 'Muthu', department: 'Laundry' },
+    ],
+  });
+  assert.equal(refused.status, 400);
+  assert.equal(refused.data.error, 'check_failed');
+  assert.match(refused.data.rows[1].problem, /LAUNDRY/);
+  assert.equal(refused.data.rows[0].problem, null);
+  assert.equal((await staffPeople(hr)).length, before, 'no account of a refused list');
+
+  // Corrected: the repeated name (meena.lab) waits for "create anyway".
+  await page.locator('#many-text').fill('name\tdepartment\nArun\tPHARMACY\nMeena\tLAB\n');
+  await page.getByRole('button', { name: 'Check the list' }).click();
+  await rows.first().waitFor();
+  assert.deepEqual(await rows.evaluateAll((tr) => tr.map((x) => x.children[4].textContent)), [
+    'arun.pharmacy',
+    'meena2.lab',
+  ]);
+  assert.equal(await page.locator('#many-create').isDisabled(), true, 'a repeated person needs a tick');
+  const create = page.getByRole('button', { name: 'Create 2 accounts' });
+  await create.waitFor();
+  await rows
+    .nth(1)
+    .getByLabel(/create anyway/)
+    .check();
+  assert.equal(await create.isDisabled(), false);
+  const apiDuplicate = await hr.post(staffApi('/create'), { people: [{ name: 'Meena', department: 'LAB' }] });
+  assert.equal(apiDuplicate.status, 400);
+  assert.equal(apiDuplicate.data.rows[0].duplicateOf, 'meena.lab');
+  await create.click();
+  const made = page.locator('#many-made tbody tr');
+  await made.first().waitFor();
+  assert.deepEqual(await made.evaluateAll((tr) => tr.map((x) => x.dataset.user)), ['arun.pharmacy', 'meena2.lab']);
+  const passwords = await made.evaluateAll((tr) => tr.map((x) => x.children[3].textContent));
+  for (const p of passwords) assert.match(p, PASSWORD_SHAPE);
+  secrets.push(...passwords);
+  passwordOf.set('arun.pharmacy', passwords[0]);
+
+  // The passwords as a file, made in the browser: a byte-order mark, and the five columns.
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download the passwords (CSV)' }).click(),
+  ]);
+  assert.match(download.suggestedFilename(), /^hc360-new-accounts-\d{4}-\d{2}-\d{2}\.csv$/);
+  const file = readFileSync(await download.path(), 'utf8');
+  assert.ok(file.startsWith('\uFEFFName,Department,Sign in at,User name,Temporary password\r\n'));
+  const [, ...lines] = parseCsv(file);
+  assert.deepEqual(
+    lines.map((l) => [l[0], l[1], l[2], l[3], l[4]]),
+    [
+      ['Arun', 'PHARMACY', `${base}/training`, 'arun.pharmacy', passwords[0]],
+      ['Meena', 'LAB', `${base}/training`, 'meena2.lab', passwords[1]],
+    ],
+  );
+  assert.equal(await page.getByRole('button', { name: 'Print slips' }).count(), 1);
+  await context.close();
+
+  assert.equal((await staffPeople(hr)).length, before + 2);
+  const meena2 = await signIn('meena2.lab', passwords[1]);
+  assert.equal(meena2.mustChange, true);
+  const search = (await staffPeople(hr)).find((p) => p.username === 'meena2.lab');
+  assert.equal(search.name, 'Meena');
+  assert.equal(search.mustChange, true);
+  assert.ok(search.lastSignIn > 0);
+});
+
+test('HR may not change the administrator or an account with a right, nor give rights; a learner may do none of it', async () => {
+  const hr = await again('arulmozhi.hr');
+  const admin = await again('training.admin');
+  assert.equal(
+    (await admin.post(staffApi('/rights'), { username: 'meena2.lab', canReport: false, canManage: true })).status,
+    200,
+  );
+  const forbidden = {
+    error: 'forbidden',
+    message: 'Only the training administrator can change this account.',
+  };
+  for (const username of ['training.admin', 'meena2.lab', 'arulmozhi.hr']) {
+    for (const [path, extra] of [
+      ['/reset-password', {}],
+      ['/deactivate', {}],
+      ['/activate', {}],
+      ['/update', { name: 'Someone Else' }],
+    ]) {
+      const answer = await hr.post(staffApi(path), { username, ...extra });
+      if (path === '/deactivate' && username === 'arulmozhi.hr') {
+        assert.equal(answer.status, 409, 'nobody deactivates their own account');
+        continue;
+      }
+      assert.equal(answer.status, 403, `${path} on ${username}`);
+      assert.deepEqual(answer.data, forbidden, `${path} on ${username}`);
+    }
+  }
+  assert.equal(
+    (await hr.post(staffApi('/rights'), { username: 'kavya.op', canReport: true, canManage: false })).status,
+    403,
+  );
+  assert.equal((await hr.post(staffApi('/reset-password'), { username: 'nobody.op' })).status, 404);
+  const unchanged = await staffPeople(hr);
+  assert.equal(unchanged.find((p) => p.username === 'training.admin').active, true);
+  assert.equal(unchanged.find((p) => p.username === 'meena2.lab').canManage, true);
+  assert.equal(unchanged.find((p) => p.username === 'meena2.lab').manageable, false);
+  assert.equal(unchanged.find((p) => p.username === 'kavya.op').manageable, true);
+  assert.equal(JSON.stringify(unchanged).includes('hash'), false, 'never a hash');
+  assert.equal(
+    (await admin.post(staffApi('/rights'), { username: 'meena2.lab', canReport: false, canManage: false })).status,
+    200,
+  );
+
+  // A learner: no /staff route, and the forbidden page.
+  const calls = [
+    ['GET', ''],
+    ['GET', '/events'],
+    ['POST', '/check'],
+    ['POST', '/create'],
+    ['POST', '/update'],
+    ['POST', '/reset-password'],
+    ['POST', '/deactivate'],
+    ['POST', '/activate'],
+    ['POST', '/rights'],
+  ];
+  for (const [method, path] of calls) {
+    const body =
+      method === 'POST'
+        ? { username: 'kavya.op', text: 'Kavya, OP', people: [], canReport: true, canManage: true }
+        : undefined;
+    const answer = await learner.json(method, staffApi(path), { body });
+    assert.equal(answer.status, 403, `${method} ${path}`);
+    assert.equal(
+      (await new Client().json(method, staffApi(path), { body })).status,
+      401,
+      `${method} ${path} signed out`,
+    );
+  }
+  const page = await learner.request('GET', '/training/staff');
+  assert.equal(page.status, 403);
+  assert.match(await page.text(), /This page is not for your account/);
+  assert.equal((await hr.request('GET', '/training/staff')).status, 200);
+});
+
+test('the administrator gives a person the report right and takes it away, and cannot change their own', async () => {
+  const admin = await again('training.admin');
+  const ponni = await new Client();
+  assert.equal(
+    (
+      await ponni.post('/training/api/login', {
+        username: 'ponnivalli.dietary',
+        password: NEW_PASSWORD['ponnivalli.dietary'],
+      })
+    ).status,
+    200,
+  );
+  assert.equal((await ponni.get('/training/api/report')).status, 403);
+
+  const given = await admin.post(staffApi('/rights'), {
+    username: 'ponnivalli.dietary',
+    canReport: true,
+    canManage: false,
+  });
+  assert.deepEqual(given.data, { username: 'ponnivalli.dietary', canReport: true, canManage: false });
+  assert.equal((await ponni.get('/training/api/report')).status, 200, 'at once, without signing in again');
+  assert.equal((await ponni.get(staffApi(''))).status, 403, 'only the one right');
+
+  // In Chromium the administrator's page has the two tick boxes, and unticking takes the right away.
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await signInPage(page, 'training.admin', NEW_PASSWORD['training.admin'], 'Training administrator');
+  await page.getByRole('link', { name: 'Staff accounts' }).click();
+  const row = page.locator('tr[data-user="ponnivalli.dietary"]');
+  await row.waitFor();
+  assert.equal(await row.getByLabel(/^Report:/).isChecked(), true);
+  assert.equal(await row.getByLabel(/^Staff accounts:/).isChecked(), false);
+  assert.equal(
+    await page.locator('tr[data-user="training.admin"] input[type="checkbox"]').count(),
+    0,
+    'not on their own',
+  );
+  await row.getByLabel(/^Report:/).uncheck();
+  await context.close();
+  for (const deadline = Date.now() + 10_000; (await ponni.get('/training/api/report')).status !== 403;) {
+    assert.ok(Date.now() < deadline, 'the right is taken away');
+    await sleep(200);
+  }
+
+  const own = await admin.post(staffApi('/rights'), { username: 'training.admin', canReport: false, canManage: false });
+  assert.equal(own.status, 409);
+  assert.equal(own.data.error, 'own_account');
+  assert.equal(
+    (await admin.post(staffApi('/rights'), { username: 'ponnivalli.dietary', canReport: 'yes', canManage: false }))
+      .status,
+    400,
+  );
+  assert.equal(
+    (await admin.post(staffApi('/rights'), { username: 'nobody.op', canReport: true, canManage: false })).status,
+    404,
+  );
+  assert.equal((await admin.post(staffApi('/deactivate'), { username: 'training.admin' })).status, 409);
+});
+
+test('HR changes a name, a department and roles, and the events say what', async () => {
+  const hr = await again('arulmozhi.hr');
+  const update = await hr.post(staffApi('/update'), {
+    username: 'arun.pharmacy',
+    name: 'Arun  K. Kumar',
+    department: 'STORES',
+    roles: 'Store keeper',
+  });
+  assert.equal(update.status, 200, JSON.stringify(update.data));
+  assert.deepEqual(update.data, {
+    username: 'arun.pharmacy',
+    name: 'Arun K. Kumar',
+    department: 'STORES',
+    roles: ['StoreKeeper'],
+    videos: 3,
+    changed: true,
+  });
+  assert.equal((await hr.post(staffApi('/update'), { username: 'arun.pharmacy', department: 'Laundry' })).status, 400);
+  assert.equal((await hr.post(staffApi('/update'), { username: 'arun.pharmacy', roles: 'Patient' })).status, 400);
+  assert.equal((await hr.post(staffApi('/update'), { username: 'arun.pharmacy' })).status, 400);
+  const person = (await staffPeople(hr)).find((p) => p.username === 'arun.pharmacy');
+  assert.equal(person.username, 'arun.pharmacy', 'the user name never changes');
+  assert.deepEqual([person.name, person.department, person.roles], ['Arun K. Kumar', 'STORES', ['StoreKeeper']]);
+});
+
+test('the activity list says who did what, newest first, and holds no password', async () => {
+  const hr = await again('arulmozhi.hr');
+  const { status: code, data } = await hr.get(staffApi('/events?limit=100'));
+  assert.equal(code, 200);
+  const ids = data.events.map((e) => e.id);
+  assert.deepEqual(
+    ids,
+    [...ids].sort((a, b) => b - a),
+    'newest first',
+  );
+  assert.ok(data.events.every((e, i) => i === 0 || e.at <= data.events[i - 1].at));
+  const find = (action, target) => data.events.find((e) => e.action === action && e.target === target);
+  assert.equal(find('created', 'ponnivalli.dietary').actor, 'arulmozhi.hr');
+  assert.match(find('created', 'ponnivalli.dietary').detail, /Department DIETARY; roles Dietitian/);
+  assert.equal(find('created', 'meena2.lab').actor, 'arulmozhi.hr');
+  assert.equal(find('password_reset', 'kavya.op').actor, 'training.admin');
+  assert.equal(find('deactivated', 'kavya.op').actor, 'training.admin');
+  assert.equal(find('activated', 'kavya.op').actor, 'training.admin');
+  assert.match(find('rights_changed', 'ponnivalli.dietary').detail, /report: no to yes|report: yes to no/);
+  assert.match(
+    find('updated', 'arun.pharmacy').detail,
+    /name: Arun to Arun K\. Kumar; department: PHARMACY to STORES; roles: Pharmacist to Store keeper/,
+  );
+  assert.deepEqual(data.events[0], {
+    ...data.events[0],
+    actor: 'arulmozhi.hr',
+    action: 'updated',
+    target: 'arun.pharmacy',
+  });
+
+  assert.ok(secrets.length >= 4);
+  const everything = JSON.stringify(data) + JSON.stringify((await hr.get(staffApi('/events?limit=100'))).data);
+  for (const secret of secrets)
+    assert.equal(everything.includes(secret), false, 'a temporary password is in the events');
+  assert.doesNotMatch(everything, /pbkdf2/i);
+
+  // Paged: the first two, then what comes before them.
+  const first = await hr.get(staffApi('/events?limit=2'));
+  assert.deepEqual(
+    first.data.events.map((e) => e.id),
+    ids.slice(0, 2),
+  );
+  assert.equal(first.data.more, true);
+  const next = await hr.get(staffApi(`/events?limit=2&before=${first.data.events[1].id}`));
+  assert.deepEqual(
+    next.data.events.map((e) => e.id),
+    ids.slice(2, 4),
+  );
+  assert.equal((await hr.get(staffApi('/events?limit=101'))).status, 400);
+  assert.equal(data.more, false);
+
+  // In Chromium, the same list on the page, with "Show more" while there is more.
+  const { context, page } = await hrStaffPage();
+  await page.locator('#events tbody tr[data-event]').first().waitFor();
+  const shown = await page
+    .locator('#events tbody tr[data-event]')
+    .evaluateAll((tr) => tr.map((x) => Number(x.dataset.event)));
+  assert.deepEqual(shown, ids.slice(0, shown.length));
+  assert.equal(await page.getByRole('button', { name: 'Show more' }).isVisible(), ids.length > 50);
+  assert.doesNotMatch(
+    await page.locator('#events').textContent(),
+    /[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}/,
+  );
+  await context.close();
+});
+
+test('a person page shows each attempt in order with the questions answered wrongly, and no answers', async () => {
+  const hr = await again('arulmozhi.hr');
+  const raw = await hr.request('GET', '/training/api/report/person/meena.lab');
+  assert.equal(raw.status, 200);
+  const text = await raw.text();
+  assert.doesNotMatch(text, /"options"|"answer"|"why"/);
+  const { person, modules } = JSON.parse(text);
+  assert.equal(person.username, 'meena.lab');
+  assert.equal(person.neverSignedIn, false);
+  assert.equal(person.assigned, 4);
+  assert.equal(person.passed, 1);
+  const lab = modules.find((m) => m.id === LAB);
+  assert.equal(lab.history.length, 2);
+  assert.ok(lab.history[0].startedAt <= lab.history[1].startedAt);
+  assert.deepEqual([lab.history[0].score, lab.history[0].passed], [60, false]);
+  assert.deepEqual([lab.history[1].score, lab.history[1].passed], [100, true]);
+  assert.deepEqual(
+    lab.history[0].questions
+      .filter((q) => !q.correct)
+      .map((q) => q.id)
+      .sort(),
+    [...firstAttempt.wrongIds].sort(),
+  );
+  assert.equal(
+    lab.history[1].questions.every((q) => q.correct),
+    true,
+  );
+  assert.deepEqual(Object.keys(lab.history[0].questions[0]).sort(), ['correct', 'id', 'objective', 'stem', 'step']);
+  assert.equal(lab.firstScore, 60);
+  assert.ok(lab.lastWatchedAt > 0);
+  assert.equal((await hr.get('/training/api/report/person/nobody.op')).status, 404);
+  assert.equal((await learner.get('/training/api/report/person/meena.lab')).status, 403);
+  const forbiddenPage = await learner.request('GET', '/training/report/person/meena.lab');
+  assert.equal(forbiddenPage.status, 403);
+
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await signInPage(page, 'arulmozhi.hr', NEW_PASSWORD['arulmozhi.hr'], 'K. Arulmozhi');
+  await page.getByRole('link', { name: 'Report' }).click();
+  await page.locator('#people details').first().waitFor();
+  await page.locator('#people a.who', { hasText: 'Meena' }).first().click();
+  await page.waitForURL(`${base}/training/report/person/meena.lab`);
+  const block = page.locator(`.module-block[data-module="${LAB}"]`);
+  await block.waitFor();
+  const attempts = block.locator('li.attempt');
+  assert.equal(await attempts.count(), 2);
+  assert.match(await attempts.nth(0).textContent(), /Attempt 1.*60% not passed/);
+  assert.match(await attempts.nth(1).textContent(), /Attempt 2.*100% passed/);
+  for (const id of firstAttempt.wrongIds) {
+    const q = QUIZ[LAB].find((x) => x.id === id);
+    const item = attempts.nth(0).locator(`li[data-question="${id}"]`);
+    assert.ok((await item.textContent()).includes(q.stem));
+    assert.match(await item.textContent(), new RegExp(`objective ${q.objective}`));
+  }
+  assert.equal(await attempts.nth(1).locator('li[data-question]').count(), 0);
+  assert.equal(await page.getByRole('link', { name: '← Back to the report' }).count(), 1);
+  assert.equal(await page.getByRole('button', { name: 'Print this page' }).count(), 1);
+  assert.equal(await page.getByRole('heading', { name: 'Meena', exact: true }).count(), 1);
+  await context.close();
+});
+
+test('a new account is "Never signed in" in the report until its first sign-in; the CSV ends with the new columns', async () => {
+  const hr = await again('arulmozhi.hr');
+  const before = (await hr.get('/training/api/report')).data.people.find((p) => p.username === 'arun.pharmacy');
+  assert.equal(before.neverSignedIn, true);
+  assert.equal(before.lastSignIn, null);
+  assert.ok(before.createdAt > 0);
+  assert.equal(before.status, 'Not started');
+
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await signInPage(page, 'arulmozhi.hr', NEW_PASSWORD['arulmozhi.hr'], 'K. Arulmozhi');
+  await page.getByRole('link', { name: 'Report' }).click();
+  await page.locator('#people details').first().waitFor();
+  await page.getByLabel('Status').selectOption('never');
+  const names = () => page.locator('#people details').evaluateAll((d) => d.map((x) => x.dataset.user).sort());
+  assert.deepEqual(await names(), ['arun.pharmacy', 'kavya.ot']);
+  await page.locator('details[data-user="arun.pharmacy"]').getByText('Never signed in').waitFor();
+  await page.getByLabel('Search by name or user name').fill('arun');
+  assert.deepEqual(await names(), ['arun.pharmacy']);
+  await context.close();
+
+  const header = async () => {
+    const csv = await hr.request('GET', '/training/api/report.csv?department=STORES');
+    const [head, ...rows] = parseCsv((await csv.text()).replace(/^\uFEFF/, ''));
+    return { head, row: Object.fromEntries(head.map((h, i) => [h, rows[0][i]])) };
+  };
+  const first = await header();
+  assert.deepEqual(first.head.slice(-2), ['Last sign-in (IST)', 'Account created (IST)']);
+  assert.equal(first.head.length, 17);
+  assert.deepEqual(first.head.slice(0, 3), ['Department', 'Name', 'User name']);
+  assert.equal(first.row['Last sign-in (IST)'], '');
+  assert.match(first.row['Account created (IST)'], dated);
+
+  // The first sign-in (with the temporary password made through the list, which the CSV of passwords held).
+  const { client: arun } = await signIn('arun.pharmacy', passwordOf.get('arun.pharmacy'));
+  assert.equal((await arun.get('/training/api/me')).status, 403, 'it must still change the password');
+  const after = (await hr.get('/training/api/report')).data.people.find((p) => p.username === 'arun.pharmacy');
+  assert.equal(after.neverSignedIn, false);
+  assert.ok(after.lastSignIn > 0);
+  assert.match((await header()).row['Last sign-in (IST)'], dated);
 });
