@@ -177,6 +177,11 @@
     "HBP": "H B P",
     "DSC": "D S C",
     "USB": "U S B",
-    "A4": "A four"
+    "A4": "A four",
+    "EQAS": "E Q A S",
+    "SD": "S D",
+    "g/dL": "grams per decilitre",
+    "mmol/L": "millimoles per litre",
+    "GCS": "G C S"
   }
 }
