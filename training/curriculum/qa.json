@@ -1347,5 +1347,24 @@
   "seconds": 391.3,
   "megabytes": 16.4,
   "app": "b3bcc3aa"
+ },
+ "w5-ward-samples-and-orders": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 20,
+  "wer": 1.82,
+  "wpm": 142.9,
+  "maxCps": 15.9,
+  "lufs": -16,
+  "seconds": 322.1,
+  "megabytes": 13.9,
+  "app": "b3bcc3aa"
  }
 }
