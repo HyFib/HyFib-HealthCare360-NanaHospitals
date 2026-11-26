@@ -161,6 +161,13 @@
     "cardiologist": "cardi-ologist",
     "Cardiologist": "Cardi-ologist",
     "cardiologists": "cardi-ologists",
-    "Cardiologists": "Cardi-ologists"
+    "Cardiologists": "Cardi-ologists",
+    "ABC / VED / FSN": "A B C, V E D, F S N",
+    "ABC": "A B C",
+    "VED": "V E D",
+    "FSN": "F S N",
+    "3H": "three H",
+    "3E": "three E",
+    "3J": "three J"
   }
 }
