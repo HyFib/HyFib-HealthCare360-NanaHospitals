@@ -424,7 +424,7 @@ test('the administrator resets a password (shown once, sessions revoked) and dea
   const { client: kavya } = await signIn('kavya.op');
   assert.equal((await kavya.get('/training/api/me')).status, 403, 'password_change_required');
 
-  const reset = await admin.post('/training/api/admin/reset-password', { username: 'kavya.op' });
+  const reset = await admin.post('/training/api/staff/reset-password', { username: 'kavya.op' });
   assert.equal(reset.status, 200);
   assert.match(reset.data.temporaryPassword, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
   assert.equal((await kavya.get('/training/api/me')).status, 401, 'the old session is revoked');
@@ -440,17 +440,17 @@ test('the administrator resets a password (shown once, sessions revoked) and dea
   const again = await signIn('kavya.op', reset.data.temporaryPassword);
   assert.equal(again.mustChange, true);
 
-  assert.equal((await admin.post('/training/api/admin/deactivate', { username: 'kavya.op' })).status, 200);
+  assert.equal((await admin.post('/training/api/staff/deactivate', { username: 'kavya.op' })).status, 200);
   assert.equal((await again.client.get('/training/api/me')).status, 401);
   assert.equal(
     (await new Client().post('/training/api/login', { username: 'kavya.op', password: reset.data.temporaryPassword }))
       .status,
     401,
   );
-  assert.equal((await admin.post('/training/api/admin/activate', { username: 'kavya.op' })).status, 200);
+  assert.equal((await admin.post('/training/api/staff/activate', { username: 'kavya.op' })).status, 200);
   await signIn('kavya.op', reset.data.temporaryPassword);
-  assert.equal((await admin.post('/training/api/admin/deactivate', { username: 'training.admin' })).status, 409);
-  assert.equal((await learner.post('/training/api/admin/reset-password', { username: 'kavya.op' })).status, 403);
+  assert.equal((await admin.post('/training/api/staff/deactivate', { username: 'training.admin' })).status, 409);
+  assert.equal((await learner.post('/training/api/staff/reset-password', { username: 'kavya.op' })).status, 403);
 });
 
 test('a learner may not read the report', async () => {
