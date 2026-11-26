@@ -60,21 +60,6 @@
       "covers": ["/patients/downtime", "/patients/continuity"]
     },
     {
-      "id": "w2-billing-desk",
-      "wave": 2,
-      "role": "Billing",
-      "alsoFor": ["Cashier"],
-      "title": "Billing: bills, receipts, advances, refunds and payment links",
-      "covers": [
-        "/billing",
-        "/billing/bills",
-        "/billing/receipts",
-        "/billing/deposits",
-        "/billing/refunds",
-        "/billing/payment-links"
-      ]
-    },
-    {
       "id": "w2-billing-prices",
       "wave": 2,
       "role": "Billing",

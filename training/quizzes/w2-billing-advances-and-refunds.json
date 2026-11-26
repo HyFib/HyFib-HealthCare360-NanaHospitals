@@ -1,0 +1,117 @@
+{
+  "module": "w2-billing-advances-and-refunds",
+  "questions": [
+    {
+      "id": "w2-billing-advances-and-refunds-q1",
+      "objective": 1,
+      "step": "s006",
+      "stem": "A family offers ₹2,00,000 in cash as an advance for one patient in a day. What does HC360 do?",
+      "options": [
+        "Accepts it and marks the receipt for review",
+        "Refuses the cash, because of the limit",
+        "Accepts it if the shift is open",
+        "Accepts it if you type a note"
+      ],
+      "answer": 1,
+      "why": "HC360 refuses cash of ₹2,00,000 or more from one patient in a day."
+    },
+    {
+      "id": "w2-billing-advances-and-refunds-q2",
+      "objective": 1,
+      "step": "s008",
+      "stem": "You collect an advance for Fatima Begum. What happens to the money?",
+      "options": [
+        "It is held on her account and set against her final bill",
+        "It is paid out again at once",
+        "It waits for approval by accounts",
+        "It is added to a bill of the day"
+      ],
+      "answer": 0,
+      "why": "The advance is held on her account, and is set against her final bill."
+    },
+    {
+      "id": "w2-billing-advances-and-refunds-q3",
+      "objective": 2,
+      "step": "s013",
+      "stem": "A paid bill holds ₹600 more than it now costs. Where do you ask for the refund?",
+      "options": [
+        "In Payment links",
+        "In Collect IP advance",
+        "In More bill actions on the bill, with Request refund",
+        "In Receipts, with Reprint"
+      ],
+      "answer": 2,
+      "why": "On the bill, More bill actions offers Request refund for what the bill holds beyond its cost."
+    },
+    {
+      "id": "w2-billing-advances-and-refunds-q4",
+      "objective": 2,
+      "step": "s018",
+      "stem": "You requested a refund of ₹600. Who can approve it?",
+      "options": [
+        "You, once the shift is closed",
+        "Someone else in accounts, never you",
+        "Anyone at the counter, including you",
+        "The patient, from the receipt"
+      ],
+      "answer": 1,
+      "why": "Every refund is requested by one person and approved by another. You asked, so you cannot approve it."
+    },
+    {
+      "id": "w2-billing-advances-and-refunds-q5",
+      "objective": 2,
+      "step": "s019",
+      "stem": "A refund has been approved. What happens next?",
+      "options": [
+        "The patient collects it from accounts",
+        "It is paid back on the bill at once",
+        "It moves to To pay out, and you pay it out at the counter",
+        "It waits for you to approve it again"
+      ],
+      "answer": 2,
+      "why": "After approval, the refund moves to To pay out. You pay it out at the counter, and cash comes from your open shift."
+    },
+    {
+      "id": "w2-billing-advances-and-refunds-q6",
+      "objective": 3,
+      "step": "s024",
+      "stem": "You send a payment link for a bill with ₹2,400 due. What is the most it can ask for?",
+      "options": [
+        "Any amount the patient chooses",
+        "Twice the balance",
+        "Only the cash already collected",
+        "The balance, ₹2,400"
+      ],
+      "answer": 3,
+      "why": "The amount of a link cannot be more than the balance of the bill."
+    },
+    {
+      "id": "w2-billing-advances-and-refunds-q7",
+      "objective": 3,
+      "step": "s025",
+      "stem": "What does Create link do?",
+      "options": [
+        "Asks the payment gateway for a link and sends it by SMS",
+        "Records the payment as cash at once",
+        "Prints the bill for the patient",
+        "Requests a refund for the bill"
+      ],
+      "answer": 0,
+      "why": "Create link asks the payment gateway for a link, and sends it by SMS."
+    },
+    {
+      "id": "w2-billing-advances-and-refunds-q8",
+      "objective": 3,
+      "step": "s028",
+      "stem": "A payment link shows Waiting for payment. What happens when the patient pays?",
+      "options": [
+        "You must collect the money at the counter",
+        "It becomes Expired",
+        "It becomes Paid, and HC360 records the receipt by itself",
+        "A refund request is made"
+      ],
+      "answer": 2,
+      "why": "A link is Waiting for payment until the patient pays. Then it is Paid, and HC360 records the receipt by itself."
+    }
+  ]
+}
