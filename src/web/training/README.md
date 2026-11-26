@@ -17,15 +17,39 @@ chooses them: the two shared videos for everyone (`00-getting-started`, `01-ever
 roles whose menu has a patient list, then the role's own video. A department with two roles (OT: OT coordinator and
 nurse) gets both role videos. The list is in `content/roles.json`.
 
-| Department              | HC360 roles           | Videos                                               |
-| ----------------------- | --------------------- | ---------------------------------------------------- |
-| OP, IP, ICU, ER         | Nurse                 | 00, 01, 02, `w5-nurse`                               |
-| OT                      | OT coordinator, Nurse | 00, 01, 02, `w5-ot-coordinator`, `w5-nurse`          |
-| LAB                     | Lab technician        | 00, 01, 02, `w4-lab-technician`                      |
-| PHARMACY                | Pharmacist            | 00, 01, 02, `w1-pharmacist`                          |
-| RECEPTION, RECEPTIONIST | Front office          | 00, 01, 02, `w2-front-office`                        |
-| ACCOUNTS, ACCOUNTANT    | Accountant            | 00, 01, 02, `w2-accountant`                          |
-| HR                      | HR manager            | 00, 01, `w6-hr-manager` (and HR may read the report) |
+| Department                                        | HC360 roles           | Videos                                       |
+| ------------------------------------------------- | --------------------- | -------------------------------------------- |
+| OP, IP, ICU, ER                                   | Nurse                 | 00, 01, 02, `w5-nurse`                       |
+| OT                                                | OT coordinator, Nurse | 00, 01, 02, `w5-ot-coordinator`, `w5-nurse`  |
+| LAB                                               | Lab technician        | 00, 01, 02, `w4-lab-technician`              |
+| PHARMACY                                          | Pharmacist            | 00, 01, 02, `w1-pharmacist`                  |
+| RECEPTION, RECEPTIONIST                           | Front office          | 00, 01, 02, `w2-front-office`                |
+| ACCOUNTS, ACCOUNTANT                              | Accountant            | 00, 01, 02, `w2-accountant`                  |
+| HR                                                | HR manager            | 00, 01, `w6-hr-manager`                      |
+| and 22 more (the whole catalogue is listed below) | one role each         | the shared videos, then the role's own video |
+
+The catalogue is `content/departments.json`: 34 departments, each with the HC360 roles a new person of that department
+gets (HR may tick other roles for a person, up to four). **The hospital should confirm it**: a department or role that
+is wrong is a change to that one file (then `content/build.mjs`, which checks it, and a commit). The departments:
+OP, IP, ICU, ER, OT, DOCTORS, LAB, PATHOLOGY, RADIOLOGY, CARDIOLOGY, BLOOD BANK, DIALYSIS, PHYSIOTHERAPY, DIETARY,
+PHARMACY, STORES, PURCHASE, RECEPTION, RECEPTIONIST, BILLING, CASH COUNTER, INSURANCE, ACCOUNTS, ACCOUNTANT, HR, MRD,
+QUALITY, CSSD, BIOMEDICAL, CANTEEN, CRM, MIS, ADMINISTRATION and IT. RECEPTIONIST and ACCOUNTANT stay because accounts
+already use them.
+
+**Who may do what.** There are two rights besides learning, kept apart so that the training administrator can give
+either one to someone who is not in HR:
+
+| What                                                   | Learner | HR (report + staff accounts) | Administrator                                    |
+| ------------------------------------------------------ | ------- | ---------------------------- | ------------------------------------------------ |
+| Watch the videos of their roles, take the quizzes      | yes     | yes                          | no videos                                        |
+| Read the report and each person's page                 | no      | yes (the report right)       | yes                                              |
+| See the staff accounts page and its activity list      | no      | yes (the staff accounts)     | yes                                              |
+| Add people, give a new temporary password, edit        | no      | accounts with no rights only | anyone but an administrator                      |
+| Deactivate or activate an account                      | no      | accounts with no rights only | anyone but an administrator, and never their own |
+| Give or take away the report and staff accounts rights | no      | no                           | yes, but not on their own account                |
+
+Nobody can make an administrator in the portal: `is_admin` is set only by the roster script. A person with only the
+staff accounts right (or only the report right) can do just that part.
 
 **Watching.** The player tells the server which parts of the video were played: every 15 seconds, and when the video
 is paused or ends or the page is closed. The server keeps the union of those parts, so watching a part twice counts
@@ -46,7 +70,7 @@ gets each question's stem and options only, and the explanations only after the 
   starting within 5 seconds of the step's start. Their home page says which parts remain ("Watch again: 2:35 and 4:10").
 - **After a pass**, a person may take the quiz again for practice. The best score is kept.
 
-**Accounts.** HR gives each person a user name (`kavya.op`) and a temporary password (`K7QH-M3XP-9RTD`). At the first
+**Accounts.** HR (in the portal, below) gives each person a user name (`kavya.op`) and a temporary password (`K7QH-M3XP-9RTD`). At the first
 sign-in the portal asks for a new password, and refuses everything else until it has one: at least 10 characters, not
 the temporary one, and without the person's user name or name. Five wrong passwords in a row lock the account for 15
 minutes; the message never says which part was wrong. A sign-in lasts 12 hours from the last use.
@@ -58,7 +82,7 @@ minutes; the message never says which part was wrong. A sign-in lasts 12 hours f
 | `worker.mjs`                | The Worker: pages, sign-in, the API, the videos from R2 (with byte ranges), the report |
 | `lib/`                      | The rules, shared with the scripts and tested on their own: quiz, progress, passwords  |
 | `content/`                  | What the Worker knows about the videos and quizzes (below), and `departments.json`     |
-| `migrations/`               | The D1 tables: `users`, `sessions`, `views`, `progress`, `attempts`                    |
+| `migrations/`               | The D1 tables: `users`, `sessions`, `views`, `progress`, `attempts`, `account_events`  |
 | `ui/`                       | The pages, scripts and style, served at `/training/static/` (nothing from other sites) |
 | `scripts/roster.mjs`        | Makes the accounts from HR's staff list: `users.sql` for D1, `credentials.csv` for HR  |
 | `scripts/upload-videos.sh`  | Puts the videos in R2                                                                  |
@@ -106,8 +130,9 @@ The commands use the repository's pinned Wrangler (`npm ci --prefix .github/demo
    find, and uploads neither copy of a video it finds twice.
 6. **Deploy:** run the _Demo site_ workflow (**Actions › Demo site › Run workflow**). It applies the migrations, deploys,
    and checks that `/training` answers 200 and `/training/api/me` 401. Its summary lists each check.
-7. **The accounts.** With HR's staff list as a CSV file (columns `name,department`; `sno`, `date` and `list` may be there
-   too; `employee_id` and `mobile` are copied to the credentials file), on a computer HR trusts:
+7. **The first accounts.** The roster script makes the first accounts, and the training administrator, once. With HR's
+   staff list as a CSV file (columns `name,department`; `sno`, `date` and `list` may be there too; `employee_id` and
+   `mobile` are copied to the credentials file), on a computer HR trusts:
 
    ```bash
    node src/web/training/scripts/roster.mjs staff.csv ~/hc360-accounts
@@ -116,24 +141,47 @@ The commands use the repository's pinned Wrangler (`npm ci --prefix .github/demo
 
    The folder must be outside the repository (the script refuses one inside it, and never overwrites a file). A
    department that is not in `content/departments.json` stops the script and is named: add it there (with the
-   hospital's agreement), run `content/build.mjs`, and commit. The roster also makes the training administrator,
-   `training.admin`, who may read the report, give new temporary passwords and deactivate accounts. Give its password
-   to the person who runs the training. For staff who join later, make a list of only the new people and add
-   `--no-admin`.
+   hospital's agreement), run `content/build.mjs`, and commit. The people of the HR department get the report right
+   and the staff accounts right; the administrator, `training.admin`, has both and may give them to others.
+   `credentials.csv` says so in its `report_access` column (`Report + staff accounts`, or `Admin + report + staff
+accounts`). Give the administrator's password to the person who runs the training. **After this, staff who join
+   later are added by HR in the portal** (Staff accounts, below), not with the script; `--no-admin` is for the rare
+   second roster.
 
-## Handing out the passwords (HR)
+## Staff accounts (HR)
 
-`credentials.csv` has, for each person: name, department, user name, temporary password, HC360 roles and the titles of
-their videos. Give each person their own line, on paper or in person, never in a group message. Tell them:
+**https://hc360.hyfib.com/training/staff**, for HR and the administrator (a link **Staff accounts** at the top of
+their pages). Give each person their own password on paper or in person, never in a group message. Tell them:
 
 1. Open **https://hc360.hyfib.com/training** on a phone or computer.
 2. Type the user name and the temporary password exactly as printed, with the dashes.
 3. Choose a new password of at least 10 characters that only you know.
 
-Then delete `credentials.csv`, or keep it locked away: the temporary passwords stop working once changed, but an unused
-one still opens the account. When someone forgets their password, the training administrator opens the report, opens
-the person's name and chooses **Give a new temporary password**: it is shown once, and the person must change it at the
-next sign-in. For someone who has left, choose **Deactivate account** (their record stays in the report).
+- **Add one person.** Type the name, choose the department (its roles are ticked; change them if the person has other
+  work) and choose **Create the account**. The page shows the user name (`kavya.op`) and the temporary password
+  **once**, with **Print slip** and **Copy**. If the same name already has an account in that department, the page asks
+  whether to make a second one (`kavya2.op`).
+- **Add several people.** Paste a list from a spreadsheet, or choose a `.csv` or `.txt` file: one person on each line,
+  the name, the department and, only when it is not the department's usual, the roles (separate with a tab or comma; a
+  first line naming the columns `name`, `department`, `roles` is used when there is one). At most 100 at a time.
+  **Check the list** shows each person's user name, roles, number of videos and any problem, and writes nothing.
+  **Create N accounts** is open only when no line has a problem (a repeated person needs a tick, "create anyway"), and
+  makes all of them or none. Then **Download the passwords (CSV)** (made in the browser: name, department, the address
+  to sign in at, user name, temporary password; the server keeps no copy) and **Print slips** (a few small slips to a
+  page, each with the address, the person's name, department, user name and password). Delete the file, or keep it
+  locked away: an unused temporary password still opens the account.
+- **Everyone.** Search by name or user name, filter by department. Badges say Deactivated, Never signed in, Report,
+  Staff accounts and Administrator; the last sign-in is in India time. For an account HR may change: **Reset password**
+  (a new temporary password, shown once, with Print slip; the person is signed out everywhere and must choose a new
+  one), **Deactivate** or **Activate** (for someone who has left; their record stays in the report) and **Edit** (name,
+  department, roles; the user name never changes). HR may change only accounts with no rights; the administrator also
+  ticks **Report** and **Staff accounts** for a person.
+- **Recent account activity.** The last 50 things done to accounts, newest first, with **Show more**: when, who, what,
+  to whom, and what changed (for example `department: ER to ICU`). It never holds a password. It is kept after an
+  account is gone.
+
+A person who forgets their password asks HR for **Reset password**. Someone with a right (HR, the administrator) cannot
+be reset by HR: they change their own password with **Change password**.
 
 ## Reading the report
 
@@ -143,13 +191,23 @@ their pages).
 - **Departments:** staff, how many have completed every module, are in progress or have not started, modules passed of
   modules given, and the average best score (of the quizzes taken). Deactivated accounts are not counted.
 - **Staff:** each person's status (_Not started_: nothing watched and no quiz; _In progress_; _Completed_: every module
-  passed with 90% watched), modules passed, average best score and last activity. Open a name for each module: watched,
-  attempts, best score, first-attempt score and the date it was passed.
+  passed with 90% watched), modules passed, average best score and last activity. Search by name or user name, and
+  filter by status (All, Completed, In progress, Not started, Never signed in). Open a line for each module: watched,
+  attempts, best score, first-attempt score and the date it was passed. Choose the name for the person's own page.
 - **Modules and questions:** for each module, how many have passed it, attempts, average best score and the share who
   passed at the first attempt; open it for each question: how many times it was asked and the share answered right.
   After the pilot, a question that few answer right needs a look: a clearer question, or a clearer step in the video.
 - **Department** filters the page and the CSV. **Download CSV** gives one row for each person and module (times in
-  India time), for a spreadsheet.
+  India time), for a spreadsheet; the last two columns, **Last sign-in (IST)** and **Account created (IST)**, were added
+  after the others, which keep their order.
+
+**A person's page** (`/training/report/person/<user name>`): the person's totals and last sign-in, and for each video the
+share watched, when it was last watched, the first and best score and when it was passed, then every quiz attempt, oldest
+first, with the questions answered wrongly (their words and objective number). It has a **Print this page** button. It
+never shows an option, the right answer or the explanation: whoever reads the report is also a learner.
+
+**Never signed in** means the account has never been signed in to and its temporary password has never been changed, and
+nothing was watched. The list is HR's reminder of who still needs their slip or a call.
 
 ## Running it locally
 
@@ -169,14 +227,16 @@ $W dev --config wrangler.local.jsonc                                # http://127
 ## Tests
 
 ```bash
-node --test src/web/training/test/                 # the rules: about a second
-node --test src/web/training/e2e/portal.e2e.mjs    # the portal under wrangler dev: about four minutes
+node --test src/web/training/test/                 # the rules: 114 tests, about a second
+node --test src/web/training/e2e/portal.e2e.mjs    # the portal under wrangler dev: 21 tests, about six minutes
 ```
 
 The unit tests cover the quiz draw (5 questions, every objective, the previous attempt avoided), the score and the 80%
 pass, the lock after a failed attempt and what unlocks it, the progress union and plausibility, the user names
 (two people called Kavya become `kavya.op` and `kavya.ot`), that a hash made by `roster.mjs` (node:crypto) is one
-the Worker (Web Crypto) accepts, and the committed content.
+the Worker (Web Crypto) accepts, the rights each account gets from the roster, the staff accounts' rules (`lib/staff.mjs`:
+a name, a department and roles, a pasted list or CSV file, and the whole table of who may change whose account), and the
+committed content, the 34 departments included.
 
 The end-to-end test runs `wrangler dev` with `wrangler.local.jsonc`, a local D1 and R2 in a temporary folder, the
 migrations, accounts made by `roster.mjs` from a small roster, and two real videos from `training/out`. Chromium signs
@@ -185,4 +245,11 @@ the explanations and the parts to watch again, and passes the retake; HR reads t
 checks the video's byte ranges and who may have them, progress to 90% at the speed the rule allows (headless Chromium
 may not play H.264), the quiz refused before 90%, the retake locked and then unlocked by watching the parts again, the
 report and its CSV (with each question's counts), that a learner may not read the report, the lock after five wrong
-passwords, the administrator's reset and deactivation, and that the demo at `/` is still the static site.
+passwords, the administrator's reset and deactivation, and that the demo at `/` is still the static site. It also
+proves the staff accounts: HR adds one person in Chromium and that person signs in, changes the password and sees their
+videos; a list with an unknown department makes nothing, the corrected list makes the accounts, and a repeated name needs
+"create anyway"; HR gets 403 on the administrator and on any account with a right, and on the rights; a learner gets 403
+from every `/staff` route and the forbidden page; the administrator gives and takes away the report right and cannot
+change their own; the activity list is newest first and holds no password; a person's page shows both quiz attempts in
+order with the wrong questions and nothing that gives away an answer; and a new account is "Never signed in" until its
+first sign-in.
