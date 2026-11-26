@@ -53,11 +53,11 @@ of every role of their department, in the order of the table above, and is offer
 
 | Department | Roles | Required videos | Minutes | Also offered |
 |---|---|---:|---:|---:|
-| OP | Nurse | 15 | 77 (3 not made yet) | 38 |
-| IP | Nurse | 15 | 77 (3 not made yet) | 38 |
-| ICU | Nurse | 15 | 77 (3 not made yet) | 38 |
-| ER | Nurse | 15 | 77 (3 not made yet) | 38 |
-| OT | OtCoordinator, Nurse | 19 | 101 (3 not made yet) | 34 |
+| OP | Nurse | 15 | 83 (2 not made yet) | 38 |
+| IP | Nurse | 15 | 83 (2 not made yet) | 38 |
+| ICU | Nurse | 15 | 83 (2 not made yet) | 38 |
+| ER | Nurse | 15 | 83 (2 not made yet) | 38 |
+| OT | OtCoordinator, Nurse | 19 | 107 (2 not made yet) | 34 |
 | DOCTORS | Doctor | 11 | 67 | 33 |
 | LAB | LabTechnician | 7 | 46 | 5 |
 | PATHOLOGY | Pathologist | 6 | 37 | 9 |
@@ -81,8 +81,8 @@ of every role of their department, in the order of the table above, and is offer
 | MRD | MrdOfficer | 9 | 38 (3 not made yet) | 10 |
 | QUALITY | QualityManager | 9 | 30 (4 not made yet) | 16 |
 | CSSD | CssdTechnician | 6 | 41 | 2 |
-| BIOMEDICAL | BiomedicalEngineer | 4 | 26 | 1 |
-| CANTEEN | CanteenManager | 4 | 25 | 4 |
+| BIOMEDICAL | BiomedicalEngineer | 4 | 27 | 1 |
+| CANTEEN | CanteenManager | 4 | 26 | 4 |
 | CRM | CrmExecutive | 9 | 40 (2 not made yet) | 6 |
 | MIS | MisAnalyst | 5 | 25 (1 not made yet) | 1 |
 | ADMINISTRATION | HospitalAdmin | 12 | 36 (6 not made yet) | 67 |
@@ -152,12 +152,12 @@ of every role of their department, in the order of the table above, and is offer
 | `w5-physiotherapist` Physiotherapist: assess, plan, book and record sessions | Physiotherapist | Open a referral and record the assessment. Write the treatment plan and book the sessions. Record a session from today’s worklist. | 5:19 | all 6 pass (WER 3.5%, 128.7 wpm) |
 | `w5-ward-blood-and-reactions` Wards: ask for blood and report a transfusion reaction | Nurse | Request blood for an admitted patient, with its urgency and indication. Find a request and the units issued on it. Report a transfusion reaction at once, and know what to do first. | 6:36 | all 6 pass (WER 4.04%, 121.8 wpm) |
 | `w5-ward-housekeeping-and-linen` Wards: bed cleaning, housekeeping rounds and linen | Nurse | Follow a bed from a discharge to a clean, vacant bed. Ask housekeeping for a cleaning, and read its response time. Record soiled linen from the ward, and mark infected linen. | 6:31 | all 6 pass (WER 3.74%, 130.3 wpm) |
-| `w5-ward-medicines-stores-and-packs` Wards: ask for medicines, stores and sterile packs | Nurse | Raise a ward indent to the IP pharmacy for an admitted patient. Raise a stores indent for the ward’s own supplies. Request sterile sets from the CSSD. |  | not made yet |
+| `w5-ward-medicines-stores-and-packs` Wards: ask for medicines, stores and sterile packs | Nurse | Raise a ward indent to the IP pharmacy for an admitted patient. Raise an indent to the Central Store for the ward’s own supplies. Request sterile sets from the CSSD. |  | not made yet |
 | `w5-ward-reports-and-imaging` Wards: read lab reports and critical calls, and use the imaging worklist | Nurse | Find a lab report and read its results, flags and reference intervals. Read a critical result and the call that was documented for it. Read the imaging worklist: when to send a patient, and what a study’s status means. |  | not made yet |
 | `w5-ward-samples-and-orders` Wards: collect samples and follow the lab orders | Nurse | Find a patient’s tubes on the collection list, and check who she is before you draw. Collect a tube at the bedside, and label it. Follow a lab order, test by test and tube by tube, to its result. | 5:22 | all 6 pass (WER 1.82%, 142.9 wpm) |
-| `w5-ward-support` Wards: bio-medical waste, the ambulance and the mortuary | Nurse | Weigh a bag of bio-medical waste and record its colour. Take an ambulance call for a patient, and read where the trip stands. Receive the body of a patient who has died into the mortuary, and know what the release needs. |  | not made yet |
-| `w6-biomedical-engineer` Biomedical engineer: breakdown tickets, calibration and maintenance | Biomedical engineer | Take a breakdown ticket from open to resolved. Record a calibration. Record a preventive maintenance visit. | 5:44 | all 6 pass (WER 4.56%, 127.4 wpm) |
-| `w6-canteen-manager` Canteen manager: bill at the counter, keep the menu, check sales and staff credit | Canteen manager | Bill a sale at the counter, for cash and on staff credit. Add an item to the menu and take another off. Read the day report and the staff credit. | 5:09 | all 6 pass (WER 3.49%, 136.9 wpm) |
+| `w5-ward-support` Wards: bio-medical waste, the ambulance and the mortuary | Nurse | Weigh a bag of bio-medical waste and record its colour. Take an ambulance call for a patient, and read where the trip stands. Receive the body of a patient who has died into the mortuary, and know what the release needs. | 6:29 | all 6 pass (WER 3.3%, 138.3 wpm) |
+| `w6-biomedical-engineer` Biomedical engineer: breakdown tickets, calibration and maintenance | Biomedical engineer | Take a breakdown ticket from open to resolved. Record a calibration. Record a preventive maintenance visit. | 6:42 | all 6 pass (WER 3.96%, 127.7 wpm) |
+| `w6-canteen-manager` Canteen manager: bill at the counter, keep the menu, check sales and staff credit | Canteen manager | Bill a sale at the counter, for cash and on staff credit. Add an item to the menu and take another off. Read the day report and the staff credit. | 5:57 | all 6 pass (WER 3.4%, 139.3 wpm) |
 | `w6-crm-executive` CRM executive: leads, follow-up calls and campaigns | CRM executive | Capture an enquiry as a lead. Add a follow-up call for a patient. Draft an SMS campaign, and know why a second person approves it. | 4:57 | all 6 pass (WER 3.4%, 128.5 wpm) |
 | `w6-crm-referrals-and-patient-360` CRM: referring doctors and the patient 360 view | CRM executive | Register a referring doctor and match the names the front desk types. Read a doctor’s referral counts. Open a patient’s 360 view and read what it shows. |  | not made yet |
 | `w6-cssd-technician` CSSD technician: receive trays, run a sterilizer load, issue sterile packs | CSSD technician | Receive used trays and count them against the count sheet. Run a sterilizer load, record its result and release the packs. Issue sterile packs to a department. | 9:04 | all 6 pass (WER 4.26%, 129.7 wpm) |

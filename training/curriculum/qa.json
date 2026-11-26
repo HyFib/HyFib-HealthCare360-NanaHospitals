@@ -522,14 +522,14 @@
    "loudness": true,
    "format": true
   },
-  "steps": 29,
-  "wer": 4.56,
-  "wpm": 127.4,
+  "steps": 33,
+  "wer": 3.96,
+  "wpm": 127.7,
   "maxCps": 15.7,
   "lufs": -16,
-  "seconds": 344.3,
-  "megabytes": 17.5,
-  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
+  "seconds": 401.6,
+  "megabytes": 19.7,
+  "app": "b3bcc3aa"
  },
  "w6-cssd-technician": {
   "passed": true,
@@ -579,14 +579,14 @@
    "loudness": true,
    "format": true
   },
-  "steps": 23,
-  "wer": 3.49,
-  "wpm": 136.9,
+  "steps": 27,
+  "wer": 3.4,
+  "wpm": 139.3,
   "maxCps": 14.6,
   "lufs": -16,
-  "seconds": 309,
-  "megabytes": 16.7,
-  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
+  "seconds": 357.4,
+  "megabytes": 18.6,
+  "app": "b3bcc3aa"
  },
  "w6-quality-manager": {
   "passed": true,
@@ -1365,6 +1365,25 @@
   "lufs": -16,
   "seconds": 322.1,
   "megabytes": 13.9,
+  "app": "b3bcc3aa"
+ },
+ "w5-ward-support": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 29,
+  "wer": 3.3,
+  "wpm": 138.3,
+  "maxCps": 15.4,
+  "lufs": -16,
+  "seconds": 389.1,
+  "megabytes": 15.8,
   "app": "b3bcc3aa"
  }
 }
