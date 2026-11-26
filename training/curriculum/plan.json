@@ -38,14 +38,6 @@
       "covers": ["/lab/collection", "/lab/orders", "/lab/reports", "/lab/critical-calls", "/radiology"]
     },
     {
-      "id": "w5-cssd-stock-and-recalls",
-      "wave": 5,
-      "role": "CssdTechnician",
-      "alsoFor": ["OtCoordinator"],
-      "title": "CSSD: requests, sterile stock, issued packs, recalls and instrument sets",
-      "covers": ["/cssd", "/cssd/requests", "/cssd/packs", "/cssd/issues", "/cssd/recalls", "/cssd/sets"]
-    },
-    {
       "id": "w6-mrd-statutory-registers",
       "wave": 6,
       "role": "MrdOfficer",

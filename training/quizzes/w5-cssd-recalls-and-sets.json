@@ -1,0 +1,117 @@
+{
+  "module": "w5-cssd-recalls-and-sets",
+  "questions": [
+    {
+      "id": "w5-cssd-recalls-and-sets-q1",
+      "objective": 1,
+      "step": "s002",
+      "stem": "When does a pack appear in the open recalls?",
+      "options": [
+        "When its set is edited or changed",
+        "When it passes its Use by date",
+        "When it is issued without a request",
+        "When its load fails the biological indicator"
+      ],
+      "answer": 3,
+      "why": "A load failed its biological indicator after release, so its packs are listed in Recalls."
+    },
+    {
+      "id": "w5-cssd-recalls-and-sets-q2",
+      "objective": 1,
+      "step": "s003",
+      "stem": "The recall banner says one pack was already used on a patient. Who must be told?",
+      "options": [
+        "Infection control",
+        "The purchase officer",
+        "The sterilizer's maker",
+        "The billing desk"
+      ],
+      "answer": 0,
+      "why": "Packs already used on patients need infection control to be informed."
+    },
+    {
+      "id": "w5-cssd-recalls-and-sets-q3",
+      "objective": 1,
+      "step": "s007",
+      "stem": "What does the load report count as patients exposed?",
+      "options": [
+        "Patients who waited for a tray",
+        "Patients booked for surgery today",
+        "Patients on whom its packs were used",
+        "Patients of the department that asked"
+      ],
+      "answer": 2,
+      "why": "The report counts the patients exposed. These patients go to infection control."
+    },
+    {
+      "id": "w5-cssd-recalls-and-sets-q4",
+      "objective": 2,
+      "step": "s010",
+      "stem": "A recalled minor tray was never opened. What do you write in Action taken?",
+      "options": [
+        "The temperature of the failed cycle",
+        "What was done, such as returned unopened to CSSD",
+        "The name of the patient who received it",
+        "Nothing, because the pack was never opened"
+      ],
+      "answer": 1,
+      "why": "Record what was done with the pack, for example returned unopened to CSSD."
+    },
+    {
+      "id": "w5-cssd-recalls-and-sets-q5",
+      "objective": 2,
+      "step": "s013",
+      "stem": "A recalled pack was used on a patient. What do you record when you acknowledge it?",
+      "options": [
+        "That the pack was returned to the shelf",
+        "That a new load was started straight away",
+        "That infection control was informed, and the follow-up",
+        "That the department was charged for the pack"
+      ],
+      "answer": 2,
+      "why": "For a pack used on a patient, record that infection control has been informed and what follow-up was arranged."
+    },
+    {
+      "id": "w5-cssd-recalls-and-sets-q6",
+      "objective": 2,
+      "step": "s016",
+      "stem": "You acknowledged the last open recall. Where does the failed load stay on record?",
+      "options": [
+        "In Loads that failed after release",
+        "In Sterile stock as an expired pack",
+        "In Requests as a closed request",
+        "In Instrument sets as a set not in use"
+      ],
+      "answer": 0,
+      "why": "The failed load stays on record in the table of loads that failed after release, with its sterilizer and reason."
+    },
+    {
+      "id": "w5-cssd-recalls-and-sets-q7",
+      "objective": 3,
+      "step": "s019",
+      "stem": "You change a count sheet in Instrument sets. Which trays does the change apply to?",
+      "options": [
+        "Every tray on the shelf now",
+        "Only trays packed from now on",
+        "Only trays already issued",
+        "Only trays of one department"
+      ],
+      "answer": 1,
+      "why": "A change applies to trays packed from now on."
+    },
+    {
+      "id": "w5-cssd-recalls-and-sets-q8",
+      "objective": 3,
+      "step": "s027",
+      "stem": "A new tray holds screws and plates. What do you switch on, and what follows?",
+      "options": [
+        "Not in use; the tray leaves the active list",
+        "Sterile for; the tray stays sterile for longer",
+        "Owner department; the tray is shared by all",
+        "Implant set; every load with it waits for its BI"
+      ],
+      "answer": 3,
+      "why": "Implant set makes every load with that tray wait for its biological indicator."
+    }
+  ]
+}
