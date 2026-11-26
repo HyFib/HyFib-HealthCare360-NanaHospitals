@@ -739,5 +739,43 @@
   "seconds": 473.8,
   "megabytes": 19.6,
   "app": "b3bcc3aa"
+ },
+ "04-authenticator": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 25,
+  "wer": 2.86,
+  "wpm": 139.6,
+  "maxCps": 15.2,
+  "lufs": -16,
+  "seconds": 367.2,
+  "megabytes": 15.6,
+  "app": "b3bcc3aa"
+ },
+ "w2-appointments-waitlist-and-schedules": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 16,
+  "wer": 4.54,
+  "wpm": 137.2,
+  "maxCps": 15,
+  "lufs": -16,
+  "seconds": 262.1,
+  "megabytes": 12.2,
+  "app": "b3bcc3aa"
  }
 }
