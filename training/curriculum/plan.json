@@ -117,13 +117,6 @@
       "covers": ["/setup/numbering", "/setup/print-templates"]
     },
     {
-      "id": "w7-system-settings",
-      "wave": 7,
-      "role": "SuperAdmin",
-      "title": "System administrator: settings, integrations, the AI assistant and simulator records",
-      "covers": ["/admin/settings", "/admin/integrations", "/admin/ai", "/admin/simulator-records"]
-    },
-    {
       "id": "w7-notifications",
       "wave": 7,
       "role": "SuperAdmin",

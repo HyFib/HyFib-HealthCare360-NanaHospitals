@@ -1,0 +1,117 @@
+{
+  "module": "w7-system-settings",
+  "questions": [
+    {
+      "id": "w7-system-settings-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "You need one setting among many rows on the Settings screen. What do you do?",
+      "options": [
+        "Type part of its name or description in Search",
+        "Open Roles and permissions and look there",
+        "Ask a second administrator to find it",
+        "Open the Audit log and read the entries"
+      ],
+      "answer": 0,
+      "why": "Search finds a setting by part of its name or description."
+    },
+    {
+      "id": "w7-system-settings-q2",
+      "objective": 1,
+      "step": "s008",
+      "stem": "You set the screen lock to 0 minutes and click Save. What does HC360 do?",
+      "options": [
+        "Saves it, and the screens never lock at once",
+        "Refuses it, as 0 is not a number HC360 accepts",
+        "Says it waits for a second administrator, with a reason",
+        "Locks every screen now, to test the new setting"
+      ],
+      "answer": 2,
+      "why": "A screen that never locks loosens a control, so the change waits for a second administrator, with a reason."
+    },
+    {
+      "id": "w7-system-settings-q3",
+      "objective": 1,
+      "step": "s010",
+      "stem": "You change the lock to 8 minutes, shorter than 10. What happens when you click Save?",
+      "options": [
+        "It waits, as every change to a setting waits",
+        "It is saved at once, with no second administrator",
+        "It is held until the next day's backup runs",
+        "It asks you for the reason, and then waits"
+      ],
+      "answer": 1,
+      "why": "A shorter lock is safer, so the setting is saved at once and listed with its value."
+    },
+    {
+      "id": "w7-system-settings-q4",
+      "objective": 3,
+      "step": "s021",
+      "stem": "What is a simulator record, which the Simulator records screen lists?",
+      "options": [
+        "A record a simulator made that looks real but moved nothing",
+        "A backup copy that a second administrator must approve",
+        "A message that patients sent to the hospital by WhatsApp",
+        "A setting that an administrator changed during training"
+      ],
+      "answer": 0,
+      "why": "A simulator pretends to send a message or take a payment. The records it makes look real, and must be cleared before the database goes live."
+    },
+    {
+      "id": "w7-system-settings-q5",
+      "objective": 2,
+      "step": "s015",
+      "stem": "A colleague asks you to type an SMS provider key into the Credentials of this screen. What is right?",
+      "options": [
+        "Type it, as every administrator may enter keys",
+        "Type it, and send a test at once to check",
+        "Write it in the setting's Description to keep it",
+        "Leave it: only the people the hospital names enter keys"
+      ],
+      "answer": 3,
+      "why": "Keys are entered only by the people the hospital names. They are kept encrypted and never shown again."
+    },
+    {
+      "id": "w7-system-settings-q6",
+      "objective": 2,
+      "step": "s011",
+      "stem": "On Integrations, every row reads Not set up. What does that tell you on this server?",
+      "options": [
+        "The training server is connected to none of them",
+        "All of them are failing and need your attention",
+        "The hospital has switched them off for a month",
+        "They wait for a second administrator to approve"
+      ],
+      "answer": 0,
+      "why": "Each row is a connection to an outside service. Here every one reads Not set up: this training server is connected to none."
+    },
+    {
+      "id": "w7-system-settings-q7",
+      "objective": 2,
+      "step": "s016",
+      "stem": "You open the AI assistant and the status reads Off. What does the screen also tell you?",
+      "options": [
+        "Who must approve turning it on later",
+        "The date it was last switched off by staff",
+        "How many staff used it in the last week",
+        "Why it is off, and that daily commands work"
+      ],
+      "answer": 3,
+      "why": "The screen says why AI is Off. Everyday voice and typed commands work without it."
+    },
+    {
+      "id": "w7-system-settings-q8",
+      "objective": 3,
+      "step": "s022",
+      "stem": "Before the database goes live, what must you do about the records that simulators made?",
+      "options": [
+        "Sweep for them, and correct and sign off what is found",
+        "Delete the Simulator records screen from the menu",
+        "Wait, as they clear by themselves in a few days",
+        "Send a test from each integration to remove them"
+      ],
+      "answer": 0,
+      "why": "Simulator records look real. Sweep now finds every kind; each kind is corrected and an IT officer signs the sweep off."
+    }
+  ]
+}
