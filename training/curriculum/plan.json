@@ -25,13 +25,6 @@
       "covers": []
     },
     {
-      "id": "w1-pharmacy-counter-sales",
-      "wave": 1,
-      "role": "Pharmacist",
-      "title": "Pharmacy: counter sales, returns and refill requests",
-      "covers": ["/pharmacy/sale", "/pharmacy/sales", "/pharmacy/refills"]
-    },
-    {
       "id": "w1-pharmacy-ward-supply",
       "wave": 1,
       "role": "Pharmacist",
