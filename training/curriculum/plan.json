@@ -26,13 +26,6 @@
       "covers": ["/patients/downtime", "/patients/continuity"]
     },
     {
-      "id": "w2-billing-prices",
-      "wave": 2,
-      "role": "Billing",
-      "title": "Billing: tariffs, the rate list, packages and PM-JAY procedures",
-      "covers": ["/billing/tariffs", "/billing/rate-list", "/billing/packages", "/billing/hbp"]
-    },
-    {
       "id": "w2-accounts-gst-and-settlements",
       "wave": 2,
       "role": "Accountant",
