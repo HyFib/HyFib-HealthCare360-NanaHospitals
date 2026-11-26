@@ -78,7 +78,7 @@ export default {
             { label: 'Counted quantity of Absorbable Suture Polyglactin 2-0, 70 cm, Round Body batch S26590' },
             '238',
           ],
-          say: 'Count what is on the shelf, not what the screen says. For the polyglactin suture, type 238.',
+          say: 'Count what is on the shelf, not what the screen says. For the first batch, type 238.',
           after: 'The difference is minus 2. HC360 shows its value at cost.',
           wait: { text: /433\.33/ },
           zoom: 1.3,
@@ -90,7 +90,7 @@ export default {
         },
         {
           fill: [{ label: 'Counted quantity of Silk Suture 3-0, 76 cm, Reverse Cutting batch T26627' }, '240'],
-          say: 'The silk suture matches the books. Type 240.',
+          say: 'The second batch matches the books. Type 240.',
           after: 'Counted 2 of 2 batches. One batch has a difference.',
           wait: { text: /Counted 2 of 2 batches/ },
           zoom: 1.3,
@@ -136,7 +136,7 @@ export default {
         {
           click: { within: { role: 'alertdialog', name: /^Write off all expired stock/ }, role: 'button', name: 'Raise write-off' },
           say: 'The store is the Central Store. Click Raise write-off.',
-          after: 'The write-off holds the diclofenac injection and the pantoprazole tablets. It also waits for approval.',
+          after: 'The write-off holds both expired batches, an injection and a box of tablets. It also waits for approval.',
           wait: { role: 'row', name: /Diclofenac 75 mg\/3 ml Injection K26332X/ },
           expect: [{ role: 'row', name: /Pantoprazole 40 mg Tablet I26296X/ }],
           result: { role: 'table', name: 'Adjustment lines' },
@@ -148,7 +148,7 @@ export default {
         },
         {
           click: { role: 'button', name: 'New adjustment' },
-          say: 'Four ampoules of diclofenac broke when a box was opened. Click New adjustment.',
+          say: 'Four ampoules of that injection broke when a box was opened. Click New adjustment.',
           after:
             'Reason is Damaged. Lost, Theft, Data correction and Other need an explanation in Remarks. Damaged stock can only be reduced.',
           wait: { role: 'dialog', name: 'New stock adjustment' },
