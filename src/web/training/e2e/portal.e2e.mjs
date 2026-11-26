@@ -797,7 +797,7 @@ test('HR adds one person in Chromium, and the person signs in, changes the passw
   assert.equal(await result.getByRole('button', { name: 'Copy' }).count(), 1);
   // The new account is in the list, never signed in, and the slip holds what the person needs.
   const row = page.locator('tr[data-user="ponnivalli.dietary"]');
-  await row.getByText('Never signed in').waitFor();
+  await row.locator('.badge', { hasText: 'Never signed in' }).waitFor();
   await row.getByText('Ponni Valli').waitFor();
   await page.evaluate(() => (window.print = () => {}));
   await result.getByRole('button', { name: 'Print slip' }).click();
@@ -1239,4 +1239,48 @@ test('a new account is "Never signed in" in the report until its first sign-in; 
   assert.equal(after.neverSignedIn, false);
   assert.ok(after.lastSignIn > 0);
   assert.match((await header()).row['Last sign-in (IST)'], dated);
+});
+
+test('HR adds 100 people in one request, a body of more than 16 KB, and all 100 accounts and events are made', async () => {
+  const hr = await again('arulmozhi.hr');
+  const before = (await staffPeople(hr)).length;
+  const letters = (i) => String.fromCharCode(97 + Math.floor(i / 26)) + String.fromCharCode(97 + (i % 26));
+  const people = Array.from({ length: 100 }, (_, i) => {
+    const suffix = letters(i);
+    const name = `Staff Member ${suffix[0].toUpperCase()}${suffix[1]} ${'Longname '.repeat(7)}`.trim();
+    assert.ok(name.length <= 80 && name.length >= 70, name);
+    return {
+      name,
+      department: 'OP',
+      // Four people in five have four roles (long ones, to make the body large); the others the department's own.
+      roles:
+        i % 5 === 0
+          ? undefined
+          : ['CardiologyTechnician', 'DialysisTechnician', 'BiomedicalEngineer', 'BloodBankOfficer'],
+    };
+  });
+  const size = JSON.stringify({ people }).length;
+  assert.ok(size > 16 * 1024 && size < 64 * 1024, `the body is ${size} bytes`);
+  const { status: code, data } = await hr.post(staffApi('/create'), { people });
+  assert.equal(code, 200, JSON.stringify(data).slice(0, 300));
+  assert.equal(data.created.length, 100);
+  const usernames = data.created.map((c) => c.username);
+  assert.equal(new Set(usernames).size, 100, 'one user name for each');
+  assert.equal(new Set(data.created.map((c) => c.temporaryPassword)).size, 100, 'one password for each');
+  for (const c of data.created) assert.match(c.temporaryPassword, PASSWORD_SHAPE);
+  assert.deepEqual(data.created[0].roles, ['Nurse']);
+  assert.equal(data.created[1].roles.length, 4);
+  assert.equal((await staffPeople(hr)).length, before + 100);
+
+  const signedInAs = await signIn(usernames[57], data.created[57].temporaryPassword);
+  assert.equal(signedInAs.mustChange, true);
+
+  const events = await hr.get(staffApi('/events?limit=100'));
+  assert.equal(events.data.events.length, 100);
+  assert.equal(
+    events.data.events.every((e) => e.action === 'created' && e.actor === 'arulmozhi.hr'),
+    true,
+  );
+  assert.deepEqual(events.data.events.map((e) => e.target).sort(), [...usernames].sort());
+  assert.equal(events.data.more, true);
 });
