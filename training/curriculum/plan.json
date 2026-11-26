@@ -18,13 +18,6 @@
       "covers": []
     },
     {
-      "id": "w2-accounts-gst-and-settlements",
-      "wave": 2,
-      "role": "Accountant",
-      "title": "Accounts: GST e-invoices and returns, gateway and card settlements",
-      "covers": ["/billing/einvoices", "/billing/gst-returns", "/billing/reconciliation", "/billing/card-settlements"]
-    },
-    {
       "id": "w3-doctor-templates-and-orders",
       "wave": 3,
       "role": "Doctor",
