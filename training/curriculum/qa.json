@@ -796,5 +796,43 @@
   "seconds": 452.5,
   "megabytes": 19.2,
   "app": "b3bcc3aa"
+ },
+ "w2-accounts-doctor-fees": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 33,
+  "wer": 4.89,
+  "wpm": 128.7,
+  "maxCps": 15.1,
+  "lufs": -16,
+  "seconds": 416.5,
+  "megabytes": 16.9,
+  "app": "b3bcc3aa"
+ },
+ "w2-health-checkups": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 26,
+  "wer": 3.01,
+  "wpm": 129.8,
+  "maxCps": 16.3,
+  "lufs": -16,
+  "seconds": 373.8,
+  "megabytes": 16.3,
+  "app": "b3bcc3aa"
  }
 }
