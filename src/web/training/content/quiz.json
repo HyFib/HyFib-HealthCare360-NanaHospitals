@@ -455,6 +455,115 @@
       "why": "HC360 writes them by itself, from every sale, issue, receipt and adjustment. Nobody can change them."
     }
   ],
+  "w1-pharmacy-counter-sales": [
+    {
+      "id": "w1-pharmacy-counter-sales-q1",
+      "objective": 1,
+      "step": "s011",
+      "stem": "A customer asks for azithromycin at the counter. The list marks it H, and he has no prescription. What do you do?",
+      "options": [
+        "Sell one strip, and write his name",
+        "Do not sell it, and clear the cart",
+        "Sell it, and ask the doctor later",
+        "Send him to the billing counter"
+      ],
+      "answer": 1,
+      "why": "It is a Schedule H medicine. He has no prescription, so you do not sell. You click Clear."
+    },
+    {
+      "id": "w1-pharmacy-counter-sales-q2",
+      "objective": 1,
+      "step": "s010",
+      "stem": "A customer shows a prescription for a Schedule H medicine. What must you enter before Complete sale is unlocked?",
+      "options": [
+        "The prescriber, from the prescription",
+        "The UHID, from the patient’s card",
+        "The reference, from the payment",
+        "The batch, from the strip in hand"
+      ],
+      "answer": 0,
+      "why": "Complete sale stays locked until you enter the prescriber from the customer’s prescription."
+    },
+    {
+      "id": "w1-pharmacy-counter-sales-q3",
+      "objective": 1,
+      "step": "s010",
+      "stem": "You sell a Schedule H1 medicine against a prescription. What else does the sale need, for the drug register?",
+      "options": [
+        "The mobile number of the doctor",
+        "The approval of an accountant",
+        "The reference of a card payment",
+        "The name of the buyer"
+      ],
+      "answer": 3,
+      "why": "Schedule H1 and X medicines also need the buyer’s name, for the drug register."
+    },
+    {
+      "id": "w1-pharmacy-counter-sales-q4",
+      "objective": 2,
+      "step": "s013",
+      "stem": "You open an invoice that you sold this morning. Return items and Cancel invoice are locked. Who takes a return on it?",
+      "options": ["The billing cashier", "The store keeper", "Another pharmacist", "The front office"],
+      "answer": 2,
+      "why": "You sold it, so Return items and Cancel invoice are locked. Another pharmacist takes a return on your sale."
+    },
+    {
+      "id": "w1-pharmacy-counter-sales-q5",
+      "objective": 2,
+      "step": "s018",
+      "stem": "A customer returns a pack that is unopened and in date. What do you do with the Restock box?",
+      "options": [
+        "Leave it ticked: the pack goes back on the shelf",
+        "Clear it: the pack is written off",
+        "Leave it ticked: the pack goes back to the vendor",
+        "Clear it: the pack is kept at the counter"
+      ],
+      "answer": 0,
+      "why": "Restock stays ticked: an unopened pack in date goes back on the shelf."
+    },
+    {
+      "id": "w1-pharmacy-counter-sales-q6",
+      "objective": 2,
+      "step": "s020",
+      "stem": "You asked for approval of a return that pays ₹21.00 back in cash. When do you pay the customer?",
+      "options": [
+        "At once, from the cash at the counter",
+        "When the pack is back on the shelf",
+        "When the pharmacy closes for the day",
+        "After someone who approves refunds approves it"
+      ],
+      "answer": 3,
+      "why": "Cash is paid back, so the return waits for approval. Someone who approves refunds, such as an accountant, decides. Pay the customer only after that."
+    },
+    {
+      "id": "w1-pharmacy-counter-sales-q7",
+      "objective": 3,
+      "step": "s023",
+      "stem": "A refill request from the patient portal is waiting. What do you look at before you approve it?",
+      "options": [
+        "The patient’s bills of this year",
+        "The prescription, and the refills left on it",
+        "The stock ledger of the main store",
+        "The doctor’s appointments for the day"
+      ],
+      "answer": 1,
+      "why": "Before you approve, look at the prescription. It shows the medicine, that it was fully dispensed, and how many refills are left."
+    },
+    {
+      "id": "w1-pharmacy-counter-sales-q8",
+      "objective": 3,
+      "step": "s025",
+      "stem": "The allergy and interaction check finds something that stops a refill. What does HC360 need from you to go ahead?",
+      "options": [
+        "The patient’s signature",
+        "The accountant’s approval",
+        "Your clinical reason",
+        "A new refill request"
+      ],
+      "answer": 2,
+      "why": "HC360 checks the refill for allergies and interactions. A finding that stops the refill needs your clinical reason."
+    }
+  ],
   "w1-purchase-officer": [
     {
       "id": "w1-purchase-officer-q1",
@@ -666,6 +775,115 @@
       ],
       "answer": 1,
       "why": "A reading outside the allowed range alerts the store’s in-charge."
+    }
+  ],
+  "w1-stores-stock-and-ledger": [
+    {
+      "id": "w1-stores-stock-and-ledger-q1",
+      "objective": 1,
+      "step": "s006",
+      "stem": "You count a transfer from the OP Pharmacy, and one line is short. What do you do in the Receive window?",
+      "options": [
+        "Type the quantity that was sent, and tell the sender",
+        "Cancel the transfer, and ask the sender for a new one",
+        "Type what you counted; a second person then decides",
+        "Receive it as it was sent, and correct the stock later"
+      ],
+      "answer": 2,
+      "why": "If a line is short, type what you counted. A second person then decides the shortfall."
+    },
+    {
+      "id": "w1-stores-stock-and-ledger-q2",
+      "objective": 1,
+      "step": "s015",
+      "stem": "You sent stock to the ICU Store, and the transfer is In transit. Who receives it in HC360?",
+      "options": [
+        "You, when the goods have reached the ICU",
+        "Someone at the ICU Store, and never you",
+        "The purchase officer, after an approval",
+        "Nobody: HC360 receives it by itself"
+      ],
+      "answer": 1,
+      "why": "You sent this transfer, so HC360 does not let you receive it. The stock counts in the ICU Store only when someone there receives it."
+    },
+    {
+      "id": "w1-stores-stock-and-ledger-q3",
+      "objective": 1,
+      "step": "s009",
+      "stem": "A ward needs stock from your store and asks for it. Which document does the ward raise?",
+      "options": ["A transfer", "A requisition", "A goods receipt", "An indent"],
+      "answer": 3,
+      "why": "A transfer needs no request. A ward that asks for stock raises an indent."
+    },
+    {
+      "id": "w1-stores-stock-and-ledger-q4",
+      "objective": 2,
+      "step": "s018",
+      "stem": "On Stock and batches, you open an item that has two batches. Which batch does HC360 list first, and use first?",
+      "options": [
+        "The batch that expires first",
+        "The batch received most recently",
+        "The batch with the most stock",
+        "The batch with the highest MRP"
+      ],
+      "answer": 0,
+      "why": "The batches are in the order HC360 uses them: earliest expiry first."
+    },
+    {
+      "id": "w1-stores-stock-and-ledger-q5",
+      "objective": 2,
+      "step": "s019",
+      "stem": "A recall notice arrives for a batch in your store. What stops HC360 from using that batch?",
+      "options": [
+        "The Reorder mark on the item",
+        "A transfer to another store",
+        "Put on hold, on the batch",
+        "A new purchase requisition"
+      ],
+      "answer": 2,
+      "why": "Put on hold stops HC360 from using a batch, for example after a recall notice."
+    },
+    {
+      "id": "w1-stores-stock-and-ledger-q6",
+      "objective": 2,
+      "step": "s020",
+      "stem": "You want to follow one batch through the stock ledger. Where do you type the batch number?",
+      "options": [
+        "In Document or batch, on the Stock ledger",
+        "In Search, on the Stock and batches screen",
+        "In Transfer number, on the Transfers screen",
+        "In Add item, on a new purchase requisition"
+      ],
+      "answer": 0,
+      "why": "To follow one batch, type its number in Document or batch. Only the movements of that batch remain."
+    },
+    {
+      "id": "w1-stores-stock-and-ledger-q7",
+      "objective": 3,
+      "step": "s025",
+      "stem": "You ask purchase for 1,500 tablets of amlodipine. One strip holds 15 tablets. What quantity do you type on the requisition?",
+      "options": [
+        "1,500, because the quantity is in tablets",
+        "100, because the quantity is in strips",
+        "15, because one strip holds 15 tablets",
+        "300, because that is the stock on hand"
+      ],
+      "answer": 1,
+      "why": "The quantity is in purchase units: strips, not tablets. Type 100, for 1,500 tablets."
+    },
+    {
+      "id": "w1-stores-stock-and-ledger-q8",
+      "objective": 3,
+      "step": "s026",
+      "stem": "You click Send for approval on a requisition. What happens to it next?",
+      "options": [
+        "You approve it yourself, and then order from the vendor",
+        "The vendor approves it, and then delivers the goods",
+        "The pharmacist approves it, and then receives the goods",
+        "A purchase approver approves it; the purchase officer orders"
+      ],
+      "answer": 3,
+      "why": "A purchase approver, not you, approves it. Then the purchase officer turns it into a purchase order."
     }
   ],
   "w2-accountant": [
@@ -1919,15 +2137,15 @@
       "id": "w5-blood-bank-officer-q4",
       "objective": 2,
       "step": "s014",
-      "stem": "You choose a unit for Fatima Begum's transfusion. Which blood group do you rely on?",
+      "stem": "Fatima Begum has a first blood group to confirm. How does HC360 confirm it before blood is chosen?",
       "options": [
-        "The group recorded at registration",
-        "The group written on her old report",
-        "The group the ward nurse tells you",
-        "The group the blood bank found on her sample"
+        "On the group recorded at her registration",
+        "On one sample, grouped twice by the same officer",
+        "On two samples drawn at different times, grouped by two officers",
+        "On one sample, with the doctor's note beside it"
       ],
-      "answer": 3,
-      "why": "Kavitha Raman grouped Fatima's sample as O+. HC360 never uses the group recorded at registration for a transfusion."
+      "answer": 2,
+      "why": "HC360 confirms a first blood group on two samples, drawn at different times and grouped by two officers. The group recorded at registration is never used for a transfusion."
     },
     {
       "id": "w5-blood-bank-officer-q5",
@@ -1985,21 +2203,21 @@
     {
       "id": "w5-dialysis-technician-q1",
       "objective": 1,
-      "step": "s003",
-      "stem": "Mohammed Irfan is sero-negative. Which machine may he use?",
+      "step": "s012",
+      "stem": "Mohammed Irfan has no screening result on record. Which machine may he use?",
       "options": [
-        "Any machine that is free",
+        "Any sero-negative machine that is free",
         "Any machine that is disinfected",
-        "Only a machine kept for the sero-negative category",
+        "Only the machine kept for patients awaiting serology",
         "Any machine the technician likes"
       ],
       "answer": 2,
-      "why": "Each machine is kept for one infection category. A patient uses only a machine of their own category."
+      "why": "Each machine is kept for one infection category. Mr. Irfan has no screening result yet, so only the machine kept for patients awaiting serology is open."
     },
     {
       "id": "w5-dialysis-technician-q2",
       "objective": 1,
-      "step": "s005",
+      "step": "s008",
       "stem": "Who can you find when you click Book session and search?",
       "options": [
         "Only patients enrolled in the dialysis unit",
@@ -2013,7 +2231,7 @@
     {
       "id": "w5-dialysis-technician-q3",
       "objective": 1,
-      "step": "s007",
+      "step": "s011",
       "stem": "You have booked the session, but the session has no machine. What must you do?",
       "options": [
         "Start dialysis on any free machine",
@@ -2022,12 +2240,12 @@
         "Book the session again"
       ],
       "answer": 1,
-      "why": "The session is booked, with no machine yet. HC360 asks for a machine of his category."
+      "why": "The session is booked, with no machine yet. HC360 asks for a machine of his category, awaiting serology."
     },
     {
       "id": "w5-dialysis-technician-q4",
       "objective": 2,
-      "step": "s012",
+      "step": "s015",
       "stem": "Before dialysis starts, which readings do you record first?",
       "options": [
         "Blood flow and fluid removed",
@@ -2041,7 +2259,7 @@
     {
       "id": "w5-dialysis-technician-q5",
       "objective": 2,
-      "step": "s017",
+      "step": "s020",
       "stem": "Mr. Irfan's dry weight is 62.5 kg and he weighs 64.2 kg. What target does HC360 offer?",
       "options": ["1,700 ml", "640 ml", "62.5 ml", "1,600 ml"],
       "answer": 0,
@@ -2050,7 +2268,7 @@
     {
       "id": "w5-dialysis-technician-q6",
       "objective": 2,
-      "step": "s020",
+      "step": "s023",
       "stem": "His dialyzer is single use. What do you do before you click Connect and start dialysis?",
       "options": [
         "Use the dialyzer from the last session",
@@ -2064,7 +2282,7 @@
     {
       "id": "w5-dialysis-technician-q7",
       "objective": 3,
-      "step": "s023",
+      "step": "s026",
       "stem": "How often do you record a reading during dialysis?",
       "options": ["Only at the start", "Every hour", "Every 4 hours", "Only at the end"],
       "answer": 1,
@@ -2073,7 +2291,7 @@
     {
       "id": "w5-dialysis-technician-q8",
       "objective": 3,
-      "step": "s035",
+      "step": "s038",
       "stem": "The session is complete. What must you record for machine HD-01 before the next patient?",
       "options": [
         "The disinfection of the machine",
@@ -2344,7 +2562,7 @@
         "A doctor, or a nurse who did not take them"
       ],
       "answer": 3,
-      "why": "A doctor, or a nurse who did not take the observations, answers it."
+      "why": "Whoever took the observations cannot answer it. A doctor, or a nurse who did not take them, answers it."
     },
     {
       "id": "w5-nurse-q4",
@@ -2974,7 +3192,7 @@
     {
       "id": "w6-cssd-technician-q3",
       "objective": 2,
-      "step": "s015",
+      "step": "s029",
       "stem": "You create a new load. Which wash cycle can you choose?",
       "options": [
         "Any wash from this morning",
@@ -2988,16 +3206,21 @@
     {
       "id": "w6-cssd-technician-q4",
       "objective": 2,
-      "step": "s019",
-      "stem": "You record a cycle result. Where do you read the temperature and the exposure time?",
-      "options": ["On the count sheet", "On the pack label", "On the wash cycle list", "On the sterilizer's printout"],
-      "answer": 3,
-      "why": "When the cycle ends, read the printout. Type the temperature from the printout, and the exposure time."
+      "step": "s013",
+      "stem": "A sterilizer is new to HC360. What must run in it before any pack goes in?",
+      "options": [
+        "A load of two trays with a chemical indicator",
+        "An empty test cycle with a biological indicator",
+        "A wash cycle of the same trays",
+        "Nothing, if the printout is correct"
+      ],
+      "answer": 1,
+      "why": "A sterilizer HC360 has not met takes only an empty test cycle. An empty chamber runs with a biological indicator inside it, and no pack goes in until it passes."
     },
     {
       "id": "w6-cssd-technician-q5",
       "objective": 2,
-      "step": "s023",
+      "step": "s038",
       "stem": "The chemical indicator in the pack fails. What happens to the load?",
       "options": [
         "It fails at once",
@@ -3011,7 +3234,7 @@
     {
       "id": "w6-cssd-technician-q6",
       "objective": 2,
-      "step": "s028",
+      "step": "s043",
       "stem": "The biological indicator of a released load fails. What does HC360 do?",
       "options": [
         "It recalls only the packs still on the shelf",
@@ -3025,7 +3248,7 @@
     {
       "id": "w6-cssd-technician-q7",
       "objective": 3,
-      "step": "s032",
+      "step": "s047",
       "stem": "You do not scan a label. Which pack do you pick to issue?",
       "options": [
         "The pack that expires first",
@@ -3039,7 +3262,7 @@
     {
       "id": "w6-cssd-technician-q8",
       "objective": 3,
-      "step": "s033",
+      "step": "s048",
       "stem": "A load is recalled later. How can HC360 find where its packs went?",
       "options": [
         "It reads the count sheet",
@@ -3339,15 +3562,15 @@
       "id": "w6-quality-manager-q6",
       "objective": 2,
       "step": "s012",
-      "stem": "A corrective action is done. When does the quality team check that it worked?",
+      "stem": "A corrective action is done. Who checks that it worked, and when?",
       "options": [
-        "About 30 days after it is done",
-        "On the day it is done",
-        "Before the due date",
-        "At the end of the year"
+        "A second person, from a check date 30 days later",
+        "The owner, on the day it is done",
+        "A second person, before the due date",
+        "The owner, at the end of the year"
       ],
       "answer": 0,
-      "why": "About 30 days after it is done, the quality team checks that it worked."
+      "why": "After it is done, a second person checks that it worked. That check opens 30 days later, unless the hospital sets another wait."
     },
     {
       "id": "w6-quality-manager-q7",

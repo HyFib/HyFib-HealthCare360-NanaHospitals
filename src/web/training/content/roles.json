@@ -1,34 +1,287 @@
 {
-  "SuperAdmin": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w7-system-admin"],
-  "HospitalAdmin": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w7-hospital-admin"],
-  "Doctor": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w3-doctor"],
-  "Nurse": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w5-nurse"],
-  "FrontOffice": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w2-front-office"],
-  "Billing": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w2-billing"],
-  "Cashier": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w2-cashier"],
-  "InsuranceDesk": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w5-insurance-desk"],
-  "Pharmacist": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w1-pharmacist"],
-  "LabTechnician": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w4-lab-technician"],
-  "Pathologist": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w4-pathologist"],
-  "Radiographer": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w4-radiographer"],
-  "Radiologist": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w4-radiologist"],
-  "CardiologyTechnician": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w4-cardiology-technician"],
-  "Cardiologist": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w4-cardiologist"],
-  "StoreKeeper": ["00-getting-started", "01-everyday-tools", "w1-store-keeper"],
-  "PurchaseOfficer": ["00-getting-started", "01-everyday-tools", "w1-purchase-officer"],
-  "MrdOfficer": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w6-mrd-officer"],
-  "OtCoordinator": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w5-ot-coordinator"],
-  "DialysisTechnician": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w5-dialysis-technician"],
-  "Physiotherapist": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w5-physiotherapist"],
-  "BloodBankOfficer": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w5-blood-bank-officer"],
-  "Dietitian": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w5-dietitian"],
-  "CanteenManager": ["00-getting-started", "01-everyday-tools", "w6-canteen-manager"],
-  "CssdTechnician": ["00-getting-started", "01-everyday-tools", "w6-cssd-technician"],
-  "BiomedicalEngineer": ["00-getting-started", "01-everyday-tools", "w6-biomedical-engineer"],
-  "HrManager": ["00-getting-started", "01-everyday-tools", "w6-hr-manager"],
-  "CrmExecutive": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w6-crm-executive"],
-  "QualityManager": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w6-quality-manager"],
-  "Accountant": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w2-accountant"],
-  "MisAnalyst": ["00-getting-started", "01-everyday-tools", "w7-mis-analyst"],
-  "Patient": ["w7-patient-portal"]
+  "SuperAdmin": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w7-system-admin"],
+    "optional": [
+      "w1-pharmacist",
+      "w1-pharmacy-counter-sales",
+      "w1-purchase-officer",
+      "w1-store-keeper",
+      "w1-stores-stock-and-ledger",
+      "w2-accountant",
+      "w2-billing",
+      "w2-cashier",
+      "w2-front-office",
+      "w3-doctor",
+      "w4-cardiologist",
+      "w4-cardiology-technician",
+      "w4-lab-technician",
+      "w4-pathologist",
+      "w4-radiographer",
+      "w4-radiologist",
+      "w5-blood-bank-officer",
+      "w5-dialysis-technician",
+      "w5-dietitian",
+      "w5-insurance-desk",
+      "w5-nurse",
+      "w5-ot-coordinator",
+      "w5-physiotherapist",
+      "w6-biomedical-engineer",
+      "w6-canteen-manager",
+      "w6-crm-executive",
+      "w6-cssd-technician",
+      "w6-hr-manager",
+      "w6-mrd-officer",
+      "w6-quality-manager",
+      "w7-hospital-admin",
+      "w7-mis-analyst"
+    ]
+  },
+  "HospitalAdmin": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w7-hospital-admin"],
+    "optional": [
+      "w1-pharmacist",
+      "w1-pharmacy-counter-sales",
+      "w1-purchase-officer",
+      "w1-store-keeper",
+      "w1-stores-stock-and-ledger",
+      "w2-accountant",
+      "w2-billing",
+      "w2-cashier",
+      "w2-front-office",
+      "w5-blood-bank-officer",
+      "w5-dialysis-technician",
+      "w5-dietitian",
+      "w5-insurance-desk",
+      "w5-ot-coordinator",
+      "w5-physiotherapist",
+      "w6-biomedical-engineer",
+      "w6-canteen-manager",
+      "w6-crm-executive",
+      "w6-cssd-technician",
+      "w6-hr-manager",
+      "w6-mrd-officer",
+      "w6-quality-manager",
+      "w7-mis-analyst",
+      "w7-system-admin"
+    ]
+  },
+  "Doctor": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w3-doctor"],
+    "optional": [
+      "w1-purchase-officer",
+      "w2-accountant",
+      "w2-front-office",
+      "w4-cardiologist",
+      "w4-cardiology-technician",
+      "w4-lab-technician",
+      "w4-pathologist",
+      "w4-radiographer",
+      "w4-radiologist",
+      "w5-blood-bank-officer",
+      "w5-dialysis-technician",
+      "w5-dietitian",
+      "w5-nurse",
+      "w5-ot-coordinator",
+      "w5-physiotherapist",
+      "w6-mrd-officer",
+      "w7-hospital-admin"
+    ]
+  },
+  "Nurse": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w5-nurse"],
+    "optional": [
+      "w1-purchase-officer",
+      "w1-store-keeper",
+      "w2-accountant",
+      "w2-front-office",
+      "w3-doctor",
+      "w4-cardiologist",
+      "w4-cardiology-technician",
+      "w4-lab-technician",
+      "w4-pathologist",
+      "w4-radiographer",
+      "w4-radiologist",
+      "w5-blood-bank-officer",
+      "w5-dialysis-technician",
+      "w5-dietitian",
+      "w5-ot-coordinator",
+      "w5-physiotherapist",
+      "w6-biomedical-engineer",
+      "w6-cssd-technician",
+      "w6-mrd-officer",
+      "w7-hospital-admin"
+    ]
+  },
+  "FrontOffice": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w2-front-office"],
+    "optional": [
+      "w1-purchase-officer",
+      "w2-accountant",
+      "w2-billing",
+      "w2-cashier",
+      "w5-insurance-desk",
+      "w6-crm-executive",
+      "w7-hospital-admin"
+    ]
+  },
+  "Billing": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w2-billing"],
+    "optional": [
+      "w1-purchase-officer",
+      "w2-accountant",
+      "w2-cashier",
+      "w2-front-office",
+      "w5-dietitian",
+      "w5-insurance-desk",
+      "w7-hospital-admin"
+    ]
+  },
+  "Cashier": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w2-cashier"],
+    "optional": [
+      "w1-purchase-officer",
+      "w2-accountant",
+      "w2-billing",
+      "w2-front-office",
+      "w5-insurance-desk",
+      "w7-hospital-admin"
+    ]
+  },
+  "InsuranceDesk": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w5-insurance-desk"],
+    "optional": ["w1-purchase-officer", "w2-accountant", "w2-billing", "w2-front-office", "w7-hospital-admin"]
+  },
+  "Pharmacist": {
+    "required": [
+      "00-getting-started",
+      "01-everyday-tools",
+      "02-find-patient",
+      "w1-pharmacist",
+      "w1-pharmacy-counter-sales",
+      "w1-stores-stock-and-ledger"
+    ],
+    "optional": ["w1-purchase-officer", "w1-store-keeper", "w2-accountant", "w2-front-office", "w7-hospital-admin"]
+  },
+  "LabTechnician": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w4-lab-technician"],
+    "optional": ["w2-front-office", "w4-pathologist"]
+  },
+  "Pathologist": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w4-pathologist"],
+    "optional": ["w1-purchase-officer", "w2-accountant", "w2-front-office", "w4-lab-technician", "w7-hospital-admin"]
+  },
+  "Radiographer": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w4-radiographer"],
+    "optional": ["w2-front-office", "w4-radiologist"]
+  },
+  "Radiologist": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w4-radiologist"],
+    "optional": ["w2-front-office", "w4-radiographer"]
+  },
+  "CardiologyTechnician": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w4-cardiology-technician"],
+    "optional": ["w2-front-office", "w4-cardiologist"]
+  },
+  "Cardiologist": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w4-cardiologist"],
+    "optional": ["w2-front-office", "w4-cardiology-technician"]
+  },
+  "StoreKeeper": {
+    "required": ["00-getting-started", "01-everyday-tools", "w1-store-keeper", "w1-stores-stock-and-ledger"],
+    "optional": ["w1-purchase-officer", "w2-accountant", "w6-biomedical-engineer", "w7-hospital-admin"]
+  },
+  "PurchaseOfficer": {
+    "required": ["00-getting-started", "01-everyday-tools", "w1-purchase-officer"],
+    "optional": [
+      "w1-store-keeper",
+      "w1-stores-stock-and-ledger",
+      "w2-accountant",
+      "w6-biomedical-engineer",
+      "w7-hospital-admin"
+    ]
+  },
+  "MrdOfficer": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w6-mrd-officer"],
+    "optional": [
+      "w1-purchase-officer",
+      "w2-accountant",
+      "w2-front-office",
+      "w3-doctor",
+      "w7-hospital-admin",
+      "w7-mis-analyst"
+    ]
+  },
+  "OtCoordinator": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w5-ot-coordinator"],
+    "optional": ["w1-purchase-officer", "w2-accountant", "w2-front-office", "w6-cssd-technician", "w7-hospital-admin"]
+  },
+  "DialysisTechnician": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w5-dialysis-technician"],
+    "optional": ["w2-front-office"]
+  },
+  "Physiotherapist": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w5-physiotherapist"],
+    "optional": ["w2-front-office"]
+  },
+  "BloodBankOfficer": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w5-blood-bank-officer"],
+    "optional": ["w2-front-office"]
+  },
+  "Dietitian": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w5-dietitian"],
+    "optional": ["w2-front-office", "w7-hospital-admin"]
+  },
+  "CanteenManager": {
+    "required": ["00-getting-started", "01-everyday-tools", "w6-canteen-manager"],
+    "optional": ["w1-purchase-officer", "w2-accountant", "w5-dietitian", "w7-hospital-admin"]
+  },
+  "CssdTechnician": {
+    "required": ["00-getting-started", "01-everyday-tools", "w6-cssd-technician"],
+    "optional": []
+  },
+  "BiomedicalEngineer": {
+    "required": ["00-getting-started", "01-everyday-tools", "w6-biomedical-engineer"],
+    "optional": []
+  },
+  "HrManager": {
+    "required": ["00-getting-started", "01-everyday-tools", "w6-hr-manager"],
+    "optional": ["w1-purchase-officer", "w2-accountant", "w6-canteen-manager", "w7-hospital-admin"]
+  },
+  "CrmExecutive": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w6-crm-executive"],
+    "optional": ["w1-purchase-officer", "w2-accountant", "w2-front-office", "w7-hospital-admin"]
+  },
+  "QualityManager": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w6-quality-manager"],
+    "optional": [
+      "w1-purchase-officer",
+      "w2-accountant",
+      "w2-front-office",
+      "w6-cssd-technician",
+      "w7-hospital-admin",
+      "w7-mis-analyst",
+      "w7-system-admin"
+    ]
+  },
+  "Accountant": {
+    "required": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w2-accountant"],
+    "optional": [
+      "w1-purchase-officer",
+      "w2-billing",
+      "w2-cashier",
+      "w2-front-office",
+      "w5-insurance-desk",
+      "w6-canteen-manager",
+      "w7-hospital-admin",
+      "w7-mis-analyst"
+    ]
+  },
+  "MisAnalyst": {
+    "required": ["00-getting-started", "01-everyday-tools", "w7-mis-analyst"],
+    "optional": ["w7-hospital-admin"]
+  },
+  "Patient": {
+    "required": ["w7-patient-portal"],
+    "optional": []
+  }
 }

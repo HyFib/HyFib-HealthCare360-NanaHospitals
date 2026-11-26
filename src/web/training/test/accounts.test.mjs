@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
-import { departmentKey, makeUsernames, modulesForRoles, nameKey, passwordProblem } from '../lib/accounts.mjs';
+import { departmentKey, makeUsernames, nameKey, passwordProblem, videosForRoles } from '../lib/accounts.mjs';
 
 const content = (name) => JSON.parse(readFileSync(new URL(`../content/${name}`, import.meta.url), 'utf8'));
 
@@ -83,11 +83,11 @@ describe('a new password', () => {
   });
 });
 
-describe('each person’s modules', () => {
+describe('each person’s videos', () => {
   const roleModules = content('roles.json');
   const modules = new Map(content('modules.json').map((m) => [m.id, m]));
   const departments = content('departments.json');
-  const forDepartment = (d) => modulesForRoles(departments[d], roleModules, modules);
+  const forDepartment = (d) => videosForRoles(departments[d], roleModules, modules).required;
 
   test('the shared videos first, 02-find-patient only with a patient list, then the role’s own', () => {
     assert.deepEqual(forDepartment('OP'), ['00-getting-started', '01-everyday-tools', '02-find-patient', 'w5-nurse']);
@@ -117,7 +117,61 @@ describe('each person’s modules', () => {
   });
 
   test('no roles, no modules (the training administrator)', () => {
-    assert.deepEqual(modulesForRoles([], roleModules, modules), []);
-    assert.deepEqual(modulesForRoles(['NoSuchRole'], roleModules, modules), []);
+    assert.deepEqual(videosForRoles([], roleModules, modules), { required: [], optional: [] });
+    assert.deepEqual(videosForRoles(['NoSuchRole'], roleModules, modules), { required: [], optional: [] });
+  });
+
+  test('every department gets optional videos that are known, never required, and in order', () => {
+    for (const [department, roles] of Object.entries(departments)) {
+      const { required, optional } = videosForRoles(roles, roleModules, modules);
+      assert.ok(
+        optional.every((id) => modules.has(id) && !required.includes(id)),
+        department,
+      );
+      assert.equal(new Set(optional).size, optional.length, department);
+    }
+  });
+});
+
+describe('required and optional videos of several roles', () => {
+  const modules = new Map(
+    [
+      ['s1', '*', 0],
+      ['a1', 'A', 1],
+      ['a2', 'A', 3],
+      ['b1', 'B', 2],
+      ['b2', 'B', 4],
+      ['c1', 'C', 1],
+    ].map(([id, role, wave]) => [id, { id, role, wave }]),
+  );
+  const roleVideos = {
+    A: { required: ['s1', 'a1', 'a2'], optional: ['b1', 'c1', 'gone'] },
+    B: { required: ['s1', 'b1', 'b2'], optional: ['a2', 'c1'] },
+    C: { required: ['s1', 'c1'], optional: [] },
+  };
+
+  test('the required lists are joined, shared first and then by wave, the order of the roles breaking ties', () => {
+    assert.deepEqual(videosForRoles(['A', 'B'], roleVideos, modules).required, ['s1', 'a1', 'b1', 'a2', 'b2']);
+    assert.deepEqual(videosForRoles(['B', 'C'], roleVideos, modules).required, ['s1', 'c1', 'b1', 'b2']);
+    // a1 and c1 are both wave 1: the person's first role goes first.
+    assert.deepEqual(videosForRoles(['A', 'C'], roleVideos, modules).required, ['s1', 'a1', 'c1', 'a2']);
+    assert.deepEqual(videosForRoles(['C', 'A'], roleVideos, modules).required, ['s1', 'c1', 'a1', 'a2']);
+  });
+
+  test('an optional video that one of the roles requires is required, and is not optional', () => {
+    // b1 is optional for A and required for B; a2 is optional for B and required for A.
+    assert.deepEqual(videosForRoles(['A', 'B'], roleVideos, modules), {
+      required: ['s1', 'a1', 'b1', 'a2', 'b2'],
+      optional: ['c1'],
+    });
+    assert.deepEqual(videosForRoles(['A', 'C'], roleVideos, modules), {
+      required: ['s1', 'a1', 'c1', 'a2'],
+      optional: ['b1'],
+    });
+  });
+
+  test('a role alone: its optional videos, sorted, without repeats and without unknown ids', () => {
+    assert.deepEqual(videosForRoles(['A'], roleVideos, modules).optional, ['c1', 'b1']);
+    assert.deepEqual(videosForRoles(['A', 'A'], roleVideos, modules).optional, ['c1', 'b1']);
   });
 });

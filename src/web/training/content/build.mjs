@@ -4,9 +4,10 @@
 //   modules.json  each video: id, title, roleLabel, role, wave, objectives, its length, its chapters, and where each
 //                 step starts (sNNN: seconds), in the order a learner takes them
 //   quiz.json     every quiz bank, answers included: the Worker bundles it and never serves it
-//   roles.json    each HC360 role's modules, as training/pipeline/paths.mjs gives them: the shared videos for
-//                 everyone, 02-find-patient for the roles with a patient list, then the role's own and those that
-//                 name it in `alsoFor`, in wave order
+//   roles.json    each HC360 role's two lists, as training/pipeline/paths.mjs gives them: `required` (the shared
+//                 videos for everyone, 02-find-patient for the roles with a patient list, then the role's own and
+//                 those that name it in `alsoFor`, in wave order) and `optional` (other videos that teach a screen
+//                 of the role's menu)
 //
 // and checks departments.json, kept by hand (the hospital confirms which HC360 roles each department has), against
 // roles.json. None of these holds anything about a person.
@@ -100,15 +101,16 @@ for (const s of boards) {
 }
 
 // Each role's path: the videos it is given (training/pipeline/paths.mjs, the one place that says who gets which
-// video: the shared ones, the role's own, and those naming it in `alsoFor`).
+// video: required are the shared ones, the role's own and those naming it in `alsoFor`; optional are the others
+// that teach a screen of the role's menu). Only videos that are made are listed.
 const { roles: menus } = JSON.parse(readFileSync(join(TRAINING, 'curriculum/role-menus.json'), 'utf8'));
 const made = new Set(modules.map((m) => m.id));
 const videos = allVideos(boards, {});
 const roles = {};
 for (const r of menus) {
-  roles[r.role] = pathFor(r, videos)
-    .required.map((v) => v.id)
-    .filter((id) => made.has(id));
+  const path = pathFor(r, videos);
+  const madeIds = (list) => list.map((v) => v.id).filter((id) => made.has(id));
+  roles[r.role] = { required: madeIds(path.required), optional: madeIds(path.offered) };
 }
 
 const departments = JSON.parse(readFileSync(join(HERE, 'departments.json'), 'utf8'));
@@ -117,7 +119,7 @@ for (const [department, list] of Object.entries(departments)) {
   if (!Array.isArray(list) || !list.length) problems.push(`departments.json: ${department} has no roles`);
   for (const role of list ?? []) {
     if (!(role in roles)) problems.push(`departments.json: ${department}: "${role}" is not an HC360 role`);
-    else if (!roles[role].some((id) => boards.find((s) => s.id === id)?.role === role)) {
+    else if (!roles[role].required.some((id) => boards.find((s) => s.id === id)?.role === role)) {
       problems.push(`departments.json: ${department}: ${role} has no video of its own`);
     }
   }

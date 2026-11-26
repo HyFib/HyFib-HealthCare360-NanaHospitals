@@ -1,7 +1,8 @@
 // The committed content (content/build.mjs writes it): consistent with itself, and with nothing personal in it.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 
 const content = (name) => JSON.parse(readFileSync(new URL(`../content/${name}`, import.meta.url), 'utf8'));
 const modules = content('modules.json');
@@ -10,8 +11,28 @@ const roles = content('roles.json');
 const departments = content('departments.json');
 const byId = new Map(modules.map((m) => [m.id, m]));
 
-test('35 modules, the shared ones first and then by wave, each with its chapters and step times', () => {
-  assert.equal(modules.length, 35);
+// Every storyboard of the training, as content/build.mjs reads them.
+const STORYBOARDS = new URL('../../../../training/storyboards/', import.meta.url);
+const boards = [];
+for (const file of readdirSync(STORYBOARDS)
+  .filter((f) => f.endsWith('.mjs'))
+  .sort()) {
+  boards.push((await import(pathToFileURL(new URL(file, STORYBOARDS).pathname).href)).default);
+}
+
+test('every storyboard has its module and its bank, and nothing else has', () => {
+  assert.ok(boards.length > 0);
+  assert.deepEqual(modules.map((m) => m.id).sort(), boards.map((s) => s.id).sort());
+  assert.deepEqual(Object.keys(quiz).sort(), boards.map((s) => s.id).sort());
+  for (const s of boards) {
+    const m = byId.get(s.id);
+    assert.equal(m.title, s.title, s.id);
+    assert.equal(m.role, s.role, s.id);
+    assert.equal(m.wave, s.wave, s.id);
+  }
+});
+
+test('the shared modules first and then by wave, each with its chapters and step times', () => {
   const rank = (m) => (m.role === '*' ? 0 : 1) * 100 + m.wave;
   assert.deepEqual(
     modules.map(rank),
@@ -90,20 +111,61 @@ test('the departments, as the hospital is to confirm them, name roles that each 
   for (const list of Object.values(departments)) {
     for (const role of list)
       assert.ok(
-        roles[role].some((id) => byId.get(id).role === role),
+        roles[role].required.some((id) => byId.get(id).role === role),
         role,
       );
   }
 });
 
-test('each staff role starts with the shared videos, and the patient has only the portal video', () => {
-  for (const [role, ids] of Object.entries(roles)) {
-    // The shared videos are about the staff application: a patient is not given them (training/pipeline/paths.mjs).
-    if (role === 'Patient') assert.deepEqual(ids, ['w7-patient-portal']);
-    else assert.deepEqual(ids.slice(0, 2), ['00-getting-started', '01-everyday-tools'], role);
-    assert.ok(
-      ids.every((id) => byId.has(id)),
+test('each role has a required and an optional list of known videos, which share none', () => {
+  assert.ok(Object.keys(roles).length > 0);
+  for (const [role, { required, optional, ...rest }] of Object.entries(roles)) {
+    assert.deepEqual(Object.keys(rest), [], role);
+    assert.ok(Array.isArray(required) && Array.isArray(optional), role);
+    for (const ids of [required, optional]) {
+      assert.equal(new Set(ids).size, ids.length, `${role}: a video twice`);
+      assert.ok(
+        ids.every((id) => byId.has(id)),
+        role,
+      );
+    }
+    assert.deepEqual(
+      optional.filter((id) => required.includes(id)),
+      [],
       role,
     );
+  }
+});
+
+test('the lists of a role are in the order of the modules, the shared videos first', () => {
+  const position = new Map(modules.map((m, i) => [m.id, i]));
+  for (const [role, { required, optional }] of Object.entries(roles)) {
+    for (const ids of [required, optional]) {
+      assert.deepEqual(
+        ids,
+        [...ids].sort((a, b) => position.get(a) - position.get(b)),
+        role,
+      );
+    }
+  }
+});
+
+test('each staff role starts with the shared videos, and the patient has only the portal video and nothing optional', () => {
+  for (const [role, { required, optional }] of Object.entries(roles)) {
+    // The shared videos are about the staff application: a patient is not given them (training/pipeline/paths.mjs).
+    if (role === 'Patient') {
+      assert.deepEqual(required, ['w7-patient-portal']);
+      assert.deepEqual(optional, []);
+    } else assert.deepEqual(required.slice(0, 2), ['00-getting-started', '01-everyday-tools'], role);
+  }
+});
+
+test('a role requires the videos of its own, and none of another role unless the video names it', () => {
+  for (const [role, { required }] of Object.entries(roles)) {
+    for (const id of required) {
+      const board = boards.find((s) => s.id === id);
+      if (board.role === '*') continue;
+      assert.ok(board.role === role || (board.alsoFor ?? []).includes(role), `${role}: ${id}`);
+    }
   }
 });

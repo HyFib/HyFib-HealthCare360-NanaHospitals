@@ -30,6 +30,7 @@ const CONFIG = join(PORTAL, 'wrangler.local.jsonc');
 const SITE = join(ROOT, 'src/web/demo/site');
 const QUIZ = JSON.parse(readFileSync(join(PORTAL, 'content/quiz.json'), 'utf8'));
 const MODULES = new Map(JSON.parse(readFileSync(join(PORTAL, 'content/modules.json'), 'utf8')).map((m) => [m.id, m]));
+const ROLES = JSON.parse(readFileSync(join(PORTAL, 'content/roles.json'), 'utf8'));
 const CSP = "default-src 'self'; media-src 'self'; frame-ancestors 'none'";
 
 /** The learner's own video (LAB is LabTechnician), and one no department of the roster has. */
@@ -205,7 +206,7 @@ before(
       '--config',
       CONFIG,
     ]);
-    assert.match(uploaded, /2 of 35 videos uploaded/);
+    assert.match(uploaded, new RegExp(`2 of ${MODULES.size} videos uploaded`));
 
     const port = await freePort();
     const inspector = await freePort();
@@ -1061,7 +1062,7 @@ test('HR changes a name, a department and roles, and the events say what', async
     name: 'Arun K. Kumar',
     department: 'STORES',
     roles: ['StoreKeeper'],
-    videos: 3,
+    videos: ROLES.StoreKeeper.required.length,
     changed: true,
   });
   assert.equal((await hr.post(staffApi('/update'), { username: 'arun.pharmacy', department: 'Laundry' })).status, 400);

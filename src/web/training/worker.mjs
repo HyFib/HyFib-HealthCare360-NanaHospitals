@@ -22,7 +22,7 @@ import {
   temporaryPassword,
   verifyPassword,
 } from './lib/crypto.mjs';
-import { makeUsernames, MAX_PASSWORD, modulesForRoles, nameKey, passwordProblem } from './lib/accounts.mjs';
+import { makeUsernames, MAX_PASSWORD, nameKey, passwordProblem, videosForRoles } from './lib/accounts.mjs';
 import { csvCell, parseRange, readCookie, resolveRange } from './lib/http.mjs';
 import { cleanRanges, plausible, unionSeconds, watchedPercent, WINDOW_MS } from './lib/progress.mjs';
 import {
@@ -382,7 +382,7 @@ async function changePassword(cx, auth, body) {
 // -------------------------------------------------------------------------------------------- modules and progress
 
 /** A person's modules, from their roles (content/roles.json): the shared ones first, then by go-live wave. */
-const assignedTo = (user) => modulesForRoles(user.roles, ROLE_MODULES, MODULES);
+const assignedTo = (user) => videosForRoles(user.roles, ROLE_MODULES, MODULES).required;
 
 const mayWatch = (user, id) => user.canReport || assignedTo(user).includes(id);
 
@@ -1039,7 +1039,7 @@ const roleList = () =>
   Object.keys(ROLE_LABELS)
     .filter((id) => id !== 'Patient')
     .map((id) => ({ id, label: ROLE_LABELS[id] }));
-const videosFor = (roles) => modulesForRoles(roles, ROLE_MODULES, MODULES).length;
+const videosFor = (roles) => videosForRoles(roles, ROLE_MODULES, MODULES).required.length;
 const labels = (roles) => roles.map((r) => ROLE_LABELS[r] ?? r).join(' + ');
 
 const STAFF_COLUMNS =

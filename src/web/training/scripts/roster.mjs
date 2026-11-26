@@ -22,7 +22,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { parseCsv } from '../lib/csv.mjs';
-import { ADMIN_USERNAME, makeUsernames, modulesForRoles } from '../lib/accounts.mjs';
+import { ADMIN_USERNAME, makeUsernames, videosForRoles } from '../lib/accounts.mjs';
 import { normalizePassword, PBKDF2_ITERATIONS, SALT_BYTES, temporaryPassword } from '../lib/crypto.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -140,7 +140,7 @@ export async function makeAccounts(people, { departments, roleModules, modules, 
   }
   for (const a of accounts) {
     a.password = temporaryPassword(randomBytes(12));
-    a.modules = modulesForRoles(a.roles, roleModules, modules);
+    a.modules = videosForRoles(a.roles, roleModules, modules).required;
     a.created_at = now;
   }
   await Promise.all(

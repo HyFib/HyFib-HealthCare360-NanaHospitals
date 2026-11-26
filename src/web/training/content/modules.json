@@ -263,6 +263,77 @@
     }
   },
   {
+    "id": "w1-pharmacy-counter-sales",
+    "title": "Pharmacy: counter sales, returns and refill requests",
+    "roleLabel": "Pharmacist",
+    "role": "Pharmacist",
+    "wave": 1,
+    "objectives": [
+      "Sell at the counter, and know which medicines need a prescription.",
+      "Find an invoice and ask for a return against it.",
+      "Check and approve a patient’s refill request."
+    ],
+    "seconds": 422.3,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Sell to a walk-in customer",
+        "start": 31.32
+      },
+      {
+        "title": "What needs a prescription",
+        "start": 96.727
+      },
+      {
+        "title": "Find an invoice and take a return",
+        "start": 143.673
+      },
+      {
+        "title": "Answer a refill request",
+        "start": 258.805
+      },
+      {
+        "title": "Recap",
+        "start": 331.227
+      },
+      {
+        "title": "Check yourself",
+        "start": 358.603
+      }
+    ],
+    "steps": {
+      "s001": 35.467,
+      "s002": 39.283,
+      "s003": 47.123,
+      "s004": 56.843,
+      "s005": 66.295,
+      "s006": 79.15,
+      "s007": 92.852,
+      "s008": 100.598,
+      "s009": 113.53,
+      "s010": 123.71,
+      "s011": 137.622,
+      "s012": 148.48,
+      "s013": 160.116,
+      "s014": 174.175,
+      "s015": 177.338,
+      "s016": 196.952,
+      "s017": 203.771,
+      "s018": 213.6,
+      "s019": 230.235,
+      "s020": 239.514,
+      "s021": 255.942,
+      "s022": 263.157,
+      "s023": 278.597,
+      "s024": 294.781,
+      "s025": 298.683,
+      "s026": 318.341
+    }
+  },
+  {
     "id": "w1-purchase-officer",
     "title": "Purchase officer: order from a requisition, approve goods receipts",
     "roleLabel": "Purchase officer",
@@ -389,6 +460,81 @@
       "s028": 251.903,
       "s029": 258.144,
       "s030": 266.719
+    }
+  },
+  {
+    "id": "w1-stores-stock-and-ledger",
+    "title": "Stores: stock and batches, the ledger, transfers and requisitions",
+    "roleLabel": "Store keeper",
+    "role": "StoreKeeper",
+    "wave": 1,
+    "objectives": [
+      "Read the store overview, and receive or send a transfer.",
+      "Find an item’s batches and read its stock card.",
+      "Raise a purchase requisition."
+    ],
+    "seconds": 447.8,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Read the store overview",
+        "start": 30.697
+      },
+      {
+        "title": "Receive a transfer",
+        "start": 63.334
+      },
+      {
+        "title": "Send stock to another store",
+        "start": 126.5
+      },
+      {
+        "title": "Find an item’s batches and stock card",
+        "start": 197.942
+      },
+      {
+        "title": "Raise a purchase requisition",
+        "start": 285.948
+      },
+      {
+        "title": "Recap",
+        "start": 360.445
+      },
+      {
+        "title": "Check yourself",
+        "start": 386.217
+      }
+    ],
+    "steps": {
+      "s001": 34.534,
+      "s002": 39.148,
+      "s003": 47.601,
+      "s004": 67.033,
+      "s005": 78.185,
+      "s006": 92.342,
+      "s007": 105.865,
+      "s008": 119.719,
+      "s009": 130.534,
+      "s010": 146.094,
+      "s011": 152.576,
+      "s012": 159.263,
+      "s013": 163.377,
+      "s014": 175.758,
+      "s015": 189.537,
+      "s016": 202.998,
+      "s017": 218.356,
+      "s018": 237.516,
+      "s019": 251.485,
+      "s020": 270.916,
+      "s021": 290.447,
+      "s022": 299.739,
+      "s023": 307.036,
+      "s024": 324,
+      "s025": 335.753,
+      "s026": 347.038
     }
   },
   {
@@ -848,7 +994,7 @@
       "Receive the tubes in the lab by scanning their labels.",
       "Enter a result on the result sheet."
     ],
-    "seconds": 285.5,
+    "seconds": 299.2,
     "chapters": [
       {
         "title": "Introduction",
@@ -868,11 +1014,11 @@
       },
       {
         "title": "Recap",
-        "start": 208.219
+        "start": 221.94
       },
       {
         "title": "Check yourself",
-        "start": 226.039
+        "start": 239.76
       }
     ],
     "steps": {
@@ -889,12 +1035,12 @@
       "s011": 142.136,
       "s012": 149.639,
       "s013": 154.844,
-      "s014": 162.453,
-      "s015": 171.645,
-      "s016": 175.184,
-      "s017": 180.223,
-      "s018": 189.03,
-      "s019": 195.579
+      "s014": 162.258,
+      "s015": 185.366,
+      "s016": 188.905,
+      "s017": 193.944,
+      "s018": 202.751,
+      "s019": 209.3
     }
   },
   {
@@ -1071,7 +1217,7 @@
       "Cross-match a unit for a patient’s request.",
       "Issue the unit to the ward."
     ],
-    "seconds": 367.7,
+    "seconds": 379.3,
     "chapters": [
       {
         "title": "Introduction",
@@ -1091,11 +1237,11 @@
       },
       {
         "title": "Recap",
-        "start": 270.41
+        "start": 282.043
       },
       {
         "title": "Check yourself",
-        "start": 301.536
+        "start": 313.169
       }
     ],
     "steps": {
@@ -1113,14 +1259,14 @@
       "s012": 145.851,
       "s013": 159.479,
       "s014": 163.16,
-      "s015": 175.387,
-      "s016": 183.601,
-      "s017": 191.405,
-      "s018": 205.168,
-      "s019": 217.402,
-      "s020": 223.599,
-      "s021": 248.118,
-      "s022": 258.49
+      "s015": 187.02,
+      "s016": 195.234,
+      "s017": 203.038,
+      "s018": 216.801,
+      "s019": 229.035,
+      "s020": 235.232,
+      "s021": 259.751,
+      "s022": 270.123
     }
   },
   {
@@ -1134,73 +1280,80 @@
       "Record the assessment before dialysis, then start the session.",
       "Record the readings, complete the session and record the disinfection."
     ],
-    "seconds": 429.5,
+    "seconds": 493.9,
     "chapters": [
       {
         "title": "Introduction",
         "start": 0
       },
       {
-        "title": "Book the session and assign a machine",
+        "title": "The patients of the unit",
         "start": 38.017
       },
       {
+        "title": "Book the session and assign a machine",
+        "start": 85.752
+      },
+      {
         "title": "Before dialysis, and start",
-        "start": 119.474
+        "start": 171.911
       },
       {
         "title": "Readings and completing the session",
-        "start": 223.222
+        "start": 275.659
       },
       {
         "title": "Disinfect the machine",
-        "start": 303.549
+        "start": 355.986
       },
       {
         "title": "Recap",
-        "start": 339.166
+        "start": 391.688
       },
       {
         "title": "Check yourself",
-        "start": 366.088
+        "start": 425.509
       }
     ],
     "steps": {
-      "s001": 42.918,
-      "s002": 46.866,
-      "s003": 59.596,
-      "s004": 69.345,
-      "s005": 72.328,
-      "s006": 81.406,
-      "s007": 83.923,
-      "s008": 98.131,
-      "s009": 101.991,
-      "s010": 108.503,
-      "s011": 112.431,
-      "s012": 124.332,
-      "s013": 133.06,
-      "s014": 139.155,
-      "s015": 144.1,
-      "s016": 149.068,
-      "s017": 155.084,
-      "s018": 173.174,
-      "s019": 189.35,
-      "s020": 200.163,
-      "s021": 206.255,
-      "s022": 211.776,
-      "s023": 228.472,
-      "s024": 237.241,
-      "s025": 241.426,
-      "s026": 245.125,
-      "s027": 250.514,
-      "s028": 256.912,
-      "s029": 265.205,
-      "s030": 274.787,
-      "s031": 278.788,
-      "s032": 282.469,
-      "s033": 307.566,
-      "s034": 317.403,
-      "s035": 323.58
+      "s001": 42.023,
+      "s002": 45.971,
+      "s003": 59.934,
+      "s004": 72.906,
+      "s005": 90.462,
+      "s006": 103.192,
+      "s007": 112.941,
+      "s008": 115.924,
+      "s009": 125.002,
+      "s010": 127.519,
+      "s011": 141.911,
+      "s012": 145.771,
+      "s013": 160.684,
+      "s014": 164.715,
+      "s015": 176.769,
+      "s016": 185.497,
+      "s017": 191.592,
+      "s018": 196.537,
+      "s019": 201.505,
+      "s020": 207.521,
+      "s021": 225.611,
+      "s022": 241.787,
+      "s023": 252.6,
+      "s024": 258.692,
+      "s025": 264.213,
+      "s026": 280.909,
+      "s027": 289.678,
+      "s028": 293.863,
+      "s029": 297.562,
+      "s030": 302.951,
+      "s031": 309.349,
+      "s032": 317.642,
+      "s033": 327.224,
+      "s034": 331.225,
+      "s035": 334.906,
+      "s036": 360.003,
+      "s037": 369.837,
+      "s038": 376.014
     }
   },
   {
@@ -1337,7 +1490,7 @@
       "Give a medicine from the medication administration record.",
       "Hand over the patient to the next shift."
     ],
-    "seconds": 367.1,
+    "seconds": 372.4,
     "chapters": [
       {
         "title": "Introduction",
@@ -1349,52 +1502,52 @@
       },
       {
         "title": "Record observations",
-        "start": 84.543
+        "start": 89.903
       },
       {
         "title": "Give a medicine",
-        "start": 147.554
+        "start": 152.914
       },
       {
         "title": "Hand over the patient",
-        "start": 220.257
+        "start": 225.617
       },
       {
         "title": "Recap",
-        "start": 264.769
+        "start": 270.129
       },
       {
         "title": "Check yourself",
-        "start": 296.306
+        "start": 301.666
       }
     ],
     "steps": {
       "s001": 40.869,
       "s002": 44.726,
       "s003": 55.273,
-      "s004": 69.249,
-      "s005": 73.61,
-      "s006": 89.109,
-      "s007": 93.468,
-      "s008": 97.74,
-      "s009": 102.158,
-      "s010": 106.754,
-      "s011": 110.755,
-      "s012": 113.92,
-      "s013": 118.912,
-      "s014": 129.512,
-      "s015": 144.21,
-      "s016": 151.387,
-      "s017": 163.391,
-      "s018": 177.92,
-      "s019": 195.788,
-      "s020": 224.748,
-      "s021": 227.805,
-      "s022": 233.129,
-      "s023": 238.293,
-      "s024": 242.974,
-      "s025": 247.905,
-      "s026": 253.303
+      "s004": 74.609,
+      "s005": 78.97,
+      "s006": 94.469,
+      "s007": 98.828,
+      "s008": 103.1,
+      "s009": 107.518,
+      "s010": 112.114,
+      "s011": 116.115,
+      "s012": 119.28,
+      "s013": 124.272,
+      "s014": 134.872,
+      "s015": 149.57,
+      "s016": 156.747,
+      "s017": 168.751,
+      "s018": 183.28,
+      "s019": 201.148,
+      "s020": 230.108,
+      "s021": 233.165,
+      "s022": 238.489,
+      "s023": 243.653,
+      "s024": 248.334,
+      "s025": 253.265,
+      "s026": 258.663
     }
   },
   {
@@ -1738,7 +1891,7 @@
       "Run a sterilizer load, record its result and release the packs.",
       "Issue sterile packs to a department."
     ],
-    "seconds": 386.3,
+    "seconds": 543.6,
     "chapters": [
       {
         "title": "Introduction",
@@ -1754,15 +1907,15 @@
       },
       {
         "title": "Issue sterile packs",
-        "start": 256.778
+        "start": 387.891
       },
       {
         "title": "Recap",
-        "start": 299.449
+        "start": 430.562
       },
       {
         "title": "Check yourself",
-        "start": 329.328
+        "start": 464.303
       }
     ],
     "steps": {
@@ -1777,28 +1930,43 @@
       "s009": 112.923,
       "s010": 125.314,
       "s011": 132.324,
-      "s012": 135.729,
-      "s013": 139.692,
-      "s014": 143.487,
-      "s015": 148.148,
-      "s016": 156.581,
-      "s017": 162.146,
-      "s018": 171.22,
-      "s019": 179.015,
-      "s020": 186.886,
-      "s021": 191.671,
-      "s022": 195.67,
-      "s023": 203.221,
-      "s024": 216.379,
-      "s025": 219.612,
-      "s026": 226.278,
-      "s027": 237.129,
-      "s028": 242.503,
-      "s029": 260.717,
-      "s030": 264.551,
-      "s031": 269.538,
-      "s032": 274.83,
-      "s033": 289.136
+      "s012": 142.103,
+      "s013": 154.903,
+      "s014": 167.865,
+      "s015": 171.875,
+      "s016": 179.67,
+      "s017": 187.541,
+      "s018": 192.326,
+      "s019": 196.325,
+      "s020": 203.248,
+      "s021": 215.047,
+      "s022": 225.898,
+      "s023": 231.272,
+      "s024": 246.807,
+      "s025": 252.117,
+      "s026": 255.522,
+      "s027": 259.73,
+      "s028": 263.525,
+      "s029": 268.186,
+      "s030": 276.619,
+      "s031": 282.184,
+      "s032": 293.259,
+      "s033": 302.333,
+      "s034": 310.128,
+      "s035": 317.999,
+      "s036": 322.784,
+      "s037": 326.783,
+      "s038": 334.334,
+      "s039": 347.492,
+      "s040": 350.725,
+      "s041": 357.391,
+      "s042": 368.242,
+      "s043": 373.616,
+      "s044": 391.83,
+      "s045": 395.664,
+      "s046": 400.651,
+      "s047": 405.943,
+      "s048": 420.249
     }
   },
   {
@@ -1934,7 +2102,7 @@
       "Plan a corrective action with an owner and a due date.",
       "Record a quality indicator and read the risk register."
     ],
-    "seconds": 301,
+    "seconds": 318.2,
     "chapters": [
       {
         "title": "Introduction",
@@ -1946,19 +2114,19 @@
       },
       {
         "title": "Plan a corrective action",
-        "start": 79.849
+        "start": 84.218
       },
       {
         "title": "Indicators and the risk register",
-        "start": 144.263
+        "start": 158.363
       },
       {
         "title": "Recap",
-        "start": 213.266
+        "start": 227.366
       },
       {
         "title": "Check yourself",
-        "start": 240.533
+        "start": 255.672
       }
     ],
     "steps": {
@@ -1967,21 +2135,21 @@
       "s003": 55.442,
       "s004": 59.075,
       "s005": 71.309,
-      "s006": 74.411,
-      "s007": 83.962,
-      "s008": 87.521,
-      "s009": 95.948,
-      "s010": 108.776,
-      "s011": 119.331,
-      "s012": 123.501,
-      "s013": 132.617,
-      "s014": 149.013,
-      "s015": 162.171,
-      "s016": 169.569,
-      "s017": 175.889,
-      "s018": 180.622,
-      "s019": 187.996,
-      "s020": 201.811
+      "s006": 78.78,
+      "s007": 88.331,
+      "s008": 91.89,
+      "s009": 100.317,
+      "s010": 113.145,
+      "s011": 123.7,
+      "s012": 127.87,
+      "s013": 141.488,
+      "s014": 163.113,
+      "s015": 176.271,
+      "s016": 183.669,
+      "s017": 189.989,
+      "s018": 194.722,
+      "s019": 202.096,
+      "s020": 215.911
     }
   },
   {
