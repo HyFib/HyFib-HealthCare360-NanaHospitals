@@ -79,7 +79,7 @@ export default {
       steps: [
         {
           nav: 'Book appointment',
-          say: 'Ananya Reddy phones for an appointment. Choose Book appointment.',
+          say: 'A patient phones for an appointment. Choose Book appointment.',
           wait: { role: 'heading', name: 'Book appointment', level: 1 },
         },
         {
@@ -130,7 +130,7 @@ export default {
         },
         {
           nav: 'Calendar',
-          say: 'To see a doctor’s day, open Calendar.',
+          say: 'Open Calendar to see the doctor’s whole day.',
           wait: { role: 'heading', name: 'Appointment calendar' },
         },
         {
@@ -142,7 +142,7 @@ export default {
         },
         {
           click: { role: 'button', name: /^Joseph Mathew, 11:30 am/ },
-          say: 'Joseph Mathew phones: he cannot come at 11:30 am. Click his booking.',
+          say: 'Joseph Mathew phones. He cannot come at his booked time. Click his booking.',
           wait: { role: 'button', name: 'Reschedule' },
         },
         {
