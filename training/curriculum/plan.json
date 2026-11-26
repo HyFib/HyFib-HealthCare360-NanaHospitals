@@ -31,20 +31,6 @@
       ]
     },
     {
-      "id": "w2-appointments",
-      "wave": 2,
-      "role": "FrontOffice",
-      "alsoFor": ["CrmExecutive"],
-      "title": "Appointments: book, move, the waitlist and doctors' schedules",
-      "covers": [
-        "/scheduling",
-        "/scheduling/book",
-        "/scheduling/calendar",
-        "/scheduling/waitlist",
-        "/scheduling/schedules"
-      ]
-    },
-    {
       "id": "w2-health-checkups",
       "wave": 2,
       "role": "FrontOffice",
