@@ -1,0 +1,117 @@
+{
+  "module": "w7-privacy-retention-and-consent-managers",
+  "questions": [
+    {
+      "id": "w7-privacy-retention-and-consent-managers-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "A medical records officer asks what HC360 does with out-patient charts past their 3 years. What do you answer?",
+      "options": [
+        "HC360 deletes them automatically at the next nightly clean-up",
+        "HC360 moves them to the medico-legal list and keeps them permanently",
+        "HC360 deletes them after the administrator confirms the clean-up",
+        "The medical records team reviews them, and HC360 never deletes them itself"
+      ],
+      "answer": 3,
+      "why": "Medical records are kept longer than other data. Medical records staff review them when their period ends, and HC360 never deletes them by itself."
+    },
+    {
+      "id": "w7-privacy-retention-and-consent-managers-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "Why is the message log kept for 366 days?",
+      "options": [
+        "The DPDP Rules 2025 ask for logs of processing to be kept for at least one year",
+        "The medical records team needs the log to review out-patient charts",
+        "Income-tax and GST law ask for message records for several years",
+        "The server’s backup settings decide how long every log is kept"
+      ],
+      "answer": 0,
+      "why": "The schedule says the DPDP Rules 2025 (rules 6 and 8) ask for logs to be kept for at least one year, so the logs are kept 366 days."
+    },
+    {
+      "id": "w7-privacy-retention-and-consent-managers-q3",
+      "objective": 1,
+      "step": "s006",
+      "stem": "The Change button for Medico-legal records is off. What does this tell you?",
+      "options": [
+        "Only super administrators with a second approver may change it",
+        "Medico-legal charts are kept permanently, and this cannot be changed",
+        "Medico-legal charts are reviewed by the medical records team",
+        "Medico-legal charts are deleted by the nightly clean-up"
+      ],
+      "answer": 1,
+      "why": "Medico-legal charts are kept permanently. The Change button is off because this cannot be changed."
+    },
+    {
+      "id": "w7-privacy-retention-and-consent-managers-q4",
+      "objective": 2,
+      "step": "s009",
+      "stem": "You want to shorten the period for messages being sent. What does the screen warn you about?",
+      "options": [
+        "The change needs a second administrator to approve it first",
+        "The medical records team must review each message first",
+        "The next clean-up deletes more, and deleted records cannot come back",
+        "Medical charts will move to a new retention date at once"
+      ],
+      "answer": 2,
+      "why": "A shorter period means the next clean-up deletes more, and deleted records cannot be brought back."
+    },
+    {
+      "id": "w7-privacy-retention-and-consent-managers-q5",
+      "objective": 2,
+      "step": "s011",
+      "stem": "You change Messages being sent from 30 to 45 days and click Save. How do you know it worked?",
+      "options": [
+        "The schedule says 45 days for Messages being sent",
+        "A new row appears under Recent clean-ups",
+        "The medical records team gets a request to review",
+        "The Change button for that row switches off"
+      ],
+      "answer": 0,
+      "why": "After Save, the schedule shows the new period, 45 days, for Messages being sent."
+    },
+    {
+      "id": "w7-privacy-retention-and-consent-managers-q6",
+      "objective": 2,
+      "step": "s012",
+      "stem": "You want to know what a clean-up would delete before it runs. What do you do?",
+      "options": [
+        "Open Waiting for review and read the list of charts",
+        "Click Preview clean-up and read what it would remove",
+        "Click Run clean-up now and read the Recent clean-ups table",
+        "Ask IT to read the backup settings on the server"
+      ],
+      "answer": 1,
+      "why": "Preview clean-up shows what a clean-up would remove now, before anything is deleted."
+    },
+    {
+      "id": "w7-privacy-retention-and-consent-managers-q7",
+      "objective": 3,
+      "step": "s024",
+      "stem": "HC360 has made the signing secret for a new consent manager. What do you do with it?",
+      "options": [
+        "Read it again later from the Registered table",
+        "Send it to every patient who uses the consent manager",
+        "Give it to the consent manager over a trusted channel now",
+        "Keep it in the privacy notice for the hospital"
+      ],
+      "answer": 2,
+      "why": "HC360 shows the signing secret only once. Give it to the consent manager over a channel you both trust, and do not write it in a message."
+    },
+    {
+      "id": "w7-privacy-retention-and-consent-managers-q8",
+      "objective": 3,
+      "step": "s026",
+      "stem": "A consent manager is no longer wanted. You click Stop accepting. What happens to the patients’ consents through it?",
+      "options": [
+        "They stay as they are, and patients can still withdraw them",
+        "They end at once and patients must give consent again",
+        "They move to the hospital’s own consent list for review",
+        "They stay, but patients can no longer withdraw them"
+      ],
+      "answer": 0,
+      "why": "Stop accepting ends new consents from it. Its consents stay as they are, and patients can still withdraw them."
+    }
+  ]
+}

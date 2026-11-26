@@ -9,15 +9,7 @@
     "exists, its entry is removed from this file.",
     "A planned video's `note` says what else it must teach that is not a screen of the menu."
   ],
-  "planned": [
-    {
-      "id": "w7-privacy-administration",
-      "wave": 7,
-      "role": "HospitalAdmin",
-      "title": "Privacy administration: retention, consent managers and the privacy settings",
-      "covers": ["/privacy/retention", "/privacy/consent-managers", "/privacy/sdf", "/privacy/settings"]
-    }
-  ],
+  "planned": [],
   "extend": [],
   "waived": []
 }
