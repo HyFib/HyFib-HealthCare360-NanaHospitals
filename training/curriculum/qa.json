@@ -409,13 +409,13 @@
    "format": true
   },
   "steps": 25,
-  "wer": 2.87,
-  "wpm": 128.4,
+  "wer": 2.51,
+  "wpm": 131.6,
   "maxCps": 16.1,
   "lufs": -16,
-  "seconds": 393.9,
-  "megabytes": 19.6,
-  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
+  "seconds": 415.5,
+  "megabytes": 20.4,
+  "app": "b3bcc3aa"
  },
  "w2-accountant": {
   "passed": true,
@@ -1688,6 +1688,63 @@
   "lufs": -16,
   "seconds": 351.2,
   "megabytes": 16.6,
+  "app": "b3bcc3aa"
+ },
+ "w7-privacy-retention-and-consent-managers": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 26,
+  "wer": 1.66,
+  "wpm": 129,
+  "maxCps": 14.6,
+  "lufs": -16,
+  "seconds": 400.1,
+  "megabytes": 18.5,
+  "app": "b3bcc3aa"
+ },
+ "w7-privacy-sdf-and-settings": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 19,
+  "wer": 4.54,
+  "wpm": 125.3,
+  "maxCps": 14.6,
+  "lufs": -16,
+  "seconds": 304.9,
+  "megabytes": 13.5,
+  "app": "b3bcc3aa"
+ },
+ "w7-system-settings": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 22,
+  "wer": 4.28,
+  "wpm": 131.1,
+  "maxCps": 15.7,
+  "lufs": -16,
+  "seconds": 374.8,
+  "megabytes": 16.5,
   "app": "b3bcc3aa"
  }
 }

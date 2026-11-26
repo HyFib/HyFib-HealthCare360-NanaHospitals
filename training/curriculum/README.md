@@ -85,8 +85,8 @@ of every role of their department, in the order of the table above, and is offer
 | CANTEEN | CanteenManager | 4 | 26 | 4 |
 | CRM | CrmExecutive | 9 | 52 | 6 |
 | MIS | MisAnalyst | 5 | 32 | 1 |
-| ADMINISTRATION | HospitalAdmin | 12 | 61 (2 not made yet) | 67 |
-| IT | SuperAdmin | 8 | 43 (1 not made yet) | 83 |
+| ADMINISTRATION | HospitalAdmin | 12 | 73 | 67 |
+| IT | SuperAdmin | 8 | 50 | 83 |
 
 ## The videos
 
@@ -180,10 +180,10 @@ of every role of their department, in the order of the table above, and is offer
 | `w7-notifications` System administrator: notification templates and the delivery log | System administrator | Read a notification template and change its words safely. Find a message sent to a patient in the delivery log. Read a message’s status, and know what Failed means. | 5:42 | all 6 pass (WER 2.68%, 131.7 wpm) |
 | `w7-numbers-and-print-templates` Hospital setup: number formats and print templates | Hospital administrator | Find a number series and read its format and its next number. Change a number format safely, and know which formats are fixed. Preview a print template and change its closing note. | 5:51 | all 6 pass (WER 3.27%, 132.9 wpm) |
 | `w7-patient-portal` Patient portal: sign in, reports, prescriptions and bills | Patient | Sign in to the portal with a mobile number and a one-time code. Read a lab report, and open a prescription with its QR code. See a bill and its receipt. | 4:56 | all 6 pass (WER 1.89%, 139.7 wpm) |
-| `w7-privacy-retention-and-consent-managers` Privacy administration: retention and consent managers | Hospital administrator | Read the retention schedule and explain why medical records are kept longer than messages. Lengthen a retention period, and preview a clean-up before it runs. Register a consent manager and keep its signing secret safe. |  | not made yet |
-| `w7-privacy-sdf-and-settings` Privacy administration: the data protection officer and the privacy settings | Hospital administrator | Record the Data Protection Officer, and know which duties the Significant data fiduciary screen tracks. Set the grievance officer and the reply period that patients see. Say which privacy work needs a second person to approve it. |  | not made yet |
-| `w7-system-admin` System administrator: users, the audit log and system health | System administrator | Add a user, and see that the new access waits for a second administrator. Read the roles and the audit log. Check system health, devices, backups and features. | 6:34 | all 6 pass (WER 2.87%, 128.4 wpm) |
-| `w7-system-settings` System administrator: settings, integrations, the AI assistant and simulator records | System administrator | Find a setting, change one that does not wait, and know which changes wait for a second administrator. Read the state of the integrations and the AI assistant, and know that keys are entered only by the people the hospital names. Sweep the database for simulator records. |  | not made yet |
+| `w7-privacy-retention-and-consent-managers` Privacy administration: retention and consent managers | Hospital administrator | Read the retention schedule and explain why medical records are kept longer than messages. Lengthen a retention period, and preview a clean-up before it runs. Register a consent manager and keep its signing secret safe. | 6:40 | all 6 pass (WER 1.66%, 129 wpm) |
+| `w7-privacy-sdf-and-settings` Privacy administration: the data protection officer and the privacy settings | Hospital administrator | Record the Data Protection Officer, and know which duties the Significant data fiduciary screen tracks. Set the grievance officer and the reply period that patients see. Say which privacy work needs a second person to approve it. | 5:05 | all 6 pass (WER 4.54%, 125.3 wpm) |
+| `w7-system-admin` System administrator: users, the audit log and system health | System administrator | Add a user, and see that the new access waits for a second administrator. Read the roles and the audit log. Check system health, devices, backups and features. | 6:56 | all 6 pass (WER 2.51%, 131.6 wpm) |
+| `w7-system-settings` System administrator: settings, integrations, the AI assistant and simulator records | System administrator | Find a setting, change one that does not wait, and know which changes wait for a second administrator. Read the state of the integrations and the AI assistant, and know that keys are entered only by the people the hospital names. Sweep the database for simulator records. | 6:15 | all 6 pass (WER 4.28%, 131.1 wpm) |
 
 ## Modules and the videos that teach them
 
