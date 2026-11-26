@@ -485,13 +485,13 @@
    "format": true
   },
   "steps": 30,
-  "wer": 3.79,
-  "wpm": 129.8,
+  "wer": 3.55,
+  "wpm": 130.4,
   "maxCps": 15.7,
   "lufs": -16,
-  "seconds": 359.5,
-  "megabytes": 17.1,
-  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
+  "seconds": 389.6,
+  "megabytes": 18.2,
+  "app": "b3bcc3aa"
  },
  "w2-cashier": {
   "passed": true,
@@ -656,13 +656,13 @@
    "format": true
   },
   "steps": 32,
-  "wer": 3.61,
+  "wer": 3.87,
   "wpm": 128.8,
   "maxCps": 15.5,
   "lufs": -16,
-  "seconds": 427.9,
+  "seconds": 429.8,
   "megabytes": 22.4,
-  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
+  "app": "b3bcc3aa"
  },
  "w1-pharmacy-counter-sales": {
   "passed": true,
