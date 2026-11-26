@@ -84,6 +84,10 @@ Find what a screen says to a screen reader, signed in as the role, before writin
 node training/pipeline/explore.mjs pharmacist /pharmacy/queue shot.png --click "button=Dispense"
 ```
 
+When several authors share one training server, use `training/pipeline/explore.sh` with the same arguments: it waits
+while a storyboard is being run, so that its sign-in does not end that run's session (an account holds three sessions,
+and a fourth sign-in ends the oldest).
+
 A storyboard (see `storyboards/02-find-patient.mjs`) exports `id`, `title`, `role` (the built-in role, or `*`),
 `roleLabel`, `user` (the training account), `wave`, `audience`, `intro`, `objectives` (2 to 4, each one task),
 `modules` and `covers` (the menu paths it teaches, for the coverage table), `scenes` of `steps`, `recap`, `check`
