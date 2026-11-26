@@ -363,10 +363,6 @@
       "add": ["/lab/reports", "/lab/critical-calls"]
     },
     {
-      "id": "w6-biomedical-engineer",
-      "add": ["/assets/condemnations"]
-    },
-    {
       "id": "w6-canteen-manager",
       "add": ["/canteen/sales"]
     }
