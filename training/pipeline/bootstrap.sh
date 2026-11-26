@@ -37,7 +37,7 @@ if [ ! -f "$ENV_FILE" ]; then
     echo "export HC360_DEMO_PASSWORD='Trn-$(openssl rand -hex 9)-Kx7'"
     db="db-$(openssl rand -hex 12)"
     echo "export HC360_DB_PASSWORD='$db'"
-    echo "export HC360_DEMO_DB='postgresql://hc360:$db@localhost:57360/hc360'"
+    echo "export HC360_DEMO_DB='postgresql://hc360:$db@localhost:${PG_PORT:-57360}/hc360'"
     echo "export FAKETIME_TIMESTAMP_FILE=/var/tmp/hc360-demo-clock.txt"
     echo "export FAKETIME_CACHE_DURATION=1"
     echo "export FAKETIME_DONT_FAKE_MONOTONIC=1"
@@ -77,7 +77,7 @@ if [ ! -d "$PG_DATA" ]; then
   runuser -u postgres -- "$PG_BIN/initdb" -D "$PG_DATA" -U postgres --auth=trust -E UTF8 --locale=C.UTF-8 >"$LOG/initdb.log"
   "$HERE/server.sh" clock 09:00 "$DAY"
   "$HERE/server.sh" db-start
-  psql -h localhost -p 57360 -U postgres -qc "create role hc360 login password '$HC360_DB_PASSWORD' createdb;" \
+  psql -h localhost -p "${PG_PORT:-57360}" -U postgres -qc "create role hc360 login password '$HC360_DB_PASSWORD' createdb;" \
     -c "create database hc360 owner hc360;"
 fi
 "$HERE/server.sh" db-start
