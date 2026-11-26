@@ -777,5 +777,24 @@
   "seconds": 262.1,
   "megabytes": 12.2,
   "app": "b3bcc3aa"
+ },
+ "w1-pharmacy-ward-supply": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 26,
+  "wer": 4.15,
+  "wpm": 132.9,
+  "maxCps": 15.1,
+  "lufs": -16,
+  "seconds": 452.5,
+  "megabytes": 19.2,
+  "app": "b3bcc3aa"
  }
 }
