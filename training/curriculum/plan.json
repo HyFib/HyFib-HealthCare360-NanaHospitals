@@ -31,14 +31,6 @@
       "covers": ["/telehealth"]
     },
     {
-      "id": "w3-remote-monitoring",
-      "wave": 3,
-      "role": "Doctor",
-      "alsoFor": ["Nurse"],
-      "title": "Remote monitoring: programmes, devices and alerts",
-      "covers": ["/rpm", "/rpm/alerts", "/rpm/devices", "/rpm/programs"]
-    },
-    {
       "id": "w4-lab-orders-and-outsourcing",
       "wave": 4,
       "role": "LabTechnician",

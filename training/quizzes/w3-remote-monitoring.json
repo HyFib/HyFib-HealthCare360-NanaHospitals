@@ -1,0 +1,117 @@
+{
+  "module": "w3-remote-monitoring",
+  "questions": [
+    {
+      "id": "w3-remote-monitoring-q1",
+      "objective": 1,
+      "step": "s013",
+      "stem": "You enrol a patient in a programme. Who must you put in the care team?",
+      "options": [
+        "Only the patient's family doctor",
+        "Everyone who should receive this patient's alerts",
+        "Only the head of the department",
+        "Nobody, because HC360 chooses the team"
+      ],
+      "answer": 1,
+      "why": "The care team receives the alerts for this patient, so add everyone who should."
+    },
+    {
+      "id": "w3-remote-monitoring-q2",
+      "objective": 1,
+      "step": "s015",
+      "stem": "After you enrol a patient, the screen warns that alerts page nobody by SMS. What does it mean?",
+      "options": [
+        "The device has stopped sending readings",
+        "The patient's limits have not been set",
+        "No care-team member has a mobile number",
+        "The programme has been closed for new patients"
+      ],
+      "answer": 2,
+      "why": "The screen warns when alerts cannot page the care team: here, no mobile number for the care-team member. Add a member with a mobile number."
+    },
+    {
+      "id": "w3-remote-monitoring-q3",
+      "objective": 1,
+      "step": "s016",
+      "stem": "What do you do with the alert limits shown on a newly enrolled patient's page?",
+      "options": [
+        "Review them for this patient",
+        "Leave them, as they cannot change",
+        "Wait for the device to set them",
+        "Copy them to the programme list"
+      ],
+      "answer": 0,
+      "why": "The programme's standard limits are applied to the new patient: review them for her. A reading outside them raises an alert."
+    },
+    {
+      "id": "w3-remote-monitoring-q4",
+      "objective": 2,
+      "step": "s007",
+      "stem": "A device is marked Silent on the Monitoring devices screen. What does that tell you?",
+      "options": [
+        "Its last reading was critical",
+        "It has sent nothing for about a day",
+        "Its key has been shown twice",
+        "It is not given to a patient"
+      ],
+      "answer": 1,
+      "why": "Silent marks a device that has sent nothing for about a day."
+    },
+    {
+      "id": "w3-remote-monitoring-q5",
+      "objective": 2,
+      "step": "s019",
+      "stem": "You want only the blood pressure readings of Joseph Mathew. Where do you choose that?",
+      "options": [
+        "In the Trends heading",
+        "In Severity on the alerts screen",
+        "In the Reading list under Readings",
+        "In the programme's Kind column"
+      ],
+      "answer": 2,
+      "why": "On the patient's page, in Readings, you choose Systolic BP to list those readings with their value, result and source."
+    },
+    {
+      "id": "w3-remote-monitoring-q6",
+      "objective": 3,
+      "step": "s022",
+      "stem": "Nobody marks a critical alert as seen. What does HC360 do by default?",
+      "options": [
+        "It closes the alert after a day",
+        "It sends the alert to the patient",
+        "It waits until a nurse opens the screen",
+        "It sends it up after 15 minutes, then 30"
+      ],
+      "answer": 3,
+      "why": "By default the alert goes to the head of department after 15 minutes, and to the escalation contacts after 30 minutes."
+    },
+    {
+      "id": "w3-remote-monitoring-q7",
+      "objective": 3,
+      "step": "s025",
+      "stem": "You take up a critical alert and click Mark as seen. What does this do?",
+      "options": [
+        "It records your name and the time, and stops the escalation",
+        "It resolves the alert and removes it for good",
+        "It sends the alert on to the head of department",
+        "It tells the patient that a doctor has seen it"
+      ],
+      "answer": 0,
+      "why": "Mark as seen records your name and the time, and stops the escalation."
+    },
+    {
+      "id": "w3-remote-monitoring-q8",
+      "objective": 3,
+      "step": "s027",
+      "stem": "You have called the patient and the repeat reading is normal. What do you do in the Resolve window?",
+      "options": [
+        "Leave it empty, as the note is never kept",
+        "Write the patient's next appointment date",
+        "Write what was done, as the record",
+        "Copy the reading into the programme"
+      ],
+      "answer": 2,
+      "why": "Write what was done. This is the record of how the alert was answered."
+    }
+  ]
+}
