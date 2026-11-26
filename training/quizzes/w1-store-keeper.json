@@ -103,15 +103,15 @@
       "id": "w1-store-keeper-q8",
       "objective": 3,
       "step": "s029",
-      "stem": "A refrigerator is kept between 2 and 8 °C. A reading is outside this range. What happens?",
+      "stem": "You record a reading outside the refrigerator’s allowed range. What does HC360 do?",
       "options": [
-        "The reading is only listed",
-        "The store’s in-charge is alerted",
-        "The refrigerator is deleted",
-        "The vendor is told"
+        "It alerts the in-charge, and the batches stay free to issue",
+        "It alerts the in-charge, and puts the cold-chain batches on hold",
+        "It refuses the reading, and asks you to type it again",
+        "It takes the refrigerator out of use, and deletes its batches"
       ],
       "answer": 1,
-      "why": "A reading outside the allowed range alerts the store’s in-charge."
+      "why": "A reading outside the allowed range alerts the store’s in-charge. It also puts the store’s cold-chain batches on hold, so that nobody issues them, until each is decided."
     }
   ]
 }
