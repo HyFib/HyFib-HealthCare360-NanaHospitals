@@ -226,7 +226,7 @@ export default {
     },
     {
       q: 'What does the time on an imaging study tell the ward?',
-      a: 'When the study is scheduled, so you know when to send the patient to its room.',
+      a: 'When the study is booked, so you know when to send the patient to its room.',
     },
   ],
 };
