@@ -12,21 +12,37 @@ bucket, `hc360-training-videos`. Nothing about a person is kept in this reposito
 ## The rules
 
 **Who watches what.** Each person's department gives their HC360 roles (`content/departments.json`, to be confirmed by
-the hospital), and each role gives its videos, as [training/pipeline/curriculum.mjs](../../../training/pipeline/curriculum.mjs)
-chooses them: the two shared videos for everyone (`00-getting-started`, `01-everyday-tools`), `02-find-patient` for
-roles whose menu has a patient list, then the role's own video. A department with two roles (OT: OT coordinator and
-nurse) gets both role videos. The list is in `content/roles.json`.
+the hospital), and each role gives its videos, in two lists. The rule is written once, in
+[training/pipeline/paths.mjs](../../../training/pipeline/paths.mjs).
 
-| Department                                        | HC360 roles           | Videos                                       |
-| ------------------------------------------------- | --------------------- | -------------------------------------------- |
-| OP, IP, ICU, ER                                   | Nurse                 | 00, 01, 02, `w5-nurse`                       |
-| OT                                                | OT coordinator, Nurse | 00, 01, 02, `w5-ot-coordinator`, `w5-nurse`  |
-| LAB                                               | Lab technician        | 00, 01, 02, `w4-lab-technician`              |
-| PHARMACY                                          | Pharmacist            | 00, 01, 02, `w1-pharmacist`                  |
-| RECEPTION, RECEPTIONIST                           | Front office          | 00, 01, 02, `w2-front-office`                |
-| ACCOUNTS, ACCOUNTANT                              | Accountant            | 00, 01, 02, `w2-accountant`                  |
-| HR                                                | HR manager            | 00, 01, `w6-hr-manager`                      |
-| and 22 more (the whole catalogue is listed below) | one role each         | the shared videos, then the role's own video |
+- **Required videos** must be watched and passed: the two shared videos for everyone (`00-getting-started`,
+  `01-everyday-tools`), `02-find-patient` for roles whose menu has a patient list, the role's own videos, and the videos
+  that name the role as also theirs.
+- **Optional videos** are other roles' videos that show a screen of the role's menu. A person may watch them and take
+  their quizzes, with the same rules, but they are never needed.
+
+A department with two roles (OT: OT coordinator and nurse) gets both roles' videos. A person with several roles gets
+the union of their required videos; a video that any of their roles requires is required, not optional. Both lists are
+in `content/roles.json` (`{ "Role": { "required": [ids], "optional": [ids] } }`), the shared videos first and then by
+go-live wave.
+
+**Completion counts the required videos only.** A person has finished when every required video is passed. What they do
+with an optional video (watch it, pass it, fail it) never changes their total, their percentage, their status or any
+count in the report. A person who passed only optional videos is at 0. The report shows the optional videos apart.
+
+| Department                                        | HC360 roles           | Required videos                                                                        |
+| ------------------------------------------------- | --------------------- | -------------------------------------------------------------------------------------- |
+| OP, IP, ICU, ER                                   | Nurse                 | 00, 01, 02, `w5-nurse`                                                                 |
+| OT                                                | OT coordinator, Nurse | 00, 01, 02, `w5-ot-coordinator`, `w5-nurse`                                            |
+| LAB                                               | Lab technician        | 00, 01, 02, `w4-lab-technician`                                                        |
+| PHARMACY                                          | Pharmacist            | 00, 01, 02, `w1-pharmacist`, `w1-pharmacy-counter-sales`, `w1-stores-stock-and-ledger` |
+| RECEPTION, RECEPTIONIST                           | Front office          | 00, 01, 02, `w2-front-office`                                                          |
+| ACCOUNTS, ACCOUNTANT                              | Accountant            | 00, 01, 02, `w2-accountant`                                                            |
+| HR                                                | HR manager            | 00, 01, `w6-hr-manager`                                                                |
+| and 22 more (the whole catalogue is listed below) | one role each         | the shared videos, then the role's own videos                                          |
+
+The table shows the required videos. The optional ones, and every role's whole list as it is now, are on the
+**Curriculum** page (see "Reading the report").
 
 The catalogue is `content/departments.json`: 34 departments, each with the HC360 roles a new person of that department
 gets (HR may tick other roles for a person, up to four). **The hospital should confirm it**: a department or role that
@@ -41,8 +57,10 @@ either one to someone who is not in HR:
 
 | What                                                   | Learner | HR (report + staff accounts) | Administrator                                    |
 | ------------------------------------------------------ | ------- | ---------------------------- | ------------------------------------------------ |
-| Watch the videos of their roles, take the quizzes      | yes     | yes                          | no videos                                        |
+| Watch the required and optional videos of their roles  | yes     | yes                          | no videos                                        |
+| Take the quizzes of those videos                       | yes     | yes                          | no videos                                        |
 | Read the report and each person's page                 | no      | yes (the report right)       | yes                                              |
+| Read the curriculum page                               | no      | yes (either right)           | yes                                              |
 | See the staff accounts page and its activity list      | no      | yes (the staff accounts)     | yes                                              |
 | Add people, give a new temporary password, edit        | no      | accounts with no rights only | anyone but an administrator                      |
 | Deactivate or activate an account                      | no      | accounts with no rights only | anyone but an administrator, and never their own |
@@ -50,6 +68,9 @@ either one to someone who is not in HR:
 
 Nobody can make an administrator in the portal: `is_admin` is set only by the roster script. A person with only the
 staff accounts right (or only the report right) can do just that part.
+
+Any video that is neither required nor optional for a person is refused (403) for them: its page, its file, their
+progress and its quiz. A person with the report right may watch every video.
 
 **Watching.** The player tells the server which parts of the video were played: every 15 seconds, and when the video
 is paused or ends or the page is closed. The server keeps the union of those parts, so watching a part twice counts
@@ -63,7 +84,8 @@ plays at most at double speed.
 objectives, and avoids the questions of the previous attempt where it can. The answers stay on the server: the browser
 gets each question's stem and options only, and the explanations only after the attempt is sent.
 
-- **Pass:** 80% or more, which is 4 of 5. The module is complete (passed, and 90% watched).
+- **Pass:** 80% or more, which is 4 of 5. The module is complete (passed, and 90% watched). The rules are the same for
+  an optional video; it only never counts towards finishing.
 - **Not passed:** for each wrong answer, the page shows why the right answer is right and a button **Watch again from
   2:35**: the moment of the video that teaches it. The next attempt stays locked until, after the failed attempt, the
   person has watched each of those parts again: at least 30 seconds (or up to the next step, if that comes sooner),
@@ -77,22 +99,24 @@ minutes; the message never says which part was wrong. A sign-in lasts 12 hours f
 
 ## How it is made
 
-| Path                        | What it is                                                                             |
-| --------------------------- | -------------------------------------------------------------------------------------- |
-| `worker.mjs`                | The Worker: pages, sign-in, the API, the videos from R2 (with byte ranges), the report |
-| `lib/`                      | The rules, shared with the scripts and tested on their own: quiz, progress, passwords  |
-| `content/`                  | What the Worker knows about the videos and quizzes (below), and `departments.json`     |
-| `migrations/`               | The D1 tables: `users`, `sessions`, `views`, `progress`, `attempts`, `account_events`  |
-| `ui/`                       | The pages, scripts and style, served at `/training/static/` (nothing from other sites) |
-| `scripts/roster.mjs`        | Makes the accounts from HR's staff list: `users.sql` for D1, `credentials.csv` for HR  |
-| `scripts/upload-videos.sh`  | Puts the videos in R2                                                                  |
-| `scripts/deploy-config.mjs` | The Wrangler configuration the _Demo site_ workflow deploys the portal with            |
-| `wrangler.local.jsonc`      | For local runs: `wrangler dev` with a local D1 and R2                                  |
-| `test/`, `e2e/`             | The unit tests, and the end-to-end test against `wrangler dev`                         |
+| Path                        | What it is                                                                              |
+| --------------------------- | --------------------------------------------------------------------------------------- |
+| `worker.mjs`                | The Worker: pages, sign-in, the API, the videos from R2 (with byte ranges), the report  |
+| `lib/`                      | The rules, shared with the scripts and tested on their own: quiz, progress, passwords   |
+| `content/`                  | What the Worker knows about the videos and quizzes (below), and `departments.json`      |
+| `migrations/`               | The D1 tables: `users`, `sessions`, `views`, `progress`, `attempts`, `account_events`   |
+| `ui/`                       | The pages, scripts and style, served at `/training/static/` (nothing from other sites)  |
+| `scripts/roster.mjs`        | Makes the accounts from HR's staff list: `users.sql` for D1, `credentials.csv` for HR   |
+| `scripts/upload-videos.sh`  | Puts the videos in R2                                                                   |
+| `scripts/deploy-config.mjs` | The Wrangler configuration the _Demo site_ workflow deploys the portal with             |
+| `wrangler.local.jsonc`      | For local runs: `wrangler dev` with a local D1 and R2                                   |
+| `test/`, `e2e/`             | The unit tests (the Worker's rules too), and the end-to-end test against `wrangler dev` |
 
 `content/build.mjs` writes `modules.json` (each video's objectives, length, chapters and where each step starts),
-`quiz.json` (every bank with its answers: bundled into the Worker, never served) and `roles.json`, from the storyboards,
-the made videos (`training/out/<id>/compose.json`) and the quiz banks, and checks `departments.json`.
+`quiz.json` (every bank with its answers: bundled into the Worker, never served) and `roles.json` (each role's
+required and optional videos, from `training/pipeline/paths.mjs`; only videos that are made), from the storyboards, the
+made videos (`training/out/<id>/compose.json`) and the quiz banks, and checks `departments.json`. `lib/accounts.mjs`
+joins a person's roles into their two lists (`videosForRoles`).
 
 What is kept: a password only as a PBKDF2-SHA256 hash (100,000 iterations, the most Workers allows, with a 16-byte
 random salt); a session only as the SHA-256 of its cookie (`hc360t`: HttpOnly, Secure, SameSite=Strict, Path=/training);
@@ -160,11 +184,12 @@ their pages). Give each person their own password on paper or in person, never i
 - **Add one person.** Type the name, choose the department (its roles are ticked; change them if the person has other
   work) and choose **Create the account**. The page shows the user name (`kavya.op`) and the temporary password
   **once**, with **Print slip** and **Copy**. If the same name already has an account in that department, the page asks
-  whether to make a second one (`kavya2.op`).
+  whether to make a second one (`kavya2.op`). It says how many videos the person has, required and optional.
 - **Add several people.** Paste a list from a spreadsheet, or choose a `.csv` or `.txt` file: one person on each line,
   the name, the department and, only when it is not the department's usual, the roles (separate with a tab or comma; a
   first line naming the columns `name`, `department`, `roles` is used when there is one). At most 100 at a time.
-  **Check the list** shows each person's user name, roles, number of videos and any problem, and writes nothing.
+  **Check the list** shows each person's user name, roles, number of videos ("6 required · 3 optional") and any
+  problem, and writes nothing.
   **Create N accounts** is open only when no line has a problem (a repeated person needs a tick, "create anyway"), and
   makes all of them or none. Then **Download the passwords (CSV)** (made in the browser: name, department, the address
   to sign in at, user name, temporary password; the server keeps no copy) and **Print slips** (a few small slips to a
@@ -188,22 +213,37 @@ be reset by HR: they change their own password with **Change password**.
 **https://hc360.hyfib.com/training/report**, for HR and the training administrator (a link **Report** at the top of
 their pages).
 
-- **Departments:** staff, how many have completed every module, are in progress or have not started, modules passed of
-  modules given, and the average best score (of the quizzes taken). Deactivated accounts are not counted.
-- **Staff:** each person's status (_Not started_: nothing watched and no quiz; _In progress_; _Completed_: every module
-  passed with 90% watched), modules passed, average best score and last activity. Search by name or user name, and
-  filter by status (All, Completed, In progress, Not started, Never signed in). Open a line for each module: watched,
-  attempts, best score, first-attempt score and the date it was passed. Choose the name for the person's own page.
-- **Modules and questions:** for each module, how many have passed it, attempts, average best score and the share who
-  passed at the first attempt; open it for each question: how many times it was asked and the share answered right.
-  After the pilot, a question that few answer right needs a look: a clearer question, or a clearer step in the video.
-- **Department** filters the page and the CSV. **Download CSV** gives one row for each person and module (times in
-  India time), for a spreadsheet; the last two columns, **Last sign-in (IST)** and **Account created (IST)**, were added
-  after the others, which keep their order.
+Everything that says "modules", "completed" or a percentage counts the **required** videos only (see "The rules").
+
+- **Departments:** staff, how many have completed every required module, are in progress or have not started, required
+  modules passed of required modules given, and the average best score (of the quizzes taken). Deactivated accounts are
+  not counted.
+- **Staff:** each person's status (_Not started_: nothing of the required videos watched and no quiz on them;
+  _In progress_; _Completed_: every required module passed with 90% watched), modules passed, "Optional: 2 of 5
+  passed", average best score and last activity. Search by name or user name, and filter by status (All, Completed, In
+  progress, Not started, Never signed in). Open a line for each required video (watched, attempts, best score,
+  first-attempt score and the date it was passed), then the optional ones. Choose the name for the person's own page.
+- **Modules and questions:** for each module, how many people it is required of have passed it, how many have it as
+  optional, attempts, average best score and the share who passed at the first attempt; open it for each question: how
+  many times it was asked and the share answered right. These statistics count every attempt, whoever made it, a
+  person who was offered the video as optional included. After the pilot, a question that few answer right needs a
+  look: a clearer question, or a clearer step in the video.
+- **Department** filters the page and the CSV. **Download CSV** gives one row for each person and required module
+  (times in India time), for a spreadsheet; the columns after **Account created (IST)**, **Optional videos** and
+  **Optional videos passed** (the person's totals, repeated on each of their rows), were added after the others, which
+  keep their name and order. The optional videos have no rows of their own: a "Yes" under Passed is always a required
+  video.
+
+**The curriculum page** (`/training/curriculum`, a link **Curriculum** at the top of the pages of HR and the
+administrator; anyone with the report right or the staff accounts right): what each department is given. Choose a
+department (or **All roles**). For each of its roles the page lists the required videos, numbered in order, with their
+lengths and the total time, then the optional videos the same way. **Print this page** prints it. The page holds nothing
+about a person (`GET /api/curriculum`), and a learner who opens it gets the forbidden page.
 
 **A person's page** (`/training/report/person/<user name>`): the person's totals and last sign-in, and for each video the
 share watched, when it was last watched, the first and best score and when it was passed, then every quiz attempt, oldest
-first, with the questions answered wrongly (their words and objective number). It has a **Print this page** button. It
+first, with the questions answered wrongly (their words and objective number). The optional videos follow the required
+ones under **Optional videos**, marked _Optional_, with the same detail. It has a **Print this page** button. It
 never shows an option, the right answer or the explanation: whoever reads the report is also a learner.
 
 **Never signed in** means the account has never been signed in to and its temporary password has never been changed, and
@@ -227,19 +267,28 @@ $W dev --config wrangler.local.jsonc                                # http://127
 ## Tests
 
 ```bash
-node --test src/web/training/test/                 # the rules: 114 tests, about a second
-node --test src/web/training/e2e/portal.e2e.mjs    # the portal under wrangler dev: 22 tests, about four minutes
+node --test src/web/training/test/                 # the rules: 142 tests, about two seconds
+node --test src/web/training/e2e/portal.e2e.mjs    # the portal under wrangler dev: 24 tests, about six minutes
 ```
 
 The unit tests cover the quiz draw (5 questions, every objective, the previous attempt avoided), the score and the 80%
 pass, the lock after a failed attempt and what unlocks it, the progress union and plausibility, the user names
 (two people called Kavya become `kavya.op` and `kavya.ot`), that a hash made by `roster.mjs` (node:crypto) is one
 the Worker (Web Crypto) accepts, the rights each account gets from the roster, the staff accounts' rules (`lib/staff.mjs`:
-a name, a department and roles, a pasted list or CSV file, and the whole table of who may change whose account), and the
-committed content, the 34 departments included.
+a name, a department and roles, a pasted list or CSV file, and the whole table of who may change whose account), how a
+person's roles give their required and optional videos (`videosForRoles`), and the committed content (each storyboard
+has its module and its bank, each role's lists hold known videos and share none, the patient has nothing optional, the
+34 departments).
+
+`test/worker.test.mjs` runs the Worker itself with an in-memory SQLite (`node:sqlite`) in place of D1, the real
+migrations and a few bytes in place of R2. It proves the rules for optional videos: a learner may open, watch, post
+progress for and take the quiz of every required or optional video of theirs and no other; `/me` gives `modules` (the
+required videos) and `optional`; every required video passed and an optional one failed is complete, and only optional
+videos passed is at 0; the report, its CSV and a person's page; the statistics of a video counting every attempt; the
+staff routes' two counts; and `/api/curriculum` and its page for HR, the administrator and no learner.
 
 The end-to-end test runs `wrangler dev` with `wrangler.local.jsonc`, a local D1 and R2 in a temporary folder, the
-migrations, accounts made by `roster.mjs` from a small roster, and two real videos from `training/out`. Chromium signs
+migrations, accounts made by `roster.mjs` from a small roster, and three real videos from `training/out`. Chromium signs
 in with a temporary password, is made to change it, sees its modules, fails a quiz on purpose (from `quiz.json`), gets
 the explanations and the parts to watch again, and passes the retake; HR reads the report page. Through the API it
 checks the video's byte ranges and who may have them, progress to 90% at the speed the rule allows (headless Chromium
@@ -253,3 +302,11 @@ from every `/staff` route and the forbidden page; the administrator gives and ta
 change their own; the activity list is newest first and holds no password; a person's page shows both quiz attempts in
 order with the wrong questions and nothing that gives away an answer; and a new account is "Never signed in" until its
 first sign-in.
+
+For optional videos, the end-to-end test takes the lab technician `meena.lab`, who has `w4-pathologist` as an optional
+video. Through the API she may open it, have its bytes, post progress and take its quiz (she passes it, then fails a
+practice attempt), while a video that is neither (`w4-radiographer`) is still refused (403); it is in `optional`, not in
+`modules`; and neither her total, her line in the report, her department's numbers nor the CSV's rows change, while the
+report, the CSV and her page show her optional count. In Chromium her home page shows the optional videos under the
+closed "Optional videos" heading, HR opens the Curriculum page, chooses LAB and sees the lab technician's required and
+optional videos, and a learner gets the forbidden page there.

@@ -1,9 +1,9 @@
 // End-to-end test of the training portal (README.md, "Tests"): the Worker under `wrangler dev`, with a local D1 and a
 // local R2 in a temporary folder (wrangler.local.jsonc), the migrations, accounts made by scripts/roster.mjs from a
-// small roster, and two real videos from training/out uploaded by scripts/upload-videos.sh. Chromium (Playwright)
+// small roster, and three real videos from training/out uploaded by scripts/upload-videos.sh. Chromium (Playwright)
 // signs in, changes the password, takes the quiz and reads the report; the API does the rest. Headless Chromium may not
 // play H.264, so the test posts what was "watched" to the API itself, no faster than the portal allows (double speed):
-// the run takes about four minutes.
+// the run takes about six minutes.
 //
 //   npm ci --prefix .github/demo-site --ignore-scripts --no-audit --no-fund     (Wrangler, once)
 //   node --test src/web/training/e2e/portal.e2e.mjs
@@ -33,8 +33,12 @@ const MODULES = new Map(JSON.parse(readFileSync(join(PORTAL, 'content/modules.js
 const ROLES = JSON.parse(readFileSync(join(PORTAL, 'content/roles.json'), 'utf8'));
 const CSP = "default-src 'self'; media-src 'self'; frame-ancestors 'none'";
 
-/** The learner's own video (LAB is LabTechnician), and one no department of the roster has. */
+/**
+ * The learner's own video (LAB is LabTechnician), the one she is offered as optional, and one that is neither: no
+ * department of the roster has it.
+ */
 const LAB = 'w4-lab-technician';
+const OPTIONAL = 'w4-pathologist';
 const OTHER = 'w4-radiographer';
 const video = (id) => join(ROOT, 'training/out', id, `${id}.mp4`);
 const ROSTER =
@@ -124,18 +128,19 @@ async function signedIn(username) {
 }
 
 const status = async (client, id = LAB) => (await client.get('/training/api/me')).data.modules.find((m) => m.id === id);
+const meOf = async (client) => (await client.get('/training/api/me')).data;
 
 // What the learner watched, posted as the player does, as fast as the portal accepts: at most twice the wall-clock
 // time since the previous post (or since signing in), which the test measures on its own clock, after each answer, so
 // that it never claims more than the server allows.
 let lastMark = 0;
-async function watch(client, from, to, { pace = 1.95 } = {}) {
+async function watch(client, from, to, { pace = 1.95, module = LAB } = {}) {
   let at = from;
   while (at < to - 1e-6) {
     await sleep(4000);
     const length = Math.min(to - at, ((Date.now() - lastMark) / 1000) * pace);
     const { status: code, data } = await client.post('/training/api/progress', {
-      module: LAB,
+      module,
       ranges: [[at, at + length]],
     });
     assert.equal(code, 200, JSON.stringify(data));
@@ -169,7 +174,10 @@ before(
       existsSync(WRANGLER),
       'Wrangler is not installed: npm ci --prefix .github/demo-site --ignore-scripts --no-audit --no-fund',
     );
-    for (const id of [LAB, OTHER]) assert.ok(existsSync(video(id)), `${video(id)} is missing: make the video first`);
+    assert.ok(ROLES.LabTechnician.optional.includes(OPTIONAL), `${OPTIONAL} is optional for the lab technician`);
+    assert.ok(!ROLES.LabTechnician.required.includes(OTHER) && !ROLES.LabTechnician.optional.includes(OTHER));
+    for (const id of [LAB, OPTIONAL, OTHER])
+      assert.ok(existsSync(video(id)), `${video(id)} is missing: make the video first`);
 
     // dist/: the demo and the portal's pages, as the Demo site workflow puts them together.
     rmSync(join(PORTAL, 'dist'), { recursive: true, force: true });
@@ -183,7 +191,7 @@ before(
     const [header, ...rows] = parseCsv(readFileSync(join(work, 'accounts/credentials.csv'), 'utf8'));
     credentials = Object.fromEntries(rows.map((r) => [r[2], Object.fromEntries(header.map((h, i) => [h, r[i]]))]));
 
-    // The local D1 (the migrations, then users.sql) and the local R2 (two real videos).
+    // The local D1 (the migrations, then users.sql) and the local R2 (three real videos).
     wrangler('d1', 'migrations', 'apply', 'hc360-training', '--local', '--persist-to', state);
     wrangler(
       'd1',
@@ -196,7 +204,7 @@ before(
       join(work, 'accounts/users.sql'),
     );
     mkdirSync(join(work, 'videos'));
-    for (const id of [LAB, OTHER]) symlinkSync(video(id), join(work, 'videos', `${id}.mp4`));
+    for (const id of [LAB, OPTIONAL, OTHER]) symlinkSync(video(id), join(work, 'videos', `${id}.mp4`));
     const uploaded = run('bash', [
       join(PORTAL, 'scripts/upload-videos.sh'),
       join(work, 'videos'),
@@ -206,7 +214,7 @@ before(
       '--config',
       CONFIG,
     ]);
-    assert.match(uploaded, new RegExp(`2 of ${MODULES.size} videos uploaded`));
+    assert.match(uploaded, new RegExp(`3 of ${MODULES.size} videos uploaded`));
 
     const port = await freePort();
     const inspector = await freePort();
@@ -757,6 +765,241 @@ test('the report shows exactly that, per person, per department and per question
   await page.close();
 });
 
+// -------------------------------------------------------------------- optional videos and the curriculum
+
+/** What the report says about a person that must not move when an optional video is watched, passed or failed. */
+const reportLine = (people, username) => {
+  const { optionalModules, optionalAssigned, optionalPassed, lastActivity, ...line } = people.find(
+    (p) => p.username === username,
+  );
+  return { line, optionalAssigned, optionalPassed, optionalModules, lastActivity };
+};
+
+test(
+  'an optional video: watched, passed and failed by the learner, and it changes no one’s completion',
+  { timeout: 400_000 },
+  async () => {
+    const hr = await again('arulmozhi.hr');
+    const optionalIds = ROLES.LabTechnician.optional;
+    const requiredIds = ROLES.LabTechnician.required;
+
+    // Her lists: the required videos in `modules` as before, the optional ones (with this one) in `optional`.
+    const before = await meOf(learner);
+    assert.deepEqual(
+      before.modules.map((m) => m.id),
+      requiredIds,
+    );
+    assert.deepEqual(
+      before.optional.map((m) => m.id),
+      optionalIds,
+    );
+    assert.ok(!before.modules.some((m) => m.id === OPTIONAL));
+    assert.deepEqual(before.overall, { assigned: 4, passed: 1, averageBest: 100 });
+    const reportBefore = reportLine((await hr.get('/training/api/report')).data.people, 'meena.lab');
+    assert.equal(reportBefore.optionalAssigned, optionalIds.length);
+    assert.equal(reportBefore.optionalPassed, 0);
+
+    // She may open it and have its bytes; she still has no right to the video that is neither.
+    const info = await learner.get(`/training/api/module/${OPTIONAL}`);
+    assert.equal(info.status, 200);
+    assert.equal(info.data.assigned, true);
+    assert.equal(info.data.optional, true);
+    assert.equal((await learner.get(`/training/api/module/${LAB}`)).data.optional, false);
+    const bytes = readFileSync(video(OPTIONAL));
+    const part = await learner.request('GET', `/training/videos/${OPTIONAL}.mp4`, {
+      headers: { Range: 'bytes=0-999' },
+    });
+    assert.equal(part.status, 206);
+    assert.deepEqual(Buffer.from(await part.arrayBuffer()), bytes.subarray(0, 1000));
+    assert.equal(
+      (await learner.request('GET', `/training/videos/${OTHER}.mp4`, { headers: { Range: 'bytes=0-99' } })).status,
+      403,
+    );
+    assert.equal((await learner.get(`/training/api/module/${OTHER}`)).status, 403);
+    assert.equal((await learner.post('/training/api/progress', { module: OTHER, ranges: [[0, 1]] })).status, 403);
+    assert.equal((await learner.get(`/training/api/quiz/${OTHER}/start`)).status, 403);
+    assert.equal(
+      (await learner.post(`/training/api/quiz/${OTHER}/submit`, { attemptId: 1, answers: [0, 0, 0, 0, 0] })).status,
+      403,
+    );
+
+    // Progress is accepted for it, with the same rules: the quiz stays shut below 90%.
+    const first = await learner.post('/training/api/progress', { module: OPTIONAL, ranges: [[0, 3]] });
+    assert.equal(first.status, 200, JSON.stringify(first.data));
+    assert.equal(first.data.status.id, OPTIONAL);
+    assert.equal((await learner.get(`/training/api/quiz/${OPTIONAL}/start`)).data.error, 'watch_more');
+    lastMark = Date.now();
+    await watch(learner, 3, MODULES.get(OPTIONAL).seconds * 0.905, { module: OPTIONAL });
+    const ready = (await meOf(learner)).optional.find((m) => m.id === OPTIONAL);
+    assert.equal(ready.quiz, 'ready');
+
+    const answered = async (right) => {
+      const started = await learner.get(`/training/api/quiz/${OPTIONAL}/start`);
+      assert.equal(started.status, 200, JSON.stringify(started.data));
+      assert.equal(started.data.questions.length, 5);
+      const answers = started.data.questions.map((q) => {
+        const { answer } = QUIZ[OPTIONAL].find((x) => x.id === q.id);
+        return right ? answer : (answer + 1) % 4;
+      });
+      return (
+        await learner.post(`/training/api/quiz/${OPTIONAL}/submit`, { attemptId: started.data.attemptId, answers })
+      ).data;
+    };
+    const unchanged = async () => {
+      const me = await meOf(learner);
+      assert.deepEqual(me.overall, before.overall, 'overall counts the required videos only');
+      assert.deepEqual(me.modules, before.modules, 'the required videos are as they were');
+      const { line, optionalAssigned } = reportLine((await hr.get('/training/api/report')).data.people, 'meena.lab');
+      assert.deepEqual(line, reportBefore.line, 'her line in the report is as it was');
+      assert.equal(optionalAssigned, optionalIds.length);
+      const department = (await hr.get('/training/api/report')).data.departments.find((d) => d.department === 'LAB');
+      assert.deepEqual([department.modulesPassed, department.modulesAssigned, department.completed], [1, 4, 0]);
+      return me;
+    };
+
+    // Passed: 100%, and nothing else moves; the optional count and the person's page show it.
+    const passed = await answered(true);
+    assert.equal(passed.passed, true);
+    assert.equal(passed.score, 100);
+    let me = await unchanged();
+    assert.equal(me.optional.find((m) => m.id === OPTIONAL).complete, true);
+    assert.equal(reportLine((await hr.get('/training/api/report')).data.people, 'meena.lab').optionalPassed, 1);
+
+    // Failed (a practice attempt after the pass, every answer wrong): the best score stays, and nothing else moves.
+    const failed = await answered(false);
+    assert.equal(failed.passed, false);
+    assert.equal(failed.score, 0);
+    me = await unchanged();
+    const optional = me.optional.find((m) => m.id === OPTIONAL);
+    assert.deepEqual(
+      [optional.attempts, optional.bestScore, optional.firstScore, optional.lastScore],
+      [2, 100, 100, 0],
+    );
+    assert.equal(reportLine((await hr.get('/training/api/report')).data.people, 'meena.lab').optionalPassed, 1);
+
+    // The report: the optional count in the API and the CSV (the new columns at the end), and the person's page.
+    const csv = await hr.request('GET', '/training/api/report.csv?department=LAB');
+    const [header, ...rows] = parseCsv((await csv.text()).replace(/^\uFEFF/, ''));
+    assert.deepEqual(header.slice(-2), ['Optional videos', 'Optional videos passed']);
+    assert.equal(rows.length, 4, 'one row for each required video, none for the optional ones');
+    assert.ok(rows.every((r) => !r.includes(OPTIONAL)));
+    for (const r of rows) assert.deepEqual(r.slice(-2), [String(optionalIds.length), '1']);
+    const person = (await hr.get('/training/api/report/person/meena.lab')).data;
+    assert.deepEqual(
+      person.modules.map((m) => m.id),
+      requiredIds,
+    );
+    assert.deepEqual(
+      person.optional.map((m) => m.id),
+      optionalIds,
+    );
+    assert.deepEqual([person.person.passed, person.person.assigned], [1, 4]);
+    assert.deepEqual([person.person.optionalPassed, person.person.optionalAssigned], [1, optionalIds.length]);
+    const detail = person.optional.find((m) => m.id === OPTIONAL);
+    assert.deepEqual([detail.attempts, detail.bestScore, detail.firstScore, detail.complete], [2, 100, 100, true]);
+    assert.equal(detail.history.length, 2);
+    assert.equal(detail.history[1].questions.filter((q) => !q.correct).length, 5, 'the questions answered wrongly');
+    assert.doesNotMatch(JSON.stringify(person), /"answer"|"why"|"options"/);
+
+    // Every attempt counts in the video's statistics, and "have" counts the people it is required of.
+    const { modules, people } = (await hr.get('/training/api/report')).data;
+    const stats = modules.find((m) => m.id === OPTIONAL);
+    assert.equal(stats.attempts, 2);
+    assert.equal(stats.assigned, 0, 'it is required of nobody on this roster');
+    const offered = people.filter((p) => p.active && p.optionalModules.some((m) => m.id === OPTIONAL));
+    assert.ok(offered.some((p) => p.username === 'meena.lab'));
+    assert.equal(stats.optionalFor, offered.length);
+    assert.equal(
+      stats.questions.reduce((n, q) => n + q.answered, 0),
+      10,
+    );
+  },
+);
+
+test('the pages: optional videos on her home page, the curriculum page for HR and the forbidden page for a learner (Chromium)', async () => {
+  const context = await browser.newContext();
+  await context.route('**/training/videos/**', (route) => route.abort());
+  const page = await context.newPage();
+  await signInPage(page, 'meena.lab', NEW_PASSWORD['meena.lab'], 'Meena');
+  const required = page.locator('#modules li.card');
+  await required.first().waitFor();
+  assert.deepEqual(await required.evaluateAll((li) => li.map((x) => x.dataset.module)), ROLES.LabTechnician.required);
+  assert.match(await page.locator('#summary').textContent(), /1 of 4\s*modules passed/);
+  await page.getByRole('heading', { name: 'Optional videos' }).waitFor();
+  await page.getByText('These show other screens on your menu. They are not needed to finish your training.').waitFor();
+  const box = page.locator('#optional-details');
+  assert.equal(await box.evaluate((d) => d.open), false, 'closed until she opens it');
+  const optionalCount = ROLES.LabTechnician.optional.length;
+  assert.equal(
+    (await box.locator('summary').textContent()).trim(),
+    optionalCount === 1 ? '1 optional video' : `${optionalCount} optional videos`,
+  );
+  const cards = page.locator('#optional-modules li.card');
+  assert.equal(await cards.first().isVisible(), false);
+  await box.locator('summary').click();
+  assert.equal(await box.evaluate((d) => d.open), true);
+  assert.deepEqual(await cards.evaluateAll((li) => li.map((x) => x.dataset.module)), ROLES.LabTechnician.optional);
+  await cards.first().waitFor({ state: 'visible' });
+  await page.locator(`li.card[data-module="${OPTIONAL}"]`).getByText('Passed 100%').waitFor();
+  // The module page says so, and "Well done" does not wait for it.
+  await page.goto(`${base}/training/module/${OPTIONAL}`);
+  await page.waitForFunction(() => /Optional/.test(document.getElementById('meta').textContent));
+  assert.equal(await page.getByRole('link', { name: 'Curriculum' }).count(), 0, 'no right, no link');
+  await page.goto(`${base}/training/curriculum`);
+  await page.getByRole('heading', { name: 'This page is not for your account' }).waitFor();
+  await context.close();
+
+  // A learner gets the forbidden page and nothing from the API.
+  const forbidden = await learner.request('GET', '/training/curriculum');
+  assert.equal(forbidden.status, 403);
+  assert.match(await forbidden.text(), /This page is not for your account/);
+  assert.equal((await learner.get('/training/api/curriculum')).status, 403);
+  assert.equal((await new Client().get('/training/api/curriculum')).status, 401);
+
+  // HR: the Curriculum link, a department, and the lab technician's required and optional videos.
+  const hrContext = await browser.newContext();
+  const hrPage = await hrContext.newPage();
+  await signInPage(hrPage, 'arulmozhi.hr', NEW_PASSWORD['arulmozhi.hr'], 'K. Arulmozhi');
+  await hrPage.getByRole('link', { name: 'Curriculum' }).click();
+  await hrPage.waitForURL(`${base}/training/curriculum`);
+  await hrPage.getByRole('heading', { name: 'Curriculum', level: 1 }).waitFor();
+  await hrPage.locator('.role-block').first().waitFor();
+  const staffRoles = Object.keys(ROLES).filter((r) => r !== 'Patient');
+  assert.equal(await hrPage.locator('.role-block').count(), staffRoles.length, 'All roles');
+  await hrPage.getByLabel('Department').selectOption('LAB');
+  const blocks = hrPage.locator('.role-block');
+  assert.equal(await blocks.count(), 1);
+  await blocks.first().getByRole('heading', { name: 'Lab technician', level: 2 }).waitFor();
+  const listed = (group) =>
+    blocks
+      .first()
+      .locator(`[data-group="${group}"] li[data-module]`)
+      .evaluateAll((li) => li.map((x) => x.dataset.module));
+  assert.deepEqual(await listed('required'), ROLES.LabTechnician.required);
+  assert.deepEqual(await listed('optional'), ROLES.LabTechnician.optional);
+  assert.ok((await listed('optional')).includes(OPTIONAL));
+  const first = await blocks.first().locator('[data-group="required"] li').first().textContent();
+  assert.match(first, new RegExp(`${MODULES.get('00-getting-started').title}.*\\d+ minutes?`));
+  await blocks
+    .first()
+    .getByText(/\d+ videos? · \d+ minutes? in all/)
+    .first()
+    .waitFor();
+  assert.equal(await hrPage.getByRole('button', { name: 'Print this page' }).isVisible(), true);
+  // A department with two roles shows both.
+  await hrPage.getByLabel('Department').selectOption('OT');
+  assert.deepEqual(
+    await blocks.evaluateAll((b) => b.map((x) => x.dataset.role)),
+    JSON.parse(readFileSync(join(PORTAL, 'content/departments.json'), 'utf8')).OT,
+  );
+  assert.equal(
+    new URL(hrPage.url()).pathname,
+    '/training/curriculum',
+    'the chosen department is kept in the address after #',
+  );
+  await hrContext.close();
+});
+
 // ------------------------------------------------------------------------------------------------ staff accounts (HR)
 
 /** Signed in again, with the password the person chose earlier in the run. */
@@ -866,6 +1109,11 @@ test('the list check refuses an unknown department and makes nothing; the correc
   assert.deepEqual(await rows.evaluateAll((tr) => tr.map((x) => x.children[4].textContent)), [
     'arun.pharmacy',
     'meena2.lab',
+  ]);
+  const counts = (role) => `${ROLES[role].required.length} required · ${ROLES[role].optional.length} optional`;
+  assert.deepEqual(await rows.evaluateAll((tr) => tr.map((x) => x.children[5].textContent)), [
+    counts('Pharmacist'),
+    counts('LabTechnician'),
   ]);
   assert.equal(await page.locator('#many-create').isDisabled(), true, 'a repeated person needs a tick');
   const create = page.getByRole('button', { name: 'Create 2 accounts' });
