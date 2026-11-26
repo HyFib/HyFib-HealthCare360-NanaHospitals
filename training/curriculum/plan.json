@@ -75,13 +75,6 @@
       "covers": ["/insurance/claims", "/insurance/payers", "/insurance/ageing"]
     },
     {
-      "id": "w6-hr-staff-records",
-      "wave": 6,
-      "role": "HrManager",
-      "title": "HR: employees, shifts, designations, licences and attendance terminals",
-      "covers": ["/hr/employees", "/hr/shifts", "/hr/credentials", "/hr/designations", "/hr/devices"]
-    },
-    {
       "id": "w6-mrd-codes-and-morbidity",
       "wave": 6,
       "role": "MrdOfficer",
