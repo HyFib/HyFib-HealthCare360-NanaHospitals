@@ -10,6 +10,8 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
+# The checkout the application is built from: this one, or the web edition's (server.sh).
+APP_ROOT="${HC360_APP_ROOT:-$ROOT}"
 ENV_FILE="${HC360_TRAINING_ENV:-$HOME/.hc360-training.env}"
 PG_BIN="${PG_BIN:-/usr/lib/postgresql/16/bin}"
 PG_DATA="${PG_DATA:-/var/tmp/hc360-pg/data}"
@@ -49,14 +51,14 @@ source "$ENV_FILE"
 export HC360_DEMO_PASSWORD HC360_DEMO_DB NODE_EXTRA_CA_CERTS
 
 step "the staff app and the patient portal (before the server: its build lists the files it serves)"
-if [ ! -f "$ROOT/src/server/HyFib.HealthCare360.Server/wwwroot/index.html" ]; then
-  (cd "$ROOT/src/web" && pnpm install --frozen-lockfile >"$LOG/pnpm.log" 2>&1 && pnpm -r --filter './apps/**' build >>"$LOG/pnpm.log" 2>&1) \
+if [ ! -f "$APP_ROOT/src/server/HyFib.HealthCare360.Server/wwwroot/index.html" ]; then
+  (cd "$APP_ROOT/src/web" && pnpm install --frozen-lockfile >"$LOG/pnpm.log" 2>&1 && pnpm -r --filter './apps/**' build >>"$LOG/pnpm.log" 2>&1) \
     || { tail -20 "$LOG/pnpm.log"; exit 1; }
 fi
 
 step "the server (Release, analyzers off: the compiled code is the same)"
-if [ ! -f "$ROOT/src/server/HyFib.HealthCare360.Server/bin/Release/net10.0/HyFib.HealthCare360.Server.dll" ]; then
-  (cd "$ROOT" && DOTNET_gcServer=0 DOTNET_GCHeapHardLimit=0x600000000 DOTNET_GCConserveMemory=5 \
+if [ ! -f "$APP_ROOT/src/server/HyFib.HealthCare360.Server/bin/Release/net10.0/HyFib.HealthCare360.Server.dll" ]; then
+  (cd "$APP_ROOT" && DOTNET_gcServer=0 DOTNET_GCHeapHardLimit=0x600000000 DOTNET_GCConserveMemory=5 \
     dotnet build src/server/HyFib.HealthCare360.Server -c Release -m:1 -p:RunAnalyzers=false -p:UseSharedCompilation=false \
     >"$LOG/dotnet-build.log" 2>&1) || { tail -20 "$LOG/dotnet-build.log"; exit 1; }
 fi
@@ -84,7 +86,7 @@ if [ ! -f "$SNAPSHOTS/morning.moment" ]; then
     step "the morning, 9:01 to 11:10 am (src/web/demo/story.mjs)"
     "$HERE/server.sh" clock 09:01
     sleep 2
-    (cd "$ROOT/src/web" && DEMO_CLOCK_FILE="$FAKETIME_TIMESTAMP_FILE" node demo/story.mjs "$LOG/story.json")
+    (cd "$APP_ROOT/src/web" && DEMO_CLOCK_FILE="$FAKETIME_TIMESTAMP_FILE" node demo/story.mjs "$LOG/story.json")
     step "an account for each role the demo has none for"
     node "$HERE/accounts.mjs"
     "$HERE/server.sh" snapshot story

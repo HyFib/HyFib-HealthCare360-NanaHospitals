@@ -12,6 +12,10 @@
 # Secrets come from $HC360_TRAINING_ENV (default ~/.hc360-training.env), never from the repository:
 #   HC360_DEMO_PASSWORD   the training accounts' password (not on breach lists, not the hospital's name)
 #   HC360_DB_PASSWORD     the training database's password
+#
+# The application is built from this repository, or from the checkout HC360_APP_ROOT names: the web edition
+# (HyFib-HealthCare360-Web) is the same code with what a Linux server needs. HC360_PDF_BROWSER names the Chromium or
+# Edge that makes its PDFs (the web edition's own image uses Edge), run without its sandbox, as in that image.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,7 +31,8 @@ DATA_DIR="${HC360_DATA_DIR:-/var/tmp/hc360-data}"
 SNAPSHOTS="${HC360_SNAPSHOTS:-/var/tmp/hc360-snapshots}"
 CLOCK_FILE="${FAKETIME_TIMESTAMP_FILE:-/var/tmp/hc360-demo-clock.txt}"
 FAKETIME_LIB="${FAKETIME_LIB:-/usr/lib/x86_64-linux-gnu/faketime}"
-SERVER_DIR="$ROOT/src/server/HyFib.HealthCare360.Server"
+APP_ROOT="${HC360_APP_ROOT:-$ROOT}"
+SERVER_DIR="$APP_ROOT/src/server/HyFib.HealthCare360.Server"
 SERVER_DLL="$SERVER_DIR/bin/Release/net10.0/HyFib.HealthCare360.Server.dll"
 LOG_DIR="${HC360_LOG_DIR:-/var/tmp/hc360-logs}"
 PID_FILE="$LOG_DIR/server.pid"
@@ -62,6 +67,13 @@ start() {
   if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then echo "running"; return; fi
   db_start
   mkdir -p "$DATA_DIR"
+  local pdf_env=()
+  if [ -n "${HC360_PDF_BROWSER:-}" ]; then
+    pdf_env=(
+      HC360_HealthCare360__Pdf__BrowserPath="$HC360_PDF_BROWSER"
+      HC360_HealthCare360__Pdf__DisableBrowserSandbox=true
+    )
+  fi
   (
     cd "$SERVER_DIR"
     env LD_PRELOAD="$FAKETIME_LIB/libfaketimeMT.so.1" "${faketime_env[@]}" \
@@ -79,6 +91,7 @@ start() {
       HC360_HealthCare360__RateLimits__SignIn__PermitLimit=2000 \
       HC360_HealthCare360__RateLimits__PerUser__TokenLimit=4000 \
       HC360_HealthCare360__RateLimits__PerUser__TokensPerPeriod=2000 \
+      "${pdf_env[@]}" \
       nohup dotnet "$SERVER_DLL" >"$LOG_DIR/server.log" 2>&1 9>&- &  # 9: make.sh's lock, which the server must not keep
     echo $! >"$PID_FILE"
   )
