@@ -76,6 +76,19 @@ node training/pipeline/package.mjs <dir>        # the package: every video by wa
 narration, the cards and the ending can be made again over the screens already captured on that machine. It refuses
 when the steps themselves changed (a step added or removed, or a different action): that needs `make.sh`.
 
+One training server runs one storyboard at a time (`pipeline/run-on-server.sh` takes its lock, puts the morning back
+and runs the storyboard). To check storyboards on one server while videos are made on another, start a second server
+beside the first: give it `HC360_PORT`, `PG_PORT`, `PG_DATA`, `HC360_DATA_DIR`, `HC360_SNAPSHOTS`, `HC360_LOG_DIR`,
+`FAKETIME_TIMESTAMP_FILE` and `HC360_LOCK` of its own (`pipeline/server.sh` lists them), a copy of the first server's
+database (`pg_basebackup`) and of its snapshots folder, and point the tools at it with `HC360_SERVER` and
+`HC360_PORTAL`. A server restarted for every run spends most of its processor time compiling: `HC360_SERVER_DLL`
+starts a precompiled (ReadyToRun) copy of the same build instead.
+
+A storyboard that needs the server started differently says so, and its run does it: `server: { enforceMfa: true }`
+starts the server asking for two-step verification, as the hospital's does (the video that teaches the authenticator
+code), and the server is put back afterwards. `pipeline/totp.mjs` gives the code an authenticator app would show for
+the key on the set-up screen; the key is read from the screen during the run and never written down.
+
 ## Writing a storyboard
 
 Find what a screen says to a screen reader, signed in as the role, before writing a step that points at it:

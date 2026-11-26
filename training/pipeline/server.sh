@@ -21,6 +21,11 @@
 # give it ports, folders, a clock file and a lock of its own. HC360_PORT is the staff address's port (7360); the
 # patients' portal is on the next port and the API reference on the one after. PG_PORT, PG_DATA, HC360_DATA_DIR,
 # HC360_SNAPSHOTS, HC360_LOG_DIR and FAKETIME_TIMESTAMP_FILE name the rest, and HC360_LOCK the lock (make.sh).
+#
+# HC360_SERVER_DLL names another copy of the same build to start, such as one precompiled (ReadyToRun) so that a server
+# restarted for every run spends less processor time compiling. HC360_ENFORCE_MFA=true starts the server asking for
+# two-step verification, as the hospital's does: only the video that teaches the authenticator code is recorded so
+# (its storyboard says `server: { enforceMfa: true }`, and check.sh and make.sh set this for its run).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,7 +45,7 @@ CLOCK_FILE="${FAKETIME_TIMESTAMP_FILE:-/var/tmp/hc360-demo-clock.txt}"
 FAKETIME_LIB="${FAKETIME_LIB:-/usr/lib/x86_64-linux-gnu/faketime}"
 APP_ROOT="${HC360_APP_ROOT:-$ROOT}"
 SERVER_DIR="$APP_ROOT/src/server/HyFib.HealthCare360.Server"
-SERVER_DLL="$SERVER_DIR/bin/Release/net10.0/HyFib.HealthCare360.Server.dll"
+SERVER_DLL="${HC360_SERVER_DLL:-$SERVER_DIR/bin/Release/net10.0/HyFib.HealthCare360.Server.dll}"
 LOG_DIR="${HC360_LOG_DIR:-/var/tmp/hc360-logs}"
 PID_FILE="$LOG_DIR/server.pid"
 mkdir -p "$LOG_DIR" "$SNAPSHOTS"
@@ -94,7 +99,7 @@ start() {
       HC360_HealthCare360__SeedDemoData=true \
       HC360_HealthCare360__Bootstrap__AdminPassword="$HC360_DEMO_PASSWORD" \
       HC360_HealthCare360__Bootstrap__RequirePasswordChange=false \
-      HC360_HealthCare360__Security__EnforceMfa=false \
+      HC360_HealthCare360__Security__EnforceMfa="${HC360_ENFORCE_MFA:-false}" \
       HC360_HealthCare360__Security__AdministrationRequiresDesktop=false \
       HC360_HealthCare360__Network__EnableMdns=false \
       HC360_HealthCare360__Network__EnableWifiMonitor=false \
