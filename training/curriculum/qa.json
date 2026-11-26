@@ -200,13 +200,13 @@
    "format": true
   },
   "steps": 19,
-  "wer": 3.67,
-  "wpm": 131.8,
+  "wer": 3.44,
+  "wpm": 133,
   "maxCps": 15.6,
   "lufs": -16,
-  "seconds": 285.5,
-  "megabytes": 12.7,
-  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
+  "seconds": 299.2,
+  "megabytes": 13.2,
+  "app": "b3bcc3aa"
  },
  "w7-patient-portal": {
   "passed": true,
@@ -294,14 +294,14 @@
    "loudness": true,
    "format": true
   },
-  "steps": 35,
-  "wer": 3.25,
-  "wpm": 124.3,
+  "steps": 38,
+  "wer": 3.28,
+  "wpm": 123.6,
   "maxCps": 14.9,
   "lufs": -16,
-  "seconds": 429.5,
-  "megabytes": 21.2,
-  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
+  "seconds": 493.9,
+  "megabytes": 24.5,
+  "app": "b3bcc3aa"
  },
  "w4-cardiology-technician": {
   "passed": true,
@@ -447,13 +447,13 @@
    "format": true
   },
   "steps": 22,
-  "wer": 4.62,
-  "wpm": 131.9,
+  "wer": 4.59,
+  "wpm": 132.1,
   "maxCps": 15.8,
   "lufs": -16,
-  "seconds": 367.7,
-  "megabytes": 17.1,
-  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
+  "seconds": 379.4,
+  "megabytes": 17.9,
+  "app": "b3bcc3aa"
  },
  "w2-billing": {
   "passed": true,
@@ -541,14 +541,14 @@
    "loudness": true,
    "format": true
   },
-  "steps": 33,
-  "wer": 4.08,
-  "wpm": 132.6,
+  "steps": 48,
+  "wer": 4.26,
+  "wpm": 129.7,
   "maxCps": 16.2,
   "lufs": -16,
-  "seconds": 386.3,
-  "megabytes": 17.8,
-  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
+  "seconds": 543.6,
+  "megabytes": 27.1,
+  "app": "b3bcc3aa"
  },
  "w6-mrd-officer": {
   "passed": true,
@@ -599,13 +599,13 @@
    "format": true
   },
   "steps": 20,
-  "wer": 2.33,
-  "wpm": 128.1,
-  "maxCps": 15.1,
+  "wer": 2.15,
+  "wpm": 129.5,
+  "maxCps": 16,
   "lufs": -16,
-  "seconds": 301,
-  "megabytes": 14.4,
-  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
+  "seconds": 318.2,
+  "megabytes": 15.1,
+  "app": "b3bcc3aa"
  },
  "w6-hr-manager": {
   "passed": true,
@@ -637,13 +637,13 @@
    "format": true
   },
   "steps": 26,
-  "wer": 4.39,
-  "wpm": 134.6,
+  "wer": 4.32,
+  "wpm": 133.8,
   "maxCps": 15.2,
   "lufs": -16,
-  "seconds": 367.1,
-  "megabytes": 18,
-  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
+  "seconds": 372.4,
+  "megabytes": 18.3,
+  "app": "b3bcc3aa"
  },
  "w3-doctor": {
   "passed": true,

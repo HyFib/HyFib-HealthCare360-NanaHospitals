@@ -6,7 +6,8 @@
 //
 // Inputs: training/curriculum/role-menus.json (pipeline/role-menus.mjs: each role's menu, from the code), every
 // training/storyboards/*.mjs, and training/curriculum/qa.json (each video's gates, wherever it was made: make.sh writes
-// training/out/<id>/qa.json; `--collect` copies those in).
+// training/out/<id>/qa.json; `--collect` copies those in, with the commit of the application each was recorded on;
+// `--collect <id>...` copies only the videos named, and leaves the others' entries as they are).
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -37,8 +38,15 @@ const readJson = (file) => {
 // Each video's checks: copied from training/out (videos made here) into qa.json, beside those reported from elsewhere.
 const qaFile = join(CURRICULUM, 'qa.json');
 const qa = readJson(qaFile) ?? {};
-if (process.argv.includes('--collect')) {
+const collect = process.argv.indexOf('--collect');
+if (collect > 0) {
+  // The videos named after --collect, or every video when none is named.
+  const named = process.argv.slice(collect + 1).filter((a) => !a.startsWith('--'));
+  for (const id of named) {
+    if (!boards.some((s) => s.id === id)) throw new Error(`--collect: ${id} is not a storyboard`);
+  }
   for (const s of boards) {
+    if (named.length && !named.includes(s.id)) continue;
     const r = readJson(join(ROOT, 'training/out', s.id, 'qa.json'));
     if (r) {
       qa[s.id] = {
@@ -51,6 +59,8 @@ if (process.argv.includes('--collect')) {
         lufs: r.loudness.integratedLufs,
         seconds: r.format.seconds,
         megabytes: r.format.megabytes,
+        // The commit of the application the video was recorded on (capture.mjs writes it).
+        app: readJson(join(ROOT, 'training/out', s.id, 'capture.json'))?.app?.commit,
       };
     }
   }
