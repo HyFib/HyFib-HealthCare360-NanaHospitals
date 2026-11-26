@@ -18,14 +18,6 @@
       "covers": ["/telehealth"]
     },
     {
-      "id": "w4-lab-quality-and-setup",
-      "wave": 4,
-      "role": "Pathologist",
-      "alsoFor": ["LabTechnician"],
-      "title": "Laboratory: quality control, external assessment and test setup",
-      "covers": ["/lab/qc", "/lab/eqas", "/lab/setup"]
-    },
-    {
       "id": "w4-blood-bank-units-and-reactions",
       "wave": 4,
       "role": "BloodBankOfficer",
