@@ -67,13 +67,6 @@
       "covers": ["/mrd/deaths", "/mrd/idsp", "/mtp", "/mtp/register"]
     },
     {
-      "id": "w6-quality-capa-and-surveillance",
-      "wave": 6,
-      "role": "QualityManager",
-      "title": "Quality: the dashboard, corrective actions, infection surveillance, device events and downtime",
-      "covers": ["/quality", "/quality/mvpi", "/quality/capas", "/quality/hai", "/quality/downtime"]
-    },
-    {
       "id": "w6-feedback-and-complaints",
       "wave": 6,
       "role": "CrmExecutive",
