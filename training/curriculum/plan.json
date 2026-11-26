@@ -53,13 +53,6 @@
       "covers": ["/cssd", "/cssd/requests", "/cssd/packs", "/cssd/issues", "/cssd/recalls", "/cssd/sets"]
     },
     {
-      "id": "w5-ot-theatres-and-implants",
-      "wave": 5,
-      "role": "OtCoordinator",
-      "title": "Operation theatre: theatres and implant trace",
-      "covers": ["/ot/theatres", "/ot/implants"]
-    },
-    {
       "id": "w6-mrd-statutory-registers",
       "wave": 6,
       "role": "MrdOfficer",

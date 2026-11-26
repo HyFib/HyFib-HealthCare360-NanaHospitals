@@ -1,0 +1,117 @@
+{
+  "module": "w5-ot-theatres-and-implants",
+  "questions": [
+    {
+      "id": "w5-ot-theatres-and-implants-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "OT-3 needs cleaning and must take no new bookings for now. What do you change on its record?",
+      "options": [
+        "Delete the theatre from the list",
+        "Switch off Takes new bookings",
+        "Change its type to Minor",
+        "Set its order on the board to 0"
+      ],
+      "answer": 1,
+      "why": "The switch Takes new bookings keeps the theatre and its history but stops new bookings. Deleting or re-typing it is not how a theatre is taken out of use."
+    },
+    {
+      "id": "w5-ot-theatres-and-implants-q2",
+      "objective": 1,
+      "step": "s008",
+      "stem": "You take OT-3 out of use. Where do you see the effect on the OT calendar?",
+      "options": [
+        "OT-3 is no longer one of the theatres listed",
+        "OT-3 stays listed with a red mark on it",
+        "OT-3 moves to the end of the list",
+        "OT-3 is listed with no times to book"
+      ],
+      "answer": 0,
+      "why": "The calendar lists the theatres that take bookings. OT-3 is no longer one of them."
+    },
+    {
+      "id": "w5-ot-theatres-and-implants-q3",
+      "objective": 1,
+      "step": "s009",
+      "stem": "Cleaning of OT-3 is finished. How do you let the theatre take bookings again?",
+      "options": [
+        "Open its record and switch Takes new bookings on",
+        "Add a new theatre with the same code",
+        "Book a surgery in it from the calendar",
+        "Ask the front office to record consent"
+      ],
+      "answer": 0,
+      "why": "Open the theatre in Theatres, switch Takes new bookings on again and click Save. OT-3 then shows Active."
+    },
+    {
+      "id": "w5-ot-theatres-and-implants-q4",
+      "objective": 2,
+      "step": "s013",
+      "stem": "A manufacturer recalls a lot of bone screws. Which screen do you open first?",
+      "options": [
+        "The OT calendar",
+        "The Surgeries list",
+        "Implant trace",
+        "The Theatres screen"
+      ],
+      "answer": 2,
+      "why": "Implant trace finds every patient who received an implant from a lot, for a manufacturer recall."
+    },
+    {
+      "id": "w5-ot-theatres-and-implants-q5",
+      "objective": 2,
+      "step": "s015",
+      "stem": "What do you type to find every patient who received the recalled screws?",
+      "options": [
+        "The lot number from the recall notice",
+        "The name of the operating surgeon",
+        "The UHID of one patient",
+        "The booking number of one surgery"
+      ],
+      "answer": 0,
+      "why": "Type the lot number from the recall notice, exactly as written. The trace lists each patient who received an implant from that lot."
+    },
+    {
+      "id": "w5-ot-theatres-and-implants-q6",
+      "objective": 2,
+      "step": "s019",
+      "stem": "You type only BS-2611 instead of the whole lot number BS-2611-B. What does the trace show?",
+      "options": [
+        "Every lot that starts with BS-2611",
+        "The nearest lot, with a warning",
+        "The same patients as the whole number",
+        "No patient received this implant"
+      ],
+      "answer": 3,
+      "why": "HC360 matches the number exactly. A part of a number finds nothing, so check the number on the notice."
+    },
+    {
+      "id": "w5-ot-theatres-and-implants-q7",
+      "objective": 3,
+      "step": "s021",
+      "stem": "The notice names a single device, not a lot. Which field do you use?",
+      "options": [
+        "Lot / batch number with the first letters",
+        "Serial number, with the lot cleared",
+        "The search box at the top of the page",
+        "Date of surgery in the OT calendar"
+      ],
+      "answer": 1,
+      "why": "To find one device, clear the lot and type its serial number. The trace shows the patient who received it."
+    },
+    {
+      "id": "w5-ot-theatres-and-implants-q8",
+      "objective": 3,
+      "step": "s025",
+      "stem": "You click a patient’s row in the trace. What do you see?",
+      "options": [
+        "The surgery, with its implants and their lots",
+        "The patient’s bill, with the price of each implant",
+        "The recall notice, with the date it was received",
+        "The theatre’s record, with its equipment and status"
+      ],
+      "answer": 0,
+      "why": "The row opens the surgery. Its tab Implants and consumables lists the implants with the lot from the pack label."
+    }
+  ]
+}
