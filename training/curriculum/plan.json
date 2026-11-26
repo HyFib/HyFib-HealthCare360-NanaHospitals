@@ -25,15 +25,6 @@
       "covers": ["/blood-bank/units", "/blood-bank/reactions"]
     },
     {
-      "id": "w5-admissions",
-      "wave": 5,
-      "role": "Nurse",
-      "alsoFor": ["FrontOffice"],
-      "title": "In-patient: admit a patient, the census and transfers",
-      "covers": ["/inpatient", "/inpatient/admit", "/inpatient/admissions", "/inpatient/transfers"],
-      "note": "Also teach recording a patient's consent on the patient's record (the permission patients.consents): the theatre's checks wait for a high-risk procedure consent recorded after the surgery is booked, and no video teaches it yet."
-    },
-    {
       "id": "w5-ward-housekeeping-and-linen",
       "wave": 5,
       "role": "Nurse",
