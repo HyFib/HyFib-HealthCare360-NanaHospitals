@@ -18,13 +18,6 @@
       "covers": ["/telehealth"]
     },
     {
-      "id": "w5-ward-support",
-      "wave": 5,
-      "role": "Nurse",
-      "title": "Wards: bio-medical waste, the ambulance and the mortuary",
-      "covers": ["/bmw", "/ambulance", "/mortuary"]
-    },
-    {
       "id": "w5-ward-requests",
       "wave": 5,
       "role": "Nurse",
