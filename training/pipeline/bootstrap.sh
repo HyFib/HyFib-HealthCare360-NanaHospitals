@@ -10,8 +10,6 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-# The checkout the application is built from: this one, or the web edition's (server.sh).
-APP_ROOT="${HC360_APP_ROOT:-$ROOT}"
 ENV_FILE="${HC360_TRAINING_ENV:-$HOME/.hc360-training.env}"
 PG_BIN="${PG_BIN:-/usr/lib/postgresql/16/bin}"
 PG_DATA="${PG_DATA:-/var/tmp/hc360-pg/data}"
@@ -49,6 +47,10 @@ fi
 # shellcheck disable=SC1090
 source "$ENV_FILE"
 export HC360_DEMO_PASSWORD HC360_DEMO_DB NODE_EXTRA_CA_CERTS
+# The checkout the application is built from: this one, or the web edition's (server.sh). Read after the file
+# above, as server.sh reads it, so that a checkout named there is the one both of them use.
+APP_ROOT="${HC360_APP_ROOT:-$ROOT}"
+export HC360_APP_ROOT="$APP_ROOT"
 
 step "the staff app and the patient portal (before the server: its build lists the files it serves)"
 if [ ! -f "$APP_ROOT/src/server/HyFib.HealthCare360.Server/wwwroot/index.html" ]; then
