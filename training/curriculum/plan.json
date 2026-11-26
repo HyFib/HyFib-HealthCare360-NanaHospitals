@@ -18,19 +18,6 @@
       "covers": []
     },
     {
-      "id": "w2-front-desk-services",
-      "wave": 2,
-      "role": "FrontOffice",
-      "title": "Front office: enquiries, visitor passes, ABHA and the queue board",
-      "covers": [
-        "/front-office",
-        "/front-office/enquiries",
-        "/front-office/visitors",
-        "/front-office/abha-shares",
-        "/display/queue"
-      ]
-    },
-    {
       "id": "w2-downtime",
       "wave": 2,
       "role": "MrdOfficer",

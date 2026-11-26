@@ -1,0 +1,117 @@
+{
+  "module": "w2-front-desk-enquiries",
+  "questions": [
+    {
+      "id": "w2-front-desk-enquiries-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "What does Open enquiries on the front office overview count?",
+      "options": [
+        "The questions that are not yet answered.",
+        "Every question the desk was asked this month.",
+        "The patients waiting for a token.",
+        "The visitors who are inside the wards."
+      ],
+      "answer": 0,
+      "why": "Open enquiries counts the questions not yet answered. Click a tile to open its screen."
+    },
+    {
+      "id": "w2-front-desk-enquiries-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "The overview shows Visitors inside. What does that number count?",
+      "options": [
+        "Every pass issued this week.",
+        "The passes that are active now.",
+        "The patients admitted today.",
+        "The relatives in the waiting hall."
+      ],
+      "answer": 1,
+      "why": "Visitors inside counts the passes that are active now. The numbers change as the desk works."
+    },
+    {
+      "id": "w2-front-desk-enquiries-q3",
+      "objective": 2,
+      "step": "s006",
+      "stem": "A caller phoned yesterday and you want to find the enquiry again. What do you use?",
+      "options": [
+        "Search by name or phone, on the Enquiries screen.",
+        "Register patient, and type the phone number.",
+        "The queue, which lists every caller.",
+        "The overview, which lists each question."
+      ],
+      "answer": 0,
+      "why": "The tabs sort enquiries by status, and search finds a caller by name or phone."
+    },
+    {
+      "id": "w2-front-desk-enquiries-q4",
+      "objective": 2,
+      "step": "s013",
+      "stem": "You can only half answer a caller’s question, and must find out more. Which status do you choose?",
+      "options": [
+        "Resolved.",
+        "Converted.",
+        "Open, and leave the answer empty.",
+        "In progress."
+      ],
+      "answer": 3,
+      "why": "The answer is not complete yet, so choose In progress. Write what you did in the answer box."
+    },
+    {
+      "id": "w2-front-desk-enquiries-q5",
+      "objective": 2,
+      "step": "s019",
+      "stem": "You have answered Gopal Chandran’s question. What do you do on his enquiry?",
+      "options": [
+        "Write the answer, set the status to Resolved and save.",
+        "Delete the enquiry from the list, as it is answered.",
+        "Leave it Open, so that it stays at the top of the list.",
+        "Register him as a patient, and link the enquiry to him."
+      ],
+      "answer": 0,
+      "why": "Write the answer you gave him, choose Resolved, and click Save. The answer stays on the record."
+    },
+    {
+      "id": "w2-front-desk-enquiries-q6",
+      "objective": 3,
+      "step": "s025",
+      "stem": "A patient scanned the QR code and the hospital already has her record. What does the screen show?",
+      "options": [
+        "A new UHID for her.",
+        "Nothing, until you register her again.",
+        "The Record column names her existing record.",
+        "Her full ABHA number and mobile number."
+      ],
+      "answer": 2,
+      "why": "A patient HC360 knows is matched to the record, and the Record column names it."
+    },
+    {
+      "id": "w2-front-desk-enquiries-q7",
+      "objective": 3,
+      "step": "s025",
+      "stem": "A patient who scanned is not known to the hospital. What does the desk do?",
+      "options": [
+        "Click Done at once.",
+        "Click Register, and the form opens filled in from the ABHA.",
+        "Click Take off queue, and ask her to scan again later.",
+        "Wait. HC360 registers her on its own."
+      ],
+      "answer": 1,
+      "why": "For anyone else, Register opens the registration form filled in from the ABHA."
+    },
+    {
+      "id": "w2-front-desk-enquiries-q8",
+      "objective": 3,
+      "step": "s026",
+      "stem": "A patient has been registered from a share. What do you click on that row?",
+      "options": [
+        "Take off queue.",
+        "Register.",
+        "Done.",
+        "Check out."
+      ],
+      "answer": 2,
+      "why": "When the patient is registered, click Done. Take off queue removes a share without registering."
+    }
+  ]
+}
