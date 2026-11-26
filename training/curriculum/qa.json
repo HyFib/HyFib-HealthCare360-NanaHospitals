@@ -1385,5 +1385,100 @@
   "seconds": 389.1,
   "megabytes": 15.8,
   "app": "b3bcc3aa"
+ },
+ "w5-ward-medicines-stores-and-packs": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 28,
+  "wer": 4.87,
+  "wpm": 127.5,
+  "maxCps": 15.4,
+  "lufs": -16,
+  "seconds": 367,
+  "megabytes": 15.7,
+  "app": "b3bcc3aa"
+ },
+ "w5-ward-reports-and-imaging": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 18,
+  "wer": 2.89,
+  "wpm": 137,
+  "maxCps": 16.8,
+  "lufs": -16,
+  "seconds": 296,
+  "megabytes": 12.7,
+  "app": "b3bcc3aa"
+ },
+ "w6-crm-referrals-and-patient-360": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 23,
+  "wer": 3.58,
+  "wpm": 126.4,
+  "maxCps": 15.3,
+  "lufs": -16,
+  "seconds": 328.4,
+  "megabytes": 13,
+  "app": "b3bcc3aa"
+ },
+ "w6-feedback-and-complaints": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 29,
+  "wer": 2.82,
+  "wpm": 132.4,
+  "maxCps": 15.1,
+  "lufs": -16,
+  "seconds": 415.3,
+  "megabytes": 19.4,
+  "app": "b3bcc3aa"
+ },
+ "w6-hr-employees-and-licences": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 29,
+  "wer": 3.67,
+  "wpm": 128,
+  "maxCps": 15.3,
+  "lufs": -16,
+  "seconds": 399.4,
+  "megabytes": 15.9,
+  "app": "b3bcc3aa"
  }
 }
