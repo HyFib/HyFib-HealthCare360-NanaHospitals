@@ -180,14 +180,14 @@
    "loudness": true,
    "format": true
   },
-  "steps": 22,
-  "wer": 4.05,
-  "wpm": 130.6,
+  "steps": 24,
+  "wer": 3.34,
+  "wpm": 130.8,
   "maxCps": 15.4,
   "lufs": -16,
-  "seconds": 356.8,
-  "megabytes": 17.2,
-  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
+  "seconds": 406.5,
+  "megabytes": 20.3,
+  "app": "b3bcc3aa"
  },
  "w4-lab-technician": {
   "passed": true,
