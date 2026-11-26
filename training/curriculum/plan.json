@@ -39,20 +39,6 @@
       "covers": ["/pharmacy/recall-trace", "/pharmacy/adr", "/ams", "/emr/drug-safety"]
     },
     {
-      "id": "w1-stores-stock-and-ledger",
-      "wave": 1,
-      "role": "StoreKeeper",
-      "alsoFor": ["Pharmacist"],
-      "title": "Stores: stock and batches, the ledger, transfers and requisitions",
-      "covers": [
-        "/inventory",
-        "/inventory/stock",
-        "/inventory/ledger",
-        "/inventory/transfers",
-        "/purchase/requisitions"
-      ]
-    },
-    {
       "id": "w1-stores-counts-and-reports",
       "wave": 1,
       "role": "StoreKeeper",

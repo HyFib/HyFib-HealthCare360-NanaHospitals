@@ -1,0 +1,117 @@
+{
+  "module": "w1-stores-stock-and-ledger",
+  "questions": [
+    {
+      "id": "w1-stores-stock-and-ledger-q1",
+      "objective": 1,
+      "step": "s006",
+      "stem": "You count a transfer from the OP Pharmacy, and one line is short. What do you do in the Receive window?",
+      "options": [
+        "Type the quantity that was sent, and tell the sender",
+        "Cancel the transfer, and ask the sender for a new one",
+        "Type what you counted; a second person then decides",
+        "Receive it as it was sent, and correct the stock later"
+      ],
+      "answer": 2,
+      "why": "If a line is short, type what you counted. A second person then decides the shortfall."
+    },
+    {
+      "id": "w1-stores-stock-and-ledger-q2",
+      "objective": 1,
+      "step": "s015",
+      "stem": "You sent stock to the ICU Store, and the transfer is In transit. Who receives it in HC360?",
+      "options": [
+        "You, when the goods have reached the ICU",
+        "Someone at the ICU Store, and never you",
+        "The purchase officer, after an approval",
+        "Nobody: HC360 receives it by itself"
+      ],
+      "answer": 1,
+      "why": "You sent this transfer, so HC360 does not let you receive it. The stock counts in the ICU Store only when someone there receives it."
+    },
+    {
+      "id": "w1-stores-stock-and-ledger-q3",
+      "objective": 1,
+      "step": "s009",
+      "stem": "A ward needs stock from your store and asks for it. Which document does the ward raise?",
+      "options": [
+        "A transfer",
+        "A requisition",
+        "A goods receipt",
+        "An indent"
+      ],
+      "answer": 3,
+      "why": "A transfer needs no request. A ward that asks for stock raises an indent."
+    },
+    {
+      "id": "w1-stores-stock-and-ledger-q4",
+      "objective": 2,
+      "step": "s018",
+      "stem": "On Stock and batches, you open an item that has two batches. Which batch does HC360 list first, and use first?",
+      "options": [
+        "The batch that expires first",
+        "The batch received most recently",
+        "The batch with the most stock",
+        "The batch with the highest MRP"
+      ],
+      "answer": 0,
+      "why": "The batches are in the order HC360 uses them: earliest expiry first."
+    },
+    {
+      "id": "w1-stores-stock-and-ledger-q5",
+      "objective": 2,
+      "step": "s019",
+      "stem": "A recall notice arrives for a batch in your store. What stops HC360 from using that batch?",
+      "options": [
+        "The Reorder mark on the item",
+        "A transfer to another store",
+        "Put on hold, on the batch",
+        "A new purchase requisition"
+      ],
+      "answer": 2,
+      "why": "Put on hold stops HC360 from using a batch, for example after a recall notice."
+    },
+    {
+      "id": "w1-stores-stock-and-ledger-q6",
+      "objective": 2,
+      "step": "s020",
+      "stem": "You want to follow one batch through the stock ledger. Where do you type the batch number?",
+      "options": [
+        "In Document or batch, on the Stock ledger",
+        "In Search, on the Stock and batches screen",
+        "In Transfer number, on the Transfers screen",
+        "In Add item, on a new purchase requisition"
+      ],
+      "answer": 0,
+      "why": "To follow one batch, type its number in Document or batch. Only the movements of that batch remain."
+    },
+    {
+      "id": "w1-stores-stock-and-ledger-q7",
+      "objective": 3,
+      "step": "s025",
+      "stem": "You ask purchase for 1,500 tablets of amlodipine. One strip holds 15 tablets. What quantity do you type on the requisition?",
+      "options": [
+        "1,500, because the quantity is in tablets",
+        "100, because the quantity is in strips",
+        "15, because one strip holds 15 tablets",
+        "300, because that is the stock on hand"
+      ],
+      "answer": 1,
+      "why": "The quantity is in purchase units: strips, not tablets. Type 100, for 1,500 tablets."
+    },
+    {
+      "id": "w1-stores-stock-and-ledger-q8",
+      "objective": 3,
+      "step": "s026",
+      "stem": "You click Send for approval on a requisition. What happens to it next?",
+      "options": [
+        "You approve it yourself, and then order from the vendor",
+        "The vendor approves it, and then delivers the goods",
+        "The pharmacist approves it, and then receives the goods",
+        "A purchase approver approves it; the purchase officer orders"
+      ],
+      "answer": 3,
+      "why": "A purchase approver, not you, approves it. Then the purchase officer turns it into a purchase order."
+    }
+  ]
+}
