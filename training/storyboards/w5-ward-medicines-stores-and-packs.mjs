@@ -19,7 +19,7 @@ export default {
     'A ward does not keep everything it needs. It asks the pharmacy, the central store and the CSSD, and HC360 carries each request to them. This video shows the ward’s side of three requests.',
   objectives: [
     'Raise a ward indent to the IP pharmacy for an admitted patient.',
-    'Raise a stores indent for the ward’s own supplies.',
+    'Raise an indent to the Central Store for the ward’s own supplies.',
     'Request sterile sets from the CSSD.',
   ],
   modules: ['pharmacy', 'inventory', 'cssd'],
@@ -159,7 +159,7 @@ export default {
         {
           nav: 'Requests',
           say: 'Open Requests.',
-          after: 'Departments ask for sterile sets here, and the CSSD sees each request at once. None is open now.',
+          after: 'Departments ask for sterile sets here. Each request reaches the CSSD at once. None is open now.',
           wait: { text: 'No open requests' },
           result: { role: 'heading', name: 'CSSD requests' },
         },
@@ -200,8 +200,8 @@ export default {
     },
   ],
   recap: [
-    'A ward indent is for one admitted patient. It names her e-prescription, so the pharmacy supplies the prescribed line. STAT is for medicines needed now.',
-    'Ask the Central Store for ward supplies with a stores indent. The store keeper approves and issues it, never the person who raised it.',
+    'A ward indent is for one admitted patient. It names her e-prescription, so the pharmacy supplies the prescribed line.',
+    'Ask the Central Store for ward supplies with an indent. The store keeper approves and issues it, never the person who raised it.',
     'Request sterile sets from the CSSD. An Urgent request alerts the CSSD at once.',
   ],
   check: [
@@ -210,7 +210,7 @@ export default {
       a: 'So that the pharmacy supplies the prescribed line itself, and does not issue the same medicine again from the prescription’s queue.',
     },
     {
-      q: 'Who approves and issues a stores indent that you raised?',
+      q: 'Who approves and issues an indent to the Central Store that you raised?',
       a: 'The store keeper, never the person who raised it.',
     },
   ],
