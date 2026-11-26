@@ -47,15 +47,15 @@
       "id": "w5-blood-bank-officer-q4",
       "objective": 2,
       "step": "s014",
-      "stem": "You choose a unit for Fatima Begum's transfusion. Which blood group do you rely on?",
+      "stem": "Fatima Begum has a first blood group to confirm. How does HC360 confirm it before blood is chosen?",
       "options": [
-        "The group recorded at registration",
-        "The group written on her old report",
-        "The group the ward nurse tells you",
-        "The group the blood bank found on her sample"
+        "On the group recorded at her registration",
+        "On one sample, grouped twice by the same officer",
+        "On two samples drawn at different times, grouped by two officers",
+        "On one sample, with the doctor's note beside it"
       ],
-      "answer": 3,
-      "why": "Kavitha Raman grouped Fatima's sample as O+. HC360 never uses the group recorded at registration for a transfusion."
+      "answer": 2,
+      "why": "HC360 confirms a first blood group on two samples, drawn at different times and grouped by two officers. The group recorded at registration is never used for a transfusion."
     },
     {
       "id": "w5-blood-bank-officer-q5",
