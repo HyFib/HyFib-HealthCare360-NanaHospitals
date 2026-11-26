@@ -14,6 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { allVideos, pathFor, roleCoverage } from './paths.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT = join(ROOT, 'training/out');
@@ -59,17 +60,10 @@ if (problems.length) {
 }
 videos.sort((a, b) => a.wave - b.wave || a.s.id.localeCompare(b.s.id));
 
-// Who watches what (as training/pipeline/curriculum.mjs: the shared videos, 02 where the menu lists patients, then
-// the role's own), and how much of each role's menu the videos teach.
+// Who watches what (paths.mjs, as curriculum.mjs: the videos a role is given, and the other videos offered to it), and
+// how much of each role's menu the videos teach. Only made videos are in the package, so only those are passed.
 const { roles } = JSON.parse(readFileSync(join(ROOT, 'training/curriculum/role-menus.json'), 'utf8'));
-const hasPatientLists = (r) => r.menu.some((m) => m.links.some((l) => l.to === '/patients' || l.to === '/front-office/visits'));
-const shared = boards.filter((s) => s.role === '*');
-const pathFor = (r) =>
-  r.role === 'Patient'
-    ? boards.filter((s) => s.role === 'Patient')
-    : [...shared.filter((s) => s.id !== '02-find-patient' || hasPatientLists(r)), ...boards.filter((s) => s.role === r.role)];
-const covered = (link, list) =>
-  list.some((s) => (s.covers ?? []).some((c) => c === link.to || (c.endsWith('/*') && link.to.startsWith(c.slice(0, -1)))));
+const madeVideos = allVideos(boards, {});
 const byId = Object.fromEntries(videos.map((v) => [v.s.id, v]));
 
 // The package folder: the videos linked in, by wave.
@@ -117,11 +111,12 @@ const made = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'lo
 const roleRows = [...roles]
   .filter((r) => r.role !== 'Service')
   .map((r) => {
-    const path = pathFor(r);
+    const { required: path, offered } = pathFor(r, madeVideos);
     const wave = Math.min(...path.filter((s) => s.role !== '*').map((s) => s.wave ?? 9), 9);
-    const links = r.menu.flatMap((m) => m.links.map((l) => ({ ...l, area: m.title })));
-    const left = links.filter((l) => !covered(l, path));
-    return { r, path, wave, links, left };
+    const cover = roleCoverage(r, madeVideos);
+    const links = cover.links;
+    const left = links.filter((l) => l.by === 'none').map((l) => ({ ...l, area: l.moduleTitle }));
+    return { r, path, offered, wave, links, left, cover };
   })
   .sort((a, b) => a.wave - b.wave || a.r.role.localeCompare(b.r.role));
 
@@ -176,14 +171,18 @@ ${partsNote ? `<p class="note">${esc(partsNote)}</p>\n` : ''}<p class="note">The
 <tbody>
 ${roleRows
   .map(
-    ({ r, path, wave, links, left }) => `<tr><td><strong>${esc(roleName(r))}</strong><br><span class="meta">${esc(r.responsibility)}</span></td>
+    ({ r, path, offered, wave, links, left, cover }) => `<tr><td><strong>${esc(roleName(r))}</strong><br><span class="meta">${esc(r.responsibility)}</span></td>
 <td class="nw">${esc(WAVES[wave]?.[1].split(':')[0] ?? '')}</td>
 <td>${path.map((s) => `<a href="${href(byId[s.id], 'mp4')}">${esc(s.title.split(':')[0])}</a>`).join(' → ')}${
+      offered.length
+        ? `<br><span class="meta">Also for this role: ${offered.map((s) => `<a href="${href(byId[s.id], 'mp4')}">${esc(s.title.split(':')[0])}</a>`).join(', ')}</span>`
+        : ''
+    }${
       left.length && r.role !== 'Patient'
         ? `<details><summary>${left.length} screens in this role's menu are not in its videos</summary><span class="meta">${left.map((l) => esc(`${l.area} › ${l.label}`)).join('; ')}</span></details>`
         : ''
     }</td>
-<td class="num">${r.role === 'Patient' ? 'portal' : `${links.length - left.length} of ${links.length}`}</td></tr>`,
+<td class="num">${r.role === 'Patient' ? 'portal' : `${cover.required} of ${links.length}${cover.offered ? ` (${cover.required + cover.offered} with the other videos)` : ''}`}</td></tr>`,
   )
   .join('\n')}
 </tbody></table></div>

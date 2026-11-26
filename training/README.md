@@ -33,6 +33,12 @@ finishes the department's day script unaided (section 6, step 7).
 still only planned: that is the test of a finished curriculum. A planned video is required for the role it is recorded
 as and the roles in its `alsoFor`, and offered to every other role whose menu shows one of its screens.
 
+The check is made for each role, against the videos that role is given: required (the shared videos, its own, and those
+naming it in `alsoFor`) or offered (any other video that teaches a screen of its menu). A screen that only another
+role's video teaches is offered to the role, not required of it; one that no video of the role's covers at all fails
+the check. `--role <Role>` lists that role's screens, how each is taught and by which video, for whoever plans the
+videos.
+
 ## Making the videos
 
 On a Linux machine with .NET 10, Node 22, PostgreSQL 16, libfaketime, ffmpeg (with libass) and Chromium for

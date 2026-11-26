@@ -8,22 +8,20 @@
 // training/storyboards/*.mjs, and training/curriculum/qa.json (each video's gates, wherever it was made: make.sh writes
 // training/out/<id>/qa.json; `--collect` copies those in).
 
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { allVideos, loadCurriculum, matches, pathFor, roleCoverage } from './paths.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const CURRICULUM = join(ROOT, 'training/curriculum');
-const { modules, roles } = JSON.parse(readFileSync(join(CURRICULUM, 'role-menus.json'), 'utf8'));
-
-const boards = [];
-for (const file of readdirSync(join(ROOT, 'training/storyboards')).filter((f) => f.endsWith('.mjs')).sort()) {
-  try {
-    boards.push((await import(pathToFileURL(join(ROOT, 'training/storyboards', file)).href)).default);
-  } catch (error) {
-    console.warn(`skipped ${file}: ${String(error.message ?? error).split('\n')[0]}`);
-  }
-}
+const { modules, roles, boards, plan } = await loadCurriculum(ROOT);
+const videos = allVideos(boards, plan);
+// The videos as recorded: made ones, without the links the plan will add when they are recorded again. Only these
+// teach a role anything today.
+const recorded = videos
+  .filter((v) => v.made)
+  .map((v) => ({ ...v, covers: v.covers.filter((c) => !v.extended.includes(c)) }));
 
 // A JSON file, or undefined when there is none. Read at once rather than checked first: the file could change between
 // the check and the read, or the write back.
@@ -59,16 +57,7 @@ if (process.argv.includes('--collect')) {
   writeFileSync(qaFile, `${JSON.stringify(qa, null, 1)}\n`);
 }
 
-// Which videos a role watches: the shared ones meant for everyone, 02 for the roles whose menu has a patient list,
-// and the videos of its own role.
-const hasPatientLists = (r) => r.menu.some((m) => m.links.some((l) => l.to === '/patients' || l.to === '/front-office/visits'));
-const shared = boards.filter((s) => s.role === '*');
-const pathFor = (r) => [
-  ...shared.filter((s) => s.id !== '02-find-patient' || hasPatientLists(r)),
-  ...boards.filter((s) => s.role === r.role),
-];
-
-const covered = (link, videos) => videos.some((s) => (s.covers ?? []).some((c) => c === link.to || (c.endsWith('/*') && link.to.startsWith(c.slice(0, -1)))));
+const covered = (link, board) => (board.covers ?? []).some((c) => matches(c, link.to));
 const fmt = (sec) => {
   if (!sec) return '';
   const s = Math.round(sec); // 359.6 s is 6:00, not 5:60
@@ -81,27 +70,31 @@ out.push('');
 out.push('Written by `training/pipeline/curriculum.mjs` from the code (each role\'s menu: `role-menus.json`) and the');
 out.push('storyboards. Do not edit by hand: change a storyboard, then run the script again.');
 out.push('');
+const shared = boards.filter((s) => s.role === '*');
 out.push(`${boards.length} videos: ${shared.length} shared, ${boards.length - shared.length} for a role. Every member of staff watches the shared`);
 out.push('videos first, then their role\'s, just before their department\'s go-live wave');
-out.push('([MODULE-ROLLOUT-PLAN.md](../../docs/deployment/MODULE-ROLLOUT-PLAN.md), section 5).');
+out.push('([MODULE-ROLLOUT-PLAN.md](../../docs/deployment/MODULE-ROLLOUT-PLAN.md), section 5). A role is also offered the other');
+out.push('videos that teach a screen of its menu.');
 out.push('');
 
 out.push('## Learning paths, by go-live wave');
 out.push('');
 const waveName = { 0: 'Before go-live (everyone)', 1: 'Wave 1: pharmacy and stores', 2: 'Wave 2: front office and OP billing', 3: 'Wave 3: doctors', 4: 'Wave 4: diagnostics', 5: 'Wave 5: in-patient', 6: 'Wave 6: back office', 7: 'Wave 7: patients and insights' };
 const roleWave = (r) => Math.min(...boards.filter((s) => s.role === r.role).map((s) => s.wave ?? 9), 9);
-out.push('| Wave | Role | Responsibility (from the code) | Videos, in order | Menu links taught |');
-out.push('|---|---|---|---|---:|');
+out.push('| Wave | Role | Responsibility (from the code) | Videos, in order | Also offered | Screens taught |');
+out.push('|---|---|---|---|---|---:|');
+const idList = (list) => list.map((v) => `\`${v.id}\``).join(', ') || '—';
 for (const r of [...roles].sort((a, b) => roleWave(a) - roleWave(b) || a.role.localeCompare(b.role))) {
+  const { required, offered } = pathFor(r, recorded);
   if (r.role === 'Patient') {
-    const own = boards.filter((s) => s.role === 'Patient');
-    out.push(`| ${waveName[roleWave(r)] ?? ''} | Patient (portal) | ${r.responsibility} | ${own.map((s) => `\`${s.id}\``).join(', ') || '—'} | portal |`);
+    out.push(`| ${waveName[roleWave(r)] ?? ''} | Patient (portal) | ${r.responsibility} | ${idList(required)} | — | portal |`);
     continue;
   }
-  const videos = pathFor(r);
-  const links = r.menu.flatMap((m) => m.links);
-  const taught = links.filter((l) => covered(l, videos)).length;
-  out.push(`| ${waveName[roleWave(r)] ?? 'Not yet made'} | ${r.role} | ${r.responsibility} | ${videos.map((s) => `\`${s.id}\``).join(', ')} | ${taught} of ${links.length} |`);
+  const cover = roleCoverage(r, recorded);
+  const taught = cover.offered
+    ? `${cover.required} of ${cover.links.length} (${cover.required + cover.offered} with the offered videos)`
+    : `${cover.required} of ${cover.links.length}`;
+  out.push(`| ${waveName[roleWave(r)] ?? 'Not yet made'} | ${r.role} | ${r.responsibility} | ${idList(required)} | ${idList(offered)} | ${taught} |`);
 }
 out.push('');
 
@@ -116,25 +109,48 @@ for (const s of boards) {
 }
 out.push('');
 
+const planned = (plan.planned ?? []).slice().sort((a, b) => a.wave - b.wave || a.id.localeCompare(b.id));
+const extend = plan.extend ?? [];
+if (planned.length || extend.length) {
+  out.push('## Videos still to make');
+  out.push('');
+  if (planned.length) {
+    out.push('| Wave | Video | Recorded as | Required for | Screens it will teach |');
+    out.push('|---|---|---|---|---:|');
+    for (const p of planned) {
+      out.push(`| ${waveName[p.wave] ?? p.wave} | \`${p.id}\` ${p.title} | ${p.role} | ${[p.role, ...(p.alsoFor ?? [])].join(', ')} | ${p.covers.length} |`);
+    }
+    out.push('');
+  }
+  if (extend.length) {
+    out.push(`Videos to record again with more screens: ${extend.map((e) => `\`${e.id}\` (${e.add.join(', ')})`).join('; ')}.`);
+    out.push('');
+  }
+}
+
 out.push('## Modules and the videos that teach them');
 out.push('');
 out.push('| Module | Area | Taught in | Links taught |');
 out.push('|---|---|---|---:|');
 for (const m of modules) {
-  const teaching = boards.filter((s) => (s.modules ?? []).includes(m.id) || m.links.some((l) => covered(l, [s])));
-  const taught = m.links.filter((l) => covered(l, boards)).length;
+  const teaching = boards.filter((s) => (s.modules ?? []).includes(m.id) || m.links.some((l) => covered(l, s)));
+  const taught = m.links.filter((l) => boards.some((s) => covered(l, s))).length;
   out.push(`| ${m.title} | ${m.section} | ${teaching.map((s) => `\`${s.id}\``).join(', ') || '—'} | ${taught} of ${m.links.length} |`);
 }
 out.push('');
 
 out.push('## What each role\'s videos leave for the role to find');
 out.push('');
-out.push('A role\'s menu holds more screens than a few short videos can teach. These are in the role\'s menu and in no video');
-out.push('it watches: trainers show them on the training server, or the department decides they are not used yet.');
+out.push('A role\'s menu holds more screens than a few short videos can teach. These are in the role\'s menu and in no video made');
+out.push('for it or offered to it: trainers show them on the training server, or the department decides they are not used yet.');
+out.push('A planned video that will teach one is named.');
 out.push('');
+const promising = (to) => videos.filter((v) => (v.made ? v.extended : v.covers).some((c) => matches(c, to)));
 for (const r of roles.filter((x) => x.role !== 'Patient' && x.role !== 'SuperAdmin')) {
-  const videos = pathFor(r);
-  const left = r.menu.flatMap((m) => m.links.filter((l) => !covered(l, videos)).map((l) => `${m.title} › ${l.label}`));
+  const left = roleCoverage(r, recorded).links.filter((l) => l.by === 'none').map((l) => {
+    const by = promising(l.to)[0];
+    return `${l.moduleTitle} › ${l.label}${by ? ` (planned: ${by.id})` : ''}`;
+  });
   if (left.length) out.push(`- **${r.role}** (${left.length}): ${left.join('; ')}`);
 }
 out.push('');
