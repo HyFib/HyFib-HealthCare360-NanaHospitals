@@ -59,17 +59,17 @@
     },
     {
       "id": "w6-canteen-manager-q5",
-      "objective": 2,
-      "step": "s013",
-      "stem": "Where do you see every item with its price, GST rate and code?",
+      "objective": 1,
+      "step": "s023",
+      "stem": "A bill was made wrongly at the counter this morning. How is it cancelled?",
       "options": [
-        "Day report",
-        "Menu",
-        "Staff credit",
-        "Billing"
+        "You delete it from the Bills list yourself",
+        "You ask with Cancel bill, and someone else approves",
+        "You change its amount on the Day report",
+        "You wait, and cancel it at the month end"
       ],
       "answer": 1,
-      "why": "Menu shows every item with its price, GST rate and code."
+      "why": "A wrong bill can be cancelled only on the day it was made. Cancel bill asks for it, with a reason. Someone else must approve: never the person who sold the bill."
     },
     {
       "id": "w6-canteen-manager-q6",
@@ -88,7 +88,7 @@
     {
       "id": "w6-canteen-manager-q7",
       "objective": 3,
-      "step": "s021",
+      "step": "s025",
       "stem": "A bill was cancelled today. Is it in the net sales on the Day report?",
       "options": [
         "Yes, as a negative amount",
@@ -102,7 +102,7 @@
     {
       "id": "w6-canteen-manager-q8",
       "objective": 3,
-      "step": "s023",
+      "step": "s027",
       "stem": "At the month end, what do you download from Staff credit?",
       "options": [
         "The payroll file, with what each employee owes",
