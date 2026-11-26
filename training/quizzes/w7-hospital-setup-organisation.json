@@ -1,0 +1,117 @@
+{
+  "module": "w7-hospital-setup-organisation",
+  "questions": [
+    {
+      "id": "w7-hospital-setup-organisation-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "The hospital opens a branch and you add it as a facility. What do you know about its code?",
+      "options": [
+        "It can be changed later by any administrator",
+        "It is chosen again each time a bill is printed",
+        "It starts every UHID and bill number, and is fixed once saved",
+        "It is shown only on the screen and never on documents"
+      ],
+      "answer": 2,
+      "why": "A facility’s code starts every UHID and bill number. A code cannot be changed once it is saved."
+    },
+    {
+      "id": "w7-hospital-setup-organisation-q2",
+      "objective": 1,
+      "step": "s009",
+      "stem": "You have typed the new address and phone number of the facility. What do you do before you click Save?",
+      "options": [
+        "Click Preview letterhead to see what reports will print",
+        "Ask the pharmacy to print a sample prescription",
+        "Sign out so that the new details are loaded",
+        "Switch In use off and on to refresh the record"
+      ],
+      "answer": 0,
+      "why": "Preview letterhead shows what reports will print, before you save."
+    },
+    {
+      "id": "w7-hospital-setup-organisation-q3",
+      "objective": 1,
+      "step": "s007",
+      "stem": "You type a state that is not one of India’s into the facility’s State field. What does HC360 do?",
+      "options": [
+        "It saves the text and prints it as typed",
+        "It replaces the text with Tamil Nadu",
+        "It saves it and asks a second administrator to check",
+        "It refuses the state"
+      ],
+      "answer": 3,
+      "why": "HC360 refuses a state that is not one of India’s."
+    },
+    {
+      "id": "w7-hospital-setup-organisation-q4",
+      "objective": 2,
+      "step": "s017",
+      "stem": "Why do billing, the laboratory and radiology never need to be told that a department was renamed?",
+      "options": [
+        "They find their departments by code, and a code never changes",
+        "They copy the name once a day from the facility record",
+        "They ask the department head to confirm each name",
+        "They show the name the doctor typed at the visit"
+      ],
+      "answer": 0,
+      "why": "Other screens find departments by code, so a code is never changed."
+    },
+    {
+      "id": "w7-hospital-setup-organisation-q5",
+      "objective": 2,
+      "step": "s014",
+      "stem": "On the display board a queue number reads GM-012. What is GM in the Departments list?",
+      "options": [
+        "The code of the doctor in the department",
+        "The token prefix of the department",
+        "The first letters of the facility name",
+        "The ward class of the department"
+      ],
+      "answer": 1,
+      "why": "The token prefix is the letters before queue numbers on the display boards, such as GM for GM-012."
+    },
+    {
+      "id": "w7-hospital-setup-organisation-q6",
+      "objective": 2,
+      "step": "s019",
+      "stem": "A department closes for good. What do you do on its record?",
+      "options": [
+        "Delete the record so that it leaves every list",
+        "Change its code to a new letter",
+        "Switch In use off, so that it takes no new visits",
+        "Clear its location and its token prefix"
+      ],
+      "answer": 2,
+      "why": "A department is never deleted. With In use off, it takes no new visits and its history stays."
+    },
+    {
+      "id": "w7-hospital-setup-organisation-q7",
+      "objective": 3,
+      "step": "s021",
+      "stem": "The hospital starts a geriatric clinic. Where does HC360 let patients choose it when they book online?",
+      "options": [
+        "Only at the front office counter, by the receptionist",
+        "In the list of specialities, shared by every facility",
+        "In the letterhead line of the facility’s record",
+        "In the bed tariff of the new geriatric clinic"
+      ],
+      "answer": 1,
+      "why": "Specialities are shared by every facility, and patients choose one when they book online."
+    },
+    {
+      "id": "w7-hospital-setup-organisation-q8",
+      "objective": 3,
+      "step": "s024",
+      "stem": "You add the speciality Geriatric Medicine with the code GERI. What do you know about that code?",
+      "options": [
+        "It can be corrected on the same day only",
+        "It is printed on every patient’s bill",
+        "It is replaced when the first doctor is added",
+        "It cannot be changed later"
+      ],
+      "answer": 3,
+      "why": "The code of a speciality cannot be changed later."
+    }
+  ]
+}

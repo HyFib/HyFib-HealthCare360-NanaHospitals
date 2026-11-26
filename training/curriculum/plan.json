@@ -90,19 +90,6 @@
       "covers": ["/privacy/retention", "/privacy/consent-managers", "/privacy/sdf", "/privacy/settings"]
     },
     {
-      "id": "w7-hospital-setup",
-      "wave": 7,
-      "role": "HospitalAdmin",
-      "title": "Hospital setup: facilities, departments, specialities, doctors, wards and beds",
-      "covers": [
-        "/setup/facilities",
-        "/setup/departments",
-        "/setup/specialties",
-        "/setup/practitioners",
-        "/inpatient/setup"
-      ]
-    },
-    {
       "id": "w7-numbers-and-print-templates",
       "wave": 7,
       "role": "HospitalAdmin",

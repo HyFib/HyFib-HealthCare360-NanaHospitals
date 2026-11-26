@@ -1,0 +1,117 @@
+{
+  "module": "w7-hospital-setup-doctors-and-wards",
+  "questions": [
+    {
+      "id": "w7-hospital-setup-doctors-and-wards-q1",
+      "objective": 1,
+      "step": "s007",
+      "stem": "You correct the registration number of Dr. Arjun Mehta, who signs in to HC360. When does the new number take effect?",
+      "options": [
+        "At once, because you are the administrator",
+        "After another administrator approves it",
+        "After Dr. Mehta signs in again",
+        "At midnight, when the day’s bills close"
+      ],
+      "answer": 1,
+      "why": "For a doctor who signs in, a new registration number waits for another administrator. The rest saves at once."
+    },
+    {
+      "id": "w7-hospital-setup-doctors-and-wards-q2",
+      "objective": 1,
+      "step": "s011",
+      "stem": "You change a doctor’s fee for a new visit. What does the front office charge until the change is decided?",
+      "options": [
+        "The new fee, from the moment you save the record",
+        "No fee at all, until the change is decided",
+        "The fee in force, until an approver decides the change",
+        "The fee the doctor types in at the visit itself"
+      ],
+      "answer": 2,
+      "why": "A fee you change waits for someone else who approves prices. Until then, HC360 charges the fee in force."
+    },
+    {
+      "id": "w7-hospital-setup-doctors-and-wards-q3",
+      "objective": 1,
+      "step": "s012",
+      "stem": "Dr. Meera Pillai begins to see patients by video. What do you switch on in her record?",
+      "options": [
+        "Patients can book online",
+        "Offers video consultations",
+        "Consults at every facility",
+        "In use"
+      ],
+      "answer": 1,
+      "why": "Offers video consultations lets patients book a video consultation with her. A Video badge then shows beside Online."
+    },
+    {
+      "id": "w7-hospital-setup-doctors-and-wards-q4",
+      "objective": 2,
+      "step": "s019",
+      "stem": "You change the bed tariff of the male ward. Which stays are re-priced?",
+      "options": [
+        "Every stay in the ward, including those in progress",
+        "Only the stays that began last month",
+        "New stays only",
+        "Only the stays of patients paying by cash"
+      ],
+      "answer": 2,
+      "why": "The bed tariff is charged for every day a patient stays, and changing it re-prices new stays only."
+    },
+    {
+      "id": "w7-hospital-setup-doctors-and-wards-q5",
+      "objective": 2,
+      "step": "s020",
+      "stem": "The Semi-Private Ward is to be closed, and two of its beds are occupied. What do you do first?",
+      "options": [
+        "Move its patients out, then close the ward",
+        "Close the ward and move the patients later",
+        "Delete the two occupied beds from the list",
+        "Change the ward’s bed tariff to none"
+      ],
+      "answer": 0,
+      "why": "Close a ward only after its patients are moved out. HC360 refuses to close a ward with occupied or reserved beds."
+    },
+    {
+      "id": "w7-hospital-setup-doctors-and-wards-q6",
+      "objective": 2,
+      "step": "s023",
+      "stem": "You open the Semi-Private Ward in Wards and beds. What does its Rooms table hold?",
+      "options": [
+        "The bed tariff charged for each patient",
+        "Its rooms, each of which may be an isolation room",
+        "A second facility code kept for the ward",
+        "The token prefix used for the ward queue"
+      ],
+      "answer": 1,
+      "why": "Private and semi-private wards have rooms, and a room can be marked as an isolation room. An open ward has none."
+    },
+    {
+      "id": "w7-hospital-setup-doctors-and-wards-q7",
+      "objective": 3,
+      "step": "s026",
+      "stem": "The male ward has beds GWM-01 to GWM-12 and needs two more. What does Add many beds do with the numbers?",
+      "options": [
+        "It restarts them at GWM-01",
+        "It asks you to type each label",
+        "It continues the ward’s numbers: GWM-13 and GWM-14",
+        "It gives them the numbers of the Female ward"
+      ],
+      "answer": 2,
+      "why": "HC360 continues the numbers of the ward, so two beds become GWM-13 and GWM-14."
+    },
+    {
+      "id": "w7-hospital-setup-doctors-and-wards-q8",
+      "objective": 3,
+      "step": "s030",
+      "stem": "You have added two beds. Where do you see them as vacant and ready for a patient?",
+      "options": [
+        "On the bed board",
+        "In the Departments list",
+        "On the facility’s letterhead",
+        "In the doctors’ list"
+      ],
+      "answer": 0,
+      "why": "The new beds are on the bed board. Bed status, such as vacant or occupied, is managed there, not in setup."
+    }
+  ]
+}
