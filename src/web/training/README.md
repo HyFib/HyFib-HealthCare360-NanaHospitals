@@ -228,7 +228,7 @@ $W dev --config wrangler.local.jsonc                                # http://127
 
 ```bash
 node --test src/web/training/test/                 # the rules: 114 tests, about a second
-node --test src/web/training/e2e/portal.e2e.mjs    # the portal under wrangler dev: 21 tests, about six minutes
+node --test src/web/training/e2e/portal.e2e.mjs    # the portal under wrangler dev: 22 tests, about four minutes
 ```
 
 The unit tests cover the quiz draw (5 questions, every objective, the previous attempt avoided), the score and the 80%
