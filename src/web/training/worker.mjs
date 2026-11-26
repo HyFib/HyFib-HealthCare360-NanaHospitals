@@ -180,7 +180,11 @@ async function api(cx, path) {
     if (auth.user.mustChange && !rules.duringChange) {
       return json({ error: 'password_change_required', message: 'Choose a new password first.' }, 403);
     }
-    if ((rules.reporter && !auth.user.canReport) || (rules.admin && !auth.user.isAdmin)) {
+    if (
+      (rules.reporter && !auth.user.canReport) ||
+      (rules.manager && !auth.user.canManage) ||
+      (rules.admin && !auth.user.isAdmin)
+    ) {
       return json({ error: 'forbidden', message: 'You do not have access to this.' }, 403);
     }
   }
@@ -232,6 +236,7 @@ function toUser(row) {
     roles: parseList(row.roles),
     isAdmin: !!row.is_admin,
     canReport: !!row.can_report || !!row.is_admin,
+    canManage: !!row.can_manage || !!row.is_admin,
     mustChange: !!row.must_change,
   };
 }
@@ -243,6 +248,7 @@ const publicUser = (u) => ({
   roles: u.roles,
   isAdmin: u.isAdmin,
   canReport: u.canReport,
+  canManage: u.canManage,
 });
 
 /** The signed-in person, from the session cookie, or null. Moves the session's expiry on (12 hours from now). */
@@ -254,7 +260,7 @@ async function authenticate(cx) {
   const tokenHash = await sha256Hex(token);
   const row = await cx.env.DB.prepare(
     `SELECT s.expires_at AS expires_at, s.created_at AS signed_in_at, u.id, u.username, u.name, u.department, u.roles,
-            u.is_admin, u.can_report, u.must_change, u.password_hash
+            u.is_admin, u.can_report, u.can_manage, u.must_change, u.password_hash
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1`,
   )
@@ -308,7 +314,9 @@ async function login(cx, _auth, body) {
   }
   const token = randomToken(32);
   await db.batch([
-    db.prepare('UPDATE users SET failed_count = 0, locked_until = NULL WHERE id = ?').bind(user.id),
+    db
+      .prepare('UPDATE users SET failed_count = 0, locked_until = NULL, last_login_at = ? WHERE id = ?')
+      .bind(cx.now, user.id),
     db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(cx.now),
     db
       .prepare('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
@@ -713,7 +721,7 @@ async function buildReport(cx) {
   const db = cx.env.DB;
   const [users, progress, attempts, views] = await db.batch([
     db.prepare(
-      'SELECT id, username, name, department, roles, is_admin, can_report, active FROM users ORDER BY department, name, username',
+      'SELECT id, username, name, department, roles, is_admin, can_report, can_manage, active FROM users ORDER BY department, name, username',
     ),
     db.prepare('SELECT user_id, module, watched_seconds FROM progress'),
     db.prepare(
