@@ -31,13 +31,6 @@
       "covers": ["/lab/collection", "/lab/orders", "/lab/reports", "/lab/critical-calls", "/radiology"]
     },
     {
-      "id": "w6-mrd-statutory-registers",
-      "wave": 6,
-      "role": "MrdOfficer",
-      "title": "Medical records: deaths, notifiable diseases and the MTP register",
-      "covers": ["/mrd/deaths", "/mrd/idsp", "/mtp", "/mtp/register"]
-    },
-    {
       "id": "w6-crm-referrals-and-patient-360",
       "wave": 6,
       "role": "CrmExecutive",

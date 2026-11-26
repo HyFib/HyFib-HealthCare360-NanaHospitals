@@ -1,0 +1,117 @@
+{
+  "module": "w6-mrd-statutory-registers",
+  "questions": [
+    {
+      "id": "w6-mrd-statutory-registers-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "How long does the hospital have to report a death to the Registrar?",
+      "options": [
+        "Within 7 days of the death",
+        "Within 14 days of the death",
+        "Within 21 days of the death",
+        "Within 30 days of the death"
+      ],
+      "answer": 2,
+      "why": "Report each death to the Registrar within 21 days; the Report by column shows the last day."
+    },
+    {
+      "id": "w6-mrd-statutory-registers-q2",
+      "objective": 1,
+      "step": "s006",
+      "stem": "The certificate says Confirmed by: not yet confirmed by a second doctor. What do you do?",
+      "options": [
+        "Report it now and confirm it yourself",
+        "Wait until a second doctor confirms it",
+        "Ask the certifying doctor to confirm it",
+        "Report it now and correct it later"
+      ],
+      "answer": 1,
+      "why": "A second doctor, not the certifier, must confirm the certificate. You report the death only after that."
+    },
+    {
+      "id": "w6-mrd-statutory-registers-q3",
+      "objective": 1,
+      "step": "s003",
+      "stem": "When does a death appear in the death register?",
+      "options": [
+        "Once a doctor certifies its cause",
+        "Once the family collects the body",
+        "Once the Registrar gives a number",
+        "Once the ward closes the patient’s bill"
+      ],
+      "answer": 0,
+      "why": "A death appears in the register once a doctor certifies its cause."
+    },
+    {
+      "id": "w6-mrd-statutory-registers-q4",
+      "objective": 2,
+      "step": "s007",
+      "stem": "On the Notifiable diseases screen, which cases go on the L form?",
+      "options": [
+        "Every diagnosis a doctor records",
+        "Cases a released lab test confirmed",
+        "Cases the district unit has closed",
+        "Only the outbreak cases of the week"
+      ],
+      "answer": 1,
+      "why": "The P form holds diagnoses, and the L form holds lab-confirmed cases."
+    },
+    {
+      "id": "w6-mrd-statutory-registers-q5",
+      "objective": 2,
+      "step": "s019",
+      "stem": "A week ended with no notifiable cases. What should you do for it?",
+      "options": [
+        "Nothing, because there is nothing to report",
+        "Wait for the next week and report both",
+        "Discard the week from the list of weeks",
+        "Record a nil report once the week is over"
+      ],
+      "answer": 3,
+      "why": "A missing report counts as a silent hospital, so a nil report is recorded too."
+    },
+    {
+      "id": "w6-mrd-statutory-registers-q6",
+      "objective": 2,
+      "step": "s011",
+      "stem": "A tuberculosis case is added. Where is it notified?",
+      "options": [
+        "On Ni-kshay, not on the IHIP forms",
+        "On the P form sent to IHIP",
+        "On the L form sent to IHIP",
+        "On the Registrar’s monthly list"
+      ],
+      "answer": 0,
+      "why": "The screen says tuberculosis is notified on Ni-kshay, not on the IHIP forms."
+    },
+    {
+      "id": "w6-mrd-statutory-registers-q7",
+      "objective": 3,
+      "step": "s023",
+      "stem": "Why is the woman’s name kept secret on the MTP screens?",
+      "options": [
+        "The register is only printed on paper",
+        "The MTP Act allows only authorised persons",
+        "The doctor chooses who may see each case",
+        "Names are removed once a month passes"
+      ],
+      "answer": 1,
+      "why": "The MTP Act keeps the woman’s name secret from all but a person authorised by law."
+    },
+    {
+      "id": "w6-mrd-statutory-registers-q8",
+      "objective": 3,
+      "step": "s028",
+      "stem": "You open, print or export an MTP case. What does HC360 do?",
+      "options": [
+        "Records it in the audit log with your name",
+        "Asks the woman to agree to the access",
+        "Sends a copy to the Chief Medical Officer",
+        "Hides the case from you afterwards"
+      ],
+      "answer": 0,
+      "why": "Every case opened, printed or exported is recorded in the audit log with your name."
+    }
+  ]
+}
