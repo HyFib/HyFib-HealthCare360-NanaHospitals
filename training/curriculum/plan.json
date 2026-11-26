@@ -26,13 +26,6 @@
       "covers": []
     },
     {
-      "id": "w1-pharmacy-drug-safety",
-      "wave": 1,
-      "role": "Pharmacist",
-      "title": "Pharmacy: recalls, adverse reactions and antibiotic approvals",
-      "covers": ["/pharmacy/recall-trace", "/pharmacy/adr", "/ams", "/emr/drug-safety"]
-    },
-    {
       "id": "w1-stores-counts-and-reports",
       "wave": 1,
       "role": "StoreKeeper",
