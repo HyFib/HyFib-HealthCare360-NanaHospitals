@@ -26,14 +26,6 @@
       "covers": []
     },
     {
-      "id": "w1-stores-masters",
-      "wave": 1,
-      "role": "StoreKeeper",
-      "alsoFor": ["PurchaseOfficer"],
-      "title": "Stores: items, categories, stores and vendors",
-      "covers": ["/inventory/items", "/inventory/categories", "/inventory/stores", "/purchase/vendors"]
-    },
-    {
       "id": "w2-front-desk-services",
       "wave": 2,
       "role": "FrontOffice",
