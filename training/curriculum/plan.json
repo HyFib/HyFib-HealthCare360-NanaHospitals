@@ -18,13 +18,6 @@
       "covers": ["/telehealth"]
     },
     {
-      "id": "w5-ward-housekeeping-and-linen",
-      "wave": 5,
-      "role": "Nurse",
-      "title": "Wards: bed cleaning, housekeeping rounds and linen",
-      "covers": ["/inpatient/housekeeping", "/housekeeping", "/linen"]
-    },
-    {
       "id": "w5-ward-support",
       "wave": 5,
       "role": "Nurse",
