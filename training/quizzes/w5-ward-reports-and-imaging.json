@@ -1,0 +1,117 @@
+{
+  "module": "w5-ward-reports-and-imaging",
+  "questions": [
+    {
+      "id": "w5-ward-reports-and-imaging-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "Fatima Begum’s report says Released (partial). What does that tell you?",
+      "options": [
+        "Her whole report is released",
+        "Her blood count is released, her CRP is not yet",
+        "Her report was cancelled by the lab",
+        "Her report is waiting for her payment"
+      ],
+      "answer": 1,
+      "why": "Her blood count is released, and her CRP is not yet."
+    },
+    {
+      "id": "w5-ward-reports-and-imaging-q2",
+      "objective": 1,
+      "step": "s005",
+      "stem": "What does the red flag LL beside a result mean?",
+      "options": [
+        "The value is a little above the interval",
+        "The value was read twice by the lab",
+        "The value is a critical low",
+        "The value needs no action"
+      ],
+      "answer": 2,
+      "why": "The red flag LL marks a critical low, as her haemoglobin of 5.0 g/dL against 12.0 to 15.0."
+    },
+    {
+      "id": "w5-ward-reports-and-imaging-q3",
+      "objective": 1,
+      "step": "s006",
+      "stem": "A result has no flag beside it. What does that mean?",
+      "options": [
+        "It is inside its reference interval",
+        "It has not been checked yet",
+        "It is higher than the interval",
+        "It must be repeated today"
+      ],
+      "answer": 0,
+      "why": "A result with no flag is inside its interval. The flag H marks a value above it."
+    },
+    {
+      "id": "w5-ward-reports-and-imaging-q4",
+      "objective": 2,
+      "step": "s008",
+      "stem": "Where do you see who was told about a critical result, and how?",
+      "options": [
+        "On the Sample collection list",
+        "In the Critical call register",
+        "On the Imaging worklist",
+        "In the Lab orders list"
+      ],
+      "answer": 1,
+      "why": "The Critical call register names who was told, how, when and whether the value was read back."
+    },
+    {
+      "id": "w5-ward-reports-and-imaging-q5",
+      "objective": 2,
+      "step": "s009",
+      "stem": "The lab phones you about a critical result. What do you do?",
+      "options": [
+        "Write it down and say nothing",
+        "Ask the lab to send it by message",
+        "Pass the call to billing",
+        "Read the value back to the caller"
+      ],
+      "answer": 3,
+      "why": "The lab documents the call with the read back. When the lab calls you, read the value back."
+    },
+    {
+      "id": "w5-ward-reports-and-imaging-q6",
+      "objective": 3,
+      "step": "s012",
+      "stem": "An imaging study is Scheduled for 11:45 am in Ultrasound 1. What do you do?",
+      "options": [
+        "Send the patient then, prepared for the scan",
+        "Send the patient at once, before the time",
+        "Cancel the study from the worklist at once",
+        "Wait for the radiologist’s report before then"
+      ],
+      "answer": 0,
+      "why": "The worklist time and room tell you when and where to send her."
+    },
+    {
+      "id": "w5-ward-reports-and-imaging-q7",
+      "objective": 3,
+      "step": "s014",
+      "stem": "The ultrasound study shows a Preparation line. Why do you read it?",
+      "options": [
+        "To find the radiologist’s conclusion",
+        "To prepare the patient before you send her",
+        "To see who paid for the study",
+        "To check the tube number"
+      ],
+      "answer": 1,
+      "why": "The study shows the preparation the patient must follow, here fasting and drinking water. Prepare her before you send her."
+    },
+    {
+      "id": "w5-ward-reports-and-imaging-q8",
+      "objective": 3,
+      "step": "s017",
+      "stem": "A study’s status is Released. Where do you read its conclusion?",
+      "options": [
+        "In the Status filter",
+        "In the Critical call register",
+        "In the report’s Impression",
+        "On the Sample collection list"
+      ],
+      "answer": 2,
+      "why": "Open the study. The Impression is the radiologist’s conclusion."
+    }
+  ]
+}

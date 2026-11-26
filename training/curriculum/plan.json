@@ -24,13 +24,6 @@
       ]
     },
     {
-      "id": "w5-ward-samples-and-results",
-      "wave": 5,
-      "role": "Nurse",
-      "title": "Wards: collect samples, follow the tests and read the results",
-      "covers": ["/lab/collection", "/lab/orders", "/lab/reports", "/lab/critical-calls", "/radiology"]
-    },
-    {
       "id": "w6-crm-referrals-and-patient-360",
       "wave": 6,
       "role": "CrmExecutive",
