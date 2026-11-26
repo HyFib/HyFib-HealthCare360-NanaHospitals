@@ -89,7 +89,7 @@
       "id": "w2-accounts-doctor-fees-q7",
       "objective": 3,
       "step": "s028",
-      "stem": "You prepared a payout and it is a draft. Who can approve it?",
+      "stem": "You prepared a payout, and it awaits approval. Who can approve it?",
       "options": [
         "You, because you checked the amounts",
         "Any cashier at the billing counter",
