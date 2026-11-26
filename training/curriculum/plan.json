@@ -75,13 +75,6 @@
       "covers": ["/setup/numbering", "/setup/print-templates"]
     },
     {
-      "id": "w7-notifications",
-      "wave": 7,
-      "role": "SuperAdmin",
-      "title": "Notifications: templates and the delivery log",
-      "covers": ["/admin/notification-templates", "/admin/notification-logs"]
-    },
-    {
       "id": "w7-kpis-and-dashboards",
       "wave": 7,
       "role": "HospitalAdmin",

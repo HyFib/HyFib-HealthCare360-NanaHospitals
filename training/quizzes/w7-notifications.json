@@ -1,0 +1,117 @@
+{
+  "module": "w7-notifications",
+  "questions": [
+    {
+      "id": "w7-notifications-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "You edit the words of an appointment SMS template. What do you keep in the text?",
+      "options": [
+        "Every placeholder in double braces, such as {{name}}",
+        "The same number of words as the old text",
+        "The hospital's phone number in each sentence",
+        "Only the placeholders for the patient's name"
+      ],
+      "answer": 0,
+      "why": "HC360 fills the placeholders in for each patient, so every one must stay."
+    },
+    {
+      "id": "w7-notifications-q2",
+      "objective": 1,
+      "step": "s006",
+      "stem": "An SMS template is used on a live server. What must its words match?",
+      "options": [
+        "The WhatsApp version of the same message",
+        "The text approved under its DLT template id",
+        "The text of the previous version, word for word",
+        "The language the patient uses at the counter"
+      ],
+      "answer": 1,
+      "why": "The message must match the text approved under that DLT template id."
+    },
+    {
+      "id": "w7-notifications-q3",
+      "objective": 1,
+      "step": "s007",
+      "stem": "A patient's language has no template for a message. What does the patient get?",
+      "options": [
+        "No message, until a version is written",
+        "The message in Tamil as the default",
+        "The English version of that message",
+        "A message in the e-mail channel instead"
+      ],
+      "answer": 2,
+      "why": "A patient gets the version in their own language, and English when there is none."
+    },
+    {
+      "id": "w7-notifications-q4",
+      "objective": 2,
+      "step": "s013",
+      "stem": "A patient says a report message never came. How do you look for it in the log?",
+      "options": [
+        "Search the message key, such as lab.report_ready",
+        "Search the patient's full mobile number",
+        "Open the template and read its history",
+        "Check the Approvals screen for the message"
+      ],
+      "answer": 0,
+      "why": "Type the message key in the delivery log and read the rows, newest first."
+    },
+    {
+      "id": "w7-notifications-q5",
+      "objective": 2,
+      "step": "s015",
+      "stem": "A manager asks what words a patient was sent. What does the delivery log show?",
+      "options": [
+        "The full text with the patient's name in it",
+        "The text, with the number masked as well",
+        "The key and status, but never the message text",
+        "The text only for messages that failed to send"
+      ],
+      "answer": 2,
+      "why": "The log never shows the message text. Mobile numbers are masked too."
+    },
+    {
+      "id": "w7-notifications-q6",
+      "objective": 3,
+      "step": "s016",
+      "stem": "A row reads Failed. What does that tell you?",
+      "options": [
+        "The patient read it and did not reply",
+        "The message was withdrawn before it went",
+        "The patient's number opted out of messages",
+        "The message was not sent, and a reason is given"
+      ],
+      "answer": 3,
+      "why": "Failed means the message was not sent: the provider refused it, or could not be reached."
+    },
+    {
+      "id": "w7-notifications-q7",
+      "objective": 3,
+      "step": "s020",
+      "stem": "A WhatsApp reminder reads Suppressed. What does that mean?",
+      "options": [
+        "It was deliberately not sent, for a stated reason",
+        "The provider tried and could not reach the phone",
+        "Nobody tried to send it, for lack of a number",
+        "It was delivered but the patient did not open it"
+      ],
+      "answer": 0,
+      "why": "Suppressed is a deliberate stop. Here the number never opted in to WhatsApp reminders."
+    },
+    {
+      "id": "w7-notifications-q8",
+      "objective": 3,
+      "step": "s022",
+      "stem": "On this training server every SMS reads Failed, with the reason that SMS is not configured. Where does the reason point you?",
+      "options": [
+        "To Administration, Integrations",
+        "To the patient's consents screen",
+        "To the Notification templates screen",
+        "To the Audit log under Administration"
+      ],
+      "answer": 0,
+      "why": "The reason says to set SMS up in Administration, Integrations."
+    }
+  ]
+}
