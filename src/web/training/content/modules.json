@@ -195,6 +195,149 @@
     }
   },
   {
+    "id": "03-in-the-browser",
+    "title": "HC360 in your browser: the address, printing, and what to do when the connection is lost",
+    "roleLabel": "All staff",
+    "role": "*",
+    "wave": 0,
+    "objectives": [
+      "Open HC360 at the hospital’s own address, and keep a shared computer safe.",
+      "Print from the browser’s print window, and know which jobs still need HC360 Desktop.",
+      "Keep your work and follow the banner when the connection to HC360 is lost."
+    ],
+    "seconds": 431.8,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Open HC360",
+        "start": 48.088
+      },
+      {
+        "title": "Printing",
+        "start": 101.76
+      },
+      {
+        "title": "What still needs HC360 Desktop",
+        "start": 166.806
+      },
+      {
+        "title": "A shared computer",
+        "start": 241.17
+      },
+      {
+        "title": "When the connection is lost",
+        "start": 264.182
+      },
+      {
+        "title": "Recap",
+        "start": 329.8
+      },
+      {
+        "title": "Check yourself",
+        "start": 366.398
+      }
+    ],
+    "steps": {
+      "s001": 52.4,
+      "s002": 65.871,
+      "s003": 81.787,
+      "s004": 89.342,
+      "s005": 99.292,
+      "s006": 104.756,
+      "s007": 115.669,
+      "s008": 119.648,
+      "s009": 131.928,
+      "s010": 143.416,
+      "s011": 155.05,
+      "s012": 172.42,
+      "s013": 180.203,
+      "s014": 184.372,
+      "s015": 193.878,
+      "s016": 197.441,
+      "s017": 204.765,
+      "s018": 223.445,
+      "s019": 245.176,
+      "s020": 252.194,
+      "s021": 268.742,
+      "s022": 281.021,
+      "s023": 299.878,
+      "s024": 314.371
+    }
+  },
+  {
+    "id": "04-authenticator",
+    "title": "Sign in with an authenticator code",
+    "roleLabel": "HR manager",
+    "role": "HrManager",
+    "wave": 0,
+    "objectives": [
+      "Set up two-step verification at your first sign-in.",
+      "Sign in with your password and the code from your phone.",
+      "Know what to do when a code fails, or when the phone is lost."
+    ],
+    "seconds": 367.2,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Why a code",
+        "start": 40.211
+      },
+      {
+        "title": "Set up the code on your phone",
+        "start": 93.479
+      },
+      {
+        "title": "Check it, and sign in again",
+        "start": 160.306
+      },
+      {
+        "title": "When a code fails, or the phone is lost",
+        "start": 232.239
+      },
+      {
+        "title": "Recap",
+        "start": 271.794
+      },
+      {
+        "title": "Check yourself",
+        "start": 305.015
+      }
+    ],
+    "steps": {
+      "s001": 43.466,
+      "s002": 61.581,
+      "s003": 68.536,
+      "s004": 78.691,
+      "s005": 98.12,
+      "s006": 109.092,
+      "s007": 115.908,
+      "s008": 126.187,
+      "s009": 137.545,
+      "s010": 145.922,
+      "s011": 152.832,
+      "s012": 164.852,
+      "s013": 170.465,
+      "s014": 179.384,
+      "s015": 187.679,
+      "s016": 193.981,
+      "s017": 197.346,
+      "s018": 201.158,
+      "s019": 205.844,
+      "s020": 215.168,
+      "s021": 227.345,
+      "s022": 237.417,
+      "s023": 247.227,
+      "s024": 257.554,
+      "s025": 266.803
+    }
+  },
+  {
     "id": "w1-pharmacist",
     "title": "Pharmacist: dispense, issue to the ward, keep the registers",
     "roleLabel": "Pharmacist",
@@ -334,6 +477,143 @@
     }
   },
   {
+    "id": "w1-pharmacy-drug-safety",
+    "title": "Pharmacy: recalls, adverse reactions and antibiotic approvals",
+    "roleLabel": "Pharmacist",
+    "role": "Pharmacist",
+    "wave": 1,
+    "objectives": [
+      "Trace a recalled batch to the patients and stores that have it.",
+      "Report a suspected adverse drug reaction, and record it as sent.",
+      "Check an antibiotic approval, and decide a change to the drug safety tables."
+    ],
+    "seconds": 463.4,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Trace a recalled batch",
+        "start": 33.324
+      },
+      {
+        "title": "Report an adverse drug reaction",
+        "start": 98.912
+      },
+      {
+        "title": "Check an antibiotic approval",
+        "start": 218.433
+      },
+      {
+        "title": "The drug safety tables",
+        "start": 278.097
+      },
+      {
+        "title": "Recap",
+        "start": 377.888
+      },
+      {
+        "title": "Check yourself",
+        "start": 400.25
+      }
+    ],
+    "steps": {
+      "s001": 37.223,
+      "s002": 41.039,
+      "s003": 54.006,
+      "s004": 60.154,
+      "s005": 64.74,
+      "s006": 85.569,
+      "s007": 103.763,
+      "s008": 121.848,
+      "s009": 130.049,
+      "s010": 138.049,
+      "s011": 150.675,
+      "s012": 162.073,
+      "s013": 171.668,
+      "s014": 184.958,
+      "s015": 199.054,
+      "s016": 222.941,
+      "s017": 242.397,
+      "s018": 256.655,
+      "s019": 282.216,
+      "s020": 297.815,
+      "s021": 308.025,
+      "s022": 316.042,
+      "s023": 337.843,
+      "s024": 349.724,
+      "s025": 364.116
+    }
+  },
+  {
+    "id": "w1-pharmacy-ward-supply",
+    "title": "Pharmacy: ward indents, in-patient issues and the narcotics accounts",
+    "roleLabel": "Pharmacist",
+    "role": "Pharmacist",
+    "wave": 1,
+    "objectives": [
+      "Issue a ward indent, with its controlled medicines.",
+      "Take back unused medicines from the ward.",
+      "Read the narcotics accounts, and count the narcotics at a change of shift."
+    ],
+    "seconds": 452.5,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "A ward indent",
+        "start": 31.908
+      },
+      {
+        "title": "An issue, and a return from the ward",
+        "start": 130.956
+      },
+      {
+        "title": "The narcotics accounts",
+        "start": 211.373
+      },
+      {
+        "title": "Recap",
+        "start": 359.296
+      },
+      {
+        "title": "Check yourself",
+        "start": 387.512
+      }
+    ],
+    "steps": {
+      "s001": 35.614,
+      "s002": 39.43,
+      "s003": 56.026,
+      "s004": 69.473,
+      "s005": 88.664,
+      "s006": 103.484,
+      "s007": 119.955,
+      "s008": 135.651,
+      "s009": 151.909,
+      "s010": 154.985,
+      "s011": 176.153,
+      "s012": 189.242,
+      "s013": 197.592,
+      "s014": 208.746,
+      "s015": 215.361,
+      "s016": 229.724,
+      "s017": 253.351,
+      "s018": 259.567,
+      "s019": 274.651,
+      "s020": 284.86,
+      "s021": 298.812,
+      "s022": 306.489,
+      "s023": 317.521,
+      "s024": 323.333,
+      "s025": 329.592,
+      "s026": 340.741
+    }
+  },
+  {
     "id": "w1-purchase-officer",
     "title": "Purchase officer: order from a requisition, approve goods receipts",
     "roleLabel": "Purchase officer",
@@ -344,7 +624,7 @@
       "Check and approve the goods receipt that the store keeper entered.",
       "See the received goods in stock."
     ],
-    "seconds": 276.5,
+    "seconds": 320.4,
     "chapters": [
       {
         "title": "Introduction",
@@ -359,16 +639,20 @@
         "start": 116.925
       },
       {
-        "title": "See the goods in stock",
+        "title": "Follow the purchase orders",
         "start": 170.837
       },
       {
+        "title": "See the goods in stock",
+        "start": 214.702
+      },
+      {
         "title": "Recap",
-        "start": 192.851
+        "start": 236.716
       },
       {
         "title": "Check yourself",
-        "start": 219.621
+        "start": 263.486
       }
     ],
     "steps": {
@@ -386,9 +670,13 @@
       "s012": 148.098,
       "s013": 154.812,
       "s014": 162.033,
-      "s015": 174.801,
-      "s016": 179.415,
-      "s017": 183.146
+      "s015": 174.925,
+      "s016": 184.701,
+      "s017": 194.846,
+      "s018": 204.446,
+      "s019": 218.666,
+      "s020": 223.28,
+      "s021": 227.011
     }
   },
   {
@@ -402,7 +690,7 @@
       "Approve and issue a ward store’s indent.",
       "Add a refrigerator and record its temperature."
     ],
-    "seconds": 359.5,
+    "seconds": 389.6,
     "chapters": [
       {
         "title": "Introduction",
@@ -422,11 +710,11 @@
       },
       {
         "title": "Recap",
-        "start": 274.725
+        "start": 297.7
       },
       {
         "title": "Check yourself",
-        "start": 302.155
+        "start": 332.201
       }
     ],
     "steps": {
@@ -459,7 +747,153 @@
       "s027": 249.328,
       "s028": 251.903,
       "s029": 258.144,
-      "s030": 266.719
+      "s030": 280.028
+    }
+  },
+  {
+    "id": "w1-stores-counts-and-reports",
+    "title": "Stores: stock counts, adjustments and the inventory reports",
+    "roleLabel": "Store keeper",
+    "role": "StoreKeeper",
+    "wave": 1,
+    "objectives": [
+      "Count a store’s stock, and send the differences for approval.",
+      "Write off expired stock, and correct damaged stock with an adjustment.",
+      "Read the inventory reports, and decide what each one is for."
+    ],
+    "seconds": 473.8,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Count the stock of a store",
+        "start": 38.707
+      },
+      {
+        "title": "Adjust stock: a count’s difference, expired stock and damage",
+        "start": 156.697
+      },
+      {
+        "title": "Read the inventory reports",
+        "start": 310.404
+      },
+      {
+        "title": "Recap",
+        "start": 380.646
+      },
+      {
+        "title": "Check yourself",
+        "start": 411.309
+      }
+    ],
+    "steps": {
+      "s001": 42.715,
+      "s002": 47.329,
+      "s003": 57.299,
+      "s004": 67.955,
+      "s005": 78.822,
+      "s006": 96.839,
+      "s007": 113.283,
+      "s008": 118.568,
+      "s009": 131.253,
+      "s010": 144.237,
+      "s011": 163.29,
+      "s012": 179.705,
+      "s013": 190.566,
+      "s014": 207.919,
+      "s015": 223.055,
+      "s016": 226.198,
+      "s017": 246.253,
+      "s018": 252.229,
+      "s019": 266.925,
+      "s020": 280.061,
+      "s021": 290.003,
+      "s022": 297.257,
+      "s023": 314.984,
+      "s024": 329.019,
+      "s025": 346.091,
+      "s026": 358.41
+    }
+  },
+  {
+    "id": "w1-stores-masters",
+    "title": "Stores: items, categories, stores and vendors",
+    "roleLabel": "Store keeper",
+    "role": "StoreKeeper",
+    "wave": 1,
+    "objectives": [
+      "Read an item’s marks and say what they change in the pharmacy, stores and purchase.",
+      "Change an item’s reorder level, and know which changes wait for a second person.",
+      "Add a category and a store, and change a vendor."
+    ],
+    "seconds": 451.1,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "The item master",
+        "start": 37.596
+      },
+      {
+        "title": "Item categories",
+        "start": 193.504
+      },
+      {
+        "title": "Stores",
+        "start": 239.382
+      },
+      {
+        "title": "Vendors",
+        "start": 290.073
+      },
+      {
+        "title": "Recap",
+        "start": 355.051
+      },
+      {
+        "title": "Check yourself",
+        "start": 391.945
+      }
+    ],
+    "steps": {
+      "s001": 41.025,
+      "s002": 45.639,
+      "s003": 60.746,
+      "s004": 81.5,
+      "s005": 86.691,
+      "s006": 99.24,
+      "s007": 109.169,
+      "s008": 125.617,
+      "s009": 145.095,
+      "s010": 149.178,
+      "s011": 155.874,
+      "s012": 171.462,
+      "s013": 174.864,
+      "s014": 186.341,
+      "s015": 197.326,
+      "s016": 208.863,
+      "s017": 217.101,
+      "s018": 220.493,
+      "s019": 224.137,
+      "s020": 233.861,
+      "s021": 242.261,
+      "s022": 250.249,
+      "s023": 259.038,
+      "s024": 262.43,
+      "s025": 272.89,
+      "s026": 277.926,
+      "s027": 283.139,
+      "s028": 293.313,
+      "s029": 297.054,
+      "s030": 307.387,
+      "s031": 312.465,
+      "s032": 327.3,
+      "s033": 338.336,
+      "s034": 346.906
     }
   },
   {
@@ -597,6 +1031,276 @@
     }
   },
   {
+    "id": "w2-accounts-doctor-fees",
+    "title": "Accounts: doctors’ fee rules, accruals, payouts and statements",
+    "roleLabel": "Accountant",
+    "role": "Accountant",
+    "wave": 2,
+    "objectives": [
+      "Read the sharing rules, and ask for a new rule that a second person must approve.",
+      "Follow a doctor’s fees from the bill to the accrual, including a cancelled bill’s reversal.",
+      "Prepare a doctor’s payout with a deduction, and give the doctor a statement."
+    ],
+    "seconds": 416.5,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Doctor fees",
+        "start": 40.032
+      },
+      {
+        "title": "Sharing rules",
+        "start": 60.018
+      },
+      {
+        "title": "Fee accruals",
+        "start": 154.883
+      },
+      {
+        "title": "Prepare a payout",
+        "start": 204.417
+      },
+      {
+        "title": "The doctor’s statement",
+        "start": 292.119
+      },
+      {
+        "title": "Recap",
+        "start": 334.245
+      },
+      {
+        "title": "Check yourself",
+        "start": 363.122
+      }
+    ],
+    "steps": {
+      "s001": 43.314,
+      "s002": 47.381,
+      "s003": 63.374,
+      "s004": 72.966,
+      "s005": 81.408,
+      "s006": 94.518,
+      "s007": 102.485,
+      "s008": 106.021,
+      "s009": 110.054,
+      "s010": 114.688,
+      "s011": 118.071,
+      "s012": 122.985,
+      "s013": 130.846,
+      "s014": 143.048,
+      "s015": 158.204,
+      "s016": 171.963,
+      "s017": 190.077,
+      "s018": 207.948,
+      "s019": 213.561,
+      "s020": 216.899,
+      "s021": 220.435,
+      "s022": 224.468,
+      "s023": 228.449,
+      "s024": 237.194,
+      "s025": 240.631,
+      "s026": 244.665,
+      "s027": 249.514,
+      "s028": 274.529,
+      "s029": 285.74,
+      "s030": 295.975,
+      "s031": 302.644,
+      "s032": 306.18,
+      "s033": 317.892
+    }
+  },
+  {
+    "id": "w2-accounts-gst-and-settlements",
+    "title": "Accounts: GST e-invoices and returns, gateway and card settlements",
+    "roleLabel": "Accountant",
+    "role": "Accountant",
+    "wave": 2,
+    "objectives": [
+      "Tell which B2B invoices need an IRN, and read why the portal would refuse one.",
+      "Check the month’s GST return before it is filed, and record the filing.",
+      "Import the acquirer’s card and UPI settlement report, and review what does not match."
+    ],
+    "seconds": 445.4,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "GST e-invoices",
+        "start": 43.782
+      },
+      {
+        "title": "GST returns",
+        "start": 135.419
+      },
+      {
+        "title": "Gateway reconciliation",
+        "start": 207.242
+      },
+      {
+        "title": "Card and UPI settlements",
+        "start": 262.083
+      },
+      {
+        "title": "Recap",
+        "start": 353.516
+      },
+      {
+        "title": "Check yourself",
+        "start": 385.909
+      }
+    ],
+    "steps": {
+      "s001": 48.043,
+      "s002": 51.56,
+      "s003": 74.197,
+      "s004": 84.889,
+      "s005": 105.046,
+      "s006": 108.209,
+      "s007": 117.228,
+      "s008": 132.556,
+      "s009": 139.482,
+      "s010": 144.068,
+      "s011": 157.183,
+      "s012": 168.945,
+      "s013": 182.027,
+      "s014": 197.321,
+      "s015": 211.925,
+      "s016": 219.15,
+      "s017": 234.594,
+      "s018": 246.062,
+      "s019": 267.339,
+      "s020": 274.413,
+      "s021": 281.714,
+      "s022": 293.433,
+      "s023": 297.801,
+      "s024": 313.697,
+      "s025": 323.874,
+      "s026": 335.271,
+      "s027": 339.031,
+      "s028": 348.23
+    }
+  },
+  {
+    "id": "w2-appointments-booking",
+    "title": "Appointments: book, find, move and cancel",
+    "roleLabel": "Front office",
+    "role": "FrontOffice",
+    "wave": 2,
+    "objectives": [
+      "Read the day’s appointments and book a patient in a free slot.",
+      "Find a booking on the calendar and move it to another time.",
+      "Cancel a booking, with the reason HC360 asks for."
+    ],
+    "seconds": 315.2,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "The day’s appointments",
+        "start": 32.681
+      },
+      {
+        "title": "Book an appointment",
+        "start": 59.628
+      },
+      {
+        "title": "Find a booking, move it, cancel another",
+        "start": 128.088
+      },
+      {
+        "title": "Recap",
+        "start": 229.687
+      },
+      {
+        "title": "Check yourself",
+        "start": 252.034
+      }
+    ],
+    "steps": {
+      "s001": 36.512,
+      "s002": 40.372,
+      "s003": 50.507,
+      "s004": 63.299,
+      "s005": 70.264,
+      "s006": 78.094,
+      "s007": 86.537,
+      "s008": 97.008,
+      "s009": 108.759,
+      "s010": 120.179,
+      "s011": 133.052,
+      "s012": 136.334,
+      "s013": 140.929,
+      "s014": 149.013,
+      "s015": 157.832,
+      "s016": 160.812,
+      "s017": 169.878,
+      "s018": 183.417,
+      "s019": 191.528,
+      "s020": 199.153,
+      "s021": 205.549,
+      "s022": 217.867
+    }
+  },
+  {
+    "id": "w2-appointments-waitlist-and-schedules",
+    "title": "Appointments: the waitlist and doctors’ schedules",
+    "roleLabel": "Front office",
+    "role": "FrontOffice",
+    "wave": 2,
+    "objectives": [
+      "Put a patient on the waitlist, and book the slot that is offered when one opens.",
+      "Read a doctor’s weekly schedule, and add a leave so that nobody is booked in it."
+    ],
+    "seconds": 262.1,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "The waitlist",
+        "start": 29.057
+      },
+      {
+        "title": "Doctors’ schedules",
+        "start": 112.717
+      },
+      {
+        "title": "Recap",
+        "start": 176.979
+      },
+      {
+        "title": "Check yourself",
+        "start": 201.361
+      }
+    ],
+    "steps": {
+      "s001": 32.214,
+      "s002": 36.074,
+      "s003": 49.68,
+      "s004": 58.601,
+      "s005": 65.627,
+      "s006": 68.594,
+      "s007": 76.647,
+      "s008": 92.152,
+      "s009": 99.05,
+      "s010": 110.083,
+      "s011": 116.491,
+      "s012": 128.742,
+      "s013": 142.275,
+      "s014": 149.547,
+      "s015": 157.2,
+      "s016": 161.34
+    }
+  },
+  {
     "id": "w2-billing",
     "title": "Billing: collect a bill, take an advance, read the day-end report",
     "roleLabel": "Billing executive",
@@ -662,6 +1366,253 @@
     }
   },
   {
+    "id": "w2-billing-advances-and-refunds",
+    "title": "Billing: advances, refunds and payment links",
+    "roleLabel": "Billing executive",
+    "role": "Billing",
+    "wave": 2,
+    "objectives": [
+      "Take an advance for an admitted patient.",
+      "Ask for a refund, knowing that another person must approve it.",
+      "Send a payment link from a bill, and read the status of the links."
+    ],
+    "seconds": 367.7,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Take an advance",
+        "start": 33.213
+      },
+      {
+        "title": "Ask for a refund",
+        "start": 112.743
+      },
+      {
+        "title": "Send a payment link",
+        "start": 195.333
+      },
+      {
+        "title": "Recap",
+        "start": 278.269
+      },
+      {
+        "title": "Check yourself",
+        "start": 309.794
+      }
+    ],
+    "steps": {
+      "s001": 36.593,
+      "s002": 40.11,
+      "s003": 51.032,
+      "s004": 60.618,
+      "s005": 64.611,
+      "s006": 75.631,
+      "s007": 90.422,
+      "s008": 96.796,
+      "s009": 116.47,
+      "s010": 128.78,
+      "s011": 132.173,
+      "s012": 134.74,
+      "s013": 138.279,
+      "s014": 147.034,
+      "s015": 154.23,
+      "s016": 160.491,
+      "s017": 163.578,
+      "s018": 174.665,
+      "s019": 185.885,
+      "s020": 199.388,
+      "s021": 207.74,
+      "s022": 217.173,
+      "s023": 220.712,
+      "s024": 224.714,
+      "s025": 233.064,
+      "s026": 245.037,
+      "s027": 247.806,
+      "s028": 254.639,
+      "s029": 270.132
+    }
+  },
+  {
+    "id": "w2-billing-bills-and-receipts",
+    "title": "Billing: the cashier desk, bills and receipts",
+    "roleLabel": "Billing executive",
+    "role": "Billing",
+    "wave": 2,
+    "objectives": [
+      "Read the numbers on the cashier desk.",
+      "Find a bill and read its status and its receipts.",
+      "Find a receipt, and know when money can be taken back as not received."
+    ],
+    "seconds": 289.4,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "The billing overview",
+        "start": 34.444
+      },
+      {
+        "title": "Find a bill, find a receipt",
+        "start": 85.768
+      },
+      {
+        "title": "Recap",
+        "start": 200.343
+      },
+      {
+        "title": "Check yourself",
+        "start": 231.827
+      }
+    ],
+    "steps": {
+      "s001": 38.103,
+      "s002": 41.62,
+      "s003": 49.328,
+      "s004": 58.579,
+      "s005": 68.203,
+      "s006": 79.333,
+      "s007": 90.776,
+      "s008": 94.563,
+      "s009": 106.243,
+      "s010": 114.305,
+      "s011": 117.586,
+      "s012": 127.452,
+      "s013": 130.905,
+      "s014": 142.78,
+      "s015": 151.774,
+      "s016": 162.583,
+      "s017": 174.648,
+      "s018": 177.879,
+      "s019": 191.313
+    }
+  },
+  {
+    "id": "w2-billing-rate-list-and-packages",
+    "title": "Billing: the rate list, PM-JAY procedures and packages",
+    "roleLabel": "Billing executive",
+    "role": "Billing",
+    "wave": 2,
+    "objectives": [
+      "Find a service’s price for a self-paying patient on the Rate list.",
+      "Find a PM-JAY procedure and its scheme rate.",
+      "Read what a package holds, and map it to a PM-JAY procedure."
+    ],
+    "seconds": 337.1,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "The rate list",
+        "start": 36.097
+      },
+      {
+        "title": "PM-JAY procedures",
+        "start": 98.755
+      },
+      {
+        "title": "Packages",
+        "start": 163.294
+      },
+      {
+        "title": "Recap",
+        "start": 242.968
+      },
+      {
+        "title": "Check yourself",
+        "start": 273.306
+      }
+    ],
+    "steps": {
+      "s001": 39.201,
+      "s002": 42.718,
+      "s003": 48.847,
+      "s004": 59.951,
+      "s005": 72.364,
+      "s006": 79.179,
+      "s007": 87.181,
+      "s008": 103.787,
+      "s009": 115.467,
+      "s010": 124.628,
+      "s011": 132.442,
+      "s012": 142.135,
+      "s013": 147.603,
+      "s014": 159.356,
+      "s015": 166.633,
+      "s016": 174.316,
+      "s017": 185.72,
+      "s018": 190.448,
+      "s019": 202.501,
+      "s020": 214.504,
+      "s021": 225.436,
+      "s022": 231.887,
+      "s023": 240.215
+    }
+  },
+  {
+    "id": "w2-billing-tariffs",
+    "title": "Billing: tariff plans, and which plan a patient is charged on",
+    "roleLabel": "Billing executive",
+    "role": "Billing",
+    "wave": 2,
+    "objectives": [
+      "Read a tariff plan and its prices.",
+      "Ask for a new price, and say who must approve it.",
+      "Find which tariff plan a patient is charged on."
+    ],
+    "seconds": 282.5,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Tariff plans",
+        "start": 32.687
+      },
+      {
+        "title": "Which plan a patient is on",
+        "start": 159.267
+      },
+      {
+        "title": "Recap",
+        "start": 192.025
+      },
+      {
+        "title": "Check yourself",
+        "start": 218.969
+      }
+    ],
+    "steps": {
+      "s001": 35.979,
+      "s002": 39.496,
+      "s003": 50.494,
+      "s004": 62.029,
+      "s005": 66.623,
+      "s006": 81.947,
+      "s007": 91.549,
+      "s008": 96.631,
+      "s009": 104.174,
+      "s010": 112.302,
+      "s011": 116.262,
+      "s012": 121.978,
+      "s013": 126.318,
+      "s014": 129.864,
+      "s015": 135.783,
+      "s016": 141.534,
+      "s017": 163.56,
+      "s018": 172.457,
+      "s019": 175.737,
+      "s020": 180.524
+    }
+  },
+  {
     "id": "w2-cashier",
     "title": "Cashier: open the shift, collect payments, close the day",
     "roleLabel": "Cashier",
@@ -719,6 +1670,206 @@
       "s017": 193.62,
       "s018": 197.036,
       "s019": 206.274
+    }
+  },
+  {
+    "id": "w2-downtime",
+    "title": "When HC360 cannot be reached: downtime numbers and catching up",
+    "roleLabel": "Medical records officer",
+    "role": "MrdOfficer",
+    "wave": 2,
+    "objectives": [
+      "Issue downtime UHIDs and visit, bill and receipt numbers, and say which desk keeps them.",
+      "Write on paper during a downtime, under the numbers issued to your desk, with the date and time.",
+      "Enter the paper when HC360 is back, and check that every number is entered, voided or returned."
+    ],
+    "seconds": 415.8,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Before a downtime: UHIDs for the kit",
+        "start": 49.856
+      },
+      {
+        "title": "Numbers for visits, bills and receipts",
+        "start": 144.996
+      },
+      {
+        "title": "After a downtime: enter, check and return",
+        "start": 214.374
+      },
+      {
+        "title": "Check the kit",
+        "start": 297.308
+      },
+      {
+        "title": "Recap",
+        "start": 324.547
+      },
+      {
+        "title": "Check yourself",
+        "start": 355.125
+      }
+    ],
+    "steps": {
+      "s001": 55.489,
+      "s002": 62.585,
+      "s003": 80.037,
+      "s004": 88.139,
+      "s005": 94.172,
+      "s006": 99.34,
+      "s007": 108.03,
+      "s008": 123.269,
+      "s009": 132.435,
+      "s010": 135.221,
+      "s011": 150.137,
+      "s012": 162.336,
+      "s013": 172.946,
+      "s014": 180.301,
+      "s015": 189.541,
+      "s016": 193.461,
+      "s017": 198.349,
+      "s018": 211.822,
+      "s019": 219.71,
+      "s020": 232.593,
+      "s021": 241.462,
+      "s022": 252.288,
+      "s023": 255.345,
+      "s024": 264.973,
+      "s025": 277.276,
+      "s026": 283.164,
+      "s027": 294.756,
+      "s028": 300.668,
+      "s029": 307.349,
+      "s030": 310.412
+    }
+  },
+  {
+    "id": "w2-front-desk-enquiries",
+    "title": "Front office: the overview, enquiries and ABHA scan and share",
+    "roleLabel": "Front office",
+    "role": "FrontOffice",
+    "wave": 2,
+    "objectives": [
+      "Read the front office overview.",
+      "Record an enquiry and follow it up until it is resolved.",
+      "Read the ABHA scan and share screen, and say what the desk does with a share."
+    ],
+    "seconds": 336.9,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "The front office overview",
+        "start": 34.703
+      },
+      {
+        "title": "Take an enquiry and follow it up",
+        "start": 69.805
+      },
+      {
+        "title": "ABHA scan and share",
+        "start": 189.579
+      },
+      {
+        "title": "Recap",
+        "start": 243.723
+      },
+      {
+        "title": "Check yourself",
+        "start": 272.484
+      }
+    ],
+    "steps": {
+      "s001": 38.827,
+      "s002": 42.861,
+      "s003": 53.619,
+      "s004": 61.715,
+      "s005": 74.916,
+      "s006": 87.607,
+      "s007": 98.643,
+      "s008": 105.758,
+      "s009": 111.029,
+      "s010": 116.357,
+      "s011": 120.892,
+      "s012": 125.925,
+      "s013": 132.604,
+      "s014": 138.595,
+      "s015": 148.243,
+      "s016": 150.818,
+      "s017": 159.25,
+      "s018": 165.642,
+      "s019": 168.902,
+      "s020": 174.527,
+      "s021": 178.504,
+      "s022": 181.079,
+      "s023": 193.865,
+      "s024": 209.501,
+      "s025": 220.169,
+      "s026": 233.79
+    }
+  },
+  {
+    "id": "w2-front-desk-visitors",
+    "title": "Front office: visitor passes and the queue board",
+    "roleLabel": "Front office",
+    "role": "FrontOffice",
+    "wave": 2,
+    "objectives": [
+      "Issue a visitor or attendant pass, and close it.",
+      "Open the queue board for the waiting hall, and say what it shows and what it hides."
+    ],
+    "seconds": 322.9,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Issue and close a visitor pass",
+        "start": 27.45
+      },
+      {
+        "title": "The queue board for the waiting hall",
+        "start": 152.646
+      },
+      {
+        "title": "Recap",
+        "start": 226.017
+      },
+      {
+        "title": "Check yourself",
+        "start": 255.661
+      }
+    ],
+    "steps": {
+      "s001": 32.038,
+      "s002": 36.072,
+      "s003": 50.978,
+      "s004": 59.725,
+      "s005": 66.21,
+      "s006": 70.12,
+      "s007": 73.948,
+      "s008": 77.986,
+      "s009": 82.094,
+      "s010": 87.334,
+      "s011": 95.575,
+      "s012": 108.317,
+      "s013": 116.8,
+      "s014": 129.269,
+      "s015": 134.569,
+      "s016": 144.19,
+      "s017": 157.542,
+      "s018": 169.514,
+      "s019": 176.846,
+      "s020": 193.94,
+      "s021": 206.595,
+      "s022": 216.536
     }
   },
   {
@@ -792,6 +1943,78 @@
     }
   },
   {
+    "id": "w2-health-checkups",
+    "title": "Health check-ups: packages, bookings and corporate batches",
+    "roleLabel": "Front office",
+    "role": "FrontOffice",
+    "wave": 2,
+    "objectives": [
+      "Read a health package: what it holds and what it costs.",
+      "Book a check-up for a patient on a day, and check the patient in.",
+      "Follow the day’s check-ups on the overview.",
+      "Book a company’s employees as one corporate batch."
+    ],
+    "seconds": 373.8,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "The packages",
+        "start": 40.344
+      },
+      {
+        "title": "Book a check-up",
+        "start": 99.399
+      },
+      {
+        "title": "Follow the day",
+        "start": 160.283
+      },
+      {
+        "title": "A corporate batch",
+        "start": 205.32
+      },
+      {
+        "title": "Recap",
+        "start": 278.897
+      },
+      {
+        "title": "Check yourself",
+        "start": 309.849
+      }
+    ],
+    "steps": {
+      "s001": 43.644,
+      "s002": 52.799,
+      "s003": 62.967,
+      "s004": 76.99,
+      "s005": 82.337,
+      "s006": 102.853,
+      "s007": 110.824,
+      "s008": 120.513,
+      "s009": 124.218,
+      "s010": 131.738,
+      "s011": 143.253,
+      "s012": 150.927,
+      "s013": 163.57,
+      "s014": 170.668,
+      "s015": 184.047,
+      "s016": 197.298,
+      "s017": 208.975,
+      "s018": 216.031,
+      "s019": 225.183,
+      "s020": 233.297,
+      "s021": 241.022,
+      "s022": 247.472,
+      "s023": 250.867,
+      "s024": 256.736,
+      "s025": 259.491,
+      "s026": 276.324
+    }
+  },
+  {
     "id": "w3-doctor",
     "title": "Doctor: see a patient, prescribe and read results",
     "roleLabel": "Doctor",
@@ -802,7 +2025,7 @@
       "Order a test, and write an e-prescription with HC360’s safety check.",
       "Sign the note, finish the visit, and read a result that has come back."
     ],
-    "seconds": 427.9,
+    "seconds": 429.8,
     "chapters": [
       {
         "title": "Introduction",
@@ -826,11 +2049,11 @@
       },
       {
         "title": "Recap",
-        "start": 330.565
+        "start": 332.427
       },
       {
         "title": "Check yourself",
-        "start": 361.694
+        "start": 363.556
       }
     ],
     "steps": {
@@ -863,9 +2086,349 @@
       "s027": 286.97,
       "s028": 290.277,
       "s029": 293.656,
-      "s030": 306.172,
-      "s031": 313.898,
-      "s032": 319.361
+      "s030": 308.034,
+      "s031": 315.76,
+      "s032": 321.223
+    }
+  },
+  {
+    "id": "w3-doctor-registers-and-requests",
+    "title": "Doctor: the controlled drug register, countersigning and blood requests",
+    "roleLabel": "Doctor",
+    "role": "Doctor",
+    "wave": 3,
+    "objectives": [
+      "Read the controlled drug register to find a Schedule H1 or X prescription.",
+      "Countersign a verbal order that a nurse wrote in your name.",
+      "Send a blood request to the blood bank."
+    ],
+    "seconds": 271.5,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Read the controlled drug register",
+        "start": 38.682
+      },
+      {
+        "title": "Countersign a verbal order",
+        "start": 75.149
+      },
+      {
+        "title": "Request blood",
+        "start": 121.358
+      },
+      {
+        "title": "Recap",
+        "start": 183.062
+      },
+      {
+        "title": "Check yourself",
+        "start": 218.494
+      }
+    ],
+    "steps": {
+      "s001": 43.246,
+      "s002": 47.46,
+      "s003": 62.756,
+      "s004": 79.5,
+      "s005": 83.357,
+      "s006": 93.982,
+      "s007": 105.137,
+      "s008": 109.121,
+      "s009": 112.408,
+      "s010": 124.968,
+      "s011": 128.847,
+      "s012": 136.744,
+      "s013": 142.095,
+      "s014": 147.563,
+      "s015": 159.347,
+      "s016": 171.012
+    }
+  },
+  {
+    "id": "w3-doctor-templates-and-order-sets",
+    "title": "Doctor: note templates and order sets",
+    "roleLabel": "Doctor",
+    "role": "Doctor",
+    "wave": 3,
+    "objectives": [
+      "Make your own note template, and find a template by its name.",
+      "See what an order set holds, and add it to an order.",
+      "Apply a template to a note without losing what you wrote."
+    ],
+    "seconds": 314.3,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Make a note template",
+        "start": 32.186
+      },
+      {
+        "title": "Look at an order set",
+        "start": 114.247
+      },
+      {
+        "title": "Use them in a consultation",
+        "start": 144.805
+      },
+      {
+        "title": "Recap",
+        "start": 222.7
+      },
+      {
+        "title": "Check yourself",
+        "start": 253.179
+      }
+    ],
+    "steps": {
+      "s001": 35.918,
+      "s002": 40.132,
+      "s003": 54.028,
+      "s004": 66.23,
+      "s005": 72.114,
+      "s006": 75.621,
+      "s007": 81.137,
+      "s008": 90.267,
+      "s009": 98.23,
+      "s010": 103.651,
+      "s011": 107.785,
+      "s012": 118.238,
+      "s013": 125.818,
+      "s014": 137.554,
+      "s015": 149.307,
+      "s016": 157.447,
+      "s017": 160.83,
+      "s018": 168.107,
+      "s019": 178.907,
+      "s020": 194.578,
+      "s021": 199.407,
+      "s022": 212.585
+    }
+  },
+  {
+    "id": "w3-remote-monitoring",
+    "title": "Remote monitoring: programmes, devices and alerts",
+    "roleLabel": "Doctor",
+    "role": "Doctor",
+    "wave": 3,
+    "objectives": [
+      "Enrol a patient in a monitoring programme, and check the alert limits.",
+      "Read a monitored patient’s readings, and see which devices have gone silent.",
+      "Mark an alert as seen, resolve it with what was done, and know how soon a critical alert must be answered."
+    ],
+    "seconds": 413.7,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "The monitoring screens",
+        "start": 45.617
+      },
+      {
+        "title": "Enrol a patient",
+        "start": 106.333
+      },
+      {
+        "title": "Read the readings",
+        "start": 188.159
+      },
+      {
+        "title": "Act on an alert",
+        "start": 223.375
+      },
+      {
+        "title": "Recap",
+        "start": 314.417
+      },
+      {
+        "title": "Check yourself",
+        "start": 347.856
+      }
+    ],
+    "steps": {
+      "s001": 49.422,
+      "s002": 53.52,
+      "s003": 68.412,
+      "s004": 78.654,
+      "s005": 82.366,
+      "s006": 93.218,
+      "s007": 97.136,
+      "s008": 110.099,
+      "s009": 116.548,
+      "s010": 125.842,
+      "s011": 131.623,
+      "s012": 136.123,
+      "s013": 140.786,
+      "s014": 150.318,
+      "s015": 162.301,
+      "s016": 177.157,
+      "s017": 191.711,
+      "s018": 196.961,
+      "s019": 207.17,
+      "s020": 227.134,
+      "s021": 233.303,
+      "s022": 245.631,
+      "s023": 264.761,
+      "s024": 269.244,
+      "s025": 273.793,
+      "s026": 284.997,
+      "s027": 291.42,
+      "s028": 300.451,
+      "s029": 306.169
+    }
+  },
+  {
+    "id": "w3-video-consultations",
+    "title": "Video consultations: start, consult and close a tele-visit",
+    "roleLabel": "Doctor",
+    "role": "Doctor",
+    "wave": 3,
+    "objectives": [
+      "Find your video consultations and read their status.",
+      "Open a consultation, and record the patient’s consent before the call.",
+      "Start the consultation, end it, and write the note and prescription against its visit."
+    ],
+    "seconds": 328.6,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Find your video consultations",
+        "start": 39.646
+      },
+      {
+        "title": "Open the consultation and record consent",
+        "start": 99.169
+      },
+      {
+        "title": "Start, end and write the note",
+        "start": 167.109
+      },
+      {
+        "title": "Recap",
+        "start": 240.148
+      },
+      {
+        "title": "Check yourself",
+        "start": 266.58
+      }
+    ],
+    "steps": {
+      "s001": 44.11,
+      "s002": 48.208,
+      "s003": 62.012,
+      "s004": 73.012,
+      "s005": 78.485,
+      "s006": 96.25,
+      "s007": 104.691,
+      "s008": 122.596,
+      "s009": 131.35,
+      "s010": 140.759,
+      "s011": 149.053,
+      "s012": 152.836,
+      "s013": 159.526,
+      "s014": 171.423,
+      "s015": 175.059,
+      "s016": 178.667,
+      "s017": 185.533,
+      "s018": 189.259,
+      "s019": 196.286,
+      "s020": 200.093,
+      "s021": 203.439,
+      "s022": 207.729,
+      "s023": 210.791,
+      "s024": 221.854,
+      "s025": 225.47
+    }
+  },
+  {
+    "id": "w4-blood-bank-units-and-reactions",
+    "title": "Blood bank: each unit’s life, and transfusion reactions",
+    "roleLabel": "Blood bank officer",
+    "role": "BloodBankOfficer",
+    "wave": 4,
+    "objectives": [
+      "Find a blood unit by its number, read its status and expiry, and discard it with a reason.",
+      "Explain why a unit is on hold after a reaction, and when its hold may be released.",
+      "Investigate a reported transfusion reaction, and classify and close it."
+    ],
+    "seconds": 435.5,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Find a unit and read its status",
+        "start": 40.818
+      },
+      {
+        "title": "Discard a unit with the reason",
+        "start": 125.777
+      },
+      {
+        "title": "Investigate a transfusion reaction",
+        "start": 161.937
+      },
+      {
+        "title": "Close the investigation",
+        "start": 273.371
+      },
+      {
+        "title": "What became of the held units",
+        "start": 301.62
+      },
+      {
+        "title": "Recap",
+        "start": 326.077
+      },
+      {
+        "title": "Check yourself",
+        "start": 363.9
+      }
+    ],
+    "steps": {
+      "s001": 45.438,
+      "s002": 49.317,
+      "s003": 57.151,
+      "s004": 64.446,
+      "s005": 73.557,
+      "s006": 82.095,
+      "s007": 94.079,
+      "s008": 105.608,
+      "s009": 111.616,
+      "s010": 121.891,
+      "s011": 130.167,
+      "s012": 141.147,
+      "s013": 145.834,
+      "s014": 156.488,
+      "s015": 167.167,
+      "s016": 177.435,
+      "s017": 188.9,
+      "s018": 196.228,
+      "s019": 203.616,
+      "s020": 214.138,
+      "s021": 222.75,
+      "s022": 234.396,
+      "s023": 238.482,
+      "s024": 247.943,
+      "s025": 258.706,
+      "s026": 261.763,
+      "s027": 277.37,
+      "s028": 282.328,
+      "s029": 291.238,
+      "s030": 306.114,
+      "s031": 314.468
     }
   },
   {
@@ -984,6 +2547,156 @@
     }
   },
   {
+    "id": "w4-lab-orders-and-outsourcing",
+    "title": "Laboratory: orders, unmatched analyser results, outsourced tests and turnaround",
+    "roleLabel": "Lab technician",
+    "role": "LabTechnician",
+    "wave": 4,
+    "objectives": [
+      "Follow a lab order, and reject a tube with its reason.",
+      "Send a test to a reference laboratory and record its report when it arrives.",
+      "Assign an unmatched analyser result to its test, or discard it with a reason.",
+      "Read the turnaround figures and the rate of rejected samples."
+    ],
+    "seconds": 426.2,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Follow a lab order",
+        "start": 53.272
+      },
+      {
+        "title": "Reject a tube",
+        "start": 101.168
+      },
+      {
+        "title": "Send a test to a reference laboratory",
+        "start": 149.963
+      },
+      {
+        "title": "Track it and receive the report",
+        "start": 194.238
+      },
+      {
+        "title": "Unmatched analyser results",
+        "start": 259.077
+      },
+      {
+        "title": "Lab turnaround",
+        "start": 308.924
+      },
+      {
+        "title": "Recap",
+        "start": 337.382
+      },
+      {
+        "title": "Check yourself",
+        "start": 364.19
+      }
+    ],
+    "steps": {
+      "s001": 56.928,
+      "s002": 60.802,
+      "s003": 73.97,
+      "s004": 92.216,
+      "s005": 104.679,
+      "s006": 114.488,
+      "s007": 118.292,
+      "s008": 127.536,
+      "s009": 134.709,
+      "s010": 144.305,
+      "s011": 154.703,
+      "s012": 163.253,
+      "s013": 167.444,
+      "s014": 176.038,
+      "s015": 183.748,
+      "s016": 198.701,
+      "s017": 210.223,
+      "s018": 222.219,
+      "s019": 227.451,
+      "s020": 231.433,
+      "s021": 236.748,
+      "s022": 247.59,
+      "s023": 263.555,
+      "s024": 278.318,
+      "s025": 286.372,
+      "s026": 294.886,
+      "s027": 313.11,
+      "s028": 328.346
+    }
+  },
+  {
+    "id": "w4-lab-quality-and-setup",
+    "title": "Laboratory: quality control, external assessment and test setup",
+    "roleLabel": "Pathologist",
+    "role": "Pathologist",
+    "wave": 4,
+    "objectives": [
+      "Record a quality control run, read its result, and know what a rejected run does to patients’ results.",
+      "Evaluate and accept an external quality assessment round.",
+      "Find a test’s reference ranges and critical limits in Lab setup, and know who may change them."
+    ],
+    "seconds": 446.6,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Daily quality control",
+        "start": 42.443
+      },
+      {
+        "title": "External quality assessment",
+        "start": 160.093
+      },
+      {
+        "title": "Test setup",
+        "start": 272.393
+      },
+      {
+        "title": "Recap",
+        "start": 356.913
+      },
+      {
+        "title": "Check yourself",
+        "start": 385.44
+      }
+    ],
+    "steps": {
+      "s001": 46.284,
+      "s002": 50.158,
+      "s003": 67.029,
+      "s004": 76.392,
+      "s005": 85.478,
+      "s006": 101.35,
+      "s007": 118.37,
+      "s008": 126.856,
+      "s009": 136.665,
+      "s010": 146.087,
+      "s011": 164.529,
+      "s012": 183.255,
+      "s013": 197.14,
+      "s014": 209.919,
+      "s015": 221.134,
+      "s016": 226.857,
+      "s017": 238.13,
+      "s018": 246.02,
+      "s019": 252.649,
+      "s020": 262.132,
+      "s021": 275.643,
+      "s022": 292.949,
+      "s023": 298.807,
+      "s024": 301.752,
+      "s025": 310.577,
+      "s026": 322.815,
+      "s027": 332.114
+    }
+  },
+  {
     "id": "w4-lab-technician",
     "title": "Lab technician: collect samples, receive them, enter results",
     "roleLabel": "Lab technician",
@@ -992,9 +2705,10 @@
     "objectives": [
       "Collect the samples of an order, and know why an unpaid order is refused.",
       "Receive the tubes in the lab by scanning their labels.",
-      "Enter a result on the result sheet."
+      "Enter a result on the result sheet.",
+      "Record the call to the doctor for a critical result, and find a lab report."
     ],
-    "seconds": 299.2,
+    "seconds": 399.5,
     "chapters": [
       {
         "title": "Introduction",
@@ -1002,45 +2716,57 @@
       },
       {
         "title": "Your laboratory this morning",
-        "start": 37.707
+        "start": 43.946
       },
       {
         "title": "Collect the samples",
-        "start": 56.754
+        "start": 62.993
       },
       {
         "title": "Receive the tubes and enter a result",
-        "start": 144.386
+        "start": 150.625
+      },
+      {
+        "title": "A critical result, the call to the doctor, and the reports",
+        "start": 228.095
       },
       {
         "title": "Recap",
-        "start": 221.94
+        "start": 322.257
       },
       {
         "title": "Check yourself",
-        "start": 239.76
+        "start": 340.077
       }
     ],
     "steps": {
-      "s001": 41.825,
-      "s002": 45.699,
-      "s003": 60.361,
-      "s004": 73.284,
-      "s005": 80.347,
-      "s006": 89.734,
-      "s007": 100.836,
-      "s008": 110.698,
-      "s009": 117.199,
-      "s010": 129.962,
-      "s011": 142.136,
-      "s012": 149.639,
-      "s013": 154.844,
-      "s014": 162.258,
-      "s015": 185.366,
-      "s016": 188.905,
-      "s017": 193.944,
-      "s018": 202.751,
-      "s019": 209.3
+      "s001": 48.064,
+      "s002": 51.938,
+      "s003": 66.6,
+      "s004": 79.523,
+      "s005": 86.586,
+      "s006": 95.973,
+      "s007": 107.075,
+      "s008": 116.937,
+      "s009": 123.438,
+      "s010": 136.201,
+      "s011": 148.375,
+      "s012": 155.794,
+      "s013": 160.999,
+      "s014": 168.413,
+      "s015": 191.521,
+      "s016": 195.06,
+      "s017": 200.099,
+      "s018": 208.906,
+      "s019": 215.455,
+      "s020": 234.336,
+      "s021": 249.846,
+      "s022": 258.323,
+      "s023": 265.407,
+      "s024": 272.996,
+      "s025": 279.645,
+      "s026": 295.965,
+      "s027": 302.087
     }
   },
   {
@@ -1207,6 +2933,158 @@
     }
   },
   {
+    "id": "w4-radiology-registers",
+    "title": "Radiology: turnaround, the PCPNDT Form F register, procedures and templates",
+    "roleLabel": "Radiologist",
+    "role": "Radiologist",
+    "wave": 4,
+    "objectives": [
+      "Read the imaging turnaround for a day and a modality.",
+      "Know what the PCPNDT Form F register holds, and who completes each form.",
+      "Add a report template, and find the procedure that needs Form F."
+    ],
+    "seconds": 383.4,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Imaging turnaround",
+        "start": 40.448
+      },
+      {
+        "title": "The Form F register",
+        "start": 115.557
+      },
+      {
+        "title": "Procedures and templates",
+        "start": 197.428
+      },
+      {
+        "title": "Recap",
+        "start": 302.125
+      },
+      {
+        "title": "Check yourself",
+        "start": 327.332
+      }
+    ],
+    "steps": {
+      "s001": 44.26,
+      "s002": 48.357,
+      "s003": 62.727,
+      "s004": 74.025,
+      "s005": 86.074,
+      "s006": 98.944,
+      "s007": 111.139,
+      "s008": 119.615,
+      "s009": 132.724,
+      "s010": 146.558,
+      "s011": 156.38,
+      "s012": 166.469,
+      "s013": 181.582,
+      "s014": 201.618,
+      "s015": 213.921,
+      "s016": 224.241,
+      "s017": 229.706,
+      "s018": 243.343,
+      "s019": 247.99,
+      "s020": 256.479,
+      "s021": 260.13,
+      "s022": 263.907,
+      "s023": 267.946,
+      "s024": 271.651,
+      "s025": 281.015,
+      "s026": 290.505,
+      "s027": 295.959
+    }
+  },
+  {
+    "id": "w5-admissions",
+    "title": "In-patient: admit a patient, the census and transfers",
+    "roleLabel": "Nurse",
+    "role": "Nurse",
+    "wave": 5,
+    "objectives": [
+      "Read the census, and admit a patient to a vacant bed.",
+      "Find an admission in the Admissions list, and ask for a transfer to another ward.",
+      "Record a patient’s consent on her record."
+    ],
+    "seconds": 427.4,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "The census",
+        "start": 38.492
+      },
+      {
+        "title": "Admit a patient",
+        "start": 63.515
+      },
+      {
+        "title": "Find an admission",
+        "start": 162.081
+      },
+      {
+        "title": "Transfer to another ward",
+        "start": 201.173
+      },
+      {
+        "title": "Record a consent",
+        "start": 252.159
+      },
+      {
+        "title": "Follow the transfer request",
+        "start": 309.138
+      },
+      {
+        "title": "Recap",
+        "start": 338.117
+      },
+      {
+        "title": "Check yourself",
+        "start": 367.993
+      }
+    ],
+    "steps": {
+      "s001": 41.61,
+      "s002": 45.467,
+      "s003": 53.16,
+      "s004": 67.165,
+      "s005": 76.262,
+      "s006": 84.571,
+      "s007": 100.487,
+      "s008": 109.083,
+      "s009": 123.655,
+      "s010": 134.454,
+      "s011": 144.837,
+      "s012": 153.975,
+      "s013": 165.59,
+      "s014": 168.647,
+      "s015": 176.07,
+      "s016": 184.326,
+      "s017": 192.202,
+      "s018": 205.212,
+      "s019": 215.492,
+      "s020": 230.021,
+      "s021": 237.703,
+      "s022": 246.533,
+      "s023": 255.907,
+      "s024": 267.278,
+      "s025": 270.644,
+      "s026": 274.226,
+      "s027": 288.343,
+      "s028": 296.45,
+      "s029": 302.32,
+      "s030": 313.504,
+      "s031": 317.683
+    }
+  },
+  {
     "id": "w5-blood-bank-officer",
     "title": "Blood bank officer: release a donation, cross-match and issue blood",
     "roleLabel": "Blood bank officer",
@@ -1267,6 +3145,139 @@
       "s020": 235.232,
       "s021": 259.751,
       "s022": 270.123
+    }
+  },
+  {
+    "id": "w5-cssd-recalls-and-sets",
+    "title": "CSSD: act on a recall and keep the instrument sets",
+    "roleLabel": "CSSD technician",
+    "role": "CssdTechnician",
+    "wave": 5,
+    "objectives": [
+      "Read a recall: which packs, which departments and which patients.",
+      "Acknowledge a recalled pack, and say what was done with it.",
+      "Read an instrument set and its count sheet, and add a new set."
+    ],
+    "seconds": 351.9,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Act on a recall",
+        "start": 40.491
+      },
+      {
+        "title": "Keep the instrument sets",
+        "start": 176.494
+      },
+      {
+        "title": "Recap",
+        "start": 262.027
+      },
+      {
+        "title": "Check yourself",
+        "start": 296.443
+      }
+    ],
+    "steps": {
+      "s001": 44.199,
+      "s002": 48.689,
+      "s003": 59.231,
+      "s004": 71.758,
+      "s005": 81.862,
+      "s006": 90.924,
+      "s007": 102.916,
+      "s008": 113.974,
+      "s009": 117.23,
+      "s010": 124.711,
+      "s011": 134.836,
+      "s012": 142.891,
+      "s013": 150.808,
+      "s014": 159.61,
+      "s015": 164.949,
+      "s016": 170.603,
+      "s017": 180.534,
+      "s018": 190.659,
+      "s019": 195.22,
+      "s020": 208.619,
+      "s021": 213.499,
+      "s022": 218.16,
+      "s023": 221.552,
+      "s024": 225.748,
+      "s025": 230.583,
+      "s026": 235.242,
+      "s027": 244.516,
+      "s028": 255.263
+    }
+  },
+  {
+    "id": "w5-cssd-requests-and-stock",
+    "title": "CSSD: answer department requests, watch the sterile stock and follow the issued packs",
+    "roleLabel": "CSSD technician",
+    "role": "CssdTechnician",
+    "wave": 5,
+    "objectives": [
+      "Read the CSSD overview and a department request for sterile sets.",
+      "Issue the packs that answer a request, with the packs that expire first.",
+      "Read the sterile stock and the issued packs, and say who records the patient for each pack."
+    ],
+    "seconds": 339.2,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "The CSSD overview",
+        "start": 44.31
+      },
+      {
+        "title": "Answer a request",
+        "start": 85.536
+      },
+      {
+        "title": "The sterile stock",
+        "start": 176.377
+      },
+      {
+        "title": "The issued packs",
+        "start": 226.768
+      },
+      {
+        "title": "Recap",
+        "start": 259.815
+      },
+      {
+        "title": "Check yourself",
+        "start": 286.217
+      }
+    ],
+    "steps": {
+      "s001": 48.82,
+      "s002": 53.31,
+      "s003": 61.29,
+      "s004": 69.365,
+      "s005": 77.273,
+      "s006": 89.712,
+      "s007": 98.069,
+      "s008": 105.502,
+      "s009": 116.455,
+      "s010": 130.616,
+      "s011": 138.967,
+      "s012": 143.371,
+      "s013": 149.14,
+      "s014": 155.82,
+      "s015": 158.773,
+      "s016": 162.261,
+      "s017": 179.865,
+      "s018": 189.589,
+      "s019": 200.955,
+      "s020": 213.242,
+      "s021": 230.899,
+      "s022": 241.226,
+      "s023": 247.629
     }
   },
   {
@@ -1367,7 +3378,7 @@
       "Read the meal plan for the ward.",
       "Check what the kitchen has to cook."
     ],
-    "seconds": 244.4,
+    "seconds": 296.2,
     "chapters": [
       {
         "title": "Introduction",
@@ -1382,12 +3393,16 @@
         "start": 116.2
       },
       {
+        "title": "Keep the list of diets",
+        "start": 160.548
+      },
+      {
         "title": "Recap",
-        "start": 160.704
+        "start": 212.545
       },
       {
         "title": "Check yourself",
-        "start": 183.187
+        "start": 235.028
       }
     ],
     "steps": {
@@ -1402,10 +3417,153 @@
       "s009": 95.613,
       "s010": 100.715,
       "s011": 106.897,
-      "s012": 120.517,
-      "s013": 136.547,
-      "s014": 146.984,
-      "s015": 157.146
+      "s012": 120.361,
+      "s013": 136.391,
+      "s014": 146.828,
+      "s015": 156.99,
+      "s016": 164.976,
+      "s017": 179.034,
+      "s018": 194.392,
+      "s019": 199.369
+    }
+  },
+  {
+    "id": "w5-emergency",
+    "title": "Emergency: register, triage, treat and close an ER visit",
+    "roleLabel": "Nurse",
+    "role": "Nurse",
+    "wave": 5,
+    "objectives": [
+      "Read the ER board: who is waiting for triage, and in what order patients are listed.",
+      "Triage an arrival on the Emergency Severity Index (ESI), and save the level.",
+      "Say whose job it is to see the patient, to enter a medico-legal case, and to close the visit."
+    ],
+    "seconds": 357.3,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "The ER board",
+        "start": 44.532
+      },
+      {
+        "title": "Triage the new arrival",
+        "start": 95.893
+      },
+      {
+        "title": "The doctor and the medico-legal case",
+        "start": 185.883
+      },
+      {
+        "title": "Recap",
+        "start": 261.731
+      },
+      {
+        "title": "Check yourself",
+        "start": 295.094
+      }
+    ],
+    "steps": {
+      "s001": 48.07,
+      "s002": 57.526,
+      "s003": 70.818,
+      "s004": 81.789,
+      "s005": 99.809,
+      "s006": 114.533,
+      "s007": 118.919,
+      "s008": 128.492,
+      "s009": 135.778,
+      "s010": 143.194,
+      "s011": 151.253,
+      "s012": 156.29,
+      "s013": 166.94,
+      "s014": 190.931,
+      "s015": 207.211,
+      "s016": 220.946,
+      "s017": 223.815,
+      "s018": 227.863,
+      "s019": 240.936,
+      "s020": 253.352
+    }
+  },
+  {
+    "id": "w5-insurance-claims",
+    "title": "Insurance: claims, payers and receivables ageing",
+    "roleLabel": "Insurance desk",
+    "role": "InsuranceDesk",
+    "wave": 5,
+    "objectives": [
+      "Raise a claim on an insured bill, and follow it through the insurer’s question, approval and payment.",
+      "Record a short payment with its reason, and know who approves the write-off.",
+      "Read the payers and the receivables ageing, and know that a new payer waits for a second person."
+    ],
+    "seconds": 456.5,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Raise the claim",
+        "start": 37.37
+      },
+      {
+        "title": "Follow the claim: the insurer’s question, approval and payment",
+        "start": 105.009
+      },
+      {
+        "title": "Record the payment and the short payment",
+        "start": 164.662
+      },
+      {
+        "title": "The payers",
+        "start": 245.592
+      },
+      {
+        "title": "Receivables ageing",
+        "start": 312.715
+      },
+      {
+        "title": "Recap",
+        "start": 358.632
+      },
+      {
+        "title": "Check yourself",
+        "start": 394.363
+      }
+    ],
+    "steps": {
+      "s001": 40.833,
+      "s002": 44.7,
+      "s003": 60.595,
+      "s004": 66.694,
+      "s005": 71.132,
+      "s006": 78.795,
+      "s007": 87.887,
+      "s008": 111.252,
+      "s009": 119.917,
+      "s010": 125.539,
+      "s011": 136.317,
+      "s012": 145.299,
+      "s013": 155.247,
+      "s014": 169.435,
+      "s015": 176.588,
+      "s016": 183.208,
+      "s017": 192.98,
+      "s018": 202.016,
+      "s019": 223.067,
+      "s020": 248.62,
+      "s021": 263.29,
+      "s022": 274.462,
+      "s023": 278.076,
+      "s024": 282.954,
+      "s025": 288.875,
+      "s026": 299.975,
+      "s027": 316.729,
+      "s028": 333.172,
+      "s029": 347.222
     }
   },
   {
@@ -1561,7 +3719,7 @@
       "Book a surgery: the patient, the procedure, the side, the team and the theatre time.",
       "Follow a case through the day-of-surgery steps and the pre-operative checklist."
     ],
-    "seconds": 356.8,
+    "seconds": 406.5,
     "chapters": [
       {
         "title": "Introduction",
@@ -1577,15 +3735,15 @@
       },
       {
         "title": "The day of surgery",
-        "start": 213.249
+        "start": 218.646
       },
       {
         "title": "Recap",
-        "start": 262.699
+        "start": 305.09
       },
       {
         "title": "Check yourself",
-        "start": 293.61
+        "start": 343.3
       }
     ],
     "steps": {
@@ -1607,10 +3765,78 @@
       "s016": 175.985,
       "s017": 182.735,
       "s018": 199.34,
-      "s019": 217.428,
-      "s020": 231.115,
-      "s021": 243.449,
-      "s022": 254.92
+      "s019": 222.825,
+      "s020": 236.512,
+      "s021": 249.296,
+      "s022": 268.52,
+      "s023": 285.065,
+      "s024": 296.536
+    }
+  },
+  {
+    "id": "w5-ot-theatres-and-implants",
+    "title": "Operation theatre: theatres and implant trace",
+    "roleLabel": "OT coordinator",
+    "role": "OtCoordinator",
+    "wave": 5,
+    "objectives": [
+      "Read a theatre’s record and take a theatre out of use, and back into use.",
+      "Find every patient who received an implant from a recalled lot.",
+      "Find one device by its serial number, and open the surgery it was used in."
+    ],
+    "seconds": 357.9,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "The theatres",
+        "start": 39.843
+      },
+      {
+        "title": "Trace an implant lot",
+        "start": 137.881
+      },
+      {
+        "title": "Trace one device",
+        "start": 215.154
+      },
+      {
+        "title": "Recap",
+        "start": 264.433
+      },
+      {
+        "title": "Check yourself",
+        "start": 301.229
+      }
+    ],
+    "steps": {
+      "s001": 42.923,
+      "s002": 47.37,
+      "s003": 56.251,
+      "s004": 68.501,
+      "s005": 82.467,
+      "s006": 91.65,
+      "s007": 99.738,
+      "s008": 106.429,
+      "s009": 118.452,
+      "s010": 123.372,
+      "s011": 127.176,
+      "s012": 131.721,
+      "s013": 141.777,
+      "s014": 158.392,
+      "s015": 170.227,
+      "s016": 177.199,
+      "s017": 185.661,
+      "s018": 196.447,
+      "s019": 205.571,
+      "s020": 219.42,
+      "s021": 227.206,
+      "s022": 231.447,
+      "s023": 241.327,
+      "s024": 248.77,
+      "s025": 253.509
     }
   },
   {
@@ -1681,6 +3907,400 @@
     }
   },
   {
+    "id": "w5-ward-blood-and-reactions",
+    "title": "Wards: ask for blood and report a transfusion reaction",
+    "roleLabel": "Nurse",
+    "role": "Nurse",
+    "wave": 5,
+    "objectives": [
+      "Request blood for an admitted patient, with its urgency and indication.",
+      "Find a request and the units issued on it.",
+      "Report a transfusion reaction at once, and know what to do first."
+    ],
+    "seconds": 396.3,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Ask for blood",
+        "start": 39.891
+      },
+      {
+        "title": "Find the request and its units",
+        "start": 139.235
+      },
+      {
+        "title": "Report a transfusion reaction",
+        "start": 186.531
+      },
+      {
+        "title": "Recap",
+        "start": 290.776
+      },
+      {
+        "title": "Check yourself",
+        "start": 330.42
+      }
+    ],
+    "steps": {
+      "s001": 43.243,
+      "s002": 47.122,
+      "s003": 56.93,
+      "s004": 60.621,
+      "s005": 64.449,
+      "s006": 76.54,
+      "s007": 85.776,
+      "s008": 98.236,
+      "s009": 102.008,
+      "s010": 110.732,
+      "s011": 115.239,
+      "s012": 129.35,
+      "s013": 144.101,
+      "s014": 160.714,
+      "s015": 169.472,
+      "s016": 172.703,
+      "s017": 191.209,
+      "s018": 200.596,
+      "s019": 218.539,
+      "s020": 225.669,
+      "s021": 233.735,
+      "s022": 239.438,
+      "s023": 243.392,
+      "s024": 249.116,
+      "s025": 253.395,
+      "s026": 258.28,
+      "s027": 263.893,
+      "s028": 267.327,
+      "s029": 276.484
+    }
+  },
+  {
+    "id": "w5-ward-housekeeping-and-linen",
+    "title": "Wards: bed cleaning, housekeeping rounds and linen",
+    "roleLabel": "Nurse",
+    "role": "Nurse",
+    "wave": 5,
+    "objectives": [
+      "Follow a bed from a discharge to a clean, vacant bed.",
+      "Ask housekeeping for a cleaning, and read its response time.",
+      "Record soiled linen from the ward, and mark infected linen."
+    ],
+    "seconds": 391.3,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "A bed waiting to be cleaned",
+        "start": 35.11
+      },
+      {
+        "title": "Housekeeping rounds",
+        "start": 109.875
+      },
+      {
+        "title": "Linen",
+        "start": 191.309
+      },
+      {
+        "title": "Recap",
+        "start": 291.735
+      },
+      {
+        "title": "Check yourself",
+        "start": 324.756
+      }
+    ],
+    "steps": {
+      "s001": 39.355,
+      "s002": 46.585,
+      "s003": 58.549,
+      "s004": 73.822,
+      "s005": 82.009,
+      "s006": 86.929,
+      "s007": 94.147,
+      "s008": 113.552,
+      "s009": 128.281,
+      "s010": 134.76,
+      "s011": 146.67,
+      "s012": 160.248,
+      "s013": 175.414,
+      "s014": 194.322,
+      "s015": 207.715,
+      "s016": 217.972,
+      "s017": 221.453,
+      "s018": 228.164,
+      "s019": 242.862,
+      "s020": 251.028,
+      "s021": 254.509,
+      "s022": 265.591,
+      "s023": 271.678,
+      "s024": 279.812
+    }
+  },
+  {
+    "id": "w5-ward-medicines-stores-and-packs",
+    "title": "Wards: ask for medicines, stores and sterile packs",
+    "roleLabel": "Nurse",
+    "role": "Nurse",
+    "wave": 5,
+    "objectives": [
+      "Raise a ward indent to the IP pharmacy for an admitted patient.",
+      "Raise an indent to the Central Store for the ward’s own supplies.",
+      "Request sterile sets from the CSSD."
+    ],
+    "seconds": 367,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Medicines for a patient",
+        "start": 38.451
+      },
+      {
+        "title": "Supplies for the ward",
+        "start": 135.507
+      },
+      {
+        "title": "Sterile packs",
+        "start": 214.581
+      },
+      {
+        "title": "Recap",
+        "start": 276.121
+      },
+      {
+        "title": "Check yourself",
+        "start": 309.543
+      }
+    ],
+    "steps": {
+      "s001": 42.469,
+      "s002": 46.285,
+      "s003": 58.629,
+      "s004": 67.137,
+      "s005": 74.778,
+      "s006": 83.347,
+      "s007": 87.221,
+      "s008": 93.473,
+      "s009": 105.04,
+      "s010": 117.389,
+      "s011": 123.045,
+      "s012": 139.258,
+      "s013": 151.081,
+      "s014": 162.883,
+      "s015": 166.617,
+      "s016": 175.881,
+      "s017": 183.253,
+      "s018": 186.968,
+      "s019": 193.782,
+      "s020": 197.378,
+      "s021": 218.066,
+      "s022": 227.317,
+      "s023": 240.165,
+      "s024": 243.881,
+      "s025": 248.833,
+      "s026": 256.028,
+      "s027": 261.219,
+      "s028": 269.236
+    }
+  },
+  {
+    "id": "w5-ward-reports-and-imaging",
+    "title": "Wards: read lab reports and critical calls, and use the imaging worklist",
+    "roleLabel": "Nurse",
+    "role": "Nurse",
+    "wave": 5,
+    "objectives": [
+      "Find a lab report and read its results, flags and reference intervals.",
+      "Read a critical result and the call that was documented for it.",
+      "Read the imaging worklist: when to send a patient, and what a study’s status means."
+    ],
+    "seconds": 296,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Read a lab report",
+        "start": 41.87
+      },
+      {
+        "title": "A critical result and its call",
+        "start": 98.828
+      },
+      {
+        "title": "The imaging worklist",
+        "start": 137.215
+      },
+      {
+        "title": "Recap",
+        "start": 215.14
+      },
+      {
+        "title": "Check yourself",
+        "start": 240.785
+      }
+    ],
+    "steps": {
+      "s001": 45.581,
+      "s002": 49.455,
+      "s003": 55.577,
+      "s004": 68.484,
+      "s005": 72.086,
+      "s006": 88.962,
+      "s007": 103.864,
+      "s008": 112.893,
+      "s009": 126.838,
+      "s010": 141.331,
+      "s011": 145.428,
+      "s012": 155.528,
+      "s013": 169.189,
+      "s014": 172.571,
+      "s015": 182.495,
+      "s016": 186.324,
+      "s017": 198.851,
+      "s018": 206.609
+    }
+  },
+  {
+    "id": "w5-ward-samples-and-orders",
+    "title": "Wards: collect samples and follow the lab orders",
+    "roleLabel": "Nurse",
+    "role": "Nurse",
+    "wave": 5,
+    "objectives": [
+      "Find a patient’s tubes on the collection list, and check who she is before you draw.",
+      "Collect a tube at the bedside, and label it.",
+      "Follow a lab order, test by test and tube by tube, to its result."
+    ],
+    "seconds": 322.1,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Tubes waiting for the ward",
+        "start": 40.898
+      },
+      {
+        "title": "Draw the blood at the bedside",
+        "start": 85.559
+      },
+      {
+        "title": "Follow the order",
+        "start": 169.026
+      },
+      {
+        "title": "Recap",
+        "start": 234.743
+      },
+      {
+        "title": "Check yourself",
+        "start": 257.966
+      }
+    ],
+    "steps": {
+      "s001": 44.858,
+      "s002": 48.732,
+      "s003": 62.273,
+      "s004": 76.891,
+      "s005": 89.697,
+      "s006": 97.168,
+      "s007": 104.641,
+      "s008": 114.876,
+      "s009": 123.658,
+      "s010": 137.754,
+      "s011": 141.99,
+      "s012": 154.936,
+      "s013": 172.63,
+      "s014": 179.499,
+      "s015": 191.725,
+      "s016": 194.992,
+      "s017": 205.236,
+      "s018": 208.331,
+      "s019": 214.133,
+      "s020": 224.831
+    }
+  },
+  {
+    "id": "w5-ward-support",
+    "title": "Wards: bio-medical waste, the ambulance and the mortuary",
+    "roleLabel": "Nurse",
+    "role": "Nurse",
+    "wave": 5,
+    "objectives": [
+      "Weigh a bag of bio-medical waste and record its colour.",
+      "Take an ambulance call for a patient, and read where the trip stands.",
+      "Receive the body of a patient who has died into the mortuary, and know what the release needs."
+    ],
+    "seconds": 389.1,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Bio-medical waste",
+        "start": 41.798
+      },
+      {
+        "title": "The ambulance",
+        "start": 124.927
+      },
+      {
+        "title": "The mortuary",
+        "start": 199.397
+      },
+      {
+        "title": "Recap",
+        "start": 302.231
+      },
+      {
+        "title": "Check yourself",
+        "start": 330.4
+      }
+    ],
+    "steps": {
+      "s001": 45.614,
+      "s002": 58.686,
+      "s003": 65.613,
+      "s004": 73.041,
+      "s005": 80.574,
+      "s006": 85.154,
+      "s007": 90.37,
+      "s008": 104.894,
+      "s009": 128.213,
+      "s010": 139.114,
+      "s011": 144.935,
+      "s012": 154.328,
+      "s013": 161.175,
+      "s014": 170.507,
+      "s015": 175.095,
+      "s016": 179.013,
+      "s017": 184.174,
+      "s018": 188.625,
+      "s019": 202.951,
+      "s020": 216.876,
+      "s021": 224.542,
+      "s022": 235.386,
+      "s023": 240.81,
+      "s024": 249.285,
+      "s025": 257.636,
+      "s026": 263.651,
+      "s027": 278.719,
+      "s028": 290.869,
+      "s029": 296.205
+    }
+  },
+  {
     "id": "w6-biomedical-engineer",
     "title": "Biomedical engineer: breakdown tickets, calibration and maintenance",
     "roleLabel": "Biomedical engineer",
@@ -1691,7 +4311,7 @@
       "Record a calibration.",
       "Record a preventive maintenance visit."
     ],
-    "seconds": 344.3,
+    "seconds": 401.6,
     "chapters": [
       {
         "title": "Introduction",
@@ -1714,12 +4334,16 @@
         "start": 242.082
       },
       {
+        "title": "Equipment beyond repair",
+        "start": 266.558
+      },
+      {
         "title": "Recap",
-        "start": 266.648
+        "start": 323.933
       },
       {
         "title": "Check yourself",
-        "start": 290.669
+        "start": 347.954
       }
     ],
     "steps": {
@@ -1750,8 +4374,12 @@
       "s025": 224.391,
       "s026": 229.424,
       "s027": 234.412,
-      "s028": 246.018,
-      "s029": 259.187
+      "s028": 245.928,
+      "s029": 259.097,
+      "s030": 270.896,
+      "s031": 289.39,
+      "s032": 304.094,
+      "s033": 310.037
     }
   },
   {
@@ -1765,7 +4393,7 @@
       "Add an item to the menu and take another off.",
       "Read the day report and the staff credit."
     ],
-    "seconds": 309,
+    "seconds": 357.4,
     "chapters": [
       {
         "title": "Introduction",
@@ -1780,16 +4408,20 @@
         "start": 129.35
       },
       {
-        "title": "The day report and staff credit",
+        "title": "Find a bill",
         "start": 186.859
       },
       {
+        "title": "The day report and staff credit",
+        "start": 235.725
+      },
+      {
         "title": "Recap",
-        "start": 224.568
+        "start": 272.984
       },
       {
         "title": "Check yourself",
-        "start": 248.433
+        "start": 296.849
       }
     ],
     "steps": {
@@ -1813,9 +4445,13 @@
       "s018": 160.511,
       "s019": 168.184,
       "s020": 176.195,
-      "s021": 191.922,
-      "s022": 205.126,
-      "s023": 215.745
+      "s021": 190.475,
+      "s022": 205.821,
+      "s023": 219.846,
+      "s024": 233.231,
+      "s025": 240.338,
+      "s026": 253.542,
+      "s027": 264.161
     }
   },
   {
@@ -1878,6 +4514,70 @@
       "s019": 176.997,
       "s020": 185.969,
       "s021": 201.396
+    }
+  },
+  {
+    "id": "w6-crm-referrals-and-patient-360",
+    "title": "CRM: referring doctors and the patient 360 view",
+    "roleLabel": "CRM executive",
+    "role": "CrmExecutive",
+    "wave": 6,
+    "objectives": [
+      "Register a referring doctor and match the names the front desk types.",
+      "Read a doctor’s referral counts.",
+      "Open a patient’s 360 view and read what it shows."
+    ],
+    "seconds": 328.4,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "The referring doctors register",
+        "start": 38.588
+      },
+      {
+        "title": "Read a doctor’s referrals",
+        "start": 118.397
+      },
+      {
+        "title": "The Patient 360 view",
+        "start": 169.375
+      },
+      {
+        "title": "Recap",
+        "start": 240.978
+      },
+      {
+        "title": "Check yourself",
+        "start": 273.46
+      }
+    ],
+    "steps": {
+      "s001": 43.027,
+      "s002": 47.449,
+      "s003": 56.764,
+      "s004": 71.773,
+      "s005": 74.992,
+      "s006": 83.255,
+      "s007": 86.951,
+      "s008": 90.635,
+      "s009": 94.189,
+      "s010": 101.744,
+      "s011": 108.155,
+      "s012": 122.612,
+      "s013": 131.658,
+      "s014": 138.836,
+      "s015": 142.235,
+      "s016": 156.412,
+      "s017": 166.795,
+      "s018": 174.522,
+      "s019": 190.355,
+      "s020": 197.108,
+      "s021": 203.785,
+      "s022": 216.553,
+      "s023": 225.611
     }
   },
   {
@@ -1970,6 +4670,148 @@
     }
   },
   {
+    "id": "w6-feedback-and-complaints",
+    "title": "Feedback: forms, responses, complaints and the analysis",
+    "roleLabel": "CRM executive",
+    "role": "CrmExecutive",
+    "wave": 6,
+    "objectives": [
+      "Read the feedback analysis and follow a low score to its response and its complaint.",
+      "Record a complaint, take it, resolve it with what was done, and close it.",
+      "Read a feedback form, and know who may change it."
+    ],
+    "seconds": 415.2,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "The analysis",
+        "start": 40.224
+      },
+      {
+        "title": "Read a response",
+        "start": 97.815
+      },
+      {
+        "title": "Handle a complaint",
+        "start": 139.812
+      },
+      {
+        "title": "Feedback forms",
+        "start": 272.703
+      },
+      {
+        "title": "Recap",
+        "start": 325.775
+      },
+      {
+        "title": "Check yourself",
+        "start": 360.912
+      }
+    ],
+    "steps": {
+      "s001": 43.529,
+      "s002": 47.815,
+      "s003": 58.138,
+      "s004": 71.167,
+      "s005": 82.918,
+      "s006": 90.301,
+      "s007": 101.267,
+      "s008": 112.632,
+      "s009": 127.057,
+      "s010": 135.815,
+      "s011": 143.341,
+      "s012": 155.939,
+      "s013": 175.593,
+      "s014": 183.28,
+      "s015": 189.178,
+      "s016": 195.601,
+      "s017": 199.883,
+      "s018": 204.229,
+      "s019": 214.795,
+      "s020": 222.343,
+      "s021": 227.046,
+      "s022": 232.651,
+      "s023": 242.619,
+      "s024": 251.439,
+      "s025": 267.92,
+      "s026": 276.309,
+      "s027": 287.825,
+      "s028": 292.137,
+      "s029": 306.712
+    }
+  },
+  {
+    "id": "w6-hr-employees-and-licences",
+    "title": "HR: employee records and professional licences",
+    "roleLabel": "HR manager",
+    "role": "HrManager",
+    "wave": 6,
+    "objectives": [
+      "Find an employee and read the record, knowing which details are masked.",
+      "Add a new employee and record a council registration with its expiry date.",
+      "Find the licences that are near expiry and update one after renewal."
+    ],
+    "seconds": 399.3,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Find an employee and read the record",
+        "start": 43.546
+      },
+      {
+        "title": "Add an employee and record a licence",
+        "start": 111.031
+      },
+      {
+        "title": "Watch the licences near expiry",
+        "start": 224.966
+      },
+      {
+        "title": "Recap",
+        "start": 306.295
+      },
+      {
+        "title": "Check yourself",
+        "start": 338.652
+      }
+    ],
+    "steps": {
+      "s001": 48.451,
+      "s002": 52.605,
+      "s003": 63.175,
+      "s004": 71.105,
+      "s005": 78.702,
+      "s006": 88.786,
+      "s007": 101.218,
+      "s008": 116.481,
+      "s009": 121.163,
+      "s010": 129.597,
+      "s012": 138.904,
+      "s013": 146.899,
+      "s014": 153.067,
+      "s015": 162.446,
+      "s016": 173.267,
+      "s017": 184.539,
+      "s018": 192.603,
+      "s019": 195.912,
+      "s021": 209.509,
+      "s022": 219.279,
+      "s023": 229.811,
+      "s024": 241.35,
+      "s025": 262.147,
+      "s026": 273.722,
+      "s027": 281.128,
+      "s028": 288.972,
+      "s029": 295.012
+    }
+  },
+  {
     "id": "w6-hr-manager",
     "title": "HR manager: decide leave, plan the roster, start payroll",
     "roleLabel": "HR manager",
@@ -2027,6 +4869,135 @@
       "s017": 171.101,
       "s018": 177.099,
       "s019": 182.084
+    }
+  },
+  {
+    "id": "w6-hr-shifts-designations-terminals",
+    "title": "HR: shifts, designations and attendance terminals",
+    "roleLabel": "HR manager",
+    "role": "HrManager",
+    "wave": 6,
+    "objectives": [
+      "Add a shift with its timings, grace time and overtime.",
+      "Add a designation with its staff category and grade.",
+      "Read the Attendance terminals screen and know what it holds."
+    ],
+    "seconds": 316.1,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Shifts",
+        "start": 36.609
+      },
+      {
+        "title": "Designations",
+        "start": 112.065
+      },
+      {
+        "title": "Attendance terminals",
+        "start": 166.26
+      },
+      {
+        "title": "Recap",
+        "start": 227.246
+      },
+      {
+        "title": "Check yourself",
+        "start": 260.407
+      }
+    ],
+    "steps": {
+      "s001": 39.39,
+      "s002": 43.544,
+      "s003": 52.958,
+      "s004": 63.906,
+      "s005": 70.584,
+      "s007": 78.011,
+      "s009": 89.096,
+      "s010": 100.896,
+      "s011": 115.616,
+      "s012": 124.238,
+      "s013": 132.334,
+      "s014": 139.601,
+      "s016": 147.609,
+      "s017": 154.867,
+      "s018": 157.969,
+      "s019": 170.13,
+      "s020": 179.649,
+      "s021": 194.608,
+      "s022": 204.27,
+      "s023": 212.767,
+      "s024": 223.787
+    }
+  },
+  {
+    "id": "w6-mrd-codes-and-morbidity",
+    "title": "Medical records: the ICD and procedure catalogues, and the morbidity report",
+    "roleLabel": "Medical records officer",
+    "role": "MrdOfficer",
+    "wave": 6,
+    "objectives": [
+      "Find a code in the ICD catalogue, and read what its record holds.",
+      "Find a procedure code, and change its search words.",
+      "Read the morbidity report for a period, and choose what it counts."
+    ],
+    "seconds": 410.7,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "The ICD catalogue",
+        "start": 38.071
+      },
+      {
+        "title": "The procedure catalogue",
+        "start": 175.222
+      },
+      {
+        "title": "The morbidity report",
+        "start": 245.503
+      },
+      {
+        "title": "Recap",
+        "start": 320.989
+      },
+      {
+        "title": "Check yourself",
+        "start": 353.318
+      }
+    ],
+    "steps": {
+      "s001": 41.978,
+      "s002": 46.279,
+      "s003": 55.111,
+      "s004": 70.052,
+      "s005": 87.11,
+      "s006": 100.709,
+      "s007": 110.689,
+      "s008": 116.555,
+      "s009": 127.562,
+      "s010": 136.01,
+      "s011": 149.806,
+      "s012": 155.407,
+      "s013": 164.018,
+      "s014": 179.617,
+      "s015": 183.437,
+      "s016": 200.844,
+      "s017": 207.119,
+      "s018": 215.118,
+      "s019": 229.582,
+      "s020": 235.969,
+      "s021": 249.934,
+      "s022": 267.863,
+      "s023": 276.59,
+      "s024": 290.053,
+      "s025": 299.126,
+      "s026": 313.963
     }
   },
   {
@@ -2092,6 +5063,215 @@
     }
   },
   {
+    "id": "w6-mrd-statutory-registers",
+    "title": "Medical records: deaths, notifiable diseases and the MTP register",
+    "roleLabel": "Medical records officer",
+    "role": "MrdOfficer",
+    "wave": 6,
+    "objectives": [
+      "Read the death register, and know when a death can be reported to the Registrar.",
+      "Report a notifiable disease: record the week’s IDSP form and a tuberculosis case on Ni-kshay.",
+      "Open the MTP screens, and keep to the privacy rules that go with them."
+    ],
+    "seconds": 400,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "The death register",
+        "start": 42.491
+      },
+      {
+        "title": "Notifiable diseases",
+        "start": 97.723
+      },
+      {
+        "title": "Terminations of pregnancy",
+        "start": 239.406
+      },
+      {
+        "title": "Recap",
+        "start": 308.986
+      },
+      {
+        "title": "Check yourself",
+        "start": 342.635
+      }
+    ],
+    "steps": {
+      "s001": 46.043,
+      "s002": 50.344,
+      "s003": 60.633,
+      "s004": 73.168,
+      "s005": 76.578,
+      "s006": 86.625,
+      "s007": 102.334,
+      "s008": 125.988,
+      "s009": 137.372,
+      "s010": 143.479,
+      "s011": 147.687,
+      "s012": 158.54,
+      "s013": 166.925,
+      "s014": 174.038,
+      "s015": 178.931,
+      "s016": 186.463,
+      "s017": 201.81,
+      "s018": 205.187,
+      "s019": 215.304,
+      "s020": 224.887,
+      "s021": 243.649,
+      "s022": 249.044,
+      "s023": 252.956,
+      "s024": 266.72,
+      "s025": 275.175,
+      "s026": 279.293,
+      "s027": 288.107,
+      "s028": 298.98
+    }
+  },
+  {
+    "id": "w6-privacy-requests",
+    "title": "Privacy: a patient’s request about their data, and a data breach",
+    "roleLabel": "Quality manager",
+    "role": "QualityManager",
+    "wave": 6,
+    "objectives": [
+      "Log a patient’s privacy request and check who is asking.",
+      "Follow a request to its answer before its reply-by date, and know what the law keeps.",
+      "Record a data breach and see who must be told, and by when."
+    ],
+    "seconds": 416.8,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Log a request",
+        "start": 39.358
+      },
+      {
+        "title": "Find it and follow it to its answer",
+        "start": 94.233
+      },
+      {
+        "title": "Record a data breach",
+        "start": 215.909
+      },
+      {
+        "title": "Recap",
+        "start": 340.838
+      },
+      {
+        "title": "Check yourself",
+        "start": 365.368
+      }
+    ],
+    "steps": {
+      "s001": 42.919,
+      "s002": 46.785,
+      "s003": 55.338,
+      "s004": 62.047,
+      "s005": 66.202,
+      "s006": 72.149,
+      "s007": 75.627,
+      "s008": 81.136,
+      "s009": 98.885,
+      "s010": 102.696,
+      "s011": 113.14,
+      "s012": 121.965,
+      "s013": 131.854,
+      "s014": 139.1,
+      "s015": 146.444,
+      "s016": 157.275,
+      "s017": 165.684,
+      "s018": 172.637,
+      "s019": 181.994,
+      "s020": 190.792,
+      "s021": 197.259,
+      "s022": 203.954,
+      "s023": 219.926,
+      "s024": 235.774,
+      "s025": 245.505,
+      "s026": 251.341,
+      "s027": 260.386,
+      "s028": 267.135,
+      "s029": 274.471,
+      "s030": 287.991,
+      "s031": 296.03,
+      "s032": 307.956,
+      "s033": 315.403,
+      "s034": 321.673,
+      "s035": 330.618
+    }
+  },
+  {
+    "id": "w6-quality-dashboard-and-capa",
+    "title": "Quality: the dashboard and corrective actions",
+    "roleLabel": "Quality manager",
+    "role": "QualityManager",
+    "wave": 6,
+    "objectives": [
+      "Read the quality dashboard and find what is overdue.",
+      "Find an action in the register by its status and see when it can be checked.",
+      "Plan an action, start it and mark it done with what was done."
+    ],
+    "seconds": 310,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "The quality dashboard",
+        "start": 34.625
+      },
+      {
+        "title": "Find an action and see when it can be checked",
+        "start": 78.595
+      },
+      {
+        "title": "Plan an action and mark it done",
+        "start": 138.71
+      },
+      {
+        "title": "Recap",
+        "start": 213.869
+      },
+      {
+        "title": "Check yourself",
+        "start": 245.259
+      }
+    ],
+    "steps": {
+      "s001": 38.361,
+      "s002": 42.943,
+      "s003": 53.212,
+      "s004": 62.663,
+      "s005": 71.686,
+      "s006": 84.206,
+      "s007": 93.111,
+      "s008": 104.894,
+      "s009": 107.947,
+      "s010": 119.13,
+      "s011": 130.826,
+      "s012": 143.299,
+      "s013": 147.363,
+      "s014": 155.855,
+      "s015": 162.603,
+      "s016": 167.475,
+      "s017": 170.551,
+      "s018": 177.74,
+      "s019": 185.442,
+      "s020": 188.776,
+      "s021": 193.083,
+      "s022": 197.863,
+      "s023": 206.813
+    }
+  },
+  {
     "id": "w6-quality-manager",
     "title": "Quality manager: incidents, corrective actions, indicators and risks",
     "roleLabel": "Quality manager",
@@ -2150,6 +5330,84 @@
       "s018": 194.722,
       "s019": 202.096,
       "s020": 215.911
+    }
+  },
+  {
+    "id": "w6-quality-surveillance-and-downtime",
+    "title": "Quality: infection surveillance, device adverse events and the downtime log",
+    "roleLabel": "Quality manager",
+    "role": "QualityManager",
+    "wave": 6,
+    "objectives": [
+      "Review a suspected hospital-acquired infection against its checklist and confirm it.",
+      "Report a device adverse event and record it as sent.",
+      "Record a downtime drill and sign off the back-entry of a downtime."
+    ],
+    "seconds": 415,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Review a suspected infection",
+        "start": 44.468
+      },
+      {
+        "title": "Report a device adverse event",
+        "start": 125.713
+      },
+      {
+        "title": "The downtime log",
+        "start": 236.196
+      },
+      {
+        "title": "Recap",
+        "start": 319.358
+      },
+      {
+        "title": "Check yourself",
+        "start": 354.846
+      }
+    ],
+    "steps": {
+      "s001": 48.883,
+      "s002": 53.465,
+      "s003": 62.718,
+      "s004": 72.585,
+      "s005": 75.933,
+      "s006": 82.144,
+      "s007": 88.283,
+      "s008": 95.203,
+      "s009": 102.422,
+      "s010": 111.185,
+      "s011": 115.477,
+      "s012": 130.544,
+      "s013": 141.758,
+      "s014": 150.397,
+      "s015": 157.693,
+      "s016": 161.969,
+      "s017": 166.911,
+      "s018": 171.089,
+      "s019": 175.574,
+      "s020": 179.383,
+      "s021": 188.712,
+      "s022": 193.17,
+      "s023": 206.697,
+      "s024": 214.777,
+      "s025": 222.765,
+      "s026": 239.99,
+      "s027": 243.087,
+      "s028": 254.053,
+      "s029": 265.263,
+      "s030": 268.28,
+      "s031": 280.561,
+      "s032": 287.805,
+      "s033": 295.457,
+      "s034": 299.311,
+      "s035": 304.612,
+      "s036": 308.896,
+      "s037": 312.906
     }
   },
   {
@@ -2212,6 +5470,215 @@
     }
   },
   {
+    "id": "w7-hospital-setup-doctors-and-wards",
+    "title": "Hospital setup: doctors, wards and beds",
+    "roleLabel": "Hospital administrator",
+    "role": "HospitalAdmin",
+    "wave": 7,
+    "objectives": [
+      "Find a doctor, change their booking options, and know which changes wait for a second person.",
+      "Read a ward’s tariff, rooms and beds.",
+      "Add beds to a ward and see them on the bed board."
+    ],
+    "seconds": 374.8,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Doctors and clinical staff",
+        "start": 32.538
+      },
+      {
+        "title": "Wards, rooms and beds",
+        "start": 140.357
+      },
+      {
+        "title": "Recap",
+        "start": 284.386
+      },
+      {
+        "title": "Check yourself",
+        "start": 313.251
+      }
+    ],
+    "steps": {
+      "s001": 36.877,
+      "s002": 40.386,
+      "s003": 51.49,
+      "s004": 61.6,
+      "s005": 69.037,
+      "s006": 78.283,
+      "s007": 86.721,
+      "s008": 98.414,
+      "s009": 102.497,
+      "s010": 106.521,
+      "s011": 110.053,
+      "s012": 120.633,
+      "s013": 129.864,
+      "s014": 144.78,
+      "s015": 151.026,
+      "s016": 160.095,
+      "s017": 170.103,
+      "s018": 176.368,
+      "s019": 185.617,
+      "s020": 195.799,
+      "s021": 207.403,
+      "s022": 211.016,
+      "s023": 215.763,
+      "s024": 226.948,
+      "s025": 232.896,
+      "s026": 239.646,
+      "s027": 253.423,
+      "s028": 259.891,
+      "s029": 270.58,
+      "s030": 277.482
+    }
+  },
+  {
+    "id": "w7-hospital-setup-organisation",
+    "title": "Hospital setup: the facility, departments and specialities",
+    "roleLabel": "Hospital administrator",
+    "role": "HospitalAdmin",
+    "wave": 7,
+    "objectives": [
+      "Fill in the facility’s details and check the letterhead that documents print.",
+      "Change a department’s details, knowing what its code and token prefix do.",
+      "Add a speciality that patients can choose."
+    ],
+    "seconds": 333.3,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "The facility and its letterhead",
+        "start": 38.735
+      },
+      {
+        "title": "Departments",
+        "start": 132.992
+      },
+      {
+        "title": "Specialities",
+        "start": 199.465
+      },
+      {
+        "title": "Recap",
+        "start": 244.332
+      },
+      {
+        "title": "Check yourself",
+        "start": 272.253
+      }
+    ],
+    "steps": {
+      "s001": 43.072,
+      "s002": 49.893,
+      "s003": 58.753,
+      "s004": 71.791,
+      "s005": 80.331,
+      "s006": 86.466,
+      "s007": 89.468,
+      "s008": 98.356,
+      "s009": 102.864,
+      "s010": 109.129,
+      "s011": 120.95,
+      "s012": 123.929,
+      "s013": 136.299,
+      "s014": 146.136,
+      "s015": 156.038,
+      "s016": 162.679,
+      "s017": 166.692,
+      "s018": 177.433,
+      "s019": 182.519,
+      "s020": 192.757,
+      "s021": 203.049,
+      "s022": 213.92,
+      "s023": 221.501,
+      "s024": 227.055,
+      "s025": 233.628
+    }
+  },
+  {
+    "id": "w7-kpis-and-dashboards",
+    "title": "Insights: KPI definitions, targets, dashboards and BI extracts",
+    "roleLabel": "Hospital administrator",
+    "role": "HospitalAdmin",
+    "wave": 7,
+    "objectives": [
+      "Read how a KPI is calculated, and from what.",
+      "Set a target for a KPI, and say what happens when it is missed.",
+      "Build a dashboard, and choose who sees it.",
+      "Write a report to an extract for a BI tool, and say what it carries."
+    ],
+    "seconds": 420.8,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "What a KPI means",
+        "start": 40.964
+      },
+      {
+        "title": "Set a target",
+        "start": 94.821
+      },
+      {
+        "title": "Build a dashboard",
+        "start": 177.817
+      },
+      {
+        "title": "Send a report to a BI tool",
+        "start": 247.163
+      },
+      {
+        "title": "Recap",
+        "start": 328.649
+      },
+      {
+        "title": "Check yourself",
+        "start": 361.82
+      }
+    ],
+    "steps": {
+      "s001": 44.975,
+      "s002": 48.86,
+      "s003": 64.049,
+      "s004": 74.64,
+      "s005": 84.995,
+      "s006": 98.184,
+      "s007": 110.468,
+      "s008": 114.584,
+      "s009": 119.395,
+      "s010": 127.616,
+      "s011": 140.171,
+      "s012": 148.742,
+      "s013": 163.038,
+      "s014": 181.397,
+      "s015": 194.355,
+      "s016": 198.594,
+      "s017": 203.296,
+      "s018": 211.613,
+      "s019": 215.494,
+      "s020": 221.516,
+      "s021": 227.14,
+      "s022": 235.293,
+      "s023": 238.369,
+      "s024": 251.853,
+      "s025": 274.272,
+      "s026": 288.262,
+      "s027": 291.513,
+      "s028": 296.235,
+      "s029": 304.036,
+      "s030": 316.661
+    }
+  },
+  {
     "id": "w7-mis-analyst",
     "title": "MIS analyst: read the reports, send them on a schedule",
     "roleLabel": "MIS analyst",
@@ -2264,6 +5731,131 @@
       "s012": 155.245,
       "s013": 161.444,
       "s014": 168.298
+    }
+  },
+  {
+    "id": "w7-notifications",
+    "title": "System administrator: notification templates and the delivery log",
+    "roleLabel": "System administrator",
+    "role": "SuperAdmin",
+    "wave": 7,
+    "objectives": [
+      "Read a notification template and change its words safely.",
+      "Find a message sent to a patient in the delivery log.",
+      "Read a message’s status, and know what Failed means."
+    ],
+    "seconds": 342,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Templates",
+        "start": 40.342
+      },
+      {
+        "title": "The delivery log",
+        "start": 154.401
+      },
+      {
+        "title": "Recap",
+        "start": 240.855
+      },
+      {
+        "title": "Check yourself",
+        "start": 273.582
+      }
+    ],
+    "steps": {
+      "s001": 43.323,
+      "s002": 47.548,
+      "s003": 60.295,
+      "s004": 70.409,
+      "s005": 85.502,
+      "s006": 97.199,
+      "s007": 107.95,
+      "s008": 117.897,
+      "s009": 128.785,
+      "s010": 143.553,
+      "s011": 151.1,
+      "s012": 158.181,
+      "s013": 169.884,
+      "s014": 179.593,
+      "s015": 183.606,
+      "s016": 193.378,
+      "s017": 203.069,
+      "s018": 206.298,
+      "s019": 209.729,
+      "s020": 213.612,
+      "s021": 225.095,
+      "s022": 230.36
+    }
+  },
+  {
+    "id": "w7-numbers-and-print-templates",
+    "title": "Hospital setup: number formats and print templates",
+    "roleLabel": "Hospital administrator",
+    "role": "HospitalAdmin",
+    "wave": 7,
+    "objectives": [
+      "Find a number series and read its format and its next number.",
+      "Change a number format safely, and know which formats are fixed.",
+      "Preview a print template and change its closing note."
+    ],
+    "seconds": 351.1,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Reading a number format",
+        "start": 38.212
+      },
+      {
+        "title": "Fixed formats and a safe change",
+        "start": 113.985
+      },
+      {
+        "title": "Print templates",
+        "start": 191.823
+      },
+      {
+        "title": "Recap",
+        "start": 256.941
+      },
+      {
+        "title": "Check yourself",
+        "start": 287.323
+      }
+    ],
+    "steps": {
+      "s001": 42.23,
+      "s002": 49.8,
+      "s003": 60.681,
+      "s004": 66.17,
+      "s005": 82.103,
+      "s006": 86.62,
+      "s007": 96.66,
+      "s008": 109.134,
+      "s009": 118.601,
+      "s010": 125.063,
+      "s011": 138.217,
+      "s012": 150.66,
+      "s013": 153.429,
+      "s014": 163.099,
+      "s015": 166.155,
+      "s016": 176.426,
+      "s017": 186.586,
+      "s018": 195.308,
+      "s019": 202.779,
+      "s020": 206.544,
+      "s021": 217.896,
+      "s022": 226.86,
+      "s023": 236.831,
+      "s024": 243.748,
+      "s025": 246.484
     }
   },
   {
@@ -2334,6 +5926,129 @@
     }
   },
   {
+    "id": "w7-privacy-retention-and-consent-managers",
+    "title": "Privacy administration: retention and consent managers",
+    "roleLabel": "Hospital administrator",
+    "role": "HospitalAdmin",
+    "wave": 7,
+    "objectives": [
+      "Read the retention schedule and explain why medical records are kept longer than messages.",
+      "Lengthen a retention period, and preview a clean-up before it runs.",
+      "Register a consent manager and keep its signing secret safe."
+    ],
+    "seconds": 400.1,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "The retention schedule",
+        "start": 43.184
+      },
+      {
+        "title": "Change a period, and the clean-up",
+        "start": 121.428
+      },
+      {
+        "title": "Consent managers",
+        "start": 206.535
+      },
+      {
+        "title": "Recap",
+        "start": 299.871
+      },
+      {
+        "title": "Check yourself",
+        "start": 335.91
+      }
+    ],
+    "steps": {
+      "s001": 46.868,
+      "s002": 53.151,
+      "s003": 61.727,
+      "s004": 71.248,
+      "s005": 83.88,
+      "s006": 99.396,
+      "s007": 108.076,
+      "s008": 125.721,
+      "s009": 137.037,
+      "s010": 144.967,
+      "s011": 153.691,
+      "s012": 161.147,
+      "s013": 168.855,
+      "s014": 179.369,
+      "s015": 189.42,
+      "s016": 199.718,
+      "s017": 210.9,
+      "s018": 218.82,
+      "s019": 233.753,
+      "s020": 239.05,
+      "s021": 244.629,
+      "s022": 253.11,
+      "s023": 260.982,
+      "s024": 270.253,
+      "s025": 283.763,
+      "s026": 291.058
+    }
+  },
+  {
+    "id": "w7-privacy-sdf-and-settings",
+    "title": "Privacy administration: the data protection officer and the privacy settings",
+    "roleLabel": "Hospital administrator",
+    "role": "HospitalAdmin",
+    "wave": 7,
+    "objectives": [
+      "Record the Data Protection Officer, and know which duties the Significant data fiduciary screen tracks.",
+      "Set the grievance officer and the reply period that patients see.",
+      "Say which privacy work needs a second person to approve it."
+    ],
+    "seconds": 304.9,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Significant data fiduciary",
+        "start": 39.139
+      },
+      {
+        "title": "Privacy settings",
+        "start": 145.647
+      },
+      {
+        "title": "Recap",
+        "start": 216.298
+      },
+      {
+        "title": "Check yourself",
+        "start": 245.213
+      }
+    ],
+    "steps": {
+      "s001": 43.498,
+      "s002": 47.364,
+      "s003": 57.726,
+      "s004": 75.837,
+      "s005": 86.045,
+      "s006": 90.767,
+      "s007": 95.862,
+      "s008": 99.65,
+      "s009": 105.008,
+      "s010": 122.537,
+      "s011": 135.061,
+      "s012": 149.416,
+      "s013": 154.129,
+      "s014": 164.08,
+      "s015": 169.505,
+      "s016": 173.293,
+      "s017": 187.546,
+      "s018": 196.739,
+      "s019": 203.996
+    }
+  },
+  {
     "id": "w7-system-admin",
     "title": "System administrator: users, the audit log and system health",
     "roleLabel": "System administrator",
@@ -2344,7 +6059,7 @@
       "Read the roles and the audit log.",
       "Check system health, devices, backups and features."
     ],
-    "seconds": 393.9,
+    "seconds": 415.5,
     "chapters": [
       {
         "title": "Introduction",
@@ -2352,51 +6067,118 @@
       },
       {
         "title": "Add a user",
-        "start": 44.975
+        "start": 58.107
       },
       {
         "title": "Roles and the audit log",
-        "start": 145.609
+        "start": 158.741
       },
       {
         "title": "System health, devices and backups",
-        "start": 202.727
+        "start": 215.859
       },
       {
         "title": "Recap",
-        "start": 290.419
+        "start": 308.325
       },
       {
         "title": "Check yourself",
-        "start": 323.024
+        "start": 344.738
       }
     ],
     "steps": {
-      "s001": 48.24,
-      "s002": 52.465,
-      "s003": 62.279,
-      "s004": 69.767,
-      "s005": 76.826,
-      "s006": 82.517,
-      "s007": 86.189,
-      "s008": 93.297,
-      "s009": 102.261,
-      "s010": 123.16,
-      "s011": 125.71,
-      "s012": 130.446,
-      "s013": 149.821,
-      "s014": 160.498,
-      "s015": 172.296,
-      "s016": 183.26,
-      "s017": 193.984,
-      "s018": 208.308,
-      "s019": 219.069,
-      "s020": 231.64,
-      "s021": 247.656,
-      "s022": 251.084,
-      "s023": 260.833,
-      "s024": 266.759,
-      "s025": 280.694
+      "s001": 61.372,
+      "s002": 65.597,
+      "s003": 75.411,
+      "s004": 82.899,
+      "s005": 89.958,
+      "s006": 95.649,
+      "s007": 99.321,
+      "s008": 106.429,
+      "s009": 115.393,
+      "s010": 136.292,
+      "s011": 138.842,
+      "s012": 143.578,
+      "s013": 162.953,
+      "s014": 173.63,
+      "s015": 185.428,
+      "s016": 196.392,
+      "s017": 207.116,
+      "s018": 221.44,
+      "s019": 232.201,
+      "s020": 244.772,
+      "s021": 265.562,
+      "s022": 268.99,
+      "s023": 278.739,
+      "s024": 284.665,
+      "s025": 298.6
+    }
+  },
+  {
+    "id": "w7-system-settings",
+    "title": "System administrator: settings, integrations, the AI assistant and simulator records",
+    "roleLabel": "System administrator",
+    "role": "SuperAdmin",
+    "wave": 7,
+    "objectives": [
+      "Find a setting, change one that does not wait, and know which changes wait for a second administrator.",
+      "Read the state of the integrations and the AI assistant, and know that keys are entered only by the people the hospital names.",
+      "Sweep the database for simulator records."
+    ],
+    "seconds": 374.8,
+    "chapters": [
+      {
+        "title": "Introduction",
+        "start": 0
+      },
+      {
+        "title": "Settings",
+        "start": 50.699
+      },
+      {
+        "title": "Integrations",
+        "start": 141.268
+      },
+      {
+        "title": "The AI assistant",
+        "start": 195.969
+      },
+      {
+        "title": "Simulator records",
+        "start": 244.63
+      },
+      {
+        "title": "Recap",
+        "start": 280.762
+      },
+      {
+        "title": "Check yourself",
+        "start": 314.663
+      }
+    ],
+    "steps": {
+      "s001": 53.58,
+      "s002": 57.805,
+      "s003": 70.06,
+      "s004": 76.173,
+      "s005": 78.954,
+      "s006": 88.756,
+      "s007": 98.403,
+      "s008": 105.441,
+      "s009": 123.833,
+      "s010": 131.103,
+      "s011": 144.82,
+      "s012": 158.574,
+      "s013": 168.438,
+      "s014": 173.192,
+      "s015": 183.307,
+      "s016": 200.158,
+      "s017": 210.988,
+      "s018": 214.923,
+      "s019": 225.042,
+      "s020": 232.386,
+      "s021": 248.543,
+      "s022": 263.739
     }
   }
 ]
