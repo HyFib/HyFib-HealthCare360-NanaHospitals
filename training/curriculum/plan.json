@@ -11,13 +11,6 @@
   ],
   "planned": [
     {
-      "id": "w3-video-consultations",
-      "wave": 3,
-      "role": "Doctor",
-      "title": "Video consultations: start, consult and close a tele-visit",
-      "covers": ["/telehealth"]
-    },
-    {
       "id": "w5-ward-requests",
       "wave": 5,
       "role": "Nurse",
