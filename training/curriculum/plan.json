@@ -11,19 +11,6 @@
   ],
   "planned": [
     {
-      "id": "w3-doctor-templates-and-orders",
-      "wave": 3,
-      "role": "Doctor",
-      "title": "Doctor: note templates, order sets, the controlled drug register, countersigning and blood requests",
-      "covers": [
-        "/emr/templates",
-        "/emr/order-sets",
-        "/emr/controlled-drugs",
-        "/nursing/countersignatures",
-        "/blood-bank/requests/new"
-      ]
-    },
-    {
       "id": "w3-video-consultations",
       "wave": 3,
       "role": "Doctor",

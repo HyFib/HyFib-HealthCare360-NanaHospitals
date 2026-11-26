@@ -1,0 +1,117 @@
+{
+  "module": "w3-doctor-templates-and-order-sets",
+  "questions": [
+    {
+      "id": "w3-doctor-templates-and-order-sets-q1",
+      "objective": 1,
+      "step": "s007",
+      "stem": "You make a template that only you should use. What do you switch on in the new template?",
+      "options": [
+        "Active (offered in encounters)",
+        "Personal (only I see it)",
+        "Show inactive",
+        "Display order"
+      ],
+      "answer": 1,
+      "why": "Switch on Personal, and only you see the template. Otherwise it is shared with every doctor."
+    },
+    {
+      "id": "w3-doctor-templates-and-order-sets-q2",
+      "objective": 1,
+      "step": "s003",
+      "stem": "You want the template with the code GM-FEVER. How do you find it on Clinical note templates?",
+      "options": [
+        "Type part of its name or code in the Template box",
+        "Scroll the encounter list to the last page",
+        "Ask the laboratory for its order number",
+        "Open each patient’s note in turn"
+      ],
+      "answer": 0,
+      "why": "Type part of the name or code in the Template box. The list shows only the templates that match."
+    },
+    {
+      "id": "w3-doctor-templates-and-order-sets-q3",
+      "objective": 1,
+      "step": "s011",
+      "stem": "After you save your template, how does the list show that other doctors cannot use it?",
+      "options": [
+        "It is marked Only me",
+        "It is moved to the last page",
+        "Its Active mark is removed",
+        "It is listed as General Medicine"
+      ],
+      "answer": 0,
+      "why": "Sore throat with fever is in the list, marked Only me."
+    },
+    {
+      "id": "w3-doctor-templates-and-order-sets-q4",
+      "objective": 2,
+      "step": "s013",
+      "stem": "You open Fever work-up on the Order sets screen. What do you see?",
+      "options": [
+        "The patients who had it ordered today",
+        "The tests that the set holds",
+        "The price of the whole set",
+        "The results of the last order"
+      ],
+      "answer": 1,
+      "why": "Opening an order set shows the tests it holds: here, five tests."
+    },
+    {
+      "id": "w3-doctor-templates-and-order-sets-q5",
+      "objective": 2,
+      "step": "s021",
+      "stem": "You choose Fever work-up in the Orders part of a note. What happens to its five tests?",
+      "options": [
+        "They go to the laboratory at once",
+        "They are billed to the patient at once",
+        "They are added together, and wait in the order",
+        "They replace tests ordered earlier"
+      ],
+      "answer": 2,
+      "why": "The five tests are added together. Nothing is sent until you place the order."
+    },
+    {
+      "id": "w3-doctor-templates-and-order-sets-q6",
+      "objective": 2,
+      "step": "s022",
+      "stem": "The tests of an order set are in the order, and you are sure of them. What do you do next?",
+      "options": [
+        "Click Save at the top of the note",
+        "Click Place order",
+        "Sign the encounter",
+        "Call the laboratory"
+      ],
+      "answer": 1,
+      "why": "Click Place order. The tests go to the laboratory and to billing."
+    },
+    {
+      "id": "w3-doctor-templates-and-order-sets-q7",
+      "objective": 3,
+      "step": "s019",
+      "stem": "Anand Joseph’s chief complaint is already written. You apply your template and choose Keep my text, fill the rest. What happens?",
+      "options": [
+        "His complaint is replaced by the template’s",
+        "The note is cleared and filled again",
+        "His complaint stays, and empty parts are filled",
+        "The template is added to his chart for good"
+      ],
+      "answer": 2,
+      "why": "The template never replaces what you wrote unless you choose Replace. The examination and assessment were filled in."
+    },
+    {
+      "id": "w3-doctor-templates-and-order-sets-q8",
+      "objective": 3,
+      "step": "s018",
+      "stem": "You choose a template for a note that already has text in a field the template also fills. What does HC360 do first?",
+      "options": [
+        "It asks whether to keep or replace",
+        "It replaces your text silently",
+        "It signs the note for you",
+        "It orders the template’s tests"
+      ],
+      "answer": 0,
+      "why": "The front desk already wrote his complaint, so HC360 asks before it changes anything."
+    }
+  ]
+}
