@@ -4,21 +4,21 @@
     {
       "id": "w5-dialysis-technician-q1",
       "objective": 1,
-      "step": "s003",
-      "stem": "Mohammed Irfan is sero-negative. Which machine may he use?",
+      "step": "s012",
+      "stem": "Mohammed Irfan has no screening result on record. Which machine may he use?",
       "options": [
-        "Any machine that is free",
+        "Any sero-negative machine that is free",
         "Any machine that is disinfected",
-        "Only a machine kept for the sero-negative category",
+        "Only the machine kept for patients awaiting serology",
         "Any machine the technician likes"
       ],
       "answer": 2,
-      "why": "Each machine is kept for one infection category. A patient uses only a machine of their own category."
+      "why": "Each machine is kept for one infection category. Mr. Irfan has no screening result yet, so only the machine kept for patients awaiting serology is open."
     },
     {
       "id": "w5-dialysis-technician-q2",
       "objective": 1,
-      "step": "s005",
+      "step": "s008",
       "stem": "Who can you find when you click Book session and search?",
       "options": [
         "Only patients enrolled in the dialysis unit",
@@ -32,7 +32,7 @@
     {
       "id": "w5-dialysis-technician-q3",
       "objective": 1,
-      "step": "s007",
+      "step": "s011",
       "stem": "You have booked the session, but the session has no machine. What must you do?",
       "options": [
         "Start dialysis on any free machine",
@@ -41,12 +41,12 @@
         "Book the session again"
       ],
       "answer": 1,
-      "why": "The session is booked, with no machine yet. HC360 asks for a machine of his category."
+      "why": "The session is booked, with no machine yet. HC360 asks for a machine of his category, awaiting serology."
     },
     {
       "id": "w5-dialysis-technician-q4",
       "objective": 2,
-      "step": "s012",
+      "step": "s015",
       "stem": "Before dialysis starts, which readings do you record first?",
       "options": [
         "Blood flow and fluid removed",
@@ -60,7 +60,7 @@
     {
       "id": "w5-dialysis-technician-q5",
       "objective": 2,
-      "step": "s017",
+      "step": "s020",
       "stem": "Mr. Irfan's dry weight is 62.5 kg and he weighs 64.2 kg. What target does HC360 offer?",
       "options": [
         "1,700 ml",
@@ -74,7 +74,7 @@
     {
       "id": "w5-dialysis-technician-q6",
       "objective": 2,
-      "step": "s020",
+      "step": "s023",
       "stem": "His dialyzer is single use. What do you do before you click Connect and start dialysis?",
       "options": [
         "Use the dialyzer from the last session",
@@ -88,7 +88,7 @@
     {
       "id": "w5-dialysis-technician-q7",
       "objective": 3,
-      "step": "s023",
+      "step": "s026",
       "stem": "How often do you record a reading during dialysis?",
       "options": [
         "Only at the start",
@@ -102,7 +102,7 @@
     {
       "id": "w5-dialysis-technician-q8",
       "objective": 3,
-      "step": "s035",
+      "step": "s038",
       "stem": "The session is complete. What must you record for machine HD-01 before the next patient?",
       "options": [
         "The disinfection of the machine",

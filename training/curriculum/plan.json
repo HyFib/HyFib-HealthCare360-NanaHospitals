@@ -400,10 +400,6 @@
       "add": ["/lab/reports", "/lab/critical-calls"]
     },
     {
-      "id": "w5-dialysis-technician",
-      "add": ["/dialysis/patients"]
-    },
-    {
       "id": "w5-dietitian",
       "add": ["/dietary/diet-types"]
     },
