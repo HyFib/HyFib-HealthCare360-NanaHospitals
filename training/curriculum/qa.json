@@ -663,5 +663,24 @@
   "seconds": 427.9,
   "megabytes": 22.4,
   "madeBy": "package build of 23-24 Nov 2026 (one machine)"
+ },
+ "w1-pharmacy-counter-sales": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 26,
+  "wer": 3.7,
+  "wpm": 128.2,
+  "maxCps": 16.1,
+  "lufs": -16,
+  "seconds": 422.3,
+  "megabytes": 17.3,
+  "app": "b3bcc3aa"
  }
 }
