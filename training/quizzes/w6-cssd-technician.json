@@ -32,7 +32,7 @@
     {
       "id": "w6-cssd-technician-q3",
       "objective": 2,
-      "step": "s015",
+      "step": "s029",
       "stem": "You create a new load. Which wash cycle can you choose?",
       "options": [
         "Any wash from this morning",
@@ -46,21 +46,21 @@
     {
       "id": "w6-cssd-technician-q4",
       "objective": 2,
-      "step": "s019",
-      "stem": "You record a cycle result. Where do you read the temperature and the exposure time?",
+      "step": "s013",
+      "stem": "A sterilizer is new to HC360. What must run in it before any pack goes in?",
       "options": [
-        "On the count sheet",
-        "On the pack label",
-        "On the wash cycle list",
-        "On the sterilizer's printout"
+        "A load of two trays with a chemical indicator",
+        "An empty test cycle with a biological indicator",
+        "A wash cycle of the same trays",
+        "Nothing, if the printout is correct"
       ],
-      "answer": 3,
-      "why": "When the cycle ends, read the printout. Type the temperature from the printout, and the exposure time."
+      "answer": 1,
+      "why": "A sterilizer HC360 has not met takes only an empty test cycle. An empty chamber runs with a biological indicator inside it, and no pack goes in until it passes."
     },
     {
       "id": "w6-cssd-technician-q5",
       "objective": 2,
-      "step": "s023",
+      "step": "s038",
       "stem": "The chemical indicator in the pack fails. What happens to the load?",
       "options": [
         "It fails at once",
@@ -74,7 +74,7 @@
     {
       "id": "w6-cssd-technician-q6",
       "objective": 2,
-      "step": "s028",
+      "step": "s043",
       "stem": "The biological indicator of a released load fails. What does HC360 do?",
       "options": [
         "It recalls only the packs still on the shelf",
@@ -88,7 +88,7 @@
     {
       "id": "w6-cssd-technician-q7",
       "objective": 3,
-      "step": "s032",
+      "step": "s047",
       "stem": "You do not scan a label. Which pack do you pick to issue?",
       "options": [
         "The pack that expires first",
@@ -102,7 +102,7 @@
     {
       "id": "w6-cssd-technician-q8",
       "objective": 3,
-      "step": "s033",
+      "step": "s048",
       "stem": "A load is recalled later. How can HC360 find where its packs went?",
       "options": [
         "It reads the count sheet",

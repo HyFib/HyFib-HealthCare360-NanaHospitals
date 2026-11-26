@@ -103,12 +103,86 @@ export default {
         },
         {
           click: { role: 'button', name: 'New load' },
-          say: 'Click New load.',
+          say: 'A sterilizer that HC360 has not met yet must be tested first. Click New load.',
           wait: { role: 'dialog', name: 'New sterilizer load' },
         },
         {
           fill: [{ label: 'Sterilizer' }, 'Autoclave 1'],
           say: 'Name the sterilizer.',
+          after: 'HC360 has no passed biological indicator test for this name, so the load can only be an empty test cycle.',
+          wait: { text: /New sterilizer: Autoclave 1/, exact: false },
+          zoom: 1.3,
+        },
+        {
+          show: { role: 'button', name: 'Create BI test cycle' },
+          say: 'The test cycle has no packs. An empty chamber runs with a biological indicator inside it. No pack goes in until it passes.',
+          zoom: 1.2,
+        },
+        {
+          click: { role: 'button', name: 'Create BI test cycle' },
+          say: 'Click Create BI test cycle.',
+          wait: { role: 'button', name: 'Start cycle' },
+        },
+        {
+          click: { role: 'button', name: 'Start cycle' },
+          say: 'Close the door and start the cycle on the sterilizer. Then click Start cycle.',
+          wait: { role: 'button', name: 'Record cycle result' },
+        },
+        {
+          click: { role: 'button', name: 'Record cycle result' },
+          say: 'When the cycle ends, read the printout. Click Record cycle result.',
+          wait: { role: 'dialog', name: /^Record cycle/ },
+        },
+        {
+          fill: [{ label: 'Temperature (°C)' }, '134'],
+          say: 'Type the temperature from the printout.',
+          zoom: 1.3,
+        },
+        {
+          fill: [{ label: 'Exposure (minutes)' }, '4'],
+          say: 'And the exposure time.',
+          zoom: 1.3,
+        },
+        {
+          click: { role: 'radio', name: 'Passed (colour changed)' },
+          say: 'Read the chemical indicator. Here, its colour changed.',
+          zoom: 1.3,
+        },
+        {
+          click: { within: { role: 'dialog', name: /^Record cycle/ }, role: 'button', name: 'Record cycle' },
+          say: 'Click Record cycle.',
+          after: 'The test cycle is complete. It has no packs to release, but its biological indicator is still to be read.',
+          wait: { role: 'button', name: 'Biological indicator' },
+        },
+        {
+          click: { role: 'button', name: 'Biological indicator' },
+          say: 'The biological indicator is read after incubation. Click Biological indicator to record its result.',
+          wait: { role: 'dialog', name: /^Biological indicator for/ },
+        },
+        {
+          click: { role: 'radio', name: 'Passed (no growth)' },
+          say: 'Here, no growth. Choose Passed.',
+          zoom: 1.3,
+        },
+        {
+          click: { within: { role: 'dialog', name: /^Biological indicator for/ }, role: 'button', name: 'Record result' },
+          say: 'Click Record result. Only now is the sterilizer in use for packs. If it failed, the sterilizer would be out of use.',
+          after: 'The test cycle now shows Biological passed.',
+          wait: { text: 'Biological passed' },
+        },
+        {
+          nav: 'Sterilizer loads',
+          say: 'Open Sterilizer loads again, to load the trays.',
+          wait: { role: 'heading', name: 'Sterilizer loads' },
+        },
+        {
+          click: { role: 'button', name: 'New load' },
+          say: 'Click New load.',
+          wait: { role: 'dialog', name: 'New sterilizer load' },
+        },
+        {
+          fill: [{ label: 'Sterilizer' }, 'Autoclave 1'],
+          say: 'Name the same sterilizer.',
           zoom: 1.3,
         },
         {
@@ -131,6 +205,11 @@ export default {
         {
           fill: [{ label: 'Packs of set 1' }, '2'],
           say: 'And the number of packs. Here, two.',
+          zoom: 1.3,
+        },
+        {
+          click: { role: 'switch', name: /^Biological indicator in this load/ },
+          say: 'Put a biological indicator in this load, in a process challenge device. The load then follows its own indicator.',
           zoom: 1.3,
         },
         {
@@ -234,13 +313,17 @@ export default {
   ],
   recap: [
     'Receive used trays against the count sheet. A missing or damaged instrument raises an alert.',
-    'Record the cycle from the printout and the chemical indicator, then release the packs. Record the biological indicator when it is read.',
+    'A new sterilizer takes an empty test cycle first. Record each cycle from the printout and the chemical indicator, release the packs, and record the biological indicator when it is read.',
     'Issue packs to a department, so that a failed load can be traced to where its packs went.',
   ],
   check: [
     {
       q: 'What happens to a load when its chemical indicator fails?',
       a: 'The load fails at once, and its packs go back for reprocessing.',
+    },
+    {
+      q: 'What must pass before a sterilizer that HC360 has not met takes packs?',
+      a: 'An empty test cycle with a biological indicator, read as passed.',
     },
     {
       q: 'Why does HC360 record which department received each pack?',
