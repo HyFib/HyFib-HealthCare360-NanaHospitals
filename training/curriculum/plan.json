@@ -26,13 +26,6 @@
       "covers": []
     },
     {
-      "id": "w1-stores-counts-and-reports",
-      "wave": 1,
-      "role": "StoreKeeper",
-      "title": "Stores: stock counts, adjustments and the inventory reports",
-      "covers": ["/inventory/counts", "/inventory/adjustments", "/inventory/reports"]
-    },
-    {
       "id": "w1-stores-masters",
       "wave": 1,
       "role": "StoreKeeper",
