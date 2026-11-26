@@ -45,14 +45,6 @@
       "covers": ["/crm/referrals", "/crm/patients"]
     },
     {
-      "id": "w6-privacy-requests",
-      "wave": 6,
-      "role": "QualityManager",
-      "alsoFor": ["MrdOfficer"],
-      "title": "Privacy: a patient's request about their data, and a data breach",
-      "covers": ["/privacy/requests", "/privacy/requests/new", "/privacy/breaches"]
-    },
-    {
       "id": "w7-privacy-administration",
       "wave": 7,
       "role": "HospitalAdmin",
