@@ -41,7 +41,7 @@
         "A doctor, or a nurse who did not take them"
       ],
       "answer": 3,
-      "why": "A doctor, or a nurse who did not take the observations, answers it."
+      "why": "Whoever took the observations cannot answer it. A doctor, or a nurse who did not take them, answers it."
     },
     {
       "id": "w5-nurse-q4",
