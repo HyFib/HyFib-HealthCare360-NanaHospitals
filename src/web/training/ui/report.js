@@ -35,6 +35,48 @@ function departments() {
   );
 }
 
+/** A person's videos, one row each: what was watched and how the quiz went. */
+function videoTable(list, first) {
+  return el(
+    'div',
+    { class: 'scroll' },
+    el(
+      'table',
+      {},
+      el(
+        'thead',
+        {},
+        el(
+          'tr',
+          {},
+          el('th', { text: first }),
+          el('th', { class: 'number', text: 'Watched' }),
+          el('th', { class: 'number', text: 'Attempts' }),
+          el('th', { class: 'number', text: 'Best score' }),
+          el('th', { class: 'number', text: 'First attempt' }),
+          el('th', { text: 'Passed on' }),
+        ),
+      ),
+      el(
+        'tbody',
+        {},
+        ...list.map((m) =>
+          el(
+            'tr',
+            { 'data-module': m.id },
+            el('td', { text: m.title }),
+            num(pct(m.watchedPercent)),
+            num(m.attempts),
+            num(pct(m.bestScore)),
+            num(pct(m.firstScore)),
+            el('td', { text: m.complete ? date(m.passedAt) : m.passed ? 'Passed (video not finished)' : '–' }),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 function people() {
   const chosen = select.value;
   const query = searchBox.value.trim().toLowerCase();
@@ -67,6 +109,12 @@ function people() {
           statusBadge(p.status),
           p.neverSignedIn ? el('span', { class: 'badge warn', text: 'Never signed in' }) : null,
           el('span', { text: `Passed ${p.passed} of ${p.assigned}` }),
+          p.optionalAssigned
+            ? el('span', {
+                class: 'muted',
+                text: `Optional: ${p.optionalPassed} of ${p.optionalAssigned} passed`,
+              })
+            : null,
           el('span', { text: `Average best ${pct(p.averageBest)}` }),
           el('span', {
             class: 'muted',
@@ -78,44 +126,13 @@ function people() {
           'div',
           { class: 'inside' },
           el('p', { class: 'muted', text: `Roles: ${p.roles.join(', ')}` }),
-          el(
-            'div',
-            { class: 'scroll' },
-            el(
-              'table',
-              {},
-              el(
-                'thead',
-                {},
-                el(
-                  'tr',
-                  {},
-                  el('th', { text: 'Module' }),
-                  el('th', { class: 'number', text: 'Watched' }),
-                  el('th', { class: 'number', text: 'Attempts' }),
-                  el('th', { class: 'number', text: 'Best score' }),
-                  el('th', { class: 'number', text: 'First attempt' }),
-                  el('th', { text: 'Passed on' }),
-                ),
-              ),
-              el(
-                'tbody',
-                {},
-                ...p.modules.map((m) =>
-                  el(
-                    'tr',
-                    { 'data-module': m.id },
-                    el('td', { text: m.title }),
-                    num(pct(m.watchedPercent)),
-                    num(m.attempts),
-                    num(pct(m.bestScore)),
-                    num(pct(m.firstScore)),
-                    el('td', { text: m.complete ? date(m.passedAt) : m.passed ? 'Passed (video not finished)' : '–' }),
-                  ),
-                ),
-              ),
-            ),
-          ),
+          videoTable(p.modules, 'Module'),
+          p.optionalModules.length
+            ? [
+                el('p', { class: 'muted', text: 'Optional videos: they do not count towards finishing the training.' }),
+                videoTable(p.optionalModules, 'Optional video'),
+              ]
+            : null,
         ),
       ),
     ),
@@ -136,6 +153,7 @@ function modules() {
             el('span', { class: 'who', text: m.title }),
             el('span', { text: m.roleLabel }),
             el('span', { text: `Passed ${m.completed} of ${m.assigned}` }),
+            m.optionalFor ? el('span', { class: 'muted', text: `Optional for ${m.optionalFor}` }) : null,
             el('span', { text: `Attempts ${m.attempts}` }),
             el('span', { text: `Average best ${pct(m.averageBest)}` }),
             el('span', { text: `First-attempt pass rate ${pct(m.firstAttemptPassRate)}` }),

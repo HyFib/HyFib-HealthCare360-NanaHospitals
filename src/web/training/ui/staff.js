@@ -1,7 +1,7 @@
 // The staff accounts page, for HR and the administrator: add one person or a list, print the sign-in slips, give a new
 // temporary password, deactivate, change a person's department and roles, and read what has been done to the accounts.
 // A temporary password is shown once, where it was made; nothing here keeps one.
-import { api, dateTime, el, fill, fillBar, showMessage } from './common.js';
+import { api, dateTime, el, fill, fillBar, showMessage, videoCounts } from './common.js';
 
 const $ = (id) => document.getElementById(id);
 const PAGE = 50;
@@ -146,7 +146,7 @@ async function createOne(allowDuplicate = false) {
     const [made] = answer.created;
     oneForm.reset();
     onePicker.set([]);
-    showPassword($('one-result'), `${made.name} can sign in now. They will have ${made.videos} videos.`, made);
+    showPassword($('one-result'), `${made.name} can sign in now. Their videos: ${videoCounts(made)}.`, made);
     await refresh();
     return undefined;
   }
@@ -202,7 +202,7 @@ function renderChecked() {
         el('td', { text: r.department }),
         el('td', { text: r.problem ? '' : labelsOf(r.roles) }),
         el('td', { text: r.username ?? '' }),
-        el('td', { class: 'number', text: r.problem ? '' : String(r.videos) }),
+        el('td', { text: r.problem ? '' : videoCounts(r) }),
         el(
           'td',
           {},
@@ -542,7 +542,7 @@ function editForm(p) {
     showMessage(
       $('people-message'),
       'ok',
-      `${answer.name} (${answer.username}) is saved. They have ${answer.videos} videos.`,
+      `${answer.name} (${answer.username}) is saved. Their videos: ${videoCounts(answer)}.`,
     );
     return refresh();
   });

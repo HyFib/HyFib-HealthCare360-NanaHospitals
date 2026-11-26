@@ -34,12 +34,15 @@ function attemptItem(a, number) {
   );
 }
 
-function moduleBlock(m) {
+function moduleBlock(m, optional = false) {
   return el(
     'section',
     { class: 'panel module-block', 'data-module': m.id },
     el('h3', { text: m.title }),
-    el('p', { class: 'muted', text: `${m.roleLabel} · ${clock(m.seconds)} long` }),
+    el('p', {
+      class: 'muted',
+      text: [m.roleLabel, optional ? 'Optional' : null, `${clock(m.seconds)} long`].filter(Boolean).join(' · '),
+    }),
     el(
       'div',
       { class: 'summary' },
@@ -70,7 +73,7 @@ async function load() {
     showMessage(document.getElementById('message'), 'error', data.message ?? 'This page could not be loaded.');
     return;
   }
-  const { user, person, modules } = data;
+  const { user, person, modules, optional = [] } = data;
   fillBar(user);
   document.title = `${person.name} · HC360 training`;
   document.getElementById('name').textContent = person.name;
@@ -84,6 +87,9 @@ async function load() {
       el('span', { class: `badge ${person.status === 'Completed' ? 'ok' : 'warn'}`, text: person.status }),
     ),
     stat(`${person.passed} of ${person.assigned}`, 'modules passed'),
+    person.optionalAssigned
+      ? el('span', { text: `Optional: ${person.optionalPassed} of ${person.optionalAssigned} passed` })
+      : null,
     stat(pct(person.averageBest), 'average best score'),
     el('span', { text: `Account made ${date(person.createdAt)}` }),
     el('span', {
@@ -97,7 +103,11 @@ async function load() {
       .getElementById('modules')
       .replaceChildren(el('p', { class: 'panel', text: 'No training modules are given to this account.' }));
   } else {
-    document.getElementById('modules').replaceChildren(...modules.map(moduleBlock));
+    document.getElementById('modules').replaceChildren(...modules.map((m) => moduleBlock(m)));
+  }
+  if (optional.length) {
+    document.getElementById('optional-modules').replaceChildren(...optional.map((m) => moduleBlock(m, true)));
+    document.getElementById('optional').hidden = false;
   }
   const print = document.getElementById('print');
   print.hidden = false;

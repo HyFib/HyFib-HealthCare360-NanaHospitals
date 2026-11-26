@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Curriculum · HC360 training</title>
+    <link rel="icon" href="/training/static/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/training/static/app.css" />
+    <script type="module" src="/training/static/curriculum.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <span class="brand">Nana Hospitals · HC360 training</span>
+      <nav id="nav"></nav>
+    </header>
+    <main class="wide">
+      <h1>Curriculum</h1>
+      <p class="muted">
+        The videos each department's staff are given. Required videos must be watched and passed to finish the training.
+        Optional videos show other screens on the role's menu and are never needed to finish.
+      </p>
+      <div id="message" hidden></div>
+      <div class="toolbar no-print">
+        <div>
+          <label for="department">Department</label>
+          <select id="department">
+            <option value="">All roles</option>
+          </select>
+        </div>
+        <button type="button" class="secondary" id="print" hidden>Print this page</button>
+      </div>
+      <div id="roles" aria-live="polite"></div>
+    </main>
+  </body>
+</html>

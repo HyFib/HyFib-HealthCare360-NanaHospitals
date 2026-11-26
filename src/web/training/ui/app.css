@@ -718,3 +718,25 @@ td.secret-cell {
   margin: 0.25rem 0 0;
   color: var(--bad);
 }
+
+/* The curriculum page: each role's videos, numbered in the order a learner takes them. */
+.role-block h2 {
+  margin-top: 0;
+}
+
+.role-block h3 {
+  margin: 1rem 0 0.25rem;
+}
+
+ol.videos {
+  margin: 0.25rem 0 0;
+  padding-left: 1.6rem;
+}
+
+ol.videos li {
+  margin: 0.2rem 0;
+}
+
+ol.videos .title {
+  font-weight: 600;
+}
