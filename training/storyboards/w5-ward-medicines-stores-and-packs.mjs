@@ -20,7 +20,7 @@ export default {
   objectives: [
     'Raise a ward indent to the IP pharmacy for an admitted patient.',
     'Raise a stores indent for the ward’s own supplies.',
-    'Request sterile packs from the CSSD.',
+    'Request sterile sets from the CSSD.',
   ],
   modules: ['pharmacy', 'inventory', 'cssd'],
   covers: ['/pharmacy/ward-indents', '/inventory/indents', '/cssd/requests'],
@@ -34,7 +34,7 @@ export default {
         },
         {
           nav: 'Ward indents',
-          say: 'Open Ward indents.',
+          say: 'From the menu, open Ward indents.',
           after: 'This list holds your requests to the IP pharmacy, and what has been issued. Nothing is waiting now.',
           wait: { text: 'No ward indents waiting' },
           result: { role: 'heading', name: 'Ward indents' },
@@ -102,7 +102,7 @@ export default {
         },
         {
           nav: 'Indents',
-          say: 'Open Indents.',
+          say: 'Now open the Indents page.',
           after: 'Requests from wards and departments to an issuing store are listed here. None is open now.',
           wait: { text: 'No open indents' },
           result: { role: 'heading', name: 'Indents' },
@@ -187,7 +187,7 @@ export default {
         },
         {
           show: { role: 'radiogroup', name: 'Priority' },
-          say: 'Urgent alerts the CSSD at once. This request is Routine.',
+          say: 'An Urgent request alerts the CSSD at once. This one is Routine.',
           zoom: 1.4,
         },
         {
@@ -202,7 +202,7 @@ export default {
   recap: [
     'A ward indent is for one admitted patient. It names her e-prescription, so the pharmacy supplies the prescribed line. STAT is for medicines needed now.',
     'Ask the Central Store for ward supplies with a stores indent. The store keeper approves and issues it, never the person who raised it.',
-    'Request sterile sets from the CSSD. Urgent alerts the CSSD at once.',
+    'Request sterile sets from the CSSD. An Urgent request alerts the CSSD at once.',
   ],
   check: [
     {
