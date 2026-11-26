@@ -159,7 +159,11 @@ async function createOne(allowDuplicate = false) {
     }
     return showMessage(message, 'info', 'No account was made.');
   }
-  return showMessage(message, 'error', row?.problem ?? answer.message ?? 'The account was not made. Try again.');
+  return showMessage(
+    message,
+    'error',
+    row?.problem ?? (answer.error === 'too_large' ? tooLong : answer.message) ?? 'The account was not made. Try again.',
+  );
 }
 
 oneForm.addEventListener('submit', async (event) => {
@@ -253,7 +257,7 @@ $('many-file').addEventListener('change', async (event) => {
   $('many-result').hidden = true;
   clearChecked();
   const text = await file.text();
-  if (new Blob([text]).size > 14000) {
+  if (new Blob([text]).size > 40000) {
     showMessage($('many-message'), 'error', tooLong);
     return;
   }
@@ -294,7 +298,10 @@ function downloadPasswords(created) {
   ];
   const text = `\uFEFF${lines.map((line) => line.map(csvCell).join(',')).join('\r\n')}\r\n`;
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
-  const link = el('a', { href: url, download: `hc360-new-accounts-${new Date().toISOString().slice(0, 10)}.csv` });
+  const link = el('a', {
+    href: url,
+    download: `hc360-new-accounts-${new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10)}.csv`,
+  });
   document.body.append(link);
   link.click();
   link.remove();
@@ -319,7 +326,8 @@ $('many-create').addEventListener('click', async () => {
     showMessage(
       $('many-message'),
       'error',
-      answer.message ?? 'The accounts were not made. Check the list and try again.',
+      (answer.error === 'too_large' ? tooLong : answer.message) ??
+        'The accounts were not made. Check the list and try again.',
     );
     return;
   }
@@ -549,7 +557,7 @@ function personRows(p) {
     el('td', { text: p.department }),
     el('td', { text: labelsOf(p.roles) || '–' }),
     el('td', {}, badges(p)),
-    el('td', { text: p.lastSignIn ? dateTime(p.lastSignIn) : '–' }),
+    el('td', { text: p.lastSignIn ? dateTime(p.lastSignIn) : 'Never signed in' }),
     el('td', {}, actions(p)),
   );
   if (editing !== p.username) return [row];

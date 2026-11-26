@@ -146,10 +146,11 @@ export function parsePeople(text) {
 }
 
 /**
- * Whether `actor` may change `target`'s account (name, department, roles, password, deactivating). The administrator
- * may change anyone who is not an administrator, themself included: they change their own password with Change
- * password. Someone who only has the staff accounts right may change only an account with no rights at all. Nobody may
- * deactivate their own account, which the Worker checks first.
+ * Whether `actor` may change `target`'s account (name, department, roles, password, deactivating). Nobody changes an
+ * administrator's account here, the administrator's own included (an administrator changes their own password with
+ * Change password). The administrator may change every other account. Someone with only the staff accounts right may
+ * change only an account that has no right at all. Nobody may deactivate their own account, which the Worker checks
+ * first.
  *
  * @param {{ isAdmin: boolean, canReport: boolean, canManage: boolean }} actor
  * @param {{ isAdmin: boolean, canReport: boolean, canManage: boolean }} target

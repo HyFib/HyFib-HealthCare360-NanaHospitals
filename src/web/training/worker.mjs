@@ -53,7 +53,8 @@ const SESSION_MS = 12 * 60 * 60 * 1000;
 const SESSION_REFRESH_MS = 5 * 60 * 1000;
 const MAX_FAILED = 5;
 const LOCK_MS = 15 * 60 * 1000;
-const MAX_BODY = 16 * 1024;
+// 64 KB: a list of 100 people to add at once, with long names and four roles each, is more than 16 KB of JSON.
+const MAX_BODY = 64 * 1024;
 const CSP = "default-src 'self'; media-src 'self'; frame-ancestors 'none'";
 const SIGN_IN_FAILED =
   'Sign-in failed. Check your user name and password, and try again. After 5 wrong passwords in a row, the account is locked for 15 minutes.';
