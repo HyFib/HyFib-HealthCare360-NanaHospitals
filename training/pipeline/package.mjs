@@ -122,6 +122,23 @@ const roleRows = [...roles]
 
 const roleName = (r) => (r.role === 'SuperAdmin' ? 'System administrator' : boards.find((s) => s.role === r.role)?.roleLabel ?? r.role);
 
+// A link's words: the title up to its colon ("The pharmacist's day"), or the whole title when several videos begin
+// alike ("Pharmacy: ..." is several videos).
+const beginning = (s) => s.title.split(':')[0];
+const alike = (s) => videos.filter((v) => beginning(v.s) === beginning(s)).length > 1;
+const linkWords = (s) => (alike(s) ? s.title : beginning(s));
+
+// The same paths by department: the departments of the hospital's staff list, each with its HC360 roles (kept by hand
+// for the training portal, which gives a person the videos of their department's roles).
+const departments = JSON.parse(readFileSync(join(ROOT, 'src/web/training/content/departments.json'), 'utf8'));
+const departmentRows = Object.entries(departments).map(([department, names]) => {
+  const paths = names.map((name) => pathFor(roles.find((r) => r.role === name), madeVideos));
+  const required = [...new Set(paths.flatMap((path) => path.required))];
+  const offered = [...new Set(paths.flatMap((path) => path.offered))].filter((s) => !required.includes(s));
+  const seconds = required.reduce((n, s) => n + byId[s.id].qa.format.seconds, 0);
+  return { department, names, required, offered, seconds };
+});
+
 const html = `<!doctype html>
 <html lang="en-IN">
 <head>
@@ -159,7 +176,7 @@ details { margin-top: 4px; } summary { cursor: pointer; color: var(--muted); fon
 
 <h2>How to use these videos</h2>
 <ol class="steps">
-<li>Find your role in the table below. It lists your videos in the order to watch them.</li>
+<li>Find your role, or your department, in the tables below. They list your videos in the order to watch them.</li>
 <li>Watch them shortly before your department goes live (its wave). Pause and try each step yourself.</li>
 <li>Practise on the training server with your own account, until you can finish your department's day script without help: that is the check before go-live.</li>
 </ol>
@@ -173,9 +190,9 @@ ${roleRows
   .map(
     ({ r, path, offered, wave, links, left, cover }) => `<tr><td><strong>${esc(roleName(r))}</strong><br><span class="meta">${esc(r.responsibility)}</span></td>
 <td class="nw">${esc(WAVES[wave]?.[1].split(':')[0] ?? '')}</td>
-<td>${path.map((s) => `<a href="${href(byId[s.id], 'mp4')}">${esc(s.title.split(':')[0])}</a>`).join(' → ')}${
+<td>${path.map((s) => `<a href="${href(byId[s.id], 'mp4')}">${esc(linkWords(s))}</a>`).join(' → ')}${
       offered.length
-        ? `<br><span class="meta">Also for this role: ${offered.map((s) => `<a href="${href(byId[s.id], 'mp4')}">${esc(s.title.split(':')[0])}</a>`).join(', ')}</span>`
+        ? `<br><span class="meta">Also for this role: ${offered.map((s) => `<a href="${href(byId[s.id], 'mp4')}">${esc(linkWords(s))}</a>`).join(', ')}</span>`
         : ''
     }${
       left.length && r.role !== 'Patient'
@@ -187,6 +204,23 @@ ${roleRows
   .join('\n')}
 </tbody></table></div>
 <p class="meta">A role's menu holds more screens than one video can teach. The screens not in a role's videos are listed under each role: trainers show them on the training server, or the department decides they are not used yet.</p>
+
+<h2>By department</h2>
+<div class="wrap"><table>
+<thead><tr><th>Department</th><th>HC360 role</th><th>Videos to watch, in order</th><th class="num">Time</th></tr></thead>
+<tbody>
+${departmentRows
+  .map(
+    ({ department, names, required, offered, seconds }) => `<tr><td><strong>${esc(department)}</strong></td>
+<td>${names.map((name) => esc(roleName(roles.find((r) => r.role === name)))).join(', ')}</td>
+<td>${required.map((s) => `<a href="${href(byId[s.id], 'mp4')}">${esc(linkWords(s))}</a>`).join(' → ')}${
+      offered.length ? `<br><span class="meta">${offered.length} more are offered to this department: see its role in the table above.</span>` : ''
+    }</td>
+<td class="num">${len(seconds)}</td></tr>`,
+  )
+  .join('\n')}
+</tbody></table></div>
+<p class="meta">The departments are those of the hospital's staff list. HR confirms the role each person works in. A person who works in two roles watches both roles' videos.</p>
 
 ${Object.entries(WAVES)
   .filter(([w]) => videos.some((v) => v.wave === Number(w)))
@@ -235,8 +269,8 @@ writeFileSync(join(pkg, 'index.html'), html);
 const readme = `HealthCare360 training videos - Nana Hospitals
 ${videos.length} videos, ${Math.floor(total / 3600)} h ${Math.round((total % 3600) / 60)} min. Recorded on HC360 ${commit}; package made ${made}.
 ${partsNote ? `\n${partsNote}\n` : ''}
-Open index.html in any web browser (no internet needed): it shows which videos each role watches, in order,
-what each video teaches, and links to play them.
+Open index.html in any web browser (no internet needed): it shows which videos each role and each department
+watches, in order, what each video teaches, and links to play them.
 
 Each video is an MP4 file (1920x1080, H.264 and AAC) with the subtitles burned in. The same subtitles are also
 given as .srt and .vtt files, for players and learning systems that show them separately.
