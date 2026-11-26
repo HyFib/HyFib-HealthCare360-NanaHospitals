@@ -1138,5 +1138,24 @@
   "seconds": 426.2,
   "megabytes": 19.1,
   "app": "b3bcc3aa"
+ },
+ "w4-lab-quality-and-setup": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 27,
+  "wer": 3.73,
+  "wpm": 120.7,
+  "maxCps": 15,
+  "lufs": -16,
+  "seconds": 446.6,
+  "megabytes": 20.1,
+  "app": "b3bcc3aa"
  }
 }

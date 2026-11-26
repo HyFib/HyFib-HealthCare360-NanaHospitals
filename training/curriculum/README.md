@@ -59,8 +59,8 @@ of every role of their department, in the order of the table above, and is offer
 | ER | Nurse | 15 | 45 (8 not made yet) | 38 |
 | OT | OtCoordinator, Nurse | 19 | 52 (11 not made yet) | 34 |
 | DOCTORS | Doctor | 11 | 61 (1 not made yet) | 33 |
-| LAB | LabTechnician | 7 | 39 (1 not made yet) | 5 |
-| PATHOLOGY | Pathologist | 6 | 30 (1 not made yet) | 9 |
+| LAB | LabTechnician | 7 | 46 | 5 |
+| PATHOLOGY | Pathologist | 6 | 37 | 9 |
 | RADIOLOGY | Radiographer | 6 | 28 (1 not made yet) | 3 |
 | CARDIOLOGY | CardiologyTechnician | 5 | 29 | 2 |
 | BLOOD BANK | BloodBankOfficer | 6 | 31 (1 not made yet) | 3 |
@@ -131,7 +131,7 @@ of every role of their department, in the order of the table above, and is offer
 | `w4-cardiologist` Cardiologist: report an ECG and sign it | Cardiologist | Open the cardiology reporting worklist and choose a study. Read the tracing and write the ECG report. Sign the report and release it to the treating doctor. | 4:48 | all 6 pass (WER 3.15%, 129.2 wpm) |
 | `w4-cardiology-technician` Cardiology technician: record the ECG and send it for reporting | Cardiology technician | Find the studies waiting for you, and check the patient. Start a recording and attach the tracing from the machine. Complete the study so that it reaches the cardiologist. | 4:12 | all 6 pass (WER 4.12%, 132.6 wpm) |
 | `w4-lab-orders-and-outsourcing` Laboratory: orders, unmatched analyser results, outsourced tests and turnaround | Lab technician | Follow a lab order, and reject a tube with its reason. Send a test to a reference laboratory and record its report when it arrives. Assign an unmatched analyser result to its test, or discard it with a reason. Read the turnaround figures and the rate of rejected samples. | 7:06 | all 6 pass (WER 4.13%, 131.9 wpm) |
-| `w4-lab-quality-and-setup` Laboratory: quality control, external assessment and test setup | Pathologist | Record a quality control run, read its result, and know what a rejected run does to patients’ results. Evaluate and accept an external quality assessment round. Find a test’s reference ranges and critical limits in Lab setup, and know who may change them. |  | not made yet |
+| `w4-lab-quality-and-setup` Laboratory: quality control, external assessment and test setup | Pathologist | Record a quality control run, read its result, and know what a rejected run does to patients’ results. Evaluate and accept an external quality assessment round. Find a test’s reference ranges and critical limits in Lab setup, and know who may change them. | 7:27 | all 6 pass (WER 3.73%, 120.7 wpm) |
 | `w4-lab-technician` Lab technician: collect samples, receive them, enter results | Lab technician | Collect the samples of an order, and know why an unpaid order is refused. Receive the tubes in the lab by scanning their labels. Enter a result on the result sheet. Record the call to the doctor for a critical result, and find a lab report. | 6:40 | all 6 pass (WER 2.71%, 131.2 wpm) |
 | `w4-pathologist` Pathologist: verify and release lab reports | Pathologist | Find the results that wait for you. Verify and release a report, and know what a critical value asks of you. Find released reports and the critical call register. | 4:44 | all 6 pass (WER 3.82%, 133.2 wpm) |
 | `w4-radiographer` Radiographer: the imaging worklist and taking an X-ray | Radiographer | Read the imaging worklist and find the studies that need you. Take a study from patient arrived to completed scan. See where a completed study goes next. | 3:20 | all 6 pass (WER 2.92%, 129.7 wpm) |
