@@ -79,8 +79,8 @@ describe('the accounts', () => {
   });
 
   test('a department not in departments.json stops it, naming the department and its rows', async () => {
-    const people = readRoster('name,department\nKavya,OP\nMuthu,LAUNDRY\nKavi,laundry\nArun,STORES\n');
-    await assert.rejects(makeAccounts(people, options), /LAUNDRY \(rows 3, 4\); STORES \(rows 5\)/);
+    const people = readRoster('name,department\nKavya,OP\nMuthu,LAUNDRY\nKavi,laundry\nArun,GARDEN\n');
+    await assert.rejects(makeAccounts(people, options), /LAUNDRY \(rows 3, 4\); GARDEN \(rows 5\)/);
   });
 
   test('--no-admin leaves the administrator out (for staff added later)', async () => {

@@ -50,19 +50,42 @@ test('every module has a bank of 8 questions, each pointing at a step with a tim
 });
 
 test('the departments, as the hospital is to confirm them, name roles that each have a video of their own', () => {
+  assert.equal(Object.keys(departments).length, 34);
   assert.deepEqual(departments, {
     OP: ['Nurse'],
     IP: ['Nurse'],
     ICU: ['Nurse'],
     ER: ['Nurse'],
     OT: ['OtCoordinator', 'Nurse'],
+    DOCTORS: ['Doctor'],
     LAB: ['LabTechnician'],
+    PATHOLOGY: ['Pathologist'],
+    RADIOLOGY: ['Radiographer'],
+    CARDIOLOGY: ['CardiologyTechnician'],
+    'BLOOD BANK': ['BloodBankOfficer'],
+    DIALYSIS: ['DialysisTechnician'],
+    PHYSIOTHERAPY: ['Physiotherapist'],
+    DIETARY: ['Dietitian'],
     PHARMACY: ['Pharmacist'],
+    STORES: ['StoreKeeper'],
+    PURCHASE: ['PurchaseOfficer'],
     RECEPTION: ['FrontOffice'],
     RECEPTIONIST: ['FrontOffice'],
+    BILLING: ['Billing'],
+    'CASH COUNTER': ['Cashier'],
+    INSURANCE: ['InsuranceDesk'],
     ACCOUNTS: ['Accountant'],
     ACCOUNTANT: ['Accountant'],
     HR: ['HrManager'],
+    MRD: ['MrdOfficer'],
+    QUALITY: ['QualityManager'],
+    CSSD: ['CssdTechnician'],
+    BIOMEDICAL: ['BiomedicalEngineer'],
+    CANTEEN: ['CanteenManager'],
+    CRM: ['CrmExecutive'],
+    MIS: ['MisAnalyst'],
+    ADMINISTRATION: ['HospitalAdmin'],
+    IT: ['SuperAdmin'],
   });
   for (const list of Object.values(departments)) {
     for (const role of list)
