@@ -11,19 +11,6 @@
   ],
   "planned": [
     {
-      "id": "w5-ward-requests",
-      "wave": 5,
-      "role": "Nurse",
-      "title": "Wards: ask for medicines, stores, sterile packs and blood, and report a transfusion reaction",
-      "covers": [
-        "/pharmacy/ward-indents",
-        "/inventory/indents",
-        "/cssd/requests",
-        "/blood-bank/requests/new",
-        "/blood-bank/reactions"
-      ]
-    },
-    {
       "id": "w7-privacy-administration",
       "wave": 7,
       "role": "HospitalAdmin",
