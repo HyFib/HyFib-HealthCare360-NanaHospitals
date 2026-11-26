@@ -454,7 +454,7 @@ jobs:
       - name: Training coverage and quiz banks
         working-directory: .
         run: |
-          node --test training/pipeline/paths.test.mjs
+          node --test training/pipeline/paths.test.mjs training/pipeline/totp.test.mjs
           node training/pipeline/coverage.mjs
           node training/pipeline/quiz-check.mjs
 
