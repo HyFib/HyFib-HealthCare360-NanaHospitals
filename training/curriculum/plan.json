@@ -60,13 +60,6 @@
       "covers": ["/privacy/retention", "/privacy/consent-managers", "/privacy/sdf", "/privacy/settings"]
     },
     {
-      "id": "w7-numbers-and-print-templates",
-      "wave": 7,
-      "role": "HospitalAdmin",
-      "title": "Hospital setup: number formats and print templates",
-      "covers": ["/setup/numbering", "/setup/print-templates"]
-    },
-    {
       "id": "w7-kpis-and-dashboards",
       "wave": 7,
       "role": "HospitalAdmin",
