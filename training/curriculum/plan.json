@@ -38,14 +38,6 @@
       "covers": ["/mrd/deaths", "/mrd/idsp", "/mtp", "/mtp/register"]
     },
     {
-      "id": "w6-feedback-and-complaints",
-      "wave": 6,
-      "role": "CrmExecutive",
-      "alsoFor": ["QualityManager"],
-      "title": "Feedback: forms, responses, complaints and the analysis",
-      "covers": ["/feedback", "/feedback/responses", "/feedback/complaints", "/feedback/forms"]
-    },
-    {
       "id": "w6-crm-referrals-and-patient-360",
       "wave": 6,
       "role": "CrmExecutive",

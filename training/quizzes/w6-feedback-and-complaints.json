@@ -1,0 +1,117 @@
+{
+  "module": "w6-feedback-and-complaints",
+  "questions": [
+    {
+      "id": "w6-feedback-and-complaints-q1",
+      "objective": 1,
+      "step": "s004",
+      "stem": "A patient rates billing 1 star on a feedback form. What does HC360 do by itself?",
+      "options": [
+        "Sends the patient a refund of the bill",
+        "Closes the form to further answers",
+        "Raises a complaint for someone to resolve",
+        "Marks the billing clerk as under review"
+      ],
+      "answer": 2,
+      "why": "Any rating of 2 stars or less, or a recommend score of 6 or less, is a low score. Each low score raises a complaint by itself."
+    },
+    {
+      "id": "w6-feedback-and-complaints-q2",
+      "objective": 1,
+      "step": "s003",
+      "stem": "A patient answers 9 on the recommend question. How does the net promoter score treat it?",
+      "options": [
+        "It counts for us, as a promoter",
+        "It counts against us, as a detractor",
+        "It is ignored until a comment is added",
+        "It raises a complaint to find the cause"
+      ],
+      "answer": 0,
+      "why": "Scores of 9 and 10 count for us. Scores of 0 to 6 count against us."
+    },
+    {
+      "id": "w6-feedback-and-complaints-q3",
+      "objective": 3,
+      "step": "s028",
+      "stem": "You change the questions on the Out-patient feedback form. Where does the change apply?",
+      "options": [
+        "Only to the posters printed after the change",
+        "Only to answers that patients send by SMS",
+        "To the in-patient form and the portal form too",
+        "To every QR poster, kiosk and link of that form"
+      ],
+      "answer": 3,
+      "why": "Changes apply to every QR poster, kiosk and link of this form."
+    },
+    {
+      "id": "w6-feedback-and-complaints-q4",
+      "objective": 1,
+      "step": "s008",
+      "stem": "You open a low-score response in the list. Where do you find the complaint it raised?",
+      "options": [
+        "Only by asking the quality manager for it",
+        "On the answer itself, with its complaint number",
+        "In the patient's bill, under the charges",
+        "In the QR code printed on the poster"
+      ],
+      "answer": 1,
+      "why": "The answer shows that the low score raised a complaint, and gives its number."
+    },
+    {
+      "id": "w6-feedback-and-complaints-q5",
+      "objective": 2,
+      "step": "s022",
+      "stem": "You click Mark resolved on a complaint. What does HC360 ask you to write?",
+      "options": [
+        "The name of the nurse concerned",
+        "The patient's UHID and mobile number",
+        "What was done to resolve it",
+        "The date the complaint will be closed"
+      ],
+      "answer": 2,
+      "why": "A note is required. Write what was done. It stays with the complaint."
+    },
+    {
+      "id": "w6-feedback-and-complaints-q6",
+      "objective": 2,
+      "step": "s024",
+      "stem": "A complaint is Resolved, but the complainant says the problem is not fixed. What do you do?",
+      "options": [
+        "Close it, and record a new complaint",
+        "Leave it, as a resolved complaint is final",
+        "Change its priority to High and wait",
+        "Reopen it, giving a reason"
+      ],
+      "answer": 3,
+      "why": "Close the complaint once the complainant is satisfied. If the problem is not fixed, reopen it with a reason."
+    },
+    {
+      "id": "w6-feedback-and-complaints-q7",
+      "objective": 2,
+      "step": "s012",
+      "stem": "A complaint is raised with High priority. How long is allowed to resolve it?",
+      "options": [
+        "48 hours, and 96 hours if Normal",
+        "24 hours, and 72 hours if Normal",
+        "72 hours, and 24 hours if Normal",
+        "7 days, whatever the priority"
+      ],
+      "answer": 1,
+      "why": "High priority must be resolved within 24 hours. Normal priority has 72 hours."
+    },
+    {
+      "id": "w6-feedback-and-complaints-q8",
+      "objective": 3,
+      "step": "s029",
+      "stem": "A colleague in billing wants to change a feedback form. Who may do that?",
+      "options": [
+        "Any member of staff who is signed in to HC360 today",
+        "Only people who manage feedback, like the quality manager",
+        "Only the patient who answered that feedback form once",
+        "Any head of department, for the area they work in"
+      ],
+      "answer": 1,
+      "why": "Only people who manage feedback may change a form: the CRM executive, the quality manager and the hospital administrator."
+    }
+  ]
+}
