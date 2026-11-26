@@ -96,9 +96,11 @@ test('the departments, as the hospital is to confirm them, name roles that each 
   }
 });
 
-test('each role starts with the shared videos', () => {
+test('each staff role starts with the shared videos, and the patient has only the portal video', () => {
   for (const [role, ids] of Object.entries(roles)) {
-    assert.deepEqual(ids.slice(0, 2), ['00-getting-started', '01-everyday-tools'], role);
+    // The shared videos are about the staff application: a patient is not given them (training/pipeline/paths.mjs).
+    if (role === 'Patient') assert.deepEqual(ids, ['w7-patient-portal']);
+    else assert.deepEqual(ids.slice(0, 2), ['00-getting-started', '01-everyday-tools'], role);
     assert.ok(
       ids.every((id) => byId.has(id)),
       role,

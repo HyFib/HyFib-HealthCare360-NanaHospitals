@@ -30,5 +30,5 @@
   "QualityManager": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w6-quality-manager"],
   "Accountant": ["00-getting-started", "01-everyday-tools", "02-find-patient", "w2-accountant"],
   "MisAnalyst": ["00-getting-started", "01-everyday-tools", "w7-mis-analyst"],
-  "Patient": ["00-getting-started", "01-everyday-tools", "w7-patient-portal"]
+  "Patient": ["w7-patient-portal"]
 }
