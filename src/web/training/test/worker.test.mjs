@@ -168,10 +168,9 @@ const ROLE = 'LabTechnician';
 const { required: REQUIRED, optional: OPTIONAL } = ROLES[ROLE];
 const OPTIONAL_ID = OPTIONAL[0];
 const OWN = REQUIRED.find((id) => MODULES.get(id).role === ROLE);
-/** A video of another role, neither required nor optional for the lab technician. */
-const OTHER = [...MODULES.values()].find(
-  (m) => m.role !== '*' && !REQUIRED.includes(m.id) && !OPTIONAL.includes(m.id),
-).id;
+/** A video of another role, neither required nor optional for the lab technician or the HR manager. */
+const NOT_THEIRS = new Set([...REQUIRED, ...OPTIONAL, ...ROLES.HrManager.required, ...ROLES.HrManager.optional]);
+const OTHER = [...MODULES.values()].find((m) => m.role !== '*' && !NOT_THEIRS.has(m.id)).id;
 
 before(async () => {
   assert.ok(OPTIONAL.length >= 1, `${ROLE} has an optional video in the content`);

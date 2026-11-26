@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { verifyPassword } from '../lib/crypto.mjs';
+import { videosForRoles } from '../lib/accounts.mjs';
 import {
   credentialsCsv,
   insideRepository,
@@ -24,6 +25,8 @@ const options = {
   modules: new Map(content('modules.json').map((m) => [m.id, m])),
   now: 1_800_000_000_000,
 };
+/** How many videos these roles are required to watch (lib/accounts.mjs decides; tested in accounts.test.mjs). */
+const required = (roles) => videosForRoles(roles, options.roleModules, options.modules).required.length;
 const ROSTER = fileURLToPath(new URL('../scripts/roster.mjs', import.meta.url));
 const work = mkdtempSync(join(tmpdir(), 'hc360-roster-'));
 after(() => rmSync(work, { recursive: true, force: true }));
@@ -60,10 +63,10 @@ describe('the accounts', () => {
     assert.deepEqual(
       accounts.map((a) => [a.username, a.roles.join('+'), a.is_admin, a.can_report, a.can_manage, a.modules.length]),
       [
-        ['kavya.op', 'Nurse', 0, 0, 0, 4],
-        ['kavya.ot', 'OtCoordinator+Nurse', 0, 0, 0, 5],
-        ['arulmozhi.hr', 'HrManager', 0, 1, 1, 3],
-        ['meena.lab', 'LabTechnician', 0, 0, 0, 4],
+        ['kavya.op', 'Nurse', 0, 0, 0, required(['Nurse'])],
+        ['kavya.ot', 'OtCoordinator+Nurse', 0, 0, 0, required(['OtCoordinator', 'Nurse'])],
+        ['arulmozhi.hr', 'HrManager', 0, 1, 1, required(['HrManager'])],
+        ['meena.lab', 'LabTechnician', 0, 0, 0, required(['LabTechnician'])],
         ['training.admin', '', 1, 1, 1, 0],
       ],
     );
