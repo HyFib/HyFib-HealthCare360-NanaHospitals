@@ -147,6 +147,8 @@ label {
 
 input[type='text'],
 input[type='password'],
+input[type='search'],
+textarea,
 select {
   width: 100%;
   font: inherit;
@@ -155,6 +157,18 @@ select {
   border-radius: 0.4rem;
   background: var(--surface);
   color: var(--text);
+}
+
+textarea {
+  resize: vertical;
+  min-height: 6rem;
+}
+
+input[type='file'] {
+  display: block;
+  width: 100%;
+  font: inherit;
+  padding: 0.5rem 0;
 }
 
 button,
@@ -200,6 +214,12 @@ button:disabled {
 form button[type='submit'] {
   margin-top: 1.25rem;
   width: 100%;
+}
+
+button.small {
+  min-height: 2.25rem;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.9rem;
 }
 
 .rules {
@@ -332,6 +352,11 @@ form button[type='submit'] {
 .badge.warn {
   background: var(--warn-bg);
   color: var(--warn);
+}
+
+.badge.bad {
+  background: var(--bad-bg);
+  color: var(--bad);
 }
 
 /* A module: the player, its chapters, the quiz. */
@@ -551,4 +576,123 @@ footer {
   padding: 0 1rem 2rem;
   color: var(--muted);
   font-size: 0.9rem;
+}
+
+/* The staff accounts page. */
+form.compact button[type='submit'] {
+  width: auto;
+  margin-top: 0.75rem;
+}
+
+.fields {
+  display: grid;
+  gap: 0 1rem;
+}
+
+@media (min-width: 46rem) {
+  .fields {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.roles {
+  display: grid;
+  gap: 0.1rem 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+}
+
+label.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0.25rem 0;
+  font-weight: 400;
+}
+
+label.check input {
+  width: 1.2rem;
+  height: 1.2rem;
+  margin: 0.2rem 0 0;
+  flex: none;
+}
+
+.actions-row.tight {
+  margin-top: 0;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.rights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  margin-top: 0.4rem;
+}
+
+.who {
+  font-weight: 700;
+}
+
+.problem {
+  color: var(--bad);
+  font-weight: 600;
+}
+
+tr.row-bad td {
+  background: var(--bad-bg);
+}
+
+td.secret-cell {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+/* The sign-in slips, and a page made to be printed: only when printing. */
+.slips {
+  display: none;
+}
+
+.slip {
+  border: 1px dashed #000;
+  padding: 0.6rem 0.8rem;
+  font-size: 11pt;
+  line-height: 1.35;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.slip p {
+  margin: 0.15rem 0;
+}
+
+.slip-title {
+  font-weight: 700;
+}
+
+@media print {
+  body {
+    background: #fff;
+  }
+
+  /* Printing the slips: nothing but the slips, a few to a page, none cut in two. */
+  body.printing-slips > *:not(.slips) {
+    display: none !important;
+  }
+
+  body.printing-slips .slips {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.6cm;
+    padding: 0.5cm;
+  }
+
+  .no-print {
+    display: none !important;
+  }
 }

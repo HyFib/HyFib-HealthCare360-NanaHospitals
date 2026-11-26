@@ -1,6 +1,5 @@
 // The training report, for HR and the training administrator: everyone's progress, by department, and how each
-// quiz question is answered. The administrator can also give a person a new temporary password, and deactivate an
-// account.
+// quiz question is answered. Looking after accounts is on the staff accounts page.
 import { api, date, dateTime, el, fillBar, showMessage } from './common.js';
 
 const select = document.getElementById('department');
@@ -31,65 +30,6 @@ function departments() {
           num(pct(d.averageBest)),
         ),
       ),
-  );
-}
-
-async function admin(path, person, confirmText, done) {
-  if (!confirm(confirmText)) return;
-  const { ok, data: answer } = await api(`/admin/${path}`, { method: 'POST', body: { username: person.username } });
-  const box = document.querySelector(`[data-user="${CSS.escape(person.username)}"] .admin-result`);
-  if (!ok) {
-    showMessage(box, 'error', answer.message ?? 'That did not work. Try again.');
-    return;
-  }
-  done(answer, box);
-}
-
-function personActions(person) {
-  if (!data.user.isAdmin) return null;
-  return el(
-    'div',
-    {},
-    el(
-      'div',
-      { class: 'actions-row' },
-      el('button', {
-        type: 'button',
-        class: 'secondary',
-        text: 'Give a new temporary password',
-        onclick: () =>
-          admin(
-            'reset-password',
-            person,
-            `Give ${person.name} (${person.username}) a new temporary password? Their current password stops working.`,
-            (answer, box) =>
-              showMessage(
-                box,
-                'ok',
-                el('p', { text: `New temporary password for ${answer.name} (${answer.username}):` }),
-                el('p', { class: 'secret', text: answer.temporaryPassword }),
-                el('p', {
-                  text: 'Give it to the person yourself. It is shown only this once. They choose their own password when they sign in.',
-                }),
-              ),
-          ),
-      }),
-      el('button', {
-        type: 'button',
-        class: 'secondary',
-        text: person.active ? 'Deactivate account' : 'Activate account',
-        onclick: () =>
-          admin(
-            person.active ? 'deactivate' : 'activate',
-            person,
-            person.active
-              ? `Deactivate ${person.name} (${person.username})? They can no longer sign in. Their training record is kept.`
-              : `Activate ${person.name} (${person.username}) again?`,
-            () => load(),
-          ),
-      }),
-    ),
-    el('div', { class: 'admin-result', hidden: true }),
   );
 }
 
@@ -162,7 +102,6 @@ function people() {
               ),
             ),
           ),
-          personActions(p),
         ),
       ),
     ),
@@ -246,6 +185,7 @@ async function load() {
   }
   data = answer;
   fillBar(data.user);
+  document.getElementById('staff-link').hidden = !data.user.canManage;
   document.getElementById('generated').textContent =
     `${data.people.length} staff · as of ${dateTime(data.generatedAt)} · pass mark ${data.rules.passPercent}%`;
   const chosen = select.value;
