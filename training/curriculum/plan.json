@@ -10,7 +10,14 @@
   ],
   "planned": [
     {
-      "id": "03-authenticator",
+      "id": "03-in-the-browser",
+      "wave": 0,
+      "role": "*",
+      "title": "HC360 in your browser: the address, printing, and what to do when the connection is lost",
+      "covers": []
+    },
+    {
+      "id": "04-authenticator",
       "wave": 0,
       "role": "HrManager",
       "alsoFor": ["SuperAdmin", "HospitalAdmin", "Accountant"],

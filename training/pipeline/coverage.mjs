@@ -74,7 +74,12 @@ for (const p of plan.planned ?? []) {
   if (ids.has(p.id)) problems.push(`${p.id} is planned twice`);
   ids.add(p.id);
   if (boards.some((b) => b.id === p.id)) problems.push(`${p.id} has a storyboard now: take it out of plan.json`);
-  if (!sees.has(p.role)) problems.push(`${p.id}: "${p.role}" is not a role`);
+  // A video for everyone (role '*') teaches no screen of one role's menu: it has no `covers` to check.
+  if (p.role === '*' ? p.covers.length : !sees.has(p.role)) {
+    problems.push(
+      p.role === '*' ? `${p.id}: a video for everyone has no covers` : `${p.id}: "${p.role}" is not a role`,
+    );
+  }
   if (!Number.isInteger(p.wave) || p.wave < 0 || p.wave > 7) problems.push(`${p.id}: wave ${p.wave} is not 0 to 7`);
   if (typeof p.title !== 'string' || p.title.length < 10) problems.push(`${p.id}: give it a title`);
   for (const role of p.alsoFor ?? []) {

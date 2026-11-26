@@ -89,7 +89,8 @@ videos that teach a screen of its menu.
 
 | Wave | Video | Recorded as | Required for | Screens it will teach |
 |---|---|---|---|---:|
-| Before go-live (everyone) | `03-authenticator` Sign in with an authenticator code | HrManager | HrManager, SuperAdmin, HospitalAdmin, Accountant | 0 |
+| Before go-live (everyone) | `03-in-the-browser` HC360 in your browser: the address, printing, and what to do when the connection is lost | * | * | 0 |
+| Before go-live (everyone) | `04-authenticator` Sign in with an authenticator code | HrManager | HrManager, SuperAdmin, HospitalAdmin, Accountant | 0 |
 | Wave 1: pharmacy and stores | `w1-pharmacy-counter-sales` Pharmacy: counter sales, returns and refill requests | Pharmacist | Pharmacist | 3 |
 | Wave 1: pharmacy and stores | `w1-pharmacy-drug-safety` Pharmacy: recalls, adverse reactions and antibiotic approvals | Pharmacist | Pharmacist | 4 |
 | Wave 1: pharmacy and stores | `w1-pharmacy-ward-supply` Pharmacy: ward indents, in-patient issues and the narcotics accounts | Pharmacist | Pharmacist | 3 |
