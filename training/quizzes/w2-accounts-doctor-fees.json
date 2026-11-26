@@ -1,0 +1,117 @@
+{
+  "module": "w2-accounts-doctor-fees",
+  "questions": [
+    {
+      "id": "w2-accounts-doctor-fees-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "A doctor has a rule of their own, and the hospital default also covers the same service. Which share applies?",
+      "options": [
+        "The hospital default, because it covers every doctor",
+        "The rule for the one doctor, because it is more specific",
+        "The higher of the two shares",
+        "The share that was entered first"
+      ],
+      "answer": 1,
+      "why": "A rule for one doctor is more specific, and decides before the default."
+    },
+    {
+      "id": "w2-accounts-doctor-fees-q2",
+      "objective": 1,
+      "step": "s014",
+      "stem": "You add a sharing rule of 85% for Dr. Arjun Mehta. It shows Waiting for approval. Who decides it?",
+      "options": [
+        "You, once you have checked the reason",
+        "Nobody, it is in use from the next bill",
+        "Someone who may approve prices, in Approvals",
+        "The doctor, from the Doctor fees screen"
+      ],
+      "answer": 2,
+      "why": "A rule decides what the hospital pays out. Someone who may approve prices decides it in Approvals. You cannot approve your own request."
+    },
+    {
+      "id": "w2-accounts-doctor-fees-q3",
+      "objective": 1,
+      "step": "s013",
+      "stem": "Your new rule is waiting for approval. What share do new consultation bills earn the doctor until then?",
+      "options": [
+        "The share you asked for, 85%",
+        "Nothing, fees stop until it is approved",
+        "Half of the old and the new share",
+        "The share of the default, 80%"
+      ],
+      "answer": 3,
+      "why": "Until the rule is approved, the default still shares 80%."
+    },
+    {
+      "id": "w2-accounts-doctor-fees-q4",
+      "objective": 2,
+      "step": "s017",
+      "stem": "Bill NHOB26000004 is cancelled. What does Fee accruals show for the doctor's fee on it?",
+      "options": [
+        "A Reversal line with a negative share",
+        "The fee line is deleted",
+        "The fee stays and is marked Paid",
+        "A new fee line at a lower rate"
+      ],
+      "answer": 0,
+      "why": "HC360 adds a Reversal line with a negative share, so the fee on the cancelled bill is taken back."
+    },
+    {
+      "id": "w2-accounts-doctor-fees-q5",
+      "objective": 2,
+      "step": "s016",
+      "stem": "Which three things on a fee line give the doctor's share?",
+      "options": [
+        "The billed value, the rate and the share earned from them",
+        "The patient's UHID, the bill date and the ward",
+        "The payout number, the TDS and the net",
+        "The doctor's code, the department and the period"
+      ],
+      "answer": 0,
+      "why": "Each line is a doctor's share of one finalised bill line, with the billed value, the rate and the share."
+    },
+    {
+      "id": "w2-accounts-doctor-fees-q6",
+      "objective": 3,
+      "step": "s023",
+      "stem": "You prepare a payout for Dr. Arjun Mehta from 01 Nov to 19 Nov. Which fees go into it?",
+      "options": [
+        "Only the fees you tick one by one",
+        "All the doctor's unpaid fees in the period",
+        "Only the fees of paid bills",
+        "All fees ever earned by the doctor"
+      ],
+      "answer": 1,
+      "why": "All the doctor's unpaid fees in the period go into the payout."
+    },
+    {
+      "id": "w2-accounts-doctor-fees-q7",
+      "objective": 3,
+      "step": "s028",
+      "stem": "You prepared a payout and it is a draft. Who can approve it?",
+      "options": [
+        "You, because you checked the amounts",
+        "Any cashier at the billing counter",
+        "The doctor who is to be paid",
+        "Another authorised person, not you"
+      ],
+      "answer": 3,
+      "why": "The person who prepared a payout cannot approve it. Another authorised person approves it, and then you record the payment."
+    },
+    {
+      "id": "w2-accounts-doctor-fees-q8",
+      "objective": 3,
+      "step": "s033",
+      "stem": "A doctor asks what they earned this month and what is already in a payout. What do you give them?",
+      "options": [
+        "A copy of the bills of their patients",
+        "The payout advice of the last month",
+        "A fee statement for the period",
+        "The list of sharing rules"
+      ],
+      "answer": 2,
+      "why": "The statement shows what the doctor earned, what was reversed, what is in a payout, what is paid and what is unpaid. Print statement prints it for the doctor."
+    }
+  ]
+}

@@ -89,19 +89,6 @@
       "covers": ["/billing/einvoices", "/billing/gst-returns", "/billing/reconciliation", "/billing/card-settlements"]
     },
     {
-      "id": "w2-accounts-doctor-fees",
-      "wave": 2,
-      "role": "Accountant",
-      "title": "Accounts: doctors' fee rules, accruals, payouts and statements",
-      "covers": [
-        "/doctor-fees",
-        "/doctor-fees/rules",
-        "/doctor-fees/accruals",
-        "/doctor-fees/payouts",
-        "/doctor-fees/statements"
-      ]
-    },
-    {
       "id": "w3-doctor-templates-and-orders",
       "wave": 3,
       "role": "Doctor",
