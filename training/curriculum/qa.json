@@ -123,14 +123,14 @@
    "loudness": true,
    "format": true
   },
-  "steps": 15,
-  "wer": 2.04,
-  "wpm": 134.8,
+  "steps": 19,
+  "wer": 2.21,
+  "wpm": 135.2,
   "maxCps": 16.3,
   "lufs": -16,
-  "seconds": 244.4,
-  "megabytes": 10.5,
-  "madeBy": "package build of 23-24 Nov 2026 (one machine)"
+  "seconds": 296.2,
+  "megabytes": 14.5,
+  "app": "b3bcc3aa"
  },
  "w7-mis-analyst": {
   "passed": true,
@@ -1156,6 +1156,196 @@
   "lufs": -16,
   "seconds": 446.6,
   "megabytes": 20.1,
+  "app": "b3bcc3aa"
+ },
+ "w4-blood-bank-units-and-reactions": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 31,
+  "wer": 3,
+  "wpm": 123.4,
+  "maxCps": 15,
+  "lufs": -16,
+  "seconds": 435.6,
+  "megabytes": 19.5,
+  "app": "b3bcc3aa"
+ },
+ "w4-radiology-registers": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 27,
+  "wer": 2.18,
+  "wpm": 127,
+  "maxCps": 14.6,
+  "lufs": -16,
+  "seconds": 383.4,
+  "megabytes": 18.4,
+  "app": "b3bcc3aa"
+ },
+ "w5-admissions": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 31,
+  "wer": 4.21,
+  "wpm": 132.2,
+  "maxCps": 14.7,
+  "lufs": -16,
+  "seconds": 427.4,
+  "megabytes": 21,
+  "app": "b3bcc3aa"
+ },
+ "w5-cssd-recalls-and-sets": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 28,
+  "wer": 4.12,
+  "wpm": 136.1,
+  "maxCps": 16,
+  "lufs": -16,
+  "seconds": 352,
+  "megabytes": 17.3,
+  "app": "b3bcc3aa"
+ },
+ "w5-cssd-requests-and-stock": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 23,
+  "wer": 3.36,
+  "wpm": 139.8,
+  "maxCps": 15.1,
+  "lufs": -16,
+  "seconds": 339.3,
+  "megabytes": 15.4,
+  "app": "b3bcc3aa"
+ },
+ "w5-emergency": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 20,
+  "wer": 4.92,
+  "wpm": 134,
+  "maxCps": 16,
+  "lufs": -16,
+  "seconds": 357.3,
+  "megabytes": 15.3,
+  "app": "b3bcc3aa"
+ },
+ "w5-insurance-claims": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 29,
+  "wer": 4.91,
+  "wpm": 132.6,
+  "maxCps": 15.5,
+  "lufs": -16,
+  "seconds": 456.5,
+  "megabytes": 22.1,
+  "app": "b3bcc3aa"
+ },
+ "w5-ot-theatres-and-implants": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 25,
+  "wer": 4.38,
+  "wpm": 138,
+  "maxCps": 15.1,
+  "lufs": -16,
+  "seconds": 357.9,
+  "megabytes": 15.7,
+  "app": "b3bcc3aa"
+ },
+ "w5-ward-blood-and-reactions": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 29,
+  "wer": 4.04,
+  "wpm": 121.8,
+  "maxCps": 14.7,
+  "lufs": -16,
+  "seconds": 396.3,
+  "megabytes": 19.1,
+  "app": "b3bcc3aa"
+ },
+ "w5-ward-housekeeping-and-linen": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 24,
+  "wer": 3.74,
+  "wpm": 130.3,
+  "maxCps": 15.7,
+  "lufs": -16,
+  "seconds": 391.3,
+  "megabytes": 16.4,
   "app": "b3bcc3aa"
  }
 }

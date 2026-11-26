@@ -53,34 +53,34 @@ of every role of their department, in the order of the table above, and is offer
 
 | Department | Roles | Required videos | Minutes | Also offered |
 |---|---|---:|---:|---:|
-| OP | Nurse | 15 | 45 (8 not made yet) | 38 |
-| IP | Nurse | 15 | 45 (8 not made yet) | 38 |
-| ICU | Nurse | 15 | 45 (8 not made yet) | 38 |
-| ER | Nurse | 15 | 45 (8 not made yet) | 38 |
-| OT | OtCoordinator, Nurse | 19 | 52 (11 not made yet) | 34 |
-| DOCTORS | Doctor | 11 | 61 (1 not made yet) | 33 |
+| OP | Nurse | 15 | 71 (4 not made yet) | 38 |
+| IP | Nurse | 15 | 71 (4 not made yet) | 38 |
+| ICU | Nurse | 15 | 71 (4 not made yet) | 38 |
+| ER | Nurse | 15 | 71 (4 not made yet) | 38 |
+| OT | OtCoordinator, Nurse | 19 | 96 (4 not made yet) | 34 |
+| DOCTORS | Doctor | 11 | 67 | 33 |
 | LAB | LabTechnician | 7 | 46 | 5 |
 | PATHOLOGY | Pathologist | 6 | 37 | 9 |
-| RADIOLOGY | Radiographer | 6 | 28 (1 not made yet) | 3 |
+| RADIOLOGY | Radiographer | 6 | 35 | 3 |
 | CARDIOLOGY | CardiologyTechnician | 5 | 29 | 2 |
-| BLOOD BANK | BloodBankOfficer | 6 | 31 (1 not made yet) | 3 |
+| BLOOD BANK | BloodBankOfficer | 6 | 39 | 3 |
 | DIALYSIS | DialysisTechnician | 5 | 33 | 1 |
 | PHYSIOTHERAPY | Physiotherapist | 5 | 30 | 1 |
-| DIETARY | Dietitian | 5 | 29 | 3 |
+| DIETARY | Dietitian | 5 | 30 | 3 |
 | PHARMACY | Pharmacist | 9 | 61 | 10 |
 | STORES | StoreKeeper | 7 | 49 | 6 |
 | PURCHASE | PurchaseOfficer | 5 | 33 | 7 |
-| RECEPTION | FrontOffice | 12 | 65 (1 not made yet) | 16 |
-| RECEPTIONIST | FrontOffice | 12 | 65 (1 not made yet) | 16 |
+| RECEPTION | FrontOffice | 12 | 72 | 16 |
+| RECEPTIONIST | FrontOffice | 12 | 72 | 16 |
 | BILLING | Billing | 10 | 59 | 11 |
 | CASH COUNTER | Cashier | 8 | 48 | 10 |
-| INSURANCE | InsuranceDesk | 6 | 31 (1 not made yet) | 11 |
-| ACCOUNTS | Accountant | 9 | 50 (1 not made yet) | 13 |
-| ACCOUNTANT | Accountant | 9 | 50 (1 not made yet) | 13 |
+| INSURANCE | InsuranceDesk | 6 | 39 | 11 |
+| ACCOUNTS | Accountant | 9 | 58 | 13 |
+| ACCOUNTANT | Accountant | 9 | 58 | 13 |
 | HR | HrManager | 7 | 31 (2 not made yet) | 4 |
 | MRD | MrdOfficer | 9 | 38 (3 not made yet) | 10 |
 | QUALITY | QualityManager | 9 | 30 (4 not made yet) | 16 |
-| CSSD | CssdTechnician | 6 | 29 (2 not made yet) | 2 |
+| CSSD | CssdTechnician | 6 | 41 | 2 |
 | BIOMEDICAL | BiomedicalEngineer | 4 | 26 | 1 |
 | CANTEEN | CanteenManager | 4 | 25 | 4 |
 | CRM | CrmExecutive | 9 | 40 (2 not made yet) | 6 |
@@ -127,7 +127,7 @@ of every role of their department, in the order of the table above, and is offer
 | `w3-doctor` Doctor: see a patient, prescribe and read results | Doctor | Open the next waiting patient, and write the consultation note with a coded diagnosis. Order a test, and write an e-prescription with HC360’s safety check. Sign the note, finish the visit, and read a result that has come back. | 7:10 | all 6 pass (WER 3.87%, 128.8 wpm) |
 | `w3-remote-monitoring` Remote monitoring: programmes, devices and alerts | Doctor | Enrol a patient in a monitoring programme, and check the alert limits. Read a monitored patient’s readings, and see which devices have gone silent. Mark an alert as seen, resolve it with what was done, and know how soon a critical alert must be answered. | 6:54 | all 6 pass (WER 3.02%, 130.6 wpm) |
 | `w3-video-consultations` Video consultations: start, consult and close a tele-visit | Doctor | Find your video consultations and read their status. Open a consultation, and record the patient’s consent before the call. Start the consultation, end it, and write the note and prescription against its visit. | 5:29 | all 6 pass (WER 4.07%, 125.1 wpm) |
-| `w4-blood-bank-units-and-reactions` Blood bank: each unit’s life, and transfusion reactions | Blood bank officer | Find a blood unit by its number, read its status and expiry, and discard it with a reason. Explain why a unit is on hold after a reaction, and when its hold may be released. Investigate a reported transfusion reaction, and classify and close it. |  | not made yet |
+| `w4-blood-bank-units-and-reactions` Blood bank: each unit’s life, and transfusion reactions | Blood bank officer | Find a blood unit by its number, read its status and expiry, and discard it with a reason. Explain why a unit is on hold after a reaction, and when its hold may be released. Investigate a reported transfusion reaction, and classify and close it. | 7:16 | all 6 pass (WER 3%, 123.4 wpm) |
 | `w4-cardiologist` Cardiologist: report an ECG and sign it | Cardiologist | Open the cardiology reporting worklist and choose a study. Read the tracing and write the ECG report. Sign the report and release it to the treating doctor. | 4:48 | all 6 pass (WER 3.15%, 129.2 wpm) |
 | `w4-cardiology-technician` Cardiology technician: record the ECG and send it for reporting | Cardiology technician | Find the studies waiting for you, and check the patient. Start a recording and attach the tracing from the machine. Complete the study so that it reaches the cardiologist. | 4:12 | all 6 pass (WER 4.12%, 132.6 wpm) |
 | `w4-lab-orders-and-outsourcing` Laboratory: orders, unmatched analyser results, outsourced tests and turnaround | Lab technician | Follow a lab order, and reject a tube with its reason. Send a test to a reference laboratory and record its report when it arrives. Assign an unmatched analyser result to its test, or discard it with a reason. Read the turnaround figures and the rate of rejected samples. | 7:06 | all 6 pass (WER 4.13%, 131.9 wpm) |
@@ -136,22 +136,22 @@ of every role of their department, in the order of the table above, and is offer
 | `w4-pathologist` Pathologist: verify and release lab reports | Pathologist | Find the results that wait for you. Verify and release a report, and know what a critical value asks of you. Find released reports and the critical call register. | 4:44 | all 6 pass (WER 3.82%, 133.2 wpm) |
 | `w4-radiographer` Radiographer: the imaging worklist and taking an X-ray | Radiographer | Read the imaging worklist and find the studies that need you. Take a study from patient arrived to completed scan. See where a completed study goes next. | 3:20 | all 6 pass (WER 2.92%, 129.7 wpm) |
 | `w4-radiologist` Radiologist: report and sign off imaging studies | Radiologist | Find the studies that wait for a report. Write a report and sign it off for release. Know what HC360 asks for a critical finding. | 3:54 | all 6 pass (WER 1.9%, 135.1 wpm) |
-| `w4-radiology-registers` Radiology: turnaround, the PCPNDT Form F register, procedures and templates | Radiologist | Read the imaging turnaround for a day and a modality. Know what the PCPNDT Form F register holds, and who completes each form. Add a report template, and find the procedure that needs Form F. |  | not made yet |
-| `w5-admissions` In-patient: admit a patient, the census and transfers | Nurse | Read the census, and admit a patient to a vacant bed. Find an admission in the Admissions list, and ask for a transfer to another ward. Record a patient’s consent on her record. |  | not made yet |
+| `w4-radiology-registers` Radiology: turnaround, the PCPNDT Form F register, procedures and templates | Radiologist | Read the imaging turnaround for a day and a modality. Know what the PCPNDT Form F register holds, and who completes each form. Add a report template, and find the procedure that needs Form F. | 6:23 | all 6 pass (WER 2.18%, 127 wpm) |
+| `w5-admissions` In-patient: admit a patient, the census and transfers | Nurse | Read the census, and admit a patient to a vacant bed. Find an admission in the Admissions list, and ask for a transfer to another ward. Record a patient’s consent on her record. | 7:07 | all 6 pass (WER 4.21%, 132.2 wpm) |
 | `w5-blood-bank-officer` Blood bank officer: release a donation, cross-match and issue blood | Blood bank officer | Verify a donation’s results, so its unit goes to stock. Cross-match a unit for a patient’s request. Issue the unit to the ward. | 6:19 | all 6 pass (WER 4.59%, 132.1 wpm) |
-| `w5-cssd-recalls-and-sets` CSSD: act on a recall and keep the instrument sets | CSSD technician | Read a recall: which packs, which departments and which patients. Acknowledge a recalled pack, and say what was done with it. Read an instrument set and its count sheet, and add a new set. |  | not made yet |
-| `w5-cssd-requests-and-stock` CSSD: answer department requests, watch the sterile stock and follow the issued packs | CSSD technician | Read the CSSD overview and a department request for sterile sets. Issue the packs that answer a request, with the packs that expire first. Read the sterile stock and the issued packs, and say who records the patient for each pack. |  | not made yet |
+| `w5-cssd-recalls-and-sets` CSSD: act on a recall and keep the instrument sets | CSSD technician | Read a recall: which packs, which departments and which patients. Acknowledge a recalled pack, and say what was done with it. Read an instrument set and its count sheet, and add a new set. | 5:52 | all 6 pass (WER 4.12%, 136.1 wpm) |
+| `w5-cssd-requests-and-stock` CSSD: answer department requests, watch the sterile stock and follow the issued packs | CSSD technician | Read the CSSD overview and a department request for sterile sets. Issue the packs that answer a request, with the packs that expire first. Read the sterile stock and the issued packs, and say who records the patient for each pack. | 5:39 | all 6 pass (WER 3.36%, 139.8 wpm) |
 | `w5-dialysis-technician` Dialysis technician: book, run and complete a dialysis session | Dialysis technician | Book a session and assign a machine of the patient’s infection category. Record the assessment before dialysis, then start the session. Record the readings, complete the session and record the disinfection. | 8:14 | all 6 pass (WER 3.28%, 123.6 wpm) |
-| `w5-dietitian` Dietitian: order a diet, read the meal plan, brief the kitchen | Dietitian | Write a diet order for an admitted patient. Read the meal plan for the ward. Check what the kitchen has to cook. | 4:04 | all 6 pass (WER 2.04%, 134.8 wpm) |
-| `w5-emergency` Emergency: register, triage, treat and close an ER visit | Nurse | Read the ER board: who is waiting for triage, and in what order patients are listed. Triage an arrival on the Emergency Severity Index (ESI), and save the level. Say whose job it is to see the patient, to enter a medico-legal case, and to close the visit. |  | not made yet |
-| `w5-insurance-claims` Insurance: claims, payers and receivables ageing | Insurance desk | Raise a claim on an insured bill, and follow it through the insurer’s question, approval and payment. Record a short payment with its reason, and know who approves the write-off. Read the payers and the receivables ageing, and know that a new payer waits for a second person. |  | not made yet |
+| `w5-dietitian` Dietitian: order a diet, read the meal plan, brief the kitchen | Dietitian | Write a diet order for an admitted patient. Read the meal plan for the ward. Check what the kitchen has to cook. | 4:56 | all 6 pass (WER 2.21%, 135.2 wpm) |
+| `w5-emergency` Emergency: register, triage, treat and close an ER visit | Nurse | Read the ER board: who is waiting for triage, and in what order patients are listed. Triage an arrival on the Emergency Severity Index (ESI), and save the level. Say whose job it is to see the patient, to enter a medico-legal case, and to close the visit. | 5:57 | all 6 pass (WER 4.92%, 134 wpm) |
+| `w5-insurance-claims` Insurance: claims, payers and receivables ageing | Insurance desk | Raise a claim on an insured bill, and follow it through the insurer’s question, approval and payment. Record a short payment with its reason, and know who approves the write-off. Read the payers and the receivables ageing, and know that a new payer waits for a second person. | 7:37 | all 6 pass (WER 4.91%, 132.6 wpm) |
 | `w5-insurance-desk` Insurance desk: record a policy and ask the insurer for cashless approval | Insurance desk | Read the insurance desk overview: what waits for the insurer, and what the insurers owe. Record a patient’s policy, and know why a second person verifies it. Prepare a pre-authorisation for an admitted patient and send it to the insurer. | 6:08 | all 6 pass (WER 3.45%, 127.8 wpm) |
 | `w5-nurse` Nurse: observations, medicines and handover on the ward | Nurse | Record a patient’s observations, and see her NEWS2 score. Give a medicine from the medication administration record. Hand over the patient to the next shift. | 6:12 | all 6 pass (WER 4.32%, 133.8 wpm) |
 | `w5-ot-coordinator` OT coordinator: read the calendar, book a surgery, follow the checklists | OT coordinator | Read the OT calendar: the theatres, the day’s cases and what waits for a slot. Book a surgery: the patient, the procedure, the side, the team and the theatre time. Follow a case through the day-of-surgery steps and the pre-operative checklist. | 6:47 | all 6 pass (WER 3.34%, 130.8 wpm) |
-| `w5-ot-theatres-and-implants` Operation theatre: theatres and implant trace | OT coordinator | Read a theatre’s record and take a theatre out of use, and back into use. Find every patient who received an implant from a recalled lot. Find one device by its serial number, and open the surgery it was used in. |  | not made yet |
+| `w5-ot-theatres-and-implants` Operation theatre: theatres and implant trace | OT coordinator | Read a theatre’s record and take a theatre out of use, and back into use. Find every patient who received an implant from a recalled lot. Find one device by its serial number, and open the surgery it was used in. | 5:58 | all 6 pass (WER 4.38%, 138 wpm) |
 | `w5-physiotherapist` Physiotherapist: assess, plan, book and record sessions | Physiotherapist | Open a referral and record the assessment. Write the treatment plan and book the sessions. Record a session from today’s worklist. | 5:19 | all 6 pass (WER 3.5%, 128.7 wpm) |
-| `w5-ward-blood-and-reactions` Wards: ask for blood and report a transfusion reaction | Nurse | Request blood for an admitted patient, with its urgency and indication. Find a request and the units issued on it. Report a transfusion reaction at once, and know what to do first. |  | not made yet |
-| `w5-ward-housekeeping-and-linen` Wards: bed cleaning, housekeeping rounds and linen | Nurse | Follow a bed from a discharge to a clean, vacant bed. Ask housekeeping for a cleaning, and read its response time. Record soiled linen from the ward, and mark infected linen. |  | not made yet |
+| `w5-ward-blood-and-reactions` Wards: ask for blood and report a transfusion reaction | Nurse | Request blood for an admitted patient, with its urgency and indication. Find a request and the units issued on it. Report a transfusion reaction at once, and know what to do first. | 6:36 | all 6 pass (WER 4.04%, 121.8 wpm) |
+| `w5-ward-housekeeping-and-linen` Wards: bed cleaning, housekeeping rounds and linen | Nurse | Follow a bed from a discharge to a clean, vacant bed. Ask housekeeping for a cleaning, and read its response time. Record soiled linen from the ward, and mark infected linen. | 6:31 | all 6 pass (WER 3.74%, 130.3 wpm) |
 | `w5-ward-medicines-stores-and-packs` Wards: ask for medicines, stores and sterile packs | Nurse | Raise a ward indent to the IP pharmacy for an admitted patient. Raise a stores indent for the ward’s own supplies. Request sterile packs from the CSSD. |  | not made yet |
 | `w5-ward-reports-and-imaging` Wards: read lab reports and critical calls, and use the imaging worklist | Nurse | Find a lab report and read its results, flags and reference intervals. Read a critical result and the call that was documented for it. Read the imaging worklist: when to send a patient, and what a study’s status means. |  | not made yet |
 | `w5-ward-samples-and-orders` Wards: collect samples and follow the lab orders | Nurse | Find a patient’s tubes on the collection list, and check who she is before you draw. Collect a tube at the bedside, and label it. Follow a lab order, test by test and tube by tube, to its result. |  | not made yet |
