@@ -176,7 +176,7 @@ export default {
         },
         {
           click: { role: 'button', name: '2026-W47' },
-          say: 'Now open this week, 2026-W47.',
+          say: 'Now open this week.',
           after: 'A diagnosis of pneumonia, J18.9, put Karthik Subramanian on the P form. The week is not over, so Record report is switched off.',
           wait: { role: 'row', name: /Karthik Subramanian/ },
           result: { role: 'row', name: /Karthik Subramanian/ },
@@ -188,7 +188,7 @@ export default {
         },
         {
           click: { role: 'button', name: '2026-W46' },
-          say: 'Open 2026-W46, which ended on 15 Nov 2026.',
+          say: 'Open last week, which ended on 15 Nov 2026.',
           after: 'Both forms have no cases and are overdue.',
           wait: { text: /Week 2026-W46/ },
         },
