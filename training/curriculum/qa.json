@@ -199,13 +199,13 @@
    "loudness": true,
    "format": true
   },
-  "steps": 19,
-  "wer": 3.44,
-  "wpm": 133,
+  "steps": 27,
+  "wer": 2.71,
+  "wpm": 131.2,
   "maxCps": 15.6,
   "lufs": -16,
-  "seconds": 299.2,
-  "megabytes": 13.2,
+  "seconds": 399.5,
+  "megabytes": 17.9,
   "app": "b3bcc3aa"
  },
  "w7-patient-portal": {
@@ -1118,6 +1118,25 @@
   "lufs": -16,
   "seconds": 328.6,
   "megabytes": 15,
+  "app": "b3bcc3aa"
+ },
+ "w4-lab-orders-and-outsourcing": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 28,
+  "wer": 4.13,
+  "wpm": 131.9,
+  "maxCps": 15.5,
+  "lufs": -16,
+  "seconds": 426.2,
+  "megabytes": 19.1,
   "app": "b3bcc3aa"
  }
 }
