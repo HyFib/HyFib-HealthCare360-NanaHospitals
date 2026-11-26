@@ -26,13 +26,6 @@
       "covers": []
     },
     {
-      "id": "w1-pharmacy-ward-supply",
-      "wave": 1,
-      "role": "Pharmacist",
-      "title": "Pharmacy: ward indents, in-patient issues and the narcotics accounts",
-      "covers": ["/pharmacy/ward-indents", "/pharmacy/ip-issues", "/pharmacy/ndps"]
-    },
-    {
       "id": "w1-pharmacy-drug-safety",
       "wave": 1,
       "role": "Pharmacist",
