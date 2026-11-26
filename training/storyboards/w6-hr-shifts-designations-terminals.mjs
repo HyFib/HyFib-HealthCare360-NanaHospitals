@@ -48,7 +48,7 @@ export default {
         },
         {
           fill: [{ role: 'textbox', name: 'Code' }, 'LEV'],
-          say: 'Type a short code and the name. Here, LEV and Late evening.',
+          say: 'Type a short code, and the name: Late evening.',
         },
         {
           fill: [{ role: 'textbox', name: 'Name' }, 'Late evening'],
@@ -94,7 +94,7 @@ export default {
         },
         {
           fill: [{ role: 'textbox', name: 'Code' }, 'PHLEB'],
-          say: 'Type a short code and the name of the post. Here, PHLEB and Phlebotomist.',
+          say: 'Type a short code, and the name of the post: Phlebotomist.',
         },
         {
           fill: [{ role: 'textbox', name: 'Designation' }, 'Phlebotomist'],
