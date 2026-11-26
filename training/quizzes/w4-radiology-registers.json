@@ -1,0 +1,117 @@
+{
+  "module": "w4-radiology-registers",
+  "questions": [
+    {
+      "id": "w4-radiology-registers-q1",
+      "objective": 1,
+      "step": "s004",
+      "stem": "You want to know how long most chest X-rays take from order to report. What do you read on Imaging turnaround?",
+      "options": [
+        "The Repeat rate column, with its 90% line for the modality",
+        "The Order to report column, with its 90% line under the time",
+        "The Studies column, with its count of studies for the day",
+        "The chart legend, with the colours of the bars at the side"
+      ],
+      "answer": 1,
+      "why": "The table gives the median time for each modality, and under it the 90% time that nine studies in ten stay within."
+    },
+    {
+      "id": "w4-radiology-registers-q2",
+      "objective": 1,
+      "step": "s005",
+      "stem": "A radiographer repeated several images today. Where do you find the reasons recorded for the repeats?",
+      "options": [
+        "The By modality column Studies",
+        "The Form F register",
+        "The Procedures tab",
+        "Repeated images, on Imaging turnaround"
+      ],
+      "answer": 3,
+      "why": "Repeated images lists the reasons for repeats. It is for radiographer training and equipment checks."
+    },
+    {
+      "id": "w4-radiology-registers-q3",
+      "objective": 1,
+      "step": "s006",
+      "stem": "The screen shows no studies for Ultrasound today. What do you do to see a busier period?",
+      "options": [
+        "Choose other dates or another modality",
+        "Add a procedure for Ultrasound",
+        "Open the Form F register",
+        "Wait until a report is signed"
+      ],
+      "answer": 0,
+      "why": "The screen says No studies in this period. The dates and the Modality choice change what it shows."
+    },
+    {
+      "id": "w4-radiology-registers-q4",
+      "objective": 2,
+      "step": "s009",
+      "stem": "When must the month's Form F forms reach the Appropriate Authority?",
+      "options": [
+        "On the last day of the same month",
+        "Within a day of each scan",
+        "By the 5th of the next month",
+        "Once every three months"
+      ],
+      "answer": 2,
+      "why": "The register says to send the month's forms to the Appropriate Authority by the 5th of the next month."
+    },
+    {
+      "id": "w4-radiology-registers-q5",
+      "objective": 2,
+      "step": "s013",
+      "stem": "Who records the woman's details in Form F before a scan, and who completes it?",
+      "options": [
+        "The front office records; the radiographer completes it",
+        "The radiologist records; the hospital administrator completes it",
+        "The ordering doctor records and completes it",
+        "The radiographer or radiologist records; the doctor who scanned completes it"
+      ],
+      "answer": 3,
+      "why": "The radiographer or radiologist records the details before the scan. The doctor who scanned completes the form with the result, then signs the report."
+    },
+    {
+      "id": "w4-radiology-registers-q6",
+      "objective": 2,
+      "step": "s012",
+      "stem": "Before you click Download CSV for the register, what must you remember?",
+      "options": [
+        "The file holds only form numbers and dates, and no one's name or UHID",
+        "The file holds women's names, UHIDs and results; your name is logged",
+        "Anyone may keep the file on any computer, as it is only a copy",
+        "The download is not recorded anywhere, so no name is logged"
+      ],
+      "answer": 1,
+      "why": "The file holds the women's names, UHIDs and results. HC360 writes your name in the audit log, so keep the file secure."
+    },
+    {
+      "id": "w4-radiology-registers-q7",
+      "objective": 3,
+      "step": "s017",
+      "stem": "You open an obstetric ultrasound procedure. What does the Form F switch do?",
+      "options": [
+        "It lowers the price of the scan for the woman, and the report is signed as usual",
+        "It hides the procedure from the worklist, so that no one can start the scan",
+        "It makes the scan wait for her declaration, and the report wait for the form",
+        "It adds contrast to the scan, and the radiologist signs the report as usual"
+      ],
+      "answer": 2,
+      "why": "The switch makes the procedure need Form F: the scan starts only after the declaration, and the report is signed only with the form completed."
+    },
+    {
+      "id": "w4-radiology-registers-q8",
+      "objective": 3,
+      "step": "s025",
+      "stem": "You add a report template for a normal abdomen X-ray. What do you write in Findings?",
+      "options": [
+        "The usual normal wording, which the radiologist edits for each patient",
+        "The findings of one named patient, kept as a sample for the others",
+        "Only the code of the procedure, which the radiologist then fills in",
+        "The price of the study, which the billing desk checks for each patient"
+      ],
+      "answer": 0,
+      "why": "A template holds the usual wording of a normal study. The radiologist edits it for each patient."
+    }
+  ]
+}

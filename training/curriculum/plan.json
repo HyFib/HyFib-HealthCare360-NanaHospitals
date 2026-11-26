@@ -68,14 +68,6 @@
       "covers": ["/lab/qc", "/lab/eqas", "/lab/setup"]
     },
     {
-      "id": "w4-radiology-registers",
-      "wave": 4,
-      "role": "Radiologist",
-      "alsoFor": ["Radiographer"],
-      "title": "Radiology: turnaround, the PCPNDT Form F register, procedures and templates",
-      "covers": ["/radiology/tat", "/radiology/form-f", "/radiology/setup"]
-    },
-    {
       "id": "w4-blood-bank-units-and-reactions",
       "wave": 4,
       "role": "BloodBankOfficer",
