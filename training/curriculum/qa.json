@@ -1556,5 +1556,138 @@
   "seconds": 310,
   "megabytes": 14.1,
   "app": "b3bcc3aa"
+ },
+ "w6-mrd-statutory-registers": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 28,
+  "wer": 4.27,
+  "wpm": 130,
+  "maxCps": 15.3,
+  "lufs": -16,
+  "seconds": 400,
+  "megabytes": 18.8,
+  "app": "b3bcc3aa"
+ },
+ "w6-quality-surveillance-and-downtime": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 37,
+  "wer": 2.58,
+  "wpm": 126.2,
+  "maxCps": 14.6,
+  "lufs": -16,
+  "seconds": 415,
+  "megabytes": 21.2,
+  "app": "b3bcc3aa"
+ },
+ "w7-hospital-setup-doctors-and-wards": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 30,
+  "wer": 4.68,
+  "wpm": 131,
+  "maxCps": 15.1,
+  "lufs": -16,
+  "seconds": 374.8,
+  "megabytes": 20.3,
+  "app": "b3bcc3aa"
+ },
+ "w7-hospital-setup-organisation": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 25,
+  "wer": 3.95,
+  "wpm": 123.8,
+  "maxCps": 15.3,
+  "lufs": -16,
+  "seconds": 333.3,
+  "megabytes": 14.6,
+  "app": "b3bcc3aa"
+ },
+ "w7-kpis-and-dashboards": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 30,
+  "wer": 3.58,
+  "wpm": 131,
+  "maxCps": 16.1,
+  "lufs": -16,
+  "seconds": 420.9,
+  "megabytes": 19.8,
+  "app": "b3bcc3aa"
+ },
+ "w7-notifications": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 22,
+  "wer": 2.68,
+  "wpm": 131.7,
+  "maxCps": 15.5,
+  "lufs": -16,
+  "seconds": 342,
+  "megabytes": 15.1,
+  "app": "b3bcc3aa"
+ },
+ "w7-numbers-and-print-templates": {
+  "passed": true,
+  "gates": {
+   "run": true,
+   "speech": true,
+   "pace": true,
+   "captions": true,
+   "loudness": true,
+   "format": true
+  },
+  "steps": 25,
+  "wer": 3.27,
+  "wpm": 132.9,
+  "maxCps": 15,
+  "lufs": -16,
+  "seconds": 351.2,
+  "megabytes": 16.6,
+  "app": "b3bcc3aa"
  }
 }
