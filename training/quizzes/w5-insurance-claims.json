@@ -1,0 +1,117 @@
+{
+  "module": "w5-insurance-claims",
+  "questions": [
+    {
+      "id": "w5-insurance-claims-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "You click New claim and choose Fatima Begum. Which bills does HC360 offer for the claim?",
+      "options": [
+        "Every bill she has had, paid or not",
+        "Only bills she has paid in full herself",
+        "Only draft bills that are not yet final",
+        "Only finalised bills that have an insurer share"
+      ],
+      "answer": 3,
+      "why": "A claim asks the insurer to pay its share of a bill. HC360 lists only finalised bills that have an insurer share."
+    },
+    {
+      "id": "w5-insurance-claims-q2",
+      "objective": 1,
+      "step": "s007",
+      "stem": "You leave the claimed amount empty and click Submit claim. What amount does the claim ask for?",
+      "options": [
+        "The whole insurer share of the bill",
+        "The whole bill, with the co-pay",
+        "Nothing, until the insurer answers",
+        "Only the amount of the pre-authorisation"
+      ],
+      "answer": 0,
+      "why": "Leaving the amount empty claims the whole insurer share. Here that is ₹3,645."
+    },
+    {
+      "id": "w5-insurance-claims-q3",
+      "objective": 1,
+      "step": "s008",
+      "stem": "The insurer asks for the chest X-ray report on a submitted claim. What do you do in HC360?",
+      "options": [
+        "Record the claim as rejected at once",
+        "Click Insurer asked a question and type it",
+        "Cancel the claim and raise a new one",
+        "Ask the accountant to approve the question"
+      ],
+      "answer": 1,
+      "why": "You click Insurer asked a question and type what the insurer asked. The question stays on the claim."
+    },
+    {
+      "id": "w5-insurance-claims-q4",
+      "objective": 1,
+      "step": "s012",
+      "stem": "The insurer approves a claim for less than was claimed. What do you type as the approved amount?",
+      "options": [
+        "The full claimed amount, to keep it simple",
+        "The amount of the bank transfer received",
+        "The amount the insurer approved, up to the claim",
+        "The amount of the patient’s co-pay"
+      ],
+      "answer": 2,
+      "why": "You type the amount the insurer approved. It can not be more than the claim."
+    },
+    {
+      "id": "w5-insurance-claims-q5",
+      "objective": 2,
+      "step": "s016",
+      "stem": "The insurer’s money has reached the bank. What must you type before HC360 records the payment?",
+      "options": [
+        "The insurer’s policy number",
+        "The UTR of the bank transfer",
+        "The number of the final bill",
+        "The patient’s UHID"
+      ],
+      "answer": 1,
+      "why": "HC360 needs the UTR of the transfer whenever money is received."
+    },
+    {
+      "id": "w5-insurance-claims-q6",
+      "objective": 2,
+      "step": "s018",
+      "stem": "The insurer pays ₹3,300 of a ₹3,645 claim and refuses ₹345. How do you record the ₹345?",
+      "options": [
+        "Raise a second claim for the ₹345",
+        "Leave it out, since it was never paid",
+        "Add it to the amount received",
+        "Add a deduction with the insurer’s reason"
+      ],
+      "answer": 3,
+      "why": "You add a deduction with the insurer’s reason. Received plus deducted can not be more than what is outstanding."
+    },
+    {
+      "id": "w5-insurance-claims-q7",
+      "objective": 2,
+      "step": "s019",
+      "stem": "You record the settlement with a deduction. Who must approve the write-off?",
+      "options": [
+        "The insurance desk, which recorded it",
+        "The accountant or the hospital administrator",
+        "The doctor who treated the patient",
+        "The insurer that made the deduction"
+      ],
+      "answer": 1,
+      "why": "The accountant or the hospital administrator approves the write-off. The desk can not. Until then the claim is Partly settled."
+    },
+    {
+      "id": "w5-insurance-claims-q8",
+      "objective": 3,
+      "step": "s025",
+      "stem": "You add a new payer, United India Insurance Co. What happens to it?",
+      "options": [
+        "It is in use at once for every bill",
+        "It is added out of use until a second person approves",
+        "It is deleted if the accountant disagrees",
+        "It is used only for claims, not for patients"
+      ],
+      "answer": 1,
+      "why": "A new payer is added out of use. A second person who may approve prices must agree to its terms."
+    }
+  ]
+}

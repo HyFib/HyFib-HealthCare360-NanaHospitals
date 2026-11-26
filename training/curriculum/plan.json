@@ -67,14 +67,6 @@
       "covers": ["/ot/theatres", "/ot/implants"]
     },
     {
-      "id": "w5-insurance-claims",
-      "wave": 5,
-      "role": "InsuranceDesk",
-      "alsoFor": ["Accountant"],
-      "title": "Insurance: claims, payers and receivables ageing",
-      "covers": ["/insurance/claims", "/insurance/payers", "/insurance/ageing"]
-    },
-    {
       "id": "w6-mrd-codes-and-morbidity",
       "wave": 6,
       "role": "MrdOfficer",
