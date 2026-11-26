@@ -1,0 +1,456 @@
+{
+  "about": [
+    "The videos still to be made so that every screen of every module is taught (training/pipeline/coverage.mjs checks",
+    "this file against the roles' menus, training/curriculum/role-menus.json, and the storyboards).",
+    "planned: a new video for a module, recorded as `role`, required for that role and for `alsoFor`, and offered to",
+    "every other role whose menu shows one of its screens. extend: screens to add to a role's own video when it is",
+    "recorded again. waived: a screen no video teaches, with the reason. When a planned video's storyboard exists, its",
+    "entry is removed from this file."
+  ],
+  "planned": [
+    {
+      "id": "03-authenticator",
+      "wave": 0,
+      "role": "HrManager",
+      "alsoFor": ["SuperAdmin", "HospitalAdmin", "Accountant"],
+      "title": "Sign in with an authenticator code",
+      "covers": []
+    },
+    {
+      "id": "w1-pharmacy-counter-sales",
+      "wave": 1,
+      "role": "Pharmacist",
+      "title": "Pharmacy: counter sales, returns and refill requests",
+      "covers": ["/pharmacy/sale", "/pharmacy/sales", "/pharmacy/refills"]
+    },
+    {
+      "id": "w1-pharmacy-ward-supply",
+      "wave": 1,
+      "role": "Pharmacist",
+      "title": "Pharmacy: ward indents, in-patient issues and the narcotics accounts",
+      "covers": [
+        "/pharmacy/ward-indents",
+        "/pharmacy/ip-issues",
+        "/pharmacy/ndps"
+      ]
+    },
+    {
+      "id": "w1-pharmacy-drug-safety",
+      "wave": 1,
+      "role": "Pharmacist",
+      "title": "Pharmacy: recalls, adverse reactions and antibiotic approvals",
+      "covers": [
+        "/pharmacy/recall-trace",
+        "/pharmacy/adr",
+        "/ams",
+        "/emr/drug-safety"
+      ]
+    },
+    {
+      "id": "w1-stores-stock-control",
+      "wave": 1,
+      "role": "StoreKeeper",
+      "title": "Stores: the ledger, transfers, counts and adjustments",
+      "covers": [
+        "/inventory",
+        "/inventory/ledger",
+        "/inventory/transfers",
+        "/inventory/counts",
+        "/inventory/adjustments",
+        "/inventory/reports"
+      ]
+    },
+    {
+      "id": "w1-stores-masters",
+      "wave": 1,
+      "role": "StoreKeeper",
+      "alsoFor": ["PurchaseOfficer"],
+      "title": "Stores: items, categories, stores and vendors",
+      "covers": [
+        "/inventory/items",
+        "/inventory/categories",
+        "/inventory/stores",
+        "/purchase/vendors"
+      ]
+    },
+    {
+      "id": "w2-front-desk-services",
+      "wave": 2,
+      "role": "FrontOffice",
+      "title": "Front office: enquiries, visitor passes, ABHA and the queue board",
+      "covers": [
+        "/front-office",
+        "/front-office/enquiries",
+        "/front-office/visitors",
+        "/front-office/abha-shares",
+        "/display/queue"
+      ]
+    },
+    {
+      "id": "w2-appointments",
+      "wave": 2,
+      "role": "FrontOffice",
+      "title": "Appointments: book, move, the waitlist and doctors' schedules",
+      "covers": [
+        "/scheduling",
+        "/scheduling/book",
+        "/scheduling/calendar",
+        "/scheduling/waitlist",
+        "/scheduling/schedules"
+      ]
+    },
+    {
+      "id": "w2-health-checkups",
+      "wave": 2,
+      "role": "FrontOffice",
+      "title": "Health check-ups: packages, bookings and corporate batches",
+      "covers": [
+        "/health-checkups",
+        "/health-checkups/book",
+        "/health-checkups/packages",
+        "/health-checkups/corporate"
+      ]
+    },
+    {
+      "id": "w2-downtime",
+      "wave": 2,
+      "role": "MrdOfficer",
+      "alsoFor": ["FrontOffice", "Billing", "Cashier", "Nurse", "Doctor"],
+      "title": "When HC360 cannot be reached: downtime numbers and catching up",
+      "covers": ["/patients/downtime", "/patients/continuity"]
+    },
+    {
+      "id": "w2-billing-desk",
+      "wave": 2,
+      "role": "Billing",
+      "alsoFor": ["Cashier"],
+      "title": "Billing: bills, receipts, advances, refunds and payment links",
+      "covers": [
+        "/billing",
+        "/billing/bills",
+        "/billing/receipts",
+        "/billing/deposits",
+        "/billing/refunds",
+        "/billing/payment-links"
+      ]
+    },
+    {
+      "id": "w2-billing-prices",
+      "wave": 2,
+      "role": "Billing",
+      "title": "Billing: tariffs, the rate list, packages and PM-JAY procedures",
+      "covers": [
+        "/billing/tariffs",
+        "/billing/rate-list",
+        "/billing/packages",
+        "/billing/hbp"
+      ]
+    },
+    {
+      "id": "w2-accounts-gst-and-settlements",
+      "wave": 2,
+      "role": "Accountant",
+      "title": "Accounts: GST e-invoices and returns, gateway and card settlements",
+      "covers": [
+        "/billing/einvoices",
+        "/billing/gst-returns",
+        "/billing/reconciliation",
+        "/billing/card-settlements"
+      ]
+    },
+    {
+      "id": "w2-accounts-doctor-fees",
+      "wave": 2,
+      "role": "Accountant",
+      "title": "Accounts: doctors' fee rules, accruals, payouts and statements",
+      "covers": [
+        "/doctor-fees",
+        "/doctor-fees/rules",
+        "/doctor-fees/accruals",
+        "/doctor-fees/payouts",
+        "/doctor-fees/statements"
+      ]
+    },
+    {
+      "id": "w3-doctor-templates-and-orders",
+      "wave": 3,
+      "role": "Doctor",
+      "title": "Doctor: note templates, order sets, the controlled drug register, countersigning and blood requests",
+      "covers": [
+        "/emr/templates",
+        "/emr/order-sets",
+        "/emr/controlled-drugs",
+        "/nursing/countersignatures",
+        "/blood-bank/requests/new"
+      ]
+    },
+    {
+      "id": "w3-video-consultations",
+      "wave": 3,
+      "role": "Doctor",
+      "title": "Video consultations: start, consult and close a tele-visit",
+      "covers": ["/telehealth"]
+    },
+    {
+      "id": "w3-remote-monitoring",
+      "wave": 3,
+      "role": "Doctor",
+      "alsoFor": ["Nurse"],
+      "title": "Remote monitoring: programmes, devices and alerts",
+      "covers": ["/rpm", "/rpm/alerts", "/rpm/devices", "/rpm/programs"]
+    },
+    {
+      "id": "w4-lab-orders-and-outsourcing",
+      "wave": 4,
+      "role": "LabTechnician",
+      "title": "Laboratory: orders, unmatched analyser results, outsourced tests and turnaround",
+      "covers": [
+        "/lab/orders",
+        "/lab/unmatched",
+        "/lab/outsourcing",
+        "/lab/tat"
+      ]
+    },
+    {
+      "id": "w4-lab-quality-and-setup",
+      "wave": 4,
+      "role": "Pathologist",
+      "alsoFor": ["LabTechnician"],
+      "title": "Laboratory: quality control, external assessment and test setup",
+      "covers": ["/lab/qc", "/lab/eqas", "/lab/setup"]
+    },
+    {
+      "id": "w4-radiology-registers",
+      "wave": 4,
+      "role": "Radiologist",
+      "alsoFor": ["Radiographer"],
+      "title": "Radiology: turnaround, the PCPNDT Form F register, procedures and templates",
+      "covers": ["/radiology/tat", "/radiology/form-f", "/radiology/setup"]
+    },
+    {
+      "id": "w4-blood-bank-units-and-reactions",
+      "wave": 4,
+      "role": "BloodBankOfficer",
+      "title": "Blood bank: each unit's life, and transfusion reactions",
+      "covers": ["/blood-bank/units", "/blood-bank/reactions"]
+    },
+    {
+      "id": "w5-emergency",
+      "wave": 5,
+      "role": "Nurse",
+      "alsoFor": ["Doctor"],
+      "title": "Emergency: register, triage, treat and close an ER visit",
+      "covers": ["/emergency"]
+    },
+    {
+      "id": "w5-admissions",
+      "wave": 5,
+      "role": "Nurse",
+      "alsoFor": ["FrontOffice"],
+      "title": "In-patient: admit a patient, the census and transfers",
+      "covers": [
+        "/inpatient",
+        "/inpatient/admit",
+        "/inpatient/admissions",
+        "/inpatient/transfers"
+      ]
+    },
+    {
+      "id": "w5-ward-housekeeping-and-linen",
+      "wave": 5,
+      "role": "Nurse",
+      "title": "Wards: bed cleaning, housekeeping rounds and linen",
+      "covers": ["/inpatient/housekeeping", "/housekeeping", "/linen"]
+    },
+    {
+      "id": "w5-ward-support",
+      "wave": 5,
+      "role": "Nurse",
+      "title": "Wards: bio-medical waste, the ambulance and the mortuary",
+      "covers": ["/bmw", "/ambulance", "/mortuary"]
+    },
+    {
+      "id": "w5-cssd-stock-and-recalls",
+      "wave": 5,
+      "role": "CssdTechnician",
+      "title": "CSSD: requests, sterile stock, issued packs, recalls and instrument sets",
+      "covers": [
+        "/cssd",
+        "/cssd/requests",
+        "/cssd/packs",
+        "/cssd/issues",
+        "/cssd/recalls",
+        "/cssd/sets"
+      ]
+    },
+    {
+      "id": "w5-ot-theatres-and-implants",
+      "wave": 5,
+      "role": "OtCoordinator",
+      "title": "Operation theatre: theatres and implant trace",
+      "covers": ["/ot/theatres", "/ot/implants"]
+    },
+    {
+      "id": "w5-insurance-claims",
+      "wave": 5,
+      "role": "InsuranceDesk",
+      "title": "Insurance: claims, payers and receivables ageing",
+      "covers": ["/insurance/claims", "/insurance/payers", "/insurance/ageing"]
+    },
+    {
+      "id": "w6-hr-staff-records",
+      "wave": 6,
+      "role": "HrManager",
+      "title": "HR: employees, shifts, designations, licences and attendance terminals",
+      "covers": [
+        "/hr/employees",
+        "/hr/shifts",
+        "/hr/credentials",
+        "/hr/designations",
+        "/hr/devices"
+      ]
+    },
+    {
+      "id": "w6-mrd-codes-and-morbidity",
+      "wave": 6,
+      "role": "MrdOfficer",
+      "title": "Medical records: the ICD and procedure catalogues, and the morbidity report",
+      "covers": ["/mrd/icd", "/mrd/procedure-codes", "/mrd/morbidity"]
+    },
+    {
+      "id": "w6-mrd-statutory-registers",
+      "wave": 6,
+      "role": "MrdOfficer",
+      "title": "Medical records: deaths, notifiable diseases and the MTP register",
+      "covers": ["/mrd/deaths", "/mrd/idsp", "/mtp", "/mtp/register"]
+    },
+    {
+      "id": "w6-quality-capa-and-surveillance",
+      "wave": 6,
+      "role": "QualityManager",
+      "title": "Quality: the dashboard, corrective actions, infection surveillance, device events and downtime",
+      "covers": [
+        "/quality",
+        "/quality/mvpi",
+        "/quality/capas",
+        "/quality/hai",
+        "/quality/downtime"
+      ]
+    },
+    {
+      "id": "w6-feedback-and-complaints",
+      "wave": 6,
+      "role": "CrmExecutive",
+      "alsoFor": ["QualityManager"],
+      "title": "Feedback: forms, responses, complaints and the analysis",
+      "covers": [
+        "/feedback",
+        "/feedback/responses",
+        "/feedback/complaints",
+        "/feedback/forms"
+      ]
+    },
+    {
+      "id": "w6-crm-referrals-and-patient-360",
+      "wave": 6,
+      "role": "CrmExecutive",
+      "title": "CRM: referring doctors and the patient 360 view",
+      "covers": ["/crm/referrals", "/crm/patients"]
+    },
+    {
+      "id": "w6-privacy-requests",
+      "wave": 6,
+      "role": "QualityManager",
+      "alsoFor": ["MrdOfficer"],
+      "title": "Privacy: a patient's request about their data, and a data breach",
+      "covers": [
+        "/privacy/requests",
+        "/privacy/requests/new",
+        "/privacy/breaches"
+      ]
+    },
+    {
+      "id": "w7-privacy-administration",
+      "wave": 7,
+      "role": "HospitalAdmin",
+      "title": "Privacy administration: retention, consent managers and the privacy settings",
+      "covers": [
+        "/privacy/retention",
+        "/privacy/consent-managers",
+        "/privacy/sdf",
+        "/privacy/settings"
+      ]
+    },
+    {
+      "id": "w7-hospital-setup",
+      "wave": 7,
+      "role": "HospitalAdmin",
+      "title": "Hospital setup: facilities, departments, specialities, doctors, wards and beds",
+      "covers": [
+        "/setup/facilities",
+        "/setup/departments",
+        "/setup/specialties",
+        "/setup/practitioners",
+        "/inpatient/setup"
+      ]
+    },
+    {
+      "id": "w7-numbers-and-print-templates",
+      "wave": 7,
+      "role": "HospitalAdmin",
+      "title": "Hospital setup: number formats and print templates",
+      "covers": ["/setup/numbering", "/setup/print-templates"]
+    },
+    {
+      "id": "w7-system-settings",
+      "wave": 7,
+      "role": "SuperAdmin",
+      "title": "System administrator: settings, integrations, the AI assistant and simulator records",
+      "covers": [
+        "/admin/settings",
+        "/admin/integrations",
+        "/admin/ai",
+        "/admin/simulator-records"
+      ]
+    },
+    {
+      "id": "w7-notifications",
+      "wave": 7,
+      "role": "SuperAdmin",
+      "title": "Notifications: templates and the delivery log",
+      "covers": ["/admin/notification-templates", "/admin/notification-logs"]
+    },
+    {
+      "id": "w7-kpis-and-dashboards",
+      "wave": 7,
+      "role": "HospitalAdmin",
+      "alsoFor": ["MisAnalyst"],
+      "title": "Insights: KPI definitions, targets, dashboards and BI extracts",
+      "covers": [
+        "/analytics/kpis",
+        "/analytics/kpi-targets",
+        "/analytics/dashboards",
+        "/analytics/extracts"
+      ]
+    }
+  ],
+  "extend": [
+    {
+      "id": "w5-dialysis-technician",
+      "add": ["/dialysis/patients"]
+    },
+    {
+      "id": "w5-dietitian",
+      "add": ["/dietary/diet-types"]
+    },
+    {
+      "id": "w6-biomedical-engineer",
+      "add": ["/assets/condemnations"]
+    },
+    {
+      "id": "w6-canteen-manager",
+      "add": ["/canteen/sales"]
+    }
+  ],
+  "waived": []
+}

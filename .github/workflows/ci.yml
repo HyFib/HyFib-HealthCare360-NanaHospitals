@@ -449,6 +449,14 @@ jobs:
       - name: Training portal tests
         run: node --test training/test/
 
+      # The training videos (training/README.md): every screen of every role's menu is taught by a storyboard, planned
+      # or waived with a reason; every quiz bank fits its storyboard.
+      - name: Training coverage and quiz banks
+        working-directory: .
+        run: |
+          node training/pipeline/coverage.mjs
+          node training/pipeline/quiz-check.mjs
+
       - name: Build
         run: pnpm -r --filter './apps/**' build
 

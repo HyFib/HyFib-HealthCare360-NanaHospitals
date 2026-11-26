@@ -7,7 +7,8 @@ the screens, speaks the narration in Indian English, puts the video together wit
 screen changes in a release, the storyboard fails (or the screen looks different) and the video is made again.
 
 - `curriculum/`: what each role sees and which video teaches it (`role-menus.json`, written from the code by
-  `pipeline/role-menus.mjs`; `README.md`, written by `pipeline/curriculum.mjs`).
+  `pipeline/role-menus.mjs`; `README.md`, written by `pipeline/curriculum.mjs`), and `plan.json`, the videos still to
+  be made.
 - `storyboards/`: one file per video.
 - `pipeline/`: the tools. `out/` (not committed) holds the videos.
 
@@ -24,6 +25,13 @@ finishes the department's day script unaided (section 6, step 7).
 | `01-everyday-tools` | Every member of staff: My HR (leave), incident reporting, approvals (the two-person rule) |
 | `02-find-patient` | The 22 roles with patient lists: find the right patient (two identifiers), read the record, where every patient is |
 | `w<wave>-<role>` | One role: its daily tasks, done on the real application |
+| `w<wave>-<module>-<what>` | One module's other screens, recorded as the role that works in them (`curriculum/plan.json`) |
+
+**Complete means every screen.** `node training/pipeline/coverage.mjs` goes through every link of every role's menu
+(`role-menus.json`) and fails when one is neither taught by a storyboard (its `covers`), nor planned in
+`curriculum/plan.json`, nor waived there with a reason. CI runs it. With `--strict` it also fails while a video is
+still only planned: that is the test of a finished curriculum. A planned video is required for the role it is recorded
+as and the roles in its `alsoFor`, and offered to every other role whose menu shows one of its screens.
 
 ## Making the videos
 
