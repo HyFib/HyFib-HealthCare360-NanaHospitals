@@ -20,7 +20,7 @@ export default {
     'Check what the kitchen has to cook.',
   ],
   modules: ['dietary', 'inpatient'],
-  covers: ['/dietary', '/dietary/meal-plans', '/dietary/kitchen'],
+  covers: ['/dietary', '/dietary/meal-plans', '/dietary/kitchen', '/dietary/diet-types'],
   scenes: [
     {
       title: 'Write a diet order',
@@ -109,6 +109,34 @@ export default {
           show: { role: 'button', name: 'Print cooking list' },
           say: 'Print the cooking list for the kitchen from here.',
           zoom: 1.5,
+        },
+      ],
+    },
+    {
+      title: 'Keep the list of diets',
+      steps: [
+        {
+          nav: 'Diet types',
+          say: 'Open Diet types.',
+          after: 'This is the list of diets that doctors and dietitians can order. Each diet has a category, its usual meal rounds and a daily charge.',
+          wait: { role: 'table', name: 'Diet types' },
+        },
+        {
+          click: { role: 'button', name: 'Edit Bland diet' },
+          say: 'A new diet order starts with the usual rounds of its diet. The hospital now gives a mid-morning round with the bland diet. Click the pencil at the end of the Bland diet row.',
+          wait: { role: 'dialog', name: 'Edit Bland diet' },
+        },
+        {
+          check: { role: 'checkbox', name: 'Mid-morning (11:00)' },
+          say: 'Under Usual meal rounds, tick Mid-morning.',
+          zoom: 1.3,
+        },
+        {
+          click: { within: { role: 'dialog', name: 'Edit Bland diet' }, role: 'button', name: 'Save' },
+          say: 'Click Save.',
+          after: 'The bland diet now has the mid-morning round. New orders for this diet start with it. An order already written keeps its own rounds.',
+          wait: { role: 'row', name: /^Bland diet.*Mid-morning/ },
+          result: { role: 'row', name: /^Bland diet.*Mid-morning/ },
         },
       ],
     },

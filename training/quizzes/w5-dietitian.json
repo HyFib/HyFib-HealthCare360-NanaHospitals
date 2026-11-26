@@ -32,16 +32,16 @@
     {
       "id": "w5-dietitian-q3",
       "objective": 1,
-      "step": "s009",
-      "stem": "How do you choose the food preference in the diet order?",
+      "step": "s019",
+      "stem": "You add the mid-morning round to the usual meal rounds of the bland diet. What does this change?",
       "options": [
-        "The one the kitchen prefers",
-        "The one the doctor writes in the referral",
-        "The same as the last patient’s",
-        "The one the patient tells you"
+        "Every diet in the list gets that round",
+        "Patients already on the bland diet get it at once",
+        "The kitchen cooks that round for every ward",
+        "New orders for the bland diet start with that round"
       ],
       "answer": 3,
-      "why": "Choose the food preference the patient tells you."
+      "why": "A new diet order starts with the usual rounds of its diet, so new orders for the bland diet start with the mid-morning round. An order already written keeps its own rounds."
     },
     {
       "id": "w5-dietitian-q4",
