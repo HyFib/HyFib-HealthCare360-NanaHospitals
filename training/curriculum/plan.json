@@ -18,13 +18,6 @@
       "covers": ["/telehealth"]
     },
     {
-      "id": "w4-lab-orders-and-outsourcing",
-      "wave": 4,
-      "role": "LabTechnician",
-      "title": "Laboratory: orders, unmatched analyser results, outsourced tests and turnaround",
-      "covers": ["/lab/orders", "/lab/unmatched", "/lab/outsourcing", "/lab/tat"]
-    },
-    {
       "id": "w4-lab-quality-and-setup",
       "wave": 4,
       "role": "Pathologist",
