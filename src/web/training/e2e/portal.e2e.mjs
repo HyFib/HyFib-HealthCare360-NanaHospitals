@@ -736,7 +736,7 @@ test('the report shows exactly that, per person, per department and per question
   assert.equal(await page.locator('#people details').count(), 1);
   const person = page.locator('details[data-user="meena.lab"]');
   await person.getByText('In progress').waitFor();
-  await person.locator('summary').click();
+  await person.locator('summary .badge').first().click();
   const row2 = person.locator(`tr[data-module="${LAB}"]`);
   assert.deepEqual((await row2.locator('td').allTextContents()).slice(1, 5), [
     `${lab.watchedPercent}%`,

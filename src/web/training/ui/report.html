@@ -50,7 +50,26 @@
       </div>
 
       <h2>Staff</h2>
-      <p class="muted">Open a name to see each module. Average best score: of the quizzes taken.</p>
+      <p class="muted">
+        Open a line to see each module. Choose a name to see that person's page, with every quiz attempt. Average best
+        score: of the quizzes taken.
+      </p>
+      <div class="toolbar">
+        <div>
+          <label for="search">Search by name or user name</label>
+          <input id="search" type="text" autocomplete="off" />
+        </div>
+        <div>
+          <label for="status">Status</label>
+          <select id="status">
+            <option value="">All</option>
+            <option value="Completed">Completed</option>
+            <option value="In progress">In progress</option>
+            <option value="Not started">Not started</option>
+            <option value="never">Never signed in</option>
+          </select>
+        </div>
+      </div>
       <div id="people"></div>
 
       <h2>Modules and questions</h2>

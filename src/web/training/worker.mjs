@@ -143,6 +143,9 @@ async function route(cx) {
   if (path === '/training/report') {
     return signedIn(() => (auth.user.canReport ? staticPage(cx, 'report') : staticPage(cx, 'forbidden', 403)));
   }
+  if (/^\/training\/report\/person\/[a-z0-9._-]{1,64}$/.test(path)) {
+    return signedIn(() => (auth.user.canReport ? staticPage(cx, 'person') : staticPage(cx, 'forbidden', 403)));
+  }
   if (path === '/training/staff') {
     return signedIn(() => (auth.user.canManage ? staticPage(cx, 'staff') : staticPage(cx, 'forbidden', 403)));
   }
@@ -162,6 +165,7 @@ const ROUTES = [
   ['POST', /^\/quiz\/([a-z0-9-]+)\/submit$/, submitQuiz],
   ['GET', /^\/report$/, report, { reporter: true }],
   ['GET', /^\/report\.csv$/, reportCsv, { reporter: true }],
+  ['GET', /^\/report\/person\/([a-z0-9._-]{1,64})$/, reportPerson, { reporter: true }],
   ['GET', /^\/staff$/, staffList, { manager: true }],
   ['POST', /^\/staff\/check$/, staffCheck, { manager: true }],
   ['POST', /^\/staff\/create$/, staffCreate, { manager: true }],
@@ -728,12 +732,59 @@ async function submitQuiz(cx, auth, body, id) {
 const STATUS = { notStarted: 'Not started', inProgress: 'In progress', completed: 'Completed' };
 const average = (values) => (values.length ? Math.round(values.reduce((n, v) => n + v, 0) / values.length) : null);
 
+/** The attempts of each person and module, from rows in order (key "<user id> <module>"); also moves `lastActivity` on. */
+function groupAttempts(rows, lastActivity) {
+  const attemptsOf = new Map();
+  for (const a of rows) {
+    const key = `${a.user_id} ${a.module}`;
+    if (!attemptsOf.has(key)) attemptsOf.set(key, []);
+    attemptsOf.get(key).push(a);
+    lastActivity.set(a.user_id, Math.max(lastActivity.get(a.user_id) ?? 0, a.submitted_at ?? a.started_at));
+  }
+  return attemptsOf;
+}
+
+/**
+ * One person's progress from what D1 holds, for the report and for the person's own page: each assigned module's
+ * status, and the totals. `watched` and `attemptsOf` are keyed "<user id> <module>"; `lastActivity` by user id.
+ */
+function personProgress(row, { watched, attemptsOf, lastActivity }) {
+  const user = toUser(row);
+  const statuses = assignedTo(user).map((id) =>
+    moduleStatus(MODULES.get(id), watched.get(`${user.id} ${id}`) ?? 0, attemptsOf.get(`${user.id} ${id}`) ?? [], []),
+  );
+  const passed = statuses.filter((s) => s.complete).length;
+  const started = statuses.some((s) => s.watchedPercent > 0 || s.attempts > 0) || lastActivity.has(user.id);
+  const person = {
+    username: user.username,
+    name: user.name,
+    department: user.department,
+    roles: user.roles,
+    active: !!row.active,
+    createdAt: row.created_at,
+    lastSignIn: row.last_login_at ?? null,
+    lastActivity: lastActivity.get(user.id) ?? null,
+    neverSignedIn: row.last_login_at == null && !!row.must_change && !started,
+    assigned: statuses.length,
+    passed,
+    averageBest: average(statuses.filter((s) => s.bestScore != null).map((s) => s.bestScore)),
+    status:
+      statuses.length && passed === statuses.length
+        ? STATUS.completed
+        : started
+          ? STATUS.inProgress
+          : STATUS.notStarted,
+  };
+  return { statuses, person };
+}
+
 /** Everyone's progress: per person (with each module), per department, and per module (with each question). */
 async function buildReport(cx) {
   const db = cx.env.DB;
   const [users, progress, attempts, views] = await db.batch([
     db.prepare(
-      'SELECT id, username, name, department, roles, is_admin, can_report, can_manage, active FROM users ORDER BY department, name, username',
+      `SELECT id, username, name, department, roles, is_admin, can_report, can_manage, must_change, active, created_at,
+              last_login_at FROM users ORDER BY department, name, username`,
     ),
     db.prepare('SELECT user_id, module, watched_seconds FROM progress'),
     db.prepare(
@@ -742,29 +793,17 @@ async function buildReport(cx) {
     db.prepare('SELECT user_id, MAX(at) AS last FROM views GROUP BY user_id'),
   ]);
   const watched = new Map(progress.results.map((r) => [`${r.user_id} ${r.module}`, r.watched_seconds]));
-  const attemptsOf = new Map();
   const lastActivity = new Map(views.results.map((r) => [r.user_id, r.last]));
-  for (const a of attempts.results) {
-    const key = `${a.user_id} ${a.module}`;
-    if (!attemptsOf.has(key)) attemptsOf.set(key, []);
-    attemptsOf.get(key).push(a);
-    lastActivity.set(a.user_id, Math.max(lastActivity.get(a.user_id) ?? 0, a.submitted_at ?? a.started_at));
-  }
+  const attemptsOf = groupAttempts(attempts.results, lastActivity);
 
   const people = [];
   for (const row of users.results) {
-    const user = toUser(row);
-    const ids = assignedTo(user);
-    if (!ids.length) continue; // an account with no modules (the training administrator) is not a learner
-    const modules = ids.map((id) => {
-      const s = moduleStatus(
-        MODULES.get(id),
-        watched.get(`${user.id} ${id}`) ?? 0,
-        attemptsOf.get(`${user.id} ${id}`) ?? [],
-        [],
-      );
-      return {
-        id,
+    const { statuses, person } = personProgress(row, { watched, attemptsOf, lastActivity });
+    if (!statuses.length) continue; // an account with no modules (the training administrator) is not a learner
+    people.push({
+      ...person,
+      modules: statuses.map((s) => ({
+        id: s.id,
         title: s.title,
         watchedPercent: s.watchedPercent,
         attempts: s.attempts,
@@ -773,22 +812,7 @@ async function buildReport(cx) {
         passed: s.passed,
         passedAt: s.passedAt,
         complete: s.complete,
-      };
-    });
-    const passed = modules.filter((m) => m.complete).length;
-    const started = modules.some((m) => m.watchedPercent > 0 || m.attempts > 0) || lastActivity.has(user.id);
-    people.push({
-      username: user.username,
-      name: user.name,
-      department: user.department,
-      roles: user.roles,
-      active: !!row.active,
-      assigned: modules.length,
-      passed,
-      averageBest: average(modules.filter((m) => m.bestScore != null).map((m) => m.bestScore)),
-      lastActivity: lastActivity.get(user.id) ?? null,
-      status: passed === modules.length ? STATUS.completed : started ? STATUS.inProgress : STATUS.notStarted,
-      modules,
+      })),
     });
   }
 
@@ -863,6 +887,74 @@ async function report(cx, auth) {
   return json({ user: publicUser(auth.user), ...(await buildReport(cx)) });
 }
 
+/**
+ * One person's page for the report: their totals and, for each module, what was watched and every quiz attempt with
+ * the questions answered wrongly. A reader of the report is also a learner, so an option's text, the right answer and
+ * the explanation are never in it.
+ */
+async function reportPerson(cx, auth, _body, username) {
+  const db = cx.env.DB;
+  const row = await db
+    .prepare(
+      `SELECT id, username, name, department, roles, is_admin, can_report, can_manage, must_change, active, created_at,
+              last_login_at FROM users WHERE username = ?`,
+    )
+    .bind(username)
+    .first();
+  if (!row) return json({ error: 'unknown_user', message: 'There is no account with that user name.' }, 404);
+  const [progress, attempts, views] = await db.batch([
+    db.prepare('SELECT user_id, module, watched_seconds FROM progress WHERE user_id = ?').bind(row.id),
+    db
+      .prepare(
+        'SELECT id, user_id, module, question_ids, answers, score, passed, started_at, submitted_at FROM attempts WHERE user_id = ? ORDER BY started_at, id',
+      )
+      .bind(row.id),
+    db.prepare('SELECT module, MAX(at) AS last FROM views WHERE user_id = ? GROUP BY module').bind(row.id),
+  ]);
+  const watched = new Map(progress.results.map((r) => [`${r.user_id} ${r.module}`, r.watched_seconds]));
+  const lastWatched = new Map(views.results.map((r) => [r.module, r.last]));
+  const lastActivity = new Map();
+  if (views.results.length) lastActivity.set(row.id, Math.max(...views.results.map((r) => r.last)));
+  const attemptsOf = groupAttempts(attempts.results, lastActivity);
+  const { statuses, person } = personProgress(row, { watched, attemptsOf, lastActivity });
+  const modules = statuses.map((s) => ({
+    id: s.id,
+    title: s.title,
+    roleLabel: s.roleLabel,
+    seconds: s.seconds,
+    watchedPercent: s.watchedPercent,
+    watchedSeconds: s.watchedSeconds,
+    lastWatchedAt: lastWatched.get(s.id) ?? null,
+    attempts: s.attempts,
+    bestScore: s.bestScore,
+    firstScore: s.firstScore,
+    passed: s.passed,
+    passedAt: s.passedAt,
+    complete: s.complete,
+    history: (attemptsOf.get(`${row.id} ${s.id}`) ?? []).map((a) => {
+      const submitted = a.submitted_at != null;
+      const given = JSON.parse(a.answers ?? '[]');
+      return {
+        startedAt: a.started_at,
+        submittedAt: a.submitted_at,
+        score: submitted ? a.score : null,
+        passed: submitted ? !!a.passed : null,
+        questions: submitted
+          ? parseList(a.question_ids)
+              .map((qid, i) => {
+                const q = QUESTIONS.get(qid);
+                return (
+                  q && { id: q.id, objective: q.objective, step: q.step, stem: q.stem, correct: given[i] === q.answer }
+                );
+              })
+              .filter(Boolean)
+          : [],
+      };
+    }),
+  }));
+  return json({ user: publicUser(auth.user), person, modules });
+}
+
 const IST = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Kolkata',
   year: 'numeric',
@@ -898,6 +990,8 @@ async function reportCsv(cx) {
     'Passed',
     'Passed on (IST)',
     'Last activity (IST)',
+    'Last sign-in (IST)',
+    'Account created (IST)',
   ];
   const lines = [header.map(csvCell).join(',')];
   for (const p of people) {
@@ -920,6 +1014,8 @@ async function reportCsv(cx) {
           m.complete ? 'Yes' : 'No',
           istTime(m.passedAt),
           istTime(p.lastActivity),
+          istTime(p.lastSignIn),
+          istTime(p.createdAt),
         ]
           .map(csvCell)
           .join(','),

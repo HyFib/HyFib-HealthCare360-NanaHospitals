@@ -692,7 +692,29 @@ td.secret-cell {
     padding: 0.5cm;
   }
 
-  .no-print {
+  .no-print,
+  .bar {
     display: none !important;
   }
+
+  .panel,
+  .module-block,
+  .attempt {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+
+/* A person's page of the report. */
+.attempts {
+  padding-left: 1.4rem;
+}
+
+.attempt {
+  margin: 0.5rem 0;
+}
+
+.wrong {
+  margin: 0.25rem 0 0;
+  color: var(--bad);
 }

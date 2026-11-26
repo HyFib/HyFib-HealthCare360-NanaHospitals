@@ -4,6 +4,8 @@ import { api, date, dateTime, el, fillBar, showMessage } from './common.js';
 
 const select = document.getElementById('department');
 const csv = document.getElementById('csv');
+const searchBox = document.getElementById('search');
+const statusBox = document.getElementById('status');
 let data = null;
 
 const pct = (n) => (n == null ? '–' : `${n}%`);
@@ -35,10 +37,17 @@ function departments() {
 
 function people() {
   const chosen = select.value;
-  const list = data.people.filter((p) => !chosen || p.department === chosen);
+  const query = searchBox.value.trim().toLowerCase();
+  const status = statusBox.value;
+  const list = data.people.filter(
+    (p) =>
+      (!chosen || p.department === chosen) &&
+      (!query || p.name.toLowerCase().includes(query) || p.username.toLowerCase().includes(query)) &&
+      (!status || (status === 'never' ? p.neverSignedIn : p.status === status)),
+  );
   const box = document.getElementById('people');
   if (!list.length) {
-    box.replaceChildren(el('p', { class: 'panel', text: 'No staff in this department.' }));
+    box.replaceChildren(el('p', { class: 'panel', text: 'No staff match.' }));
     return;
   }
   box.replaceChildren(
@@ -49,9 +58,14 @@ function people() {
         el(
           'summary',
           {},
-          el('span', { class: 'who', text: p.name }),
+          el('a', {
+            class: 'who',
+            href: `/training/report/person/${encodeURIComponent(p.username)}`,
+            text: p.name,
+          }),
           el('span', { text: `${p.department} · ${p.username}` }),
           statusBadge(p.status),
+          p.neverSignedIn ? el('span', { class: 'badge warn', text: 'Never signed in' }) : null,
           el('span', { text: `Passed ${p.passed} of ${p.assigned}` }),
           el('span', { text: `Average best ${pct(p.averageBest)}` }),
           el('span', {
@@ -198,4 +212,6 @@ async function load() {
 }
 
 select.addEventListener('change', render);
+searchBox.addEventListener('input', people);
+statusBox.addEventListener('change', people);
 load();
