@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { videosForRoles } from '../lib/accounts.mjs';
 import { parseCsv } from '../scripts/roster.mjs';
 
 const require = createRequire(import.meta.url);
@@ -31,6 +32,9 @@ const SITE = join(ROOT, 'src/web/demo/site');
 const QUIZ = JSON.parse(readFileSync(join(PORTAL, 'content/quiz.json'), 'utf8'));
 const MODULES = new Map(JSON.parse(readFileSync(join(PORTAL, 'content/modules.json'), 'utf8')).map((m) => [m.id, m]));
 const ROLES = JSON.parse(readFileSync(join(PORTAL, 'content/roles.json'), 'utf8'));
+const DEPARTMENTS = JSON.parse(readFileSync(join(PORTAL, 'content/departments.json'), 'utf8'));
+/** A department's videos, from the content by the portal's own rule: `{ required, optional }` as lists of ids. */
+const videosOf = (department) => videosForRoles(DEPARTMENTS[department], ROLES, MODULES);
 const CSP = "default-src 'self'; media-src 'self'; frame-ancestors 'none'";
 
 /**
@@ -345,12 +349,7 @@ test('sign in with the temporary password, forced password change, assigned modu
   await page.getByRole('heading', { name: 'Hello, Meena' }).waitFor();
   const cards = page.locator('#modules li.card');
   await cards.first().waitFor();
-  assert.deepEqual(await cards.evaluateAll((li) => li.map((x) => x.dataset.module)), [
-    '00-getting-started',
-    '01-everyday-tools',
-    '02-find-patient',
-    LAB,
-  ]);
+  assert.deepEqual(await cards.evaluateAll((li) => li.map((x) => x.dataset.module)), [...videosOf('LAB').required]);
   assert.equal(await cards.last().getByRole('link', { name: 'Watch' }).count(), 1);
   await page.close();
 });
@@ -363,9 +362,9 @@ test('the API: assigned modules; the video in byte ranges, only to whom it is as
   assert.equal(me.status, 200);
   assert.deepEqual(
     me.data.modules.map((m) => m.id),
-    ['00-getting-started', '01-everyday-tools', '02-find-patient', LAB],
+    videosOf('LAB').required,
   );
-  assert.deepEqual(me.data.overall, { assigned: 4, passed: 0, averageBest: null });
+  assert.deepEqual(me.data.overall, { assigned: videosOf('LAB').required.length, passed: 0, averageBest: null });
 
   const bytes = readFileSync(video(LAB));
   const part = await learner.request('GET', `/training/videos/${LAB}.mp4`, { headers: { Range: 'bytes=1000-4999' } });
@@ -660,7 +659,7 @@ test('the report shows exactly that, per person, per department and per question
   const meena = data.people.find((p) => p.username === 'meena.lab');
   assert.equal(meena.department, 'LAB');
   assert.deepEqual(meena.roles, ['LabTechnician']);
-  assert.equal(meena.assigned, 4);
+  assert.equal(meena.assigned, videosOf('LAB').required.length);
   assert.equal(meena.passed, 1);
   assert.equal(meena.averageBest, 100);
   assert.equal(meena.status, 'In progress');
@@ -688,7 +687,7 @@ test('the report shows exactly that, per person, per department and per question
     completed: 0,
     inProgress: 1,
     notStarted: 0,
-    modulesAssigned: 4,
+    modulesAssigned: videosOf('LAB').required.length,
     modulesPassed: 1,
     averageBest: 100,
   });
@@ -728,7 +727,7 @@ test('the report shows exactly that, per person, per department and per question
     /attachment; filename="hc360-training-report-lab-\d{4}-\d{2}-\d{2}\.csv"/,
   );
   const [header, ...rows] = parseCsv((await csv.text()).replace(/^\uFEFF/, ''));
-  assert.equal(rows.length, 4);
+  assert.equal(rows.length, videosOf('LAB').required.length);
   const row = Object.fromEntries(header.map((h, i) => [h, rows.find((r) => r.includes(LAB))[i]]));
   assert.equal(row['User name'], 'meena.lab');
   assert.equal(row['Best score %'], '100');
@@ -737,7 +736,11 @@ test('the report shows exactly that, per person, per department and per question
   assert.equal(row.Passed, 'Yes');
   assert.match(row['Passed on (IST)'], /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
   const all = parseCsv(await (await hr.request('GET', '/training/api/report.csv')).text());
-  assert.equal(all.length - 1, 4 + 5 + 3 + 4, 'LAB 4, OT 5, HR 3 and OP 4 modules');
+  assert.equal(
+    all.length - 1,
+    ['LAB', 'OT', 'HR', 'OP'].reduce((n, d) => n + videosOf(d).required.length, 0),
+    'the required videos of the LAB, OT, HR and OP people',
+  );
 
   // The report page, with the department filter.
   const page = await browser.newPage();
@@ -780,8 +783,7 @@ test(
   { timeout: 400_000 },
   async () => {
     const hr = await again('arulmozhi.hr');
-    const optionalIds = ROLES.LabTechnician.optional;
-    const requiredIds = ROLES.LabTechnician.required;
+    const { required: requiredIds, optional: optionalIds } = videosOf('LAB');
 
     // Her lists: the required videos in `modules` as before, the optional ones (with this one) in `optional`.
     const before = await meOf(learner);
@@ -794,7 +796,7 @@ test(
       optionalIds,
     );
     assert.ok(!before.modules.some((m) => m.id === OPTIONAL));
-    assert.deepEqual(before.overall, { assigned: 4, passed: 1, averageBest: 100 });
+    assert.deepEqual(before.overall, { assigned: requiredIds.length, passed: 1, averageBest: 100 });
     const reportBefore = reportLine((await hr.get('/training/api/report')).data.people, 'meena.lab');
     assert.equal(reportBefore.optionalAssigned, optionalIds.length);
     assert.equal(reportBefore.optionalPassed, 0);
@@ -853,7 +855,10 @@ test(
       assert.deepEqual(line, reportBefore.line, 'her line in the report is as it was');
       assert.equal(optionalAssigned, optionalIds.length);
       const department = (await hr.get('/training/api/report')).data.departments.find((d) => d.department === 'LAB');
-      assert.deepEqual([department.modulesPassed, department.modulesAssigned, department.completed], [1, 4, 0]);
+      assert.deepEqual(
+        [department.modulesPassed, department.modulesAssigned, department.completed],
+        [1, requiredIds.length, 0],
+      );
       return me;
     };
 
@@ -881,7 +886,7 @@ test(
     const csv = await hr.request('GET', '/training/api/report.csv?department=LAB');
     const [header, ...rows] = parseCsv((await csv.text()).replace(/^\uFEFF/, ''));
     assert.deepEqual(header.slice(-2), ['Optional videos', 'Optional videos passed']);
-    assert.equal(rows.length, 4, 'one row for each required video, none for the optional ones');
+    assert.equal(rows.length, requiredIds.length, 'one row for each required video, none for the optional ones');
     assert.ok(rows.every((r) => !r.includes(OPTIONAL)));
     for (const r of rows) assert.deepEqual(r.slice(-2), [String(optionalIds.length), '1']);
     const person = (await hr.get('/training/api/report/person/meena.lab')).data;
@@ -893,7 +898,7 @@ test(
       person.optional.map((m) => m.id),
       optionalIds,
     );
-    assert.deepEqual([person.person.passed, person.person.assigned], [1, 4]);
+    assert.deepEqual([person.person.passed, person.person.assigned], [1, requiredIds.length]);
     assert.deepEqual([person.person.optionalPassed, person.person.optionalAssigned], [1, optionalIds.length]);
     const detail = person.optional.find((m) => m.id === OPTIONAL);
     assert.deepEqual([detail.attempts, detail.bestScore, detail.firstScore, detail.complete], [2, 100, 100, true]);
@@ -923,13 +928,16 @@ test('the pages: optional videos on her home page, the curriculum page for HR an
   await signInPage(page, 'meena.lab', NEW_PASSWORD['meena.lab'], 'Meena');
   const required = page.locator('#modules li.card');
   await required.first().waitFor();
-  assert.deepEqual(await required.evaluateAll((li) => li.map((x) => x.dataset.module)), ROLES.LabTechnician.required);
-  assert.match(await page.locator('#summary').textContent(), /1 of 4\s*modules passed/);
+  assert.deepEqual(await required.evaluateAll((li) => li.map((x) => x.dataset.module)), videosOf('LAB').required);
+  assert.match(
+    await page.locator('#summary').textContent(),
+    new RegExp(`1 of ${videosOf('LAB').required.length}\\s*modules passed`),
+  );
   await page.getByRole('heading', { name: 'Optional videos' }).waitFor();
   await page.getByText('These show other screens on your menu. They are not needed to finish your training.').waitFor();
   const box = page.locator('#optional-details');
   assert.equal(await box.evaluate((d) => d.open), false, 'closed until she opens it');
-  const optionalCount = ROLES.LabTechnician.optional.length;
+  const optionalCount = videosOf('LAB').optional.length;
   assert.equal(
     (await box.locator('summary').textContent()).trim(),
     optionalCount === 1 ? '1 optional video' : `${optionalCount} optional videos`,
@@ -938,7 +946,7 @@ test('the pages: optional videos on her home page, the curriculum page for HR an
   assert.equal(await cards.first().isVisible(), false);
   await box.locator('summary').click();
   assert.equal(await box.evaluate((d) => d.open), true);
-  assert.deepEqual(await cards.evaluateAll((li) => li.map((x) => x.dataset.module)), ROLES.LabTechnician.optional);
+  assert.deepEqual(await cards.evaluateAll((li) => li.map((x) => x.dataset.module)), videosOf('LAB').optional);
   await cards.first().waitFor({ state: 'visible' });
   await page.locator(`li.card[data-module="${OPTIONAL}"]`).getByText('Passed 100%').waitFor();
   // The module page says so, and "Well done" does not wait for it.
@@ -1067,12 +1075,7 @@ test('HR adds one person in Chromium, and the person signs in, changes the passw
   await person.getByRole('heading', { name: 'Hello, Ponni Valli' }).waitFor();
   const cards = person.locator('#modules li.card');
   await cards.first().waitFor();
-  assert.deepEqual(await cards.evaluateAll((li) => li.map((x) => x.dataset.module)), [
-    '00-getting-started',
-    '01-everyday-tools',
-    '02-find-patient',
-    'w5-dietitian',
-  ]);
+  assert.deepEqual(await cards.evaluateAll((li) => li.map((x) => x.dataset.module)), [...videosOf('DIETARY').required]);
   assert.equal(await person.getByRole('link', { name: 'Staff accounts' }).count(), 0, 'no right, no link');
   await person.close();
 });
@@ -1397,7 +1400,7 @@ test('a person page shows each attempt in order with the questions answered wron
   const { person, modules } = JSON.parse(text);
   assert.equal(person.username, 'meena.lab');
   assert.equal(person.neverSignedIn, false);
-  assert.equal(person.assigned, 4);
+  assert.equal(person.assigned, videosOf('LAB').required.length);
   assert.equal(person.passed, 1);
   const lab = modules.find((m) => m.id === LAB);
   assert.equal(lab.history.length, 2);
