@@ -81,8 +81,7 @@ and runs the storyboard). To check storyboards on one server while videos are ma
 beside the first: give it `HC360_PORT`, `PG_PORT`, `PG_DATA`, `HC360_DATA_DIR`, `HC360_SNAPSHOTS`, `HC360_LOG_DIR`,
 `FAKETIME_TIMESTAMP_FILE` and `HC360_LOCK` of its own (`pipeline/server.sh` lists them), a copy of the first server's
 database (`pg_basebackup`) and of its snapshots folder, and point the tools at it with `HC360_SERVER` and
-`HC360_PORTAL`. A server restarted for every run spends most of its processor time compiling: `HC360_SERVER_DLL`
-starts a precompiled (ReadyToRun) copy of the same build instead.
+`HC360_PORTAL`.
 
 A storyboard that needs the server started differently says so, and its run does it: `server: { enforceMfa: true }`
 starts the server asking for two-step verification, as the hospital's does (the video that teaches the authenticator
