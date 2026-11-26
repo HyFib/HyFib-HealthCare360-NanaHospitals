@@ -366,10 +366,6 @@
   ],
   "extend": [
     {
-      "id": "w1-purchase-officer",
-      "add": ["/purchase/orders"]
-    },
-    {
       "id": "w4-lab-technician",
       "add": ["/lab/reports", "/lab/critical-calls"]
     },

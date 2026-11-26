@@ -32,16 +32,16 @@
     {
       "id": "w1-purchase-officer-q3",
       "objective": 1,
-      "step": "s005",
-      "stem": "The item is already on the new order. What do you choose and enter yourself?",
+      "step": "s016",
+      "stem": "On Purchase orders, an order to a vendor shows Partly received. What does this tell you?",
       "options": [
-        "The item and the quantity",
-        "The store and the approver",
-        "The vendor’s name and the delivery date",
-        "The vendor and the rate"
+        "It still waits for a purchase approver",
+        "All its goods are received, and it is Closed",
+        "Some of its goods are still due",
+        "It was sent back to you to correct"
       ],
-      "answer": 3,
-      "why": "The item is already on the order. Choose the vendor and enter the rate."
+      "answer": 2,
+      "why": "An order with goods still due shows Partly received. When all its goods are received, the order is Closed."
     },
     {
       "id": "w1-purchase-officer-q4",
@@ -88,7 +88,7 @@
     {
       "id": "w1-purchase-officer-q7",
       "objective": 3,
-      "step": "s016",
+      "step": "s020",
       "stem": "Where do you go to see the received gloves in stock?",
       "options": [
         "Purchase orders",
@@ -102,7 +102,7 @@
     {
       "id": "w1-purchase-officer-q8",
       "objective": 3,
-      "step": "s017",
+      "step": "s021",
       "stem": "You search for the gloves. The Central Store has 4,000 gloves on hand. What does this include?",
       "options": [
         "All the gloves, with the new batch",
