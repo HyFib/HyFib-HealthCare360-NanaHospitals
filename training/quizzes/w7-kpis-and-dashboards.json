@@ -1,0 +1,117 @@
+{
+  "module": "w7-kpis-and-dashboards",
+  "questions": [
+    {
+      "id": "w7-kpis-and-dashboards-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "A manager doubts the Bed occupancy figure. Where do you read how it is calculated?",
+      "options": [
+        "On KPI definitions, in its row of the table",
+        "On the Bed board, in the ward totals",
+        "On KPI targets, beside the amber threshold",
+        "On the Approvals screen, under the request"
+      ],
+      "answer": 0,
+      "why": "KPI definitions gives each KPI its unit, how it is calculated and the records its figures come from."
+    },
+    {
+      "id": "w7-kpis-and-dashboards-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "A report in the list is marked as listing patients. What does that mean for you?",
+      "options": [
+        "Anyone may open it and share the file",
+        "Opening it is recorded for each patient",
+        "It is refreshed every hour for the BI tool",
+        "It is shown on every shared dashboard"
+      ],
+      "answer": 1,
+      "why": "A report that lists patients says so on KPI definitions, and opening it is recorded for each patient."
+    },
+    {
+      "id": "w7-kpis-and-dashboards-q3",
+      "objective": 1,
+      "step": "s005",
+      "stem": "You want the definition of lab turnaround. What do you do on KPI definitions?",
+      "options": [
+        "Choose Lab turnaround from the Period list",
+        "Open KPI targets and click Set beside it",
+        "Type a word such as median in Search",
+        "Ask the system administrator for the formula"
+      ],
+      "answer": 2,
+      "why": "Type a word in Search, such as median, and the page keeps only what matches."
+    },
+    {
+      "id": "w7-kpis-and-dashboards-q4",
+      "objective": 2,
+      "step": "s010",
+      "stem": "You set a target for Average length of stay, where lower is better. Where does red go?",
+      "options": [
+        "Below the target, as for Bed occupancy",
+        "Above the target, beyond the amber figure",
+        "At the same figure as the target",
+        "It does not need a red figure at all"
+      ],
+      "answer": 1,
+      "why": "For a figure where lower is better, red comes above the target. Each target has amber and red thresholds."
+    },
+    {
+      "id": "w7-kpis-and-dashboards-q5",
+      "objective": 2,
+      "step": "s011",
+      "stem": "Why do you choose a role when you save a target?",
+      "options": [
+        "That role alone may see the dashboard tile",
+        "That role must approve the target first",
+        "That role may change the target later",
+        "Everyone holding that role is told when it turns worse"
+      ],
+      "answer": 3,
+      "why": "Everyone who holds that role at this hospital is told when the figure turns amber or red."
+    },
+    {
+      "id": "w7-kpis-and-dashboards-q6",
+      "objective": 4,
+      "step": "s025",
+      "stem": "A BI extract is created. Who decides who can read its CSV file in the folder?",
+      "options": [
+        "Everyone who may open Analytics in HC360",
+        "The IT team, which shares the folder read-only",
+        "The hospital administrator, on the extract screen",
+        "The owner of the dashboard that uses the report"
+      ],
+      "answer": 1,
+      "why": "IT shares the extract folder, read-only, with the BI tool. HC360 writes the files into it."
+    },
+    {
+      "id": "w7-kpis-and-dashboards-q7",
+      "objective": 3,
+      "step": "s017",
+      "stem": "You share your dashboard Morning review with colleagues. What can they do?",
+      "options": [
+        "Change the tiles and save them",
+        "Delete it from the Dashboards screen",
+        "View it, while only you can change it",
+        "Nothing until a second person approves it"
+      ],
+      "answer": 2,
+      "why": "Colleagues can view a shared dashboard, but only its owner can change it."
+    },
+    {
+      "id": "w7-kpis-and-dashboards-q8",
+      "objective": 4,
+      "step": "s028",
+      "stem": "A manager asks for the Deaths, LAMA and DAMA register as a BI extract. What do you say?",
+      "options": [
+        "It is possible once IT shares the folder",
+        "A report that lists patients cannot be an extract",
+        "It is possible, but only for hospital administrators",
+        "It is possible if it is set to refresh daily"
+      ],
+      "answer": 1,
+      "why": "A report that lists patients cannot be an extract. It cannot be put on a dashboard either."
+    }
+  ]
+}

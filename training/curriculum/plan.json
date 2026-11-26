@@ -36,14 +36,6 @@
       "role": "HospitalAdmin",
       "title": "Privacy administration: retention, consent managers and the privacy settings",
       "covers": ["/privacy/retention", "/privacy/consent-managers", "/privacy/sdf", "/privacy/settings"]
-    },
-    {
-      "id": "w7-kpis-and-dashboards",
-      "wave": 7,
-      "role": "HospitalAdmin",
-      "alsoFor": ["MisAnalyst"],
-      "title": "Insights: KPI definitions, targets, dashboards and BI extracts",
-      "covers": ["/analytics/kpis", "/analytics/kpi-targets", "/analytics/dashboards", "/analytics/extracts"]
     }
   ],
   "extend": [],
