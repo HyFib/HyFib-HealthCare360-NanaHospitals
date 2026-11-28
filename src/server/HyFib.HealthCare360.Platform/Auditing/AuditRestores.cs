@@ -53,9 +53,14 @@ public sealed class AuditRestores(AuditAnchors anchors, AuditSealKey key, ILogge
     /// <param name="restoredAt">When the restore ended, as the restore marker says.</param>
     /// <param name="backupFile">The backup restored, as the restore marker names it.</param>
     /// <param name="backupTakenAt">When that backup was made, when the marker says.</param>
+    /// <param name="timeline">
+    /// The newer timeline of its cluster the database moved to, when it was no restore but a failover or a point-in-time
+    /// recovery, which put the database back just as a restore does.
+    /// </param>
     /// <returns>The restore anchor: its position is the point restored to.</returns>
     public async Task<AuditAnchor> RecordAsync(
-        HospitalDbContext db, DateTimeOffset restoredAt, string? backupFile, DateTimeOffset? backupTakenAt, DateTimeOffset now, CancellationToken ct)
+        HospitalDbContext db, DateTimeOffset restoredAt, string? backupFile, DateTimeOffset? backupTakenAt, DateTimeOffset now, CancellationToken ct,
+        int? timeline = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({AuditChainService.AdvisoryLockKey})", ct);
@@ -81,7 +86,7 @@ public sealed class AuditRestores(AuditAnchors anchors, AuditSealKey key, ILogge
             Severity = AuditSeverity.Critical,
             EntityType = ChainEntity,
             EntityId = index.ToString(CultureInfo.InvariantCulture),
-            Summary = Summary(anchor, backupTakenAt),
+            Summary = Summary(anchor, backupTakenAt, timeline),
             Details = JsonSerializer.Serialize(new
             {
                 chainIndex = index,
@@ -89,6 +94,7 @@ public sealed class AuditRestores(AuditAnchors anchors, AuditSealKey key, ILogge
                 restoredAt,
                 backupFile = file,
                 backupTakenAt,
+                timeline,
                 supersededThrough = restore.Superseded,
             }, Json),
         });
@@ -185,14 +191,17 @@ public sealed class AuditRestores(AuditAnchors anchors, AuditSealKey key, ILogge
         return purged is null ? (0, EmptyChain, null) : (purged.BoundaryChainIndex, purged.BoundaryHash, null);
     }
 
-    private static string Summary(AuditAnchor anchor, DateTimeOffset? backupTakenAt)
+    private static string Summary(AuditAnchor anchor, DateTimeOffset? backupTakenAt, int? timeline)
     {
         var restore = anchor.Restore!;
         var from = restore.Backup is { } file
             ? backupTakenAt is { } taken ? $"the backup of {taken.ToUniversalTime():yyyy-MM-dd HH:mm} UTC ({file})" : $"the backup {file}"
             : "a backup";
-        var text = string.Create(CultureInfo.InvariantCulture,
-            $"The database was restored from {from} on {restore.RestoredAt.ToUniversalTime():yyyy-MM-dd HH:mm} UTC: the audit chain goes on from position {anchor.ChainIndex:N0}, where the backup's ended");
+        var text = timeline is { } moved
+            ? string.Create(CultureInfo.InvariantCulture,
+                $"The database moved to timeline {moved} of its PostgreSQL cluster on {restore.RestoredAt.ToUniversalTime():yyyy-MM-dd HH:mm} UTC (a standby promoted, or a point-in-time recovery): the audit chain goes on from position {anchor.ChainIndex:N0}, where the database's ended")
+            : string.Create(CultureInfo.InvariantCulture,
+                $"The database was restored from {from} on {restore.RestoredAt.ToUniversalTime():yyyy-MM-dd HH:mm} UTC: the audit chain goes on from position {anchor.ChainIndex:N0}, where the backup's ended");
         return restore.Superseded > anchor.ChainIndex
             ? text + string.Create(CultureInfo.InvariantCulture, $". Positions {anchor.ChainIndex + 1:N0} to {restore.Superseded:N0}, anchored before, were of the chain the restore left behind.")
             : text + ".";

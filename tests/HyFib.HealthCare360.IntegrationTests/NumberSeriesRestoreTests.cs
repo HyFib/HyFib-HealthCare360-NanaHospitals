@@ -156,6 +156,75 @@ public sealed class NumberSeriesRestoreTests(HospitalServer server)
         }
     }
 
+    /// <summary>
+    /// A failover leaves no marker: the standby's copy of the database is promoted, by the script or by hand, on a newer
+    /// timeline of the same cluster. Bills the old primary issued after the standby last received its WAL are gone from the
+    /// copy, though they were printed. Start-up recognises the newer timeline, moves the series past the high-water mark,
+    /// holds the outgoing messages, records the break in the audit trail and the new timeline, and does it once.
+    /// </summary>
+    [Fact]
+    public async Task After_a_failover_start_up_acts_on_the_newer_timeline_as_on_a_restore_and_only_once()
+    {
+        Assert.SkipUnless(ScriptedRestore.PgRestoreInstalled(), "Needs PostgreSQL's pg_restore, in PGBIN or on the PATH.");
+        var suffix = Guid.NewGuid().ToString("N")[..10];
+        var bills = Hidden("ITF", suffix);
+        var machine = NewMachine(suffix);
+        string? backup = null;
+        try
+        {
+            await IssueAsync(bills, 2);
+            // The database as the standby last received it.
+            (backup, var recoveryKey) = await BackupAsync();
+            // Issued and printed on the old primary, never received by the standby.
+            var issued = await IssueAsync(bills, 3);
+            var mark = Mark(machine);
+            (await RecordAsync(mark)).ShouldBeTrue();
+            await using var standby = await ScriptedRestore.RunAsync(await DecryptAsync(backup, recoveryKey, machine), Ct);
+
+            // The copy records the cluster and timeline the primary last started on; promotion started the next timeline.
+            var seen = JsonSerializer.Deserialize<ClusterSeen>(await SettingAsync(standby.ConnectionString, NumberSeriesStartupCheck.ClusterSetting), Web).ShouldNotBeNull();
+            var promoted = new DatabaseCluster(seen.SystemIdentifier, string.Create(CultureInfo.InvariantCulture, $"{seen.Timeline + 1:X8}0000000000000001"));
+            var startedAt = new DateTimeOffset(DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, TimeSpan.Zero);
+
+            await StartAsync(mark, machine, standby.ConnectionString, promoted);
+
+            using (var hold = JsonDocument.Parse(await SettingAsync(standby.ConnectionString, NumberSeriesStartupCheck.OutboxHoldSetting)))
+            {
+                hold.RootElement.GetProperty("reason").GetString().ShouldBe(NumberSeriesStartupCheck.RestoreHoldReason);
+                hold.RootElement.GetProperty("since").GetDateTimeOffset().ShouldBeGreaterThanOrEqualTo(startedAt);
+            }
+
+            var record = JsonSerializer.Deserialize<ServerRestore>(await SettingAsync(standby.ConnectionString, NumberSeriesStartupCheck.RestoreSetting), Web).ShouldNotBeNull();
+            record.Timeline.ShouldBe(promoted.Timeline);
+            record.BackupFile.ShouldBeNull();
+            var next = issued.Max(Sequence) + NumberSeriesHighWater.Margin + 1;
+            record.Raised.Single(r => r.Key == bills.Key).NextNumber.ShouldBe($"ITF{next:000000}", "past the bills printed on the old primary");
+            JsonSerializer.Deserialize<ClusterSeen>(await SettingAsync(standby.ConnectionString, NumberSeriesStartupCheck.ClusterSetting), Web)
+                .ShouldNotBeNull().Names(promoted).ShouldBeTrue("the new timeline is recorded with the rest");
+            File.Exists(Path.Combine(machine.Root, RestoreMarker.FileName)).ShouldBeFalse();
+            Directory.GetFiles(machine.Root, "restored-*.json").ShouldBeEmpty("there was no marker to rename");
+
+            // Started again, on the same timeline: nothing more is held, moved or recorded.
+            await StartAsync(mark, machine, standby.ConnectionString, promoted);
+            await using (var scope = OnDatabase(standby.ConnectionString))
+            {
+                var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+                (await db.Set<AuditEvent>().AsNoTracking().CountAsync(a => a.Action == AuditRestores.RestoredAction, Ct))
+                    .ShouldBe(1, "the move is recorded in the audit trail once");
+                Sequence(await scope.ServiceProvider.GetRequiredService<INumberSeries>().NextAsync(bills, null, Ct)).ShouldBe(next);
+            }
+        }
+        finally
+        {
+            if (backup is not null)
+            {
+                File.Delete(backup);
+            }
+
+            Directory.Delete(machine.Root, recursive: true);
+        }
+    }
+
     /// <summary>An internal series of the test's own: hidden ones need no module to declare them.</summary>
     private static NumberSeriesDefinition Hidden(string prefix, string suffix) =>
         new($"it-{prefix.ToLowerInvariant()}-{suffix}", "IT restore", "Tests", prefix + "{SEQ:6}", NumberResetPolicy.Never, MaxLength: 24)
@@ -190,13 +259,19 @@ public sealed class NumberSeriesRestoreTests(HospitalServer server)
     /// database or on <paramref name="database"/>: the settings service and the audit trail in the scope write there too, and
     /// a restore is anchored in the test folder's anchor file, not the test server's.
     /// </summary>
-    private async Task StartAsync(NumberSeriesHighWaterMark mark, DataDirectories machine, string? database = null)
+    private async Task StartAsync(NumberSeriesHighWaterMark mark, DataDirectories machine, string? database = null, DatabaseCluster? cluster = null)
     {
         await using var scope = database is null ? server.Services.CreateAsyncScope() : OnDatabase(database);
         var check = ActivatorUtilities.CreateInstance<NumberSeriesStartupCheck>(scope.ServiceProvider, mark,
             new RestoreMarker(machine, TimeProvider.System, NullLogger<RestoreMarker>.Instance),
             new AuditRestores(new AuditAnchors(machine, NullLogger<AuditAnchors>.Instance), server.Services.GetRequiredService<AuditSealKey>(),
                 NullLogger<AuditRestores>.Instance));
+        if (cluster is not null)
+        {
+            // The database's server, as the promoted standby reports it.
+            check.ReadCluster = (_, _) => Task.FromResult(cluster);
+        }
+
         await check.SeedAsync(scope.ServiceProvider.GetRequiredService<HospitalDbContext>(), Ct);
         scope.ServiceProvider.GetRequiredService<NumberSeriesStartupStatus>().Failure.ShouldBeNull();
     }

@@ -1801,7 +1801,8 @@ can sign in, it:
    after last night's backup is restored, the next UHID is about 100 above the last one printed. Each series moved is in
    the audit trail (`numbering.raised`, Administration › Audit), which explains its gap to the auditors of bills and
    receipts. A yearly series moves into the new year when the mark has numbers of it. This happens at every start, so a
-   restore made by hand, without the script, is caught too; only the next two steps need the script's `restored.json`.
+   restore made by hand, without the script, is caught too; only the next two steps need the script's `restored.json`,
+   or a failover or a restore to a point in time (below).
 2. **Holds the outgoing messages queued before the restore** (SMS, WhatsApp, e-mail, ABDM, e-invoicing). Some were sent
    after the backup was made and would go again. Messages queued after the restore go as usual, among them the SMS that
    tells IT on-call of the restore.
@@ -1819,6 +1820,14 @@ can sign in, it:
    every day for good. Keep the anchor file, and its copy off the server, as they are: the restore only adds to them.
    Like steps 2 and 3, this needs the script's `restored.json`: after a restore made by hand, the check reports the
    chain broken where the restored database ends.
+
+A **failover** to the standby, or a **restore to a point in time** (section 9), puts the database back as a restore does:
+what the old primary saved after the standby last received it, or what was saved after the point restored to, is gone,
+though its numbers are printed and its messages may have gone out. Neither leaves `restored.json`, but both start a newer
+timeline of the PostgreSQL cluster, and nothing else does: a restart, or the recovery after a power cut, stays on its
+timeline. The database records the cluster and timeline HC360 last started on (the setting `platform.cluster.last`), so
+HC360 recognises a start on a newer timeline of the same cluster, and takes steps 1, 2, 3 and 5 as after a restore, once.
+System health then names the timeline instead of a backup.
 
 Before the hospital works on the restored server:
 - Sign in, check the records entered last before the failure, and enter again from paper what is missing.
@@ -2286,6 +2295,12 @@ of the database), and needs the same PostgreSQL version. To restore to 10:45 tod
    and start HC360. It takes a base backup of the new timeline within a quarter of an hour. On other hardware, put the
    keys and documents back first, as for a failover (step 3 below), and set the archive up there with
    `.\Enable-HC360Replication.ps1 -WalArchive`.
+8. As it starts on the new timeline, HC360 does what it does after a restore (section 8, "After a restore"), with no
+   marker needed: it holds the outgoing messages, moves the number series past the high-water mark, and records the
+   break in the audit trail. The database records the timeline it last started on, and a start on a newer one of the
+   same cluster is a recovery or a failover. System health says so (`system.restored`) until the held messages are
+   checked and released. Work entered after 10:45 is not in the database: ask the wards and counters what they
+   entered after it.
 
 ### Failing over to the standby
 
@@ -2347,7 +2362,12 @@ password. On the standby, in an elevated PowerShell in the `deploy` folder:
    certificate names it. Lab agents, network analysers and modalities are set up with the server's name or address:
    point it at the standby the same way, or set them up again with the standby's. Without the CA imported at set-up
    (step 6), every workstation must be set up again: Change server…, and compare the new fingerprint.
-6. **Check**: System health; and that the records made just before the failure are there. Where the database has two
+6. **Check**: System health. As HC360 first starts on the promoted database, which is on a newer timeline of the
+   cluster, it does what it does after a restore (section 8, "After a restore"): it holds the outgoing messages (some
+   may have gone out from the old primary after the standby last received them), moves the number series past the
+   high-water mark, and records the failover in the audit trail. Check and release the held messages. Check that the
+   records made just before the failure are there: what the old primary saved after the standby last received it is
+   not, and must be entered again. Where the database has two
    accounts (section 3, "Two database accounts"), the standby's settings need the primary's
    `ConnectionStrings:HospitalOwner`: HC360 does not start without it, and its log says so. Where doctors sign
    prescriptions with their DSC, System health warns (`prescriptions.dsc_trust_empty`) if the standby's DSC trust

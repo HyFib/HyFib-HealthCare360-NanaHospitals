@@ -1,4 +1,6 @@
+using System.Data.Common;
 using System.Globalization;
+using System.Text.Json;
 using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Networking;
 using HyFib.HealthCare360.Platform.Organization;
@@ -38,6 +40,14 @@ public sealed class NumberSeriesStartupStatus
 /// that fails after a restore, start-up stops rather than issue numbers or send messages twice; otherwise the failure is
 /// logged and System health says so.
 /// </para>
+/// <para>
+/// A failover or a point-in-time recovery puts the database back just as a restore does, with no script to leave a marker:
+/// a standby promoted by hand, or a recovery made from DEPLOYMENT.md's steps, is as likely as one made by a script. Both
+/// start a newer timeline of the PostgreSQL cluster, which nothing else does, so the database records the cluster and
+/// timeline it last started on (<see cref="ClusterSetting"/>), and a start on a newer timeline of the same cluster is acted
+/// on as a restore (<see cref="ClusterMove.NewTimeline"/>): the messages are held, the break is recorded in the audit
+/// trail, and the series are compared with the high-water mark, in the same transaction that records the new timeline.
+/// </para>
 /// </summary>
 internal sealed class NumberSeriesStartupCheck(
     NumberSeriesHighWaterMark highWater,
@@ -66,15 +76,30 @@ internal sealed class NumberSeriesStartupCheck(
     /// <summary>The audit action of a series raised past the high-water mark.</summary>
     public const string RaisedAction = "numbering.raised";
 
+    /// <summary>The hospital-wide setting that records the PostgreSQL cluster and timeline HC360 last started on (<see cref="ClusterSeen"/>).</summary>
+    public const string ClusterSetting = "platform.cluster.last";
+
+    /// <summary>
+    /// Taken while a start acts on a newer timeline, so that of two servers starting on it at once only the first acts:
+    /// the second finds the timeline recorded already.
+    /// </summary>
+    private const long TimelineLockKey = 4_247_901;
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
     /// <summary>Tries before start-up gives up on series that keep changing under it (another server issuing numbers on this database).</summary>
     private const int Attempts = 5;
 
     /// <summary>First: before any seeder could issue a number.</summary>
     public int Order => 1;
 
+    /// <summary>Reads the PostgreSQL cluster the database is on now; a test stands in a promoted one.</summary>
+    internal Func<HospitalDbContext, CancellationToken, Task<DatabaseCluster>> ReadCluster { get; set; } = PrimaryFence.ReadClusterAsync;
+
     public async Task SeedAsync(HospitalDbContext db, CancellationToken cancellationToken)
     {
         var restore = marker.Read();
+        var fromMarker = restore is not null;
         try
         {
             // A start that saved it all but could not rename the marker: the database records that restore already.
@@ -83,14 +108,29 @@ internal sealed class NumberSeriesStartupCheck(
             {
                 marker.Consume();
                 restore = null;
+                fromMarker = false;
             }
 
-            await CheckAsync(db, restore, cancellationToken);
+            var cluster = await ClusterAsync(db, cancellationToken);
+            if (restore is null && cluster is not null
+                && ClusterTimeline.Between(await SeenAsync(db, cancellationToken), cluster) == ClusterMove.NewTimeline)
+            {
+                restore = new RestoreMarkerContent(time.GetUtcNow(), null, null, cluster.Timeline);
+            }
+
+            await CheckAsync(db, restore, cancellationToken, cluster, fromMarker);
             status.Failure = null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException && !IsTransient(ex))
         {
             status.Failure = SensitiveText.Redact(ex.Message);
+            if (restore?.Timeline is { } timeline)
+            {
+                throw new DatabaseUpgradeException(
+                    $"HC360's database moved to timeline {timeline} of its PostgreSQL cluster (a standby was promoted in place of the primary, or the database was recovered to a point in time), and start-up could not move the number series past the numbers issued before it, hold the outgoing messages, or record the move in the audit trail and its anchor file ({ex.Message}). It stops rather than issue those numbers or send those messages again. Fix the cause and start HC360 again: the move is acted on at the next start.",
+                    ex);
+            }
+
             if (restore is not null)
             {
                 throw new DatabaseUpgradeException(
@@ -103,25 +143,89 @@ internal sealed class NumberSeriesStartupCheck(
     }
 
     /// <summary>
-    /// Compares the series with the newest high-water mark of this database and raises those behind it; with
-    /// <paramref name="restore"/> (the marker's content), also holds outgoing messages, records the restore, and renames the
-    /// marker.
+    /// The cluster the database is on now; null when PostgreSQL will not say (logged): a failover or a point-in-time
+    /// recovery is then not recognised at this start, and the timeline is not recorded.
     /// </summary>
-    internal async Task<NumberSeriesStartupOutcome> CheckAsync(HospitalDbContext db, RestoreMarkerContent? restore, CancellationToken cancellationToken)
+    private async Task<DatabaseCluster?> ClusterAsync(HospitalDbContext db, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await ReadCluster(db, cancellationToken);
+        }
+        catch (Exception ex) when (!IsTransient(ex) && ex is DbException or InvalidOperationException or FormatException)
+        {
+            logger.LogWarning(ex, "PostgreSQL did not say which cluster and timeline the database is on: a failover or a point-in-time recovery is not recognised at this start");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The cluster and timeline the database last started on, read from the database itself rather than through the
+    /// settings' cache (another server may have recorded it a moment ago); null when none is recorded, or the record does
+    /// not read.
+    /// </summary>
+    internal static async Task<ClusterSeen?> SeenAsync(HospitalDbContext db, CancellationToken cancellationToken)
+    {
+        var stored = await db.Set<SystemSetting>().AsNoTracking()
+            .Where(s => s.Key == ClusterSetting && s.FacilityId == null)
+            .Select(s => s.Value)
+            .FirstOrDefaultAsync(cancellationToken);
+        try
+        {
+            return stored is null ? null : JsonSerializer.Deserialize<ClusterSeen>(stored, Json) is { SystemIdentifier.Length: > 0, Timeline: > 0 } seen ? seen : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Records the cluster and timeline the database started on, when the record names another.</summary>
+    private async Task RecordClusterAsync(HospitalDbContext db, DatabaseCluster? cluster, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (cluster is null || (await SeenAsync(db, cancellationToken))?.Names(cluster) == true)
+        {
+            return;
+        }
+
+        await settings.SetAsync(ClusterSetting, ClusterSeen.Of(cluster, now), cancellationToken: cancellationToken);
+    }
+
+    /// <summary>
+    /// Compares the series with the newest high-water mark of this database and raises those behind it; with
+    /// <paramref name="restore"/> (the marker's content, or start-up's own after a move to a newer timeline), also holds
+    /// outgoing messages, records the restore, and renames the marker (<paramref name="fromMarker"/>). With
+    /// <paramref name="cluster"/>, records the cluster and timeline the database started on, in the same transaction.
+    /// </summary>
+    internal async Task<NumberSeriesStartupOutcome> CheckAsync(
+        HospitalDbContext db, RestoreMarkerContent? restore, CancellationToken cancellationToken, DatabaseCluster? cluster = null, bool fromMarker = true)
     {
         var mark = await NumberSeriesHighWater.DatabaseIdAsync(db, cancellationToken) is { } database ? highWater.ReadNewest(database) : null;
         if (mark is null && restore is null)
         {
+            await RecordClusterAsync(db, cluster, time.GetUtcNow(), cancellationToken);
             return new NumberSeriesStartupOutcome(null, [], null);
         }
 
+        var asked = restore;
         for (var attempt = 1; ; attempt++)
         {
             db.ChangeTracker.Clear();
             var now = time.GetUtcNow();
+            restore = asked;
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
             try
             {
+                if (restore?.Timeline is { } timeline && cluster is not null)
+                {
+                    // Of two servers starting on the new timeline at once, the second finds it recorded by the first, which acted on it.
+                    await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({TimelineLockKey})", cancellationToken);
+                    if (await SeenAsync(db, cancellationToken) is { } seen && seen.SystemIdentifier == cluster.SystemIdentifier && seen.Timeline >= timeline)
+                    {
+                        restore = null;
+                    }
+                }
+
                 var rows = await db.Set<NumberSeries>().IgnoreQueryFilters().ToListAsync(cancellationToken);
                 var raises = mark is null
                     ? []
@@ -132,17 +236,18 @@ internal sealed class NumberSeriesStartupCheck(
                 {
                     await settings.SetAsync(OutboxHoldSetting, new { reason = RestoreHoldReason, since = now, backupTakenAt = restore.BackupTakenAt?.ToUniversalTime() },
                         cancellationToken: cancellationToken);
-                    await settings.SetAsync(RestoreSetting, new ServerRestore(restore.RestoredAt, restore.BackupFile, restore.BackupTakenAt, now, mark?.WrittenAt, raised),
+                    await settings.SetAsync(RestoreSetting, new ServerRestore(restore.RestoredAt, restore.BackupFile, restore.BackupTakenAt, now, mark?.WrittenAt, raised, restore.Timeline),
                         cancellationToken: cancellationToken);
 
                     // The audit chain goes on from the backup's end: recorded, before anything is sealed, outside the database
                     // and in the audit trail, so the chain's check accepts the break at that point and no other.
-                    await auditRestores.RecordAsync(db, restore.RestoredAt, restore.BackupFile, restore.BackupTakenAt, now, cancellationToken);
+                    await auditRestores.RecordAsync(db, restore.RestoredAt, restore.BackupFile, restore.BackupTakenAt, now, cancellationToken, restore.Timeline);
                 }
 
+                await RecordClusterAsync(db, cluster, now, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 Report(mark, raises, raised, restore);
-                if (restore is not null)
+                if (restore is not null && fromMarker)
                 {
                     marker.Consume();
                 }
@@ -247,7 +352,13 @@ internal sealed class NumberSeriesStartupCheck(
                 raises.Count, mark!.WrittenAt, string.Join("; ", raised.Select(r => $"{r.Name}{(r.FacilityCode is { } code ? " at " + code : string.Empty)} next {r.NextNumber}")));
         }
 
-        if (restore is not null)
+        if (restore?.Timeline is { } timeline)
+        {
+            logger.LogWarning(
+                "HC360 starts on timeline {Timeline} of its PostgreSQL cluster, newer than the one its database last started on: a standby was promoted in place of the primary, or the database was recovered to a point in time. Outgoing messages are held until an administrator checks and releases them{Mark}",
+                timeline, mark is null ? "; no high-water mark of the number series was found, so none was raised" : string.Empty);
+        }
+        else if (restore is not null)
         {
             logger.LogWarning(
                 "HC360 starts on a database restored {RestoredAt:u} from {Backup}: outgoing messages are held until an administrator checks and releases them{Mark}",

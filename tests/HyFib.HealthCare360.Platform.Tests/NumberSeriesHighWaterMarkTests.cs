@@ -209,6 +209,31 @@ public sealed class NumberSeriesHighWaterMarkTests : IDisposable
     }
 
     [Fact]
+    public void After_a_failover_or_a_point_in_time_recovery_System_health_says_what_went_back_and_what_to_check()
+    {
+        var moved = new ServerRestore(T0, null, null, T0.AddMinutes(1), T0.AddMinutes(-1),
+            [new RaisedNumberSeries("uhid", "UHID (patient number)", null, "NH26001335", "NH26001201")], Timeline: 2);
+
+        var message = RestoreHealthWarnings.Warning(moved, moved.StartedAt, null, "mark.json", null).Message;
+
+        message.ShouldStartWith("HC360's database moved to timeline 2 of its PostgreSQL cluster on 2026-11-14 04:30 UTC: a standby was promoted in place of the primary, or the database was recovered to a point in time.");
+        message.ShouldContain("ask the wards and counters what they entered just before, and enter it again");
+        message.ShouldContain("UHID (patient number), next NH26001335 instead of NH26001201");
+        message.ShouldContain("Outgoing messages are held since 2026-11-14 04:31 UTC: some may have been sent by the old primary");
+        message.ShouldNotContain("restored from");
+
+        RestoreHealthWarnings.Warning(moved with { MarkWrittenAt = null, Raised = [] }, T0, null, "mark.json", null).Message
+            .ShouldContain("so no series was moved past the numbers issued before the failover or recovery");
+    }
+
+    [Fact]
+    public void A_marker_without_a_timeline_is_a_restore_as_before()
+    {
+        JsonSerializer.Deserialize<RestoreMarkerContent>("""{"restoredAt":"2026-11-14T09:10:00Z","backupFile":null,"backupTakenAt":null}""",
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)).ShouldNotBeNull().Timeline.ShouldBeNull();
+    }
+
+    [Fact]
     public void The_hold_is_the_outbox_s_setting_as_start_up_writes_it()
     {
         // As the settings service stores the value start-up gives it (camelCase JSON).
