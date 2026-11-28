@@ -149,6 +149,9 @@ internal static class IntegrationsServiceCollectionExtensions
         services.AddScoped<LabTrainingAnalyser>();
         services.AddSingleton<LabGatewayState>();
         services.AddSingleton<ILabMessageProcessor, LabMessageProcessor>();
+        // Messages an analyser was told were received and the LIS could not store, kept until they are.
+        services.AddSingleton<LabMessageSpool>();
+        services.AddScoped<IHealthWarningSource, LabMessageSpoolWarnings>();
         // Analyser connections authenticate the device before a message is read (mutual TLS uses the LAN certificate).
         services.AddSingleton(sp => new Laboratory.Devices.LabDeviceGate(
             sp.GetRequiredService<IServiceScopeFactory>(),
