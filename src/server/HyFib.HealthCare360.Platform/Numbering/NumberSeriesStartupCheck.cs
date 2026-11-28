@@ -227,9 +227,13 @@ internal sealed class NumberSeriesStartupCheck(
                 }
 
                 var rows = await db.Set<NumberSeries>().IgnoreQueryFilters().ToListAsync(cancellationToken);
-                var raises = mark is null
-                    ? []
-                    : NumberSeriesHighWater.Raises([.. rows.Select(Counter)], mark.Series, NumberFormat.ToHospitalTime(now));
+                // With no mark after a restore or a failover, each series goes a margin past the database's own last number:
+                // that covers the seconds a failover loses, if not the hours since an older backup, which System health says.
+                var raises = mark is not null
+                    ? NumberSeriesHighWater.Raises([.. rows.Select(Counter)], mark.Series, NumberFormat.ToHospitalTime(now))
+                    : restore is not null
+                        ? NumberSeriesHighWater.RaisesWithoutMark([.. rows.Select(Counter)], NumberFormat.ToHospitalTime(now))
+                        : [];
                 var raised = await RaiseAsync(db, rows, raises, mark, restore, now, cancellationToken);
                 await db.SaveChangesAsync(cancellationToken);
                 if (restore is not null)
@@ -284,7 +288,7 @@ internal sealed class NumberSeriesStartupCheck(
         HospitalDbContext db, List<NumberSeries> rows, IReadOnlyList<NumberSeriesRaise> raises, NumberSeriesMarks? mark, RestoreMarkerContent? restore,
         DateTimeOffset now, CancellationToken cancellationToken)
     {
-        if (raises.Count == 0 || mark is null)
+        if (raises.Count == 0)
         {
             return [];
         }
@@ -321,8 +325,11 @@ internal sealed class NumberSeriesStartupCheck(
             var series = new RaisedNumberSeries(key, name, facilityId is null ? null : code, next, before);
             raised.Add(series);
 
+            var why = mark is null
+                ? string.Create(CultureInfo.InvariantCulture, $"moved {NumberSeriesHighWater.Margin} past the database's own last number, as no high-water mark was found")
+                : "moved past the last number issued before the database was restored";
             audit.Add(new AuditEntry(AuditCategories.Admin, RaisedAction, string.Create(CultureInfo.InvariantCulture,
-                $"{name}{(series.FacilityCode is { } at ? " at " + at : string.Empty)} numbers moved past the last number issued before the database was restored: next {next}{(before is null ? " (the series was made again)" : $", not {before}")}"))
+                $"{name}{(series.FacilityCode is { } at ? " at " + at : string.Empty)} numbers {why}: next {next}{(before is null ? " (the series was made again)" : $", not {before}")}"))
             {
                 EntityType = nameof(NumberSeries),
                 EntityId = key,
@@ -332,7 +339,7 @@ internal sealed class NumberSeriesStartupCheck(
                     series = key,
                     facilityId,
                     before = raise.Before is { } b ? new { period = b.Period, value = b.Value } : null,
-                    mark = new { period = raise.Mark.Period, value = raise.Mark.Value, writtenAt = mark.WrittenAt },
+                    mark = mark is null ? null : new { period = raise.Mark.Period, value = raise.Mark.Value, writtenAt = mark.WrittenAt },
                     after = new { period = raise.Period, value = raise.Value },
                     margin = NumberSeriesHighWater.Margin,
                     restoredFrom = restore?.BackupFile,
@@ -345,25 +352,32 @@ internal sealed class NumberSeriesStartupCheck(
 
     private void Report(NumberSeriesMarks? mark, IReadOnlyList<NumberSeriesRaise> raises, IReadOnlyList<RaisedNumberSeries> raised, RestoreMarkerContent? restore)
     {
-        if (raises.Count > 0)
+        var named = string.Join("; ", raised.Select(r => $"{r.Name}{(r.FacilityCode is { } code ? " at " + code : string.Empty)} next {r.NextNumber}"));
+        if (raises.Count > 0 && mark is not null)
         {
             logger.LogWarning(
                 "{Count} number series were behind their high-water mark of {WrittenAt:u} (the database was restored, or put back) and were moved past it: {Series}",
-                raises.Count, mark!.WrittenAt, string.Join("; ", raised.Select(r => $"{r.Name}{(r.FacilityCode is { } code ? " at " + code : string.Empty)} next {r.NextNumber}")));
+                raises.Count, mark.WrittenAt, named);
+        }
+        else if (raises.Count > 0)
+        {
+            logger.LogWarning(
+                "No high-water mark of the number series was found, so {Count} series were moved {Margin} past their own last numbers: {Series}",
+                raises.Count, NumberSeriesHighWater.Margin, named);
         }
 
         if (restore?.Timeline is { } timeline)
         {
             logger.LogWarning(
                 "HC360 starts on timeline {Timeline} of its PostgreSQL cluster, newer than the one its database last started on: a standby was promoted in place of the primary, or the database was recovered to a point in time. Outgoing messages are held until an administrator checks and releases them{Mark}",
-                timeline, mark is null ? "; no high-water mark of the number series was found, so none was raised" : string.Empty);
+                timeline, mark is null ? "; no high-water mark of the number series was found, so each series was moved past its own last number" : string.Empty);
         }
         else if (restore is not null)
         {
             logger.LogWarning(
                 "HC360 starts on a database restored {RestoredAt:u} from {Backup}: outgoing messages are held until an administrator checks and releases them{Mark}",
                 restore.RestoredAt, restore.BackupFile ?? "a backup",
-                mark is null ? "; no high-water mark of the number series was found, so none was raised" : string.Empty);
+                mark is null ? "; no high-water mark of the number series was found, so each series was moved past its own last number" : string.Empty);
         }
     }
 

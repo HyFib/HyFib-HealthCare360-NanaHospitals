@@ -227,6 +227,22 @@ public sealed class NumberSeriesHighWaterMarkTests : IDisposable
     }
 
     [Fact]
+    public void Without_a_high_water_mark_System_health_names_the_series_moved_past_their_own_last_numbers()
+    {
+        var moved = new ServerRestore(T0, null, null, T0, null,
+            [new RaisedNumberSeries("uhid", "UHID (patient number)", null, "NH26001301", "NH26001201")], Timeline: 2);
+
+        var message = RestoreHealthWarnings.Warning(moved, T0, null, "mark.json", null).Message;
+
+        message.ShouldContain("No high-water mark of the number series was found (mark.json), so start-up moved each series 100 past the last number the database had");
+        message.ShouldContain("enough for the numbers issued in the minutes before the failover or recovery");
+        message.ShouldContain("UHID (patient number), next NH26001301 instead of NH26001201");
+        message.ShouldContain("Hospital setup › Number formats");
+        RestoreHealthWarnings.Warning(moved with { Timeline = null }, T0, null, "mark.json", null).Message
+            .ShouldContain("not for those issued after an older backup was made");
+    }
+
+    [Fact]
     public void A_marker_without_a_timeline_is_a_restore_as_before()
     {
         JsonSerializer.Deserialize<RestoreMarkerContent>("""{"restoredAt":"2026-11-14T09:10:00Z","backupFile":null,"backupTakenAt":null}""",

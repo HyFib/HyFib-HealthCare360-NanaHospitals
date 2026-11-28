@@ -225,6 +225,54 @@ public sealed class NumberSeriesRestoreTests(HospitalServer server)
         }
     }
 
+    /// <summary>
+    /// A failover onto a standby that has no high-water mark of its own (none was copied to a second copy both servers
+    /// reach): start-up cannot know the numbers the old primary issued after the standby last received them, so it moves
+    /// each series a margin past the database's own last number, which covers the seconds a failover loses, and says so.
+    /// </summary>
+    [Fact]
+    public async Task After_a_failover_with_no_high_water_mark_each_series_moves_past_its_own_last_number()
+    {
+        Assert.SkipUnless(ScriptedRestore.PgRestoreInstalled(), "Needs PostgreSQL's pg_restore, in PGBIN or on the PATH.");
+        var suffix = Guid.NewGuid().ToString("N")[..10];
+        var bills = Hidden("ITM", suffix);
+        var machine = NewMachine(suffix);
+        string? backup = null;
+        try
+        {
+            await IssueAsync(bills, 2);
+            (backup, var recoveryKey) = await BackupAsync();
+            var printed = await IssueAsync(bills, 3);
+            await using var standby = await ScriptedRestore.RunAsync(await DecryptAsync(backup, recoveryKey, machine), Ct);
+            var seen = JsonSerializer.Deserialize<ClusterSeen>(await SettingAsync(standby.ConnectionString, NumberSeriesStartupCheck.ClusterSetting), Web).ShouldNotBeNull();
+            var promoted = new DatabaseCluster(seen.SystemIdentifier, string.Create(CultureInfo.InvariantCulture, $"{seen.Timeline + 1:X8}0000000000000001"));
+
+            // This machine never ran the jobs, so it has no mark.
+            await StartAsync(Mark(machine), machine, standby.ConnectionString, promoted);
+
+            var record = JsonSerializer.Deserialize<ServerRestore>(await SettingAsync(standby.ConnectionString, NumberSeriesStartupCheck.RestoreSetting), Web).ShouldNotBeNull();
+            record.MarkWrittenAt.ShouldBeNull();
+            var next = 2 + NumberSeriesHighWater.Margin + 1;
+            var moved = record.Raised.Single(r => r.Key == bills.Key);
+            moved.NextNumber.ShouldBe($"ITM{next:000000}");
+            moved.WouldHaveBeen.ShouldBe("ITM000003", "the number the standby would have issued again");
+            next.ShouldBeGreaterThan(printed.Max(Sequence), "past the bills printed on the old primary");
+            await using (var scope = OnDatabase(standby.ConnectionString))
+            {
+                Sequence(await scope.ServiceProvider.GetRequiredService<INumberSeries>().NextAsync(bills, null, Ct)).ShouldBe(next);
+            }
+        }
+        finally
+        {
+            if (backup is not null)
+            {
+                File.Delete(backup);
+            }
+
+            Directory.Delete(machine.Root, recursive: true);
+        }
+    }
+
     /// <summary>An internal series of the test's own: hidden ones need no module to declare them.</summary>
     private static NumberSeriesDefinition Hidden(string prefix, string suffix) =>
         new($"it-{prefix.ToLowerInvariant()}-{suffix}", "IT restore", "Tests", prefix + "{SEQ:6}", NumberResetPolicy.Never, MaxLength: 24)

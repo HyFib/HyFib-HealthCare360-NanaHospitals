@@ -174,6 +174,12 @@ internal sealed class RestoreHealthWarnings(ISettingsService settings, NumberSer
         {
             text.Append("Which number series start-up moved past the numbers issued before it is in the audit trail (numbering.raised). ");
         }
+        else if (restore.MarkWrittenAt is null && restore.Raised.Count > 0)
+        {
+            text.Append(CultureInfo.InvariantCulture,
+                $"No high-water mark of the number series was found ({markPath}{(mirrorPath is null ? string.Empty : " or " + mirrorPath)}), so start-up moved each series {NumberSeriesHighWater.Margin} past the last number the database had: enough for the numbers issued in the minutes before {cause}, {(moved is null ? "not for those issued after an older backup was made" : "not for a standby that was far behind")}. Compare the last UHID, visit, bill and receipt numbers issued before it with Hospital setup › Number formats, and set each next number past them where it is not: ");
+            AppendRaised(text, restore.Raised);
+        }
         else if (restore.MarkWrittenAt is null)
         {
             text.Append(CultureInfo.InvariantCulture,
@@ -187,15 +193,21 @@ internal sealed class RestoreHealthWarnings(ISettingsService settings, NumberSer
         {
             text.Append(CultureInfo.InvariantCulture,
                 $"So that numbers already printed on cards, wristbands and invoices are not issued again, start-up moved {restore.Raised.Count} number series {NumberSeriesHighWater.Margin} past the last numbers issued before it (high-water mark of {At(restore.MarkWrittenAt.Value)}): ");
-            text.AppendJoin("; ", restore.Raised.Take(Named).Select(Raised));
-            text.Append(restore.Raised.Count > Named
-                ? string.Create(CultureInfo.InvariantCulture, $"; and {restore.Raised.Count - Named} more, each in the audit trail (numbering.raised). ")
-                : ". ");
+            AppendRaised(text, restore.Raised);
         }
 
         text.Append(CultureInfo.InvariantCulture,
             $"Outgoing messages are held{(heldSince is { } since ? $" since {At(since)}" : string.Empty)}: {(moved is null ? "some were sent after the backup was made" : "some may have been sent by the old primary, or after the point recovered to,")} and would go again. Check them, then release them.");
         return new HealthWarning("system.restored", "critical", text.ToString());
+    }
+
+    /// <summary>The first <see cref="Named"/> series raised, with their next numbers; the rest counted.</summary>
+    private static void AppendRaised(StringBuilder text, IReadOnlyList<RaisedNumberSeries> raised)
+    {
+        text.AppendJoin("; ", raised.Take(Named).Select(Raised));
+        text.Append(raised.Count > Named
+            ? string.Create(CultureInfo.InvariantCulture, $"; and {raised.Count - Named} more, each in the audit trail (numbering.raised). ")
+            : ". ");
     }
 
     private static string Raised(RaisedNumberSeries series) =>

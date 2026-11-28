@@ -1832,6 +1832,10 @@ System health then names the timeline instead of a backup.
 Before the hospital works on the restored server:
 - Sign in, check the records entered last before the failure, and enter again from paper what is missing.
 - Check the next numbers System health names against the last ones printed (the last bill, the last wristband).
+  Where no high-water mark was found (this server never ran the jobs, and none was beside the backups' second copy),
+  start-up moved each series 100 past the database's own last number instead: enough for the seconds a failover
+  loses, not for the hours since an older backup. System health says so, and names them: set each next number past
+  the last one printed where it is not (Hospital setup › Number formats).
 - Check the held messages, then release them (below). None of them goes out until then.
 
 Without the mark's copy (no `-SecondaryBackupDir`, or a different one on the new hardware), a restore on new hardware
