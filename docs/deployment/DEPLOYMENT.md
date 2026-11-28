@@ -2303,13 +2303,15 @@ password. On the standby, in an elevated PowerShell in the `deploy` folder:
 2. **Promote the standby**:
 
    ```powershell
-   .\Invoke-HC360Failover.ps1
+   .\Invoke-HC360Failover.ps1 -OldPrimaryIsOff
    ```
 
    With the primary's `postgres` password. It says how far behind the standby is: when it last applied a change made on
    the primary (what was made after that is lost), and how much it has received but not applied yet (the promotion
-   applies it). It refuses while the old primary's PostgreSQL still answers at the address the standby streams from: stop
-   it first, or switch the machine off. Then it promotes PostgreSQL, which takes writes on a new timeline, and records
+   applies it). It refuses while the old primary's PostgreSQL, or HC360 there, still answers at the address the standby
+   streams from: stop it first, or switch the machine off. It refuses too without `-OldPrimaryIsOff`, your word that you
+   did step 1: an old primary that does not answer here may only be cut off from the standby, while the wards still
+   reach it. Then it promotes PostgreSQL, which takes writes on a new timeline, and records
    the failover: this machine is the primary from that timeline on, in `config\hc360-primary.json` of HC360's data
    folder here and beside the backups' second copy (`-SecondaryBackupDir`, the NAS or disk both servers are given; or
    give the script `-SecondaryBackupDir`). HC360 on the old primary reads the record there: it refuses to start, and one
