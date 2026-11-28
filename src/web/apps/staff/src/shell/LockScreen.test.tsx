@@ -286,6 +286,26 @@ describe('LockScreen', () => {
     clearDrafts();
   });
 
+  it('signs out for someone else without taking the drafts of the person whose session it was', async () => {
+    // Asha's screen locked with a note half typed; Ravi needs the computer and signs her out.
+    const noteDraft = draftStorageKey('u1', 'nursing-note:adm-1');
+    await openDrafts('u1', btoa(String.fromCharCode(...new Uint8Array(32).fill(7))));
+    draftStorage.setItem(noteDraft, JSON.stringify({ value: { note: 'BP 150/95' }, savedAt: 1 }));
+    await waitFor(() => expect(localStorage.getItem(noteDraft)).toMatch(/^\{"v":2,/));
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    vi.mocked(api.post).mockResolvedValue(undefined);
+    renderLocked();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Not Asha? Sign out' }));
+
+    await waitFor(() => expect(useSession.getState().status).toBe('anonymous'));
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/auth/logout', expect.anything());
+    // The note is Asha's, sealed under her key: it waits for her next sign-in.
+    expect(localStorage.getItem(noteDraft)).toMatch(/^\{"v":2,/);
+    clearDrafts('u1');
+  });
+
   it('keeps what was typed and not yet saved on the screen behind the lock', async () => {
     vi.mocked(api.post).mockImplementation(async (path: string) =>
       path === '/api/v1/auth/unlock' ? { accessToken: 'fresh-token', expiresAt: null, user: user() } : undefined,

@@ -114,10 +114,10 @@ export const useSession = create<SessionState>((set, get) => ({
   setUser: (user) => set({ user }),
   setLocked: (locked) => set({ locked }),
   // The session is over: the server ended it (it expired, perhaps during an outage while the user was typing, or was
-  // ended elsewhere), or the user signed out (`auth.logout`, which first removes every draft). The keys of writes whose
-  // outcome was not known are forgotten, and the user's drafts are closed; those kept on this computer stay, encrypted
-  // under the user's key, for them to find once they sign in again (SRS DED-10). Another user's sign-in removes them
-  // (`openDrafts`).
+  // ended elsewhere), or it was signed out (`auth.logout`, which first removes the user's drafts when they signed out
+  // themselves). The keys of writes whose outcome was not known are forgotten, and the user's drafts are closed; those
+  // kept on this computer stay, encrypted under the user's key, for them to find once they sign in again (SRS DED-10).
+  // They go once they are `DRAFT_KEPT_DAYS` old without their user signing in here (`openDrafts`).
   clear: () => {
     closeDrafts();
     forgetRememberedKeys();
@@ -355,15 +355,23 @@ export const auth = {
     useSession.getState().clear();
   },
 
-  /** Signing out is the user's own: their drafts go with the session, so nothing they typed stays for the next user. */
-  async logout() {
+  /**
+   * Ends the session, on the server too. Signed out by its own user, their drafts go with it (they were asked first), so
+   * nothing they typed stays for the next user. `keepDrafts` is for a session ended by someone else, as from a locked
+   * screen ("Not Asha? Sign out"), or by a user who never had their drafts open in it: nobody chose to discard them, so
+   * they stay, sealed under the user's key, for the user's next sign-in.
+   */
+  async logout(options: { keepDrafts?: boolean } = {}) {
+    const userId = useSession.getState().user?.id;
     try {
       await authFetch('logout');
     } catch {
       // Sign out locally even if the server is unreachable.
     }
     clearTimeout(refreshTimer);
-    clearDrafts();
+    if (!options.keepDrafts) {
+      clearDrafts(userId);
+    }
     useSession.getState().clear();
   },
 };
