@@ -225,3 +225,82 @@ checklist.
 - Whether `pg_receivewal --synchronous` behaves on Windows as it did here.
 - How each analyser model behaves after repeated refusals, and whether it keeps unsent results.
 - Whether `bill.version` stops a duplicate payment after a crash mid-save.
+
+## 8. What is pending to be implemented
+
+Sources: `TRACEABILITY.md`, `MODULE-ROLLOUT-PLAN.md` §2 and §9, `RELEASE-1.0.0-READINESS.md` §2, §7 and §8, each module
+document's "Not built" and "Not covered yet" notes, and sections 4 and 5 above. Items are grouped by who can close them.
+
+### 8.1 HyFib engineering: needed for a wave
+
+| Work | Size | Needed by |
+|---|---|---|
+| Department switches (rollout plan items 1 to 6): switch catalogue and profiles; every route group under a switch; staff app and portal; background services; seams; one CI run per wave | About 38 switches; 225 route groups (1,661 endpoints); 43 screen manifests; 29 background services; 41 event kinds and 18 contracts with no stand-in | Wave 3 |
+| Screens for supplier returns (purchase debit notes) | One screen group | Wave 1 (a procedure covers it until then) |
+| Screens for payable adjustments and stock levels per store | | Wave 1 to 2 |
+| Screens for HR statutory payroll: EPF, ESIC, bank files, TDS challans, Form 16, Form 24Q, gratuity, bonus, tax declarations | Server built | Wave 6 |
+| Screens for doctors' TDS (26Q, 16A) and tax profiles | Server built | Wave 6 |
+| Screens for quality audit templates, starting an audit, an HAI case entered by hand, SMART app registration | Server built | Wave 6 to 7 |
+| Admin screens for about 45 to 55 settings (`lab.requirePaymentBeforeCollection`, `inpatient.bedDayPolicy`, `doctorfees.tds.percent`, …) | | Each setting's wave |
+| A printed document for a debit note | | Wave 1 |
+| Durability and recovery fixes: D1 to D5, R1 to R4, E1, E2 and the section 4 P1 items | Section 6 gives the order | Section 6 |
+| Follow-ups of M9 and P6: the admission is not checked on coding, medical-record, and birth and death register entries; FHIR reads and delta checks do not read across a merge | | Wave 3 to 5 |
+| The 14 November review's ten hardening items (readiness report, section D) | None is a blocker | Before 1.1 |
+| The .NET 11 SDK and 11.0.x packages on a net10.0 product: revert, or repeat the readiness assessment on this build | | Release 1.0.0 |
+| The "going back" drill (rollout plan item 8): written, not yet run | One drill | Before 1.0.1 |
+| The same SMS, WhatsApp, e-mail or in-app alert sent twice after redelivery (accepted for now) | Fix per handler in `OUTBOX-IDEMPOTENCY-2026-11-25.md` | Accepted for 1.0.0 |
+
+### 8.2 Not built, by each module document's own account
+
+- **Statutory reporting** is still done by hand outside HC360: IHIP line list, Ni-kshay notification and the chemist's
+  anti-TB sale notice, VigiFlow (PvPI), MvPI's ADRMS, bio-medical waste forms to the Board, Form 3F and 3G.
+- **Insurance (NHCX):**
+  - not built: the payer certificate lookup, the API calls and callbacks, and message signing;
+  - not built: loading a pre-authorisation, claim or eligibility check from Billing and recording the insurer's answer.
+- **Payments:** PayU and other gateways; Cashfree's in-page checkout.
+- **Emergency:** a waiting-area tracking display, trauma scores beyond ESI, a supplementary wound certificate with a
+  reserved opinion, the examination report's own form.
+- **Stewardship:** a time-out for antibiotics that are not restricted; days of therapy per 1,000 patient-days; the IV
+  route of fosfomycin and minocycline.
+- **Registration lapse:** a second person's approval of the doctor's override; OPD sessions and bookings are not checked
+  against the registration.
+- **Support services:**
+  - bio-medical waste: liquid waste and the training register;
+  - mortuary: embalming, the post-mortem, freezer temperature logs and charges;
+  - ambulance: GPS, the crew's patient care record, fuel and maintenance logs;
+  - linen: RFID, an outsourced laundry's challan, linen charges;
+  - housekeeping: cleaner assignment by area or shift, cleaning-material stock, surface swab cultures.
+- **Privacy:** deleting clinical records after their retention period; cross-border transfer rules; the Data Protection
+  Board's consent-manager format.
+- **Other:** a ward duty rota; the e-way bill API; staff fingerprint sign-in; opening the offline copy after an app
+  restart during an outage.
+
+### 8.3 Blocked on outside parties (the 10 Blocked rows, and the release blockers)
+
+| Item | What is missing | Who acts |
+|---|---|---|
+| EHR-08 ABDM records | Sandbox and production credentials; HFR and HIP registration (the HPR check runs on a simulator until then) | NHA, requested by the hospital |
+| PP-06 Hindi and Tamil | Native-speaker review | The hospital or HyFib |
+| FO-01..06 Registration in 60 s | Timed with a stopwatch at the desk | The hospital, at acceptance |
+| MRD-01..06 ICD | WHO ICD-API credentials; the licensed ICD-10 ClaML file | The hospital |
+| INT-BIO Aadhaar | AUA or sub-AUA licence, ASA, certified readers; for staff sign-in an Aadhaar Data Vault and a management decision | The hospital |
+| SEC-06 ASVS L2 | Sign-off (130 Met, 61 Partial, 8 Gap) | The hospital's security officer |
+| PERF-01..04 | Runs on the Server Node, its database and its workstations over the hospital network | The hospital or HyFib |
+| GST e-invoice | An IRP/GSP sandbox run | The hospital |
+| R2 Release signing key | `ReleaseKeys.Trusted` is still empty, so a tagged release stops | HyFib |
+| R6, R10 | Dependabot alerts read; CodeQL alerts 23 and 24 dismissed | HyFib repository admin |
+| S1 | Authenticode signing certificate (checksums by a second channel until then) | HyFib |
+| Tally and laboratory | Answers T2, T9, T16, T18 to T21, N13, L1 to L3; T10's formats, the price list, the outsourced tests | The hospital |
+
+### 8.4 Decisions only the hospital can make
+
+| Decision | Gate |
+|---|---|
+| MFA for clinical roles | Wave 3 |
+| Whether one user may confirm every role's part of the WHO surgical checklist | Wave 5 |
+| PEWS bands, transcribed from the NHS England 2023 charts and signed by the paediatricians | Wave 5 |
+| Theni municipality's Professional Tax slabs | Wave 6 |
+| Synchronous replication: strict (stop) or degrade with an alarm (section 3, layer 3); WAL archiving on or off | Before relying on the standby |
+| A second backup copy on another machine, and a dedicated server instead of a desk PC in daily use | Go-live |
+| The rollout plan's eight questions (`MODULE-ROLLOUT-PLAN.md` §10): first department, signatories, departments that exist, wave 1 pharmacy registration, a training PC, legacy pharmacy access, quiet hours, branches | Wave 1 |
+| Backup sizing measured on the Nana server (`incremental-backup.md`, Appendix A) | Go-live, then after a month |
