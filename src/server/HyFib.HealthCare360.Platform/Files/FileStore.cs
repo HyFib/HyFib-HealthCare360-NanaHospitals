@@ -122,7 +122,8 @@ internal sealed class EncryptedFileStore(
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
         var encrypted = protector.ProtectBytes(bytes, Purpose);
         file.EncryptionKeyId = keys.KeyIdOf(encrypted);
-        await File.WriteAllBytesAsync(fullPath, encrypted, cancellationToken);
+        // On the disk before the row is committed, so a power cut cannot leave a row whose file is empty or torn.
+        await DurableFile.CreateAsync(fullPath, encrypted, cancellationToken);
 
         db.Add(file);
         await db.SaveChangesAsync(cancellationToken);
