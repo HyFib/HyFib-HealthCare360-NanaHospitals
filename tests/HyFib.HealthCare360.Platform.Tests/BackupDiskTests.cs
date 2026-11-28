@@ -99,6 +99,25 @@ public sealed class BackupDiskTests : IDisposable
         SystemHealthBackups.SecondCopyFault(@"\\192.168.1.11\HC360-Backups", @"C:\HC360\backups", () => own).ShouldBeNull("another machine on the network");
     }
 
+    [Fact]
+    public void A_second_copy_on_another_partition_of_the_backups_disk_is_no_second_copy()
+    {
+        // C: and D: are two partitions of the server's one disk; E: is a USB disk.
+        static IReadOnlyCollection<int>? Disks(string drive) => drive switch
+        {
+            "C:" => [0],
+            "D:" => [0],
+            "E:" => [1],
+            _ => null,
+        };
+
+        SystemHealthBackups.SecondCopyFault(@"D:\HC360-Copy", @"C:\HC360\backups", () => [], Disks).ShouldNotBeNull()
+            .ShouldContain("another partition of the disk the backups are on (disk 0)");
+        SystemHealthBackups.SecondCopyFault(@"E:\HC360-Copy", @"C:\HC360\backups", () => [], Disks).ShouldBeNull("another disk");
+        SystemHealthBackups.SecondCopyFault(@"F:\HC360-Copy", @"C:\HC360\backups", () => [], Disks).ShouldBeNull("a drive Windows names no disk for is judged by its letter");
+        SystemHealthBackups.SecondCopyFault(@"\\NAS\HC360-Backups", @"C:\HC360\backups", () => [], Disks).ShouldBeNull("a share is not asked about disks");
+    }
+
     [Theory]
     [InlineData(@"E:\HC360-Copy", @"C:\HC360\backups")]
     [InlineData(@"\\NAS\HC360-Backups", @"C:\HC360\backups")]

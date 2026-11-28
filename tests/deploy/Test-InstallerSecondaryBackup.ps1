@@ -14,7 +14,7 @@ Set-StrictMode -Version Latest
 
 $installer = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\deploy\windows\Install-HC360Server.ps1')).Path
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($installer, [ref] $null, [ref] $null)
-$functions = 'Read-SettingsFile', 'ConvertTo-SettingTable', 'Get-NormalVolumePath', 'Get-VolumeKey', 'Get-UncHost', 'Get-ThisMachineNames', 'Test-ThisMachineHost', 'Get-HC360Variable', 'Get-SecondaryBackupCheck', 'Write-NoSecondaryBackupWarning'
+$functions = 'Read-SettingsFile', 'ConvertTo-SettingTable', 'Get-NormalVolumePath', 'Get-VolumeKey', 'Get-VolumeDisk', 'Get-UncHost', 'Get-ThisMachineNames', 'Test-ThisMachineHost', 'Get-HC360Variable', 'Get-SecondaryBackupCheck', 'Write-NoSecondaryBackupWarning'
 foreach ($function in $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) {
     if ($functions -contains $function.Name) { . ([scriptblock]::Create($function.Extent.Text)) }
 }
@@ -73,6 +73,10 @@ $lookup = { param($VariableName) $machineVariables[$VariableName] }
 # A script block as a default value is evaluated for it, so this one returns the lookup.
 $PSDefaultParameterValues['Get-SecondaryBackupCheck:Lookup'] = { $lookup }
 $PSDefaultParameterValues['Get-SecondaryBackupCheck:LocalNames'] = @('testbox', 'testbox.corp.local')
+# And the physical disk under each drive letter, which the cases set: none known by default, as where Windows does not say.
+$disks = @{}
+$diskOf = { param($Path) $disks[(Get-VolumeKey $Path)] }
+$PSDefaultParameterValues['Get-SecondaryBackupCheck:DiskOf'] = { $diskOf }
 try {
     $dataDir = 'C:\ProgramData\HyFib\HealthCare360'
 
@@ -216,6 +220,31 @@ try {
     Assert ($standby -match '''\s+\.\\Install-HC360Server\.ps1 -Standby -HospitalCaFile [^\r\n]*-SecondaryBackupDir') 'and the next step it prints does too'
     $postgres = [System.IO.File]::ReadAllText((Join-Path $deploy 'Install-PostgreSQL.ps1'))
     Assert ($postgres -match 'Install-HC360Server\.ps1 -CreateDatabase -SecondaryBackupDir') 'the PostgreSQL installer''s next step names -SecondaryBackupDir'
+    Write-Host 'Another drive letter is not another disk when it is a partition of the same one'
+    $system = [pscustomobject] @{ Id = 'SATA-0001'; Number = 0; BusType = 'SATA'; Name = 'WDC WD10EZEX' }
+    $usb = [pscustomobject] @{ Id = 'USB-0042'; Number = 2; BusType = 'USB'; Name = 'Seagate Expansion' }
+    $second = [pscustomobject] @{ Id = 'SATA-0002'; Number = 1; BusType = 'SATA'; Name = 'ST2000DM008' }
+    $disks['C:'] = $system
+    $disks['D:'] = $system
+    $disks['E:'] = $usb
+    $disks['F:'] = $second
+    try {
+        $partition = Test-Install '' @{ SecondaryBackupDir = 'D:\HC360-Copy' }
+        Assert ($partition.Refused -and $partition.Message -match 'another partition of this server''s own disk' -and $partition.Message -match 'disk 0') 'a folder on another partition of the data folder''s disk is refused: it is no second copy'
+        Assert (Test-Install $withoutNas @{ SecondaryBackupDir = 'D:\copy' }).Refused 'and so is one on another partition of the backup folder''s disk'
+        $removable = Test-Install '' @{ SecondaryBackupDir = 'E:\HC360-Backups' }
+        Assert (-not $removable.Refused -and $removable.Output -notmatch 'inside this server') 'a USB disk passes, saying nothing'
+        $inside = Test-Install '' @{ SecondaryBackupDir = 'F:\HC360-Backups' }
+        Assert (-not $inside.Refused) 'a second disk inside the server passes: it outlives the database''s disk'
+        Assert ($inside.Output -match 'inside this server' -and $inside.Output -match 'fire' -and $inside.Output -match 'off site') 'with a note that a fire, a theft or ransomware takes both, and what to add'
+        $disks.Remove('G:')
+        Assert (-not (Test-Install '' @{ SecondaryBackupDir = 'G:\HC360-Backups' }).Refused) 'a drive Windows names no disk for passes on its letter, as before'
+        Assert (-not (Test-Install '' @{ SecondaryBackupDir = '\\NAS\HC360-Backups' }).Refused) 'a share is not asked about its disk'
+        $acknowledged = Test-Install '' @{ NoSecondaryBackup = $true }
+        Assert (-not $acknowledged.Refused -and $acknowledged.Output -match 'WARNING') '-NoSecondaryBackup still goes without one, with the warning'
+    }
+    finally { $disks.Clear() }
+
     $failover = [System.IO.File]::ReadAllText((Join-Path $deploy 'Invoke-HC360Failover.ps1'))
     Assert ($failover -match 'Install-HC360Server\.ps1 needs -SecondaryBackupDir, or -NoSecondaryBackup') 'the failover script names -SecondaryBackupDir when no second copy is set'
     Assert ($failover -match 'could not be reached: run this again with -RecordOnly') 'and says the second copy could not be reached, not to give it again, when writing there failed'
@@ -223,6 +252,7 @@ try {
 finally {
     $PSDefaultParameterValues.Remove('Get-SecondaryBackupCheck:Lookup')
     $PSDefaultParameterValues.Remove('Get-SecondaryBackupCheck:LocalNames')
+    $PSDefaultParameterValues.Remove('Get-SecondaryBackupCheck:DiskOf')
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 }
 

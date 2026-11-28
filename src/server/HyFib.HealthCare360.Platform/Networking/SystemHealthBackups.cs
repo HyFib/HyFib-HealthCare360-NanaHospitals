@@ -1,6 +1,9 @@
 using System.Globalization;
+using System.Management;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using HyFib.HealthCare360.Platform.Hosting;
 using HyFib.HealthCare360.Platform.Jobs;
 using HyFib.HealthCare360.Platform.Persistence;
@@ -213,9 +216,12 @@ internal static class SystemHealthBackups
     /// <summary>
     /// Why <paramref name="secondary"/> is no second copy, or null when it is one. Windows path rules, on any platform the check
     /// runs on. A share counts as this server's own by its name or by any address the server has (<paramref name="localAddresses"/>,
-    /// by default its network interfaces' addresses).
+    /// by default its network interfaces' addresses). Another drive letter is not another disk when it is a partition of the
+    /// disk the backups are on (<paramref name="disksOf"/>: the physical disks a drive is on, by default as Windows reports
+    /// them; a drive it names none for is judged by its letter alone).
     /// </summary>
-    internal static string? SecondCopyFault(string? secondary, string? backupsDirectory, Func<IEnumerable<IPAddress>>? localAddresses = null)
+    internal static string? SecondCopyFault(
+        string? secondary, string? backupsDirectory, Func<IEnumerable<IPAddress>>? localAddresses = null, Func<string, IReadOnlyCollection<int>?>? disksOf = null)
     {
         if (string.IsNullOrWhiteSpace(secondary))
         {
@@ -234,13 +240,59 @@ internal static class SystemHealthBackups
             return $"The second copy '{path}' is a share on this server itself, which is no second copy.";
         }
 
-        if (!string.IsNullOrWhiteSpace(backupsDirectory) && VolumeRoot(backupsDirectory.Trim(), out _) is { } own
-            && string.Equals(own, root, StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(backupsDirectory) && VolumeRoot(backupsDirectory.Trim(), out var ownHost) is { } own)
         {
-            return $"The second copy '{path}' is on the same disk or share as the backups it should protect, which is no second copy.";
+            if (string.Equals(own, root, StringComparison.OrdinalIgnoreCase))
+            {
+                return $"The second copy '{path}' is on the same disk or share as the backups it should protect, which is no second copy.";
+            }
+
+            if (host is null && ownHost is null && (disksOf ?? PhysicalDisks) is var disks
+                && disks(root) is { Count: > 0 } copyDisks && disks(own) is { Count: > 0 } ownDisks && copyDisks.Intersect(ownDisks).ToList() is [var shared, ..])
+            {
+                return string.Create(CultureInfo.InvariantCulture,
+                    $"The second copy '{path}' is on another partition of the disk the backups are on (disk {shared}), which is no second copy.");
+            }
         }
 
         return null;
+    }
+
+    /// <summary>The physical disks (Windows' disk numbers) a drive ("E:") is on; null where Windows does not say, or off Windows.</summary>
+    private static IReadOnlyCollection<int>? PhysicalDisks(string drive)
+    {
+        if (!OperatingSystem.IsWindows() || drive.Length != 2 || !char.IsAsciiLetter(drive[0]) || drive[1] != ':')
+        {
+            return null;
+        }
+
+        try
+        {
+            return WindowsPhysicalDisks(drive);
+        }
+        catch (Exception ex) when (ex is ManagementException or UnauthorizedAccessException or COMException or PlatformNotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The disks under a drive letter's partitions, as WMI associates them (Win32_LogicalDiskToPartition).</summary>
+    [SupportedOSPlatform("windows")]
+    private static IReadOnlyCollection<int>? WindowsPhysicalDisks(string drive)
+    {
+        using var searcher = new ManagementObjectSearcher(
+            $"ASSOCIATORS OF {{Win32_LogicalDisk.DeviceID='{drive}'}} WHERE AssocClass = Win32_LogicalDiskToPartition");
+        var disks = new HashSet<int>();
+        foreach (var item in searcher.Get())
+        {
+            using var partition = (ManagementObject)item;
+            if (partition["DiskIndex"] is { } index)
+            {
+                disks.Add(Convert.ToInt32(index, CultureInfo.InvariantCulture));
+            }
+        }
+
+        return disks.Count == 0 ? null : disks;
     }
 
     /// <summary>The drive ("C:") or share ("\\server\share") a full Windows path is on; null for any other path. Device paths (\\?\C:\, \\.\C:\) count as their drive.</summary>

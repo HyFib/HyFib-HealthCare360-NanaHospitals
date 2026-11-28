@@ -236,8 +236,13 @@ drive letter, or `\\server\share`) on another disk or a share: a blank or relati
 disk (the disk of the data folder, or of the backups' own folder, `HealthCare360:Backup:Directory`, read from the machine's
 `HC360_HealthCare360__Backup__Directory` variable first, as the service reads it), and a share on this computer itself
 (`\\localhost\...`, `\\127.0.0.1\...`, its own name, or one of its own addresses, such as `\\192.168.1.10\...` on the
-server at that address) are refused as no second copy; a device path such as `\\?\D:\copy` counts as its drive. Spaces around the folder are removed before it is checked
-and stored. The installer also accepts the folder set as the *machine's* `HC360_HealthCare360__Backup__SecondaryDirectory`
+server at that address) are refused as no second copy; a device path such as `\\?\D:\copy` counts as its drive. Another
+drive letter is not another disk when it is a partition of the same physical disk (Windows' Get-Partition and
+Get-Disk say which disk a letter is on): a folder on another partition of the data folder's or the backups' disk is
+refused too, and so is it on System health (`backup.no_second_copy`). A second disk inside the server passes, with a
+note: it outlives a failure of the database's disk, but not a fire, a theft or ransomware, which take both; add USB
+disks taken off site in turn, or the off-site bucket (section 8). Spaces around the folder are removed before it is
+checked and stored. The installer also accepts the folder set as the *machine's* `HC360_HealthCare360__Backup__SecondaryDirectory`
 environment variable (never one set only in the installer's own session or for the signed-in user: the service does not get
 those), which the server reads in preference to its settings file. With `-NoSecondaryBackup` on an upgrade whose setting is
 faulty in one of these ways, the installer clears the setting and says so, so that System health reports it. System health
