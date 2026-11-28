@@ -166,7 +166,7 @@ On a server without the internet, give it EnterpriseDB's installer. In the hospi
 .\Install-PostgreSQL.ps1 -SuperuserPassword (Read-Host -AsSecureString 'New postgres password') -InstallerPath D:\postgresql-17.7-1-windows-x64.exe
 ```
 
-This does seven things:
+This does eight things:
 - Installs PostgreSQL from EnterpriseDB's installer, with no internet needed: the hospital bundle's, or the one given
   with `-InstallerPath`. It runs an installer only when it has the SHA-256 HyFib sent (`-InstallerSha256`, which the
   guided installer passes from the bundle's `prerequisites\SHA256SUMS.txt` once its values are compared), or, without
@@ -184,8 +184,26 @@ This does seven things:
   earlier needs `ALTER SYSTEM SET wal_sync_method = 'fsync';` as the postgres user, then a restart of its service. The
   preflight (`Test-HC360ServerNode.ps1`, section 1) reports the system disk's write cache and, once PostgreSQL is
   installed, the `wal_sync_method` it runs with, and warns on a cache that is on without power protection.
+- Turns on data checksums in the new cluster (see "Data checksums" below).
 - Has Windows restart its service if the service's process fails. The HC360 installer (step 3) also starts PostgreSQL
   again when the database itself crashes (see "When PostgreSQL stops" below).
+
+**Data checksums.** With checksums PostgreSQL checks every page it reads, and refuses one the disk damaged. Without
+them it reads a damaged page as good, and the damage goes into every backup and, by replication, to the standby.
+PostgreSQL 18 turns them on in a new cluster, and EnterpriseDB's installers for 16 and 17 do not. So the script turns
+them on with `pg_checksums --enable` while the service is stopped, which takes seconds in a new cluster. It does not
+touch a cluster that already holds a database, because there `pg_checksums` reads and writes every page with the
+database stopped, which takes as long as reading the whole database. The preflight (`Test-HC360ServerNode.ps1`) reports
+whether checksums are on, and System health warns while they are off (`database.checksums_off`). To turn them on in a
+cluster in use, during a planned stop:
+1. Take a backup (Administration › Backups › **Back up now**), and check that it reached the second copy.
+2. Stop HC360, then PostgreSQL: `Stop-Service HC360Server`, then `Stop-Service postgresql-x64-17`.
+3. As an administrator: `& 'C:\Program Files\PostgreSQL\17\bin\pg_checksums.exe' --enable --pgdata 'C:\Program Files\PostgreSQL\17\data'`.
+   It shows its progress. If it is stopped part way, the cluster stays as it was, and it can be run again.
+4. Start PostgreSQL, then HC360.
+
+A warm standby (section 9) has its own pages: set it up again from the primary once checksums are on there, or run the
+same steps on it.
 
 A server installed with an earlier version of this script logged the parameter values of slow statements. Turn that
 off once, as the postgres user, then delete the old PostgreSQL log files in its `data\log` folder:

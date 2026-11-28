@@ -111,6 +111,23 @@ function Get-WalSyncVerdict([string] $Method) {
     return 'Warn'
 }
 
+# The data page checksum version pg_controldata reports ("Data page checksum version: 1"): 0 when checksums are off, $null
+# when its output does not say.
+function Get-ChecksumVersion([string[]] $ControlData) {
+    foreach ($line in @($ControlData)) {
+        if ($line -and $line -match '^\s*Data page checksum version:\s*(\d+)') { return [int] $Matches[1] }
+    }
+    return $null
+}
+
+# With checksums, PostgreSQL notices a page the disk damaged as it reads it; without them it reads it as good, and the
+# damage goes into every backup.
+function Get-ChecksumVerdict($Version) {
+    if ($null -eq $Version) { return 'Unknown' }
+    if ([int] $Version -gt 0) { return 'Pass' }
+    return 'Warn'
+}
+
 # The computer's name, which the server keeps whatever it is (Windows' own DESKTOP-XXXXXXX too): workstations, HC360's
 # server certificate and its mDNS announcement use it, so it is what must not change once HC360 is installed.
 function Get-ComputerNameNote([string] $Name) {
@@ -423,6 +440,25 @@ Invoke-Section 'Storage' 'PostgreSQL wal_sync_method' {
         $verdict = Get-WalSyncVerdict $method
         $note = if ($verdict -eq 'Pass') { '' } else { "PostgreSQL at $dataDir relies on the disk's write cache being off. Run Install-PostgreSQL.ps1 again, or: ALTER SYSTEM SET wal_sync_method = 'fsync', then restart the service." }
         Add-Check 'Storage' 'PostgreSQL wal_sync_method' "$method ($dataDir)" 'fsync or fdatasync' $verdict $note
+    }
+}
+
+Invoke-Section 'Storage' 'PostgreSQL data checksums' {
+    $dataDirs = @(Get-ChildItem -LiteralPath (Join-Path $env:ProgramFiles 'PostgreSQL') -Directory -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'data\postgresql.conf') })
+    foreach ($install in $dataDirs) {
+        $dataDir = Join-Path $install.FullName 'data'
+        $controlData = Join-Path $install.FullName 'bin\pg_controldata.exe'
+        $version = if (Test-Path -LiteralPath $controlData) { Get-ChecksumVersion @(& $controlData -D $dataDir 2>$null) } else { $null }
+        $facts.DataChecksums = $version
+        $verdict = Get-ChecksumVerdict $version
+        $found = switch ($verdict) { 'Pass' { "on ($dataDir)" } 'Warn' { "off ($dataDir)" } default { "pg_controldata did not say ($dataDir)" } }
+        $note = switch ($verdict) {
+            'Warn' { "A page the disk damages is read as good and copied into every backup. In a new cluster Install-PostgreSQL.ps1 turns them on; in one in use, plan a stop and run pg_checksums --enable --pgdata '$dataDir' with the service stopped (docs/deployment/DEPLOYMENT.md)." }
+            'Unknown' { "Run '$controlData' -D '$dataDir' as an administrator and read its 'Data page checksum version' (0 is off)." }
+            default { '' }
+        }
+        Add-Check 'Storage' 'PostgreSQL data checksums' $found 'on' $verdict $note
     }
 }
 

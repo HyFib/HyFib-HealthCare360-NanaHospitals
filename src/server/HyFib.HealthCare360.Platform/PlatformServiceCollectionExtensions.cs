@@ -101,6 +101,7 @@ public static class PlatformServiceCollectionExtensions
         }
 
         services.AddScoped<IHealthWarningSource, DatabaseTlsWarnings>();
+        services.AddScoped<IHealthWarningSource, DatabaseChecksumWarnings>();
 
         // The password is supplied as each connection opens, so Administration can change it while the server runs.
         var credentials = new DatabaseCredentials(connectionString);

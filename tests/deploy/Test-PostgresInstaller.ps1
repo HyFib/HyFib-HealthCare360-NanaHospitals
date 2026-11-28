@@ -28,7 +28,7 @@ function Get-FunctionText([string] $Name) {
     if ($found.Count -ne 1) { throw "Install-PostgreSQL.ps1 no longer defines $Name." }
     return $found[0].Extent.Text
 }
-foreach ($name in 'Find-PostgresInstaller', 'Get-InstallerMajorVersion', 'Get-InstallerProblem') {
+foreach ($name in 'Find-PostgresInstaller', 'Get-InstallerMajorVersion', 'Get-InstallerProblem', 'Get-ChecksumStep') {
     . ([scriptblock]::Create((Get-FunctionText $name)))
 }
 
@@ -88,6 +88,18 @@ try {
 finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 }
+
+Write-Host 'Data checksums'
+Assert ((Get-ChecksumStep 'on' @('postgres', 'template0', 'template1', 'hc360')) -eq 'on') 'left as they are when on (PostgreSQL 18 turns them on in a new cluster)'
+Assert ((Get-ChecksumStep 'off' @('postgres', 'template0', 'template1')) -eq 'enable') 'turned on in a new cluster, which holds only PostgreSQL''s own databases'
+Assert ((Get-ChecksumStep 'off' @(' postgres', 'template1 ', 'template0', '')) -eq 'enable') 'read from psql''s output, spaces and empty lines and all'
+Assert ((Get-ChecksumStep 'off' @('postgres', 'template0', 'template1', 'hc360')) -eq 'populated') 'left for a planned stop in a cluster that holds the hospital''s database'
+$installerText = [System.IO.File]::ReadAllText($scriptPath)
+$stop = $installerText.IndexOf('Stop-Service')
+$checksum = $installerText.IndexOf("'pg_checksums.exe'")
+$restart = $installerText.IndexOf('Restart-Service')
+Assert ($stop -gt 0 -and $stop -lt $checksum -and $checksum -lt $restart) 'pg_checksums runs with the service stopped, before it is started again'
+Assert ($installerText.Contains("if (`$checksumStep -eq 'enable')")) 'and only in a new cluster'
 
 Write-Host 'The password reaches the installer only through the option file'
 $calls = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -in @('Start-Process', 'winget') }, $true))
