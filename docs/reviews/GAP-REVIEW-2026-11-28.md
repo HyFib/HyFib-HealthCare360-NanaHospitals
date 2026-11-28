@@ -304,3 +304,32 @@ document's "Not built" and "Not covered yet" notes, and sections 4 and 5 above. 
 | A second backup copy on another machine, and a dedicated server instead of a desk PC in daily use | Go-live |
 | The rollout plan's eight questions (`MODULE-ROLLOUT-PLAN.md` §10): first department, signatories, departments that exist, wave 1 pharmacy registration, a training PC, legacy pharmacy access, quiet hours, branches | Wave 1 |
 | Backup sizing measured on the Nana server (`incremental-backup.md`, Appendix A) | Go-live, then after a month |
+
+## 9. Implementation status (28 November 2026)
+
+Each fix is one commit on `hyfib/beautiful-gauss-ohsfnt`, with its tests. "Here" means the tests ran in the review
+container: Linux, the .NET 11 runtime rolled forward, PostgreSQL 16, PowerShell 7.6. "CI" means they need Windows.
+
+| Gap | What changed | Tests | Ran |
+|---|---|---|---|
+| E1 | Drafts stay for their own user when someone else signs them out of a locked screen or signs in; their own sign-out still clears theirs; others' go after 14 days, or oldest first when the computer is full | `drafts.test.ts`, `LockScreen.test.tsx`, `useFormDraft.test.ts` | Here: the core and portal suites, and the staff app's draft, shell and offline tests |
+| D4 | The backup after a key rotation or a failover is settled only by one that succeeded and reached the second copy; tried again hourly; `backup.key_not_backed_up` critical meanwhile | `BackupAfterChangeTests` | Here |
+| Checksums | `Install-PostgreSQL.ps1` turns them on in a new cluster; the preflight reports them; `database.checksums_off` warns | `Test-PostgresInstaller.ps1`, `Test-ServerNodePreflight.ps1`, `DatabaseChecksumWarningTests` | Here; the installer itself CI |
+| R1 | The failover refuses while HC360 answers on the old primary, and promotes only with `-OldPrimaryIsOff` | `Test-StandbyScripts.ps1` (the decision, the port probe); `Test-StandbyReplication.ps1` (a real failover) | The decision here; the failover CI |
+| D3 | `DurableFile` flushes a document before its row commits, and before the key mover renames its copy; an architecture test holds it | `DurableFileTests`, `DocumentWriteTests` | Here |
+| R3 | The database records the cluster timeline it last started on; a start on a newer one (a failover, a point-in-time recovery) holds the messages, raises the series and records the break, once | `ClusterTimelineTests`, `NumberSeriesHighWaterMarkTests`, `NumberSeriesRestoreTests` | Here, against a restored copy standing in for the promoted standby |
+| R4 | With no high-water mark, each series goes 100 past the database's own last number, and System health names them | `NumberSeriesHighWaterTests`, `NumberSeriesRestoreTests` | Here |
+| D5 | A second copy on another partition of the server's disk is refused by the installer and reported by System health; an internal second disk gets a note | `Test-InstallerSecondaryBackup.ps1`, `BackupDiskTests` | The decisions here; Windows' disk queries CI |
+| E2 | An analyser message ended without a terminator and not stored is kept encrypted in `lab\unstored`, tried again every minute while the line is idle, and `lab.results_kept` is critical after five minutes | `AstmSessionTests`, `LabMessageSpoolTests` | Here |
+
+Still open, in the order of section 6:
+- **D1, synchronous replication** (section 3, layers 2 and 3). It waits on the hospital's choice between stopping and
+  degrading. The plan: `Enable-HC360Replication.ps1 -Synchronous` names the standby (and a `pg_receivewal --synchronous`
+  vault on another machine) in `synchronous_standby_names`, and `-Remove` takes it out again; for "degrade", HC360's
+  account is granted `ALTER SYSTEM` on that one setting, and a watchdog drops to asynchronous with a critical alert when
+  no synchronous receiver has answered for the agreed seconds, and goes back once one does.
+- **D2, documents between nightly backups and on the standby** (layer 4).
+- **R2, a list of the work an old primary saved after the standby last received it**. The source is the old primary's
+  audit trail after the standby's last applied transaction, in the data folder `New-HC360Standby.ps1` sets aside. Reading
+  it means starting that cluster read-only on Windows, which could not be tried here.
+- The section 4 P1 items.
