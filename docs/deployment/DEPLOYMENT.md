@@ -496,7 +496,11 @@ have been exposed.
   working meanwhile. Documents move only while no backup is copying them. Earlier keys stay in
   `keys\field-keys` beside `keys\field-master.key` until they are retired, and every backup carries every key the
   server has when the backup is made, so older backups restore as before. Rotating it does not change the backup
-  recovery key, which has a key of its own (below).
+  recovery key, which has a key of its own (below). Until a backup carries the new key off the server, it exists on the
+  server's disk alone: data encrypted with it could be read nowhere else, not on the standby and not on new hardware,
+  if that disk failed. So HC360 takes a full backup within five minutes of the rotation, and, if that backup fails or
+  does not reach the second copy, tries again every hour until one succeeds. Meanwhile System health is critical
+  (`backup.key_not_backed_up`), which tells IT on-call: see why the backup failed under Administration › Backups.
 - **Retire.** *Earlier keys* lists each earlier data key with what is still encrypted with it. Once nothing is, and
   the current key has been current for a day, **Retire** deletes the key from the server, after you give your password
   again. Backups made before keep their own copy of it, so they still restore, and restoring one puts it back (retire

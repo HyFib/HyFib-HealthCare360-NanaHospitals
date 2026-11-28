@@ -272,6 +272,9 @@ public static class PlatformServiceCollectionExtensions
         services.AddHostedService<AuditAnchorMirrorService>();
         services.AddScoped<IHealthWarningSource, AuditAnchorMirrorWarnings>();
 
+        // A rotated data key that no backup carried away: what it encrypts would be lost with this server's disk.
+        services.AddScoped<IHealthWarningSource, BackupKeyWarnings>();
+
         // How long the audit trail is kept, and the purge of the months it no longer keeps: two super administrators.
         services.AddScoped<AuditRetentionService>();
         services.AddScoped<IApprovalAction, AuditRetentionApproval>();
