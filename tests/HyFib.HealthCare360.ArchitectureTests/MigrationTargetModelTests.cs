@@ -15,11 +15,14 @@ namespace HyFib.HealthCare360.ArchitectureTests;
 /// </summary>
 public sealed class MigrationTargetModelTests
 {
+    /// <summary>The newest migrations the tool keeps whole: <c>dotnet ef migrations remove</c> reads them.</summary>
+    private const int NewestKept = 2;
+
     /// <summary>
-    /// The tool keeps the newest two whole, as <c>dotnet ef migrations remove</c> reads them; a third is allowed, so that two pull
-    /// requests that each add a migration can both merge without trimming again.
+    /// The newest migrations that may keep their whole target model: one more than the tool keeps, so that two pull requests that
+    /// each add a migration can both merge without trimming again.
     /// </summary>
-    private const int NewestWhole = 3;
+    private const int NewestWhole = NewestKept + 1;
 
     /// <summary>The operations whose SQL EF Core and Npgsql generate from the operation alone, given the checks below.</summary>
     private static readonly HashSet<Type> KnownOperations =
@@ -59,6 +62,11 @@ public sealed class MigrationTargetModelTests
         problems.AddRange(designers.Skip(1).SkipLast(NewestWhole)
             .Where(designer => IsWhole(designer.Source))
             .Select(designer => $"{designer.Id} keeps its whole target model."));
+        problems.AddRange(designers.TakeLast(NewestKept)
+            .Where(designer => !IsWhole(designer.Source))
+            .Select(designer =>
+                $"{designer.Id} lost its target model, which `dotnet ef migrations remove` reads: put its whole Designer back from the " +
+                "commit before the one that trimmed it (git log -- <file>)."));
         problems.AddRange(designers.Skip(1)
             .Where(designer => !IsWhole(designer.Source) && !designer.Source.Contains(".HasAnnotation(\"ProductVersion\", \"", StringComparison.Ordinal))
             .Select(designer => $"{designer.Id} lost its ProductVersion, which EF Core reads to generate an AlterColumn."));
