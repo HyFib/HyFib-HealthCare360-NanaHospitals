@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -28,6 +29,13 @@ namespace HyFib.HealthCare360.IntegrationTests;
 [Collection(FeatureSwitchCollection.Name)]
 public sealed class AbdmConsentRequestTests(HospitalServer server)
 {
+    /// <summary>
+    /// When the patient's consent says its records are to be erased: a month after the run. The server asks for no records
+    /// under a consent past its erase date, so the fixed date this was (25 November 2026) stopped the journey once it went by.
+    /// </summary>
+    private static readonly string EraseAt =
+        DateTime.UtcNow.Date.AddDays(31).AddMilliseconds(-1).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+
     private FakeAbdmGateway Gateway => server.AbdmGateway;
 
     [Fact]
@@ -114,7 +122,7 @@ public sealed class AbdmConsentRequestTests(HospitalServer server)
             var hiuKey = hiRequest.GetProperty("keyMaterial");
             hiuKey.GetProperty("cryptoAlg").GetString().ShouldBe("ECDH");
             hiuKey.GetProperty("curve").GetString().ShouldBe("Curve25519");
-            hiuKey.GetProperty("dhPublicKey").GetProperty("expiry").GetString().ShouldBe("2026-11-25T23:59:59.999Z");
+            hiuKey.GetProperty("dhPublicKey").GetProperty("expiry").GetString().ShouldBe(EraseAt);
             var (hiuPublicKey, hiuNonce) = (hiuKey.GetProperty("dhPublicKey").GetProperty("keyValue").GetString()!, hiuKey.GetProperty("nonce").GetString()!);
 
             // Before the consent manager names the transaction, a page for it is refused.
@@ -281,7 +289,7 @@ public sealed class AbdmConsentRequestTests(HospitalServer server)
         {
             cryptoAlg = "ECDH",
             curve = "Curve25519",
-            dhPublicKey = new { expiry = "2026-11-25T23:59:59.999Z", parameters = "Curve25519/32byte random key", keyValue = hip.PublicKey },
+            dhPublicKey = new { expiry = EraseAt, parameters = "Curve25519/32byte random key", keyValue = hip.PublicKey },
             nonce = hip.Nonce,
         },
     };
@@ -332,7 +340,7 @@ public sealed class AbdmConsentRequestTests(HospitalServer server)
                 {
                     accessMode = "VIEW",
                     dateRange = new { from = "2024-01-01T00:00:00.000Z", to = "2026-10-01T23:59:59.999Z" },
-                    dataEraseAt = "2026-11-25T23:59:59.999Z",
+                    dataEraseAt = EraseAt,
                     frequency = new { unit = "HOUR", value = 1, repeats = 0 },
                 },
             },
