@@ -54,8 +54,11 @@ jobs:
           path: ${{ runner.temp }}/nuget-audit.json
           retention-days: 7
 
-      # Warnings are errors, and every security analyzer rule is on (Directory.Build.props).
+      # Warnings are errors, and every security analyzer rule is on (Directory.Build.props). The time limit stops a build
+      # that has stalled: in November 2026 the server project's migrations (a full copy of the model in each) made its
+      # compile run for six hours until the job was cancelled. tools/database/Remove-OldMigrationModels.ps1 keeps them small.
       - name: Build
+        timeout-minutes: 30
         run: dotnet build HyFib.HealthCare360.slnx --no-restore -c Release
 
       # The end-to-end journeys (IntegrationTests) need PostgreSQL. Windows runners cannot run Linux containers, but they
