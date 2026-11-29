@@ -295,6 +295,16 @@ jobs:
           pwsh -NoProfile -File tests/deploy/Test-ReleaseVersion.ps1
           if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
 
+      # Developers run it after dotnet ef migrations add, in whichever PowerShell they have; it keeps the server project
+      # small enough to compile.
+      - name: Test the removal of old migrations' copies of the model
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/deploy/Test-RemoveOldMigrationModels.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in Windows PowerShell 5.1.' }
+          pwsh -NoProfile -File tests/deploy/Test-RemoveOldMigrationModels.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
+
       - name: Test the release's check of the .NET runtime each package carries
         shell: pwsh
         run: |
