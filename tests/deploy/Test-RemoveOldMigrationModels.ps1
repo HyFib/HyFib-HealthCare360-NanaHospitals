@@ -10,6 +10,7 @@
     - that each kept its attributes, class, encoding and line endings;
     - that a second run changes nothing;
     - that a new migration moves the window;
+    - that a migration that changes data keeps its whole model, and so does the one before it;
     - that a file in another shape, or a model without ProductVersion, is refused before anything is written.
     Exit code 1 when a check fails.
 #>
@@ -80,6 +81,23 @@ function New-Designer([string] $Folder, [string] $Id, [string] $Newline, [bool] 
     return $path
 }
 
+# The migration itself (its Up method), with one line of the given operation.
+function New-Migration([string] $Folder, [string] $Id, [string] $Operation) {
+    $lines = @(
+        'namespace HyFib.HealthCare360.Server.Persistence.Migrations',
+        '{',
+        "    public partial class $($Id.Substring(15)) : Migration",
+        '    {',
+        '        protected override void Up(MigrationBuilder migrationBuilder)',
+        '        {',
+        "            migrationBuilder.$Operation(table: ""visits"", schema: ""clinical"");",
+        '        }',
+        '    }',
+        '}',
+        '')
+    [System.IO.File]::WriteAllText((Join-Path $Folder "$Id.cs"), ($lines -join "`n"), (New-Object System.Text.UTF8Encoding($true)))
+}
+
 function Invoke-Remover([string] $Folder) {
     $ErrorActionPreference = 'Continue'
     $output = & $shell -NoProfile -ExecutionPolicy Bypass -File $remover -Migrations $Folder 2>&1 | ForEach-Object { "$_" } | Out-String
@@ -135,6 +153,25 @@ try {
     Assert ($run.ExitCode -eq 0) "it succeeds (exit code $($run.ExitCode))"
     Assert (-not (Test-Tables $fourth)) 'the fourth, no longer among the newest three, loses its tables'
     Assert ((Test-Tables $first) -and (Test-Tables $fifth) -and (Test-Tables $sixth) -and (Test-Tables $seventh)) 'the first and the newest three keep theirs'
+
+    Write-Host 'A migration that changes data keeps its whole model, and so does the one before it'
+    $folder = Join-Path $root 'data'
+    New-Item -ItemType Directory -Path $folder | Out-Null
+    New-Designer $folder '20260101000000_First' "`n" $true | Out-Null
+    $preceding = New-Designer $folder '20260102000000_Preceding' "`n" $true
+    New-Migration $folder '20260102000000_Preceding' 'AddColumn<int>'
+    $seed = New-Designer $folder '20260103000000_Seed' "`n" $true
+    New-Migration $folder '20260103000000_Seed' 'InsertData'
+    $plain = New-Designer $folder '20260104000000_Plain' "`n" $true
+    New-Migration $folder '20260104000000_Plain' 'AddColumn<int>'
+    New-Designer $folder '20260105000000_Fifth' "`n" $true | Out-Null
+    New-Designer $folder '20260106000000_Sixth' "`n" $true | Out-Null
+    New-Designer $folder '20260107000000_Seventh' "`n" $true | Out-Null
+    $run = Invoke-Remover $folder
+    Assert ($run.ExitCode -eq 0) "it succeeds (exit code $($run.ExitCode))"
+    Assert ((Test-Tables $seed) -and (Test-Tables $preceding)) 'the migration that inserts rows, and the one before it, keep their tables'
+    Assert (-not (Test-Tables $plain)) 'a migration that changes no data still loses them'
+    Assert ($run.Output -match 'kept in: 20260101000000_First, 20260102000000_Preceding, 20260103000000_Seed, 20260105000000_Fifth') 'it lists them among the migrations that keep their whole model'
 
     Write-Host 'A file in another shape is refused, and nothing is written'
     $folder = Join-Path $root 'odd'

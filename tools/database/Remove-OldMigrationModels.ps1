@@ -15,7 +15,10 @@
     and down scripts EF generates, and the schema of a new database, are identical before and after. The script keeps
     the whole model where it is used:
     - in the first migration, which MigrationBaseline uses to adopt a database created before migrations existed;
-    - in the newest three, which `dotnet ef migrations remove` uses to check and restore the snapshot.
+    - in the newest three, which `dotnet ef migrations remove` uses to check and restore the snapshot;
+    - in a migration that changes data (InsertData, UpdateData, DeleteData), and in the one before it. EF reads the
+      tables to generate SQL that changes rows: which columns are identities, so that it moves their sequences past the
+      rows it inserts, and each column's type. It generates a migration's Down with the previous migration's model.
     HospitalDbContextModelSnapshot.cs, the model `dotnet ef migrations add` compares with, is never touched. Every
     migration keeps its id ([Migration]), its context ([DbContext]) and its Up and Down methods, so a database that has
     applied it is unaffected.
@@ -61,6 +64,15 @@ $keep = @{}
 $keep[$designers[0]] = $true
 for ($i = [Math]::Max(1, $designers.Count - $newest); $i -lt $designers.Count; $i++) {
     $keep[$designers[$i]] = $true
+}
+
+# A migration that changes data keeps its whole model, and so does the one before it, whose model EF uses for its Down.
+for ($i = 0; $i -lt $designers.Count; $i++) {
+    $migration = $designers[$i] -replace '\.Designer\.cs$', '.cs'
+    if ((Test-Path -LiteralPath $migration) -and ([System.IO.File]::ReadAllText($migration) -cmatch '\.(InsertData|UpdateData|DeleteData)\(')) {
+        $keep[$designers[$i]] = $true
+        if ($i -gt 0) { $keep[$designers[$i - 1]] = $true }
+    }
 }
 
 function Test-Tables([string] $Text) {
