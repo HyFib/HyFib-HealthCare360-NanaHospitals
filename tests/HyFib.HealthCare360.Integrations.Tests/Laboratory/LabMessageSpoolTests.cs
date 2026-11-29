@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using HyFib.HealthCare360.Integrations.Laboratory;
 using HyFib.HealthCare360.Integrations.Tests.TestSupport;
@@ -20,10 +21,11 @@ public sealed class LabMessageSpoolTests : IDisposable
 
     private static readonly string Raw = string.Join("\r", LabSamples.AstmResultRecords.Where(r => !r.StartsWith('L')));
 
-    public LabMessageSpoolTests()
-    {
-        _spool = new LabMessageSpool(new DataDirectories(new PlatformOptions { DataDirectory = _root }), new FlippingProtector(), _clock, NullLogger<LabMessageSpool>.Instance);
-    }
+    public LabMessageSpoolTests() => _spool = NewSpool();
+
+    /// <summary>A spool as a server starting now has it.</summary>
+    private LabMessageSpool NewSpool(IFieldProtector? protector = null) =>
+        new(new DataDirectories(new PlatformOptions { DataDirectory = _root }), protector ?? new OriginalKeyOnly(), _clock, NullLogger<LabMessageSpool>.Instance);
 
     public void Dispose()
     {
@@ -85,6 +87,96 @@ public sealed class LabMessageSpoolTests : IDisposable
     }
 
     [Fact]
+    public async Task A_message_flushed_but_not_yet_renamed_when_the_server_stopped_is_recovered_at_the_next_start()
+    {
+        // The power went after the copy was on the disk under its temporary name, before it was renamed.
+        await _spool.KeepAsync(LabSamples.AstmInstrument, Raw, Ct);
+        var kept = Directory.GetFiles(_spool.Folder).ShouldHaveSingleItem();
+        File.Move(kept, kept + ".tmp");
+        var torn = Path.Combine(_spool.Folder, Path.GetFileName(kept).Replace(".msg", "-2.msg", StringComparison.Ordinal) + ".tmp");
+        await File.WriteAllBytesAsync(torn, [1, 2, 3], Ct);
+
+        var restarted = NewSpool();
+
+        restarted.Kept(LabSamples.AstmInstrument, 10).ShouldHaveSingleItem().RawMessage.ShouldBe(Raw);
+        File.Exists(kept).ShouldBeTrue("renamed to the name it was being given");
+        File.Exists(torn).ShouldBeFalse("a copy cut short was never whole: the message it held was not kept, and nothing can be read from it");
+        restarted.Summary().Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_message_kept_while_the_spool_settles_an_earlier_runs_copies_waits_for_it()
+    {
+        // So a copy being written is never taken for one an earlier run left. File times would not tell them apart: they
+        // are coarser than the clock, and a copy made just after the start can read as older than it.
+        await _spool.KeepAsync(LabSamples.AstmInstrument, "left by the earlier run", Ct);
+        var left = Directory.GetFiles(_spool.Folder).ShouldHaveSingleItem();
+        File.Move(left, left + ".tmp");
+        using var settling = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var keys = 0;
+        var restarted = NewSpool(new OriginalKeyOnly(onKey: () =>
+        {
+            // The first key is the one the settling asks for: it is held there until released.
+            if (Interlocked.Increment(ref keys) == 1)
+            {
+                settling.Set();
+                release.Wait(Ct);
+            }
+        }));
+
+        var looking = Task.Run(() => restarted.Summary(), Ct);
+        settling.Wait(Ct);
+        var keeping = Task.Run(() => restarted.KeepAsync(LabSamples.AstmInstrument, "kept as it starts", Ct), Ct);
+
+        (await Task.WhenAny(keeping, Task.Delay(TimeSpan.FromMilliseconds(300), Ct))).ShouldNotBe(keeping, "it waits while the earlier run's copies are settled");
+        release.Set();
+        await keeping;
+        await looking;
+        restarted.Kept(LabSamples.AstmInstrument, 10).Select(k => k.RawMessage).Order(StringComparer.Ordinal)
+            .ShouldBe(["kept as it starts", "left by the earlier run"]);
+        Directory.GetFiles(restarted.Folder, "*.tmp").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Without_the_key_nothing_an_earlier_run_left_is_touched()
+    {
+        await _spool.KeepAsync(LabSamples.AstmInstrument, Raw, Ct);
+        var kept = Directory.GetFiles(_spool.Folder).ShouldHaveSingleItem();
+        File.Move(kept, kept + ".tmp");
+
+        var restarted = NewSpool(new OriginalKeyOnly(loaded: false));
+
+        restarted.Summary().ShouldBe((0, (DateTimeOffset?)null));
+        File.Exists(kept + ".tmp").ShouldBeTrue("a copy that cannot be read without the key may still be whole: it waits for the next start");
+        NewSpool().Kept(LabSamples.AstmInstrument, 10).ShouldHaveSingleItem().RawMessage.ShouldBe(Raw);
+    }
+
+    [Fact]
+    public async Task A_kept_message_stays_readable_whatever_happens_to_the_rotating_data_keys()
+    {
+        // The data key in use when a message is kept may be rotated and retired before the message is stored; nothing
+        // counts the spool's files when a key is retired. So the spool uses none of them, only a key derived from the
+        // original master key, which is never rotated or retired (OriginalKeyOnly refuses the rotating keys).
+        await _spool.KeepAsync(LabSamples.AstmInstrument, Raw, Ct);
+
+        NewSpool().Kept(LabSamples.AstmInstrument, 10).ShouldHaveSingleItem().RawMessage.ShouldBe(Raw);
+    }
+
+    [Fact]
+    public async Task A_kept_message_changed_on_the_disk_is_not_read()
+    {
+        await _spool.KeepAsync(LabSamples.AstmInstrument, Raw, Ct);
+        var file = Directory.GetFiles(_spool.Folder).ShouldHaveSingleItem();
+        var bytes = await File.ReadAllBytesAsync(file, Ct);
+        bytes[^1] ^= 0x01;
+        await File.WriteAllBytesAsync(file, bytes, Ct);
+
+        _spool.Kept(LabSamples.AstmInstrument, 10).ShouldBeEmpty();
+        _spool.Summary().Count.ShouldBe(1, "it is still there, and System health still counts it");
+    }
+
+    [Fact]
     public void System_health_is_critical_once_a_kept_message_has_waited()
     {
         var now = new DateTimeOffset(2026, 11, 28, 4, 30, 0, TimeSpan.Zero);
@@ -101,12 +193,24 @@ public sealed class LabMessageSpoolTests : IDisposable
         LabMessageSpoolWarnings.Warning((1, now.AddMinutes(-6)), now).ShouldNotBeNull().Message.ShouldStartWith("1 message of results from an analyser");
     }
 
-    /// <summary>A stand-in for the field key: reversible, and never the plain bytes.</summary>
-    private sealed class FlippingProtector : IFieldProtector
+    /// <summary>
+    /// A stand-in for the field protector that gives only keys derived from the original master key, the same for a
+    /// purpose every time, and refuses the rotating data keys. Not <paramref name="loaded"/>, it gives none: the master
+    /// key could not be read. <paramref name="onKey"/> runs each time a key is asked for.
+    /// </summary>
+    private sealed class OriginalKeyOnly(bool loaded = true, Action? onKey = null) : IFieldProtector
     {
-        public byte[] ProtectBytes(ReadOnlySpan<byte> plaintext, string purpose) => [.. plaintext.ToArray().Select(b => (byte)(b ^ 0x5A))];
+        public byte[] DeriveKey(string purpose)
+        {
+            onKey?.Invoke();
+            return loaded
+                ? SHA256.HashData(Encoding.UTF8.GetBytes("original master key:" + purpose))
+                : throw new CryptographicException("The master key could not be read.");
+        }
 
-        public byte[] UnprotectBytes(ReadOnlySpan<byte> protectedData, string purpose) => [.. protectedData.ToArray().Select(b => (byte)(b ^ 0x5A))];
+        public byte[] ProtectBytes(ReadOnlySpan<byte> plaintext, string purpose) => throw new NotSupportedException("a rotating data key");
+
+        public byte[] UnprotectBytes(ReadOnlySpan<byte> protectedData, string purpose) => throw new NotSupportedException("a rotating data key");
 
         public string Protect(string plaintext) => throw new NotSupportedException();
 
@@ -117,7 +221,5 @@ public sealed class LabMessageSpoolTests : IDisposable
         public IReadOnlyList<string> BlindIndexes(string normalizedValue) => throw new NotSupportedException();
 
         public string FixedBlindIndex(string normalizedValue) => throw new NotSupportedException();
-
-        public byte[] DeriveKey(string purpose) => throw new NotSupportedException();
     }
 }
