@@ -649,8 +649,12 @@ public sealed class BackupArchiveTests : IDisposable
         return path;
     }
 
+    /// <summary>
+    /// A document of <paramref name="length"/> bytes as the file store keeps one under the original key: its first byte is 1.
+    /// Random bytes alone start with 2 once in 256, which a restore reads as the id of a key the backup does not hold.
+    /// </summary>
     private static void WriteDocument(DataDirectories machine, string relativePath, int length) =>
-        WriteDocument(machine, relativePath, RandomNumberGenerator.GetBytes(length));
+        WriteDocument(machine, relativePath, [1, .. RandomNumberGenerator.GetBytes(length - 1)]);
 
     private static void WriteDocument(DataDirectories machine, string relativePath, byte[] content)
     {
