@@ -54,12 +54,11 @@ jobs:
           path: ${{ runner.temp }}/nuget-audit.json
           retention-days: 7
 
-      # Warnings are errors, and every security analyzer rule is on (Directory.Build.props).
-      # The time limit ends a stalled build early instead of holding a Windows runner until the 6-hour job limit. The
-      # server project's EF Core migrations (Persistence/Migrations, 345 MB on 25 Nov 2026) took this step from 5 minutes
-      # on 1 Nov to 71 on 25 Nov, and to over 6 hours since; raise the limit only with a fix for that.
+      # Warnings are errors, and every security analyzer rule is on (Directory.Build.props). The time limit stops a build
+      # that has stalled: in November 2026 the server project's migrations (a full copy of the model in each) made its
+      # compile run for six hours until the job was cancelled. tools/database/Remove-OldMigrationModels.ps1 keeps them small.
       - name: Build
-        timeout-minutes: 90
+        timeout-minutes: 30
         run: dotnet build HyFib.HealthCare360.slnx --no-restore -c Release
 
       # The end-to-end journeys (IntegrationTests) need PostgreSQL. Windows runners cannot run Linux containers, but they
@@ -297,6 +296,16 @@ jobs:
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/deploy/Test-ReleaseVersion.ps1
           if ($LASTEXITCODE -ne 0) { throw 'The checks failed in Windows PowerShell 5.1.' }
           pwsh -NoProfile -File tests/deploy/Test-ReleaseVersion.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
+
+      # Developers run it after dotnet ef migrations add, in whichever PowerShell they have; it keeps the server project
+      # small enough to compile.
+      - name: Test the removal of old migrations' copies of the model
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/deploy/Test-RemoveOldMigrationModels.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in Windows PowerShell 5.1.' }
+          pwsh -NoProfile -File tests/deploy/Test-RemoveOldMigrationModels.ps1
           if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
 
       - name: Test the release's check of the .NET runtime each package carries
