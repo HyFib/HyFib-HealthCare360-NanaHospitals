@@ -1,0 +1,15 @@
+{
+  "about": [
+    "The videos still to be made so that every screen of every module is taught (training/pipeline/coverage.mjs checks",
+    "this file against the roles' menus, training/curriculum/role-menus.json, and the storyboards).",
+    "planned: a new video for a module, recorded as `role`, required for that role and for `alsoFor`, and offered to",
+    "every other role whose menu shows one of its screens. Two videos may teach the same screen when they are recorded",
+    "as different roles: each role is shown its own side of the work. extend: screens to add to a role's own video when",
+    "it is recorded again. waived: a screen no video teaches, with the reason. When a planned video's storyboard",
+    "exists, its entry is removed from this file.",
+    "A planned video's `note` says what else it must teach that is not a screen of the menu."
+  ],
+  "planned": [],
+  "extend": [],
+  "waived": []
+}

@@ -1,6 +1,8 @@
 // Wave 6 (back office): the biomedical engineer's day. Taking a breakdown ticket from open to resolved, recording a
 // calibration so the equipment stays in date, and a preventive maintenance visit. Recorded as the biomedical engineer
-// (Vignesh Raja) at 11:10 am, when the infusion pump of the ward has been reported (src/web/demo/story.mjs).
+// (Vignesh Raja) at 11:10 am, when the infusion pump of the ward has been reported (src/web/demo/story.mjs). Setup,
+// as the engineer himself earlier in the morning: a request to condemn the computer at the pharmacy counter
+// (asset NHAS000008), which costs more to repair than to replace.
 
 const nav = { role: 'navigation', name: 'Main navigation' };
 
@@ -20,7 +22,16 @@ export default {
     'Record a preventive maintenance visit.',
   ],
   modules: ['assets'],
-  covers: ['/assets', '/assets/register', '/assets/tickets', '/assets/maintenance'],
+  covers: ['/assets', '/assets/register', '/assets/tickets', '/assets/maintenance', '/assets/condemnations'],
+  setup: async ({ api }) => {
+    // The engineer's own request of this morning: to condemn the computer at the pharmacy counter.
+    const biomed = await api('biomed');
+    const assets = await biomed.get('/api/v1/assets?search=NHAS000008&pageSize=10');
+    const computer = assets.items.find((a) => a.assetTag === 'NHAS000008');
+    await biomed.post(`/api/v1/assets/${computer.id}/condemnation`, {
+      reason: 'Main board and power supply failed. The repair quote is more than the price of a new computer.',
+    });
+  },
   scenes: [
     {
       title: 'Your equipment this morning',
@@ -205,6 +216,37 @@ export default {
           fill: [{ label: 'Search' }, 'ventilator'],
           say: 'Search by name or tag. You can also scan the tag on the equipment.',
           wait: { role: 'row', name: /ICU Ventilator/ },
+          zoom: 1.2,
+        },
+      ],
+    },
+    {
+      title: 'Equipment beyond repair',
+      steps: [
+        {
+          nav: 'Condemnation',
+          say: 'Equipment that is beyond economical repair is condemned. Open Condemnation.',
+          after: 'The list shows the requests that await a decision. One is yours: this morning you asked to condemn the computer at the pharmacy counter.',
+          wait: { role: 'row', name: /Pharmacy Counter Desktop/ },
+          result: { role: 'row', name: /Pharmacy Counter Desktop/ },
+        },
+        {
+          click: { role: 'button', name: 'Request condemnation' },
+          say: 'You ask with Request condemnation. Click it to see what a request needs.',
+          after: 'A request needs the equipment, found by its asset tag or name, and why it should be condemned.',
+          wait: { role: 'dialog', name: 'Request condemnation' },
+        },
+        {
+          click: { within: { role: 'dialog', name: 'Request condemnation' }, role: 'button', name: 'Cancel' },
+          say: 'You have already asked for this computer. Click Cancel.',
+          wait: { role: 'row', name: /Pharmacy Counter Desktop/ },
+        },
+        {
+          click: { role: 'row', name: /Pharmacy Counter Desktop/ },
+          say: 'Open your request.',
+          after: 'HC360 says that you asked for it, so someone else with asset rights must approve or reject it. Until then, the asset stays In use.',
+          wait: { text: /You asked for this condemnation/ },
+          expect: { text: 'Asset: In use' },
           zoom: 1.2,
         },
       ],

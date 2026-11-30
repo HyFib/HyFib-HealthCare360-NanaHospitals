@@ -7,10 +7,10 @@
       "step": "s004",
       "stem": "You see the bed occupancy figure on the dashboard and want to know what is behind it. What do you do?",
       "options": [
-        "Open Hospital setup",
-        "Open Approvals",
+        "Open Hospital setup and look at the bed list",
+        "Open Approvals and look at the bed requests",
         "Click the figure to open the report behind it",
-        "Choose Today in the Period list"
+        "Choose Today in the Period list, then read again"
       ],
       "answer": 2,
       "why": "Click a figure to open the report behind it."
@@ -22,9 +22,9 @@
       "stem": "On the bed board, Fatima Begum is in bed GWF-01. How does HC360 mark her?",
       "options": [
         "Urgent on the early warning score, and escalated",
-        "Discharged, and the bed vacant",
-        "Waiting for approval",
-        "Overdue for payment"
+        "Discharged, and the bed marked vacant for cleaning",
+        "Waiting for approval, and the bed held for her",
+        "Overdue for payment, and a note put on the bed"
       ],
       "answer": 0,
       "why": "HC360 marks her as urgent on the early warning score, and as escalated."

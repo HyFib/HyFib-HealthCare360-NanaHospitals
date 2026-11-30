@@ -62,13 +62,18 @@ export function clock(seconds) {
 /** "6 minutes" */
 export const length = (seconds) => `${Math.max(1, Math.round(seconds / 60))} minutes`;
 
+/** "6 required · 3 optional", from the numbers the staff routes give (`videos` is the required count). */
+export const videoCounts = (r) => `${r.videos} required · ${r.optionalVideos ?? 0} optional`;
+
 /** "2:35, 3:10 and 4:10" */
 export const joinAnd = (items) =>
   items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 
+/** Times are shown in India time, whatever the computer's own clock says (the report's CSV is in India time too). */
 export const dateTime = (ms) =>
   ms
     ? new Date(ms).toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
         day: 'numeric',
         month: 'short',
         year: 'numeric',
@@ -78,7 +83,14 @@ export const dateTime = (ms) =>
     : '';
 
 export const date = (ms) =>
-  ms ? new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  ms
+    ? new Date(ms).toLocaleDateString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      })
+    : '';
 
 /** Fills the top bar's links for the signed-in person. */
 export function fillBar(user) {
@@ -88,6 +100,8 @@ export function fillBar(user) {
     nav,
     el('a', { href: '/training', text: 'My modules' }),
     user?.canReport ? el('a', { href: '/training/report', text: 'Report' }) : null,
+    user?.canManage ? el('a', { href: '/training/staff', text: 'Staff accounts' }) : null,
+    user?.canReport || user?.canManage ? el('a', { href: '/training/curriculum', text: 'Curriculum' }) : null,
     el('a', { href: '/training/change-password', text: 'Change password' }),
     el('button', { type: 'button', text: 'Sign out', onclick: signOut }),
   );

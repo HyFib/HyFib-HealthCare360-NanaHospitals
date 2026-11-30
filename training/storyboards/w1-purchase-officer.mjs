@@ -23,7 +23,7 @@ const story = {
     'See the received goods in stock.',
   ],
   modules: ['purchase', 'inventory', 'approvals'],
-  covers: ['/purchase', '/purchase/requisitions', '/purchase/grns', '/inventory/stock', '/approvals'],
+  covers: ['/purchase', '/purchase/requisitions', '/purchase/orders', '/purchase/grns', '/inventory/stock', '/approvals'],
   setup: async ({ api }) => {
     const purchase = await api('purchase');
     const admin = await api('hospitaladmin');
@@ -167,6 +167,37 @@ const story = {
           say: 'Open Goods receipts.',
           after: 'The receipt is Posted. Posting adds the batches to stock.',
           wait: { role: 'row', name: /Coromandel Surgicals.*Posted/ },
+        },
+      ],
+    },
+    {
+      title: 'Follow the purchase orders',
+      steps: [
+        {
+          nav: 'Purchase orders',
+          say: 'Open Purchase orders.',
+          after: 'Every order is listed, with its vendor, the store it delivers to, its value and its status.',
+          wait: { role: 'row', name: /Closed/ },
+          result: { role: 'table', name: 'Purchase orders' },
+        },
+        {
+          show: { role: 'row', name: /Closed/ },
+          say: 'The order whose goods you approved is Closed: all its goods are received. An order with goods still due shows Partly received.',
+          zoom: 1.3,
+        },
+        {
+          show: { role: 'row', name: /Awaiting approval/ },
+          say: 'The order you sent for approval is Awaiting approval. It cannot go to the vendor until a purchase approver approves it.',
+          zoom: 1.3,
+        },
+        {
+          select: [{ label: 'Status' }, 'Awaiting approval'],
+          native: true,
+          say: 'To find the orders that wait for a decision, choose the status Awaiting approval.',
+          after: 'Only the order that waits for approval is listed.',
+          wait: { text: /^Showing 1.1 of 1$/ },
+          result: { role: 'row', name: /Awaiting approval/ },
+          zoom: 1.3,
         },
       ],
     },

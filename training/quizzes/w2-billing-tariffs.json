@@ -1,0 +1,117 @@
+{
+  "module": "w2-billing-tariffs",
+  "questions": [
+    {
+      "id": "w2-billing-tariffs-q1",
+      "objective": 1,
+      "step": "s002",
+      "stem": "What is a tariff plan in HC360?",
+      "options": [
+        "A price list for one kind of patient",
+        "A list of the doctors on duty",
+        "A schedule of the cash shifts",
+        "A summary of the day's receipts"
+      ],
+      "answer": 0,
+      "why": "A tariff plan is a price list for one kind of patient: walk-in, corporate, insurance, scheme or staff."
+    },
+    {
+      "id": "w2-billing-tariffs-q2",
+      "objective": 1,
+      "step": "s005",
+      "stem": "On the CGHS rates plan, a service has a Standard price and a Plan price. Which does a CGHS patient pay?",
+      "options": [
+        "The Standard price in every case",
+        "The Plan price listed on this plan",
+        "The higher of the two prices",
+        "The average of the two prices"
+      ],
+      "answer": 1,
+      "why": "Standard is the catalogue price. Plan price is what this plan charges, so a CGHS patient pays the plan price."
+    },
+    {
+      "id": "w2-billing-tariffs-q3",
+      "objective": 1,
+      "step": "s006",
+      "stem": "A service has no row on the CGHS rates plan. What is charged for it?",
+      "options": [
+        "Nothing until a price is added",
+        "The price of the General plan",
+        "The service's standard price",
+        "A price the counter chooses"
+      ],
+      "answer": 2,
+      "why": "A service that is not listed is charged at its standard price."
+    },
+    {
+      "id": "w2-billing-tariffs-q4",
+      "objective": 2,
+      "step": "s011",
+      "stem": "The CGHS plan needs a new price for a service. What can you do?",
+      "options": [
+        "Ask for the price, and wait for an approver",
+        "Type the price and save it at once",
+        "Ask the patient to pay the old price",
+        "Change the standard price in the catalogue"
+      ],
+      "answer": 0,
+      "why": "Click Add price and ask for approval. A price is asked for, not made."
+    },
+    {
+      "id": "w2-billing-tariffs-q5",
+      "objective": 2,
+      "step": "s016",
+      "stem": "You click Ask for approval on a new plan price. What happens to the bills meanwhile?",
+      "options": [
+        "They are held until it is decided",
+        "They use the new price at once",
+        "They use the price in use until then",
+        "They are charged at the standard price"
+      ],
+      "answer": 2,
+      "why": "The price is asked for, not made. Until someone else decides it, the price in use is charged."
+    },
+    {
+      "id": "w2-billing-tariffs-q6",
+      "objective": 2,
+      "step": "s009",
+      "stem": "You want to change a plan's concession or its room multipliers. Who decides that change?",
+      "options": [
+        "The billing executive who asked",
+        "Someone who may approve prices",
+        "The doctor of the patient",
+        "The cashier at the counter"
+      ],
+      "answer": 1,
+      "why": "Changes to the type, the concession and the room multipliers wait for someone who may approve prices."
+    },
+    {
+      "id": "w2-billing-tariffs-q7",
+      "objective": 3,
+      "step": "s020",
+      "stem": "Fatima Begum pays for herself. Which plan is she charged on?",
+      "options": [
+        "The CGHS rates plan",
+        "The ECHS rates plan",
+        "A plan for her ward",
+        "The General plan"
+      ],
+      "answer": 3,
+      "why": "A patient who pays for herself is charged on the General tariff, shown under Payer and insurance."
+    },
+    {
+      "id": "w2-billing-tariffs-q8",
+      "objective": 3,
+      "step": "s019",
+      "stem": "You need to know which tariff plan an admitted patient is charged on. Where do you look?",
+      "options": [
+        "On her account, under Payer and insurance",
+        "On the Receipts screen, in the payer column",
+        "On the day-end report, under the payer totals",
+        "On the totals of her running bill, under Tariff"
+      ],
+      "answer": 0,
+      "why": "Open her in-patient account and the tab Payer and insurance. It shows who pays and the tariff."
+    }
+  ]
+}

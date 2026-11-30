@@ -1,10 +1,11 @@
 // The training report, for HR and the training administrator: everyone's progress, by department, and how each
-// quiz question is answered. The administrator can also give a person a new temporary password, and deactivate an
-// account.
+// quiz question is answered. Looking after accounts is on the staff accounts page.
 import { api, date, dateTime, el, fillBar, showMessage } from './common.js';
 
 const select = document.getElementById('department');
 const csv = document.getElementById('csv');
+const searchBox = document.getElementById('search');
+const statusBox = document.getElementById('status');
 let data = null;
 
 const pct = (n) => (n == null ? '–' : `${n}%`);
@@ -34,71 +35,61 @@ function departments() {
   );
 }
 
-async function admin(path, person, confirmText, done) {
-  if (!confirm(confirmText)) return;
-  const { ok, data: answer } = await api(`/admin/${path}`, { method: 'POST', body: { username: person.username } });
-  const box = document.querySelector(`[data-user="${CSS.escape(person.username)}"] .admin-result`);
-  if (!ok) {
-    showMessage(box, 'error', answer.message ?? 'That did not work. Try again.');
-    return;
-  }
-  done(answer, box);
-}
-
-function personActions(person) {
-  if (!data.user.isAdmin) return null;
+/** A person's videos, one row each: what was watched and how the quiz went. */
+function videoTable(list, first) {
   return el(
     'div',
-    {},
+    { class: 'scroll' },
     el(
-      'div',
-      { class: 'actions-row' },
-      el('button', {
-        type: 'button',
-        class: 'secondary',
-        text: 'Give a new temporary password',
-        onclick: () =>
-          admin(
-            'reset-password',
-            person,
-            `Give ${person.name} (${person.username}) a new temporary password? Their current password stops working.`,
-            (answer, box) =>
-              showMessage(
-                box,
-                'ok',
-                el('p', { text: `New temporary password for ${answer.name} (${answer.username}):` }),
-                el('p', { class: 'secret', text: answer.temporaryPassword }),
-                el('p', {
-                  text: 'Give it to the person yourself. It is shown only this once. They choose their own password when they sign in.',
-                }),
-              ),
+      'table',
+      {},
+      el(
+        'thead',
+        {},
+        el(
+          'tr',
+          {},
+          el('th', { text: first }),
+          el('th', { class: 'number', text: 'Watched' }),
+          el('th', { class: 'number', text: 'Attempts' }),
+          el('th', { class: 'number', text: 'Best score' }),
+          el('th', { class: 'number', text: 'First attempt' }),
+          el('th', { text: 'Passed on' }),
+        ),
+      ),
+      el(
+        'tbody',
+        {},
+        ...list.map((m) =>
+          el(
+            'tr',
+            { 'data-module': m.id },
+            el('td', { text: m.title }),
+            num(pct(m.watchedPercent)),
+            num(m.attempts),
+            num(pct(m.bestScore)),
+            num(pct(m.firstScore)),
+            el('td', { text: m.complete ? date(m.passedAt) : m.passed ? 'Passed (video not finished)' : '–' }),
           ),
-      }),
-      el('button', {
-        type: 'button',
-        class: 'secondary',
-        text: person.active ? 'Deactivate account' : 'Activate account',
-        onclick: () =>
-          admin(
-            person.active ? 'deactivate' : 'activate',
-            person,
-            person.active
-              ? `Deactivate ${person.name} (${person.username})? They can no longer sign in. Their training record is kept.`
-              : `Activate ${person.name} (${person.username}) again?`,
-            () => load(),
-          ),
-      }),
+        ),
+      ),
     ),
-    el('div', { class: 'admin-result', hidden: true }),
   );
 }
 
 function people() {
   const chosen = select.value;
-  const list = data.people.filter((p) => !chosen || p.department === chosen);
+  const query = searchBox.value.trim().toLowerCase();
+  const status = statusBox.value;
+  const list = data.people.filter(
+    (p) =>
+      (!chosen || p.department === chosen) &&
+      (!query || p.name.toLowerCase().includes(query) || p.username.toLowerCase().includes(query)) &&
+      (!status || (status === 'never' ? p.neverSignedIn : p.status === status)),
+  );
   const box = document.getElementById('people');
   if (!list.length) {
-    box.replaceChildren(el('p', { class: 'panel', text: 'No staff in this department.' }));
+    box.replaceChildren(el('p', { class: 'panel', text: 'No staff match.' }));
     return;
   }
   box.replaceChildren(
@@ -109,10 +100,21 @@ function people() {
         el(
           'summary',
           {},
-          el('span', { class: 'who', text: p.name }),
+          el('a', {
+            class: 'who',
+            href: `/training/report/person/${encodeURIComponent(p.username)}`,
+            text: p.name,
+          }),
           el('span', { text: `${p.department} · ${p.username}` }),
           statusBadge(p.status),
+          p.neverSignedIn ? el('span', { class: 'badge warn', text: 'Never signed in' }) : null,
           el('span', { text: `Passed ${p.passed} of ${p.assigned}` }),
+          p.optionalAssigned
+            ? el('span', {
+                class: 'muted',
+                text: `Optional: ${p.optionalPassed} of ${p.optionalAssigned} passed`,
+              })
+            : null,
           el('span', { text: `Average best ${pct(p.averageBest)}` }),
           el('span', {
             class: 'muted',
@@ -124,45 +126,13 @@ function people() {
           'div',
           { class: 'inside' },
           el('p', { class: 'muted', text: `Roles: ${p.roles.join(', ')}` }),
-          el(
-            'div',
-            { class: 'scroll' },
-            el(
-              'table',
-              {},
-              el(
-                'thead',
-                {},
-                el(
-                  'tr',
-                  {},
-                  el('th', { text: 'Module' }),
-                  el('th', { class: 'number', text: 'Watched' }),
-                  el('th', { class: 'number', text: 'Attempts' }),
-                  el('th', { class: 'number', text: 'Best score' }),
-                  el('th', { class: 'number', text: 'First attempt' }),
-                  el('th', { text: 'Passed on' }),
-                ),
-              ),
-              el(
-                'tbody',
-                {},
-                ...p.modules.map((m) =>
-                  el(
-                    'tr',
-                    { 'data-module': m.id },
-                    el('td', { text: m.title }),
-                    num(pct(m.watchedPercent)),
-                    num(m.attempts),
-                    num(pct(m.bestScore)),
-                    num(pct(m.firstScore)),
-                    el('td', { text: m.complete ? date(m.passedAt) : m.passed ? 'Passed (video not finished)' : '–' }),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          personActions(p),
+          videoTable(p.modules, 'Module'),
+          p.optionalModules.length
+            ? [
+                el('p', { class: 'muted', text: 'Optional videos: they do not count towards finishing the training.' }),
+                videoTable(p.optionalModules, 'Optional video'),
+              ]
+            : null,
         ),
       ),
     ),
@@ -183,6 +153,7 @@ function modules() {
             el('span', { class: 'who', text: m.title }),
             el('span', { text: m.roleLabel }),
             el('span', { text: `Passed ${m.completed} of ${m.assigned}` }),
+            m.optionalFor ? el('span', { class: 'muted', text: `Optional for ${m.optionalFor}` }) : null,
             el('span', { text: `Attempts ${m.attempts}` }),
             el('span', { text: `Average best ${pct(m.averageBest)}` }),
             el('span', { text: `First-attempt pass rate ${pct(m.firstAttemptPassRate)}` }),
@@ -246,6 +217,7 @@ async function load() {
   }
   data = answer;
   fillBar(data.user);
+  document.getElementById('staff-link').hidden = !data.user.canManage;
   document.getElementById('generated').textContent =
     `${data.people.length} staff · as of ${dateTime(data.generatedAt)} · pass mark ${data.rules.passPercent}%`;
   const chosen = select.value;
@@ -258,4 +230,6 @@ async function load() {
 }
 
 select.addEventListener('change', render);
+searchBox.addEventListener('input', people);
+statusBox.addEventListener('change', people);
 load();

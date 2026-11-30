@@ -34,7 +34,7 @@ export default {
     form.append('file', new Blob([TRACING], { type: 'image/png' }), 'ecg-vimala-raghavan.png');
     form.append('category', 'cardiology-device');
     form.append('patientId', study.patientId);
-    const response = await fetch('https://localhost:7360/api/v1/files', {
+    const response = await fetch(`${process.env.HC360_SERVER ?? 'https://localhost:7360'}/api/v1/files`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${tech.token}`, 'X-HC360-Client': 'web', 'Idempotency-Key': crypto.randomUUID() },
       body: form,

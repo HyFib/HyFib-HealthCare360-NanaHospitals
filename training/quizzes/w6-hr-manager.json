@@ -35,9 +35,9 @@
       "step": "s004",
       "stem": "On the Leave screen, what do the waiting requests show?",
       "options": [
-        "Only the name and the department",
-        "The balance of every employee",
-        "The shift and the department",
+        "Only the name, the department and the manager",
+        "The leave balance of every employee in the ward",
+        "The shift, the department and the week's roster",
         "The dates, the number of days and the reason"
       ],
       "answer": 3,
@@ -63,10 +63,10 @@
       "step": "s011",
       "stem": "You chose the department and the week. How do you put Dr. Arjun Mehta on duty on Monday and Tuesday?",
       "options": [
-        "Type his name in each day",
-        "Copy last week’s roster",
+        "Type his name into the box of each day",
+        "Copy last week’s roster and edit its days",
         "Choose a shift, then click the days",
-        "Click Save roster first"
+        "Click Save roster first, then add the days"
       ],
       "answer": 2,
       "why": "Choose a shift to assign, then click the days. Then click Save roster."
@@ -77,10 +77,10 @@
       "step": "s013",
       "stem": "You click Save roster. What does HC360 check first?",
       "options": [
-        "That each person has leave left",
+        "That each person on the roster has leave left",
         "For clashes, such as two shifts on one day",
-        "That the week is next week",
-        "That the punches are complete"
+        "That the week you chose is the next week",
+        "That the punches of the week are complete"
       ],
       "answer": 1,
       "why": "HC360 checks for clashes first, such as two shifts on one day."

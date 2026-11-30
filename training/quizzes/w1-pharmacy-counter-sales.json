@@ -1,0 +1,117 @@
+{
+  "module": "w1-pharmacy-counter-sales",
+  "questions": [
+    {
+      "id": "w1-pharmacy-counter-sales-q1",
+      "objective": 1,
+      "step": "s011",
+      "stem": "A customer asks for azithromycin at the counter. The list marks it H, and he has no prescription. What do you do?",
+      "options": [
+        "Sell one strip, and write his name",
+        "Do not sell it, and clear the cart",
+        "Sell it, and ask the doctor later",
+        "Send him to the billing counter"
+      ],
+      "answer": 1,
+      "why": "It is a Schedule H medicine. He has no prescription, so you do not sell. You click Clear."
+    },
+    {
+      "id": "w1-pharmacy-counter-sales-q2",
+      "objective": 1,
+      "step": "s010",
+      "stem": "A customer shows a prescription for a Schedule H medicine. What must you enter before Complete sale is unlocked?",
+      "options": [
+        "The prescriber, from the prescription",
+        "The UHID, from the patient’s card",
+        "The reference, from the payment",
+        "The batch, from the strip in hand"
+      ],
+      "answer": 0,
+      "why": "Complete sale stays locked until you enter the prescriber from the customer’s prescription."
+    },
+    {
+      "id": "w1-pharmacy-counter-sales-q3",
+      "objective": 1,
+      "step": "s010",
+      "stem": "You sell a Schedule H1 medicine against a prescription. What else does the sale need, for the drug register?",
+      "options": [
+        "The mobile number of the doctor",
+        "The approval of an accountant",
+        "The reference of a card payment",
+        "The name of the buyer"
+      ],
+      "answer": 3,
+      "why": "Schedule H1 and X medicines also need the buyer’s name, for the drug register."
+    },
+    {
+      "id": "w1-pharmacy-counter-sales-q4",
+      "objective": 2,
+      "step": "s013",
+      "stem": "You open an invoice that you sold this morning. Return items and Cancel invoice are locked. Who takes a return on it?",
+      "options": [
+        "The billing cashier",
+        "The store keeper",
+        "Another pharmacist",
+        "The front office"
+      ],
+      "answer": 2,
+      "why": "You sold it, so Return items and Cancel invoice are locked. Another pharmacist takes a return on your sale."
+    },
+    {
+      "id": "w1-pharmacy-counter-sales-q5",
+      "objective": 2,
+      "step": "s018",
+      "stem": "A customer returns a pack that is unopened and in date. What do you do with the Restock box?",
+      "options": [
+        "Leave it ticked: the pack goes back on the shelf",
+        "Clear it: the pack is written off",
+        "Leave it ticked: the pack goes back to the vendor",
+        "Clear it: the pack is kept at the counter"
+      ],
+      "answer": 0,
+      "why": "Restock stays ticked: an unopened pack in date goes back on the shelf."
+    },
+    {
+      "id": "w1-pharmacy-counter-sales-q6",
+      "objective": 2,
+      "step": "s020",
+      "stem": "You asked for approval of a return that pays ₹21.00 back in cash. When do you pay the customer?",
+      "options": [
+        "At once, from the cash at the counter",
+        "When the pack is back on the shelf",
+        "When the pharmacy closes for the day",
+        "After someone who approves refunds approves it"
+      ],
+      "answer": 3,
+      "why": "Cash is paid back, so the return waits for approval. Someone who approves refunds, such as an accountant, decides. Pay the customer only after that."
+    },
+    {
+      "id": "w1-pharmacy-counter-sales-q7",
+      "objective": 3,
+      "step": "s023",
+      "stem": "A refill request from the patient portal is waiting. What do you look at before you approve it?",
+      "options": [
+        "The patient’s bills of this year",
+        "The prescription, and the refills left on it",
+        "The stock ledger of the main store",
+        "The doctor’s appointments for the day"
+      ],
+      "answer": 1,
+      "why": "Before you approve, look at the prescription. It shows the medicine, that it was fully dispensed, and how many refills are left."
+    },
+    {
+      "id": "w1-pharmacy-counter-sales-q8",
+      "objective": 3,
+      "step": "s025",
+      "stem": "The allergy and interaction check finds something that stops a refill. What does HC360 need from you to go ahead?",
+      "options": [
+        "The patient’s signature",
+        "The accountant’s approval",
+        "Your clinical reason",
+        "A new refill request"
+      ],
+      "answer": 2,
+      "why": "HC360 checks the refill for allergies and interactions. A finding that stops the refill needs your clinical reason."
+    }
+  ]
+}

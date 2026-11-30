@@ -1,0 +1,117 @@
+{
+  "module": "w3-video-consultations",
+  "questions": [
+    {
+      "id": "w3-video-consultations-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "A patient books a video consultation as an appointment. Where does it reach you?",
+      "options": [
+        "On the Video consultations screen, by itself",
+        "In your out-patient queue, with a token",
+        "Only after the patient sends you the link",
+        "On the Appointments screen of the front desk alone"
+      ],
+      "answer": 0,
+      "why": "A video consultation booked as an appointment appears on the Video consultations screen by itself, with the time, the patient, the doctor and the status."
+    },
+    {
+      "id": "w3-video-consultations-q2",
+      "objective": 1,
+      "step": "s005",
+      "stem": "You want to see the video consultations of Dr. Kavya Nair as well as your own. What do you do?",
+      "options": [
+        "Ask her to forward the link",
+        "Switch off Only my consultations",
+        "Open the Last 7 days tab",
+        "Choose Scheduled in the Status list"
+      ],
+      "answer": 1,
+      "why": "The list shows only your consultations. Switch that off to see every doctor’s."
+    },
+    {
+      "id": "w3-video-consultations-q3",
+      "objective": 2,
+      "step": "s010",
+      "stem": "You open a consultation and the screen says the patient has not consented to be seen by video. What must you do before you admit them?",
+      "options": [
+        "Record the patient’s consent first",
+        "Send a new link to the patient",
+        "End the consultation at once",
+        "Switch the call to audio only"
+      ],
+      "answer": 0,
+      "why": "Record their consent before you admit them."
+    },
+    {
+      "id": "w3-video-consultations-q4",
+      "objective": 2,
+      "step": "s012",
+      "stem": "In the window Consent to a video consultation, what do you write?",
+      "options": [
+        "The reason for the visit",
+        "The patient’s diagnosis",
+        "The quality of the call",
+        "What the patient agreed to"
+      ],
+      "answer": 3,
+      "why": "You write what the patient was told and agreed to, then click The patient agrees."
+    },
+    {
+      "id": "w3-video-consultations-q5",
+      "objective": 2,
+      "step": "s008",
+      "stem": "The consultation screen opens before the call starts. What do you check first?",
+      "options": [
+        "The patient’s name and UHID",
+        "The patient’s blood group",
+        "The time the link was sent",
+        "The last payer"
+      ],
+      "answer": 0,
+      "why": "Check the patient’s name and UHID first. The chart and the patient profile open from the same bar."
+    },
+    {
+      "id": "w3-video-consultations-q6",
+      "objective": 3,
+      "step": "s015",
+      "stem": "On the Details tab, where do you click to create the visit that the note and prescription are written against?",
+      "options": [
+        "Click Record consent",
+        "Click Send a new link",
+        "Click Start consultation",
+        "Click Open chart"
+      ],
+      "answer": 2,
+      "why": "Start consultation, on the Details tab, creates the visit. Then Details says to write notes and the prescription against it."
+    },
+    {
+      "id": "w3-video-consultations-q7",
+      "objective": 3,
+      "step": "s018",
+      "stem": "The call is over. What does End consultation do?",
+      "options": [
+        "It keeps the call open for the patient",
+        "It deletes the visit of the call",
+        "It signs the note of the visit",
+        "It closes the call for everyone"
+      ],
+      "answer": 3,
+      "why": "The call closes for everyone and the link stops working. The consultation is then Completed."
+    },
+    {
+      "id": "w3-video-consultations-q8",
+      "objective": 3,
+      "step": "s025",
+      "stem": "Your video patient needs a medicine that is Schedule X. What happens when you sign the prescription?",
+      "options": [
+        "HC360 signs it and warns the pharmacist",
+        "HC360 refuses to sign and names the medicine",
+        "HC360 signs it after the patient agrees",
+        "HC360 sends it to the patient for approval"
+      ],
+      "answer": 1,
+      "why": "By video, HC360 refuses to sign a prescription for a Schedule X or narcotic medicine, and names each medicine it refuses."
+    }
+  ]
+}

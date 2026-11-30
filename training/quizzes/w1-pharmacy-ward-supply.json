@@ -1,0 +1,117 @@
+{
+  "module": "w1-pharmacy-ward-supply",
+  "questions": [
+    {
+      "id": "w1-pharmacy-ward-supply-q1",
+      "objective": 1,
+      "step": "s004",
+      "stem": "A ward indent asks for 4 bottles of normal saline, but your stock is short. What do you do on the indent?",
+      "options": [
+        "Cancel the indent, and ask the ward for a new one",
+        "Issue nothing until the full quantity is in stock",
+        "Type less in Issue now; the indent stays open",
+        "Issue the full quantity, and correct the stock later"
+      ],
+      "answer": 2,
+      "why": "If stock is short, type less in Issue now: the indent stays open, as Partially issued."
+    },
+    {
+      "id": "w1-pharmacy-ward-supply-q2",
+      "objective": 1,
+      "step": "s005",
+      "stem": "A ward indent has tramadol on it, and the Issue button is locked. What unlocks it?",
+      "options": [
+        "You count the capsules, and tick the box",
+        "Another pharmacist approves the indent",
+        "The ward nurse signs the ward slip",
+        "You type the doctor’s registration number"
+      ],
+      "answer": 0,
+      "why": "Tramadol is a controlled medicine. Count the capsules, then tick the box. The Issue button stays locked until you do."
+    },
+    {
+      "id": "w1-pharmacy-ward-supply-q3",
+      "objective": 1,
+      "step": "s006",
+      "stem": "You have issued a ward indent and printed the ward slip. What do you do with the slip?",
+      "options": [
+        "File it in the pharmacy, as the patient’s bill",
+        "Give it to the cashier, to collect the amount",
+        "Send it to the doctor, to sign the prescription",
+        "Send it with the medicines, for the ward nurse to sign"
+      ],
+      "answer": 3,
+      "why": "Print the ward slip to send with the medicines: the ward nurse signs it as received."
+    },
+    {
+      "id": "w1-pharmacy-ward-supply-q4",
+      "objective": 2,
+      "step": "s008",
+      "stem": "You must find an issue that went to a ward some days ago. How do you find it in IP issues and returns?",
+      "options": [
+        "By the batch number of the medicine",
+        "By its issue number, or by the patient",
+        "By the name of the ward nurse",
+        "By the status of the ward indent"
+      ],
+      "answer": 1,
+      "why": "Every issue to a ward is listed here, the newest first. Find an issue by its number, or by the patient."
+    },
+    {
+      "id": "w1-pharmacy-ward-supply-q5",
+      "objective": 2,
+      "step": "s010",
+      "stem": "The ward sends back a sealed bottle that has not expired. You record the return with Restock ticked. What happens to the bottle?",
+      "options": [
+        "It waits until another pharmacist approves the return",
+        "It is written off, and the patient is still charged",
+        "It goes to the central store, to be issued again",
+        "It goes back on the shelf, and the patient is credited"
+      ],
+      "answer": 3,
+      "why": "Sealed packs that have not expired go back on the shelf at once, and the credit goes to the patient’s IP account. Only opened, damaged or expired packs are written off."
+    },
+    {
+      "id": "w1-pharmacy-ward-supply-q6",
+      "objective": 3,
+      "step": "s016",
+      "stem": "You issued tramadol to a ward this morning. How does the issue get into the daily account, Form 3H?",
+      "options": [
+        "You type it into the daily account before the shift ends",
+        "The ward nurse enters it after signing the ward slip",
+        "HC360 writes it from the drug register, by itself",
+        "The store keeper adds it when the stock is counted"
+      ],
+      "answer": 2,
+      "why": "HC360 writes the daily account from the drug register, so nothing is entered twice."
+    },
+    {
+      "id": "w1-pharmacy-ward-supply-q7",
+      "objective": 3,
+      "step": "s022",
+      "stem": "You click Count now at a change of shift. What does HC360 show you for the count?",
+      "options": [
+        "The medicines to count, but not the register’s balance",
+        "The medicines to count, each with the register’s balance",
+        "Only the medicines that were issued during the shift",
+        "Only the medicines whose balance does not agree"
+      ],
+      "answer": 0,
+      "why": "The count is blind. HC360 lists the medicines, but not the balance in the register."
+    },
+    {
+      "id": "w1-pharmacy-ward-supply-q8",
+      "objective": 3,
+      "step": "s026",
+      "stem": "A second person witnesses your count of the narcotics, and it differs from the register. What must the witness do?",
+      "options": [
+        "Change the count, so that it agrees with the register",
+        "Explain the difference; HC360 tells the pharmacist in charge",
+        "Delete the count, and ask for a new count next shift",
+        "Correct the register, so that it agrees with the count"
+      ],
+      "answer": 1,
+      "why": "If the count differs, the witness explains the difference, and HC360 tells the pharmacist in charge."
+    }
+  ]
+}

@@ -1,0 +1,117 @@
+{
+  "module": "w2-accounts-gst-and-settlements",
+  "questions": [
+    {
+      "id": "w2-accounts-gst-and-settlements-q1",
+      "objective": 1,
+      "step": "s002",
+      "stem": "Which invoices does the GST e-invoices screen list?",
+      "options": [
+        "Every bill and every sale of the day, with or without GST",
+        "B2B invoices with GST, sold to a buyer with a GSTIN",
+        "Only the bills paid by card or UPI, through the bank",
+        "Bills with no GST, and sales to patients at the counter"
+      ],
+      "answer": 1,
+      "why": "Only B2B invoices with GST are listed. Bills with no GST, and sales to patients, are not."
+    },
+    {
+      "id": "w2-accounts-gst-and-settlements-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "An invoice shows Needs an IRN. What do you do?",
+      "options": [
+        "Download its JSON, upload it to the portal, then record what it returns",
+        "Print the invoice and give the buyer the copy as the e-invoice",
+        "Cancel it, and make a new invoice that gets an IRN",
+        "Wait until HC360 sends it to the portal and records the IRN itself"
+      ],
+      "answer": 0,
+      "why": "Download the JSON file and upload it to the portal. Then record the acknowledgement number and the signed QR code it gives back."
+    },
+    {
+      "id": "w2-accounts-gst-and-settlements-q3",
+      "objective": 1,
+      "step": "s007",
+      "stem": "The portal would refuse an invoice because the buyer’s address has no PIN code. What does HC360 do?",
+      "options": [
+        "Sends it to the portal anyway, and shows you the refusal",
+        "Lists what fails and does not let you download the JSON",
+        "Adds a PIN code taken from the GSTIN and lets you download",
+        "Records the IRN without the address, and flags the invoice"
+      ],
+      "answer": 1,
+      "why": "HC360 makes the portal’s checks first and lists what fails. The JSON file cannot be downloaded while something fails."
+    },
+    {
+      "id": "w2-accounts-gst-and-settlements-q4",
+      "objective": 2,
+      "step": "s011",
+      "stem": "Before you file the month’s GSTR-1, what do you read first on the GST returns screen?",
+      "options": [
+        "The list that says to put these right before filing",
+        "The Download GSTR-1 JSON button, at the top of the screen",
+        "The ARN box of the Filing panel, below the month's totals",
+        "The date of the first bill of the month in the list"
+      ],
+      "answer": 0,
+      "why": "Read the list headed Put these right before filing. Each line is a bill that HC360 placed by an assumption."
+    },
+    {
+      "id": "w2-accounts-gst-and-settlements-q5",
+      "objective": 2,
+      "step": "s012",
+      "stem": "GSTR-3B shows an input tax credit. What must you check before you claim it?",
+      "options": [
+        "That it agrees with GSTR-2B",
+        "That it equals the taxable supplies",
+        "That the month has no exempt supplies",
+        "That it is the same as table 13"
+      ],
+      "answer": 0,
+      "why": "Check the input tax credit against GSTR-2B before you claim it."
+    },
+    {
+      "id": "w2-accounts-gst-and-settlements-q6",
+      "objective": 2,
+      "step": "s014",
+      "stem": "You have filed the month’s GSTR-1 on the portal. What do you record in HC360?",
+      "options": [
+        "The invoice numbers of the month",
+        "The IRN of each invoice",
+        "The ARN and the date it was filed",
+        "Nothing: HC360 learns it from the portal"
+      ],
+      "answer": 2,
+      "why": "Record the ARN and the date on the Filing panel. A month is recorded once, and corrected only with a reason."
+    },
+    {
+      "id": "w2-accounts-gst-and-settlements-q7",
+      "objective": 3,
+      "step": "s023",
+      "stem": "You import the acquirer’s report. What does HC360 do with each transaction?",
+      "options": [
+        "Matches it with its receipt in HC360",
+        "Records a new receipt for it",
+        "Adds it again if it was imported before",
+        "Sends it to the bank for checking"
+      ],
+      "answer": 0,
+      "why": "HC360 finds the columns by their headings and matches each transaction with its receipt. A transaction imported before is not added twice."
+    },
+    {
+      "id": "w2-accounts-gst-and-settlements-q8",
+      "objective": 3,
+      "step": "s025",
+      "stem": "A transaction shows Settled, no receipt. What do you do?",
+      "options": [
+        "Delete the transaction from the report, so that the totals agree",
+        "Ignore it, because the bank has been paid and the money is safe",
+        "Find out why; record the receipt if a counter took it, then Match again",
+        "Cancel the card payment on the machine and ask for it again"
+      ],
+      "answer": 2,
+      "why": "Find out why. If a counter took the payment, record it on its bill and click Match again; otherwise mark it reviewed with your note."
+    }
+  ]
+}

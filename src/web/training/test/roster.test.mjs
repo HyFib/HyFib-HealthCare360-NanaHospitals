@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { verifyPassword } from '../lib/crypto.mjs';
+import { videosForRoles } from '../lib/accounts.mjs';
 import {
   credentialsCsv,
   insideRepository,
@@ -24,6 +25,8 @@ const options = {
   modules: new Map(content('modules.json').map((m) => [m.id, m])),
   now: 1_800_000_000_000,
 };
+/** How many videos these roles are required to watch (lib/accounts.mjs decides; tested in accounts.test.mjs). */
+const required = (roles) => videosForRoles(roles, options.roleModules, options.modules).required.length;
 const ROSTER = fileURLToPath(new URL('../scripts/roster.mjs', import.meta.url));
 const work = mkdtempSync(join(tmpdir(), 'hc360-roster-'));
 after(() => rmSync(work, { recursive: true, force: true }));
@@ -54,17 +57,17 @@ describe('reading the roster', () => {
 });
 
 describe('the accounts', () => {
-  test('roles from the department, HR may read the report, and the training administrator at the end', async () => {
+  test('roles from the department, HR may read the report and manage accounts, the administrator all three', async () => {
     const people = readRoster('name,department\nKavya,OP\nKavya,OT\nK. Arulmozhi,HR\nMeena,LAB\n');
     const accounts = await makeAccounts(people, options);
     assert.deepEqual(
-      accounts.map((a) => [a.username, a.roles.join('+'), a.is_admin, a.can_report, a.modules.length]),
+      accounts.map((a) => [a.username, a.roles.join('+'), a.is_admin, a.can_report, a.can_manage, a.modules.length]),
       [
-        ['kavya.op', 'Nurse', 0, 0, 4],
-        ['kavya.ot', 'OtCoordinator+Nurse', 0, 0, 5],
-        ['arulmozhi.hr', 'HrManager', 0, 1, 3],
-        ['meena.lab', 'LabTechnician', 0, 0, 4],
-        ['training.admin', '', 1, 1, 0],
+        ['kavya.op', 'Nurse', 0, 0, 0, required(['Nurse'])],
+        ['kavya.ot', 'OtCoordinator+Nurse', 0, 0, 0, required(['OtCoordinator', 'Nurse'])],
+        ['arulmozhi.hr', 'HrManager', 0, 1, 1, required(['HrManager'])],
+        ['meena.lab', 'LabTechnician', 0, 0, 0, required(['LabTechnician'])],
+        ['training.admin', '', 1, 1, 1, 0],
       ],
     );
     for (const a of accounts) {
@@ -79,8 +82,8 @@ describe('the accounts', () => {
   });
 
   test('a department not in departments.json stops it, naming the department and its rows', async () => {
-    const people = readRoster('name,department\nKavya,OP\nMuthu,LAUNDRY\nKavi,laundry\nArun,STORES\n');
-    await assert.rejects(makeAccounts(people, options), /LAUNDRY \(rows 3, 4\); STORES \(rows 5\)/);
+    const people = readRoster('name,department\nKavya,OP\nMuthu,LAUNDRY\nKavi,laundry\nArun,GARDEN\n');
+    await assert.rejects(makeAccounts(people, options), /LAUNDRY \(rows 3, 4\); GARDEN \(rows 5\)/);
   });
 
   test('--no-admin leaves the administrator out (for staff added later)', async () => {
@@ -96,14 +99,25 @@ describe('the accounts', () => {
     const sql = usersSql(accounts, 'roster.csv');
     assert.match(
       sql,
-      /VALUES \('marydsouza\.op', 'Mary D''Souza', 'OP', '\["Nurse"\]', 0, 0, 'pbkdf2\$100000\$[^']+', 1, 0, NULL, 1, 1800000000000\);/,
+      /VALUES \('marydsouza\.op', 'Mary D''Souza', 'OP', '\["Nurse"\]', 0, 0, 0, 'pbkdf2\$100000\$[^']+', 1, 0, NULL, 1, 1800000000000\);/,
     );
     assert.equal(sql.match(/^INSERT INTO users /gm).length, 2);
     const csv = credentialsCsv(accounts, options.modules);
     const [header, first] = csv.split('\r\n');
-    assert.equal(header, 'name,department,username,temporary_password,roles,modules');
+    assert.equal(header, 'name,department,username,temporary_password,roles,modules,report_access');
     assert.ok(
       first.startsWith(`Mary D'Souza,OP,marydsouza.op,${accounts[0].password},Nurse,"Getting started with HC360; `),
+    );
+    assert.match(sql, /VALUES \('training\.admin', 'Training administrator', 'ADMIN', '\[\]', 1, 1, 1, /);
+  });
+
+  test('credentials.csv says what each account may do besides learn', async () => {
+    const people = readRoster('name,department\nKavya,OP\nK. Arulmozhi,HR\n');
+    const accounts = await makeAccounts(people, options);
+    const rows = credentialsCsv(accounts, options.modules).trim().split('\r\n').slice(1);
+    assert.deepEqual(
+      rows.map((r) => r.split(',').pop()),
+      ['', 'Report + staff accounts', 'Admin + report + staff accounts'],
     );
   });
 });

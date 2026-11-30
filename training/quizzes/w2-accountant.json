@@ -77,9 +77,9 @@
       "step": "s009",
       "stem": "You type why you approve a discount. Who sees your reason?",
       "options": [
-        "Only you",
-        "No one, it is deleted",
-        "Only the patient",
+        "Only you, because it stays on your screen",
+        "No one, because it is deleted after saving",
+        "Only the patient, on a printed copy of the bill",
         "Prakash Iyer; it is kept with the bill"
       ],
       "answer": 3,

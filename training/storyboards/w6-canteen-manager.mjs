@@ -19,7 +19,7 @@ export default {
     'Read the day report and the staff credit.',
   ],
   modules: ['canteen'],
-  covers: ['/canteen', '/canteen/menu', '/canteen/report', '/canteen/credit'],
+  covers: ['/canteen', '/canteen/menu', '/canteen/sales', '/canteen/report', '/canteen/credit'],
   scenes: [
     {
       title: 'Bill at the counter',
@@ -136,6 +136,33 @@ export default {
           after: 'Poha now shows No under On menu.',
           wait: { text: 'No', exact: true },
           zoom: 1.3,
+        },
+      ],
+    },
+    {
+      title: 'Find a bill',
+      steps: [
+        {
+          nav: 'Bills',
+          say: 'Open Bills.',
+          after: 'Every bill of the day is listed, with its time, customer, way of paying, amount, cashier and status. You can find a bill by its number, the way of paying, or the employee code.',
+          wait: { role: 'row', name: /Staff credit/ },
+        },
+        {
+          click: { role: 'row', name: /Staff credit/ },
+          say: 'Open the bill that was put on staff credit.',
+          after: 'The bill shows its items with GST, the total, and how it was paid. Reprint prints a copy of the receipt.',
+          wait: { role: 'table', name: 'Bill lines' },
+        },
+        {
+          show: { within: { role: 'dialog' }, role: 'button', name: 'Cancel bill' },
+          say: 'A wrong bill can be cancelled only on the day it was made. Cancel bill asks for it, with a reason. Someone else must approve: never the person who sold the bill.',
+          zoom: 1.4,
+        },
+        {
+          click: { within: { role: 'dialog' }, role: 'button', name: 'Close' },
+          say: 'Close the bill.',
+          wait: { role: 'table', name: 'Canteen bills' },
         },
       ],
     },

@@ -1,0 +1,117 @@
+{
+  "module": "w4-blood-bank-units-and-reactions",
+  "questions": [
+    {
+      "id": "w4-blood-bank-units-and-reactions-q1",
+      "objective": 1,
+      "step": "s006",
+      "stem": "A technician hands you a bag and you need its record. What do you do on Blood units?",
+      "options": [
+        "Scan or type the unit number from the label",
+        "Filter by the patient’s name",
+        "Open the Blood requests screen and scroll",
+        "Sort the donors by blood group"
+      ],
+      "answer": 0,
+      "why": "To find a bag, scan or type its number from the label."
+    },
+    {
+      "id": "w4-blood-bank-units-and-reactions-q2",
+      "objective": 1,
+      "step": "s005",
+      "stem": "NHBB26000001-R shows Issued. What does that tell you?",
+      "options": [
+        "It is waiting for its screening results",
+        "It went to a patient and cannot be given again",
+        "It is reserved for a cross-match",
+        "It has expired and must be discarded"
+      ],
+      "answer": 1,
+      "why": "Issued means the unit went to a patient and cannot be given again."
+    },
+    {
+      "id": "w4-blood-bank-units-and-reactions-q3",
+      "objective": 1,
+      "step": "s013",
+      "stem": "You find a leak in a bag in stock. How do you discard the unit?",
+      "options": [
+        "Ask the ward to return it first",
+        "Click Discard and choose or write the reason",
+        "Change its status filter to Expired",
+        "Print its label and set it aside"
+      ],
+      "answer": 1,
+      "why": "A discarded unit can never be issued, and the reason stays on its record. You choose or write the reason in the Discard window."
+    },
+    {
+      "id": "w4-blood-bank-units-and-reactions-q4",
+      "objective": 2,
+      "step": "s007",
+      "stem": "A plasma unit is Available but shows a hold. What does the screen say caused it?",
+      "options": [
+        "Its screening results are still pending",
+        "A reaction to another unit of the same donation",
+        "The unit is close to its expiry",
+        "Another officer is cross-matching it"
+      ],
+      "answer": 1,
+      "why": "The screen gives the reason: a reaction was reported to another unit of the same donation."
+    },
+    {
+      "id": "w4-blood-bank-units-and-reactions-q5",
+      "objective": 2,
+      "step": "s009",
+      "stem": "When may you release the hold on a unit after a reaction?",
+      "options": [
+        "When the ward asks for blood urgently",
+        "When the unit has been in storage a day",
+        "When the donation is shown not implicated",
+        "When another officer is free to check it"
+      ],
+      "answer": 2,
+      "why": "Release a hold only when the investigation shows the donation is not implicated, and write the clinical reason."
+    },
+    {
+      "id": "w4-blood-bank-units-and-reactions-q6",
+      "objective": 2,
+      "step": "s031",
+      "stem": "You close a reaction as Probable. What happens to the donation’s other units on hold?",
+      "options": [
+        "They go back to Available",
+        "They are discarded",
+        "They stay on hold for ever",
+        "They are reserved for the same patient"
+      ],
+      "answer": 1,
+      "why": "Closing as Probable implicates the donation, so its other units are discarded. Closing as not related would release them."
+    },
+    {
+      "id": "w4-blood-bank-units-and-reactions-q7",
+      "objective": 3,
+      "step": "s024",
+      "stem": "You want to lower a reaction’s imputability from Probable to Unlikely. What must happen?",
+      "options": [
+        "You record it at once and nothing more is needed",
+        "The ward doctor must close the reaction first",
+        "The patient must be told before it is saved",
+        "The medical officer approves it, not you"
+      ],
+      "answer": 3,
+      "why": "Lowering can take a reaction out of haemovigilance reporting, so the medical officer approves it, never the officer who asked."
+    },
+    {
+      "id": "w4-blood-bank-units-and-reactions-q8",
+      "objective": 3,
+      "step": "s029",
+      "stem": "What must a reaction have before you can close its investigation?",
+      "options": [
+        "A classification and an imputability",
+        "A second sample from the donor",
+        "A bill for the unit",
+        "A new request from the ward"
+      ],
+      "answer": 0,
+      "why": "Closing needs the classification and the imputability, and the investigation findings."
+    }
+  ]
+}

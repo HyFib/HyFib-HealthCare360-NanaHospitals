@@ -77,9 +77,9 @@
       "step": "s015",
       "stem": "A manager asks you to delete an audit log entry about a wrong sign-in. What can you do?",
       "options": [
-        "Edit the entry",
-        "Delete it after approval",
-        "Hide it from the auditors",
+        "Edit the entry, and note the change in the log",
+        "Delete it after the hospital administrator approves",
+        "Hide it from the auditors, but keep it in the log",
         "Nothing; entries cannot be edited or deleted"
       ],
       "answer": 3,
@@ -92,9 +92,9 @@
       "stem": "System health warns that nobody holds the recovery key for the backups. What should you do?",
       "options": [
         "Make one, so the backups can be restored on new hardware",
-        "Turn off the backups",
-        "Ignore it; it is only a warning",
-        "Send the key to the auditors"
+        "Turn off the backups, so that the warning goes away",
+        "Ignore it; it is only a warning, and backups still run",
+        "Send the key to the auditors, for them to keep safe"
       ],
       "answer": 0,
       "why": "Make a recovery key, so that the backups can be restored on new hardware."

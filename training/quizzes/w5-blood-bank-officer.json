@@ -7,10 +7,10 @@
       "step": "s003",
       "stem": "A patient needs blood at once. The only unit of the group is in quarantine. What is the rule?",
       "options": [
-        "Give it if the doctor asks urgently",
+        "Give it if the doctor asks urgently and signs for it",
         "A unit in quarantine is never given to a patient",
-        "Give it with two staff checking",
-        "Give it after the cross-match only"
+        "Give it with two staff checking the label together",
+        "Give it after the cross-match shows it is compatible"
       ],
       "answer": 1,
       "why": "A unit in quarantine is never given to a patient. It waits for its group and its TTI results."
@@ -35,10 +35,10 @@
       "step": "s007",
       "stem": "What do you compare before you click Verify results?",
       "options": [
-        "Only the group, with the worksheet",
-        "Only the markers, with the donor card",
+        "Only the group, with the worksheet and the analyser's printout",
+        "Only the markers, with the worksheet and the donor card's record",
         "The group and every marker, with the worksheet and the analyser's printout",
-        "The group, with the patient's request"
+        "The group and every marker, with the patient's request only"
       ],
       "answer": 2,
       "why": "Compare the group and every marker with the worksheet and the analyser's printout."
@@ -47,15 +47,15 @@
       "id": "w5-blood-bank-officer-q4",
       "objective": 2,
       "step": "s014",
-      "stem": "You choose a unit for Fatima Begum's transfusion. Which blood group do you rely on?",
+      "stem": "Fatima Begum has a first blood group to confirm. How does HC360 confirm it before blood is chosen?",
       "options": [
-        "The group recorded at registration",
-        "The group written on her old report",
-        "The group the ward nurse tells you",
-        "The group the blood bank found on her sample"
+        "On the group recorded at her registration and printed on her card",
+        "On one sample, grouped twice by the same officer in one sitting",
+        "On two samples drawn at different times, grouped by two officers",
+        "On one sample, with the doctor's written note of her group"
       ],
-      "answer": 3,
-      "why": "Kavitha Raman grouped Fatima's sample as O+. HC360 never uses the group recorded at registration for a transfusion."
+      "answer": 2,
+      "why": "HC360 confirms a first blood group on two samples, drawn at different times and grouped by two officers. The group recorded at registration is never used for a transfusion."
     },
     {
       "id": "w5-blood-bank-officer-q5",

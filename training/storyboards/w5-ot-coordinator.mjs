@@ -123,8 +123,9 @@ export default {
         {
           click: { within: { role: 'complementary' }, role: 'button', name: 'Book surgery' },
           say: 'Click Book surgery. HC360 checks for a double booking before it saves.',
-          after: 'The surgery is booked, with a booking number. It is Scheduled, and Urgent.',
+          after: 'The surgery is booked, with a booking number. It is Scheduled, and Urgent. A flag on the banner says: Consent to the operation not recorded.',
           wait: { role: 'heading', name: 'Wound debridement and suturing', level: 1 },
+          expect: { text: 'Consent to the operation not recorded' },
         },
       ],
     },
@@ -143,13 +144,24 @@ export default {
           wait: { role: 'heading', name: 'Pre-operative checklist' },
         },
         {
+          show: { role: 'region', name: 'Consent to the operation' },
+          say: 'The case needs the patient’s consent. The front office records it after the booking: an earlier consent does not count. Until then, the checklist’s consent item cannot be ticked, and the WHO Sign-in, the Time-out and the incision wait.',
+          zoom: 1.2,
+        },
+        {
+          show: { role: 'button', name: 'Check again' },
+          say: 'When the front office has recorded the consent, click Check again. Only a case booked as Emergency can go ahead without consent. The operating surgeon decides that, with a second doctor who agrees.',
+          zoom: 1.4,
+        },
+        {
           show: { role: 'list', name: 'Pre-operative checklist' },
           say: 'The ward or pre-op nurse marks each item done, or not applicable where it is allowed. Your name and the time are recorded with every change.',
           zoom: 1.1,
         },
         {
           nav: 'OT calendar',
-          say: 'Back on the OT calendar, the case now stands in OT-3 at 12:00 pm.',
+          say: 'Go back to the OT calendar.',
+          after: 'The case now stands in OT-3 at 12:00 pm.',
           wait: { role: 'button', name: /Wound debridement and suturing/ },
         },
       ],
@@ -158,7 +170,7 @@ export default {
   recap: [
     'The OT calendar shows each theatre, the day’s cases, and the requests that wait for a slot.',
     'To book a surgery, give the patient, procedure, side, surgeon, anaesthesia, theatre and time. HC360 stops a double booking.',
-    'The booked case carries its checklists: the pre-operative checklist, then the WHO Sign-in, Time-out and Sign-out.',
+    'The booked case carries its checklists: the pre-operative checklist, then the WHO Sign-in, Time-out and Sign-out. The Sign-in, the Time-out and the incision wait until the front office records the patient’s consent.',
   ],
   check: [
     {

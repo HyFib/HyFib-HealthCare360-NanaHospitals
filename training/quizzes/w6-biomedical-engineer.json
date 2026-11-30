@@ -63,10 +63,10 @@
       "step": "s022",
       "stem": "You click Record for the autoclave calibration. What happens in the list?",
       "options": [
-        "It stays listed until next month",
+        "It stays listed as due until next month's round",
         "It leaves the list of calibrations that are due",
-        "It moves to Preventive maintenance",
-        "It is marked overdue"
+        "It moves to Preventive maintenance as a new task",
+        "It is marked overdue, in red, in the same list"
       ],
       "answer": 1,
       "why": "The autoclave leaves the list of calibrations that are due."
@@ -102,16 +102,16 @@
     {
       "id": "w6-biomedical-engineer-q8",
       "objective": 3,
-      "step": "s029",
-      "stem": "You need the details of one piece of equipment. How do you find it in the Asset register?",
+      "step": "s033",
+      "stem": "You asked for the computer at the pharmacy counter to be condemned. Who can approve or reject your request?",
       "options": [
-        "Ask the vendor for its number",
-        "Read the Falling due list",
-        "Search by name or tag, or scan its tag",
-        "Open the ward’s breakdown tickets"
+        "Someone else with asset rights",
+        "You, after you write a reason",
+        "The pharmacist at that counter",
+        "Nobody: it is condemned at once"
       ],
-      "answer": 2,
-      "why": "Search by name or tag. You can also scan the tag on the equipment."
+      "answer": 0,
+      "why": "HC360 says that you asked for it, so someone else with asset rights must approve or reject it. Until then, the asset stays In use."
     }
   ]
 }

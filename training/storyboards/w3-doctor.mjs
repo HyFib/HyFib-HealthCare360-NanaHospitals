@@ -46,15 +46,6 @@ export default {
           result: row('GM-010'),
         },
         {
-          // The screen starts the token and the note together, and the two requests can collide (a 409 on the note).
-          // Start the token first, as the screen would, so that the click below only opens the note.
-          before: async ({ api, page, quiet }) => {
-            const doctor = await api('doctor');
-            const { queue } = await doctor.get('/api/v1/emr/worklist');
-            await doctor.post(`/api/v1/queue/${queue.find((q) => q.tokenLabel === 'GM-010').tokenId}/start`);
-            await page.reload();
-            await quiet();
-          },
           click: { within: row('GM-010'), role: 'button', name: 'Start' },
           say: 'Click Start to open his consultation note.',
           wait: { role: 'heading', name: 'Complaint and history' },
@@ -214,7 +205,7 @@ export default {
         },
         {
           click: { within: row('GM-010'), role: 'button', name: 'Finish' },
-          say: 'Click Finish. The consultation is over, and the queue is free for the next patient.',
+          say: 'Click Finish in Anand Joseph’s row. The consultation is over, and the queue is free for the next patient.',
           after: 'Anand Joseph’s note is signed and his token is closed.',
           wait: { within: row('GM-010'), role: 'button', name: 'Open note' },
           result: row('GM-010'),

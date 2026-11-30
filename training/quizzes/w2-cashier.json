@@ -21,9 +21,9 @@
       "step": "s004",
       "stem": "When you open your shift, what do you type?",
       "options": [
-        "The cash you expect to collect today.",
-        "The total of yesterday’s receipts.",
-        "The number of your counter.",
+        "The cash you expect to collect from patients today.",
+        "The total of yesterday’s receipts at your counter.",
+        "The number of your counter, as set by accounts.",
         "The change float that you start with in the drawer."
       ],
       "answer": 3,

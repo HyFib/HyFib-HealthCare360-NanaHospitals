@@ -1,0 +1,117 @@
+{
+  "module": "w6-quality-dashboard-and-capa",
+  "questions": [
+    {
+      "id": "w6-quality-dashboard-and-capa-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "On the dashboard, when does HC360 count an action as overdue?",
+      "options": [
+        "Its due date has passed and it is not yet done",
+        "Its owner has not opened it for seven days",
+        "It has waited more than 30 days for its check",
+        "It was planned from an incident that is still open"
+      ],
+      "answer": 0,
+      "why": "An action is overdue when its due date has passed and it is not yet done."
+    },
+    {
+      "id": "w6-quality-dashboard-and-capa-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "You want to know which late actions to chase first. Where do you look on the dashboard?",
+      "options": [
+        "The chart of incidents by month",
+        "The table of the highest risks",
+        "The table Most overdue actions",
+        "The list of indicators off target"
+      ],
+      "answer": 2,
+      "why": "Most overdue actions lists the worst ones, with how late each is."
+    },
+    {
+      "id": "w6-quality-dashboard-and-capa-q3",
+      "objective": 1,
+      "step": "s005",
+      "stem": "You want the dashboard to cover only the last three months. What do you change?",
+      "options": [
+        "The status filter of the actions register",
+        "The Period at the top of the dashboard",
+        "The date of each incident one by one",
+        "The target of every quality indicator"
+      ],
+      "answer": 1,
+      "why": "Period changes the dates the dashboard covers, and the rest of the page follows it."
+    },
+    {
+      "id": "w6-quality-dashboard-and-capa-q4",
+      "objective": 2,
+      "step": "s007",
+      "stem": "Which status shows actions that their owner says are done and that wait for a second person?",
+      "options": [
+        "In progress, where the work has begun",
+        "Open, where nobody has started yet",
+        "Verified effective, where it was checked",
+        "Awaiting check, where it is done"
+      ],
+      "answer": 3,
+      "why": "Awaiting check lists the actions that their owner says are done."
+    },
+    {
+      "id": "w6-quality-dashboard-and-capa-q5",
+      "objective": 2,
+      "step": "s009",
+      "stem": "The nurse who owns an action marked it done. Who may click Check effectiveness?",
+      "options": [
+        "A second person of the quality team",
+        "The nurse who owns the action",
+        "Whoever marked the action as done",
+        "Any person who can see the action"
+      ],
+      "answer": 0,
+      "why": "A second person must check. The owner and the person who marked it done cannot."
+    },
+    {
+      "id": "w6-quality-dashboard-and-capa-q6",
+      "objective": 2,
+      "step": "s010",
+      "stem": "An action was marked done today. What can you record on it today?",
+      "options": [
+        "Effective, if the owner gives the evidence",
+        "Effective, if the ward is now safe",
+        "Not effective, which can be any day",
+        "Nothing, until the due date has passed"
+      ],
+      "answer": 2,
+      "why": "Before the check date only Not effective can be recorded. Effective is recorded from the check date, 30 days later unless the hospital sets another wait."
+    },
+    {
+      "id": "w6-quality-dashboard-and-capa-q7",
+      "objective": 3,
+      "step": "s017",
+      "stem": "You plan an action and choose yourself as the owner. What does that mean for the check?",
+      "options": [
+        "You must wait 30 days before you can start",
+        "You cannot verify that action yourself",
+        "The incident closes as soon as you start it",
+        "The action needs no check at all"
+      ],
+      "answer": 1,
+      "why": "A person cannot verify an action that they own, so a second person must check it."
+    },
+    {
+      "id": "w6-quality-dashboard-and-capa-q8",
+      "objective": 3,
+      "step": "s022",
+      "stem": "When you click Mark done, you write what was done. Why?",
+      "options": [
+        "It decides the due date of the next action",
+        "It closes the incident that the action came from",
+        "It is printed on the dashboard for the board",
+        "The second person reads it as the evidence"
+      ],
+      "answer": 3,
+      "why": "The second person reads what was done as the evidence when the action is checked."
+    }
+  ]
+}

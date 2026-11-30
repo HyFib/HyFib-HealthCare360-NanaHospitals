@@ -105,9 +105,9 @@
       "step": "s025",
       "stem": "What do you write in the progress note of a session?",
       "options": [
-        "The pain scores and the date of the referral",
-        "The doctor’s name, the plan and the date",
-        "The sessions still to be booked",
+        "The pain scores, the date of the referral and the doctor’s name",
+        "The doctor’s name, the plan of care and the date of the first visit",
+        "The sessions still to be booked and the fee for each of them",
         "The treatment given, how she responded, and the home exercises"
       ],
       "answer": 3,

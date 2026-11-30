@@ -11,10 +11,18 @@ import { create } from 'zustand';
  * computer holds only ciphertext, which someone else signed in on the same Windows account cannot read. Until the key
  * comes (a locked session, or a page without WebCrypto) drafts are kept in memory only.
  *
- * They go when their user signs out, and when another user signs in on this computer: kept for the same user only.
+ * They go when their own user signs out, having been asked (`clearDrafts`). Nobody else takes them: not someone ending a
+ * locked session for the computer ("Not Asha? Sign out"), and not another user signing in here, during an outage say.
+ * They stay, sealed under their user's key, for that user's next sign-in. Another user's kept drafts go once they are
+ * `DRAFT_KEPT_DAYS` old, or, oldest first, when the computer has no room to keep the signed-in user's.
  */
 
 const DRAFT_PREFIX = 'hc360:draft:';
+
+/** How long a user's drafts stay on this computer while they do not sign in here. */
+export const DRAFT_KEPT_DAYS = 14;
+
+const DAY_MS = 86_400_000;
 
 /** Where a user's draft of one form is kept. */
 export function draftStorageKey(userId: string, key: string): string {
@@ -26,6 +34,8 @@ interface SealedDraft {
   v: 2;
   iv: string;
   data: string;
+  /** When it was kept, in ms since 1970: outside what is sealed, so another user's sign-in can expire it unopened. */
+  at?: number;
 }
 
 interface OpenDrafts {
@@ -70,8 +80,9 @@ export const draftStorage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> =
 /**
  * Opens the user's drafts with the key the server gave them. Those kept on the computer are read into memory, any an
  * older HC360 kept unencrypted are kept again encrypted, and so are any typed before the key came. Another user's
- * drafts, if open, are closed first, and any another user left on the computer (their session ended without their
- * signing out, say during an outage) are removed unread: another user has signed in here.
+ * drafts, if open, are closed first. Those another user left on the computer (their session ended without their signing
+ * out, say during an outage, or someone signed them out of a locked screen) stay, sealed, for them: only those
+ * `DRAFT_KEPT_DAYS` old go, and any an older HC360 kept for them unencrypted, which nobody else may read.
  */
 export async function openDrafts(userId: string, draftKey: string): Promise<void> {
   if (current?.userId === userId) {
@@ -86,11 +97,7 @@ export async function openDrafts(userId: string, draftKey: string): Promise<void
       memory.delete(storageKey);
     }
   }
-  for (const storageKey of storedKeys(DRAFT_PREFIX)) {
-    if (!storageKey.startsWith(prefix)) {
-      removeStored(storageKey);
-    }
-  }
+  expireOthers(prefix, Date.now());
   const drafts: OpenDrafts = { userId, key: importKey(draftKey) };
   current = drafts;
   const key = await drafts.key;
@@ -130,14 +137,100 @@ export function closeDrafts(): void {
 }
 
 /**
- * Removes every user's drafts, from memory and from the computer: at sign-out. (A session the server ended keeps them,
- * closed, for the same user's next sign-in: `closeDrafts`.)
+ * Removes a user's drafts, from memory and from the computer: when they sign out themselves, having been asked. By
+ * default the user whose drafts are open. Other users' drafts stay, sealed under their own keys, for their next sign-in.
+ * (A session the server ended, or that someone else signed out, keeps them, closed: `closeDrafts`.)
  */
-export function clearDrafts(): void {
+export function clearDrafts(userId: string | null | undefined = current?.userId): void {
   closeDrafts();
-  for (const storageKey of storedKeys(DRAFT_PREFIX)) {
+  if (!userId) {
+    return;
+  }
+  for (const storageKey of storedKeys(draftStorageKey(userId, ''))) {
     removeStored(storageKey);
   }
+}
+
+/**
+ * Goes through the drafts other users left on the computer. Those older than `DRAFT_KEPT_DAYS` go, and so do any an older
+ * HC360 kept unencrypted (clinical text nobody else may read, and which only its own user's key could seal again). Those
+ * an older HC360 kept sealed without a time are given this one, so they go `DRAFT_KEPT_DAYS` from now.
+ */
+function expireOthers(ownPrefix: string, now: number): void {
+  for (const storageKey of storedKeys(DRAFT_PREFIX)) {
+    if (storageKey.startsWith(ownPrefix)) {
+      continue;
+    }
+    const sealed = sealedOf(stored(storageKey));
+    if (!sealed) {
+      removeStored(storageKey);
+    } else if (sealed.at === undefined) {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify({ ...sealed, at: now }));
+      } catch {
+        // No room to stamp it: it stays as it is, and is stamped at the next sign-in.
+      }
+    } else if (now - sealed.at >= DRAFT_KEPT_DAYS * DAY_MS) {
+      removeStored(storageKey);
+    }
+  }
+}
+
+/** A kept draft as the computer holds it, sealed; null when it is not one (absent, or kept unencrypted). */
+function sealedOf(kept: string | null): SealedDraft | null {
+  if (!kept) {
+    return null;
+  }
+  try {
+    const sealed = JSON.parse(kept) as Partial<SealedDraft> | null;
+    return sealed?.v === 2 && typeof sealed.iv === 'string' && typeof sealed.data === 'string'
+      ? { v: 2, iv: sealed.iv, data: sealed.data, at: typeof sealed.at === 'number' ? sealed.at : undefined }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Keeps a sealed draft on the computer. When there is no room, other users' kept drafts make room, oldest first: the
+ * signed-in user is typing now, and theirs are older. Nothing is removed for any other failure (storage switched off,
+ * say), which room would not cure.
+ */
+function storeMakingRoom(storageKey: string, value: string, ownPrefix: string): void {
+  for (;;) {
+    try {
+      localStorage.setItem(storageKey, value);
+      return;
+    } catch (error) {
+      const oldest = isQuotaExceeded(error) ? oldestOther(ownPrefix) : null;
+      if (!oldest) {
+        throw error;
+      }
+      removeStored(oldest);
+    }
+  }
+}
+
+/** The kept draft of another user that was kept longest ago; one kept without a time counts as the oldest. */
+function oldestOther(ownPrefix: string): string | null {
+  let oldest: { storageKey: string; at: number } | null = null;
+  for (const storageKey of storedKeys(DRAFT_PREFIX)) {
+    if (storageKey.startsWith(ownPrefix)) {
+      continue;
+    }
+    const at = sealedOf(stored(storageKey))?.at ?? 0;
+    if (!oldest || at < oldest.at) {
+      oldest = { storageKey, at };
+    }
+  }
+  return oldest?.storageKey ?? null;
+}
+
+function isQuotaExceeded(error: unknown): boolean {
+  return (
+    error instanceof DOMException &&
+    (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED')
+  );
 }
 
 function removeStored(storageKey: string): void {
@@ -151,17 +244,21 @@ function removeStored(storageKey: string): void {
 /** Keeps a draft on the computer encrypted, unless a newer one replaced it meanwhile or the drafts were closed. */
 async function keep(storageKey: string, value: string): Promise<void> {
   const drafts = current;
-  const key = drafts && storageKey.startsWith(draftStorageKey(drafts.userId, '')) ? await drafts.key : null;
+  if (!drafts) {
+    return;
+  }
+  const ownPrefix = draftStorageKey(drafts.userId, '');
+  const key = storageKey.startsWith(ownPrefix) ? await drafts.key : null;
   if (!key) {
     return;
   }
   try {
     const sealed = await seal(key, storageKey, value);
     if (current === drafts && memory.get(storageKey) === value) {
-      localStorage.setItem(storageKey, JSON.stringify(sealed));
+      storeMakingRoom(storageKey, JSON.stringify({ ...sealed, at: Date.now() }), ownPrefix);
     }
   } catch {
-    // Quota or private mode: the draft is kept in memory only.
+    // No room even so, or private mode: the draft is kept in memory only.
   }
 }
 

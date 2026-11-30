@@ -254,14 +254,17 @@ try {
     $witness = Join-Path $work 'nas'
     New-Item -ItemType Directory -Force -Path $witness | Out-Null
     $standbyHc360 = Join-Path $work 'hc360-standby-data'
-    $failover = "-Port $standbyPort -PostgresSuperuser $superuser -DataDirectory '$standbyHc360' -SecondaryBackupDir '$witness'"
-    Assert ((Invoke-DeployScript 'Invoke-HC360Failover.ps1' $failover $superuserSecret) -ne 0) 'it refuses while the old primary still answers'
+    # HC360 is not running on the old primary here: its port is one nothing listens on.
+    $failover = "-Port $standbyPort -PostgresSuperuser $superuser -DataDirectory '$standbyHc360' -SecondaryBackupDir '$witness' -Hc360Port 9"
+    Assert ((Invoke-DeployScript 'Invoke-HC360Failover.ps1' "$failover -OldPrimaryIsOff" $superuserSecret) -ne 0) 'it refuses while the old primary still answers, whatever the operator says'
     Assert ((Invoke-Sql $standbyPort 'SELECT pg_is_in_recovery()') -eq 't' -and -not (Test-Path -LiteralPath (Join-Path $witness 'hc360-primary.json'))) 'and changes nothing'
     $oldTimeline = [int] (Invoke-Sql 5432 'SELECT timeline_id FROM pg_control_checkpoint()')
     $systemIdentifier = Invoke-Sql 5432 'SELECT system_identifier FROM pg_control_system()'
     Stop-Service -Name $primary.Name -Force
     try {
-        Assert ((Invoke-DeployScript 'Invoke-HC360Failover.ps1' $failover $superuserSecret) -eq 0) 'with the old primary stopped, it promotes the standby'
+        Assert ((Invoke-DeployScript 'Invoke-HC360Failover.ps1' $failover $superuserSecret) -ne 0) 'with the old primary silent, it still refuses until the operator says it is off or off the network'
+        Assert ((Invoke-Sql $standbyPort 'SELECT pg_is_in_recovery()') -eq 't') 'and changes nothing'
+        Assert ((Invoke-DeployScript 'Invoke-HC360Failover.ps1' "$failover -OldPrimaryIsOff" $superuserSecret) -eq 0) 'with the old primary stopped and -OldPrimaryIsOff, it promotes the standby'
     }
     finally {
         Start-Service -Name $primary.Name

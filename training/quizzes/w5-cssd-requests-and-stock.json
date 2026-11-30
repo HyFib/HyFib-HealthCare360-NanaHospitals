@@ -1,0 +1,117 @@
+{
+  "module": "w5-cssd-requests-and-stock",
+  "questions": [
+    {
+      "id": "w5-cssd-requests-and-stock-q1",
+      "objective": 1,
+      "step": "s004",
+      "stem": "On the CSSD overview, which packs does HC360 tell you to issue first?",
+      "options": [
+        "Packs that are close to their date",
+        "Packs of the set with most stock",
+        "Packs from the newest sterilizer load",
+        "Packs a department asked for first"
+      ],
+      "answer": 0,
+      "why": "Expiring in 2 days counts packs close to their date, with the hint Issue these first."
+    },
+    {
+      "id": "w5-cssd-requests-and-stock-q2",
+      "objective": 1,
+      "step": "s006",
+      "stem": "How does the Requests screen list the open requests?",
+      "options": [
+        "By department name, then by set",
+        "Oldest first, whatever the priority",
+        "Urgent ones first, then the oldest",
+        "By the time needed, soonest first"
+      ],
+      "answer": 2,
+      "why": "Open requests are listed with the urgent ones first, then the oldest."
+    },
+    {
+      "id": "w5-cssd-requests-and-stock-q3",
+      "objective": 1,
+      "step": "s008",
+      "stem": "Who asks the CSSD for sets with Request sets, and what does an urgent request do?",
+      "options": [
+        "The CSSD technician; it moves the load up",
+        "The OT coordinator or ward in-charge; it alerts the CSSD",
+        "The store keeper; it adds packs to the shelf",
+        "The ward nurse only; it prints an issue slip"
+      ],
+      "answer": 1,
+      "why": "The OT coordinator or the ward in-charge asks for sets. An urgent request alerts the CSSD."
+    },
+    {
+      "id": "w5-cssd-requests-and-stock-q4",
+      "objective": 2,
+      "step": "s010",
+      "stem": "You answer the theatre's request on the Issue screen. Which packs does HC360 add for each line?",
+      "options": [
+        "The packs from the newest load",
+        "The packs with the most stock",
+        "The packs a nurse chose by name",
+        "The packs that expire first"
+      ],
+      "answer": 3,
+      "why": "The Add soonest-expiring buttons take the pack that expires first."
+    },
+    {
+      "id": "w5-cssd-requests-and-stock-q5",
+      "objective": 2,
+      "step": "s012",
+      "stem": "Before you click Issue, what do you write on the Issue screen?",
+      "options": [
+        "The name of the person collecting the packs",
+        "The name of the patient who needs them",
+        "The temperature of the last sterilizer cycle",
+        "The reason the department asked for them"
+      ],
+      "answer": 0,
+      "why": "Received by holds the name of the person who collects the packs."
+    },
+    {
+      "id": "w5-cssd-requests-and-stock-q6",
+      "objective": 2,
+      "step": "s016",
+      "stem": "All three packs for the theatre's urgent request are issued. What does Requests show for it?",
+      "options": [
+        "Open, with all lines unchanged",
+        "Cancelled, with the reason",
+        "Issued, when Include closed is on",
+        "Partly issued, waiting for a pack"
+      ],
+      "answer": 2,
+      "why": "Closed requests are hidden. With Include closed on, the theatre's request shows Issued."
+    },
+    {
+      "id": "w5-cssd-requests-and-stock-q7",
+      "objective": 3,
+      "step": "s020",
+      "stem": "A pack in Sterile stock shows Expired: reprocess. What do you do with it?",
+      "options": [
+        "Issue it last, after the other packs",
+        "Issue it with a note to the ward",
+        "Keep it for the next recall check",
+        "Do not issue it; it goes for reprocessing"
+      ],
+      "answer": 3,
+      "why": "A pack past its date shows Expired: reprocess and cannot be issued."
+    },
+    {
+      "id": "w5-cssd-requests-and-stock-q8",
+      "objective": 3,
+      "step": "s023",
+      "stem": "Who records the patient a pack was used on, and why?",
+      "options": [
+        "The CSSD, so that the stock can be counted",
+        "The department that used it, so a recall reaches all patients",
+        "The billing desk, so that the pack can be charged",
+        "The pharmacist, so that the batch can be traced"
+      ],
+      "answer": 1,
+      "why": "The ward or the theatre records the patient, so that a recall can reach every patient."
+    }
+  ]
+}

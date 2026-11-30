@@ -1,0 +1,117 @@
+{
+  "module": "w5-ward-support",
+  "questions": [
+    {
+      "id": "w5-ward-support-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "You are weighing a bag of used dressings from the ward. What do you choose first in the Weigh a bag window?",
+      "options": [
+        "The colour of the bag",
+        "The collection date",
+        "The name of the patient",
+        "The treatment facility"
+      ],
+      "answer": 0,
+      "why": "You choose the colour first. The screen then says what goes in each colour."
+    },
+    {
+      "id": "w5-ward-support-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "You record a yellow bag. What extra detail must you give in the window?",
+      "options": [
+        "The patient's UHID",
+        "The Schedule I sub-category",
+        "The name of the driver",
+        "The bar code to print"
+      ],
+      "answer": 1,
+      "why": "A yellow bag also needs its sub-category, such as Soiled waste."
+    },
+    {
+      "id": "w5-ward-support-q3",
+      "objective": 1,
+      "step": "s007",
+      "stem": "A bag was recorded with the wrong label and has not left the ward. What do you do?",
+      "options": [
+        "Void it, and give the reason",
+        "Delete the row from the table",
+        "Leave it until the handover",
+        "Weigh it again as a new bag"
+      ],
+      "answer": 0,
+      "why": "A bag labelled in error is voided, with a reason, before it leaves."
+    },
+    {
+      "id": "w5-ward-support-q4",
+      "objective": 2,
+      "step": "s011",
+      "stem": "A nurse takes a call for a transfer to another hospital. What does the screen ask for besides an emergency's details?",
+      "options": [
+        "The doctor's registration",
+        "Where the trip goes",
+        "The patient's diagnosis",
+        "The driver's licence"
+      ],
+      "answer": 1,
+      "why": "For anything but an emergency, the screen also asks where the trip goes."
+    },
+    {
+      "id": "w5-ward-support-q5",
+      "objective": 2,
+      "step": "s018",
+      "stem": "After you click Record the call, what status does the trip show?",
+      "options": [
+        "Waiting for a vehicle",
+        "Patient on board",
+        "Completed",
+        "On the way"
+      ],
+      "answer": 0,
+      "why": "The trip has a number and the status Waiting for a vehicle. The row's Send button chooses a vehicle."
+    },
+    {
+      "id": "w5-ward-support-q6",
+      "objective": 3,
+      "step": "s027",
+      "stem": "A relative asks for the body at the mortuary. You open Release and click the button with nothing filled in. What happens?",
+      "options": [
+        "They take the body after paying the bill",
+        "They take the body at once with a nurse's word",
+        "They take the body once it is settled",
+        "They take the body after the police are told"
+      ],
+      "answer": 2,
+      "why": "The window refuses and says what is missing: who takes the body, who receives it, and the tag number and UHID."
+    },
+    {
+      "id": "w5-ward-support-q7",
+      "objective": 3,
+      "step": "s021",
+      "stem": "Kamala Devi died on the ward. Why can the mortuary receive her under Died in the hospital?",
+      "options": [
+        "The ward has a free slot",
+        "Her relatives are present",
+        "Her death is on record",
+        "Her bill is settled"
+      ],
+      "answer": 2,
+      "why": "HC360 receives her only because her death is on record: the doctor certifies the death first."
+    },
+    {
+      "id": "w5-ward-support-q8",
+      "objective": 3,
+      "step": "s026",
+      "stem": "The release window shows the certificate waiting for a second doctor's confirmation. What does that mean for the relatives?",
+      "options": [
+        "They take the body once it is settled",
+        "They take the body after paying",
+        "They take the body at once",
+        "They take the body with the nurse's word"
+      ],
+      "answer": 0,
+      "why": "Relatives take the body only once the certificate is settled."
+    }
+  ]
+}

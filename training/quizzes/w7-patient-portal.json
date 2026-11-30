@@ -91,10 +91,10 @@
       "step": "s021",
       "stem": "Where does the patient find the receipt number of a bill?",
       "options": [
-        "In the SMS with the code.",
-        "In the Reports menu.",
+        "In the SMS that has the sign-in code.",
+        "In the Reports menu, under Billing.",
         "In the bill, which he opens from Bills.",
-        "In the prescription."
+        "In the prescription, which he opens from Visits."
       ],
       "answer": 2,
       "why": "He opens the bill. The receipt number is here. He can download the bill or print the receipt."

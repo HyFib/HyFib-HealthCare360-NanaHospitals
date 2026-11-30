@@ -1,0 +1,117 @@
+{
+  "module": "w5-ward-housekeeping-and-linen",
+  "questions": [
+    {
+      "id": "w5-ward-housekeeping-and-linen-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "How does bed SPW-01 get onto the Housekeeping list after a discharge?",
+      "options": [
+        "It joins the list on its own, after a discharge",
+        "The ward nurse types the bed number into the list",
+        "The admission desk adds it when a new patient waits",
+        "The doctor sends it with the discharge summary"
+      ],
+      "answer": 0,
+      "why": "A bed joins the list on its own after a discharge, a transfer or a repair. The oldest waits at the top."
+    },
+    {
+      "id": "w5-ward-housekeeping-and-linen-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "Housekeeping begins to clean SPW-01. What do you click on its row?",
+      "options": [
+        "Mark clean, so the bed shows as busy",
+        "Ask for a cleaning, so a supervisor comes",
+        "Start, so the status shows the time it began",
+        "Cancel, so the bed leaves the list for now"
+      ],
+      "answer": 2,
+      "why": "Click Start when housekeeping begins. The status changes to the time the cleaning started."
+    },
+    {
+      "id": "w5-ward-housekeeping-and-linen-q3",
+      "objective": 1,
+      "step": "s007",
+      "stem": "You confirm Mark clean for SPW-01. What happens to the bed?",
+      "options": [
+        "It waits for a supervisor to approve it first",
+        "It stays blocked until the next morning round",
+        "It goes to the linen store to be counted",
+        "It becomes vacant and the admission desk sees it"
+      ],
+      "answer": 3,
+      "why": "The bed becomes vacant at once and appears on the admission desk. Until then, it is not offered to a new patient."
+    },
+    {
+      "id": "w5-ward-housekeeping-and-linen-q4",
+      "objective": 2,
+      "step": "s009",
+      "stem": "Blood is spilled in the corridor of your ward. What do you do on the Housekeeping screen?",
+      "options": [
+        "Open Today's schedule and click Record",
+        "Click Ask for a cleaning and choose Spill",
+        "Open Areas and add the corridor as an area",
+        "Click Mark clean on the nearest bed in the list"
+      ],
+      "answer": 1,
+      "why": "Click Ask for a cleaning, keep Spill chosen, and say where it is. Housekeeping is told at once."
+    },
+    {
+      "id": "w5-ward-housekeeping-and-linen-q5",
+      "objective": 2,
+      "step": "s012",
+      "stem": "You asked for a spill to be cleaned. Within what time should housekeeping respond?",
+      "options": [
+        "Within 15 minutes of the request",
+        "Within an hour of the request",
+        "Within two hours of the request",
+        "Before the end of the shift"
+      ],
+      "answer": 0,
+      "why": "The target is 15 minutes for a spill, an hour for a terminal cleaning, and two hours for anything else. A late request shows Late."
+    },
+    {
+      "id": "w5-ward-housekeeping-and-linen-q6",
+      "objective": 3,
+      "step": "s015",
+      "stem": "Which two things may a ward record on the Linen and laundry screen?",
+      "options": [
+        "New linen received and linen issued to a ward",
+        "Soiled linen sent back and linen lost",
+        "Wash batches and condemned linen",
+        "Par levels and the linen list"
+      ],
+      "answer": 1,
+      "why": "A ward may record only soiled linen sent back, and linen lost. The rest is the linen store's and the laundry's."
+    },
+    {
+      "id": "w5-ward-housekeeping-and-linen-q7",
+      "objective": 3,
+      "step": "s021",
+      "stem": "Bed sheets came from an isolation room. What do you do in the Soiled linen window?",
+      "options": [
+        "Record them as lost at the ward",
+        "Leave the ward blank so the laundry decides",
+        "Tick Infected before you record them",
+        "Record them normally and tell the laundry later"
+      ],
+      "answer": 2,
+      "why": "Tick Infected for linen from an isolation room, or soaked in blood or body fluids. It is kept apart at the laundry."
+    },
+    {
+      "id": "w5-ward-housekeeping-and-linen-q8",
+      "objective": 3,
+      "step": "s018",
+      "stem": "After you send 6 bed sheets back soiled, what does the Stock tab show?",
+      "options": [
+        "The 6 sheets back in the clean store",
+        "The 6 sheets condemned as worn out",
+        "The 6 sheets lost from the whole hospital",
+        "The 6 sheets at the laundry, and the ward 6 short"
+      ],
+      "answer": 3,
+      "why": "The stock shows 6 bed sheets at the laundry. The ward holds 34 of its 40 and shows 6 short."
+    }
+  ]
+}

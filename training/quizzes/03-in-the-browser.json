@@ -1,0 +1,117 @@
+{
+  "module": "03-in-the-browser",
+  "questions": [
+    {
+      "id": "03-in-the-browser-q1",
+      "objective": 1,
+      "step": "s001",
+      "stem": "Before you type your password, what do you check in the browser?",
+      "options": [
+        "The address is the hospital’s own address.",
+        "The browser is the newest version.",
+        "HC360 is installed on this computer.",
+        "The page shows your department’s name."
+      ],
+      "answer": 0,
+      "why": "HC360 opens at the hospital’s own address, and you check it before you type your password."
+    },
+    {
+      "id": "03-in-the-browser-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "You use a computer that other staff share. The browser offers to save your password. What do you do?",
+      "options": [
+        "Save it, so the next sign-in is quicker.",
+        "Choose not to save it.",
+        "Save it, and sign out afterwards.",
+        "Save it only for the day."
+      ],
+      "answer": 1,
+      "why": "On a shared computer, if the browser offers to save your password, choose not to."
+    },
+    {
+      "id": "03-in-the-browser-q3",
+      "objective": 1,
+      "step": "s019",
+      "stem": "You finish work on a shared computer and close the browser tab. Are you signed out?",
+      "options": [
+        "Yes, closing the tab ends your session.",
+        "Yes, but only after ten minutes.",
+        "No, the session stays open.",
+        "No, but the screen locks at once."
+      ],
+      "answer": 2,
+      "why": "Closing the tab or the window does not sign you out. The session stays open, and the next person can carry on as you."
+    },
+    {
+      "id": "03-in-the-browser-q4",
+      "objective": 3,
+      "step": "s023",
+      "stem": "The banner says there is no offline copy on this computer. What do you work from?",
+      "options": [
+        "The printed pre-downtime pack and the paper forms.",
+        "The last screen you had open.",
+        "The browser’s history of pages.",
+        "A colleague’s computer that is still connected."
+      ],
+      "answer": 0,
+      "why": "Where there is no offline copy, work from the printed pre-downtime pack and the paper forms."
+    },
+    {
+      "id": "03-in-the-browser-q5",
+      "objective": 2,
+      "step": "s009",
+      "stem": "You choose A4 receipt on a receipt row. What happens next?",
+      "options": [
+        "HC360 prints the receipt silently on the default printer.",
+        "HC360 opens the browser’s print window, where you choose the printer.",
+        "HC360 sends it to IT, who print it later for the desk.",
+        "HC360 saves the receipt as a file, and does not print it."
+      ],
+      "answer": 1,
+      "why": "HC360 opens the browser’s print window. In it, you choose the printer, check the paper, and click Print."
+    },
+    {
+      "id": "03-in-the-browser-q6",
+      "objective": 2,
+      "step": "s010",
+      "stem": "You clicked Print. What should you do next?",
+      "options": [
+        "Check that the paper comes out.",
+        "Click Print again to be sure.",
+        "Wait for HC360 to say the printer is paused.",
+        "Close the tab to clear the queue."
+      ],
+      "answer": 0,
+      "why": "In a browser, HC360 cannot tell you that a printer is paused or offline, so you check that the paper comes out."
+    },
+    {
+      "id": "03-in-the-browser-q7",
+      "objective": 2,
+      "step": "s017",
+      "stem": "A doctor must sign a prescription with a DSC signing token. Where does the doctor do it?",
+      "options": [
+        "In any browser, with the token inserted.",
+        "On the Identity tab of the patient’s record.",
+        "On a workstation that has HC360 Desktop.",
+        "In the browser, after allowing pop-ups."
+      ],
+      "answer": 2,
+      "why": "A doctor’s DSC signing token needs HC360 Desktop. Use a workstation that has it."
+    },
+    {
+      "id": "03-in-the-browser-q8",
+      "objective": 3,
+      "step": "s022",
+      "stem": "The banner says HC360 cannot be reached while you are typing. What do you do?",
+      "options": [
+        "Press Refresh to reconnect.",
+        "Close the tab and sign in again.",
+        "Sign out and wait for the banner to go.",
+        "Keep the screen open, and save when it is back."
+      ],
+      "answer": 3,
+      "why": "Do not press Refresh and do not close the tab. Your unsaved work stays on this screen, and signing in again needs the connection."
+    }
+  ]
+}

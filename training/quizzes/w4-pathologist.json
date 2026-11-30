@@ -35,10 +35,10 @@
       "step": "s005",
       "stem": "You open the CRP sample to verify it. What do you check first?",
       "options": [
-        "The reference range",
+        "The result: the value and its range",
         "The patient: the name and the UHID",
-        "The doctor's name",
-        "The technician's name"
+        "The doctor: the name and the department",
+        "The technician: the name and the time"
       ],
       "answer": 1,
       "why": "Check the patient first: Fatima Begum, UHID NH26000010."

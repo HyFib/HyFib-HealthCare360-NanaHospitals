@@ -9,6 +9,7 @@
 // The videos, chapters, steps and quiz banks are bundled in from content/ (content/build.mjs). The quiz answers stay
 // here: a browser sees a question's answer and explanation only after it has submitted the attempt.
 
+import DEPARTMENTS from './content/departments.json' with { type: 'json' };
 import MODULE_LIST from './content/modules.json' with { type: 'json' };
 import QUIZ from './content/quiz.json' with { type: 'json' };
 import ROLE_MODULES from './content/roles.json' with { type: 'json' };
@@ -21,7 +22,7 @@ import {
   temporaryPassword,
   verifyPassword,
 } from './lib/crypto.mjs';
-import { MAX_PASSWORD, modulesForRoles, passwordProblem } from './lib/accounts.mjs';
+import { makeUsernames, MAX_PASSWORD, nameKey, passwordProblem, videosForRoles } from './lib/accounts.mjs';
 import { csvCell, parseRange, readCookie, resolveRange } from './lib/http.mjs';
 import { cleanRanges, plausible, unionSeconds, watchedPercent, WINDOW_MS } from './lib/progress.mjs';
 import {
@@ -37,6 +38,8 @@ import {
   UNLOCK_PERCENT,
 } from './lib/quiz.mjs';
 
+import { cleanName, mayManage, MAX_PEOPLE, parsePeople, resolveRoles } from './lib/staff.mjs';
+
 const MODULES = new Map(MODULE_LIST.map((m) => [m.id, m]));
 const QUESTIONS = new Map(
   Object.values(QUIZ)
@@ -50,7 +53,8 @@ const SESSION_MS = 12 * 60 * 60 * 1000;
 const SESSION_REFRESH_MS = 5 * 60 * 1000;
 const MAX_FAILED = 5;
 const LOCK_MS = 15 * 60 * 1000;
-const MAX_BODY = 16 * 1024;
+// 64 KB: a list of 100 people to add at once, with long names and four roles each, is more than 16 KB of JSON.
+const MAX_BODY = 64 * 1024;
 const CSP = "default-src 'self'; media-src 'self'; frame-ancestors 'none'";
 const SIGN_IN_FAILED =
   'Sign-in failed. Check your user name and password, and try again. After 5 wrong passwords in a row, the account is locked for 15 minutes.';
@@ -140,6 +144,17 @@ async function route(cx) {
   if (path === '/training/report') {
     return signedIn(() => (auth.user.canReport ? staticPage(cx, 'report') : staticPage(cx, 'forbidden', 403)));
   }
+  if (/^\/training\/report\/person\/[a-z0-9._-]{1,64}$/.test(path)) {
+    return signedIn(() => (auth.user.canReport ? staticPage(cx, 'person') : staticPage(cx, 'forbidden', 403)));
+  }
+  if (path === '/training/curriculum') {
+    return signedIn(() =>
+      auth.user.canReport || auth.user.canManage ? staticPage(cx, 'curriculum') : staticPage(cx, 'forbidden', 403),
+    );
+  }
+  if (path === '/training/staff') {
+    return signedIn(() => (auth.user.canManage ? staticPage(cx, 'staff') : staticPage(cx, 'forbidden', 403)));
+  }
   return staticPage(cx, 'not-found', 404);
 }
 
@@ -156,9 +171,17 @@ const ROUTES = [
   ['POST', /^\/quiz\/([a-z0-9-]+)\/submit$/, submitQuiz],
   ['GET', /^\/report$/, report, { reporter: true }],
   ['GET', /^\/report\.csv$/, reportCsv, { reporter: true }],
-  ['POST', /^\/admin\/reset-password$/, resetPassword, { admin: true }],
-  ['POST', /^\/admin\/deactivate$/, (cx, auth, body) => setActive(cx, auth, body, false), { admin: true }],
-  ['POST', /^\/admin\/activate$/, (cx, auth, body) => setActive(cx, auth, body, true), { admin: true }],
+  ['GET', /^\/report\/person\/([a-z0-9._-]{1,64})$/, reportPerson, { reporter: true }],
+  ['GET', /^\/staff$/, staffList, { manager: true }],
+  ['POST', /^\/staff\/check$/, staffCheck, { manager: true }],
+  ['POST', /^\/staff\/create$/, staffCreate, { manager: true }],
+  ['POST', /^\/staff\/update$/, staffUpdate, { manager: true }],
+  ['POST', /^\/staff\/reset-password$/, resetPassword, { manager: true }],
+  ['POST', /^\/staff\/deactivate$/, (cx, auth, body) => setActive(cx, auth, body, false), { manager: true }],
+  ['POST', /^\/staff\/activate$/, (cx, auth, body) => setActive(cx, auth, body, true), { manager: true }],
+  ['POST', /^\/staff\/rights$/, staffRights, { admin: true }],
+  ['GET', /^\/staff\/events$/, staffEvents, { manager: true }],
+  ['GET', /^\/curriculum$/, curriculum, { viewer: true }],
 ];
 
 async function api(cx, path) {
@@ -180,7 +203,12 @@ async function api(cx, path) {
     if (auth.user.mustChange && !rules.duringChange) {
       return json({ error: 'password_change_required', message: 'Choose a new password first.' }, 403);
     }
-    if ((rules.reporter && !auth.user.canReport) || (rules.admin && !auth.user.isAdmin)) {
+    if (
+      (rules.reporter && !auth.user.canReport) ||
+      (rules.manager && !auth.user.canManage) ||
+      (rules.viewer && !auth.user.canReport && !auth.user.canManage) ||
+      (rules.admin && !auth.user.isAdmin)
+    ) {
       return json({ error: 'forbidden', message: 'You do not have access to this.' }, 403);
     }
   }
@@ -232,6 +260,7 @@ function toUser(row) {
     roles: parseList(row.roles),
     isAdmin: !!row.is_admin,
     canReport: !!row.can_report || !!row.is_admin,
+    canManage: !!row.can_manage || !!row.is_admin,
     mustChange: !!row.must_change,
   };
 }
@@ -243,6 +272,7 @@ const publicUser = (u) => ({
   roles: u.roles,
   isAdmin: u.isAdmin,
   canReport: u.canReport,
+  canManage: u.canManage,
 });
 
 /** The signed-in person, from the session cookie, or null. Moves the session's expiry on (12 hours from now). */
@@ -254,7 +284,7 @@ async function authenticate(cx) {
   const tokenHash = await sha256Hex(token);
   const row = await cx.env.DB.prepare(
     `SELECT s.expires_at AS expires_at, s.created_at AS signed_in_at, u.id, u.username, u.name, u.department, u.roles,
-            u.is_admin, u.can_report, u.must_change, u.password_hash
+            u.is_admin, u.can_report, u.can_manage, u.must_change, u.password_hash
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1`,
   )
@@ -308,7 +338,9 @@ async function login(cx, _auth, body) {
   }
   const token = randomToken(32);
   await db.batch([
-    db.prepare('UPDATE users SET failed_count = 0, locked_until = NULL WHERE id = ?').bind(user.id),
+    db
+      .prepare('UPDATE users SET failed_count = 0, locked_until = NULL, last_login_at = ? WHERE id = ?')
+      .bind(cx.now, user.id),
     db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(cx.now),
     db
       .prepare('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
@@ -356,10 +388,19 @@ async function changePassword(cx, auth, body) {
 
 // -------------------------------------------------------------------------------------------- modules and progress
 
-/** A person's modules, from their roles (content/roles.json): the shared ones first, then by go-live wave. */
-const assignedTo = (user) => modulesForRoles(user.roles, ROLE_MODULES, MODULES);
+/**
+ * A person's videos, from their roles (content/roles.json): `required` and `optional`, each with the shared ones first,
+ * then by go-live wave. Only the required videos count towards anyone's completion; a person may open, watch and take
+ * the quiz of both kinds, and of no other.
+ */
+const videosOf = (roles) => videosForRoles(roles, ROLE_MODULES, MODULES);
+const optionalTo = (user) => videosOf(user.roles).optional;
+const isYours = (user, id) => {
+  const { required, optional } = videosOf(user.roles);
+  return required.includes(id) || optional.includes(id);
+};
 
-const mayWatch = (user, id) => user.canReport || assignedTo(user).includes(id);
+const mayWatch = (user, id) => user.canReport || isYours(user, id);
 
 /** The questions an attempt got wrong. */
 function wrongQuestions(attempt) {
@@ -477,14 +518,23 @@ const RULES = {
 };
 
 async function me(cx, auth) {
-  const modules = await statusesFor(cx, auth.user, assignedTo(auth.user));
-  return json({ user: publicUser(auth.user), modules, overall: overall(modules), rules: RULES });
+  const { required, optional } = videosOf(auth.user.roles);
+  const statuses = await statusesFor(cx, auth.user, [...required, ...optional]);
+  const modules = statuses.slice(0, required.length);
+  // `overall` counts the required videos only.
+  return json({
+    user: publicUser(auth.user),
+    modules,
+    optional: statuses.slice(required.length),
+    overall: overall(modules),
+    rules: RULES,
+  });
 }
 
 async function moduleInfo(cx, auth, _body, id) {
   const mod = MODULES.get(id);
   if (!mod) return json({ error: 'unknown_module' }, 404);
-  const assigned = assignedTo(auth.user).includes(id);
+  const assigned = isYours(auth.user, id);
   if (!assigned && !auth.user.canReport) {
     return json({ error: 'not_assigned', message: 'This module is not on your list.' }, 403);
   }
@@ -494,6 +544,7 @@ async function moduleInfo(cx, auth, _body, id) {
     user: publicUser(auth.user),
     module: { id, title, roleLabel, wave, objectives, seconds, chapters },
     assigned,
+    optional: optionalTo(auth.user).includes(id),
     status,
     rules: RULES,
   });
@@ -543,7 +594,7 @@ async function postProgress(cx, auth, body) {
   const db = cx.env.DB;
   const mod = MODULES.get(body.module);
   if (!mod) return json({ error: 'unknown_module' }, 404);
-  if (!assignedTo(auth.user).includes(mod.id)) return json({ error: 'not_assigned' }, 403);
+  if (!isYours(auth.user, mod.id)) return json({ error: 'not_assigned' }, 403);
   let ranges;
   try {
     ranges = cleanRanges(body.ranges, mod.seconds);
@@ -601,8 +652,7 @@ async function startQuiz(cx, auth, _body, id) {
   const db = cx.env.DB;
   const mod = MODULES.get(id);
   if (!mod) return json({ error: 'unknown_module' }, 404);
-  if (!assignedTo(auth.user).includes(id))
-    return json({ error: 'not_assigned', message: 'This module is not on your list.' }, 403);
+  if (!isYours(auth.user, id)) return json({ error: 'not_assigned', message: 'This module is not on your list.' }, 403);
   const [status] = await statusesFor(cx, auth.user, [id]);
   if (status.quiz === 'watch') {
     return json(
@@ -651,7 +701,7 @@ async function submitQuiz(cx, auth, body, id) {
   const db = cx.env.DB;
   const mod = MODULES.get(id);
   if (!mod) return json({ error: 'unknown_module' }, 404);
-  if (!assignedTo(auth.user).includes(id)) return json({ error: 'not_assigned' }, 403);
+  if (!isYours(auth.user, id)) return json({ error: 'not_assigned' }, 403);
   const attemptId = body.attemptId;
   const answers = body.answers;
   if (
@@ -708,68 +758,94 @@ async function submitQuiz(cx, auth, body, id) {
 const STATUS = { notStarted: 'Not started', inProgress: 'In progress', completed: 'Completed' };
 const average = (values) => (values.length ? Math.round(values.reduce((n, v) => n + v, 0) / values.length) : null);
 
-/** Everyone's progress: per person (with each module), per department, and per module (with each question). */
-async function buildReport(cx) {
-  const db = cx.env.DB;
-  const [users, progress, attempts, views] = await db.batch([
-    db.prepare(
-      'SELECT id, username, name, department, roles, is_admin, can_report, active FROM users ORDER BY department, name, username',
-    ),
-    db.prepare('SELECT user_id, module, watched_seconds FROM progress'),
-    db.prepare(
-      'SELECT user_id, module, question_ids, answers, score, passed, started_at, submitted_at FROM attempts ORDER BY started_at, id',
-    ),
-    db.prepare('SELECT user_id, MAX(at) AS last FROM views GROUP BY user_id'),
-  ]);
-  const watched = new Map(progress.results.map((r) => [`${r.user_id} ${r.module}`, r.watched_seconds]));
+/** The attempts of each person and module, from rows in order (key "<user id> <module>"); also moves `lastActivity` on. */
+function groupAttempts(rows, lastActivity) {
   const attemptsOf = new Map();
-  const lastActivity = new Map(views.results.map((r) => [r.user_id, r.last]));
-  for (const a of attempts.results) {
+  for (const a of rows) {
     const key = `${a.user_id} ${a.module}`;
     if (!attemptsOf.has(key)) attemptsOf.set(key, []);
     attemptsOf.get(key).push(a);
     lastActivity.set(a.user_id, Math.max(lastActivity.get(a.user_id) ?? 0, a.submitted_at ?? a.started_at));
   }
+  return attemptsOf;
+}
 
+/**
+ * One person's progress from what D1 holds, for the report and for the person's own page: the status of each required
+ * video and of each optional one, and the totals. The totals, the percentages and the status count the required
+ * videos only: what a person does with an optional video changes none of them. `watched` and `attemptsOf` are keyed
+ * "<user id> <module>", as is `viewed` (the modules with a post of progress); `lastActivity` is by user id.
+ */
+function personProgress(row, { watched, attemptsOf, lastActivity, viewed }) {
+  const user = toUser(row);
+  const { required, optional } = videosOf(user.roles);
+  const statusOf = (id) =>
+    moduleStatus(MODULES.get(id), watched.get(`${user.id} ${id}`) ?? 0, attemptsOf.get(`${user.id} ${id}`) ?? [], []);
+  const statuses = required.map(statusOf);
+  const optionalStatuses = optional.map(statusOf);
+  const passed = statuses.filter((s) => s.complete).length;
+  const touched = (s) => s.watchedPercent > 0 || s.attempts > 0 || viewed.has(`${user.id} ${s.id}`);
+  // Whether the required training is begun (the person's status); and whether the person has done anything at all
+  // (an account that has never been signed in to has not).
+  const begun = statuses.some(touched);
+  const started = begun || optionalStatuses.some(touched) || lastActivity.has(user.id);
+  const person = {
+    username: user.username,
+    name: user.name,
+    department: user.department,
+    roles: user.roles,
+    active: !!row.active,
+    createdAt: row.created_at,
+    lastSignIn: row.last_login_at ?? null,
+    lastActivity: lastActivity.get(user.id) ?? null,
+    neverSignedIn: row.last_login_at == null && !!row.must_change && !started,
+    assigned: statuses.length,
+    passed,
+    optionalAssigned: optionalStatuses.length,
+    optionalPassed: optionalStatuses.filter((s) => s.complete).length,
+    averageBest: average(statuses.filter((s) => s.bestScore != null).map((s) => s.bestScore)),
+    status:
+      statuses.length && passed === statuses.length ? STATUS.completed : begun ? STATUS.inProgress : STATUS.notStarted,
+  };
+  return { statuses, optionalStatuses, person };
+}
+
+/** Everyone's progress: per person (with each module), per department, and per module (with each question). */
+async function buildReport(cx) {
+  const db = cx.env.DB;
+  const [users, progress, attempts, views] = await db.batch([
+    db.prepare(
+      `SELECT id, username, name, department, roles, is_admin, can_report, can_manage, must_change, active, created_at,
+              last_login_at FROM users ORDER BY department, name, username`,
+    ),
+    db.prepare('SELECT user_id, module, watched_seconds FROM progress'),
+    db.prepare(
+      'SELECT user_id, module, question_ids, answers, score, passed, started_at, submitted_at FROM attempts ORDER BY started_at, id',
+    ),
+    db.prepare('SELECT user_id, module, MAX(at) AS last FROM views GROUP BY user_id, module'),
+  ]);
+  const watched = new Map(progress.results.map((r) => [`${r.user_id} ${r.module}`, r.watched_seconds]));
+  const viewed = new Set(views.results.map((r) => `${r.user_id} ${r.module}`));
+  const lastActivity = new Map();
+  for (const r of views.results) lastActivity.set(r.user_id, Math.max(lastActivity.get(r.user_id) ?? 0, r.last));
+  const attemptsOf = groupAttempts(attempts.results, lastActivity);
+
+  const brief = (s) => ({
+    id: s.id,
+    title: s.title,
+    watchedPercent: s.watchedPercent,
+    attempts: s.attempts,
+    bestScore: s.bestScore,
+    firstScore: s.firstScore,
+    passed: s.passed,
+    passedAt: s.passedAt,
+    complete: s.complete,
+  });
   const people = [];
   for (const row of users.results) {
-    const user = toUser(row);
-    const ids = assignedTo(user);
-    if (!ids.length) continue; // an account with no modules (the training administrator) is not a learner
-    const modules = ids.map((id) => {
-      const s = moduleStatus(
-        MODULES.get(id),
-        watched.get(`${user.id} ${id}`) ?? 0,
-        attemptsOf.get(`${user.id} ${id}`) ?? [],
-        [],
-      );
-      return {
-        id,
-        title: s.title,
-        watchedPercent: s.watchedPercent,
-        attempts: s.attempts,
-        bestScore: s.bestScore,
-        firstScore: s.firstScore,
-        passed: s.passed,
-        passedAt: s.passedAt,
-        complete: s.complete,
-      };
-    });
-    const passed = modules.filter((m) => m.complete).length;
-    const started = modules.some((m) => m.watchedPercent > 0 || m.attempts > 0) || lastActivity.has(user.id);
-    people.push({
-      username: user.username,
-      name: user.name,
-      department: user.department,
-      roles: user.roles,
-      active: !!row.active,
-      assigned: modules.length,
-      passed,
-      averageBest: average(modules.filter((m) => m.bestScore != null).map((m) => m.bestScore)),
-      lastActivity: lastActivity.get(user.id) ?? null,
-      status: passed === modules.length ? STATUS.completed : started ? STATUS.inProgress : STATUS.notStarted,
-      modules,
-    });
+    const { statuses, optionalStatuses, person } = personProgress(row, { watched, attemptsOf, lastActivity, viewed });
+    if (!statuses.length) continue; // an account with no modules (the training administrator) is not a learner
+    people.push({ ...person, modules: statuses.map(brief), optionalModules: optionalStatuses.map(brief) });
   }
 
   // Departments: the people whose accounts are active.
@@ -789,9 +865,18 @@ async function buildReport(cx) {
   }
 
   // Modules, with how each question was answered in every submitted attempt (to review the questions after a pilot).
+  // The statistics of a video count every attempt, whoever made it (a person for whom the video is optional too);
+  // "assigned", "started" and "completed" are of the people for whom it is required.
   const answered = new Map();
+  const submittedBy = new Map(); // module -> user id -> that person's submitted attempts, in the order sent
   for (const a of attempts.results) {
     if (a.submitted_at == null) continue;
+    if (!submittedBy.has(a.module)) submittedBy.set(a.module, new Map());
+    const byUser = submittedBy.get(a.module);
+    byUser.set(
+      a.user_id,
+      [...(byUser.get(a.user_id) ?? []), a].sort((x, y) => x.submitted_at - y.submitted_at),
+    );
     const ids = parseList(a.question_ids);
     const given = JSON.parse(a.answers ?? '[]');
     ids.forEach((qid, i) => {
@@ -807,7 +892,8 @@ async function buildReport(cx) {
   for (const mod of MODULE_LIST) {
     const learners = people.filter((p) => p.active && p.modules.some((m) => m.id === mod.id));
     const rows = learners.map((p) => p.modules.find((m) => m.id === mod.id));
-    const tried = rows.filter((m) => m.attempts > 0);
+    const optionalLearners = people.filter((p) => p.active && p.optionalModules.some((m) => m.id === mod.id));
+    const tries = [...(submittedBy.get(mod.id)?.values() ?? [])];
     const questions = (QUIZ[mod.id] ?? []).map((q) => {
       const n = answered.get(q.id) ?? { answered: 0, correct: 0 };
       return {
@@ -826,12 +912,13 @@ async function buildReport(cx) {
       title: mod.title,
       roleLabel: mod.roleLabel,
       assigned: learners.length,
+      optionalFor: optionalLearners.length,
       started: rows.filter((m) => m.watchedPercent > 0 || m.attempts > 0).length,
       completed: rows.filter((m) => m.complete).length,
-      attempts: rows.reduce((n, m) => n + m.attempts, 0),
-      averageBest: average(tried.map((m) => m.bestScore)),
-      firstAttemptPassRate: tried.length
-        ? Math.round((tried.filter((m) => m.firstScore >= PASS_PERCENT).length / tried.length) * 100)
+      attempts: tries.reduce((n, list) => n + list.length, 0),
+      averageBest: average(tries.map((list) => Math.max(...list.map((a) => a.score)))),
+      firstAttemptPassRate: tries.length
+        ? Math.round((tries.filter((list) => list[0].score >= PASS_PERCENT).length / tries.length) * 100)
         : null,
       questions,
     });
@@ -841,6 +928,80 @@ async function buildReport(cx) {
 
 async function report(cx, auth) {
   return json({ user: publicUser(auth.user), ...(await buildReport(cx)) });
+}
+
+/**
+ * One person's page for the report: their totals and, for each module, what was watched and every quiz attempt with
+ * the questions answered wrongly. A reader of the report is also a learner, so an option's text, the right answer and
+ * the explanation are never in it.
+ */
+async function reportPerson(cx, auth, _body, username) {
+  const db = cx.env.DB;
+  const row = await db
+    .prepare(
+      `SELECT id, username, name, department, roles, is_admin, can_report, can_manage, must_change, active, created_at,
+              last_login_at FROM users WHERE username = ?`,
+    )
+    .bind(username)
+    .first();
+  if (!row) return json({ error: 'unknown_user', message: 'There is no account with that user name.' }, 404);
+  const [progress, attempts, views] = await db.batch([
+    db.prepare('SELECT user_id, module, watched_seconds FROM progress WHERE user_id = ?').bind(row.id),
+    db
+      .prepare(
+        'SELECT id, user_id, module, question_ids, answers, score, passed, started_at, submitted_at FROM attempts WHERE user_id = ? ORDER BY started_at, id',
+      )
+      .bind(row.id),
+    db.prepare('SELECT module, MAX(at) AS last FROM views WHERE user_id = ? GROUP BY module').bind(row.id),
+  ]);
+  const watched = new Map(progress.results.map((r) => [`${r.user_id} ${r.module}`, r.watched_seconds]));
+  const lastWatched = new Map(views.results.map((r) => [r.module, r.last]));
+  const lastActivity = new Map();
+  if (views.results.length) lastActivity.set(row.id, Math.max(...views.results.map((r) => r.last)));
+  const attemptsOf = groupAttempts(attempts.results, lastActivity);
+  const viewed = new Set(views.results.map((r) => `${row.id} ${r.module}`));
+  const { statuses, optionalStatuses, person } = personProgress(row, { watched, attemptsOf, lastActivity, viewed });
+  const detail = (s) => ({
+    id: s.id,
+    title: s.title,
+    roleLabel: s.roleLabel,
+    seconds: s.seconds,
+    watchedPercent: s.watchedPercent,
+    watchedSeconds: s.watchedSeconds,
+    lastWatchedAt: lastWatched.get(s.id) ?? null,
+    attempts: s.attempts,
+    bestScore: s.bestScore,
+    firstScore: s.firstScore,
+    passed: s.passed,
+    passedAt: s.passedAt,
+    complete: s.complete,
+    history: (attemptsOf.get(`${row.id} ${s.id}`) ?? []).map((a) => {
+      const submitted = a.submitted_at != null;
+      const given = JSON.parse(a.answers ?? '[]');
+      return {
+        startedAt: a.started_at,
+        submittedAt: a.submitted_at,
+        score: submitted ? a.score : null,
+        passed: submitted ? !!a.passed : null,
+        questions: submitted
+          ? parseList(a.question_ids)
+              .map((qid, i) => {
+                const q = QUESTIONS.get(qid);
+                return (
+                  q && { id: q.id, objective: q.objective, step: q.step, stem: q.stem, correct: given[i] === q.answer }
+                );
+              })
+              .filter(Boolean)
+          : [],
+      };
+    }),
+  });
+  return json({
+    user: publicUser(auth.user),
+    person,
+    modules: statuses.map(detail),
+    optional: optionalStatuses.map(detail),
+  });
 }
 
 const IST = new Intl.DateTimeFormat('en-GB', {
@@ -878,6 +1039,10 @@ async function reportCsv(cx) {
     'Passed',
     'Passed on (IST)',
     'Last activity (IST)',
+    'Last sign-in (IST)',
+    'Account created (IST)',
+    'Optional videos',
+    'Optional videos passed',
   ];
   const lines = [header.map(csvCell).join(',')];
   for (const p of people) {
@@ -900,6 +1065,10 @@ async function reportCsv(cx) {
           m.complete ? 'Yes' : 'No',
           istTime(m.passedAt),
           istTime(p.lastActivity),
+          istTime(p.lastSignIn),
+          istTime(p.createdAt),
+          p.optionalAssigned,
+          p.optionalPassed,
         ]
           .map(csvCell)
           .join(','),
@@ -914,42 +1083,382 @@ async function reportCsv(cx) {
   });
 }
 
-// ------------------------------------------------------------------------------------------------------ the admin
+// ------------------------------------------------------------------------------------------------- staff accounts
 
-async function findUser(db, body) {
-  const username = cleanUsername(body.username);
-  return username ? db.prepare('SELECT id, username, name FROM users WHERE username = ?').bind(username).first() : null;
+/** Each role's label, from the video of that role ("LabTechnician": "Lab technician"). */
+const ROLE_LABELS = Object.fromEntries(MODULE_LIST.filter((m) => m.role !== '*').map((m) => [m.role, m.roleLabel]));
+const roleList = () =>
+  Object.keys(ROLE_LABELS)
+    .filter((id) => id !== 'Patient')
+    .map((id) => ({ id, label: ROLE_LABELS[id] }));
+/** How many required and how many optional videos these roles give. */
+const videoCounts = (roles) => {
+  const { required, optional } = videosOf(roles);
+  return { videos: required.length, optionalVideos: optional.length };
+};
+const labels = (roles) => roles.map((r) => ROLE_LABELS[r] ?? r).join(' + ');
+
+const STAFF_COLUMNS =
+  'id, username, name, department, roles, is_admin, can_report, can_manage, must_change, active, created_at, last_login_at';
+const NOT_ALLOWED = {
+  error: 'forbidden',
+  message: 'Only the training administrator can change this account.',
+};
+const NO_ACCOUNT = { error: 'unknown_user', message: 'There is no account with that user name.' };
+
+/** One account as the staff accounts page shows it, with whether the person asking may change it. */
+function staffPerson(row, me) {
+  const user = toUser(row);
+  return {
+    username: user.username,
+    name: user.name,
+    department: user.department,
+    roles: user.roles,
+    active: !!row.active,
+    isAdmin: user.isAdmin,
+    canReport: user.canReport,
+    canManage: user.canManage,
+    mustChange: user.mustChange,
+    createdAt: row.created_at,
+    lastSignIn: row.last_login_at,
+    ...videoCounts(user.roles),
+    manageable: mayManage(me, user),
+  };
 }
 
-async function resetPassword(cx, _auth, body) {
+async function staffList(cx, auth) {
+  const { results } = await cx.env.DB.prepare(
+    `SELECT ${STAFF_COLUMNS} FROM users ORDER BY department, name, username`,
+  ).all();
+  return json({
+    user: publicUser(auth.user),
+    departments: DEPARTMENTS,
+    roles: roleList(),
+    people: results.map((row) => staffPerson(row, auth.user)),
+  });
+}
+
+/** The people of a request: the rows of `people`, or (when `text` is allowed) of pasted text. A Response when unusable. */
+function readPeople(body, { text = false } = {}) {
+  let list;
+  if (text && typeof body.text === 'string') {
+    const { people, problems } = parsePeople(body.text);
+    if (problems.length) {
+      const message = problems.map((p) => `Line ${p.line}: ${p.message}`).join(' ');
+      return json({ error: 'bad_list', message }, 400);
+    }
+    list = people;
+  } else if (Array.isArray(body.people)) {
+    list = body.people.map((p, i) => ({
+      line: i + 1,
+      name: p?.name,
+      department: p?.department,
+      roles: p?.roles,
+      allowDuplicate: p?.allowDuplicate === true,
+    }));
+  } else {
+    return json({ error: 'bad_list', message: 'Send the people to add.' }, 400);
+  }
+  if (!list.length) return json({ error: 'bad_list', message: 'The list has no people in it.' }, 400);
+  if (list.length > MAX_PEOPLE) {
+    return json({ error: 'bad_list', message: `Add at most ${MAX_PEOPLE} people at a time.` }, 400);
+  }
+  return list;
+}
+
+/**
+ * What adding these people would do, row by row, without writing anything: the cleaned name, department and roles, the
+ * user name each would get, the number of videos, and a problem, or the user name of the account (or earlier row) of
+ * the same name in the same department.
+ */
+function checkPeople(list, existing) {
+  const taken = existing.map((u) => u.username);
+  const sameName = new Map();
+  for (const u of existing) {
+    const key = `${nameKey(u.name)} ${u.department}`;
+    if (!sameName.has(key)) sameName.set(key, u.username);
+  }
+  const asWritten = (value) => (typeof value === 'string' ? value.trim() : '');
+  return list.map((p) => {
+    const name = cleanName(p.name);
+    const placed = resolveRoles(p.department, p.roles, DEPARTMENTS, ROLE_LABELS);
+    const problem = name.problem ?? placed.problem ?? null;
+    if (problem) {
+      const department = asWritten(p.department);
+      return {
+        line: p.line,
+        name: asWritten(p.name),
+        department,
+        roles: [],
+        username: null,
+        videos: 0,
+        optionalVideos: 0,
+        duplicateOf: null,
+        problem,
+      };
+    }
+    const [username] = makeUsernames([{ name: name.name, department: placed.department }], taken);
+    taken.push(username);
+    const key = `${nameKey(name.name)} ${placed.department}`;
+    const duplicateOf = sameName.get(key) ?? null;
+    if (!duplicateOf) sameName.set(key, username);
+    return {
+      line: p.line,
+      name: name.name,
+      department: placed.department,
+      roles: placed.roles,
+      username,
+      ...videoCounts(placed.roles),
+      duplicateOf,
+      problem: null,
+    };
+  });
+}
+
+const existingAccounts = async (db) => (await db.prepare('SELECT username, name, department FROM users').all()).results;
+
+async function staffCheck(cx, _auth, body) {
+  const list = readPeople(body, { text: true });
+  if (list instanceof Response) return list;
+  return json({ rows: checkPeople(list, await existingAccounts(cx.env.DB)) });
+}
+
+const isUniqueClash = (error) =>
+  /UNIQUE constraint failed/i.test(`${error?.message ?? ''} ${error?.cause?.message ?? ''}`);
+
+const eventRow = (db, cx, auth, action, target, detail = '') =>
+  db
+    .prepare(
+      'INSERT INTO account_events (at, actor_id, actor_username, action, target_id, target_username, detail) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    )
+    .bind(cx.now, auth.user.id, auth.user.username, action, target.id, target.username, detail);
+
+/** Makes every account of the list, or none: a row with a problem, or a duplicate not allowed, refuses the whole list. */
+async function staffCreate(cx, auth, body) {
   const db = cx.env.DB;
-  const user = await findUser(db, body);
-  if (!user) return json({ error: 'unknown_user', message: 'There is no account with that user name.' }, 404);
+  const list = readPeople(body);
+  if (list instanceof Response) return list;
+  const rows = checkPeople(list, await existingAccounts(db));
+  if (rows.some((row, i) => row.problem || (row.duplicateOf && !list[i].allowDuplicate))) {
+    return json({ error: 'check_failed', message: 'Some of the list needs a look. No account was made.', rows }, 400);
+  }
+  const passwords = rows.map(() => temporaryPassword(crypto.getRandomValues(new Uint8Array(12))));
+  const hashes = await Promise.all(passwords.map((password) => hashPassword(password)));
+  const statements = rows.flatMap((row, i) => [
+    db
+      .prepare(
+        `INSERT INTO users (username, name, department, roles, is_admin, can_report, can_manage, password_hash, must_change, active, created_at, created_by)
+         VALUES (?, ?, ?, ?, 0, 0, 0, ?, 1, 1, ?, ?)`,
+      )
+      .bind(row.username, row.name, row.department, JSON.stringify(row.roles), hashes[i], cx.now, auth.user.id),
+    db
+      .prepare(
+        `INSERT INTO account_events (at, actor_id, actor_username, action, target_id, target_username, detail)
+         VALUES (?, ?, ?, 'created', (SELECT id FROM users WHERE username = ?), ?, ?)`,
+      )
+      .bind(
+        cx.now,
+        auth.user.id,
+        auth.user.username,
+        row.username,
+        row.username,
+        `Department ${row.department}; roles ${labels(row.roles)}`,
+      ),
+  ]);
+  try {
+    await db.batch(statements);
+  } catch (error) {
+    // Two people adding at once may have been given the same user name: nothing was made, and trying again gives new ones.
+    if (isUniqueClash(error)) {
+      return json({ error: 'try_again', message: 'Someone else added accounts at the same time. Try again.' }, 409);
+    }
+    throw error;
+  }
+  // Each password is shown once, to the person who asked; it is kept nowhere but as a hash.
+  return json({
+    created: rows.map((row, i) => ({
+      name: row.name,
+      department: row.department,
+      roles: row.roles,
+      username: row.username,
+      temporaryPassword: passwords[i],
+      videos: row.videos,
+      optionalVideos: row.optionalVideos,
+    })),
+  });
+}
+
+/** The account a request names, when the person asking may change it: { row }, or a Response (404, or 403). */
+async function manageable(cx, auth, body) {
+  const username = cleanUsername(body.username);
+  const row = username
+    ? await cx.env.DB.prepare(`SELECT ${STAFF_COLUMNS} FROM users WHERE username = ?`).bind(username).first()
+    : null;
+  if (!row) return json(NO_ACCOUNT, 404);
+  if (!mayManage(auth.user, toUser(row))) return json(NOT_ALLOWED, 403);
+  return { row };
+}
+
+async function staffUpdate(cx, auth, body) {
+  const db = cx.env.DB;
+  const found = await manageable(cx, auth, body);
+  if (found instanceof Response) return found;
+  const { row } = found;
+  if (body.name === undefined && body.department === undefined && body.roles === undefined) {
+    return json({ error: 'nothing_to_change', message: 'Send a name, a department or roles to change.' }, 400);
+  }
+  const was = parseList(row.roles);
+  let name = row.name;
+  let department = row.department;
+  let roles = was;
+  if (body.name !== undefined) {
+    const clean = cleanName(body.name);
+    if (clean.problem) return json({ error: 'bad_name', message: clean.problem }, 400);
+    name = clean.name;
+  }
+  if (body.department !== undefined || body.roles !== undefined) {
+    const placed = resolveRoles(body.department ?? row.department, body.roles, DEPARTMENTS, ROLE_LABELS);
+    if (placed.problem) return json({ error: 'bad_department', message: placed.problem }, 400);
+    ({ department, roles } = placed);
+  }
+  const changes = [];
+  if (name !== row.name) changes.push(`name: ${row.name} to ${name}`);
+  if (department !== row.department) changes.push(`department: ${row.department} to ${department}`);
+  if (JSON.stringify(roles) !== JSON.stringify(was))
+    changes.push(`roles: ${labels(was) || 'none'} to ${labels(roles)}`);
+  if (changes.length) {
+    await db.batch([
+      db
+        .prepare('UPDATE users SET name = ?, department = ?, roles = ? WHERE id = ?')
+        .bind(name, department, JSON.stringify(roles), row.id),
+      eventRow(db, cx, auth, 'updated', row, changes.join('; ')),
+    ]);
+  }
+  return json({ username: row.username, name, department, roles, ...videoCounts(roles), changed: !!changes.length });
+}
+
+async function resetPassword(cx, auth, body) {
+  const db = cx.env.DB;
+  const found = await manageable(cx, auth, body);
+  if (found instanceof Response) return found;
+  const { row } = found;
   const temporary = temporaryPassword(crypto.getRandomValues(new Uint8Array(12)));
   await db.batch([
     db
       .prepare(
         'UPDATE users SET password_hash = ?, must_change = 1, failed_count = 0, locked_until = NULL WHERE id = ?',
       )
-      .bind(await hashPassword(temporary), user.id),
-    db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
+      .bind(await hashPassword(temporary), row.id),
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(row.id),
+    eventRow(db, cx, auth, 'password_reset', row),
   ]);
-  // Shown once, to the administrator who asked; it is not kept anywhere but as a hash.
-  return json({ username: user.username, name: user.name, temporaryPassword: temporary });
+  // Shown once, to the person who asked; it is not kept anywhere but as a hash.
+  return json({ username: row.username, name: row.name, temporaryPassword: temporary });
 }
 
 async function setActive(cx, auth, body, active) {
   const db = cx.env.DB;
-  const user = await findUser(db, body);
-  if (!user) return json({ error: 'unknown_user', message: 'There is no account with that user name.' }, 404);
-  if (!active && user.id === auth.user.id) {
+  if (!active && cleanUsername(body.username) === auth.user.username) {
     return json({ error: 'own_account', message: 'You cannot deactivate your own account.' }, 409);
   }
+  const found = await manageable(cx, auth, body);
+  if (found instanceof Response) return found;
+  const { row } = found;
   await db.batch([
     db
       .prepare('UPDATE users SET active = ?, failed_count = 0, locked_until = NULL WHERE id = ?')
-      .bind(active ? 1 : 0, user.id),
-    ...(active ? [] : [db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id)]),
+      .bind(active ? 1 : 0, row.id),
+    ...(active ? [] : [db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(row.id)]),
+    eventRow(db, cx, auth, active ? 'activated' : 'deactivated', row),
   ]);
-  return json({ username: user.username, active });
+  return json({ username: row.username, active });
+}
+
+/** The administrator gives or takes away the right to read the report and the right to look after staff accounts. */
+async function staffRights(cx, auth, body) {
+  const db = cx.env.DB;
+  if (typeof body.canReport !== 'boolean' || typeof body.canManage !== 'boolean') {
+    return json({ error: 'bad_rights', message: 'Send canReport and canManage, each true or false.' }, 400);
+  }
+  const username = cleanUsername(body.username);
+  const row = username
+    ? await db.prepare(`SELECT ${STAFF_COLUMNS} FROM users WHERE username = ?`).bind(username).first()
+    : null;
+  if (!row) return json(NO_ACCOUNT, 404);
+  if (row.id === auth.user.id) {
+    return json({ error: 'own_account', message: 'You cannot change your own rights.' }, 409);
+  }
+  if (row.is_admin) {
+    return json({ error: 'admin_account', message: 'The administrator’s rights cannot be changed here.' }, 409);
+  }
+  const yesNo = (value) => (value ? 'yes' : 'no');
+  const changes = [];
+  if (!!row.can_report !== body.canReport) changes.push(`report: ${yesNo(row.can_report)} to ${yesNo(body.canReport)}`);
+  if (!!row.can_manage !== body.canManage) {
+    changes.push(`staff accounts: ${yesNo(row.can_manage)} to ${yesNo(body.canManage)}`);
+  }
+  if (changes.length) {
+    await db.batch([
+      db
+        .prepare('UPDATE users SET can_report = ?, can_manage = ? WHERE id = ?')
+        .bind(body.canReport ? 1 : 0, body.canManage ? 1 : 0, row.id),
+      eventRow(db, cx, auth, 'rights_changed', row, changes.join('; ')),
+    ]);
+  }
+  return json({ username: row.username, canReport: body.canReport, canManage: body.canManage });
+}
+
+/** The account events, newest first: `before` (an event's id) and `limit` (1 to 100, 50 by default) page through them. */
+async function staffEvents(cx) {
+  const { searchParams } = cx.url;
+  const limit = searchParams.has('limit') ? Number(searchParams.get('limit')) : 50;
+  const before = searchParams.has('before') ? Number(searchParams.get('before')) : null;
+  const goodBefore = before === null || (Number.isInteger(before) && before > 0);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !goodBefore) {
+    return json({ error: 'bad_query', message: 'limit is 1 to 100, and before is an event number.' }, 400);
+  }
+  const { results } = await cx.env.DB.prepare(
+    `SELECT id, at, actor_username, action, target_username, detail FROM account_events
+      WHERE (?1 IS NULL OR id < ?1) ORDER BY id DESC LIMIT ?2`,
+  )
+    .bind(before, limit + 1)
+    .all();
+  return json({
+    events: results.slice(0, limit).map((e) => ({
+      id: e.id,
+      at: e.at,
+      actor: e.actor_username,
+      action: e.action,
+      target: e.target_username,
+      detail: e.detail,
+    })),
+    more: results.length > limit,
+  });
+}
+
+// -------------------------------------------------------------------------------------------------- the curriculum
+
+const videoInfo = (id) => {
+  const { title, roleLabel, wave, seconds } = MODULES.get(id);
+  return { id, title, roleLabel, wave, seconds };
+};
+
+/**
+ * What each department and each staff role is given: the departments (content/departments.json) with their roles, and
+ * every role except the patient with its label and its required and optional videos. Nothing about a person, and
+ * nothing of the quizzes.
+ */
+async function curriculum() {
+  const known = (ids) => ids.filter((id) => MODULES.has(id)).map(videoInfo);
+  return json({
+    departments: Object.entries(DEPARTMENTS).map(([department, roles]) => ({ department, roles })),
+    roles: Object.entries(ROLE_MODULES)
+      .filter(([id]) => id !== 'Patient')
+      .map(([id, { required, optional }]) => ({
+        id,
+        label: ROLE_LABELS[id] ?? id,
+        required: known(required),
+        optional: known(optional),
+      })),
+  });
 }

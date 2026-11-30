@@ -248,12 +248,15 @@ describe('useFormDraft', () => {
     wait(4_000);
     ravi.unmount();
 
-    // …whose sign-in takes Asha's away, kept for her alone, and whose own draft is his.
-    expect(localStorage.getItem(draftStorageKey('asha', ADMISSION_NOTE))).toBeNull();
+    // …whose own draft is his, while Asha's stays sealed for her alone: his sign-in does not take it away.
     await keptOnComputer('ravi');
+    expect(localStorage.getItem(draftStorageKey('asha', ADMISSION_NOTE))).toMatch(/^\{"v":2,/);
     closeDrafts();
     await signIn('ravi');
     expect(openNote().result.current.draft.saved?.value.note).toBe("Ravi's note");
+    closeDrafts();
+    await signIn('asha');
+    expect(openNote().result.current.draft.saved?.value.note).toBe("Asha's note");
   });
 
   it('keeps no clinical text on this computer, only what its user’s key opens (audit P10)', async () => {
@@ -281,7 +284,7 @@ describe('useFormDraft', () => {
     expect(openNote().result.current.draft.saved?.value.note).toBe('Patient drowsy, GCS 14');
   });
 
-  it('is offered to nobody else after a crash, and goes when another user signs in', async () => {
+  it('is offered to nobody else after a crash, and still to its user once another user has signed in', async () => {
     const before = openNote();
     type(before, 'Patient drowsy, GCS 14');
     wait(4_000);
@@ -295,8 +298,7 @@ describe('useFormDraft', () => {
     closeDrafts();
     await signIn('asha');
 
-    expect(openNote().result.current.draft.saved).toBeNull();
-    expect(localStorage.getItem(draftStorageKey('asha', ADMISSION_NOTE))).toBeNull();
+    expect(openNote().result.current.draft.saved?.value.note).toBe('Patient drowsy, GCS 14');
   });
 
   it('survives a session the server ended during an outage, and is offered once its user signs in again', async () => {

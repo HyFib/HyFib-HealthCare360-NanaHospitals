@@ -19,6 +19,8 @@ import { ending, narration, stepId } from './narration.mjs';
 // Playwright as installed on the machine that records (NODE_PATH), with the Chromium of its own version.
 const { chromium } = createRequire(import.meta.url)('playwright');
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+// The application's checkout: this repository, or the one HC360_APP_ROOT names (server.sh).
+const APP_ROOT = process.env.HC360_APP_ROOT ?? ROOT;
 const BASE = process.env.HC360_SERVER ?? 'https://localhost:7360';
 const PORTAL = process.env.HC360_PORTAL ?? 'https://localhost:7361';
 const PASSWORD = process.env.HC360_DEMO_PASSWORD;
@@ -31,8 +33,8 @@ const OUT = resolve(outDir);
 mkdirSync(join(OUT, 'shots'), { recursive: true });
 
 // The training server's database, for what a real patient would read on their phone: the portal's sign-in code.
-const { ask, sentCodes } = await import(pathToFileURL(join(ROOT, 'src/web/demo/lib/db.mjs')).href);
-const { Api } = await import(pathToFileURL(join(ROOT, 'src/web/demo/lib/api.mjs')).href);
+const { ask, sentCodes } = await import(pathToFileURL(join(APP_ROOT, 'src/web/demo/lib/db.mjs')).href);
+const { Api } = await import(pathToFileURL(join(APP_ROOT, 'src/web/demo/lib/api.mjs')).href);
 /** The API as one of the training accounts, for a storyboard's setup (what other roles did before the video starts). */
 const api = (userName) => Api.as(userName);
 /** What steps share: a phone number found in one step and typed in the next. */
@@ -40,7 +42,7 @@ const state = {};
 
 function commit() {
   try {
-    return execFileSync('git', ['-C', ROOT, 'rev-parse', '--short=8', 'HEAD'], { encoding: 'utf8' }).trim();
+    return execFileSync('git', ['-C', APP_ROOT, 'rev-parse', '--short=8', 'HEAD'], { encoding: 'utf8' }).trim();
   } catch {
     return 'unknown';
   }

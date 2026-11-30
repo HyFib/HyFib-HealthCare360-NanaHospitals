@@ -65,8 +65,8 @@ export default {
           result: { role: 'navigation', name: 'Patients on the ward' },
         },
         {
-          show: { role: 'heading', name: 'NEWS2 escalations waiting for a response' },
-          say: 'Fatima Begum’s early warning score was high this morning, and an escalation is waiting for a response. A doctor, or a nurse who did not take the observations, answers it.',
+          show: { role: 'heading', name: 'Early-warning escalations waiting for a response' },
+          say: 'Fatima Begum’s early warning score was high this morning: NEWS2 6, urgent. The escalation waits here for a response. Whoever took the observations cannot answer it. A doctor, or a nurse who did not take them, answers it.',
           zoom: 1.3,
         },
         {
@@ -85,7 +85,7 @@ export default {
       title: 'Record observations',
       steps: [
         {
-          click: { role: 'tab', name: 'Observations (NEWS2)' },
+          click: { role: 'tab', name: 'Observations (early warning)' },
           say: 'Open the Observations tab.',
           wait: { role: 'form', name: 'Record observations' },
           zoom: 1.2,
@@ -129,10 +129,10 @@ export default {
         {
           click: { role: 'button', name: 'Save observations' },
           say: 'Click Save observations. HC360 scores the set. It raises an escalation when the total is 5 or more, or when any one parameter scores 3.',
-          wait: { role: 'table', name: 'Observations with NEWS2' },
+          wait: { role: 'table', name: 'Observations with early warning scores' },
         },
         {
-          show: { role: 'table', name: 'Observations with NEWS2' },
+          show: { role: 'table', name: 'Observations with early warning scores' },
           say: 'The new entry scores NEWS2 4.',
           zoom: 1.2,
         },

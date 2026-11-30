@@ -1,0 +1,117 @@
+{
+  "module": "04-authenticator",
+  "questions": [
+    {
+      "id": "04-authenticator-q1",
+      "objective": 1,
+      "step": "s001",
+      "stem": "You are the accountant, and you sign in to HC360 for the first time. HC360 asks you to turn on two-step verification. What does that mean?",
+      "options": [
+        "You must use a stronger password",
+        "You also type a code from an app on your phone",
+        "The IT help desk signs in for you",
+        "You sign in only from the hospital's computers"
+      ],
+      "answer": 1,
+      "why": "These accounts sign in with the password and a six-digit code from an authenticator app, so a stolen password alone cannot open HC360."
+    },
+    {
+      "id": "04-authenticator-q2",
+      "objective": 1,
+      "step": "s005",
+      "stem": "The set-up screen asks for your password again before it shows the square code. Why?",
+      "options": [
+        "Your first password has expired",
+        "The way you sign in is about to change",
+        "The code is made from your password",
+        "HC360 did not save your first sign-in"
+      ],
+      "answer": 1,
+      "why": "HC360 asks for the password again because the way you sign in is about to change."
+    },
+    {
+      "id": "04-authenticator-q3",
+      "objective": 1,
+      "step": "s008",
+      "stem": "The camera on your phone will not scan the square code. What do you do?",
+      "options": [
+        "Take a photograph of the screen and scan that",
+        "Send the code to a colleague who can scan it",
+        "Type the key shown under the code into the app",
+        "Ask the IT help desk to scan it for you"
+      ],
+      "answer": 2,
+      "why": "If the camera cannot scan, type the key shown under the code into the app. Never photograph the screen or send the code or the key to anyone."
+    },
+    {
+      "id": "04-authenticator-q4",
+      "objective": 1,
+      "step": "s009",
+      "stem": "Your phone is busy, so you want to set up two-step verification on the phone at the nurses' station. What do you do?",
+      "options": [
+        "Use the shared phone, and remove the account later",
+        "Use the shared phone, because the code is only six digits",
+        "Set it up on the shared phone and keep the key safe",
+        "Wait, and set it up on your own phone only"
+      ],
+      "answer": 3,
+      "why": "Set this up only on your own phone, never on a shared one. The code belongs to you alone."
+    },
+    {
+      "id": "04-authenticator-q5",
+      "objective": 2,
+      "step": "s020",
+      "stem": "You are typing the code, and the app shows a new code before you press Verify. What do you do?",
+      "options": [
+        "Type the new code",
+        "Press Verify with the old code",
+        "Close the app and open it again",
+        "Sign out and wait for an hour"
+      ],
+      "answer": 0,
+      "why": "A code lasts 30 seconds. If it changes while you type, type the new one."
+    },
+    {
+      "id": "04-authenticator-q6",
+      "objective": 2,
+      "step": "s019",
+      "stem": "At a later shift you type your user name and password and click Sign in. What does HC360 ask for next?",
+      "options": [
+        "Your password a second time",
+        "The key from the set-up screen",
+        "The six-digit code from your authenticator app",
+        "A reply from the system administrator"
+      ],
+      "answer": 2,
+      "why": "After the password, HC360 asks for the six-digit code from your authenticator app. Then you click Verify."
+    },
+    {
+      "id": "04-authenticator-q7",
+      "objective": 3,
+      "step": "s022",
+      "stem": "The codes from your phone keep failing, though you type them correctly. What do you check?",
+      "options": [
+        "That your password has twelve characters",
+        "That the phone's time is set to automatic",
+        "That you are using a shared phone",
+        "That the square code is still on the screen"
+      ],
+      "answer": 1,
+      "why": "A wrong clock on the phone gives wrong codes. Set the phone's time to automatic."
+    },
+    {
+      "id": "04-authenticator-q8",
+      "objective": 3,
+      "step": "s023",
+      "stem": "You lose the phone that holds your authenticator. Whom do you tell?",
+      "options": [
+        "The IT help desk, at once",
+        "The front office, at the end of the shift",
+        "Nobody: you can turn the code off",
+        "A colleague, who can share a code"
+      ],
+      "answer": 0,
+      "why": "Tell the IT help desk at once. An administrator resets your two-step verification; the reset waits for a second administrator, and then you set up the code again at your next sign-in. For these accounts it cannot be turned off."
+    }
+  ]
+}

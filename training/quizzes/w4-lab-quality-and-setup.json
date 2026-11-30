@@ -1,0 +1,117 @@
+{
+  "module": "w4-lab-quality-and-setup",
+  "questions": [
+    {
+      "id": "w4-lab-quality-and-setup-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "You run the Haemoglobin control and the analyser gives 6.5 g/dL against a target of 6 g/dL. What does HC360 tell you before you record it?",
+      "options": [
+        "That the value is normal for a patient",
+        "That the run will be rejected, beyond 3 SD",
+        "That the control lot has expired",
+        "That a second pathologist must record it"
+      ],
+      "answer": 1,
+      "why": "While you type the value, the screen says: Beyond 3 SD, the run will be rejected."
+    },
+    {
+      "id": "w4-lab-quality-and-setup-q2",
+      "objective": 1,
+      "step": "s006",
+      "stem": "A Haemoglobin control run is recorded as Run rejected. What happens to the patients’ Haemoglobin results?",
+      "options": [
+        "They are released with a warning flag",
+        "They are sent back to the technician to enter again",
+        "They cannot be verified until QC passes or a pathologist overrides",
+        "They are verified as usual and checked next day"
+      ],
+      "answer": 2,
+      "why": "Verification of Haemoglobin is locked until QC passes or a pathologist overrides it."
+    },
+    {
+      "id": "w4-lab-quality-and-setup-q3",
+      "objective": 1,
+      "step": "s007",
+      "stem": "The control run was rejected. What must you record on the review of that run?",
+      "options": [
+        "The corrective action you took",
+        "The name of the patient affected",
+        "The price of the control material",
+        "The doctor who ordered the test"
+      ],
+      "answer": 0,
+      "why": "A rejected run needs a corrective action, such as a recalibration, a new reagent pack or a repeat of the control."
+    },
+    {
+      "id": "w4-lab-quality-and-setup-q4",
+      "objective": 2,
+      "step": "s012",
+      "stem": "The provider’s evaluation gives a z-score of 4.00 for creatinine. How does HC360 judge the round?",
+      "options": [
+        "Acceptable, because the result was reported",
+        "A warning, to be watched next round",
+        "Overdue, because the z-score is high",
+        "Unacceptable, because it is above 3"
+      ],
+      "answer": 3,
+      "why": "Up to 2 is acceptable, up to 3 a warning, and above 3 unacceptable."
+    },
+    {
+      "id": "w4-lab-quality-and-setup-q5",
+      "objective": 2,
+      "step": "s015",
+      "stem": "The provider’s report has come for the potassium round. What do you type in Record evaluation?",
+      "options": [
+        "The assigned value and the standard deviation",
+        "The patient’s UHID and the tube number",
+        "The control lot number and its expiry",
+        "The analyser’s name and its channel"
+      ],
+      "answer": 0,
+      "why": "You type the assigned value and the standard deviation for assessment from the provider’s report, and HC360 shows the z-score."
+    },
+    {
+      "id": "w4-lab-quality-and-setup-q6",
+      "objective": 2,
+      "step": "s020",
+      "stem": "An external round for creatinine is Unacceptable. What is needed before it can be accepted?",
+      "options": [
+        "A second evaluation by the provider",
+        "Its corrective action linked from the CAPA register",
+        "A new control lot registered in Quality control",
+        "A note from the lab technician"
+      ],
+      "answer": 1,
+      "why": "An unacceptable round is accepted only after its corrective action is linked from the Quality module’s CAPA register."
+    },
+    {
+      "id": "w4-lab-quality-and-setup-q7",
+      "objective": 3,
+      "step": "s021",
+      "stem": "A technician asks to change a reference range in Lab setup. Who may change a test’s record?",
+      "options": [
+        "Any member of the laboratory staff",
+        "Only the doctor who orders the test",
+        "Pathologists and hospital administrators",
+        "Only the billing staff"
+      ],
+      "answer": 2,
+      "why": "Only pathologists and hospital administrators may change a test’s record in Lab setup."
+    },
+    {
+      "id": "w4-lab-quality-and-setup-q8",
+      "objective": 3,
+      "step": "s027",
+      "stem": "You are asked to raise a critical limit so that the lab makes fewer calls. What do you keep in mind?",
+      "options": [
+        "Change it freely, as results can be corrected later",
+        "Fewer calls to doctors follow, so use good reason",
+        "Every result already entered is flagged again",
+        "Only the technician’s own results use the new limit"
+      ],
+      "answer": 1,
+      "why": "A higher limit means fewer calls to the doctors. Change a critical limit only with good reason. New results use it straight away; results already entered keep their flags."
+    }
+  ]
+}

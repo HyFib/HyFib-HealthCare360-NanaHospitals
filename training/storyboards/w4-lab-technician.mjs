@@ -18,9 +18,10 @@ export default {
     'Collect the samples of an order, and know why an unpaid order is refused.',
     'Receive the tubes in the lab by scanning their labels.',
     'Enter a result on the result sheet.',
+    'Record the call to the doctor for a critical result, and find a lab report.',
   ],
   modules: ['lab'],
-  covers: ['/lab', '/lab/collection', '/lab/receive', '/lab/worklist'],
+  covers: ['/lab', '/lab/collection', '/lab/receive', '/lab/worklist', '/lab/reports', '/lab/critical-calls'],
   // Ravi Kumar pays at the billing counter first (the morning's story leaves him unpaid), so that his tubes can be drawn.
   setup: async ({ api }) => {
     const frontOffice = await api('frontoffice');
@@ -46,6 +47,16 @@ export default {
         },
       ],
       notes: null,
+    });
+    // Fatima Begum's CBC (tube 1000000005) was entered this morning with a normal haemoglobin. Her haemoglobin is now
+    // entered again as a critical one (5.0 g/dL), so that the lab's call to the doctor is due and the critical call
+    // register starts the video empty.
+    const lab = await api('lab');
+    const tube = await lab.get('/api/v1/lab/samples/by-barcode/1000000005');
+    const sheet = await lab.get(`/api/v1/lab/samples/${tube.id}/results`);
+    const haemoglobin = sheet.lines.find((l) => l.testName === 'Haemoglobin');
+    await lab.post('/api/v1/lab/results', {
+      entries: [{ resultId: haemoglobin.resultId, value: '5.0', remarks: null, organism: null, colonyCount: null, susceptibilities: null }],
     });
   },
   scenes: [
@@ -115,6 +126,11 @@ export default {
         },
         {
           click: { role: 'button', name: 'Done' },
+          // The number HC360 gave the plain tube in this run (it ends in a check digit): read from the window.
+          before: async ({ page, state }) => {
+            const text = await page.getByRole('dialog', { name: 'Samples collected' }).innerText();
+            state.dengueTube = text.match(/PLAIN\s*(\d{10})/)[1];
+          },
           say: 'Click Done.',
         },
       ],
@@ -128,14 +144,14 @@ export default {
           wait: { role: 'textbox', name: 'Scan to receive' },
         },
         {
-          fill: [{ role: 'textbox', name: 'Scan to receive' }, '1000000003'],
-          say: 'Scan the label of each tube. Here, type the barcode of the dengue tube.',
+          fill: [{ role: 'textbox', name: 'Scan to receive' }, ({ state }) => state.dengueTube],
+          say: 'Scan the label of each tube. Here, type the number of the dengue tube.',
         },
         {
           press: 'Enter',
-          say: 'Press Enter.',
-          after: 'The tube is received. It now appears on the Result entry worklist.',
-          wait: { text: /1000000003/ },
+          say: 'Press Enter. Every tube number ends in a check digit. If HC360 refuses a number, check the number on the tube and type it again.',
+          after: 'The tube is received. HC360 shows the patient, Ravi Kumar, and the test, Dengue NS1 antigen.',
+          wait: { text: /^Received \d{10}$/ },
         },
         {
           nav: 'Result entry',
@@ -143,7 +159,7 @@ export default {
           wait: { role: 'textbox', name: 'Scan sample' },
         },
         {
-          fill: [{ role: 'textbox', name: 'Scan sample' }, '1000000003'],
+          fill: [{ role: 'textbox', name: 'Scan sample' }, ({ state }) => state.dengueTube],
           say: 'Scan the same tube to open its result sheet.',
         },
         {
@@ -163,6 +179,57 @@ export default {
           say: 'Click Save results. You can also press Control S.',
           after: 'The result is saved as Entered. The pathologist verifies it next.',
           wait: { text: 'Entered', exact: true },
+        },
+      ],
+    },
+    {
+      title: 'A critical result, the call to the doctor, and the reports',
+      steps: [
+        {
+          click: { role: 'row', name: /Fatima Begum.*1000000005/ },
+          say: 'The list marks Fatima Begum’s blood count as 1 critical. Open her sample.',
+          after: 'A red message says Critical value: inform the doctor. Her haemoglobin is critically low.',
+          wait: { text: /Critical value: inform the doctor/ },
+          result: { text: /Critical value: inform the doctor/ },
+        },
+        {
+          click: { role: 'button', name: 'Log the call' },
+          say: 'Call the treating doctor now. Read out the result. Then click Log the call.',
+          wait: { role: 'alertdialog', name: /^Inform the doctor/ },
+        },
+        {
+          fill: [{ role: 'textbox', name: /^Person informed/ }, 'Dr. Arjun Mehta'],
+          say: 'Type who was told. The window records how and when too.',
+        },
+        {
+          click: { role: 'checkbox', name: /read the result back/ },
+          say: 'Ask the doctor to read the result back to you. Only then tick this box.',
+        },
+        {
+          click: { role: 'button', name: 'Save the call' },
+          say: 'Click Save the call.',
+          after: 'The haemoglobin row now says Call logged.',
+          wait: { text: 'Call logged', exact: true },
+          result: { text: 'Call logged', exact: true },
+        },
+        {
+          nav: 'Critical call register',
+          say: 'Open the Critical call register. A critical value is not verified until its call is documented.',
+          after: 'The register shows when, the patient, the critical result, who was informed, and the read back.',
+          wait: { role: 'row', name: /Fatima Begum/ },
+          result: { role: 'row', name: /Fatima Begum/ },
+        },
+        {
+          nav: 'Lab reports',
+          say: 'Open Lab reports. Each order has a report.',
+          wait: { role: 'table', name: 'Lab reports' },
+        },
+        {
+          fill: [{ role: 'searchbox', name: 'Search' }, 'Ravi Kumar'],
+          say: 'Search by report number, UHID, name or mobile. Ravi Kumar’s report is In progress. A report is Released after the pathologist verifies the results.',
+          after: 'Only Ravi Kumar’s report is listed, with the status In progress.',
+          wait: { role: 'row', name: /Ravi Kumar.*In progress/ },
+          result: { role: 'row', name: /Ravi Kumar.*In progress/ },
         },
       ],
     },

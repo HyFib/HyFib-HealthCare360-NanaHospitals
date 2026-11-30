@@ -32,16 +32,16 @@
     {
       "id": "w5-dietitian-q3",
       "objective": 1,
-      "step": "s009",
-      "stem": "How do you choose the food preference in the diet order?",
+      "step": "s019",
+      "stem": "You add the mid-morning round to the usual meal rounds of the bland diet. What does this change?",
       "options": [
-        "The one the kitchen prefers",
-        "The one the doctor writes in the referral",
-        "The same as the last patient’s",
-        "The one the patient tells you"
+        "Every diet in the list gets that round",
+        "Patients already on the bland diet get it at once",
+        "The kitchen cooks that round for every ward",
+        "New orders for the bland diet start with that round"
       ],
       "answer": 3,
-      "why": "Choose the food preference the patient tells you."
+      "why": "A new diet order starts with the usual rounds of its diet, so new orders for the bland diet start with the mid-morning round. An order already written keeps its own rounds."
     },
     {
       "id": "w5-dietitian-q4",
@@ -49,10 +49,10 @@
       "step": "s012",
       "stem": "You open Meal plans. Which meals has HC360 planned for Fatima Begum today?",
       "options": [
-        "Breakfast, lunch and dinner",
+        "Breakfast, lunch, the evening snack and dinner",
         "Lunch, the evening snack, dinner and bedtime milk",
-        "Only lunch and dinner",
-        "All the meals from this morning"
+        "Only lunch and dinner, with no snack in between",
+        "All the meals of the day, from breakfast onwards"
       ],
       "answer": 1,
       "why": "HC360 has planned today’s remaining meals: lunch, the evening snack, dinner and bedtime milk."
@@ -92,9 +92,9 @@
       "stem": "You open Kitchen production. What does the kitchen see?",
       "options": [
         "Four meals to cook today, counted round by round",
-        "Only the diet orders, with no meals",
-        "The meals for the whole week",
-        "Only the meals already served"
+        "Only the diet orders, with no meals to cook yet",
+        "The meals for the whole week, counted day by day",
+        "Only the meals already served, counted ward by ward"
       ],
       "answer": 0,
       "why": "The kitchen sees four meals to cook today, all non-vegetarian, counted round by round."

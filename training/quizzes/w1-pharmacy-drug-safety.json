@@ -1,0 +1,117 @@
+{
+  "module": "w1-pharmacy-drug-safety",
+  "questions": [
+    {
+      "id": "w1-pharmacy-drug-safety-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "A recall notice has arrived for one batch of a medicine. What do you enter on the Recall trace screen?",
+      "options": [
+        "The name and mobile number of each patient",
+        "The medicine and the batch number on the notice",
+        "The number of every invoice for the medicine",
+        "The vendor and the date of the recall notice"
+      ],
+      "answer": 1,
+      "why": "In Item, you type the medicine on the notice, and choose it. Then you type the batch number from the notice, and click the Trace button."
+    },
+    {
+      "id": "w1-pharmacy-drug-safety-q2",
+      "objective": 1,
+      "step": "s006",
+      "stem": "The trace shows that two patients still have tablets of the recalled batch. What do you do?",
+      "options": [
+        "Contact each patient, and take the tablets back",
+        "Wait until each patient comes for a refill",
+        "Ask the doctor to cancel both prescriptions",
+        "Send the list to the billing counter"
+      ],
+      "answer": 0,
+      "why": "Contact each patient, and take the tablets back. Print call-back list prints the list."
+    },
+    {
+      "id": "w1-pharmacy-drug-safety-q3",
+      "objective": 1,
+      "step": "s006",
+      "stem": "After the trace, every store shows Not held for the recalled batch. What do you do?",
+      "options": [
+        "Nothing: HC360 has already put the batch on hold",
+        "Sell the batch first, before all the newer stock",
+        "Ask the store keeper to put the batch on hold",
+        "Ask the doctor to approve the batch for use again"
+      ],
+      "answer": 2,
+      "why": "Not held means that HC360 can still dispense this batch. Ask the store keeper to put it on hold."
+    },
+    {
+      "id": "w1-pharmacy-drug-safety-q4",
+      "objective": 2,
+      "step": "s008",
+      "stem": "A patient vomited after his first tablet. You are not sure that the medicine caused it. Do you report the reaction?",
+      "options": [
+        "No: report only what a doctor has confirmed",
+        "No: report only a reaction that is serious",
+        "Yes, but only when the course is finished",
+        "Yes: report it even when you are not sure"
+      ],
+      "answer": 3,
+      "why": "Report a reaction even when you are not sure of its cause."
+    },
+    {
+      "id": "w1-pharmacy-drug-safety-q5",
+      "objective": 2,
+      "step": "s015",
+      "stem": "You have assessed a report of a suspected reaction. How does the report reach the ADR monitoring centre?",
+      "options": [
+        "HC360 sends it when you click Report",
+        "The quality team sends it with the incident",
+        "You send it yourself, then record it as sent",
+        "The doctor sends it with the prescription"
+      ],
+      "answer": 2,
+      "why": "HC360 does not send the report: send it to the ADR monitoring centre yourself. Then click Record as sent."
+    },
+    {
+      "id": "w1-pharmacy-drug-safety-q6",
+      "objective": 3,
+      "step": "s017",
+      "stem": "You open the request for a restricted antibiotic. Why is there no Approve button for you?",
+      "options": [
+        "The request has already been approved",
+        "A pharmacist only reads this list",
+        "The doctor must approve it first",
+        "The antibiotic is not in stock"
+      ],
+      "answer": 1,
+      "why": "A pharmacist only reads this list: the stewardship team decides."
+    },
+    {
+      "id": "w1-pharmacy-drug-safety-q7",
+      "objective": 3,
+      "step": "s018",
+      "stem": "A restricted antibiotic was prescribed two hours ago. Its request is still Waiting for approval, and the ward needs the medicine. What may you issue?",
+      "options": [
+        "The first doses",
+        "The whole course",
+        "Nothing at all",
+        "A different antibiotic"
+      ],
+      "answer": 0,
+      "why": "While a request waits, you may issue the first doses, for 24 hours. After that, or if it is not approved, HC360 refuses the issue."
+    },
+    {
+      "id": "w1-pharmacy-drug-safety-q8",
+      "objective": 3,
+      "step": "s023",
+      "stem": "A doctor asks to switch off a warning in the drug safety tables. What do you read before you approve?",
+      "options": [
+        "The stock of both medicines in the pharmacy",
+        "The bills of the patients who take both",
+        "The doctor’s appointments for the day",
+        "What the change does, and the doctor’s reason"
+      ],
+      "answer": 3,
+      "why": "Open the request before you decide. Read what it changes: the warning stops for every prescriber in the hospital. Then read the reason."
+    }
+  ]
+}

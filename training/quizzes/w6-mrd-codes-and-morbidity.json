@@ -1,0 +1,117 @@
+{
+  "module": "w6-mrd-codes-and-morbidity",
+  "questions": [
+    {
+      "id": "w6-mrd-codes-and-morbidity-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "You search E11 and the row says Category in the Codable column. What do you do when coding a diabetes patient?",
+      "options": [
+        "Code E11, because it is the first row listed",
+        "Code a more specific code such as E11.9",
+        "Ask a hospital administrator to switch it on",
+        "Add E11 again as the hospital’s own code"
+      ],
+      "answer": 1,
+      "why": "E11 is a category, the heading over more specific codes. Code the most specific code that fits, such as E11.9."
+    },
+    {
+      "id": "w6-mrd-codes-and-morbidity-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "A doctor types T2DM in the diagnosis search. How do you find the same codes in the ICD catalogue?",
+      "options": [
+        "Search the catalogue with the same shorthand T2DM",
+        "Open each chapter and read every code in it",
+        "Ask the doctor to spell the full disease name",
+        "Use the Search WHO online button for every code"
+      ],
+      "answer": 0,
+      "why": "You can search by code, by words or by shorthand. The doctor’s diagnosis search ranks codes the same way."
+    },
+    {
+      "id": "w6-mrd-codes-and-morbidity-q3",
+      "objective": 1,
+      "step": "s009",
+      "stem": "A code is switched off. What does that mean for searching?",
+      "options": [
+        "Records that hold it lose the code at once",
+        "Only a hospital administrator can see the code",
+        "The code is not offered in searches",
+        "The code is deleted from the catalogue"
+      ],
+      "answer": 2,
+      "why": "A switched-off code is not offered in searches. Records that already hold it keep it, and you can switch it on again."
+    },
+    {
+      "id": "w6-mrd-codes-and-morbidity-q4",
+      "objective": 1,
+      "step": "s010",
+      "stem": "You change the title of a code that came from the starter list. What happens to it?",
+      "options": [
+        "It becomes the hospital’s own code and imports leave it",
+        "It waits until another coder approves the new title",
+        "It is replaced by the WHO title at the next import",
+        "It is switched off until the title is confirmed"
+      ],
+      "answer": 0,
+      "why": "A new title makes the code the hospital’s own, and later imports leave it alone. Search words and the Active switch change freely."
+    },
+    {
+      "id": "w6-mrd-codes-and-morbidity-q5",
+      "objective": 2,
+      "step": "s017",
+      "stem": "Coders call a laparoscopic cholecystectomy a keyhole operation. How do you help them find 0FT44ZZ?",
+      "options": [
+        "Add keyhole to the code’s search words and Save",
+        "Change the code to a new number for keyhole",
+        "Switch the code off and add a second one",
+        "Ask for a new procedure catalogue file"
+      ],
+      "answer": 0,
+      "why": "Open the record, add keyhole to the search words and click Save. Then searching for keyhole finds the code."
+    },
+    {
+      "id": "w6-mrd-codes-and-morbidity-q6",
+      "objective": 2,
+      "step": "s018",
+      "stem": "You save a change to a procedure code’s search words. When does it take effect?",
+      "options": [
+        "After a second coder approves it",
+        "After the next import of the CMS file",
+        "The next morning, after the records close",
+        "At once, without waiting for approval"
+      ],
+      "answer": 3,
+      "why": "The change takes effect at once and does not wait for approval."
+    },
+    {
+      "id": "w6-mrd-codes-and-morbidity-q7",
+      "objective": 3,
+      "step": "s025",
+      "stem": "You choose Verified MRD coding as the source of the morbidity report. What does it count?",
+      "options": [
+        "Every diagnosis a doctor recorded in the period",
+        "Only coding that a second coder has verified",
+        "All codes saved by you, verified or not",
+        "Only the diagnoses of discharged patients"
+      ],
+      "answer": 1,
+      "why": "Verified MRD coding counts only coding that a second coder has verified. The other choice counts the doctors’ diagnoses."
+    },
+    {
+      "id": "w6-mrd-codes-and-morbidity-q8",
+      "objective": 3,
+      "step": "s021",
+      "stem": "You open the Morbidity report without changing anything. Which period does it show?",
+      "options": [
+        "The whole year up to today",
+        "Only the current day",
+        "The last 30 days up to today",
+        "The current calendar month"
+      ],
+      "answer": 2,
+      "why": "The report opens on the last 30 days: 21 Oct 2026 to 19 Nov 2026, counting the doctors’ diagnoses."
+    }
+  ]
+}

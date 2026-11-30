@@ -15,7 +15,10 @@ internal sealed record AstmTimings(TimeSpan FrameTimeout, TimeSpan ReplyTimeout,
 /// Receiving: ENQ is acknowledged; each frame is checked (number, checksum) and answered ACK or NAK; a retransmitted
 /// frame after a lost ACK is re-acknowledged without being applied twice. The frame completing a message (the one
 /// carrying the L record) is acknowledged only after the LIS has stored the results — if it cannot (LIS unavailable,
-/// database down) the frame is NAKed and the analyser retransmits it, so results are never acknowledged and lost.
+/// database down) the frame is NAKed and the analyser retransmits it, so results are never acknowledged and lost. An
+/// analyser that ends its message with EOT and no L record has had every frame acknowledged before the message can be
+/// stored: one the LIS cannot store then is kept on the server's disk (<see cref="LabMessageSpool"/>) and tried again
+/// while the line is idle, at most once every <see cref="KeptRetryInterval"/>, until it is stored.
 /// Results the LIS cannot put on a sample's tests (no sample id, an unknown sample) are stored among its unmatched
 /// results and acknowledged, so the analyser moves on instead of sending them for ever.
 /// </para>
@@ -39,6 +42,12 @@ internal sealed class AstmSession(LabInstrumentSettings instrument, LabRuntimeOp
     /// <summary>Orders sent unasked go out in messages of at most this many samples.</summary>
     private const int MaxOrdersPerMessage = 10;
 
+    /// <summary>Kept messages tried again at a time.</summary>
+    private const int KeptPerTry = 10;
+
+    /// <summary>How often the messages kept because they could not be stored are tried again, while the line is idle.</summary>
+    internal static readonly TimeSpan KeptRetryInterval = TimeSpan.FromMinutes(1);
+
     /// <summary>How this analyser's model departs from E1394 (<see cref="LabInstrumentSettings.AstmDialect"/>).</summary>
     private readonly AstmDialect _dialect = AstmDialect.For(instrument.AstmDialect);
 
@@ -51,6 +60,7 @@ internal sealed class AstmSession(LabInstrumentSettings instrument, LabRuntimeOp
     private int _bufferStart;
     private int _bufferEnd;
     private long _lastTraffic;
+    private DateTimeOffset _nextKeptTry = DateTimeOffset.MinValue;
 
     private enum TokenKind
     {
@@ -84,6 +94,7 @@ internal sealed class AstmSession(LabInstrumentSettings instrument, LabRuntimeOp
                 case Wake.Closed or Wake.Idle:
                     return;
                 case Wake.LookForOrders:
+                    await RetryKeptAsync(cancellationToken);
                     await SendQueuedOrdersAsync(cancellationToken);
                     await SendAnswersAsync(cancellationToken);
                     continue;
@@ -161,8 +172,8 @@ internal sealed class AstmSession(LabInstrumentSettings instrument, LabRuntimeOp
                 case TokenKind.Control when token.Control == AstmControl.Eot:
                     if (records.Count > 0 && !tooLarge)
                     {
-                        // Sender ended without a terminator record: best effort, it can no longer be NAKed.
-                        await ProcessAsync(records, cancellationToken);
+                        // Sender ended without a terminator record: every frame is acknowledged, so it can no longer be NAKed.
+                        await StoreOrKeepAsync(records, cancellationToken);
                     }
 
                     return;
@@ -253,6 +264,81 @@ internal sealed class AstmSession(LabInstrumentSettings instrument, LabRuntimeOp
             lastAccepted = expected;
             expected = (expected + 1) % 8;
             await WriteAsync(AstmControl.Ack, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Stores a message that can no longer be refused (every frame acknowledged); one that cannot be stored now is kept on
+    /// the server, to be tried again (<see cref="RetryKeptAsync"/>). A host query is not kept: the analyser asks again, and an
+    /// answer much later is of no use.
+    /// </summary>
+    private async Task StoreOrKeepAsync(IReadOnlyList<string> records, CancellationToken cancellationToken)
+    {
+        if (await TryProcessAsync(records, cancellationToken) || records.Any(r => char.ToUpperInvariant(r[0]) == 'Q'))
+        {
+            return;
+        }
+
+        try
+        {
+            // Kept even as the server stops: the analyser will not send it again.
+            await processor.KeepUnstoredAsync(instrument, string.Join("\r", records), CancellationToken.None);
+            _nextKeptTry = time.GetUtcNow() + KeptRetryInterval;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        {
+            logger.LogCritical(ex, "A message from instrument {Instrument} was acknowledged but could neither be stored nor kept on this server: its results are lost unless the analyser sends them again", instrument.Code);
+        }
+    }
+
+    /// <summary>
+    /// Tries again, oldest first, the messages kept because they could not be stored, at most once every
+    /// <see cref="KeptRetryInterval"/>; stops at the first that still cannot be.
+    /// </summary>
+    private async Task RetryKeptAsync(CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        if (now < _nextKeptTry)
+        {
+            return;
+        }
+
+        _nextKeptTry = now + KeptRetryInterval;
+        IReadOnlyList<KeptLabMessage> kept;
+        try
+        {
+            kept = processor.KeptMessages(instrument, KeptPerTry);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogError(ex, "The messages kept for instrument {Instrument} could not be read", instrument.Code);
+            return;
+        }
+
+        foreach (var message in kept)
+        {
+            var records = message.RawMessage.Split('\r', StringSplitOptions.RemoveEmptyEntries);
+            if (records.Length == 0 || !await TryProcessAsync(records, cancellationToken))
+            {
+                return;
+            }
+
+            processor.ForgetKept(message);
+            logger.LogInformation("A message from instrument {Instrument} kept since {KeptAt:u} is stored", instrument.Code, message.KeptAt);
+        }
+    }
+
+    /// <summary>Stores one complete message; false when it is not stored, whatever the reason.</summary>
+    private async Task<bool> TryProcessAsync(IReadOnlyList<string> records, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await ProcessAsync(records, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "A message from instrument {Instrument} could not be stored", instrument.Code);
+            return false;
         }
     }
 

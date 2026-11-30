@@ -1,0 +1,117 @@
+{
+  "module": "w4-lab-orders-and-outsourcing",
+  "questions": [
+    {
+      "id": "w4-lab-orders-and-outsourcing-q1",
+      "objective": 4,
+      "step": "s027",
+      "stem": "On Lab turnaround, what does the share of tests released within target tell you?",
+      "options": [
+        "How many tests each technician released",
+        "How many tests were sent to outside laboratories",
+        "How many tubes are still waiting to be collected",
+        "How many tests were ready within their set hours"
+      ],
+      "answer": 3,
+      "why": "Lab turnaround shows the median time from order to release and the share of tests released within their target hours."
+    },
+    {
+      "id": "w4-lab-orders-and-outsourcing-q2",
+      "objective": 1,
+      "step": "s007",
+      "stem": "A tube arrives clotted and you reject it. What does HC360 ask of you?",
+      "options": [
+        "A reason chosen from the list of reasons",
+        "The signature of the pathologist on duty",
+        "A call to the doctor who made the order",
+        "The patient’s payment for a new tube"
+      ],
+      "answer": 0,
+      "why": "HC360 needs a reason for every rejected tube. Here the reason is Clotted."
+    },
+    {
+      "id": "w4-lab-orders-and-outsourcing-q3",
+      "objective": 1,
+      "step": "s008",
+      "stem": "You reject a tube and leave Request a new sample switched on. What happens to the tests?",
+      "options": [
+        "They are cancelled and removed from the bill",
+        "They stay on the rejected tube until it is received",
+        "They move to a new tube on the collection list",
+        "They are sent to a reference laboratory"
+      ],
+      "answer": 2,
+      "why": "The tests move to a new tube, which appears on the collection list. The patient is called back for a new draw."
+    },
+    {
+      "id": "w4-lab-orders-and-outsourcing-q4",
+      "objective": 2,
+      "step": "s014",
+      "stem": "You send a dengue test to a reference laboratory. Why do you type a courier docket number?",
+      "options": [
+        "HC360 will not send the test without it",
+        "It sets the date the report is due",
+        "It helps to trace the tube if it is delayed",
+        "It prints on the patient’s final report"
+      ],
+      "answer": 2,
+      "why": "The docket number helps to trace a delayed tube. It is optional, and the tube itself goes with the courier."
+    },
+    {
+      "id": "w4-lab-orders-and-outsourcing-q5",
+      "objective": 2,
+      "step": "s017",
+      "stem": "On Outsourced tests, a row says Overdue. What do you do?",
+      "options": [
+        "Reject the tube and ask for a new sample",
+        "Call the laboratory for the report",
+        "Cancel the test on the lab order",
+        "Wait, as HC360 chases the laboratory"
+      ],
+      "answer": 1,
+      "why": "The due date comes from the laboratory’s agreed turnaround. When it passes, HC360 marks the row Overdue, and you call the laboratory for the report."
+    },
+    {
+      "id": "w4-lab-orders-and-outsourcing-q6",
+      "objective": 2,
+      "step": "s021",
+      "stem": "You have recorded the receipt of a reference laboratory’s report. What is still to do?",
+      "options": [
+        "Nothing, because the report is now released",
+        "Send the tube again with a new docket",
+        "Ask the patient to collect the paper report",
+        "Enter the results in result entry and verify them"
+      ],
+      "answer": 3,
+      "why": "Recording the receipt does not release anything. Enter the results from the report in result entry, and verify them."
+    },
+    {
+      "id": "w4-lab-orders-and-outsourcing-q7",
+      "objective": 3,
+      "step": "s026",
+      "stem": "An analyser result waits on Unmatched analyser results. It is a control run, not a patient’s. What do you do?",
+      "options": [
+        "Assign it to the nearest tube",
+        "Leave it for the pathologist to verify",
+        "Discard it and write the reason",
+        "Delete it from the analyser"
+      ],
+      "answer": 2,
+      "why": "You can discard a result with a reason, such as a control run. To place a patient’s result you assign it to the right test."
+    },
+    {
+      "id": "w4-lab-orders-and-outsourcing-q8",
+      "objective": 4,
+      "step": "s028",
+      "stem": "On Lab turnaround you want to know how many tubes were rejected today, and why. Where do you look?",
+      "options": [
+        "At the median time from order to release",
+        "At Rejected samples, which counts them by reason",
+        "At the table of targets for each test",
+        "At the share of tests released on time"
+      ],
+      "answer": 1,
+      "why": "Lab turnaround counts rejected samples by reason. Today one tube is rejected, and its reason is Clotted."
+    }
+  ]
+}

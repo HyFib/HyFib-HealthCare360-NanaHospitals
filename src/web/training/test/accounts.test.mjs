@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
-import { departmentKey, makeUsernames, modulesForRoles, nameKey, passwordProblem } from '../lib/accounts.mjs';
+import { departmentKey, makeUsernames, nameKey, passwordProblem, videosForRoles } from '../lib/accounts.mjs';
 
 const content = (name) => JSON.parse(readFileSync(new URL(`../content/${name}`, import.meta.url), 'utf8'));
 
@@ -83,41 +83,104 @@ describe('a new password', () => {
   });
 });
 
-describe('each person’s modules', () => {
+describe('each person’s videos', () => {
   const roleModules = content('roles.json');
   const modules = new Map(content('modules.json').map((m) => [m.id, m]));
   const departments = content('departments.json');
-  const forDepartment = (d) => modulesForRoles(departments[d], roleModules, modules);
+  const forDepartment = (d) => videosForRoles(departments[d], roleModules, modules).required;
+
+  /** modules.json's order: the shared videos, then by go-live wave. Every list keeps it. */
+  const ORDER = [...modules.keys()];
+  const SHARED = ORDER.filter((id) => modules.get(id).role === '*');
+  const inOrder = (list) => list.every((id, i) => i === 0 || ORDER.indexOf(list[i - 1]) < ORDER.indexOf(id));
 
   test('the shared videos first, 02-find-patient only with a patient list, then the role’s own', () => {
-    assert.deepEqual(forDepartment('OP'), ['00-getting-started', '01-everyday-tools', '02-find-patient', 'w5-nurse']);
-    assert.deepEqual(forDepartment('LAB'), [
-      '00-getting-started',
-      '01-everyday-tools',
-      '02-find-patient',
-      'w4-lab-technician',
-    ]);
-    assert.deepEqual(forDepartment('HR'), ['00-getting-started', '01-everyday-tools', 'w6-hr-manager']);
-    assert.deepEqual(forDepartment('ACCOUNTS'), [
-      '00-getting-started',
-      '01-everyday-tools',
-      '02-find-patient',
-      'w2-accountant',
-    ]);
+    for (const [department, own, patientList] of [
+      ['OP', 'w5-nurse', true],
+      ['LAB', 'w4-lab-technician', true],
+      ['HR', 'w6-hr-manager', false],
+      ['ACCOUNTS', 'w2-accountant', true],
+    ]) {
+      const list = forDepartment(department);
+      const shared = SHARED.filter((id) => patientList || id !== '02-find-patient');
+      assert.deepEqual(list.slice(0, shared.length), shared, `${department}: the shared videos first`);
+      assert.equal(list.includes('02-find-patient'), patientList, `${department}: 02-find-patient`);
+      assert.ok(list.includes(own), `${department}: ${own}`);
+      assert.equal(new Set(list).size, list.length, `${department}: each once`);
+      assert.ok(inOrder(list), `${department}: in wave order`);
+    }
   });
 
-  test('a department with two roles has both role videos once, in wave order, the shared ones once', () => {
-    assert.deepEqual(forDepartment('OT'), [
-      '00-getting-started',
-      '01-everyday-tools',
-      '02-find-patient',
-      'w5-ot-coordinator',
-      'w5-nurse',
-    ]);
+  test('a department with two roles has both role lists joined, each video once, in wave order', () => {
+    const list = forDepartment('OT');
+    const each = (role) => videosForRoles([role], roleModules, modules).required;
+    const both = new Set([...each('OtCoordinator'), ...each('Nurse')]);
+    // Both lists joined without repeats, then by go-live wave; within a wave, the first role's videos come first.
+    const rank = (id) => (modules.get(id).role === '*' ? 0 : 100) + modules.get(id).wave;
+    assert.deepEqual(
+      list,
+      [...both].sort((a, b) => rank(a) - rank(b)),
+    );
+    assert.ok(list.includes('w5-ot-coordinator') && list.includes('w5-nurse'));
+    assert.deepEqual(list.slice(0, SHARED.length), SHARED);
   });
 
   test('no roles, no modules (the training administrator)', () => {
-    assert.deepEqual(modulesForRoles([], roleModules, modules), []);
-    assert.deepEqual(modulesForRoles(['NoSuchRole'], roleModules, modules), []);
+    assert.deepEqual(videosForRoles([], roleModules, modules), { required: [], optional: [] });
+    assert.deepEqual(videosForRoles(['NoSuchRole'], roleModules, modules), { required: [], optional: [] });
+  });
+
+  test('every department gets optional videos that are known, never required, and in order', () => {
+    for (const [department, roles] of Object.entries(departments)) {
+      const { required, optional } = videosForRoles(roles, roleModules, modules);
+      assert.ok(
+        optional.every((id) => modules.has(id) && !required.includes(id)),
+        department,
+      );
+      assert.equal(new Set(optional).size, optional.length, department);
+    }
+  });
+});
+
+describe('required and optional videos of several roles', () => {
+  const modules = new Map(
+    [
+      ['s1', '*', 0],
+      ['a1', 'A', 1],
+      ['a2', 'A', 3],
+      ['b1', 'B', 2],
+      ['b2', 'B', 4],
+      ['c1', 'C', 1],
+    ].map(([id, role, wave]) => [id, { id, role, wave }]),
+  );
+  const roleVideos = {
+    A: { required: ['s1', 'a1', 'a2'], optional: ['b1', 'c1', 'gone'] },
+    B: { required: ['s1', 'b1', 'b2'], optional: ['a2', 'c1'] },
+    C: { required: ['s1', 'c1'], optional: [] },
+  };
+
+  test('the required lists are joined, shared first and then by wave, the order of the roles breaking ties', () => {
+    assert.deepEqual(videosForRoles(['A', 'B'], roleVideos, modules).required, ['s1', 'a1', 'b1', 'a2', 'b2']);
+    assert.deepEqual(videosForRoles(['B', 'C'], roleVideos, modules).required, ['s1', 'c1', 'b1', 'b2']);
+    // a1 and c1 are both wave 1: the person's first role goes first.
+    assert.deepEqual(videosForRoles(['A', 'C'], roleVideos, modules).required, ['s1', 'a1', 'c1', 'a2']);
+    assert.deepEqual(videosForRoles(['C', 'A'], roleVideos, modules).required, ['s1', 'c1', 'a1', 'a2']);
+  });
+
+  test('an optional video that one of the roles requires is required, and is not optional', () => {
+    // b1 is optional for A and required for B; a2 is optional for B and required for A.
+    assert.deepEqual(videosForRoles(['A', 'B'], roleVideos, modules), {
+      required: ['s1', 'a1', 'b1', 'a2', 'b2'],
+      optional: ['c1'],
+    });
+    assert.deepEqual(videosForRoles(['A', 'C'], roleVideos, modules), {
+      required: ['s1', 'a1', 'c1', 'a2'],
+      optional: ['b1'],
+    });
+  });
+
+  test('a role alone: its optional videos, sorted, without repeats and without unknown ids', () => {
+    assert.deepEqual(videosForRoles(['A'], roleVideos, modules).optional, ['c1', 'b1']);
+    assert.deepEqual(videosForRoles(['A', 'A'], roleVideos, modules).optional, ['c1', 'b1']);
   });
 });

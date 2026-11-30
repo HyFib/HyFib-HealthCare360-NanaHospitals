@@ -21,10 +21,10 @@
       "step": "s005",
       "stem": "You open Vimala Raghavan’s ECG study. What do you check first, and why?",
       "options": [
-        "The heart rate, to save time",
-        "The tracing, because it shows the rhythm",
+        "The heart rate, because it shows how urgent the study is",
+        "The tracing, because it shows the rhythm and the main findings",
         "The technician’s notes, because they show the QT interval",
-        "The name and the UHID, because a wrong-patient report can lead to wrong treatment"
+        "The name and the UHID, because a report on the wrong patient is unsafe"
       ],
       "answer": 3,
       "why": "Check the patient first: the name and the UHID. A report on the wrong patient can lead to the wrong treatment."
@@ -36,9 +36,9 @@
       "stem": "The study shows why the doctor asked for Vimala Raghavan’s ECG. What is the reason?",
       "options": [
         "Exertional chest tightness for two weeks",
-        "A check before an operation",
-        "Fever for two weeks",
-        "Fainting after a fall"
+        "A routine check before an operation next week",
+        "Fever and night sweats for two weeks",
+        "Fainting after a fall at home last week"
       ],
       "answer": 0,
       "why": "The study shows why the doctor asked for it: exertional chest tightness for two weeks."

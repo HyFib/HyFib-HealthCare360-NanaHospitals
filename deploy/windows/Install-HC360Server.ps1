@@ -484,6 +484,23 @@ function Get-VolumeKey([string] $Path) {
     return $null
 }
 
+# The physical disk a full path on a drive letter is on, as Windows reports it (Get-Partition, then Get-Disk): Id (the
+# disk's unique id), Number, BusType (USB, SATA, NVMe, RAID, ...) and Name; $null for a share, or where Windows does not
+# say (a drive letter of no partition, such as a mapped or SUBST drive).
+function Get-VolumeDisk([string] $Path) {
+    $key = Get-VolumeKey $Path
+    if (-not $key -or $key.StartsWith('\\')) { return $null }
+    try {
+        $disk = Get-Partition -DriveLetter $key.Substring(0, 1) -ErrorAction Stop | Select-Object -First 1 | Get-Disk -ErrorAction Stop | Select-Object -First 1
+        if ($disk) {
+            $id = if ($disk.UniqueId) { "$($disk.UniqueId)" } else { "disk $($disk.Number)" }
+            return [pscustomobject] @{ Id = $id; Number = $disk.Number; BusType = "$($disk.BusType)"; Name = "$($disk.FriendlyName)" }
+        }
+    }
+    catch { Write-Verbose "The disk under $key could not be read: $($_.Exception.Message)" }
+    return $null
+}
+
 # The server name of a UNC path ('\\host\share'), or $null for any other.
 function Get-UncHost([string] $Path) {
     $Path = Get-NormalVolumePath $Path
@@ -537,11 +554,15 @@ function Get-HC360Variable([string] $SettingName, [scriptblock] $Lookup) {
 # every backup together. Where it ends up is the machine's environment variable, else the folder given, else the one
 # the settings already have (a re-run or an upgrade). It must be a full path on another disk or a share: a relative path
 # means a different folder to the service, one on this server's disk is no second copy, and neither is a share on this
-# computer itself. A training or test server (HealthCare360:SeedDemoData) needs none, as System health does not ask for one there.
+# computer itself. Another drive letter is not another disk when it is a partition of the same physical disk, which
+# $DiskOf tells (Get-VolumeDisk; a test replaces it). A disk inside the server passes, with a note: it outlives the
+# database's disk, but not a fire, a theft or ransomware. A training or test server (HealthCare360:SeedDemoData) needs
+# none, as System health does not ask for one there.
 function Get-SecondaryBackupCheck {
-    # An advanced function, so that a test sets its Lookup and LocalNames through $PSDefaultParameterValues.
+    # An advanced function, so that a test sets its Lookup, LocalNames and DiskOf through $PSDefaultParameterValues.
     [CmdletBinding()]
-    param([hashtable] $Before, [string] $DataDir, [bool] $GivenBound, [string] $Given, [bool] $Acknowledged, [scriptblock] $Lookup, [string[]] $LocalNames)
+    param([hashtable] $Before, [string] $DataDir, [bool] $GivenBound, [string] $Given, [bool] $Acknowledged, [scriptblock] $Lookup, [string[]] $LocalNames,
+        [scriptblock] $DiskOf)
     $Given = "$Given".Trim()
     $result = [pscustomobject] @{ Problem = $null; GoingWithout = $false; Note = $null; Directory = $Given; Replace = $GivenBound }
     if ($Acknowledged -and $GivenBound -and $Given) {
@@ -576,6 +597,19 @@ function Get-SecondaryBackupCheck {
         }
         elseif ((Get-VolumeKey $ending) -in @((Get-VolumeKey $DataDir), (Get-VolumeKey $backupDir))) {
             $fault = "The second copy of the backups, '$ending' ($where), is on this server's own disk, with the backups it should protect: that is no second copy."
+        }
+        elseif ($null -eq $uncHost) {
+            if ($null -eq $DiskOf) { $DiskOf = { param($Path) Get-VolumeDisk $Path } }
+            $copyDisk = & $DiskOf $ending
+            if ($copyDisk) {
+                $ownDisks = @(@((& $DiskOf $DataDir), (& $DiskOf $backupDir)) | Where-Object { $_ })
+                if (@($ownDisks | Where-Object { $_.Id -eq $copyDisk.Id }).Count -gt 0) {
+                    $fault = "The second copy of the backups, '$ending' ($where), is on another partition of this server's own disk ($($copyDisk.Name), disk $($copyDisk.Number)), with the backups it should protect: that is no second copy."
+                }
+                elseif ($copyDisk.BusType -notin 'USB', 'iSCSI', '1394', 'SD', 'MMC') {
+                    $result.Note = "The second copy of the backups, '$ending', is on $($copyDisk.Name) (disk $($copyDisk.Number), $($copyDisk.BusType)), a disk inside this server: it outlives a failure of the database's disk, but not a fire, a theft or ransomware, which take both. Add a copy that leaves the building: USB disks taken off site in turn, or the off-site bucket (docs/deployment/DEPLOYMENT.md, section 8)."
+                }
+            }
         }
     }
 

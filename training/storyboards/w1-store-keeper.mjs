@@ -230,14 +230,15 @@ const story = {
         },
         {
           fill: [{ label: /^Reading/ }, '5.2'],
-          say: 'Type the reading. A reading outside the allowed range alerts the store’s in-charge.',
+          say: 'Type the reading. A reading outside the allowed range alerts the store’s in-charge. It also puts the store’s cold-chain batches on hold, so that nobody issues them. Each batch on hold needs a decision: usable, with a second person’s approval, or discard.',
           zoom: 1.4,
         },
         {
           click: { within: { role: 'dialog' }, role: 'button', name: 'Record' },
           say: 'Click Record.',
-          after: 'The reading, 5.2 °C, is listed with the time it was taken.',
+          after: 'The reading, 5.2 °C, is listed with the time it was taken. The list Excursions to act on is empty. A reading out of range is listed there, with its batches on hold to decide.',
           wait: { role: 'row', name: /5\.2/ },
+          expect: { role: 'columnheader', name: 'Batches on hold' },
         },
       ],
     },
@@ -245,7 +246,7 @@ const story = {
   recap: [
     'Receive goods against the purchase order. Type the batch and expiry of every item, and send the receipt for approval.',
     'Goods enter stock only when someone else approves the receipt. You cannot issue an indent that you raised.',
-    'Record each refrigerator’s temperature twice a day.',
+    'Record each refrigerator’s temperature twice a day. A reading out of range puts the store’s cold-chain batches on hold until each is decided.',
   ],
   check: [
     {

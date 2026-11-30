@@ -1,0 +1,117 @@
+{
+  "module": "w6-quality-surveillance-and-downtime",
+  "questions": [
+    {
+      "id": "w6-quality-surveillance-and-downtime-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "What raises a case on the Infection surveillance screen?",
+      "options": [
+        "A positive culture on a patient with a device",
+        "Any patient who has a fever on the ward",
+        "A nurse who records a catheter for a patient",
+        "A patient who stays longer than three days"
+      ],
+      "answer": 0,
+      "why": "A positive culture on a patient with a device, or after an operation, raises a case."
+    },
+    {
+      "id": "w6-quality-surveillance-and-downtime-q2",
+      "objective": 1,
+      "step": "s006",
+      "stem": "You review a suspected catheter infection. What do you tick on the checklist?",
+      "options": [
+        "Everything that the lab report mentions",
+        "What the patient record shows",
+        "Only what the nurse remembers",
+        "Whatever the doctor wants to confirm"
+      ],
+      "answer": 1,
+      "why": "Tick what the record shows. The definition needs a culture and a sign."
+    },
+    {
+      "id": "w6-quality-surveillance-and-downtime-q3",
+      "objective": 1,
+      "step": "s009",
+      "stem": "The checklist of a case does not meet the definition. What happens when you click Confirm?",
+      "options": [
+        "The case is confirmed with a warning",
+        "The case waits one day and then confirms",
+        "HC360 refuses to confirm the case",
+        "The case is ruled out for you"
+      ],
+      "answer": 2,
+      "why": "HC360 refuses a case that does not meet the definition, so it cannot be confirmed."
+    },
+    {
+      "id": "w6-quality-surveillance-and-downtime-q4",
+      "objective": 1,
+      "step": "s011",
+      "stem": "The infection rates are per 1,000 device days. Where do the device days come from?",
+      "options": [
+        "From the bed days of the ward",
+        "From the bills of all the patients",
+        "From the beds that are occupied each day",
+        "From the devices that nurses record"
+      ],
+      "answer": 3,
+      "why": "Nurses record each line and catheter, and HC360 counts the days."
+    },
+    {
+      "id": "w6-quality-surveillance-and-downtime-q5",
+      "objective": 2,
+      "step": "s014",
+      "stem": "A syringe pump failed its check before any patient was connected. How do you report it to MvPI?",
+      "options": [
+        "Tick No patient involved on the form",
+        "Do not report it, as no one was harmed",
+        "Choose the patient who used it last",
+        "Wait until a patient is harmed by it"
+      ],
+      "answer": 0,
+      "why": "You can report a device adverse event with no patient: tick No patient involved."
+    },
+    {
+      "id": "w6-quality-surveillance-and-downtime-q6",
+      "objective": 2,
+      "step": "s020",
+      "stem": "The failed pump is in your hands. What do you write on the report about it?",
+      "options": [
+        "The price that the hospital paid for it",
+        "Which ward asked for it to be bought",
+        "Who the manufacturer's agent is in Theni",
+        "Where it is kept, so it can be examined"
+      ],
+      "answer": 3,
+      "why": "MvPI may ask to examine the device, so the report says where it is kept, in quarantine."
+    },
+    {
+      "id": "w6-quality-surveillance-and-downtime-q7",
+      "objective": 2,
+      "step": "s025",
+      "stem": "A report is recorded as Sent to MvPI. Later you learn more about the event. What do you do?",
+      "options": [
+        "Correct the sent report and send it again",
+        "Add a follow-up report that names the first",
+        "Delete the report and write a new one",
+        "Nothing, because the form cannot be changed"
+      ],
+      "answer": 1,
+      "why": "A sent report cannot change. What is learned later goes on a follow-up report."
+    },
+    {
+      "id": "w6-quality-surveillance-and-downtime-q8",
+      "objective": 3,
+      "step": "s030",
+      "stem": "When do you sign off the back-entry of a downtime?",
+      "options": [
+        "When HC360 is working again after the failure",
+        "When the downtime has lasted less than an hour",
+        "When every paper record is entered and checked",
+        "When the drill of the procedure has been recorded"
+      ],
+      "answer": 2,
+      "why": "Sign off only when every paper record kept during the downtime has been entered in HC360 and checked against the paper."
+    }
+  ]
+}

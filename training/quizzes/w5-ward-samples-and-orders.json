@@ -1,0 +1,117 @@
+{
+  "module": "w5-ward-samples-and-orders",
+  "questions": [
+    {
+      "id": "w5-ward-samples-and-orders-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "An out-patient’s tubes are on the collection list, and his bill is not paid. What does HC360 do?",
+      "options": [
+        "It collects the tubes and bills him later",
+        "It collects only the first tube on the list",
+        "It refuses to collect until the bill is paid",
+        "It moves his card to the in-patient list"
+      ],
+      "answer": 2,
+      "why": "HC360 refuses to collect an out-patient’s tubes until the bill is paid. An in-patient’s tubes are never held for payment."
+    },
+    {
+      "id": "w5-ward-samples-and-orders-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "You want to see only the tubes of your own ward patients. What do you choose?",
+      "options": [
+        "IP in Patient type",
+        "STAT in Priority",
+        "Haematology in Bench",
+        "Show everyone at the top"
+      ],
+      "answer": 0,
+      "why": "Choosing IP in Patient type lists only the in-patients, so only their tubes show."
+    },
+    {
+      "id": "w5-ward-samples-and-orders-q3",
+      "objective": 1,
+      "step": "s007",
+      "stem": "Fatima Begum’s collection window is open. What do you check before you draw?",
+      "options": [
+        "The tube number on the sticker",
+        "Her name and the UHID on her wristband",
+        "The time the order was placed",
+        "The name of the ordering doctor"
+      ],
+      "answer": 1,
+      "why": "Ask her to say her name and read the UHID on her wristband against the window. Two patients can have the same name."
+    },
+    {
+      "id": "w5-ward-samples-and-orders-q4",
+      "objective": 1,
+      "step": "s008",
+      "stem": "Her allergies show as not recorded in the collection window. What should you do?",
+      "options": [
+        "Ask her about allergies before you draw",
+        "Draw the blood and check later",
+        "Leave the tube out of the collection",
+        "Wait for the doctor to record them"
+      ],
+      "answer": 0,
+      "why": "The allergies and alerts show before you draw. When they are not recorded, ask her."
+    },
+    {
+      "id": "w5-ward-samples-and-orders-q5",
+      "objective": 2,
+      "step": "s009",
+      "stem": "The window lists one tube to draw. What do you draw?",
+      "options": [
+        "Any tube that suits the test",
+        "The tubes of her morning order too",
+        "The tube listed, with its number and test",
+        "Two tubes, in case one is spoilt"
+      ],
+      "answer": 2,
+      "why": "Draw only the tubes listed. The window shows each tube with its tube number and its test."
+    },
+    {
+      "id": "w5-ward-samples-and-orders-q6",
+      "objective": 2,
+      "step": "s012",
+      "stem": "After you click Collect and print labels, what do you do with the printed label?",
+      "options": [
+        "Stick it on the tube",
+        "Give it to the patient",
+        "File it in her chart",
+        "Send it to billing"
+      ],
+      "answer": 0,
+      "why": "Stick the label on the tube. It carries her name, her UHID and the tube number."
+    },
+    {
+      "id": "w5-ward-samples-and-orders-q7",
+      "objective": 3,
+      "step": "s016",
+      "stem": "Your tube shows Collected in the order. When does it show Received?",
+      "options": [
+        "When the doctor reads the order",
+        "When the lab scans the tube",
+        "When the bill is posted",
+        "When you click Done"
+      ],
+      "answer": 1,
+      "why": "A tube is Collected with your name and place. It is Received when the lab scans it."
+    },
+    {
+      "id": "w5-ward-samples-and-orders-q8",
+      "objective": 3,
+      "step": "s019",
+      "stem": "Both tests of the morning order say Awaiting verification. What does that mean?",
+      "options": [
+        "The tubes are still to be drawn by you",
+        "The report is already released to her doctor",
+        "The patient has not paid for the tests yet",
+        "The lab entered results; a pathologist checks next"
+      ],
+      "answer": 3,
+      "why": "The lab has entered the results, and a pathologist checks them next. When a result is released, you read it on its report."
+    }
+  ]
+}

@@ -1,0 +1,117 @@
+{
+  "module": "w6-hr-employees-and-licences",
+  "questions": [
+    {
+      "id": "w6-hr-employees-and-licences-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "The Employees list shows a staff member’s Mobile column only in part. Why?",
+      "options": [
+        "HC360 masks staff phone numbers in the list",
+        "The number was not entered by HR yet",
+        "The screen is too narrow for the full number",
+        "Only the department head may see full numbers"
+      ],
+      "answer": 0,
+      "why": "The Mobile column shows only part of each number. Staff phone numbers are masked in the list."
+    },
+    {
+      "id": "w6-hr-employees-and-licences-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "You need the record of a nurse called Deepa. What do you do on the Employees screen?",
+      "options": [
+        "Type her name or code in Search",
+        "Open the Leave screen and look for her",
+        "Ask the nurse to open her own record",
+        "Sort the list by the Joined column"
+      ],
+      "answer": 0,
+      "why": "You type a name or an employee code in Search, then click the row to open the record."
+    },
+    {
+      "id": "w6-hr-employees-and-licences-q3",
+      "objective": 1,
+      "step": "s007",
+      "stem": "A nurse changes her bank. Who decides the change of her bank details in HC360?",
+      "options": [
+        "The nurse herself, after she signs in",
+        "The HR manager who typed the change",
+        "Someone else who approves payroll",
+        "The head of her own department"
+      ],
+      "answer": 2,
+      "why": "A change of bank details is asked for, not made at once. Someone else who approves payroll decides it, never the employee."
+    },
+    {
+      "id": "w6-hr-employees-and-licences-q4",
+      "objective": 2,
+      "step": "s014",
+      "stem": "You type a new employee’s PAN and save. What does HC360 do with it?",
+      "options": [
+        "Stores it encrypted and never shows it in full",
+        "Shows it in full to the HR manager only",
+        "Keeps it on screen until the next sign-out",
+        "Prints it on the first payslip in full"
+      ],
+      "answer": 0,
+      "why": "HC360 stores the PAN encrypted and never shows it in full after saving. The record shows it masked."
+    },
+    {
+      "id": "w6-hr-employees-and-licences-q5",
+      "objective": 2,
+      "step": "s015",
+      "stem": "You click Add employee on the new record form. What does HC360 issue on saving?",
+      "options": [
+        "A sign-in name and a password",
+        "The employee code of the new record",
+        "A terminal PIN for the fingerprint device",
+        "The first month’s payslip of the employee"
+      ],
+      "answer": 1,
+      "why": "The employee code is issued on saving, and the record of the new employee opens."
+    },
+    {
+      "id": "w6-hr-employees-and-licences-q6",
+      "objective": 2,
+      "step": "s021",
+      "stem": "You record a nurse’s council registration. Which date must you enter?",
+      "options": [
+        "The date of her joining the hospital",
+        "The date of her last leave request",
+        "The date of her next salary payment",
+        "The Valid until date of the registration"
+      ],
+      "answer": 3,
+      "why": "You enter the Valid until date. HC360 sends reminders 30 days and 7 days before it, and on the day."
+    },
+    {
+      "id": "w6-hr-employees-and-licences-q7",
+      "objective": 3,
+      "step": "s024",
+      "stem": "Which licences does the Credentials and licences screen list when you open it?",
+      "options": [
+        "Those that expire within 60 days or have expired",
+        "Only those that expired more than a year ago",
+        "Every licence of every employee, newest first",
+        "Only the licences of doctors and consultants"
+      ],
+      "answer": 0,
+      "why": "The screen lists the credentials that expire within 60 days or have expired, soonest first. Choose All credentials to see every one."
+    },
+    {
+      "id": "w6-hr-employees-and-licences-q8",
+      "objective": 3,
+      "step": "s027",
+      "stem": "A nurse has renewed her council registration. What do you do on her credential?",
+      "options": [
+        "Delete it and wait for her to apply again",
+        "Enter the new Valid until date and save",
+        "Ask a second person to approve the renewal",
+        "Add a note and leave the old date as it is"
+      ],
+      "answer": 1,
+      "why": "You edit the credential, enter the new Valid until date and save. The reminders start again from the new date."
+    }
+  ]
+}
