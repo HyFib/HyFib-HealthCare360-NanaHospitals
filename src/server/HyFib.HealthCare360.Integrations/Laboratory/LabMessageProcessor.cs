@@ -50,6 +50,18 @@ internal interface ILabMessageProcessor
 
     /// <summary>Raw-message log entry (PHI masked) for messages that are not results or queries.</summary>
     Task LogAsync(LabInstrumentSettings instrument, string operation, bool success, string rawMessage, string? response, string? error, string? reference);
+
+    /// <summary>
+    /// Keeps on the server's disk a message the analyser was told was received but that could not be stored
+    /// (<see cref="LabMessageSpool"/>), to be tried again rather than lost.
+    /// </summary>
+    Task KeepUnstoredAsync(LabInstrumentSettings instrument, string rawMessage, CancellationToken cancellationToken);
+
+    /// <summary>The messages kept for <paramref name="instrument"/>, oldest first, at most <paramref name="max"/>.</summary>
+    IReadOnlyList<KeptLabMessage> KeptMessages(LabInstrumentSettings instrument, int max);
+
+    /// <summary>Forgets a kept message once it is stored.</summary>
+    void ForgetKept(KeptLabMessage message);
 }
 
 /// <summary>
@@ -238,6 +250,29 @@ internal sealed class LabMessageProcessor(IServiceScopeFactory scopes, LabGatewa
         {
             state.RecordMessage(instrument.Code, false, error);
         }
+    }
+
+    public async Task KeepUnstoredAsync(LabInstrumentSettings instrument, string rawMessage, CancellationToken cancellationToken)
+    {
+        if (Spool() is not { } spool)
+        {
+            logger.LogCritical("A message from instrument {Instrument} was acknowledged but could not be stored, and there is nowhere to keep it: its results are lost unless the analyser sends them again", instrument.Code);
+            return;
+        }
+
+        await spool.KeepAsync(instrument, rawMessage, cancellationToken);
+        logger.LogWarning("A message from instrument {Instrument} was acknowledged but could not be stored; it is kept on this server and tried again", instrument.Code);
+    }
+
+    public IReadOnlyList<KeptLabMessage> KeptMessages(LabInstrumentSettings instrument, int max) => Spool()?.Kept(instrument, max) ?? [];
+
+    public void ForgetKept(KeptLabMessage message) => Spool()?.Forget(message);
+
+    /// <summary>The spool, a singleton; none where the gateway runs without one (a test's own services).</summary>
+    private LabMessageSpool? Spool()
+    {
+        using var scope = scopes.CreateScope();
+        return scope.ServiceProvider.GetService<LabMessageSpool>();
     }
 
     public async Task LogAsync(LabInstrumentSettings instrument, string operation, bool success, string rawMessage, string? response, string? error, string? reference)

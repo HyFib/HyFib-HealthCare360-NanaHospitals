@@ -190,6 +190,99 @@ public sealed class AstmSessionTests
         await _processor.ReceivedWithAnyArgs(2).SubmitResultsAsync(default!, default!, default!, Ct);
     }
 
+    /// <summary>
+    /// An analyser that ends its message with EOT and no terminator (L) record has had every frame acknowledged before HC360
+    /// can try to store it, so it can no longer be refused. When the LIS cannot take it then, it is kept on the server,
+    /// and tried again while the line is idle, at most once a minute, until it is stored.
+    /// </summary>
+    [Fact]
+    public async Task A_message_ended_without_a_terminator_that_cannot_be_stored_is_kept_and_tried_again_until_it_is()
+    {
+        string[] records = [.. LabSamples.AstmResultRecords.Where(r => !r.StartsWith('L'))];
+        var raw = string.Join("\r", records);
+        var kept = new List<KeptLabMessage>();
+        _processor.SubmitResultsAsync(default!, default!, default!, Ct).ReturnsForAnyArgs(
+            new LabSubmitOutcome(false, "LIS not available"), new LabSubmitOutcome(false, "LIS not available"), LabSubmitOutcome.Ok);
+        _processor.KeepUnstoredAsync(default!, default!, Ct).ReturnsForAnyArgs(call =>
+        {
+            lock (kept)
+            {
+                kept.Add(new KeptLabMessage("kept-1", LabSamples.AstmInstrument.Code, call.ArgAt<string>(1), _clock.GetUtcNow()));
+            }
+
+            return Task.CompletedTask;
+        });
+        _processor.KeptMessages(default!, default).ReturnsForAnyArgs(_ =>
+        {
+            lock (kept)
+            {
+                return kept.ToList();
+            }
+        });
+        _processor.When(p => p.ForgetKept(Arg.Any<KeptLabMessage>())).Do(call =>
+        {
+            lock (kept)
+            {
+                kept.Remove(call.Arg<KeptLabMessage>());
+            }
+        });
+        var run = Start();
+
+        await OpenAsync();
+        await SendAcknowledgedAsync(AstmFrames.BuildMessage(records, Latin1));
+        await SendAsync(AstmControl.Eot);
+
+        await WaitForAsync(() => _processor.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(ILabMessageProcessor.KeepUnstoredAsync)));
+        await _processor.Received(1).KeepUnstoredAsync(Arg.Is(LabSamples.AstmInstrument), raw, Arg.Any<CancellationToken>());
+
+        // The line is idle, and the next try is a minute away: the message waits, kept.
+        await Task.Delay(TimeSpan.FromMilliseconds(300), Ct);
+        await _processor.ReceivedWithAnyArgs(1).SubmitResultsAsync(default!, default!, default!, Ct);
+
+        // A minute on, it is tried and refused again; another minute on, it is stored and forgotten.
+        _clock.Advance(TimeSpan.FromSeconds(61));
+        await WaitForAsync(() => SubmitCalls() == 2);
+        _clock.Advance(TimeSpan.FromSeconds(61));
+        await WaitForAsync(() => SubmitCalls() == 3);
+        await WaitForAsync(() =>
+        {
+            lock (kept)
+            {
+                return kept.Count == 0;
+            }
+        });
+        await FinishAsync(run);
+
+        _processor.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(ILabMessageProcessor.KeepUnstoredAsync)).ShouldBe(1, "kept once, not again on each try");
+    }
+
+    [Fact]
+    public async Task A_message_ended_without_a_terminator_that_is_stored_is_not_kept()
+    {
+        string[] records = [.. LabSamples.AstmResultRecords.Where(r => !r.StartsWith('L'))];
+        var run = Start();
+
+        await OpenAsync();
+        await SendAcknowledgedAsync(AstmFrames.BuildMessage(records, Latin1));
+        await SendAsync(AstmControl.Eot);
+        await WaitForAsync(() => SubmitCalls() == 1);
+        await FinishAsync(run);
+
+        await _processor.DidNotReceiveWithAnyArgs().KeepUnstoredAsync(default!, default!, Ct);
+    }
+
+    private int SubmitCalls() => _processor.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(ILabMessageProcessor.SubmitResultsAsync));
+
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        var waited = Stopwatch.StartNew();
+        while (!condition())
+        {
+            waited.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10), "waited too long");
+            await Task.Delay(20, Ct);
+        }
+    }
+
     [Fact]
     public async Task Results_under_an_order_with_no_sample_id_reach_the_lis_before_the_message_is_acknowledged()
     {

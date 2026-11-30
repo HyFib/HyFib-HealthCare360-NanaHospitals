@@ -279,6 +279,24 @@ try {
     Assert ($recordJson -match '"systemIdentifier":\s*"7412345678901234567"') 'the system identifier is text, which keeps a 64-bit number whole'
     Assert ($recordJson -match '"primary":\s*"HC360-SRV2"' -and $recordJson -match '"previousPrimary":\s*"10\.0\.5\.11"') 'it names the promoted machine and the primary it replaced'
     Assert ($recordJson -match '"promotedAt":\s*"2026-11-14T10:02:00\.0000000\+05:30"') 'and when, with its offset'
+    Write-Host 'Invoke-HC360Failover.ps1: it promotes only once the old primary is shown to be gone'
+    Assert ((Get-PromotionRefusal '10.0.5.11' 5432 $true 7360 $false $true) -match 'PostgreSQL at 10\.0\.5\.11:5432 still answers') 'not while its PostgreSQL answers, whatever the operator says'
+    Assert ((Get-PromotionRefusal '10.0.5.11' 5432 $false 7360 $true $true) -match 'HC360 on the old primary still answers at 10\.0\.5\.11:7360') 'nor while HC360 answers there'
+    $silent = Get-PromotionRefusal '10.0.5.11' 5432 $false 7360 $false $false
+    Assert ($silent -match 'does not show it is down' -and $silent -match '-OldPrimaryIsOff') 'nor on silence alone: the network between the servers may be what failed'
+    Assert ($null -eq (Get-PromotionRefusal '10.0.5.11' 5432 $false 7360 $false $true)) 'only when neither answers and the operator confirms it is off or off the network'
+    $listener = New-Object System.Net.Sockets.TcpListener ([System.Net.IPAddress]::Loopback), 0
+    $listener.Start()
+    try {
+        $open = $listener.LocalEndpoint.Port
+        Assert (Test-TcpAnswers '127.0.0.1' $open 2000) 'a port something listens on answers'
+    }
+    finally { $listener.Stop() }
+    Assert (-not (Test-TcpAnswers '127.0.0.1' $open 2000)) 'and does not once it stops listening'
+    Assert (-not (Test-TcpAnswers 'no-such-host.invalid' 7360 2000)) 'nor does a name that does not resolve'
+    $failoverText = [System.IO.File]::ReadAllText((Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\deploy\windows\Invoke-HC360Failover.ps1')).Path)
+    Assert ($failoverText.IndexOf('Get-PromotionRefusal $previousPrimary') -gt 0 -and $failoverText.IndexOf('Get-PromotionRefusal $previousPrimary') -lt $failoverText.IndexOf('SELECT pg_promote(')) 'the script asks before it promotes'
+
     $recordPath = Join-Path $root 'nas\hc360-primary.json'
     Write-PrimaryRecord $recordPath $recordJson
     Write-PrimaryRecord $recordPath $recordJson

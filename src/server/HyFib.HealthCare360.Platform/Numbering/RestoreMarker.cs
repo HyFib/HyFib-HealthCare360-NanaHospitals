@@ -10,9 +10,12 @@ namespace HyFib.HealthCare360.Platform.Numbering;
 
 /// <summary>
 /// What Restore-HC360.ps1 writes in <c>restored.json</c> once a restore succeeded: when it ended, the backup file, and when
-/// that backup was made, as <c>backup restore</c> printed it (null when it did not say).
+/// that backup was made, as <c>backup restore</c> printed it (null when it did not say). Start-up makes one of its own, with
+/// <paramref name="Timeline"/>, when the database moved to a newer timeline of its cluster: a standby promoted in place of
+/// the primary, or a point-in-time recovery (<see cref="Persistence.ClusterMove.NewTimeline"/>). It puts the database
+/// back just as a restore does.
 /// </summary>
-public sealed record RestoreMarkerContent(DateTimeOffset RestoredAt, string? BackupFile, DateTimeOffset? BackupTakenAt);
+public sealed record RestoreMarkerContent(DateTimeOffset RestoredAt, string? BackupFile, DateTimeOffset? BackupTakenAt, int? Timeline = null);
 
 /// <summary>
 /// The marker Restore-HC360.ps1 leaves in the data directory after a restore (<c>restored.json</c>), which the next start
@@ -80,6 +83,8 @@ public sealed class RestoreMarker(DataDirectories directories, TimeProvider time
 /// <summary>
 /// The restore this server last started after (<see cref="NumberSeriesStartupCheck.RestoreSetting"/>): the marker's
 /// content, when start-up acted on it, the high-water mark it used (null when none was found), and the series it raised.
+/// <paramref name="Timeline"/> is set when it was no restore but a move to a newer timeline of the cluster (a failover or a
+/// point-in-time recovery, <see cref="RestoreMarkerContent.Timeline"/>).
 /// </summary>
 public sealed record ServerRestore(
     DateTimeOffset RestoredAt,
@@ -87,7 +92,8 @@ public sealed record ServerRestore(
     DateTimeOffset? BackupTakenAt,
     DateTimeOffset StartedAt,
     DateTimeOffset? MarkWrittenAt,
-    IReadOnlyList<RaisedNumberSeries> Raised);
+    IReadOnlyList<RaisedNumberSeries> Raised,
+    int? Timeline = null);
 
 /// <summary>
 /// A series start-up raised past the high-water mark, as System health names it: what staff call its numbers, the facility
@@ -144,23 +150,40 @@ internal sealed class RestoreHealthWarnings(ISettingsService settings, NumberSer
     internal static HealthWarning Warning(ServerRestore? restore, DateTimeOffset? heldSince, DateTimeOffset? backupTakenAt, string markPath, string? mirrorPath)
     {
         var text = new StringBuilder();
-        var takenAt = restore?.BackupTakenAt ?? backupTakenAt;
-        var file = restore?.BackupFile is { Length: > 0 } path ? System.IO.Path.GetFileName(path.Replace('\\', '/')) : null;
-        text.Append(CultureInfo.InvariantCulture, $"HC360 was restored from {(takenAt is { } at ? $"the backup of {At(at)}" : "a backup")}");
-        if (file is not null)
+        var moved = restore?.Timeline;
+        if (moved is { } timeline)
         {
-            text.Append(CultureInfo.InvariantCulture, $" ({file})");
+            text.Append(CultureInfo.InvariantCulture,
+                $"HC360's database moved to timeline {timeline} of its PostgreSQL cluster on {At(restore!.RestoredAt)}: a standby was promoted in place of the primary, or the database was recovered to a point in time. What was saved after the standby last received it, or after the point recovered to, is not in it: ask the wards and counters what they entered just before, and enter it again. ");
+        }
+        else
+        {
+            var takenAt = restore?.BackupTakenAt ?? backupTakenAt;
+            var file = restore?.BackupFile is { Length: > 0 } path ? System.IO.Path.GetFileName(path.Replace('\\', '/')) : null;
+            text.Append(CultureInfo.InvariantCulture, $"HC360 was restored from {(takenAt is { } at ? $"the backup of {At(at)}" : "a backup")}");
+            if (file is not null)
+            {
+                text.Append(CultureInfo.InvariantCulture, $" ({file})");
+            }
+
+            text.Append(restore is not null ? $" on {At(restore.RestoredAt)}. " : ". ");
         }
 
-        text.Append(restore is not null ? $" on {At(restore.RestoredAt)}. " : ". ");
+        var cause = moved is null ? "the restore" : "the failover or recovery";
         if (restore is null)
         {
             text.Append("Which number series start-up moved past the numbers issued before it is in the audit trail (numbering.raised). ");
         }
+        else if (restore.MarkWrittenAt is null && restore.Raised.Count > 0)
+        {
+            text.Append(CultureInfo.InvariantCulture,
+                $"No high-water mark of the number series was found ({markPath}{(mirrorPath is null ? string.Empty : " or " + mirrorPath)}), so start-up moved each series {NumberSeriesHighWater.Margin} past the last number the database had: enough for the numbers issued in the minutes before {cause}, {(moved is null ? "not for those issued after an older backup was made" : "not for a standby that was far behind")}. Compare the last UHID, visit, bill and receipt numbers issued before it with Hospital setup › Number formats, and set each next number past them where it is not: ");
+            AppendRaised(text, restore.Raised);
+        }
         else if (restore.MarkWrittenAt is null)
         {
             text.Append(CultureInfo.InvariantCulture,
-                $"No high-water mark of the number series was found ({markPath}{(mirrorPath is null ? string.Empty : " or " + mirrorPath)}), so no series was moved past the numbers issued before the restore: compare the last UHID, visit, bill and receipt numbers issued before it with Hospital setup › Number formats, and set each next number past them. ");
+                $"No high-water mark of the number series was found ({markPath}{(mirrorPath is null ? string.Empty : " or " + mirrorPath)}), so no series was moved past the numbers issued before {cause}: compare the last UHID, visit, bill and receipt numbers issued before it with Hospital setup › Number formats, and set each next number past them. ");
         }
         else if (restore.Raised.Count == 0)
         {
@@ -170,15 +193,21 @@ internal sealed class RestoreHealthWarnings(ISettingsService settings, NumberSer
         {
             text.Append(CultureInfo.InvariantCulture,
                 $"So that numbers already printed on cards, wristbands and invoices are not issued again, start-up moved {restore.Raised.Count} number series {NumberSeriesHighWater.Margin} past the last numbers issued before it (high-water mark of {At(restore.MarkWrittenAt.Value)}): ");
-            text.AppendJoin("; ", restore.Raised.Take(Named).Select(Raised));
-            text.Append(restore.Raised.Count > Named
-                ? string.Create(CultureInfo.InvariantCulture, $"; and {restore.Raised.Count - Named} more, each in the audit trail (numbering.raised). ")
-                : ". ");
+            AppendRaised(text, restore.Raised);
         }
 
         text.Append(CultureInfo.InvariantCulture,
-            $"Outgoing messages are held{(heldSince is { } since ? $" since {At(since)}" : string.Empty)}: some were sent after the backup was made and would go again. Check them, then release them.");
+            $"Outgoing messages are held{(heldSince is { } since ? $" since {At(since)}" : string.Empty)}: {(moved is null ? "some were sent after the backup was made" : "some may have been sent by the old primary, or after the point recovered to,")} and would go again. Check them, then release them.");
         return new HealthWarning("system.restored", "critical", text.ToString());
+    }
+
+    /// <summary>The first <see cref="Named"/> series raised, with their next numbers; the rest counted.</summary>
+    private static void AppendRaised(StringBuilder text, IReadOnlyList<RaisedNumberSeries> raised)
+    {
+        text.AppendJoin("; ", raised.Take(Named).Select(Raised));
+        text.Append(raised.Count > Named
+            ? string.Create(CultureInfo.InvariantCulture, $"; and {raised.Count - Named} more, each in the audit trail (numbering.raised). ")
+            : ". ");
     }
 
     private static string Raised(RaisedNumberSeries series) =>

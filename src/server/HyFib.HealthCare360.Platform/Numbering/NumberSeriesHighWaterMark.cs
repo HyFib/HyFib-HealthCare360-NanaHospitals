@@ -121,6 +121,28 @@ public static class NumberSeriesHighWater
     }
 
     /// <summary>
+    /// With no mark (none was found, here or beside the backups' second copy) after a restore or a failover: each series the
+    /// database has that issued a number in the period it counts in now, raised <paramref name="margin"/> past its own last
+    /// number. The numbers issued after the backup was made, or after the standby last received the WAL, are not known; a
+    /// failover loses seconds of them, which the margin covers, and an older backup may have lost more, which System health
+    /// asks the hospital to check.
+    /// </summary>
+    public static IReadOnlyList<NumberSeriesRaise> RaisesWithoutMark(IReadOnlyList<NumberSeriesMark> counters, DateTimeOffset localNow, long margin = Margin)
+    {
+        ArgumentNullException.ThrowIfNull(counters);
+        var raises = new List<NumberSeriesRaise>();
+        foreach (var counter in counters.DistinctBy(c => (c.Key, c.FacilityId)))
+        {
+            if (NumberFormat.LastIssued(counter.Value, counter.Period, counter.ResetPolicy, localNow) is > 0 and var last)
+            {
+                raises.Add(new NumberSeriesRaise(counter, counter, NumberFormat.PeriodFor(counter.ResetPolicy, localNow), last + margin));
+            }
+        }
+
+        return raises;
+    }
+
+    /// <summary>
     /// The mark to write from the database's <paramref name="counters"/> and the mark written before
     /// (<paramref name="previous"/>): each series as the database has it, except one the database has behind the mark, or
     /// in an earlier period than the mark's, which keeps the mark's counter, as does a series the database lacks. So a

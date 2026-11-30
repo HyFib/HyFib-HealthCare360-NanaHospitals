@@ -472,11 +472,11 @@ internal sealed class FieldKeyMover(
             var keyId = ring.KeyIdOf(stored);
             if (keyId != ring.CurrentKeyId)
             {
-                // Written beside the document, then put in its place in one step: a reader sees one or the other. The row
+                // Written beside the document and flushed to the disk, then put in its place in one step: a reader, or the
+                // disk after a power cut, has one or the other, never an empty file in place of the only copy. The row
                 // names the key the new bytes name, which a rotation meanwhile cannot make wrong.
                 var encrypted = protector.ProtectBytes(protector.UnprotectBytes(stored, FilesPurpose), FilesPurpose);
-                await File.WriteAllBytesAsync(temp, encrypted, cancellationToken);
-                File.Move(temp, path, overwrite: true);
+                await DurableFile.ReplaceAsync(path, encrypted, temp, cancellationToken);
                 keyId = ring.KeyIdOf(encrypted);
             }
 

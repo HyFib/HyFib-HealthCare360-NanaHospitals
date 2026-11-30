@@ -1087,7 +1087,14 @@ acknowledgements are never acknowledged in turn.
 * **Results**: the frame completing a message (the one with the L record) is ACKed **only after** the LIS stored the
   results, on the sample's tests or, when they cannot go on one (an unknown sample, a sample not in the lab), among its
   unmatched results for the lab to assign. If the LIS is unavailable or refuses the analyser, that frame is NAKed and
-  the analyser retransmits it, so a result is never acknowledged and then lost. Records H/P/O/R/C/L use the delimiters
+  the analyser retransmits it, so a result is never acknowledged and then lost. An analyser that ends its message with
+  EOT and no L record has had every frame acknowledged before the message can be stored, so it can no longer be
+  refused: when the LIS cannot store it then, the message is kept on the server, in `lab\unstored` in the data folder
+  (`LabMessageSpool`), and tried again while the line is idle, at most once a minute, until it is stored. It is
+  encrypted with a key derived from the original master key, which a key rotation never retires, so a message waiting
+  through a rotation stays readable. A copy written whole but not yet renamed when the server stopped is recovered at
+  the next start. System health is critical once one has waited five minutes (`lab.results_kept`): its results
+  are not on the samples yet. Records H/P/O/R/C/L use the delimiters
   from the header. The sample comes from O.3, falling back to O.4; results under an order record with neither, or with
   no order record, go to the LIS under no sample id rather than being dropped. Results with status `I` (pending on the
   analyser) are skipped. `X` (the test could not be done) is passed on as a result not obtained, which needs no value;

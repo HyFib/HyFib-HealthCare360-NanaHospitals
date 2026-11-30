@@ -18,6 +18,8 @@
       - enforces scram-sha-256 password authentication,
       - sizes memory settings from the installed RAM,
       - logs slow statements without their parameter values, which can be patient details,
+      - turns on data checksums in a new cluster (pg_checksums), so PostgreSQL notices a page the disk damaged instead of
+        reading it as good and copying it into every backup; one that already holds a database is left for a planned stop,
       - has Windows restart the service when its process fails (SRS DED-01). Install-HC360Server.ps1 then adds the
         "HC360 database watchdog" task, which also starts it again when the database itself crashed.
 
@@ -95,6 +97,18 @@ function Get-InstallerProblem([string] $FileName, [string] $Version, [string] $A
         return "$FileName is signed by '$($Signature.Signer)', not by EnterpriseDB: it is not PostgreSQL's Windows installer."
     }
     return $null
+}
+
+# What to do about data checksums, PostgreSQL's check of every page it reads ($Checksums: SHOW data_checksums): 'on' when
+# they are on already (PostgreSQL 18 turns them on in a new cluster; EnterpriseDB's 16 and 17 do not), 'enable' in a new
+# cluster, which holds only PostgreSQL's own databases ($Databases), and 'populated' in one that holds another. pg_checksums
+# turns them on with the cluster stopped, reading and writing every page: seconds in a new cluster, as long as reading the
+# whole database in one in use, so that one is left for a planned stop (DEPLOYMENT.md) and the preflight reports it.
+function Get-ChecksumStep([string] $Checksums, [string[]] $Databases) {
+    if ($Checksums -eq 'on') { return 'on' }
+    $own = @($Databases | Where-Object { $_ -and $_.Trim() -notin 'postgres', 'template0', 'template1' })
+    if ($own.Count -gt 0) { return 'populated' }
+    return 'enable'
 }
 
 # What Windows says of the installer's Authenticode signature: its status, and who signed it.
@@ -203,6 +217,12 @@ try {
         & $psql -h localhost -p $Port -U postgres -d postgres -v ON_ERROR_STOP=1 -q -c $sql
         if ($LASTEXITCODE -ne 0) { throw "Failed: $sql" }
     }
+
+    $checksums = "$(& $psql -h localhost -p $Port -U postgres -d postgres -X -A -t -q -c 'SHOW data_checksums')".Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'Failed: SHOW data_checksums' }
+    $databases = @(& $psql -h localhost -p $Port -U postgres -d postgres -X -A -t -q -c 'SELECT datname FROM pg_database')
+    if ($LASTEXITCODE -ne 0) { throw 'Failed: listing the databases' }
+    $checksumStep = Get-ChecksumStep $checksums $databases
 }
 finally {
     Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
@@ -221,10 +241,25 @@ Set-Content -Path $hba -Encoding ASCII -Value @(
 
 $service = Get-Service | Where-Object { $_.Name -like "postgresql*$Version*" } | Select-Object -First 1
 if ($service) {
+    if ($checksumStep -eq 'enable') {
+        # A new cluster: pg_checksums takes seconds, with the service stopped (it refuses a running cluster). Should it
+        # fail, the cluster is left as it was, and PostgreSQL starts again without checksums: the preflight reports it.
+        Write-Step "Turning on data checksums, with $($service.Name) stopped"
+        Stop-Service -Name $service.Name -Force
+        & (Join-Path $bin 'pg_checksums.exe') --enable --pgdata $data
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "pg_checksums could not turn on data checksums (exit code $LASTEXITCODE): PostgreSQL runs without them, and damage the disk does to a page goes unnoticed. Run it again with the service stopped: & '$(Join-Path $bin 'pg_checksums.exe')' --enable --pgdata '$data'"
+        }
+    }
+
     Write-Step "Restarting $($service.Name)"
     Restart-Service -Name $service.Name -Force
     Set-Service -Name $service.Name -StartupType Automatic
     Set-RestartOnFailure $service.Name
+}
+
+if ($checksumStep -eq 'populated') {
+    Write-Warning "Data checksums are off, and this PostgreSQL already holds a database, so they were not turned on: pg_checksums reads and writes every page with the database stopped, which takes as long as reading it. Plan a stop, take a backup, then run with the service stopped: & '$(Join-Path $bin 'pg_checksums.exe')' --enable --pgdata '$data' (docs/deployment/DEPLOYMENT.md)."
 }
 
 Write-Host ''

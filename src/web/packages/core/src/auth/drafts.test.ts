@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearDrafts, closeDrafts, draftStorage, draftStorageKey, openDrafts, useDrafts } from './drafts';
+import {
+  clearDrafts,
+  closeDrafts,
+  DRAFT_KEPT_DAYS,
+  draftStorage,
+  draftStorageKey,
+  openDrafts,
+  useDrafts,
+} from './drafts';
 import { auth, useSession, type AuthUser } from './session';
 
 const asha: AuthUser = {
@@ -32,9 +40,10 @@ function answer(status: number, body?: unknown): Response {
 }
 
 /**
- * SRS DED-10: drafts are kept on this computer, per user and per form, through a WiFi drop or a crash, and cleared at
- * sign-out. When the app starts again it restores the session from its cookie: whether the server says the session is
- * over or could not answer for it, nobody signed out, so its drafts stay for their user to find once signed in again.
+ * SRS DED-10: drafts are kept on this computer, per user and per form, through a WiFi drop or a crash, and cleared when
+ * their own user signs out. When the app starts again it restores the session from its cookie: whether the server says
+ * the session is over or could not answer for it, nobody signed out, so its drafts stay for their user to find once
+ * signed in again. Nor does anyone else's sign-out or sign-in take them: they stay for their own user.
  */
 describe('drafts', () => {
   beforeEach(() => {
@@ -55,16 +64,31 @@ describe('drafts', () => {
     expect(draftStorageKey('u-asha', 'nursing-note:adm-2')).not.toBe(noteDraft);
   });
 
-  it("are all cleared at sign-out, every user's, and nothing else is", async () => {
+  it("are cleared when their user signs out, that user's only, and nothing else is", async () => {
     useSession.setState({ status: 'authenticated', accessToken: 't1', user: asha });
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
 
     await auth.logout();
 
     expect(localStorage.getItem(noteDraft)).toBeNull();
-    expect(localStorage.getItem(otherDraft)).toBeNull();
+    // Ravi's are his, kept for his next sign-in on this computer: Asha signing out does not take them.
+    expect(localStorage.getItem(otherDraft)).not.toBeNull();
     expect(localStorage.getItem('hc360:theme')).toBe('dark');
     expect(useSession.getState().status).toBe('anonymous');
+  });
+
+  it('stay for their user when someone else ends the locked session ("Not Asha? Sign out")', async () => {
+    useSession.setState({ status: 'authenticated', accessToken: 't1', user: asha, locked: true });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await auth.logout({ keepDrafts: true });
+
+    // The session is over on the server too, but Asha chose to discard nothing: her drafts wait for her next sign-in.
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/auth/logout', expect.anything());
+    expect(useSession.getState().status).toBe('anonymous');
+    expect(localStorage.getItem(noteDraft)).not.toBeNull();
+    expect(localStorage.getItem(otherDraft)).not.toBeNull();
   });
 
   it('are cleared at sign-out even when the server cannot be reached', async () => {
@@ -129,6 +153,11 @@ async function sealedOnComputer(storageKey = noteDraft): Promise<string> {
   return localStorage.getItem(storageKey)!;
 }
 
+/** A kept draft, with the time it was kept. */
+function keptAt(sealed: string, at: number): string {
+  return JSON.stringify({ ...(JSON.parse(sealed) as object), at });
+}
+
 /** A draft as another of the app's windows keeps it: encrypted under the user's key, bound to its storage key. */
 async function sealedElsewhere(draftKey: string, storageKey: string, value: string): Promise<string> {
   const raw = Uint8Array.from(atob(draftKey), (c) => c.charCodeAt(0));
@@ -185,10 +214,10 @@ describe('drafts on this computer', () => {
     const ashas = await sealedOnComputer();
     closeDrafts();
 
-    // Ravi signs in: Asha's draft is not his to read, and goes.
+    // Ravi signs in: Asha's draft is not his to read. It stays, sealed, for Asha.
     await openDrafts('u-ravi', raviKey);
     expect(draftStorage.getItem(noteDraft)).toBeNull();
-    expect(localStorage.getItem(noteDraft)).toBeNull();
+    expect(localStorage.getItem(noteDraft)).toBe(ashas);
     closeDrafts();
     // Copied back first, it opens neither under his own name nor with his key under hers.
     localStorage.setItem(otherDraft, ashas);
@@ -330,7 +359,7 @@ describe('drafts on this computer', () => {
     await vi.waitFor(() => expect(draftStorage.getItem(noteDraft)).toBe(typed));
   });
 
-  it('left by a session the server ended are removed when another user signs in', async () => {
+  it('left by a session the server ended stay when another user signs in, for their user to find', async () => {
     await openDrafts('u-asha', ashaKey);
     useSession.setState({ status: 'authenticated', accessToken: 't1', user: asha });
     draftStorage.setItem(noteDraft, typed);
@@ -347,11 +376,89 @@ describe('drafts on this computer', () => {
     await auth.login('ravi', 'Evening rounds at nine');
 
     await vi.waitFor(() => expect(useDrafts.getState().openFor).toBe('u-ravi'));
-    expect(localStorage.getItem(noteDraft)).toBeNull();
-    // Nor is it offered to Asha later: it went when Ravi signed in.
+    // Ravi cannot read it, and it is not his to discard: Asha finds it when she is back.
+    expect(draftStorage.getItem(noteDraft)).toBeNull();
+    expect(localStorage.getItem(noteDraft)).toMatch(/^\{"v":2,/);
     closeDrafts();
     await openDrafts('u-asha', ashaKey);
-    expect(draftStorage.getItem(noteDraft)).toBeNull();
+    expect(draftStorage.getItem(noteDraft)).toBe(typed);
+  });
+
+  it(`of a user who has not signed in here for ${DRAFT_KEPT_DAYS} days go when another user signs in`, async () => {
+    const day = 86_400_000;
+    const older = draftStorageKey('u-asha', 'nursing-note:adm-2');
+    localStorage.setItem(
+      noteDraft,
+      keptAt(await sealedElsewhere(ashaKey, noteDraft, typed), Date.now() - (DRAFT_KEPT_DAYS - 1) * day),
+    );
+    localStorage.setItem(
+      older,
+      keptAt(await sealedElsewhere(ashaKey, older, typed), Date.now() - DRAFT_KEPT_DAYS * day),
+    );
+
+    await openDrafts('u-ravi', raviKey);
+
+    expect(localStorage.getItem(noteDraft)).not.toBeNull();
+    expect(localStorage.getItem(older)).toBeNull();
+  });
+
+  it('of another user kept by an older HC360 are given the time they were first seen, not taken away', async () => {
+    localStorage.setItem(noteDraft, await sealedElsewhere(ashaKey, noteDraft, typed));
+    const before = Date.now();
+
+    await openDrafts('u-ravi', raviKey);
+
+    const kept = JSON.parse(localStorage.getItem(noteDraft)!) as { v: number; at?: number };
+    expect(kept.v).toBe(2);
+    expect(kept.at).toBeGreaterThanOrEqual(before);
+    closeDrafts();
+    await openDrafts('u-asha', ashaKey);
+    expect(draftStorage.getItem(noteDraft)).toBe(typed);
+  });
+
+  it('of another user kept unencrypted by an older HC360 go when someone else signs in', async () => {
+    // Clinical text in the clear, which only its own user's key could have sealed: it cannot stay for anyone to read.
+    localStorage.setItem(noteDraft, typed);
+
+    await openDrafts('u-ravi', raviKey);
+
+    expect(localStorage.getItem(noteDraft)).toBeNull();
+  });
+
+  it('of other users make room, oldest first, for the signed-in user’s when the computer is full', async () => {
+    const day = 86_400_000;
+    const oldest = draftStorageKey('u-meena', 'discharge:adm-3');
+    const newer = draftStorageKey('u-kavya', 'discharge:adm-4');
+    localStorage.setItem(oldest, keptAt(await sealedElsewhere(raviKey, oldest, typed), Date.now() - 5 * day));
+    localStorage.setItem(newer, keptAt(await sealedElsewhere(raviKey, newer, typed), Date.now() - 2 * day));
+    await openDrafts('u-asha', ashaKey);
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    setItem.mockImplementationOnce(() => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    });
+
+    draftStorage.setItem(noteDraft, typed);
+
+    await sealedOnComputer();
+    expect(localStorage.getItem(oldest)).toBeNull();
+    expect(localStorage.getItem(newer)).not.toBeNull();
+    setItem.mockRestore();
+  });
+
+  it('of other users are not taken away when keeping one fails for any reason but room', async () => {
+    const meena = draftStorageKey('u-meena', 'discharge:adm-3');
+    localStorage.setItem(meena, keptAt(await sealedElsewhere(raviKey, meena, typed), Date.now()));
+    await openDrafts('u-asha', ashaKey);
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Storage is disabled.', 'SecurityError');
+    });
+
+    draftStorage.setItem(noteDraft, typed);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    setItem.mockRestore();
+    expect(draftStorage.getItem(noteDraft)).toBe(typed);
+    expect(localStorage.getItem(meena)).not.toBeNull();
   });
 
   it('kept or removed in another of the app’s windows are kept or removed here too', async () => {

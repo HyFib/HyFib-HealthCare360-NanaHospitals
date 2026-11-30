@@ -101,6 +101,7 @@ public static class PlatformServiceCollectionExtensions
         }
 
         services.AddScoped<IHealthWarningSource, DatabaseTlsWarnings>();
+        services.AddScoped<IHealthWarningSource, DatabaseChecksumWarnings>();
 
         // The password is supplied as each connection opens, so Administration can change it while the server runs.
         var credentials = new DatabaseCredentials(connectionString);
@@ -271,6 +272,9 @@ public static class PlatformServiceCollectionExtensions
         services.AddSingleton<AuditAnchorMirror>();
         services.AddHostedService<AuditAnchorMirrorService>();
         services.AddScoped<IHealthWarningSource, AuditAnchorMirrorWarnings>();
+
+        // A rotated data key that no backup carried away: what it encrypts would be lost with this server's disk.
+        services.AddScoped<IHealthWarningSource, BackupKeyWarnings>();
 
         // How long the audit trail is kept, and the purge of the months it no longer keeps: two super administrators.
         services.AddScoped<AuditRetentionService>();

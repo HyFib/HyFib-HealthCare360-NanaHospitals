@@ -11,9 +11,11 @@
       1. Checks that this machine's PostgreSQL is a standby, and says how far behind the primary it is: when it last
          applied a change made there (what a failover now loses since), and how much WAL it has received but not applied
          yet, which the promotion applies.
-      2. Refuses while the old primary's PostgreSQL still answers at the address the standby streams from: two primaries
-         would each take patient data the other never sees. Stop it first, or switch the machine off, or unplug its
-         network. A primary that does not answer is taken to be gone.
+      2. Refuses while the old primary's PostgreSQL, or HC360 there, still answers at the address the standby streams
+         from: two primaries would each take patient data the other never sees. Stop it first, or switch the machine off,
+         or unplug its network. A primary that does not answer is not taken to be gone, since the network between the two
+         servers may be what failed while the wards still reach it: the promotion needs -OldPrimaryIsOff, the operator's
+         word that it is switched off or off the network.
       3. Promotes PostgreSQL (pg_promote) and waits until it takes writes, on a new timeline.
       4. Records the promotion, in config\hc360-primary.json in HC360's data folder here and beside the backups' second
          copy (the -SecondaryBackupDir HC360 was installed with, on the NAS or disk both servers are given): the cluster's
@@ -28,7 +30,8 @@
     changes nothing else.
 
 .EXAMPLE
-    .\Invoke-HC360Failover.ps1
+    # The old primary switched off, or its network unplugged, first
+    .\Invoke-HC360Failover.ps1 -OldPrimaryIsOff
 #>
 [CmdletBinding()]
 param(
@@ -43,7 +46,14 @@ param(
     # How long PostgreSQL may take to promote, the WAL it received but has not applied included.
     [ValidateRange(10, 3600)] [int] $PromoteTimeoutSeconds = 300,
     # Only record a promotion made by hand.
-    [switch] $RecordOnly
+    [switch] $RecordOnly,
+    # You switched the old primary off, or took it off the network (its cable unplugged, its switch port disabled). The
+    # standby cannot tell a machine that is down from one it cannot reach while the wards still can: it promotes only
+    # with this.
+    [switch] $OldPrimaryIsOff,
+    # HC360's port on the old primary, asked as well as its PostgreSQL: by default the one in this machine's settings
+    # (HealthCare360:HttpsPort), else 7360.
+    [ValidateRange(1, 65535)] [int] $Hc360Port
 )
 
 $ErrorActionPreference = 'Stop'
@@ -198,6 +208,36 @@ function Write-PrimaryRecord([string] $Path, [string] $Json) {
     }
 }
 
+# Whether something accepts a TCP connection at $HostName:$Port within $TimeoutMilliseconds: false when the connection is
+# refused, times out, or the name does not resolve.
+function Test-TcpAnswers([string] $HostName, [int] $Port, [int] $TimeoutMilliseconds = 5000) {
+    $client = New-Object System.Net.Sockets.TcpClient
+    try {
+        $connecting = $client.ConnectAsync($HostName, $Port)
+        return [bool] ($connecting.Wait($TimeoutMilliseconds) -and $client.Connected)
+    }
+    catch { return $false }
+    finally { $client.Dispose() }
+}
+
+# Why the standby must not be promoted now, or $null when it may. Two primaries would each take patient data the other
+# never sees: so not while the old primary's PostgreSQL ($PostgresAnswers) or HC360 ($Hc360Answers) answers, and not on
+# silence alone. Silence does not show the old primary is down: the network between the two servers may be what failed,
+# while the wards still reach it. Only the operator's word that it is switched off or off the network
+# (-OldPrimaryIsOff, $ConfirmedOff) does.
+function Get-PromotionRefusal([string] $OldPrimary, [int] $PostgresPort, [bool] $PostgresAnswers, [int] $Hc360Port, [bool] $Hc360Answers, [bool] $ConfirmedOff) {
+    if ($PostgresAnswers) {
+        return "The old primary's PostgreSQL at ${OldPrimary}:$PostgresPort still answers. Promoting this standby now would leave two primaries, each taking patient data the other never sees. Stop HC360 and PostgreSQL there first (Stop-Service HC360Server, then its PostgreSQL service), or switch that machine off or unplug its network, then run this again."
+    }
+    if ($Hc360Answers) {
+        return "HC360 on the old primary still answers at ${OldPrimary}:$Hc360Port, though its PostgreSQL does not here. Workstations that reach it may still be using it. Stop it there (Stop-Service HC360Server), or switch that machine off or unplug its network, then run this again."
+    }
+    if (-not $ConfirmedOff) {
+        return "The old primary at $OldPrimary does not answer here, but that does not show it is down: the network between the two servers may be what failed, while the wards still reach it, and two primaries would each take patient data the other never sees. Switch it off, or unplug its network (DEPLOYMENT.md, ""Failing over to the standby"", step 1), then run this again with -OldPrimaryIsOff."
+    }
+    return $null
+}
+
 # A query as the superuser on this machine's PostgreSQL, its rows as text.
 function Invoke-LocalSql([string] $Sql) {
     $env:PGPASSWORD = [System.Net.NetworkCredential]::new('', $PostgresSuperuserPassword).Password
@@ -246,11 +286,20 @@ if ($isStandby) {
 
     # Two primaries would each take patient data the other never sees.
     if ($previousPrimary) {
-        & $pgIsReady -h $previousPrimary -p $primaryPort -t 5 | Out-Null
-        if ($LASTEXITCODE -in 0, 1) {
-            throw "The old primary's PostgreSQL at ${previousPrimary}:$primaryPort still answers. Promoting this standby now would leave two primaries, each taking patient data the other never sees. Stop HC360 and PostgreSQL there first (Stop-Service HC360Server, then its PostgreSQL service), or switch that machine off or unplug its network, then run this again."
+        if (-not $Hc360Port) {
+            $Hc360Port = 7360
+            try {
+                $httpsPort = Find-Setting (Read-SettingsFile (Join-Path $DataDirectory 'config\hc360.settings.json')) 'HealthCare360:HttpsPort'
+                if ($httpsPort -and ($httpsPort.Value -as [int])) { $Hc360Port = [int] $httpsPort.Value }
+            }
+            catch { Write-Verbose "HC360's settings could not be read for its port: $($_.Exception.Message)" }
         }
-        Write-Host "    The old primary at ${previousPrimary}:$primaryPort does not answer: it is taken to be gone."
+        & $pgIsReady -h $previousPrimary -p $primaryPort -t 5 | Out-Null
+        $postgresAnswers = $LASTEXITCODE -in 0, 1
+        $hc360Answers = (-not $postgresAnswers) -and (Test-TcpAnswers $previousPrimary $Hc360Port)
+        $refusal = Get-PromotionRefusal $previousPrimary $primaryPort $postgresAnswers $Hc360Port $hc360Answers $OldPrimaryIsOff.IsPresent
+        if ($refusal) { throw $refusal }
+        Write-Host "    The old primary at $previousPrimary answers neither on PostgreSQL's port $primaryPort nor on HC360's $Hc360Port, and you confirmed it is switched off or off the network (-OldPrimaryIsOff)."
     }
 
     # ---------------------------------------------------------------- promote

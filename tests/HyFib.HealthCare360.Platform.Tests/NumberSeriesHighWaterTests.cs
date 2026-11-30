@@ -192,6 +192,28 @@ public sealed class NumberSeriesHighWaterTests
             .ShouldBe(100_001_240 + NumberSeriesHighWater.Margin, "restored to after the upgrade, as any series");
     }
 
+    [Fact]
+    public void Without_a_mark_after_a_restore_or_a_failover_each_series_is_raised_past_its_own_last_number()
+    {
+        // The standby had the counters as it last received them: a failover loses seconds of numbers, which the margin covers.
+        var raises = NumberSeriesHighWater.RaisesWithoutMark([Uhid(1200), OpBill(Main, "2026", 40), Tubes(5000)], November14);
+
+        raises.Count.ShouldBe(3);
+        raises.Single(r => r.Mark.Key == "uhid").Value.ShouldBe(1200 + NumberSeriesHighWater.Margin);
+        var bill = raises.Single(r => r.Mark.Key == "billing.bill.op");
+        bill.Period.ShouldBe("2026");
+        bill.Value.ShouldBe(40 + NumberSeriesHighWater.Margin);
+        raises.Single(r => r.Mark.Key == "lab.sample").Value.ShouldBe(5000 + NumberSeriesHighWater.Margin, "in the counter's own terms, check digit and all");
+        raises.ShouldAllBe(r => r.Before == r.Mark, "the database's own counter is all there is to go by");
+    }
+
+    [Fact]
+    public void Without_a_mark_a_series_with_nothing_issued_in_its_current_period_is_left_as_it_is()
+    {
+        NumberSeriesHighWater.RaisesWithoutMark([OpBill(Main, "2026", 40)], January5).ShouldBeEmpty("last year's bills: this year's start again from 1 anyway");
+        NumberSeriesHighWater.RaisesWithoutMark([Uhid(0)], November14).ShouldBeEmpty("a series that has issued nothing");
+    }
+
     private static NumberSeriesMark Uhid(long value) => new(null, "uhid", null, value, NumberResetPolicy.Never, "{FAC}{YY}{SEQ:6}");
 
     private static NumberSeriesMark Tubes(long value) => new(null, "lab.sample", null, value, NumberResetPolicy.Never, "{SEQ:9}{CHK}");

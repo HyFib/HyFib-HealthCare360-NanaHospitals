@@ -166,7 +166,7 @@ On a server without the internet, give it EnterpriseDB's installer. In the hospi
 .\Install-PostgreSQL.ps1 -SuperuserPassword (Read-Host -AsSecureString 'New postgres password') -InstallerPath D:\postgresql-17.7-1-windows-x64.exe
 ```
 
-This does seven things:
+This does eight things:
 - Installs PostgreSQL from EnterpriseDB's installer, with no internet needed: the hospital bundle's, or the one given
   with `-InstallerPath`. It runs an installer only when it has the SHA-256 HyFib sent (`-InstallerSha256`, which the
   guided installer passes from the bundle's `prerequisites\SHA256SUMS.txt` once its values are compared), or, without
@@ -184,8 +184,26 @@ This does seven things:
   earlier needs `ALTER SYSTEM SET wal_sync_method = 'fsync';` as the postgres user, then a restart of its service. The
   preflight (`Test-HC360ServerNode.ps1`, section 1) reports the system disk's write cache and, once PostgreSQL is
   installed, the `wal_sync_method` it runs with, and warns on a cache that is on without power protection.
+- Turns on data checksums in the new cluster (see "Data checksums" below).
 - Has Windows restart its service if the service's process fails. The HC360 installer (step 3) also starts PostgreSQL
   again when the database itself crashes (see "When PostgreSQL stops" below).
+
+**Data checksums.** With checksums PostgreSQL checks every page it reads, and refuses one the disk damaged. Without
+them it reads a damaged page as good, and the damage goes into every backup and, by replication, to the standby.
+PostgreSQL 18 turns them on in a new cluster, and EnterpriseDB's installers for 16 and 17 do not. So the script turns
+them on with `pg_checksums --enable` while the service is stopped, which takes seconds in a new cluster. It does not
+touch a cluster that already holds a database, because there `pg_checksums` reads and writes every page with the
+database stopped, which takes as long as reading the whole database. The preflight (`Test-HC360ServerNode.ps1`) reports
+whether checksums are on, and System health warns while they are off (`database.checksums_off`). To turn them on in a
+cluster in use, during a planned stop:
+1. Take a backup (Administration › Backups › **Back up now**), and check that it reached the second copy.
+2. Stop HC360, then PostgreSQL: `Stop-Service HC360Server`, then `Stop-Service postgresql-x64-17`.
+3. As an administrator: `& 'C:\Program Files\PostgreSQL\17\bin\pg_checksums.exe' --enable --pgdata 'C:\Program Files\PostgreSQL\17\data'`.
+   It shows its progress. If it is stopped part way, the cluster stays as it was, and it can be run again.
+4. Start PostgreSQL, then HC360.
+
+A warm standby (section 9) has its own pages: set it up again from the primary once checksums are on there, or run the
+same steps on it.
 
 A server installed with an earlier version of this script logged the parameter values of slow statements. Turn that
 off once, as the postgres user, then delete the old PostgreSQL log files in its `data\log` folder:
@@ -218,8 +236,13 @@ drive letter, or `\\server\share`) on another disk or a share: a blank or relati
 disk (the disk of the data folder, or of the backups' own folder, `HealthCare360:Backup:Directory`, read from the machine's
 `HC360_HealthCare360__Backup__Directory` variable first, as the service reads it), and a share on this computer itself
 (`\\localhost\...`, `\\127.0.0.1\...`, its own name, or one of its own addresses, such as `\\192.168.1.10\...` on the
-server at that address) are refused as no second copy; a device path such as `\\?\D:\copy` counts as its drive. Spaces around the folder are removed before it is checked
-and stored. The installer also accepts the folder set as the *machine's* `HC360_HealthCare360__Backup__SecondaryDirectory`
+server at that address) are refused as no second copy; a device path such as `\\?\D:\copy` counts as its drive. Another
+drive letter is not another disk when it is a partition of the same physical disk (Windows' Get-Partition and
+Get-Disk say which disk a letter is on): a folder on another partition of the data folder's or the backups' disk is
+refused too, and so is it on System health (`backup.no_second_copy`). A second disk inside the server passes, with a
+note: it outlives a failure of the database's disk, but not a fire, a theft or ransomware, which take both; add USB
+disks taken off site in turn, or the off-site bucket (section 8). Spaces around the folder are removed before it is
+checked and stored. The installer also accepts the folder set as the *machine's* `HC360_HealthCare360__Backup__SecondaryDirectory`
 environment variable (never one set only in the installer's own session or for the signed-in user: the service does not get
 those), which the server reads in preference to its settings file. With `-NoSecondaryBackup` on an upgrade whose setting is
 faulty in one of these ways, the installer clears the setting and says so, so that System health reports it. System health
@@ -496,7 +519,11 @@ have been exposed.
   working meanwhile. Documents move only while no backup is copying them. Earlier keys stay in
   `keys\field-keys` beside `keys\field-master.key` until they are retired, and every backup carries every key the
   server has when the backup is made, so older backups restore as before. Rotating it does not change the backup
-  recovery key, which has a key of its own (below).
+  recovery key, which has a key of its own (below). Until a backup carries the new key off the server, it exists on the
+  server's disk alone: data encrypted with it could be read nowhere else, not on the standby and not on new hardware,
+  if that disk failed. So HC360 takes a full backup within five minutes of the rotation, and, if that backup fails or
+  does not reach the second copy, tries again every hour until one succeeds. Meanwhile System health is critical
+  (`backup.key_not_backed_up`), which tells IT on-call: see why the backup failed under Administration › Backups.
 - **Retire.** *Earlier keys* lists each earlier data key with what is still encrypted with it. Once nothing is, and
   the current key has been current for a day, **Retire** deletes the key from the server, after you give your password
   again. Backups made before keep their own copy of it, so they still restore, and restoring one puts it back (retire
@@ -1779,7 +1806,8 @@ can sign in, it:
    after last night's backup is restored, the next UHID is about 100 above the last one printed. Each series moved is in
    the audit trail (`numbering.raised`, Administration › Audit), which explains its gap to the auditors of bills and
    receipts. A yearly series moves into the new year when the mark has numbers of it. This happens at every start, so a
-   restore made by hand, without the script, is caught too; only the next two steps need the script's `restored.json`.
+   restore made by hand, without the script, is caught too; only the next two steps need the script's `restored.json`,
+   or a failover or a restore to a point in time (below).
 2. **Holds the outgoing messages queued before the restore** (SMS, WhatsApp, e-mail, ABDM, e-invoicing). Some were sent
    after the backup was made and would go again. Messages queued after the restore go as usual, among them the SMS that
    tells IT on-call of the restore.
@@ -1798,9 +1826,21 @@ can sign in, it:
    Like steps 2 and 3, this needs the script's `restored.json`: after a restore made by hand, the check reports the
    chain broken where the restored database ends.
 
+A **failover** to the standby, or a **restore to a point in time** (section 9), puts the database back as a restore does:
+what the old primary saved after the standby last received it, or what was saved after the point restored to, is gone,
+though its numbers are printed and its messages may have gone out. Neither leaves `restored.json`, but both start a newer
+timeline of the PostgreSQL cluster, and nothing else does: a restart, or the recovery after a power cut, stays on its
+timeline. The database records the cluster and timeline HC360 last started on (the setting `platform.cluster.last`), so
+HC360 recognises a start on a newer timeline of the same cluster, and takes steps 1, 2, 3 and 5 as after a restore, once.
+System health then names the timeline instead of a backup.
+
 Before the hospital works on the restored server:
 - Sign in, check the records entered last before the failure, and enter again from paper what is missing.
 - Check the next numbers System health names against the last ones printed (the last bill, the last wristband).
+  Where no high-water mark was found (this server never ran the jobs, and none was beside the backups' second copy),
+  start-up moved each series 100 past the database's own last number instead: enough for the seconds a failover
+  loses, not for the hours since an older backup. System health says so, and names them: set each next number past
+  the last one printed where it is not (Hospital setup › Number formats).
 - Check the held messages, then release them (below). None of them goes out until then.
 
 Without the mark's copy (no `-SecondaryBackupDir`, or a different one on the new hardware), a restore on new hardware
@@ -2264,6 +2304,12 @@ of the database), and needs the same PostgreSQL version. To restore to 10:45 tod
    and start HC360. It takes a base backup of the new timeline within a quarter of an hour. On other hardware, put the
    keys and documents back first, as for a failover (step 3 below), and set the archive up there with
    `.\Enable-HC360Replication.ps1 -WalArchive`.
+8. As it starts on the new timeline, HC360 does what it does after a restore (section 8, "After a restore"), with no
+   marker needed: it holds the outgoing messages, moves the number series past the high-water mark, and records the
+   break in the audit trail. The database records the timeline it last started on, and a start on a newer one of the
+   same cluster is a recovery or a failover. System health says so (`system.restored`) until the held messages are
+   checked and released. Work entered after 10:45 is not in the database: ask the wards and counters what they
+   entered after it.
 
 ### Failing over to the standby
 
@@ -2281,13 +2327,15 @@ password. On the standby, in an elevated PowerShell in the `deploy` folder:
 2. **Promote the standby**:
 
    ```powershell
-   .\Invoke-HC360Failover.ps1
+   .\Invoke-HC360Failover.ps1 -OldPrimaryIsOff
    ```
 
    With the primary's `postgres` password. It says how far behind the standby is: when it last applied a change made on
    the primary (what was made after that is lost), and how much it has received but not applied yet (the promotion
-   applies it). It refuses while the old primary's PostgreSQL still answers at the address the standby streams from: stop
-   it first, or switch the machine off. Then it promotes PostgreSQL, which takes writes on a new timeline, and records
+   applies it). It refuses while the old primary's PostgreSQL, or HC360 there, still answers at the address the standby
+   streams from: stop it first, or switch the machine off. It refuses too without `-OldPrimaryIsOff`, your word that you
+   did step 1: an old primary that does not answer here may only be cut off from the standby, while the wards still
+   reach it. Then it promotes PostgreSQL, which takes writes on a new timeline, and records
    the failover: this machine is the primary from that timeline on, in `config\hc360-primary.json` of HC360's data
    folder here and beside the backups' second copy (`-SecondaryBackupDir`, the NAS or disk both servers are given; or
    give the script `-SecondaryBackupDir`). HC360 on the old primary reads the record there: it refuses to start, and one
@@ -2323,7 +2371,12 @@ password. On the standby, in an elevated PowerShell in the `deploy` folder:
    certificate names it. Lab agents, network analysers and modalities are set up with the server's name or address:
    point it at the standby the same way, or set them up again with the standby's. Without the CA imported at set-up
    (step 6), every workstation must be set up again: Change server…, and compare the new fingerprint.
-6. **Check**: System health; and that the records made just before the failure are there. Where the database has two
+6. **Check**: System health. As HC360 first starts on the promoted database, which is on a newer timeline of the
+   cluster, it does what it does after a restore (section 8, "After a restore"): it holds the outgoing messages (some
+   may have gone out from the old primary after the standby last received them), moves the number series past the
+   high-water mark, and records the failover in the audit trail. Check and release the held messages. Check that the
+   records made just before the failure are there: what the old primary saved after the standby last received it is
+   not, and must be entered again. Where the database has two
    accounts (section 3, "Two database accounts"), the standby's settings need the primary's
    `ConnectionStrings:HospitalOwner`: HC360 does not start without it, and its log says so. Where doctors sign
    prescriptions with their DSC, System health warns (`prescriptions.dsc_trust_empty`) if the standby's DSC trust

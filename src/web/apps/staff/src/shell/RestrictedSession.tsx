@@ -39,9 +39,11 @@ export function RestrictedSession({ restriction }: { restriction: 'password' | '
   const user = useSession((s) => s.user);
   const navigate = useNavigate();
 
+  // A restricted session never opened the user's drafts (the server gives no key until the restriction is met), so
+  // signing out of it discards none of them unseen: they stay for the next full sign-in.
   const signOut = async () => {
     await wipeOfflineCopy();
-    await auth.logout();
+    await auth.logout({ keepDrafts: true });
     await navigate({ to: '/login', search: {} });
   };
 
