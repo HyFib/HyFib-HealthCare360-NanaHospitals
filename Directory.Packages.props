@@ -9,8 +9,8 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.15" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.15" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />
-    <PackageVersion Include="Npgsql" Version="10.0.3" />
-    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+    <PackageVersion Include="Npgsql" Version="10.0.4" />
+    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageVersion Include="EFCore.NamingConventions" Version="10.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.15" />
   </ItemGroup>
@@ -56,20 +56,20 @@
     <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
-    <PackageVersion Include="Npgsql.OpenTelemetry" Version="10.0.3" />
-    <PackageVersion Include="Quartz.Extensions.Hosting" Version="4.7.3" />
+    <PackageVersion Include="Npgsql.OpenTelemetry" Version="10.0.4" />
+    <PackageVersion Include="Quartz.Extensions.Hosting" Version="4.8.1" />
     <PackageVersion Include="Makaretu.Dns.Multicast.New" Version="0.38.0" />
     <PackageVersion Include="System.Management" Version="11.0.0" />
   </ItemGroup>
 
   <ItemGroup Label="Interoperability / documents">
-    <PackageVersion Include="Hl7.Fhir.R4" Version="6.8.0" />
+    <PackageVersion Include="Hl7.Fhir.R4" Version="6.9.0" />
     <PackageVersion Include="fo-dicom" Version="5.2.6" />
     <PackageVersion Include="ClosedXML" Version="0.105.1" />
-    <PackageVersion Include="QRCoder" Version="1.8.1" />
+    <PackageVersion Include="QRCoder" Version="1.9.0" />
     <!-- Detached CMS/PKCS#7 signatures of prescriptions with the doctor's DSC (ERX-04): signed in HC360 Desktop, verified on the server. -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="11.0.0" />
-    <PackageVersion Include="Anthropic" Version="13.10.0" />
+    <PackageVersion Include="Anthropic" Version="13.12.0" />
   </ItemGroup>
 
   <ItemGroup Label="Desktop">
@@ -90,7 +90,7 @@
     <PackageVersion Include="coverlet.collector" Version="10.0.1" />
     <PackageVersion Include="Shouldly" Version="4.3.0" />
     <PackageVersion Include="NSubstitute" Version="6.2.0" />
-    <PackageVersion Include="Testcontainers.PostgreSql" Version="4.16.0" />
+    <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
     <PackageVersion Include="Respawn" Version="7.0.0" />
     <PackageVersion Include="Bogus" Version="35.6.5" />
@@ -100,7 +100,7 @@
       half of Hl7.Fhir.Specification.R4, BSD-3-Clause; referenced directly so the zip is copied to the test output).
       Validator 3.4.0 is the newest release more than two weeks old, and both are built on the Hl7.Fhir.R4 6.6.0 above.
     -->
-    <PackageVersion Include="Firely.Fhir.Validation.R4" Version="3.6.0" />
-    <PackageVersion Include="Hl7.Fhir.Specification.Data.R4" Version="6.8.0" />
+    <PackageVersion Include="Firely.Fhir.Validation.R4" Version="3.6.1" />
+    <PackageVersion Include="Hl7.Fhir.Specification.Data.R4" Version="6.9.0" />
   </ItemGroup>
 </Project>
