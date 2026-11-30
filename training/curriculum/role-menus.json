@@ -48,6 +48,7 @@
       "patients.back_entry.approve",
       "inpatient.admissions.discharge",
       "nursing.in_charge",
+      "clinical.er.disposition",
       "visits.manage",
       "visits.cancel.approve",
       "ot.materials.record",
@@ -2358,6 +2359,7 @@
         "patients.back_entry.approve",
         "inpatient.admissions.discharge",
         "nursing.in_charge",
+        "clinical.er.disposition",
         "visits.manage",
         "visits.cancel.approve",
         "ot.materials.record",
@@ -5086,7 +5088,7 @@
     },
     {
      "name": "inventory.cold_chain.manage",
-     "description": "Set up refrigerators and freezers, their allowed temperatures and their data loggers"
+     "description": "Set up refrigerators and freezers, their allowed temperatures and their data loggers; decide the batches an excursion held: usable (a second person approves) or discard"
     },
     {
      "name": "inventory.cold_chain.record",
@@ -5114,7 +5116,7 @@
     },
     {
      "name": "inventory.recall.release",
-     "description": "Approve a recalled batch released for use (not your own request)"
+     "description": "Approve a recalled batch, or a batch held after a cold-chain temperature excursion, released for use (not your own request)"
     },
     {
      "name": "inventory.stock.read",
@@ -5393,6 +5395,10 @@
      "description": "View and export the monthly PCPNDT Form F register for the Appropriate Authority"
     },
     {
+     "name": "rpm.alerts.escalation",
+     "description": "Be told when a critical remote monitoring alert goes unacknowledged past the head of department"
+    },
+    {
      "name": "rpm.manage",
      "description": "Enrol patients, set thresholds, register devices and record readings"
     },
@@ -5474,6 +5480,7 @@
         "patients.back_entry.approve",
         "inpatient.admissions.discharge",
         "nursing.in_charge",
+        "clinical.er.disposition",
         "visits.manage",
         "visits.cancel.approve",
         "ot.materials.record",
@@ -7837,6 +7844,7 @@
         "patients.back_entry.approve",
         "inpatient.admissions.discharge",
         "nursing.in_charge",
+        "clinical.er.disposition",
         "visits.manage",
         "visits.cancel.approve",
         "ot.materials.record",
@@ -8934,6 +8942,7 @@
         "patients.back_entry.approve",
         "inpatient.admissions.discharge",
         "nursing.in_charge",
+        "clinical.er.disposition",
         "visits.manage",
         "visits.cancel.approve",
         "ot.materials.record",
@@ -10127,6 +10136,7 @@
         "patients.back_entry.approve",
         "inpatient.admissions.discharge",
         "nursing.in_charge",
+        "clinical.er.disposition",
         "visits.manage",
         "visits.cancel.approve",
         "ot.materials.record",
@@ -10771,6 +10781,7 @@
         "patients.back_entry.approve",
         "inpatient.admissions.discharge",
         "nursing.in_charge",
+        "clinical.er.disposition",
         "visits.manage",
         "visits.cancel.approve",
         "ot.materials.record",
@@ -11284,6 +11295,7 @@
         "patients.back_entry.approve",
         "inpatient.admissions.discharge",
         "nursing.in_charge",
+        "clinical.er.disposition",
         "visits.manage",
         "visits.cancel.approve",
         "ot.materials.record",
@@ -11717,6 +11729,7 @@
         "patients.back_entry.approve",
         "inpatient.admissions.discharge",
         "nursing.in_charge",
+        "clinical.er.disposition",
         "visits.manage",
         "visits.cancel.approve",
         "ot.materials.record",
@@ -12094,7 +12107,7 @@
     },
     {
      "name": "inventory.cold_chain.manage",
-     "description": "Set up refrigerators and freezers, their allowed temperatures and their data loggers"
+     "description": "Set up refrigerators and freezers, their allowed temperatures and their data loggers; decide the batches an excursion held: usable (a second person approves) or discard"
     },
     {
      "name": "inventory.cold_chain.record",
@@ -12110,7 +12123,7 @@
     },
     {
      "name": "inventory.recall.release",
-     "description": "Approve a recalled batch released for use (not your own request)"
+     "description": "Approve a recalled batch, or a batch held after a cold-chain temperature excursion, released for use (not your own request)"
     },
     {
      "name": "inventory.stock.read",
@@ -12226,6 +12239,7 @@
         "patients.back_entry.approve",
         "inpatient.admissions.discharge",
         "nursing.in_charge",
+        "clinical.er.disposition",
         "visits.manage",
         "visits.cancel.approve",
         "ot.materials.record",
@@ -13041,6 +13055,7 @@
         "patients.back_entry.approve",
         "inpatient.admissions.discharge",
         "nursing.in_charge",
+        "clinical.er.disposition",
         "visits.manage",
         "visits.cancel.approve",
         "ot.materials.record",
@@ -13996,7 +14011,7 @@
     },
     {
      "name": "inventory.cold_chain.manage",
-     "description": "Set up refrigerators and freezers, their allowed temperatures and their data loggers"
+     "description": "Set up refrigerators and freezers, their allowed temperatures and their data loggers; decide the batches an excursion held: usable (a second person approves) or discard"
     },
     {
      "name": "inventory.cold_chain.record",
@@ -14092,6 +14107,7 @@
         "patients.back_entry.approve",
         "inpatient.admissions.discharge",
         "nursing.in_charge",
+        "clinical.er.disposition",
         "visits.manage",
         "visits.cancel.approve",
         "ot.materials.record",
@@ -14511,6 +14527,7 @@
         "patients.back_entry.approve",
         "inpatient.admissions.discharge",
         "nursing.in_charge",
+        "clinical.er.disposition",
         "visits.manage",
         "visits.cancel.approve",
         "ot.materials.record",
@@ -15015,6 +15032,7 @@
         "patients.back_entry.approve",
         "inpatient.admissions.discharge",
         "nursing.in_charge",
+        "clinical.er.disposition",
         "visits.manage",
         "visits.cancel.approve",
         "ot.materials.record",
@@ -15538,6 +15556,7 @@
         "patients.back_entry.approve",
         "inpatient.admissions.discharge",
         "nursing.in_charge",
+        "clinical.er.disposition",
         "visits.manage",
         "visits.cancel.approve",
         "ot.materials.record",
@@ -16682,6 +16701,7 @@
         "patients.back_entry.approve",
         "inpatient.admissions.discharge",
         "nursing.in_charge",
+        "clinical.er.disposition",
         "visits.manage",
         "visits.cancel.approve",
         "ot.materials.record",
@@ -17309,6 +17329,7 @@
         "patients.back_entry.approve",
         "inpatient.admissions.discharge",
         "nursing.in_charge",
+        "clinical.er.disposition",
         "visits.manage",
         "visits.cancel.approve",
         "ot.materials.record",
@@ -17626,6 +17647,7 @@
         "patients.back_entry.approve",
         "inpatient.admissions.discharge",
         "nursing.in_charge",
+        "clinical.er.disposition",
         "visits.manage",
         "visits.cancel.approve",
         "ot.materials.record",
@@ -18105,6 +18127,7 @@
         "patients.back_entry.approve",
         "inpatient.admissions.discharge",
         "nursing.in_charge",
+        "clinical.er.disposition",
         "visits.manage",
         "visits.cancel.approve",
         "ot.materials.record",
@@ -18727,6 +18750,7 @@
         "patients.back_entry.approve",
         "inpatient.admissions.discharge",
         "nursing.in_charge",
+        "clinical.er.disposition",
         "visits.manage",
         "visits.cancel.approve",
         "ot.materials.record",

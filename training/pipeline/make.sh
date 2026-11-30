@@ -32,13 +32,15 @@ for id in "${ids[@]}"; do
   echo "== $id"
   dir="$OUT/$id"
   rm -rf "$dir" && mkdir -p "$dir"
-  # One run at a time on the training server: restoring it restarts the server under anyone else's run.
-  if ! (flock 9 && "$HERE/server.sh" restore "$SNAPSHOT" >/dev/null && node "$HERE/capture.mjs" "$ROOT/training/storyboards/$id.mjs" "$dir") 9>"${HC360_LOCK:-/var/tmp/hc360-server.lock}"; then
+  # One run at a time on the training server (run-on-server.sh takes its lock and puts the morning back first).
+  if ! HC360_SNAPSHOT="$SNAPSHOT" "$HERE/run-on-server.sh" "$id" "$dir"; then
     failed+=("$id (capture)"); continue
   fi
-  "$PY" -I "$HERE/narrate.py" "$dir/segments.json" "$dir/audio"
-  "$PY" -I "$HERE/compose.py" "$dir"
-  if ! "$PY" -I "$HERE/qa.py" "$dir"; then failed+=("$id (qa)"); fi
+  # The stages that need no server run at low priority: a storyboard running on the server at the same time (another
+  # author's check, the next video's capture) must not be slowed into its timeouts.
+  nice -n 12 "$PY" -I "$HERE/narrate.py" "$dir/segments.json" "$dir/audio"
+  nice -n 12 "$PY" -I "$HERE/compose.py" "$dir"
+  if ! nice -n 12 "$PY" -I "$HERE/qa.py" "$dir"; then failed+=("$id (qa)"); fi
 done
 if [ ${#failed[@]} -gt 0 ]; then
   printf 'failed: %s\n' "${failed[@]}"

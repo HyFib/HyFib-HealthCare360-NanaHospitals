@@ -1,0 +1,117 @@
+{
+  "module": "w2-front-desk-visitors",
+  "questions": [
+    {
+      "id": "w2-front-desk-visitors-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "You cannot find a visitor’s pass that was closed this morning. What do you do?",
+      "options": [
+        "Turn off Active passes only.",
+        "Issue a new pass.",
+        "Open the queue board.",
+        "Revoke the pass again."
+      ],
+      "answer": 0,
+      "why": "The list shows active passes only. Turn this switch off to see closed and expired passes."
+    },
+    {
+      "id": "w2-front-desk-visitors-q2",
+      "objective": 1,
+      "step": "s010",
+      "stem": "A visitor gives an ID proof and number. What does HC360 keep of the number?",
+      "options": [
+        "The whole number.",
+        "Nothing at all.",
+        "Only the last 4 characters.",
+        "The first 4 characters."
+      ],
+      "answer": 2,
+      "why": "HC360 keeps only the last 4 characters of the ID number."
+    },
+    {
+      "id": "w2-front-desk-visitors-q3",
+      "objective": 1,
+      "step": "s011",
+      "stem": "A patient already has an active attendant pass. A second relative asks to stay with her. What do you do?",
+      "options": [
+        "Issue a second attendant pass, after asking the nurse.",
+        "Issue a visitor pass, and turn on the Attendant switch.",
+        "Revoke the other relative’s pass at once, and tell her why.",
+        "Check out the first attendant’s pass, then issue another."
+      ],
+      "answer": 3,
+      "why": "A patient may have one active attendant pass, so HC360 refuses a second."
+    },
+    {
+      "id": "w2-front-desk-visitors-q4",
+      "objective": 1,
+      "step": "s014",
+      "stem": "A visitor leaves the ward. What do you do with his pass?",
+      "options": [
+        "Click Check out on his row.",
+        "Issue a new pass for tomorrow.",
+        "Leave it. It does not matter.",
+        "Print the pass again."
+      ],
+      "answer": 0,
+      "why": "When the visitor leaves, click Check out on his row. The pass is then closed."
+    },
+    {
+      "id": "w2-front-desk-visitors-q5",
+      "objective": 1,
+      "step": "s016",
+      "stem": "What does Revoke pass do?",
+      "options": [
+        "It prints the pass again, for a visitor who has lost it.",
+        "It cancels a pass that is still active, after you confirm.",
+        "It adds hours to the pass, for a visitor who stays longer.",
+        "It checks the visitor out when he leaves the hospital."
+      ],
+      "answer": 1,
+      "why": "Revoke pass cancels a pass that is still active. HC360 asks you to confirm first."
+    },
+    {
+      "id": "w2-front-desk-visitors-q6",
+      "objective": 2,
+      "step": "s018",
+      "stem": "The hall’s screen must show General Medicine and Cardiology. How do you set it up?",
+      "options": [
+        "Open the board once for each department.",
+        "Ask the doctor to change it.",
+        "Choose both departments, then click Start display.",
+        "Call the next token in both."
+      ],
+      "answer": 2,
+      "why": "Choose the departments the screen shows. You can choose more than one, and the choice is kept in the link."
+    },
+    {
+      "id": "w2-front-desk-visitors-q7",
+      "objective": 2,
+      "step": "s020",
+      "stem": "Which of these does the queue board show for a patient who is being served?",
+      "options": [
+        "The UHID, the token, the room and the reason for the visit.",
+        "The token, the room, and the first name with a last initial.",
+        "The full name, the token, the room and the mobile number.",
+        "Only the doctor’s name, the room and the department name."
+      ],
+      "answer": 1,
+      "why": "The board shows a first name and the initial of the last name only. It shows no UHID."
+    },
+    {
+      "id": "w2-front-desk-visitors-q8",
+      "objective": 2,
+      "step": "s022",
+      "stem": "The hall’s computer opens the queue board. What must be true of it?",
+      "options": [
+        "It must stay signed in.",
+        "It must be signed in as the doctor.",
+        "It must have the sound turned off.",
+        "It must be on the registration desk."
+      ],
+      "answer": 0,
+      "why": "Full screen fills the hall’s screen. The computer must stay signed in."
+    }
+  ]
+}

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Staff accounts · HC360 training</title>
+    <link rel="icon" href="/training/static/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/training/static/app.css" />
+    <script type="module" src="/training/static/staff.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <span class="brand">Nana Hospitals · HC360 training</span>
+      <nav id="nav"></nav>
+    </header>
+    <main class="wide">
+      <h1>Staff accounts</h1>
+      <p class="muted">
+        Make a sign-in for each new person, give a new temporary password to someone who forgot theirs, and see what has
+        been done to the accounts.
+      </p>
+      <div id="message" hidden></div>
+
+      <section class="panel" id="add-one" aria-labelledby="add-one-title">
+        <h2 id="add-one-title">Add one person</h2>
+        <form id="one-form" class="compact" novalidate>
+          <div class="fields">
+            <div>
+              <label for="one-name">Name</label>
+              <input id="one-name" type="text" autocomplete="off" />
+            </div>
+            <div>
+              <label for="one-department">Department</label>
+              <select id="one-department"></select>
+            </div>
+          </div>
+          <fieldset id="one-roles-box">
+            <legend>Roles (they decide which videos the person watches)</legend>
+          </fieldset>
+          <div id="one-message" hidden></div>
+          <button type="submit">Create the account</button>
+        </form>
+        <div id="one-result" hidden></div>
+      </section>
+
+      <section class="panel" id="add-many" aria-labelledby="add-many-title">
+        <h2 id="add-many-title">Add several people</h2>
+        <p>
+          Paste the list from a spreadsheet, or choose a file. Put one person on each line: the name, the department,
+          and (only when it is not the department's usual) the roles. Separate them with a tab or a comma. For example:
+          <code>Kavya, OP</code>. At most 100 people at a time.
+        </p>
+        <label for="many-text">The list</label>
+        <textarea id="many-text" rows="8" spellcheck="false"></textarea>
+        <label for="many-file">Or choose a .csv or .txt file</label>
+        <input id="many-file" type="file" accept=".csv,.txt,text/csv,text/plain" />
+        <div class="actions-row">
+          <button type="button" id="many-check">Check the list</button>
+        </div>
+        <div id="many-message" hidden></div>
+        <div id="many-checked" hidden>
+          <div class="scroll">
+            <table id="many-table">
+              <thead>
+                <tr>
+                  <th class="number">Line</th>
+                  <th>Name</th>
+                  <th>Department</th>
+                  <th>Roles</th>
+                  <th>User name</th>
+                  <th>Videos</th>
+                  <th>Check</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="actions-row">
+            <button type="button" id="many-create" disabled>Create the accounts</button>
+          </div>
+        </div>
+        <div id="many-result" hidden></div>
+      </section>
+
+      <h2>Everyone</h2>
+      <div class="toolbar">
+        <div>
+          <label for="search">Search by name or user name</label>
+          <input id="search" type="text" autocomplete="off" />
+        </div>
+        <div>
+          <label for="filter-department">Department</label>
+          <select id="filter-department">
+            <option value="">All departments</option>
+          </select>
+        </div>
+      </div>
+      <p id="count" class="muted" aria-live="polite"></p>
+      <div id="people-message" hidden></div>
+      <div class="scroll">
+        <table id="people">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Department</th>
+              <th>Roles</th>
+              <th>Account</th>
+              <th>Last sign-in</th>
+              <th>What you can do</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <h2>Recent account activity</h2>
+      <p class="muted">Who did what to which account, newest first. Passwords are never written here.</p>
+      <div class="scroll">
+        <table id="events">
+          <thead>
+            <tr>
+              <th>When</th>
+              <th>Who</th>
+              <th>What</th>
+              <th>Whom</th>
+              <th>More</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="actions-row">
+        <button type="button" class="secondary" id="events-more" hidden>Show more</button>
+      </div>
+    </main>
+    <!-- The sign-in slips: shown only when printing them. -->
+    <div id="slips" class="slips" aria-hidden="true"></div>
+  </body>
+</html>

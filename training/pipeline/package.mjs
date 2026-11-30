@@ -14,6 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { allVideos, pathFor, roleCoverage } from './paths.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT = join(ROOT, 'training/out');
@@ -59,17 +60,10 @@ if (problems.length) {
 }
 videos.sort((a, b) => a.wave - b.wave || a.s.id.localeCompare(b.s.id));
 
-// Who watches what (as training/pipeline/curriculum.mjs: the shared videos, 02 where the menu lists patients, then
-// the role's own), and how much of each role's menu the videos teach.
+// Who watches what (paths.mjs, as curriculum.mjs: the videos a role is given, and the other videos offered to it), and
+// how much of each role's menu the videos teach. Only made videos are in the package, so only those are passed.
 const { roles } = JSON.parse(readFileSync(join(ROOT, 'training/curriculum/role-menus.json'), 'utf8'));
-const hasPatientLists = (r) => r.menu.some((m) => m.links.some((l) => l.to === '/patients' || l.to === '/front-office/visits'));
-const shared = boards.filter((s) => s.role === '*');
-const pathFor = (r) =>
-  r.role === 'Patient'
-    ? boards.filter((s) => s.role === 'Patient')
-    : [...shared.filter((s) => s.id !== '02-find-patient' || hasPatientLists(r)), ...boards.filter((s) => s.role === r.role)];
-const covered = (link, list) =>
-  list.some((s) => (s.covers ?? []).some((c) => c === link.to || (c.endsWith('/*') && link.to.startsWith(c.slice(0, -1)))));
+const madeVideos = allVideos(boards, {});
 const byId = Object.fromEntries(videos.map((v) => [v.s.id, v]));
 
 // The package folder: the videos linked in, by wave.
@@ -117,15 +111,33 @@ const made = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'lo
 const roleRows = [...roles]
   .filter((r) => r.role !== 'Service')
   .map((r) => {
-    const path = pathFor(r);
+    const { required: path, offered } = pathFor(r, madeVideos);
     const wave = Math.min(...path.filter((s) => s.role !== '*').map((s) => s.wave ?? 9), 9);
-    const links = r.menu.flatMap((m) => m.links.map((l) => ({ ...l, area: m.title })));
-    const left = links.filter((l) => !covered(l, path));
-    return { r, path, wave, links, left };
+    const cover = roleCoverage(r, madeVideos);
+    const links = cover.links;
+    const left = links.filter((l) => l.by === 'none').map((l) => ({ ...l, area: l.moduleTitle }));
+    return { r, path, offered, wave, links, left, cover };
   })
   .sort((a, b) => a.wave - b.wave || a.r.role.localeCompare(b.r.role));
 
 const roleName = (r) => (r.role === 'SuperAdmin' ? 'System administrator' : boards.find((s) => s.role === r.role)?.roleLabel ?? r.role);
+
+// A link's words: the title up to its colon ("The pharmacist's day"), or the whole title when several videos begin
+// alike ("Pharmacy: ..." is several videos).
+const beginning = (s) => s.title.split(':')[0];
+const alike = (s) => videos.filter((v) => beginning(v.s) === beginning(s)).length > 1;
+const linkWords = (s) => (alike(s) ? s.title : beginning(s));
+
+// The same paths by department: the departments of the hospital's staff list, each with its HC360 roles (kept by hand
+// for the training portal, which gives a person the videos of their department's roles).
+const departments = JSON.parse(readFileSync(join(ROOT, 'src/web/training/content/departments.json'), 'utf8'));
+const departmentRows = Object.entries(departments).map(([department, names]) => {
+  const paths = names.map((name) => pathFor(roles.find((r) => r.role === name), madeVideos));
+  const required = [...new Set(paths.flatMap((path) => path.required))];
+  const offered = [...new Set(paths.flatMap((path) => path.offered))].filter((s) => !required.includes(s));
+  const seconds = required.reduce((n, s) => n + byId[s.id].qa.format.seconds, 0);
+  return { department, names, required, offered, seconds };
+});
 
 const html = `<!doctype html>
 <html lang="en-IN">
@@ -164,7 +176,7 @@ details { margin-top: 4px; } summary { cursor: pointer; color: var(--muted); fon
 
 <h2>How to use these videos</h2>
 <ol class="steps">
-<li>Find your role in the table below. It lists your videos in the order to watch them.</li>
+<li>Find your role, or your department, in the tables below. They list your videos in the order to watch them.</li>
 <li>Watch them shortly before your department goes live (its wave). Pause and try each step yourself.</li>
 <li>Practise on the training server with your own account, until you can finish your department's day script without help: that is the check before go-live.</li>
 </ol>
@@ -176,18 +188,39 @@ ${partsNote ? `<p class="note">${esc(partsNote)}</p>\n` : ''}<p class="note">The
 <tbody>
 ${roleRows
   .map(
-    ({ r, path, wave, links, left }) => `<tr><td><strong>${esc(roleName(r))}</strong><br><span class="meta">${esc(r.responsibility)}</span></td>
+    ({ r, path, offered, wave, links, left, cover }) => `<tr><td><strong>${esc(roleName(r))}</strong><br><span class="meta">${esc(r.responsibility)}</span></td>
 <td class="nw">${esc(WAVES[wave]?.[1].split(':')[0] ?? '')}</td>
-<td>${path.map((s) => `<a href="${href(byId[s.id], 'mp4')}">${esc(s.title.split(':')[0])}</a>`).join(' → ')}${
+<td>${path.map((s) => `<a href="${href(byId[s.id], 'mp4')}">${esc(linkWords(s))}</a>`).join(' → ')}${
+      offered.length
+        ? `<br><span class="meta">Also for this role: ${offered.map((s) => `<a href="${href(byId[s.id], 'mp4')}">${esc(linkWords(s))}</a>`).join(', ')}</span>`
+        : ''
+    }${
       left.length && r.role !== 'Patient'
         ? `<details><summary>${left.length} screens in this role's menu are not in its videos</summary><span class="meta">${left.map((l) => esc(`${l.area} › ${l.label}`)).join('; ')}</span></details>`
         : ''
     }</td>
-<td class="num">${r.role === 'Patient' ? 'portal' : `${links.length - left.length} of ${links.length}`}</td></tr>`,
+<td class="num">${r.role === 'Patient' ? 'portal' : `${cover.required} of ${links.length}${cover.offered ? ` (${cover.required + cover.offered} with the other videos)` : ''}`}</td></tr>`,
   )
   .join('\n')}
 </tbody></table></div>
 <p class="meta">A role's menu holds more screens than one video can teach. The screens not in a role's videos are listed under each role: trainers show them on the training server, or the department decides they are not used yet.</p>
+
+<h2>By department</h2>
+<div class="wrap"><table>
+<thead><tr><th>Department</th><th>HC360 role</th><th>Videos to watch, in order</th><th class="num">Time</th></tr></thead>
+<tbody>
+${departmentRows
+  .map(
+    ({ department, names, required, offered, seconds }) => `<tr><td><strong>${esc(department)}</strong></td>
+<td>${names.map((name) => esc(roleName(roles.find((r) => r.role === name)))).join(', ')}</td>
+<td>${required.map((s) => `<a href="${href(byId[s.id], 'mp4')}">${esc(linkWords(s))}</a>`).join(' → ')}${
+      offered.length ? `<br><span class="meta">${offered.length} more are offered to this department: see its role in the table above.</span>` : ''
+    }</td>
+<td class="num">${len(seconds)}</td></tr>`,
+  )
+  .join('\n')}
+</tbody></table></div>
+<p class="meta">The departments are those of the hospital's staff list. HR confirms the role each person works in. A person who works in two roles watches both roles' videos.</p>
 
 ${Object.entries(WAVES)
   .filter(([w]) => videos.some((v) => v.wave === Number(w)))
@@ -236,8 +269,8 @@ writeFileSync(join(pkg, 'index.html'), html);
 const readme = `HealthCare360 training videos - Nana Hospitals
 ${videos.length} videos, ${Math.floor(total / 3600)} h ${Math.round((total % 3600) / 60)} min. Recorded on HC360 ${commit}; package made ${made}.
 ${partsNote ? `\n${partsNote}\n` : ''}
-Open index.html in any web browser (no internet needed): it shows which videos each role watches, in order,
-what each video teaches, and links to play them.
+Open index.html in any web browser (no internet needed): it shows which videos each role and each department
+watches, in order, what each video teaches, and links to play them.
 
 Each video is an MP4 file (1920x1080, H.264 and AAC) with the subtitles burned in. The same subtitles are also
 given as .srt and .vtt files, for players and learning systems that show them separately.

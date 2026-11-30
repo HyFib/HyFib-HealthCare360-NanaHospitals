@@ -1,0 +1,117 @@
+{
+  "module": "w6-privacy-requests",
+  "questions": [
+    {
+      "id": "w6-privacy-requests-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "A patient comes to the desk with a request about their personal data. Which kinds of request can you log?",
+      "options": [
+        "Access, correction, erasure and grievance",
+        "Access, billing, refund and complaint",
+        "Registration, correction, erasure and transfer",
+        "Appointment, access, deletion and grievance"
+      ],
+      "answer": 0,
+      "why": "There are four kinds: access, correction, erasure and grievance."
+    },
+    {
+      "id": "w6-privacy-requests-q2",
+      "objective": 1,
+      "step": "s012",
+      "stem": "A patient asks for erasure and says who they are. Before anything is erased, what must you do?",
+      "options": [
+        "Ask the doctor to approve the erasure request",
+        "Check who is asking and confirm the identity",
+        "Wait for the reply-by date before you start",
+        "Print the data summary and give it to them"
+      ],
+      "answer": 1,
+      "why": "Nothing is given out, changed or erased until you check who is asking. You confirm the identity on the request."
+    },
+    {
+      "id": "w6-privacy-requests-q3",
+      "objective": 1,
+      "step": "s013",
+      "stem": "On the Confirm identity window, a patient has shown a photo ID. What do you do?",
+      "options": [
+        "Choose Photo ID seen as the way you checked",
+        "Write the ID number in the note field",
+        "Choose Other and write the number of the ID",
+        "Leave the check empty and start the request"
+      ],
+      "answer": 0,
+      "why": "You choose how you checked. Here the patient showed a photo ID, so you choose Photo ID seen."
+    },
+    {
+      "id": "w6-privacy-requests-q4",
+      "objective": 2,
+      "step": "s008",
+      "stem": "You log an erasure request today. How long does the hospital have to reply?",
+      "options": [
+        "Until the patient comes for the next visit",
+        "Until the end of the day it was logged",
+        "About 30 days, to the reply-by date shown",
+        "About 72 hours, as for a data breach"
+      ],
+      "answer": 2,
+      "why": "HC360 gives the request a number and a reply-by date 30 days away. You answer by that date."
+    },
+    {
+      "id": "w6-privacy-requests-q5",
+      "objective": 2,
+      "step": "s016",
+      "stem": "Rajendran Pillai asks you to remove his details. Why can his medical records and bills not be erased?",
+      "options": [
+        "The doctor has not yet signed the records",
+        "The law keeps them, until the dates shown",
+        "The patient has unpaid bills at the hospital",
+        "Only the hospital administrator may erase them"
+      ],
+      "answer": 1,
+      "why": "The law keeps medical records and bills, so they cannot be erased. The table says until when."
+    },
+    {
+      "id": "w6-privacy-requests-q6",
+      "objective": 2,
+      "step": "s021",
+      "stem": "Only the optional messages are erased, and the law keeps the rest. What outcome does HC360 suggest?",
+      "options": [
+        "Completed, because something was erased",
+        "Declined, because records are kept",
+        "Withdrawn, because the patient may ask again",
+        "Partly completed, because the rest is kept"
+      ],
+      "answer": 3,
+      "why": "The outcome is Partly completed, because the law makes the hospital keep the rest."
+    },
+    {
+      "id": "w6-privacy-requests-q7",
+      "objective": 3,
+      "step": "s027",
+      "stem": "A staff member finds that lab reports went to the wrong patients. What starts the 72-hour clock?",
+      "options": [
+        "The time the hospital became aware of it",
+        "The time the reports were first e-mailed",
+        "The time the Board is told about it",
+        "The time the breach is closed in HC360"
+      ],
+      "answer": 0,
+      "why": "The time the hospital became aware starts the 72-hour clock for the report to the Data Protection Board."
+    },
+    {
+      "id": "w6-privacy-requests-q8",
+      "objective": 3,
+      "step": "s029",
+      "stem": "A breach is a cyber security incident of a kind CERT-In lists. Whom must the hospital also tell, and by when?",
+      "options": [
+        "The Board, within 72 hours of the breach",
+        "CERT-In, within 6 hours of becoming aware",
+        "Each patient, within 6 hours of the breach",
+        "The police, within 72 hours of the incident"
+      ],
+      "answer": 1,
+      "why": "A cyber security incident of a kind CERT-In lists must be reported to CERT-In within 6 hours."
+    }
+  ]
+}

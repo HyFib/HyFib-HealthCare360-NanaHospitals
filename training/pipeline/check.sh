@@ -15,8 +15,7 @@ id="$1"
 dir="${HC360_TRAINING_OUT:-$ROOT/training/out}/$id"
 rm -rf "$dir" && mkdir -p "$dir"
 status=0
-(flock 9 && "$HERE/server.sh" restore "${HC360_SNAPSHOT:-morning}" >/dev/null && node "$HERE/capture.mjs" "$ROOT/training/storyboards/$id.mjs" "$dir") \
-  9>"${HC360_LOCK:-/var/tmp/hc360-server.lock}" || status=$?
+"$HERE/run-on-server.sh" "$id" "$dir" || status=$?
 if [ -f "$dir/failure.json" ]; then
   echo "failure: $dir/failure.json and $dir/failure.png"
 fi

@@ -73,17 +73,17 @@
     },
     {
       "id": "w5-ot-coordinator-q6",
-      "objective": 2,
-      "step": "s014",
-      "stem": "Senthil Kumar’s case is set to Urgent. What does this do?",
+      "objective": 3,
+      "step": "s021",
+      "stem": "The patient’s consent to the operation is not recorded yet. What happens to the WHO Sign-in, the Time-out and the incision?",
       "options": [
-        "Urgent cases are listed first everywhere",
-        "The case moves to a main theatre",
-        "An anaesthetist is added by HC360",
-        "The pre-operative checklist is skipped"
+        "They go ahead, and the nurse ticks the consent later",
+        "They wait until the front office records the consent",
+        "They go ahead when the operating surgeon is present",
+        "Only the incision waits, and the checklists go ahead"
       ],
-      "answer": 0,
-      "why": "Emergency and urgent cases are listed first everywhere."
+      "answer": 1,
+      "why": "The front office records the consent after the booking. Until then, the consent item cannot be ticked, and the WHO Sign-in, the Time-out and the incision wait."
     },
     {
       "id": "w5-ot-coordinator-q7",
@@ -102,7 +102,7 @@
     {
       "id": "w5-ot-coordinator-q8",
       "objective": 3,
-      "step": "s021",
+      "step": "s023",
       "stem": "The pre-operative checklist has ten items. Who marks them, and what does HC360 record with each change?",
       "options": [
         "The surgeon; the theatre number",

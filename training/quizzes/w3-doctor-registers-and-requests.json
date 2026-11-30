@@ -1,0 +1,117 @@
+{
+  "module": "w3-doctor-registers-and-requests",
+  "questions": [
+    {
+      "id": "w3-doctor-registers-and-requests-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "You want to find a Schedule H1 medicine that you prescribed last week. Where do you look?",
+      "options": [
+        "On the Controlled drug register",
+        "On the pharmacy’s dispensing queue",
+        "In the blood request list",
+        "On Orders to countersign"
+      ],
+      "answer": 0,
+      "why": "The controlled drug register lists the Schedule H1 and X medicines prescribed, with the doctor."
+    },
+    {
+      "id": "w3-doctor-registers-and-requests-q2",
+      "objective": 1,
+      "step": "s003",
+      "stem": "How does a line get into the controlled drug register?",
+      "options": [
+        "The pharmacist types it each evening",
+        "You confirm it when you sign the prescription",
+        "The ward nurse adds it at the bedside",
+        "The patient asks for it at the counter"
+      ],
+      "answer": 1,
+      "why": "When you sign such a prescription, you confirm it, and HC360 adds the line."
+    },
+    {
+      "id": "w3-doctor-registers-and-requests-q3",
+      "objective": 1,
+      "step": "s002",
+      "stem": "The register shows the last thirty days. You need an older period. What do you change?",
+      "options": [
+        "The ward in the filter",
+        "The Schedule column",
+        "The From and To dates",
+        "The doctor’s name"
+      ],
+      "answer": 2,
+      "why": "The register has From and To dates. It lists the medicines prescribed between them."
+    },
+    {
+      "id": "w3-doctor-registers-and-requests-q4",
+      "objective": 2,
+      "step": "s006",
+      "stem": "A nurse wrote a verbal order in the name of Dr. Mehta. Who can countersign it?",
+      "options": [
+        "Any doctor on the ward",
+        "The nurse in charge",
+        "The pharmacist who dispenses it",
+        "Only Dr. Mehta, from his own sign-in"
+      ],
+      "answer": 3,
+      "why": "Only the doctor named countersigns it, from their own sign-in."
+    },
+    {
+      "id": "w3-doctor-registers-and-requests-q5",
+      "objective": 2,
+      "step": "s009",
+      "stem": "You read the order in the Countersign window and click Countersign. What does that do?",
+      "options": [
+        "It makes the order your signed order",
+        "It sends the order to the pharmacy bill",
+        "It stops the medicine on the chart",
+        "It asks the nurse to write it again"
+      ],
+      "answer": 0,
+      "why": "Countersigning makes it your signed order. The order then leaves the list."
+    },
+    {
+      "id": "w3-doctor-registers-and-requests-q6",
+      "objective": 2,
+      "step": "s006",
+      "stem": "The Countersign by column shows a time for each order. Why does it matter?",
+      "options": [
+        "It is the time the dose is given",
+        "It is the end of the patient’s stay",
+        "It is the time to countersign before",
+        "It is the time the nurse leaves"
+      ],
+      "answer": 2,
+      "why": "Only the doctor named countersigns, before the time shown."
+    },
+    {
+      "id": "w3-doctor-registers-and-requests-q7",
+      "objective": 3,
+      "step": "s015",
+      "stem": "A patient needs blood at once, and you cannot wait. What do you choose on Request blood?",
+      "options": [
+        "Routine, with a date in Needed by",
+        "Urgent, with a longer indication",
+        "Emergency, to alert the blood bank",
+        "Any urgency, then call the ward"
+      ],
+      "answer": 2,
+      "why": "Emergency alerts the blood bank at once. The patient’s sample must still be sent."
+    },
+    {
+      "id": "w3-doctor-registers-and-requests-q8",
+      "objective": 3,
+      "step": "s014",
+      "stem": "What must you write on a blood request besides the patient and the component?",
+      "options": [
+        "The indication for the transfusion",
+        "The bed number of the patient",
+        "The name of the blood donor",
+        "The price of the unit"
+      ],
+      "answer": 0,
+      "why": "State the indication. It is kept for transfusion audits."
+    }
+  ]
+}

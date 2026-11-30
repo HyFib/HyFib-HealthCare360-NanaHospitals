@@ -77,10 +77,10 @@
       "step": "s019",
       "stem": "You sent an incident report last week. Where do you follow it and see any action given to you?",
       "options": [
-        "Under To decide in Approvals.",
+        "Under To decide in Approvals, with the pending items.",
         "Under My reports and actions in Quality and safety.",
-        "Under My requests in My HR.",
-        "Under Asked by me in Approvals."
+        "Under My requests in My HR, with your leave requests.",
+        "Under Asked by me in Approvals, with your own requests."
       ],
       "answer": 1,
       "why": "Your reports are under My reports and actions. Here you can follow each report, and see any action the quality team gives you to do."

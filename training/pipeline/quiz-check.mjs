@@ -5,7 +5,8 @@
 //   node training/pipeline/quiz-check.mjs w5-nurse         one bank
 //   node training/pipeline/quiz-check.mjs --steps w5-nurse the storyboard's objectives, steps (with ids) and checks
 //
-// A bank holds 8 questions about what its video teaches; a learner answers 5 drawn from it, at least one for each
+// A bank holds 8 questions about what its video teaches, with 4 options of similar length (the right one never the
+// longest by far); a learner answers 5 drawn from it, at least one for each
 // objective, and passes with 4 right (80%). Each question names the step that teaches it, so that a learner who gets it
 // wrong is sent back to that moment of the video.
 //
@@ -78,6 +79,15 @@ for (const id of ids) {
       if (q.options.some((o) => /\b(all|none) of the above\b/i.test(o))) problems.push(`${at}: no "all/none of the above"`);
     }
     if (!Number.isInteger(q.answer) || q.answer < 0 || q.answer > 3) problems.push(`${at}: answer must be 0 to 3`);
+    // A right answer clearly longer than every other option gives itself away: a learner who picks the longest option
+    // would pass without watching. Write the wrong options as fully as the right one (or the right one as briefly).
+    if (Array.isArray(q.options) && q.options.length === 4 && Number.isInteger(q.answer) && q.options[q.answer] != null) {
+      const right = String(q.options[q.answer]).length;
+      const longestWrong = Math.max(...q.options.filter((_, i) => i !== q.answer).map((o) => String(o).length));
+      if (right > longestWrong * 1.3 && right - longestWrong >= 8) {
+        problems.push(`${at}: the right answer is the longest option by far (${right} characters, the others ${longestWrong} at most)`);
+      }
+    }
     if (typeof q.why !== 'string' || q.why.trim().length < 15) problems.push(`${at}: explain the answer in "why"`);
     if (/\b(not|except)\b/i.test(q.stem ?? '') && /\b(which|what)\b.*\b(not|except)\b/i.test(q.stem ?? '')) problems.push(`${at}: avoid "which is NOT/EXCEPT" stems`);
     const key = (q.stem ?? '').trim().toLowerCase();

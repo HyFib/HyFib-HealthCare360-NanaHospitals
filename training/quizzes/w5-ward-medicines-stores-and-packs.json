@@ -1,0 +1,117 @@
+{
+  "module": "w5-ward-medicines-stores-and-packs",
+  "questions": [
+    {
+      "id": "w5-ward-medicines-stores-and-packs-q1",
+      "objective": 1,
+      "step": "s004",
+      "stem": "Fatima Begum needs a medicine from the IP pharmacy. What does a ward indent have to be for?",
+      "options": [
+        "One admitted patient, found by searching",
+        "The whole ward, for the day's needs",
+        "Any patient who has been registered",
+        "The doctor who wrote the prescription"
+      ],
+      "answer": 0,
+      "why": "An indent is always for one admitted patient. You search for her and choose her."
+    },
+    {
+      "id": "w5-ward-medicines-stores-and-packs-q2",
+      "objective": 1,
+      "step": "s008",
+      "stem": "The medicine on your indent is on the patient's e-prescription. Why does the indent name that prescription?",
+      "options": [
+        "So the pharmacy bills the doctor for it",
+        "So the pharmacy supplies the prescribed line once",
+        "So the nurse can change the dose herself",
+        "So the indent is sent to the doctor first"
+      ],
+      "answer": 1,
+      "why": "The indent names the doctor's prescription. The pharmacy then supplies that prescribed line, and does not issue the same medicine twice."
+    },
+    {
+      "id": "w5-ward-medicines-stores-and-packs-q3",
+      "objective": 1,
+      "step": "s009",
+      "stem": "A patient needs a medicine now, not later today. What do you choose on the indent?",
+      "options": [
+        "Routine, and tell the pharmacist by phone",
+        "Routine, with a note in the remarks",
+        "STAT, which puts it at the top of the list",
+        "Cancel it and raise a stores indent"
+      ],
+      "answer": 2,
+      "why": "STAT puts an indent at the top of the pharmacist's list. Use it only when the medicine is needed now."
+    },
+    {
+      "id": "w5-ward-medicines-stores-and-packs-q4",
+      "objective": 2,
+      "step": "s012",
+      "stem": "The ward needs cannulas and infusion sets. Where do you ask for them?",
+      "options": [
+        "In Ward indents, for the patient",
+        "In CSSD requests, as sterile sets",
+        "In Stores and inventory, on an indent",
+        "In Request blood, as a consumable"
+      ],
+      "answer": 2,
+      "why": "Cannulas and infusion sets are not medicines. The ward asks the store for them, with an indent under Stores and inventory."
+    },
+    {
+      "id": "w5-ward-medicines-stores-and-packs-q5",
+      "objective": 2,
+      "step": "s015",
+      "stem": "The ward will use the items itself. What do you choose when you raise the stores indent?",
+      "options": [
+        "A sub-store, so the stock moves into it",
+        "A department, so the stock is booked as consumed",
+        "The IP Pharmacy as the issuing store",
+        "Urgent priority, so it is issued at once"
+      ],
+      "answer": 1,
+      "why": "The ward uses these items, so choose A department. The stock issued is booked as consumed by that department."
+    },
+    {
+      "id": "w5-ward-medicines-stores-and-packs-q6",
+      "objective": 2,
+      "step": "s020",
+      "stem": "You raised a stores indent and its status is Pending. Who approves and issues it?",
+      "options": [
+        "You do, once you have counted the stock",
+        "The ward's doctor, from the doctor's desk",
+        "The pharmacist, from the IP pharmacy",
+        "The store keeper, never the person who raised it"
+      ],
+      "answer": 3,
+      "why": "The store keeper approves and issues the indent. You cannot approve your own indent."
+    },
+    {
+      "id": "w5-ward-medicines-stores-and-packs-q7",
+      "objective": 3,
+      "step": "s021",
+      "stem": "A minor procedure on the ward needs a sterile tray. What do you open in the menu?",
+      "options": [
+        "Stores and inventory, then Indents",
+        "Pharmacy, then Ward indents",
+        "Blood bank, then Request blood",
+        "CSSD, then Requests"
+      ],
+      "answer": 3,
+      "why": "Departments ask for sterile sets under CSSD, Requests. The CSSD sees each request at once."
+    },
+    {
+      "id": "w5-ward-medicines-stores-and-packs-q8",
+      "objective": 3,
+      "step": "s027",
+      "stem": "A CSSD request is for a tray the ward needs right away. Which priority do you choose?",
+      "options": [
+        "Routine, because trays are always on the shelf",
+        "Routine, with the needed-by time left blank",
+        "Urgent, which alerts the CSSD at once",
+        "Urgent, which cancels the other requests"
+      ],
+      "answer": 2,
+      "why": "Urgent alerts the CSSD at once. The request in the video was Routine."
+    }
+  ]
+}

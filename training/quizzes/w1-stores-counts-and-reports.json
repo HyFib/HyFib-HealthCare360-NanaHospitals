@@ -1,0 +1,117 @@
+{
+  "module": "w1-stores-counts-and-reports",
+  "questions": [
+    {
+      "id": "w1-stores-counts-and-reports-q1",
+      "objective": 1,
+      "step": "s006",
+      "stem": "You count the polyglactin suture on the shelf and find 238. The screen shows 240. What do you type?",
+      "options": [
+        "240, because the books are right",
+        "238, what is on the shelf",
+        "2, the size of the difference",
+        "Nothing, until a second person counts"
+      ],
+      "answer": 1,
+      "why": "Count what is on the shelf, not what the screen says. HC360 works out the difference."
+    },
+    {
+      "id": "w1-stores-counts-and-reports-q2",
+      "objective": 1,
+      "step": "s005",
+      "stem": "When is the best time to count a store?",
+      "options": [
+        "When the store is quiet",
+        "During the busiest hour",
+        "Only after the month ends",
+        "When the approver is present"
+      ],
+      "answer": 0,
+      "why": "Count when the store is quiet, so that the book quantity stays the same while you count."
+    },
+    {
+      "id": "w1-stores-counts-and-reports-q3",
+      "objective": 1,
+      "step": "s009",
+      "stem": "You submit a count with a difference. What happens to the stock?",
+      "options": [
+        "It changes at once to what you counted",
+        "It changes after the store keeper confirms",
+        "It stays until another person approves the adjustment",
+        "It is frozen until the next count"
+      ],
+      "answer": 2,
+      "why": "A difference becomes one adjustment. Another person must approve it, and stock does not change until then."
+    },
+    {
+      "id": "w1-stores-counts-and-reports-q4",
+      "objective": 2,
+      "step": "s013",
+      "stem": "Two batches in your store expired last week. How do you write them off?",
+      "options": [
+        "Delete the batches from the ledger, with a note",
+        "Type a count of zero for each batch in the count",
+        "Ask the vendor to take them back for credit",
+        "Click Write off expired stock, and raise the write-off"
+      ],
+      "answer": 3,
+      "why": "Every expired batch of the store goes on one write-off. Stock changes when another person approves it."
+    },
+    {
+      "id": "w1-stores-counts-and-reports-q5",
+      "objective": 2,
+      "step": "s011",
+      "stem": "You raised an adjustment. Why can you not approve it yourself?",
+      "options": [
+        "Another person, the hospital administrator, has to approve it",
+        "Adjustments are approved only on the first of the month",
+        "You have to count the stock again before approving",
+        "The quantity is too small for a store keeper to approve"
+      ],
+      "answer": 0,
+      "why": "Corrections change stock only after someone other than the person who raised them approves. The adjustment waits for the hospital administrator."
+    },
+    {
+      "id": "w1-stores-counts-and-reports-q6",
+      "objective": 2,
+      "step": "s016",
+      "stem": "A box of stock is lost and cannot be found. What must you add to the adjustment?",
+      "options": [
+        "A second batch number",
+        "An explanation in Remarks",
+        "The approver’s name",
+        "Nothing, the reason is enough"
+      ],
+      "answer": 1,
+      "why": "Lost, Theft, Data correction and Other need an explanation in Remarks. The approver reads it."
+    },
+    {
+      "id": "w1-stores-counts-and-reports-q7",
+      "objective": 3,
+      "step": "s024",
+      "stem": "The Near expiry report shows stock that expires in 42 days. What do you decide?",
+      "options": [
+        "Write it off now, because it will expire soon anyway",
+        "Wait until the day it expires, then write it off",
+        "Sell it, move it to a ward, or return it to the vendor",
+        "Count the store again, and decide after the count"
+      ],
+      "answer": 2,
+      "why": "Near expiry is for acting early: sell the stock, move it to a ward, or return it to the vendor."
+    },
+    {
+      "id": "w1-stores-counts-and-reports-q8",
+      "objective": 3,
+      "step": "s026",
+      "stem": "The ABC / VED / FSN report shows many items as Not moving. What does that tell you?",
+      "options": [
+        "These items are issued every day",
+        "These items must be written off",
+        "These items have the highest value",
+        "These items tie up money and risk expiry"
+      ],
+      "answer": 3,
+      "why": "Not moving items tie up money and risk expiry. The report shows what to control."
+    }
+  ]
+}

@@ -7,7 +7,8 @@ the screens, speaks the narration in Indian English, puts the video together wit
 screen changes in a release, the storyboard fails (or the screen looks different) and the video is made again.
 
 - `curriculum/`: what each role sees and which video teaches it (`role-menus.json`, written from the code by
-  `pipeline/role-menus.mjs`; `README.md`, written by `pipeline/curriculum.mjs`).
+  `pipeline/role-menus.mjs`; `README.md`, written by `pipeline/curriculum.mjs`), and `plan.json`, the videos still to
+  be made.
 - `storyboards/`: one file per video.
 - `pipeline/`: the tools. `out/` (not committed) holds the videos.
 
@@ -24,6 +25,19 @@ finishes the department's day script unaided (section 6, step 7).
 | `01-everyday-tools` | Every member of staff: My HR (leave), incident reporting, approvals (the two-person rule) |
 | `02-find-patient` | The 22 roles with patient lists: find the right patient (two identifiers), read the record, where every patient is |
 | `w<wave>-<role>` | One role: its daily tasks, done on the real application |
+| `w<wave>-<module>-<what>` | One module's other screens, recorded as the role that works in them (`curriculum/plan.json`) |
+
+**Complete means every screen.** `node training/pipeline/coverage.mjs` goes through every link of every role's menu
+(`role-menus.json`) and fails when one is neither taught by a storyboard (its `covers`), nor planned in
+`curriculum/plan.json`, nor waived there with a reason. CI runs it. With `--strict` it also fails while a video is
+still only planned: that is the test of a finished curriculum. A planned video is required for the role it is recorded
+as and the roles in its `alsoFor`, and offered to every other role whose menu shows one of its screens.
+
+The check is made for each role, against the videos that role is given: required (the shared videos, its own, and those
+naming it in `alsoFor`) or offered (any other video that teaches a screen of its menu). A screen that only another
+role's video teaches is offered to the role, not required of it; one that no video of the role's covers at all fails
+the check. `--role <Role>` lists that role's screens, how each is taught and by which video, for whoever plans the
+videos.
 
 ## Making the videos
 
@@ -62,6 +76,18 @@ node training/pipeline/package.mjs <dir>        # the package: every video by wa
 narration, the cards and the ending can be made again over the screens already captured on that machine. It refuses
 when the steps themselves changed (a step added or removed, or a different action): that needs `make.sh`.
 
+One training server runs one storyboard at a time (`pipeline/run-on-server.sh` takes its lock, puts the morning back
+and runs the storyboard). To check storyboards on one server while videos are made on another, start a second server
+beside the first: give it `HC360_PORT`, `PG_PORT`, `PG_DATA`, `HC360_DATA_DIR`, `HC360_SNAPSHOTS`, `HC360_LOG_DIR`,
+`FAKETIME_TIMESTAMP_FILE` and `HC360_LOCK` of its own (`pipeline/server.sh` lists them), a copy of the first server's
+database (`pg_basebackup`) and of its snapshots folder, and point the tools at it with `HC360_SERVER` and
+`HC360_PORTAL`.
+
+A storyboard that needs the server started differently says so, and its run does it: `server: { enforceMfa: true }`
+starts the server asking for two-step verification, as the hospital's does (the video that teaches the authenticator
+code), and the server is put back afterwards. `pipeline/totp.mjs` gives the code an authenticator app would show for
+the key on the set-up screen; the key is read from the screen during the run and never written down.
+
 ## Writing a storyboard
 
 Find what a screen says to a screen reader, signed in as the role, before writing a step that points at it:
@@ -69,6 +95,10 @@ Find what a screen says to a screen reader, signed in as the role, before writin
 ```bash
 node training/pipeline/explore.mjs pharmacist /pharmacy/queue shot.png --click "button=Dispense"
 ```
+
+When several authors share one training server, use `training/pipeline/explore.sh` with the same arguments: it waits
+while a storyboard is being run, so that its sign-in does not end that run's session (an account holds three sessions,
+and a fourth sign-in ends the oldest).
 
 A storyboard (see `storyboards/02-find-patient.mjs`) exports `id`, `title`, `role` (the built-in role, or `*`),
 `roleLabel`, `user` (the training account), `wave`, `audience`, `intro`, `objectives` (2 to 4, each one task),

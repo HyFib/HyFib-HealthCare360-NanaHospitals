@@ -31,31 +31,31 @@
     },
     {
       "id": "w4-lab-technician-q3",
-      "objective": 1,
-      "step": "s009",
-      "stem": "Ravi Kumar needs a CBC and a dengue test. Which tubes do you collect?",
+      "objective": 4,
+      "step": "s020",
+      "stem": "The result list marks a blood count as 1 critical. What do you do?",
       "options": [
-        "Two EDTA tubes",
-        "Two plain tubes",
-        "One EDTA tube and one plain tube",
-        "One plain tube for both tests"
+        "Wait for the pathologist to see it",
+        "Call the treating doctor and log the call",
+        "Enter the result again to check it",
+        "Send the patient to the billing counter"
       ],
-      "answer": 2,
-      "why": "One EDTA tube for the CBC, and one plain tube for the dengue test."
+      "answer": 1,
+      "why": "A red message says Critical value: inform the doctor. Call the treating doctor now, then click Log the call."
     },
     {
       "id": "w4-lab-technician-q4",
-      "objective": 1,
-      "step": "s010",
-      "stem": "You have collected the two tubes and printed the labels. When do you stick each label on its tube?",
+      "objective": 4,
+      "step": "s023",
+      "stem": "You are logging a critical call. When do you tick the read-back box?",
       "options": [
-        "When the tubes reach the lab",
-        "After the result is entered",
-        "When the pathologist asks",
-        "Before the patient leaves"
+        "Before you phone the doctor, so the log is ready",
+        "When the result is entered in the result sheet",
+        "After the doctor reads the result back to you",
+        "When the pathologist verifies the result of the test"
       ],
-      "answer": 3,
-      "why": "Stick each printed label on its tube before the patient leaves."
+      "answer": 2,
+      "why": "Ask the doctor to read the result back to you. Only then tick this box."
     },
     {
       "id": "w4-lab-technician-q5",
@@ -92,9 +92,9 @@
       "stem": "You scan a tube in Result entry. What does the result sheet show you?",
       "options": [
         "The test, its reference range and the doctor's clinical notes",
-        "The patient's bill and payment",
-        "The pathologist's final report",
-        "Only the patient's name and UHID"
+        "The patient's bill, the payment and the test charge",
+        "The pathologist's final report and the comments on it",
+        "Only the patient's name, UHID, age, sex and the ward"
       ],
       "answer": 0,
       "why": "The sheet shows the test, its reference range, and the clinical notes the doctor wrote."

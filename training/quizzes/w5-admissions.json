@@ -1,0 +1,117 @@
+{
+  "module": "w5-admissions",
+  "questions": [
+    {
+      "id": "w5-admissions-q1",
+      "objective": 1,
+      "step": "s006",
+      "stem": "You find Lakshmi Narayanan in the patient list on the Admit patient screen. What do you check before you go on?",
+      "options": [
+        "That her UHID is the right one",
+        "That her bed is vacant now",
+        "That her payer is a scheme",
+        "That her doctor is on duty"
+      ],
+      "answer": 0,
+      "why": "Check the UHID, because two patients can share a name."
+    },
+    {
+      "id": "w5-admissions-q2",
+      "objective": 1,
+      "step": "s007",
+      "stem": "You have chosen the patient and a bed, but left Consultant in charge empty. What happens?",
+      "options": [
+        "HC360 picks the doctor on duty",
+        "HC360 uses the admitting doctor",
+        "HC360 admits her without a doctor",
+        "HC360 will not admit her"
+      ],
+      "answer": 3,
+      "why": "HC360 will not admit a patient without a consultant in charge."
+    },
+    {
+      "id": "w5-admissions-q3",
+      "objective": 1,
+      "step": "s010",
+      "stem": "A family pays an advance when the patient is admitted. Where do you note it, and where is the money collected?",
+      "options": [
+        "In Deposit note; at the IP billing counter",
+        "In Other notes; at the pharmacy",
+        "In Deposit note; at the front desk",
+        "In Other notes; at the ward"
+      ],
+      "answer": 0,
+      "why": "Note the advance in Deposit note. The money is collected at the IP billing counter."
+    },
+    {
+      "id": "w5-admissions-q4",
+      "objective": 1,
+      "step": "s008",
+      "stem": "Some beds on the Admit patient screen are marked as not allowed for this patient. What does that mean?",
+      "options": [
+        "The beds are being cleaned",
+        "The ward rules do not let her use them",
+        "The beds are reserved by a doctor",
+        "The beds belong to another consultant"
+      ],
+      "answer": 1,
+      "why": "Ward rules are checked for you, so beds she may not use are marked."
+    },
+    {
+      "id": "w5-admissions-q5",
+      "objective": 2,
+      "step": "s016",
+      "stem": "A relative asks about one patient. How do you find her admission in the Admissions list?",
+      "options": [
+        "Scroll the list to the bottom row",
+        "Open the census and pick her ward",
+        "Type her name or UHID into the Search box",
+        "Open the Bed board and find her"
+      ],
+      "answer": 2,
+      "why": "To find one admission, type the UHID, IP number, name or mobile number in Search."
+    },
+    {
+      "id": "w5-admissions-q6",
+      "objective": 2,
+      "step": "s019",
+      "stem": "You choose a bed in another ward in the Transfer window. What does HC360 do?",
+      "options": [
+        "It moves the patient at once",
+        "It asks that ward to accept, and holds the bed",
+        "It asks the consultant to approve it",
+        "It sends her to the census at once"
+      ],
+      "answer": 1,
+      "why": "The receiving ward is asked to accept, and the bed is held until it decides. A bed in the same ward moves her at once."
+    },
+    {
+      "id": "w5-admissions-q7",
+      "objective": 2,
+      "step": "s031",
+      "stem": "You asked for a transfer to the Semi-Private Ward. Who can accept it?",
+      "options": [
+        "You, once the bed is ready",
+        "The front office at the desk",
+        "The consultant in charge of the patient",
+        "The receiving ward’s nurse in charge, or a doctor"
+      ],
+      "answer": 3,
+      "why": "The receiving ward’s nurse in charge, or a doctor, accepts. Never the person who asked."
+    },
+    {
+      "id": "w5-admissions-q8",
+      "objective": 3,
+      "step": "s026",
+      "stem": "A patient signs the consent form for a surgery that is already booked. When do you record it?",
+      "options": [
+        "After the surgery is done",
+        "Only when the surgeon asks",
+        "Before the surgery is booked",
+        "Now, after the surgery was booked"
+      ],
+      "answer": 3,
+      "why": "The theatre counts a consent only if it was given after the surgery was booked. Record it on the patient’s record, in the Consents tab."
+    }
+  ]
+}

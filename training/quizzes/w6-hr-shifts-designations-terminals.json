@@ -1,0 +1,117 @@
+{
+  "module": "w6-hr-shifts-designations-terminals",
+  "questions": [
+    {
+      "id": "w6-hr-shifts-designations-terminals-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "What does HC360 use the timings of a shift for?",
+      "options": [
+        "To print the staff list on payslips",
+        "To judge late arrival, early exit and overtime",
+        "To decide which employees get a week off",
+        "To set the leave balance of each employee"
+      ],
+      "answer": 1,
+      "why": "The roster and attendance use the shift timings to judge late arrival, early exit and overtime."
+    },
+    {
+      "id": "w6-hr-shifts-designations-terminals-q2",
+      "objective": 1,
+      "step": "s009",
+      "stem": "On a new shift, what does Grace for late mean?",
+      "options": [
+        "Minutes after the start before an arrival counts late",
+        "Minutes of break that are paid in the shift",
+        "Minutes before the end when staff may leave early",
+        "Minutes of work that count as a full day"
+      ],
+      "answer": 0,
+      "why": "Grace for late is the number of minutes after the start before an arrival counts as late."
+    },
+    {
+      "id": "w6-hr-shifts-designations-terminals-q3",
+      "objective": 1,
+      "step": "s010",
+      "stem": "You save the Late evening shift. Who must approve it?",
+      "options": [
+        "The person who approves payroll",
+        "The head of every department",
+        "The medical superintendent only",
+        "No second person, it is saved and listed"
+      ],
+      "answer": 3,
+      "why": "The shift is listed with the others. Shifts and designations need no second person’s approval."
+    },
+    {
+      "id": "w6-hr-shifts-designations-terminals-q4",
+      "objective": 2,
+      "step": "s012",
+      "stem": "Where are designations used besides the employee record?",
+      "options": [
+        "On payslips and in the NABH staffing returns",
+        "On patient bills and receipts",
+        "On the prescriptions that doctors sign",
+        "On the stock indents of the stores"
+      ],
+      "answer": 0,
+      "why": "These posts are used on the employee record, on payslips and in the NABH staffing returns."
+    },
+    {
+      "id": "w6-hr-shifts-designations-terminals-q5",
+      "objective": 2,
+      "step": "s016",
+      "stem": "Why does the staff category of a designation matter?",
+      "options": [
+        "It decides the leave a person may take",
+        "It decides the shift a person works",
+        "Payroll reads it when it checks the minimum wage",
+        "It decides which terminal a person uses"
+      ],
+      "answer": 2,
+      "why": "Payroll reads the staff category when it checks the minimum wage."
+    },
+    {
+      "id": "w6-hr-shifts-designations-terminals-q6",
+      "objective": 2,
+      "step": "s018",
+      "stem": "You save the designation Phlebotomist. What can you do next?",
+      "options": [
+        "Choose it on an employee’s record",
+        "Ask a second person to approve it",
+        "Print it on the next bank file",
+        "Wait until the next payroll month"
+      ],
+      "answer": 0,
+      "why": "Phlebotomist is listed, so you can now choose it on an employee’s record."
+    },
+    {
+      "id": "w6-hr-shifts-designations-terminals-q7",
+      "objective": 3,
+      "step": "s020",
+      "stem": "What do the attendance terminals send to HC360?",
+      "options": [
+        "Fingerprints, for matching on the server",
+        "Photographs of staff taken at the door",
+        "Attendance records only, never fingerprints",
+        "The bank details of each employee"
+      ],
+      "answer": 2,
+      "why": "Only attendance records are taken. Fingerprints never leave the terminal."
+    },
+    {
+      "id": "w6-hr-shifts-designations-terminals-q8",
+      "objective": 3,
+      "step": "s021",
+      "stem": "The Attendance terminals screen has a part called Connecting a terminal. Who is it for?",
+      "options": [
+        "The HR manager, who sets up each device",
+        "The IT or biomedical team of the hospital",
+        "The employees who punch on the terminal",
+        "The staff of the payroll department"
+      ],
+      "answer": 1,
+      "why": "That part is for the IT or biomedical team. The terminals stay on the hospital’s network and they set them up."
+    }
+  ]
+}

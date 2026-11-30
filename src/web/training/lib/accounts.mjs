@@ -59,21 +59,30 @@ export function makeUsernames(people, taken = []) {
 }
 
 /**
- * A person's modules from their HC360 roles: each role's path (content/roles.json), without repeats, the shared
- * modules first and then by go-live wave (the order of the roles breaks ties).
+ * A person's videos from their HC360 roles, as two lists of module ids. Required: each role's required videos
+ * (content/roles.json), without repeats. Optional: each role's optional videos, without repeats and without any video
+ * that is required (a video that one of the person's roles requires is required). Each list has the shared videos
+ * first and then goes by go-live wave (the order of the roles breaks ties).
  *
  * @param {string[]} roles
- * @param {Record<string, string[]>} roleModules  content/roles.json
+ * @param {Record<string, {required: string[], optional: string[]}>} roleVideos  content/roles.json
  * @param {Map<string, {role:string, wave:number}>} modules  content/modules.json by id
- * @returns {string[]} module ids
+ * @returns {{required: string[], optional: string[]}} module ids
  */
-export function modulesForRoles(roles, roleModules, modules) {
-  const ids = [];
-  for (const role of roles) {
-    for (const id of roleModules[role] ?? []) if (modules.has(id) && !ids.includes(id)) ids.push(id);
-  }
+export function videosForRoles(roles, roleVideos, modules) {
+  const union = (kind) => {
+    const ids = [];
+    for (const role of roles) {
+      for (const id of roleVideos[role]?.[kind] ?? []) if (modules.has(id) && !ids.includes(id)) ids.push(id);
+    }
+    return ids;
+  };
   const rank = (id) => (modules.get(id).role === '*' ? 0 : 100) + modules.get(id).wave;
-  return ids.sort((a, b) => rank(a) - rank(b));
+  const required = union('required').sort((a, b) => rank(a) - rank(b));
+  const optional = union('optional')
+    .filter((id) => !required.includes(id))
+    .sort((a, b) => rank(a) - rank(b));
+  return { required, optional };
 }
 
 /**

@@ -1,0 +1,117 @@
+{
+  "module": "w2-health-checkups",
+  "questions": [
+    {
+      "id": "w2-health-checkups-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "The Executive Health Checkup price must change. What happens when you save a new price?",
+      "options": [
+        "Nothing changes until a second person who may approve prices agrees",
+        "The new price is charged from the next booking",
+        "The price changes at once, and the old bookings follow it",
+        "The price changes when the hospital administrator reads the form"
+      ],
+      "answer": 0,
+      "why": "A new price waits for a second person, who may approve prices. Until then the price in use is charged."
+    },
+    {
+      "id": "w2-health-checkups-q2",
+      "objective": 1,
+      "step": "s002",
+      "stem": "A patient books a health package. How is the package billed?",
+      "options": [
+        "Each test is charged on its own, when it is done at the station",
+        "The package price is charged once, with no separate test charges",
+        "Only the consultation is charged, and all the tests are free",
+        "The patient pays for each station at the counter on the day"
+      ],
+      "answer": 1,
+      "why": "The patient pays the package price once. The tests are not charged separately."
+    },
+    {
+      "id": "w2-health-checkups-q3",
+      "objective": 2,
+      "step": "s007",
+      "stem": "A man wants a check-up, but he is not in HC360 yet. What do you do first?",
+      "options": [
+        "Book him under a relative’s UHID",
+        "Type his name in the Notes box",
+        "Register him as a patient, then book",
+        "Choose the package and book without a patient"
+      ],
+      "answer": 2,
+      "why": "The patient must be registered first. Search for the patient by UHID, mobile number or name when you book."
+    },
+    {
+      "id": "w2-health-checkups-q4",
+      "objective": 2,
+      "step": "s010",
+      "stem": "A patient is at the desk now and wants the check-up today. What does the check-in switch do?",
+      "options": [
+        "It checks him in after booking and adds the package fee to the bill",
+        "It prints the list of stations for the day for the patient",
+        "It sends him straight to the doctor’s queue after booking",
+        "It sends the report of the check-up to his phone by SMS"
+      ],
+      "answer": 0,
+      "why": "If the patient is here now, the switch checks him in after booking, and adds the package fee to the bill."
+    },
+    {
+      "id": "w2-health-checkups-q5",
+      "objective": 3,
+      "step": "s014",
+      "stem": "On Today’s check-ups, how do you see where a patient goes next?",
+      "options": [
+        "Open the patient’s UHID record",
+        "Read the Next station column",
+        "Read the Booking column",
+        "Ask the department"
+      ],
+      "answer": 1,
+      "why": "Next station shows where the patient goes next. Stations shows how many are done."
+    },
+    {
+      "id": "w2-health-checkups-q6",
+      "objective": 3,
+      "step": "s015",
+      "stem": "A booked patient, Joseph Mathew, arrives. What do you do on the overview?",
+      "options": [
+        "Click Check in on his row",
+        "Book him again for today",
+        "Click Done on his first station",
+        "Mark him Did not come"
+      ],
+      "answer": 0,
+      "why": "Click Check in on his row. Check-in adds the package fee to his bill; the tests are covered by the package."
+    },
+    {
+      "id": "w2-health-checkups-q7",
+      "objective": 4,
+      "step": "s019",
+      "stem": "You open a new corporate batch, but the company is not in the Company list. Where is it added?",
+      "options": [
+        "In the batch’s Notes box, as the company name",
+        "Under Packages, as a new package for the company",
+        "Under Patients, as a patient named for the company",
+        "Under Insurance, Payers, as a corporate payer"
+      ],
+      "answer": 3,
+      "why": "The company must already be a corporate payer, added under Insurance, Payers."
+    },
+    {
+      "id": "w2-health-checkups-q8",
+      "objective": 4,
+      "step": "s025",
+      "stem": "A batch is booked and one employee is not suited to the package. What does HC360 do?",
+      "options": [
+        "Books the employee on another package that suits him",
+        "Reports the employee with the reason and does not book him",
+        "Stops at the first problem, and books nobody in the batch",
+        "Books the employee anyway and bills him for the package"
+      ],
+      "answer": 1,
+      "why": "The employee is reported with the reason and not booked. The others in the batch are booked."
+    }
+  ]
+}

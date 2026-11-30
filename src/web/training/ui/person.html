@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>One person's training · HC360 training</title>
+    <link rel="icon" href="/training/static/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/training/static/app.css" />
+    <script type="module" src="/training/static/person.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <span class="brand">Nana Hospitals · HC360 training</span>
+      <nav id="nav"></nav>
+    </header>
+    <main class="wide">
+      <p class="no-print"><a href="/training/report">← Back to the report</a></p>
+      <h1 id="name">Training of one person</h1>
+      <p id="who" class="muted"></p>
+      <div id="message" hidden></div>
+      <div id="totals" class="panel summary" hidden></div>
+      <div class="actions-row no-print">
+        <button type="button" class="secondary" id="print" hidden>Print this page</button>
+      </div>
+      <div id="modules"></div>
+      <section id="optional" hidden>
+        <h2>Optional videos</h2>
+        <p class="muted">These do not count towards finishing the training.</p>
+        <div id="optional-modules"></div>
+      </section>
+    </main>
+  </body>
+</html>

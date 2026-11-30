@@ -7,10 +7,10 @@
       "step": "s002",
       "stem": "Where do you see today's imaging studies and their status?",
       "options": [
-        "In the Reporting worklist",
+        "In the Reporting worklist, under Radiology",
         "In the Imaging worklist, under Radiology",
-        "On the patient's bill",
-        "In Lab reports"
+        "On the patient's bill, under Radiology charges",
+        "In Lab reports, under the Laboratory menu"
       ],
       "answer": 1,
       "why": "Open Radiology, then the Imaging worklist. Today's studies are listed with their status."
@@ -49,9 +49,9 @@
       "step": "s005",
       "stem": "You have clicked Patient arrived. What is the next step?",
       "options": [
-        "Click Complete scan",
-        "Record the radiation dose",
-        "Open the Reporting worklist",
+        "Click Complete scan, then position the patient",
+        "Record the radiation dose, then the patient's weight",
+        "Open the Reporting worklist, then pick the study",
         "Position the patient, then click Start scan"
       ],
       "answer": 3,

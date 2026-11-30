@@ -1,0 +1,117 @@
+{
+  "module": "w7-numbers-and-print-templates",
+  "questions": [
+    {
+      "id": "w7-numbers-and-print-templates-q1",
+      "objective": 1,
+      "step": "s004",
+      "stem": "You open the OP bill series. Where do you read the number the next bill will get?",
+      "options": [
+        "In the Next number column of its row",
+        "In the Last issued column of its row",
+        "In the Restarts column of its row",
+        "In the Area column of its row"
+      ],
+      "answer": 0,
+      "why": "The Next number column shows the number HC360 will issue next, here NHOB26000005."
+    },
+    {
+      "id": "w7-numbers-and-print-templates-q2",
+      "objective": 1,
+      "step": "s006",
+      "stem": "The OP bill format starts again from 1 every 1 January. Why is an old bill number never repeated?",
+      "options": [
+        "Old bills are deleted on 1 January",
+        "The year is part of every number",
+        "HC360 skips the first hundred numbers",
+        "The facility code changes each year"
+      ],
+      "answer": 1,
+      "why": "The year is in the number, so a new year never repeats an old number."
+    },
+    {
+      "id": "w7-numbers-and-print-templates-q3",
+      "objective": 1,
+      "step": "s007",
+      "stem": "You change the format of a series that has issued numbers. What happens to the numbers already issued?",
+      "options": [
+        "They are renumbered in the new shape",
+        "They are cancelled and issued again",
+        "They never change; only new numbers follow",
+        "They change after a second administrator agrees"
+      ],
+      "answer": 2,
+      "why": "A change applies to new numbers only. Numbers already issued never change."
+    },
+    {
+      "id": "w7-numbers-and-print-templates-q4",
+      "objective": 2,
+      "step": "s010",
+      "stem": "You want to change the format of the UHID series. What does HC360 allow?",
+      "options": [
+        "Any format with a six-digit number",
+        "Only the next number, not the format",
+        "A new format after a second approval",
+        "A new format that starts again each year"
+      ],
+      "answer": 1,
+      "why": "The UHID format is fixed because other systems recognise a UHID by its shape. You can still set the next number."
+    },
+    {
+      "id": "w7-numbers-and-print-templates-q5",
+      "objective": 2,
+      "step": "s011",
+      "stem": "To carry on from an older system, you set a next number higher than the one shown. What follows?",
+      "options": [
+        "A gap in the series, kept in the audit trail",
+        "Two numbers are issued at once",
+        "The older numbers are issued again",
+        "Nothing, HC360 ignores a higher number"
+      ],
+      "answer": 0,
+      "why": "A higher number leaves a gap, and the audit trail records it. Never set it lower."
+    },
+    {
+      "id": "w7-numbers-and-print-templates-q6",
+      "objective": 2,
+      "step": "s016",
+      "stem": "You save a changed number format. Who must approve it before it applies?",
+      "options": [
+        "The system administrator, at once",
+        "Nobody; it saves at once, so check first",
+        "A second administrator, in Approvals",
+        "The head of billing, by signing the page"
+      ],
+      "answer": 1,
+      "why": "A number format saves at once and does not wait for a second administrator, so read the checks and the next number first."
+    },
+    {
+      "id": "w7-numbers-and-print-templates-q7",
+      "objective": 3,
+      "step": "s022",
+      "stem": "You click Preview on the Prescriptions template. What does HC360 do?",
+      "options": [
+        "Prints a prescription on the counter printer",
+        "Saves the closing note for all documents",
+        "Shows a sample page with your closing note",
+        "Sends a test prescription to a patient"
+      ],
+      "answer": 2,
+      "why": "Preview shows a sample page with the letterhead and your closing note. Nothing is printed and nothing is saved yet."
+    },
+    {
+      "id": "w7-numbers-and-print-templates-q8",
+      "objective": 3,
+      "step": "s020",
+      "stem": "A hospital has paper with its letterhead already printed. What do you choose for Top of the page?",
+      "options": [
+        "Print the letterhead, and turn the logo off",
+        "Print the letterhead, and choose paper A4",
+        "Print the logo, and write a closing note",
+        "Pre-printed stationery, so the top stays blank"
+      ],
+      "answer": 3,
+      "why": "With pre-printed stationery HC360 leaves the top of the page blank for the hospital's own letterhead."
+    }
+  ]
+}

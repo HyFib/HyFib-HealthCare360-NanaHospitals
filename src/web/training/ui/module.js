@@ -272,7 +272,9 @@ async function load() {
   assigned = data.assigned;
   document.title = `${m.title} · HC360 training`;
   document.getElementById('title').textContent = m.title;
-  document.getElementById('meta').textContent = `${m.roleLabel} · ${length(m.seconds)}`;
+  document.getElementById('meta').textContent = [m.roleLabel, data.optional ? 'Optional' : null, length(m.seconds)]
+    .filter(Boolean)
+    .join(' · ');
   document
     .getElementById('chapters')
     .replaceChildren(...m.chapters.map((c) => el('li', {}, timeButton(c.start, c.title))));

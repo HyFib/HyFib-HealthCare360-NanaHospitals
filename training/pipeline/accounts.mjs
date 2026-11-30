@@ -11,7 +11,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const { Api, firstSignIn } = await import(pathToFileURL(join(ROOT, 'src/web/demo/lib/api.mjs')).href);
+// The application's checkout: this repository, or the one HC360_APP_ROOT names (server.sh).
+const APP_ROOT = process.env.HC360_APP_ROOT ?? ROOT;
+const { Api, firstSignIn } = await import(pathToFileURL(join(APP_ROOT, 'src/web/demo/lib/api.mjs')).href);
 
 /** user name, display name, roles: one per built-in role the demo leaves without an account. */
 export const TRAINING_ACCOUNTS = [

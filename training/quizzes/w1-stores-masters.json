@@ -1,0 +1,117 @@
+{
+  "module": "w1-stores-masters",
+  "questions": [
+    {
+      "id": "w1-stores-masters-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "A medicine is marked Schedule H1 in the item master. What does the pharmacy do with it?",
+      "options": [
+        "Sells it over the counter with a caution label",
+        "Sells it only against a prescription, and records it in the H1 register",
+        "Sells it only after the store keeper approves each sale",
+        "Keeps it in a refrigerator between 2 and 8 °C"
+      ],
+      "answer": 1,
+      "why": "The pharmacy sells an H1 medicine only against a prescription, and records it in the H1 register with patient and prescriber."
+    },
+    {
+      "id": "w1-stores-masters-q2",
+      "objective": 1,
+      "step": "s006",
+      "stem": "You mark a new item as Narcotic or psychotropic. What follows in HC360?",
+      "options": [
+        "Every movement is recorded in the controlled-drug register",
+        "Its GST rate is set to zero for every sale of it",
+        "Only the purchase officer can receive it into stock",
+        "It is listed under a refrigerator, in the Cold chain list"
+      ],
+      "answer": 0,
+      "why": "A narcotic or psychotropic item is always recorded in the controlled-drug register."
+    },
+    {
+      "id": "w1-stores-masters-q3",
+      "objective": 1,
+      "step": "s007",
+      "stem": "An item is marked Cold chain. A refrigerator reading goes out of range. What happens to the item’s stock?",
+      "options": [
+        "Its price is lowered automatically",
+        "It is written off at once",
+        "Its batches are put on hold",
+        "It is moved to another store"
+      ],
+      "answer": 2,
+      "why": "Cold chain marks an item kept between 2 and 8 °C. A reading out of range puts its batches on hold."
+    },
+    {
+      "id": "w1-stores-masters-q4",
+      "objective": 2,
+      "step": "s008",
+      "stem": "You save an item with a different GST rate. What happens to the new rate?",
+      "options": [
+        "It applies at once to every sale",
+        "It waits for someone who approves prices, such as the accountant",
+        "It waits for the purchase officer to receive goods",
+        "It applies from the next purchase order only"
+      ],
+      "answer": 1,
+      "why": "A changed GST rate waits for someone who approves prices, such as the accountant. They approve it in Approvals."
+    },
+    {
+      "id": "w1-stores-masters-q5",
+      "objective": 2,
+      "step": "s008",
+      "stem": "You save a drug so that it is no longer controlled. Who must approve the change?",
+      "options": [
+        "The store keeper in charge",
+        "The vendor",
+        "The doctor who prescribes it",
+        "A pharmacist, in Approvals"
+      ],
+      "answer": 3,
+      "why": "A drug saved with a less strict class waits for a pharmacist to approve it in Approvals."
+    },
+    {
+      "id": "w1-stores-masters-q6",
+      "objective": 2,
+      "step": "s013",
+      "stem": "You raise the reorder level of the gloves to 600. What does the level do?",
+      "options": [
+        "It sets the most that the store may hold of the item",
+        "It marks the item Reorder when usable stock is at or below it",
+        "It blocks every issue of the item when stock is below it",
+        "It sets the price that the vendor must charge for the item"
+      ],
+      "answer": 1,
+      "why": "The stock screen marks the item Reorder when its usable stock is at or below the reorder level."
+    },
+    {
+      "id": "w1-stores-masters-q7",
+      "objective": 3,
+      "step": "s024",
+      "stem": "You add a store for a ward. Which type lets a store sell and dispense?",
+      "options": [
+        "Ward sub-store",
+        "Central store",
+        "Pharmacy",
+        "Operation theatre"
+      ],
+      "answer": 2,
+      "why": "Only a Pharmacy store can sell and dispense. The new Dialysis Store is a Ward sub-store."
+    },
+    {
+      "id": "w1-stores-masters-q8",
+      "objective": 3,
+      "step": "s031",
+      "stem": "A vendor’s GSTIN is registered in another state. Which tax does HC360 charge on its purchases?",
+      "options": [
+        "CGST and SGST",
+        "No tax",
+        "IGST",
+        "CGST only"
+      ],
+      "answer": 2,
+      "why": "The GSTIN decides the tax. A vendor in another state is charged IGST; one in the hospital’s state, CGST and SGST."
+    }
+  ]
+}

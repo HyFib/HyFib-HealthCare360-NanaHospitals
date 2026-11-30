@@ -35,9 +35,9 @@
       "step": "s003",
       "stem": "You click Call for Anand Joseph. What happens?",
       "options": [
-        "His consultation note opens at once",
-        "His prescription is sent to the pharmacy",
-        "His blood count is ordered",
+        "His consultation note opens at once, and the timer starts",
+        "His prescription is sent to the pharmacy to be dispensed",
+        "His blood count is ordered, and the lab collects the sample",
         "His token GM-010 is called and the waiting-area screen shows it"
       ],
       "answer": 3,
@@ -63,10 +63,10 @@
       "step": "s023",
       "stem": "What does Check safety look at before you sign a prescription?",
       "options": [
-        "The allergies, the stock and the price of the medicine",
+        "The allergies, the stock in the pharmacy and the price of the medicine",
         "Allergies, current medicines, interactions, duplicates and the maximum dose",
-        "The diagnosis, the vitals and the examination notes",
-        "The patient’s name, the UHID and the token"
+        "The diagnosis, the vitals, the examination notes and the follow-up date",
+        "The patient’s name, the UHID, the token and the visit date and time"
       ],
       "answer": 1,
       "why": "HC360 checks the allergies, the current medicines, interactions, duplicates and the maximum dose."

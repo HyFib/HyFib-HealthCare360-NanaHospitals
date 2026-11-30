@@ -53,7 +53,11 @@ export default {
     const admissions = await doctor.get(`/api/v1/inpatient/admissions?pageSize=10`);
     const admission = (admissions.items ?? admissions).find((a) => a.patientId === patient.id);
     const request = await doctor.post('/api/v1/blood-bank/requests', { patientId: patient.id, admissionId: admission.id, visitId: null, componentType: 'PRBC', units: 1, urgency: 'Urgent', indication: 'Anaemia with pneumonia', requiredBy: null, haemoglobinGdl: 7.4, plateletCount: null });
-    await second.post(`/api/v1/blood-bank/requests/${request.id}/grouping`, { bloodGroup: 'OPositive', newSample: false });
+    // The two-sample rule: Fatima has no group on record, so her first sample is grouped by one officer (the officer who
+    // will cross-match, who did it before the video) and a second sample, drawn separately, by another (Kavitha Raman).
+    const first = await api('bloodbank');
+    await first.post(`/api/v1/blood-bank/requests/${request.id}/grouping`, { bloodGroup: 'OPositive', sampleDrawnAt: '2026-11-19T09:15:00+05:30', sampleDrawnBy: 'Deepa Raman, ward nurse', newSample: false });
+    await second.post(`/api/v1/blood-bank/requests/${request.id}/grouping`, { bloodGroup: 'OPositive', sampleDrawnAt: '2026-11-19T10:20:00+05:30', sampleDrawnBy: 'Deepa Raman, ward nurse', newSample: true });
   },
   scenes: [
     { title: 'The blood bank this morning', steps: [
@@ -74,7 +78,7 @@ export default {
     { title: 'Cross-match and issue for a patient', steps: [
       { nav: 'Blood requests', say: 'Open Blood requests.', after: 'Dr. Arjun Mehta has asked for one unit of PRBC for Fatima Begum, urgently. Her sample is already grouped.', wait: { role: 'row', name: /Fatima Begum/ }, result: { role: 'row', name: /Fatima Begum/ } },
       { click: { role: 'row', name: /Fatima Begum/ }, say: 'Open her request.', wait: { role: 'button', name: 'Record cross-match' } },
-      { show: { role: 'heading', name: /^Patient.s blood group/ }, say: 'Kavitha Raman grouped Fatima’s sample as O+. HC360 never uses the group recorded at registration for a transfusion.', zoom: 1.2 },
+      { show: { role: 'heading', name: /^Patient.s blood group/ }, say: 'Kavitha Raman grouped Fatima’s second sample as O+. HC360 confirms a first blood group on two samples, drawn at different times and grouped by two officers. The screen says: Group confirmed on two samples. The group recorded at registration is never used for a transfusion.', zoom: 1.2 },
       { click: { role: 'button', name: 'Record cross-match' }, say: 'The compatible unit that expires first is listed. Click Record cross-match.', wait: { role: 'dialog', name: /Cross-match unit/ } },
       { click: { role: 'radio', name: 'Compatible' }, say: 'Match the unit with her sample and record the result. Choose Compatible.', zoom: 1.3 },
       { click: { role: 'button', name: 'Save cross-match' }, say: 'Click Save cross-match. A compatible result reserves the unit for her for 72 hours.', after: 'The unit is Reserved for this request, and the cross-match is listed.', wait: { text: 'Reserved' } },

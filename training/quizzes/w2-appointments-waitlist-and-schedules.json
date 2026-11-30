@@ -1,0 +1,117 @@
+{
+  "module": "w2-appointments-waitlist-and-schedules",
+  "questions": [
+    {
+      "id": "w2-appointments-waitlist-and-schedules-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "A patient wants a doctor, but no slot suits her. What do you do?",
+      "options": [
+        "Add her to the waitlist for that doctor",
+        "Book her with any other doctor",
+        "Ask her to register again",
+        "Cancel another patient's booking"
+      ],
+      "answer": 0,
+      "why": "When a patient wants a doctor and no slot suits, add the patient to the waitlist."
+    },
+    {
+      "id": "w2-appointments-waitlist-and-schedules-q2",
+      "objective": 1,
+      "step": "s006",
+      "stem": "You add a patient to the waitlist. Which choice must you make for the request?",
+      "options": [
+        "The room of the doctor",
+        "The fee of the visit",
+        "The doctor the patient wants",
+        "The UHID card to print"
+      ],
+      "answer": 2,
+      "why": "Choose the patient and the doctor. The dates and the preferred time are already set, and you can change them."
+    },
+    {
+      "id": "w2-appointments-waitlist-and-schedules-q3",
+      "objective": 1,
+      "step": "s007",
+      "stem": "A slot opens for a patient on the waitlist. Does HC360 book it for her?",
+      "options": [
+        "Yes, at once, and it sends her an SMS to confirm",
+        "No, it offers the slot and the desk books it",
+        "Yes, if she has already paid the booking fee",
+        "Yes, but only at night, when the desk is closed"
+      ],
+      "answer": 1,
+      "why": "HC360 offers the first matching slot that opens. It never books for the patient."
+    },
+    {
+      "id": "w2-appointments-waitlist-and-schedules-q4",
+      "objective": 1,
+      "step": "s008",
+      "stem": "The waitlist shows Slot offered for Priya Menon, and she agrees to the time. What do you do?",
+      "options": [
+        "Wait until the doctor books it",
+        "Add her to the waitlist again",
+        "Open her row and book the offered slot",
+        "Remove her from the list"
+      ],
+      "answer": 2,
+      "why": "Open her row to book it. The offered time is already chosen."
+    },
+    {
+      "id": "w2-appointments-waitlist-and-schedules-q5",
+      "objective": 1,
+      "step": "s003",
+      "stem": "Which status on the waitlist tells you that a slot is ready for the patient?",
+      "options": [
+        "Waiting",
+        "Slot offered",
+        "Cancelled",
+        "Expired"
+      ],
+      "answer": 1,
+      "why": "Priya Menon's status says Slot offered, because a booking of the doctor was cancelled and its slot was offered to her."
+    },
+    {
+      "id": "w2-appointments-waitlist-and-schedules-q6",
+      "objective": 2,
+      "step": "s011",
+      "stem": "A patient asks why a doctor has slots only on some days. Where do you read the doctor's sessions?",
+      "options": [
+        "On the Waitlist screen",
+        "On the day's list of appointments",
+        "On the booking summary",
+        "On the Doctor schedules screen"
+      ],
+      "answer": 3,
+      "why": "Slots come from the doctors' schedules. Each doctor's week shows the sessions, the hours, the slots and the room."
+    },
+    {
+      "id": "w2-appointments-waitlist-and-schedules-q7",
+      "objective": 2,
+      "step": "s013",
+      "stem": "Dr. Meera Pillai is away for the day. What do you add on the Doctor schedules screen?",
+      "options": [
+        "A leave for the doctor",
+        "A new session for the doctor",
+        "A waitlist request",
+        "A cancelled appointment"
+      ],
+      "answer": 0,
+      "why": "Click Add leave or block, choose the doctor and write the reason. No one can be booked in a leave."
+    },
+    {
+      "id": "w2-appointments-waitlist-and-schedules-q8",
+      "objective": 2,
+      "step": "s016",
+      "stem": "You add a leave for a doctor who already has patients booked on that day. What does HC360 do?",
+      "options": [
+        "It cancels all the bookings by itself and informs the patients",
+        "It books the patients with another doctor of the department",
+        "It lists the booked patients so that the desk can move them",
+        "It ignores the leave and keeps all the bookings as they are"
+      ],
+      "answer": 2,
+      "why": "If patients are already booked, HC360 lists them so that the desk can move them."
+    }
+  ]
+}

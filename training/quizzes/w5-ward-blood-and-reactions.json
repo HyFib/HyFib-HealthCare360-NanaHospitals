@@ -1,0 +1,117 @@
+{
+  "module": "w5-ward-blood-and-reactions",
+  "questions": [
+    {
+      "id": "w5-ward-blood-and-reactions-q1",
+      "objective": 1,
+      "step": "s005",
+      "stem": "You open Request blood for Fatima Begum. Which choices do you make on the form for what is needed?",
+      "options": [
+        "The donor and the bag number",
+        "The blood group and the cross-match",
+        "The component, the units and the urgency",
+        "The storage fridge and the expiry date"
+      ],
+      "answer": 2,
+      "why": "You choose the component, such as packed red cells, the number of units and the urgency. The blood bank does the grouping and cross-match."
+    },
+    {
+      "id": "w5-ward-blood-and-reactions-q2",
+      "objective": 1,
+      "step": "s007",
+      "stem": "You choose Emergency as the urgency. What does the screen tell you to do?",
+      "options": [
+        "Wait for the doctor to authorise the request",
+        "Send the sample immediately anyway",
+        "Collect uncross-matched blood from the fridge",
+        "Phone the donor to come at once"
+      ],
+      "answer": 1,
+      "why": "The blood bank is alerted at once, and you still send the sample immediately. A doctor can authorise uncross-matched release."
+    },
+    {
+      "id": "w5-ward-blood-and-reactions-q3",
+      "objective": 1,
+      "step": "s012",
+      "stem": "Your blood request is sent and is waiting for a sample. What do you do next?",
+      "options": [
+        "Wait for the blood bank to ask for it",
+        "Cancel the request and send it again",
+        "Group the blood on the ward yourself",
+        "Send her blood sample to the blood bank"
+      ],
+      "answer": 3,
+      "why": "The sample is grouped in the blood bank. Every grouping records who drew the sample, and when."
+    },
+    {
+      "id": "w5-ward-blood-and-reactions-q4",
+      "objective": 2,
+      "step": "s013",
+      "stem": "A blood request was issued, and you cannot see it in Blood requests. What do you do?",
+      "options": [
+        "Switch on Include issued and cancelled",
+        "Raise the request again for the patient",
+        "Ask the blood bank to reopen the request",
+        "Open Transfusion reactions to find it"
+      ],
+      "answer": 0,
+      "why": "The list shows open requests. An issued request has left it, so switch on Include issued and cancelled."
+    },
+    {
+      "id": "w5-ward-blood-and-reactions-q5",
+      "objective": 2,
+      "step": "s016",
+      "stem": "A unit was issued to the ward but is not needed. What does the request page say about returning it?",
+      "options": [
+        "Return it within 30 minutes with the cold chain kept",
+        "Return it at any time if the bag is sealed",
+        "Return it only after the blood bank medical officer agrees",
+        "Return it by the end of the shift, kept at room temperature"
+      ],
+      "answer": 0,
+      "why": "The Issued units section says to return unused units within 30 minutes with the cold chain kept."
+    },
+    {
+      "id": "w5-ward-blood-and-reactions-q6",
+      "objective": 3,
+      "step": "s018",
+      "stem": "A patient shivers and has a fever during a transfusion. What do you do first?",
+      "options": [
+        "Fill in the reaction report before anything else",
+        "Send the bag to the blood bank, then call the doctor",
+        "Slow the drip and record her vital signs again",
+        "Stop the transfusion and keep the line open with saline"
+      ],
+      "answer": 3,
+      "why": "First, stop the transfusion. Keep the line open with normal saline, check her identity against the unit label, and inform the doctor."
+    },
+    {
+      "id": "w5-ward-blood-and-reactions-q7",
+      "objective": 3,
+      "step": "s021",
+      "stem": "You are filling in Report a transfusion reaction. Which signs and symptoms do you tick?",
+      "options": [
+        "Every sign you see, such as fever and chills",
+        "Only the one sign that is the most serious",
+        "The signs the doctor expects for that reaction",
+        "None; the blood bank classifies the signs later"
+      ],
+      "answer": 0,
+      "why": "Tick every sign you see. The video ticks Fever and Chills or rigors, and the form needs at least one."
+    },
+    {
+      "id": "w5-ward-blood-and-reactions-q8",
+      "objective": 3,
+      "step": "s029",
+      "stem": "You reported a reaction. Who investigates and classifies the reaction once it is reported?",
+      "options": [
+        "The ward nurse who stopped the transfusion",
+        "The doctor who was informed at the bedside",
+        "The blood bank, from the reported reaction",
+        "The Quality team, from its incident register"
+      ],
+      "answer": 2,
+      "why": "Reporting alerts the blood bank, which investigates and classifies the reaction. The nurse does not close it."
+    }
+  ]
+}

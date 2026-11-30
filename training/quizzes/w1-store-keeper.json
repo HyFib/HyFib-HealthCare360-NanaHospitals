@@ -7,10 +7,10 @@
       "step": "s003",
       "stem": "The vendor’s delivery has arrived. What do you do after you open its order?",
       "options": [
-        "Send it for approval",
-        "Add the goods to stock",
+        "Send it for approval at once",
+        "Add the goods to stock at once",
         "Count the boxes against its lines",
-        "Type the expiry dates"
+        "Type the expiry dates for the batches"
       ],
       "answer": 2,
       "why": "Open the order and count the boxes against its lines. Then click Receive goods."
@@ -35,9 +35,9 @@
       "step": "s012",
       "stem": "You sent the receipt for approval. Who can check it so that the goods go into stock?",
       "options": [
-        "You, after you count again",
-        "Anyone in the ICU Store",
-        "The vendor who delivered",
+        "You, after you count the boxes again",
+        "Anyone who works in the ICU Store",
+        "The vendor who delivered the goods",
         "Someone else, such as the purchase officer"
       ],
       "answer": 3,
@@ -49,10 +49,10 @@
       "step": "s019",
       "stem": "You approve an indent. What does HC360 do with the stock of the approved lines?",
       "options": [
-        "It is issued at once",
+        "It is issued to the ward at once",
         "It is set aside, so no one else takes it",
-        "It stays free for other stores",
-        "It is returned to the vendor"
+        "It stays free for other stores to take",
+        "It is returned to the vendor at once"
       ],
       "answer": 1,
       "why": "The stock is set aside, so no one else takes it."
@@ -77,9 +77,9 @@
       "step": "s021",
       "stem": "You click Issue items. What do you type before Issue and print slip?",
       "options": [
-        "The indent number",
-        "Your own name",
-        "The ward’s budget code",
+        "The number of the indent that was approved",
+        "Your own name as the issuing store keeper",
+        "The ward’s budget code for the issue",
         "The name of the person who collects the goods"
       ],
       "answer": 3,
@@ -103,15 +103,15 @@
       "id": "w1-store-keeper-q8",
       "objective": 3,
       "step": "s029",
-      "stem": "A refrigerator is kept between 2 and 8 °C. A reading is outside this range. What happens?",
+      "stem": "You record a reading outside the refrigerator’s allowed range. What does HC360 do?",
       "options": [
-        "The reading is only listed",
-        "The store’s in-charge is alerted",
-        "The refrigerator is deleted",
-        "The vendor is told"
+        "It alerts the in-charge, and the batches stay free to issue",
+        "It alerts the in-charge, and puts the cold-chain batches on hold",
+        "It refuses the reading, and asks you to type it again",
+        "It takes the refrigerator out of use, and deletes its batches"
       ],
       "answer": 1,
-      "why": "A reading outside the allowed range alerts the store’s in-charge."
+      "why": "A reading outside the allowed range alerts the store’s in-charge. It also puts the store’s cold-chain batches on hold, so that nobody issues them, until each is decided."
     }
   ]
 }

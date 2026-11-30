@@ -1,0 +1,117 @@
+{
+  "module": "w7-privacy-sdf-and-settings",
+  "questions": [
+    {
+      "id": "w7-privacy-sdf-and-settings-q1",
+      "objective": 1,
+      "step": "s003",
+      "stem": "Which three duties does the Significant data fiduciary screen track?",
+      "options": [
+        "The grievance officer, the reply period and the CERT-In contact",
+        "The Data Protection Officer, impact assessments and the yearly data audit",
+        "Consent managers, retention periods and the clean-up runs",
+        "Data breaches, privacy requests and the erasure ledger"
+      ],
+      "answer": 1,
+      "why": "A Significant Data Fiduciary has extra duties: a Data Protection Officer, impact assessments and a yearly data audit. HC360 tracks all three here."
+    },
+    {
+      "id": "w7-privacy-sdf-and-settings-q2",
+      "objective": 1,
+      "step": "s004",
+      "stem": "What must be true of the Data Protection Officer you record?",
+      "options": [
+        "The DPO is based in India",
+        "The DPO is a doctor of the hospital",
+        "The DPO also works in the medical records team",
+        "The DPO is approved under Approvals first"
+      ],
+      "answer": 0,
+      "why": "The DPO must be based in India, and the screen has a box to tick for it."
+    },
+    {
+      "id": "w7-privacy-sdf-and-settings-q3",
+      "objective": 1,
+      "step": "s009",
+      "stem": "The Central Government has not notified the hospital yet. What do you do with the notification box when you save the DPO?",
+      "options": [
+        "Tick it now, so the DPO is shown to patients",
+        "Tick it, and add the notification date later",
+        "Leave it, and tick it when the hospital is notified",
+        "Leave it, because the DPO cannot be saved without notification"
+      ],
+      "answer": 2,
+      "why": "Tick the notification box only when the Central Government has notified the hospital. The DPO’s details can be saved before."
+    },
+    {
+      "id": "w7-privacy-sdf-and-settings-q4",
+      "objective": 2,
+      "step": "s016",
+      "stem": "You change the reply period in the privacy settings. Which requests does the new period apply to?",
+      "options": [
+        "Every open request, with a new reply-by date",
+        "Only requests received from now on",
+        "Only requests that a patient logs in the portal",
+        "Every request, but only after the Board approves"
+      ],
+      "answer": 1,
+      "why": "A change sets the reply-by date of new requests only. The Rules allow at most 90 days."
+    },
+    {
+      "id": "w7-privacy-sdf-and-settings-q5",
+      "objective": 2,
+      "step": "s017",
+      "stem": "You save the grievance officer’s details. Where do you see what patients will read?",
+      "options": [
+        "In the What patients see panel on the same screen",
+        "In the Recent clean-ups table on the Retention screen",
+        "In the Approvals screen, once someone approves it",
+        "In the data audit form lower on the page"
+      ],
+      "answer": 0,
+      "why": "After Save, the What patients see panel shows the contact. It is what the privacy notice, the portal and every reply show."
+    },
+    {
+      "id": "w7-privacy-sdf-and-settings-q6",
+      "objective": 2,
+      "step": "s019",
+      "stem": "Until the CERT-In point of contact is complete, what does HC360 do?",
+      "options": [
+        "It stops new privacy requests from being logged",
+        "It sends the hospital’s breaches to the Board",
+        "It shows a warning in System health",
+        "It hides the grievance officer from patients"
+      ],
+      "answer": 2,
+      "why": "The CERT-In contact reports a cyber security incident within six hours. Until it is complete, System health shows a warning."
+    },
+    {
+      "id": "w7-privacy-sdf-and-settings-q7",
+      "objective": 3,
+      "step": "s010",
+      "stem": "You write and send an impact assessment for approval. Who approves it?",
+      "options": [
+        "You, once the review date is set",
+        "Someone other than you, under Approvals",
+        "The patient whose data it covers",
+        "The grievance officer, on the privacy settings screen"
+      ],
+      "answer": 1,
+      "why": "Each impact assessment is approved by someone other than whoever sends it, under Approvals."
+    },
+    {
+      "id": "w7-privacy-sdf-and-settings-q8",
+      "objective": 3,
+      "step": "s010",
+      "stem": "Why does an impact assessment not take effect when you save it as a draft?",
+      "options": [
+        "It waits for the yearly data audit to be recorded",
+        "It waits for the Board to publish it",
+        "It waits for the DPO to tick the notification box",
+        "It waits for approval by someone other than the sender"
+      ],
+      "answer": 3,
+      "why": "It is sent for approval, and someone other than the sender approves it under Approvals."
+    }
+  ]
+}

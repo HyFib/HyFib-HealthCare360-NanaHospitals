@@ -1,7 +1,10 @@
 // Wave 7 (insights): the system administrator's work. Adding a user, who waits for a second administrator; the roles
 // and the audit log; system health, devices, backups and features. Recorded as the system administrator ("admin") at
-// 11:10 am. At the hospital, administration works only in HC360 Desktop on an enrolled computer and the administrator
-// signs in with two-step verification (docs/security/ROLES.md and SECURITY.md); the training server relaxes both.
+// 11:10 am. In the web edition, administration works in the browser. Two safeguards stand in place of the Windows
+// edition's enrolled HC360 Desktop (the web edition's ADR-016 in docs/architecture/DECISIONS.md, and
+// docs/requirements/BROWSER-PARITY.md): two-step verification at sign-in for anyone who holds an administrative
+// permission, and a staff address that only the hospital's own networks or its VPN can reach. The training server's
+// sign-in has the code switched off so that videos can be recorded: the video teaches both in words and films no code.
 
 const nav = { role: 'navigation', name: 'Main navigation' };
 const addUser = { role: 'dialog', name: 'Add user' };
@@ -15,7 +18,7 @@ export default {
   wave: 7,
   audience: 'For the system administrators of Nana Hospitals.',
   intro:
-    'The system administrator looks after who may use HC360, and whether the server is well. At the hospital, administration works only in HC360 Desktop, on a computer that IT enrolled, and administrators sign in with two-step verification. The training server relaxes both, so this video uses a browser.',
+    'The system administrator looks after who may use HC360, and whether the server is well. You administer HC360 in the browser, with two safeguards. First, you must have the authenticator app on your phone: you sign in with your password and its six-digit code. Never share a code with anyone. Second, the staff address opens only on the hospital’s own networks, or through its VPN. Never work from any other network. The training server does not ask for the code.',
   objectives: [
     'Add a user, and see that the new access waits for a second administrator.',
     'Read the roles and the audit log.',
@@ -143,7 +146,7 @@ export default {
         {
           nav: 'Devices',
           say: 'Open Devices.',
-          after: 'No computer is enrolled on the training server. At the hospital, IT enrols each computer here. Administration works only on an enrolled computer.',
+          after: 'No device is enrolled yet. This screen is for the workstations that keep HC360 Desktop, and for the laboratory computers that run the lab agent. Administration in the browser needs no enrolled device.',
           wait: { role: 'heading', name: 'Devices' },
         },
         {
@@ -177,7 +180,7 @@ export default {
   recap: [
     'A new user’s roles wait for a second administrator. Give each person only the role that fits the job.',
     'The audit log records every sign-in, access and change. Nobody can edit or delete an entry.',
-    'Check System health regularly. At the hospital, administration works only in HC360 Desktop on an enrolled computer.',
+    'Check System health regularly. To administer HC360, sign in with your own authenticator code, on the hospital’s networks or its VPN. Never share a code.',
   ],
   check: [
     {
@@ -185,8 +188,8 @@ export default {
       a: 'No. The role waits for another administrator to approve it. Until then the account holds no role, so no billing screen opens.',
     },
     {
-      q: 'Why does administration work only in HC360 Desktop at the hospital?',
-      a: 'Administration is limited to computers that IT enrolled. A browser, a kiosk or a queue display cannot administer HC360.',
+      q: 'What must you have to administer HC360, and what must you never do?',
+      a: 'You must have the authenticator app on your phone, for the code at sign-in. Never share a code, and never work from outside the hospital’s networks or its VPN.',
     },
   ],
 };

@@ -1,9 +1,10 @@
 // Wave 5 (in-patient services): the dialysis technician's day. Mohammed Irfan (a seeded patient, NH26000005) is
-// enrolled in the unit with his dry weight, access, schedule and sero status, as the unit would have done at his first
-// visit; that is made in setup, as the technician. The video books today's morning session, assigns a machine of his
-// infection category, records the pre-dialysis assessment, starts the session, adds an hourly reading, completes it
-// and records the machine's disinfection. Recorded as the technician at 11:10 am. The training server runs the
-// session in minutes; the narration does not mention how long it lasts.
+// enrolled in the unit with his dry weight, access and schedule, as the unit would have done at his first visit; that is
+// made in setup, as the technician. The application gives a new patient no infection status until a verified screening
+// result is recorded: he is awaiting serology and is dialysed on the machine kept for that (HD-07). The video shows the
+// unit's patients, books today's morning session, assigns that machine, records the pre-dialysis assessment, starts the
+// session, adds an hourly reading, completes it and records the machine's disinfection. Recorded as the technician at
+// 11:10 am. The training server runs the session in minutes; the narration does not mention how long it lasts.
 
 const nav = { role: 'navigation', name: 'Main navigation' };
 
@@ -23,9 +24,9 @@ export default {
     'Record the readings, complete the session and record the disinfection.',
   ],
   modules: ['dialysis'],
-  covers: ['/dialysis', '/dialysis/sessions', '/dialysis/machines'],
+  covers: ['/dialysis', '/dialysis/sessions', '/dialysis/machines', '/dialysis/patients'],
   setup: async ({ api }) => {
-    // The patient's enrolment in the unit (dry weight, access, schedule, sero status), made by the technician.
+    // The patient's enrolment in the unit (dry weight, access, schedule), made by the technician.
     const technician = await api('dialysis');
     const frontOffice = await api('frontoffice');
     const found = await frontOffice.get('/api/v1/patients?search=Mohammed%20Irfan&pageSize=5');
@@ -38,8 +39,6 @@ export default {
       scheduleDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
       shift: 'Morning',
       sessionMinutes: 240,
-      seroStatus: 'Negative',
-      seroTestedOn: '2026-11-02',
       reusePolicy: 'SingleUse',
       maxDialyzerUses: 1,
       nephrologistId: null,
@@ -51,12 +50,36 @@ export default {
   },
   scenes: [
     {
-      title: 'Book the session and assign a machine',
+      title: 'The patients of the unit',
       steps: [
         {
           click: { within: nav, role: 'button', name: 'Dialysis' },
           say: 'Open Dialysis from the menu.',
         },
+        {
+          nav: 'Dialysis patients',
+          say: 'Open Dialysis patients.',
+          after: 'The screen lists the patients enrolled in the unit. Mohammed Irfan is enrolled, and his sero status is Awaiting serology.',
+          wait: { role: 'row', name: /Mohammed Irfan/ },
+          result: { role: 'table', name: 'Dialysis patients' },
+        },
+        {
+          show: { role: 'table', name: 'Dialysis patients' },
+          say: 'Each row shows the patient’s sero status, weekly schedule, access, dry weight and nephrologist. Awaiting serology means no screening result is on record yet.',
+          zoom: 1.2,
+        },
+        {
+          select: [{ label: 'Sero status' }, 'Awaiting serology'],
+          native: true,
+          say: 'To find patients by infection category, choose a Sero status. Here, Awaiting serology.',
+          after: 'The list is filtered to the patients awaiting serology.',
+          wait: { role: 'row', name: /Mohammed Irfan/ },
+        },
+      ],
+    },
+    {
+      title: 'Book the session and assign a machine',
+      steps: [
         {
           nav: 'Dialysis board',
           say: 'Open the Dialysis board.',
@@ -86,7 +109,7 @@ export default {
         {
           click: { role: 'button', name: 'Book session', last: true },
           say: 'Keep today and the morning shift, and click Book session.',
-          after: 'The session is booked, with no machine yet. HC360 asks for a machine of his category, sero-negative.',
+          after: 'The session is booked, with no machine yet. HC360 asks for a machine of his category, awaiting serology.',
           wait: { role: 'button', name: 'Assign machine' },
         },
         {
@@ -96,18 +119,18 @@ export default {
         },
         {
           show: { role: 'radiogroup', name: 'Machine' },
-          say: 'The machines for other infection categories are greyed out, each with its reason.',
+          say: 'The machines for other infection categories are greyed out, each with its reason. Mr. Irfan has no screening result yet, so only the machine kept for patients awaiting serology is open.',
           zoom: 1.2,
         },
         {
-          click: { role: 'radio', name: /^HD-01/ },
-          say: 'Choose HD-01.',
+          click: { role: 'radio', name: /^HD-07/ },
+          say: 'Choose HD-07.',
         },
         {
           click: { within: { role: 'dialog', name: /Assign a machine/ }, role: 'button', name: 'Assign machine' },
           say: 'Click Assign machine.',
-          after: 'The session now shows machine HD-01.',
-          wait: { text: /machine HD-01/, exact: false },
+          after: 'The session now shows machine HD-07.',
+          wait: { text: /machine HD-07/, exact: false },
         },
       ],
     },
@@ -151,7 +174,7 @@ export default {
           wait: { role: 'button', name: 'Connect and start dialysis' },
         },
         {
-          click: { role: 'radio', name: /^HD-01/ },
+          click: { role: 'radio', name: /^HD-07/ },
           say: 'In Connect and start, choose the machine. HC360 connects only a free, disinfected machine of his category.',
         },
         {
@@ -236,33 +259,33 @@ export default {
         {
           nav: 'Dialysis board',
           say: 'Open the Dialysis board.',
-          after: 'Machine HD-01 now needs disinfection before the next patient.',
+          after: 'Machine HD-07 now needs disinfection before the next patient.',
           wait: { role: 'button', name: 'Record disinfection' },
           result: { role: 'button', name: 'Record disinfection' },
         },
         {
           click: { role: 'button', name: 'Record disinfection' },
           say: 'After you disinfect the machine, click Record disinfection.',
-          wait: { role: 'dialog', name: /Record disinfection of HD-01/ },
+          wait: { role: 'dialog', name: /Record disinfection of HD-07/ },
         },
         {
-          click: { within: { role: 'dialog', name: /Record disinfection of HD-01/ }, role: 'button', name: 'Record disinfection' },
+          click: { within: { role: 'dialog', name: /Record disinfection of HD-07/ }, role: 'button', name: 'Record disinfection' },
           say: 'Choose the method, and click Record disinfection. HC360 does not connect the next patient to this machine until you do.',
-          after: 'HD-01 is recorded as disinfected, and free.',
+          after: 'HD-07 is recorded as disinfected, and free.',
           wait: { text: 'Disinfected', exact: false },
         },
       ],
     },
   ],
   recap: [
-    'Give each patient a machine of their own infection category. HC360 greys out the others.',
+    'Give each patient a machine of their own infection category. HC360 greys out the others. A patient with no screening result uses the machine kept for patients awaiting serology.',
     'Record the weight and blood pressure before dialysis first. Then connect, add the hourly readings, and complete.',
     'Record the machine’s disinfection before the next patient.',
   ],
   check: [
     {
       q: 'Why are some machines greyed out when you assign a machine to Mohammed Irfan?',
-      a: 'Each machine is kept for one infection category. He is sero-negative, so he can use only the sero-negative machines.',
+      a: 'Each machine is kept for one infection category. He is awaiting serology, because no screening result is on record. He can use only the machine kept for patients awaiting serology.',
     },
     {
       q: 'What must you record before you can connect the patient and start dialysis?',

@@ -1,0 +1,117 @@
+{
+  "module": "w2-billing-bills-and-receipts",
+  "questions": [
+    {
+      "id": "w2-billing-bills-and-receipts-q1",
+      "objective": 1,
+      "step": "s004",
+      "stem": "The cashier desk shows Net collection today. What does that figure cover?",
+      "options": [
+        "Your shift only, before refunds",
+        "All counters, after refunds",
+        "Cash only, for all counters",
+        "Bills finalised, before payment"
+      ],
+      "answer": 1,
+      "why": "Today’s collections are for all counters, after refunds, split into cash, card and UPI."
+    },
+    {
+      "id": "w2-billing-bills-and-receipts-q2",
+      "objective": 1,
+      "step": "s005",
+      "stem": "What does the Dues table on the cashier desk list?",
+      "options": [
+        "Finalised bills with a balance, the largest first",
+        "Every bill of the day, newest first",
+        "Refunds that wait for approval",
+        "Receipts that the bank has not settled"
+      ],
+      "answer": 0,
+      "why": "Dues lists finalised bills with a balance, the largest first."
+    },
+    {
+      "id": "w2-billing-bills-and-receipts-q3",
+      "objective": 1,
+      "step": "s006",
+      "stem": "A refund appears under Approved refunds to pay out. What is your part?",
+      "options": [
+        "Approve it yourself",
+        "Pay it out at the counter",
+        "Ask the patient to apply again",
+        "Cancel the bill"
+      ],
+      "answer": 1,
+      "why": "Approved refunds wait on the cashier desk for you to pay them out."
+    },
+    {
+      "id": "w2-billing-bills-and-receipts-q4",
+      "objective": 2,
+      "step": "s008",
+      "stem": "A bill in the Bills list shows ₹2,400.00 as the total, ₹0.00 paid and the status Unpaid. What does that tell you?",
+      "options": [
+        "The bill has been cancelled",
+        "The patient has paid it in full",
+        "Nothing has been paid on it yet",
+        "A refund waits on it"
+      ],
+      "answer": 2,
+      "why": "Unpaid means nothing is paid yet. Paid means nothing is due."
+    },
+    {
+      "id": "w2-billing-bills-and-receipts-q5",
+      "objective": 2,
+      "step": "s009",
+      "stem": "You want only the bills that still have a balance. What do you do in Bills?",
+      "options": [
+        "Sort the Date column",
+        "Open Receipts instead",
+        "Search for the word Unpaid",
+        "Turn on Only with balance due"
+      ],
+      "answer": 3,
+      "why": "The switch Only with balance due keeps the bills that still have a balance."
+    },
+    {
+      "id": "w2-billing-bills-and-receipts-q6",
+      "objective": 2,
+      "step": "s011",
+      "stem": "A patient asks about a bill, and you do not know its number. How do you find it?",
+      "options": [
+        "Type the name, UHID or mobile number in Search",
+        "Read every row of Receipts until you see the bill",
+        "Wait for it to appear in Dues, and then open it",
+        "Ask the cashier to print all the bills of the day"
+      ],
+      "answer": 0,
+      "why": "Search in Bills takes the bill number, UHID, mobile number or name."
+    },
+    {
+      "id": "w2-billing-bills-and-receipts-q7",
+      "objective": 3,
+      "step": "s018",
+      "stem": "A card payment on a receipt was never settled by the bank. What do you do on the Receipts screen?",
+      "options": [
+        "Edit the amount on the receipt down to zero and save it",
+        "Delete the receipt, and write a note in the audit log",
+        "Reprint it for accounts, with a note that it failed",
+        "Use Money not received, and let someone else approve"
+      ],
+      "answer": 3,
+      "why": "A card or UPI payment that the bank never settles is taken back with Money not received. One person asks, and someone else approves."
+    },
+    {
+      "id": "w2-billing-bills-and-receipts-q8",
+      "objective": 3,
+      "step": "s019",
+      "stem": "A cash receipt has no Money not received button. How does missing cash show up?",
+      "options": [
+        "As a refund waiting for approval",
+        "As a shortage when the shift closes",
+        "As an unpaid bill on the cashier desk",
+        "As a link that has expired"
+      ],
+      "answer": 1,
+      "why": "Cash is counted when the shift closes, so a missing sum shows as a shortage in the shift."
+    }
+  ]
+}

@@ -7,20 +7,22 @@
 //
 // For each person: a user name (lib/accounts.mjs: "kavya.op", "arulmozhi.er"), a temporary password of 12
 // characters (XXXX-XXXX-XXXX, from crypto.randomBytes) and the HC360 roles of their department
-// (content/departments.json; a department not there stops the script and is named). HR staff may read the report.
-// Also the training administrator, training.admin, who may read the report and reset passwords and has no modules
-// (--no-admin leaves it out: for a list of new staff added later).
+// (content/departments.json; a department not there stops the script and is named). HR staff may read the report and
+// look after staff accounts. Also the training administrator, training.admin, who may do both and give those rights to
+// others, and has no modules (--no-admin leaves it out: for a list of new staff added later).
 //
 // Writes into <out-dir>, which must be outside the repository (the files name people and hold passwords):
 //   users.sql        the accounts, for: wrangler d1 execute hc360-training --remote --file <out-dir>/users.sql
-//   credentials.csv  name, department, user name, temporary password, roles and modules of each person, for HR
+//   credentials.csv  name, department, user name, temporary password, roles, modules and report access of each person,
+//                    for HR
 
 import { pbkdf2, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { ADMIN_USERNAME, makeUsernames, modulesForRoles } from '../lib/accounts.mjs';
+import { parseCsv } from '../lib/csv.mjs';
+import { ADMIN_USERNAME, makeUsernames, videosForRoles } from '../lib/accounts.mjs';
 import { normalizePassword, PBKDF2_ITERATIONS, SALT_BYTES, temporaryPassword } from '../lib/crypto.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -33,39 +35,7 @@ export async function hashWithNode(password, salt = randomBytes(SALT_BYTES)) {
   return `pbkdf2$${PBKDF2_ITERATIONS}$${salt.toString('base64')}$${hash.toString('base64')}`;
 }
 
-/** The rows of a CSV file (RFC 4180: quoted fields may hold commas, quotes as "" and line breaks). */
-export function parseCsv(text) {
-  const rows = [];
-  let row = [];
-  let field = '';
-  let quoted = false;
-  const input = text.replace(/^\uFEFF/, '');
-  for (let i = 0; i < input.length; i++) {
-    const c = input[i];
-    if (quoted) {
-      if (c === '"' && input[i + 1] === '"') {
-        field += '"';
-        i++;
-      } else if (c === '"') quoted = false;
-      else field += c;
-    } else if (c === '"') quoted = true;
-    else if (c === ',') {
-      row.push(field);
-      field = '';
-    } else if (c === '\n' || c === '\r') {
-      if (c === '\r' && input[i + 1] === '\n') i++;
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = '';
-    } else field += c;
-  }
-  if (field !== '' || row.length) {
-    row.push(field);
-    rows.push(row);
-  }
-  return rows.filter((r) => r.some((v) => v.trim() !== ''));
-}
+export { parseCsv };
 
 const COLUMNS = {
   name: ['name', 'staffname', 'fullname'],
@@ -155,6 +125,7 @@ export async function makeAccounts(people, { departments, roleModules, modules, 
     roles: departments[p.department],
     is_admin: 0,
     can_report: p.department === 'HR' ? 1 : 0,
+    can_manage: p.department === 'HR' ? 1 : 0,
   }));
   if (admin) {
     accounts.push({
@@ -164,11 +135,12 @@ export async function makeAccounts(people, { departments, roleModules, modules, 
       roles: [],
       is_admin: 1,
       can_report: 1,
+      can_manage: 1,
     });
   }
   for (const a of accounts) {
     a.password = temporaryPassword(randomBytes(12));
-    a.modules = modulesForRoles(a.roles, roleModules, modules);
+    a.modules = videosForRoles(a.roles, roleModules, modules).required;
     a.created_at = now;
   }
   await Promise.all(
@@ -193,6 +165,7 @@ export function usersSql(accounts, source) {
       JSON.stringify(a.roles),
       a.is_admin,
       a.can_report,
+      a.can_manage,
       a.password_hash,
       1,
       0,
@@ -201,14 +174,31 @@ export function usersSql(accounts, source) {
       a.created_at,
     ];
     lines.push(
-      `INSERT INTO users (username, name, department, roles, is_admin, can_report, password_hash, must_change, failed_count, locked_until, active, created_at) VALUES (${values.map(sql).join(', ')});`,
+      `INSERT INTO users (username, name, department, roles, is_admin, can_report, can_manage, password_hash, must_change, failed_count, locked_until, active, created_at) VALUES (${values.map(sql).join(', ')});`,
     );
   }
   return `${lines.join('\n')}\n`;
 }
 
+/** What an account may do besides learn, in words for HR: "Report + staff accounts", or nothing. */
+export function reportAccess(account) {
+  if (account.is_admin) return 'Admin + report + staff accounts';
+  if (account.can_report && account.can_manage) return 'Report + staff accounts';
+  if (account.can_report) return 'Report';
+  return account.can_manage ? 'Staff accounts' : '';
+}
+
 export function credentialsCsv(accounts, modules, { extra = [] } = {}) {
-  const header = ['name', 'department', 'username', 'temporary_password', 'roles', 'modules', ...extra];
+  const header = [
+    'name',
+    'department',
+    'username',
+    'temporary_password',
+    'roles',
+    'modules',
+    'report_access',
+    ...extra,
+  ];
   const rows = accounts.map((a) => [
     a.name,
     a.department,
@@ -216,6 +206,7 @@ export function credentialsCsv(accounts, modules, { extra = [] } = {}) {
     a.password,
     a.roles.join(' + '),
     a.modules.map((id) => modules.get(id).title).join('; '),
+    reportAccess(a),
     ...extra.map((column) => a[column] ?? ''),
   ]);
   return `${[header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
