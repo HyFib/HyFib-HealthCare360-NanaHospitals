@@ -185,7 +185,9 @@ function Set-ConfSettings([string[]] $Lines, [System.Collections.IDictionary] $S
 # connections on this machine only, archives nothing (the primary does), and keeps this machine's port and the memory
 # settings Install-PostgreSQL.ps1 sized for this machine ($OldConf, $OldAutoConf: its configuration before). It reads no
 # archive either: the primary's WAL archive is encrypted with the backup recovery key, which only HC360 on the primary
-# holds, and the slot keeps the WAL the standby still needs while it is away.
+# holds, and the slot keeps the WAL the standby still needs while it is away. The primary's strict replication
+# (synchronous_standby_names) is not kept: it means nothing on a standby, and once promoted it would make every save wait
+# for a standby that does not exist yet.
 function Get-StandbySettings([string[]] $OldConf, [string[]] $OldAutoConf, [int] $Port, [string] $PrimaryConnInfo, [string] $SlotName) {
     $settings = [ordered] @{
         primary_conninfo = $PrimaryConnInfo
@@ -197,6 +199,7 @@ function Get-StandbySettings([string[]] $OldConf, [string[]] $OldAutoConf, [int]
         archive_command = $null
         archive_timeout = $null
         restore_command = $null
+        synchronous_standby_names = $null
     }
     foreach ($name in 'shared_buffers', 'effective_cache_size', 'maintenance_work_mem') {
         $value = Get-PostgresSetting $OldConf $OldAutoConf $name

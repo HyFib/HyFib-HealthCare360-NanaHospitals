@@ -431,6 +431,10 @@ internal sealed class WifiMonitor(
         {
             { ValueKind: JsonValueKind.String } text => text.GetString(),
             { ValueKind: JsonValueKind.Number } number => number.GetRawText(),
+            // Several numbers as a list, each as text or a number: read as the same numbers separated by commas.
+            { ValueKind: JsonValueKind.Array } list => string.Join(", ", list.EnumerateArray()
+                .Select(n => n.ValueKind == JsonValueKind.String ? n.GetString() : n.ValueKind == JsonValueKind.Number ? n.GetRawText() : null)
+                .Where(n => !string.IsNullOrWhiteSpace(n))),
             _ => null,
         };
         var whatsApp = await settings.GetAsync<JsonElement?>(OnCallWhatsAppSetting, cancellationToken: ct) switch
@@ -490,16 +494,21 @@ internal sealed class WifiMonitor(
             }
 
             var cableBack = wifiEvent.Kind is WifiEventKind.CableReconnected;
-            if ((severity >= AuditSeverity.Warning || cableBack) && !string.IsNullOrWhiteSpace(onCall.Phone))
+            if ((severity >= AuditSeverity.Warning || cableBack) && onCall.Phones.Count > 0)
             {
                 if (cableBack && lossMessages.Back(wifiEvent.Cables) is { Count: > 0 } told)
                 {
                     await withdraw(told, ct);
                 }
 
-                var sent = notifications.Queue("system.alert", new NotificationRecipient(Phone.Normalize(onCall.Phone), null, null, "IT on-call"),
-                    new Dictionary<string, string> { ["server"] = server, ["message"] = wifiEvent.Message },
-                    onCall.WhatsApp ? [NotificationChannel.Sms, NotificationChannel.WhatsApp] : [NotificationChannel.Sms], TimeSpan.FromHours(6));
+                var sent = new List<Guid>();
+                foreach (var number in onCall.Phones)
+                {
+                    sent.AddRange(notifications.Queue("system.alert", new NotificationRecipient(Phone.Normalize(number), null, null, "IT on-call"),
+                        new Dictionary<string, string> { ["server"] = server, ["message"] = wifiEvent.Message },
+                        onCall.WhatsApp ? [NotificationChannel.Sms, NotificationChannel.WhatsApp] : [NotificationChannel.Sms], TimeSpan.FromHours(6)));
+                }
+
                 if (wifiEvent.Kind is WifiEventKind.CableDisconnected or WifiEventKind.OtherCableDisconnected)
                 {
                     lossMessages.Lost(wifiEvent.Cables, sent);
@@ -520,8 +529,19 @@ internal sealed class WifiMonitor(
 /// <summary>
 /// Where the IT on-call alerts go: <c>alerts.oncallPhone</c> (none when blank) by SMS, and on WhatsApp too when
 /// <c>alerts.oncallWhatsApp</c> is on (the hospital's WhatsApp provider must have the <c>system_alert</c> template approved).
+/// The setting may give several numbers, separated by commas or semicolons, or as a list: each gets every alert.
 /// </summary>
-internal sealed record OnCallAlerts(string? Phone, bool WhatsApp);
+internal sealed record OnCallAlerts(string? Phone, bool WhatsApp)
+{
+    /// <summary>
+    /// The numbers <see cref="Phone"/> gives, as written: a number written with spaces in it stays one number. One written
+    /// twice, in whatever form, is given once, so that nobody gets each alert twice.
+    /// </summary>
+    public IReadOnlyList<string> Phones => string.IsNullOrWhiteSpace(Phone)
+        ? []
+        : [.. Phone.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .DistinctBy(number => SharedKernel.Phone.Normalize(number) ?? number, StringComparer.Ordinal)];
+}
 
 /// <summary>
 /// Why Windows shows the Server Node no WiFi adapter (<see cref="WifiAdapterAbsence"/>): the state of the WLAN AutoConfig

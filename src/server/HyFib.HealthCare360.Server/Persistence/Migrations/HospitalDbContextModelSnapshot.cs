@@ -50785,6 +50785,24 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("content_type");
 
+                    b.Property<DateTimeOffset?>("CopiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("copied_at");
+
+                    b.Property<int>("CopyAttempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("copy_attempts");
+
+                    b.Property<string>("CopyError")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("copy_error");
+
+                    b.Property<string>("CopyHash")
+                        .HasMaxLength(28)
+                        .HasColumnType("character varying(28)")
+                        .HasColumnName("copy_hash");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -50861,6 +50879,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_stored_files");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_stored_files_not_copied")
+                        .HasFilter("copied_at IS NULL");
 
                     b.HasIndex("IsDeleted")
                         .HasDatabaseName("ix_stored_files_is_deleted");

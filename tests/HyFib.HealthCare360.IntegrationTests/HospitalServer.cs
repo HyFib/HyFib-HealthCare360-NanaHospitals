@@ -155,6 +155,8 @@ public sealed class HospitalServer : IAsyncLifetime
     private readonly ConcurrentDictionary<string, byte> _created = new(StringComparer.Ordinal);
     private readonly TestClock? _clock;
     private readonly Func<IServiceProvider, CancellationToken, Task>? _beforeStart;
+    private readonly string? _sessionOptions;
+    private readonly Action<WebApplicationBuilder>? _configure;
     private TestDatabase? _database;
     private WebApplication? _app;
 
@@ -172,7 +174,23 @@ public sealed class HospitalServer : IAsyncLifetime
     /// </summary>
     internal HospitalServer(Func<IServiceProvider, CancellationToken, Task> beforeStart) => _beforeStart = beforeStart;
 
+    /// <summary>
+    /// A server of a test's own, on its own database, whose database sessions are started with
+    /// <paramref name="sessionOptions"/> (PostgreSQL's command-line options, such as <c>-c synchronous_commit=on</c>), as a
+    /// server whose PostgreSQL is set up so starts them (StandbyModeTests).
+    /// </summary>
+    internal HospitalServer(string sessionOptions) => _sessionOptions = sessionOptions;
+
+    /// <summary>
+    /// A server of a test's own, on its own database, set up further by <paramref name="configure"/> once the server's own
+    /// services are registered: settings of its own, and fakes in place of what the server reaches outside (DocumentCopyTests).
+    /// </summary>
+    internal HospitalServer(Action<WebApplicationBuilder> configure) => _configure = configure;
+
     public IServiceProvider Services => App.Services;
+
+    /// <summary>The connection string of the server's database, as the test database gave it (no session options).</summary>
+    internal string DatabaseConnectionString => _database?.ConnectionString ?? throw new InvalidOperationException("The test server has not started.");
 
     /// <summary>
     /// Today in the hospital's calendar (IST), on the server's clock. No test on the real clock starts near midnight
@@ -225,7 +243,9 @@ public sealed class HospitalServer : IAsyncLifetime
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["ConnectionStrings:Hospital"] = _database.ConnectionString,
+            ["ConnectionStrings:Hospital"] = _sessionOptions is null
+                ? _database.ConnectionString
+                : new Npgsql.NpgsqlConnectionStringBuilder(_database.ConnectionString) { Options = _sessionOptions }.ConnectionString,
             ["HealthCare360:DataDirectory"] = _dataDirectory,
             ["HealthCare360:SeedDemoData"] = "true",
             ["HealthCare360:Bootstrap:AdminPassword"] = _password,
@@ -275,6 +295,9 @@ public sealed class HospitalServer : IAsyncLifetime
 
         // The telehealth hub's group joins go through holds a test can set (TelehealthGuestRejoinTests); untouched otherwise.
         TelehealthGroupJoins.AddTo(builder.Services);
+
+        // What a test of its own sets up further (DocumentCopyTests).
+        _configure?.Invoke(builder);
 
         // PDFs as a test asks for them in a request header (TestPdfRenderer); the server's own renderer for everything else.
         var renderer = builder.Services.Last(d => d.ServiceType == typeof(IPdfRenderer));

@@ -317,6 +317,8 @@ public sealed class AuthService(
 
     public async Task<Result<AuthResult>> LoginAsync(LoginRequest request, HttpContext http, CancellationToken ct)
     {
+        // Signing in records the session and the attempt: bookkeeping, which goes on while saving is paused (StandbyMode).
+        using var bookkeeping = db.CommitLocally();
         var now = time.GetUtcNow();
         var normalized = User.Normalize(request.UserName ?? string.Empty);
         var user = await LoadUserAsync(u => u.NormalizedUserName == normalized && u.Type != UserType.Patient, ct);
@@ -440,6 +442,7 @@ public sealed class AuthService(
 
     public async Task<Result<AuthResult>> VerifyMfaAsync(MfaVerifyRequest request, HttpContext http, CancellationToken ct)
     {
+        using var bookkeeping = db.CommitLocally();
         var now = time.GetUtcNow();
         var challenge = await db.Set<AuthChallenge>().FirstOrDefaultAsync(c => c.Id == request.ChallengeId && c.Kind == AuthChallengeKind.Mfa, ct);
         if (challenge is null || challenge.ConsumedAt is not null || challenge.ExpiresAt <= now || challenge.Attempts >= MaxChallengeAttempts || challenge.UserId is null)
@@ -648,6 +651,7 @@ public sealed class AuthService(
 
     public async Task<Result<OtpChallengeResponse>> RequestOtpAsync(OtpRequest request, CancellationToken ct)
     {
+        using var bookkeeping = db.CommitLocally();
         var phone = SharedKernel.Phone.Normalize(request.Phone);
         if (!SharedKernel.Phone.IsIndianMobile(phone))
         {
@@ -719,6 +723,7 @@ public sealed class AuthService(
 
     public async Task<Result<AuthResult>> VerifyOtpAsync(OtpVerifyRequest request, HttpContext http, CancellationToken ct)
     {
+        using var bookkeeping = db.CommitLocally();
         var now = time.GetUtcNow();
 
         // A portal account has no lock: the five tries of each code, and three codes per number in 15 minutes, are what
@@ -791,6 +796,7 @@ public sealed class AuthService(
 
     public async Task<Result<AuthResult>> RefreshAsync(HttpContext http, CancellationToken ct)
     {
+        using var bookkeeping = db.CommitLocally();
         if (!http.Request.Headers.ContainsKey(ClientHeader))
         {
             return Error.Forbidden("auth.client_header", $"Missing {ClientHeader} header.");
@@ -903,6 +909,7 @@ public sealed class AuthService(
 
     public async Task<Result> LogoutAsync(HttpContext http, CancellationToken ct)
     {
+        using var bookkeeping = db.CommitLocally();
         // As for refresh: the custom header cannot be sent cross-site without a CORS preflight the server never grants.
         if (!http.Request.Headers.ContainsKey(ClientHeader))
         {
@@ -959,6 +966,7 @@ public sealed class AuthService(
 
     public async Task<Result<AuthResult>> SwitchFacilityAsync(SwitchFacilityRequest request, CancellationToken ct)
     {
+        using var bookkeeping = db.CommitLocally();
         var (user, session) = await CurrentUserAndSessionAsync(ct);
         if (user is null || session is null)
         {
@@ -1060,6 +1068,7 @@ public sealed class AuthService(
     /// </summary>
     public async Task<Result> LockAsync(CancellationToken ct)
     {
+        using var bookkeeping = db.CommitLocally();
         var (user, session) = await CurrentUserAndSessionAsync(ct);
         if (user is null || session is null)
         {
@@ -1078,6 +1087,7 @@ public sealed class AuthService(
 
     public async Task<Result<AuthResult>> UnlockAsync(UnlockRequest request, HttpContext http, CancellationToken ct)
     {
+        using var bookkeeping = db.CommitLocally();
         var (user, session) = await CurrentUserAndSessionAsync(ct);
         if (user is null || session is null)
         {

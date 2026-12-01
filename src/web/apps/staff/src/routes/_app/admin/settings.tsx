@@ -63,7 +63,7 @@ const KNOWN: Record<string, string> = {
   'security.maxSessionsPerUser':
     'How many sessions one staff account may have at once (3 if not set, 0 for no limit). Signing in once more signs out the one used least recently.',
   'alerts.oncallPhone':
-    "IT's mobile number, which gets an SMS for each critical warning in System health (a day later again while it lasts), and when the server's WiFi drops or its adapter disappears, its signal stays weak, or its network is not secure. With MSG91, the system.alert SMS template needs its DLT template id.",
+    "IT's mobile number, or several separated by commas (each gets every alert), which gets an SMS for each critical warning in System health (a day later again while it lasts), and when the server's WiFi drops or its adapter disappears, its signal stays weak, or its network is not secure. With MSG91, the system.alert SMS template needs its DLT template id.",
   'alerts.oncallWhatsApp':
     'Also send those alerts to the on-call number on WhatsApp (off if not set, true turns it on). The WhatsApp provider must have the system_alert template approved.',
   'alerts.escalationPhone':

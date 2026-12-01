@@ -118,6 +118,16 @@ export function isSessionLocked(error: unknown): error is ApiError {
   return isApiError(error) && error.status === 423 && error.code === SESSION_LOCKED;
 }
 
+/**
+ * The code of a save the server refused because saving is paused (strict replication's standby mode, SRS DED-20): the
+ * standby server does not confirm saves, so nothing was saved, and saving it again once the banner goes is safe.
+ */
+export const SAVING_PAUSED = 'saving.paused';
+
+export function isSavingPaused(error: unknown): error is ApiError {
+  return isApiError(error) && error.status === 503 && error.code === SAVING_PAUSED;
+}
+
 /** The feature a `feature.disabled` answer names ("telehealth", "patientPortal"). */
 export function featureOf(error: unknown): string | undefined {
   if (!isApiError(error) || error.code !== FEATURE_DISABLED) {

@@ -13,10 +13,11 @@ name: Demo site
 # deployed, and the live check also asks the portal for its sign-in page. Without the variable, the demo is deployed
 # exactly as before, static only, and the run's summary says the portal was left out.
 #
-# With the repository variable TRAINING_ORIGIN set instead (and TRAINING_D1_ID not), the portal runs on a computer of
-# HyFib's own under Node.js (src/web/training/node/README.md): the Worker runs src/web/training/proxy.mjs for /training
-# and /training/*, which sends them to that computer's Cloudflare Tunnel at TRAINING_ORIGIN. No D1 or R2 is used, and the
-# live check asks the portal on that computer for its sign-in page, so that computer must be running when this runs.
+# Without TRAINING_D1_ID, the portal runs on a computer of HyFib's own under Node.js (src/web/training/node/README.md):
+# the Worker runs src/web/training/proxy.mjs for /training and /training/*, which sends them to that computer's
+# Cloudflare Tunnel, https://training-origin.hyfib.com (setup-windows.ps1 sets it up), or the address in the variable
+# TRAINING_ORIGIN; TRAINING_ORIGIN=none deploys the demo static only. No D1 or R2 is used, and the live check asks the
+# portal on that computer for its sign-in page, so that computer must be running when this runs.
 on:
   push:
     branches: [main]
@@ -97,8 +98,8 @@ jobs:
       # dist/ is the committed folder and the headers file, which Cloudflare applies and does not serve. With the
       # training portal, dist/training/static/ holds its pages (src/web/training/ui), and the Worker is deployed from
       # wrangler.portal.json, which src/web/training/scripts/deploy-config.mjs writes from wrangler.jsonc: the same
-      # Worker, domain and assets, with the portal's script, its D1 database (TRAINING_D1_ID) and its R2 bucket; or, with
-      # TRAINING_ORIGIN, with the proxy that sends /training to the portal on HyFib's own computer.
+      # Worker, domain and assets, with the portal's script, its D1 database (TRAINING_D1_ID) and its R2 bucket; or with
+      # the proxy that sends /training to the portal on HyFib's own computer, through its tunnel (TRAINING_ORIGIN).
       - name: Deploy
         id: deploy
         if: steps.credentials.outputs.ready == 'true'
@@ -106,7 +107,9 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           TRAINING_D1_ID: ${{ vars.TRAINING_D1_ID }}
-          TRAINING_ORIGIN: ${{ vars.TRAINING_ORIGIN }}
+          # The tunnel of the portal on HyFib's own computer, in the code rather than only in the repository's settings:
+          # a variable of that name in the wrong place (another environment, a secret) left /training out unseen.
+          TRAINING_ORIGIN: ${{ vars.TRAINING_ORIGIN || 'https://training-origin.hyfib.com' }}
           WRANGLER_SEND_METRICS: "false"
         run: |
           rm -rf "$DEPLOY/dist"
@@ -120,7 +123,7 @@ jobs:
             "$DEPLOY/node_modules/.bin/wrangler" d1 migrations apply hc360-training --remote --config "$DEPLOY/wrangler.portal.json"
             "$DEPLOY/node_modules/.bin/wrangler" deploy --config "$DEPLOY/wrangler.portal.json" --message "Demo site and training portal at $GITHUB_SHA"
             echo "portal=true" >> "$GITHUB_OUTPUT"
-          elif [ -n "$TRAINING_ORIGIN" ]; then
+          elif [ "$TRAINING_ORIGIN" != none ]; then
             node src/web/training/scripts/deploy-config.mjs "$DEPLOY/wrangler.jsonc" "$TRAINING_ORIGIN" "$DEPLOY/wrangler.portal.json"
             "$DEPLOY/node_modules/.bin/wrangler" deploy --config "$DEPLOY/wrangler.portal.json" --message "Demo site, /training to the portal's tunnel, at $GITHUB_SHA"
             echo "portal=true" >> "$GITHUB_OUTPUT"
@@ -128,7 +131,7 @@ jobs:
           else
             "$DEPLOY/node_modules/.bin/wrangler" deploy --config "$DEPLOY/wrangler.jsonc" --message "Demo site at $GITHUB_SHA"
             echo "portal=false" >> "$GITHUB_OUTPUT"
-            echo "The demo was deployed static only. The staff training portal at /training was not: set the repository variable TRAINING_D1_ID after the one-time setup in src/web/training/README.md, or TRAINING_ORIGIN to run it on a computer of HyFib's own (src/web/training/node/README.md)." >> "$GITHUB_STEP_SUMMARY"
+            echo "The demo was deployed static only. The staff training portal at /training was not, as the variable TRAINING_ORIGIN is none: set it to the portal's tunnel (src/web/training/node/README.md), or remove it for https://training-origin.hyfib.com." >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "deployed=true" >> "$GITHUB_OUTPUT"
 
@@ -150,7 +153,7 @@ jobs:
       # The training portal, when this run deployed it (or, run by hand with "check only", when it is set up): its
       # sign-in page answers, its API refuses a visitor who has not signed in, and its pages carry its own policy.
       - name: Check the training portal
-        if: ${{ !cancelled() && (needs.publish.outputs.portal == 'true' || (inputs.check_only && (vars.TRAINING_D1_ID != '' || vars.TRAINING_ORIGIN != ''))) }}
+        if: ${{ !cancelled() && (needs.publish.outputs.portal == 'true' || (inputs.check_only && (vars.TRAINING_D1_ID != '' || vars.TRAINING_ORIGIN != 'none'))) }}
         run: |
           base="https://$DOMAIN"
           failed=0

@@ -73,6 +73,9 @@ internal sealed class OutboxStore(IServiceScopeFactory scopes) : IOutboxStore
         try
         {
             var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            // Sending a message and recording how it went is bookkeeping: it goes on while saving is paused (StandbyMode), and
+            // IT's alert of it among the messages. A handler's own change of patient data, if any, commits with it.
+            db.CommitLocally();
             transaction = await db.Database.BeginTransactionAsync(ct);
             var wanted = types.ToArray();
             var after = queuedAfter ?? DateTimeOffset.MinValue;
@@ -111,10 +114,12 @@ internal sealed class OutboxStore(IServiceScopeFactory scopes) : IOutboxStore
     {
         await using var scope = scopes.CreateAsyncScope();
         var lifetime = OutboxRetryPolicy.DefaultLifetime;
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        using var bookkeeping = db.CommitLocally();
 
         // As OutboxDispatcher.ExpireIfDue decides, in one statement; a message being delivered at this moment is left to
         // its delivery.
-        return await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Database.ExecuteSqlInterpolatedAsync($"""
+        return await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE platform.outbox_messages
                SET status = CASE WHEN attempts = 0 THEN 'Expired' ELSE 'Failed' END, processed_at = {now}
              WHERE id IN (SELECT id FROM platform.outbox_messages

@@ -13,6 +13,13 @@ public sealed class ServerFallbackTests
 {
     private static readonly string Fingerprint = new('A', 64);
 
+    /// <summary>
+    /// How long a test server waits for the client to connect. The client gives each address 5 seconds and a test gives it
+    /// at most three, so a client that has not connected by then never will: the test fails there, naming the address,
+    /// rather than waiting for the time limit of the whole test run.
+    /// </summary>
+    private static readonly TimeSpan ConnectionWait = TimeSpan.FromSeconds(30);
+
     [Fact]
     public void Remembers_the_newest_address_first_and_each_once()
     {
@@ -116,7 +123,7 @@ public sealed class ServerFallbackTests
                 [nothingThere, Address(strangerListener), Address(hospitalListener)], () => new ServerTrust(ca.ExportCertificatePem()), TestContext.Current.CancellationToken);
 
             found.ShouldBe(Address(hospitalListener));
-            await serving;
+            (await serving).ShouldBe([Served.Refused, Served.Answered], "the other machine's certificate is refused, and the hospital server answers");
         }
         finally
         {
@@ -139,7 +146,7 @@ public sealed class ServerFallbackTests
 
             (await ServerFallback.FirstAnsweringAsync([Address(listener)], () => new ServerTrust(ca.ExportCertificatePem()), TestContext.Current.CancellationToken))
                 .ShouldBeNull();
-            await serving;
+            (await serving).ShouldBe(Served.Refused, "it reached the other machine and refused its certificate, rather than reaching nothing");
         }
         finally
         {
@@ -147,15 +154,19 @@ public sealed class ServerFallbackTests
         }
     }
 
-    private static Uri Address(TcpListener listener) => new($"https://localhost:{((IPEndPoint)listener.LocalEndpoint).Port}/");
+    // By its address, where it listens: Windows tries "localhost" as ::1 first, where nothing does, and a refused
+    // connection there can use up the client's 5 seconds for the address before 127.0.0.1 is tried (as in
+    // CaRolloverTests.ServeOnce). The certificates name 127.0.0.1.
+    private static Uri Address(TcpListener listener) => new($"https://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/");
 
     /// <summary>
     /// Accepts one connection, offers <paramref name="certificate"/>, and answers its request as the server's liveness
-    /// check does, unless the client refuses the certificate.
+    /// check does, unless the client refuses the certificate; says which. Fails when nothing connects within
+    /// <see cref="ConnectionWait"/>.
     /// </summary>
-    private static async Task ServeHealthAsync(TcpListener listener, X509Certificate2 certificate)
+    private static async Task<Served> ServeHealthAsync(TcpListener listener, X509Certificate2 certificate)
     {
-        using var client = await listener.AcceptTcpClientAsync(TestContext.Current.CancellationToken);
+        using var client = await AcceptAsync(listener);
         await using var tls = new SslStream(client.GetStream());
         try
         {
@@ -167,17 +178,44 @@ public sealed class ServerFallbackTests
                 var read = await tls.ReadAsync(buffer, TestContext.Current.CancellationToken);
                 if (read == 0)
                 {
-                    return;
+                    return Served.Refused;
                 }
 
                 request.Append(Encoding.ASCII.GetString(buffer, 0, read));
             }
 
             await tls.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), TestContext.Current.CancellationToken);
+            return Served.Answered;
         }
         catch (Exception ex) when (ex is IOException or AuthenticationException)
         {
             // The client refused the certificate and closed the handshake.
+            return Served.Refused;
         }
+    }
+
+    private static async Task<TcpClient> AcceptAsync(TcpListener listener)
+    {
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        wait.CancelAfter(ConnectionWait);
+        try
+        {
+            return await listener.AcceptTcpClientAsync(wait.Token);
+        }
+        catch (OperationCanceledException) when (!TestContext.Current.CancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"Nothing connected to {listener.LocalEndpoint} in {ConnectionWait.TotalSeconds} seconds: the client gave up on the address before it reached it.");
+        }
+    }
+
+    /// <summary>What a test server saw of the client.</summary>
+    private enum Served
+    {
+        /// <summary>It asked over the certificate offered, and had its answer.</summary>
+        Answered,
+
+        /// <summary>It closed the connection without asking: it refused the certificate.</summary>
+        Refused,
     }
 }

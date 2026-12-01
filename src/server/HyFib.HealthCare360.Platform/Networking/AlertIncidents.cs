@@ -84,6 +84,9 @@ public sealed class AlertIncidents(
         IReadOnlyList<HealthWarning> critical, DateTimeOffset now, IReadOnlyCollection<string>? reporting, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(critical);
+        // An alert, its messages and its acknowledgement are bookkeeping: they go on while saving is paused (StandbyMode),
+        // which is itself one of the alerts.
+        using var bookkeeping = db.CommitLocally();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await TakeTurnAsync(db, ct);
         var present = critical.GroupBy(Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
@@ -195,6 +198,9 @@ public sealed class AlertIncidents(
     /// </summary>
     public async Task<Result<AlertIncidentDto>> AcknowledgeAsync(Guid id, CancellationToken ct)
     {
+        // An alert, its messages and its acknowledgement are bookkeeping: they go on while saving is paused (StandbyMode),
+        // which is itself one of the alerts.
+        using var bookkeeping = db.CommitLocally();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await TakeTurnAsync(db, ct);
         if (await db.Set<AlertIncident>().SingleOrDefaultAsync(i => i.Id == id, ct) is not { } incident)
@@ -370,16 +376,15 @@ public sealed class AlertIncidents(
     }
 
     /// <summary>
-    /// To IT on-call by SMS (and WhatsApp where chosen); nothing when no number is set. Tried through an internet outage
-    /// until the reminder after it is due, which takes its place while the warning lasts: the outage ends with one message,
-    /// not one for every day it lasted.
+    /// To IT on-call by SMS (and WhatsApp where chosen), to each of its numbers; nothing when no number is set. Tried through
+    /// an internet outage until the reminder after it is due, which takes its place while the warning lasts: the outage ends
+    /// with one message, not one for every day it lasted.
     /// </summary>
     private IReadOnlyList<Guid> QueueOnCall(OnCallAlerts onCall, string server, string message) =>
-        string.IsNullOrWhiteSpace(onCall.Phone)
-            ? []
-            : notifications.Queue(AlertReadiness.AlertTemplate, new NotificationRecipient(Phone.Normalize(onCall.Phone), null, null, "IT on-call"),
-                new Dictionary<string, string> { ["server"] = server, ["message"] = message },
-                onCall.WhatsApp ? [NotificationChannel.Sms, NotificationChannel.WhatsApp] : [NotificationChannel.Sms], SystemHealthAlerts.RemindAfter);
+        [.. onCall.Phones.SelectMany(number => notifications.Queue(AlertReadiness.AlertTemplate,
+            new NotificationRecipient(Phone.Normalize(number), null, null, "IT on-call"),
+            new Dictionary<string, string> { ["server"] = server, ["message"] = message },
+            onCall.WhatsApp ? [NotificationChannel.Sms, NotificationChannel.WhatsApp] : [NotificationChannel.Sms], SystemHealthAlerts.RemindAfter))];
 
     /// <summary>
     /// A server's alert for not reporting raised again: the alert of its last return, if it has not gone yet, is withdrawn,

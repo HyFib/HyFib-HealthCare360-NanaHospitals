@@ -99,6 +99,9 @@ public sealed class ServerNodeBoard(IServiceScopeFactory scopes, DataDirectories
         var report = JsonSerializer.Serialize(part, Json);
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        // What a server reports of itself is bookkeeping: it goes on while saving is paused (StandbyMode), so that the others
+        // do not take it for stopped.
+        using var bookkeeping = db.CommitLocally();
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO platform.server_nodes (node, report, reported_at)
             VALUES ({Node}, CAST({report} AS jsonb), now())
@@ -116,7 +119,9 @@ public sealed class ServerNodeBoard(IServiceScopeFactory scopes, DataDirectories
     public async Task WithdrawAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<ServerNode>()
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        using var bookkeeping = db.CommitLocally();
+        await db.Set<ServerNode>()
             .Where(n => n.Node == Node)
             .ExecuteDeleteAsync(cancellationToken);
     }

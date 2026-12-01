@@ -17,7 +17,10 @@
          servers may be what failed while the wards still reach it: the promotion needs -OldPrimaryIsOff, the operator's
          word that it is switched off or off the network.
       3. Promotes PostgreSQL (pg_promote) and waits until it takes writes, on a new timeline.
-      4. Records the promotion, in config\hc360-primary.json in HC360's data folder here and beside the backups' second
+      4. Lets saves go on without a standby, where replication was strict (Enable-HC360Replication.ps1 -Synchronous): the
+         standby was copied with the setting that makes every save wait for a standby, and there is none until the old
+         primary is set up again as this server's. HC360 warns until it is strict again.
+      5. Records the promotion, in config\hc360-primary.json in HC360's data folder here and beside the backups' second
          copy (the -SecondaryBackupDir HC360 was installed with, on the NAS or disk both servers are given): the cluster's
          system identifier, the new timeline and this machine's name. HC360 on the old primary reads it there, and refuses
          to start, or stops within a minute if it runs, until that machine is set up again as this one's standby
@@ -310,6 +313,17 @@ if ($isStandby) {
 }
 if ((Invoke-LocalSql 'SELECT pg_is_in_recovery()') -ne 'f') { throw 'PostgreSQL still does not take writes: its log says why.' }
 
+# A standby copied from a strict primary has its synchronous_standby_names: promoted, it would make every save wait for a
+# standby that does not exist yet, HC360's first among them. Saves go on without one until a new standby streams; the
+# hospital database still says replication should be strict (hc360.strict_replication), and HC360 warns until it is.
+$wasStrict = "$(Invoke-LocalSql "SELECT current_setting('synchronous_standby_names')")".Trim()
+if ($wasStrict) {
+    Write-Step 'Letting saves go on without a standby until a new one streams'
+    $null = Invoke-LocalSql "ALTER SYSTEM SET synchronous_standby_names = ''"
+    $null = Invoke-LocalSql 'SELECT pg_reload_conf()'
+    Write-Host "    Saves waited for a standby ($wasStrict); none does now."
+}
+
 # ---------------------------------------------------------------- record
 $systemIdentifier = "$(Invoke-LocalSql 'SELECT system_identifier FROM pg_control_system()')".Trim()
 $timeline = Get-WalTimeline ("$(Invoke-LocalSql 'SELECT pg_walfile_name(pg_current_wal_lsn())')".Trim())
@@ -346,3 +360,7 @@ Write-Host "This machine's PostgreSQL is the primary now, on timeline $timeline.
 Write-Host 'Next, as docs/deployment/DEPLOYMENT.md, "Failing over to the standby", says: put the keys and documents back from the latest backup'
 Write-Host '(HyFib.HealthCare360.Server.exe backup restore --in <backup>), then start HC360 with .\Install-HC360Server.ps1, without -Standby.'
 Write-Host 'HC360 takes a full backup within five minutes of starting. To archive the WAL here: .\Enable-HC360Replication.ps1 -WalArchive.'
+if ($wasStrict) {
+    Write-Host 'Replication was strict: saves do not wait for a standby until the old primary is set up again as this server''s standby.'
+    Write-Host 'Then run here .\Enable-HC360Replication.ps1 -StandbyAddress <its address>, and once it streams, -Synchronous.'
+}

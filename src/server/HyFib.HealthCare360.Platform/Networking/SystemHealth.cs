@@ -163,7 +163,8 @@ public sealed class SystemHealthService(
     TimeProvider time,
     JobLeadership? jobs = null,
     IRecoveryKeyCustodyWarnings? recoveryKeyCustody = null,
-    JobHeartbeats? heartbeats = null)
+    JobHeartbeats? heartbeats = null,
+    StandbyMode? standbyMode = null)
 {
     private static readonly DateTimeOffset StartedAt = DateTimeOffset.UtcNow;
 
@@ -594,8 +595,9 @@ public sealed class SystemHealthService(
             services.Add(new("power.battery", "critical", $"Running on UPS/battery power ({power.ChargePercent}% remaining)."));
         }
 
-        // The background jobs, on the server that runs them now: one that has stopped finishing its work (JobHeartbeats).
-        if (options.Value.RunsJobs && (jobs is null || jobs.IsActive) && heartbeats?.Warning(now) is { } stalled)
+        // The background jobs, on the server that runs them now: one that has stopped finishing its work (JobHeartbeats). Not
+        // while saving is paused: the jobs that save patient data are refused then, and replication.saving_paused says why.
+        if (options.Value.RunsJobs && (jobs is null || jobs.IsActive) && standbyMode?.SavingPaused != true && heartbeats?.Warning(now) is { } stalled)
         {
             services.Add(stalled);
         }

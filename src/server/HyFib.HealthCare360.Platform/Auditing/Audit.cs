@@ -153,7 +153,11 @@ public interface IAuditLogger
     /// <summary>Adds the entry to the current unit of work; it is saved with the caller's SaveChangesAsync.</summary>
     void Add(AuditEntry entry);
 
-    /// <summary>Writes the entry immediately in its own transaction (reads, failed logins, security events).</summary>
+    /// <summary>
+    /// Writes the entry immediately in its own transaction (reads, failed logins, security events). It commits on this
+    /// server at once, without waiting for the warm standby, and goes on while saving is paused (StandbyMode): it records
+    /// what someone did, and holds no patient data of its own.
+    /// </summary>
     Task WriteAsync(AuditEntry entry, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -181,6 +185,7 @@ internal sealed class AuditLogger(
     public async Task WriteAsync(AuditEntry entry, CancellationToken cancellationToken = default)
     {
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+        using var local = context.CommitLocally();
         context.Set<AuditEvent>().Add(Build(entry));
         await context.SaveChangesAsync(cancellationToken);
     }

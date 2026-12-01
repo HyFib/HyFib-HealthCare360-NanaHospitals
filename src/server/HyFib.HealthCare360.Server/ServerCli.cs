@@ -82,6 +82,19 @@ internal static class ServerCli
         --key the key is read from the HC360_RECOVERY_KEY environment variable, from standard input when it is redirected, or
         from a hidden prompt, so it never appears in the process list.
 
+          documents check --tenant <tenant> --client <application id> --thumbprint <certificate> --drive <drive id> [--folder HC360]
+              Signs in to Microsoft 365 as the app registration with this server's certificate (in the Local Computer's
+              Personal store), puts a file in the OneDrive folder, reads it back, compares it and its QuickXorHash with what
+              it sent, and deletes it. Enable-HC360DocumentCopy.ps1 runs it before it turns the copy on. Each step that fails
+              says what to put right; exit code 2 then, 1 when the values cannot work.
+
+          documents mirror
+              On the warm standby: fills its documents folder from the hospital's OneDrive folder, which every document is
+              copied to before its row commits (HealthCare360:DocumentCopy). It fetches what changed there since its last
+              run, checks each document by its QuickXorHash, and tells the primary, through the folder, how it went.
+              Enable-HC360DocumentCopy.ps1 -Standby runs it every minute; run it once more before HC360 starts on a
+              promoted standby. Exit code 2 when a document did not come; the next run fetches it.
+
           settings protect [--data-dir <folder>]
               Protects the secrets in config\hc360.settings.json with Windows DPAPI for this machine: every connection string
               (they hold the database password) and every setting whose name ends in Password, Secret or ApiKey. The server
@@ -180,8 +193,8 @@ internal static class ServerCli
     private static readonly string[] Switches = ["--dry-run", "--confirm", "--event-log"];
 
     public static bool IsCommand(string argument) =>
-        argument is "backup" or "audit" or "catalogue" or "settings" or "database" or "certificates" or "loadtest" or "desktop" or "help"
-            or "--help" or "-h";
+        argument is "backup" or "audit" or "catalogue" or "settings" or "database" or "certificates" or "loadtest" or "desktop" or "documents"
+            or "help" or "--help" or "-h";
 
     public static async Task<int> RunAsync(string[] args)
     {
@@ -199,6 +212,8 @@ internal static class ServerCli
                 ["backup", "restore", ..] when options.ContainsKey("in") => await RestoreAsync(options),
                 ["backup", "decrypt", ..] when options.ContainsKey("in") && options.ContainsKey("out") => await DecryptAsync(options),
                 ["backup", "check-documents", ..] => await CheckDocumentsAsync(),
+                ["documents", "mirror", ..] => await MirrorDocumentsAsync(),
+                ["documents", "check", ..] => await CheckDocumentCopyAsync(options),
                 ["backup", "decrypt-base", ..] when options.ContainsKey("in") && options.ContainsKey("out") =>
                     await PointInTimeCli.DecryptBaseAsync(options["in"], options["out"], () => ReadRecoveryKey(options)),
                 ["backup", "decrypt-wal", ..] when options.ContainsKey("in") && options.ContainsKey("out") =>
@@ -978,6 +993,26 @@ internal static class ServerCli
         }
 
         return 0;
+    }
+
+    /// <summary>Checks that the OneDrive folder takes HC360's copies, with the values given (DocumentCopyCheckCommand).</summary>
+    private static Task<int> CheckDocumentCopyAsync(IReadOnlyDictionary<string, string> options) =>
+        HyFib.HealthCare360.Platform.Files.OneDrive.DocumentCopyCheckCommand.RunAsync(
+            new HyFib.HealthCare360.Platform.Files.OneDrive.DocumentCopyOptions
+            {
+                TenantId = options.GetValueOrDefault("tenant"),
+                ClientId = options.GetValueOrDefault("client"),
+                CertificateThumbprint = options.GetValueOrDefault("thumbprint"),
+                DriveId = options.GetValueOrDefault("drive"),
+                Folder = options.GetValueOrDefault("folder") ?? "HC360",
+            },
+            Console.Out, Console.Error, CancellationToken.None);
+
+    /// <summary>Fills this standby's documents folder from the OneDrive folder once (DocumentMirrorCommand).</summary>
+    private static async Task<int> MirrorDocumentsAsync()
+    {
+        await using var app = CatalogueCli.BuildApplication();
+        return await HyFib.HealthCare360.Platform.Files.OneDrive.DocumentMirrorCommand.RunAsync(app.Services, Console.Out, Console.Error, CancellationToken.None);
     }
 
     /// <summary>The devices that do not hold <paramref name="nextCaFingerprint"/>, from the database the server uses.</summary>

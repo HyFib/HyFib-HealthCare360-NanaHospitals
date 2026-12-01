@@ -19,6 +19,12 @@ namespace HyFib.HealthCare360.Server;
 /// </summary>
 public static class ServerComposition
 {
+    /// <summary>
+    /// The header <c>/health/live</c> answers with while saving is paused (strict replication's standby mode,
+    /// <see cref="StandbyMode"/>): since when, in ISO 8601. The apps show standby mode while it is there.
+    /// </summary>
+    public const string SavingPausedHeader = "X-HC360-Saving-Paused";
+
     public static void AddServerApplication(this WebApplicationBuilder builder, LanCertificateManager certificates)
     {
         builder.Services.AddHospitalPlatform(
@@ -112,7 +118,23 @@ public static class ServerComposition
                 platform.Role);
         }
 
-        app.MapHealthChecks("/health/live", new() { Predicate = _ => false }).AllowAnonymous();
+        // Every workstation asks it every 15 seconds: while saving is paused (strict replication's standby mode), it says so,
+        // and the apps show it, before anyone's save is refused.
+        var standbyMode = app.Services.GetRequiredService<StandbyMode>();
+        app.MapHealthChecks("/health/live", new()
+        {
+            Predicate = _ => false,
+            ResponseWriter = (context, report) =>
+            {
+                if (standbyMode.PausedSince is { } since)
+                {
+                    context.Response.Headers[SavingPausedHeader] = since.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+                }
+
+                context.Response.ContentType = "text/plain";
+                return context.Response.WriteAsync(report.Status.ToString());
+            },
+        }).AllowAnonymous();
         app.MapHealthChecks("/health/ready", new() { Predicate = check => check.Tags.Contains("ready") }).AllowAnonymous();
 
         // Unknown API routes must be a 404, never the SPA shell.

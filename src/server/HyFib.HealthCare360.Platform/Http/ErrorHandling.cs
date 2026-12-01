@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics;
@@ -32,6 +33,16 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
 
             case DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation } }:
                 result = Error.Rule("reference", "This record is linked to other records and cannot be changed this way.").ToProblem();
+                break;
+
+            case SavingPausedException paused:
+                // Strict replication's standby mode: nothing was saved, and saving goes on once the standby confirms saves.
+                httpContext.Response.Headers.RetryAfter = "30";
+                result = TypedResults.Problem(
+                    title: "Saving is paused",
+                    detail: paused.Message,
+                    statusCode: StatusCodes.Status503ServiceUnavailable,
+                    extensions: new Dictionary<string, object?> { ["code"] = StandbyMode.PausedCode });
                 break;
 
             case BadHttpRequestException bad:
