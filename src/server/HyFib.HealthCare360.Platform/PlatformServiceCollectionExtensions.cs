@@ -398,6 +398,8 @@ public static class PlatformServiceCollectionExtensions
         services.AddSingleton<GraphTokens>();
         services.AddSingleton<OneDriveFolder>();
         services.AddSingleton<DocumentCopySignal>();
+        services.AddSingleton<DocumentCopyHealth>();
+        services.AddScoped<IHealthWarningSource, DocumentCopyWarnings>();
         services.AddSingleton<DocumentCopier>();
         services.AddHostedService<DocumentCopyJob>();
         services.AddHttpClient(OneDriveFolder.HttpClientName, client =>

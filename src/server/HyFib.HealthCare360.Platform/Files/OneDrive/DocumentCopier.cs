@@ -18,7 +18,8 @@ internal sealed record DocumentCopyResult(string? Hash, string? Error, OneDriveF
 /// <c>files/yyyy/MM/&lt;id&gt;.bin</c> in the folder, as in HC360's documents folder, encrypted with the hospital's keys,
 /// which never leave the server: Microsoft holds only what it cannot read.
 /// </summary>
-internal sealed class DocumentCopier(OneDriveFolder folder, DocumentCopySignal signal, IOptions<PlatformOptions> options, ILogger<DocumentCopier> logger)
+internal sealed class DocumentCopier(
+    OneDriveFolder folder, DocumentCopySignal signal, DocumentCopyHealth health, IOptions<PlatformOptions> options, ILogger<DocumentCopier> logger)
 {
     public const int ErrorLength = 500;
 
@@ -50,6 +51,7 @@ internal sealed class DocumentCopier(OneDriveFolder folder, DocumentCopySignal s
         try
         {
             var copy = await folder.PutAsync(PathOf(storagePath), encrypted, limit.Token);
+            health.Reached();
             if (copy.Size == encrypted.Length && string.Equals(copy.QuickXorHash, expected, StringComparison.Ordinal))
             {
                 return new DocumentCopyResult(expected, null, null);
@@ -63,13 +65,35 @@ internal sealed class DocumentCopier(OneDriveFolder folder, DocumentCopySignal s
         }
         catch (OneDriveException e)
         {
+            if (e.Failure is not OneDriveFailure.Other)
+            {
+                health.Failed(e.Failure, Clip(e.Message));
+            }
+
             return new DocumentCopyResult(null, Clip(e.Message), e.Failure);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return new DocumentCopyResult(null,
-                Clip($"The copy took longer than {budget?.TotalSeconds:0} seconds, so the save went on without it: it is copied in the background."),
-                OneDriveFailure.Unreachable);
+            var error = Clip($"The copy took longer than {budget?.TotalSeconds:0} seconds, so the save went on without it: it is copied in the background.");
+            health.Failed(OneDriveFailure.Unreachable, error);
+            return new DocumentCopyResult(null, error, OneDriveFailure.Unreachable);
+        }
+    }
+
+    /// <summary>
+    /// Checks, with nothing to copy, that OneDrive still takes HC360's copies (the sign-in, the folder's access), so that a
+    /// copy that would fail is put right before a document needs it (<see cref="DocumentCopyWarnings"/>).
+    /// </summary>
+    public async Task ProbeAsync(CancellationToken ct)
+    {
+        try
+        {
+            await folder.GetAsync("files", ct);
+            health.Reached();
+        }
+        catch (OneDriveException e)
+        {
+            health.Failed(e.Failure, Clip(e.Message));
         }
     }
 

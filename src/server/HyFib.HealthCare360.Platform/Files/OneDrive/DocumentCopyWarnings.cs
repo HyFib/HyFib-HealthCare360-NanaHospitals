@@ -1,0 +1,218 @@
+using System.Globalization;
+using HyFib.HealthCare360.Platform.Hosting;
+using HyFib.HealthCare360.Platform.Networking;
+using HyFib.HealthCare360.Platform.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace HyFib.HealthCare360.Platform.Files.OneDrive;
+
+/// <summary>
+/// How the copy to OneDrive has gone on this server (<see cref="DocumentCopier"/>): since when it fails and why, and when
+/// OneDrive was last reached. A copy that fails for the document's own sake (its file missing) is not a failure of the
+/// copy: the document says so itself.
+/// </summary>
+internal sealed class DocumentCopyHealth(TimeProvider time)
+{
+    /// <summary>How often the background copy, with nothing to copy, checks that OneDrive still takes HC360's copies.</summary>
+    public static readonly TimeSpan ProbeEvery = TimeSpan.FromHours(1);
+
+    private readonly Lock _lock = new();
+    private Failing? _failing;
+    private DateTimeOffset? _reached;
+
+    /// <summary>Copies fail since <see cref="Since"/>, the last for <see cref="Error"/>.</summary>
+    internal sealed record Failing(DateTimeOffset Since, OneDriveFailure Failure, string Error);
+
+    public Failing? Current
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _failing;
+            }
+        }
+    }
+
+    /// <summary>OneDrive took a copy, or answered a check: the copy works.</summary>
+    public void Reached()
+    {
+        lock (_lock)
+        {
+            _reached = time.GetUtcNow();
+            _failing = null;
+        }
+    }
+
+    /// <summary>A copy, or a check, failed for <paramref name="failure"/>: failing since the first such, until one goes.</summary>
+    public void Failed(OneDriveFailure failure, string error)
+    {
+        lock (_lock)
+        {
+            _failing = new Failing(_failing?.Since ?? time.GetUtcNow(), failure, error);
+        }
+    }
+
+    /// <summary>Whether to check OneDrive now, with nothing to copy: while copies fail, and hourly while they go.</summary>
+    public bool DueForProbe()
+    {
+        lock (_lock)
+        {
+            return _failing is not null || _reached is not { } reached || time.GetUtcNow() - reached >= ProbeEvery;
+        }
+    }
+}
+
+/// <summary>The documents whose copy is not confirmed: all of them, those never tried, and those tried three times and more.</summary>
+internal sealed record DocumentCopyCounts(int Waiting, int NotYetTried, int Stuck, string? StuckError)
+{
+    public static readonly DocumentCopyCounts None = new(0, 0, 0, null);
+}
+
+/// <summary>
+/// System health's warnings for the copy of every document to OneDrive (gap review D2):
+/// <list type="bullet">
+/// <item><c>documents.copy_failing</c>, critical, which pages IT on-call: copies have failed for ten minutes with
+/// documents waiting (the internet down, the hospital's decision of 1 December 2026: saving goes on, with a critical
+/// alert), or for a reason that needs IT even with none waiting (the sign-in, the folder's access, a full drive), so that
+/// it is put right before a document needs the copy;</item>
+/// <item><c>documents.copy_stuck</c>: documents tried three times and more for their own reason;</item>
+/// <item><c>documents.copy_backlog</c>: documents saved before the copy was set up, still being copied;</item>
+/// <item><c>documents.copy_certificate</c>: the certificate HC360 signs in with expires within 30 days (critical once
+/// expired, or missing);</item>
+/// <item><c>documents.copy_off</c>: a live server whose documents are not copied at all.</item>
+/// </list>
+/// </summary>
+internal sealed class DocumentCopyWarnings(
+    HospitalDbContext db,
+    DocumentCopier copier,
+    DocumentCopyHealth health,
+    IDocumentCopyCertificate certificate,
+    IOptions<PlatformOptions> options,
+    TimeProvider time) : IHealthWarningSource
+{
+    public const string FailingCode = "documents.copy_failing";
+    public const string StuckCode = "documents.copy_stuck";
+    public const string BacklogCode = "documents.copy_backlog";
+    public const string CertificateCode = "documents.copy_certificate";
+    public const string OffCode = "documents.copy_off";
+
+    /// <summary>How long copies may fail, a document waiting, before IT on-call is paged.</summary>
+    public static readonly TimeSpan FailingFor = TimeSpan.FromMinutes(10);
+
+    /// <summary>How long before the certificate expires System health says so.</summary>
+    public static readonly TimeSpan CertificateWarnsFor = TimeSpan.FromDays(30);
+
+    /// <summary>The tries after which a document that still has no copy is named.</summary>
+    public const int StuckAfter = 3;
+
+    public async Task<IReadOnlyList<HealthWarning>> WarningsAsync(CancellationToken cancellationToken)
+    {
+        if (!copier.Enabled)
+        {
+            return options.Value.AllowsSimulators
+                ? []
+                : [new HealthWarning(OffCode, "warning",
+                    "Documents saved since the last nightly backup are on this server alone: copying each to the hospital's OneDrive folder " +
+                    "(HealthCare360:DocumentCopy) is not set up, and the standby has no documents. Run Enable-HC360DocumentCopy.ps1 " +
+                    "(DEPLOYMENT.md, \"Documents in OneDrive\").")];
+        }
+
+        var counts = await CountAsync(cancellationToken);
+        (DateTimeOffset NotAfter, string Thumbprint)? held = null;
+        string? missing = null;
+        try
+        {
+            var signer = certificate.Get();
+            held = (new DateTimeOffset(signer.NotAfter.ToUniversalTime(), TimeSpan.Zero), signer.Thumbprint);
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.Security.Cryptography.CryptographicException)
+        {
+            missing = e.Message;
+        }
+
+        return Warnings(counts, health.Current, held, missing, time.GetUtcNow());
+    }
+
+    /// <summary>The warnings for what the database and this server know of the copy, at <paramref name="now"/>.</summary>
+    internal static IReadOnlyList<HealthWarning> Warnings(
+        DocumentCopyCounts counts, DocumentCopyHealth.Failing? failing, (DateTimeOffset NotAfter, string Thumbprint)? certificate, string? certificateProblem,
+        DateTimeOffset now)
+    {
+        var warnings = new List<HealthWarning>();
+        if (failing is { } failed && now - failed.Since >= FailingFor && (counts.Waiting > 0 || failed.Failure is not OneDriveFailure.Unreachable))
+        {
+            var since = SystemHealthService.Since(failed.Since, now);
+            var what = counts.Waiting > 0
+                ? $"{counts.Waiting} document(s) are on this server alone: copying them to OneDrive has failed since {since}"
+                : $"Copying documents to OneDrive has failed since {since}, so the next document saved would be on this server alone";
+            warnings.Add(new HealthWarning(FailingCode, "critical", $"{what} ({failed.Error}) {Advice(failed.Failure)}"));
+        }
+        else if (counts.Stuck > 0)
+        {
+            warnings.Add(new HealthWarning(StuckCode, "warning",
+                string.Create(CultureInfo.InvariantCulture,
+                    $"{counts.Stuck} document(s) are on this server alone: each could not be copied to OneDrive in {StuckAfter} tries or more, the latest because: {counts.StuckError} HC360 keeps trying.")));
+        }
+
+        if (counts.NotYetTried > 0 && failing is null)
+        {
+            warnings.Add(new HealthWarning(BacklogCode, "warning",
+                $"{counts.NotYetTried} document(s) saved before the copy to OneDrive was set up are not copied yet: HC360 copies them in the background, " +
+                "the newest first. Meanwhile they are in the nightly backups alone."));
+        }
+
+        if (certificateProblem is not null)
+        {
+            warnings.Add(new HealthWarning(CertificateCode, "critical", $"HC360 cannot sign in to Microsoft 365 to copy documents: {certificateProblem}"));
+        }
+        else if (certificate is { } held && held.NotAfter - now <= CertificateWarnsFor)
+        {
+            var expired = held.NotAfter <= now;
+            var on = held.NotAfter.ToString("d MMM yyyy", CultureInfo.InvariantCulture);
+            warnings.Add(new HealthWarning(CertificateCode, expired ? "critical" : "warning",
+                $"The certificate HC360 signs in to Microsoft 365 with ({held.Thumbprint}) {(expired ? "expired" : "expires")} on {on}: " +
+                $"{(expired ? "documents are no longer copied to OneDrive. " : string.Empty)}Run Enable-HC360DocumentCopy.ps1 -NewCertificate on this server, " +
+                "and upload the certificate it writes to the app registration."));
+        }
+
+        return warnings;
+    }
+
+    private async Task<DocumentCopyCounts> CountAsync(CancellationToken ct)
+    {
+        var waiting = Documents().Where(f => f.CopiedAt == null);
+        var all = await waiting.CountAsync(ct);
+        if (all == 0)
+        {
+            return DocumentCopyCounts.None;
+        }
+
+        var notYetTried = await waiting.CountAsync(f => f.CopyAttempts == 0, ct);
+        var stuck = waiting.Where(f => f.CopyAttempts >= StuckAfter);
+        var stuckCount = await stuck.CountAsync(ct);
+        var stuckError = stuckCount == 0
+            ? null
+            : await stuck.OrderByDescending(f => f.CreatedAt).Select(f => f.CopyError).FirstOrDefaultAsync(ct);
+        return new DocumentCopyCounts(all, notYetTried, stuckCount, stuckError);
+    }
+
+    private IQueryable<StoredFile> Documents() =>
+        db.Set<StoredFile>().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter, HospitalDbContext.FacilityFilter]).AsNoTracking();
+
+    private static string Advice(OneDriveFailure failure) => failure switch
+    {
+        OneDriveFailure.Unreachable =>
+            "HC360 copies them once Microsoft 365 can be reached: check the server's internet connection. Saving goes on meanwhile.",
+        OneDriveFailure.Credentials =>
+            "HC360 cannot sign in to Microsoft 365 with this server's certificate: run Enable-HC360DocumentCopy.ps1 again on this server, and check that the app registration still has its certificate.",
+        OneDriveFailure.Refused =>
+            "Microsoft 365 does not let the app registration into the OneDrive: have the Microsoft 365 administrator give it the OneDrive again (DEPLOYMENT.md, \"Documents in OneDrive\").",
+        OneDriveFailure.Full =>
+            "The OneDrive is full: have the Microsoft 365 administrator give the account more storage.",
+        OneDriveFailure.NotFound =>
+            "The OneDrive (HealthCare360:DocumentCopy:DriveId) is not there: run Enable-HC360DocumentCopy.ps1 again, naming the account's drive.",
+        _ => "HC360's log names each document.",
+    };
+}

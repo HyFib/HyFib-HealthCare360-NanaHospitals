@@ -3,6 +3,7 @@ using System.Text;
 using HyFib.HealthCare360.Platform.Files;
 using HyFib.HealthCare360.Platform.Files.OneDrive;
 using HyFib.HealthCare360.Platform.Hosting;
+using HyFib.HealthCare360.Platform.Networking;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
 using HyFib.HealthCare360.Platform.Tests;
@@ -75,6 +76,12 @@ public sealed class DocumentCopyTests
         File.Exists(Path.Combine(hospital.Services.GetRequiredService<DataDirectories>().Files, file.StoragePath)).ShouldBeTrue("saved here");
         graph.Files.ShouldBeEmpty();
 
+        // Ten minutes on, System health pages IT on-call: the document is on this server alone.
+        var later = await WarningsAsync(hospital, TimeSpan.FromMinutes(11));
+        var failing = later.ShouldHaveSingleItem();
+        (failing.Code, failing.Severity).ShouldBe((DocumentCopyWarnings.FailingCode, "critical"));
+        failing.Message.ShouldStartWith("1 document(s) are on this server alone");
+
         // The internet is back: the background copy, every 30 seconds and at once after a save that could not copy, copies it.
         graph.Offline = false;
         var job = ActivatorUtilities.CreateInstance<DocumentCopyJob>(hospital.Services);
@@ -84,6 +91,19 @@ public sealed class DocumentCopyTests
         copied.CopiedAt.ShouldNotBeNull();
         (copied.CopyAttempts, copied.CopyError).ShouldBe((0, null));
         graph.Files.Keys.ShouldContain($"HC360/files/{file.StoragePath.Replace('\\', '/')}");
+        (await WarningsAsync(hospital, TimeSpan.FromMinutes(11))).ShouldBeEmpty("the alert clears with the copy");
+    }
+
+    /// <summary>System health's warnings for the copy, as they would be <paramref name="ahead"/> from now.</summary>
+    private static async Task<IReadOnlyList<HealthWarning>> WarningsAsync(HospitalServer hospital, TimeSpan ahead)
+    {
+        await using var scope = hospital.Services.CreateAsyncScope();
+        return await ActivatorUtilities.CreateInstance<DocumentCopyWarnings>(scope.ServiceProvider, (TimeProvider)new AheadClock(ahead)).WarningsAsync(Ct);
+    }
+
+    private sealed class AheadClock(TimeSpan ahead) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => System.GetUtcNow() + ahead;
     }
 
     [Fact]

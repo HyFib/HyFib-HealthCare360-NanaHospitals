@@ -25,6 +25,7 @@ internal sealed class DocumentCopyJob(
     IServiceScopeFactory scopes,
     DocumentCopier copier,
     DocumentCopySignal signal,
+    DocumentCopyHealth health,
     DataDirectories directories,
     IOptions<PlatformOptions> options,
     JobHeartbeats heartbeats,
@@ -89,10 +90,22 @@ internal sealed class DocumentCopyJob(
             .Take(Batch)
             .Select(f => new { f.Id, f.StoragePath, f.EncryptionKeyId })
             .ToListAsync(ct);
+        if (due.Count == 0)
+        {
+            // Nothing to copy: hourly, and while copies fail, a check that OneDrive still takes them.
+            if (health.DueForProbe())
+            {
+                await copier.ProbeAsync(ct);
+            }
+
+            return new DocumentCopyRun(0, 0, health.Current?.Failure);
+        }
 
         var (copied, failed) = (0, 0);
         foreach (var file in due)
         {
+            // Each document is progress: a first round of large documents over a slow line is no stalled job.
+            heartbeats.Beat(nameof(DocumentCopyJob));
             byte[] content;
             try
             {
