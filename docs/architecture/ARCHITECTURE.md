@@ -148,7 +148,7 @@ docs/                                     SRS, architecture, security, deploymen
 
 The "May depend on" column is what a module is allowed to reference, not what it does: each module's `.csproj` lists the
 modules it actually references, often fewer (AI references only Patients; Pharmacy references Patients and SupplyChain,
-not Clinical, and reaches Clinical through `IAntimicrobialStewardship` and `IRegistrationStanding`).
+not Clinical or HR: it reaches Clinical through `IAntimicrobialStewardship` and HR through `IRegistrationStanding`).
 
 Billing may reference any module below it, but it references only Patients, Scheduling and HR (HR for the deductor's TAN
 and challans that the doctors' fee TDS shares with Form 24Q, and for PAN validation, in `DoctorTaxService`): it keeps its
