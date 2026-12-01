@@ -1,5 +1,5 @@
 // ESLint for the training portal: the rules of every HC360 web package (../eslint.config.js), with the globals of where
-// each file runs. The Worker and its library run in the Workers runtime (and the library in Node, for the tests), the
+// each file runs. The Worker, the proxy and the library run in the Workers runtime (and the library in Node, for the tests), the
 // pages in the browser, the content build, scripts, the Node server (node/) and tests in Node.
 import globals from 'globals';
 import web from '../eslint.config.js';
@@ -9,7 +9,7 @@ export default [
   { ignores: ['.wrangler/**', 'dist/**'] },
   ...web,
   {
-    files: ['worker.mjs', 'lib/**/*.mjs'],
+    files: ['worker.mjs', 'proxy.mjs', 'lib/**/*.mjs'],
     languageOptions: { globals: globals.serviceworker },
   },
   {

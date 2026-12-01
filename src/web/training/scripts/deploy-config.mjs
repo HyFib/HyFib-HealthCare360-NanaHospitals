@@ -73,18 +73,49 @@ export function portalConfig(base, baseFile, outFile, databaseId) {
   return config;
 }
 
+/**
+ * The demo with the portal on a computer of HyFib's own (node/README.md): the proxy (proxy.mjs) is run first for
+ * /training and /training/* and sends them to `origin`, the HTTPS address of that computer's Cloudflare Tunnel.
+ */
+export function proxyConfig(base, baseFile, outFile, origin) {
+  let url;
+  try {
+    url = new URL(origin);
+  } catch {
+    url = null;
+  }
+  if (!url || url.protocol !== 'https:' || url.pathname !== '/' || url.search || url.hash)
+    throw new Error(
+      `"${origin}" is not an https:// address without a path (the tunnel's, e.g. https://training-origin.hyfib.com)`,
+    );
+  const config = portalConfig(base, baseFile, outFile, '00000000-0000-4000-8000-000000000000');
+  delete config.d1_databases;
+  delete config.r2_buckets;
+  config.main = config.main.replace(/worker\.mjs$/, 'proxy.mjs');
+  config.vars = { ...base.vars, TRAINING_ORIGIN: url.origin };
+  return config;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [baseFile, databaseId, outFile] = process.argv.slice(2);
-  if (!baseFile || !databaseId || !outFile) {
+  const [baseFile, target, outFile] = process.argv.slice(2);
+  if (!baseFile || !target || !outFile) {
     console.error(
-      'Usage: node src/web/training/scripts/deploy-config.mjs <wrangler.jsonc> <D1 database id> <out.json>',
+      'Usage: node src/web/training/scripts/deploy-config.mjs <wrangler.jsonc> <D1 database id | https:// tunnel address> <out.json>',
     );
     process.exit(2);
   }
   try {
-    const config = portalConfig(parseJsonc(readFileSync(baseFile, 'utf8')), baseFile, outFile, databaseId.trim());
+    const base = parseJsonc(readFileSync(baseFile, 'utf8'));
+    const proxy = target.trim().startsWith('https://');
+    const config = proxy
+      ? proxyConfig(base, baseFile, outFile, target.trim())
+      : portalConfig(base, baseFile, outFile, target.trim());
     writeFileSync(outFile, `${JSON.stringify(config, null, 2)}\n`);
-    console.log(`${outFile}: ${config.name} with the training portal (D1 ${config.d1_databases[0].database_id})`);
+    console.log(
+      proxy
+        ? `${outFile}: ${config.name} with /training sent to ${config.vars.TRAINING_ORIGIN}`
+        : `${outFile}: ${config.name} with the training portal (D1 ${config.d1_databases[0].database_id})`,
+    );
   } catch (error) {
     console.error(error.message);
     process.exit(1);
