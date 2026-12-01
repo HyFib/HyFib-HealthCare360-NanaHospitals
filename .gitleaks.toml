@@ -28,6 +28,7 @@ regexes = [
   '''^a1b2c3d4e5f60718293a4b5c6d7e8f90$''', # tests/HyFib.HealthCare360.Integrations.Tests/Payments/CashfreeGatewayTests.cs (a made-up HC360 refund key, sent to Cashfree as refund_id)
   '''^Lnk_0123456789abcdefgh$''', # src/web/apps/portal/src/modules/signIn/linkPage.test.tsx (a made-up portal link token)
   '''^wJalrXUtnFEMI/K7MDENG$''', # src/web/apps/staff/src/modules/admin/settingsForms.test.ts (the start of the example secret key in AWS's documentation, standing in for an off-site store key)
+  '''^Night-Shift-Ward-42-Kettle$''', # tests/deploy/Test-TrainingPortalSetup.ps1 (a made-up password the test's throwaway training account changes to, on a CI runner)
 ]
 
 [[allowlists]]
