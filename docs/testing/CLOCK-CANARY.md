@@ -33,7 +33,11 @@ agree, as they do in a hospital. Three things are needed besides, each found the
 - **The wait shim** (`.github/scripts/clock-canary/waitshim.c`, loaded before libfaketime). libfaketime runs the blocking
   waits it wraps with faking switched off, and a signal handler that reads the clock during one reads the real time.
   PostgreSQL's `lock_timeout` and `statement_timeout` then never fire at any offset, and a test that waits for one hangs
-  for ever. The shim sends the waits with a relative timeout straight to the kernel.
+  for ever. The shim sends the waits with a relative timeout straight to the kernel. It also sends a wait on a condition
+  variable until a time on the monotonic clock straight to glibc: with that clock left real, libfaketime times every such
+  wait out at once, at any offset, and .NET's runtime makes all its timed waits on it (a `Monitor.Wait`, a blocking socket
+  read with a timeout). Without that, Npgsql gave up the connection of a statement it had just cancelled, and the tests of
+  a Redis outage timed out.
 - **Redis on the real clock** (`.github/scripts/clock-canary/redis-server`, first on the tests' `PATH`). Under libfaketime
   Redis never starts listening: its allocator calls `clock_gettime` while libfaketime is itself starting. Redis keeps time
   for rate-limit windows and connections only, nothing dated by the calendar.
@@ -48,11 +52,9 @@ date unchanged). Then:
 - it fails at the offset too: the tool or the machine (listed, not reported as a date failure);
 - it passes alone at the instant: flaky (listed).
 
-Two classes cannot be judged under libfaketime at all and are listed apart:
-
-- `KeyRotationTests` dates a key by its file's write time. With file times real while the clock has moved, a key
-  written a second ago looks as old as the offset, past the 1-minute and 1-day thresholds key rotation waits for.
-- `RedisBackplaneTests`: Redis runs on the real clock, and the tests of a Redis outage time out under libfaketime.
+One class cannot be judged under libfaketime at all, and is listed apart: `KeyRotationTests`. A key is dated by its file's
+write time, and with file times real while the clock has moved, a key written a second ago looks as old as the offset,
+past the 1-minute and 1-day thresholds key rotation waits for.
 
 ## Running it yourself
 

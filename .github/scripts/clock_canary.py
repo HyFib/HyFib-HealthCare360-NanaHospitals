@@ -52,10 +52,6 @@ KNOWN = {
         "dates a key by its file's write time; file times stay real (NO_FAKE_STAT=1) while the clock moves, so a key "
         "written a second ago looks as old as the offset"
     ),
-    "HyFib.HealthCare360.IntegrationTests.RedisBackplaneTests.": (
-        "Redis runs on the real clock (libfaketime stops it starting), and the tests of a Redis outage time out under "
-        "libfaketime"
-    ),
 }
 
 DATE, TOOL, FLAKY, KNOWN_KIND = "date", "tool", "flaky", "known"
