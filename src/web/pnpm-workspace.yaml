@@ -9,11 +9,11 @@ onlyBuiltDependencies:
 # minimatch below 11.0.1 has GHSA-g3hv-75wg-m249: a pattern whose braces expand without bound. ESLint (10.14.0) still
 # asks for ^10.2.6, so its copy is overridden; 11 keeps 10's exports and Node versions. Remove once ESLint's range takes
 # in 11.0.1.
+# cross-spawn below 7.1.0 has GHSA-ghv9-86vm-4v8m: command injection on Windows when it spawns a batch file. ESLint asks
+# for ^7.0.6, which 7.1.2 meets; remove once ESLint's lockfile resolution takes in 7.1.0 by itself.
 overrides:
   "minimatch@<11.0.1": 11.0.3
-  # cross-spawn below 7.1.0 has GHSA-ghv9-86vm-4v8m: command injection on Windows when it spawns a batch file. ESLint still
-  # locks 7.0.6; 7.1 keeps 7.0's API. Remove once ESLint's own dependency resolves to 7.1.0 or later.
-  "cross-spawn@<7.1.0": 7.1.2
+  "cross-spawn@>=7.0.0 <7.1.0": 7.1.2
 
 # Advisories reviewed as not affecting HC360 (docs/security/SECURITY.md, "Patching security advisories").
 auditConfig:
