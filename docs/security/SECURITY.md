@@ -2130,8 +2130,9 @@ CI runs these checks on every pull request and on main. A pull request cannot me
     The only one is the portal's in-page print, whose templates escape every value.
 
 - **CodeQL code scanning** (`.github/workflows/codeql.yml`) analyses the server, HC360 Desktop and the lab agent (C#),
-  the web apps (TypeScript) and the CI workflows, with the `security-extended` queries. It runs on every pull request,
-  on main, and every Monday so that new queries reach code nobody is changing.
+  the web apps (TypeScript), the CI's scripts and the training videos' pipeline (Python) and the CI workflows, with the
+  `security-extended` queries. It runs on every pull request, on main, and every Monday so that new queries reach code
+  nobody is changing.
   - A finding of high or critical severity fails the pull request. On a pull request, CodeQL reports only findings in
     the lines it changes, as code scanning does; the runs on main and every Monday report everything. Each run checks
     whether GitHub Code Security is on for the repository, and acts on the answer:
@@ -2139,19 +2140,27 @@ CI runs these checks on every pull request and on main. A pull request cannot me
     - **Off:** GitHub refuses the results, so they are not uploaded. Instead, each `CodeQL` job checks them itself
       (`.github/codeql/check-results.ps1`). It lists every finding in the job summary and on the line it is about, and
       fails for one of high or critical severity.
-  - CodeQL's default setup should stay off, because this workflow is the advanced setup. While both are on, GitHub
-    refuses this workflow's results; each `CodeQL` job then warns about it and checks the results itself, as while
-    Code Security is off. Switch back with Settings › Code security › Code scanning › CodeQL analysis › Switch to
-    advanced.
-  - Test code and generated route files are left out. For TypeScript and the workflows the filter is
+  - CodeQL's default setup should stay off, because this workflow is the advanced setup: it scans every language
+    default setup does here, with more queries. While both are on, GitHub refuses this workflow's results. The upload
+    step's log says "CodeQL analyses from advanced configurations cannot be processed when the default setup is
+    enabled", and the check named *CodeQL* on each pull request ends neutral, "Error when processing the SARIF file".
+    Each `CodeQL` job then warns about it and checks the results itself, as while Code Security is off.
+  - What turns default setup on is the organisation's security configuration attached to this repository, *GitHub
+    recommended*, which enables it. It is not enforced, so a repository administrator can switch back: Settings › Code
+    security › Code scanning › CodeQL analysis › Switch to advanced, or
+    `gh api -X PATCH repos/HyFib/HyFib-HealthCare360-NanaHospitals/code-scanning/default-setup -f state=not-configured`.
+    `gh api repos/HyFib/HyFib-HealthCare360-NanaHospitals/code-scanning/default-setup` then answers `not-configured`,
+    and the next run's upload step says "Analysis upload status is complete". Should default setup come back (the
+    neutral *CodeQL* check is the sign), look first at the security configurations the organisation applies.
+  - Test code and generated route files are left out. For TypeScript, Python and the workflows the filter is
     `.github/codeql/codeql-config.yml`; for C#, which CodeQL analyses as it is compiled, the workflow builds only the
     shipped projects, so the tests are left out but the database migrations, part of the server, are analysed.
   - A finding is fixed in the code, never hidden by turning a query off. One of high or critical severity reviewed as
-    a false positive or an accepted risk is marked where it is: a `// codeql[<query id>]` comment on the line just
-    before it, with the reason beside it. While Code Security is off, that comment is what keeps it from failing the
-    check. With Code Security on, also dismiss the alert on GitHub with the same reason. Medium and low findings do
-    not fail the check. The first run's alerts and how each was handled are in the table below, with four medium ones
-    ruled on later.
+    a false positive or an accepted risk is marked where it is: a `// codeql[<query id>]` comment (in Python,
+    `# codeql[<query id>]`) on the line just before it, with the reason beside it. While Code Security is off, that
+    comment is what keeps it from failing the check. With Code Security on, also dismiss the alert on GitHub with the
+    same reason. Medium and low findings do not fail the check. The first run's alerts and how each was handled are in
+    the table below, with four medium ones ruled on later.
 
 | CodeQL alert | Where | How it was handled |
 |---|---|---|
