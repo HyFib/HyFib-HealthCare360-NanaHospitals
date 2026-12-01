@@ -2069,6 +2069,75 @@ server, and ransomware on it, can add copies there but not remove or change them
   it the room for a longer retention.
 - Keep the NAS's administrator account off the Server Node.
 
+### Documents in OneDrive: two copies before a document is saved
+
+Nana Hospitals chose this on 1 December 2026 (gap review D2), with no NAS or USB disk. Every document HC360 stores (a
+scan, a photo, a consent form, a report) is put in a OneDrive for work or school folder, and checked there by its
+QuickXorHash, before its record is saved: a disk that fails a moment after a save loses no document. The warm standby
+fills its own documents folder from that folder every minute, so a failover finds the documents with the database.
+OneDrive holds each document as HC360 stores it, encrypted with the hospital's keys, which stay on the server: Microsoft
+holds only what it cannot read. The hospital signed this off under the DPDP Act.
+
+**While the internet is down** a save goes on. The document is on the server alone until its copy can be made: HC360
+copies it in the background once it can, the newest first, and System health pages IT on-call once copies have failed
+for ten minutes with a document waiting (`documents.copy_failing`, critical). A save waits for its copy at most
+`HealthCare360:DocumentCopy:UploadSeconds` (15 seconds).
+
+**You need**
+- a Microsoft 365 plan with OneDrive for work or school, and an account kept for HC360 alone (say
+  `hc360-documents@nanahospitals.in`), whose OneDrive holds nothing else and has room for the documents;
+- the Microsoft 365 administrator, once, for the steps below;
+- each server let through the firewall, or the proxy, to `login.microsoftonline.com`, `graph.microsoft.com` and the
+  OneDrive's own host (`<tenant>-my.sharepoint.com`), over https.
+
+**The Microsoft 365 administrator, once:**
+1. In the Microsoft Entra admin center, App registrations › New registration: *HC360 document copy*, accounts in this
+   organizational directory only, no redirect URI. Note its **Application (client) ID** and **Directory (tenant) ID**.
+2. API permissions › Add a permission › Microsoft Graph › Application permissions › **Sites.Selected**, then **Grant
+   admin consent**. Not `Files.ReadWrite.All`, which would open every OneDrive and SharePoint site of the hospital to
+   the server.
+3. Let the app registration into the HC360 account's OneDrive, and nothing else. In Graph Explorer
+   (developer.microsoft.com/graph/graph-explorer), signed in as an administrator who may grant it (Sites.FullControl.All):
+   - `GET https://graph.microsoft.com/v1.0/users/hc360-documents@nanahospitals.in/drive?$select=id,sharepointIds` gives
+     the **drive ID** (`id`), and the ids of the OneDrive's site (`sharepointIds`);
+   - `POST https://graph.microsoft.com/v1.0/sites/<tenant>-my.sharepoint.com,<siteId>,<webId>/permissions`, with
+     `siteId` and `webId` from `sharepointIds`, and the body
+     `{"roles": ["write"], "grantedToIdentities": [{"application": {"id": "<client ID>", "displayName": "HC360 document copy"}}]}`.
+4. Upload each server's certificate, which the script below writes, to the app registration: Certificates & secrets ›
+   Certificates › Upload certificate.
+
+**On the primary**, in an elevated PowerShell in the `deploy` folder:
+
+```powershell
+.\Enable-HC360DocumentCopy.ps1 -TenantId <tenant ID> -ClientId <client ID> -DriveId <drive ID>
+```
+
+The first run makes the server's certificate, whose key cannot be exported, and writes its public part to
+`config\hc360-document-copy-<server>-<…>.cer` in HC360's data folder, for step 4. Its check then fails, saying what is
+missing, and nothing changes. Once the administrator has done steps 3 and 4, run it again: HC360's own check puts a file
+in the folder, reads it back whole and deletes it; then the script turns the copy on and starts HC360 again. The
+documents saved before are copied in the background, the newest first, and System health says how many are left
+(`documents.copy_backlog`).
+
+**On the standby**, the same, with `-Standby`. The standby has a certificate of its own, uploaded the same way. The
+script sets up the scheduled task *HC360 documents from OneDrive* (Task Scheduler › HyFib), which fills the standby's
+documents folder every minute as SYSTEM, checking each document by its QuickXorHash, and tells the primary through the
+folder how it went.
+
+**System health says:**
+- `documents.copy_failing` (critical): copies have failed for ten minutes with documents waiting, or for a reason that
+  needs IT even with none waiting (the sign-in, the folder's access, a full OneDrive). It says which, and what to do.
+- `documents.copy_stuck`: documents that could not be copied in three tries for their own reason (their file missing).
+- `documents.copy_backlog`: documents saved before the copy was set up, still being copied.
+- `documents.copy_certificate`: the certificate expires within 30 days, critical once expired or missing. Run
+  `.\Enable-HC360DocumentCopy.ps1 -NewCertificate`, upload the new `.cer`, run it again, and remove the old certificate
+  from the app registration.
+- `documents.standby_unfilled`, `documents.standby_behind`: the standby streams the database but does not fill its
+  documents folder, has not for 15 minutes, or could not fetch some.
+- `documents.copy_off`: a live server whose documents are not copied.
+
+`.\Enable-HC360DocumentCopy.ps1 -Remove` turns the copy off on a machine; the folder in OneDrive is left as it is.
+
 ## 9. Warm standby and failover (optional)
 
 A second Server Node can keep a copy of the database that follows every change within a second, through PostgreSQL
@@ -2086,12 +2155,13 @@ What the standby has, and what comes from elsewhere on a failover:
 |---|---|---|
 | The database | Streamed as it changes, over TLS | Promoted, as it is |
 | The hospital CA | Imported once, at set-up | Workstations trust the standby, and find it on the network |
-| The data encryption keys, stored documents (`files\`) | Not streamed: they are not in the database | Put back from the latest backup |
+| The data encryption keys | Not streamed: they are not in the database | Put back from the latest backup |
+| Stored documents (`files\`) | With the copy to OneDrive (section 8), filled from it every minute; else none | Fetched from OneDrive once more; else put back from the latest backup |
 | Settings added to `hc360.settings.json` by hand | Not copied | Add them on the standby too, at set-up |
 | The DSC trust folder (`certs\dsc-trust`: the CCA India roots, section 4 step 8) | Not copied: it is not in the database or the backups | Copy the roots there at set-up (step 6), so they are already there |
 
-Documents uploaded after the latest backup are only on the old primary: copy them from its disk if it can still be read
-(below). The standby can read data encrypted with a key only once a backup has carried the key there, so HC360 takes a
+Without the copy to OneDrive (section 8, "Documents in OneDrive"), documents uploaded after the latest backup are only on
+the old primary: copy them from its disk if it can still be read (below). The standby can read data encrypted with a key only once a backup has carried the key there, so HC360 takes a
 full backup by itself within five minutes of a rotation of the data encryption key (`Back up now` is not needed), and
 the same on a promoted standby, which has no backup of its own.
 
@@ -2179,6 +2249,8 @@ machine only. The standby holds every patient record: protect it as the primary 
 9. **Make replication strict**, where the hospital chose it, as Nana Hospitals did: on the primary,
    `.\Enable-HC360Replication.ps1 -Synchronous`. Read "Strict replication" below first: from then on, saving pauses
    whenever the standby cannot confirm saves.
+10. **Fill its documents folder from OneDrive**, where the documents are copied there (section 8, "Documents in
+    OneDrive"): on the standby, `.\Enable-HC360DocumentCopy.ps1 -Standby` with the primary's tenant, client and drive IDs.
 
 **Upgrades.** Upgrade the standby whenever the primary is upgraded (section 7), with the same package:
 `.\Install-HC360Server.ps1 -Standby`. The database's own changes reach the standby through replication. After upgrading
@@ -2430,16 +2502,19 @@ password. On the standby, in an elevated PowerShell in the `deploy` folder:
    the backup in its folder on the NAS or USB disk, not a copy of the file alone (or add `--blobs <folder>`). It
    installs the data encryption keys, protected for this machine, and the stored documents, and leaves the database as
    it is: the standby's is newer than the backup's. Do not
-   run `Restore-HC360.ps1`, which would replace it with the backup's. If the old primary's disk can still be read, copy
-   its `%ProgramData%\HyFib\HealthCare360\files` folder over the standby's too, keeping files already there: it has the
-   documents uploaded since the backup.
+   run `Restore-HC360.ps1`, which would replace it with the backup's. With the copy to OneDrive (section 8), fetch the
+   documents saved since the task's last run: `& "$env:ProgramFiles\HyFib\HealthCare360\Server\HyFib.HealthCare360.Server.exe" documents mirror`.
+   Without it, if the old primary's disk can still be read, copy its `%ProgramData%\HyFib\HealthCare360\files` folder
+   over the standby's too, keeping files already there: it has the documents uploaded since the backup.
 4. **Start HC360**: `.\Install-HC360Server.ps1`, without `-Standby`, from the same package (a server whose settings
    have no second copy of the backups stops before changing anything, and needs `-SecondaryBackupDir`, or
    `-NoSecondaryBackup` again on each run). It enables and starts the
    service, checks that HC360 is ready, and prints the hospital CA fingerprint, the same as before. It refuses until
    step 3 is done. HC360 takes a full backup within five minutes of starting: the promoted server has none of its own.
    Where the primary archived the WAL, set it up here too: `.\Enable-HC360Replication.ps1 -WalArchive`; HC360 then takes
-   a base backup of the new timeline within a quarter of an hour.
+   a base backup of the new timeline within a quarter of an hour. With the copy to OneDrive, run
+   `.\Enable-HC360DocumentCopy.ps1` here, without `-Standby`: this server copies each document from then on, and the
+   standby's task goes.
 5. **Workstations** follow by themselves: when HC360 Desktop cannot reach the old primary, it looks on the network for
    a server announcing the same CA, connects to the standby and says so from the tray. Staff sign in again. Where
    multicast does not pass between access points, or IT fixed a workstation's server (`-ServerUrl`, the machine policy),
@@ -2474,7 +2549,8 @@ timeline, and keeps its own database aside:
    `Set-Service postgresql-x64-17 -StartupType Automatic; Start-Service postgresql-x64-17`. Then
    `.\New-HC360Standby.ps1 -PrimaryAddress 10.0.5.12 -PrimaryCertificate E:\hc360-server.crt -ReplaceExistingData`. Its
    own database, which holds data, is kept aside, not deleted.
-3. `.\Install-HC360Server.ps1 -Standby` on it, which keeps its service disabled. It has the CA already.
+3. `.\Install-HC360Server.ps1 -Standby` on it, which keeps its service disabled. It has the CA already. With the copy to
+   OneDrive, then `.\Enable-HC360DocumentCopy.ps1 -Standby`: it fills its documents folder from OneDrive from then on.
 4. **List the work it saved that the new primary does not have**, on it, in the same folder:
 
    ```powershell
