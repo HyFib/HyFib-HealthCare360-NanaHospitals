@@ -47,7 +47,9 @@ with `-ZipFolder` the folder holding the six zip parts of the video package, and
    portal);
 4. copies the portal to `C:\hc360-training\app`, so that the running portal does not change when the repository's
    folder does;
-5. unzips the videos into `C:\hc360-training\videos` and checks that every module's video is there;
+5. unzips the videos into `C:\hc360-training\videos` and checks that every module's video is there, then makes
+   `C:\hc360-training\Videos by department`: a folder per department with its videos in the order to watch them,
+   captions beside them (see "1. The videos");
 6. brings the database up to date and puts the accounts in;
 7. registers scheduled tasks (Task Scheduler, folder **HyFib\Training**) that run the portal and the tunnel as SYSTEM
    from Windows' start-up, whether or not anyone signs in, and start each again 10 seconds after it stops; a backup of
@@ -73,6 +75,17 @@ The steps below are what it does, for Linux or macOS, or to do them by hand.
 Unzip all six parts of the video package into one folder, for example `C:\hc360-training\videos`. The folder then holds
 `HC360-Training-Videos\0 Before go-live\…\<id>.mp4` and so on: leave it as it is. The portal finds each video in the
 folder or up to two folders down.
+
+A folder per department, with the videos the portal gives that department in the order to watch them (the optional
+ones in `Optional`), each with its captions, and a `README.txt`:
+
+```powershell
+node src/web/training/scripts/department-folders.mjs C:\hc360-training\videos "C:\hc360-training\Videos by department"
+```
+
+The files are hard links to the unzipped videos, so the folders take no more disk space (as copies, every department's
+videos would take 13.4 GB); a department's folder copied to a USB stick or a share is a folder of ordinary files.
+Watching them there counts for nothing: the quizzes and each person's progress are in the portal.
 
 ## 2. Start the portal
 

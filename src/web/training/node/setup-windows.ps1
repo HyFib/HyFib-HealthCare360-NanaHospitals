@@ -22,7 +22,8 @@
        to <DataDir>\app: the running portal does not change when the repository's folder does (another branch, a file
        being edited) until this script runs again.
     5. The videos: each HC360-Training-Videos*.zip in -ZipFolder unzipped into <DataDir>\videos, then every module's
-       video looked for.
+       video looked for; and <DataDir>\Videos by department made again: a folder per department with its videos in the
+       order to watch them, as links to those videos, so it takes no more disk space.
     6. The database, <DataDir>\training.sqlite: its migrations, and the accounts of step 3.
     7. Starting with Windows, as SYSTEM, whether or not anyone signs in: the scheduled tasks "HC360 training portal"
        and "HC360 training tunnel" (Task Scheduler, folder HyFib\Training), each starting its program again 10 seconds
@@ -329,6 +330,7 @@ if ($TunnelName -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]*$') { throw "-TunnelName mu
 $appDir = Join-Path $DataDir 'app'
 $appServer = Join-Path $appDir 'node\server.mjs'
 $videos = Join-Path $DataDir 'videos'
+$byDepartment = Join-Path $DataDir 'Videos by department'
 $logs = Join-Path $DataDir 'logs'
 $database = Join-Path $DataDir 'training.sqlite'
 $tunnelDir = Join-Path $DataDir 'cloudflared'
@@ -558,6 +560,18 @@ else {
     Write-Warning $problem
     $problems.Add($problem)
 }
+# A folder per department with its videos in the order to watch them, made again on each run: hard links to the videos
+# above, so no more disk space (scripts/department-folders.mjs). For HR, or to copy one department's folder to a USB
+# stick; watching there counts for nothing in the portal. Not having them does not stop the portal.
+if ($absent.Count -lt $moduleIds.Count) {
+    try {
+        Invoke-Node @((Join-Path $appDir 'scripts\department-folders.mjs'), $videoRoot, $byDepartment) 'The folders of videos by department could not be made'
+    }
+    catch {
+        Write-Warning $_.Exception.Message
+        $problems.Add($_.Exception.Message)
+    }
+}
 
 # ------------------------------------------------------------------------------------------------- 6. the database
 
@@ -681,6 +695,7 @@ if (-not $SkipTunnel) {
 Write-Step 'Done'
 Write-Done "The portal: $local/training on this computer$(if (-not $SkipTunnel) { ", https://$Hostname/training through the tunnel" })."
 if (Test-Path -LiteralPath $credentials) { Write-Done "User names and temporary passwords: $credentials. Give them to HR, and keep the file safe." }
+if (Test-Path -LiteralPath $byDepartment) { Write-Done "Videos by department: $byDepartment (copy a department's folder to share it)." }
 Write-Done "Logs: $logs. Backups: $BackupDir (every night at 02:30; copy them off this computer too)."
 Write-Done "Task Scheduler, folder HyFib\Training: the portal$(if (-not $SkipTunnel) { ', the tunnel' }) and the backup, as SYSTEM."
 Write-Done 'After a git pull, run this script again (without -ZipFolder and -Roster): it updates the portal and restarts it.'

@@ -131,7 +131,10 @@ foreach ($part in 1, 2) {
     $stage = Join-Path $work "stage$part"
     $wave = Join-Path $stage "HC360-Training-Videos\$part Wave $part"
     New-Item -ItemType Directory -Force -Path $wave | Out-Null
-    foreach ($id in $parts[$part]) { [System.IO.File]::WriteAllText((Join-Path $wave "$id.mp4"), "video $id") }
+    foreach ($id in $parts[$part]) {
+        [System.IO.File]::WriteAllText((Join-Path $wave "$id.mp4"), "video $id")
+        [System.IO.File]::WriteAllText((Join-Path $wave "$id.srt"), "1`r`n00:00:00,000 --> 00:00:01,000`r`ncaptions $id`r`n")
+    }
     Compress-Archive -Path (Join-Path $stage 'HC360-Training-Videos') -DestinationPath (Join-Path $zips "HC360-Training-Videos-part-$part-of-2.zip") -Force
 }
 $roster = Join-Path $work 'staff.csv'
@@ -165,6 +168,20 @@ try {
     if ($processes.Count -eq 1) {
         $owner = Invoke-CimMethod -InputObject $processes[0] -MethodName GetOwner
         Assert ($owner.User -eq 'SYSTEM') "as SYSTEM ($($owner.Domain)\$($owner.User))"
+    }
+
+    Write-Host 'A folder per department, with its videos as links to the one copy of each'
+    $departments = @((Get-Content -LiteralPath (Join-Path $training 'content\departments.json') -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $_.Name })
+    $byDepartment = Join-Path $data 'Videos by department'
+    $folders = @(Get-ChildItem -LiteralPath $byDepartment -Directory -ErrorAction SilentlyContinue)
+    Assert ($folders.Count -eq $departments.Count) "a folder for each of the $($departments.Count) departments ($($folders.Count))"
+    $op = Join-Path $byDepartment 'OP'
+    $first = @(Get-ChildItem -LiteralPath $op -Filter '*.mp4' -File -ErrorAction SilentlyContinue | Sort-Object Name) | Select-Object -First 1
+    Assert ((Test-Path -LiteralPath (Join-Path $op 'README.txt')) -and $null -ne $first) "OP's folder has its videos and a README ($(if ($first) { $first.Name }))"
+    if ($first) {
+        $names = @(& fsutil.exe hardlink list $first.FullName)
+        Assert ($names.Count -ge 2 -and @($names | Where-Object { $_ -like '*\videos\HC360-Training-Videos\*' }).Count -eq 1) "its first video is a link to the unzipped one, not a copy ($($names.Count) names)"
+        Assert (Test-Path -LiteralPath ([System.IO.Path]::ChangeExtension($first.FullName, '.srt'))) 'with its captions beside it'
     }
 
     Write-Host 'The portal answers as the Worker does'
