@@ -78,12 +78,11 @@ internal sealed class FakeGraph : HttpMessageHandler
     /// <summary>The certificate as the server's store gives it.</summary>
     public IDocumentCopyCertificate Store() => new CertificateInStore(Certificate);
 
-    public IHttpClientFactory Clients()
-    {
-        var factory = NSubstitute.Substitute.For<IHttpClientFactory>();
-        NSubstitute.SubstituteExtensions.Returns(factory.CreateClient(NSubstitute.Arg.Any<string>()), _ => new HttpClient(this, disposeHandler: false));
-        return factory;
-    }
+    /// <summary>How long Graph takes to answer a put: a slow line, or a busy Graph.</summary>
+    public TimeSpan PutDelay { get; set; }
+
+    /// <summary>Clients that send to this Graph, whatever their name.</summary>
+    public IHttpClientFactory Clients() => new Factory(this);
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -92,6 +91,11 @@ internal sealed class FakeGraph : HttpMessageHandler
         if (Offline)
         {
             throw new HttpRequestException("No such host is known. (graph.microsoft.com:443)");
+        }
+
+        if (PutDelay > TimeSpan.Zero && request.Method == HttpMethod.Put && uri.Host == "graph.microsoft.com")
+        {
+            await Task.Delay(PutDelay, cancellationToken);
         }
 
         if (Interfere?.Invoke(request) is { } forced)
@@ -278,5 +282,10 @@ internal sealed class FakeGraph : HttpMessageHandler
     private sealed class CertificateInStore(X509Certificate2 certificate) : IDocumentCopyCertificate
     {
         public X509Certificate2 Get() => certificate;
+    }
+
+    private sealed class Factory(HttpMessageHandler handler) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 }

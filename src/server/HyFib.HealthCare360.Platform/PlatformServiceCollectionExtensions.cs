@@ -397,6 +397,9 @@ public static class PlatformServiceCollectionExtensions
         services.AddSingleton<IDocumentCopyCertificate, StoreDocumentCopyCertificate>();
         services.AddSingleton<GraphTokens>();
         services.AddSingleton<OneDriveFolder>();
+        services.AddSingleton<DocumentCopySignal>();
+        services.AddSingleton<DocumentCopier>();
+        services.AddHostedService<DocumentCopyJob>();
         services.AddHttpClient(OneDriveFolder.HttpClientName, client =>
             {
                 client.Timeout = OneDriveFolder.RequestTimeout;

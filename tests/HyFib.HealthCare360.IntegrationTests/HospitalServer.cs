@@ -156,6 +156,7 @@ public sealed class HospitalServer : IAsyncLifetime
     private readonly TestClock? _clock;
     private readonly Func<IServiceProvider, CancellationToken, Task>? _beforeStart;
     private readonly string? _sessionOptions;
+    private readonly Action<WebApplicationBuilder>? _configure;
     private TestDatabase? _database;
     private WebApplication? _app;
 
@@ -179,6 +180,12 @@ public sealed class HospitalServer : IAsyncLifetime
     /// server whose PostgreSQL is set up so starts them (StandbyModeTests).
     /// </summary>
     internal HospitalServer(string sessionOptions) => _sessionOptions = sessionOptions;
+
+    /// <summary>
+    /// A server of a test's own, on its own database, set up further by <paramref name="configure"/> once the server's own
+    /// services are registered: settings of its own, and fakes in place of what the server reaches outside (DocumentCopyTests).
+    /// </summary>
+    internal HospitalServer(Action<WebApplicationBuilder> configure) => _configure = configure;
 
     public IServiceProvider Services => App.Services;
 
@@ -288,6 +295,9 @@ public sealed class HospitalServer : IAsyncLifetime
 
         // The telehealth hub's group joins go through holds a test can set (TelehealthGuestRejoinTests); untouched otherwise.
         TelehealthGroupJoins.AddTo(builder.Services);
+
+        // What a test of its own sets up further (DocumentCopyTests).
+        _configure?.Invoke(builder);
 
         // PDFs as a test asks for them in a request header (TestPdfRenderer); the server's own renderer for everything else.
         var renderer = builder.Services.Last(d => d.ServiceType == typeof(IPdfRenderer));

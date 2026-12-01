@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using HyFib.HealthCare360.Platform.Auditing;
+using HyFib.HealthCare360.Platform.Files.OneDrive;
 using HyFib.HealthCare360.Platform.Hosting;
 using HyFib.HealthCare360.Platform.Http;
 using HyFib.HealthCare360.Platform.Persistence;
@@ -30,6 +31,21 @@ public sealed class StoredFile : AuditableEntity
 
     /// <summary>The field key the content is encrypted with (<see cref="IFieldKeyRing"/>); null for the original key.</summary>
     public string? EncryptionKeyId { get; set; }
+
+    /// <summary>
+    /// When the copy in the OneDrive folder (gap review D2, <see cref="DocumentCopier"/>) was confirmed to hold the content
+    /// as it is now; null while the document is on this server alone.
+    /// </summary>
+    public DateTimeOffset? CopiedAt { get; set; }
+
+    /// <summary>The QuickXorHash of the content the copy holds, as Microsoft Graph gave it back.</summary>
+    public string? CopyHash { get; set; }
+
+    /// <summary>The copies tried and failed since the content was last copied.</summary>
+    public int CopyAttempts { get; set; }
+
+    /// <summary>Why the last copy failed.</summary>
+    public string? CopyError { get; set; }
 }
 
 internal sealed class StoredFileConfiguration : IEntityTypeConfiguration<StoredFile>
@@ -44,7 +60,11 @@ internal sealed class StoredFileConfiguration : IEntityTypeConfiguration<StoredF
         b.Property(x => x.Category).HasMaxLength(32);
         b.Property(x => x.OwnerModule).HasMaxLength(32);
         b.Property(x => x.EncryptionKeyId).HasMaxLength(16);
+        b.Property(x => x.CopyHash).HasMaxLength(28);
+        b.Property(x => x.CopyError).HasMaxLength(DocumentCopier.ErrorLength);
         b.HasIndex(x => x.PatientId);
+        // The documents not yet copied to OneDrive, which the background copy reads newest first.
+        b.HasIndex(x => x.CreatedAt).HasDatabaseName("ix_stored_files_not_copied").HasFilter("copied_at IS NULL");
     }
 }
 
@@ -74,7 +94,8 @@ internal sealed class EncryptedFileStore(
     IFieldKeyRing keys,
     ICurrentUser currentUser,
     TimeProvider time,
-    ILogger<EncryptedFileStore> logger) : IFileStore
+    ILogger<EncryptedFileStore> logger,
+    DocumentCopier? copier = null) : IFileStore
 {
     public const long MaxBytes = 25 * 1024 * 1024;
 
@@ -125,6 +146,23 @@ internal sealed class EncryptedFileStore(
         // On the disk before the row is committed, so a power cut cannot leave a row whose file is empty or torn.
         await DurableFile.CreateAsync(fullPath, encrypted, cancellationToken);
 
+        // And on a second machine too, in OneDrive (gap review D2), checked by its hash: a disk that fails a moment after the
+        // save loses nothing. When the copy cannot be made in time, the save goes on, the document is on this server alone,
+        // and it is copied in the background, with System health saying so meanwhile.
+        if (copier is { Enabled: true })
+        {
+            var copy = await copier.CopyAsync(file.StoragePath, encrypted, copier.SaveBudget, cancellationToken);
+            if (copy.Copied)
+            {
+                (file.CopiedAt, file.CopyHash) = (time.GetUtcNow(), copy.Hash);
+            }
+            else
+            {
+                (file.CopyAttempts, file.CopyError) = (1, copy.Error);
+                copier.CopyLater();
+            }
+        }
+
         db.Add(file);
         await db.SaveChangesAsync(cancellationToken);
         return file;
@@ -164,8 +202,14 @@ internal sealed class EncryptedFileStore(
 
     public void Discard(IEnumerable<StoredFile> files)
     {
+        var copied = new List<string>();
         foreach (var file in files)
         {
+            if (file.CopiedAt is not null)
+            {
+                copied.Add(file.StoragePath);
+            }
+
             db.Entry(file).State = EntityState.Detached;
             var fullPath = Path.Combine(directories.Files, file.StoragePath);
             try
@@ -178,6 +222,9 @@ internal sealed class EncryptedFileStore(
                 logger.LogWarning(e, "The content of file {FileId}, whose row was rolled back, could not be removed: {Path}", file.Id, fullPath);
             }
         }
+
+        // Their copies in OneDrive too, which no row names now either.
+        copier?.DeleteSoon(copied);
     }
 
     // DICOM Part 10: a 128-byte preamble followed by "DICM" (ECG/echo/cardiology device output, key images).
