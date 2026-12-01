@@ -7,7 +7,7 @@ as if it were a later date and reports the tests that will fail then because of 
 
 It runs every Monday, and on demand from the Actions tab (Clock canary, Run workflow, with the instants to check). It
 gates nothing: a date failure opens an issue, "Clock canary: tests that will fail on a later date", or brings it up to
-date. A run with none closes it.
+date. A run of every instant with none closes it; a manual run of some instants reports in its summary only.
 
 ## The instants
 

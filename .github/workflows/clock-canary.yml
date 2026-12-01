@@ -3,7 +3,7 @@ name: Clock canary
 # The test suites as if it were a later date: 45 days on, the next 1 January and 1 April, the next 29 February and next
 # Sunday evening. Reports the tests that will fail then because of the date, while there is time to fix them
 # (docs/testing/CLOCK-CANARY.md). libfaketime moves the clock of the tests and of PostgreSQL alike, so it runs on Linux.
-# It gates nothing: a date failure opens or updates an issue, and a run with none closes it.
+# It gates nothing: a date failure opens or updates an issue, and a run of every instant with none closes it.
 on:
   schedule:
     # Mondays at 03:00 IST, after the load test.
@@ -154,8 +154,9 @@ jobs:
           cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
 
       # One issue, by its title: opened or brought up to date while a test fails because of the date, closed once none does.
+      # Only a run of every instant speaks for them all: a manual run of some reports in its summary and leaves the issue.
       - name: Open, update or close the issue
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.instants == '')
         env:
           GH_TOKEN: ${{ github.token }}
           FINDINGS: ${{ steps.sum.outputs.findings }}
