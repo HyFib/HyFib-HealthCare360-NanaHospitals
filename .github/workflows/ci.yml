@@ -283,6 +283,16 @@ jobs:
           pwsh -NoProfile -File tests/deploy/Test-LostWorkScript.ps1
           if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
 
+      # The set-up of the copy of every document to OneDrive (gap review D2): the settings as the installer reads and writes
+      # them, this machine's certificate, and HC360's check of the folder. The server's own tests cover the copy itself.
+      - name: Test the set-up of the copy of documents to OneDrive (Enable-HC360DocumentCopy.ps1)
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/deploy/Test-DocumentCopyScript.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in Windows PowerShell 5.1.' }
+          pwsh -NoProfile -File tests/deploy/Test-DocumentCopyScript.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
+
       # PowerShell's variable names ignore case: a deploy script that spells one of its own variables two ways has one
       # variable where it meant two (Enable-HC360Replication.ps1 lost the HC360 service's name that way).
       - name: Test that the deploy scripts spell each of their variables one way
