@@ -59,9 +59,27 @@ class Statement {
   }
 }
 
+/**
+ * Refuses a Node.js without node:sqlite's statement.columns() (before 22.16, and 23.0 to 23.10), on which every run()
+ * would fail: said once, at the start, rather than at each request.
+ */
+function assertSqlite() {
+  const probe = new DatabaseSync(':memory:');
+  try {
+    if (typeof probe.prepare('SELECT 1').columns !== 'function') {
+      throw new Error(
+        `Node.js ${process.versions.node} is too old for the training portal: it needs 22.16 or newer (node:sqlite's statement.columns()).`,
+      );
+    }
+  } finally {
+    probe.close();
+  }
+}
+
 /** D1's API over one SQLite file. batch() runs its statements in one transaction, as D1 does. */
 export class SqliteD1 {
   constructor(file) {
+    assertSqlite();
     this.db = new DatabaseSync(file);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   }

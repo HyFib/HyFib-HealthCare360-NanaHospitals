@@ -19,7 +19,8 @@ stays on, with a wired connection; the videos are about 1.5 GB and each person s
 
 ## What you need
 
-- **Node.js 22.13 or newer** (it has SQLite built in): <https://nodejs.org> (LTS).
+- **Node.js 22.16 or newer** (it has SQLite built in; the portal needs `statement.columns()`, new in 22.16, and refuses
+  to start on an older one): <https://nodejs.org> (LTS).
 - **cloudflared**:
   <https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/> (Windows: the `.msi`).
 - A **Cloudflare login** that can manage the **hyfib.com** zone (only in the browser, in step 4; no token is stored here).
