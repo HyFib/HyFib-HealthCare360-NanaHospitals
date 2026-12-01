@@ -13,7 +13,9 @@
     1. Node.js 22.16 or newer (the portal's database needs node:sqlite's StatementSync.columns) and cloudflared:
        found, or installed with winget when -InstallPrerequisites is given.
     2. The tunnel (not with -SkipTunnel): "cloudflared tunnel login" once, in the browser (choose hyfib.com); the
-       tunnel -TunnelName, created when it is missing; -Hostname routed to it; and its config.yml, checked.
+       tunnel -TunnelName, created when it is missing; -Hostname routed to it; and its config.yml, checked. Once this
+       computer has set the tunnel up, a later run changes nothing at Cloudflare and needs neither the login nor the
+       network for it (-OverwriteDns sets it up there again).
     3. The first accounts, from HR's staff list (-Roster): user names and temporary passwords in
        <AccountsDir>\credentials.csv, for HR. A staff list is used once; HR adds later staff in the portal.
     4. The portal, stopped if it runs, its database copied to the backups, then the portal copied from this repository
@@ -70,10 +72,11 @@ param(
     [ValidateRange(1024, 65535)] [int] $Port = 8790,
     # Installs Node.js LTS and cloudflared with winget when they are missing, and Node.js when it is too old.
     [switch] $InstallPrerequisites,
-    # Sets up the portal without the tunnel (and without cloudflared): to try it on this computer first.
+    # Sets up the portal without the tunnel (and without cloudflared): to try it on this computer first. A tunnel set up
+    # before is left as it is.
     [switch] $SkipTunnel,
-    # Lets "cloudflared tunnel route dns" replace a DNS record <Hostname> has already: only when that name is for this
-    # portal alone.
+    # Sets the tunnel up at Cloudflare again, even when this computer did before, and lets "cloudflared tunnel route dns"
+    # replace a DNS record <Hostname> has already: only when that name is for this portal alone.
     [switch] $OverwriteDns,
     # Stops the portal and the tunnel and removes the scheduled tasks. The data, the accounts' files and the tunnel stay.
     [switch] $Remove
@@ -230,25 +233,39 @@ function Invoke-Node([string[]] $Arguments, [string] $Failure) {
     if ($code -ne 0) { throw "$Failure (node exit code $code)." }
 }
 
-# The portal and the tunnel stopped, and kept from starting again until their tasks are registered anew. Stopping a
-# task ends its launcher (cmd.exe), not always the program the launcher started: those are found by their command line.
-function Stop-Training {
-    foreach ($name in @($PortalTask, $TunnelTask)) {
+# The portal, and with -Tunnel the tunnel, stopped and kept from starting again until their tasks are registered anew.
+# Stopping a task ends its launcher (cmd.exe), not always the program the launcher started: those are found by their
+# command line. Without -Tunnel a tunnel set up before runs on, as it was.
+function Stop-Training([switch] $Tunnel) {
+    $names = @($PortalTask)
+    $marks = @($appDir)
+    if ($Tunnel) { $names += $TunnelTask; $marks += $tunnelConfig }
+    foreach ($name in $names) {
         $task = Get-ScheduledTask -TaskPath $TaskPath -TaskName $name -ErrorAction SilentlyContinue
         if (-not $task) { continue }
         $task | Disable-ScheduledTask | Out-Null
         $task | Stop-ScheduledTask
     }
     $ours = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'node.exe' OR Name = 'cloudflared.exe'" | Where-Object {
-            $_.CommandLine -and (
-                $_.CommandLine.IndexOf($appDir, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
-                $_.CommandLine.IndexOf($tunnelConfig, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+            $line = $_.CommandLine
+            $line -and @($marks | Where-Object { $line.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0
         })
     foreach ($process in $ours) {
         Write-Done "Stopping $($process.Name) (process $($process.ProcessId))"
         Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
         Wait-Process -Id $process.ProcessId -Timeout 15 -ErrorAction SilentlyContinue
     }
+}
+
+# The id of the tunnel this computer set up before, when it is still the one asked for: the record the last setup wrote
+# (name, id and host name) agrees with the credentials file beside it. Else $null: the tunnel is set up at Cloudflare.
+function Get-SetUpTunnel([string] $Record, [string] $Credentials, [string] $Name, [string] $HostName) {
+    if (-not (Test-Path -LiteralPath $Record) -or -not (Test-Path -LiteralPath $Credentials)) { return $null }
+    try { $id = [string] (Get-Content -LiteralPath $Credentials -Raw | ConvertFrom-Json).TunnelID }
+    catch { return $null }
+    if (-not $id) { return $null }
+    if ((Get-Content -LiteralPath $Record -Raw).Trim() -ne "$Name $id $HostName") { return $null }
+    return $id
 }
 
 function Register-TrainingTask([string] $Name, [string] $Execute, [string] $Argument, [object[]] $Triggers,
@@ -317,6 +334,7 @@ $database = Join-Path $DataDir 'training.sqlite'
 $tunnelDir = Join-Path $DataDir 'cloudflared'
 $tunnelConfig = Join-Path $tunnelDir 'config.yml'
 $tunnelCredentials = Join-Path $tunnelDir 'tunnel.json'
+$tunnelRecord = Join-Path $tunnelDir 'tunnel-setup.txt'
 $usersSql = Join-Path $AccountsDir 'users.sql'
 $credentials = Join-Path $AccountsDir 'credentials.csv'
 $loaded = Join-Path $AccountsDir 'users.sql.loaded'
@@ -324,7 +342,7 @@ $local = "http://127.0.0.1:$Port"
 
 if ($Remove) {
     Write-Step 'Stopping the training portal and the tunnel, and removing their scheduled tasks'
-    Stop-Training
+    Stop-Training -Tunnel
     foreach ($name in @($PortalTask, $TunnelTask, $BackupTask)) {
         $task = Get-ScheduledTask -TaskPath $TaskPath -TaskName $name -ErrorAction SilentlyContinue
         if ($task) { $task | Unregister-ScheduledTask -Confirm:$false; Write-Done "Removed the task '$name'." }
@@ -394,53 +412,60 @@ Write-Done "Backups: $BackupDir"
 
 if (-not $SkipTunnel) {
     Write-Step "The tunnel $TunnelName to $Hostname"
-    $cert = Join-Path $env:USERPROFILE '.cloudflared\cert.pem'
-    if (-not (Test-Path -LiteralPath $cert)) {
-        Write-Done 'A browser opens: sign in to Cloudflare and choose hyfib.com (once on this computer).'
-        $code = Invoke-Program $cloudflared @('tunnel', 'login')
-        if ($code -ne 0 -or -not (Test-Path -LiteralPath $cert)) { throw "cloudflared tunnel login did not finish (exit code $code): run this again." }
+    $tunnelId = Get-SetUpTunnel $tunnelRecord $tunnelCredentials $TunnelName $Hostname
+    if ($tunnelId -and -not $OverwriteDns) {
+        Write-Done "This computer set up the tunnel $TunnelName ($tunnelId) and $Hostname before: nothing to change at Cloudflare."
     }
-
-    $list = Get-ProgramOutput $cloudflared @('tunnel', 'list', '--output', 'json', '--name', $TunnelName)
-    if ($list.ExitCode -ne 0) { throw "cloudflared could not list the tunnels (exit code $($list.ExitCode))." }
-    $tunnelId = $null
-    if ($list.Text -and $list.Text -ne 'null') {
-        # Assigned first: Windows PowerShell's ConvertFrom-Json writes an array as one object, which foreach then enumerates.
-        $tunnels = $list.Text | ConvertFrom-Json
-        foreach ($tunnel in $tunnels) {
-            if ($tunnel -and $tunnel.name -eq $TunnelName) { $tunnelId = [string] $tunnel.id }
+    else {
+        $cert = Join-Path $env:USERPROFILE '.cloudflared\cert.pem'
+        if (-not (Test-Path -LiteralPath $cert)) {
+            Write-Done 'A browser opens: sign in to Cloudflare and choose hyfib.com (once on this computer).'
+            $code = Invoke-Program $cloudflared @('tunnel', 'login')
+            if ($code -ne 0 -or -not (Test-Path -LiteralPath $cert)) { throw "cloudflared tunnel login did not finish (exit code $code): run this again." }
         }
-    }
-    if (-not $tunnelId) {
-        if (Test-Path -LiteralPath $tunnelCredentials) { Remove-Item -LiteralPath $tunnelCredentials -Force }
-        $code = Invoke-Program $cloudflared @('tunnel', 'create', '--credentials-file', $tunnelCredentials, $TunnelName)
-        if ($code -ne 0) { throw "cloudflared could not create the tunnel $TunnelName (exit code $code)." }
-        $tunnelId = [string] (Get-Content -LiteralPath $tunnelCredentials -Raw | ConvertFrom-Json).TunnelID
-        Write-Done "Created the tunnel $TunnelName ($tunnelId)."
-    }
-    else { Write-Done "The tunnel $TunnelName is there already ($tunnelId)." }
 
-    # Its credentials file: the one written here before; or the one "cloudflared tunnel create" wrote in your profile,
-    # when the tunnel was made by hand (README.md, step 4); or fetched again from Cloudflare.
-    $credentialsId = $null
-    if (Test-Path -LiteralPath $tunnelCredentials) {
-        try { $credentialsId = [string] (Get-Content -LiteralPath $tunnelCredentials -Raw | ConvertFrom-Json).TunnelID } catch { $credentialsId = $null }
-    }
-    if ($credentialsId -ne $tunnelId) {
-        $byHand = Join-Path $env:USERPROFILE ".cloudflared\$tunnelId.json"
-        if (Test-Path -LiteralPath $byHand) { Copy-Item -LiteralPath $byHand -Destination $tunnelCredentials -Force }
-        else {
-            $code = Invoke-Program $cloudflared @('tunnel', 'token', '--cred-file', $tunnelCredentials, $tunnelId)
-            if ($code -ne 0) { throw "cloudflared could not fetch the credentials of the tunnel $TunnelName (exit code $code)." }
+        $list = Get-ProgramOutput $cloudflared @('tunnel', 'list', '--output', 'json', '--name', $TunnelName)
+        if ($list.ExitCode -ne 0) { throw "cloudflared could not list the tunnels (exit code $($list.ExitCode))." }
+        $tunnelId = $null
+        if ($list.Text -and $list.Text -ne 'null') {
+            # Assigned first: Windows PowerShell's ConvertFrom-Json writes an array as one object, which foreach then enumerates.
+            $tunnels = $list.Text | ConvertFrom-Json
+            foreach ($tunnel in $tunnels) {
+                if ($tunnel -and $tunnel.name -eq $TunnelName) { $tunnelId = [string] $tunnel.id }
+            }
         }
-        Write-Done "Its credentials: $tunnelCredentials"
-    }
+        if (-not $tunnelId) {
+            if (Test-Path -LiteralPath $tunnelCredentials) { Remove-Item -LiteralPath $tunnelCredentials -Force }
+            $code = Invoke-Program $cloudflared @('tunnel', 'create', '--credentials-file', $tunnelCredentials, $TunnelName)
+            if ($code -ne 0) { throw "cloudflared could not create the tunnel $TunnelName (exit code $code)." }
+            $tunnelId = [string] (Get-Content -LiteralPath $tunnelCredentials -Raw | ConvertFrom-Json).TunnelID
+            Write-Done "Created the tunnel $TunnelName ($tunnelId)."
+        }
+        else { Write-Done "The tunnel $TunnelName is there already ($tunnelId)." }
 
-    $route = @('tunnel', 'route', 'dns')
-    if ($OverwriteDns) { $route += '--overwrite-dns' }
-    $code = Invoke-Program $cloudflared ($route + @($tunnelId, $Hostname))
-    if ($code -ne 0) {
-        throw "cloudflared could not point $Hostname at the tunnel (exit code $code). If $Hostname has a DNS record already and is for this portal alone, run this again with -OverwriteDns."
+        # Its credentials file: the one written here before; or the one "cloudflared tunnel create" wrote in your profile,
+        # when the tunnel was made by hand (README.md, step 4); or fetched again from Cloudflare.
+        $credentialsId = $null
+        if (Test-Path -LiteralPath $tunnelCredentials) {
+            try { $credentialsId = [string] (Get-Content -LiteralPath $tunnelCredentials -Raw | ConvertFrom-Json).TunnelID } catch { $credentialsId = $null }
+        }
+        if ($credentialsId -ne $tunnelId) {
+            $byHand = Join-Path $env:USERPROFILE ".cloudflared\$tunnelId.json"
+            if (Test-Path -LiteralPath $byHand) { Copy-Item -LiteralPath $byHand -Destination $tunnelCredentials -Force }
+            else {
+                $code = Invoke-Program $cloudflared @('tunnel', 'token', '--cred-file', $tunnelCredentials, $tunnelId)
+                if ($code -ne 0) { throw "cloudflared could not fetch the credentials of the tunnel $TunnelName (exit code $code)." }
+            }
+            Write-Done "Its credentials: $tunnelCredentials"
+        }
+
+        $route = @('tunnel', 'route', 'dns')
+        if ($OverwriteDns) { $route += '--overwrite-dns' }
+        $code = Invoke-Program $cloudflared ($route + @($tunnelId, $Hostname))
+        if ($code -ne 0) {
+            throw "cloudflared could not point $Hostname at the tunnel (exit code $code). If $Hostname has a DNS record already and is for this portal alone, run this again with -OverwriteDns."
+        }
+        Write-TextFile $tunnelRecord "$TunnelName $tunnelId $Hostname"
     }
 
     Write-TextFile $tunnelConfig @"
@@ -475,7 +500,7 @@ if ($Roster) {
 # ------------------------------------------------------------------------------------------------- 4. the portal
 
 Write-Step "The portal: $appDir"
-Stop-Training
+Stop-Training -Tunnel:(-not $SkipTunnel)
 # What still listens on the port is not ours: the portal could not start.
 $listener = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($listener) {
@@ -647,7 +672,7 @@ if (-not $SkipTunnel) {
     }
     catch {
         Show-LogTail $tunnelLog
-        $problem = "The portal does not answer through the tunnel yet: $($_.Exception.Message) Open https://$Hostname/training in a browser: if it shows the sign-in page, the tunnel works (Cloudflare can turn away scripts). Otherwise see the tunnel's log, $tunnelLog."
+        $problem = "The portal does not answer through the tunnel yet: $($_.Exception.Message) Open https://$Hostname/training in a browser: if it shows the sign-in page, the tunnel works (Cloudflare can turn away scripts). Otherwise see the tunnel's log, $tunnelLog; if the tunnel or its DNS record was changed at Cloudflare, run this again with -OverwriteDns."
         Write-Warning $problem
         $problems.Add($problem)
     }

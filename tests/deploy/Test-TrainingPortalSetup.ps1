@@ -3,7 +3,8 @@
     Runs the training portal's Windows setup (src/web/training/node/setup-windows.ps1) on this machine as a person
     runs it, without the tunnel, and checks what it set up: the portal running as SYSTEM from a start-up task and
     answering as the Worker does, an account from the staff list signing in and watching a video, the portal back
-    after it is killed, the nightly backup, an update that keeps the accounts, and the removal.
+    after it is killed, the nightly backup, an update that keeps the accounts and leaves a tunnel set up before as it
+    was, and the removal. First, from the script itself, when a later run changes nothing at Cloudflare.
 
 .DESCRIPTION
     The video package is made here (a few bytes for each module, in two zip parts, as training/pipeline/package.mjs
@@ -95,6 +96,29 @@ function Get-PortalProcess {
             $_.CommandLine -and $_.CommandLine.IndexOf($server, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
 }
 
+# ------------------------------------------------------------------------------------------------- a later run
+
+# Taken from the script (running it here would set up a tunnel): a later run leaves Cloudflare alone only when this
+# computer set up the very tunnel and host name asked for, as the record of its last setup and the credentials say.
+Write-Host 'A later run changes nothing at Cloudflare only for the tunnel this computer set up'
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($setup, [ref] $null, [ref] $null)
+$function = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-SetUpTunnel' }, $false) | Select-Object -First 1
+if (-not $function) { throw 'setup-windows.ps1 no longer defines Get-SetUpTunnel.' }
+. ([scriptblock]::Create($function.Extent.Text))
+$record = Join-Path $work 'tunnel-setup.txt'
+$idFile = Join-Path $work 'tunnel.json'
+$id = '6ff42ae2-765d-4adf-8112-31c55c1551ef'
+Assert ($null -eq (Get-SetUpTunnel $record $idFile 'hc360-training' 'training-origin.hyfib.com')) 'nothing set up yet: it sets the tunnel up'
+[System.IO.File]::WriteAllText($idFile, "{`"TunnelID`":`"$id`"}")
+[System.IO.File]::WriteAllText($record, "hc360-training $id training-origin.hyfib.com`r`n")
+Assert ((Get-SetUpTunnel $record $idFile 'hc360-training' 'training-origin.hyfib.com') -eq $id) 'the same tunnel and host name: used as they are'
+Assert ($null -eq (Get-SetUpTunnel $record $idFile 'hc360-training' 'training.hyfib.com')) 'another host name: set up again'
+Assert ($null -eq (Get-SetUpTunnel $record $idFile 'hc360-other' 'training-origin.hyfib.com')) 'another tunnel: set up again'
+[System.IO.File]::WriteAllText($idFile, '{"TunnelID":"0d1f0000-0000-4000-8000-000000000000"}')
+Assert ($null -eq (Get-SetUpTunnel $record $idFile 'hc360-training' 'training-origin.hyfib.com')) "credentials of another tunnel than the record's: set up again"
+[System.IO.File]::WriteAllText($idFile, 'not JSON')
+Assert ($null -eq (Get-SetUpTunnel $record $idFile 'hc360-training' 'training-origin.hyfib.com')) 'credentials it cannot read: set up again'
+
 # ------------------------------------------------------------------------------------------------- the fixtures
 
 $modules = Get-Content -LiteralPath (Join-Path $training 'content\modules.json') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -184,8 +208,13 @@ try {
     Assert ($copies.Count -eq 1 -and $copies[0].Length -gt 0) "a copy of the database in backups ($($copies.Count))"
 
     Write-Host 'An update: the setup again, without the package or the staff list'
+    # A tunnel set up before, here a stand-in task: this update, with -SkipTunnel, must leave it as it is.
+    Register-ScheduledTask -TaskName 'HC360 training tunnel' -TaskPath $taskPath -Action (New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c exit 0') `
+        -Trigger (New-ScheduledTaskTrigger -Once -At (Get-Date).AddDays(30)) -Principal (New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount) -Force | Out-Null
     $code = Invoke-Setup @()
     Assert ($code -eq 0) "the setup finished again (exit code $code)"
+    $standIn = Get-ScheduledTask -TaskPath $taskPath -TaskName 'HC360 training tunnel' -ErrorAction SilentlyContinue
+    Assert ($standIn -and $standIn.State -ne 'Disabled') "a tunnel task from before is left as it was ($(if ($standIn) { $standIn.State } else { 'gone' }))"
     $before = @(Get-ChildItem -LiteralPath (Join-Path $data 'backups') -Filter '*-before-update.sqlite' -File -ErrorAction SilentlyContinue)
     Assert ($before.Count -eq 1) 'the database was copied before the update'
     Assert ((Get-PortalProcess).Count -eq 1) 'one portal process runs, the new one'
@@ -208,7 +237,7 @@ finally {
     Write-Host 'The removal'
     $code = Invoke-Setup @('-Remove')
     Assert ($code -eq 0) "the removal finished (exit code $code)"
-    foreach ($name in 'HC360 training portal', 'HC360 training backup') {
+    foreach ($name in 'HC360 training portal', 'HC360 training tunnel', 'HC360 training backup') {
         Assert ($null -eq (Get-ScheduledTask -TaskPath $taskPath -TaskName $name -ErrorAction SilentlyContinue)) "the task '$name' is gone"
     }
     Assert ((Get-PortalProcess).Count -eq 0) 'no portal process runs'
