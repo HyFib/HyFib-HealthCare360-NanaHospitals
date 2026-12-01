@@ -239,6 +239,8 @@ try {
     Assert (@($written | Where-Object { $_ -match '^\s*primary_conninfo\s*=' }).Count -eq 1) 'each setting once'
     $restoredBefore = @($copied) + 'restore_command = ''copy "C:\\HC360-Restore\\wal\\%f" "%p"'''
     Assert ($null -eq (Get-PostgresSetting @() (Set-ConfSettings $restoredBefore $settings) 'restore_command')) 'not even one left from a restore to a point in time on the primary'
+    $strictBefore = @($copied) + "synchronous_standby_names = 'FIRST 1 (hc360_standby)'"
+    Assert ($null -eq (Get-PostgresSetting @() (Set-ConfSettings $strictBefore $settings) 'synchronous_standby_names')) 'nor the primary''s strict replication: promoted, the standby would make every save wait for a standby that does not exist yet'
 
     Write-Host 'Which PostgreSQL may be replaced by a copy of the primary'
     $fresh = Join-Path $root 'fresh'
