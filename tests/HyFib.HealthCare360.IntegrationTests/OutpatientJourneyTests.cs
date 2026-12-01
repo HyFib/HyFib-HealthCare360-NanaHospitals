@@ -338,18 +338,15 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
             ConfirmedNotDuplicate: false));
-        // A free slot with each of two doctors (one patient books one appointment a day with a doctor).
-        var earliest = DateTimeOffset.UtcNow.AddMinutes(40);
+        // A free slot with each of two doctors (one patient books one appointment a day with a doctor): an extra session when
+        // the day's are over or full, as in the evening, on a Sunday, or once the other journeys have booked them.
         var slots = new List<(Guid PractitionerId, DateTimeOffset StartsAt)>();
         foreach (var user in new[] { HospitalServer.Users.Doctor, HospitalServer.Users.SecondDoctor })
         {
             var account = await server.SignInAsync(user);
             var id = (await account.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
-            var availability = await frontOffice.GetAsync<List<PractitionerAvailability>>(
-                $"/api/v1/scheduling/slots?practitionerId={id}&mode=InPerson&includeFull=false");
-            var slot = availability.SelectMany(a => a.Slots).Where(s => s.Available > 0 && s.StartsAt > earliest).MinBy(s => s.StartsAt);
-            slot.ShouldNotBeNull($"{user} has a free slot");
-            slots.Add((id, slot.StartsAt));
+            var doctor = await frontOffice.GetAsync<PractitionerDto>($"/api/v1/masters/practitioners/{id}");
+            slots.Add((id, (await FreeSlotTodayAsync(frontOffice, doctor, leadMinutes: 40)).StartsAt));
         }
 
         var portal = await server.SignInToPortalAsync(phone);
