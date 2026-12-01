@@ -90,6 +90,8 @@ function Wait-Answer([int] $Seconds) {
     return $false
 }
 
+# Callers count it with @(Get-PortalProcess): PowerShell unrolls what a function returns, so one process comes back as
+# one object, and none as nothing, which Windows PowerShell's strict mode cannot count.
 function Get-PortalProcess {
     $server = Join-Path $data 'app\node\server.mjs'
     return @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'node.exe'" | Where-Object {
@@ -158,7 +160,7 @@ try {
     Assert ($acl.AreAccessRulesProtected -and $who.Count -eq 3 -and $who -contains 'S-1-5-18' -and $who -contains 'S-1-5-32-544') "the data folder is SYSTEM's, the Administrators' and the runner's only ($($who -join ', '))"
     Assert ((Get-Acl -LiteralPath $accounts).AreAccessRulesProtected) 'so is the accounts folder'
 
-    $processes = Get-PortalProcess
+    $processes = @(Get-PortalProcess)
     Assert ($processes.Count -eq 1) "one portal process runs ($($processes.Count))"
     if ($processes.Count -eq 1) {
         $owner = Invoke-CimMethod -InputObject $processes[0] -MethodName GetOwner
@@ -217,7 +219,7 @@ try {
     Assert ($standIn -and $standIn.State -ne 'Disabled') "a tunnel task from before is left as it was ($(if ($standIn) { $standIn.State } else { 'gone' }))"
     $before = @(Get-ChildItem -LiteralPath (Join-Path $data 'backups') -Filter '*-before-update.sqlite' -File -ErrorAction SilentlyContinue)
     Assert ($before.Count -eq 1) 'the database was copied before the update'
-    Assert ((Get-PortalProcess).Count -eq 1) 'one portal process runs, the new one'
+    Assert (@(Get-PortalProcess).Count -eq 1) 'one portal process runs, the new one'
     $again = Invoke-Json '/training/api/login' @{ username = 'training.admin'; password = $newPassword }
     Assert ($again.Status -eq 200 -and $again.Body -match '"mustChange":false') "the password chosen before the update still signs in ($($again.Status))"
     if ($admin) {
@@ -233,6 +235,9 @@ try {
     Assert ($code -ne 0 -and "$inside" -match 'inside the repository') "a data folder inside the repository (exit code $code)"
     Assert (-not (Test-Path -LiteralPath (Join-Path $repo 'training-data'))) 'and makes nothing there'
 }
+catch {
+    Assert $false "the checks stopped at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
+}
 finally {
     Write-Host 'The removal'
     $code = Invoke-Setup @('-Remove')
@@ -240,7 +245,7 @@ finally {
     foreach ($name in 'HC360 training portal', 'HC360 training tunnel', 'HC360 training backup') {
         Assert ($null -eq (Get-ScheduledTask -TaskPath $taskPath -TaskName $name -ErrorAction SilentlyContinue)) "the task '$name' is gone"
     }
-    Assert ((Get-PortalProcess).Count -eq 0) 'no portal process runs'
+    Assert (@(Get-PortalProcess).Count -eq 0) 'no portal process runs'
     Assert ((Invoke-Request '/training').Status -eq 0) 'nothing answers on the port'
     Assert (Test-Path -LiteralPath (Join-Path $data 'training.sqlite')) 'the database stays'
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
