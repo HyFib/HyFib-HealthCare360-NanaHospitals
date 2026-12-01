@@ -17,12 +17,15 @@
        computer has set the tunnel up, a later run changes nothing at Cloudflare and needs neither the login nor the
        network for it (-OverwriteDns sets it up there again).
     3. The first accounts, from HR's staff list (-Roster): user names and temporary passwords in
-       <AccountsDir>\credentials.csv, for HR. A staff list is used once; HR adds later staff in the portal.
+       <AccountsDir>\credentials.csv, for HR. A staff list is used once; HR adds later staff in the portal. And a new
+       video package (-ZipFolder): every HC360-Training-Videos*.zip part checked and unzipped into a folder of its own,
+       while the portal still runs; if one cannot be unzipped, nothing is changed.
     4. The portal, stopped if it runs, its database copied to the backups, then the portal copied from this repository
        to <DataDir>\app: the running portal does not change when the repository's folder does (another branch, a file
        being edited) until this script runs again.
-    5. The videos: each HC360-Training-Videos*.zip in -ZipFolder unzipped into <DataDir>\videos, then every module's
-       video looked for.
+    5. The videos: the new package, if any, put in place of the one unzipped before, in <DataDir>\videos; every
+       module's video looked for; and <DataDir>\Videos by department made again: a folder per department with its
+       videos in the order to watch them, as links to those videos, so it takes no more disk space.
     6. The database, <DataDir>\training.sqlite: its migrations, and the accounts of step 3.
     7. Starting with Windows, as SYSTEM, whether or not anyone signs in: the scheduled tasks "HC360 training portal"
        and "HC360 training tunnel" (Task Scheduler, folder HyFib\Training), each starting its program again 10 seconds
@@ -35,10 +38,10 @@
     serve hc360.hyfib.com/training.
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File src\web\training\node\setup-windows.ps1 -ZipFolder D:\Downloads -Roster D:\staff.csv -InstallPrerequisites
+    powershell -ExecutionPolicy Bypass -File src\web\training\node\setup-windows.ps1 -ZipFolder C:\hc360-zips -Roster C:\hc360-accounts\staff.csv -InstallPrerequisites
 
     The first run: installs Node.js and cloudflared, sets up the tunnel (a browser opens for the Cloudflare login),
-    makes the accounts, unzips the videos from D:\Downloads, sets up the start-up tasks and checks it all.
+    makes the accounts, unzips the videos from C:\hc360-zips, sets up the start-up tasks and checks it all.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File src\web\training\node\setup-windows.ps1
@@ -53,7 +56,8 @@
 [CmdletBinding()]
 param(
     # The folder with the video package's zip files (HC360-Training-Videos-part-1-of-6.zip and the others). Leave it
-    # out when the videos are in <DataDir>\videos already.
+    # out when the videos are in <DataDir>\videos already. An administrator window does not see the drives mapped in
+    # your normal session (a network drive): copy the zips to a folder on C: first.
     [string] $ZipFolder,
     # HR's staff list: a CSV file with the columns name and department (../README.md, "One-time setup", step 7).
     [string] $Roster,
@@ -64,8 +68,8 @@ param(
     # Where the nightly copies of the database go (default <DataDir>\backups): better another disk, or a share the
     # computer itself (SYSTEM) may write to.
     [string] $BackupDir,
-    # The tunnel's address. The demo's Worker on hc360.hyfib.com sends /training there: the GitHub variable
-    # TRAINING_ORIGIN is https://<Hostname>.
+    # The tunnel's address. The demo's Worker on hc360.hyfib.com sends /training there: training-origin.hyfib.com unless
+    # the GitHub repository variable TRAINING_ORIGIN says https://<another Hostname>.
     [string] $Hostname = 'training-origin.hyfib.com',
     [string] $TunnelName = 'hc360-training',
     # The port on 127.0.0.1 the portal answers on. Only the tunnel reaches it.
@@ -103,6 +107,16 @@ function Write-Done([string] $Message) { Write-Host "    $Message" }
 # A path as PowerShell resolves it here, also for one that does not exist yet, without a trailing backslash.
 function Get-FullPath([string] $Path) {
     return [System.IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)).TrimEnd('\')
+}
+
+# A path given to this script, made full; one on a drive this window does not see is named, with what to do, rather
+# than failing with "Cannot find drive". An administrator window does not see the drive letters mapped in your normal
+# session: a network drive, subst, some cloud drives.
+function Resolve-GivenPath([string] $Path, [string] $Name) {
+    if ($Path -match '^([A-Za-z]):' -and -not (Test-Path -LiteralPath "$($Matches[1]):\")) {
+        throw "$Name ($Path) is on drive $($Matches[1].ToUpper()):, which this window does not see. An administrator window does not see the drives mapped in your normal session (a network drive, subst, some cloud drives). Use a folder on C: instead; for the video zips, copy them to one first, for example C:\hc360-zips."
+    }
+    return Get-FullPath $Path
 }
 
 # A folder this script makes private and writes start-up scripts (.cmd) for: a folder of its own on a local disk, in
@@ -318,17 +332,21 @@ function Show-LogTail([string] $Path) {
 $repoTraining = Split-Path -Parent $PSScriptRoot
 $repository = Get-FullPath (Join-Path $repoTraining '..\..\..')
 if (-not (Test-Path -LiteralPath (Join-Path $repoTraining 'worker.mjs'))) { throw "This script must run from the repository's src\web\training\node folder: $PSScriptRoot" }
-$DataDir = Get-FullPath $DataDir
-$AccountsDir = Get-FullPath $AccountsDir
+$DataDir = Resolve-GivenPath $DataDir '-DataDir'
+$AccountsDir = Resolve-GivenPath $AccountsDir '-AccountsDir'
 Assert-OwnFolder $DataDir '-DataDir' $repository
 Assert-OwnFolder $AccountsDir '-AccountsDir' $repository
-$BackupDir = if ($BackupDir) { Get-FullPath $BackupDir } else { Join-Path $DataDir 'backups' }
+$BackupDir = if ($BackupDir) { Resolve-GivenPath $BackupDir '-BackupDir' } else { Join-Path $DataDir 'backups' }
 if ($Hostname -notmatch '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$') { throw "-Hostname must be a host name such as training-origin.hyfib.com: $Hostname" }
 if ($TunnelName -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]*$') { throw "-TunnelName must be letters, digits, - and _: $TunnelName" }
 
 $appDir = Join-Path $DataDir 'app'
 $appServer = Join-Path $appDir 'node\server.mjs'
 $videos = Join-Path $DataDir 'videos'
+$byDepartment = Join-Path $DataDir 'Videos by department'
+$package = Join-Path $videos 'HC360-Training-Videos'
+# A new package is unzipped here first, while the portal runs (the same disk, so it is then moved into place at once).
+$incoming = Join-Path $DataDir 'videos-incoming'
 $logs = Join-Path $DataDir 'logs'
 $database = Join-Path $DataDir 'training.sqlite'
 $tunnelDir = Join-Path $DataDir 'cloudflared'
@@ -353,11 +371,11 @@ if ($Remove) {
     return
 }
 if ($ZipFolder) {
-    $ZipFolder = Get-FullPath $ZipFolder
+    $ZipFolder = Resolve-GivenPath $ZipFolder '-ZipFolder'
     if (-not (Test-Path -LiteralPath $ZipFolder -PathType Container)) { throw "-ZipFolder is not a folder: $ZipFolder" }
 }
 if ($Roster) {
-    $Roster = Get-FullPath $Roster
+    $Roster = Resolve-GivenPath $Roster '-Roster'
     if (-not (Test-Path -LiteralPath $Roster -PathType Leaf)) { throw "-Roster is not a file: $Roster" }
 }
 # Decided before anything opens the database (opening it creates it).
@@ -497,6 +515,48 @@ if ($Roster) {
     }
 }
 
+# ------------------------------------------------------------------------------------------------- 3. a new package
+
+# Unzipped while the portal still runs, into a folder of its own: a part that cannot be unzipped (damaged, cut short)
+# changes nothing, and the portal runs on with the videos it has. Step 5 puts the package in place.
+if ($ZipFolder) {
+    Write-Step "The video package in $ZipFolder"
+    $zips = @(Get-ChildItem -LiteralPath $ZipFolder -Filter 'HC360-Training-Videos*.zip' -File | Sort-Object Name)
+    if ($zips.Count -eq 0) { throw "There is no HC360-Training-Videos*.zip in $ZipFolder." }
+    $parts = @()
+    $counts = @()
+    foreach ($zip in $zips) {
+        if ($zip.Name -match '-part-(\d+)-of-(\d+)\.zip$') { $parts += [int] $Matches[1]; $counts += [int] $Matches[2] }
+    }
+    $partCount = @($counts | Select-Object -Unique)
+    if ($partCount.Count -gt 1) { throw "$ZipFolder holds parts of more than one video package: keep only the newest one's." }
+    if ($partCount.Count -eq 1) {
+        $missing = @(1..$partCount[0] | Where-Object { $parts -notcontains $_ })
+        if ($missing.Count) { throw "Part $($missing -join ', ') of $($partCount[0]) is not in $ZipFolder." }
+    }
+    # The videos are stored in the zips as they are, so unzipped they take about the zips' size, beside the old ones.
+    $need = [long] ($zips | Measure-Object -Property Length -Sum).Sum
+    $drive = Get-PSDrive -Name $DataDir.Substring(0, 1) -PSProvider FileSystem
+    if ($drive.Free -lt $need * 1.1) {
+        throw "Unzipping the video package needs about $([math]::Ceiling($need * 1.1 / 1GB)) GB free on $($drive.Name):, and it has $([math]::Floor($drive.Free / 1GB)) GB. Make room, then run this again."
+    }
+    if (Test-Path -LiteralPath $incoming) { Remove-Item -LiteralPath $incoming -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $incoming | Out-Null
+    try {
+        foreach ($zip in $zips) {
+            Write-Done "Unzipping $($zip.Name) ($([math]::Round($zip.Length / 1MB)) MB)"
+            Expand-Archive -LiteralPath $zip.FullName -DestinationPath $incoming -Force
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $incoming 'HC360-Training-Videos') -PathType Container)) {
+            throw "they hold no HC360-Training-Videos folder: are they the video package?"
+        }
+    }
+    catch {
+        Remove-Item -LiteralPath $incoming -Recurse -Force -ErrorAction SilentlyContinue
+        throw "The video package in $ZipFolder could not be unzipped, so nothing was changed and the portal runs on as it was: $($_.Exception.Message)"
+    }
+}
+
 # ------------------------------------------------------------------------------------------------- 4. the portal
 
 Write-Step "The portal: $appDir"
@@ -525,25 +585,23 @@ Write-Done "Copied from $repoTraining"
 
 Write-Step "The videos: $videos"
 if ($ZipFolder) {
-    $zips = @(Get-ChildItem -LiteralPath $ZipFolder -Filter 'HC360-Training-Videos*.zip' -File | Sort-Object Name)
-    if ($zips.Count -eq 0) { throw "There is no HC360-Training-Videos*.zip in $ZipFolder." }
-    $parts = @()
-    $counts = @()
-    foreach ($zip in $zips) {
-        if ($zip.Name -match '-part-(\d+)-of-(\d+)\.zip$') { $parts += [int] $Matches[1]; $counts += [int] $Matches[2] }
+    # The new package takes the place of the one unzipped before: a video of an older package left beside the new
+    # ones could be the one the portal finds first. Two renames on the same disk; if the second fails, the old
+    # package is put back.
+    $replaced = Join-Path $DataDir 'videos-replaced'
+    if (Test-Path -LiteralPath $replaced) { Remove-Item -LiteralPath $replaced -Recurse -Force }
+    try {
+        if (Test-Path -LiteralPath $package) { Move-Item -LiteralPath $package -Destination $replaced }
+        Move-Item -LiteralPath (Join-Path $incoming 'HC360-Training-Videos') -Destination $package
     }
-    $partCount = @($counts | Select-Object -Unique)
-    if ($partCount.Count -gt 1) { throw "$ZipFolder holds parts of more than one video package: keep only the newest one's." }
-    if ($partCount.Count -eq 1) {
-        $missing = @(1..$partCount[0] | Where-Object { $parts -notcontains $_ })
-        if ($missing.Count) { throw "Part $($missing -join ', ') of $($partCount[0]) is not in $ZipFolder." }
+    catch {
+        if (-not (Test-Path -LiteralPath $package) -and (Test-Path -LiteralPath $replaced)) { Move-Item -LiteralPath $replaced -Destination $package }
+        throw "The new videos could not take the place of the old ones, which are back as they were: $($_.Exception.Message) Run this again."
     }
-    foreach ($zip in $zips) {
-        Write-Done "Unzipping $($zip.Name) ($([math]::Round($zip.Length / 1MB)) MB)"
-        Expand-Archive -LiteralPath $zip.FullName -DestinationPath $videos -Force
-    }
+    Remove-Item -LiteralPath $incoming -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $replaced -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Done "The new package is in place of the videos unzipped before."
 }
-$package = Join-Path $videos 'HC360-Training-Videos'
 $videoRoot = if (Test-Path -LiteralPath $package -PathType Container) { $package } else { $videos }
 $env:HC360_TRAINING_VIDEOS = $videoRoot
 $modules = Get-Content -LiteralPath (Join-Path $appDir 'content\modules.json') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -554,9 +612,21 @@ Get-ChildItem -LiteralPath $videoRoot -Filter '*.mp4' -File -Recurse -Depth 2 -E
 $absent = @($moduleIds | Where-Object { -not $present.ContainsKey($_) })
 if ($absent.Count -eq 0) { Write-Done "All $($moduleIds.Count) modules' videos are in $videoRoot." }
 else {
-    $problem = "$($absent.Count) of the $($moduleIds.Count) modules' videos are not in $videoRoot (such as $(($absent | Select-Object -First 3) -join ', ')): staff see 'not uploaded yet' for them. Run this again with -ZipFolder <the folder with the video package's zip files>."
+    $problem = "$($absent.Count) of the $($moduleIds.Count) modules' videos are not in $videoRoot (such as $(($absent | Select-Object -First 3) -join ', ')): staff see 'not uploaded yet' for them. Run this again with -ZipFolder and the folder that holds the HC360-Training-Videos zip files, for example -ZipFolder 'C:\hc360-zips'."
     Write-Warning $problem
     $problems.Add($problem)
+}
+# A folder per department with its videos in the order to watch them, made again on each run: hard links to the videos
+# above, so no more disk space (scripts/department-folders.mjs). For HR, or to copy one department's folder to a USB
+# stick; watching there counts for nothing in the portal. Not having them does not stop the portal.
+if ($absent.Count -lt $moduleIds.Count) {
+    try {
+        Invoke-Node @((Join-Path $appDir 'scripts\department-folders.mjs'), $videoRoot, $byDepartment) 'The folders of videos by department could not be made'
+    }
+    catch {
+        Write-Warning $_.Exception.Message
+        $problems.Add($_.Exception.Message)
+    }
 }
 
 # ------------------------------------------------------------------------------------------------- 6. the database
@@ -572,7 +642,7 @@ if (Test-Path -LiteralPath $usersSql) {
     else { Write-Done "The accounts of $usersSql are in already." }
 }
 elseif ($freshDatabase) {
-    $problem = "The database has no accounts: run this again with -Roster <HR's staff list, a CSV file with the columns name and department>."
+    $problem = "The database has no accounts: run this again with -Roster and HR's staff list, a CSV file with the columns name and department, for example -Roster 'C:\hc360-accounts\staff.csv'."
     Write-Warning $problem
     $problems.Add($problem)
 }
@@ -681,15 +751,18 @@ if (-not $SkipTunnel) {
 Write-Step 'Done'
 Write-Done "The portal: $local/training on this computer$(if (-not $SkipTunnel) { ", https://$Hostname/training through the tunnel" })."
 if (Test-Path -LiteralPath $credentials) { Write-Done "User names and temporary passwords: $credentials. Give them to HR, and keep the file safe." }
+if (Test-Path -LiteralPath $byDepartment) { Write-Done "Videos by department: $byDepartment (copy a department's folder to share it)." }
 Write-Done "Logs: $logs. Backups: $BackupDir (every night at 02:30; copy them off this computer too)."
 Write-Done "Task Scheduler, folder HyFib\Training: the portal$(if (-not $SkipTunnel) { ', the tunnel' }) and the backup, as SYSTEM."
 Write-Done 'After a git pull, run this script again (without -ZipFolder and -Roster): it updates the portal and restarts it.'
 if (-not $SkipTunnel) {
     Write-Host ''
     Write-Host 'Once, if it is not done yet:'
-    Write-Host "  1. In GitHub, Settings > Secrets and variables > Actions > Variables: add TRAINING_ORIGIN = https://$Hostname"
-    Write-Host '  2. Actions > Demo site > Run workflow. It sends hc360.hyfib.com/training to this computer and checks it.'
-    Write-Host '  3. Open https://hc360.hyfib.com/training and sign in as training.admin (its temporary password is in credentials.csv).'
+    if ($Hostname -ne 'training-origin.hyfib.com') {
+        Write-Host "  - In GitHub, Settings > Secrets and variables > Actions > Variables: the repository variable TRAINING_ORIGIN = https://$Hostname"
+    }
+    Write-Host '  - Actions > Demo site > Run workflow. It sends hc360.hyfib.com/training to this computer and checks it.'
+    Write-Host '  - Open https://hc360.hyfib.com/training and sign in as training.admin (its temporary password is in credentials.csv).'
     Write-Host "  $env:USERPROFILE\.cloudflared\cert.pem lets whoever has it manage hyfib.com's tunnels and DNS: keep it, or delete it"
     Write-Host '  when this computer no longer needs to change the tunnel (cloudflared tunnel login makes it again).'
 }

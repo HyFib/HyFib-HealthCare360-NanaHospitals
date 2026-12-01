@@ -31,14 +31,16 @@ Windows PowerShell commands are shown; on Linux or macOS use the same commands w
 
 ## On Windows: setup-windows.ps1
 
-On a Windows computer, one script does every step below but step 5 (the GitHub variable). In an **administrator**
-PowerShell, from the repository's folder:
+On a Windows computer, one script does every step below but step 5 (a run of the Demo site workflow). In an
+**administrator** PowerShell, from the repository's folder:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File src\web\training\node\setup-windows.ps1 -ZipFolder D:\Downloads -Roster D:\staff.csv -InstallPrerequisites
+powershell -ExecutionPolicy Bypass -File src\web\training\node\setup-windows.ps1 -ZipFolder C:\hc360-zips -Roster C:\hc360-accounts\staff.csv -InstallPrerequisites
 ```
 
-with `-ZipFolder` the folder holding the six zip parts of the video package, and `-Roster` HR's staff list. It:
+with `-ZipFolder` the folder holding the six zip parts of the video package, and `-Roster` HR's staff list (put a path
+with spaces in quotes). An administrator window does not see the drives mapped in your normal session (a network drive,
+for one): copy the zips to a folder on `C:` first. It:
 
 1. checks Node.js and cloudflared (with `-InstallPrerequisites` it installs them with winget);
 2. sets up the tunnel: a browser opens for the Cloudflare login (choose **hyfib.com**), then it creates the tunnel
@@ -47,7 +49,10 @@ with `-ZipFolder` the folder holding the six zip parts of the video package, and
    portal);
 4. copies the portal to `C:\hc360-training\app`, so that the running portal does not change when the repository's
    folder does;
-5. unzips the videos into `C:\hc360-training\videos` and checks that every module's video is there;
+5. unzips the video package while the portal still runs (a damaged part changes nothing), puts it in place of the
+   videos unzipped before in `C:\hc360-training\videos`, checks that every module's video is there, then makes
+   `C:\hc360-training\Videos by department`: a folder per department with its videos in the order to watch them,
+   captions beside them (see "1. The videos");
 6. brings the database up to date and puts the accounts in;
 7. registers scheduled tasks (Task Scheduler, folder **HyFib\Training**) that run the portal and the tunnel as SYSTEM
    from Windows' start-up, whether or not anyone signs in, and start each again 10 seconds after it stops; a backup of
@@ -55,7 +60,7 @@ with `-ZipFolder` the folder holding the six zip parts of the video package, and
 8. checks the portal on this computer, then through the tunnel at `https://training-origin.hyfib.com/training`.
 
 `C:\hc360-training` and `C:\hc360-accounts` are made private to SYSTEM, the Administrators and you. The logs are in
-`C:\hc360-training\logs`. Then do step 5 below (the GitHub variable and the Demo site run), once.
+`C:\hc360-training\logs`. Then do step 5 below (the Demo site run), once.
 
 Run the script again at any time, without `-ZipFolder` and `-Roster`: after a `git pull` it copies the new version,
 backs up the database, applies the new migrations and starts the portal again. A later run changes nothing at
@@ -73,6 +78,17 @@ The steps below are what it does, for Linux or macOS, or to do them by hand.
 Unzip all six parts of the video package into one folder, for example `C:\hc360-training\videos`. The folder then holds
 `HC360-Training-Videos\0 Before go-live\…\<id>.mp4` and so on: leave it as it is. The portal finds each video in the
 folder or up to two folders down.
+
+A folder per department, with the videos the portal gives that department in the order to watch them (the optional
+ones in `Optional`), each with its captions, and a `README.txt`:
+
+```powershell
+node src/web/training/scripts/department-folders.mjs C:\hc360-training\videos "C:\hc360-training\Videos by department"
+```
+
+The files are hard links to the unzipped videos, so the folders take no more disk space (as copies, every department's
+videos would take 13.4 GB); a department's folder copied to a USB stick or a share is a folder of ordinary files.
+Watching them there counts for nothing: the quizzes and each person's progress are in the portal.
 
 ## 2. Start the portal
 
@@ -140,10 +156,12 @@ file to `C:\Windows\System32\config\systemprofile\.cloudflared\` if the service 
 
 ## 5. Send hc360.hyfib.com/training to it
 
-In GitHub, **Settings › Secrets and variables › Actions › Variables**, add `TRAINING_ORIGIN` =
-`https://training-origin.hyfib.com` (and leave `TRAINING_D1_ID` unset). Then **Actions › Demo site › Run workflow**. It
-deploys the demo with the proxy for `/training`, then checks that https://hc360.hyfib.com/training answers 200 and
-`/training/api/me` 401, through the tunnel: so steps 2 and 4 must be running when it does.
+**Actions › Demo site › Run workflow** in GitHub. It deploys the demo with the proxy that sends `/training` to
+`https://training-origin.hyfib.com`, the tunnel of step 4, then checks that https://hc360.hyfib.com/training answers 200
+and `/training/api/me` 401, through the tunnel: so steps 2 and 4 must be running when it does. It also runs by itself
+when the demo or the portal changes on `main`. A tunnel at another address goes in the repository variable
+`TRAINING_ORIGIN` (Settings › Secrets and variables › Actions › Variables, as a repository variable); `none` there
+deploys the demo without `/training`. Leave `TRAINING_D1_ID` unset.
 
 Open https://hc360.hyfib.com/training and sign in as `training.admin`.
 

@@ -3,6 +3,7 @@
 import './accounts.test.mjs';
 import './content.test.mjs';
 import './crypto.test.mjs';
+import './department-folders.test.mjs';
 import './deploy-config.test.mjs';
 import './http.test.mjs';
 import './node.test.mjs';

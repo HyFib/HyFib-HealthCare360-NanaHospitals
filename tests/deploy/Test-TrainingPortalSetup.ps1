@@ -76,6 +76,14 @@ function Invoke-Json([string] $Path, [hashtable] $Body, [string] $Cookie) {
     return Invoke-Request $Path $arguments
 }
 
+# What a child PowerShell printed, as one string without white space, to look for words in. Either PowerShell wraps a
+# long error to the width of the output; PowerShell 7 adds colour codes, and a "|" gutter before each wrapped line,
+# which lands inside the words where a line is cut.
+function ConvertTo-Said($Output) {
+    $lines = @($Output | ForEach-Object { "$_" -split "`r?`n" } | ForEach-Object { ($_ -replace "\x1b\[[0-9;]*m", '') -replace '^\s*\|', '' })
+    return ($lines -join '') -replace '\s', ''
+}
+
 function Get-SessionCookie($Response) {
     if ($Response.Headers -match 'hc360t=([^;\r\n]+)') { return $Matches[1] }
     return $null
@@ -131,7 +139,10 @@ foreach ($part in 1, 2) {
     $stage = Join-Path $work "stage$part"
     $wave = Join-Path $stage "HC360-Training-Videos\$part Wave $part"
     New-Item -ItemType Directory -Force -Path $wave | Out-Null
-    foreach ($id in $parts[$part]) { [System.IO.File]::WriteAllText((Join-Path $wave "$id.mp4"), "video $id") }
+    foreach ($id in $parts[$part]) {
+        [System.IO.File]::WriteAllText((Join-Path $wave "$id.mp4"), "video $id")
+        [System.IO.File]::WriteAllText((Join-Path $wave "$id.srt"), "1`r`n00:00:00,000 --> 00:00:01,000`r`ncaptions $id`r`n")
+    }
     Compress-Archive -Path (Join-Path $stage 'HC360-Training-Videos') -DestinationPath (Join-Path $zips "HC360-Training-Videos-part-$part-of-2.zip") -Force
 }
 $roster = Join-Path $work 'staff.csv'
@@ -165,6 +176,20 @@ try {
     if ($processes.Count -eq 1) {
         $owner = Invoke-CimMethod -InputObject $processes[0] -MethodName GetOwner
         Assert ($owner.User -eq 'SYSTEM') "as SYSTEM ($($owner.Domain)\$($owner.User))"
+    }
+
+    Write-Host 'A folder per department, with its videos as links to the one copy of each'
+    $departments = @((Get-Content -LiteralPath (Join-Path $training 'content\departments.json') -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $_.Name })
+    $byDepartment = Join-Path $data 'Videos by department'
+    $folders = @(Get-ChildItem -LiteralPath $byDepartment -Directory -ErrorAction SilentlyContinue)
+    Assert ($folders.Count -eq $departments.Count) "a folder for each of the $($departments.Count) departments ($($folders.Count))"
+    $op = Join-Path $byDepartment 'OP'
+    $first = @(Get-ChildItem -LiteralPath $op -Filter '*.mp4' -File -ErrorAction SilentlyContinue | Sort-Object Name) | Select-Object -First 1
+    Assert ((Test-Path -LiteralPath (Join-Path $op 'README.txt')) -and $null -ne $first) "OP's folder has its videos and a README ($(if ($first) { $first.Name }))"
+    if ($first) {
+        $names = @(& fsutil.exe hardlink list $first.FullName)
+        Assert ($names.Count -ge 2 -and @($names | Where-Object { $_ -like '*\videos\HC360-Training-Videos\*' }).Count -eq 1) "its first video is a link to the unzipped one, not a copy ($($names.Count) names)"
+        Assert (Test-Path -LiteralPath ([System.IO.Path]::ChangeExtension($first.FullName, '.srt'))) 'with its captions beside it'
     }
 
     Write-Host 'The portal answers as the Worker does'
@@ -227,15 +252,48 @@ try {
         Assert ($old.Status -eq 401) 'the accounts were not put in again: the temporary password no longer does'
     }
 
+    Write-Host 'A new video package replaces the one unzipped before'
+    $stale = Join-Path $data 'videos\HC360-Training-Videos\9 An older package\w9-gone.mp4'
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $stale) | Out-Null
+    [System.IO.File]::WriteAllText($stale, 'a video of an older package')
+    $code = Invoke-Setup @('-ZipFolder', $zips)
+    Assert ($code -eq 0) "the setup finished with the package again, every video in it (exit code $code)"
+    Assert (-not (Test-Path -LiteralPath (Split-Path -Parent $stale))) 'nothing of the older package is left'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $data 'videos-incoming')) -and -not (Test-Path -LiteralPath (Join-Path $data 'videos-replaced'))) 'nor of the unzipping'
+    Assert (Test-Path -LiteralPath (Join-Path $data 'Videos by department\OP\README.txt')) 'and the folders by department are made again'
+
     Write-Host 'What the setup refuses'
     $ErrorActionPreference = 'Continue'
     $inside = & $shell -NoProfile -ExecutionPolicy Bypass -File $setup -DataDir (Join-Path $repo 'training-data') -AccountsDir $accounts -Port $port -SkipTunnel 2>&1
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-    # The error as either PowerShell prints it: wrapped to the width of the output, PowerShell 7's with colour codes.
-    $said = (@($inside | ForEach-Object { "$_" }) -join '') -replace "\x1b\[[0-9;]*m", '' -replace '\s', ''
+    $said = ConvertTo-Said $inside
     Assert ($code -ne 0 -and $said -match 'insidetherepository') "a data folder inside the repository (exit code $code)"
     Assert (-not (Test-Path -LiteralPath (Join-Path $repo 'training-data'))) 'and makes nothing there'
+    # As in an administrator window, which does not see the drives mapped in the normal session: a letter not here.
+    $unseen = @([char[]] ([int][char]'Q'..[int][char]'Z') | Where-Object { -not (Test-Path -LiteralPath "$($_):\") }) | Select-Object -First 1
+    $ErrorActionPreference = 'Continue'
+    $output = & $shell -NoProfile -ExecutionPolicy Bypass -File $setup -DataDir $data -AccountsDir $accounts -Port $port -SkipTunnel -ZipFolder "$($unseen):\HC360 videos" 2>&1
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    $said = ConvertTo-Said $output
+    Assert ($code -ne 0 -and $said -match 'whichthiswindowdoesnotsee') "zips on a drive this window does not see ($($unseen):), named as such (exit code $code)"
+    Assert ((Invoke-Request '/training').Status -eq 200) 'and the portal runs on, untouched'
+    Assert ((Get-Content -LiteralPath $setup -Raw) -notmatch '-(ZipFolder|Roster) <') 'its messages give an example to type, not a <placeholder>'
+    # A damaged package changes nothing: it is unzipped while the portal runs, before anything is stopped or replaced.
+    $damaged = Join-Path $work 'damaged'
+    New-Item -ItemType Directory -Force -Path $damaged | Out-Null
+    [System.IO.File]::WriteAllBytes((Join-Path $damaged 'HC360-Training-Videos-part-1-of-1.zip'), [byte[]] (1..64))
+    $known = Join-Path $data "videos\HC360-Training-Videos\1 Wave 1\$($ids[0]).mp4"
+    $ErrorActionPreference = 'Continue'
+    $output = & $shell -NoProfile -ExecutionPolicy Bypass -File $setup -DataDir $data -AccountsDir $accounts -Port $port -SkipTunnel -ZipFolder $damaged 2>&1
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    $said = ConvertTo-Said $output
+    Assert ($code -ne 0 -and $said -match 'couldnotbeunzipped,sonothingwaschanged') "a damaged video package is refused (exit code $code)"
+    Assert (Test-Path -LiteralPath $known) 'the videos unzipped before are still there'
+    Assert ((Invoke-Request '/training').Status -eq 200) 'and the portal runs on'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $data 'videos-incoming'))) 'with nothing left half unzipped'
 }
 catch {
     Assert $false "the checks stopped at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"

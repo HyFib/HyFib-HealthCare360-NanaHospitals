@@ -3,7 +3,8 @@
 // in the variable TRAINING_ORIGIN; everything else is the demo's static files. The portal on that computer answers as
 // if it were here (it takes https://hc360.hyfib.com as its address), so cookies, links and the same-site check hold.
 //
-// Deployed by the Demo site workflow when the repository variable TRAINING_ORIGIN is set (scripts/deploy-config.mjs).
+// Deployed by the Demo site workflow (scripts/deploy-config.mjs), with https://training-origin.hyfib.com, or the address in
+// the repository variable TRAINING_ORIGIN.
 
 const OFFLINE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Training is offline</title><body style="font:16px/1.5 system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1rem">
