@@ -16,6 +16,10 @@
       - New-HC360Standby.ps1 for the standby, which reads no archive: the primary's is encrypted (SRS REL-02).
       - A row written on the primary is read on the standby; the standby takes no write; the primary takes the replication
         account over TLS only, and for replication only.
+      - Enable-HC360Replication.ps1 -Synchronous makes replication strict: a save waits for the standby, and with the
+        standby stopped it waits until cancelled, when PostgreSQL says it is on the primary alone; HC360's account sees
+        through the function whether a standby confirms saves. -Asynchronous lets saves go on without it, and the hospital
+        database still says replication should be strict.
       - The built HC360 server, given the standby's database, stops at once and says why. An account like HC360's reads how
         far behind the standby is through the function Enable-HC360Replication.ps1 made, though pg_stat_replication hides it.
       - Invoke-HC360Failover.ps1 refuses to promote the standby while the primary answers; with the primary stopped, it
@@ -248,6 +252,39 @@ try {
     Assert ((Test-SignIn 'host=127.0.0.1 port=5432 user=hc360_replicator dbname=postgres sslmode=require' 'SELECT 1' $replicationPassword) -ne 0) 'and it opens no database'
     Assert ((Test-SignIn "$replication sslmode=require" 'IDENTIFY_SYSTEM' 'not-the-password-at-all') -ne 0) 'not with another password'
 
+    Write-Host 'Strict replication: Enable-HC360Replication.ps1 -Synchronous, then -Asynchronous'
+    $strict = "-Port 5432 -PostgresSuperuser $superuser -DatabaseName postgres"
+    Assert ((Invoke-DeployScript 'Enable-HC360Replication.ps1' "$strict -Synchronous" $superuserSecret) -eq 0) '-Synchronous runs to the end, the standby streaming'
+    Assert ((Invoke-Sql 5432 'SHOW synchronous_standby_names') -eq 'FIRST 1 (hc360_standby)' -and (Invoke-Sql 5432 "SELECT current_setting('hc360.strict_replication', true)") -eq 'on') 'saves wait for the standby, and the hospital database records that they should'
+    Assert ((Invoke-Sql 5432 "SET ROLE hc360_lag_ci; SELECT sync_state FROM public.hc360_replication_status() WHERE application_name = 'hc360_standby'") -eq 'sync') 'an account without extra rights, as HC360''s is, sees through the function that the standby confirms saves'
+    $null = Invoke-Sql 5432 "INSERT INTO hc360_standby_ci VALUES (10, 'confirmed by the standby')"
+    Assert (Wait-Until { try { (Invoke-Sql $standbyPort 'SELECT note FROM hc360_standby_ci WHERE id = 10') -eq 'confirmed by the standby' } catch { $false } } 30) 'a save it confirmed is on the standby'
+    Stop-Service -Name $standbyName -Force
+    try {
+        $waitLog = Join-Path $work 'sync-wait.err.txt'
+        $env:PGPASSWORD = $superPassword
+        $insert = "INSERT INTO hc360_standby_ci VALUES (11, 'waited for the standby')"
+        $waiting = Start-Process -FilePath (Join-Path $bin 'psql.exe') -ArgumentList "-X -h localhost -p 5432 -U $superuser -d postgres -c `"$insert`"" `
+            -RedirectStandardError $waitLog -RedirectStandardOutput "$waitLog.out" -PassThru -NoNewWindow
+        Assert (Wait-Until { (Invoke-Sql 5432 "SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'SyncRep'") -eq '1' } 30) 'with the standby stopped, a save waits for it'
+        Assert ((Invoke-Sql 5432 "SET ROLE hc360_lag_ci; SELECT count(*) FROM public.hc360_replication_status() WHERE sync_state = 'sync'") -eq '0') 'and HC360''s account sees that no standby confirms saves'
+        $null = Invoke-Sql 5432 "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE wait_event = 'SyncRep'"
+        $null = $waiting.WaitForExit(30000)
+        Assert ((Get-Content -LiteralPath $waitLog -Raw) -like '*canceling wait for synchronous replication*') 'cancelled, PostgreSQL says the save is on the primary alone, as HC360 then must'
+    }
+    finally {
+        Start-Service -Name $standbyName
+        & (Join-Path $bin 'pg_isready.exe') -h localhost -p $standbyPort -t 60 | Out-Null
+    }
+    Assert (Wait-Until { (Invoke-Sql 5432 "SELECT count(*) FROM pg_stat_replication WHERE application_name = 'hc360_standby' AND sync_state = 'sync'") -eq '1' } 60) 'back, the standby confirms saves again'
+    Assert ((Invoke-DeployScript 'Enable-HC360Replication.ps1' "$strict -Asynchronous" $superuserSecret) -eq 0) '-Asynchronous runs to the end'
+    Assert ("$(Invoke-Sql 5432 'SHOW synchronous_standby_names')" -eq '' -and (Invoke-Sql 5432 "SELECT current_setting('hc360.strict_replication', true)") -eq 'on') 'saves go on without the standby, and the hospital database still says they should wait, for HC360 to warn'
+    if ("$(Invoke-Sql 5432 'SHOW synchronous_standby_names')") {
+        # So that the saves made below with the standby stopped do not wait for ever.
+        $null = Invoke-Sql 5432 "ALTER SYSTEM SET synchronous_standby_names = ''"
+        $null = Invoke-Sql 5432 'SELECT pg_reload_conf()'
+    }
+
     Write-Host 'HC360 against the standby'
     $atStandby = Invoke-Server (New-ServerVariables (Join-Path $work 'hc360-data') $standbyPort)
     Assert ($null -ne $atStandby.ExitCode -and $atStandby.ExitCode -ne 0) "the server stops at start-up (exit code $(if ($null -ne $atStandby.ExitCode) { $atStandby.ExitCode } else { 'none: still running after 2 minutes' }))"
@@ -298,9 +335,19 @@ try {
     try {
         Start-Service -Name $standbyName
         & (Join-Path $bin 'pg_isready.exe') -h localhost -p $standbyPort -t 60 | Out-Null
+        # As a standby set up again from a strict primary has it: pg_basebackup copies postgresql.auto.conf.
+        $null = Invoke-Sql $standbyPort "ALTER SYSTEM SET synchronous_standby_names = 'FIRST 1 (hc360_standby)'"
+        $null = Invoke-Sql $standbyPort 'SELECT pg_reload_conf()'
         Assert ((Invoke-DeployScript 'Invoke-HC360Failover.ps1' $failover $superuserSecret) -ne 0) 'with the old primary silent, it still refuses until the operator says it is off or off the network'
         Assert ((Invoke-Sql $standbyPort 'SELECT pg_is_in_recovery()') -eq 't') 'and changes nothing'
         Assert ((Invoke-DeployScript 'Invoke-HC360Failover.ps1' "$failover -OldPrimaryIsOff" $superuserSecret) -eq 0) 'with the old primary stopped and -OldPrimaryIsOff, it promotes the standby'
+        $waitsFor = "$(Invoke-Sql $standbyPort 'SHOW synchronous_standby_names')"
+        Assert ($waitsFor -eq '') "and saves there wait for no standby, though it was copied from a strict primary (found: '$waitsFor')"
+        if ($waitsFor) {
+            # So that the checks after it do not wait for ever.
+            $null = Invoke-Sql $standbyPort "ALTER SYSTEM SET synchronous_standby_names = ''"
+            $null = Invoke-Sql $standbyPort 'SELECT pg_reload_conf()'
+        }
 
         Write-Host 'Export-HC360LostWork.ps1 on the old primary''s data folder'
         $lostWork = Join-Path $work 'lost-work'
@@ -347,13 +394,14 @@ try {
     if ($atOldPrimary.Said -notlike '*replaced by a promoted standby*') { Write-Host $atOldPrimary.Said }
 
     $null = Invoke-Sql $standbyPort "INSERT INTO hc360_standby_ci VALUES (2, 'written after the failover')"
-    Assert ((Invoke-Sql $standbyPort 'SELECT count(*) FROM hc360_standby_ci') -eq '2') 'the promoted standby takes writes'
+    Assert ((Invoke-Sql $standbyPort 'SELECT note FROM hc360_standby_ci WHERE id = 2') -eq 'written after the failover') 'the promoted standby takes writes'
     Assert (-not (Test-StandbyDatabase $standbyData)) 'Install-HC360Server.ps1 no longer sees a standby there'
     Assert (Wait-Until { (Invoke-Sql 5432 "SELECT active FROM pg_replication_slots WHERE slot_name = 'hc360_standby'") -eq 'f' } 30) 'the old primary''s slot is no longer in use'
 
     Write-Host 'Enable-HC360Replication.ps1 -Remove on the primary'
     Stop-Service -Name $standbyName -Force
     Assert ((Invoke-DeployScript 'Enable-HC360Replication.ps1' "-StandbyAddress 127.0.0.1 -ListenAddress 127.0.0.1 -Port 5432 -PostgresSuperuser $superuser -DatabaseName postgres -Remove" $superuserSecret) -eq 0) 'it runs to the end'
+    Assert ("$(Invoke-Sql 5432 'SHOW synchronous_standby_names')" -eq '' -and "$(Invoke-Sql 5432 "SELECT coalesce(current_setting('hc360.strict_replication', true), '')")" -eq '') 'strict replication goes with the standby'
     Assert ((Invoke-Sql 5432 "SELECT to_regprocedure('public.hc360_replication_status()') IS NULL") -eq 't') 'the function that showed the standby''s lag is gone'
     Assert ((Invoke-Sql 5432 "SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'hc360_standby'") -eq '0') 'the slot is gone'
     Assert ((Invoke-Sql 5432 "SELECT count(*) FROM pg_roles WHERE rolname = 'hc360_replicator'") -eq '0') 'the replication account is gone'
@@ -391,6 +439,9 @@ finally {
     [System.IO.File]::WriteAllBytes($primary.HbaFile, $hbaBefore)
     if ($null -ne $identBefore) { [System.IO.File]::WriteAllBytes($primary.IdentFile, $identBefore) }
     try {
+        # No save, the clean-up's own first, may wait for a standby that is gone.
+        $null = Invoke-Sql 5432 'ALTER SYSTEM RESET synchronous_standby_names'
+        $null = Invoke-Sql 5432 'SELECT pg_reload_conf()'
         $null = Invoke-Sql 5432 "SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = 'hc360_standby' AND NOT active"
         $null = Invoke-Sql 5432 'DROP TABLE IF EXISTS hc360_standby_ci'
         $null = Invoke-Sql 5432 'DROP SCHEMA IF EXISTS audit, patients, platform CASCADE'
@@ -398,7 +449,8 @@ finally {
         $null = Invoke-Sql 5432 'DROP ROLE IF EXISTS hc360_basebackup'
         $null = Invoke-Sql 5432 'DROP FUNCTION IF EXISTS public.hc360_replication_status()'
         $null = Invoke-Sql 5432 'DROP ROLE IF EXISTS hc360_lag_ci'
-        foreach ($setting in 'listen_addresses', 'ssl', 'ssl_cert_file', 'ssl_key_file', 'archive_mode', 'archive_command', 'archive_timeout', 'max_slot_wal_keep_size') {
+        $null = Invoke-Sql 5432 'ALTER DATABASE postgres RESET hc360.strict_replication'
+        foreach ($setting in 'listen_addresses', 'ssl', 'ssl_cert_file', 'ssl_key_file', 'archive_mode', 'archive_command', 'archive_timeout', 'max_slot_wal_keep_size', 'synchronous_commit') {
             $null = Invoke-Sql 5432 "ALTER SYSTEM RESET $setting"
         }
     }

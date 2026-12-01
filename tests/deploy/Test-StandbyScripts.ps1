@@ -264,10 +264,17 @@ try {
 
     Write-Host 'How far behind the standby is, for System health (SRS DED-20)'
     $statusSql = Get-ReplicationStatusSql
-    Assert ($statusSql -clike '*CREATE OR REPLACE FUNCTION public.hc360_replication_status()*') 'the function is the one HC360 reads (StandbyReplication.StatusFunction)'
+    Assert ($statusSql -clike '*DROP FUNCTION IF EXISTS public.hc360_replication_status();*CREATE FUNCTION public.hc360_replication_status()*') 'the function is the one HC360 reads (StandbyReplication.StatusFunction), made again, as its columns changed'
+    Assert ($statusSql -clike '*reply_time timestamptz, sync_state text)*' -and $statusSql -clike '*r.reply_time, r.sync_state::text*') 'with whether each standby confirms saves (sync_state), last, after the columns HC360 read before'
     Assert ($statusSql -clike '*SECURITY DEFINER SET search_path = pg_catalog, pg_temp*') 'it reads as its maker, the superuser, with nothing on its search path to stand in for PostgreSQL''s own'
     Assert ($statusSql -clike '*FROM pg_stat_replication r*' -and $statusSql -clike "*WHERE r.application_name LIKE 'hc360\_%'*") 'and shows the standbys HC360 set up, from pg_stat_replication'
     Assert ($statusSql -cnotlike '*GRANT*' -and $statusSql -cnotlike '*sent_lsn*' -and $statusSql -cnotlike '*client_addr*') 'their lag and nothing else, with no grant a restore could stumble on'
+
+    Write-Host 'Strict replication (Enable-HC360Replication.ps1 -Synchronous and -Asynchronous)'
+    $strictOn = Get-SynchronousSettings 'hc360_standby'
+    Assert (($strictOn -join '; ') -ceq "ALTER SYSTEM SET synchronous_standby_names = 'FIRST 1 (hc360_standby)'; ALTER SYSTEM SET synchronous_commit = 'on'") 'a save is confirmed once the standby named by its slot has written it to its disk too'
+    $strictOff = Get-AsynchronousSettings
+    Assert (($strictOff -join '; ') -ceq "ALTER SYSTEM SET synchronous_standby_names = ''") 'and without it, once this server has: set empty, so postgresql.conf cannot name a standby still'
 
     Write-Host 'Invoke-HC360Failover.ps1: the promotion and its record (SRS DED-20)'
     $conn = ConvertFrom-ConnInfo $connInfo
