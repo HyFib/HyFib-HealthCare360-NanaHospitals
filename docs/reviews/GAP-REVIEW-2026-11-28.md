@@ -300,7 +300,10 @@ document's "Not built" and "Not covered yet" notes, and sections 4 and 5 above. 
 | Whether one user may confirm every role's part of the WHO surgical checklist | Wave 5 |
 | PEWS bands, transcribed from the NHS England 2023 charts and signed by the paediatricians | Wave 5 |
 | Theni municipality's Professional Tax slabs | Wave 6 |
-| Synchronous replication: strict (stop) or degrade with an alarm (section 3, layer 3); WAL archiving on or off | Before relying on the standby |
+| Synchronous replication (D1), decided on 1 December 2026: **strict**. A save waits until a second copy has it, and saving stops while none can confirm one. Still open: a second receiver (a "vault" running `pg_receivewal` on another machine), without which any restart of the standby stops saving hospital-wide; and who is told by SMS when saving stops | Before relying on the standby |
+| Documents between backups (D2), decided on 1 December 2026: **one OneDrive folder**, and no NAS or USB disk. Each document is saved twice before its record, the standby's documents folder is kept filled from that second copy, and System health checks both. Still open: OneDrive for Business, uploaded to through Microsoft Graph with an app registration by the Microsoft 365 admin (a folder synced by the OneDrive app confirms no copy, and needs a signed-in user while HC360 runs as a service); while the internet is down, whether a document save fails or is kept and uploaded later with a critical alert; DPDP sign-off for encrypted documents in Microsoft's cloud, the keys staying on the server | Before relying on the standby |
+| With no NAS or USB disk: where the backups' second copy (D5) and the failover's record beside it (R1) go, as both need a place the two servers reach | Before relying on the standby |
+| WAL archiving on or off | Before relying on the standby |
 | A second backup copy on another machine, and a dedicated server instead of a desk PC in daily use | Go-live |
 | The rollout plan's eight questions (`MODULE-ROLLOUT-PLAN.md` §10): first department, signatories, departments that exist, wave 1 pharmacy registration, a training PC, legacy pharmacy access, quiet hours, branches | Wave 1 |
 | Backup sizing measured on the Nana server (`incremental-backup.md`, Appendix A) | Go-live, then after a month |
@@ -321,15 +324,13 @@ container: Linux, the .NET 11 runtime rolled forward, PostgreSQL 16, PowerShell 
 | R4 | With no high-water mark, each series goes 100 past the database's own last number, and System health names them | `NumberSeriesHighWaterTests`, `NumberSeriesRestoreTests` | Here |
 | D5 | A second copy on another partition of the server's disk is refused by the installer and reported by System health; an internal second disk gets a note | `Test-InstallerSecondaryBackup.ps1`, `BackupDiskTests` | The decisions here; Windows' disk queries CI |
 | E2 | An analyser message ended without a terminator and not stored is kept encrypted in `lab\unstored`, tried again every minute while the line is idle, and `lab.results_kept` is critical after five minutes | `AstmSessionTests`, `LabMessageSpoolTests` | Here |
+| R2 | `Export-HC360LostWork.ps1`, run on the old primary once it is the new standby, lists the saves it made after the standby took over that the new primary does not have, with the rows they left, and copies their documents. It reads the old primary's WAL (`pg_waldump`) and rows (`xmin`), its data folder started read-only, and lists nothing if that WAL is incomplete | `Test-LostWorkScript.ps1`; `Test-StandbyReplication.ps1` (a real failover) | The functions here, and the script's core on PostgreSQL 16 failovers with HC360's schema: a savepoint, a rollback, a transaction open across the cut, an event sealed after it, an id reused on the new primary, a missing WAL file. The script itself CI |
 
 Still open, in the order of section 6:
-- **D1, synchronous replication** (section 3, layers 2 and 3). It waits on the hospital's choice between stopping and
-  degrading. The plan: `Enable-HC360Replication.ps1 -Synchronous` names the standby (and a `pg_receivewal --synchronous`
-  vault on another machine) in `synchronous_standby_names`, and `-Remove` takes it out again; for "degrade", HC360's
-  account is granted `ALTER SYSTEM` on that one setting, and a watchdog drops to asynchronous with a critical alert when
-  no synchronous receiver has answered for the agreed seconds, and goes back once one does.
-- **D2, documents between nightly backups and on the standby** (layer 4).
-- **R2, a list of the work an old primary saved after the standby last received it**. The source is the old primary's
-  audit trail after the standby's last applied transaction, in the data folder `New-HC360Standby.ps1` sets aside. Reading
-  it means starting that cluster read-only on Windows, which could not be tried here.
+- **D1, synchronous replication** (section 3, layers 2 and 3). The hospital chose strict (section 8.4). The plan:
+  `Enable-HC360Replication.ps1 -Synchronous` names the standby, and the vault if there is one, in
+  `synchronous_standby_names` (`ANY 1`), and `-Remove` takes it out again; System health shows saves waiting on it. It
+  waits on the questions in section 8.4.
+- **D2, documents between nightly backups and on the standby** (layer 4). The hospital chose one OneDrive folder
+  (section 8.4). It waits on the questions there.
 - The section 4 P1 items.
