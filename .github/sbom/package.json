@@ -1,11 +1,12 @@
 {
   "name": "hc360-sbom-tools",
   "private": true,
-  "description": "cdxgen, which .github/scripts/sbom.mjs runs to read the web apps' pnpm-lock.yaml, pinned with its whole tree in package-lock.json. body-parser is held at 2.4.0, past GHSA-27r3-jxmh-p828, until cdxgen takes the fix itself. Install with: npm ci --prefix .github/sbom --ignore-scripts --omit=optional --no-audit --no-fund",
+  "description": "cdxgen, which .github/scripts/sbom.mjs runs to read the web apps' pnpm-lock.yaml, pinned with its whole tree in package-lock.json. body-parser is held at 2.4.0, past GHSA-27r3-jxmh-p828, until cdxgen takes the fix itself. tar is held at 7.5.21, before GHSA-25mm-r35j-6hgm (7.5.22 and later 7.x; fixed in tar 8), until cdxgen takes a fixed tar: the SBOM is read from the lockfile alone (--no-install-deps), so cdxgen unpacks no tarball. Install with: npm ci --prefix .github/sbom --ignore-scripts --omit=optional --no-audit --no-fund",
   "dependencies": {
     "@cyclonedx/cdxgen": "12.9.0"
   },
   "overrides": {
-    "body-parser": "2.4.0"
+    "body-parser": "2.4.0",
+    "tar": "7.5.21"
   }
 }

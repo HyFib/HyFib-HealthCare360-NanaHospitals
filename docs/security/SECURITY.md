@@ -2087,13 +2087,19 @@ CI runs these checks on every pull request and on main. A pull request cannot me
     `.github/security-advisories.json`.
   - Fix one by updating the tool, past Dependabot's 7-day wait. Where no release of the tool has the fix yet, hold the
     package at a fixed version in the tool's `overrides`, within the same major version, and say why in its
-    `package.json`: body-parser is held at 2.4.0 under cdxgen 12.9.0 (GHSA-27r3-jxmh-p828; cdxgen's server mode, which
-    the release does not run, is where it is used).
-  - Moderate and low ones wait for the tool's next update. On 10 November 2026 these were five moderate advisories
-    under cdxgen 12.9.0, all through glob 13 and minimatch 10, whose fixes are in their next major versions: a glob
-    that keeps walking after its AbortSignal fires (GHSA-3g3m-2fjr-6pw4) and pattern amplification in minimatch
-    (GHSA-g3hv-75wg-m249). The release build gives cdxgen the repository's own lockfile and patterns, so neither is
-    reachable with outside input.
+    `package.json`. Held now:
+    - body-parser at 2.4.0 under cdxgen 12.9.0 (GHSA-27r3-jxmh-p828; cdxgen's server mode, which the release does not
+      run, is where it is used);
+    - tar at 7.5.21 under cdxgen 12.9.0 (GHSA-25mm-r35j-6hgm, in 7.5.22 and every later 7.x, fixed only in tar 8; cdxgen
+      reads the lockfile without installing anything, so it unpacks no tarball).
+  - Moderate and low ones wait for the tool's next update. On 1 December 2026 these were four moderate advisories
+    under cdxgen 12.9.0, all through glob 13 and minimatch 10, whose fixes are in their next major versions:
+    - a glob that keeps walking after its AbortSignal fires (GHSA-3g3m-2fjr-6pw4);
+    - glob's `ignore` patterns without the brace-expansion limit (GHSA-qxr8-q827-836c);
+    - pattern amplification in minimatch (GHSA-g3hv-75wg-m249);
+    - minimatch's `escape()` matching more or less than its input (GHSA-c859-jr93-m5j4).
+
+    The release build gives cdxgen the repository's own lockfile and patterns, so none is reachable with outside input.
 - **Dependabot** proposes updates every Monday: NuGet packages, the web packages, the .NET SDK (the server and HC360
   Desktop ship the runtime that comes with it) and the CI actions.
   - Minor and patch updates come grouped, and CI tests them like any change.
