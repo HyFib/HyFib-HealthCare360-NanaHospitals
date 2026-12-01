@@ -526,6 +526,7 @@ Write-Done "Copied from $repoTraining"
 # ------------------------------------------------------------------------------------------------- 5. the videos
 
 Write-Step "The videos: $videos"
+$package = Join-Path $videos 'HC360-Training-Videos'
 if ($ZipFolder) {
     $zips = @(Get-ChildItem -LiteralPath $ZipFolder -Filter 'HC360-Training-Videos*.zip' -File | Sort-Object Name)
     if ($zips.Count -eq 0) { throw "There is no HC360-Training-Videos*.zip in $ZipFolder." }
@@ -540,12 +541,17 @@ if ($ZipFolder) {
         $missing = @(1..$partCount[0] | Where-Object { $parts -notcontains $_ })
         if ($missing.Count) { throw "Part $($missing -join ', ') of $($partCount[0]) is not in $ZipFolder." }
     }
+    # A new package replaces the one unzipped before: a video of an older package left beside the new ones could be
+    # the one the portal finds first.
+    if (Test-Path -LiteralPath $package) {
+        Write-Done "Removing the videos unzipped before, in $package"
+        Remove-Item -LiteralPath $package -Recurse -Force
+    }
     foreach ($zip in $zips) {
         Write-Done "Unzipping $($zip.Name) ($([math]::Round($zip.Length / 1MB)) MB)"
         Expand-Archive -LiteralPath $zip.FullName -DestinationPath $videos -Force
     }
 }
-$package = Join-Path $videos 'HC360-Training-Videos'
 $videoRoot = if (Test-Path -LiteralPath $package -PathType Container) { $package } else { $videos }
 $env:HC360_TRAINING_VIDEOS = $videoRoot
 $modules = Get-Content -LiteralPath (Join-Path $appDir 'content\modules.json') -Raw -Encoding UTF8 | ConvertFrom-Json

@@ -244,6 +244,15 @@ try {
         Assert ($old.Status -eq 401) 'the accounts were not put in again: the temporary password no longer does'
     }
 
+    Write-Host 'A new video package replaces the one unzipped before'
+    $stale = Join-Path $data 'videos\HC360-Training-Videos\9 An older package\w9-gone.mp4'
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $stale) | Out-Null
+    [System.IO.File]::WriteAllText($stale, 'a video of an older package')
+    $code = Invoke-Setup @('-ZipFolder', $zips)
+    Assert ($code -eq 0) "the setup finished with the package again, every video in it (exit code $code)"
+    Assert (-not (Test-Path -LiteralPath (Split-Path -Parent $stale))) 'nothing of the older package is left'
+    Assert (Test-Path -LiteralPath (Join-Path $data 'Videos by department\OP\README.txt')) 'and the folders by department are made again'
+
     Write-Host 'What the setup refuses'
     $ErrorActionPreference = 'Continue'
     $inside = & $shell -NoProfile -ExecutionPolicy Bypass -File $setup -DataDir (Join-Path $repo 'training-data') -AccountsDir $accounts -Port $port -SkipTunnel 2>&1
