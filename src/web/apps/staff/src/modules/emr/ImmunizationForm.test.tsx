@@ -1,3 +1,4 @@
+import { todayIso } from '@hc360/core';
 import { Hc360ThemeProvider } from '@hc360/ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -62,10 +63,13 @@ async function openForm() {
   return dialog;
 }
 
-/** A dose given here needs its batch and expiry. */
+/**
+ * A dose given here needs its batch and expiry: a batch a year from expiring, whatever today is. A fixed date would
+ * expire before the dose (today, the form's default) once the calendar passed it, and the form would refuse to record it.
+ */
 async function fillBatch(dialog: HTMLElement) {
   await userEvent.type(within(dialog).getByRole('textbox', { name: /Batch number/ }), 'B2611-07');
-  fireEvent.change(within(dialog).getByLabelText(/Batch expiry/), { target: { value: '2027-03-31' } });
+  fireEvent.change(within(dialog).getByLabelText(/Batch expiry/), { target: { value: todayIso(365) } });
 }
 
 beforeEach(() => {
