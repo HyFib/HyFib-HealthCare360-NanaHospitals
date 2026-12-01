@@ -116,6 +116,26 @@ describe('R2 and the static files over folders', () => {
 });
 
 describe('the server', () => {
+  test('--migrate brings a new database up to date and stops', async () => {
+    const data = join(work, 'migrate');
+    const server = spawn(process.execPath, [fileURLToPath(new URL('../node/server.mjs', import.meta.url)), '--migrate'], {
+      env: { ...process.env, HC360_TRAINING_DATA: data },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let out = '';
+    server.stdout.on('data', (d) => (out += d));
+    const code = await new Promise((resolve) => server.on('exit', resolve));
+    assert.equal(code, 0);
+    assert.match(out, /up to date/);
+    const db = new SqliteD1(join(data, 'training.sqlite'));
+    try {
+      assert.ok((await db.prepare('SELECT count(*) AS n FROM d1_migrations').first('n')) >= 2);
+      assert.equal(await db.prepare('SELECT count(*) AS n FROM users').first('n'), 0);
+    } finally {
+      db.close();
+    }
+  });
+
   test('serves /training as the Worker does, on the public address, and nothing else', async () => {
     const port = 8700 + Math.floor(Math.random() * 90);
     const server = spawn(process.execPath, [fileURLToPath(new URL('../node/server.mjs', import.meta.url))], {

@@ -4,6 +4,7 @@
 // database is a SQLite file, the videos a folder, and a Cloudflare Tunnel brings https://hc360.hyfib.com/training to it.
 //
 //   node src/web/training/node/server.mjs                      serve (migrations first)
+//   node src/web/training/node/server.mjs --migrate            bring the database up to date (its migrations), then stop
 //   node src/web/training/node/server.mjs --apply users.sql    run a SQL file on the database, all or nothing (the roster's accounts)
 //   node src/web/training/node/server.mjs --backup <file>      copy the database, consistent, while the portal runs
 //
@@ -35,6 +36,12 @@ mkdirSync(DATA, { recursive: true });
 const db = new SqliteD1(join(DATA, 'training.sqlite'));
 const applied = await db.migrate(join(PORTAL, 'migrations'));
 if (applied.length) console.log(`Database: applied ${applied.join(', ')}`);
+
+if (process.argv.includes('--migrate')) {
+  console.log(`${join(DATA, 'training.sqlite')} is up to date.`);
+  db.close();
+  process.exit(0);
+}
 
 const apply = process.argv.indexOf('--apply');
 if (apply !== -1) {
