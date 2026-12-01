@@ -283,6 +283,16 @@ jobs:
           pwsh -NoProfile -File tests/deploy/Test-LostWorkScript.ps1
           if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
 
+      # PowerShell's variable names ignore case: a deploy script that spells one of its own variables two ways has one
+      # variable where it meant two (Enable-HC360Replication.ps1 lost the HC360 service's name that way).
+      - name: Test that the deploy scripts spell each of their variables one way
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/deploy/Test-ScriptVariables.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in Windows PowerShell 5.1.' }
+          pwsh -NoProfile -File tests/deploy/Test-ScriptVariables.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
+
       # HC360 Desktop's self-update (SRS DED-18): the update task, the updater's folder, and the package the server takes in.
       - name: Test the installers' set-up of HC360 Desktop's self-update
         shell: pwsh
