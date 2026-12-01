@@ -131,6 +131,9 @@ video.
 
 ## One-time setup (the Cloudflare account administrator)
 
+To run the portal on a computer of HyFib's own instead of on Cloudflare's D1 and R2, with hc360.hyfib.com/training
+reaching it through a Cloudflare Tunnel, follow [node/README.md](node/README.md) instead of these steps.
+
 The portal needs the demo's deploy to work first ([src/web/demo/README.md](../demo/README.md), "Publishing at
 hc360.hyfib.com"). Until the variable in step 4 is set, the workflow deploys the demo alone and says so in its summary.
 
