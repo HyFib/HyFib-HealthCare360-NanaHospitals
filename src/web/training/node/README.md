@@ -31,8 +31,8 @@ Windows PowerShell commands are shown; on Linux or macOS use the same commands w
 
 ## On Windows: setup-windows.ps1
 
-On a Windows computer, one script does every step below but step 5 (the GitHub variable). In an **administrator**
-PowerShell, from the repository's folder:
+On a Windows computer, one script does every step below but step 5 (a run of the Demo site workflow). In an
+**administrator** PowerShell, from the repository's folder:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File src\web\training\node\setup-windows.ps1 -ZipFolder C:\hc360-zips -Roster C:\hc360-accounts\staff.csv -InstallPrerequisites
@@ -60,7 +60,7 @@ for one): copy the zips to a folder on `C:` first. It:
 8. checks the portal on this computer, then through the tunnel at `https://training-origin.hyfib.com/training`.
 
 `C:\hc360-training` and `C:\hc360-accounts` are made private to SYSTEM, the Administrators and you. The logs are in
-`C:\hc360-training\logs`. Then do step 5 below (the GitHub variable and the Demo site run), once.
+`C:\hc360-training\logs`. Then do step 5 below (the Demo site run), once.
 
 Run the script again at any time, without `-ZipFolder` and `-Roster`: after a `git pull` it copies the new version,
 backs up the database, applies the new migrations and starts the portal again. A later run changes nothing at
@@ -156,10 +156,12 @@ file to `C:\Windows\System32\config\systemprofile\.cloudflared\` if the service 
 
 ## 5. Send hc360.hyfib.com/training to it
 
-In GitHub, **Settings › Secrets and variables › Actions › Variables**, add `TRAINING_ORIGIN` =
-`https://training-origin.hyfib.com` (and leave `TRAINING_D1_ID` unset). Then **Actions › Demo site › Run workflow**. It
-deploys the demo with the proxy for `/training`, then checks that https://hc360.hyfib.com/training answers 200 and
-`/training/api/me` 401, through the tunnel: so steps 2 and 4 must be running when it does.
+**Actions › Demo site › Run workflow** in GitHub. It deploys the demo with the proxy that sends `/training` to
+`https://training-origin.hyfib.com`, the tunnel of step 4, then checks that https://hc360.hyfib.com/training answers 200
+and `/training/api/me` 401, through the tunnel: so steps 2 and 4 must be running when it does. It also runs by itself
+when the demo or the portal changes on `main`. A tunnel at another address goes in the repository variable
+`TRAINING_ORIGIN` (Settings › Secrets and variables › Actions › Variables, as a repository variable); `none` there
+deploys the demo without `/training`. Leave `TRAINING_D1_ID` unset.
 
 Open https://hc360.hyfib.com/training and sign in as `training.admin`.
 

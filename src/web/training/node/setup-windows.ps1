@@ -68,8 +68,8 @@ param(
     # Where the nightly copies of the database go (default <DataDir>\backups): better another disk, or a share the
     # computer itself (SYSTEM) may write to.
     [string] $BackupDir,
-    # The tunnel's address. The demo's Worker on hc360.hyfib.com sends /training there: the GitHub variable
-    # TRAINING_ORIGIN is https://<Hostname>.
+    # The tunnel's address. The demo's Worker on hc360.hyfib.com sends /training there: training-origin.hyfib.com unless
+    # the GitHub repository variable TRAINING_ORIGIN says https://<another Hostname>.
     [string] $Hostname = 'training-origin.hyfib.com',
     [string] $TunnelName = 'hc360-training',
     # The port on 127.0.0.1 the portal answers on. Only the tunnel reaches it.
@@ -758,9 +758,11 @@ Write-Done 'After a git pull, run this script again (without -ZipFolder and -Ros
 if (-not $SkipTunnel) {
     Write-Host ''
     Write-Host 'Once, if it is not done yet:'
-    Write-Host "  1. In GitHub, Settings > Secrets and variables > Actions > Variables: add TRAINING_ORIGIN = https://$Hostname"
-    Write-Host '  2. Actions > Demo site > Run workflow. It sends hc360.hyfib.com/training to this computer and checks it.'
-    Write-Host '  3. Open https://hc360.hyfib.com/training and sign in as training.admin (its temporary password is in credentials.csv).'
+    if ($Hostname -ne 'training-origin.hyfib.com') {
+        Write-Host "  - In GitHub, Settings > Secrets and variables > Actions > Variables: the repository variable TRAINING_ORIGIN = https://$Hostname"
+    }
+    Write-Host '  - Actions > Demo site > Run workflow. It sends hc360.hyfib.com/training to this computer and checks it.'
+    Write-Host '  - Open https://hc360.hyfib.com/training and sign in as training.admin (its temporary password is in credentials.csv).'
     Write-Host "  $env:USERPROFILE\.cloudflared\cert.pem lets whoever has it manage hyfib.com's tunnels and DNS: keep it, or delete it"
     Write-Host '  when this computer no longer needs to change the tunnel (cloudflared tunnel login makes it again).'
 }
