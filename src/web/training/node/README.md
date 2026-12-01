@@ -61,6 +61,7 @@ Run the script again at any time, without `-ZipFolder` and `-Roster`: after a `g
 backs up the database, applies the new migrations and starts the portal again. With `-Remove` it stops the portal and
 the tunnel and removes the tasks (the data, the accounts' files and the tunnel stay). `-SkipTunnel` sets up the portal
 alone, to try it on this computer first. `Get-Help src\web\training\node\setup-windows.ps1 -Full` lists every option.
+CI runs it on a Windows runner, in Windows PowerShell 5.1 and PowerShell 7 (`tests/deploy/Test-TrainingPortalSetup.ps1`).
 
 The steps below are what it does, for Linux or macOS, or to do them by hand.
 

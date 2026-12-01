@@ -357,6 +357,22 @@ jobs:
           pwsh -NoProfile -File tests/deploy/Test-GuidedDeployment.ps1
           if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
 
+      # The staff training portal on a computer of HyFib's own (src/web/training/node/README.md) runs under Node.js.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      # Its setup script, run as a person runs it, without the tunnel, on a video package and a staff list made for the
+      # test: the portal starting as SYSTEM with Windows and again after it is killed, an account signing in and watching
+      # a video, the nightly backup, an update that keeps the accounts, and the removal.
+      - name: Test the training portal's Windows setup (setup-windows.ps1)
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/deploy/Test-TrainingPortalSetup.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in Windows PowerShell 5.1.' }
+          pwsh -NoProfile -File tests/deploy/Test-TrainingPortalSetup.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
+
   web:
     name: Web apps (TypeScript)
     runs-on: ubuntu-latest
