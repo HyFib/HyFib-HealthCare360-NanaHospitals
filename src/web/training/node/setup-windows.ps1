@@ -17,13 +17,15 @@
        computer has set the tunnel up, a later run changes nothing at Cloudflare and needs neither the login nor the
        network for it (-OverwriteDns sets it up there again).
     3. The first accounts, from HR's staff list (-Roster): user names and temporary passwords in
-       <AccountsDir>\credentials.csv, for HR. A staff list is used once; HR adds later staff in the portal.
+       <AccountsDir>\credentials.csv, for HR. A staff list is used once; HR adds later staff in the portal. And a new
+       video package (-ZipFolder): every HC360-Training-Videos*.zip part checked and unzipped into a folder of its own,
+       while the portal still runs; if one cannot be unzipped, nothing is changed.
     4. The portal, stopped if it runs, its database copied to the backups, then the portal copied from this repository
        to <DataDir>\app: the running portal does not change when the repository's folder does (another branch, a file
        being edited) until this script runs again.
-    5. The videos: each HC360-Training-Videos*.zip in -ZipFolder unzipped into <DataDir>\videos, then every module's
-       video looked for; and <DataDir>\Videos by department made again: a folder per department with its videos in the
-       order to watch them, as links to those videos, so it takes no more disk space.
+    5. The videos: the new package, if any, put in place of the one unzipped before, in <DataDir>\videos; every
+       module's video looked for; and <DataDir>\Videos by department made again: a folder per department with its
+       videos in the order to watch them, as links to those videos, so it takes no more disk space.
     6. The database, <DataDir>\training.sqlite: its migrations, and the accounts of step 3.
     7. Starting with Windows, as SYSTEM, whether or not anyone signs in: the scheduled tasks "HC360 training portal"
        and "HC360 training tunnel" (Task Scheduler, folder HyFib\Training), each starting its program again 10 seconds
@@ -342,6 +344,9 @@ $appDir = Join-Path $DataDir 'app'
 $appServer = Join-Path $appDir 'node\server.mjs'
 $videos = Join-Path $DataDir 'videos'
 $byDepartment = Join-Path $DataDir 'Videos by department'
+$package = Join-Path $videos 'HC360-Training-Videos'
+# A new package is unzipped here first, while the portal runs (the same disk, so it is then moved into place at once).
+$incoming = Join-Path $DataDir 'videos-incoming'
 $logs = Join-Path $DataDir 'logs'
 $database = Join-Path $DataDir 'training.sqlite'
 $tunnelDir = Join-Path $DataDir 'cloudflared'
@@ -510,6 +515,48 @@ if ($Roster) {
     }
 }
 
+# ------------------------------------------------------------------------------------------------- 3. a new package
+
+# Unzipped while the portal still runs, into a folder of its own: a part that cannot be unzipped (damaged, cut short)
+# changes nothing, and the portal runs on with the videos it has. Step 5 puts the package in place.
+if ($ZipFolder) {
+    Write-Step "The video package in $ZipFolder"
+    $zips = @(Get-ChildItem -LiteralPath $ZipFolder -Filter 'HC360-Training-Videos*.zip' -File | Sort-Object Name)
+    if ($zips.Count -eq 0) { throw "There is no HC360-Training-Videos*.zip in $ZipFolder." }
+    $parts = @()
+    $counts = @()
+    foreach ($zip in $zips) {
+        if ($zip.Name -match '-part-(\d+)-of-(\d+)\.zip$') { $parts += [int] $Matches[1]; $counts += [int] $Matches[2] }
+    }
+    $partCount = @($counts | Select-Object -Unique)
+    if ($partCount.Count -gt 1) { throw "$ZipFolder holds parts of more than one video package: keep only the newest one's." }
+    if ($partCount.Count -eq 1) {
+        $missing = @(1..$partCount[0] | Where-Object { $parts -notcontains $_ })
+        if ($missing.Count) { throw "Part $($missing -join ', ') of $($partCount[0]) is not in $ZipFolder." }
+    }
+    # The videos are stored in the zips as they are, so unzipped they take about the zips' size, beside the old ones.
+    $need = [long] ($zips | Measure-Object -Property Length -Sum).Sum
+    $drive = Get-PSDrive -Name $DataDir.Substring(0, 1) -PSProvider FileSystem
+    if ($drive.Free -lt $need * 1.1) {
+        throw "Unzipping the video package needs about $([math]::Ceiling($need * 1.1 / 1GB)) GB free on $($drive.Name):, and it has $([math]::Floor($drive.Free / 1GB)) GB. Make room, then run this again."
+    }
+    if (Test-Path -LiteralPath $incoming) { Remove-Item -LiteralPath $incoming -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $incoming | Out-Null
+    try {
+        foreach ($zip in $zips) {
+            Write-Done "Unzipping $($zip.Name) ($([math]::Round($zip.Length / 1MB)) MB)"
+            Expand-Archive -LiteralPath $zip.FullName -DestinationPath $incoming -Force
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $incoming 'HC360-Training-Videos') -PathType Container)) {
+            throw "they hold no HC360-Training-Videos folder: are they the video package?"
+        }
+    }
+    catch {
+        Remove-Item -LiteralPath $incoming -Recurse -Force -ErrorAction SilentlyContinue
+        throw "The video package in $ZipFolder could not be unzipped, so nothing was changed and the portal runs on as it was: $($_.Exception.Message)"
+    }
+}
+
 # ------------------------------------------------------------------------------------------------- 4. the portal
 
 Write-Step "The portal: $appDir"
@@ -537,31 +584,23 @@ Write-Done "Copied from $repoTraining"
 # ------------------------------------------------------------------------------------------------- 5. the videos
 
 Write-Step "The videos: $videos"
-$package = Join-Path $videos 'HC360-Training-Videos'
 if ($ZipFolder) {
-    $zips = @(Get-ChildItem -LiteralPath $ZipFolder -Filter 'HC360-Training-Videos*.zip' -File | Sort-Object Name)
-    if ($zips.Count -eq 0) { throw "There is no HC360-Training-Videos*.zip in $ZipFolder." }
-    $parts = @()
-    $counts = @()
-    foreach ($zip in $zips) {
-        if ($zip.Name -match '-part-(\d+)-of-(\d+)\.zip$') { $parts += [int] $Matches[1]; $counts += [int] $Matches[2] }
+    # The new package takes the place of the one unzipped before: a video of an older package left beside the new
+    # ones could be the one the portal finds first. Two renames on the same disk; if the second fails, the old
+    # package is put back.
+    $replaced = Join-Path $DataDir 'videos-replaced'
+    if (Test-Path -LiteralPath $replaced) { Remove-Item -LiteralPath $replaced -Recurse -Force }
+    try {
+        if (Test-Path -LiteralPath $package) { Move-Item -LiteralPath $package -Destination $replaced }
+        Move-Item -LiteralPath (Join-Path $incoming 'HC360-Training-Videos') -Destination $package
     }
-    $partCount = @($counts | Select-Object -Unique)
-    if ($partCount.Count -gt 1) { throw "$ZipFolder holds parts of more than one video package: keep only the newest one's." }
-    if ($partCount.Count -eq 1) {
-        $missing = @(1..$partCount[0] | Where-Object { $parts -notcontains $_ })
-        if ($missing.Count) { throw "Part $($missing -join ', ') of $($partCount[0]) is not in $ZipFolder." }
+    catch {
+        if (-not (Test-Path -LiteralPath $package) -and (Test-Path -LiteralPath $replaced)) { Move-Item -LiteralPath $replaced -Destination $package }
+        throw "The new videos could not take the place of the old ones, which are back as they were: $($_.Exception.Message) Run this again."
     }
-    # A new package replaces the one unzipped before: a video of an older package left beside the new ones could be
-    # the one the portal finds first.
-    if (Test-Path -LiteralPath $package) {
-        Write-Done "Removing the videos unzipped before, in $package"
-        Remove-Item -LiteralPath $package -Recurse -Force
-    }
-    foreach ($zip in $zips) {
-        Write-Done "Unzipping $($zip.Name) ($([math]::Round($zip.Length / 1MB)) MB)"
-        Expand-Archive -LiteralPath $zip.FullName -DestinationPath $videos -Force
-    }
+    Remove-Item -LiteralPath $incoming -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $replaced -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Done "The new package is in place of the videos unzipped before."
 }
 $videoRoot = if (Test-Path -LiteralPath $package -PathType Container) { $package } else { $videos }
 $env:HC360_TRAINING_VIDEOS = $videoRoot

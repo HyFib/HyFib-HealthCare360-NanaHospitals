@@ -49,7 +49,8 @@ for one): copy the zips to a folder on `C:` first. It:
    portal);
 4. copies the portal to `C:\hc360-training\app`, so that the running portal does not change when the repository's
    folder does;
-5. unzips the videos into `C:\hc360-training\videos` and checks that every module's video is there, then makes
+5. unzips the video package while the portal still runs (a damaged part changes nothing), puts it in place of the
+   videos unzipped before in `C:\hc360-training\videos`, checks that every module's video is there, then makes
    `C:\hc360-training\Videos by department`: a folder per department with its videos in the order to watch them,
    captions beside them (see "1. The videos");
 6. brings the database up to date and puts the accounts in;

@@ -251,6 +251,7 @@ try {
     $code = Invoke-Setup @('-ZipFolder', $zips)
     Assert ($code -eq 0) "the setup finished with the package again, every video in it (exit code $code)"
     Assert (-not (Test-Path -LiteralPath (Split-Path -Parent $stale))) 'nothing of the older package is left'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $data 'videos-incoming')) -and -not (Test-Path -LiteralPath (Join-Path $data 'videos-replaced'))) 'nor of the unzipping'
     Assert (Test-Path -LiteralPath (Join-Path $data 'Videos by department\OP\README.txt')) 'and the folders by department are made again'
 
     Write-Host 'What the setup refuses'
@@ -272,6 +273,20 @@ try {
     Assert ($code -ne 0 -and $said -match 'whichthiswindowdoesnotsee') "zips on a drive this window does not see ($($unseen):), named as such (exit code $code)"
     Assert ((Invoke-Request '/training').Status -eq 200) 'and the portal runs on, untouched'
     Assert ((Get-Content -LiteralPath $setup -Raw) -notmatch '-(ZipFolder|Roster) <') 'its messages give an example to type, not a <placeholder>'
+    # A damaged package changes nothing: it is unzipped while the portal runs, before anything is stopped or replaced.
+    $damaged = Join-Path $work 'damaged'
+    New-Item -ItemType Directory -Force -Path $damaged | Out-Null
+    [System.IO.File]::WriteAllBytes((Join-Path $damaged 'HC360-Training-Videos-part-1-of-1.zip'), [byte[]] (1..64))
+    $known = Join-Path $data "videos\HC360-Training-Videos\1 Wave 1\$($ids[0]).mp4"
+    $ErrorActionPreference = 'Continue'
+    $output = & $shell -NoProfile -ExecutionPolicy Bypass -File $setup -DataDir $data -AccountsDir $accounts -Port $port -SkipTunnel -ZipFolder $damaged 2>&1
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    $said = (@($output | ForEach-Object { "$_" }) -join '') -replace "\x1b\[[0-9;]*m", '' -replace '\s', ''
+    Assert ($code -ne 0 -and $said -match 'couldnotbeunzipped,sonothingwaschanged') "a damaged video package is refused (exit code $code)"
+    Assert (Test-Path -LiteralPath $known) 'the videos unzipped before are still there'
+    Assert ((Invoke-Request '/training').Status -eq 200) 'and the portal runs on'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $data 'videos-incoming'))) 'with nothing left half unzipped'
 }
 catch {
     Assert $false "the checks stopped at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
