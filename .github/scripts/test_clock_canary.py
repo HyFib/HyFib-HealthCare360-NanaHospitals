@@ -1,4 +1,4 @@
-"""Tests of clock_canary.py: the instants it checks, how it reads results, and how it judges a failure.
+"""Tests of clock_canary.py: the instants it checks, its database, how it reads results, and how it judges a failure.
 
 Run with: python3 -m unittest discover -s .github/scripts -p "test_*.py"
 """
@@ -10,6 +10,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import clock_canary as cc
 
@@ -134,6 +135,19 @@ class Judging(unittest.TestCase):
         self.assertIn("HyFib.HealthCare360.IntegrationTests", names)
         self.assertIn("HyFib.HealthCare360.Modules.HR.Tests", names)
         self.assertNotIn("HyFib.HealthCare360.Desktop.Tests", names)
+
+
+class Database(unittest.TestCase):
+    def test_a_database_kept_from_an_earlier_run_is_given_this_run_s_password(self):
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "data").mkdir()
+            calls = []
+            with mock.patch.object(cc.Postgres, "_bin", return_value=Path("/pg/bin")), \
+                    mock.patch.object(cc.subprocess, "run", side_effect=lambda args, **kw: calls.append((args, kw.get("input")))):
+                database = cc.Postgres(Path(root), 55432)
+                database.start(cc.Clock(Path("waitshim.so"), "+120"))
+            self.assertEqual([Path(args[len(database.as_user)]).name for args, _ in calls], ["pg_ctl", "psql"], "kept as it is, and started")
+            self.assertEqual(calls[1][1], f"ALTER ROLE postgres PASSWORD '{database.password}';\n")
 
 
 class Reports(unittest.TestCase):
