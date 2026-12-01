@@ -118,10 +118,14 @@ describe('R2 and the static files over folders', () => {
 describe('the server', () => {
   test('--migrate brings a new database up to date and stops', async () => {
     const data = join(work, 'migrate');
-    const server = spawn(process.execPath, [fileURLToPath(new URL('../node/server.mjs', import.meta.url)), '--migrate'], {
-      env: { ...process.env, HC360_TRAINING_DATA: data },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const server = spawn(
+      process.execPath,
+      [fileURLToPath(new URL('../node/server.mjs', import.meta.url)), '--migrate'],
+      {
+        env: { ...process.env, HC360_TRAINING_DATA: data },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
     let out = '';
     server.stdout.on('data', (d) => (out += d));
     const code = await new Promise((resolve) => server.on('exit', resolve));
@@ -157,6 +161,11 @@ describe('the server', () => {
         body: '{}',
       });
       assert.equal(crossSite.status, 403, 'a form from another site');
+      assert.equal(
+        (await crossSite.json()).message,
+        'Open the portal at https://hc360.hyfib.com/training to sign in.',
+        'which says where to sign in, the public address',
+      );
       const sameSite = await fetch(`${base}/training/api/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Origin: 'https://hc360.hyfib.com' },

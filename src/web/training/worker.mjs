@@ -220,7 +220,9 @@ async function readJson(cx) {
   const h = cx.request.headers;
   const origin = h.get('Origin');
   if ((origin && origin !== cx.url.origin) || h.get('Sec-Fetch-Site') === 'cross-site') {
-    return json({ error: 'cross_site' }, 403);
+    // A form on another address, such as the tunnel's own behind the public one: say where to sign in, as the page
+    // otherwise says only that the sign-in failed, as if the password were wrong (it was not even checked).
+    return json({ error: 'cross_site', message: `Open the portal at ${cx.url.origin}/training to sign in.` }, 403);
   }
   const type = (h.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
   if (type !== 'application/json') return json({ error: 'json_required', message: 'Send JSON.' }, 415);
