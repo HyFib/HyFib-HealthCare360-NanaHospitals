@@ -109,6 +109,12 @@ public static class PlatformServiceCollectionExtensions
         var (hospitalConnection, supplyPassword) = credentials.For(connectionString);
         services.AddScoped<DomainEventDispatcher>();
         services.AddScoped<UnitOfWorkInterceptor>();
+        // Strict replication's standby mode (SRS DED-20): every server reads whether the standby confirms saves, and refuses
+        // saves of patient data at once while none does.
+        services.AddSingleton<StandbyMode>();
+        services.AddSingleton<StandbyModeInterceptor>();
+        services.AddHostedService<StandbyModeMonitor>();
+        services.AddScoped<IHealthWarningSource, StandbyModeWarnings>();
         services.AddDbContextFactory<HospitalDbContext>((sp, db) =>
         {
             db.UseNpgsql(hospitalConnection, npgsql =>
@@ -119,7 +125,7 @@ public static class PlatformServiceCollectionExtensions
                     npgsql.ConfigureDataSource(supplyPassword);
                 })
                 .UseSnakeCaseNamingConvention()
-                .AddInterceptors(sp.GetRequiredService<UnitOfWorkInterceptor>());
+                .AddInterceptors(sp.GetRequiredService<StandbyModeInterceptor>(), sp.GetRequiredService<UnitOfWorkInterceptor>());
             if (environment.IsDevelopment())
             {
                 db.EnableDetailedErrors();

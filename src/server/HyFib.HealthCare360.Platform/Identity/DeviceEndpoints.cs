@@ -285,6 +285,8 @@ internal static class DeviceEndpoints
     private static async Task<IResult> Heartbeat(
         DeviceHeartbeatRequest request, HospitalDbContext db, HttpContext http, IOptions<PlatformOptions> options, TimeProvider time, CancellationToken ct)
     {
+        // What the workstation reports of itself: bookkeeping, which goes on while saving is paused (StandbyMode).
+        using var bookkeeping = db.CommitLocally();
         var device = await db.Set<Device>().FirstOrDefaultAsync(d => d.Id == request.DeviceId, ct);
         // The desktop heartbeat is for HC360 Desktop only; lab agents call their own (LabAgentProtocol.HeartbeatPath).
         if (device is null || device.IsRevoked || !device.Kind.IsDesktop()

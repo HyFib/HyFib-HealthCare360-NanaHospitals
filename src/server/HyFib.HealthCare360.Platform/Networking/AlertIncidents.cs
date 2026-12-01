@@ -84,6 +84,9 @@ public sealed class AlertIncidents(
         IReadOnlyList<HealthWarning> critical, DateTimeOffset now, IReadOnlyCollection<string>? reporting, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(critical);
+        // An alert, its messages and its acknowledgement are bookkeeping: they go on while saving is paused (StandbyMode),
+        // which is itself one of the alerts.
+        using var bookkeeping = db.CommitLocally();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await TakeTurnAsync(db, ct);
         var present = critical.GroupBy(Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
@@ -195,6 +198,9 @@ public sealed class AlertIncidents(
     /// </summary>
     public async Task<Result<AlertIncidentDto>> AcknowledgeAsync(Guid id, CancellationToken ct)
     {
+        // An alert, its messages and its acknowledgement are bookkeeping: they go on while saving is paused (StandbyMode),
+        // which is itself one of the alerts.
+        using var bookkeeping = db.CommitLocally();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await TakeTurnAsync(db, ct);
         if (await db.Set<AlertIncident>().SingleOrDefaultAsync(i => i.Id == id, ct) is not { } incident)
