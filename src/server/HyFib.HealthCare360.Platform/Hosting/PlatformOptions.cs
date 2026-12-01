@@ -81,6 +81,9 @@ public sealed class PlatformOptions
     /// <summary>How the server reaches PostgreSQL (<see cref="Persistence.DatabaseTls"/>).</summary>
     public DatabaseOptions Database { get; set; } = new();
 
+    /// <summary>Every stored document copied to a OneDrive folder before its row commits (off by default; gap review D2).</summary>
+    public Files.OneDrive.DocumentCopyOptions DocumentCopy { get; set; } = new();
+
     public bool RunsJobs => !string.Equals(Role, "api", StringComparison.OrdinalIgnoreCase);
 
     public bool ServesApi => !string.Equals(Role, "worker", StringComparison.OrdinalIgnoreCase);

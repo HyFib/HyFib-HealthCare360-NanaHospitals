@@ -4,6 +4,7 @@ using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Documents;
 using HyFib.HealthCare360.Platform.Features;
 using HyFib.HealthCare360.Platform.Files;
+using HyFib.HealthCare360.Platform.Files.OneDrive;
 using HyFib.HealthCare360.Platform.Hosting;
 using HyFib.HealthCare360.Platform.Http;
 using HyFib.HealthCare360.Platform.Identity;
@@ -390,6 +391,16 @@ public static class PlatformServiceCollectionExtensions
             {
                 client.Timeout = BackupOffsite.RequestTimeout;
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("HyFib-HC360-Backup");
+            })
+            .ConfigurePrimaryHttpMessageHandler(OutboundHttp.CreateHandler);
+        // Every stored document copied to a OneDrive folder before its row commits (gap review D2), over https only.
+        services.AddSingleton<IDocumentCopyCertificate, StoreDocumentCopyCertificate>();
+        services.AddSingleton<GraphTokens>();
+        services.AddSingleton<OneDriveFolder>();
+        services.AddHttpClient(OneDriveFolder.HttpClientName, client =>
+            {
+                client.Timeout = OneDriveFolder.RequestTimeout;
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("HyFib-HC360-Documents");
             })
             .ConfigurePrimaryHttpMessageHandler(OutboundHttp.CreateHandler);
         services.TryAddSingleton<IPostgresTools, PostgresTools>();
