@@ -232,7 +232,9 @@ try {
     $inside = & $shell -NoProfile -ExecutionPolicy Bypass -File $setup -DataDir (Join-Path $repo 'training-data') -AccountsDir $accounts -Port $port -SkipTunnel 2>&1
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-    Assert ($code -ne 0 -and "$inside" -match 'inside the repository') "a data folder inside the repository (exit code $code)"
+    # The error as either PowerShell prints it: wrapped to the width of the output, PowerShell 7's with colour codes.
+    $said = (@($inside | ForEach-Object { "$_" }) -join '') -replace "\x1b\[[0-9;]*m", '' -replace '\s', ''
+    Assert ($code -ne 0 -and $said -match 'insidetherepository') "a data folder inside the repository (exit code $code)"
     Assert (-not (Test-Path -LiteralPath (Join-Path $repo 'training-data'))) 'and makes nothing there'
 }
 catch {
