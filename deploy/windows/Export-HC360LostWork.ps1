@@ -585,6 +585,23 @@ function Get-PsqlRows([string] $Psql, [int] $Port, [string] $Database, [string] 
 # new timeline's history ($HistoryFile, by default the newest there). $StartOld starts the old database read-only on
 # $ReadPort once standby.signal is in its folder, $TestOld says whether it still runs, $StopOld stops it. Returns what was
 # found.
+# Whether PostgreSQL has replayed all the WAL the old data folder holds. The replay position has not moved since the
+# look before, and either its startup process waits for more WAL (RecoveryRetrieveRetryInterval), which it does only
+# once neither the archive, pg_wal nor a primary has a further record, or pg_waldump finds no record after that position
+# ($Followed false: Test-WalDumpListsRecord). A position held still is not the end by itself: a long record on a slow
+# disk holds it while the replay goes on (pg_waldump then lists that record), and an end taken there would leave the
+# work saved after it out of a list that looked whole. A replay that never gets there stops at -StartTimeoutSeconds.
+function Test-ReplayEnded([string] $Replayed, [string] $WaitEvent, [string] $Before, $Followed = $null) {
+    if (-not $Replayed -or $Replayed -ne $Before) { return $false }
+    return [bool] ($WaitEvent -eq 'RecoveryRetrieveRetryInterval' -or $Followed -eq $false)
+}
+
+# Whether pg_waldump's output lists a record: its records start "rmgr:"; at the end of the WAL it lists none and says
+# why (an invalid record length, a WAL file that is not there).
+function Test-WalDumpListsRecord([string[]] $Lines) {
+    return [bool] (@($Lines | Where-Object { "$_" -match '^rmgr:' }).Count -gt 0)
+}
+
 function Export-LostWork {
     param(
         [string] $Bin, [string] $OldData, [string] $CurrentData, [string] $HistoryFile, [int] $CurrentPort, [int] $ReadPort,
@@ -632,12 +649,11 @@ function Export-LostWork {
     }
     try {
         & $StartOld
-        # PostgreSQL replays the WAL it has, as far as it is whole, then waits for more (RecoveryRetrieveRetryInterval):
-        # where it stopped is the end of the old primary's work.
+        # PostgreSQL replays the WAL it has, as far as it is whole, then waits for more (Test-ReplayEnded): where it
+        # stopped is the end of the old primary's work.
         $deadline = [DateTime]::UtcNow.AddSeconds($StartTimeoutSeconds)
         $end = $null
         $seen = $null
-        $seenSince = [DateTime]::UtcNow
         while (-not $end) {
             if ([DateTime]::UtcNow -gt $deadline) { throw "The old database did not finish replaying its WAL within $StartTimeoutSeconds seconds (-StartTimeoutSeconds). Its log, in the log folder of $OldData, says how far it got." }
             if (-not (& $TestOld)) {
@@ -649,8 +665,14 @@ function Export-LostWork {
             if ($LASTEXITCODE -ne 0) { Start-Sleep -Seconds 1; continue }
             $state = (Invoke-Psql $psql $ReadPort 'postgres' $User $OldPassword "SELECT pg_is_in_recovery()::text, coalesce(pg_last_wal_replay_lsn()::text, ''), coalesce((SELECT wait_event FROM pg_stat_activity WHERE backend_type = 'startup'), '')")[0] -split '\|'
             if ($state[0] -ne 'true') { throw 'The old database started as a primary, not read-only: it is stopped now. Nothing was listed.' }
-            if ($state[1] -and $state[1] -eq $seen -and ($state[2] -eq 'RecoveryRetrieveRetryInterval' -or ([DateTime]::UtcNow - $seenSince).TotalSeconds -ge 15)) { $end = $state[1]; break }
-            if ($state[1] -ne $seen) { $seen = $state[1]; $seenSince = [DateTime]::UtcNow }
+            $followed = $null
+            if ($state[1] -and $state[1] -eq $seen -and $state[2] -ne 'RecoveryRetrieveRetryInterval') {
+                # Held still, and not waiting for WAL: whether a record follows, which the replay is still at.
+                $after = @(& $waldump --path (Join-Path $OldData 'pg_wal') --timeline ([string] $old.Timeline) --start $state[1] --limit 1 2>&1 | ForEach-Object { "$_" })
+                $followed = Test-WalDumpListsRecord $after
+            }
+            if (Test-ReplayEnded $state[1] $state[2] $seen $followed) { $end = $state[1]; break }
+            $seen = $state[1]
             Start-Sleep -Seconds 1
         }
         $identifier = "$((Invoke-Psql $psql $ReadPort 'postgres' $User $OldPassword 'SELECT system_identifier FROM pg_control_system()')[0])".Trim()
@@ -659,7 +681,7 @@ function Export-LostWork {
             throw "The old database has no database $Database (-DatabaseName)."
         }
         $zone = "$((Invoke-Psql $psql $ReadPort $Database $User $OldPassword 'SHOW TimeZone')[0])".Trim()
-        Write-Host "    It replayed the old primary's WAL up to $end."
+        Write-Host "    It replayed the old primary's WAL up to $end, and waits for more: that is all it has."
 
         $commits = @()
         if ((ConvertTo-Lsn $switch) -lt (ConvertTo-Lsn $end)) {
