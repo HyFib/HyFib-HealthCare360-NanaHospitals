@@ -5,6 +5,7 @@
 //
 //   node src/web/training/node/server.mjs                      serve (migrations first)
 //   node src/web/training/node/server.mjs --apply users.sql    run a SQL file on the database (the roster's accounts)
+//   node src/web/training/node/server.mjs --backup <file>      copy the database, consistent, while the portal runs
 //
 // Settings, from the environment:
 //   HC360_TRAINING_DATA     folder for the database file, training.sqlite (default ~/hc360-training)
@@ -41,6 +42,16 @@ if (apply !== -1) {
   if (!file) throw new Error('--apply needs a SQL file');
   await db.exec(readFileSync(file, 'utf8'));
   console.log(`Applied ${file} to ${join(DATA, 'training.sqlite')}`);
+  db.close();
+  process.exit(0);
+}
+
+const backup = process.argv.indexOf('--backup');
+if (backup !== -1) {
+  const file = process.argv[backup + 1];
+  if (!file) throw new Error('--backup needs a file to write');
+  db.db.prepare('VACUUM INTO ?').run(resolve(file));
+  console.log(`Backed up ${join(DATA, 'training.sqlite')} to ${resolve(file)}`);
   db.close();
   process.exit(0);
 }
