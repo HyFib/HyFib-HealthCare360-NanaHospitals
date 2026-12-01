@@ -463,6 +463,34 @@ function Get-TemporaryServiceAccount([string] $Account) {
     return , @()
 }
 
+# What PostgreSQL said since $Since, oldest first, when the old database did not start or stopped as it started. As a
+# service it writes to Windows' Application event log until its own log is open, and when it cannot open it; then to the
+# log folder of $DataDirectory (logging_collector).
+function Get-StartFailureLog([string] $DataDirectory, [datetime] $Since) {
+    $lines = New-Object System.Collections.Generic.List[string]
+    try {
+        $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'PostgreSQL'; StartTime = $Since } -MaxEvents 20 -ErrorAction Stop)
+        [array]::Reverse($events)
+        foreach ($entry in $events) {
+            # Without PostgreSQL's message file registered, Windows has no text for the event: what PostgreSQL wrote is its data.
+            $text = "$($entry.Message)"
+            if (-not $text.Trim()) { $text = (@($entry.Properties | ForEach-Object { "$($_.Value)" }) -join ' ') }
+            foreach ($line in ($text -split '\r?\n')) { if ($line.Trim()) { $lines.Add("    Application event log: $($line.Trim())") } }
+        }
+    }
+    catch {
+        # No such event source, no event since, or not Windows: nothing from there.
+    }
+    $newest = Get-ChildItem -LiteralPath (Join-Path $DataDirectory 'log') -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -ge $Since } | Sort-Object LastWriteTime | Select-Object -Last 1
+    if ($newest) {
+        foreach ($line in @(Get-Content -LiteralPath $newest.FullName -Tail 20 -ErrorAction SilentlyContinue)) {
+            if ("$line".Trim()) { $lines.Add("    $($newest.Name): $line") }
+        }
+    }
+    return , $lines.ToArray()
+}
+
 # A TCP port of localhost that nothing listens on now.
 function Get-FreePort {
     $listener = New-Object System.Net.Sockets.TcpListener ([System.Net.IPAddress]::Loopback), 0
@@ -561,7 +589,8 @@ function Export-LostWork {
     param(
         [string] $Bin, [string] $OldData, [string] $CurrentData, [string] $HistoryFile, [int] $CurrentPort, [int] $ReadPort,
         [string] $Database, [string] $User, [securestring] $Password, [securestring] $OldPassword, [string] $DocumentsFolder,
-        [string] $Output, [int] $StartTimeoutSeconds, [scriptblock] $StartOld, [scriptblock] $TestOld, [scriptblock] $StopOld
+        [string] $Output, [int] $StartTimeoutSeconds, [scriptblock] $StartOld, [scriptblock] $TestOld, [scriptblock] $StopOld,
+        [scriptblock] $WhyStopped
     )
     $psql = Get-PgTool $Bin 'psql'
     $waldump = Get-PgTool $Bin 'pg_waldump'
@@ -611,7 +640,11 @@ function Export-LostWork {
         $seenSince = [DateTime]::UtcNow
         while (-not $end) {
             if ([DateTime]::UtcNow -gt $deadline) { throw "The old database did not finish replaying its WAL within $StartTimeoutSeconds seconds (-StartTimeoutSeconds). Its log, in the log folder of $OldData, says how far it got." }
-            if (-not (& $TestOld)) { throw "The old database stopped while it started read-only. Its log, in the log folder of $OldData, says why; if it wrote none there, Windows' Application event log does." }
+            if (-not (& $TestOld)) {
+                $why = if ($WhyStopped) { "$(& $WhyStopped)" } else { '' }
+                if (-not $why) { $why = "Its log, in the log folder of $OldData, says why; if it wrote none there, Windows' Application event log does." }
+                throw "The old database stopped while it started read-only. $why"
+            }
             & $isReady -h localhost -p $ReadPort -q
             if ($LASTEXITCODE -ne 0) { Start-Sleep -Seconds 1; continue }
             $state = (Invoke-Psql $psql $ReadPort 'postgres' $User $OldPassword "SELECT pg_is_in_recovery()::text, coalesce(pg_last_wal_replay_lsn()::text, ''), coalesce((SELECT wait_event FROM pg_stat_activity WHERE backend_type = 'startup'), '')")[0] -split '\|'
@@ -807,19 +840,34 @@ $removeService = {
         & $pgCtl unregister -N $ServiceName | Out-Null
     }
 }.GetNewClosure()
+# What PostgreSQL said, should it not start or stop as it starts: the closures below read it through a variable they capture.
+$readStartLog = ${function:Get-StartFailureLog}
+$started = @{ At = Get-Date }
 $startOld = {
     # Left by a run that was stopped half way.
     & $removeService
     & $pgCtl @register | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "pg_ctl could not register the service $ServiceName (above)." }
-    Start-Service -Name $ServiceName
+    $started.At = (Get-Date).AddSeconds(-2)
+    try { Start-Service -Name $ServiceName -ErrorAction Stop }
+    catch {
+        $said = & $readStartLog $OldDataDirectory $started.At
+        $why = if ($said.Count) { "PostgreSQL said:`r`n$($said -join "`r`n")" } else { "PostgreSQL wrote nothing about it in Windows' Application event log or in the log folder of $OldDataDirectory." }
+        throw "The old database did not start read-only ($($_.Exception.Message.TrimEnd('.'))). $why"
+    }
 }.GetNewClosure()
 $testOld = { $running = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue; return [bool] ($running -and $running.Status -eq 'Running') }.GetNewClosure()
+$whyStopped = {
+    $said = & $readStartLog $OldDataDirectory $started.At
+    if ($said.Count) { return "PostgreSQL said:`r`n$($said -join "`r`n")" }
+    return ''
+}.GetNewClosure()
 
 try {
     $found = Export-LostWork -Bin $bin -OldData $OldDataDirectory -CurrentData $data -HistoryFile $TimelineHistory -CurrentPort $Port -ReadPort $readPort `
         -Database $DatabaseName -User $PostgresSuperuser -Password $PostgresSuperuserPassword -OldPassword $OldPostgresSuperuserPassword `
-        -DocumentsFolder $documentsFolder -Output $OutputDirectory -StartTimeoutSeconds $StartTimeoutSeconds -StartOld $startOld -TestOld $testOld -StopOld $removeService
+        -DocumentsFolder $documentsFolder -Output $OutputDirectory -StartTimeoutSeconds $StartTimeoutSeconds -StartOld $startOld -TestOld $testOld -StopOld $removeService `
+        -WhyStopped $whyStopped
 }
 catch {
     # What was written before the failure must not pass for the whole list.

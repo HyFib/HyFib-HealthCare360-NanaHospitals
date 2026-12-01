@@ -175,6 +175,24 @@ foreach ($setting in 'port=49152', 'listen_addresses=localhost', 'hot_standby=on
 # where PostgreSQL on Linux takes it: the old database did not start on Windows, which CI's failover found.
 $sizes = @([regex]::Matches($options, '-c (wal_keep_size|shared_buffers)=(\d+)') | ForEach-Object { [long] $_.Groups[2].Value })
 Assert ($sizes.Count -eq 2 -and @($sizes | Where-Object { $_ -gt 2097151 }).Count -eq 0) 'no size PostgreSQL refuses on Windows'
+
+Write-Host 'What PostgreSQL said, when the old database does not start'
+$data = Join-Path ([System.IO.Path]::GetTempPath()) ("hc360-lost-work-test-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path (Join-Path $data 'log') | Out-Null
+try {
+    $since = Get-Date
+    $before = Join-Path $data 'log\postgresql-2026-11-30_000000.log'
+    [System.IO.File]::WriteAllLines($before, [string[]] @('2026-11-30 00:00:00 IST LOG:  an older start'))
+    (Get-Item -LiteralPath $before).LastWriteTime = $since.AddHours(-1)
+    [System.IO.File]::WriteAllLines((Join-Path $data 'log\postgresql-2026-12-01_103000.log'), [string[]] @('2026-12-01 10:30:00 IST FATAL:  could not open file "global/pg_control": Permission denied', ''))
+    $said = Get-StartFailureLog $data $since.AddSeconds(-1)
+    Assert (($said -join "`n") -like '*postgresql-2026-12-01_103000.log: 2026-12-01 10:30:00 IST FATAL:  could not open file "global/pg_control": Permission denied*') 'its log written since it was started, by name'
+    Assert (-not (($said -join "`n") -like '*an older start*')) 'not an older one'
+    Assert ((Get-StartFailureLog (Join-Path $data 'none') $since).Count -eq 0) 'nothing, when it wrote nothing'
+}
+finally {
+    Remove-Item -LiteralPath $data -Recurse -Force -ErrorAction SilentlyContinue
+}
 $networkService = Get-TemporaryServiceAccount 'NT AUTHORITY\NetworkService'
 Assert (($networkService -join ' ') -ceq '-U NT AUTHORITY\NetworkService') 'it runs as PostgreSQL''s account, NT AUTHORITY\NetworkService'
 $others = @(foreach ($account in 'LocalSystem', '.\postgres', 'NT SERVICE\postgresql-x64-17') { $arguments = Get-TemporaryServiceAccount $account; $arguments.Count })
