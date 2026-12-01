@@ -17,9 +17,14 @@ internal sealed class DocumentCopyHealth(TimeProvider time)
     /// <summary>How often the background copy, with nothing to copy, checks that OneDrive still takes HC360's copies.</summary>
     public static readonly TimeSpan ProbeEvery = TimeSpan.FromHours(1);
 
+    /// <summary>How often the background copy reads what the standbys say of their documents folders.</summary>
+    public static readonly TimeSpan StandbyLookEvery = TimeSpan.FromMinutes(5);
+
     private readonly Lock _lock = new();
     private Failing? _failing;
     private DateTimeOffset? _reached;
+    private IReadOnlyList<DocumentMirrorStatus>? _standbys;
+    private DateTimeOffset? _standbysAt;
 
     /// <summary>Copies fail since <see cref="Since"/>, the last for <see cref="Error"/>.</summary>
     internal sealed record Failing(DateTimeOffset Since, OneDriveFailure Failure, string Error);
@@ -54,6 +59,34 @@ internal sealed class DocumentCopyHealth(TimeProvider time)
         }
     }
 
+    /// <summary>What the standbys said of their documents folders when last read; null before the first read.</summary>
+    public IReadOnlyList<DocumentMirrorStatus>? Standbys
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _standbys;
+            }
+        }
+    }
+
+    public void SawStandbys(IReadOnlyList<DocumentMirrorStatus> statuses)
+    {
+        lock (_lock)
+        {
+            (_standbys, _standbysAt) = (statuses, time.GetUtcNow());
+        }
+    }
+
+    public bool DueForStandbyLook()
+    {
+        lock (_lock)
+        {
+            return _standbysAt is not { } at || time.GetUtcNow() - at >= StandbyLookEvery;
+        }
+    }
+
     /// <summary>Whether to check OneDrive now, with nothing to copy: while copies fail, and hourly while they go.</summary>
     public bool DueForProbe()
     {
@@ -81,7 +114,9 @@ internal sealed record DocumentCopyCounts(int Waiting, int NotYetTried, int Stuc
 /// <item><c>documents.copy_backlog</c>: documents saved before the copy was set up, still being copied;</item>
 /// <item><c>documents.copy_certificate</c>: the certificate HC360 signs in with expires within 30 days (critical once
 /// expired, or missing);</item>
-/// <item><c>documents.copy_off</c>: a live server whose documents are not copied at all.</item>
+/// <item><c>documents.copy_off</c>: a live server whose documents are not copied at all;</item>
+/// <item><c>documents.standby_unfilled</c> and <c>documents.standby_behind</c>: the standby streams the database but
+/// does not fill its documents folder from OneDrive, or has not for 15 minutes, or could not fetch some.</item>
 /// </list>
 /// </summary>
 internal sealed class DocumentCopyWarnings(
@@ -90,6 +125,7 @@ internal sealed class DocumentCopyWarnings(
     DocumentCopyHealth health,
     IDocumentCopyCertificate certificate,
     IOptions<PlatformOptions> options,
+    StandbyMode standbyMode,
     TimeProvider time) : IHealthWarningSource
 {
     public const string FailingCode = "documents.copy_failing";
@@ -97,6 +133,11 @@ internal sealed class DocumentCopyWarnings(
     public const string BacklogCode = "documents.copy_backlog";
     public const string CertificateCode = "documents.copy_certificate";
     public const string OffCode = "documents.copy_off";
+    public const string StandbyUnfilledCode = "documents.standby_unfilled";
+    public const string StandbyBehindCode = "documents.standby_behind";
+
+    /// <summary>How long a standby may go without filling its documents folder before System health says so.</summary>
+    public static readonly TimeSpan StandbyBehindAfter = TimeSpan.FromMinutes(15);
 
     /// <summary>How long copies may fail, a document waiting, before IT on-call is paged.</summary>
     public static readonly TimeSpan FailingFor = TimeSpan.FromMinutes(10);
@@ -132,7 +173,48 @@ internal sealed class DocumentCopyWarnings(
             missing = e.Message;
         }
 
-        return Warnings(counts, health.Current, held, missing, time.GetUtcNow());
+        var now = time.GetUtcNow();
+        return [.. Warnings(counts, health.Current, held, missing, now), .. StandbyWarnings(health.Standbys, standbyMode.State?.Streaming == true, now)];
+    }
+
+    /// <summary>
+    /// What the standbys say of their documents folders (<paramref name="statuses"/>, null before the first read), with a
+    /// standby streaming the database or not, at <paramref name="now"/>.
+    /// </summary>
+    internal static IReadOnlyList<HealthWarning> StandbyWarnings(IReadOnlyList<DocumentMirrorStatus>? statuses, bool standbyStreams, DateTimeOffset now)
+    {
+        if (statuses is null)
+        {
+            return [];
+        }
+
+        if (statuses.Count == 0)
+        {
+            return standbyStreams
+                ? [new HealthWarning(StandbyUnfilledCode, "warning",
+                    "The standby streams the database, but does not fill its documents folder from OneDrive: a failover would find the documents " +
+                    "saved since the last backup in OneDrive, not on it. Run Enable-HC360DocumentCopy.ps1 -Standby on the standby.")]
+                : [];
+        }
+
+        var warnings = new List<HealthWarning>();
+        foreach (var status in statuses.OrderBy(s => s.Server, StringComparer.OrdinalIgnoreCase))
+        {
+            if (now - status.At > StandbyBehindAfter)
+            {
+                warnings.Add(new HealthWarning(StandbyBehindCode, "warning",
+                    $"The standby {status.Server} last filled its documents folder from OneDrive {SystemHealthService.Since(status.At, now)}: a failover now " +
+                    "would find the documents saved since in OneDrive, not on it. Check its scheduled task \"HC360 documents from OneDrive\" " +
+                    $"(Task Scheduler › HyFib). If {status.Server} is no longer the standby, delete {DocumentMirror.StatusPath(status.Server)} in the OneDrive folder."));
+            }
+            else if (status.Failed > 0)
+            {
+                warnings.Add(new HealthWarning(StandbyBehindCode, "warning",
+                    $"The standby {status.Server} could not fetch {status.Failed} document(s) from OneDrive ({status.Error}): it tries again every minute."));
+            }
+        }
+
+        return warnings;
     }
 
     /// <summary>The warnings for what the database and this server know of the copy, at <paramref name="now"/>.</summary>

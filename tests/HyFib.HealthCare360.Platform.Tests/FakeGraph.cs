@@ -197,6 +197,16 @@ internal sealed class FakeGraph : HttpMessageHandler
             return Error(HttpStatusCode.BadRequest, "invalidRequest", "Invalid request.");
         }
 
+        if (rest.EndsWith(":/children", StringComparison.Ordinal) && request.Method == HttpMethod.Get)
+        {
+            var folder = string.Join('/', rest["root:/".Length..^":/children".Length].Split('/').Select(Uri.UnescapeDataString));
+            var children = Files.Keys.Where(k => k.StartsWith(folder + "/", StringComparison.Ordinal) && !k[(folder.Length + 1)..].Contains('/'))
+                .Order(StringComparer.Ordinal).Select(k => (JsonNode)Item(k)).ToArray();
+            return children.Length == 0 && !Files.Keys.Any(k => k.StartsWith(folder + "/", StringComparison.Ordinal))
+                ? Error(HttpStatusCode.NotFound, "itemNotFound", "The resource could not be found.")
+                : Json(HttpStatusCode.OK, new JsonObject { ["value"] = new JsonArray(children) });
+        }
+
         var content = rest.EndsWith(":/content", StringComparison.Ordinal);
         var escaped = content ? rest["root:/".Length..^":/content".Length] : rest["root:/".Length..].TrimEnd(':');
         var path = string.Join('/', escaped.Split('/').Select(Uri.UnescapeDataString));

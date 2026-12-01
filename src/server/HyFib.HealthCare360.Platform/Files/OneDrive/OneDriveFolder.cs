@@ -116,6 +116,42 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
         return await response.Content.ReadAsByteArrayAsync(ct);
     }
 
+    /// <summary>The files directly in the folder at <paramref name="path"/>, page by page; none when it is not there.</summary>
+    public async Task<IReadOnlyList<OneDriveFile>> ListAsync(string path, CancellationToken ct)
+    {
+        var copy = options.Value.DocumentCopy;
+        var files = new List<OneDriveFile>();
+        var next = ItemUrl(path, ":/children?$select=name,size,file");
+        while (next is not null)
+        {
+            var url = next;
+            if (!IsGraphUrl(copy, url))
+            {
+                throw new OneDriveException(OneDriveFailure.Other, $"Microsoft Graph gave a next page outside {new Uri(Graph(copy)).Host}: it is not followed.");
+            }
+
+            using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, url), ct);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return files;
+            }
+
+            await ThrowUnlessOkAsync(response, path, ct);
+            var page = await ReadJsonAsync(response, ct);
+            foreach (var item in page["value"] as JsonArray ?? [])
+            {
+                if (item?["file"] is not null)
+                {
+                    files.Add(File(item, $"{path.TrimEnd('/')}/{item["name"]!.GetValue<string>()}"));
+                }
+            }
+
+            next = page["@odata.nextLink"]?.GetValue<string>();
+        }
+
+        return files;
+    }
+
     /// <summary>Deletes the file at <paramref name="path"/>: true when it was there, false when it was not.</summary>
     public async Task<bool> DeleteAsync(string path, CancellationToken ct)
     {

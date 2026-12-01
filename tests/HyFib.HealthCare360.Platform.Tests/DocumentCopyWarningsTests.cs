@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Platform.Files.OneDrive;
 using HyFib.HealthCare360.Platform.Hosting;
+using HyFib.HealthCare360.Platform.Persistence;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -119,7 +120,8 @@ public sealed class DocumentCopyWarningsTests
         var copier = new DocumentCopier(new OneDriveFolder(options, null!, null!), new DocumentCopySignal(), new DocumentCopyHealth(TimeProvider.System), options,
             NullLogger<DocumentCopier>.Instance);
 
-        var warnings = await new DocumentCopyWarnings(null!, copier, new DocumentCopyHealth(TimeProvider.System), null!, options, TimeProvider.System).WarningsAsync(Ct);
+        var warnings = await new DocumentCopyWarnings(null!, copier, new DocumentCopyHealth(TimeProvider.System), null!, options, new StandbyMode(TimeProvider.System), TimeProvider.System)
+            .WarningsAsync(Ct);
 
         warnings.Select(w => w.Code).ShouldBe(warns ? [DocumentCopyWarnings.OffCode] : []);
     }

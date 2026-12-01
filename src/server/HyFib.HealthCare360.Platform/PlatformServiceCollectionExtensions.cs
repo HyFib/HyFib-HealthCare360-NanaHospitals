@@ -401,6 +401,7 @@ public static class PlatformServiceCollectionExtensions
         services.AddSingleton<DocumentCopyHealth>();
         services.AddScoped<IHealthWarningSource, DocumentCopyWarnings>();
         services.AddSingleton<DocumentCopier>();
+        services.AddSingleton<DocumentMirror>();
         services.AddHostedService<DocumentCopyJob>();
         services.AddHttpClient(OneDriveFolder.HttpClientName, client =>
             {

@@ -26,6 +26,7 @@ internal sealed class DocumentCopyJob(
     DocumentCopier copier,
     DocumentCopySignal signal,
     DocumentCopyHealth health,
+    DocumentMirror mirror,
     DataDirectories directories,
     IOptions<PlatformOptions> options,
     JobHeartbeats heartbeats,
@@ -79,6 +80,19 @@ internal sealed class DocumentCopyJob(
     /// <summary>One round: up to <see cref="Batch"/> documents whose copy is not confirmed, newest first.</summary>
     internal async Task<DocumentCopyRun> RunOnceAsync(CancellationToken ct)
     {
+        // Every five minutes, what the standbys say of their documents folders, for System health.
+        if (health.DueForStandbyLook())
+        {
+            try
+            {
+                health.SawStandbys(await mirror.StatusesAsync(Environment.MachineName, ct));
+            }
+            catch (OneDriveException e)
+            {
+                logger.LogInformation("What the standbys say of their documents folders could not be read: {Error}", e.Message);
+            }
+        }
+
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
         using var bookkeeping = db.CommitLocally();
