@@ -168,9 +168,13 @@ Assert ((Get-DocumentsDirectory 'C:\ProgramData\HyFib\HealthCare360' ([pscustomo
 
 Write-Host 'The old database, started read-only'
 $options = New-ReadOnlyOptions 49152
-foreach ($setting in 'port=49152', 'listen_addresses=localhost', 'hot_standby=on', 'primary_conninfo=', 'restore_command=', 'archive_mode=off', 'recovery_target_time=', 'recovery_target_timeline=current', 'wal_keep_size=2147483647') {
+foreach ($setting in 'port=49152', 'listen_addresses=localhost', 'hot_standby=on', 'primary_conninfo=', 'restore_command=', 'archive_mode=off', 'recovery_target_time=', 'recovery_target_timeline=current', 'wal_keep_size=2097151') {
     Assert (" $options " -like "* -c $setting *") "-c $setting"
 }
+# PostgreSQL on Windows stops at start-up on a size above 2097151 memory units (MAX_KILOBYTES: a long is 32 bits there),
+# where PostgreSQL on Linux takes it: the old database did not start on Windows, which CI's failover found.
+$sizes = @([regex]::Matches($options, '-c (wal_keep_size|shared_buffers)=(\d+)') | ForEach-Object { [long] $_.Groups[2].Value })
+Assert ($sizes.Count -eq 2 -and @($sizes | Where-Object { $_ -gt 2097151 }).Count -eq 0) 'no size PostgreSQL refuses on Windows'
 $networkService = Get-TemporaryServiceAccount 'NT AUTHORITY\NetworkService'
 Assert (($networkService -join ' ') -ceq '-U NT AUTHORITY\NetworkService') 'it runs as PostgreSQL''s account, NT AUTHORITY\NetworkService'
 $others = @(foreach ($account in 'LocalSystem', '.\postgres', 'NT SERVICE\postgresql-x64-17') { $arguments = Get-TemporaryServiceAccount $account; $arguments.Count })

@@ -444,12 +444,14 @@ function Get-DocumentsDirectory([string] $DataDirectory, $Settings) {
 }
 
 # The options the old database is started with: read-only, as a standby that follows nothing, reads no archive and stops
-# at no recovery target, on $Port of localhost alone. It keeps every WAL file (wal_keep_size), so that it can be read again.
+# at no recovery target, on $Port of localhost alone. It keeps every WAL file (wal_keep_size), so that it can be read again:
+# 2097151 MB, 2 TB, the most PostgreSQL takes on Windows, where a size in memory units stops there (MAX_KILOBYTES, as a
+# long is 32 bits). A larger one, which PostgreSQL on Linux takes, stops it on Windows as it starts.
 function New-ReadOnlyOptions([int] $Port) {
     $settings = @("port=$Port", 'listen_addresses=localhost', 'hot_standby=on', 'primary_conninfo=', 'primary_slot_name=',
         'restore_command=', 'archive_mode=off', 'recovery_target=', 'recovery_target_lsn=', 'recovery_target_name=',
         'recovery_target_time=', 'recovery_target_xid=', 'recovery_target_timeline=current', 'recovery_min_apply_delay=0',
-        'wal_keep_size=2147483647', 'shared_buffers=128MB', 'cluster_name=hc360-lost-work')
+        'wal_keep_size=2097151', 'shared_buffers=128MB', 'cluster_name=hc360-lost-work')
     return (@($settings | ForEach-Object { "-c $_" }) -join ' ')
 }
 
