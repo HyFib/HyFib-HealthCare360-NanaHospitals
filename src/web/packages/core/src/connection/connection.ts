@@ -12,12 +12,19 @@ interface ConnectionState {
    * error, so the server counts as reachable; but nothing can be opened or saved, as when it cannot be reached.
    */
   databaseDown: boolean;
+  /**
+   * Since when saving is paused, as the server says (ISO 8601), or null while it is not: with replication strict, the
+   * standby server does not confirm saves, so the server refuses them (`saving.paused`) while viewing goes on (SRS
+   * DED-20). The server says so on every `/health/live` (`X-HC360-Saving-Paused`), and as it refuses a save.
+   */
+  savingPausedSince: string | null;
   lastOkAt: number | null;
   lastFailureAt: number | null;
   realtime: RealtimeState;
   wifi: NetworkStatus | null;
   setReachable(reachable: boolean): void;
   setDatabaseDown(down: boolean): void;
+  setSavingPaused(since: string | null): void;
   setRealtime(state: RealtimeState): void;
   setWifi(status: NetworkStatus | null): void;
   setBrowserOnline(online: boolean): void;
@@ -28,6 +35,7 @@ export const useConnection = create<ConnectionState>((set) => ({
   browserOnline: typeof navigator === 'undefined' ? true : navigator.onLine,
   serverReachable: true,
   databaseDown: false,
+  savingPausedSince: null,
   lastOkAt: null,
   lastFailureAt: null,
   realtime: 'connecting',
@@ -39,6 +47,7 @@ export const useConnection = create<ConnectionState>((set) => ({
         : { serverReachable: false, lastFailureAt: Date.now() },
     ),
   setDatabaseDown: (databaseDown) => set({ databaseDown }),
+  setSavingPaused: (savingPausedSince) => set({ savingPausedSince }),
   setRealtime: (realtime) => set({ realtime }),
   setWifi: (wifi) => set({ wifi }),
   setBrowserOnline: (browserOnline) => set({ browserOnline }),
@@ -99,6 +108,19 @@ export function connectionHealth(state: ServerFacts & Pick<ConnectionState, 'rea
 }
 
 const HEALTH_TIMEOUT_MS = 5_000;
+
+/** The header `/health/live` answers with while saving is paused: since when (the server's `ServerComposition`). */
+export const SAVING_PAUSED_HEADER = 'X-HC360-Saving-Paused';
+
+/**
+ * The server refused a save because saving is paused (`saving.paused`): the banner says so at once, rather than at the
+ * next liveness check, which says when it is over.
+ */
+export function noteSavingPaused(): void {
+  if (!useConnection.getState().savingPausedSince) {
+    useConnection.getState().setSavingPaused(new Date().toISOString());
+  }
+}
 
 /** How often answers that suggest the database is down may ask the server whether it is ready. */
 const READINESS_EVERY_MS = 5_000;
@@ -164,6 +186,10 @@ export function noteServerFailure(): void {
 export async function checkConnection(): Promise<void> {
   const live = await healthAnswer('/health/live');
   useConnection.getState().setReachable(live?.ok === true);
+  if (live?.ok) {
+    // Only an answer says whether saving is paused: while there is none, the outage banner speaks.
+    useConnection.getState().setSavingPaused(live.headers.get(SAVING_PAUSED_HEADER));
+  }
   if (live?.ok && useConnection.getState().databaseDown) {
     await checkServerReady();
   }
