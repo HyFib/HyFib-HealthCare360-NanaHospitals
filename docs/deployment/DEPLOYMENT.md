@@ -772,8 +772,9 @@ On the server open `https://localhost:7360/`. The browser warns once, because th
 
 ### Alerts that reach someone
 
-A critical warning is told within five minutes: in the app to everyone who may see System health, and to the IT
-on-call number by SMS (and WhatsApp, where the hospital chose it), again a day later while it lasts. Four things make
+A critical warning is told within five minutes (saving paused by strict replication, section 9, at once): in the app to
+everyone who may see System health, and to the IT on-call number by SMS (and WhatsApp, where the hospital chose it),
+again a day later while it lasts. Four things make
 sure it reaches someone. On a live server, System health warns while one is missing.
 
 1. **The on-call number, and an SMS that goes** (`alerts.not_ready`). Set `alerts.oncallPhone` (step 7) to IT's mobile
@@ -2073,7 +2074,8 @@ server, and ransomware on it, can add copies there but not remove or change them
 A second Server Node can keep a copy of the database that follows every change within a second, through PostgreSQL
 streaming replication: a **warm standby** (SRS DED-20). When the primary Server Node fails for good, an administrator
 **fails over**: promotes the standby, puts the keys back and starts HC360 there, in about half an hour. Only the changes
-the standby had not received yet are lost, normally under a second's worth. Without a standby, recovery is a restore of
+the standby had not received yet are lost, normally under a second's worth; with strict replication (below), which
+Nana Hospitals chose, none that staff saw saved. Without a standby, recovery is a restore of
 the last nightly backup on new hardware (section 8): up to a day of data lost, and hours of work (SRS REL-02). WAL
 archiving (below), which needs no standby, brings the data lost down to minutes: HC360 copies the database's changes,
 encrypted, to the second disk or NAS every minute.
@@ -2174,6 +2176,9 @@ machine only. The standby holds every patient record: protect it as the primary 
 
 8. Check: Administration › System health on the primary shows no warning about the standby. On the primary, as
    `postgres`, `SELECT client_addr, state, replay_lag FROM pg_stat_replication;` shows the standby `streaming`.
+9. **Make replication strict**, where the hospital chose it, as Nana Hospitals did: on the primary,
+   `.\Enable-HC360Replication.ps1 -Synchronous`. Read "Strict replication" below first: from then on, saving pauses
+   whenever the standby cannot confirm saves.
 
 **Upgrades.** Upgrade the standby whenever the primary is upgraded (section 7), with the same package:
 `.\Install-HC360Server.ps1 -Standby`. The database's own changes reach the standby through replication. After upgrading
@@ -2194,13 +2199,83 @@ PostgreSQL itself to a new version, set the standby up again (steps 1, 2, 5).
   not read it, because the function above is missing, or was restored from a dump (it then belongs to the database's
   owner). Run `Enable-HC360Replication.ps1 -StandbyAddress <the standby's address>` again.
 - *WAL archiving is failing* (critical), with WAL archiving on (below).
+- With strict replication: *Saving is paused on every workstation …* (`replication.saving_paused`, critical), *… save(s)
+  … are on this server alone* (`replication.saved_here_only`, critical), *Replication should be strict, but saves do
+  not wait for the standby* (`replication.strict_suspended`) and *… cannot see whether the standby confirms saves*
+  (`replication.strict_unmeasured`). "Strict replication" below says what each means and what to do.
 
 HC360 reads the slot with its own database account, which every account may read, and the standby's lag through the
 function above.
 
 To stop streaming to the standby: `.\Enable-HC360Replication.ps1 -StandbyAddress 10.0.5.12 -Remove` on the primary. It
-removes the slot, the account, the `pg_hba.conf` rule, the firewall rule, the address it listened on, and TLS. WAL
-archiving (below) stays, as it needs no standby: add `-NoWalArchive` to end it too.
+ends strict replication first, so that no save waits for a standby being taken away, then removes the slot, the account,
+the `pg_hba.conf` rule, the firewall rule, the address it listened on, and TLS. WAL archiving (below) stays, as it needs
+no standby: add `-NoWalArchive` to end it too.
+
+### Strict replication: a failover loses no save
+
+Nana Hospitals chose this on 1 December 2026 (gap review D1). PostgreSQL confirms a save only once the standby has
+written it to its own disk too, so a failover loses no save that staff saw saved. Turn it on once the standby streams
+(step 8 above), on the primary:
+
+```powershell
+.\Enable-HC360Replication.ps1 -Synchronous
+```
+
+It refuses while the standby does not stream, as saving would pause at once. It records in the hospital database that
+replication should be strict, so that HC360 can tell a pause, a suspension and a server never made strict apart.
+
+**What it costs: saving pauses while the standby cannot confirm saves.** That is while the standby is off or restarting,
+its PostgreSQL service is stopped, the network between the two servers is down, or the standby is still catching up
+after being away. Nothing takes its place: the hospital chose no second receiver. Every server checks every 2 seconds,
+and counts a save that has waited over 5 seconds too, as PostgreSQL notices a cut cable only after a minute. While no
+standby confirms saves:
+- Every workstation shows a red banner, within 20 seconds (each checks the server every 15), and at once on a refused
+  save: *Saving is paused: the standby server does not confirm saves, so a save now could be lost if this server failed. Keep your work on screen and save it again once this message goes. Viewing
+  records goes on. IT has been told.*
+- A save of patient data is refused at once, with that message, instead of hanging. Nothing is half-saved, and the
+  screen keeps what was typed.
+- Signing in, viewing records, and the messages and alerts HC360 sends go on.
+- System health on the primary shows `replication.saving_paused` (critical), which says why: the standby is not
+  connected, it is still catching up, or its network may be cut. The alerts tell IT on-call at once, every number in
+  `alerts.oncallPhone`, not at the next five-minute check.
+- Once the standby confirms saves again, saving works at once, and the banner goes within 20 seconds. Staff then save
+  what they kept on screen. For a pause longer than a few minutes, the wards use the downtime kit (docs/modules/downtime.md).
+
+**When saving pauses**, IT:
+1. Brings the standby back: switches it on, starts its PostgreSQL service (for example `postgresql-x64-17`), or puts
+   right the cable or switch between the two servers. System health on the primary says which it looks like.
+2. If it cannot be back soon (the hospital decides how long the wards wait; 15 minutes, say), lets saves go on without
+   it, on the primary: `.\Enable-HC360Replication.ps1 -Asynchronous`. Saving goes on at once. Until the standby is back,
+   what is saved is on the primary alone, as it was before replication was strict: a failover then would lose it.
+   System health warns (`replication.strict_suspended`) meanwhile.
+3. Once the standby streams again (System health shows no warning about it), makes replication strict again:
+   `.\Enable-HC360Replication.ps1 -Synchronous`.
+
+**Saves on the primary alone** (`replication.saved_here_only`, critical). A save that was already waiting for the
+standby when it stopped confirming can end up committed on the primary alone: PostgreSQL commits it there when HC360
+gives up the wait. HC360 counts them, from PostgreSQL's warning. The standby receives them once it is back, and the
+warning goes. A failover before then loses them: should you have to fail over meanwhile, list them afterwards with
+`Export-HC360LostWork.ps1` ("Making the old primary the new standby", step 4).
+
+**Planned work on the standby** (Windows updates, a restart, a new PostgreSQL version): first, on the primary,
+`.\Enable-HC360Replication.ps1 -Asynchronous`; afterwards, once the standby streams, `-Synchronous`. Windows Update
+restarts a server by itself outside its active hours (06:00–23:00 as the installer sets them, section 3): with
+replication strict, that restart of the standby pauses saving at night, for as long as the standby takes to come back
+(a few minutes), and the alerts wake IT on-call. To keep the nights free of pauses, have the standby only download its
+updates (Group Policy *Configure Automatic Updates*, option 3), and install them by hand, between `-Asynchronous` and
+`-Synchronous`, within the hospital's patch window.
+
+**After a failover** the promoted standby has no standby of its own, so `Invoke-HC360Failover.ps1` turns strict
+replication off there: saves would otherwise wait for a standby that does not exist yet. System health warns
+(`replication.strict_suspended`) until the old primary is the new standby and streams, and you run
+`.\Enable-HC360Replication.ps1 -Synchronous` on the new primary ("Making the old primary the new standby", step 5).
+
+*Replication is strict, but HC360's database account cannot see whether the standby confirms saves*
+(`replication.strict_unmeasured`): saving then pauses only once saves have waited 5 seconds. Run
+`.\Enable-HC360Replication.ps1 -StandbyAddress <the standby's address>` again on the primary, which lets it see.
+
+The failover drill (below) checks all of this every quarter.
 
 ### WAL archiving: a restore to any moment
 
@@ -2383,7 +2458,9 @@ password. On the standby, in an elevated PowerShell in the `deploy` folder:
    accounts (section 3, "Two database accounts"), the standby's settings need the primary's
    `ConnectionStrings:HospitalOwner`: HC360 does not start without it, and its log says so. Where doctors sign
    prescriptions with their DSC, System health warns (`prescriptions.dsc_trust_empty`) if the standby's DSC trust
-   folder is empty: copy the CCA India roots there (section 4, step 9).
+   folder is empty: copy the CCA India roots there (section 4, step 9). Where replication was strict, System health
+   warns (`replication.strict_suspended`) until the server has a standby again: the promotion turned it off ("Strict
+   replication", above).
 
 ### Making the old primary the new standby
 
@@ -2422,6 +2499,8 @@ timeline, and keeps its own database aside:
    If part of the old primary's WAL is missing, it lists nothing rather than a list that looks whole and is not.
    `INCOMPLETE.txt` in the folder means it stopped before the end: the console says why. Delete the folder, and the
    old data folder, once the work is entered again: both hold patient data.
+5. **Make replication strict again**, where it was: on the new primary, once System health shows the standby
+   connected, `.\Enable-HC360Replication.ps1 -Synchronous`.
 
 To make it the primary again, fail over once more, at a quiet hour.
 
@@ -2432,17 +2511,22 @@ A planned failover, at a quiet hour, proves the steps and that the people on cal
 1. Tell users: HC360 is unavailable for about half an hour.
 2. Check that System health on the primary has no warning about the standby, `replication.standby_lagging` included.
    Make a backup (Back up now).
-3. Stop `HC360Server` on the primary. On the primary, `SELECT pg_current_wal_lsn()`; on the standby,
+3. Where replication is strict, check that saving pauses and comes back: stop the standby's PostgreSQL service. Within
+   20 seconds a workstation shows *Saving is paused*; a save is refused with that message, and the screen keeps what
+   was typed; a patient's record still opens; System health on the primary shows `replication.saving_paused`; and IT
+   on-call gets the SMS. Start the service again: within 20 seconds of the standby catching up the banner goes, and
+   the save goes through. Write down each time: they are what the wards will see.
+4. Stop `HC360Server` on the primary. On the primary, `SELECT pg_current_wal_lsn()`; on the standby,
    `SELECT pg_last_wal_replay_lsn()`: when they match, the standby has everything. Then stop the primary's PostgreSQL
    service: `Invoke-HC360Failover.ps1` refuses while it answers.
-4. Fail over (steps 1 to 6 above), and check that a workstation reconnects and that a record made just before is
+5. Fail over (steps 1 to 6 above), and check that a workstation reconnects and that a record made just before is
    there. Then check the fence: with the old primary still kept from the workstations, start its PostgreSQL and HC360
    services. HC360 must stop at once, saying its database was replaced by the promoted standby (its log, and Windows
    Event Viewer). Disable HC360 there again.
-5. Make the old primary the new standby (above). Its step 4 must list no save and no row (`lost-work.csv` empty,
-   nothing in `rows\`): the standby had everything at step 3, and the fenced HC360 of step 4 must have written nothing.
-   Anything it lists is work a failover would lose.
-6. Write down how long each step took and what was unclear, and fix this section.
+6. Make the old primary the new standby (above), its step 5 included. Its step 4 must list no save and no row
+   (`lost-work.csv` empty, nothing in `rows\`): the standby had everything at step 4, and the fenced HC360 of step 5
+   must have written nothing. Anything it lists is work a failover would lose.
+7. Write down how long each step took and what was unclear, and fix this section.
 
 ## 10. Several servers behind a reverse proxy (optional)
 
