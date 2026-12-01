@@ -225,20 +225,26 @@ class Postgres:
     def start(self, clock: Clock) -> None:
         self.stop()
         data = self.root / "data"
-        if not data.exists():
+        fresh = not data.exists()
+        if fresh:
             self.root.mkdir(parents=True, exist_ok=True)
-            password_file = self.root / "password"
-            password_file.write_text(self.password + "\n", encoding="utf-8")
             if self.as_user:
                 shutil.chown(self.root, "postgres")
-                shutil.chown(password_file, "postgres")
-            subprocess.run([*self.as_user, str(self.bin / "initdb"), "-D", str(data), "-U", "postgres", "--pwfile", str(password_file),
-                            "--auth-local=trust", "--auth-host=scram-sha-256", "-E", "UTF8", "--locale=C.UTF-8"],
-                           check=True, stdout=subprocess.DEVNULL)
+            subprocess.run([*self.as_user, str(self.bin / "initdb"), "-D", str(data), "-U", "postgres", "--auth=trust", "-E", "UTF8",
+                            "--locale=C.UTF-8"], check=True, stdout=subprocess.DEVNULL)
+            # Over TCP, as the tests connect, PostgreSQL asks for the password, as a hospital's does (DatabasePasswordTests
+            # changes it and puts it back). Over the cluster's own socket it does not: the password is set there once it
+            # starts, and is never written to a file.
+            (data / "pg_hba.conf").write_text(
+                "local all all trust\nhost all all 127.0.0.1/32 scram-sha-256\nhost all all ::1/128 scram-sha-256\n", encoding="utf-8")
         options = (f"-p {self.port} -k {self.root} -c listen_addresses=localhost -c max_connections=300 -c fsync=off "
                    "-c synchronous_commit=off -c full_page_writes=off")
         subprocess.run([*self.as_user, str(self.bin / "pg_ctl"), "-D", str(data), "-o", options, "-l", str(self.root / "server.log"), "-w",
                         "start"], check=True, env=clock.env(), stdout=subprocess.DEVNULL)
+        if fresh:
+            subprocess.run([*self.as_user, str(self.bin / "psql"), "-h", str(self.root), "-p", str(self.port), "-U", "postgres", "-d", "postgres",
+                            "-v", "ON_ERROR_STOP=1", "-q"], input=f"ALTER ROLE postgres PASSWORD '{self.password}';\n", text=True,
+                           check=True, stdout=subprocess.DEVNULL)
 
     def stop(self) -> None:
         data = self.root / "data"
