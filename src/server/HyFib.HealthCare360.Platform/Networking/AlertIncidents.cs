@@ -376,16 +376,15 @@ public sealed class AlertIncidents(
     }
 
     /// <summary>
-    /// To IT on-call by SMS (and WhatsApp where chosen); nothing when no number is set. Tried through an internet outage
-    /// until the reminder after it is due, which takes its place while the warning lasts: the outage ends with one message,
-    /// not one for every day it lasted.
+    /// To IT on-call by SMS (and WhatsApp where chosen), to each of its numbers; nothing when no number is set. Tried through
+    /// an internet outage until the reminder after it is due, which takes its place while the warning lasts: the outage ends
+    /// with one message, not one for every day it lasted.
     /// </summary>
     private IReadOnlyList<Guid> QueueOnCall(OnCallAlerts onCall, string server, string message) =>
-        string.IsNullOrWhiteSpace(onCall.Phone)
-            ? []
-            : notifications.Queue(AlertReadiness.AlertTemplate, new NotificationRecipient(Phone.Normalize(onCall.Phone), null, null, "IT on-call"),
-                new Dictionary<string, string> { ["server"] = server, ["message"] = message },
-                onCall.WhatsApp ? [NotificationChannel.Sms, NotificationChannel.WhatsApp] : [NotificationChannel.Sms], SystemHealthAlerts.RemindAfter);
+        [.. onCall.Phones.SelectMany(number => notifications.Queue(AlertReadiness.AlertTemplate,
+            new NotificationRecipient(Phone.Normalize(number), null, null, "IT on-call"),
+            new Dictionary<string, string> { ["server"] = server, ["message"] = message },
+            onCall.WhatsApp ? [NotificationChannel.Sms, NotificationChannel.WhatsApp] : [NotificationChannel.Sms], SystemHealthAlerts.RemindAfter))];
 
     /// <summary>
     /// A server's alert for not reporting raised again: the alert of its last return, if it has not gone yet, is withdrawn,

@@ -159,6 +159,32 @@ public sealed class AlertingTests(HospitalServer server)
         }
     }
 
+    /// <summary>
+    /// IT on-call may be several people (the hospital's decision of 1 December 2026): <c>alerts.oncallPhone</c> gives several
+    /// numbers, separated by commas or semicolons, and each gets every alert; a number written twice, in another form, once.
+    /// </summary>
+    [Fact]
+    public async Task Every_on_call_number_gets_the_alert_and_a_number_written_twice_gets_it_once()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.Admin);
+        await using var onCall = await SettingAsync("alerts.oncallPhone", "+919800000160, 98000 00161; 098000-00160");
+        var drill = await admin.PostAsync<AlertDrill>(Drills);
+        try
+        {
+            using var alerts = ActivatorUtilities.CreateInstance<SystemHealthAlerts>(server.Services);
+            await alerts.CheckAsync(Ct);
+
+            var told = await IncidentAsync(admin, AlertDrills.WarningPrefix + drill.Code);
+            told.ToldAt.ShouldNotBeNull();
+            told.Messages.Where(m => m.Level == AlertLevel.OnCall).Select(m => m.Recipient)
+                .ShouldBe([Masked("+919800000160"), Masked("+919800000161")], ignoreOrder: true);
+        }
+        finally
+        {
+            await AcknowledgeOpenDrillsAsync(admin);
+        }
+    }
+
     [Fact]
     public async Task An_alert_acknowledged_in_time_pages_nobody_else_and_a_restart_does_not_tell_it_again()
     {

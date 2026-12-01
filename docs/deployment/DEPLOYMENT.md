@@ -618,7 +618,8 @@ On the server open `https://localhost:7360/`. The browser warns once, because th
    `alerts.oncallPhone` (IT's mobile, which gets an SMS for each critical warning in System health and when a server of
    several that stopped reporting reports again, and if the server's network cable is pulled or its switch goes off
    and when it is back, its WiFi drops, its WiFi adapter disappears, it starts without the WiFi it had when it last ran,
-   its signal stays weak for a minute or its network is not secure),
+   its signal stays weak for a minute or its network is not secure; several numbers, separated by commas, each get
+   every alert, so that more than one person at IT can be told, such as `98765 43210, 98765 43211`),
    and who a critical alert nobody acknowledges goes to next:
    `alerts.escalationPhone` (a second contact, such as the IT head) and `alerts.supportPhone` (HyFib support's number).
    Set up the heartbeat outside the hospital as "Alerts that reach someone" below says.
@@ -776,7 +777,8 @@ on-call number by SMS (and WhatsApp, where the hospital chose it), again a day l
 sure it reaches someone. On a live server, System health warns while one is missing.
 
 1. **The on-call number, and an SMS that goes** (`alerts.not_ready`). Set `alerts.oncallPhone` (step 7) to IT's mobile
-   number: one that is not a phone number gets no alert, which System health says as critical. The SMS is the
+   number, or several separated by commas: one that is not a phone number gets no alert, which System health says as
+   critical when none of them is a phone number, and as a warning naming it when the others are. The SMS is the
    `system.alert` template (Administration › Message templates):
    - with MSG91, give it the DLT template id its text was registered with on the DLT portal. MSG91 refuses an SMS
      without one, so every alert SMS would fail unseen: System health says so as critical;

@@ -140,6 +140,25 @@ public sealed class WifiMonitorTests
         notifications.Queued.ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// IT on-call may be several people (the hospital's decision of 1 December 2026): the setting gives several numbers,
+    /// separated by commas or semicolons, and each gets every alert. A number written with spaces stays one number, and one
+    /// written twice, in whatever form, gets each alert once.
+    /// </summary>
+    [Fact]
+    public async Task Several_on_call_numbers_each_get_every_alert_and_a_number_written_twice_gets_it_once()
+    {
+        var onCall = new OnCallAlerts("98450 12345, +91 98450 67890;; 098450-12345 ; ", WhatsApp: false);
+        onCall.Phones.ShouldBe(["98450 12345", "+91 98450 67890"]);
+        var drop = Sample(Link(80), Down()).ShouldHaveSingleItem();
+        var notifications = new RecordingNotifications();
+
+        await WifiMonitor.AlertAsync([drop], new RecordingAudit(), notifications, onCall, Server, Ct);
+
+        notifications.Queued.Select(m => m.Recipient.Phone).ShouldBe(["+919845012345", "+919845067890"]);
+        notifications.Queued.ShouldAllBe(m => Rendered(m, NotificationChannel.Sms) == $"HC360 server alert (HC360-SRV): {drop.Message}");
+    }
+
     [Fact]
     public async Task Without_an_on_call_number_the_alerts_are_in_app_only()
     {
@@ -250,6 +269,8 @@ public sealed class WifiMonitorTests
     [InlineData("\"98450 12345\"", "\"yes\"", "98450 12345", false)]
     [InlineData("null", null, null, false)]
     [InlineData(null, "1", null, false)]
+    [InlineData("[\"98450 12345\", 9845067890, null, \" \"]", "false", "98450 12345, 9845067890", false)]
+    [InlineData("\"98450 12345, 98450 67890\"", null, "98450 12345, 98450 67890", false)]
     public async Task The_on_call_settings_are_read_whatever_kind_of_value_they_hold(string? phone, string? whatsApp, string? expectedPhone, bool expectedWhatsApp)
     {
         var settings = new JsonSettings(new Dictionary<string, string?> { ["alerts.oncallPhone"] = phone, ["alerts.oncallWhatsApp"] = whatsApp });
@@ -467,6 +488,35 @@ public sealed class WifiMonitorTests
         await Step(4);
         await Step(5, Cable());
         withdrawn.ShouldBe([.. loss.Ids, .. notifications.Queued[2].Ids], "a later loss is followed afresh, and its return withdraws its own");
+    }
+
+    /// <summary>The loss not sent when the cable is back is withdrawn from each of several on-call numbers, not the first alone.</summary>
+    [Fact]
+    public async Task A_loss_not_sent_when_the_cable_is_back_is_withdrawn_from_every_on_call_number()
+    {
+        var detector = new CableEventDetector();
+        var told = new CableLossMessages();
+        var notifications = new RecordingNotifications();
+        var onCall = new OnCallAlerts("98450 12345, 98450 67890", WhatsApp: false);
+        var withdrawn = new List<Guid>();
+        Task Withdraw(IReadOnlyList<Guid> ids, CancellationToken _)
+        {
+            withdrawn.AddRange(ids);
+            return Task.CompletedTask;
+        }
+
+        Task Step(int sample, params NetworkLink[] up) =>
+            WifiMonitor.AlertAsync(detector.Evaluate(up, null, At(sample)), new RecordingAudit(), notifications, onCall, Server, severalServers: false, told, Withdraw, Ct);
+
+        await Step(0, Cable());
+        await Step(1);
+        notifications.Queued.Count.ShouldBe(2, "the loss, to each number");
+        var lossIds = notifications.Queued.SelectMany(m => m.Ids).ToList();
+
+        await Step(2, Cable());
+
+        withdrawn.ShouldBe(lossIds, ignoreOrder: true);
+        notifications.Queued.Skip(2).Select(m => m.Recipient.Phone).ShouldBe(["+919845012345", "+919845067890"], "the return, to each number");
     }
 
     /// <summary>

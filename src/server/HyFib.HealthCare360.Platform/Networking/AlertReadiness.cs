@@ -12,7 +12,7 @@ namespace HyFib.HealthCare360.Platform.Networking;
 /// What decides whether a critical warning reaches IT on-call by phone (audit P2): the on-call number, the SMS and WhatsApp
 /// providers, and the hospital-wide <c>system.alert</c> SMS template that carries the warning.
 /// </summary>
-/// <param name="OnCallPhone">The IT on-call number (<c>alerts.oncallPhone</c>) as it is set, if it is.</param>
+/// <param name="OnCallPhone">The IT on-call number or numbers (<c>alerts.oncallPhone</c>) as they are set, if they are.</param>
 /// <param name="SmsProvider">The hospital's SMS provider (<c>integrations.sms</c>) while SMS is switched on; null when it is off.</param>
 /// <param name="AlertSmsTemplate">An active hospital-wide <c>system.alert</c> SMS template exists.</param>
 /// <param name="AlertDltTemplateId">That template's DLT template id, if it has one.</param>
@@ -22,10 +22,10 @@ public sealed record AlertRoute(string? OnCallPhone, string? SmsProvider, bool A
 /// <summary>
 /// System health's warning, on a live server, when a critical warning would not reach IT on-call by phone (audit P2). The
 /// alerts themselves (<see cref="SystemHealthAlerts"/>) cannot say so: they are what fails. Critical when the alerts are
-/// set up yet every one fails, unseen: the on-call number is not a phone number; or there is no <c>system.alert</c> SMS
+/// set up yet every one fails, unseen: no on-call number given is a phone number; or there is no <c>system.alert</c> SMS
 /// template, or MSG91 refuses it for want of a DLT template id, and nothing goes on WhatsApp either. A warning when nobody
-/// set them up, or when the operators may drop an SMS whose template has no DLT id. WhatsApp alone, by the hospital's
-/// choice, is no warning.
+/// set them up, when the operators may drop an SMS whose template has no DLT id, or when some of several on-call numbers
+/// are not phone numbers. WhatsApp alone, by the hospital's choice, is no warning.
 /// </summary>
 public static class AlertReadiness
 {
@@ -66,26 +66,36 @@ public static class AlertReadiness
     public static HealthWarning? Warning(AlertRoute route)
     {
         ArgumentNullException.ThrowIfNull(route);
-        if (string.IsNullOrWhiteSpace(route.OnCallPhone))
+        var numbers = new OnCallAlerts(route.OnCallPhone, WhatsApp: false).Phones;
+        if (numbers.Count == 0)
         {
             return new(Code, "warning",
                 "No IT on-call number is set (alerts.oncallPhone under Administration › Settings), so critical warnings reach only those who open HC360. Set IT's mobile number.");
         }
 
-        // The alerts send to the number as Phone.Normalize reads it: one it cannot read, the message log skips, unseen.
-        if (Phone.Normalize(route.OnCallPhone) is null)
+        // The alerts send to each number as Phone.Normalize reads it: one it cannot read, the message log skips, unseen.
+        var unreadable = numbers.Where(n => Phone.Normalize(n) is null).ToList();
+        if (unreadable.Count == numbers.Count)
         {
             return new(Code, "critical",
                 "Critical warnings do not reach IT on-call by phone: the on-call number (alerts.oncallPhone under Administration › Settings) is not a phone number, "
-                + "so every alert to it is skipped. Enter IT's mobile number, such as 98765 43210.");
+                + "so every alert to it is skipped. Enter IT's mobile number, such as 98765 43210 (several, separated by commas).");
         }
+
+        // Some numbers read and some not: the alerts reach IT, but not everyone meant to get them. Said once nothing worse is.
+        HealthWarning? partly = unreadable.Count == 0
+            ? null
+            : new(Code, "warning",
+                $"Of the IT on-call numbers (alerts.oncallPhone under Administration › Settings), {string.Join(", ", unreadable.Select(n => $"'{n}'"))} "
+                + (unreadable.Count == 1 ? "is not a phone number, so alerts to it are skipped" : "are not phone numbers, so alerts to them are skipped")
+                + "; the others get them. Correct or remove " + (unreadable.Count == 1 ? "it." : "them."));
 
         var sms = route.SmsProvider is { Length: > 0 } provider && provider != Simulator ? provider : null;
         if (sms is null)
         {
             // WhatsApp alone is the hospital's choice; nothing at all is a gap nobody filled.
             return route.WhatsAppToOnCall
-                ? null
+                ? partly
                 : new(Code, "warning",
                     "Critical warnings do not reach IT on-call by phone: SMS is not set up (Administration › Integrations), and they do not go on WhatsApp (alerts.oncallWhatsApp).");
         }
@@ -109,7 +119,7 @@ public static class AlertReadiness
 
         if (failure is null)
         {
-            return null;
+            return partly;
         }
 
         // Set up, yet failing every time unseen: critical, unless WhatsApp still carries the warnings.
