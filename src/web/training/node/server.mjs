@@ -4,7 +4,7 @@
 // database is a SQLite file, the videos a folder, and a Cloudflare Tunnel brings https://hc360.hyfib.com/training to it.
 //
 //   node src/web/training/node/server.mjs                      serve (migrations first)
-//   node src/web/training/node/server.mjs --apply users.sql    run a SQL file on the database (the roster's accounts)
+//   node src/web/training/node/server.mjs --apply users.sql    run a SQL file on the database, all or nothing (the roster's accounts)
 //   node src/web/training/node/server.mjs --backup <file>      copy the database, consistent, while the portal runs
 //
 // Settings, from the environment:
@@ -40,7 +40,7 @@ const apply = process.argv.indexOf('--apply');
 if (apply !== -1) {
   const file = process.argv[apply + 1];
   if (!file) throw new Error('--apply needs a SQL file');
-  await db.exec(readFileSync(file, 'utf8'));
+  await db.applyFile(readFileSync(file, 'utf8'));
   console.log(`Applied ${file} to ${join(DATA, 'training.sqlite')}`);
   db.close();
   process.exit(0);

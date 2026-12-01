@@ -60,6 +60,16 @@ describe('D1 over SQLite', () => {
     );
     assert.equal(await db.prepare('SELECT count(*) AS n FROM t WHERE name = ?').bind('d').first('n'), 0);
   });
+
+  test('a SQL file applies all or nothing (the roster), so a failed one can be put right and applied again', async () => {
+    const count = async () => (await db.prepare('SELECT count(*) AS n FROM t').first()).n;
+    const before = await count();
+    const failing = "INSERT INTO t (name) VALUES ('e');\nINSERT INTO t (name) VALUES ('a');\n";
+    await assert.rejects(db.applyFile(failing), /UNIQUE/);
+    assert.equal(await count(), before, 'nothing of the failed file stays');
+    await db.applyFile("INSERT INTO t (name) VALUES ('e');\nINSERT INTO t (name) VALUES ('f');\n");
+    assert.equal(await count(), before + 2);
+  });
 });
 
 describe('R2 and the static files over folders', () => {

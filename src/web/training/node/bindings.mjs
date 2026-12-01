@@ -88,6 +88,25 @@ export class SqliteD1 {
   }
 
   /**
+   * A SQL file (the roster's users.sql) all or nothing: if a statement fails, none of the file stays, so it can be
+   * put right and applied again. A file that opens its own transaction is run as it is.
+   */
+  async applyFile(sql) {
+    if (/^\s*BEGIN\b/im.test(sql)) {
+      this.db.exec(sql);
+      return;
+    }
+    this.db.exec('BEGIN');
+    try {
+      this.db.exec(sql);
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  /**
    * The migrations of ../migrations not yet applied, in name order, each in its own transaction; recorded in
    * d1_migrations as Wrangler does, so a database moved to D1 later knows what it has.
    */
