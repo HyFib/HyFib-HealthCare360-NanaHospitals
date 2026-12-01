@@ -179,7 +179,7 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
         var doctorAccount = await server.SignInAsync(HospitalServer.Users.Doctor);
         var practitionerId = (await doctorAccount.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
         var doctor = await frontOffice.GetAsync<PractitionerDto>($"/api/v1/masters/practitioners/{practitionerId}");
-        var slot = await FreeSlotTodayAsync(frontOffice, doctor, leadMinutes: 35);
+        var slot = await FreeSlotAheadAsync(frontOffice, doctor);
         var portal = await server.SignInToPortalAsync(phone);
         PortalBookAppointmentRequest Request(DateTimeOffset at) =>
             new(registered.Id, doctor.Id, at, AppointmentVisitType.New, IsTelehealth: false, Complaint, PayOnline: false);
@@ -201,9 +201,7 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
             again.Appointment.Status.ShouldBe(AppointmentStatus.Booked);
 
             // Moved by the desk to another time, it is still the account's booking: the account is still at its limit.
-            var availability = await frontOffice.GetAsync<List<PractitionerAvailability>>(
-                $"/api/v1/scheduling/slots?practitionerId={doctor.Id}&mode=InPerson&includeFull=false");
-            var later = availability.SelectMany(a => a.Slots).Where(s => s.Available > 0 && s.StartsAt > slot.StartsAt).MinBy(s => s.StartsAt);
+            var later = await FirstFreeSlotAsync(frontOffice, doctor.Id, IndiaDay(slot.StartsAt), after: slot.StartsAt);
             later.ShouldNotBeNull("the doctor has a later free slot");
             await frontOffice.PostAsync<JsonElement>($"/api/v1/scheduling/appointments/{again.Appointment.Id}/reschedule",
                 new RescheduleAppointmentRequest(later.StartsAt, null, null, "Doctor's clinic moved", NotifyPatient: false));
@@ -235,7 +233,7 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
         var doctorAccount = await server.SignInAsync(HospitalServer.Users.Doctor);
         var practitionerId = (await doctorAccount.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
         var doctor = await frontOffice.GetAsync<PractitionerDto>($"/api/v1/masters/practitioners/{practitionerId}");
-        var slot = await FreeSlotTodayAsync(frontOffice, doctor, leadMinutes: 35);
+        var slot = await FreeSlotAheadAsync(frontOffice, doctor);
         var portal = await server.SignInToPortalAsync(phone);
         var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(IndiaOffset).DateTime);
 
@@ -258,7 +256,7 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
             var secondAccount = await server.SignInAsync(HospitalServer.Users.SecondDoctor);
             var secondId = (await secondAccount.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
             var second = await frontOffice.GetAsync<PractitionerDto>($"/api/v1/masters/practitioners/{secondId}");
-            var secondSlot = await FreeSlotTodayAsync(frontOffice, second, leadMinutes: 35);
+            var secondSlot = await FreeSlotAheadAsync(frontOffice, second);
             var secondEntry = await portal.PostAsync<JsonElement>("/api/v1/portal/waitlist", new PortalJoinWaitlistRequest(
                 registered.Id, second.Id, today, today.AddDays(7), PreferredSession.Any, IsTelehealth: false, Notes: null));
             using var overLimit = await frontOffice.SendRawAsync(HttpMethod.Post, $"/api/v1/scheduling/waitlist/{secondEntry.GetProperty("id").GetGuid()}/book",
@@ -293,20 +291,21 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
             doctors.Add(await frontOffice.GetAsync<PractitionerDto>($"/api/v1/masters/practitioners/{id}"));
         }
 
-        var first = await FreeSlotTodayAsync(frontOffice, doctors[0], leadMinutes: 35);
-        var second = await FreeSlotTodayAsync(frontOffice, doctors[1], leadMinutes: 35);
+        var first = await FreeSlotAheadAsync(frontOffice, doctors[0]);
+        var second = await FreeSlotAheadAsync(frontOffice, doctors[1]);
         var portal = await server.SignInToPortalAsync(phone);
         await LimitAsync(1);
         try
         {
-            // Booked online, then its time passed (moved into the past here): it no longer counts, so the account books another.
+            // Booked online, then its time passed (moved into the past here, past the week a slot ahead is found in): it no
+            // longer counts, so the account books another.
             var missed = await portal.PostAsync<PortalBookingResult>("/api/v1/portal/appointments", new PortalBookAppointmentRequest(
                 registered.Id, doctors[0].Id, first.StartsAt, AppointmentVisitType.New, IsTelehealth: false, Complaint, PayOnline: false));
             await using (var scope = server.Services.CreateAsyncScope())
             {
                 await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Appointment>().IgnoreQueryFilters()
                     .Where(a => a.Id == missed.Appointment.Id)
-                    .ExecuteUpdateAsync(u => u.SetProperty(a => a.StartsAt, a => a.StartsAt.AddDays(-2)).SetProperty(a => a.EndsAt, a => a.EndsAt.AddDays(-2)),
+                    .ExecuteUpdateAsync(u => u.SetProperty(a => a.StartsAt, a => a.StartsAt.AddDays(-9)).SetProperty(a => a.EndsAt, a => a.EndsAt.AddDays(-9)),
                         TestContext.Current.CancellationToken);
             }
 
@@ -338,15 +337,14 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
             ConfirmedNotDuplicate: false));
-        // A free slot with each of two doctors (one patient books one appointment a day with a doctor): an extra session when
-        // the day's are over or full, as in the evening, on a Sunday, or once the other journeys have booked them.
+        // A free slot ahead with each of two doctors (one patient books one appointment a day with a doctor).
         var slots = new List<(Guid PractitionerId, DateTimeOffset StartsAt)>();
         foreach (var user in new[] { HospitalServer.Users.Doctor, HospitalServer.Users.SecondDoctor })
         {
             var account = await server.SignInAsync(user);
             var id = (await account.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
             var doctor = await frontOffice.GetAsync<PractitionerDto>($"/api/v1/masters/practitioners/{id}");
-            slots.Add((id, (await FreeSlotTodayAsync(frontOffice, doctor, leadMinutes: 40)).StartsAt));
+            slots.Add((id, (await FreeSlotAheadAsync(frontOffice, doctor)).StartsAt));
         }
 
         var portal = await server.SignInToPortalAsync(phone);
@@ -909,6 +907,28 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
         var earliest = DateTimeOffset.UtcNow.AddMinutes(leadMinutes);
         return availability.SelectMany(a => a.Slots).Where(s => s.Available > 0 && s.StartsAt > earliest).MinBy(s => s.StartsAt);
     }
+
+    /// <summary>
+    /// A free slot with <paramref name="doctor"/> on a coming day: the first in the week from tomorrow (IST). For a test that
+    /// books ahead on the portal and never checks the patient in. A slot today runs out in the evening, and one 35 minutes
+    /// ahead (the portal's cutoff) cannot be had in the half hour before midnight without waiting for the next day.
+    /// </summary>
+    private static async Task<SlotDto> FreeSlotAheadAsync(ApiClient frontOffice, PractitionerDto doctor)
+    {
+        var tomorrow = IndiaDay(DateTimeOffset.UtcNow).AddDays(1);
+        return await FirstFreeSlotAsync(frontOffice, doctor.Id, tomorrow, after: DateTimeOffset.MinValue)
+               ?? throw new InvalidOperationException($"{doctor.DisplayName} has no free slot in the week from {tomorrow:d MMMM}.");
+    }
+
+    /// <summary>The earliest free slot with the doctor after <paramref name="after"/>, in the week from <paramref name="from"/>.</summary>
+    private static async Task<SlotDto?> FirstFreeSlotAsync(ApiClient frontOffice, Guid practitionerId, DateOnly from, DateTimeOffset after)
+    {
+        var availability = await frontOffice.GetAsync<List<PractitionerAvailability>>(
+            $"/api/v1/scheduling/slots?practitionerId={practitionerId}&mode=InPerson&includeFull=false&from={from:yyyy-MM-dd}&to={from.AddDays(6):yyyy-MM-dd}");
+        return availability.SelectMany(a => a.Slots).Where(s => s.Available > 0 && s.StartsAt > after).MinBy(s => s.StartsAt);
+    }
+
+    private static DateOnly IndiaDay(DateTimeOffset instant) => DateOnly.FromDateTime(instant.ToOffset(IndiaOffset).DateTime);
 
     private static Task<AppointmentDetail> AppointmentAsync(ApiClient api, Guid appointmentId) =>
         api.GetAsync<AppointmentDetail>($"/api/v1/scheduling/appointments/{appointmentId}");
