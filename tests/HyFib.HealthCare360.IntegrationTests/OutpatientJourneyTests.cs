@@ -368,17 +368,20 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
         }
     }
 
-    private async Task LimitAsync(int? limit)
+    private Task LimitAsync(int? limit) => SettingAsync(SchedulingSettings.PortalUpcomingLimitKey, limit);
+
+    /// <summary>Sets a scheduling setting hospital-wide, or with null removes it, so that its default applies again.</summary>
+    private async Task SettingAsync(string key, int? value)
     {
         await using var scope = server.Services.CreateAsyncScope();
         var settings = scope.ServiceProvider.GetRequiredService<ISettingsService>();
-        if (limit is { } value)
+        if (value is { } set)
         {
-            await settings.SetAsync(SchedulingSettings.PortalUpcomingLimitKey, value, cancellationToken: TestContext.Current.CancellationToken);
+            await settings.SetAsync(key, set, cancellationToken: TestContext.Current.CancellationToken);
         }
         else
         {
-            await settings.RemoveAsync(SchedulingSettings.PortalUpcomingLimitKey, null, TestContext.Current.CancellationToken);
+            await settings.RemoveAsync(key, null, TestContext.Current.CancellationToken);
         }
     }
 
@@ -401,12 +404,23 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
         var doctorAccount = await server.SignInAsync(HospitalServer.Users.Doctor);
         var practitionerId = (await doctorAccount.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
         var doctor = await frontOffice.GetAsync<PractitionerDto>($"/api/v1/masters/practitioners/{practitionerId}");
-        // Online booking closes 30 minutes before the slot.
-        var slot = await FreeSlotTodayAsync(frontOffice, doctor, leadMinutes: 35);
+        // Only today's booking can be checked in, and online booking closes 30 minutes before the slot: from about 23:14 IST
+        // no slot that far ahead is left before midnight, and waiting for the next day took CI past its timeout. So for this
+        // booking the portal closes when the slot starts, and the slot needs only the desk's lead.
+        var slot = await FreeSlotTodayAsync(frontOffice, doctor);
 
         var portal = await server.SignInToPortalAsync(phone);
-        var booked = await portal.PostAsync<PortalBookingResult>("/api/v1/portal/appointments", new PortalBookAppointmentRequest(
-            registered.Id, doctor.Id, slot.StartsAt, AppointmentVisitType.New, IsTelehealth: false, Complaint, PayOnline: true));
+        PortalBookingResult booked;
+        await SettingAsync(SchedulingSettings.OnlineCutoffKey, 0);
+        try
+        {
+            booked = await portal.PostAsync<PortalBookingResult>("/api/v1/portal/appointments", new PortalBookAppointmentRequest(
+                registered.Id, doctor.Id, slot.StartsAt, AppointmentVisitType.New, IsTelehealth: false, Complaint, PayOnline: true));
+        }
+        finally
+        {
+            await SettingAsync(SchedulingSettings.OnlineCutoffKey, null);
+        }
         var order = booked.Payment.ShouldNotBeNull("The training gateway takes the payment.").OrderId;
         await BookingPaidTwiceTests.SetSimulatorAsync(server, order, SimulatorTransactionStatus.Captured);
         (await portal.PostAsync<PortalAppointment>($"/api/v1/portal/appointments/{booked.Appointment.Id}/payment/verify")).PaymentStatus
