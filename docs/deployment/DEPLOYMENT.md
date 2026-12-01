@@ -2376,7 +2376,8 @@ password. On the standby, in an elevated PowerShell in the `deploy` folder:
    may have gone out from the old primary after the standby last received them), moves the number series past the
    high-water mark, and records the failover in the audit trail. Check and release the held messages. Check that the
    records made just before the failure are there: what the old primary saved after the standby last received it is
-   not, and must be entered again. Where the database has two
+   not, and must be entered again. `Export-HC360LostWork.ps1` lists it, once the old primary is the new standby
+   ("Making the old primary the new standby", step 4). Where the database has two
    accounts (section 3, "Two database accounts"), the standby's settings need the primary's
    `ConnectionStrings:HospitalOwner`: HC360 does not start without it, and its log says so. Where doctors sign
    prescriptions with their DSC, System health warns (`prescriptions.dsc_trust_empty`) if the standby's DSC trust
@@ -2395,6 +2396,30 @@ timeline, and keeps its own database aside:
    `.\New-HC360Standby.ps1 -PrimaryAddress 10.0.5.12 -PrimaryCertificate E:\hc360-server.crt -ReplaceExistingData`. Its
    own database, which holds data, is kept aside, not deleted.
 3. `.\Install-HC360Server.ps1 -Standby` on it, which keeps its service disabled. It has the CA already.
+4. **List the work it saved that the new primary does not have**, on it, in the same folder:
+
+   ```powershell
+   .\Export-HC360LostWork.ps1
+   ```
+
+   With the `postgres` password. It reads the database step 2 kept aside (the newest `data.before-standby-<time>`
+   beside PostgreSQL's data folder), started read-only on a private port. It does not touch the new primary, and the
+   folder keeps the data it had. It finds where the new primary's timeline began, every transaction the old primary
+   committed after that point (in its WAL), and the rows they left. It writes these files to
+   `%ProgramData%\HyFib\HealthCare360\lost-work\<time>`, a folder only Administrators can open:
+   - `lost-work.csv`: the saves made on the old primary that the new one does not have, oldest first. Each gives when
+     and who, what was done, and the patient's UHID and name. Give each department its part to enter again on the new
+     primary, each checked there first: staff may have entered some again already.
+   - `documents.csv` and `documents\`: the documents uploaded meanwhile, copied encrypted, as HC360 stores them. Where
+     the paper is at hand, scanning it again is simplest. Otherwise HyFib support can put a document back on the new
+     primary from its file and its row (`rows\platform.stored_files.csv`).
+   - `transactions.csv` and `rows\`: each transaction and the rows it left, whole, for IT. Rows a transaction deleted
+     are not listed, as their values can no longer be read; `lost-work.csv` shows the deletions staff made.
+   - `summary.txt`: what it found.
+
+   If part of the old primary's WAL is missing, it lists nothing rather than a list that looks whole and is not.
+   `INCOMPLETE.txt` in the folder means it stopped before the end: the console says why. Delete the folder, and the
+   old data folder, once the work is entered again: both hold patient data.
 
 To make it the primary again, fail over once more, at a quiet hour.
 
@@ -2412,7 +2437,9 @@ A planned failover, at a quiet hour, proves the steps and that the people on cal
    there. Then check the fence: with the old primary still kept from the workstations, start its PostgreSQL and HC360
    services. HC360 must stop at once, saying its database was replaced by the promoted standby (its log, and Windows
    Event Viewer). Disable HC360 there again.
-5. Make the old primary the new standby (above).
+5. Make the old primary the new standby (above). Its step 4 must list no save and no row (`lost-work.csv` empty,
+   nothing in `rows\`): the standby had everything at step 3, and the fenced HC360 of step 4 must have written nothing.
+   Anything it lists is work a failover would lose.
 6. Write down how long each step took and what was unclear, and fix this section.
 
 ## 10. Several servers behind a reverse proxy (optional)
