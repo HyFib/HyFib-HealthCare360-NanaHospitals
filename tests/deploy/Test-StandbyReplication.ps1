@@ -19,8 +19,12 @@
       - The built HC360 server, given the standby's database, stops at once and says why. An account like HC360's reads how
         far behind the standby is through the function Enable-HC360Replication.ps1 made, though pg_stat_replication hides it.
       - Invoke-HC360Failover.ps1 refuses to promote the standby while the primary answers; with the primary stopped, it
-        promotes it and records the promotion. The standby takes writes; HC360, given the old primary's database and the
-        record beside the backups' second copy, stops at once and says it was replaced (SRS DED-20).
+        promotes it and records the promotion. Before that, with the standby stopped, the primary saves work it never
+        receives: a patient registered in a savepoint, a document, an audit event sealed, a row changed, a transaction
+        rolled back. Export-HC360LostWork.ps1, given the old primary's data folder, lists the saves the promoted standby
+        does not have and no other, copies the document, and leaves the folder as it was. The standby takes writes; HC360,
+        given the old primary's database and the record beside the backups' second copy, stops at once and says it was
+        replaced (SRS DED-20).
       - Enable-HC360Replication.ps1 -Remove on the primary, which leaves the WAL archive; -NoWalArchive, which ends it; and
         -WalArchive alone, with no standby (SRS REL-02), then -NoWalArchive again.
     Needs administrator rights and a PostgreSQL service it may restart: CI runs it last in its Windows job. Everything it
@@ -260,13 +264,72 @@ try {
     Assert ((Invoke-Sql $standbyPort 'SELECT pg_is_in_recovery()') -eq 't' -and -not (Test-Path -LiteralPath (Join-Path $witness 'hc360-primary.json'))) 'and changes nothing'
     $oldTimeline = [int] (Invoke-Sql 5432 'SELECT timeline_id FROM pg_control_checkpoint()')
     $systemIdentifier = Invoke-Sql 5432 'SELECT system_identifier FROM pg_control_system()'
+
+    # Tables like HC360's, which Export-HC360LostWork.ps1 reads, and a patient, an audit event and a document the standby has.
+    $lostWorkHc360 = Join-Path $work 'hc360-lost-work-data'
+    $documents = Join-Path $lostWorkHc360 'files\2026\12'
+    New-Item -ItemType Directory -Force -Path $documents | Out-Null
+    $patientBefore = '0193a000-0000-7000-8000-0000000000c1'
+    $patientAfter = '0193a000-0000-7000-8000-0000000000c2'
+    $documentBefore = '0193a000-0000-7000-8000-0000000000d1'
+    $documentAfter = '0193a000-0000-7000-8000-0000000000d2'
+    $audit = 'INSERT INTO audit.audit_events (occurred_at, category, action, patient_id, user_name, summary) VALUES (clock_timestamp(), ''clinical'''
+    $null = Invoke-Sql 5432 (@(
+        'CREATE SCHEMA audit; CREATE SCHEMA patients; CREATE SCHEMA platform;',
+        'CREATE TABLE patients.patients (id uuid PRIMARY KEY, uhid text NOT NULL, full_name text NOT NULL);',
+        'CREATE TABLE audit.audit_events (id bigint GENERATED ALWAYS AS IDENTITY, occurred_at timestamptz NOT NULL, category text NOT NULL, action text NOT NULL, entity_type text, entity_id text, patient_id uuid, user_name text, summary text, hash text, PRIMARY KEY (id, occurred_at));',
+        'CREATE TABLE platform.stored_files (id uuid PRIMARY KEY, file_name text NOT NULL, content_type text NOT NULL, size_bytes bigint NOT NULL, storage_path text NOT NULL, category text NOT NULL, patient_id uuid, created_at timestamptz NOT NULL, encryption_key_id text);',
+        "INSERT INTO patients.patients VALUES ('$patientBefore', 'UH-CI-1', 'Saved Before');",
+        "$audit, 'patient.registered', '$patientBefore', 'ci.nurse', 'Registered before the standby was cut off');",
+        "INSERT INTO platform.stored_files VALUES ('$documentBefore', 'before.pdf', 'application/pdf', 6, '2026\12\$($documentBefore.Replace('-', '')).bin', 'document', '$patientBefore', now(), 'k1');") -join ' ')
+    [System.IO.File]::WriteAllText((Join-Path $documents "$($documentBefore.Replace('-', '')).bin"), 'before')
+    Assert (Wait-Until { try { (Invoke-Sql $standbyPort 'SELECT count(*) FROM platform.stored_files') -eq '1' } catch { $false } } 30) 'the standby has a patient, an audit event and a document the primary saved'
+
+    Write-Host 'The standby is cut off, and the primary saves work it never receives'
+    Stop-Service -Name $standbyName -Force
+    $null = Invoke-Sql 5432 "UPDATE audit.audit_events SET hash = 'sealed after the cut' WHERE summary = 'Registered before the standby was cut off'"
+    $null = Invoke-Sql 5432 "BEGIN; INSERT INTO patients.patients VALUES ('$patientAfter', 'UH-CI-2', 'Saved After'); SAVEPOINT s; $audit, 'patient.registered', '$patientAfter', 'ci.nurse', 'Registered while the standby was cut off'); RELEASE SAVEPOINT s; COMMIT;"
+    $null = Invoke-Sql 5432 "BEGIN; INSERT INTO platform.stored_files VALUES ('$documentAfter', 'after.pdf', 'application/pdf', 5, '2026\12\$($documentAfter.Replace('-', '')).bin', 'document', '$patientAfter', now(), 'k1'); $audit, 'document.uploaded', '$patientAfter', 'ci.doctor', 'Uploaded a document while the standby was cut off'); COMMIT;"
+    [System.IO.File]::WriteAllText((Join-Path $documents "$($documentAfter.Replace('-', '')).bin"), 'after')
+    $null = Invoke-Sql 5432 "BEGIN; $audit, 'patient.registered', '$patientAfter', 'ci.nurse', 'Rolled back'); ROLLBACK;"
+    $null = Invoke-Sql 5432 "UPDATE hc360_standby_ci SET note = 'changed while the standby was cut off' WHERE id = 1"
+
     Stop-Service -Name $primary.Name -Force
     try {
+        Start-Service -Name $standbyName
+        & (Join-Path $bin 'pg_isready.exe') -h localhost -p $standbyPort -t 60 | Out-Null
         Assert ((Invoke-DeployScript 'Invoke-HC360Failover.ps1' $failover $superuserSecret) -ne 0) 'with the old primary silent, it still refuses until the operator says it is off or off the network'
         Assert ((Invoke-Sql $standbyPort 'SELECT pg_is_in_recovery()') -eq 't') 'and changes nothing'
         Assert ((Invoke-DeployScript 'Invoke-HC360Failover.ps1' "$failover -OldPrimaryIsOff" $superuserSecret) -eq 0) 'with the old primary stopped and -OldPrimaryIsOff, it promotes the standby'
+
+        Write-Host 'Export-HC360LostWork.ps1 on the old primary''s data folder'
+        $lostWork = Join-Path $work 'lost-work'
+        $export = "-Port $standbyPort -PostgresSuperuser $superuser -OldDataDirectory '$($primary.DataDirectory)' -DatabaseName postgres -DataDirectory '$lostWorkHc360' -OutputDirectory '$lostWork'"
+        Assert ((Invoke-DeployScript 'Export-HC360LostWork.ps1' $export $superuserSecret) -eq 0) 'it runs to the end'
+        $saves = @(Import-Csv -LiteralPath (Join-Path $lostWork 'lost-work.csv') -Encoding UTF8)
+        Assert ((@($saves | ForEach-Object { $_.summary }) -join '; ') -ceq 'Registered while the standby was cut off; Uploaded a document while the standby was cut off') "it lists the two saves made while the standby was cut off, oldest first; not the event saved before and sealed after, nor the one rolled back (found: $(@($saves | ForEach-Object { $_.summary }) -join '; '))"
+        Assert ($saves.Count -gt 0 -and $saves[0].uhid -ceq 'UH-CI-2' -and $saves[0].patient -ceq 'Saved After' -and $saves[0].user -ceq 'ci.nurse') 'with the patient, by UHID and name, and who saved it'
+        $transactions = @(Import-Csv -LiteralPath (Join-Path $lostWork 'transactions.csv') -Encoding UTF8)
+        $withRows = @($transactions | Where-Object { $_.rows_left })
+        Assert ($withRows.Count -eq 4) "four transactions left rows: the sealing, the registration, the document and the note (found $($withRows.Count) of $($transactions.Count))"
+        Assert (@($withRows | Where-Object { $_.rows_left -ceq 'audit.audit_events 1; patients.patients 1' -and $_.savepoints }).Count -eq 1) 'the registration among them, with the savepoint its audit event was saved in'
+        $note = @(Import-Csv -LiteralPath (Join-Path $lostWork 'rows\public.hc360_standby_ci.csv') -Encoding UTF8)
+        Assert ($note.Count -eq 1 -and $note[0].note -ceq 'changed while the standby was cut off') 'the row changed while the standby was cut off is in rows\, whole'
+        $listed = @(Import-Csv -LiteralPath (Join-Path $lostWork 'documents.csv') -Encoding UTF8)
+        $copy = Join-Path $lostWork "documents\2026\12\$($documentAfter.Replace('-', '')).bin"
+        Assert ($listed.Count -eq 1 -and $listed[0].file_name -ceq 'after.pdf' -and (Test-Path -LiteralPath $copy) -and [System.IO.File]::ReadAllText($copy) -ceq 'after') 'the document saved while the standby was cut off is copied; not the one it had'
+        $listAcl = Get-Acl -LiteralPath $lostWork
+        $listReaders = @($listAcl.Access | ForEach-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique)
+        Assert ($listAcl.AreAccessRulesProtected -and -not @($listReaders | Where-Object { $_ -notin @('S-1-5-18', 'S-1-5-32-544') })) "the list is open to SYSTEM and Administrators alone (found: $($listReaders -join ', '))"
+        Assert (-not (Test-Path -LiteralPath (Join-Path $primary.DataDirectory 'standby.signal')) -and -not (Get-Service -Name 'hc360-lost-work' -ErrorAction SilentlyContinue)) 'the old data folder is left as it was, and the service that read it is gone'
     }
     finally {
+        if (Get-Service -Name 'hc360-lost-work' -ErrorAction SilentlyContinue) {
+            Stop-Service -Name 'hc360-lost-work' -Force -ErrorAction SilentlyContinue
+            & (Join-Path $bin 'pg_ctl.exe') unregister -N 'hc360-lost-work' | Out-Null
+        }
+        # The runner's PostgreSQL is a primary: it must not start as a standby whatever failed.
+        Remove-Item -LiteralPath (Join-Path $primary.DataDirectory 'standby.signal') -Force -ErrorAction SilentlyContinue
         Start-Service -Name $primary.Name
         & (Join-Path $bin 'pg_isready.exe') -h localhost -p 5432 -t 60 | Out-Null
     }
@@ -330,6 +393,7 @@ finally {
     try {
         $null = Invoke-Sql 5432 "SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = 'hc360_standby' AND NOT active"
         $null = Invoke-Sql 5432 'DROP TABLE IF EXISTS hc360_standby_ci'
+        $null = Invoke-Sql 5432 'DROP SCHEMA IF EXISTS audit, patients, platform CASCADE'
         $null = Invoke-Sql 5432 'DROP ROLE IF EXISTS hc360_replicator'
         $null = Invoke-Sql 5432 'DROP ROLE IF EXISTS hc360_basebackup'
         $null = Invoke-Sql 5432 'DROP FUNCTION IF EXISTS public.hc360_replication_status()'

@@ -134,10 +134,12 @@ jobs:
 
       # The warm standby (SRS DED-20, REL-02) with the real scripts, in Windows PowerShell 5.1 as on a Server Node: a second
       # PostgreSQL on this runner becomes a standby of the runner's own over TLS, with WAL archiving; HC360 refuses to run
-      # against it; it is promoted; and -Remove closes the primary again. Last, as it restarts the runner's PostgreSQL.
+      # against it; it is promoted, and the work the primary saved while the standby was cut off is listed from the old
+      # data folder (Export-HC360LostWork.ps1); and -Remove closes the primary again. Last, as it restarts the runner's
+      # PostgreSQL.
       - name: Check a warm standby streams from the runner's PostgreSQL and can take over
         shell: pwsh
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: tests/deploy/Test-StandbyReplication.ps1 -Server src/server/HyFib.HealthCare360.Server/bin/Release/net10.0/HyFib.HealthCare360.Server.exe
 
       # The release publishes HC360 Desktop's updater as one trimmed, self-contained file (Publish-HC360.ps1), which only
