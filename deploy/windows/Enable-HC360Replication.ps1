@@ -666,11 +666,13 @@ if (-not $Remove) {
         $archiveCommand = Get-ArchiveCommand $WalArchiveDirectory
     }
 
-    if ($archiving) {
+    # Strict replication on or off (below) changes nothing of the archive, and needs no account for it.
+    if ($archiving -and -not $strictness) {
         # The HC360 service's account takes the base backups, as HC360 itself signs in to its database: with no password.
+        # (Not $hc360Service: PowerShell's names ignore case, and that one would replace the service's name, $HC360Service.)
         if (-not $HC360ServiceAccount) {
-            $hc360Service = Get-CimInstance -ClassName Win32_Service -Filter "Name='$HC360Service'" -ErrorAction SilentlyContinue
-            $HC360ServiceAccount = if ($hc360Service -and $hc360Service.StartName) { $hc360Service.StartName } else { "NT SERVICE\$HC360Service" }
+            $hc360Registration = Get-CimInstance -ClassName Win32_Service -Filter "Name='$HC360Service'" -ErrorAction SilentlyContinue
+            $HC360ServiceAccount = if ($hc360Registration -and $hc360Registration.StartName) { $hc360Registration.StartName } else { "NT SERVICE\$HC360Service" }
         }
         if ($HC360ServiceAccount -eq 'LocalSystem') { $HC360ServiceAccount = 'NT AUTHORITY\SYSTEM' }
         $hc360Sspi = ConvertTo-SspiName $HC360ServiceAccount
