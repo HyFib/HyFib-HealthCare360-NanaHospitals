@@ -76,6 +76,14 @@ function Invoke-Json([string] $Path, [hashtable] $Body, [string] $Cookie) {
     return Invoke-Request $Path $arguments
 }
 
+# What a child PowerShell printed, as one string without white space, to look for words in. Either PowerShell wraps a
+# long error to the width of the output; PowerShell 7 adds colour codes, and a "|" gutter before each wrapped line,
+# which lands inside the words where a line is cut.
+function ConvertTo-Said($Output) {
+    $lines = @($Output | ForEach-Object { "$_" -split "`r?`n" } | ForEach-Object { ($_ -replace "\x1b\[[0-9;]*m", '') -replace '^\s*\|', '' })
+    return ($lines -join '') -replace '\s', ''
+}
+
 function Get-SessionCookie($Response) {
     if ($Response.Headers -match 'hc360t=([^;\r\n]+)') { return $Matches[1] }
     return $null
@@ -259,8 +267,7 @@ try {
     $inside = & $shell -NoProfile -ExecutionPolicy Bypass -File $setup -DataDir (Join-Path $repo 'training-data') -AccountsDir $accounts -Port $port -SkipTunnel 2>&1
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-    # The error as either PowerShell prints it: wrapped to the width of the output, PowerShell 7's with colour codes.
-    $said = (@($inside | ForEach-Object { "$_" }) -join '') -replace "\x1b\[[0-9;]*m", '' -replace '\s', ''
+    $said = ConvertTo-Said $inside
     Assert ($code -ne 0 -and $said -match 'insidetherepository') "a data folder inside the repository (exit code $code)"
     Assert (-not (Test-Path -LiteralPath (Join-Path $repo 'training-data'))) 'and makes nothing there'
     # As in an administrator window, which does not see the drives mapped in the normal session: a letter not here.
@@ -269,7 +276,7 @@ try {
     $output = & $shell -NoProfile -ExecutionPolicy Bypass -File $setup -DataDir $data -AccountsDir $accounts -Port $port -SkipTunnel -ZipFolder "$($unseen):\HC360 videos" 2>&1
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-    $said = (@($output | ForEach-Object { "$_" }) -join '') -replace "\x1b\[[0-9;]*m", '' -replace '\s', ''
+    $said = ConvertTo-Said $output
     Assert ($code -ne 0 -and $said -match 'whichthiswindowdoesnotsee') "zips on a drive this window does not see ($($unseen):), named as such (exit code $code)"
     Assert ((Invoke-Request '/training').Status -eq 200) 'and the portal runs on, untouched'
     Assert ((Get-Content -LiteralPath $setup -Raw) -notmatch '-(ZipFolder|Roster) <') 'its messages give an example to type, not a <placeholder>'
@@ -282,7 +289,7 @@ try {
     $output = & $shell -NoProfile -ExecutionPolicy Bypass -File $setup -DataDir $data -AccountsDir $accounts -Port $port -SkipTunnel -ZipFolder $damaged 2>&1
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-    $said = (@($output | ForEach-Object { "$_" }) -join '') -replace "\x1b\[[0-9;]*m", '' -replace '\s', ''
+    $said = ConvertTo-Said $output
     Assert ($code -ne 0 -and $said -match 'couldnotbeunzipped,sonothingwaschanged') "a damaged video package is refused (exit code $code)"
     Assert (Test-Path -LiteralPath $known) 'the videos unzipped before are still there'
     Assert ((Invoke-Request '/training').Status -eq 200) 'and the portal runs on'
