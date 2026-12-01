@@ -602,6 +602,20 @@ function Test-WalDumpListsRecord([string[]] $Lines) {
     return [bool] (@($Lines | Where-Object { "$_" -match '^rmgr:' }).Count -gt 0)
 }
 
+# What the old primary's WAL holds past $Switch, where the new primary's timeline began: 'none' when it ends there,
+# 'range' when it goes on. One that ends before is refused: the standby received that WAL from the old primary, so this
+# data folder is not the old primary's as it was when the standby took over (an older copy, or a damaged one), and it
+# cannot show that nothing was lost.
+function Get-LostRange([string] $Switch, [string] $End) {
+    $from = ConvertTo-Lsn $Switch
+    $to = ConvertTo-Lsn $End
+    if ($to -lt $from) {
+        throw "The old database's WAL ends at $End, before the new primary's timeline began at $($Switch): the standby received WAL from the old primary that this data folder does not hold. It is not the old primary's data folder as it was when the standby took over (an older copy, or a damaged one), so nothing is listed. Give the data folder the old primary last ran on."
+    }
+    if ($to -eq $from) { return 'none' }
+    return 'range'
+}
+
 function Export-LostWork {
     param(
         [string] $Bin, [string] $OldData, [string] $CurrentData, [string] $HistoryFile, [int] $CurrentPort, [int] $ReadPort,
@@ -682,9 +696,10 @@ function Export-LostWork {
         }
         $zone = "$((Invoke-Psql $psql $ReadPort $Database $User $OldPassword 'SHOW TimeZone')[0])".Trim()
         Write-Host "    It replayed the old primary's WAL up to $end, and waits for more: that is all it has."
+        $range = Get-LostRange $switch $end
 
         $commits = @()
-        if ((ConvertTo-Lsn $switch) -lt (ConvertTo-Lsn $end)) {
+        if ($range -eq 'range') {
             Write-Step "Reading the transactions the old primary committed after $switch"
             $lines = Invoke-WithEnvironment $waldump @('--path', (Join-Path $OldData 'pg_wal'), '--timeline', [string] $old.Timeline, '--start', $switch, '--end', $end, '--rmgr=Transaction') @{ TZ = 'UTC0' }
             if ($LASTEXITCODE -ne 0) {
@@ -699,7 +714,7 @@ function Export-LostWork {
         $summary.Add("Old primary's data folder: $OldData")
         $summary.Add("    cluster $($old.SystemIdentifier), PostgreSQL $oldVersion, timeline $($old.Timeline), $($old.State)")
         $summary.Add("New primary: timeline $currentTimeline, which began at $switch of timeline $($old.Timeline).")
-        if ((ConvertTo-Lsn $switch) -lt (ConvertTo-Lsn $end)) { $summary.Add("The old primary's WAL was read from $switch to $end, where it ends.") }
+        if ($range -eq 'range') { $summary.Add("The old primary's WAL was read from $switch to $end, where it ends.") }
         else { $summary.Add("The old primary's WAL ends at $($end): the standby had received all of it.") }
         $summary.Add('')
         $result = [ordered] @{

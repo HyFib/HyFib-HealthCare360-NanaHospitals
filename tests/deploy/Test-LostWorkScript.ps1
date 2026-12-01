@@ -169,6 +169,9 @@ Assert (Test-WalDumpListsRecord @('rmgr: Heap        len (rec/tot):     54/    5
 Assert (-not (Test-WalDumpListsRecord @('pg_waldump: error: error in WAL record at 0/7304B508: invalid record length at 0/7304B540: expected at least 24, got 0'))) 'none at the end of the WAL'
 Assert (-not (Test-WalDumpListsRecord @("pg_waldump: error: could not find file ""000000010000000000000074"": No such file or directory"))) 'none past the last WAL file'
 Assert (-not (Test-WalDumpListsRecord @('pg_waldump: error: could not find a valid record after 0/66000000'))) 'none after the last record, as PostgreSQL 16 says it at a WAL file''s end'
+Assert ((Get-LostRange '0/7304B508' '0/74000028') -ceq 'range') 'the WAL past the switch point is read'
+Assert ((Get-LostRange '0/7304B508' '0/7304B508') -ceq 'none') 'none past it: the standby had it all'
+Assert (Test-Throws { Get-LostRange '0/7304B508' '0/73000000' } 'before the new primary''s timeline began') 'a data folder whose WAL ends before the switch point is refused, not taken to have lost nothing'
 
 Write-Host 'Files and folders'
 Assert ((Get-SafeFileName 'public.a:b/c') -ceq 'public.a_b_c') 'a table''s name as a file name'
