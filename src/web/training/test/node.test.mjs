@@ -65,14 +65,17 @@ describe('D1 over SQLite', () => {
 describe('R2 and the static files over folders', () => {
   const videos = join(work, 'videos');
   mkdirSync(join(videos, 'b-video'), { recursive: true });
+  mkdirSync(join(videos, '3 Doctors'), { recursive: true });
+  writeFileSync(join(videos, '3 Doctors', 'c-video.mp4'), 'xyz');
   writeFileSync(join(videos, 'a-video.mp4'), '0123456789');
   writeFileSync(join(videos, 'b-video', 'b-video.mp4'), 'abcdef');
   const r2 = new FolderR2(videos);
 
-  test('head and get, whole and by range, flat or in a folder of its own', async () => {
+  test('head and get, whole and by range, flat, in a folder of its own or in a wave’s folder', async () => {
     assert.equal((await r2.head('videos/a-video.mp4')).size, 10);
     assert.equal(await text((await r2.get('videos/a-video.mp4', { range: { offset: 2, length: 3 } })).body), '234');
     assert.equal(await text((await r2.get('videos/b-video.mp4')).body), 'abcdef');
+    assert.equal(await text((await r2.get('videos/c-video.mp4')).body), 'xyz', 'as the video package holds it');
     assert.equal(await r2.head('videos/missing.mp4'), null);
   });
 

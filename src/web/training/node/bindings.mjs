@@ -130,27 +130,50 @@ function inside(root, relative) {
   return full === root || full.startsWith(root.endsWith(sep) ? root : root + sep) ? full : null;
 }
 
-/** R2's head() and get() over a folder: the key `videos/<id>.mp4` is `<folder>/<id>.mp4` or `<folder>/<id>/<id>.mp4`. */
+/** R2's head() and get() over a folder: the key `videos/<id>.mp4` is the file <id>.mp4 in it or up to two folders down. */
 export class FolderR2 {
   constructor(root) {
     this.root = normalize(root);
+    this.found = new Map();
+  }
+
+  /**
+   * Where <id>.mp4 is: in the folder, or up to two folders down (training/out holds <id>/<id>.mp4; the video package
+   * <wave>/<id>.mp4). Found once and remembered; looked for again when a file has gone or not been found yet.
+   */
+  async #locate(name) {
+    const known = this.found.get(name);
+    if (known && (await stat(known).catch(() => null))?.isFile()) return known;
+    const walk = async (dir, depth) => {
+      let entries;
+      try {
+        entries = await readdir(dir, { withFileTypes: true });
+      } catch {
+        return null;
+      }
+      const file = entries.find((e) => (e.isFile() || e.isSymbolicLink()) && e.name === name);
+      if (file) return join(dir, file.name);
+      if (depth === 0) return null;
+      for (const e of entries
+        .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
+        .sort((a, b) => (a.name < b.name ? -1 : 1))) {
+        const hit = await walk(join(dir, e.name), depth - 1);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const path = await walk(this.root, 2);
+    if (path) this.found.set(name, path);
+    return path;
   }
 
   async #file(key) {
-    const m = /^videos\/([a-z0-9-]+)\.mp4$/.exec(key);
+    const m = /^videos\/([a-z0-9-]+\.mp4)$/.exec(key);
     if (!m) return null;
-    // <folder>/<id>.mp4, or <folder>/<id>/<id>.mp4 as training/out holds them.
-    for (const relative of [`${m[1]}.mp4`, join(m[1], `${m[1]}.mp4`)]) {
-      const path = inside(this.root, relative);
-      try {
-        const s = path && (await stat(path));
-        if (s?.isFile())
-          return { path, size: s.size, httpEtag: `"${s.size.toString(16)}-${Math.trunc(s.mtimeMs).toString(16)}"` };
-      } catch {
-        // not this one
-      }
-    }
-    return null;
+    const path = await this.#locate(m[1]);
+    const s = path && (await stat(path).catch(() => null));
+    if (!s?.isFile()) return null;
+    return { path, size: s.size, httpEtag: `"${s.size.toString(16)}-${Math.trunc(s.mtimeMs).toString(16)}"` };
   }
 
   async head(key) {
