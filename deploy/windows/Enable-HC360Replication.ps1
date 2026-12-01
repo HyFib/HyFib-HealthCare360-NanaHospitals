@@ -42,9 +42,17 @@
     PostgreSQL then restarts when a setting needs it (listen_addresses, wal_level, archive_mode): HC360 is stopped for those
     seconds and started again.
 
+    With -Synchronous, once the standby streams, replication is strict (SRS DED-20): PostgreSQL confirms a save only once
+    the standby has written it to its own disk too (synchronous_standby_names, synchronous_commit = on), so a failover
+    loses no save that was confirmed. While the standby cannot confirm saves (stopped, restarting, its network down),
+    saving pauses: HC360 tells every workstation so, and viewing and signing in go on. It is recorded in the hospital
+    database (hc360.strict_replication), so HC360 knows replication should be strict. -Asynchronous lets saves go on
+    without the standby again, for a planned restart of the standby (Windows updates) or after a failover until a new
+    standby streams; HC360 warns while it lasts. Run either on its own.
+
     Run it again at any time: it writes the same settings, and a new password when one is given, and leaves what it is not
     asked about as it is. -Remove takes the standby's access out again: the slot, the account, its pg_hba.conf rule, the
-    firewall rule, the address and TLS; with -NoWalArchive too, the archiving as well. Then New-HC360Standby.ps1 on the
+    firewall rule, the address, TLS and strict replication; with -NoWalArchive too, the archiving as well. Then New-HC360Standby.ps1 on the
     standby (docs/deployment/DEPLOYMENT.md, "Warm standby").
 
 .EXAMPLE
@@ -53,6 +61,14 @@
 
 .EXAMPLE
     .\Enable-HC360Replication.ps1 -StandbyAddress 10.0.5.12 -WalArchive
+
+.EXAMPLE
+    # Once the standby streams: no confirmed save is lost in a failover
+    .\Enable-HC360Replication.ps1 -Synchronous
+
+.EXAMPLE
+    # Before restarting the standby on purpose, and -Synchronous again once it streams
+    .\Enable-HC360Replication.ps1 -Asynchronous
 
 .EXAMPLE
     .\Enable-HC360Replication.ps1 -StandbyAddress 10.0.5.12 -Remove
@@ -82,7 +98,12 @@ param(
     [string] $HC360ServiceAccount,
     # The hospital database, in which HC360 reads how far behind the standby is.
     [ValidatePattern('^[A-Za-z_][A-Za-z0-9_]*$')] [string] $DatabaseName = 'hc360',
-    [switch] $Remove
+    [switch] $Remove,
+    # Strict replication: every save waits until the standby has it too, and saving pauses while it cannot confirm one.
+    # Needs the standby streaming now.
+    [switch] $Synchronous,
+    # Saves go on without waiting for the standby: for a planned restart of it. HC360 warns until -Synchronous again.
+    [switch] $Asynchronous
 )
 
 $ErrorActionPreference = 'Stop'
@@ -383,17 +404,31 @@ function Get-ArchiveCommand([string] $Directory) {
 # from a dump belongs to the database's owner and shows no lag: running this script again makes it the superuser's again.
 function Get-ReplicationStatusSql {
     return @'
-CREATE OR REPLACE FUNCTION public.hc360_replication_status()
-RETURNS TABLE (application_name text, state text, replay_lag_seconds double precision, flush_lag_seconds double precision, replay_behind_bytes bigint, reply_time timestamptz)
+DROP FUNCTION IF EXISTS public.hc360_replication_status();
+CREATE FUNCTION public.hc360_replication_status()
+RETURNS TABLE (application_name text, state text, replay_lag_seconds double precision, flush_lag_seconds double precision, replay_behind_bytes bigint, reply_time timestamptz, sync_state text)
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $hc360$
     SELECT r.application_name::text, r.state::text, extract(epoch FROM r.replay_lag)::float8, extract(epoch FROM r.flush_lag)::float8,
-           pg_wal_lsn_diff(pg_current_wal_lsn(), r.replay_lsn)::bigint, r.reply_time
+           pg_wal_lsn_diff(pg_current_wal_lsn(), r.replay_lsn)::bigint, r.reply_time, r.sync_state::text
     FROM pg_stat_replication r
     WHERE r.application_name LIKE 'hc360\_%'
 $hc360$;
-COMMENT ON FUNCTION public.hc360_replication_status() IS 'HyFib HealthCare360: how far behind each warm standby is, for System health. Enable-HC360Replication.ps1 makes it; it reads pg_stat_replication as its owner, and shows nothing else.';
+COMMENT ON FUNCTION public.hc360_replication_status() IS 'HyFib HealthCare360: how far behind each warm standby is, and whether it confirms saves, for System health and for pausing saves. Enable-HC360Replication.ps1 makes it; it reads pg_stat_replication as its owner, and shows nothing else.';
 '@
+}
+
+# The settings that make PostgreSQL confirm a save only once the standby $SlotName (its application_name) has written it
+# to its own disk too: the first and only standby named, and synchronous_commit on (the default, set so that no other
+# setting weakens it). SET, not RESET, so that postgresql.conf cannot leave it otherwise.
+function Get-SynchronousSettings([string] $SlotName) {
+    return , @("ALTER SYSTEM SET synchronous_standby_names = 'FIRST 1 ($SlotName)'", "ALTER SYSTEM SET synchronous_commit = 'on'")
+}
+
+# The settings that let saves go on without the standby: no standby to wait for. synchronous_commit stays on: with no
+# standby named, a save waits only for this server's own disk.
+function Get-AsynchronousSettings {
+    return , @("ALTER SYSTEM SET synchronous_standby_names = ''")
 }
 
 # Whether archive_command is one Get-ArchiveCommand made.
@@ -557,7 +592,12 @@ function Remove-BaseBackupAccess($Postgres) {
 # ---------------------------------------------------------------- checks (nothing changes before these pass)
 Write-Step 'Checking PostgreSQL and the addresses'
 $archiveRequested = $WalArchive.IsPresent -or [bool] $WalArchiveDirectory
-if (-not $StandbyAddress -and -not $archiveRequested -and -not $NoWalArchive) {
+$strictness = $Synchronous.IsPresent -or $Asynchronous.IsPresent
+if ($Synchronous -and $Asynchronous) { throw 'Give -Synchronous or -Asynchronous, not both.' }
+if ($strictness -and ($StandbyAddress -or $archiveRequested -or $NoWalArchive -or $Remove)) {
+    throw '-Synchronous and -Asynchronous change only whether saves wait for the standby: run the script with either alone, once the standby is set up.'
+}
+if (-not $StandbyAddress -and -not $archiveRequested -and -not $NoWalArchive -and -not $strictness) {
     throw 'Give -StandbyAddress to let a warm standby stream from this server, -WalArchive to archive the WAL for a restore to any moment, or both.'
 }
 if ($archiveRequested -and $NoWalArchive) { throw 'Give -WalArchive or -NoWalArchive, not both.' }
@@ -626,16 +666,53 @@ if (-not $Remove) {
         $archiveCommand = Get-ArchiveCommand $WalArchiveDirectory
     }
 
-    if ($archiving) {
+    # Strict replication on or off (below) changes nothing of the archive, and needs no account for it.
+    if ($archiving -and -not $strictness) {
         # The HC360 service's account takes the base backups, as HC360 itself signs in to its database: with no password.
+        # (Not $hc360Service: PowerShell's names ignore case, and that one would replace the service's name, $HC360Service.)
         if (-not $HC360ServiceAccount) {
-            $hc360Service = Get-CimInstance -ClassName Win32_Service -Filter "Name='$HC360Service'" -ErrorAction SilentlyContinue
-            $HC360ServiceAccount = if ($hc360Service -and $hc360Service.StartName) { $hc360Service.StartName } else { "NT SERVICE\$HC360Service" }
+            $hc360Registration = Get-CimInstance -ClassName Win32_Service -Filter "Name='$HC360Service'" -ErrorAction SilentlyContinue
+            $HC360ServiceAccount = if ($hc360Registration -and $hc360Registration.StartName) { $hc360Registration.StartName } else { "NT SERVICE\$HC360Service" }
         }
         if ($HC360ServiceAccount -eq 'LocalSystem') { $HC360ServiceAccount = 'NT AUTHORITY\SYSTEM' }
         $hc360Sspi = ConvertTo-SspiName $HC360ServiceAccount
         $hc360Sid = Resolve-ServiceAccountSid $HC360ServiceAccount
     }
+}
+
+# ---------------------------------------------------------------- strict replication on or off
+if ($strictness) {
+    $slot = ConvertTo-SqlLiteral $SlotName
+    $hospital = (Invoke-Sql "SELECT count(*) FROM pg_database WHERE datname = $(ConvertTo-SqlLiteral $DatabaseName)" "look for the database $DatabaseName") -eq '1'
+    if ($Synchronous) {
+        Write-Step "Making every save wait for the standby ($SlotName)"
+        if ((Invoke-Sql "SELECT count(*) FROM pg_stat_replication WHERE application_name = $slot AND state = 'streaming'" 'read the standby''s state') -ne '1') {
+            throw "The standby ($SlotName) does not stream from this server now: with strict replication on, saving would pause at once. Start its PostgreSQL service (or set it up with New-HC360Standby.ps1), wait until System health shows it connected, then run this again."
+        }
+        $null = Invoke-Sql (((Get-SynchronousSettings $SlotName) + 'SELECT pg_reload_conf()' | ForEach-Object { "$_;" }) -join "`n") 'make saves wait for the standby'
+        if ($hospital) { $null = Invoke-Sql "ALTER DATABASE $DatabaseName SET hc360.strict_replication = 'on'" 'record in the hospital database that replication is strict' }
+        # A standby that was behind catches up first: saves wait meanwhile.
+        $confirms = $false
+        for ($i = 0; $i -lt 60 -and -not $confirms; $i++) {
+            $confirms = (Invoke-Sql "SELECT count(*) FROM pg_stat_replication WHERE application_name = $slot AND sync_state = 'sync'" 'read the standby''s state') -eq '1'
+            if (-not $confirms) { Start-Sleep -Seconds 1 }
+        }
+        Write-Host ''
+        if ($confirms) { Write-Host "Replication is strict: PostgreSQL confirms a save once the standby ($SlotName) has written it too." -ForegroundColor Green }
+        else { Write-Warning "Replication is strict, but the standby ($SlotName) does not confirm saves yet (it is catching up): saving is paused until it does. System health says how far behind it is." }
+        Write-Host '    While the standby cannot confirm saves (stopped, restarting, its network down), saving pauses: HC360 says so on every'
+        Write-Host '    workstation, and viewing and signing in go on. Before restarting the standby on purpose (Windows updates), run'
+        Write-Host '    .\Enable-HC360Replication.ps1 -Asynchronous here, and -Synchronous again once it streams.'
+        if (-not $hospital) { Write-Warning "There is no database $DatabaseName here: HC360 cannot tell that replication should be strict. Run this again with -DatabaseName <the hospital database>." }
+    }
+    else {
+        Write-Step 'Letting saves go on without waiting for the standby'
+        $null = Invoke-Sql (((Get-AsynchronousSettings) + 'SELECT pg_reload_conf()' | ForEach-Object { "$_;" }) -join "`n") 'let saves go on without the standby'
+        Write-Host ''
+        Write-Warning 'Saves no longer wait for the standby: what is saved while it is away exists on this server alone, and a failover then would lose it.'
+        Write-Host "    System health warns until it is strict again: once the standby streams, run .\Enable-HC360Replication.ps1 -Synchronous."
+    }
+    return
 }
 
 # ---------------------------------------------------------------- remove
@@ -653,6 +730,8 @@ if ($Remove) {
     Get-NetFirewallRule -Group $FirewallGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 
     $slot = ConvertTo-SqlLiteral $SlotName
+    # Saves must not wait for a standby that is going: strict replication ends first.
+    $null = Invoke-Sql (((Get-AsynchronousSettings) + 'SELECT pg_reload_conf()' | ForEach-Object { "$_;" }) -join "`n") 'stop saves waiting for the standby'
     $null = Invoke-Sql "SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots WHERE slot_name = $slot AND active_pid IS NOT NULL" 'disconnect the standby'
     Start-Sleep -Seconds 1
     $null = Invoke-Sql "SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = $slot" "drop the replication slot $SlotName"
@@ -660,9 +739,10 @@ if ($Remove) {
     $null = Invoke-Sql "DROP ROLE IF EXISTS $ReplicationRole" "drop the account $ReplicationRole"
     if ((Invoke-Sql "SELECT count(*) FROM pg_database WHERE datname = $(ConvertTo-SqlLiteral $DatabaseName)" "look for the database $DatabaseName") -eq '1') {
         $null = Invoke-Sql 'DROP FUNCTION IF EXISTS public.hc360_replication_status()' 'drop the function HC360 read the standby''s lag through' $DatabaseName
+        $null = Invoke-Sql "ALTER DATABASE $DatabaseName RESET hc360.strict_replication" 'record in the hospital database that replication is not strict'
     }
 
-    $statements = @('ALTER SYSTEM RESET max_slot_wal_keep_size')
+    $statements = @('ALTER SYSTEM RESET max_slot_wal_keep_size', 'ALTER SYSTEM RESET synchronous_standby_names', 'ALTER SYSTEM RESET synchronous_commit')
     $listen = Get-Setting 'listen_addresses'
     $ListenAddress = if ($ListenAddress) { $ListenAddress } else {
         Find-NetRoute -RemoteIPAddress $StandbyAddress -ErrorAction SilentlyContinue |

@@ -4,8 +4,10 @@ import {
   checkConnection,
   checkServerReady,
   connectionHealth,
+  noteSavingPaused,
   noteServerFailure,
   onCable,
+  SAVING_PAUSED_HEADER,
   serverOutage,
   serverStatus,
   useConnection,
@@ -184,5 +186,51 @@ describe('a database that is down', () => {
     await checkConnection();
     expect(useConnection.getState().databaseDown).toBe(false);
     expect(serverStatus(useConnection.getState())).toBe('online');
+  });
+});
+
+/**
+ * SRS DED-20: with replication strict, while the standby server does not confirm saves, the server refuses them and says
+ * so. Every workstation learns it from the liveness check it makes anyway, or at once from a save it refused.
+ */
+describe('saving that is paused', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    useConnection.setState({
+      browserOnline: true,
+      serverReachable: true,
+      databaseDown: false,
+      savingPausedSince: null,
+    });
+  });
+
+  it('is learnt from the liveness check, and over once the check no longer says so', async () => {
+    let since: string | null = '2026-12-01T04:30:00.0000000+00:00';
+    server(ok, () => new Response('Healthy', { status: 200, headers: since ? { [SAVING_PAUSED_HEADER]: since } : {} }));
+
+    await checkConnection();
+    expect(useConnection.getState().savingPausedSince).toBe('2026-12-01T04:30:00.0000000+00:00');
+
+    since = null;
+    await checkConnection();
+    expect(useConnection.getState().savingPausedSince).toBeNull();
+  });
+
+  it('is shown at once when a save is refused, kept from when it was first known', () => {
+    noteSavingPaused();
+    const first = useConnection.getState().savingPausedSince;
+    expect(first).not.toBeNull();
+
+    noteSavingPaused();
+    expect(useConnection.getState().savingPausedSince).toBe(first);
+  });
+
+  it('is left as it was by a check that gets no answer: the offline banner speaks then', async () => {
+    useConnection.setState({ savingPausedSince: '2026-12-01T04:30:00Z' });
+    server(ok, noAnswer);
+
+    await checkConnection();
+    expect(useConnection.getState().serverReachable).toBe(false);
+    expect(useConnection.getState().savingPausedSince).toBe('2026-12-01T04:30:00Z');
   });
 });

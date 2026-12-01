@@ -52,6 +52,64 @@ public sealed class HospitalDbContext : DbContext
         (_afterCommit ??= []).Add(action);
     }
 
+    /// <summary>
+    /// Whether what this context saves commits on this server at once, without waiting for the warm standby, and goes on
+    /// while saving is paused (<see cref="CommitLocally"/>, <see cref="StandbyMode"/>).
+    /// </summary>
+    public bool CommitsLocally { get; private set; }
+
+    /// <summary>
+    /// Until the result is disposed, what this context saves is bookkeeping: it commits on this server at once, without
+    /// waiting for the warm standby when replication is strict (<c>synchronous_commit = local</c>), and goes on while
+    /// saving is paused. For what only records that someone signed in, viewed a record, was sent a message or was alerted,
+    /// and the like, which the standby receives within a second; never for patient data, which waits for the standby so
+    /// that a failover loses none of it. Within a transaction of the caller's, the whole transaction commits so.
+    /// </summary>
+    public IDisposable CommitLocally()
+    {
+        if (CommitsLocally)
+        {
+            return LocalCommit.Unchanged;
+        }
+
+        CommitsLocally = true;
+        // A connection opened already takes it now; one opened later, as it opens (StandbyModeInterceptor).
+        if (Database.GetDbConnection() is { State: System.Data.ConnectionState.Open } open)
+        {
+            using var command = open.CreateCommand();
+            command.CommandText = StandbyModeInterceptor.CommitLocallySql;
+            command.ExecuteNonQuery();
+        }
+
+        return new LocalCommit(this);
+    }
+
+    private void EndLocalCommit()
+    {
+        CommitsLocally = false;
+        if (Database.GetDbConnection() is { State: System.Data.ConnectionState.Open } open)
+        {
+            try
+            {
+                using var command = open.CreateCommand();
+                command.CommandText = "RESET synchronous_commit";
+                command.ExecuteNonQuery();
+            }
+            catch (DbException)
+            {
+                // A transaction a failed statement left unusable takes no command until it ends: the failure that ended it is
+                // what the caller must see, not this. The connection is reset as it goes back to the pool.
+            }
+        }
+    }
+
+    private sealed class LocalCommit(HospitalDbContext? context) : IDisposable
+    {
+        public static readonly LocalCommit Unchanged = new(null);
+
+        public void Dispose() => context?.EndLocalCommit();
+    }
+
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
         optionsBuilder.AddInterceptors(TransactionEnds.Instance, QueryFilterGuard.Instance);
 

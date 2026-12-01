@@ -2,6 +2,7 @@ import {
   auth,
   createApiClient,
   isDesktop,
+  noteSavingPaused,
   noteServerFailure,
   useConnection,
   useSession,
@@ -26,4 +27,6 @@ export const api = createApiClient({
   onReachability: (reachable) => useConnection.getState().setReachable(reachable),
   // Answered, but with a failure that names no reason: is the server's database down? (The offline copy is offered then.)
   onServerFailure: noteServerFailure,
+  // A save refused while saving is paused (strict replication's standby mode): the banner says so at once.
+  onSavingPaused: noteSavingPaused,
 });

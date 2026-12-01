@@ -33,6 +33,9 @@ public sealed class AuditChainService(HospitalDbContext db, AuditSealKey key, Au
     /// <summary>Seals unsealed events in insertion order. A PostgreSQL advisory lock keeps a single sealer across nodes.</summary>
     public async Task<int> SealPendingAsync(CancellationToken cancellationToken)
     {
+        // Sealing adds a hash to events already saved: bookkeeping, which goes on while saving is paused (StandbyMode). A
+        // promoted standby seals its own copy of them.
+        using var bookkeeping = db.CommitLocally();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var locked = await db.Database.SqlQuery<bool>($"SELECT pg_try_advisory_xact_lock({AdvisoryLockKey}) AS \"Value\"").SingleAsync(cancellationToken);
         if (!locked)

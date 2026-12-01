@@ -4,7 +4,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ConnectionIndicator, DEGRADED_NOTICE_AFTER_MS, DegradedBanner, OfflineBanner } from './ConnectionIndicator';
+import {
+  ConnectionIndicator,
+  DEGRADED_NOTICE_AFTER_MS,
+  DegradedBanner,
+  OfflineBanner,
+  SavingPausedBanner,
+} from './ConnectionIndicator';
 
 const wifi = (signalQuality: number): NetworkStatus => ({
   wifiConnected: true,
@@ -204,5 +210,38 @@ describe('OfflineBanner', () => {
     expect(screen.getByText(/Saving it again with the same details will not save it twice/)).toBeInTheDocument();
     expect(screen.getByText(/if you change anything, first check whether it was saved/)).toBeInTheDocument();
     expect(screen.queryByText(/nothing will be duplicated/)).not.toBeInTheDocument();
+  });
+});
+
+/** SRS DED-20: strict replication's standby mode, on every workstation, in words a ward understands. */
+describe('SavingPausedBanner', () => {
+  beforeEach(() =>
+    useConnection.setState({
+      browserOnline: true,
+      serverReachable: true,
+      databaseDown: false,
+      savingPausedSince: null,
+    }),
+  );
+  afterEach(() => useConnection.setState({ savingPausedSince: null }));
+
+  it('says saving is paused, why, and that viewing goes on, while the server says so, and goes when it is over', () => {
+    useConnection.setState({ savingPausedSince: new Date(Date.now() - 60_000).toISOString() });
+    renderShell(<SavingPausedBanner />);
+
+    expect(screen.getByText('Saving is paused')).toBeInTheDocument();
+    expect(screen.getByText(/The standby server does not confirm saves/)).toBeInTheDocument();
+    expect(screen.getByText(/Keep your work on screen and save it again once this message goes/)).toBeInTheDocument();
+    expect(screen.getByText(/Viewing records goes on/)).toBeInTheDocument();
+
+    act(() => useConnection.setState({ savingPausedSince: null }));
+    expect(screen.queryByText('Saving is paused')).not.toBeInTheDocument();
+  });
+
+  it('gives way to the offline banner while the server cannot be reached', () => {
+    useConnection.setState({ savingPausedSince: new Date().toISOString(), serverReachable: false });
+    renderShell(<SavingPausedBanner />);
+
+    expect(screen.queryByText('Saving is paused')).not.toBeInTheDocument();
   });
 });

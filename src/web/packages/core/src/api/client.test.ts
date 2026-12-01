@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSession } from '../auth/session';
 import { buildUrl, createApiClient, fileNameFromDisposition } from './client';
-import { ApiError, featureOf, isFeatureDisabled, isSessionLocked } from './errors';
+import { ApiError, featureOf, isFeatureDisabled, isSavingPaused, isSessionLocked } from './errors';
 import { forgetRememberedKeys } from './rememberedKeys';
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -124,6 +124,32 @@ describe('api client', () => {
     const client = createApiClient({ ...baseConfig, onFeatureDisabled });
     await expect(client.get('/api/v1/portal/profiles')).rejects.toBeInstanceOf(ApiError);
     expect(onFeatureDisabled).toHaveBeenCalledWith('patientPortal');
+  });
+
+  it('shows standby mode at once when a save is refused because saving is paused, and does not send it again', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          title: 'Saving is paused',
+          status: 503,
+          code: 'saving.paused',
+          detail: 'Saving is paused: the standby server does not confirm saves.',
+        }),
+        { status: 503, headers: { 'content-type': 'application/problem+json', 'Retry-After': '30' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const onSavingPaused = vi.fn();
+    const onServerFailure = vi.fn();
+
+    const client = createApiClient({ ...baseConfig, onSavingPaused, onServerFailure });
+    const error = await client.post('/api/v1/patients', { firstName: 'Malar' }).catch((e: unknown) => e);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(isSavingPaused(error)).toBe(true);
+    expect((error as ApiError).detail).toContain('the standby server does not confirm saves');
+    expect(onSavingPaused).toHaveBeenCalledTimes(1);
+    expect(onServerFailure).not.toHaveBeenCalled();
   });
 
   it('shows the lock screen when the server says the screen is locked, without refreshing the token', async () => {

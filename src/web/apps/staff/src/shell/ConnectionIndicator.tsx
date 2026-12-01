@@ -15,6 +15,7 @@ import {
 import {
   ArrowClockwiseRegular,
   DismissRegular,
+  LockClosedRegular,
   PlugConnectedRegular,
   PlugDisconnectedRegular,
   Wifi1Regular,
@@ -173,6 +174,42 @@ export function OfflineBanner() {
             : "Check this computer's network cable or WiFi."}{' '}
         Your unsaved work stays on this screen. Saving it again with the same details will not save it twice; if you
         change anything, first check whether it was saved.
+      </MessageBarBody>
+      <MessageBarActions>
+        <Button icon={<ArrowClockwiseRegular />} onClick={() => void checkConnection()}>
+          Check again
+        </Button>
+      </MessageBarActions>
+    </MessageBar>
+  );
+}
+
+/**
+ * Full-width banner while saving is paused (strict replication's standby mode, SRS DED-20): the standby server does not
+ * confirm saves, so the server refuses them, and nothing is saved, while viewing records goes on. It shows on every
+ * workstation as soon as the server says so (`/health/live`, every 15 s) or refuses a save, and goes when it is over.
+ * While the server cannot be reached at all, the offline banner speaks instead.
+ */
+export function SavingPausedBanner() {
+  const styles = useStyles();
+  const state = useConnection();
+  if (!state.savingPausedSince || serverOutage(state)) {
+    return null;
+  }
+
+  return (
+    <MessageBar
+      intent="error"
+      layout="multiline"
+      politeness="assertive"
+      className={styles.banner}
+      icon={<LockClosedRegular />}
+    >
+      <MessageBarBody>
+        <MessageBarTitle>Saving is paused</MessageBarTitle>
+        The standby server does not confirm saves, so a save now could be lost if this server failed. Keep your work on
+        screen and save it again once this message goes. Viewing records goes on. IT has been told. (Since{' '}
+        {formatRelative(state.savingPausedSince)}.)
       </MessageBarBody>
       <MessageBarActions>
         <Button icon={<ArrowClockwiseRegular />} onClick={() => void checkConnection()}>

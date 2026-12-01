@@ -134,10 +134,12 @@ jobs:
 
       # The warm standby (SRS DED-20, REL-02) with the real scripts, in Windows PowerShell 5.1 as on a Server Node: a second
       # PostgreSQL on this runner becomes a standby of the runner's own over TLS, with WAL archiving; HC360 refuses to run
-      # against it; it is promoted; and -Remove closes the primary again. Last, as it restarts the runner's PostgreSQL.
+      # against it; it is promoted, and the work the primary saved while the standby was cut off is listed from the old
+      # data folder (Export-HC360LostWork.ps1); and -Remove closes the primary again. Last, as it restarts the runner's
+      # PostgreSQL.
       - name: Check a warm standby streams from the runner's PostgreSQL and can take over
         shell: pwsh
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: tests/deploy/Test-StandbyReplication.ps1 -Server src/server/HyFib.HealthCare360.Server/bin/Release/net10.0/HyFib.HealthCare360.Server.exe
 
       # The release publishes HC360 Desktop's updater as one trimmed, self-contained file (Publish-HC360.ps1), which only
@@ -269,6 +271,36 @@ jobs:
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/deploy/Test-StandbyScripts.ps1
           if ($LASTEXITCODE -ne 0) { throw 'The checks failed in Windows PowerShell 5.1.' }
           pwsh -NoProfile -File tests/deploy/Test-StandbyScripts.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
+
+      # How the list of the work an old primary saved after a failover reads PostgreSQL's records (timeline history,
+      # pg_controldata, pg_waldump). The .NET job runs the script itself after a real failover.
+      - name: Test the list of an old primary's lost work (Export-HC360LostWork.ps1)
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/deploy/Test-LostWorkScript.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in Windows PowerShell 5.1.' }
+          pwsh -NoProfile -File tests/deploy/Test-LostWorkScript.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
+
+      # The set-up of the copy of every document to OneDrive (gap review D2): the settings as the installer reads and writes
+      # them, this machine's certificate, and HC360's check of the folder. The server's own tests cover the copy itself.
+      - name: Test the set-up of the copy of documents to OneDrive (Enable-HC360DocumentCopy.ps1)
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/deploy/Test-DocumentCopyScript.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in Windows PowerShell 5.1.' }
+          pwsh -NoProfile -File tests/deploy/Test-DocumentCopyScript.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
+
+      # PowerShell's variable names ignore case: a deploy script that spells one of its own variables two ways has one
+      # variable where it meant two (Enable-HC360Replication.ps1 lost the HC360 service's name that way).
+      - name: Test that the deploy scripts spell each of their variables one way
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/deploy/Test-ScriptVariables.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in Windows PowerShell 5.1.' }
+          pwsh -NoProfile -File tests/deploy/Test-ScriptVariables.ps1
           if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
 
       # HC360 Desktop's self-update (SRS DED-18): the update task, the updater's folder, and the package the server takes in.

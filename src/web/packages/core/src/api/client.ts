@@ -4,6 +4,7 @@ import {
   CORRELATION_HEADER,
   featureOf,
   isFeatureDisabled,
+  isSavingPaused,
   isSessionLocked,
   LANGUAGE_HEADER,
   toApiError,
@@ -52,6 +53,11 @@ export interface ApiClientConfig {
    * server locks a session left unused even when the app did not. The request still fails.
    */
   onSessionLocked?: () => void;
+  /**
+   * Called when the server refuses a save because saving is paused (`saving.paused`, SRS DED-20): the standby server
+   * does not confirm saves, so the app shows standby mode at once. Nothing was saved. The request still fails.
+   */
+  onSavingPaused?: () => void;
   /**
    * The language the user chose in the app (for example `hi`), sent as `X-HC360-Language` on every request: the server
    * writes its messages and documents for patients in it, ahead of the preference on the patient's record. Leave it
@@ -306,6 +312,9 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
         }
         if (isFeatureDisabled(error)) {
           config.onFeatureDisabled?.(featureOf(error));
+        }
+        if (isSavingPaused(error)) {
+          config.onSavingPaused?.();
         }
         if (isSessionLocked(error)) {
           config.onSessionLocked?.();

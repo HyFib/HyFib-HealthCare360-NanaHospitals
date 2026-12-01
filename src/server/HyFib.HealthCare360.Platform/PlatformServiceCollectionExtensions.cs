@@ -4,6 +4,7 @@ using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Documents;
 using HyFib.HealthCare360.Platform.Features;
 using HyFib.HealthCare360.Platform.Files;
+using HyFib.HealthCare360.Platform.Files.OneDrive;
 using HyFib.HealthCare360.Platform.Hosting;
 using HyFib.HealthCare360.Platform.Http;
 using HyFib.HealthCare360.Platform.Identity;
@@ -109,6 +110,12 @@ public static class PlatformServiceCollectionExtensions
         var (hospitalConnection, supplyPassword) = credentials.For(connectionString);
         services.AddScoped<DomainEventDispatcher>();
         services.AddScoped<UnitOfWorkInterceptor>();
+        // Strict replication's standby mode (SRS DED-20): every server reads whether the standby confirms saves, and refuses
+        // saves of patient data at once while none does.
+        services.AddSingleton<StandbyMode>();
+        services.AddSingleton<StandbyModeInterceptor>();
+        services.AddHostedService<StandbyModeMonitor>();
+        services.AddScoped<IHealthWarningSource, StandbyModeWarnings>();
         services.AddDbContextFactory<HospitalDbContext>((sp, db) =>
         {
             db.UseNpgsql(hospitalConnection, npgsql =>
@@ -119,7 +126,7 @@ public static class PlatformServiceCollectionExtensions
                     npgsql.ConfigureDataSource(supplyPassword);
                 })
                 .UseSnakeCaseNamingConvention()
-                .AddInterceptors(sp.GetRequiredService<UnitOfWorkInterceptor>());
+                .AddInterceptors(sp.GetRequiredService<StandbyModeInterceptor>(), sp.GetRequiredService<UnitOfWorkInterceptor>());
             if (environment.IsDevelopment())
             {
                 db.EnableDetailedErrors();
@@ -384,6 +391,22 @@ public static class PlatformServiceCollectionExtensions
             {
                 client.Timeout = BackupOffsite.RequestTimeout;
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("HyFib-HC360-Backup");
+            })
+            .ConfigurePrimaryHttpMessageHandler(OutboundHttp.CreateHandler);
+        // Every stored document copied to a OneDrive folder before its row commits (gap review D2), over https only.
+        services.AddSingleton<IDocumentCopyCertificate, StoreDocumentCopyCertificate>();
+        services.AddSingleton<GraphTokens>();
+        services.AddSingleton<OneDriveFolder>();
+        services.AddSingleton<DocumentCopySignal>();
+        services.AddSingleton<DocumentCopyHealth>();
+        services.AddScoped<IHealthWarningSource, DocumentCopyWarnings>();
+        services.AddSingleton<DocumentCopier>();
+        services.AddSingleton<DocumentMirror>();
+        services.AddHostedService<DocumentCopyJob>();
+        services.AddHttpClient(OneDriveFolder.HttpClientName, client =>
+            {
+                client.Timeout = OneDriveFolder.RequestTimeout;
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("HyFib-HC360-Documents");
             })
             .ConfigurePrimaryHttpMessageHandler(OutboundHttp.CreateHandler);
         services.TryAddSingleton<IPostgresTools, PostgresTools>();

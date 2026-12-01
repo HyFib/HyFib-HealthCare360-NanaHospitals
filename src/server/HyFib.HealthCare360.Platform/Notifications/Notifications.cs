@@ -329,6 +329,9 @@ internal sealed class NotificationService(
 
         await using (var context = await contextFactory.CreateDbContextAsync(cancellationToken))
         {
+            // Telling people in the app is bookkeeping: it goes on while saving is paused (StandbyMode), and an alert of it
+            // among the messages.
+            using var bookkeeping = context.CommitLocally();
             context.AddRange(notifications);
             await context.SaveChangesAsync(cancellationToken);
         }

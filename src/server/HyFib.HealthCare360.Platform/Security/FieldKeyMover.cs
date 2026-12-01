@@ -478,6 +478,12 @@ internal sealed class FieldKeyMover(
                 var encrypted = protector.ProtectBytes(protector.UnprotectBytes(stored, FilesPurpose), FilesPurpose);
                 await DurableFile.ReplaceAsync(path, encrypted, temp, cancellationToken);
                 keyId = ring.KeyIdOf(encrypted);
+
+                // Its copy in OneDrive holds the bytes as they were: it is copied again (DocumentCopyJob).
+                file.CopiedAt = null;
+                file.CopyHash = null;
+                file.CopyAttempts = 0;
+                file.CopyError = null;
             }
 
             file.EncryptionKeyId = keyId;
