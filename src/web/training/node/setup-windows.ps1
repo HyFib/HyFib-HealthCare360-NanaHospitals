@@ -36,10 +36,10 @@
     serve hc360.hyfib.com/training.
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File src\web\training\node\setup-windows.ps1 -ZipFolder D:\Downloads -Roster D:\staff.csv -InstallPrerequisites
+    powershell -ExecutionPolicy Bypass -File src\web\training\node\setup-windows.ps1 -ZipFolder C:\hc360-zips -Roster C:\hc360-accounts\staff.csv -InstallPrerequisites
 
     The first run: installs Node.js and cloudflared, sets up the tunnel (a browser opens for the Cloudflare login),
-    makes the accounts, unzips the videos from D:\Downloads, sets up the start-up tasks and checks it all.
+    makes the accounts, unzips the videos from C:\hc360-zips, sets up the start-up tasks and checks it all.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File src\web\training\node\setup-windows.ps1
@@ -54,7 +54,8 @@
 [CmdletBinding()]
 param(
     # The folder with the video package's zip files (HC360-Training-Videos-part-1-of-6.zip and the others). Leave it
-    # out when the videos are in <DataDir>\videos already.
+    # out when the videos are in <DataDir>\videos already. An administrator window does not see the drives mapped in
+    # your normal session (a network drive): copy the zips to a folder on C: first.
     [string] $ZipFolder,
     # HR's staff list: a CSV file with the columns name and department (../README.md, "One-time setup", step 7).
     [string] $Roster,
@@ -104,6 +105,16 @@ function Write-Done([string] $Message) { Write-Host "    $Message" }
 # A path as PowerShell resolves it here, also for one that does not exist yet, without a trailing backslash.
 function Get-FullPath([string] $Path) {
     return [System.IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)).TrimEnd('\')
+}
+
+# A path given to this script, made full; one on a drive this window does not see is named, with what to do, rather
+# than failing with "Cannot find drive". An administrator window does not see the drive letters mapped in your normal
+# session: a network drive, subst, some cloud drives.
+function Resolve-GivenPath([string] $Path, [string] $Name) {
+    if ($Path -match '^([A-Za-z]):' -and -not (Test-Path -LiteralPath "$($Matches[1]):\")) {
+        throw "$Name ($Path) is on drive $($Matches[1].ToUpper()):, which this window does not see. An administrator window does not see the drives mapped in your normal session (a network drive, subst, some cloud drives). Use a folder on C: instead; for the video zips, copy them to one first, for example C:\hc360-zips."
+    }
+    return Get-FullPath $Path
 }
 
 # A folder this script makes private and writes start-up scripts (.cmd) for: a folder of its own on a local disk, in
@@ -319,11 +330,11 @@ function Show-LogTail([string] $Path) {
 $repoTraining = Split-Path -Parent $PSScriptRoot
 $repository = Get-FullPath (Join-Path $repoTraining '..\..\..')
 if (-not (Test-Path -LiteralPath (Join-Path $repoTraining 'worker.mjs'))) { throw "This script must run from the repository's src\web\training\node folder: $PSScriptRoot" }
-$DataDir = Get-FullPath $DataDir
-$AccountsDir = Get-FullPath $AccountsDir
+$DataDir = Resolve-GivenPath $DataDir '-DataDir'
+$AccountsDir = Resolve-GivenPath $AccountsDir '-AccountsDir'
 Assert-OwnFolder $DataDir '-DataDir' $repository
 Assert-OwnFolder $AccountsDir '-AccountsDir' $repository
-$BackupDir = if ($BackupDir) { Get-FullPath $BackupDir } else { Join-Path $DataDir 'backups' }
+$BackupDir = if ($BackupDir) { Resolve-GivenPath $BackupDir '-BackupDir' } else { Join-Path $DataDir 'backups' }
 if ($Hostname -notmatch '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$') { throw "-Hostname must be a host name such as training-origin.hyfib.com: $Hostname" }
 if ($TunnelName -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]*$') { throw "-TunnelName must be letters, digits, - and _: $TunnelName" }
 
@@ -355,11 +366,11 @@ if ($Remove) {
     return
 }
 if ($ZipFolder) {
-    $ZipFolder = Get-FullPath $ZipFolder
+    $ZipFolder = Resolve-GivenPath $ZipFolder '-ZipFolder'
     if (-not (Test-Path -LiteralPath $ZipFolder -PathType Container)) { throw "-ZipFolder is not a folder: $ZipFolder" }
 }
 if ($Roster) {
-    $Roster = Get-FullPath $Roster
+    $Roster = Resolve-GivenPath $Roster '-Roster'
     if (-not (Test-Path -LiteralPath $Roster -PathType Leaf)) { throw "-Roster is not a file: $Roster" }
 }
 # Decided before anything opens the database (opening it creates it).
@@ -562,7 +573,7 @@ Get-ChildItem -LiteralPath $videoRoot -Filter '*.mp4' -File -Recurse -Depth 2 -E
 $absent = @($moduleIds | Where-Object { -not $present.ContainsKey($_) })
 if ($absent.Count -eq 0) { Write-Done "All $($moduleIds.Count) modules' videos are in $videoRoot." }
 else {
-    $problem = "$($absent.Count) of the $($moduleIds.Count) modules' videos are not in $videoRoot (such as $(($absent | Select-Object -First 3) -join ', ')): staff see 'not uploaded yet' for them. Run this again with -ZipFolder <the folder with the video package's zip files>."
+    $problem = "$($absent.Count) of the $($moduleIds.Count) modules' videos are not in $videoRoot (such as $(($absent | Select-Object -First 3) -join ', ')): staff see 'not uploaded yet' for them. Run this again with -ZipFolder and the folder that holds the HC360-Training-Videos zip files, for example -ZipFolder 'C:\hc360-zips'."
     Write-Warning $problem
     $problems.Add($problem)
 }
@@ -592,7 +603,7 @@ if (Test-Path -LiteralPath $usersSql) {
     else { Write-Done "The accounts of $usersSql are in already." }
 }
 elseif ($freshDatabase) {
-    $problem = "The database has no accounts: run this again with -Roster <HR's staff list, a CSV file with the columns name and department>."
+    $problem = "The database has no accounts: run this again with -Roster and HR's staff list, a CSV file with the columns name and department, for example -Roster 'C:\hc360-accounts\staff.csv'."
     Write-Warning $problem
     $problems.Add($problem)
 }

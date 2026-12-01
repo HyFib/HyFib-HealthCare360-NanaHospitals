@@ -262,6 +262,16 @@ try {
     $said = (@($inside | ForEach-Object { "$_" }) -join '') -replace "\x1b\[[0-9;]*m", '' -replace '\s', ''
     Assert ($code -ne 0 -and $said -match 'insidetherepository') "a data folder inside the repository (exit code $code)"
     Assert (-not (Test-Path -LiteralPath (Join-Path $repo 'training-data'))) 'and makes nothing there'
+    # As in an administrator window, which does not see the drives mapped in the normal session: a letter not here.
+    $unseen = @([char[]] ([int][char]'Q'..[int][char]'Z') | Where-Object { -not (Test-Path -LiteralPath "$($_):\") }) | Select-Object -First 1
+    $ErrorActionPreference = 'Continue'
+    $output = & $shell -NoProfile -ExecutionPolicy Bypass -File $setup -DataDir $data -AccountsDir $accounts -Port $port -SkipTunnel -ZipFolder "$($unseen):\HC360 videos" 2>&1
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    $said = (@($output | ForEach-Object { "$_" }) -join '') -replace "\x1b\[[0-9;]*m", '' -replace '\s', ''
+    Assert ($code -ne 0 -and $said -match 'whichthiswindowdoesnotsee') "zips on a drive this window does not see ($($unseen):), named as such (exit code $code)"
+    Assert ((Invoke-Request '/training').Status -eq 200) 'and the portal runs on, untouched'
+    Assert ((Get-Content -LiteralPath $setup -Raw) -notmatch '-(ZipFolder|Roster) <') 'its messages give an example to type, not a <placeholder>'
 }
 catch {
     Assert $false "the checks stopped at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"

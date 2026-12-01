@@ -35,10 +35,12 @@ On a Windows computer, one script does every step below but step 5 (the GitHub v
 PowerShell, from the repository's folder:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File src\web\training\node\setup-windows.ps1 -ZipFolder D:\Downloads -Roster D:\staff.csv -InstallPrerequisites
+powershell -ExecutionPolicy Bypass -File src\web\training\node\setup-windows.ps1 -ZipFolder C:\hc360-zips -Roster C:\hc360-accounts\staff.csv -InstallPrerequisites
 ```
 
-with `-ZipFolder` the folder holding the six zip parts of the video package, and `-Roster` HR's staff list. It:
+with `-ZipFolder` the folder holding the six zip parts of the video package, and `-Roster` HR's staff list (put a path
+with spaces in quotes). An administrator window does not see the drives mapped in your normal session (a network drive,
+for one): copy the zips to a folder on `C:` first. It:
 
 1. checks Node.js and cloudflared (with `-InstallPrerequisites` it installs them with winget);
 2. sets up the tunnel: a browser opens for the Cloudflare login (choose **hyfib.com**), then it creates the tunnel
