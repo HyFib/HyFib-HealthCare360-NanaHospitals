@@ -47,11 +47,13 @@ WEB_SUITES = ("apps/portal", "apps/staff", "packages/core", "packages/ui")
 INTEGRATION_ASSEMBLY = "HyFib.HealthCare360.IntegrationTests"
 
 # Tests that libfaketime cannot judge, by the start of their name, with the reason. They are run, and listed apart.
+KEY_FILE_TIME = (
+    "dates a key by its file's write time; file times stay real (NO_FAKE_STAT=1) while the clock moves, so a key written a "
+    "second ago looks as old as the offset"
+)
 KNOWN = {
-    "HyFib.HealthCare360.IntegrationTests.KeyRotationTests.": (
-        "dates a key by its file's write time; file times stay real (NO_FAKE_STAT=1) while the clock moves, so a key "
-        "written a second ago looks as old as the offset"
-    ),
+    "HyFib.HealthCare360.IntegrationTests.KeyRotationTests.": KEY_FILE_TIME,
+    "HyFib.HealthCare360.Platform.Tests.KeyRotationTests.": KEY_FILE_TIME,
 }
 
 DATE, TOOL, FLAKY, KNOWN_KIND = "date", "tool", "flaky", "known"

@@ -52,9 +52,9 @@ date unchanged). Then:
 - it fails at the offset too: the tool or the machine (listed, not reported as a date failure);
 - it passes alone at the instant: flaky (listed).
 
-One class cannot be judged under libfaketime at all, and is listed apart: `KeyRotationTests`. A key is dated by its file's
-write time, and with file times real while the clock has moved, a key written a second ago looks as old as the offset,
-past the 1-minute and 1-day thresholds key rotation waits for.
+One kind of test cannot be judged under libfaketime at all, and is listed apart: `KeyRotationTests`, the server's and the
+platform's. A key is dated by its file's write time, and with file times real while the clock has moved, a key written a
+second ago looks as old as the offset, past the 1-minute and 1-day thresholds key rotation waits for.
 
 ## Running it yourself
 

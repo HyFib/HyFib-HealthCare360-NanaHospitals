@@ -128,6 +128,8 @@ class Judging(unittest.TestCase):
     def test_the_tests_libfaketime_cannot_judge_are_known_by_class(self):
         failure = cc.Failure("dotnet:HyFib.HealthCare360.IntegrationTests", "HyFib.HealthCare360.IntegrationTests.KeyRotationTests.Any", "x", "")
         self.assertIn("file's write time", cc.known_reason(failure))
+        platform = cc.Failure("dotnet:HyFib.HealthCare360.Platform.Tests", "HyFib.HealthCare360.Platform.Tests.KeyRotationTests.Any", "x", "")
+        self.assertIn("file's write time", cc.known_reason(platform))
         self.assertIsNone(cc.known_reason(cc.Failure("dotnet:A", "HyFib.HealthCare360.IntegrationTests.DoctorFeeTdsTests.X", "x", "")))
 
     def test_the_test_projects_are_those_under_tests_that_build_on_linux(self):
