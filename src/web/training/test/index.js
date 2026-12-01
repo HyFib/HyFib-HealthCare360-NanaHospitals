@@ -5,6 +5,7 @@ import './content.test.mjs';
 import './crypto.test.mjs';
 import './deploy-config.test.mjs';
 import './http.test.mjs';
+import './node.test.mjs';
 import './progress.test.mjs';
 import './quiz.test.mjs';
 import './roster.test.mjs';
