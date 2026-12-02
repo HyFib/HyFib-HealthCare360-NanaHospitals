@@ -185,6 +185,23 @@ internal static class LabMasterEndpoints
                 .ToProblem();
         }
 
+        // A test whose results change from numbers to answers or text, or back, is no longer read against the critical limits
+        // it has (DX-6). Where the lab asks for a second pathologist, that loosening is made as any other is, under the
+        // reference intervals, where another pathologist approves it; the result type changes once nothing is left unread.
+        if (id is not null && request.ResultType != test.ResultType)
+        {
+            var ranges = await db.Set<ReferenceRange>().AsNoTracking().Where(r => r.LabTestId == test.Id).ToListAsync(ct);
+            var unread = CriticalLimitChanges.UnreadAfterTypeChange(test.ResultType, request.ResultType, ranges, test.Decimals);
+            if (unread.Count > 0 && await safety.GuardedForTestsAsync(ct))
+            {
+                return Error.Field("resultType",
+                    $"{test.Name}'s critical limits are not used once its results are {ResultTypeWords(request.ResultType)} ({string.Join(", ", unread)}): " +
+                    "the lab would stop calling the doctor for such values. Take them away under Reference ranges first, where another pathologist " +
+                    "approves it, then change the result type.")
+                    .ToProblem();
+            }
+        }
+
         test.Code = code;
         test.Name = request.Name.Trim();
         test.ShortName = Clean(request.ShortName);
@@ -236,6 +253,15 @@ internal static class LabMasterEndpoints
 
         return id is null ? TypedResults.Created($"/api/v1/lab/tests/{test.Id}", new { test.Id }) : TypedResults.NoContent();
     }
+
+    /// <summary>Results of the type, in words: "numbers", "answers from a list", "cultures", "free text".</summary>
+    private static string ResultTypeWords(LabResultType type) => type switch
+    {
+        LabResultType.Numeric => "numbers",
+        LabResultType.Options => "answers from a list",
+        LabResultType.Culture => "cultures",
+        _ => "free text",
+    };
 
     private static async Task<IResult> SetComponents(Guid id, SetComponentsRequest request, HospitalDbContext db, CancellationToken ct)
     {
