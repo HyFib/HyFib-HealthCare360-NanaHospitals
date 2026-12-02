@@ -711,10 +711,10 @@ public sealed class PayrollService(
 
     /// <summary>
     /// The month's payslips worked out again from what is in force now, as processing does, into payslips that are not saved, and
-    /// how each differs from the one processed: its pay (gross, deductions, net), the employer's PF and ESI, or its loss of pay;
-    /// an employee paid now and not then, or then and not now. Empty when they are the same. Processing reads no clock, so the
-    /// same data works out the same payslips. What the payslips are checked against at approval as it is (the holds, the
-    /// payment details) is checked there, not here.
+    /// how each differs from the one processed (<see cref="Differences"/>); an employee paid now and not then, or then and not now.
+    /// Empty when they are the same, or differ only in TDS where the months left correct it (<see cref="TdsOnly"/>). Processing
+    /// reads no clock, so the same data works out the same payslips. What the payslips are checked against at approval as it is
+    /// (the holds, the payment details) is checked there, not here.
     /// </summary>
     private async Task<List<string>> ChangedSinceProcessingAsync(PayrollRun run, CancellationToken ct)
     {
@@ -736,7 +736,7 @@ public sealed class PayrollService(
             {
                 changes.Add($"{employee.EmployeeCode} {employee.FullName} is paid now, and was not when it was processed");
             }
-            else if (Differences(processed, now) is { Count: > 0 } differences)
+            else if (Differences(processed, now) is { Count: > 0 } differences && !TdsOnly(run, employee, processed, now))
             {
                 changes.Add($"{employee.EmployeeCode} {employee.FullName}: {string.Join(", ", differences)}");
             }
@@ -748,8 +748,10 @@ public sealed class PayrollService(
     }
 
     /// <summary>
-    /// How a payslip worked out again differs from the one processed, in what it pays and costs and its loss of pay, compared as
-    /// the payslip keeps them (two decimals): "net ₹28,000.00 then, ₹27,250.00 now".
+    /// How a payslip worked out again differs from the one processed, compared as the payslip keeps them (two decimals): what it
+    /// pays and costs (gross, deductions, TDS, net, the employer's PF and ESI), its loss of pay, and how it compares with the
+    /// minimum wage (the minimum, the shortfall, whether there is one to compare with), whose hold is decided at approval from
+    /// these: "net ₹28,000.00 then, ₹27,250.00 now".
     /// </summary>
     private static List<string> Differences(Payslip processed, Payslip now)
     {
@@ -758,9 +760,11 @@ public sealed class PayrollService(
                  {
                      ("gross", processed.GrossEarnings, now.GrossEarnings),
                      ("deductions", processed.TotalDeductions, now.TotalDeductions),
+                     ("TDS", processed.Tds, now.Tds),
                      ("net", processed.NetPay, now.NetPay),
                      ("employer's PF", processed.EmployerPf, now.EmployerPf),
                      ("employer's ESI", processed.EmployerEsi, now.EmployerEsi),
+                     ("short of the minimum wage", processed.MinimumWageShortfall, now.MinimumWageShortfall),
                  })
         {
             if (Saved(then) != Saved(current))
@@ -775,10 +779,43 @@ public sealed class PayrollService(
                 $"loss of pay {Saved(processed.LopDays):0.##} day(s) then, {Saved(now.LopDays):0.##} now"));
         }
 
+        if (Minimum(processed) != Minimum(now))
+        {
+            differences.Add($"minimum wage {Words(processed)} then, {Words(now)} now");
+        }
+
         return differences;
+
+        static (decimal? Wage, bool Unchecked) Minimum(Payslip p) => (Saved(p.MinimumWage), p.MinimumWageUnchecked);
+
+        static string Words(Payslip p) => p.MinimumWageUnchecked || p.MinimumWage is null ? "none to compare with" : $"₹{Money.FormatInr(Saved(p.MinimumWage.Value))}";
     }
 
+    /// <summary>
+    /// Whether a payslip worked out again differs from the one processed in its TDS alone, and so is approved as processed: its
+    /// TDS differs (a tax declaration saved since, or an earlier month's payslips worked out again), and everything else is as
+    /// processed: gross, the deductions other than TDS, net plus TDS (the net moves by the TDS and by nothing else), the
+    /// employer's PF and ESI, the loss of pay and the minimum-wage comparison. TDS is the year's tax spread over its months
+    /// (s.192): the months left in the year take up a difference in this one. Not in March, the year's last month, nor in the
+    /// month an employee leaves in: no month is left to take it up, so the payslip is worked out again.
+    /// </summary>
+    private static bool TdsOnly(PayrollRun run, Employee employee, Payslip processed, Payslip now) =>
+        run.Month != 3
+        && !(employee.LeavingDate is { } leaving && leaving.Year == run.Year && leaving.Month == run.Month)
+        && Saved(processed.Tds) != Saved(now.Tds)
+        && Saved(processed.GrossEarnings) == Saved(now.GrossEarnings)
+        && Saved(processed.TotalDeductions - processed.Tds) == Saved(now.TotalDeductions - now.Tds)
+        && Saved(processed.NetPay + processed.Tds) == Saved(now.NetPay + now.Tds)
+        && Saved(processed.EmployerPf) == Saved(now.EmployerPf)
+        && Saved(processed.EmployerEsi) == Saved(now.EmployerEsi)
+        && Saved(processed.LopDays) == Saved(now.LopDays)
+        && Saved(processed.MinimumWageShortfall) == Saved(now.MinimumWageShortfall)
+        && Saved(processed.MinimumWage) == Saved(now.MinimumWage)
+        && processed.MinimumWageUnchecked == now.MinimumWageUnchecked;
+
     private static decimal Saved(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
+
+    private static decimal? Saved(decimal? value) => value is { } amount ? Saved(amount) : null;
 
     /// <summary>
     /// Why <paramref name="userId"/> made the month, or null (maker-checker; review theme T3: the maker is whoever made, changed or
