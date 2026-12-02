@@ -139,8 +139,11 @@ database's refusal as a conflict that says nothing.
   LAMA/DAMA and consent forms) are not checked there: those screens are served by their own modules under their own rules
   (the VIP-only serve rule), so a lab technician or the insurance desk can still upload for a patient in a sensitive category. The staff app hides the attach form when the documents answer `patient.restricted`.
 - The refusal of the documents is one neutral text, "This record is restricted: only staff allowed to open it can see this.",
-  naming no category, document or role (the chart's own message, which names the category, is unchanged). The
-  break-the-glass sentence is added, and `breakGlassAvailable` is true, only for a user who holds `patients.break_glass`.
+  naming no category, document or role. The break-the-glass sentence is added to it, and `breakGlassAvailable` is true,
+  only for a user who holds `patients.break_glass`. The chart's own refusal is neutral too ("This is a restricted record.
+  Request emergency access (break-the-glass) if it is clinically necessary."): it never names the record's category, and
+  neither does a screen that leaves something out for that reason (the patient's journey card says only that the record
+  is restricted).
 - Who can break the glass: doctors and nurses by default (`patients.break_glass`, audited as critical). The front office and
   the insurance desk cannot, so for them documents of a restricted or sensitive record stay hidden.
 - `GET /api/v1/front-office/visitor-passes` shows a restricted (VIP) patient's name as initials ("R. K. S. (restricted)")
