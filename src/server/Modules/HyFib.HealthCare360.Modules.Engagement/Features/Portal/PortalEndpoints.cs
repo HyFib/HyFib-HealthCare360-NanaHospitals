@@ -29,12 +29,15 @@ internal static class PortalEndpoints
                 ? access.Error!.ToProblem()
                 : TypedResults.Ok(await consents.PreferencesAsync(patientId, await scope.AccountPhoneAsync(ct), ct));
         });
+        // Consent is given only by the patient: signed in with a verified number that is theirs alone. A family member on a shared
+        // number or through a family link can withdraw it, as easily as it is given, but not give it (FO-5).
         group.MapPut("/communication-preferences", async (CommunicationPreferencesRequest r, PortalPatientScope scope, CommunicationConsentService consents, CancellationToken ct) =>
         {
             var access = await scope.EnsureAccessAsync(r.PatientId, ct);
             return access.IsFailure
                 ? access.Error!.ToProblem()
-                : (await consents.SetPreferencesAsync(r.PatientId, r.Marketing, r.Updates, Via, ct, r.WhatsApp, await scope.AccountPhoneAsync(ct))).ToNoContent();
+                : (await consents.SetPreferencesAsync(r.PatientId, r.Marketing, r.Updates, Via, ct, r.WhatsApp, await scope.AccountPhoneAsync(ct),
+                    grantsAllowed: await scope.SignInIdentifiesAsync(r.PatientId, ct))).ToNoContent();
         }).WithValidation<CommunicationPreferencesRequest>();
     }
 
