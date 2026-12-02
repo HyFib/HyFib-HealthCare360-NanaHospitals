@@ -44,7 +44,21 @@ public sealed class PurchaseOrderMakerTests
         order.Submit(Administrator, Now).IsSuccess.ShouldBeTrue();
 
         order.Approve(Administrator, Now).Error!.Message.ShouldBe("You submitted this purchase order, so someone else must approve it.");
-        order.SubmittedByUserId.ShouldBe(Administrator);
+        order.SubmittedByUserIds.ShouldBe([Administrator]);
+    }
+
+    [Fact]
+    public void Whoever_submitted_the_order_before_it_was_sent_back_stays_a_maker_after_another_resubmits_it()
+    {
+        var order = Draft();
+        order.Submit(Administrator, Now).IsSuccess.ShouldBeTrue();
+        order.ReturnToDraft("Add the free quantity the vendor offered").IsSuccess.ShouldBeTrue();
+
+        order.Submit(StoreKeeper, Now).IsSuccess.ShouldBeTrue();
+
+        order.SubmittedByUserIds.ShouldBe([Administrator, StoreKeeper]);
+        order.Approve(Administrator, Now).Error!.Message.ShouldBe("You submitted this purchase order, so someone else must approve it.");
+        order.Approve(SecondApprover, Now).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]

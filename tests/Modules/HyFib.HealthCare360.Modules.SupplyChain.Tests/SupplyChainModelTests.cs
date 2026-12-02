@@ -53,7 +53,8 @@ public sealed class SupplyChainModelTests
     public void Purchase_orders_and_counts_keep_their_makers()
     {
         var order = Model.Value.FindEntityType(typeof(PurchaseOrder))!;
-        order.FindProperty(nameof(PurchaseOrder.SubmittedByUserId))!.GetColumnName().ShouldBe("submitted_by_user_id");
+        order.FindProperty(nameof(PurchaseOrder.SubmittedByUserIds))!.GetColumnName().ShouldBe("submitted_by_user_ids");
+        order.FindProperty(nameof(PurchaseOrder.SubmittedByUserIds))!.GetColumnType().ShouldBe("uuid[]");
         order.FindProperty(nameof(PurchaseOrder.EditedByUserIds))!.GetColumnType().ShouldBe("uuid[]");
         Model.Value.FindEntityType(typeof(PhysicalStockCount))!.FindProperty(nameof(PhysicalStockCount.CountedByUserIds))!.GetColumnType().ShouldBe("uuid[]");
     }

@@ -33,12 +33,19 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 nullable: false,
                 defaultValueSql: "'{}'::uuid[]");
 
-            migrationBuilder.AddColumn<Guid>(
-                name: "submitted_by_user_id",
+            migrationBuilder.AddColumn<List<Guid>>(
+                name: "submitted_by_user_ids",
                 schema: "supplychain",
                 table: "purchase_orders",
-                type: "uuid",
-                nullable: true);
+                type: "uuid[]",
+                nullable: false,
+                defaultValueSql: "'{}'::uuid[]");
+
+            // An order waiting for approval now was last saved when it was submitted: whoever saved it submitted it, and may
+            // not approve it. Who changed its draft before is not recorded anywhere this can read (the data-change audit trail
+            // is not indexed by record, and is too large to scan here), nor who entered a pending count's counts.
+            migrationBuilder.Sql(
+                "UPDATE supplychain.purchase_orders SET submitted_by_user_ids = ARRAY[updated_by] WHERE status = 'Submitted' AND updated_by IS NOT NULL;");
 
             migrationBuilder.CreateIndex(
                 name: "ux_stock_batches_batch_supplier",
@@ -68,7 +75,7 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 table: "purchase_orders");
 
             migrationBuilder.DropColumn(
-                name: "submitted_by_user_id",
+                name: "submitted_by_user_ids",
                 schema: "supplychain",
                 table: "purchase_orders");
 

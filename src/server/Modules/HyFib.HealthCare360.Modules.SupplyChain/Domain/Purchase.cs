@@ -126,8 +126,11 @@ public sealed class PurchaseOrder : AuditableEntity, IFacilityScoped
     public PurchaseOrderStatus Status { get; private set; }
     public DateTimeOffset? SubmittedAt { get; private set; }
 
-    /// <summary>Who last submitted the order for approval: one of its makers, who may not approve it.</summary>
-    public Guid? SubmittedByUserId { get; private set; }
+    /// <summary>
+    /// Everyone who submitted the order for approval, again after it was returned too: makers, who may not approve it. A
+    /// resubmission by someone else does not take an earlier submitter off it.
+    /// </summary>
+    public List<Guid> SubmittedByUserIds { get; private set; } = [];
 
     /// <summary>
     /// Everyone who changed the draft (vendor, store, lines, rates or terms) after it was raised: makers too, who may not
@@ -195,7 +198,7 @@ public sealed class PurchaseOrder : AuditableEntity, IFacilityScoped
         null => null,
         { } id when id == CreatedBy => "raised",
         { } id when EditedByUserIds.Contains(id) => "changed",
-        { } id when id == SubmittedByUserId => "submitted",
+        { } id when SubmittedByUserIds.Contains(id) => "submitted",
         _ => null,
     };
 
@@ -219,7 +222,11 @@ public sealed class PurchaseOrder : AuditableEntity, IFacilityScoped
         Recalculate();
         Status = PurchaseOrderStatus.Submitted;
         SubmittedAt = now;
-        SubmittedByUserId = userId;
+        if (userId is { } submitter && !SubmittedByUserIds.Contains(submitter))
+        {
+            SubmittedByUserIds.Add(submitter);
+        }
+
         ReviewNote = null;
         return Result.Success();
     }

@@ -43571,9 +43571,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("submitted_at");
 
-                    b.Property<Guid?>("SubmittedByUserId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("submitted_by_user_id");
+                    b.PrimitiveCollection<List<Guid>>("SubmittedByUserIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("submitted_by_user_ids");
 
                     b.Property<decimal>("TaxableAmount")
                         .HasPrecision(18, 2)
