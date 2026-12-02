@@ -135,20 +135,22 @@ public sealed class EmployeeService(
             // Paid by attendance until the exemption is approved.
             employee.IsAttendanceExempt = false;
         }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (previousPractitionerId is not null && previousPractitionerId != employee.PractitionerId)
         {
             await AuditPractitionerLinkMovedAsync(employee, previousPractitionerId.Value, ct);
         }
 
-        // The designation (its staff category) and the employment type decide the minimum wage a payslip is compared with, and
-        // the disability and its certificate the ESI ceiling: a payroll already processed with the employee on it goes back to
-        // draft, to be processed again with them before it can be approved.
+        // The designation (its staff category) and the employment type decide the minimum wage a payslip is compared with, the
+        // disability and its certificate the ESI ceiling, and the joining date the days paid: a payroll already processed with
+        // the employee on it goes back to draft, to be processed again with them before it can be approved. (Approval works the
+        // payslips out again as well, so one processed meanwhile is not approved on the old figures.)
         if (previousPayInputs != PayInputsOf(employee))
         {
             await PayrollReprocessing.SendBackRunsOfAsync(db, [employee.Id], ct);
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.SaveChangesAsync(ct);
         if (employee.BiometricPin is not null && employee.BiometricPin != previousPin)
         {
@@ -273,6 +275,12 @@ public sealed class EmployeeService(
             return Error.NotFound(nameof(Employee), id);
         }
 
+        // One's own separation (and so one's own full and final settlement) is someone else's in HR.
+        if (currentUser.UserId is { } userId && employee.UserId == userId)
+        {
+            return OwnRecord();
+        }
+
         db.SetExpectedVersion(employee, request.Version);
         var previousPractitionerId = employee.PractitionerId;
         var result = employee.Separate(request.LastWorkingDay, request.Reason, request.Note);
@@ -281,21 +289,32 @@ public sealed class EmployeeService(
             return result;
         }
 
+        // Nothing may be rostered, pending or taken as leave beyond the last working day: leave ended there, unless a payroll
+        // already approved paid its days.
+        var lastDay = request.LastWorkingDay;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var ended = await leave.EndAtAsync(employee, lastDay, ct);
+        if (ended.IsFailure)
+        {
+            return ended;
+        }
+
+        foreach (var entry in await db.Set<RosterEntry>().Where(r => r.EmployeeId == id && r.Date > lastDay).ToListAsync(ct))
+        {
+            db.Remove(entry);
+        }
+
         // The practitioner link is let go (Employee.Separate): a lapse it lifts is audited as for a link moved by hand.
         if (previousPractitionerId is { } practitionerId)
         {
             await AuditPractitionerLinkMovedAsync(employee, practitionerId, ct);
         }
 
-        // Nothing may be rostered, pending or taken as leave beyond the last working day.
-        var lastDay = request.LastWorkingDay;
-        foreach (var entry in await db.Set<RosterEntry>().Where(r => r.EmployeeId == id && r.Date > lastDay).ToListAsync(ct))
-        {
-            db.Remove(entry);
-        }
-
-        await leave.EndAtAsync(employee, lastDay, ct);
+        // The month of the last working day, and any after it, pay the employee only to it: a payroll already processed for them
+        // goes back to draft, to be processed again before it can be approved.
+        await PayrollReprocessing.SendBackFacilityRunsFromAsync(db, employee.FacilityId, new DateOnly(lastDay.Year, lastDay.Month, 1), ct);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
 
         if (employee.UserId is not null)
         {
@@ -358,8 +377,11 @@ public sealed class EmployeeService(
                 return Error.Field("userId", "Choose a staff user account.");
             }
 
+            // One current record per sign-in. A separated record keeps its link, so the checks of one's own pay and record still
+            // cover it (its full and final settlement), and a rejoiner's new record takes the same sign-in: their own pay and record
+            // are kept from them there too.
             var holder = await db.Set<Employee>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-                .Where(e => e.UserId == userId && e.Id != employee.Id).Select(e => e.EmployeeCode).FirstOrDefaultAsync(ct);
+                .Where(e => e.UserId == userId && e.Id != employee.Id && e.Status != EmployeeStatus.Separated).Select(e => e.EmployeeCode).FirstOrDefaultAsync(ct);
             if (holder is not null)
             {
                 return Error.Conflict("employee.user_linked", $"This user account is already linked to employee {holder}.");
@@ -429,10 +451,11 @@ public sealed class EmployeeService(
 
     /// <summary>
     /// What of an employee a processed payroll's payslip was worked out with beyond the pay itself, the attendance exemption (loss
-    /// of pay from attendance, or from unpaid leave only) included.
+    /// of pay from attendance, or from unpaid leave only) and the joining date (the days on the rolls) included.
     /// </summary>
-    private static (Guid? DesignationId, EmploymentType EmploymentType, bool HasDisability, DateOnly? DisabilityValidUntil, string? Certificate, bool AttendanceExempt)
-        PayInputsOf(Employee e) => (e.DesignationId, e.EmploymentType, e.HasDisability, e.DisabilityValidUntil, e.DisabilityCertificateNumber, e.IsAttendanceExempt);
+    private static (Guid? DesignationId, EmploymentType EmploymentType, bool HasDisability, DateOnly? DisabilityValidUntil, string? Certificate, bool AttendanceExempt,
+        DateOnly JoiningDate) PayInputsOf(Employee e) =>
+        (e.DesignationId, e.EmploymentType, e.HasDisability, e.DisabilityValidUntil, e.DisabilityCertificateNumber, e.IsAttendanceExempt, e.JoiningDate);
 
     private static Error OwnRecord() =>
         Error.Forbidden(OwnCode, "This is your own employee record: someone else in HR changes it, or links your sign-in to it.");
