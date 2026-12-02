@@ -208,7 +208,7 @@ used yet. A failed load's page shows the recall its look-back made, an empty BI 
 | GET | `/orders?status&wardId&needsReview` | `dietary.orders.read` | → `DietOrderDto[]` (active by default: an order replaced from a day that has come is left out, though the hourly job may not have closed it yet) |
 | GET | `/orders/{id}` | `dietary.orders.read` | → `DietOrderDto` |
 | GET | `/admissions/{admissionId}/orders` | `dietary.orders.read` | → `DietOrderDto[]` |
-| POST | `/orders` | `dietary.orders.manage` | `CreateDietOrderRequest` (admissionId, dietTypeId, preference Vegetarian/NonVegetarian/Eggetarian/Jain, restrictions, allergyNotes, instructions, fluidRestrictionMl, calorieTargetKcal, mealSlots, startDate) → 201; supersedes the admission's current order from `startDate` and replans today (and tomorrow if planned). From today, the current order closes at once (nil-by-mouth cancels the next meal); from a later day it stays active, with `endDate` the day before and `stopReason` naming the change, so the rest of today's meals are served as ordered, and the hourly job closes it once that day has passed. A change already scheduled after `startDate` is not replaced: the new order ends the day before it (`endDate`, `stopReason` "Ends before the diet change scheduled from …"). 422 `diet.change_scheduled`, naming the diet, for an order from the very day a change is scheduled |
+| POST | `/orders` | `dietary.orders.manage` | `CreateDietOrderRequest` (admissionId, dietTypeId, preference Vegetarian/NonVegetarian/Eggetarian/Jain, restrictions, allergyNotes, instructions, fluidRestrictionMl, calorieTargetKcal, mealSlots, startDate) → 201; supersedes the admission's current order from `startDate` and replans today (and tomorrow if planned). From today, the current order closes at once (nil-by-mouth cancels the next meal); from a later day it stays active, with `endDate` the day before and `stopReason` naming the change, so the rest of today's meals are served as ordered, and the hourly job closes it once that day has passed. A change already scheduled after `startDate` is not replaced by a feeding order: the new order ends the day before it (`endDate`, `stopReason` "Ends before the diet change scheduled from …"); 422 `diet.change_scheduled`, naming the diet, for a feeding order from the very day a change is scheduled. Nil by mouth replaces the changes scheduled on or after its `startDate` (they never start) and comes back with `needsReview` |
 | POST | `/orders/{id}/stop` | `dietary.orders.manage` | `StopDietOrderRequest` → `DietOrderDto` (its meals not yet served are cancelled; another order of the stay still in force today keeps its meals). A change stopped before its first day is withdrawn: the order it was to replace stays in force on its days, until the next change still scheduled. 422 `diet.not_active` for an order that has ended |
 | POST | `/orders/{id}/review` | `dietary.orders.manage` | → `DietOrderDto` (clears `needsReview`) |
 | POST | `/meal-plans/generate` | `dietary.meals.manage` | `GenerateMealPlanRequest` (date: yesterday…+2 days) → `MealPlanResult` (added, cancelled, planned, charges posted, moved to a new bed) |
@@ -234,17 +234,28 @@ patient (`MealRelocationTests`, `MealsAfterTransferTests`).
 the change, as ordered (`DietChangeFromLaterDayTests`, `DietChangeAheadTests`). The admission's diet panel shows the
 diet served today and the change waiting beside it.
 
-**A scheduled change is never lost** (`DietSchedule`, `DietScheduleTests`, `DietChangeAheadTests`). Orders follow one
-another: each is in force until the day before the next one starts. A diet ordered before a change already scheduled ends
-the day before it, and the change still starts then; one ordered from the change's own day is refused (422
-`diet.change_scheduled`), as it would replace the change without anyone deciding so. A clinical diet order (from today)
-before a scheduled change ends the day before it too, and is flagged for the dietitian's review. Before, a nearer order
-closed the scheduled one, which never started: nil by mouth from the day of surgery was lost to a diet ordered today, and
-the patient was fed that day. A change stopped before its day is withdrawn: the diet it was to replace is in force again on
-its days, up to the next change still scheduled (before, that diet kept the end the change gave it, and the stay had no
-diet and no meals from then on). The order dialog says what a new order does to a scheduled change before it is written;
-the admission's diet panel and the dietitian's list mark the change as scheduled and offer Withdraw for it, not Stop; and
-the Stop dialog says that today's remaining meals are cancelled too, pointing nil by mouth from a later day to Change diet.
+**A scheduled change is never lost to a feeding order** (`DietSchedule`, `DietScheduleTests`, `DietChangeAheadTests`).
+Orders follow one another: each is in force until the day before the next one starts. A diet ordered before a change
+already scheduled ends the day before it, and the change still starts then; one ordered from the change's own day is
+refused (422 `diet.change_scheduled`), as it would replace the change without anyone deciding so. A clinical diet order
+(from today) before a scheduled change ends the day before it too, and is flagged for the dietitian's review. Before, a
+nearer order closed the scheduled one, which never started: nil by mouth from the day of surgery was lost to a diet
+ordered today, and the patient was fed that day.
+
+**Nil by mouth is the other way round.** Ordered by hand or from a clinical order, it replaces the changes scheduled on or
+after its first day, which never start, and it is flagged for the dietitian's review, to plan the feeding again. A doctor's
+nil-by-mouth order at night, with a soft diet scheduled for tomorrow and tomorrow's soft meals already planned, empties
+tomorrow's plan for the patient: breakfast is not taken to a patient going to theatre.
+
+**Withdrawing and cancelling give days back.** A change stopped before its day is withdrawn: the order before it (the diet
+in force, or an earlier change still scheduled) is in force again on its days, up to the next change still scheduled
+(before, that order kept the end the change gave it, and the stay had no diet and no meals from then on). A clinical diet
+order cancelled by the clinician gives the stay back the orders it replaced when it was written (the ones it closed in the
+same save), each until the next change still scheduled, flagged for the dietitian's review; before, the stay was left with
+no diet. The order dialog says what a new order does to a scheduled change before it is written ("This replaces the change
+to … scheduled from …" for nil by mouth); the admission's diet panel and the dietitian's list mark the change as scheduled
+and offer Withdraw for it, not Stop, naming the order that keeps its days; and the Stop dialog says that today's remaining
+meals are cancelled too, pointing nil by mouth from a later day to Change diet.
 
 ## Canteen — `/api/v1/canteen`
 | Method | Path | Permission | Request → response |
