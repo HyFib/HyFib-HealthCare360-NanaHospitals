@@ -114,7 +114,9 @@ public sealed class PatientAccessGuard(
     /// <summary>
     /// Whether the user may open the patient's clinical record (notes, diagnoses, care, documents): closed for a restricted
     /// (VIP) record as <see cref="EnsureCanOpenAsync"/> is, and for a record in a sensitive category (HIV, mental health,
-    /// MTP) unless the user holds the permission of each category it is in (R-4). Break-the-glass opens both.
+    /// MTP) unless the user holds the permission of each category it is in (R-4). Break-the-glass opens both. Both are
+    /// refused in the same words (<see cref="ChartRefusal"/>), which name no category: the user refused is the one who may
+    /// not know it.
     /// </summary>
     public async Task<Result> EnsureCanOpenChartAsync(Guid patientId, CancellationToken ct)
     {
@@ -142,13 +144,17 @@ public sealed class PatientAccessGuard(
         var restricted = await CheckRestrictedAsync(patientId, ct);
         return restricted.IsSuccess
             ? restricted
-            : new Error("patient.restricted",
-                $"This record is confidential ({SensitiveCategories.Describe(patient.SensitiveCategories)}). Request emergency access (break-the-glass) if it is clinically necessary.",
-                ErrorType.Forbidden)
+            : new Error("patient.restricted", ChartRefusal, ErrorType.Forbidden)
             {
                 Data = new { breakGlassAvailable = true },
             };
     }
+
+    /// <summary>
+    /// The chart's refusal of a restricted (VIP) record and of a record in a sensitive category alike: it names neither
+    /// the category nor which of the two it is (SECURITY.md).
+    /// </summary>
+    public const string ChartRefusal = "This is a restricted record. Request emergency access (break-the-glass) if it is clinically necessary.";
 
     // Files are documents of the clinical record (reports, scans, letters): the chart's rules apply to them.
     // A file of a duplicate merged into another record is guarded as the record kept.
@@ -469,7 +475,7 @@ public sealed class PatientAccessGuard(
             return Result.Success();
         }
 
-        return new Error("patient.restricted", "This is a restricted record. Request emergency access (break-the-glass) if it is clinically necessary.", ErrorType.Forbidden)
+        return new Error("patient.restricted", ChartRefusal, ErrorType.Forbidden)
         {
             Data = new { breakGlassAvailable = true },
         };
