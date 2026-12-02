@@ -83,6 +83,8 @@ the `oauth-uris` extension).
   redirect URI, `aud`, scopes) and handed to the staff app's **Authorize an app** screen, where a staff member who holds
   `fhir.read` and is assigned to the facility signs in, sees what is asked, names the patient by UHID for a `patient/`
   grant, and allows or denies. The code is single use for ten minutes; presenting it twice revokes the token it bought.
+  It is claimed by one conditional update in the transaction that issues the token, so of several exchanges of it at
+  once one is issued a token and each other is refused (`invalid_grant`) and revokes it, as a code used twice would.
   The token reads as that staff member, at their facility.
 * **Backend services** (`POST /oauth2/token`, `grant_type=client_credentials`): a JWT client assertion signed by a
   registered key (RS384, ES384, RS256 or ES256), `iss` = `sub` = the client id, `aud` the token endpoint, expiring within
@@ -120,10 +122,11 @@ the `oauth-uris` extension).
   client is active.
 * Audit: `smart.client_registered`, `smart.client_approved`, `smart.client_suspended`, `smart.app_authorized`,
   `smart.token_issued`, `smart.token_refused`, beside the FHIR read audit, which names the account as before.
-* Tests: `SmartOnFhirTests` (IntegrationTests: a token stops on its next request once its account no longer works in its
-  facility, the facility is taken out of use or its client's grant is re-pointed, while one for a facility still held reads
-  on), `SmartScopeTests` and `SmartGrantTests` (Interop.Tests; `QueryTranslationTests` checks the one query a token is
-  read with), staff `modules/interop/smartAuthorize.test.tsx`.
+* Tests: `SmartOnFhirTests` (IntegrationTests: a token stops on its next request once its account no longer works in
+  its facility, the facility is taken out of use or its client's grant is re-pointed, while one for a facility still
+  held reads on), `SmartCodeRedemptionTests` (IntegrationTests: a code exchanged six times at once issues one token,
+  which the other exchanges revoke), `SmartScopeTests` and `SmartGrantTests` (Interop.Tests; `QueryTranslationTests`
+  checks the one query a token is read with), staff `modules/interop/smartAuthorize.test.tsx`.
 
 ## Consent and access rules
 
