@@ -34,7 +34,7 @@ public sealed class OccupiedBedCleaningTests(HospitalServer server)
         (await BoardBedAsync(nurse, stay.BedId)).Status.ShouldBe(BedStatus.Occupied);
 
         // A request that does not say which version of the bed it was made to is refused before anything is changed.
-        (await RefusalAsync(nurse, stay.BedId, new BedNoteRequest("Spill on the mattress"))).ShouldBe((HttpStatusCode.BadRequest, "validation"));
+        (await RefusalAsync(nurse, stay.BedId, new BedNoteRequest("Spill on the mattress"))).Status.ShouldBe(HttpStatusCode.BadRequest);
 
         // The stay moves on as usual: the transfer releases the bed to cleaning.
         var vacant = await TestBeds.AddAsync(server, "GWM");

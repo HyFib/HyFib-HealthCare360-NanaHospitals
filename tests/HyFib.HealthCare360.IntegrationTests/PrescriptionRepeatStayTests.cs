@@ -41,7 +41,7 @@ public sealed class PrescriptionRepeatStayTests(HospitalServer server)
         var (patient, stay) = await DischargeStays.AdmitAsync(server, frontOffice, doctor);
         var drug = await DrugAsync(doctor, "Pantoprazole", "DRG-PANTO40");
 
-        var source = await SignAsync(doctor, await WriteAsync(doctor, patient.Id, stay.Id, drug, refills: 1));
+        var source = await SignAsync(doctor, await WriteAsync(doctor, patient.Id, stay.Id, drug, refills: 1, visitId: stay.VisitId));
 
         // The repeat is a draft on the same stay and its visit; signed, it is charted and queued at the IP pharmacy.
         var repeat = await doctor.PostAsync<PrescriptionDto>($"{Prescriptions}/{source.Id}/repeat");
@@ -150,13 +150,14 @@ public sealed class PrescriptionRepeatStayTests(HospitalServer server)
         Quantity: 9, Instructions: null, drug.IsControlled, drug.ControlledSchedule);
 
     private static CreatePrescriptionRequest Request(Guid patientId, Guid? admissionId, bool inpatient, PrescribableDrug drug, int refills,
-        string route = "Oral", string dose = "1 tab", DoseFrequency frequency = DoseFrequency.OD) =>
-        new(patientId, EncounterId: null, VisitId: null, admissionId, inpatient, PractitionerId: null, Notes: null, Advice: null, refills,
+        string route = "Oral", string dose = "1 tab", DoseFrequency frequency = DoseFrequency.OD, Guid? visitId = null) =>
+        new(patientId, EncounterId: null, visitId, admissionId, inpatient, PractitionerId: null, Notes: null, Advice: null, refills,
             [Line(drug, route, dose, frequency)]);
 
+    /// <summary>An in-patient prescription on the stay, and on the stay's own visit when <paramref name="visitId"/> names it.</summary>
     private static Task<PrescriptionDto> WriteAsync(ApiClient doctor, Guid patientId, Guid admissionId, PrescribableDrug drug, int refills,
-        string route = "Oral", string dose = "1 tab", DoseFrequency frequency = DoseFrequency.OD) =>
-        doctor.PostAsync<PrescriptionDto>(Prescriptions, Request(patientId, admissionId, inpatient: true, drug, refills, route, dose, frequency));
+        string route = "Oral", string dose = "1 tab", DoseFrequency frequency = DoseFrequency.OD, Guid? visitId = null) =>
+        doctor.PostAsync<PrescriptionDto>(Prescriptions, Request(patientId, admissionId, inpatient: true, drug, refills, route, dose, frequency, visitId));
 
     private static SignPrescriptionRequest Sign(PrescriptionDto rx) =>
         new("Reviewed: clinically needed for this patient now.", AcknowledgeWarnings: true, ConfirmControlledDrugs: true, rx.Version);
