@@ -28,6 +28,13 @@ public sealed record AutoValidationInput(
     /// digit that is still in the lab: the analyser may have been given that tube's number mistyped. Never auto-validated.
     /// </summary>
     public bool TubeNearOldTube { get; init; }
+
+    /// <summary>
+    /// The doubts about the sample the test keeps from an analyser's message a lab user put on it by hand
+    /// (<see cref="AssignedResults.IsSampleDoubt"/>: the analyser named another patient for it, or was given a tube number
+    /// that does not check). Kept among the reasons, word for word, so the result is never auto-validated over them.
+    /// </summary>
+    public IReadOnlyList<string> SampleDoubts { get; init; } = [];
 }
 
 public sealed record AutoValidationDecision(bool Approved, IReadOnlyList<string> Reasons);
@@ -37,8 +44,9 @@ public sealed record AutoValidationDecision(bool Approved, IReadOnlyList<string>
 /// every condition holds: it is numeric, flagged Normal against an applicable interval, today's QC for the assay on
 /// that analyser is accepted, the delta check passed, and the analyser raised no flag, sent the value in the test's
 /// unit and reported it as final. Critical, abnormal or unflaggable results always wait for a person, and so does a
-/// result read against both the male and the female interval (a patient recorded as neither). The reasons are stored
-/// on the result and tell the pathologist why it was held back.
+/// result read against both the male and the female interval (a patient recorded as neither), one on a tube whose number
+/// may have been mistyped, and one whose test keeps a doubt about its sample (<see cref="AutoValidationInput.SampleDoubts"/>).
+/// The reasons are stored on the result and tell the pathologist why it was held back.
 /// </summary>
 internal static class AutoValidationPolicy
 {
@@ -69,6 +77,10 @@ internal static class AutoValidationPolicy
         {
             reasons.Add(NearOldTubeNotice);
         }
+
+        // Like the tube-number notice, a doubt about the sample is not about the value: the analyser's new value does not
+        // settle it, so the pathologist reads it again before verifying.
+        reasons.AddRange(input.SampleDoubts);
 
         if (!input.TestAllowsAutoValidation)
         {

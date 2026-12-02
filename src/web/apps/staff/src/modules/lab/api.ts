@@ -782,10 +782,16 @@ export interface ResultSheetLine {
    */
   tubeNumberNotice?: boolean;
   /**
-   * A lab user put the analyser's result on this test from the unmatched results (why is in `heldReasons`: the analyser
-   * may have named another patient for the sample). Verified on the sample's own sheet, never in bulk.
+   * A lab user put an analyser's result on this test from the unmatched results (why is in `heldReasons`: the analyser
+   * may have named another patient for the sample, a doubt that stays when a value is entered again). Verified on the
+   * sample's own sheet, never in bulk.
    */
   assignedFromUnmatched?: boolean;
+  /**
+   * HC360 calculated this value from a result a lab user put on its test by hand from the unmatched results (that
+   * result's `heldReasons` say why). Verified on the sample's own sheet, never in bulk.
+   */
+  calculatedFromAssigned?: boolean;
   /** HC360 calculated the value from other results of the order and sample: never verified automatically. */
   isCalculated?: boolean;
   /** The formula that fills this test ("Total protein − Albumin"); null for one that is measured. */

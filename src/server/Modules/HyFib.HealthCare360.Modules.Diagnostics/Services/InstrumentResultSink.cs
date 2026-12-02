@@ -306,6 +306,10 @@ internal sealed class InstrumentResultSink(
                 InstrumentStatus = analyser.Status,
                 TubeHasNoCheckDigit = doubt.NoCheckDigit,
                 TubeNearOldTube = doubt.NearOldTube,
+
+                // Kept by the recording from an earlier message put on the test by hand: the analyser named another patient
+                // for the sample, or was given a tube number that does not check. The new value does not settle that.
+                SampleDoubts = [.. target.HeldReasons.Where(AssignedResults.IsSampleDoubt)],
             });
             if (decision.Approved)
             {

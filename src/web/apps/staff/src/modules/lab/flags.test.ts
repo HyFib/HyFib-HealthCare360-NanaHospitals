@@ -19,6 +19,7 @@ import {
   reviewHints,
   selectRange,
   ASSIGNED_BY_HAND_HINT,
+  CALCULATED_FROM_ASSIGNED_HINT,
   TUBE_NUMBER_HINT,
 } from './flags';
 import bulkVerification from './bulkVerification.json';
@@ -411,6 +412,24 @@ describe('verification hints', () => {
     expect(isReadyForBulkVerify(assigned, normal)).toBe(false);
     expect(isReadyForBulkVerify({ ...assigned, assignedFromUnmatched: false }, normal)).toBe(true);
     expect(isReadyForBulkVerify({ ...assigned, assignedFromUnmatched: undefined }, normal)).toBe(true);
+  });
+
+  // Review item 5: a globulin HC360 worked from an albumin put on its test by hand carries that doubt with it.
+  it('never lets a value calculated from a result put on its test by hand be verified in bulk, and says why', () => {
+    const normal = { flag: 'Normal' as const, deltaExceeded: false, invalid: null, dirty: false };
+    const calculated = line({
+      status: 'Entered',
+      value: '3.1',
+      flag: 'Normal',
+      isCalculated: true,
+      calculatedFromAssigned: true,
+      heldReasons: ['Calculated by HC360: Total protein − Albumin = 7.2 − 4.1 = 3.1 g/dL.'],
+    });
+
+    expect(reviewHints(calculated, normal)).toEqual([CALCULATED_FROM_ASSIGNED_HINT]);
+    expect(isReadyForBulkVerify(calculated, normal)).toBe(false);
+    expect(isReadyForBulkVerify({ ...calculated, calculatedFromAssigned: false }, normal)).toBe(true);
+    expect(isReadyForBulkVerify({ ...calculated, calculatedFromAssigned: undefined }, normal)).toBe(true);
   });
 
   it('holds a normal value the analyser flagged, did not report as final, sent in another unit or commented on', () => {

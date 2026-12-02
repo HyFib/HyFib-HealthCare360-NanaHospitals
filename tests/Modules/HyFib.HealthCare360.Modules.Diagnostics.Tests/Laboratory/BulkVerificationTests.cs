@@ -31,7 +31,7 @@ public sealed class BulkVerificationTests
     {
         var line = Load().Single(c => c.Name == name).Line;
 
-        var reasons = BulkVerification.WhyNotNormal(line.Result, line.TubeNumberNotice, line.Calls);
+        var reasons = BulkVerification.WhyNotNormal(line.Result, line.TubeNumberNotice, line.Calls, line.CalculatedFromAssigned);
 
         if (normal)
         {
@@ -118,8 +118,9 @@ public sealed class BulkVerificationTests
     }
 
     /// <summary>
-    /// A value typed in again replaces the analyser's, and why a person chose the test goes with it; the reasons the
-    /// auto-validation rules give (switched off for the test, say) never keep a result from a bulk verification by themselves.
+    /// A value typed in again replaces the analyser's, and why a person chose the test goes with it, when nothing else was in
+    /// doubt (the analyser sent no sample id, say); the reasons the auto-validation rules give (switched off for the test,
+    /// say) never keep a result from a bulk verification by themselves.
     /// </summary>
     [Fact]
     public void Only_the_reasons_of_a_result_put_on_its_test_by_hand_hold_it_back()
@@ -130,11 +131,54 @@ public sealed class BulkVerificationTests
         BulkVerification.WhyNotNormal(held, tubeNumberNotice: false, calls: []).ShouldBeEmpty();
 
         var assigned = Entered(ResultFlag.Normal);
-        assigned.HoldForReview([UnmatchedResultService.AssignedReason]);
-        var typedIn = new ResultCapture(new InterpretedResult("5.1", 5.1m, ResultFlag.Normal, "3.5 - 5.1"), DeltaOutcome.None, null, null, null, null, null);
-        assigned.Record(typedIn, UserId, Now).IsSuccess.ShouldBeTrue();
+        assigned.HoldForReview(UnmatchedResultService.HeldReasons(Kept(UnmatchedResultReason.NoSampleId, "EM360 sent the result without a sample id.")));
+        assigned.Record(TypedIn("5.1"), UserId, Now).IsSuccess.ShouldBeTrue();
         assigned.AssignedFromUnmatched.ShouldBeFalse("the value typed in is a person's, not the analyser's put there by hand");
         BulkVerification.WhyNotNormal(assigned, tubeNumberNotice: false, calls: []).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// DX-1 (review): the analyser named another patient for the sample, or was given a tube number that does not check,
+    /// and a lab user put its value on the test anyway. A technician who corrects the value does not settle that doubt: it is
+    /// about the tube, not the value, so it stays with the result, as the tube-number notice does, and a bulk verification
+    /// still leaves the result for its own sheet. Why a person chose the test for the analyser's value goes with that value.
+    /// </summary>
+    [Theory]
+    [InlineData(UnmatchedResultReason.PatientMismatch, "the analyser named another patient for the sample")]
+    [InlineData(UnmatchedResultReason.MistypedTubeNumber, "the tube number typed on the analyser does not check, so a person chose the tube")]
+    public void A_value_typed_in_again_keeps_the_doubt_about_the_sample_and_waits_for_its_own_sheet(UnmatchedResultReason why, string reason)
+    {
+        var result = Entered(ResultFlag.Normal);
+        var assigned = UnmatchedResultService.HeldReasons(Kept(why, "EM360 sent sample 1000000005 for VERMA RAVI, not the sample's patient Suresh Kumar (NH260000123)."));
+        result.HoldForReview(assigned);
+
+        result.Record(TypedIn("5.1"), UserId, Now).IsSuccess.ShouldBeTrue();
+
+        result.HeldReasons.ShouldBe([.. assigned.Skip(1)], "why a person chose the test went with the analyser's value; the doubt stays");
+        result.AssignedFromUnmatched.ShouldBeTrue("the screen holds it back too");
+        BulkVerification.WhyNotNormal(result, tubeNumberNotice: false, calls: []).ShouldBe([reason]);
+
+        // Corrected once more, or amended once verified, it keeps the doubt all the same.
+        result.Record(TypedIn("5.0"), UserId, Now).IsSuccess.ShouldBeTrue();
+        result.HeldReasons.ShouldBe([.. assigned.Skip(1)]);
+        result.Verify(UserId, Now, automatic: false).IsSuccess.ShouldBeTrue();
+        result.Amend(TypedIn("4.9"), UserId, Now).IsSuccess.ShouldBeTrue();
+        result.HeldReasons.ShouldBe([.. assigned.Skip(1)]);
+    }
+
+    /// <summary>
+    /// Item 5 of the review: a value HC360 calculated from a result put on its test by hand (a globulin from an albumin the
+    /// analyser sent under another patient's name, say) is worked from that doubt, so a bulk verification leaves it too.
+    /// </summary>
+    [Fact]
+    public void A_value_calculated_from_a_result_put_on_its_test_by_hand_waits_for_its_own_sheet()
+    {
+        var result = Entered(ResultFlag.Normal);
+        result.HoldForReview(["Calculated by HC360: Total protein − Albumin = 7.2 − 4.1 = 3.1 g/dL."]);
+
+        BulkVerification.WhyNotNormal(result, tubeNumberNotice: false, calls: []).ShouldBeEmpty("calculated from values typed in");
+        BulkVerification.WhyNotNormal(result, tubeNumberNotice: false, calls: [], calculatedFromAssigned: true)
+            .ShouldBe(["calculated from a result put on its test by hand from the unmatched results"]);
     }
 
     /// <summary>
@@ -184,6 +228,11 @@ public sealed class BulkVerificationTests
         result.ValueText = "5.0";
         return result;
     }
+
+    /// <summary>A normal value a person typed in.</summary>
+    private static ResultCapture TypedIn(string value) =>
+        new(new InterpretedResult(value, decimal.Parse(value, System.Globalization.CultureInfo.InvariantCulture), ResultFlag.Normal, "3.5 - 5.1"),
+            DeltaOutcome.None, null, null, null, null, null);
 
     /// <summary>An analyser's result kept for the lab, for the reason given.</summary>
     private static UnmatchedLabResult Kept(UnmatchedResultReason reason, string detail) => new()
@@ -239,7 +288,8 @@ public sealed class BulkVerificationTests
 
         // What the doctor was last told of the result (the sheet's `told`): a call documented for that value, before this one.
         IReadOnlyList<CriticalCallMade> calls = line["told"].GetString() is { } told ? [new(told, Now.AddMinutes(-40), Now.AddMinutes(-39))] : [];
-        return new SharedLine(result, line["tubeNumberNotice"].GetBoolean(), calls, line["assignedFromUnmatched"].GetBoolean());
+        return new SharedLine(
+            result, line["tubeNumberNotice"].GetBoolean(), calls, line["assignedFromUnmatched"].GetBoolean(), line["calculatedFromAssigned"].GetBoolean());
     }
 
     private static ResultFlag? Flag(JsonElement flag) =>
@@ -259,5 +309,6 @@ public sealed class BulkVerificationTests
     }
 
     /// <summary>A shared case's result as the server stores it, and what the screen is told of it.</summary>
-    private sealed record SharedLine(LabResult Result, bool TubeNumberNotice, IReadOnlyList<CriticalCallMade> Calls, bool AssignedFromUnmatched);
+    private sealed record SharedLine(
+        LabResult Result, bool TubeNumberNotice, IReadOnlyList<CriticalCallMade> Calls, bool AssignedFromUnmatched, bool CalculatedFromAssigned);
 }

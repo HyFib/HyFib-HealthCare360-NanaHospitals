@@ -3,8 +3,11 @@ using System.Text.Json.Nodes;
 using HyFib.HealthCare360.Integrations.Laboratory;
 using HyFib.HealthCare360.Integrations.Laboratory.Astm;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory;
+using HyFib.HealthCare360.Modules.Diagnostics.Domain.Quality;
+using HyFib.HealthCare360.Modules.Diagnostics.Features.LabMasters;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.LabOrders;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.LabResults;
+using HyFib.HealthCare360.Modules.Diagnostics.Features.QualityControl;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.UnmatchedResults;
 using HyFib.HealthCare360.Modules.Diagnostics.Services;
 using HyFib.HealthCare360.Platform.Numbering;
@@ -99,6 +102,114 @@ public sealed class LabAssignedResultTests(HospitalServer server)
         finally
         {
             await RestoreTubeSwitchAsync();
+        }
+    }
+
+    /// <summary>
+    /// DX-1 (review): the technician corrects the value of a result put on its tube over the analyser's word that the sample
+    /// was another patient's. The correction replaced the analyser's value and, with it, every reason the result held: the
+    /// patient mismatch disappeared and the corrected value went through "Verify normal results". The doubt is about the
+    /// tube, not the value, so it stays, as the tube-number notice does; why a person chose the test goes with the value.
+    /// </summary>
+    [Fact]
+    public async Task A_value_typed_in_again_keeps_the_analysers_word_that_the_sample_was_another_patients()
+    {
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
+        var other = await LabVerificationTests.RegisterPatientAsync(server);
+        var tube = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-FBS");
+        (await AnalyserSendsAsync("EM360", $"P|1|{other.Uhid}", $"O|1|{tube.Barcode}||^^^GLU|R", "R|1|^^^GLU|90|mg/dL||N||F"))
+            .ShouldNotBeNull().Accepted.ShouldBeTrue();
+        var kept = (await UnmatchedAsync(lab, tube.Barcode)).ShouldHaveSingleItem();
+        var resultId = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem().ResultId;
+        await AssignAsync(lab, kept.Id, resultId);
+
+        await lab.PostAsync<List<ResultSheetLine>>("/api/v1/lab/results", new EnterResultsRequest([new ResultEntry(resultId, "92", null, null, null, null)]));
+
+        var line = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem();
+        (line.Value, line.InstrumentCode, line.Flag, line.AssignedFromUnmatched).ShouldBe(("92", (string?)null, (ResultFlag?)ResultFlag.Normal, true));
+        line.HeldReasons.ShouldBe([$"{UnmatchedResultService.PatientMismatchReason} {kept.Detail}"], "why a person chose the test went with the analyser's value");
+        using (var bulk = await pathologist.SendRawAsync(HttpMethod.Post, VerifyPath, new VerifyResultsRequest([line.AsSeen()], null, null, Release: false, Bulk: true)))
+        {
+            bulk.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, "a normal value typed in, on a tube the analyser said was another patient's");
+            var refusal = JsonNode.Parse(await bulk.Content.ReadAsStringAsync(Ct)).ShouldNotBeNull();
+            refusal["code"]!.GetValue<string>().ShouldBe("lab.bulk_not_normal");
+            refusal["detail"]!.GetValue<string>().ShouldContain("(the analyser named another patient for the sample)");
+        }
+
+        (await pathologist.PostAsync<VerificationOutcome>(VerifyPath, new VerifyResultsRequest([line.AsSeen()], null, null, Release: false)))
+            .Verified.ShouldBe(1, "on the sample's own sheet, with the doubt in front of the pathologist");
+    }
+
+    /// <summary>
+    /// DX-1 (review): the analyser sends the tube again, now under no patient's name, with its QC accepted and the value
+    /// normal. It was auto-validated, the doubt erased with the value it came with. The doubt stays, and the result waits.
+    /// </summary>
+    [Fact]
+    public async Task An_analysers_next_value_is_never_auto_validated_over_its_word_that_the_sample_was_another_patients()
+    {
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var other = await LabVerificationTests.RegisterPatientAsync(server);
+        var tube = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-FBS");
+        (await AnalyserSendsAsync("EM360", $"P|1|{other.Uhid}", $"O|1|{tube.Barcode}||^^^GLU|R", "R|1|^^^GLU|90|mg/dL||N||F"))
+            .ShouldNotBeNull().Accepted.ShouldBeTrue();
+        var kept = (await UnmatchedAsync(lab, tube.Barcode)).ShouldHaveSingleItem();
+        await AssignAsync(lab, kept.Id, (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem().ResultId);
+        await Em360RanGlucoseQcTodayAsync(lab);
+
+        (await AnalyserSendsAsync("EM360", $"O|1|{tube.Barcode}||^^^GLU|R", "R|1|^^^GLU|91|mg/dL||N||F")).ShouldNotBeNull().Accepted.ShouldBeTrue();
+
+        var line = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem();
+        (line.Value, line.InstrumentCode, line.Status, line.AutoValidated).ShouldBe(("91", "EM360", LabResultStatus.Entered, false),
+            "QC passed today and the value is normal, yet it waits for a person");
+        line.HeldReasons.ShouldBe([$"{UnmatchedResultService.PatientMismatchReason} {kept.Detail}"]);
+        line.AssignedFromUnmatched.ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// Review item 5: an albumin the analyser sent under another patient's name, put on the tube by hand, and the globulin
+    /// and A/G ratio HC360 calculates from it once the total protein is typed in. The calculated values are worked from that
+    /// doubt, so "Verify normal results" leaves them for the sample's own sheet too; the total protein is not.
+    /// </summary>
+    [Fact]
+    public async Task A_value_calculated_from_a_result_put_on_its_test_by_hand_is_never_verified_in_bulk()
+    {
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
+        var other = await LabVerificationTests.RegisterPatientAsync(server);
+        var tube = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-LFT");
+        (await AnalyserSendsAsync("EM360", $"P|1|{other.Uhid}", $"O|1|{tube.Barcode}||^^^ALB|R", "R|1|^^^ALB|4.1|g/dL||N||F"))
+            .ShouldNotBeNull().Accepted.ShouldBeTrue();
+        var kept = (await UnmatchedAsync(lab, tube.Barcode)).ShouldHaveSingleItem();
+        var sheet = await SheetAsync(lab, tube);
+        await AssignAsync(lab, kept.Id, sheet.Lines.Single(l => l.TestCode == "ALB").ResultId);
+
+        await lab.PostAsync<List<ResultSheetLine>>("/api/v1/lab/results",
+            new EnterResultsRequest([new ResultEntry(sheet.Lines.Single(l => l.TestCode == "TP").ResultId, "7.2", null, null, null, null)]));
+
+        sheet = await SheetAsync(lab, tube);
+        var globulin = sheet.Lines.Single(l => l.TestCode == "GLOB");
+        (globulin.Value, globulin.IsCalculated, globulin.CalculatedFromAssigned, globulin.AssignedFromUnmatched).ShouldBe(("3.1", true, true, false));
+        sheet.Lines.Single(l => l.TestCode == "AGR").CalculatedFromAssigned.ShouldBeTrue("the A/G ratio reads the albumin too");
+        sheet.Lines.Single(l => l.TestCode == "TP").CalculatedFromAssigned.ShouldBeFalse("typed in, and not worked from the albumin");
+        using var bulk = await pathologist.SendRawAsync(HttpMethod.Post, VerifyPath, new VerifyResultsRequest([globulin.AsSeen()], null, null, Release: false, Bulk: true));
+        bulk.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await bulk.Content.ReadAsStringAsync(Ct)).ShouldContain("(calculated from a result put on its test by hand from the unmatched results)");
+    }
+
+    /// <summary>
+    /// The EM 360 runs each of its glucose controls today, on its target mean, so today's QC for glucose on it is accepted
+    /// and its results may auto-validate.
+    /// </summary>
+    private static async Task Em360RanGlucoseQcTodayAsync(ApiClient lab)
+    {
+        var fbs = (await lab.GetAsync<PagedResult<LabTestListItem>>("/api/v1/lab/tests?search=LAB-FBS")).Items.Single(t => t.Code == "LAB-FBS");
+        var controls = (await lab.GetAsync<List<QcLotDto>>($"/api/v1/lab/qc/lots?labTestId={fbs.Id}"))
+            .Where(l => l.InstrumentCode == "EM360" && !l.IsExpired).ToList();
+        controls.ShouldNotBeEmpty();
+        foreach (var control in controls)
+        {
+            (await lab.PostAsync<QcRunDto>("/api/v1/lab/qc/runs", new RecordQcRunRequest(control.Id, control.TargetMean, null))).Outcome.ShouldBe(QcOutcome.Accepted);
         }
     }
 

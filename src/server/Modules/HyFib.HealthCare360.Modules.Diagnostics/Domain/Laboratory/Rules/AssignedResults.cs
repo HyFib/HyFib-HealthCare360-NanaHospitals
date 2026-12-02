@@ -6,7 +6,9 @@ namespace HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory.Rules;
 /// where it went, and why the analyser's message could not go on the tube by itself: the analyser named another patient
 /// for the sample (and whom), or the tube number typed on it does not check. Such a result is never verified
 /// automatically, nor in bulk (<see cref="BulkVerification"/>): only on its sample's own result sheet, with these reasons
-/// in front of the pathologist. A value typed in again replaces the analyser's, and these reasons go with it.
+/// in front of the pathologist. A value typed in again replaces the analyser's, and why a person chose the test goes with
+/// it; the doubt about the sample (<see cref="IsSampleDoubt"/>) stays, as the tube-number notice does. It is about the
+/// tube, not the value, so neither a value typed in again nor one an analyser sends later settles it.
 /// </summary>
 internal static class AssignedResults
 {
@@ -36,22 +38,51 @@ internal static class AssignedResults
         _ => [AssignedReason],
     };
 
-    /// <summary>True when the held reasons say that a lab user put the result on its test from the unmatched results.</summary>
+    /// <summary>
+    /// True when the held reasons say that a lab user put an analyser result on the test from the unmatched results: why
+    /// a person chose the test, or the doubt about the sample, which stays once a value is entered again.
+    /// </summary>
     internal static bool AssignedByHand(IEnumerable<string> heldReasons) => heldReasons.Any(IsAssignmentReason);
 
     /// <summary>
-    /// Why a bulk verification leaves a result put on its test by hand for its own sheet: that a person put it there and,
-    /// when the analyser's message was kept for one, that the analyser named another patient or was given a tube number
-    /// that does not check. Empty for any other result.
+    /// True for a doubt about the sample that an analyser's message put on its test by hand raised: the analyser named
+    /// another patient for it (<see cref="PatientMismatchReason"/>), or the tube number typed on the analyser does not check
+    /// (<see cref="MistypedTubeNumberReason"/>). The result keeps it whatever value it is given later (<c>LabResult.Apply</c>),
+    /// and an analyser's later value is never auto-validated over it (<see cref="AutoValidationInput.SampleDoubts"/>).
+    /// </summary>
+    internal static bool IsSampleDoubt(string reason) => IsPatientMismatch(reason) || IsMistypedTubeNumber(reason);
+
+    /// <summary>
+    /// True when HC360 calculated <paramref name="result"/>, waiting for a person, from a result of its order and tube that a
+    /// lab user put on its test by hand (<paramref name="assigned"/>: the tests holding one, by order, tube and analyte
+    /// code), or from a result calculated from one (the A/G ratio from the globulin). The doubt about that result reaches
+    /// what is worked from it, as the tube-number notice reaches every result on its tube: verified on the sample's own
+    /// sheet, never in bulk.
+    /// </summary>
+    internal static bool CalculatedFromAssigned(LabResult result, IEnumerable<(Guid OrderId, Guid? SampleId, string Code)> assigned)
+    {
+        if (result.Status != LabResultStatus.Entered || !CalculatedResults.IsCalculated(result))
+        {
+            return false;
+        }
+
+        var inputs = ResultFormulas.WorkedFrom(result.TestCode);
+        return assigned.Any(a => a.OrderId == result.LabOrderId && a.SampleId == result.SampleId && inputs.Contains(a.Code));
+    }
+
+    /// <summary>
+    /// Why a bulk verification leaves a result put on its test by hand for its own sheet: that a person put the analyser's
+    /// value there (until a value is entered again), and that the analyser named another patient for the sample or was
+    /// given a tube number that does not check (whatever value the result has since). Empty for any other result.
     /// </summary>
     internal static IReadOnlyList<string> WhyNotNormal(IReadOnlyCollection<string> heldReasons)
     {
-        if (!AssignedByHand(heldReasons))
+        var reasons = new List<string>();
+        if (heldReasons.Contains(AssignedReason))
         {
-            return [];
+            reasons.Add("put on this test by hand from the unmatched results");
         }
 
-        var reasons = new List<string> { "put on this test by hand from the unmatched results" };
         if (heldReasons.Any(IsPatientMismatch))
         {
             reasons.Add("the analyser named another patient for the sample");
@@ -65,8 +96,7 @@ internal static class AssignedResults
         return reasons;
     }
 
-    private static bool IsAssignmentReason(string reason) =>
-        reason == AssignedReason || IsPatientMismatch(reason) || IsMistypedTubeNumber(reason);
+    private static bool IsAssignmentReason(string reason) => reason == AssignedReason || IsSampleDoubt(reason);
 
     private static bool IsPatientMismatch(string reason) => reason.StartsWith(PatientMismatchReason, StringComparison.Ordinal);
 

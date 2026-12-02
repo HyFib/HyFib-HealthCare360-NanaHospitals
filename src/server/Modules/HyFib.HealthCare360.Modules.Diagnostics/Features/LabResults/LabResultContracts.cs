@@ -81,10 +81,17 @@ public sealed record ResultSheetLine(
     public bool TubeNumberNotice { get; init; }
 
     /// <summary>
-    /// A lab user put the analyser's result on this test from the unmatched results (why is in <see cref="HeldReasons"/>: the
-    /// analyser may have named another patient for the sample): verified on the sample's own sheet, never in bulk.
+    /// A lab user put an analyser's result on this test from the unmatched results (why is in <see cref="HeldReasons"/>: the
+    /// analyser may have named another patient for the sample, a doubt that stays when a value is entered again): verified
+    /// on the sample's own sheet, never in bulk.
     /// </summary>
     public bool AssignedFromUnmatched { get; init; }
+
+    /// <summary>
+    /// HC360 calculated this value from a result a lab user put on its test by hand from the unmatched results (that
+    /// result's reasons say why): verified on the sample's own sheet, never in bulk.
+    /// </summary>
+    public bool CalculatedFromAssigned { get; init; }
 
     /// <summary>The formula that fills this analyte ("Total protein − Albumin"); null for one that is measured.</summary>
     public string? Formula { get; init; }

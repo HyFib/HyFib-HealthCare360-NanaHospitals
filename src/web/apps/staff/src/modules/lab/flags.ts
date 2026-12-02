@@ -516,6 +516,7 @@ type ReviewedLine = Pick<
   | 'instrumentComment'
   | 'tubeNumberNotice'
   | 'assignedFromUnmatched'
+  | 'calculatedFromAssigned'
   | 'told'
 >;
 
@@ -524,10 +525,16 @@ export const TUBE_NUMBER_HINT =
   "Tube number may be mistyped: check the patient's name on the analyser against the tube's label";
 
 /**
- * Why an analyser result a lab user put on the test from the unmatched results is never ready for bulk verification: a
- * person chose the tube, perhaps over the analyser's word that it was another patient's (the reasons say which).
+ * Why a result whose test a lab user gave an analyser's result from the unmatched results is never ready for bulk
+ * verification: a person chose the tube, perhaps over the analyser's word that it was another patient's (the reasons say
+ * which). That doubt stays when a value is entered again.
  */
-export const ASSIGNED_BY_HAND_HINT = 'Put on this test by hand from the unmatched results: read why before verifying';
+export const ASSIGNED_BY_HAND_HINT =
+  'An analyser result was put on this test by hand from the unmatched results: read why before verifying';
+
+/** Why a value HC360 calculated from a result put on its test by hand is never ready for bulk verification either. */
+export const CALCULATED_FROM_ASSIGNED_HINT =
+  'Calculated from a result put on its test by hand from the unmatched results: read why on that result before verifying';
 
 /**
  * Why a pathologist should look at a result before verifying it (the same facts that stop auto-validation, the
@@ -544,6 +551,9 @@ export function reviewHints(
   }
   if (line.assignedFromUnmatched) {
     hints.push(ASSIGNED_BY_HAND_HINT);
+  }
+  if (line.calculatedFromAssigned) {
+    hints.push(CALCULATED_FROM_ASSIGNED_HINT);
   }
   if (interpretation.invalid) {
     hints.push(interpretation.invalid);

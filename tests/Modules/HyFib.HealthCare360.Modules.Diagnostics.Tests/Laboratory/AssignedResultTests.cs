@@ -77,4 +77,67 @@ public sealed class AssignedResultTests
         AssignedResults.AssignedByHand(AssignedResults.HeldReasons(kept)).ShouldBeTrue();
         AssignedResults.AssignedByHand([AutoValidationPolicy.NoCheckDigitNotice, "Auto-validation is switched off for this test."]).ShouldBeFalse();
     }
+
+    /// <summary>
+    /// DX-1 (review): the doubt about the sample is kept whatever value the test is given later; why a person chose the test
+    /// for the analyser's value is not, and neither are the other reasons, which were about that value.
+    /// </summary>
+    [Fact]
+    public void Only_the_doubts_about_the_sample_are_kept_whatever_value_comes_next()
+    {
+        var mismatch = $"{UnmatchedResultService.PatientMismatchReason} EM360 sent sample 1000000005 for VERMA RAVI.";
+        var mistyped = $"{UnmatchedResultService.MistypedTubeNumberReason} 1000000006 was typed on the analyser.";
+        var result = Result(LabResultStatus.Entered, ResultFlag.Normal);
+        result.HoldForReview([AutoValidationPolicy.NoCheckDigitNotice, UnmatchedResultService.AssignedReason, mismatch, mistyped, "The result is flagged High."]);
+
+        result.Record(Capture("4.4", 4.4m) with { InstrumentCode = "EM360", Reading = new AnalyserReading("mmol/L", "N", "F", null) }, null, Now)
+            .IsSuccess.ShouldBeTrue();
+
+        result.HeldReasons.ShouldBe([AutoValidationPolicy.NoCheckDigitNotice, mismatch, mistyped]);
+        (AssignedResults.IsSampleDoubt(mismatch), AssignedResults.IsSampleDoubt(mistyped)).ShouldBe((true, true));
+        (AssignedResults.IsSampleDoubt(UnmatchedResultService.AssignedReason), AssignedResults.IsSampleDoubt(AutoValidationPolicy.NoCheckDigitNotice))
+            .ShouldBe((false, false));
+    }
+
+    /// <summary>
+    /// Item 5 of the review: a value HC360 calculated is held back with the result put on its test by hand that it is worked
+    /// from, on the same order and tube, through a calculated result it reads too (the A/G ratio reads the globulin, worked
+    /// from the total protein). One worked from other tests, or on another order or tube, is not.
+    /// </summary>
+    [Fact]
+    public void A_value_calculated_from_a_result_put_on_its_test_by_hand_is_held_back_with_it()
+    {
+        var order = Guid.NewGuid();
+        var tube = Guid.NewGuid();
+        var ratio = Calculated("AGR", order, tube);
+
+        AssignedResults.CalculatedFromAssigned(ratio, [(order, tube, "TP")]).ShouldBeTrue("the A/G ratio reads the globulin, worked from the total protein");
+        AssignedResults.CalculatedFromAssigned(ratio, [(order, tube, "alb")]).ShouldBeTrue("analyte codes are read in any case");
+        AssignedResults.CalculatedFromAssigned(ratio, [(order, tube, "CHOL")]).ShouldBeFalse("not worked from the cholesterol");
+        AssignedResults.CalculatedFromAssigned(ratio, [(Guid.NewGuid(), tube, "TP")]).ShouldBeFalse("another order's total protein");
+        AssignedResults.CalculatedFromAssigned(ratio, [(order, Guid.NewGuid(), "TP")]).ShouldBeFalse("another tube's total protein");
+
+        var typed = Calculated("AGR", order, tube);
+        typed.HoldForReview([]);
+        AssignedResults.CalculatedFromAssigned(typed, [(order, tube, "TP")]).ShouldBeFalse("a value typed in for it stands, and is not calculated");
+        var verified = Calculated("AGR", order, tube);
+        verified.Status = LabResultStatus.Verified;
+        AssignedResults.CalculatedFromAssigned(verified, [(order, tube, "TP")]).ShouldBeFalse("verified already");
+
+        ResultFormulas.WorkedFrom("AGR").Order(StringComparer.Ordinal).ShouldBe(["ALB", "GLOB", "TP"]);
+        ResultFormulas.WorkedFrom("LDL").Order(StringComparer.Ordinal).ShouldBe(["CHOL", "HDL", "TG"]);
+        ResultFormulas.WorkedFrom("ALB").ShouldBeEmpty("measured");
+    }
+
+    /// <summary>A value HC360 calculated for the analyte <paramref name="code"/>, waiting for a person.</summary>
+    private static LabResult Calculated(string code, Guid order, Guid tube)
+    {
+        var result = Result(LabResultStatus.Entered, ResultFlag.Normal);
+        result.TestCode = code;
+        result.LabOrderId = order;
+        result.SampleId = tube;
+        result.ValueText = "1.32";
+        result.HoldForReview([$"{CalculatedResults.NotePrefix}Albumin ÷ Globulin = 4.1 ÷ 3.1 = 1.32."]);
+        return result;
+    }
 }
