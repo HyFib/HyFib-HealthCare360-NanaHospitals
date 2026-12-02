@@ -46,7 +46,7 @@ public sealed class DpdpDutiesTests(HospitalServer server)
         var (manager, secret) = await RegisterSimulatorAsync();
 
         var artefactId = "art-" + Letters(10);
-        var answer = await SendEventAsync(manager.Code, secret, Granted(artefactId, patient.Uhid, phone, ConsentType.DataSharing, ["lab-reports", "discharge-summary"]));
+        var answer = await SendEventAsync(manager.Code, secret, Granted(artefactId, patient.Uhid, phone, ConsentType.DataSharing, ["lab-reports", "vital-signs"]));
         answer.StatusCode.ShouldBe(HttpStatusCode.OK, await answer.Content.ReadAsStringAsync(Ct));
 
         // Recorded as the patient's data-sharing consent, so every check that reads consents honours it.
@@ -58,7 +58,7 @@ public sealed class DpdpDutiesTests(HospitalServer server)
         var portal = await server.SignInToPortalAsync(phone);
         var seen = (await portal.GetAsync<List<ConsentArtefactDto>>($"/api/v1/portal/privacy/consent-artefacts?patientId={patient.Id}")).ShouldHaveSingleItem();
         (seen.ArtefactId, seen.Purpose, seen.InForce).ShouldBe((artefactId, ConsentType.DataSharing, true));
-        seen.DataItems.ShouldBe(["lab-reports", "discharge-summary"]);
+        seen.DataItems.ShouldBe(["lab-reports", "vital-signs"]);
 
         // Withdrawn in the portal (s.6(4)): the consent is revoked at once and the withdrawal is sent to the consent manager.
         var withdrawn = await portal.PostAsync<ConsentArtefactDto>($"/api/v1/portal/privacy/consent-artefacts/{seen.Id}/withdraw");

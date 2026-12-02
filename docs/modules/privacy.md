@@ -320,14 +320,28 @@ the consent manager. The secret is kept encrypted with the data key.
   validUntil, givenByGuardian}}`. The UHID and the mobile number must both match an active patient. The purpose is one
   that needs consent and is not health care: `DataSharing`, `Research`, `SmsWhatsAppUpdates`, `MarketingCommunication`,
   `Photography`.
+- For `DataSharing`, each data item names a kind of record HC360 shares through the FHIR API (`SharingDataItems`):
+  `visits`, `allergies`, `medicines`, `lab-results`, `scans-and-heart-tests`, `vital-signs`, `documents`,
+  `immunisations`, `clinical-notes`, `counselling-notes`, `procedures`, in any case and with dashes, underscores or
+  spaces between the words, or another name for the same kind (`encounters`, `allergy-intolerances`, `medications`,
+  `prescriptions`, `lab-reports`, `vitals`, `immunizations`, `vaccinations`, `vaccination-record`,
+  `counseling-notes`). An item that names no kind (`discharge-summary`, say: discharge summaries are shared with every
+  document filed with the record) is refused, 400 `privacy.cm_items` naming the items and the kinds, never read as the
+  whole record.
 - `consent.withdrawn`: `{eventId, kind, artefact {id}}`.
 - A withdrawal made at the hospital goes back as `POST {baseUrl}/artefacts/{id}/withdrawal`, signed the same way, and is
   sent again every quarter of an hour until the consent manager answers 2xx (at most 48 tries).
 
 **Honouring an artefact.** An accepted artefact is recorded as the patient's consent of its purpose (`patient_consents`,
-version `cm:{code}`, with the artefact, the consent manager and the data items in its notes; a sharing consent ends on
-the artefact's last day). Every existing check that reads consents therefore honours it: campaigns, update messages,
-record sharing, research. It ends:
+version `cm:{code}`, with the artefact, the consent manager and the data items in its notes), as given when the hospital
+received it. A sharing consent shares the kinds of records its data items name and no others, with every account other
+care providers read with (an artefact names none), for any purpose, and ends on the artefact's last day. Every existing
+check that reads consents therefore honours it: campaigns, update messages, record sharing, research. An artefact is in
+force from its `validFrom`, never before: one that starts later is kept (`inForce: false`, answered `recorded, in force
+from …`) and becomes the patient's consent at the first quarter-hourly round after it starts
+(`ConsentManagerService.SweepAsync`, audited `privacy.cm_consent_started`), unless the patient refused that purpose at
+the hospital after it arrived: their later word ends it (withdrawn at the hospital), and the consent manager is told. It
+ends:
 
 - at the consent manager (`consent.withdrawn`), when the patient's consent is revoked here;
 - in the portal or at the desk (`POST /api/v1/portal/privacy/consent-artefacts/{id}/withdraw`,

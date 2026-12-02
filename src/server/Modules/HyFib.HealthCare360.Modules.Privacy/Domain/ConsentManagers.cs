@@ -48,10 +48,11 @@ public enum ConsentWithdrawalSource
 
 /// <summary>
 /// A consent artefact received from a consent manager: the patient's consent for one purpose, over named data items,
-/// for a period (DPDP Rules 2025, First Schedule, Part B). While active it is recorded as the patient's consent of that
-/// kind (<see cref="ConsentRecordId"/>), so every check that reads consents honours it: campaigns, update messages,
-/// record sharing, research. Withdrawn at either end, or past <see cref="ValidUntil"/>, that consent is revoked; a
-/// withdrawal made at the hospital is sent back to the consent manager.
+/// for a period (DPDP Rules 2025, First Schedule, Part B). From <see cref="ValidFrom"/>, while active, it is recorded as the
+/// patient's consent of that kind (<see cref="ConsentRecordId"/>, null until then), so every check that reads consents
+/// honours it: campaigns, update messages, record sharing, research. A record-sharing artefact shares only the kinds of
+/// records its data items name (<see cref="SharingDataItems"/>). Withdrawn at either end, or past <see cref="ValidUntil"/>,
+/// that consent is revoked; a withdrawal made at the hospital is sent back to the consent manager.
 /// </summary>
 public sealed class ConsentArtefact : AuditableEntity
 {
@@ -63,7 +64,10 @@ public sealed class ConsentArtefact : AuditableEntity
     public Guid PatientId { get; set; }
     public ConsentType Purpose { get; set; }
 
-    /// <summary>What the consent covers, in the consent manager's words (for example <c>lab-reports</c>, <c>discharge-summary</c>).</summary>
+    /// <summary>
+    /// What the consent covers, in the consent manager's words (for example <c>lab-results</c>, <c>vital-signs</c>); for record
+    /// sharing, the kinds of records shared (<see cref="SharingDataItems"/>).
+    /// </summary>
     public List<string> DataItems { get; set; } = [];
 
     public DateTimeOffset ValidFrom { get; set; }
@@ -71,7 +75,7 @@ public sealed class ConsentArtefact : AuditableEntity
     public ConsentArtefactStatus Status { get; set; }
     public DateTimeOffset ReceivedAt { get; set; }
 
-    /// <summary>The consent recorded for it in the patient's consents (Patients module).</summary>
+    /// <summary>The consent recorded for it in the patient's consents (Patients module), from <see cref="ValidFrom"/>; null before.</summary>
     public Guid? ConsentRecordId { get; set; }
 
     /// <summary>For a child: given by the parent or guardian whose verified consent is on record.</summary>
