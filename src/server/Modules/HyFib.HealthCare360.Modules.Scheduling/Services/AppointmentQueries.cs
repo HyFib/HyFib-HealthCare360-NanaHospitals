@@ -137,8 +137,12 @@ public static class AppointmentQueries
             ["bookedAt"] = r => r.BookedAt,
         };
 
+    /// <summary>
+    /// The appointment desk's list: a patient whose chart the user may not open is shown as the OPD queue shows them
+    /// (<see cref="AppointmentPrivacy"/>): a restricted record by initials, and no booking reason.
+    /// </summary>
     public static async Task<PagedResult<AppointmentListItem>> ListAsync(
-        HospitalDbContext db, IQueryable<Appointment> appointments, PageRequest page, DateOnly today, CancellationToken ct)
+        HospitalDbContext db, IQueryable<Appointment> appointments, PageRequest page, DateOnly today, PatientAccessGuard guard, CancellationToken ct)
     {
         var rows = from a in appointments
                    join p in db.Set<Patient>() on a.PatientId equals p.Id
@@ -174,10 +178,15 @@ public static class AppointmentQueries
 
         var result = await rows.OrderByKey(page, SortKeys, r => r.StartsAt).ToPagedResultAsync(page, ct);
         var departments = await DepartmentNamesAsync(db, result.Items.Select(r => r.DepartmentId), ct);
-        return result.Map(r => new AppointmentListItem(
-            r.Id, r.Number, r.PatientId, r.Uhid, r.PatientName, r.Gender, r.DateOfBirth is { } dob ? Age.Format(dob, today) : null, Phone.Mask(r.Phone),
-            r.PractitionerId, r.PractitionerName ?? "Doctor", r.DepartmentId, departments.GetValueOrDefault(r.DepartmentId), r.StartsAt, r.EndsAt,
-            r.SeatNumber, r.Status, r.Channel, r.VisitType, r.IsTelehealth, r.PaymentStatus, r.FeeAmount, r.Reason, r.Room, r.VisitId, r.BookedAt));
+        var withheld = await guard.WithheldChartsAsync([.. result.Items.Select(r => r.PatientId).Distinct()], ct);
+        return result.Map(r =>
+        {
+            var item = new AppointmentListItem(
+                r.Id, r.Number, r.PatientId, r.Uhid, r.PatientName, r.Gender, r.DateOfBirth is { } dob ? Age.Format(dob, today) : null, Phone.Mask(r.Phone),
+                r.PractitionerId, r.PractitionerName ?? "Doctor", r.DepartmentId, departments.GetValueOrDefault(r.DepartmentId), r.StartsAt, r.EndsAt,
+                r.SeatNumber, r.Status, r.Channel, r.VisitType, r.IsTelehealth, r.PaymentStatus, r.FeeAmount, r.Reason, r.Room, r.VisitId, r.BookedAt);
+            return withheld.TryGetValue(r.PatientId, out var why) ? AppointmentPrivacy.Mask(item, why) : item;
+        });
     }
 
     /// <summary>
@@ -195,15 +204,21 @@ public static class AppointmentQueries
                 .ToDictionaryAsync(d => d.Id, d => d.Name, ct);
     }
 
-    public static Task<List<CalendarAppointment>> CalendarAsync(HospitalDbContext db, IQueryable<Appointment> appointments, int limit, CancellationToken ct) =>
-        (from a in appointments
-         join p in db.Set<Patient>() on a.PatientId equals p.Id
-         orderby a.StartsAt, a.SeatNumber
-         select new CalendarAppointment(
-             a.Id, a.Number, a.PatientId, p.FullName, p.Uhid, a.PractitionerId, a.DepartmentId, a.StartsAt, a.EndsAt, a.Status, a.VisitType,
-             a.Channel, a.IsTelehealth, a.PaymentStatus))
-        .Take(limit)
-        .ToListAsync(ct);
+    /// <summary>Compact calendar rows: a restricted patient the user may not open is named by initials (<see cref="AppointmentPrivacy"/>).</summary>
+    public static async Task<IReadOnlyList<CalendarAppointment>> CalendarAsync(
+        HospitalDbContext db, IQueryable<Appointment> appointments, int limit, PatientAccessGuard guard, CancellationToken ct)
+    {
+        var rows = await (
+                from a in appointments
+                join p in db.Set<Patient>() on a.PatientId equals p.Id
+                orderby a.StartsAt, a.SeatNumber
+                select new CalendarAppointment(
+                    a.Id, a.Number, a.PatientId, p.FullName, p.Uhid, a.PractitionerId, a.DepartmentId, a.StartsAt, a.EndsAt, a.Status, a.VisitType,
+                    a.Channel, a.IsTelehealth, a.PaymentStatus))
+            .Take(limit)
+            .ToListAsync(ct);
+        return await AppointmentPrivacy.ForUserAsync(guard, rows, r => r.PatientId, AppointmentPrivacy.Mask, ct);
+    }
 
     /// <summary>Flat projection used for sorting and paging the staff list.</summary>
     internal sealed class AppointmentRow

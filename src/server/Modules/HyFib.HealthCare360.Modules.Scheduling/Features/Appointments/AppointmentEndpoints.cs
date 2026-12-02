@@ -41,6 +41,7 @@ internal static class AppointmentEndpoints
         bool? telehealth,
         HospitalDbContext db,
         IFieldProtector protector,
+        PatientAccessGuard guard,
         TimeProvider time,
         CancellationToken ct)
     {
@@ -63,10 +64,13 @@ internal static class AppointmentEndpoints
             appointments = appointments.Where(a => a.Number == number || matching.Contains(a.PatientId));
         }
 
-        return TypedResults.Ok(await AppointmentQueries.ListAsync(db, appointments, page, today, ct));
+        return TypedResults.Ok(await AppointmentQueries.ListAsync(db, appointments, page, today, guard, ct));
     }
 
-    /// <summary>Compact rows for day/week calendars. Cancelled and rescheduled bookings are hidden unless asked for.</summary>
+    /// <summary>
+    /// Compact rows for day/week calendars. Cancelled and rescheduled bookings are hidden unless asked for. A restricted
+    /// patient the user may not open is named by initials (<see cref="AppointmentPrivacy"/>).
+    /// </summary>
     private static async Task<IResult> Calendar(
         DateOnly? from,
         DateOnly? to,
@@ -75,6 +79,7 @@ internal static class AppointmentEndpoints
         AppointmentStatus? status,
         bool? includeCancelled,
         HospitalDbContext db,
+        PatientAccessGuard guard,
         TimeProvider time,
         CancellationToken ct)
     {
@@ -92,7 +97,7 @@ internal static class AppointmentEndpoints
             appointments = appointments.Where(Appointment.HoldsSeatExpression);
         }
 
-        return TypedResults.Ok(await AppointmentQueries.CalendarAsync(db, appointments, MaxCalendarRows, ct));
+        return TypedResults.Ok(await AppointmentQueries.CalendarAsync(db, appointments, MaxCalendarRows, guard, ct));
     }
 
     /// <summary>Front-office day board: status counts and each doctor's load against capacity for one day.</summary>
@@ -160,6 +165,11 @@ internal static class AppointmentEndpoints
             loads));
     }
 
+    /// <summary>
+    /// A booking, opened as the patient's record is (<see cref="PatientAccessGuard.EnsureCanOpenAsync"/>) and recorded as
+    /// access to it. When the patient's chart is closed to the user (a sensitive category they do not hold), the booking's
+    /// reason and notes are left out (<see cref="AppointmentPrivacy"/>).
+    /// </summary>
     private static async Task<IResult> Get(
         Guid id, HospitalDbContext db, PatientAccessGuard guard, PatientContactAccess contacts, IAuditLogger audit, TimeProvider time, CancellationToken ct)
     {
@@ -176,15 +186,20 @@ internal static class AppointmentEndpoints
         }
 
         await audit.PatientRecordAccessedAsync(detail.PatientId, $"Viewed appointment {detail.Number}", ct);
-        return TypedResults.Ok(detail);
+        return TypedResults.Ok(await ForUserAsync(detail, guard, ct));
     }
 
+    /// <summary>
+    /// Books, for a patient whose record the user may open (<see cref="PatientAccessGuard.EnsureCanOpenAsync"/>): the booking's
+    /// details come back, so a restricted (VIP) patient is booked by staff who may open the record, as the details are read.
+    /// </summary>
     private static async Task<IResult> Book(
         BookAppointmentRequest request,
         AppointmentBookingService booking,
         IPermissionService permissions,
         ICurrentUser user,
         HospitalDbContext db,
+        PatientAccessGuard guard,
         PatientContactAccess contacts,
         TimeProvider time,
         CancellationToken ct)
@@ -194,6 +209,12 @@ internal static class AppointmentEndpoints
             return Error.Forbidden("appointment.overbook_denied", "Only staff who manage appointments can overbook a full slot.").ToProblem();
         }
 
+        var access = await guard.EnsureCanOpenAsync(request.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!.ToProblem();
+        }
+
         var command = new BookingCommand(
             request.PatientId, request.PractitionerId, request.StartsAt, request.Channel, request.VisitType, request.IsTelehealth, request.Reason, request.Notes)
         {
@@ -201,7 +222,7 @@ internal static class AppointmentEndpoints
             NotifyPatient = request.NotifyPatient,
             WaitlistEntryId = request.WaitlistEntryId,
         };
-        return await ToDetailResultAsync(await booking.BookAsync(command, ct), db, contacts, time, created: true, ct);
+        return await ToDetailResultAsync(await booking.BookAsync(command, ct), db, guard, contacts, time, created: true, ct);
     }
 
     private static async Task<IResult> Reschedule(
@@ -209,16 +230,22 @@ internal static class AppointmentEndpoints
         RescheduleAppointmentRequest request,
         AppointmentBookingService booking,
         HospitalDbContext db,
+        PatientAccessGuard guard,
         PatientContactAccess contacts,
         TimeProvider time,
         CancellationToken ct)
     {
+        if (await RefusedAsync(id, db, guard, ct) is { } refused)
+        {
+            return refused;
+        }
+
         var command = new RescheduleCommand(request.StartsAt, request.PractitionerId, request.IsTelehealth, request.Reason)
         {
             Overbook = request.Overbook,
             NotifyPatient = request.NotifyPatient,
         };
-        return await ToDetailResultAsync(await booking.RescheduleAsync(id, command, ct), db, contacts, time, created: false, ct);
+        return await ToDetailResultAsync(await booking.RescheduleAsync(id, command, ct), db, guard, contacts, time, created: false, ct);
     }
 
     private static async Task<IResult> Cancel(
@@ -226,20 +253,47 @@ internal static class AppointmentEndpoints
         CancelAppointmentRequest request,
         AppointmentBookingService booking,
         HospitalDbContext db,
+        PatientAccessGuard guard,
         PatientContactAccess contacts,
         TimeProvider time,
         CancellationToken ct) =>
-        await ToDetailResultAsync(
-            await booking.CancelAsync(id, request.ReasonCode, request.Reason, CancellationSource.Staff, request.NotifyPatient, ct), db, contacts, time,
+        await RefusedAsync(id, db, guard, ct)
+        ?? await ToDetailResultAsync(
+            await booking.CancelAsync(id, request.ReasonCode, request.Reason, CancellationSource.Staff, request.NotifyPatient, ct), db, guard, contacts, time,
             created: false, ct);
 
     private static async Task<IResult> Confirm(
-        Guid id, AppointmentBookingService booking, HospitalDbContext db, PatientContactAccess contacts, TimeProvider time, CancellationToken ct) =>
-        await ToDetailResultAsync(await booking.ConfirmAsync(id, ct), db, contacts, time, created: false, ct);
+        Guid id, AppointmentBookingService booking, HospitalDbContext db, PatientAccessGuard guard, PatientContactAccess contacts, TimeProvider time,
+        CancellationToken ct) =>
+        await RefusedAsync(id, db, guard, ct)
+        ?? await ToDetailResultAsync(await booking.ConfirmAsync(id, ct), db, guard, contacts, time, created: false, ct);
 
     private static async Task<IResult> NoShow(
-        Guid id, AppointmentBookingService booking, HospitalDbContext db, PatientContactAccess contacts, TimeProvider time, CancellationToken ct) =>
-        await ToDetailResultAsync(await booking.MarkNoShowAsync(id, ct), db, contacts, time, created: false, ct);
+        Guid id, AppointmentBookingService booking, HospitalDbContext db, PatientAccessGuard guard, PatientContactAccess contacts, TimeProvider time,
+        CancellationToken ct) =>
+        await RefusedAsync(id, db, guard, ct)
+        ?? await ToDetailResultAsync(await booking.MarkNoShowAsync(id, ct), db, guard, contacts, time, created: false, ct);
+
+    /// <summary>
+    /// The refusal of an action on a booking whose patient's record the user may not open (a restricted record without the
+    /// permission or a break-the-glass running), before anything is changed: each action answers with the booking's details.
+    /// Null when the user may act, or when the booking does not exist (the action then says so).
+    /// </summary>
+    private static async Task<IResult?> RefusedAsync(Guid appointmentId, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct)
+    {
+        var patientId = await db.Set<Appointment>().Where(a => a.Id == appointmentId).Select(a => (Guid?)a.PatientId).FirstOrDefaultAsync(ct);
+        if (patientId is null)
+        {
+            return null;
+        }
+
+        var access = await guard.EnsureCanOpenAsync(patientId.Value, ct);
+        return access.IsFailure ? access.Error!.ToProblem() : null;
+    }
+
+    /// <summary>The booking's details as the user may see them: without its reason and notes when the patient's chart is closed to them.</summary>
+    private static async Task<AppointmentDetail> ForUserAsync(AppointmentDetail detail, PatientAccessGuard guard, CancellationToken ct) =>
+        (await guard.WithheldChartsAsync([detail.PatientId], ct)).ContainsKey(detail.PatientId) ? AppointmentPrivacy.Withhold(detail) : detail;
 
     private static async Task<IResult> CheckIn(Guid id, CheckInAppointmentRequest request, AppointmentBookingService booking, CancellationToken ct)
     {
@@ -252,20 +306,26 @@ internal static class AppointmentEndpoints
     private static async Task<bool> CanManageAsync(ICurrentUser user, IPermissionService permissions, CancellationToken ct) =>
         user.UserId is { } userId && await permissions.HasPermissionAsync(userId, SchedulingPermissions.AppointmentsManage, ct);
 
+    /// <summary>
+    /// The booking an action made or changed, as <see cref="Get"/> shows it: callers check first that the user may open the
+    /// patient's record, and its reason and notes are left out when the patient's chart is closed to the user.
+    /// </summary>
     internal static async Task<IResult> ToDetailResultAsync(
-        Result<Appointment> result, HospitalDbContext db, PatientContactAccess contacts, TimeProvider time, bool created, CancellationToken ct)
+        Result<Appointment> result, HospitalDbContext db, PatientAccessGuard guard, PatientContactAccess contacts, TimeProvider time, bool created,
+        CancellationToken ct)
     {
         if (result.IsFailure)
         {
             return result.Error!.ToProblem();
         }
 
-        var detail = await AppointmentQueries.DetailAsync(db, result.Value.Id, time.Today(), await contacts.FullAsync(ct), ct);
-        if (detail is null)
+        var found = await AppointmentQueries.DetailAsync(db, result.Value.Id, time.Today(), await contacts.FullAsync(ct), ct);
+        if (found is null)
         {
             return Error.NotFound(nameof(Appointment), result.Value.Id).ToProblem();
         }
 
+        var detail = await ForUserAsync(found, guard, ct);
         return created ? TypedResults.Created($"/api/v1/scheduling/appointments/{detail.Id}", detail) : TypedResults.Ok(detail);
     }
 }
