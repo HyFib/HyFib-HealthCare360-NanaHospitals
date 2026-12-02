@@ -35,6 +35,19 @@ public sealed class ListPrivacyTests
     }
 
     [Fact]
+    public void A_restricted_patients_own_request_for_their_records_names_them_by_initials_and_a_third_partys_keeps_its_name()
+    {
+        ListPrivacy.Requester(Withheld, Vip, "Ravi Kumar Sharma", isPatientRequest: true, "Ravi Kumar Sharma").ShouldBe("R. K. S. (restricted)");
+        ListPrivacy.Requester(Withheld, Vip, "ravi kumar sharma ", isPatientRequest: false, "Ravi Kumar Sharma")
+            .ShouldBe("R. K. S. (restricted)", "the desk typed the patient's own name");
+        ListPrivacy.Requester(Withheld, Vip, "Meera Sharma", isPatientRequest: true, "Ravi Kumar Sharma")
+            .ShouldBe("M. S. (restricted)", "a family member asking from the portal names the family");
+        ListPrivacy.Requester(Withheld, Vip, "Star Health TPA", isPatientRequest: false, "Ravi Kumar Sharma").ShouldBe("Star Health TPA");
+        ListPrivacy.Requester(Withheld, Confidential, "Asha Devi", isPatientRequest: true, "Asha Devi").ShouldBe("Asha Devi", "named, as on the bed board");
+        ListPrivacy.Requester(Withheld, Ordinary, "Meena Iyer", isPatientRequest: true, "Meena Iyer").ShouldBe("Meena Iyer");
+    }
+
+    [Fact]
     public void A_check_up_booking_on_the_list_keeps_its_package_and_stops_but_not_its_summary_or_notes()
     {
         var booking = new PackageBooking

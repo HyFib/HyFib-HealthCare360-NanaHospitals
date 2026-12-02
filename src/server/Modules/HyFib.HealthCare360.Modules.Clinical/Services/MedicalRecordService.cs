@@ -16,6 +16,7 @@ public sealed class MedicalRecordService(
     INumberSeries numbers,
     ClinicalAccess access,
     PatientAccessGuard guard,
+    IAdmissionDirectory admissions,
     ICurrentUser currentUser,
     ISettingsService settings,
     TimeProvider time)
@@ -46,6 +47,12 @@ public sealed class MedicalRecordService(
             || (request.VisitId is { } ownVisitId && !await db.Set<Visit>().AnyAsync(v => v.Id == ownVisitId && v.PatientId == request.PatientId, ct)))
         {
             return Error.Field(request.EncounterId is null ? "visitId" : "encounterId", "This is not an episode of the patient.");
+        }
+
+        // So is its stay: the chart's scan reads the stay's records (DetectAsync), and its completion stands for the stay.
+        if (await ClinicalStays.OtherPatientsEpisodeAsync(db, admissions, request.PatientId, request.AdmissionId, null, null, ct) is { } wrongStay)
+        {
+            return wrongStay;
         }
 
         var exists = await Charts().AnyAsync(m => (request.AdmissionId != null && m.AdmissionId == request.AdmissionId)
@@ -276,12 +283,17 @@ public sealed class MedicalRecordService(
         return ToDto(r, patient?.Uhid, patient?.FullName, time.Today(), time.GetUtcNow(), files, withheld);
     }
 
-    /// <summary>A request's row; <paramref name="withheld"/> are the patients whose chart the user may not open (<see cref="ListPrivacy"/>).</summary>
+    /// <summary>
+    /// A request's row; <paramref name="withheld"/> are the patients whose chart the user may not open (<see cref="ListPrivacy"/>):
+    /// a restricted (VIP) patient's own request names them by initials (<see cref="ListPrivacy.Requester"/>), and the
+    /// request's details and cancel reason are left out.
+    /// </summary>
     public static RecordRequestDto ToDto(RecordRequest r, string? uhid, string? patientName, DateOnly today, DateTimeOffset now, IEnumerable<RecordCopyFile> files,
         IReadOnlyDictionary<Guid, ChartWithholding> withheld) => new(
-        r.Id, r.RequestNumber, r.PatientId, uhid, ListPrivacy.Name(withheld, r.PatientId, patientName), r.MedicalRecordId, r.RequestedByName,
-        r.RequestingDepartment, r.Purpose, ListPrivacy.Text(withheld, r.PatientId, r.Details), r.IsPatientRequest, r.EffectiveStatus(today), r.RequestedAt,
-        r.IssuedAt, r.DueBackOn, r.ReturnedAt, r.CancelReason, r.CopyDueAt, r.IsCopyLate(now), [.. files.OrderBy(f => f.Sequence).Select(ToDto)]);
+        r.Id, r.RequestNumber, r.PatientId, uhid, ListPrivacy.Name(withheld, r.PatientId, patientName), r.MedicalRecordId,
+        ListPrivacy.Requester(withheld, r.PatientId, r.RequestedByName, r.IsPatientRequest, patientName), r.RequestingDepartment, r.Purpose,
+        ListPrivacy.Text(withheld, r.PatientId, r.Details), r.IsPatientRequest, r.EffectiveStatus(today), r.RequestedAt, r.IssuedAt, r.DueBackOn, r.ReturnedAt,
+        ListPrivacy.Text(withheld, r.PatientId, r.CancelReason), r.CopyDueAt, r.IsCopyLate(now), [.. files.OrderBy(f => f.Sequence).Select(ToDto)]);
 
     public static RecordCopyFileDto ToDto(RecordCopyFile f) =>
         new(f.Id, f.Sequence, f.DocumentKind, f.DocumentId, f.Title, f.DocumentDate, f.FileName, f.SizeBytes, f.Sha256, f.ProducedAt);
@@ -334,10 +346,11 @@ public sealed class MedicalRecordService(
 
     private sealed record Gap(DeficiencyType Type, string Description, string? Reference, Guid? PractitionerId);
 
+    /// <summary>What the chart's episode lacks: the chart's patient's own records of it only, whatever episode the chart names.</summary>
     private async Task<List<Gap>> DetectAsync(MedicalRecord chart, CancellationToken ct)
     {
         var encounters = await db.Set<Encounter>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-            .Where(e => (chart.AdmissionId != null && e.AdmissionId == chart.AdmissionId) || e.Id == chart.EncounterId)
+            .Where(e => e.PatientId == chart.PatientId && ((chart.AdmissionId != null && e.AdmissionId == chart.AdmissionId) || e.Id == chart.EncounterId))
             .Select(e => new { e.Id, e.Status, e.PractitionerId, e.StartedAt })
             .ToListAsync(ct);
         var encounterIds = encounters.Select(e => (Guid?)e.Id).ToList();
@@ -346,12 +359,12 @@ public sealed class MedicalRecordService(
             .ToList();
 
         var unsignedNotes = await db.Set<ClinicalNote>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-            .Where(n => !n.IsSigned && ((chart.AdmissionId != null && n.AdmissionId == chart.AdmissionId) || encounterIds.Contains(n.EncounterId)))
+            .Where(n => !n.IsSigned && n.PatientId == chart.PatientId && ((chart.AdmissionId != null && n.AdmissionId == chart.AdmissionId) || encounterIds.Contains(n.EncounterId)))
             .Select(n => new { n.Id, n.Type, n.AuthorPractitionerId })
             .ToListAsync(ct);
         gaps.AddRange(unsignedNotes.Select(n => new Gap(DeficiencyType.UnsignedNote, $"{n.Type} note is not signed.", $"note:{n.Id}", n.AuthorPractitionerId)));
 
-        if (!await db.Set<Diagnosis>().AnyAsync(d => encounterIds.Contains(d.EncounterId), ct))
+        if (!await db.Set<Diagnosis>().AnyAsync(d => d.PatientId == chart.PatientId && encounterIds.Contains(d.EncounterId), ct))
         {
             gaps.Add(new Gap(DeficiencyType.MissingDiagnosis, "No diagnosis is recorded for this episode.", "diagnosis", chart.AssignedPractitionerId));
         }
@@ -359,7 +372,7 @@ public sealed class MedicalRecordService(
         if (chart.AdmissionId is { } admissionId && chart.DischargedAt is not null)
         {
             var summary = await db.Set<DischargeSummary>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-                .Where(s => s.AdmissionId == admissionId).Select(s => new { s.Status, s.PractitionerId }).FirstOrDefaultAsync(ct);
+                .Where(s => s.AdmissionId == admissionId && s.PatientId == chart.PatientId).Select(s => new { s.Status, s.PractitionerId }).FirstOrDefaultAsync(ct);
             if (summary is null || summary.Status == DischargeSummaryStatus.Draft)
             {
                 gaps.Add(new Gap(DeficiencyType.MissingDischargeSummary, summary is null ? "Discharge summary is missing." : "Discharge summary is not signed.",
@@ -367,7 +380,7 @@ public sealed class MedicalRecordService(
             }
 
             var coded = await db.Set<EncounterCoding>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-                .AnyAsync(c => c.AdmissionId == admissionId && c.Status != CodingStatus.Pending, ct);
+                .AnyAsync(c => c.AdmissionId == admissionId && c.PatientId == chart.PatientId && c.Status != CodingStatus.Pending, ct);
             if (!coded)
             {
                 gaps.Add(new Gap(DeficiencyType.PendingCoding, "ICD coding of the admission is pending.", "coding", null));

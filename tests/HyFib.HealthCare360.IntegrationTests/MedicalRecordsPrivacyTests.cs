@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Clinical.Features.Encounters;
 using HyFib.HealthCare360.Modules.Clinical.Features.HealthCheckups;
@@ -18,8 +19,9 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// The restricted-record rule (EHR-07) on medical records and health check-ups. Coding an episode reads and writes the
 /// chart's diagnoses: its suggestions, its codes and their verification are behind the chart's guard and in the PHI access
 /// audit, and a coding is made only of the patient's own episode. The coding worklist, the chart and record-request lists
-/// and the check-up bookings name a restricted (VIP) patient the user may not open by initials only, and leave out the free
-/// text of a patient whose chart the user may not open; the UHID stays, so the work is still found.
+/// and the check-up bookings name a restricted (VIP) patient the user may not open by initials only (and so a request the
+/// patient made for their own records), and leave out the free text of a patient whose chart the user may not open; the
+/// UHID stays, so the work is still found.
 /// </summary>
 public sealed class MedicalRecordsPrivacyTests(HospitalServer server)
 {
@@ -74,15 +76,25 @@ public sealed class MedicalRecordsPrivacyTests(HospitalServer server)
             patient.Id, null, null, null, null, null, false, new PaperChartDetails("PF/" + patient.Uhid, false, today.AddYears(-3), null, "Old OP notes, ECG strips")));
         var request = await mrd.PostAsync<RecordRequestDto>("/api/v1/mrd/record-requests", new CreateRecordRequestRequest(
             patient.Id, chart.Id, "Ward 3 sister", "Cardiology", RecordRequestPurpose.PatientCare, "Old ECGs for comparison"));
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var fullName = (await frontOffice.GetAsync<JsonElement>($"/api/v1/patients/{patient.Id}")).GetProperty("fullName").GetString().ShouldNotBeNull();
+        var own = await mrd.PostAsync<RecordRequestDto>("/api/v1/mrd/record-requests", new CreateRecordRequestRequest(
+            patient.Id, chart.Id, fullName, null, RecordRequestPurpose.PatientCopy, "For a second opinion in Mumbai"));
         await ClinicalRecordTestData.MakeRestrictedAsync(server, patient.Id);
 
         var listed = (await mrd.GetAsync<PagedResult<MedicalRecordDto>>($"/api/v1/mrd/records?search={patient.Uhid}")).Items.Single(c => c.Id == chart.Id);
         listed.PatientName.ShouldNotBeNull().ShouldEndWith("(restricted)");
         (listed.Uhid, listed.Paper.ShouldNotBeNull().FileNumber, listed.Paper.Note).ShouldBe((patient.Uhid, "PF/" + patient.Uhid, null));
 
-        var asked = (await mrd.GetAsync<PagedResult<RecordRequestDto>>("/api/v1/mrd/record-requests?pageSize=200")).Items.Single(r => r.Id == request.Id);
+        var requests = (await mrd.GetAsync<PagedResult<RecordRequestDto>>("/api/v1/mrd/record-requests?pageSize=200")).Items;
+        var asked = requests.Single(r => r.Id == request.Id);
         asked.PatientName.ShouldNotBeNull().ShouldEndWith("(restricted)");
-        asked.Details.ShouldBeNull();
+        (asked.Details, asked.RequestedByName).ShouldBe((null, "Ward 3 sister"), "a third party who asked keeps their name");
+
+        // The patient asked for their own records under their own name: that name is the patient's, and is not shown.
+        var theirs = requests.Single(r => r.Id == own.Id);
+        theirs.RequestedByName.ShouldBe(theirs.PatientName);
+        theirs.RequestedByName.ShouldNotContain(fullName.Split(' ')[^1]);
 
         // Raising a deficiency works on the chart itself, which the officer may not open; a request is still cancelled.
         (await ClinicalRecordTestData.RefusalAsync(mrd, HttpMethod.Post, $"/api/v1/mrd/records/{chart.Id}/deficiencies",
@@ -90,6 +102,7 @@ public sealed class MedicalRecordsPrivacyTests(HospitalServer server)
             .Code.ShouldBe("patient.restricted");
         var cancelled = await mrd.PostAsync<RecordRequestDto>($"/api/v1/mrd/record-requests/{request.Id}/cancel", new CancelRecordRequest("Asked twice"));
         cancelled.PatientName.ShouldNotBeNull().ShouldEndWith("(restricted)");
+        cancelled.CancelReason.ShouldBeNull("a cancel reason may say why the patient needed the file");
     }
 
     [Fact]

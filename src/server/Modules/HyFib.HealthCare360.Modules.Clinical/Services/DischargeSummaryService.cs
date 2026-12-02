@@ -154,7 +154,8 @@ public sealed class DischargeSummaryService(
 
     /// <summary>
     /// Suggested content from diagnoses, orders, prescriptions and the latest encounter of the admission, which must be the
-    /// stay of <paramref name="patientId"/>: the patient whose chart the caller opened is the only one whose stay is read.
+    /// stay of <paramref name="patientId"/>: the patient whose chart the caller opened is the only one whose stay is read,
+    /// and only that patient's records of it are.
     /// </summary>
     public async Task<Result<DischargeSummaryPrefill>> PrefillAsync(Guid admissionId, Guid patientId, CancellationToken ct)
     {
@@ -164,24 +165,24 @@ public sealed class DischargeSummaryService(
         }
 
         var encounters = await db.Set<Encounter>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-            .Where(e => e.AdmissionId == admissionId)
+            .Where(e => e.AdmissionId == admissionId && e.PatientId == patientId)
             .OrderBy(e => e.StartedAt)
             .ToListAsync(ct);
         var encounterIds = encounters.Select(e => (Guid?)e.Id).ToList();
         var diagnoses = await db.Set<Diagnosis>().AsNoTracking()
-            .Where(d => encounterIds.Contains(d.EncounterId) && d.Type != DiagnosisType.Differential)
+            .Where(d => d.PatientId == patientId && encounterIds.Contains(d.EncounterId) && d.Type != DiagnosisType.Differential)
             .OrderByDescending(d => d.IsPrimary).ThenByDescending(d => d.Type == DiagnosisType.Final)
             .ToListAsync(ct);
         var orderLines = await (
                 from o in db.Set<ClinicalOrder>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
                 from i in o.Items
-                where o.AdmissionId == admissionId && i.Status != OrderItemStatus.Cancelled
+                where o.AdmissionId == admissionId && o.PatientId == patientId && i.Status != OrderItemStatus.Cancelled
                 select new { i.ServiceName, i.Category, i.Status })
             .ToListAsync(ct);
         var medicines = await (
                 from p in db.Set<Prescription>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
                 from i in p.Items
-                where p.AdmissionId == admissionId && p.Status == PrescriptionStatus.Signed
+                where p.AdmissionId == admissionId && p.PatientId == patientId && p.Status == PrescriptionStatus.Signed
                 orderby p.SignedAt descending, i.Sequence
                 select new { i.DrugName, i.Strength, i.Dose, i.Frequency, i.CustomFrequency, i.DurationDays })
             .ToListAsync(ct);
