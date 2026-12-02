@@ -20,9 +20,16 @@ internal sealed class DocumentCopyHealth(TimeProvider time)
     /// <summary>How often the background copy reads what the standbys say of their documents folders.</summary>
     public static readonly TimeSpan StandbyLookEvery = TimeSpan.FromMinutes(5);
 
+    /// <summary>
+    /// How long after a copy found OneDrive out of reach the saves leave their documents to the background copy rather
+    /// than wait for them (<see cref="SaveMayCopy"/>); the first save after that tries again.
+    /// </summary>
+    public static readonly TimeSpan SavesWaitAgainAfter = TimeSpan.FromSeconds(30);
+
     private readonly Lock _lock = new();
     private Failing? _failing;
     private DateTimeOffset? _reached;
+    private DateTimeOffset? _lastTried;
     private IReadOnlyList<DocumentMirrorStatus>? _standbys;
     private DateTimeOffset? _standbysAt;
 
@@ -47,6 +54,7 @@ internal sealed class DocumentCopyHealth(TimeProvider time)
         {
             _reached = time.GetUtcNow();
             _failing = null;
+            _lastTried = null;
         }
     }
 
@@ -55,7 +63,36 @@ internal sealed class DocumentCopyHealth(TimeProvider time)
     {
         lock (_lock)
         {
-            _failing = new Failing(_failing?.Since ?? time.GetUtcNow(), failure, error);
+            var now = time.GetUtcNow();
+            _failing = new Failing(_failing?.Since ?? now, failure, error);
+            _lastTried = now;
+        }
+    }
+
+    /// <summary>
+    /// Whether a save should copy its document now, and wait for it, rather than leave it to the background copy at once.
+    /// Not while the last copy or check found OneDrive out of reach (the internet down, Microsoft Graph not answering) less
+    /// than <see cref="SavesWaitAgainAfter"/> ago: each save would wait out its whole budget for nothing, and a save of
+    /// several documents as many times over, inside its transaction. Once that long has passed, one save tries again, and
+    /// the others leave theirs to the background copy for as long again, until it is known how that one went.
+    /// </summary>
+    public bool SaveMayCopy()
+    {
+        lock (_lock)
+        {
+            if (_failing is not { Failure: OneDriveFailure.Unreachable } || _lastTried is not { } tried)
+            {
+                return true;
+            }
+
+            var now = time.GetUtcNow();
+            if (now - tried < SavesWaitAgainAfter)
+            {
+                return false;
+            }
+
+            _lastTried = now;
+            return true;
         }
     }
 

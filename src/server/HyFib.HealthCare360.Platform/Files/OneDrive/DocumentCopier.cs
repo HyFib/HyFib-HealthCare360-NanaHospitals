@@ -36,11 +36,19 @@ internal sealed class DocumentCopier(
 
     /// <summary>
     /// Copies <paramref name="encrypted"/>, a document's content as stored at <paramref name="storagePath"/>, and checks
-    /// what OneDrive then holds against it. Within <paramref name="budget"/> when one is given. Throws only when
-    /// <paramref name="ct"/> is cancelled: a copy that fails says why.
+    /// what OneDrive then holds against it. Within <paramref name="budget"/> when one is given: a save's copy, which is not
+    /// tried at all while OneDrive was found out of reach moments ago (<see cref="DocumentCopyHealth.SaveMayCopy"/>).
+    /// Throws only when <paramref name="ct"/> is cancelled: a copy that fails says why.
     /// </summary>
     public async Task<DocumentCopyResult> CopyAsync(string storagePath, ReadOnlyMemory<byte> encrypted, TimeSpan? budget, CancellationToken ct)
     {
+        if (budget is not null && !health.SaveMayCopy())
+        {
+            return new DocumentCopyResult(null,
+                "OneDrive could not be reached moments ago, so the save went on without waiting for the copy: it is copied in the background.",
+                OneDriveFailure.Unreachable);
+        }
+
         var expected = QuickXorHash.Of(encrypted.Span);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         if (budget is { } wait)
@@ -77,6 +85,12 @@ internal sealed class DocumentCopier(
             var error = Clip($"The copy took longer than {budget?.TotalSeconds:0} seconds, so the save went on without it: it is copied in the background.");
             health.Failed(OneDriveFailure.Unreachable, error);
             return new DocumentCopyResult(null, error, OneDriveFailure.Unreachable);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // Whatever else went wrong, the save goes on: the document is copied in the background, and the log says why.
+            logger.LogError(e, "The copy of {Path} to OneDrive failed for a reason HC360 does not know", storagePath);
+            return new DocumentCopyResult(null, Clip($"The copy failed: {e.Message}"), OneDriveFailure.Other);
         }
     }
 
