@@ -1,6 +1,12 @@
+using System.Security.Claims;
+using HyFib.HealthCare360.Platform.Contracts;
+using HyFib.HealthCare360.Platform.Identity;
+using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace HyFib.HealthCare360.Platform.Realtime;
@@ -103,10 +109,22 @@ public static class RealtimeGroups
 /// SignalR reconnects automatically after WiFi drops and clients subscribe again and refetch on reconnect, and when the
 /// server sends <c>resync</c>: with several servers, events were lost while the Redis backplane was away, though the
 /// connection stayed, and a topic subscribed to meanwhile was not joined (<see cref="RealtimeGroups"/>).
+/// A connection lasts only while its session is open and unlocked (<see cref="RealtimeSessionWatch"/>).
 /// </summary>
 [Authorize]
-public sealed class EventsHub(RealtimeTopicAuthorizer topics) : Hub
+public sealed class EventsHub(
+    RealtimeTopicAuthorizer topics,
+    ISessionValidator sessions,
+    IServiceProvider services,
+    TimeProvider time,
+    ILogger<EventsHub> logger) : Hub
 {
+    /// <summary>How soon an open connection closes once its session has ended or been locked.</summary>
+    internal static readonly TimeSpan SessionCheckInterval = TimeSpan.FromSeconds(15);
+
+    /// <summary>The refusal of a subscription from a connection whose session has ended or is locked.</summary>
+    internal const string SessionOverMessage = "Your session has ended or its screen is locked: sign in or unlock to get updates again.";
+
     public override async Task OnConnectedAsync()
     {
         var user = Context.User;
@@ -120,19 +138,58 @@ public sealed class EventsHub(RealtimeTopicAuthorizer topics) : Hub
             await Groups.AddToGroupAsync(Context.ConnectionId, Topics.Facility(facilityId));
         }
 
+        // Watched for as long as it stays open: the hub itself is gone once this call returns.
+        _ = RealtimeSessionWatch.WatchAsync(Context, sessions, SessionCheckInterval, time, logger);
         await base.OnConnectedAsync();
     }
 
     /// <summary>
     /// Follows <paramref name="topic"/>, if the caller may. A subscription that fails (with several servers, Redis is away)
-    /// is undone, so the apps' subscribing again once told to catch up (<c>resync</c>) follows the topic from then on.
+    /// is undone, so the apps' subscribing again once told to catch up (<c>resync</c>) follows the topic from then on. A
+    /// connection whose session has ended or is locked since it opened follows nothing more, and is closed.
     /// </summary>
     public async Task Subscribe(string topic)
     {
-        var allowed = await topics.AuthorizeAsync(Context.User, topic, Context.ConnectionAborted)
+        if (!await RealtimeSessionWatch.IsActiveAsync(Context, sessions, Context.ConnectionAborted))
+        {
+            Context.Abort();
+            throw new HubException(SessionOverMessage);
+        }
+
+        var allowed = await topics.AuthorizeAsync(await SubscriberAsync(Context.User, Context.ConnectionAborted), topic, Context.ConnectionAborted)
             ?? throw new HubException("Subscription not allowed.");
         await Groups.JoinAsync(Context.ConnectionId, allowed);
     }
 
     public Task Unsubscribe(string topic) => Groups.RemoveFromGroupAsync(Context.ConnectionId, topic);
+
+    /// <summary>
+    /// The caller as the topic check sees them. A portal account's patient is the one its mobile number finds now
+    /// (<see cref="IPortalAccountResolver"/>, as signing in does), not the one its token names: a patient whose record has
+    /// moved to another number since the token was issued is no longer the account's to follow.
+    /// </summary>
+    private async Task<ClaimsPrincipal?> SubscriberAsync(ClaimsPrincipal? user, CancellationToken ct)
+    {
+        if (user?.Identity is not ClaimsIdentity identity
+            || !string.Equals(user.FindFirst(HcClaims.UserType)?.Value, HcClaims.PatientType, StringComparison.Ordinal)
+            || !Guid.TryParse(user.FindFirst(HcClaims.UserId)?.Value, out var userId))
+        {
+            return user;
+        }
+
+        var phone = await services.GetRequiredService<HospitalDbContext>().Set<User>().AsNoTracking()
+            .Where(u => u.Id == userId && u.IsActive)
+            .Select(u => u.Phone)
+            .FirstOrDefaultAsync(ct);
+        var patientId = string.IsNullOrEmpty(phone)
+            ? null
+            : (await services.GetRequiredService<IPortalAccountResolver>().ResolveAsync(phone, ct))?.PatientId;
+        List<Claim> claims = [.. user.Claims.Where(c => c.Type != HcClaims.Patient)];
+        if (patientId is { } current)
+        {
+            claims.Add(new Claim(HcClaims.Patient, current.ToString()));
+        }
+
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, identity.AuthenticationType, identity.NameClaimType, identity.RoleClaimType));
+    }
 }

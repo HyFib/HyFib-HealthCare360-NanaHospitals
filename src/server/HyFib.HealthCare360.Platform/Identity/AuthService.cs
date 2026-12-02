@@ -14,6 +14,7 @@ using HyFib.HealthCare360.Platform.Settings;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 using OtpNet;
 
@@ -266,9 +267,18 @@ public sealed class AuthService(
 
     /// <summary>
     /// Whole seconds since someone last used the app (a key press, click or touch), sent with each refresh. The refresh
-    /// itself is no sign of anyone at the screen: the app refreshes in the background every few minutes.
+    /// itself is no sign of anyone at the screen: the app refreshes in the background every few minutes. A page that has
+    /// just opened (a reload, a new window) and knows of no use since its session was last used here says
+    /// <see cref="NoUseReported"/>.
     /// </summary>
     public const string IdleHeader = "X-HC360-Idle";
+
+    /// <summary>
+    /// <see cref="IdleHeader"/> from a page that has just opened and knows of no use: opening it is no sign of the
+    /// session's user at the screen (the next person may have reloaded it), so the session's last use, as recorded, decides
+    /// whether it comes back locked or ended. Any other value that is not a number of seconds counts the same.
+    /// </summary>
+    public const string NoUseReported = "none";
 
     /// <summary>Minutes without use before a staff screen locks (0: never); the app's lock and the server's agree.</summary>
     public const string IdleLockMinutesSetting = "ui.idleLockMinutes";
@@ -778,9 +788,10 @@ public sealed class AuthService(
 
             db.Add(user);
         }
-        else if (user.PatientId is null && await portalAccounts.ResolveAsync(challenge.Phone, ct) is { PatientId: { } patientId })
+        else
         {
-            user.PatientId = patientId;
+            // The patient the number finds now: one whose record has moved to another number since is not the account's.
+            await FollowPortalPatientAsync(user, ct);
         }
 
         if (!user.IsActive)
@@ -810,8 +821,25 @@ public sealed class AuthService(
 
         var now = time.GetUtcNow();
         var hash = SecretTokens.Hash(raw);
+        var sessionId = await db.Set<RefreshToken>().AsNoTracking()
+            .Where(t => t.TokenHash == hash)
+            .Select(t => (Guid?)t.SessionId)
+            .FirstOrDefaultAsync(ct);
+        if (sessionId is null)
+        {
+            ClearRefreshCookie(http);
+            return SessionEnded;
+        }
+
+        // Refreshes of one session are judged one at a time, under its row lock, and each reads the token as the one before
+        // left it. Two presenting the same token at once (two windows, or a copy replayed beside the real client) would
+        // otherwise both find it unused and each start a chain of its own, which reuse detection never sees. The second now
+        // finds it used: within the grace it is answered as a retry (the first one's replacement retired), after it the
+        // session ends.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM identity.user_sessions WHERE id = {sessionId} FOR NO KEY UPDATE", ct);
         var token = await db.Set<RefreshToken>().FirstOrDefaultAsync(t => t.TokenHash == hash, ct);
-        var session = token is null ? null : await db.Set<UserSession>().FirstOrDefaultAsync(s => s.Id == token.SessionId, ct);
+        var session = await db.Set<UserSession>().FirstOrDefaultAsync(s => s.Id == sessionId, ct);
 
         if (token is null || session is null || session.RevokedAt is not null || session.ExpiresAt <= now || token.ExpiresAt <= now
             || RefreshCookieFor(session.ClientType) != RefreshCookieFor(ClientTypeOf(http)))
@@ -830,10 +858,7 @@ public sealed class AuthService(
                 UserId = session.UserId,
                 Severity = AuditSeverity.Critical,
             });
-            await db.SaveChangesAsync(ct);
-            sessionValidator.Invalidate(session.Id);
-            ClearRefreshCookie(http);
-            return SessionEnded;
+            return await EndedAsync(session, transaction, http, ct);
         }
 
         // Presented again within the grace: the previous response was probably lost on the WiFi link. Retire the
@@ -849,9 +874,7 @@ public sealed class AuthService(
         {
             session.RevokedAt = now;
             session.RevokedReason = "user_inactive";
-            await db.SaveChangesAsync(ct);
-            ClearRefreshCookie(http);
-            return SessionEnded;
+            return await EndedAsync(session, transaction, http, ct);
         }
 
         // A staff session is renewed only where its user may sign in now (FacilityGrant.KeepsSession): in a facility still theirs
@@ -862,13 +885,13 @@ public sealed class AuthService(
         if (user.Type != UserType.Patient && !await MayRenewWhereSignedInAsync(user, roles, session, ct))
         {
             await EndOutsideFacilityAsync(session, user, now, ct);
-            sessionValidator.Invalidate(session.Id);
-            ClearRefreshCookie(http);
-            return SessionEnded;
+            return await EndedAsync(session, transaction, http, ct);
         }
 
         // Nobody has used the app for too long: the session ends (ASVS V7.3.1). Use is what the app reports, since the
-        // refresh itself happens in the background; a locked screen's reports are not use, as nobody has unlocked it.
+        // refresh itself happens in the background; a locked screen's reports are not use, as nobody has unlocked it, and
+        // neither is a page that has just opened: its report says none (NoUseReported), so a session its user left, or
+        // signed out of while the server could not be reached, comes back locked or ended, not open to whoever reloads it.
         if (session.LockedAt is null)
         {
             RecordActivity(session, http, now);
@@ -877,10 +900,7 @@ public sealed class AuthService(
         if (now - session.LastActiveAt > IdleLimit(session))
         {
             EndIdle(session, user, now);
-            await db.SaveChangesAsync(ct);
-            sessionValidator.Invalidate(session.Id);
-            ClearRefreshCookie(http);
-            return SessionEnded;
+            return await EndedAsync(session, transaction, http, ct);
         }
 
         var locks = session.LockedAt is null && await IdleLockMinutesAsync(user, roles, session, ct) is > 0 and var lockMinutes
@@ -891,11 +911,16 @@ public sealed class AuthService(
             Lock(session, user, now, "Screen locked by the server: nobody had used it for the idle lock time");
         }
 
+        // The account's patient as the portal sign-in finds it now (it follows the patient's mobile number), so the token
+        // names no patient whose record has moved to another number since.
+        await FollowPortalPatientAsync(user, ct);
+
         token.UsedAt ??= now; // the grace runs from the first use: retries do not extend it
         var next = CreateRefreshToken(session, now);
         token.ReplacedById = next.Entity.Id;
         session.LastSeenAt = now;
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         if (locks)
         {
             sessionValidator.Invalidate(session.Id);
@@ -1698,20 +1723,69 @@ public sealed class AuthService(
         session.RevokedAt is null && session.ExpiresAt > now && now - session.LastActiveAt <= IdleLimit(session);
 
     /// <summary>
-    /// Takes the app's report of when someone last used it (<see cref="IdleHeader"/>); it can only move forward. An app
-    /// that sends none, still open from before the server learned to read it, counts each refresh as use, as it did
-    /// then, until the page is reloaded. A client could claim use either way, so this weakens nothing: the idle lock
-    /// is there for a workstation left unattended, which runs the hospital's own app.
+    /// Takes the app's report of when someone last used it (<see cref="IdleHeader"/>); it can only move forward. A page
+    /// that has just opened reports none (<see cref="NoUseReported"/>), and so does anything that is not a number of
+    /// seconds: opening a page is no use. An app that sends no report at all, still open from before the server learned
+    /// to read it, counts each refresh as use, as it did then, until the page is reloaded. A client could claim use either
+    /// way, so this weakens nothing: the idle lock is there for a workstation left unattended, which runs the hospital's
+    /// own app.
     /// </summary>
     private static void RecordActivity(UserSession session, HttpContext http, DateTimeOffset now)
     {
-        var activeAt = int.TryParse(http.Request.Headers[IdleHeader].ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var idleSeconds)
-            ? now - TimeSpan.FromSeconds(idleSeconds)
-            : now;
+        DateTimeOffset activeAt;
+        if (!http.Request.Headers.TryGetValue(IdleHeader, out var reported))
+        {
+            activeAt = now;
+        }
+        else if (int.TryParse(reported.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var idleSeconds))
+        {
+            activeAt = now - TimeSpan.FromSeconds(idleSeconds);
+        }
+        else
+        {
+            return;
+        }
+
         if (activeAt > session.LastActiveAt)
         {
             session.LastActiveAt = activeAt;
         }
+    }
+
+    /// <summary>
+    /// Points a portal account at the patient its mobile number finds now (<see cref="IPortalAccountResolver"/>: the earliest
+    /// active record on the number whose number is verified), with that patient's name, or at none, with the masked number,
+    /// as a first sign-in would. A record whose number has moved to another one since is no longer the account's, so the
+    /// tokens it is given stop naming it (the <c>pat</c> claim the real-time topics read). Staff accounts are left alone.
+    /// </summary>
+    private async Task FollowPortalPatientAsync(User user, CancellationToken ct)
+    {
+        if (user.Type != UserType.Patient || string.IsNullOrEmpty(user.Phone))
+        {
+            return;
+        }
+
+        var account = await portalAccounts.ResolveAsync(user.Phone, ct);
+        if (account?.PatientId == user.PatientId)
+        {
+            return;
+        }
+
+        user.PatientId = account?.PatientId;
+        user.DisplayName = account?.DisplayName ?? SharedKernel.Phone.Mask(user.Phone);
+    }
+
+    /// <summary>
+    /// Saves the end of a session being refreshed, then has every server forget what it cached about it (once committed,
+    /// never before), and clears the refresh cookie.
+    /// </summary>
+    private async Task<Result<AuthResult>> EndedAsync(UserSession session, IDbContextTransaction transaction, HttpContext http, CancellationToken ct)
+    {
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        sessionValidator.Invalidate(session.Id);
+        ClearRefreshCookie(http);
+        return SessionEnded;
     }
 
     /// <summary>
