@@ -48,7 +48,10 @@ public sealed class PharmacySaleReturnItem : Entity
 /// <summary>A line asked to come back: the sale line (or the ward issue line), how much, and whether it goes back on the shelf.</summary>
 public sealed record ReturnInput(Guid LineId, decimal Quantity, bool Restock);
 
-/// <summary>A line of a return as worked out: the refund due for it, and whether it is restocked or written off (expired, or not restocked).</summary>
+/// <summary>
+/// A line of a return as worked out: the refund due for it (with any of the invoice's round-off it carries, see
+/// <see cref="SalePricing.ReturnRefunds"/>), and whether it is restocked or written off (expired, or not restocked).
+/// </summary>
 public sealed record SaleReturnPlanLine(PharmacySaleItem Item, decimal Quantity, decimal Refund, bool Restock, bool Expired);
 
 /// <summary>

@@ -204,9 +204,15 @@ public sealed class PharmacySale : AuditableEntity, IFacilityScoped
     public bool HandledBy(Guid? userId) =>
         userId is { } user && (SoldByUserId == user || Payments.Any(p => !p.IsRefund && p.Mode != PaymentMode.Credit && p.ReceivedByUserId == user));
 
+    /// <summary>What is left of the invoice to give back: what was paid and not paid back yet, and what is still due.</summary>
+    public decimal ReturnableAmount => PaidAmount - RefundedAmount + DueAmount;
+
     /// <summary>
     /// Works out a return before anything changes: each line's refund, whether it goes back on the shelf (only unexpired
     /// stock is restocked), what is set against the balance due and how the rest is paid back (<see cref="SaleRefunds"/>).
+    /// The invoice was rounded to the rupee and its lines were not, so the refunds are worked out over the whole invoice
+    /// (<see cref="SalePricing.ReturnRefunds"/>): a return of everything still out gives back what is left of it, its
+    /// round-off with it, and no return gives back more than is left (<see cref="ReturnableAmount"/>).
     /// </summary>
     public Result<SaleReturnPlan> PlanReturn(IReadOnlyList<ReturnInput> lines, DateOnly today)
     {
@@ -235,6 +241,9 @@ public sealed class PharmacySale : AuditableEntity, IFacilityScoped
             planned.Add(new SaleReturnPlanLine(item, input.Quantity, refund.Value, input.Restock && !expired, expired));
         }
 
+        var everything = planned.Count > 0 && Items.All(i => i.ReturnableQuantity == planned.Where(l => l.Item.Id == i.Id).Sum(l => l.Quantity));
+        var refunds = SalePricing.ReturnRefunds([.. planned.Select(l => l.Refund)], ReturnableAmount, everything);
+        planned = [.. planned.Select((l, i) => l with { Refund = refunds[i] })];
         var total = planned.Sum(l => l.Refund);
         var againstDue = Math.Min(total, DueAmount);
         return new SaleReturnPlan(planned, total, againstDue, SaleRefunds.Plan(Payments, total - againstDue));
@@ -406,9 +415,24 @@ public sealed class PharmacySaleItem : Entity
             return refund;
         }
 
+        var returned = Return(quantity, refund.Value);
+        return returned.IsFailure ? returned.Error! : refund;
+    }
+
+    /// <summary>
+    /// Returns part of the line for <paramref name="refund"/>, the refund its invoice's return worked out for it
+    /// (<see cref="PharmacySale.PlanReturn"/>): the line's own share, with any of the invoice's round-off it carries.
+    /// </summary>
+    public Result Return(decimal quantity, decimal refund)
+    {
+        if (quantity <= 0 || quantity > ReturnableQuantity)
+        {
+            return Error.Rule("return.exceeds_sold", $"{ItemName}: at most {StockErrors.Format(ReturnableQuantity)} can be returned.");
+        }
+
         ReturnedQuantity += quantity;
-        RefundedAmount += refund.Value;
-        return refund;
+        RefundedAmount += refund;
+        return Result.Success();
     }
 }
 

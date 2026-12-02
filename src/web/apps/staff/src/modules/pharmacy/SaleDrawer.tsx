@@ -70,7 +70,7 @@ import {
   type SaleReturnDto,
 } from './api';
 import { PHARMACY_PERMISSIONS as P, REFUNDS_APPROVE } from './permissions';
-import { refundFor, refundSplit, refundWords } from './pricing';
+import { refundFor, refundSplit, refundWords, returnRefunds } from './pricing';
 import { printReceipt } from './print';
 import { WaitingForApproval } from './WaitingForApproval';
 
@@ -622,7 +622,22 @@ function ReturnDialog({
       return { item, quantity, max, expired, restock, refund, invalid: quantity < 0 || quantity > max };
     })
     .filter((p) => p.quantity !== 0 || lines[p.item.id]);
-  const chosen = planned.filter((p) => p.quantity > 0 && !p.invalid);
+  const asked = planned.filter((p) => p.quantity > 0 && !p.invalid);
+  // Worked out over the whole invoice, as the server works it out (SalePricing.ReturnRefunds): the invoice was rounded to
+  // the rupee and its lines were not, so a return of everything still out gives back what is left of the invoice.
+  const everything =
+    asked.length > 0 &&
+    items.every((item) =>
+      asked.some((p) => p.item.id === item.id && dec(p.quantity) === dec(item.quantity) - dec(item.returnedQuantity)),
+    );
+  const left = toNumber(dec(sale.paidAmount) - dec(sale.refundedAmount) + dec(sale.dueAmount));
+  const refunds = returnRefunds(
+    asked.map((p) => p.refund),
+    left,
+    everything,
+  );
+  const chosen = asked.map((p, i) => ({ ...p, refund: refunds[i] ?? p.refund }));
+  const refundOf = new Map(chosen.map((p) => [p.item.id, p.refund]));
   const totalRefund = toNumber(sum(chosen.map((p) => dec(p.refund))));
   const againstDue = Math.min(totalRefund, sale.dueAmount);
   const payBack = toNumber(dec(totalRefund) - dec(againstDue));
@@ -718,7 +733,9 @@ function ReturnDialog({
                         onChange={(_, d) => setLine(item.id, { restock: d.checked === true })}
                       />
                     )}
-                    <Text>{p && p.quantity > 0 && !p.invalid ? formatInr(p.refund) : '—'}</Text>
+                    <Text>
+                      {p && p.quantity > 0 && !p.invalid ? formatInr(refundOf.get(p.item.id) ?? p.refund) : '—'}
+                    </Text>
                   </div>
                 );
               })}

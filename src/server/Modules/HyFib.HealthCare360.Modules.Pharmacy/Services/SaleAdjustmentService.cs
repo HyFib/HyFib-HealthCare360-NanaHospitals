@@ -374,7 +374,7 @@ public sealed class SaleAdjustmentService(
         var writtenOff = new List<(StockMovement Movement, StockMovementType Type)>();
         foreach (var line in plan.Lines)
         {
-            var returned = line.Item.Return(line.Quantity);
+            var returned = line.Item.Return(line.Quantity, line.Refund);
             if (returned.IsFailure)
             {
                 return returned.Error!;

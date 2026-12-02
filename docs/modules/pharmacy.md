@@ -288,6 +288,14 @@ Money out of the pharmacy, and stock written off, are made only when a second pe
 * **What the approver reads.** The invoice and who sold it, the patient or customer, the items and quantities, the
   amount, how the money goes back ("₹400.00 in cash, ₹600.00 back to the card (RRN or approval code …)"), what comes off
   the balance due, whether the stock goes back or is written off, and the reason.
+* **The refund of a rounded invoice** (`SalePricing.ReturnRefunds`). The invoice is rounded to the rupee and its lines
+  are not, so the lines of about half of all invoices come to a few paise more than the invoice (₹37.02 against ₹37.00),
+  and of the rest to less. A return is worked out over the whole invoice: one that brings back everything still out gives
+  back what is left of the invoice (paid and not paid back yet, and still due), its round-off with it; no return gives
+  back more than that. The line refunded most carries the difference, so the return's lines add up to its refund (the GST
+  of its credit note is carved out of them), and the staff app's return dialog shows the same figures. Before, a full
+  return of an invoice rounded down asked for the lines' total, which no payment could pay back, and failed at the
+  approval (review finding PH-1).
 * **Back the way it came** (`SaleRefunds`). Each refund is a payment of the sale naming the payment it pays back
   (`refund_of_payment_id`), in that payment's mode and with its reference: cash from the till only for money that came in
   as cash, a card payment back to the card, UPI by UPI. A cancellation pays every payment back whole. A return pays back

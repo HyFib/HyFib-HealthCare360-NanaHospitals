@@ -110,4 +110,46 @@ public static class SalePricing
             ? lineNet - alreadyRefunded
             : Money.Round(lineNet * returnQuantity / lineQuantity);
     }
+
+    /// <summary>
+    /// The refunds of a return's lines, worked out over the whole invoice. The invoice was rounded to the rupee and its lines
+    /// were not (<see cref="Total"/>): the lines of an invoice rounded down come to more than it charged, of one rounded up to
+    /// less. So a return of everything still out gives back <paramref name="left"/>, what is left of the invoice, its
+    /// round-off with it; and no return gives back more than that. The difference is carried by the line refunded most (the
+    /// next ones too when it has too little), so the lines still add up to the return.
+    /// </summary>
+    /// <param name="lineRefunds">Each line's own refund (<see cref="RefundFor"/>).</param>
+    /// <param name="left">What is left of the invoice to give back: paid and not paid back yet, and still due.</param>
+    /// <param name="everything">The return brings back every unit of the invoice still out.</param>
+    public static IReadOnlyList<decimal> ReturnRefunds(IReadOnlyList<decimal> lineRefunds, decimal left, bool everything)
+    {
+        ArgumentNullException.ThrowIfNull(lineRefunds);
+        var refunds = lineRefunds.ToArray();
+        if (refunds.Length == 0)
+        {
+            return refunds;
+        }
+
+        var asked = refunds.Sum();
+        var difference = Math.Max(everything ? left : Math.Min(asked, left), 0m) - asked;
+        var mostFirst = Enumerable.Range(0, refunds.Length).OrderByDescending(i => refunds[i]).ThenBy(i => i).ToList();
+        if (difference > 0)
+        {
+            refunds[mostFirst[0]] += difference;
+        }
+
+        foreach (var i in mostFirst)
+        {
+            if (difference >= 0)
+            {
+                break;
+            }
+
+            var taken = Math.Min(refunds[i], -difference);
+            refunds[i] -= taken;
+            difference += taken;
+        }
+
+        return refunds;
+    }
 }
