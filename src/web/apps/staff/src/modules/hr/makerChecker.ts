@@ -1,4 +1,7 @@
-/** The approval an exemption from attendance waits in (an existing employee's; a new one's is made at once). */
+/**
+ * The approval an exemption from attendance waits in: an existing employee's. A new employee's is made with the record and
+ * shown to whoever approves their salary structure.
+ */
 export const ATTENDANCE_EXEMPTION_KIND = 'hr.attendance_exempt';
 
 /**
@@ -12,10 +15,6 @@ export function payRefusal(code: string | undefined): string | null {
       return 'This is your own pay: someone else in HR enters the change, and another person who approves payroll approves it.';
     case 'hr.employee_own':
       return 'This is your own employee record: someone else in HR changes it, or links your sign-in to it.';
-    case 'payroll.has_posted_inputs':
-      return 'This payroll holds a deduction or an earning another module posted (canteen credit, leave encashment), which is not posted again. Process it again instead of deleting it.';
-    case 'payroll.no_bank_account':
-      return 'Someone is paid by bank transfer with no bank account in force. Approve the account waiting for approval, or change how they are paid, then process again.';
     case 'hr.leave_own':
       return 'This is your own leave: someone else in HR adjusts the balance or decides the request.';
     case 'hr.bank_details_own':
@@ -43,4 +42,14 @@ export function payRefusal(code: string | undefined): string | null {
     default:
       return null;
   }
+}
+
+/**
+ * Why saving an employee record was refused with approval.already_requested: what the save asked for (an exemption from
+ * attendance, or a payment mode) is already waiting for a second person.
+ */
+export function alreadyWaiting(askedForExemption: boolean): string {
+  return askedForExemption
+    ? 'An exemption from attendance for this employee is already waiting for approval. Save without it, or withdraw that request from Approvals first.'
+    : 'A change to the payment details is already waiting for approval. Keep the payment mode as it is, or withdraw that request from Approvals first.';
 }

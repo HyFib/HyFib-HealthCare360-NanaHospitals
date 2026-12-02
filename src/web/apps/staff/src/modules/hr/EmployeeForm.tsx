@@ -208,7 +208,7 @@ export function EmployeeForm(props: EmployeeFormProps) {
             control={control}
             name="isAttendanceExempt"
             label="Exempt from attendance (consultants, senior staff)"
-            hint="Loss of pay only for unpaid leave. For an existing employee, someone else who approves payroll approves the exemption first."
+            hint="Loss of pay only for unpaid leave. Someone else who approves payroll approves it: for an existing employee before it applies, for a new one with the salary structure."
           />
         </FormGrid>
       </Section>
