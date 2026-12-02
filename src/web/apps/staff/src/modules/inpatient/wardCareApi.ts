@@ -144,7 +144,8 @@ export interface RecordObservationsRequest {
 // ------------------------------------------------------------------ early-warning escalations
 
 export type EscalationLevel = 'Urgent' | 'Emergency';
-export type EscalationStatus = 'Open' | 'Responded' | 'EnteredInError';
+/** StayEnded: closed with no response because the stay ended (a death, a discharge made over it, a cancelled admission). */
+export type EscalationStatus = 'Open' | 'Responded' | 'EnteredInError' | 'StayEnded';
 export type EscalationOutcome =
   'ReviewedContinueObservation' | 'TreatmentChanged' | 'RapidResponseCalled' | 'TransferToCriticalCare';
 export const ESCALATION_OUTCOME_LABEL: Record<EscalationOutcome, string> = {

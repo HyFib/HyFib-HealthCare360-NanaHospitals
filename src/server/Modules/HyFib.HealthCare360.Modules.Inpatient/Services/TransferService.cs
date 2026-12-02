@@ -255,6 +255,35 @@ public sealed class TransferService(
     }
 
     /// <summary>
+    /// Runs in the unit of work that ends the stay (a completed discharge, a cancelled admission): a transfer still waiting for
+    /// the receiving ward is cancelled, for <paramref name="reason"/>, and the bed it held for the patient is released at once
+    /// rather than at the end of its hold. Audited. Stages only; never saves (the bed board is told after the commit).
+    /// </summary>
+    internal async Task CancelForStayEndAsync(Guid admissionId, string reason, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var ignore = new[] { HospitalDbContext.FacilityFilter };
+        var waiting = await db.Set<TransferRequest>().IgnoreQueryFilters(ignore)
+            .Where(t => t.AdmissionId == admissionId && t.Status == TransferRequestStatus.Pending)
+            .ToListAsync(ct);
+        foreach (var transfer in waiting.Where(t => t.Cancel(currentUser.UserId, currentUser.DisplayName ?? "HC360", reason, now).IsSuccess))
+        {
+            var bed = await db.Set<Bed>().IgnoreQueryFilters(ignore).FirstOrDefaultAsync(b => b.Id == transfer.ToBedId, ct);
+            if (bed is { Status: BedStatus.Reserved } && bed.ReservedForPatientId == transfer.PatientId && bed.CancelReservation(now).IsSuccess)
+            {
+                db.AfterCommit(() => _ = InpatientRealtime.BedsChangedAsync(realtime, [bed], CancellationToken.None));
+            }
+
+            audit.Add(new AuditEntry(AuditCategories.Clinical, "inpatient.transfer_cancelled", $"Cancelled the transfer: {reason}")
+            {
+                PatientId = transfer.PatientId,
+                EntityType = nameof(TransferRequest),
+                EntityId = transfer.Id.ToString(),
+            });
+        }
+    }
+
+    /// <summary>
     /// Tells the nurses in charge, once, of each urgent move to or from critical care not accepted within the hour (the job
     /// that tells them of orders not countersigned in time calls this too). Returns how many it told of.
     /// </summary>
