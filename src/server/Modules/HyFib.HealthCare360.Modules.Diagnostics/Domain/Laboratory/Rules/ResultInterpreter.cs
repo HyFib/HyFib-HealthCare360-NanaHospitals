@@ -19,7 +19,12 @@ internal static class ResultInterpreter
 
     private static readonly string[] Comparators = ["<=", ">=", "<", ">"];
 
-    public static Result<InterpretedResult> Interpret(LabTest test, ReferenceRange? range, string? rawValue, string? organism = null)
+    /// <summary>Reads <paramref name="rawValue"/> as a result of <paramref name="test"/>.</summary>
+    /// <param name="fromAnalyser">
+    /// An analyser sent the value, not a person: its number is read without grouping (<see cref="InterpretNumeric"/>).
+    /// </param>
+    public static Result<InterpretedResult> Interpret(
+        LabTest test, ReferenceRange? range, string? rawValue, string? organism = null, bool fromAnalyser = false)
     {
         var raw = rawValue?.Trim();
         if (string.IsNullOrEmpty(raw))
@@ -36,7 +41,7 @@ internal static class ResultInterpreter
         switch (test.ResultType)
         {
             case LabResultType.Numeric:
-                return InterpretNumeric(test, range, raw, reference);
+                return InterpretNumeric(test, range, raw, reference, fromAnalyser);
 
             case LabResultType.Options:
                 // The test's own answer, or the same answer written as analysers write it ("Neg" for Nil, "++" for 2+).
@@ -57,8 +62,9 @@ internal static class ResultInterpreter
     }
 
     /// <summary>
-    /// Accepts "12.5", "-2.5", "&lt;0.01", "≥ 600", and digits grouped by commas the Indian way ("1,20,000",
-    /// "1,23,456.7") or the Western way ("120,000", "123,456.7"). A comma anywhere else is not grouping: a decimal comma
+    /// Accepts "12.5", "-2.5", "&lt;0.01", "≥ 600", and, as a person types them, digits grouped by commas the Indian way
+    /// ("1,20,000", "1,23,456.7") or the Western way ("120,000", "123,456.7"); an analyser's value with a comma is refused
+    /// before it gets here (<see cref="InterpretNumeric"/>). A comma anywhere else is not grouping: a decimal comma
     /// ("0,3", "3,5") or a slip ("12,34") is not a number, so it is refused rather than read as 3 or 35 (DX-5), and so is a
     /// space between digits. Spaces after the comparator or the sign are allowed. The result sheet reads a number the same
     /// way (<c>parseNumericResult</c> in <c>lab/flags.ts</c>), so it previews what is stored; both are tested against
@@ -213,8 +219,21 @@ internal static class ResultInterpreter
         Math.Round(value, Math.Clamp(decimals, 0, 6), MidpointRounding.AwayFromZero)
             .ToString("F" + Math.Clamp(decimals, 0, 6).ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
 
-    private static Result<InterpretedResult> InterpretNumeric(LabTest test, ReferenceRange? range, string raw, string? reference)
+    /// <summary>
+    /// A number, flagged against the interval. A person may group its digits (<see cref="TryParseNumeric"/>); an analyser
+    /// may not (<paramref name="fromAnalyser"/>): HL7's NM and ASTM's numbers are digits and a decimal point, so a comma an
+    /// analyser sends is a decimal comma ("2,345" from one set to a decimal comma is 2.345), never grouping. Read as
+    /// grouping, it would be a thousand times the value (DX-5), so it is refused, and the analyser's result is kept among
+    /// the unmatched results as an invalid value, as "9,0" is.
+    /// </summary>
+    private static Result<InterpretedResult> InterpretNumeric(LabTest test, ReferenceRange? range, string raw, string? reference, bool fromAnalyser)
     {
+        if (fromAnalyser && raw.Contains(',', StringComparison.Ordinal))
+        {
+            return Error.Field("value",
+                $"{test.Name} needs a number with a decimal point: the analyser sent {raw}, and a comma from an analyser may be a decimal comma, so it is not read. Set the analyser to send a decimal point.");
+        }
+
         if (!TryParseNumeric(raw, out var comparator, out var number))
         {
             return Error.Field("value", raw.Contains(',', StringComparison.Ordinal)

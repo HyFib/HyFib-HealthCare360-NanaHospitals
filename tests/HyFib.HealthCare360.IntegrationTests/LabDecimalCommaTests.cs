@@ -14,7 +14,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// <summary>
 /// A lab result written with a decimal comma (review of 2 December 2026, DX-5): "9,0" was read as digit grouping, 90. A
 /// comma groups digits only the Indian way (1,20,000) or the Western way (120,000), so "9,0" is not a number, from an
-/// analyser or typed in, and is never stored, flagged and verified as 90.
+/// analyser or typed in, and is never stored, flagged and verified as 90. An analyser never groups digits, so any comma it
+/// sends is refused.
 /// </summary>
 public sealed class LabDecimalCommaTests(HospitalServer server)
 {
@@ -55,6 +56,37 @@ public sealed class LabDecimalCommaTests(HospitalServer server)
         var typedRight = (await lab.PostAsync<List<ResultSheetLine>>("/api/v1/lab/results",
             new EnterResultsRequest([new ResultEntry(line.ResultId, "90.0", null, null, null, null)]))).ShouldHaveSingleItem();
         typedRight.Value.ShouldBe("90", "written with a point, the same value is read as it is meant");
+    }
+
+    /// <summary>
+    /// DX-5 (review): an analyser set to a decimal comma with three decimals sends "1,234" for 1.234. That is valid Western
+    /// grouping, so it was stored as 1234, a thousand times the value. An analyser never groups digits (HL7 NM, ASTM), so any
+    /// comma it sends is refused: the message is kept for the lab as an invalid value and cannot be put on the test by hand.
+    /// A person who types "1,234" still means one thousand two hundred and thirty-four.
+    /// </summary>
+    [Fact]
+    public async Task An_analysers_value_with_a_comma_is_never_read_as_grouped_digits_though_a_person_may_group_them()
+    {
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var tube = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-FBS");
+
+        (await AnalyserSendsAsync("EM360", $"O|1|{tube.Barcode}||^^^GLU|R", "R|1|^^^GLU|1,234|mg/dL||N||F")).ShouldNotBeNull().Accepted.ShouldBeTrue();
+        var line = (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem();
+        (line.Status, line.Value).ShouldBe((LabResultStatus.Pending, null), "not stored as 1234");
+        var kept = (await UnmatchedAsync(lab, tube.Barcode)).ShouldHaveSingleItem();
+        (kept.Reason, kept.Value).ShouldBe((UnmatchedResultReason.InvalidValue, "1,234"));
+        kept.Detail.ShouldContain("a comma from an analyser may be a decimal comma");
+
+        using (var assigned = await lab.SendRawAsync(HttpMethod.Post, $"/api/v1/lab/unmatched-results/{kept.Id}/assign", new AssignUnmatchedResultRequest(line.ResultId)))
+        {
+            assigned.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+            JsonNode.Parse(await assigned.Content.ReadAsStringAsync(Ct)).ShouldNotBeNull()["code"]!.GetValue<string>().ShouldBe("lab.unmatched_value_invalid");
+        }
+
+        (await SheetAsync(lab, tube)).Lines.ShouldHaveSingleItem().Value.ShouldBeNull();
+        var typed = (await lab.PostAsync<List<ResultSheetLine>>("/api/v1/lab/results",
+            new EnterResultsRequest([new ResultEntry(line.ResultId, "1,234", null, null, null, null)]))).ShouldHaveSingleItem();
+        typed.Value.ShouldBe("1234", "a person groups digits the Western way");
     }
 
     /// <summary>

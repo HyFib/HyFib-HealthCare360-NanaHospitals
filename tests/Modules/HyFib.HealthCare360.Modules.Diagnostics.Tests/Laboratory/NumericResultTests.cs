@@ -83,6 +83,39 @@ public sealed class NumericResultTests
         ResultInterpreter.Interpret(platelets, range, "250,000").Value.ShouldBe(new InterpretedResult("250000", 250_000m, ResultFlag.Normal, "150000 - 410000"));
     }
 
+    /// <summary>
+    /// DX-5 (review): an analyser set to a decimal comma sends a TSH of 2.345 as "2,345", which reads as Western grouping:
+    /// it was stored as 2345, a thousand times the value. HL7's NM and ASTM's numbers never group digits, so a comma from an
+    /// analyser is refused whatever follows it, and the value is kept among the unmatched results; typed in, the same
+    /// grouping still reads.
+    /// </summary>
+    [Theory]
+    [InlineData("2,345")]
+    [InlineData("1,234")]
+    [InlineData("1,20,000")]
+    [InlineData("<1,000")]
+    [InlineData("9,0")]
+    public void An_analysers_comma_is_never_read_as_grouping(string value)
+    {
+        var tsh = Numeric(decimals: 3, name: "TSH", unit: "µIU/mL");
+
+        var sent = ResultInterpreter.Interpret(tsh, Range(0.4m, 4.2m), value, fromAnalyser: true);
+
+        sent.IsFailure.ShouldBeTrue(value);
+        sent.Error!.Message.ShouldBe(
+            $"TSH needs a number with a decimal point: the analyser sent {value}, and a comma from an analyser may be a decimal comma, so it is not read. Set the analyser to send a decimal point.");
+    }
+
+    [Fact]
+    public void An_analysers_number_with_a_decimal_point_reads_as_before_and_a_typed_grouping_still_reads()
+    {
+        var tsh = Numeric(decimals: 3, name: "TSH", unit: "µIU/mL");
+
+        ResultInterpreter.Interpret(tsh, Range(0.4m, 4.2m), "2.345", fromAnalyser: true).Value.ShouldBe(new InterpretedResult("2.345", 2.345m, ResultFlag.Normal, "0.400 - 4.200"));
+        ResultInterpreter.Interpret(tsh, Range(0.4m, 4.2m), "<0.005", fromAnalyser: true).Value.NumericValue.ShouldBe(0.005m);
+        ResultInterpreter.Interpret(tsh, Range(0.4m, 4.2m), "1,234").Value.NumericValue.ShouldBe(1234m, "a person groups digits; an analyser does not");
+    }
+
     private static JsonElement Cases()
     {
         using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(
