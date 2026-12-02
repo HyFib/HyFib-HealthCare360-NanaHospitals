@@ -3,6 +3,7 @@ import { closeDrafts, draftStorage, draftStorageKey } from '@hc360/core';
 import { screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { patientDraftKey } from '@/lib/patientFormDraft';
 import { FRONT_OFFICE_ANSWERS, PATIENTS } from './accessibility/fixtures/frontOffice';
 import { fakeServer, openScreen, SCREEN_TESTS, SLOW, STAFF_USER, stubBrowserApis } from './appScreen';
 
@@ -36,7 +37,7 @@ beforeEach(() => {
   stubBrowserApis();
   // As HC360 kept it before (one draft for every patient), and as it keeps it now (under the patient).
   draftStorage.setItem(draftStorageKey(STAFF_USER.id, 'lab-order-new'), RAVIS_ORDER);
-  draftStorage.setItem(draftStorageKey(STAFF_USER.id, `lab-order-new:${RAVI.id}`), RAVIS_ORDER);
+  draftStorage.setItem(draftStorageKey(STAFF_USER.id, patientDraftKey('lab-order-new', RAVI.id)), RAVIS_ORDER);
   fakeServer({
     ...FRONT_OFFICE_ANSWERS,
     [`GET /api/v1/patients/${ASHA.id}`]: ASHA,

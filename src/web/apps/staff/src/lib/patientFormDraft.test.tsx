@@ -1,5 +1,5 @@
 import { FluentProvider, webLightTheme } from '@fluentui/react-components';
-import { closeDrafts, draftStorage, draftStorageKey, useSession, type AuthUser } from '@hc360/core';
+import { closeDrafts, draftStorage, draftStorageKey, useDrafts, useSession, type AuthUser } from '@hc360/core';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect } from 'react';
@@ -57,29 +57,58 @@ function kept(key: string): Order | null {
   return raw ? (JSON.parse(raw) as { value: Order }).value : null;
 }
 
-function OrderForm({ patient, onForm }: { patient: Patient | null; onForm: (form: UseFormReturn<Order>) => void }) {
+function OrderForm({
+  patient,
+  onForm,
+}: {
+  patient: Patient | null;
+  onForm: (form: UseFormReturn<Order>, clear: () => void) => void;
+}) {
   const form = useForm<Order>({ defaultValues: { patient, notes: '' } });
   const draft = usePatientFormDraft(form, FORM, (_, ofPatient) =>
     ofPatient ? 'An order for this patient was found.' : 'An order was found.',
   );
   useEffect(() => {
-    onForm(form);
-  }, [onForm, form]);
+    onForm(form, draft.clear);
+  }, [onForm, form, draft.clear]);
   return <FluentProvider theme={webLightTheme}>{draft.offer}</FluentProvider>;
 }
 
-/** The order form, opened for `patient` (or none): what it shows, and choosing its patient as the picker does. */
+/**
+ * The order form, opened for `patient` (or none): what it shows, choosing its patient as the picker does, typing its notes
+ * (kept by the draft's timer, which a test that types fakes), placing the order and closing it.
+ */
 function openOrder(patient: Patient | null) {
   let form: UseFormReturn<Order> | null = null;
-  render(<OrderForm patient={patient} onForm={(opened) => (form = opened)} />);
+  let clear: () => void = () => undefined;
+  const { unmount } = render(
+    <OrderForm
+      patient={patient}
+      onForm={(opened, clearDraft) => {
+        form = opened;
+        clear = clearDraft;
+      }}
+    />,
+  );
   return {
     shown: () => form!.getValues(),
     pick: (next: Patient | null) => act(() => form!.setValue('patient', next, { shouldDirty: true })),
+    type: (notes: string) => {
+      act(() => form!.setValue('notes', notes, { shouldDirty: true }));
+      act(() => vi.advanceTimersByTime(5_000));
+    },
+    place: () => {
+      clear();
+      unmount();
+    },
+    close: () => unmount(),
   };
 }
 
 beforeEach(() => {
   useSession.setState({ status: 'authenticated', accessToken: 't1', expiresAt: null, user, locked: false });
+  // The user's drafts are open, as they are once the server's key has come (in memory only here: no key is given).
+  useDrafts.setState({ openFor: user.id });
   // The restore bar measures itself, which jsdom cannot.
   vi.stubGlobal(
     'ResizeObserver',
@@ -148,6 +177,57 @@ describe('the draft of a form about a patient', () => {
     openOrder(ravi);
 
     expect(screen.queryByRole('button', { name: 'Restore it' })).not.toBeInTheDocument();
+  });
+
+  it('is kept under a key that does not name the patient', () => {
+    const id = '0192a000-0000-7000-8000-00000000e901';
+
+    expect(patientDraftKey(FORM, id)).not.toContain(id);
+    expect(patientDraftKey(FORM, id)).toBe(patientDraftKey(FORM, id));
+    expect(patientDraftKey(FORM, id)).not.toBe(patientDraftKey(FORM, '0192a000-0000-7000-8000-00000000e902'));
+  });
+
+  it('typed before a patient was chosen goes with that patient: once the order is placed, a new form offers nothing', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const order = openOrder(null);
+    order.type('Two tubes, fasting');
+    expect(kept(patientDraftKey(FORM, null))?.notes).toBe('Two tubes, fasting');
+
+    order.pick(ravi);
+    order.place();
+
+    openOrder(null);
+    expect(screen.queryByRole('button', { name: 'Restore it' })).not.toBeInTheDocument();
+    expect(kept(patientDraftKey(FORM, null))).toBeNull();
+    expect(kept(patientDraftKey(FORM, ravi.id))).toBeNull();
+  });
+
+  it("typed before a patient was chosen is offered on that patient's form once they are chosen, not on a blank one", () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const order = openOrder(null);
+    order.type('Two tubes, fasting');
+    order.pick(ravi);
+    order.close();
+
+    // The next order, another patient's perhaps: nothing of Ravi's is offered on it.
+    const next = openOrder(null);
+    expect(screen.queryByRole('button', { name: 'Restore it' })).not.toBeInTheDocument();
+    next.close();
+
+    openOrder(ravi);
+    expect(screen.getByRole('button', { name: 'Restore it' })).toBeInTheDocument();
+    expect(kept(patientDraftKey(FORM, ravi.id))).toEqual({ patient: ravi, notes: 'Two tubes, fasting' });
+  });
+
+  it('of a patient stays kept, on offer, when that patient is chosen on a form opened without one', () => {
+    keep(patientDraftKey(FORM, ravi.id), { patient: ravi, notes: 'Fasting since 8' });
+    const order = openOrder(null);
+
+    // The form now holds Ravi and nothing else: that is not kept over his order on offer.
+    order.pick(ravi);
+
+    expect(screen.getByRole('button', { name: 'Restore it' })).toBeInTheDocument();
+    expect(kept(patientDraftKey(FORM, ravi.id))?.notes).toBe('Fasting since 8');
   });
 
   it('is kept under the patient chosen on the form while it is typed in', () => {
