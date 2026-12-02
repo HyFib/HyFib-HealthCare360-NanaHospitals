@@ -196,7 +196,7 @@ back-entry window (`downtime.backEntryHours.pharmacySale`, 72 hours, at most 14 
 (422 `backentry.late`). The invoice then takes the number as its invoice number and the time as `soldAt`, its payments,
 the day book is dated at the time on the paper, and `enteredFromPaperAt` records when it was entered (`PharmacySaleDetail.enteredFromPaperAt`; the entry is audited as `patients.entered_from_paper`
 against the sale). Stock moves when the sale is entered, from the batches handed over: the stock ledger shows the entry
-time, not the paper's. The controlled-drug register is dated the same way, when the line is written: a bound register is
+time, not the paper's. The controlled-drug register is dated the same way, when the stock moved: a bound register is
 in order, and each line's running balance is the stock after its own movement, so a line dated at the paper's time would
 sit among movements made since and carry a balance that does not follow from them. The line's `remarks` say "Entered from
 the paper sale of 10 Nov 2026 22:30 IST, invoice …", with the paper's time and the invoice. A counter sale made on paper whose prescription reference is the number of an open OP queue entry
@@ -386,9 +386,12 @@ charts it on the chart's line of that drug, if any (`docs/modules/inpatient.md`,
 | GET | `/registers/schedule-h/export?…` | `pharmacy.registers` | → CSV, audited |
 
 The controlled-drug register holds exactly one line per stock-ledger movement (unique `ledger_entry_id`). Pharmacy
-documents write their own lines with the patient and prescriber. A line is dated when it is written: a sale entered from
-paper after a downtime is written when it is entered, and its `remarks` carry the paper's time and the invoice (the
-invoice, the GST return and the day book keep the paper's date). `remarks` are shown on the register page, in its CSV, and
+documents write their own lines with the patient and prescriber. A line is dated as its stock moved: at its stock-ledger
+row's time, which the stock service stamps under the item's lock (as the lines of other modules' movements are dated), so
+the register runs in the order its balances were taken. A time taken before the lock would put two sales of one drug made
+at the same moment in the other order, and a correct narcotic count would differ from the register's last balance (review
+finding PH-2). A sale entered from paper after a downtime is written when it is entered, and its `remarks` carry the
+paper's time and the invoice (the invoice, the GST return and the day book keep the paper's date). `remarks` are shown on the register page, in its CSV, and
 on the NDPS accounts (Form 3H, Form 3E and the Form 3H CSV). Everything else arrives through
 `ControlledStockMoved` (see Events): GRN, transfers, adjustments, write-offs, OT consumption.
 
