@@ -52,7 +52,7 @@ internal static class LeaveEndpoints
 
         group.MapGet("/leave/requests", ListRequests).RequirePermission(HRPermissions.LeaveApprove);
         group.MapPost("/employees/{employeeId:guid}/leave-requests", async (Guid employeeId, ApplyLeaveRequest r, LeaveService leave, CancellationToken ct) =>
-                (await leave.ApplyAsync(employeeId, r, ct)).ToCreated(id => $"/api/v1/hr/leave/requests/{id}"))
+                (await leave.ApplyAsync(employeeId, r, onBehalf: true, ct)).ToCreated(id => $"/api/v1/hr/leave/requests/{id}"))
             .RequirePermission(HRPermissions.LeaveApprove).WithValidation<ApplyLeaveRequest>();
         group.MapPost("/leave/requests/{id:guid}/approve", async (Guid id, DecisionRequest r, LeaveService leave, CancellationToken ct) =>
                 (await leave.DecideAsync(id, approve: true, r.Note, ct)).ToNoContent())

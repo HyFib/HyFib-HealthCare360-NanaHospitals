@@ -5,7 +5,9 @@ namespace HyFib.HealthCare360.Modules.HR.Services;
 
 /// <summary>
 /// Attendance regularisation with approval (HR-04): employees (or HR on their behalf) request a correction, the
-/// reporting manager or HR decides, and approved corrections are fed into the attendance calculation for the day.
+/// reporting manager or HR decides, and approved corrections are fed into the attendance calculation for the day. Nobody
+/// decides a correction of their own attendance (<see cref="OwnCode"/>), and a day of a month whose payroll is approved is not
+/// corrected (<see cref="PayrollClosedCode"/>): its pay is settled.
 /// </summary>
 public sealed class RegularisationService(
     HospitalDbContext db,
@@ -17,13 +19,26 @@ public sealed class RegularisationService(
     /// <summary>Requests older than this are refused so payroll months can close.</summary>
     public const int MaxAgeDays = 45;
 
-    public async Task<Result<Guid>> RequestAsync(Guid employeeId, RequestRegularisationRequest request, CancellationToken ct)
+    /// <summary>Refused: a decision on a correction of one's own attendance.</summary>
+    public const string OwnCode = "hr.attendance_own";
+
+    /// <summary>Refused: a correction of a day of a month whose payroll is approved, paid or locked.</summary>
+    public const string PayrollClosedCode = "attendance.payroll_closed";
+
+    /// <param name="onBehalf">HR (or the reporting manager) asks for the employee, not the employee for themself.</param>
+    public async Task<Result<Guid>> RequestAsync(Guid employeeId, RequestRegularisationRequest request, bool onBehalf, CancellationToken ct)
     {
         var employee = await db.Set<Employee>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
             .FirstOrDefaultAsync(e => e.Id == employeeId, ct);
         if (employee is null)
         {
             return Error.NotFound(nameof(Employee), employeeId);
+        }
+
+        // On someone's behalf only as one who decides their corrections: HR of their facility, or their reporting manager.
+        if (onBehalf && (await approvers.EnsureCanDecideAsync(employee.Id, employee.FacilityId, HRPermissions.AttendanceManage, ct)).IsFailure)
+        {
+            return Error.Forbidden("hr.not_approver", "Only HR of the employee's facility, or their reporting manager, asks for a correction on their behalf.");
         }
 
         if (!employee.IsEmployedOn(request.Date))
@@ -36,6 +51,11 @@ public sealed class RegularisationService(
         if (locked)
         {
             return Error.Rule("attendance.locked", "Payroll for that month is locked; attendance can no longer be corrected.");
+        }
+
+        if (await PayrollClosedAsync(employee.FacilityId, request.Date, ct) is { } closed)
+        {
+            return closed;
         }
 
         var pending = await db.Set<AttendanceRegularisation>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
@@ -82,6 +102,18 @@ public sealed class RegularisationService(
             return approver.Error!;
         }
 
+        // Asked for by a colleague on one's behalf, it is still one's own attendance, and own pay: someone else decides it.
+        if (currentUser.UserId is { } userId && await db.Set<Employee>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                .AnyAsync(e => e.Id == regularisation.EmployeeId && e.UserId == userId, ct))
+        {
+            return Error.Forbidden(OwnCode, "This is your own attendance, so your manager or someone else in HR decides the correction.");
+        }
+
+        if (approve && await PayrollClosedAsync(regularisation.FacilityId, regularisation.Date, ct) is { } closed)
+        {
+            return closed;
+        }
+
         var now = time.GetUtcNow();
         var result = approve ? regularisation.Approve(approver.Value, now, note) : regularisation.Reject(approver.Value, now, note);
         if (result.IsFailure)
@@ -89,10 +121,17 @@ public sealed class RegularisationService(
             return result;
         }
 
+        // The decision and the attendance (and payroll) it changes are saved together, or neither is.
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         await db.SaveChangesAsync(ct);
         if (approve)
         {
             await attendance.ComputeAsync(regularisation.FacilityId, regularisation.Date, regularisation.Date, [regularisation.EmployeeId], ct);
+        }
+
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
         }
 
         await approvers.NotifyEmployeeAsync(regularisation.EmployeeId,
@@ -100,6 +139,21 @@ public sealed class RegularisationService(
             $"Your request for {regularisation.Date:dd MMM yyyy} was {(approve ? "approved" : "rejected")}." + (string.IsNullOrWhiteSpace(note) ? string.Empty : $" Note: {note.Trim()}"),
             "/hr/me/attendance", ct);
         return Result.Success();
+    }
+
+    /// <summary>
+    /// The refusal when <paramref name="date"/>'s month has an approved, paid or locked payroll at <paramref name="facilityId"/>:
+    /// the correction would change the day's attendance and not the pay already settled. Null when it has none.
+    /// </summary>
+    private async Task<Error?> PayrollClosedAsync(Guid facilityId, DateOnly date, CancellationToken ct)
+    {
+        var closed = await db.Set<PayrollRun>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .AnyAsync(r => r.FacilityId == facilityId && r.Year == date.Year && r.Month == date.Month
+                           && r.Status != PayrollRunStatus.Draft && r.Status != PayrollRunStatus.Processed, ct);
+        return closed
+            ? Error.Rule(PayrollClosedCode,
+                $"Payroll for {date:MMMM yyyy} is already approved, so the attendance of {date:dd MMM yyyy} is no longer corrected: it would not change that month's pay. Ask HR to settle the day (arrears in this month's payroll).")
+            : null;
     }
 
     /// <summary>Withdraws the employee's own pending request.</summary>

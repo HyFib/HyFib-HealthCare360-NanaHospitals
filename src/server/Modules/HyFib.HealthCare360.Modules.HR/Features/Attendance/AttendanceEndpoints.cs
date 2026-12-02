@@ -25,7 +25,7 @@ internal static class AttendanceEndpoints
             .RequirePermission(HRPermissions.AttendanceManage).WithValidation<DecisionRequest>();
 
         app.MapPost("/api/v1/hr/employees/{employeeId:guid}/regularisations", async (Guid employeeId, RequestRegularisationRequest r, RegularisationService service, CancellationToken ct) =>
-                (await service.RequestAsync(employeeId, r, ct)).ToCreated(id => $"/api/v1/hr/attendance/regularisations/{id}"))
+                (await service.RequestAsync(employeeId, r, onBehalf: true, ct)).ToCreated(id => $"/api/v1/hr/attendance/regularisations/{id}"))
             .WithTags("HR").RequirePermission(HRPermissions.AttendanceManage).WithValidation<RequestRegularisationRequest>();
     }
 
