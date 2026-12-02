@@ -110,8 +110,10 @@ internal static class AttendanceEndpoints
             return Error.Rule("facility.required", "Select a facility first.").ToProblem();
         }
 
+        // Days of months whose payroll is approved are left as they are: the answer names those months, so HR know why.
+        var skipped = await attendance.ClosedMonthNamesAsync(facilityId, request.From, request.To, ct);
         var written = await attendance.ComputeAsync(facilityId, request.From, request.To, request.EmployeeId is { } id ? [id] : null, ct);
-        return TypedResults.Ok(new ComputeAttendanceResult(written));
+        return TypedResults.Ok(new ComputeAttendanceResult(written, skipped));
     }
 
     private static async Task<IResult> Punches(Guid? employeeId, DateOnly from, DateOnly to, HospitalDbContext db, CancellationToken ct)

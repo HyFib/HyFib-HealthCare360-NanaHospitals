@@ -106,6 +106,16 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
         return null;
     }
 
+    /// <summary>
+    /// The months from <paramref name="from"/>'s to <paramref name="to"/>'s whose payroll at the facility is approved, paid or
+    /// locked, so whose days <see cref="ComputeAsync"/> leaves as they are, in words ("November 2026"), oldest first.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> ClosedMonthNamesAsync(Guid facilityId, DateOnly from, DateOnly to, CancellationToken ct) =>
+        to < from
+            ? []
+            : [.. (await ClosedMonthsAsync(facilityId, from, to, ct)).Order()
+                .Select(key => new DateOnly(key / 100, key % 100, 1).ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture))];
+
     /// <summary>The months (yyyymm) from <paramref name="from"/>'s to <paramref name="to"/>'s whose payroll at the facility is approved, paid or locked.</summary>
     private async Task<IReadOnlySet<int>> ClosedMonthsAsync(Guid facilityId, DateOnly from, DateOnly to, CancellationToken ct)
     {
