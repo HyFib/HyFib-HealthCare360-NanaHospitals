@@ -306,6 +306,11 @@ public sealed class RedisBackplaneTests
         builder.Services.AddAuthentication(StaffSignIn.Name).AddScheme<AuthenticationSchemeOptions, StaffSignIn>(StaffSignIn.Name, null);
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton(Substitute.For<IPermissionService>());
+
+        // The events hub serves a connection only while its session is open (RealtimeSessionWatch): this one's stays open.
+        var sessions = Substitute.For<ISessionValidator>();
+        sessions.GetStateAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(SessionState.Active));
+        builder.Services.AddSingleton(sessions);
         builder.Services.AddRealtimeTopic(new RealtimeTopicPolicy("ward", RealtimeTopicScope.Record, [], (_, _, _, _) => Task.FromResult(true)));
         builder.Services.AddScoped<RealtimeTopicAuthorizer>();
 
@@ -493,6 +498,7 @@ public sealed class RedisBackplaneTests
                 new Claim(HcClaims.UserId, Guid.NewGuid().ToString()),
                 new Claim(HcClaims.UserType, HcClaims.StaffType),
                 new Claim(HcClaims.Facility, Guid.NewGuid().ToString()),
+                new Claim(HcClaims.Session, Guid.NewGuid().ToString()),
             ],
             Name));
 
