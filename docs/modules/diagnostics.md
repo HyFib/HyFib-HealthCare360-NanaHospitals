@@ -133,7 +133,7 @@ writes the label (`lab-tubes`); otherwise the 50 × 25 mm label page prints. See
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
 | GET | `/?status&search` | results.enter or results.verify | → `PagedResult<UnmatchedResultDto>` (analyser, sample barcode as sent, the tube and patient when known, the result it was for, channel, value, the analyser's unit, flags, status and comment, resulted and received times, reason, detail, status, who resolved it and how), newest first; `status` Open (default), Assigned or Discarded; `search` is a sample barcode, an analyser code or a channel code |
-| POST | `/{id}/assign` | `lab.results.enter` | `AssignUnmatchedResultRequest` (resultId) → 204; the value is entered on that result as an analyser's, never auto-validated nor verified in bulk, with why in its held reasons (`ResultSheetLine.assignedFromUnmatched`; see *Bulk verification verifies normal results only*); a tube-number notice the result held stays (DX-8); 422 `lab.result_verified` (a pathologist reopens it first), `lab.unmatched_value_invalid`, `lab.unmatched_resolved`, `lab.unmatched_withdrawn` (the analyser's withdrawal of a verified result, which is only discarded), or the result entry refusals (`lab.item_cancelled`, `lab.result_released`, `lab.sample_not_in_lab`); audited `lab.unmatched.assigned` |
+| POST | `/{id}/assign` | `lab.results.enter` | `AssignUnmatchedResultRequest` (resultId) → 204; the value is entered on that result as an analyser's, never auto-validated nor verified in bulk, with why in its held reasons (`ResultSheetLine.assignedFromUnmatched`; see *Bulk verification verifies normal results only*); a tube-number notice the result held stays (DX-8). Why a person chose the test goes when a value is entered again; the doubt about the sample (the analyser named another patient, or was given a tube number that does not check) stays with the test whatever value it is given later, typed in, amended or sent by an analyser, which is then never auto-validated over it; 422 `lab.result_verified` (a pathologist reopens it first), `lab.unmatched_value_invalid`, `lab.unmatched_resolved`, `lab.unmatched_withdrawn` (the analyser's withdrawal of a verified result, which is only discarded), or the result entry refusals (`lab.item_cancelled`, `lab.result_released`, `lab.sample_not_in_lab`); audited `lab.unmatched.assigned` |
 | POST | `/{id}/discard` | `lab.results.enter` | `DiscardUnmatchedResultRequest` (reason, 5 to 300 characters) → 204; 422 `lab.unmatched_resolved`; audited `lab.unmatched.discarded` |
 
 ### Reports — `/api/v1/lab/reports`
@@ -197,9 +197,9 @@ Proficiency testing for NABL 112 and ISO 15189 7.3.7.3. Every change is audited 
 | GET | `/studies/{id}/images/series/{seriesUid}` | `radiology.images.view` | → `ImageSeriesDetail` (the series' objects in instance-number order, with frame counts, up to 2000) |
 | GET | `/studies/{id}/images/series/{seriesUid}/thumbnail` | `radiology.images.view`, rate limit `radiology-images` | → JPEG or PNG at 160 px: the PACS's series thumbnail, or the middle image rendered small |
 | GET | `/studies/{id}/images/series/{seriesUid}/instances/{instanceUid}/rendered?frame&size` | `radiology.images.view`, rate limit `radiology-images` | → JPEG or PNG; `size` 64–2048 (default 1024), `frame` 1–10000 for multi-frame objects |
-| GET · POST | `/studies/{id}/ai-findings` | GET: reports.write/verify · POST: `radiology.worklist` | `SubmitAiFindingRequest` (engine, version, finding, confidence, isUrgent) → `AiFindingDto` |
-| POST | `/ai-findings/{findingId}/review` | reports.write or reports.verify | `ReviewAiFindingRequest` (acknowledge, note) → `AiFindingDto` |
-| GET | `/worklist/mwl?date&station&modality` | `radiology.worklist` | → `ModalityWorklistItem[]`: the signed-in facility's worklist for one day exactly as the DICOM worklist server offers it (PN names, `yyyyMMdd`/`HHmmss`, sex M/F/O, XR sent as CR, 2.25 UIDs), for checking what a modality should see |
+| GET · POST | `/studies/{id}/ai-findings` | GET: reports.write/verify · POST: `radiology.worklist` | `SubmitAiFindingRequest` (engine, version, finding, confidence, isUrgent) → `AiFindingDto`. Both only for a user who may open the patient's record, as the study opens (403 `patient.restricted`; an engine's account posts for a restricted record only with restricted-read); the GET audits "Viewed the AI findings of imaging study …" |
+| POST | `/ai-findings/{findingId}/review` | reports.write or reports.verify | `ReviewAiFindingRequest` (acknowledge, note) → `AiFindingDto`; only for a user who may open the record of the finding's study |
+| GET | `/worklist/mwl?date&station&modality` | `radiology.worklist` | → `ModalityWorklistItem[]`: the signed-in facility's worklist for one day as the DICOM worklist server offers it (PN names, `yyyyMMdd`/`HHmmss`, sex M/F/O, XR sent as CR, 2.25 UIDs), for checking what a modality should see. A restricted patient the user may not open reads "Restricted patient" here (the modality itself gets the name, for the images); audited as a work list |
 | GET | `/reporting-worklist?modality` | reports.write or reports.verify | → `PagedResult<ImagingStudyListItem>` (urgent AI findings, then STAT, then oldest acquisition) |
 | GET | `/reports/{reportId}` | studies.read, worklist or reports.write (same as `/studies`) | → `ReportStudyRef` (studyId, reportId, status). Opens a report from the doctor's worklist (`WorklistResult.reportId`) or the patient's chart (a timeline result's `id`, a completed order line's `resultReference`) by its study; 404 when the report or its study is not visible in the facility. Ids only, so no PHI audit (opening the study audits) |
 | GET | `/tat?from&to&modality` | studies.read or reports.verify | → `RadiologyTatReport` (order→acquisition→report median/P90 per modality, repeat rate and reasons) |
@@ -216,6 +216,10 @@ Proficiency testing for NABL 112 and ISO 15189 7.3.7.3. Every change is audited 
 | POST | `/studies/{id}/report/verify` | `radiology.reports.verify` | `SignReportRequest` (criticalCall — required for a critical finding, release = true) → `RadiologyReportDto`; 422 `radiology.critical_call_required` |
 | POST | `/studies/{id}/report/release` | `radiology.reports.verify` | → `RadiologyReportDto` |
 | POST | `/studies/{id}/report/addenda` | `radiology.reports.verify` | `AddAddendumRequest` (text, reason, isCriticalFinding, criticalCall) → `RadiologyReportDto` |
+| GET | `/templates?modality&bodyPart&includeInactive` | reports.write or reports.verify | → `ReportTemplateDto[]` (matching body part first) |
+| POST · PUT | `/templates` · `/templates/{id}` | `radiology.reports.verify` | `SaveReportTemplateRequest` → 201 / 204 |
+| GET | `/procedures?modality&includeInactive` | studies.read, worklist or reports.verify | → `ImagingProcedureDto[]` |
+| POST · PUT | `/procedures` · `/procedures/{id}` | reports.verify or `masters.manage` | `SaveImagingProcedureRequest` (code, modality, bodyPart, serviceItemId, durationMinutes, requiresContrast, patientPreparation, requiresFormF — kept only for an ultrasound) → 201 / 204 |
 
 The report's changes (save, submit, verify, release, addenda) answer with the report, so they are made only for a user who
 may open the patient's record, as the report opens (403 `patient.restricted` for a restricted record without
@@ -223,10 +227,6 @@ break-the-glass). A cancelled study's report goes no further (DX-4): submitting,
 refused (422 `imaging.cancelled`), so a draft written before the clinician cancelled the order and sent on from a screen
 opened before is never released to the record and the portal, or sent to the patient. The draft itself was never
 editable once the study was cancelled (422 `imaging.not_reportable`).
-| GET | `/templates?modality&bodyPart&includeInactive` | reports.write or reports.verify | → `ReportTemplateDto[]` (matching body part first) |
-| POST · PUT | `/templates` · `/templates/{id}` | `radiology.reports.verify` | `SaveReportTemplateRequest` → 201 / 204 |
-| GET | `/procedures?modality&includeInactive` | studies.read, worklist or reports.verify | → `ImagingProcedureDto[]` |
-| POST · PUT | `/procedures` · `/procedures/{id}` | reports.verify or `masters.manage` | `SaveImagingProcedureRequest` (code, modality, bodyPart, serviceItemId, durationMinutes, requiresContrast, patientPreparation, requiresFormF — kept only for an ultrasound) → 201 / 204 |
 
 ### PCPNDT Form F — `/api/v1/radiology`
 
@@ -355,6 +355,36 @@ released results only, whoever asks: a test or report that is not released is li
 never with a value, and cancelled work is left out. Its results are read in the user's facility, like every
 diagnostics screen.
 
+## Work lists and restricted patients (EHR-07)
+
+The department's lists show a patient whose chart the user may not open as the bed board, the doctor's worklist, the
+ward round and the OPD queue show them (`WorkListPrivacy`, from `PatientAccessGuard.WithheldChartsAsync`): the lab
+worklist and its critical-results card, the tubes to draw, the order (accession) list, the report list, the tests sent
+out, the unmatched analyser results, a tube found by its barcode at the receiving desk, the critical call register, the
+radiology and cardiology study lists and reporting worklists, the modality worklist's JSON, and the PCPNDT Form F
+register and its export.
+
+* A restricted (VIP) record reads "Restricted patient" (`isRestricted`). The UHID, the age and sex, the accession and
+  tube numbers and the test or study stay, so the bench still matches the sample and the patient by UHID and barcode.
+  What would name the patient another way goes too: an unmatched result's detail (a patient mismatch names the tube's
+  patient) reads "Restricted record", and a Form F row's husband or father reads "Restricted record".
+* A record in a sensitive category the user does not hold (HIV, mental health, MTP, sexual violence) keeps its name and
+  UHID (`isConfidential`), so the patient is still served.
+* Either way the clinical free text is left out: a critical call's finding reads "Restricted record" or "Confidential
+  record" and its notes go, and a Form F row's result goes. The test or study stays, because the bench performs it.
+  Nothing says why: the row is marked, not with the category.
+* Whoever holds restricted-read, or has break-the-glass running for the patient, sees the list as before.
+* Every list view is recorded as the visit list is (A-1, `visit.searched`): a PHI-access entry with what was listed or
+  searched for, the filters, the page, how many matched and the patients shown (`lab.worklist.searched`,
+  `lab.collection.searched`, `lab.orders.searched`, `lab.reports.searched`, `lab.outsourced.searched`,
+  `lab.unmatched.searched`, `diagnostics.critical_calls.searched`, `radiology.studies.searched`,
+  `radiology.reporting_worklist.searched`, `radiology.modality_worklist.searched`, `radiology.form_f.register.viewed`,
+  `cardiology.studies.searched`, `cardiology.reporting_worklist.searched`). The Form F export keeps its own
+  `radiology.form_f.exported`.
+
+The screens mark such a row with a "Restricted" or "Confidential" badge, as the ward screens do (`RecordPrivacyBadge`).
+Opening the record from a row is guarded as before: a restricted record's sheet, study or report asks for break-the-glass.
+
 ## Workflow rules
 
 * **Tube planning**: tests share a tube when container, specimen, bench (section) and destination (in-house or reference
@@ -443,8 +473,10 @@ diagnostics screen.
   not grouping (DX-5): a decimal comma (`3,5`, `0,3`) or a slip (`12,34`) is not a number, and neither is a space between
   digits, so `3,5` is never stored as 35, flagged against the interval as that, and verified in bulk or automatically. A
   value typed in so is refused (400, "write decimals with a point (3.5, not 3,5) ..."), and an analyser's is kept among
-  the unmatched results as `InvalidValue`, where it cannot be put on a test. The result sheet reads numbers the same way
-  (`parseNumericResult`); both are tested against `src/web/apps/staff/src/modules/lab/numericResults.json`. Answer-type
+  the unmatched results as `InvalidValue`, where it cannot be put on a test. An analyser never groups digits (HL7's NM and
+  ASTM's numbers are digits and a point), so any comma it sends is refused the same way, grouping or not: from one set to
+  a decimal comma, "2,345" is 2.345, not 2345. Only a person may group digits. The result sheet reads typed numbers the
+  same way (`parseNumericResult`); both are tested against `src/web/apps/staff/src/modules/lab/numericResults.json`. Answer-type
   results flag Abnormal/Critical from the interval's normal/critical answer lists.
   An answer written as strip readers and immunoassay analysers write it is read as the test's own answer
   (`AnalyserAnswers`) when it names the same grade and exactly one of the test's answers does: `-`, `Neg`, `Negative`,
@@ -584,7 +616,9 @@ diagnostics screen.
   applies, the delta check passed, not a culture, no remarks, and nothing from the analyser to look at (no flag or `N`,
   final, in the test's unit, no comment), on a tube with no tube-number notice, not put on its test by hand from the
   unmatched results (`ResultSheetLine.assignedFromUnmatched`, DX-1: a person chose the tube, perhaps over the analyser's
-  word that the sample was another patient's, and the reasons saying so show only on the sheet), and no call that told
+  word that the sample was another patient's, and the reasons saying so show only on the sheet), not calculated by HC360
+  from such a result (`ResultSheetLine.calculatedFromAssigned`: a globulin worked from an albumin put on its test by hand,
+  read from the results of its order and tube as the tube-number notice is), and no call that told
   the doctor another value (`ResultSheetLine.told`: a critical value phoned and entered again since, normal or not, needs
   the call that corrects it). Anything flagged, critical, without an interval, delta-failed or with remarks waits for its
   sample's own result sheet. The dialog plans with that rule (`isReadyForBulkVerify`) and sends the request as a bulk verification
@@ -593,7 +627,8 @@ diagnostics screen.
   same rule itself, whatever the client sent, and when the request names any result that is not normal it verifies
   nothing and names them with why (422 `lab.bulk_not_normal`: "Potassium 5.9 mmol/L on tube 1000012342 (flagged high)",
   "... (the doctor was told another value)", "... (put on this test by hand from the unmatched results; the analyser
-  named another patient for the sample)"). The dialog then leaves those out and reads the samples again. Both sides
+  named another patient for the sample)", "... (calculated from a result put on its test by hand from the unmatched
+  results)"). The dialog then leaves those out and reads the samples again. Both sides
   are tested against one list of cases (`src/web/apps/staff/src/modules/lab/bulkVerification.json`). A bulk verification
   documents no critical call and acknowledges no tube-number notice (400); a QC override and release work as for any
   verification. Verifying an abnormal result on its sample's sheet is unchanged: the critical call, the QC override and
