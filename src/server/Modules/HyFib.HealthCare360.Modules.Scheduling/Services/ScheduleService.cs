@@ -49,16 +49,13 @@ public sealed class ScheduleService(HospitalDbContext db, ICurrentUser currentUs
             Notes = Clean(request.Notes),
         }).ToList();
 
-        var overlap = await FindOverlapAsync(schedules, ct);
-        if (overlap is not null)
-        {
-            return overlap;
-        }
-
-        // A new session can cover bookings an earlier change left without one: they are stranded no longer.
+        // A new session can cover bookings an earlier change left without one: they are stranded no longer. The overlap is
+        // checked under the doctor's lock, as the session is saved: two sessions added at once for the same doctor take turns,
+        // and the second sees the first.
         db.AddRange(schedules);
-        await SaveAsync([request.PractitionerId], null, null, StrandingCause.Of(schedules[0], SessionChange.Added), ct);
-        return new SchedulesCreated(schedules.Select(s => s.Id).ToList());
+        var saved = await SaveAsync(
+            [request.PractitionerId], null, null, StrandingCause.Of(schedules[0], SessionChange.Added), ct, () => FindOverlapAsync(schedules, ct));
+        return saved.IsFailure ? saved.Error! : new SchedulesCreated(schedules.Select(s => s.Id).ToList());
     }
 
     public async Task<Result<ScheduleSaved>> UpdateAsync(Guid id, UpdateScheduleRequest request, CancellationToken ct)
@@ -89,15 +86,11 @@ public sealed class ScheduleService(HospitalDbContext db, ICurrentUser currentUs
         schedule.IsActive = request.IsActive;
         schedule.Notes = Clean(request.Notes);
 
-        var overlap = await FindOverlapAsync([schedule], ct);
-        if (overlap is not null)
-        {
-            return overlap;
-        }
-
         // Shortened, moved to another day, ended or turned off: the bookings still to come that no session covers any more,
-        // the session's own and any another session covered for a while, are stranded, marked, and their patients told.
-        return (await SaveAsync([schedule.PractitionerId], null, schedule.Id, StrandingCause.Of(schedule), ct)).For(schedule.Id);
+        // the session's own and any another session covered for a while, are stranded, marked, and their patients told. The
+        // overlap is checked under the doctor's lock, as the change is saved.
+        return For(schedule.Id, await SaveAsync(
+            [schedule.PractitionerId], null, schedule.Id, StrandingCause.Of(schedule), ct, () => FindOverlapAsync([schedule], ct)));
     }
 
     public async Task<Result<ScheduleSaved>> DeleteAsync(Guid id, CancellationToken ct)
@@ -109,7 +102,7 @@ public sealed class ScheduleService(HospitalDbContext db, ICurrentUser currentUs
         }
 
         db.Remove(schedule);
-        return (await SaveAsync([schedule.PractitionerId], null, schedule.Id, StrandingCause.Of(schedule, SessionChange.Deleted), ct)).For(schedule.Id);
+        return For(schedule.Id, await SaveAsync([schedule.PractitionerId], null, schedule.Id, StrandingCause.Of(schedule, SessionChange.Deleted), ct));
     }
 
     public async Task<Result<ScheduleSaved>> SaveExceptionAsync(Guid? id, SaveScheduleExceptionRequest request, CancellationToken ct)
@@ -180,7 +173,7 @@ public sealed class ScheduleService(HospitalDbContext db, ICurrentUser currentUs
         // patient already told about the booking (by an earlier save of this leave, or another leave over it) is not told
         // again; a booking it no longer covers, shortened or edited, is forgotten, so a later leave over it tells them again.
         // An extra session cut or moved off a booking leaves it without a session: it is stranded as a session change's are.
-        return (await SaveAsync(doctors, () => StrandedLookup.ByLeaveAsync(db, exception, ct), null, StrandingCause.Of(exception), ct)).For(exception.Id);
+        return For(exception.Id, await SaveAsync(doctors, () => StrandedLookup.ByLeaveAsync(db, exception, ct), null, StrandingCause.Of(exception), ct));
     }
 
     public async Task<Result<ScheduleSaved>> DeleteExceptionAsync(Guid id, CancellationToken ct)
@@ -199,7 +192,7 @@ public sealed class ScheduleService(HospitalDbContext db, ICurrentUser currentUs
         // Withdrawn: a leave's or block's bookings are stranded no longer (unless another leave covers them), and their
         // reminders go; an extra session's bookings that no other session covers are left without one, and stranded.
         db.Remove(exception);
-        return (await SaveAsync([exception.PractitionerId], null, null, StrandingCause.Of(exception, withdrawn: true), ct)).For(exception.Id);
+        return For(exception.Id, await SaveAsync([exception.PractitionerId], null, null, StrandingCause.Of(exception, withdrawn: true), ct));
     }
 
     /// <summary>
@@ -212,12 +205,21 @@ public sealed class ScheduleService(HospitalDbContext db, ICurrentUser currentUs
     /// without a session (one another session covered for a while, or an extra session's), with how many patients are to be
     /// told, and when.
     /// </summary>
-    private async Task<Stranded> SaveAsync(
+    /// <param name="refusedUnderLock">
+    /// A rule the change must meet, read under the doctors' locks before anything is saved (a session may not overlap
+    /// another): what another change committed while this one waited for the lock is seen. Its error stops the change.
+    /// </param>
+    private async Task<Result<Stranded>> SaveAsync(
         IReadOnlyCollection<Guid> doctors, Func<Task<IReadOnlyList<StrandedLookup.StrandedRow>>>? onLeave, Guid? changedSession,
-        StrandingCause cause, CancellationToken ct)
+        StrandingCause cause, CancellationToken ct, Func<Task<Error?>>? refusedUnderLock = null)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await AdvisoryLocks.AcquireAsync(db, doctors.Select(AdvisoryLocks.DoctorKey), ct);
+        if (refusedUnderLock is not null && await refusedUnderLock() is { } refused)
+        {
+            return refused;
+        }
+
         await db.SaveChangesAsync(ct);
         var leave = onLeave is null ? [] : await onLeave();
         var affected = new List<StrandedLookup.StrandedRow>(leave);
@@ -242,6 +244,8 @@ public sealed class ScheduleService(HospitalDbContext db, ICurrentUser currentUs
     {
         public ScheduleSaved For(Guid id) => new(id, Affected, ToTell, TellAt);
     }
+
+    private static Result<ScheduleSaved> For(Guid id, Result<Stranded> saved) => saved.IsFailure ? saved.Error! : saved.Value.For(id);
 
     private async Task<Result> CheckReferencesAsync(Guid practitionerId, Guid departmentId, CancellationToken ct)
     {
