@@ -147,12 +147,53 @@ export function dietInForce<T extends DietOrderSpan>(
   today: string,
 ): { current: T | null; next: T | null } {
   const active = orders.filter((o) => o.status === 'Active' && (o.endDate === null || o.endDate >= today));
-  const waiting = active.filter((o) => o.startDate > today).sort((a, b) => a.startDate.localeCompare(b.startDate));
+  const waiting = active
+    .filter((o) => isScheduledChange(o, today))
+    .sort((a, b) => a.startDate.localeCompare(b.startDate));
   const inForce = active.find((o) => o.startDate <= today) ?? null;
   if (inForce) {
     return { current: inForce, next: waiting[0] ?? null };
   }
   return { current: waiting[0] ?? null, next: waiting[1] ?? null };
+}
+
+/** A change waiting for its first day (active, from a day after today): it is withdrawn, not stopped. */
+export function isScheduledChange(order: DietOrderSpan, today: string): boolean {
+  return order.status === 'Active' && order.startDate > today;
+}
+
+/**
+ * What a new order from `start` meets among the stay's changes already scheduled, as the server decides it: a change
+ * scheduled from that very day is not replaced (the order is refused, `clash`), and the first change scheduled after it
+ * still starts then, the new order ending the day before it (`endsBefore`).
+ */
+export function scheduledAround<T extends DietOrderSpan>(
+  orders: readonly T[],
+  start: string,
+  today: string,
+): { clash: T | null; endsBefore: T | null } {
+  const waiting = orders
+    .filter((o) => isScheduledChange(o, today))
+    .sort((a, b) => a.startDate.localeCompare(b.startDate));
+  return {
+    clash: waiting.find((o) => o.startDate === start) ?? null,
+    endsBefore: waiting.find((o) => o.startDate > start) ?? null,
+  };
+}
+
+/**
+ * What stopping a diet does, for the Stop dialog: it ends now, so the meals still to come today are cancelled. Nil by
+ * mouth from a later day ("surgery tomorrow") is a change from that day, not a stop, or today's meals are lost too.
+ * `scheduled` says what still starts on its day, when a change is scheduled.
+ */
+export function stopDescription(scheduled: string | null): string {
+  return [
+    'Meals not yet served, today’s included, are cancelled. Order a new diet when the patient can eat again.',
+    scheduled,
+    'For nil by mouth from a later day, use Change diet and choose that day.',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 /** Free text or chips → clean restriction list: trimmed, no blanks, no duplicates (case-insensitive), at most 10. */

@@ -30,9 +30,9 @@ public enum FoodPreference
 
 /// <summary>
 /// A patient's diet prescription for an admission (DIET-01). One order is in force per admission on any day: a new order
-/// supersedes the previous one from its first day, so the kitchen never receives two diets for the same patient. Orders
-/// created from clinical orders without an exact diet match, or without known preferences, are flagged for the
-/// dietitian's review.
+/// supersedes the previous one from its first day, and ends before a change already scheduled after it
+/// (<see cref="DietSchedule"/>), so the kitchen never receives two diets for the same patient. Orders created from
+/// clinical orders without an exact diet match, or without known preferences, are flagged for the dietitian's review.
 /// </summary>
 public sealed class DietOrder : AuditableEntity, IFacilityScoped
 {
@@ -84,8 +84,9 @@ public sealed class DietOrder : AuditableEntity, IFacilityScoped
     /// A new order for the same admission replaces this one from <paramref name="newStart"/>. A change from a later day
     /// leaves this order in force until the day before: it stays active with that end date, so the rest of today's meals
     /// are served as ordered and the hourly meal plan, which plans only the orders in force, keeps them too. It is closed
-    /// once that day has passed (<see cref="CloseIfEnded"/>). A change from today closes it now, and an order that was
-    /// only to start on or after the new one's first day never starts.
+    /// once that day has passed (<see cref="CloseIfEnded"/>). A change from today closes it now. A new order is fitted in
+    /// with <see cref="DietSchedule.Fit"/>, which never lets it replace a change scheduled to start on or after its first
+    /// day: it ends before that change instead.
     /// </summary>
     public void Supersede(DateOnly newStart, DateOnly today, DateTimeOffset now)
     {
@@ -111,6 +112,38 @@ public sealed class DietOrder : AuditableEntity, IFacilityScoped
         }
 
         Close(DietOrderStatus.Stopped, lastDate, reason, null, now);
+    }
+
+    /// <summary>
+    /// Ends this order the day before a diet change scheduled from <paramref name="changeStart"/>, which still starts then
+    /// (<see cref="DietSchedule.Fit"/>). The order stays active, and in force, until that day.
+    /// </summary>
+    public void EndBefore(DateOnly changeStart)
+    {
+        EndDate = changeStart.AddDays(-1);
+        StopReason = string.Create(CultureInfo.InvariantCulture, $"Ends before the diet change scheduled from {changeStart:dd-MM-yyyy}.");
+    }
+
+    /// <summary>
+    /// The change this order was to end before was withdrawn before its first day (<see cref="DietSchedule.Withdraw"/>): the
+    /// order stays in force until the next change still scheduled (<paramref name="nextChange"/>), or with no end, as it was
+    /// written.
+    /// </summary>
+    public void Reopen(DateOnly? nextChange)
+    {
+        if (Status != DietOrderStatus.Active)
+        {
+            return;
+        }
+
+        if (nextChange is { } next)
+        {
+            EndBefore(next);
+            return;
+        }
+
+        EndDate = null;
+        StopReason = null;
     }
 
     /// <summary>

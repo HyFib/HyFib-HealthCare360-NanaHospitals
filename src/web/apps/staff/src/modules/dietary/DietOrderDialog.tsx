@@ -14,6 +14,7 @@ import {
   makeStyles,
   MessageBar,
   MessageBarBody,
+  MessageBarTitle,
   Option,
   Select,
   Spinner,
@@ -38,6 +39,7 @@ import {
   MEAL_SLOTS,
   normalizeRestrictions,
   PREFERENCE_LABEL,
+  scheduledAround,
   slotsToMask,
   type FoodPreference,
   type MealSlot,
@@ -56,6 +58,11 @@ const useStyles = makeStyles({
   muted: { color: tokens.colorNeutralForeground3 },
 });
 
+/** An order's diet as the screens name it. */
+function dietLabel(order: DietOrderDto): string {
+  return order.dietName ?? order.dietCode ?? 'Another diet';
+}
+
 export interface DietAdmission {
   admissionId: string;
   /** Whose chart allergies (food ones above all) the dialog shows next to the diet. */
@@ -67,7 +74,8 @@ export interface DietAdmission {
 /**
  * Write (or change) the diet for an admitted patient. The new order replaces the current one from the day it starts and
  * the meal plan is updated at once: nil by mouth from today cancels the next meal immediately, while a change from
- * tomorrow leaves the rest of today's meals as they are.
+ * tomorrow leaves the rest of today's meals as they are. A change already scheduled is never lost to it: the dialog says
+ * that the new order ends the day before a later one, and that one from the scheduled change's own day is refused.
  */
 export function DietOrderDialog({
   admission,
@@ -82,6 +90,7 @@ export function DietOrderDialog({
   const notify = useNotify();
   const queryClient = useQueryClient();
   const types = useQuery(dietaryQueries.dietTypes());
+  const stay = useQuery(dietaryQueries.admissionOrders(admission.admissionId));
   const [dietTypeId, setDietTypeId] = useState(current?.dietTypeId ?? '');
   const [preference, setPreference] = useState<FoodPreference>(current?.preference ?? 'Vegetarian');
   const [restrictions, setRestrictions] = useState<string[]>(current?.restrictions ?? []);
@@ -114,7 +123,9 @@ export function DietOrderDialog({
   const fluidOk = fluidNumber === null || (Number.isInteger(fluidNumber) && fluidNumber >= 100 && fluidNumber <= 5000);
   const caloriesOk =
     calorieNumber === null || (Number.isInteger(calorieNumber) && calorieNumber >= 300 && calorieNumber <= 5000);
-  const valid = Boolean(type) && fluidOk && caloriesOk && (nilByMouth || rounds.length > 0);
+  // A change already scheduled is never replaced by this order: from its day it is refused, before it this one ends then.
+  const { clash, endsBefore } = scheduledAround(stay.data ?? [], startDate, todayIso());
+  const valid = Boolean(type) && fluidOk && caloriesOk && (nilByMouth || rounds.length > 0) && !clash;
 
   const toggleRestriction = (value: string) =>
     setRestrictions((current) =>
@@ -139,11 +150,15 @@ export function DietOrderDialog({
         orderedByPractitionerId: doctor?.id ?? null,
       }),
     onSuccess: (order) => {
-      notify.success(
-        `${order.dietName ?? 'Diet'} ordered for ${admission.patientName}`,
+      const starts =
         startDate > todayIso()
           ? `It starts on ${formatDateOnly(startDate)}; today’s meals are served as before.`
-          : 'Today’s meal plan has been updated.',
+          : 'Today’s meal plan has been updated.';
+      notify.success(
+        `${order.dietName ?? 'Diet'} ordered for ${admission.patientName}`,
+        order.endDate && endsBefore
+          ? `${starts} It runs until ${formatDateOnly(order.endDate)}: ${dietLabel(endsBefore)} still starts on ${formatDateOnly(endsBefore.startDate)} as scheduled.`
+          : starts,
       );
       void queryClient.invalidateQueries({ queryKey: dietaryKeys.all });
       onClose();
@@ -215,6 +230,25 @@ export function DietOrderDialog({
                   </Select>
                 </Field>
               </div>
+              {clash ? (
+                <MessageBar intent="warning" layout="multiline">
+                  <MessageBarBody>
+                    <MessageBarTitle>
+                      A change is already scheduled from {formatDateOnly(clash.startDate)}
+                    </MessageBarTitle>
+                    The diet changes to {dietLabel(clash)} that day. To replace it, withdraw that change first;
+                    otherwise start this order today.
+                  </MessageBarBody>
+                </MessageBar>
+              ) : endsBefore ? (
+                <MessageBar intent="info" layout="multiline">
+                  <MessageBarBody>
+                    {dietLabel(endsBefore)} is scheduled from {formatDateOnly(endsBefore.startDate)}: this order runs
+                    until {formatDateOnly(addDays(endsBefore.startDate, -1))}, and that change still starts then. To
+                    replace it, withdraw it first.
+                  </MessageBarBody>
+                </MessageBar>
+              ) : null}
               {nilByMouth && (
                 <MessageBar intent="warning">
                   <MessageBarBody>

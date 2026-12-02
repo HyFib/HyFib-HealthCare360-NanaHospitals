@@ -22,6 +22,7 @@ import {
 } from '@fluentui/react-components';
 import {
   AddRegular,
+  ArrowUndoRegular,
   CheckmarkRegular,
   EditRegular,
   FoodRegular,
@@ -29,7 +30,7 @@ import {
   StopRegular,
   WarningRegular,
 } from '@fluentui/react-icons';
-import { formatDateOnly } from '@hc360/core';
+import { formatDateOnly, todayIso } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, useNotify } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
@@ -44,7 +45,13 @@ import {
   type DietOrderStatus,
 } from '@/modules/dietary/api';
 import { DietOrderDialog, type DietAdmission } from '@/modules/dietary/DietOrderDialog';
-import { describeSlots, PREFERENCE_SHORT } from '@/modules/dietary/rules';
+import {
+  describeSlots,
+  dietInForce,
+  isScheduledChange,
+  PREFERENCE_SHORT,
+  stopDescription,
+} from '@/modules/dietary/rules';
 import { AdmissionPicker, type PickedAdmission } from '@/modules/inpatient/AdmissionPicker';
 import { inpatientQueries } from '@/modules/inpatient/api';
 import { ReasonDialog } from '@/modules/inpatient/ReasonDialog';
@@ -68,7 +75,11 @@ export const Route = createFileRoute('/_app/dietary/')({
 
 type Editing = { admission: DietAdmission; current: DietOrderDto | null } | null;
 
-/** Diet orders (DIET-01): the dietitian's round list, active by default, with orders needing review flagged. */
+/**
+ * Diet orders (DIET-01): the dietitian's round list, active by default, with orders needing review flagged. A change
+ * scheduled for a later day is listed beside the diet in force until then, marked as scheduled: it is withdrawn, not
+ * stopped, and a new order starts from the diet in force.
+ */
 function DietOrdersPage() {
   // Closing a dialog opened from a row's menu returns focus to that row's menu button.
   const restoreFocusTarget = useRestoreFocusTarget();
@@ -86,8 +97,21 @@ function DietOrdersPage() {
   const [picked, setPicked] = useState<PickedAdmission | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
   const [stopping, setStopping] = useState<DietOrderDto | null>(null);
+  const [withdrawing, setWithdrawing] = useState<DietOrderDto | null>(null);
+  const today = todayIso();
   const set = (patch: Partial<DietSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
+  const dietOf = (o: DietOrderDto) => o.dietName ?? o.dietCode ?? 'Another diet';
+  // The stay's diet in force today and its next scheduled change, among the orders listed.
+  const stayOf = (admissionId: string) =>
+    dietInForce(
+      (orders.data ?? []).filter((o) => o.admissionId === admissionId),
+      today,
+    );
+  const inForceOf = (admissionId: string) => {
+    const { current } = stayOf(admissionId);
+    return current && !isScheduledChange(current, today) ? current : null;
+  };
 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: dietaryKeys.all });
   const review = useMutation({
@@ -106,6 +130,21 @@ function DietOrdersPage() {
       refresh();
     },
   });
+  // A change withdrawn before its day: the diet in force stays in force on the days the change would have had.
+  const withdraw = useMutation({
+    mutationFn: ({ order, reason }: { order: DietOrderDto; reason: string }) => dietaryApi.stopOrder(order.id, reason),
+    onSuccess: (_, { order }) => {
+      const kept = inForceOf(order.admissionId);
+      notify.success(
+        'Change withdrawn',
+        kept
+          ? `${dietOf(kept)} stays in force from ${formatDateOnly(order.startDate)} as well.`
+          : `${dietOf(order)} will not start on ${formatDateOnly(order.startDate)}.`,
+      );
+      setWithdrawing(null);
+      refresh();
+    },
+  });
 
   const admissionOf = (o: DietOrderDto): DietAdmission => ({
     admissionId: o.admissionId,
@@ -114,6 +153,8 @@ function DietOrdersPage() {
     place: [o.wardName, o.bedLabel ? `bed ${o.bedLabel}` : null].filter(Boolean).join(', '),
   });
   const reviewCount = (orders.data ?? []).filter((o) => o.needsReview).length;
+  const stoppingNext = stopping ? stayOf(stopping.admissionId).next : null;
+  const withdrawingKept = withdrawing ? inForceOf(withdrawing.admissionId) : null;
 
   return (
     <Page>
@@ -205,12 +246,20 @@ function DietOrdersPage() {
                   <Badge size="small" appearance="outline">
                     {PREFERENCE_SHORT[o.preference]}
                   </Badge>
+                  {isScheduledChange(o, today) && (
+                    <Badge size="small" appearance="tint" color="informative" style={{ marginLeft: 4 }}>
+                      Scheduled from {formatDateOnly(o.startDate)}
+                    </Badge>
+                  )}
                   {o.needsReview && (
                     <Badge size="small" appearance="tint" color="warning" style={{ marginLeft: 4 }}>
                       Review
                     </Badge>
                   )}
-                  <Caption1 block>{describeSlots(o.meals)}</Caption1>
+                  <Caption1 block>
+                    {describeSlots(o.meals)}
+                    {o.endDate && !isScheduledChange(o, today) ? ` · until ${formatDateOnly(o.endDate)}` : ''}
+                  </Caption1>
                 </span>
               ),
             },
@@ -229,7 +278,14 @@ function DietOrdersPage() {
                 </span>
               ),
             },
-            { key: 'from', header: 'Since', width: 120, priority: 'low', render: (o) => formatDateOnly(o.startDate) },
+            {
+              key: 'from',
+              header: 'Since',
+              width: 120,
+              priority: 'low',
+              render: (o) =>
+                isScheduledChange(o, today) ? `From ${formatDateOnly(o.startDate)}` : formatDateOnly(o.startDate),
+            },
             {
               key: 'by',
               header: 'Ordered by',
@@ -258,15 +314,24 @@ function DietOrdersPage() {
                               Mark reviewed
                             </MenuItem>
                           )}
-                          <MenuItem
-                            icon={<EditRegular />}
-                            onClick={() => setEditing({ admission: admissionOf(o), current: o })}
-                          >
-                            Change diet
-                          </MenuItem>
-                          <MenuItem icon={<StopRegular />} onClick={() => setStopping(o)}>
-                            Stop diet
-                          </MenuItem>
+                          {isScheduledChange(o, today) ? (
+                            // Waiting for its day: withdrawn, and the diet in force carries on; it is not stopped.
+                            <MenuItem icon={<ArrowUndoRegular />} onClick={() => setWithdrawing(o)}>
+                              Withdraw change
+                            </MenuItem>
+                          ) : (
+                            <>
+                              <MenuItem
+                                icon={<EditRegular />}
+                                onClick={() => setEditing({ admission: admissionOf(o), current: o })}
+                              >
+                                Change diet
+                              </MenuItem>
+                              <MenuItem icon={<StopRegular />} onClick={() => setStopping(o)}>
+                                Stop diet
+                              </MenuItem>
+                            </>
+                          )}
                         </MenuList>
                       </MenuPopover>
                     </Menu>
@@ -293,9 +358,8 @@ function DietOrdersPage() {
                 disabled={!picked}
                 onClick={() => {
                   if (picked) {
-                    const current =
-                      (orders.data ?? []).find((o) => o.admissionId === picked.admissionId && o.status === 'Active') ??
-                      null;
+                    // The new order starts from the diet in force today, not from a change waiting for its day.
+                    const current = inForceOf(picked.admissionId);
                     setEditing({
                       admission: {
                         admissionId: picked.admissionId,
@@ -325,7 +389,10 @@ function DietOrdersPage() {
       <ReasonDialog
         open={stopping !== null}
         title={stopping ? `Stop the diet of ${stopping.patientName ?? 'the patient'}?` : 'Stop diet?'}
-        description="Meals not yet served are cancelled."
+        description={stopDescription(
+          stoppingNext ? `${dietOf(stoppingNext)} still starts on ${formatDateOnly(stoppingNext.startDate)}.` : null,
+        )}
+        placeholder="e.g. Diet no longer needed; patient eats home food"
         confirmLabel="Stop diet"
         destructive
         busy={stop.isPending}
@@ -334,6 +401,28 @@ function DietOrdersPage() {
         onCancel={() => {
           setStopping(null);
           stop.reset();
+        }}
+      />
+      <ReasonDialog
+        open={withdrawing !== null}
+        title={
+          withdrawing
+            ? `Withdraw the change to ${dietOf(withdrawing)} from ${formatDateOnly(withdrawing.startDate)} for ${withdrawing.patientName ?? 'the patient'}?`
+            : 'Withdraw this change?'
+        }
+        description={
+          withdrawingKept
+            ? `${dietOf(withdrawingKept)} stays in force on that day and after, until another change.`
+            : 'The change will not start. Order a diet for the days after if the patient needs one.'
+        }
+        placeholder="e.g. Surgery postponed"
+        confirmLabel="Withdraw change"
+        busy={withdraw.isPending}
+        error={withdraw.error}
+        onConfirm={(reason) => withdrawing && withdraw.mutate({ order: withdrawing, reason })}
+        onCancel={() => {
+          setWithdrawing(null);
+          withdraw.reset();
         }}
       />
     </Page>

@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 using HyFib.HealthCare360.Modules.SupportServices.Domain.Dietary;
 using HyFib.HealthCare360.Modules.SupportServices.Features.Dietary;
 
@@ -63,19 +66,64 @@ public sealed class DietChangeAheadTests(HospitalServer server)
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var pantry = await server.SignInAsync(HospitalServer.Users.Nurse);
         var (admissionId, _) = await DietStays.AdmitAsync(server, "GWM");
-        var tomorrow = server.Today.AddDays(1);
+        var (tomorrow, changeDay) = (server.Today.AddDays(1), server.Today.AddDays(2));
         var normal = await DietStays.DietAsync(doctor, "NORMAL");
         var soft = await DietStays.DietAsync(doctor, "SOFT");
 
-        await doctor.PostAsync<DietOrderDto>(DietStays.Orders, DietStays.Order(admissionId, normal));
+        var current = await doctor.PostAsync<DietOrderDto>(DietStays.Orders, DietStays.Order(admissionId, normal));
         await DietStays.GenerateAsync(pantry, tomorrow);
         var tomorrows = await DietStays.MealsAsync(pantry, tomorrow, admissionId);
-        var change = await doctor.PostAsync<DietOrderDto>(DietStays.Orders, DietStays.Order(admissionId, soft, server.Today.AddDays(2)));
+        var change = await doctor.PostAsync<DietOrderDto>(DietStays.Orders, DietStays.Order(admissionId, soft, changeDay));
 
         // The change is withdrawn before its day: the normal diet's meals are not touched by it.
         await doctor.PostAsync<DietOrderDto>($"{DietStays.Orders}/{change.Id}/stop", new StopDietOrderRequest("Surgery postponed"));
 
         (await DietStays.MealsAsync(pantry, tomorrow, admissionId)).Select(m => m.Id).ShouldBe(tomorrows.Select(m => m.Id));
         tomorrows.ShouldAllBe(m => m.DietCode == "NORMAL");
+
+        // The normal diet is in force again on the days the change would have had: the hourly job plans them. Before, it kept
+        // the end the change gave it, the job closed it, and the stay had no diet and no meals from the change's day.
+        var reopened = await pantry.GetAsync<DietOrderDto>($"{DietStays.Orders}/{current.Id}");
+        (reopened.Status, reopened.EndDate, reopened.StopReason).ShouldBe((DietOrderStatus.Active, (DateOnly?)null, (string?)null));
+        await DietStays.GenerateAsync(pantry, changeDay);
+        var changeDays = await DietStays.MealsAsync(pantry, changeDay, admissionId);
+        changeDays.Select(m => m.Slot).ShouldBe(MealSlots.Split(normal.DefaultMealSlots), "every round of the normal diet on the change's day");
+        changeDays.ShouldAllBe(m => m.DietCode == "NORMAL");
+    }
+
+    [Fact]
+    public async Task A_diet_ordered_before_a_scheduled_change_ends_the_day_before_it_and_one_from_its_day_is_refused()
+    {
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var pantry = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var (admissionId, _) = await DietStays.AdmitAsync(server, "GWM");
+        var (tomorrow, surgeryDay) = (server.Today.AddDays(1), server.Today.AddDays(2));
+        var normal = await DietStays.DietAsync(doctor, "NORMAL");
+        var fasting = await DietStays.DietAsync(doctor, "NPO");
+        var diabetic = await DietStays.DietAsync(doctor, "DIABETIC");
+        await doctor.PostAsync<DietOrderDto>(DietStays.Orders, DietStays.Order(admissionId, normal));
+        var nilByMouth = await doctor.PostAsync<DietOrderDto>(DietStays.Orders, DietStays.Order(admissionId, fasting, surgeryDay));
+
+        // A diabetic diet from tomorrow: it runs until the day before surgery, and the patient is still nil by mouth that day.
+        var sugarFree = await doctor.PostAsync<DietOrderDto>(DietStays.Orders, DietStays.Order(admissionId, diabetic, tomorrow));
+
+        sugarFree.EndDate.ShouldBe(tomorrow);
+        (await pantry.GetAsync<DietOrderDto>($"{DietStays.Orders}/{nilByMouth.Id}")).ShouldSatisfyAllConditions(
+            o => o.Status.ShouldBe(DietOrderStatus.Active),
+            o => o.StartDate.ShouldBe(surgeryDay),
+            o => o.EndDate.ShouldBeNull());
+        await DietStays.GenerateAsync(pantry, tomorrow);
+        await DietStays.GenerateAsync(pantry, surgeryDay);
+        var tomorrows = await DietStays.MealsAsync(pantry, tomorrow, admissionId);
+        tomorrows.Select(m => m.Slot).ShouldBe(MealSlots.Split(diabetic.DefaultMealSlots), "every round of the diabetic diet tomorrow");
+        tomorrows.ShouldAllBe(m => m.DietCode == "DIABETIC");
+        (await DietStays.MealsAsync(pantry, surgeryDay, admissionId)).ShouldBeEmpty("the patient is nil by mouth on the day of surgery");
+
+        // From the day of surgery itself, it would replace nil by mouth without anyone deciding so: refused, naming the change.
+        using var refused = await doctor.SendRawAsync(HttpMethod.Post, DietStays.Orders, DietStays.Order(admissionId, diabetic, surgeryDay));
+        refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json, TestContext.Current.CancellationToken);
+        problem.GetProperty("code").GetString().ShouldBe("diet.change_scheduled");
+        problem.GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain(fasting.Name);
     }
 }

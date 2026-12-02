@@ -1,3 +1,4 @@
+using System.Globalization;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
@@ -10,7 +11,9 @@ namespace HyFib.HealthCare360.Modules.SupportServices.Services;
 /// Diet orders from doctors, dietitians and nurses (DIET-01) and from clinical orders. A new order supersedes the
 /// admission's current one from its first day and today's (and an already planned tomorrow's) meal plan is reconciled in
 /// the same transaction, so a switch to nil-by-mouth before surgery cancels the next meal immediately, while a change
-/// from tomorrow leaves the rest of today's meals as they were.
+/// from tomorrow leaves the rest of today's meals as they were. A change already scheduled is never lost to a later
+/// order (<see cref="DietSchedule"/>): an order before it ends the day before it, one from its day is refused, and a
+/// change withdrawn before its day gives the days back to the diet it was to replace.
 /// </summary>
 public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealPlans, ICurrentUser currentUser, TimeProvider time)
 {
@@ -43,7 +46,17 @@ public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealP
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var current = await db.Set<DietOrder>().Where(o => o.AdmissionId == admission.Id && o.Status == DietOrderStatus.Active).ToListAsync(ct);
-        current.ForEach(o => o.Supersede(start, today, now));
+
+        // A change already scheduled from that day would be replaced without anyone deciding so ("nil by mouth from the
+        // day of surgery" lost to a diet ordered for the same day): it is withdrawn first, on purpose, or the day changed.
+        if (DietSchedule.ScheduledOn(current, start, today) is { } scheduled)
+        {
+            var scheduledDiet = await db.Set<DietType>().AsNoTracking().Where(t => t.Id == scheduled.DietTypeId).Select(t => t.Name).FirstOrDefaultAsync(ct);
+            return Error.Rule("diet.change_scheduled", string.Create(CultureInfo.InvariantCulture,
+                $"A change to {scheduledDiet ?? "another diet"} is already scheduled from {start:dd-MM-yyyy}. ")
+                + "Withdraw that change first if this order is to replace it, or start this one on another day.");
+        }
+
         var order = new DietOrder
         {
             FacilityId = admission.FacilityId,
@@ -63,6 +76,9 @@ public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealP
             OrderedByPractitionerId = request.OrderedByPractitionerId ?? currentUser.PractitionerId,
             OrderedByName = orderedBy ?? currentUser.DisplayName,
         };
+
+        // It replaces the orders before it from its first day, and ends the day before a change scheduled after it.
+        DietSchedule.Fit(current, order, today, now);
         db.Add(order);
         await db.SaveChangesAsync(ct);
 
@@ -81,11 +97,17 @@ public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealP
         }
 
         var now = time.GetUtcNow();
-        var stopped = order.Stop(currentUser.UserId, reason, time.Today(), now);
+        var today = time.Today();
+        var stay = await db.Set<DietOrder>().Where(o => o.AdmissionId == order.AdmissionId && o.Status == DietOrderStatus.Active).ToListAsync(ct);
+        var stopped = order.Stop(currentUser.UserId, reason, today, now);
         if (stopped.IsFailure)
         {
             return stopped.Error!;
         }
+
+        // A change withdrawn before its day: the diet it was to replace stays in force on the days it would have had, until
+        // the next change still scheduled. Without that, the stay had no diet, and no meals, from the withdrawn change's day.
+        DietSchedule.Withdraw(stay, order, today);
 
         // Another order of the stay may still be in force today (one this order was to replace from tomorrow): its meals stay.
         await mealPlans.ReplanAdmissionAsync(order.AdmissionId, now, ct);

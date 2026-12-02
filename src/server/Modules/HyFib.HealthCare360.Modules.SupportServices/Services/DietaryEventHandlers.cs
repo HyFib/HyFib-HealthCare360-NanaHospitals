@@ -12,9 +12,11 @@ namespace HyFib.HealthCare360.Modules.SupportServices.Services;
 // ignore events they cannot act on, so a dietary concern never blocks a clinical order, a discharge or a merge.
 
 /// <summary>
-/// A clinician's diet order (ServiceOrderPlaced, category Dietary) becomes the admission's diet order. The service code
-/// is matched to a diet type ("DIET-DIABETIC" → DIABETIC); without a match the order starts as a normal diet flagged for
-/// the dietitian, and preferences/allergies are carried over from the previous order when there is one.
+/// A clinician's diet order (ServiceOrderPlaced, category Dietary) becomes the admission's diet order from today. The
+/// service code is matched to a diet type ("DIET-DIABETIC" → DIABETIC); without a match the order starts as a normal diet
+/// flagged for the dietitian, and preferences/allergies are carried over from the previous order when there is one. A
+/// change already scheduled for a later day still starts then (<see cref="DietSchedule"/>): the clinical order ends the
+/// day before it and is flagged for the dietitian, who confirms the change or withdraws it.
 /// </summary>
 internal sealed class DietServiceOrderPlacedHandler(HospitalDbContext db, MealPlanService mealPlans, TimeProvider time) : IDomainEventHandler<ServiceOrderPlaced>
 {
@@ -52,7 +54,6 @@ internal sealed class DietServiceOrderPlacedHandler(HospitalDbContext db, MealPl
             .OrderByDescending(o => o.CreatedAt)
             .ToListAsync(cancellationToken);
         var previous = current.FirstOrDefault();
-        current.ForEach(o => o.Supersede(today, today, now));
 
         var instructions = string.IsNullOrWhiteSpace(domainEvent.ClinicalNotes) ? domainEvent.ServiceName : domainEvent.ClinicalNotes;
         var order = new DietOrder
@@ -73,8 +74,11 @@ internal sealed class DietServiceOrderPlacedHandler(HospitalDbContext db, MealPl
             Source = DietOrderSource.ClinicalOrder,
             ServiceOrderItemId = domainEvent.OrderItemId,
             OrderedByPractitionerId = domainEvent.OrderingPractitionerId,
-            NeedsReview = matched is null || previous is null,
         };
+
+        // A change scheduled for a later day is not lost to it: the order ends before that change, and the dietitian looks.
+        DietSchedule.Fit(current, order, today, now);
+        order.NeedsReview = matched is null || previous is null || order.EndDate is not null;
         db.Add(order);
         await mealPlans.ReplanAdmissionAsync(admission.Id, now, cancellationToken);
     }
