@@ -43131,6 +43131,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("category_filter_id");
 
+                    b.PrimitiveCollection<List<Guid>>("CountedByUserIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("counted_by_user_ids");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -43470,6 +43475,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("discount_amount");
 
+                    b.PrimitiveCollection<List<Guid>>("EditedByUserIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("edited_by_user_ids");
+
                     b.Property<DateOnly?>("ExpectedDeliveryDate")
                         .HasColumnType("date")
                         .HasColumnName("expected_delivery_date");
@@ -43560,6 +43570,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<DateTimeOffset?>("SubmittedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("submitted_at");
+
+                    b.Property<Guid?>("SubmittedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submitted_by_user_id");
 
                     b.Property<decimal>("TaxableAmount")
                         .HasPrecision(18, 2)
@@ -44205,11 +44219,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.HasIndex("StoreId", "ItemId", "ExpiryDate")
                         .HasDatabaseName("ix_stock_batches_store_id_item_id_expiry_date");
 
-                    b.HasIndex("StoreId", "ItemId", "BatchNumber", "ExpiryDate", "Mrp")
+                    b.HasIndex("StoreId", "ItemId", "BatchNumber", "ExpiryDate", "Mrp", "VendorId")
                         .IsUnique()
-                        .HasDatabaseName("ix_stock_batches_store_id_item_id_batch_number_expiry_date_mrp");
+                        .HasDatabaseName("ux_stock_batches_batch_supplier");
 
-                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("StoreId", "ItemId", "BatchNumber", "ExpiryDate", "Mrp"), false);
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("StoreId", "ItemId", "BatchNumber", "ExpiryDate", "Mrp", "VendorId"), false);
 
                     b.ToTable("stock_batches", "supplychain", t =>
                         {

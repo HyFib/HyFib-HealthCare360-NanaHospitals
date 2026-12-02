@@ -259,7 +259,11 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
         return new StockIssueResult(movements, shortfalls);
     }
 
-    /// <summary>Books stock in: tops up the matching batch (same number, expiry and MRP) or creates it.</summary>
+    /// <summary>
+    /// Books stock in: tops up the matching batch (same number, expiry, MRP and supplier) or creates it. The same lot bought
+    /// from two suppliers is two batches, so each supplier's stock keeps its supplier and goods receipt: a purchase return
+    /// (debit note) goes to the supplier who sold it, and a recall still finds every batch of the lot by its number.
+    /// </summary>
     public async Task<Result<StockMovement>> ReceiveAsync(StockReceipt receipt, StockMovementType movement, StockReference reference, Guid? counterpartStoreId, CancellationToken ct)
     {
         if (movement is not (StockMovementType.Grn or StockMovementType.TransferIn or StockMovementType.Opening or StockMovementType.Return))
@@ -289,9 +293,11 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
         var batchNumber = NormalizeBatch(receipt.BatchNumber);
         var mrp = Math.Round(receipt.Mrp, 4, MidpointRounding.AwayFromZero);
         var expiry = receipt.ExpiryDate;
-        var batch = slot.Value.Batches.FirstOrDefault(b => b.BatchNumber == batchNumber && b.ExpiryDate == expiry && b.Mrp == mrp)
+        var vendorId = receipt.VendorId;
+        var batch = slot.Value.Batches.FirstOrDefault(b => b.BatchNumber == batchNumber && b.ExpiryDate == expiry && b.Mrp == mrp && b.VendorId == vendorId)
             ?? await db.Set<StockBatch>().FirstOrDefaultAsync(
-                b => b.StoreId == receipt.StoreId && b.ItemId == receipt.ItemId && b.BatchNumber == batchNumber && b.ExpiryDate == expiry && b.Mrp == mrp, ct);
+                b => b.StoreId == receipt.StoreId && b.ItemId == receipt.ItemId && b.BatchNumber == batchNumber && b.ExpiryDate == expiry && b.Mrp == mrp
+                     && b.VendorId == vendorId, ct);
         if (batch is null)
         {
             batch = new StockBatch

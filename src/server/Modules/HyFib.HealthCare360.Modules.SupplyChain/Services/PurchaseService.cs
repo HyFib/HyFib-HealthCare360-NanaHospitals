@@ -135,7 +135,10 @@ public sealed class PurchaseService(HospitalDbContext db, INumberSeries numbers,
         return new DocumentCreated(order.Id, order.Number);
     }
 
-    /// <summary>Replaces a draft order's header and lines (optimistic concurrency on the version the user edited).</summary>
+    /// <summary>
+    /// Replaces a draft order's header and lines (optimistic concurrency on the version the user edited). Whoever changes a
+    /// draft is one of its makers, so may not approve it (<see cref="PurchaseOrder.Approve"/>).
+    /// </summary>
     public async Task<Result> UpdateOrderAsync(Guid id, SavePurchaseOrderRequest request, CancellationToken ct)
     {
         var order = await db.Set<PurchaseOrder>().Include(o => o.Lines).FirstOrDefaultAsync(o => o.Id == id, ct);
@@ -165,11 +168,12 @@ public sealed class PurchaseService(HospitalDbContext db, INumberSeries numbers,
         order.StoreId = request.StoreId;
         order.Lines.Clear();
         Apply(order, request, vendor, items, interState);
+        order.RecordEdit(currentUser.UserId);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
 
-    public Task<Result> SubmitOrderAsync(Guid id, CancellationToken ct) => ChangeOrderAsync(id, o => o.Submit(time.GetUtcNow()), ct);
+    public Task<Result> SubmitOrderAsync(Guid id, CancellationToken ct) => ChangeOrderAsync(id, o => o.Submit(currentUser.UserId, time.GetUtcNow()), ct);
 
     public Task<Result> ApproveOrderAsync(Guid id, CancellationToken ct) => ChangeOrderAsync(id, o => o.Approve(currentUser.UserId, time.GetUtcNow()), ct);
 

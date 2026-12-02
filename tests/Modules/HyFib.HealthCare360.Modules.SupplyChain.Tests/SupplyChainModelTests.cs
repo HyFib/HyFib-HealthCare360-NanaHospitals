@@ -43,7 +43,19 @@ public sealed class SupplyChainModelTests
         batch.GetCheckConstraints().ShouldContain(c => c.Name == "ck_stock_batches_quantities");
         batch.FindProperty(nameof(StockBatch.QuantityOnHand))!.GetScale().ShouldBe(3);
         batch.FindProperty(nameof(StockBatch.Mrp))!.GetScale().ShouldBe(4);
-        batch.GetIndexes().ShouldContain(i => i.IsUnique && i.Properties.Count == 5);
+        // One row per lot, expiry, MRP and supplier (SC-7): the same lot from another supplier keeps its own supplier.
+        batch.GetIndexes().Single(i => i.IsUnique).Properties.Select(p => p.Name).ShouldBe(
+            [nameof(StockBatch.StoreId), nameof(StockBatch.ItemId), nameof(StockBatch.BatchNumber), nameof(StockBatch.ExpiryDate), nameof(StockBatch.Mrp),
+                nameof(StockBatch.VendorId)]);
+    }
+
+    [Fact]
+    public void Purchase_orders_and_counts_keep_their_makers()
+    {
+        var order = Model.Value.FindEntityType(typeof(PurchaseOrder))!;
+        order.FindProperty(nameof(PurchaseOrder.SubmittedByUserId))!.GetColumnName().ShouldBe("submitted_by_user_id");
+        order.FindProperty(nameof(PurchaseOrder.EditedByUserIds))!.GetColumnType().ShouldBe("uuid[]");
+        Model.Value.FindEntityType(typeof(PhysicalStockCount))!.FindProperty(nameof(PhysicalStockCount.CountedByUserIds))!.GetColumnType().ShouldBe("uuid[]");
     }
 
     [Fact]

@@ -176,6 +176,11 @@ export interface PurchaseOrderDetail {
   netAmount: number;
   lines: PurchaseOrderLineDto[];
   version: number;
+  /**
+   * What the reader did as one of the order's makers, so that someone else must approve it: raised it, changed its
+   * draft or submitted it. Null when they did none of these (maker-checker).
+   */
+  yourPart?: 'raised' | 'changed' | 'submitted' | null;
 }
 
 export interface PurchaseOrderLineInput {

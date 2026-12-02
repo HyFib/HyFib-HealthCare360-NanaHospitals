@@ -607,6 +607,8 @@ export interface AdjustmentDetail {
   physicalCountId: string | null;
   lines: AdjustmentLineDto[];
   version: number;
+  /** For a count's variances, who entered its counts: makers of the variances, as the requester is, who may not approve them. */
+  countedBy?: string[] | null;
 }
 
 export interface CreateAdjustmentRequest {
