@@ -53,6 +53,13 @@ public sealed record StrictReplication(bool Strict, bool Intended, bool? Confirm
         FROM {StandbyReplication.StatusFunction} r
         """;
 
+    // The function as Enable-HC360Replication.ps1 made it before it gave sync_state (14 November to 1 December 2026): whether
+    // a standby streams, though not whether it confirms saves.
+    private const string StreamingSql = $"""
+        SELECT coalesce(bool_or(r.state = 'streaming'), false)
+        FROM {StandbyReplication.StatusFunction} r
+        """;
+
     /// <summary>Saves wait for a standby, and none confirms them: every save waits until one does, however long.</summary>
     public bool SavingPaused => Strict && (Confirming == false || Waiting);
 
@@ -87,7 +94,7 @@ public sealed record StrictReplication(bool Strict, bool Intended, bool? Confirm
 
         bool? confirming = null;
         bool? streaming = null;
-        if (statusColumns is not null && statusColumns.Contains("sync_state", StringComparison.Ordinal))
+        if (Returns(statusColumns, "sync_state"))
         {
             await using var command = connection.CreateCommand();
             command.CommandText = StandbysSql;
@@ -96,9 +103,19 @@ public sealed record StrictReplication(bool Strict, bool Intended, bool? Confirm
             confirming = reader.GetBoolean(0);
             streaming = reader.GetBoolean(1);
         }
+        else if (Returns(statusColumns, "state"))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = StreamingSql;
+            streaming = await command.ExecuteScalarAsync(ct) is true;
+        }
 
         return new StrictReplication(names.Length > 0, intended, confirming, streaming, waiting, names);
     }
+
+    /// <summary>Whether a function's result, as <c>pg_get_function_result</c> gives it (<c>TABLE(name type, …)</c>), has <paramref name="column"/>.</summary>
+    internal static bool Returns(string? result, string column) =>
+        result is not null && result.Split(['(', ',', ')'], StringSplitOptions.TrimEntries).Any(c => c.StartsWith(column + " ", StringComparison.Ordinal));
 }
 
 /// <summary>
@@ -175,7 +192,10 @@ public sealed class StandbyMode(TimeProvider time)
 
     /// <summary>
     /// Takes the state just read. Returns true when saving has just paused. Saves on this server alone are counted until a
-    /// standby has them: once one confirms saves, or streams with saves no longer waiting for it.
+    /// standby has them: once one streams (PostgreSQL's <c>streaming</c>, which it reaches only once the standby has caught
+    /// up with this server) and no save waits for it. Whether it also confirms saves does not matter, nor whether HC360 can
+    /// tell (a status function older than <c>sync_state</c>): with saves waiting, as with the network between the servers
+    /// cut, PostgreSQL still counts the standby as streaming, and confirming, until it gives up on it.
     /// </summary>
     public bool Update(StrictReplication state)
     {
@@ -193,7 +213,7 @@ public sealed class StandbyMode(TimeProvider time)
                 _pausedSince = null;
             }
 
-            if (state.Confirming == true || (!state.Strict && state.Streaming == true))
+            if (state.Streaming == true && !state.Waiting)
             {
                 _savedHereOnly = 0;
                 _savedHereOnlySince = null;
