@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { isWhenRequired as wardWhenRequired } from '../inpatient/nursingApi';
-import { directionsText, dosesPerDay, hoursText, isWhenRequired, mostDosesIn24Hours } from './dosing';
+import {
+  directionsText,
+  dosesPerDay,
+  hoursText,
+  isWhenRequired,
+  mentionsWhenRequired,
+  mostDosesIn24Hours,
+} from './dosing';
 import {
   autoQuantity,
   emptyLine,
@@ -115,6 +122,18 @@ describe('a medicine given when required', () => {
     expect(inpatient.error?.issues[0]?.path).toEqual(['lines', 0, 'minIntervalHours']);
     expect(inpatientRxFormSchema.safeParse(form([line({ minIntervalHours: 6 })])).success).toBe(true);
     expect(inpatientRxFormSchema.safeParse(form([line({ frequency: 'TDS', quantity: 9 })])).success).toBe(true);
+  });
+
+  it('is chosen as SOS: free text that only mentions it is refused', () => {
+    expect(['SOS 6 hourly', 'Q6H PRN', 'PRN for pain', 'when required', 's.o.s.'].every(mentionsWhenRequired)).toBe(
+      true,
+    );
+    expect(['1-0-1', '8 hourly', 'As directed', 'for 5 doses'].some(mentionsWhenRequired)).toBe(false);
+    const mixed = rxFormSchema.safeParse(
+      form([line({ frequency: 'Custom', customFrequency: 'SOS 6 hourly', quantity: 10 })]),
+    );
+    expect(mixed.success).toBe(false);
+    expect(mixed.error?.issues.map((i) => i.path)).toContainEqual(['lines', 0, 'customFrequency']);
   });
 
   it('says its limits in the directions', () => {

@@ -217,6 +217,26 @@ export function isWhenRequired(frequency: DoseFrequency, customFrequency?: strin
   return frequency === 'Custom' && WHEN_REQUIRED.has((customFrequency ?? '').replace(/[\s._-]/g, '').toUpperCase());
 }
 
+const WHEN_REQUIRED_WORDS = [
+  'SOS',
+  'PRN',
+  'ASNEEDED',
+  'ASREQUIRED',
+  'WHENNEEDED',
+  'WHENREQUIRED',
+  'IFNEEDED',
+  'IFREQUIRED',
+];
+
+/**
+ * Whether free text names a medicine given only when required ("SOS 6 hourly", "Q6H PRN", "PRN for pain", "when
+ * required"), as the server reads it. Such text is refused as a frequency: the prescriber chooses SOS and gives its limits.
+ */
+export function mentionsWhenRequired(text: string | null | undefined): boolean {
+  const compact = (text ?? '').replace(/[^\p{L}\p{N}]/gu, '').toUpperCase();
+  return compact.length > 0 && WHEN_REQUIRED_WORDS.some((word) => compact.includes(word));
+}
+
 /** The most doses a least time between doses allows in any 24 hours: 6 four-hourly, 5 five-hourly, 4 seven-hourly. */
 export function mostDosesIn24Hours(minIntervalHours: number): number {
   return ceilSafe(24 / minIntervalHours);

@@ -666,7 +666,8 @@ public sealed class MarService(
         }
 
         await PrnDoseLocks.LockAsync(db, order.Id, ct);
-        var (from, to) = (at - TimeSpan.FromHours(24), at + TimeSpan.FromHours(24));
+        var reach = PrnLimits.Reach(order);
+        var (from, to) = (at - reach, at + reach);
         var given = await db.Set<MedicationAdministration>().AsNoTracking()
             .Where(m => m.MedicationOrderId == order.Id && m.Id != entryId && m.Status == MarStatus.Given
                         && m.AdministeredAt != null && m.AdministeredAt > from && m.AdministeredAt < to)

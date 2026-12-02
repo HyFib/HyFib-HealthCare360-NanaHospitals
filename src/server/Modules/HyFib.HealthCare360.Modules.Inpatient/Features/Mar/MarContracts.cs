@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Platform.Contracts;
+using DoseCalculator = HyFib.HealthCare360.Modules.Clinical.Domain.Safety.DoseCalculator;
 
 namespace HyFib.HealthCare360.Modules.Inpatient.Features.Mar;
 
@@ -198,6 +199,8 @@ public sealed class AddMedicationOrderRequestValidator : AbstractValidator<AddMe
         RuleFor(x => x.Dose).NotEmpty().MaximumLength(64);
         RuleFor(x => x.Route).MaximumLength(32);
         RuleFor(x => x.Frequency).NotEmpty().MaximumLength(32);
+        RuleFor(x => x.Frequency).Must(f => DoseSchedule.IsWhenRequired(f) || !DoseCalculator.MentionsWhenRequired(f))
+            .WithMessage("For a medicine given only when required, write SOS (or PRN) alone and give the least time between doses.");
         RuleFor(x => x.DurationDays).InclusiveBetween(1, 90);
         RuleFor(x => x.Instructions).SafeText(500);
         RuleFor(x => x.StartAt)

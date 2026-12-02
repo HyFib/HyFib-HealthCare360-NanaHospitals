@@ -300,6 +300,15 @@ public sealed class PrescriptionService(
                 + "Repeat the prescription as a new draft, enter the generic name and sign that.");
         }
 
+        // An in-patient line given only when required, written before its least time between doses was asked for, can't be
+        // given it here either: the doctor repeats the prescription and enters it there (review MAR-1).
+        if ((source.IsInpatient || source.AdmissionId is not null) && Prescription.WithoutLeastInterval(items) is { } unlimited)
+        {
+            return Error.Rule("prescription.prn_interval_missing",
+                $"{unlimited.DrugName} is given only when required and has no least time between doses on prescription {source.PrescriptionNumber}, "
+                + "and a refill can't be edited. Repeat the prescription as a new draft, enter the least time between doses and sign that.");
+        }
+
         // An in-patient refill is issued on its stay only while the stay goes on, checked under the stay's lock as a new
         // prescription is (a discharge at the same moment is seen or waits).
         var facilityId = currentUser.FacilityId ?? source.FacilityId;

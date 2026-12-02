@@ -308,6 +308,8 @@ public sealed class PrescriptionItemRequestValidator : AbstractValidator<Prescri
         RuleFor(x => x.CustomFrequency).NotEmpty().When(x => x.Frequency == DoseFrequency.Custom)
             .WithMessage("Write the custom frequency (for example 1-0-1 or 8 hourly).");
         RuleFor(x => x.CustomFrequency).MaximumLength(64);
+        RuleFor(x => x.CustomFrequency).Must(text => !DoseCalculator.MentionsWhenRequired(text)).When(x => x.Frequency == DoseFrequency.Custom)
+            .WithMessage("For a medicine given only when required, choose SOS and give the least time between doses.");
         RuleFor(x => x.DosesPerDay).GreaterThan(0).LessThanOrEqualTo(24).When(x => x.DosesPerDay is not null);
         RuleFor(x => x.DosesPerDay).Must(n => n % 1 == 0).When(x => x.DosesPerDay is not null && DoseCalculator.IsWhenRequired(x.Frequency, x.CustomFrequency))
             .WithMessage("Give the most doses in 24 hours as a whole number.");

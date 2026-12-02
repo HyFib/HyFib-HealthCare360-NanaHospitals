@@ -4,7 +4,10 @@ using System.Text.Json;
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Clinical.Features.Prescriptions;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
+using HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
+using HyFib.HealthCare360.Modules.Inpatient.Features.DowntimePrint;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Mar;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,8 +18,10 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// <summary>
 /// A medicine ordered only when required (SOS, PRN) says how soon the next dose may go (MAR-1, review of 2 December 2026).
 /// An in-patient prescription of one is not signed without the least time between doses; signed with it, its line on the
-/// ward's chart keeps it, and so does a repeat. A ward order of one names it too. The ward gives the next dose no sooner,
-/// and no more often in 24 hours, than the order says: given now, or charted for later and recorded as given then.
+/// ward's chart keeps it, and so does a repeat. A ward order of one names it too, and free text that only mentions "PRN" or
+/// "SOS" is refused. The ward gives the next dose no sooner, and no more often in 24 hours, than the order says (given now,
+/// or charted for later and recorded as given then; two nurses at once are judged one after the other), and the downtime
+/// sheet and pack print the limits.
 /// </summary>
 public sealed class WhenRequiredDoseTests(HospitalServer server)
 {
@@ -93,6 +98,95 @@ public sealed class WhenRequiredDoseTests(HospitalServer server)
         // A dose recorded late, two hours after the first and three before the second, is too soon after one and before the other.
         (await RefusalAsync(nurse, Mar(stay.Id), Dose(order.Id, givenNow: true, at: DateTimeOffset.UtcNow.AddHours(-8)))).ShouldBe(PrnLimits.TooSoonCode);
         (await GivenAsync(order.Id)).ShouldBe(2);
+
+        // Paper keeps to the same limits: the ward's downtime sheet and the downtime pack print them.
+        var wardId = (await doctor.GetAsync<AdmissionDetail>($"{DischargeStays.Admissions}/{stay.Id}")).WardId.ShouldNotBeNull();
+        var sheet = (await nurse.GetAsync<DowntimeWardPack>($"/api/v1/inpatient/downtime-print?wardId={wardId}")).Wards
+            .SelectMany(w => w.Patients).Single(p => p.AdmissionId == stay.Id);
+        sheet.Medications.Single(m => m.OrderId == order.Id).Limits.ShouldBe("at least 4 hours apart, at most 2 doses in 24 hours");
+        var pack = await nurse.PostAsync<DowntimePack>("/api/v1/downtime/pack", new { });
+        pack.Sections.Single(s => s.Key == "mar").Tables.SelectMany(t => t.Rows)
+            .ShouldContain(r => r[3] == "PRN (as needed; at least 4 hours apart, at most 2 doses in 24 hours)");
+    }
+
+    [Fact]
+    public async Task Free_text_that_only_mentions_when_required_is_not_an_order_and_a_two_day_interval_is_kept()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var (_, stay) = await DischargeStays.AdmitAsync(server, frontOffice, doctor);
+        var paracetamol = await DrugAsync(doctor, "Paracetamol", "DRG-PCM500");
+
+        // "SOS 6 hourly" or "Q6H PRN" read as neither a schedule nor a medicine given when required: the doctor writes SOS.
+        foreach (var frequency in new[] { "SOS 6 hourly", "Q6H PRN", "when required" })
+        {
+            using var refused = await doctor.SendRawAsync(HttpMethod.Post, Orders(stay.Id), WardOrder(paracetamol, minIntervalHours: null) with { Frequency = frequency });
+            refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest, frequency);
+            (await refused.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json, Ct)).GetProperty("errors").TryGetProperty("frequency", out _).ShouldBeTrue(frequency);
+        }
+
+        // Every 48 hours at the least: a dose given 30 hours ago keeps the next away.
+        var order = await doctor.PostAsync<MedicationOrderDto>(Orders(stay.Id), WardOrder(paracetamol, minIntervalHours: 48m));
+        var first = await nurse.PostAsync<MarEntryDto>(Mar(stay.Id), Dose(order.Id, givenNow: true));
+        await GivenAtAsync(first.Id, DateTimeOffset.UtcNow.AddHours(-30));
+        (await RefusalAsync(nurse, Mar(stay.Id), Dose(order.Id, givenNow: true))).ShouldBe(PrnLimits.TooSoonCode);
+        (await GivenAsync(order.Id)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Two_nurses_charting_a_dose_at_the_same_moment_are_judged_one_after_the_other()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var other = await server.SignInAsync(Users.Nurse);
+        var (_, stay) = await DischargeStays.AdmitAsync(server, frontOffice, doctor);
+        var order = await doctor.PostAsync<MedicationOrderDto>(Orders(stay.Id),
+            WardOrder(await DrugAsync(doctor, "Paracetamol", "DRG-PCM500"), minIntervalHours: 6m));
+
+        // Both press "Record as given" at once: one dose is charted, and the other is refused as too soon after it.
+        var sent = await Task.WhenAll(
+            nurse.SendRawAsync(HttpMethod.Post, Mar(stay.Id), Dose(order.Id, givenNow: true)),
+            other.SendRawAsync(HttpMethod.Post, Mar(stay.Id), Dose(order.Id, givenNow: true)));
+        try
+        {
+            sent.Count(r => r.IsSuccessStatusCode).ShouldBe(1);
+            sent.Single(r => !r.IsSuccessStatusCode).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        }
+        finally
+        {
+            Array.ForEach(sent, r => r.Dispose());
+        }
+
+        (await GivenAsync(order.Id)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_refill_of_a_line_written_before_the_least_time_was_asked_for_says_to_repeat_it()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var (patient, stay) = await DischargeStays.AdmitAsync(server, frontOffice, doctor);
+        var paracetamol = await DrugAsync(doctor, "Paracetamol", "DRG-PCM500");
+        var draft = await doctor.PostAsync<PrescriptionDto>(Prescriptions, Request(patient.Id, stay.Id, paracetamol, minIntervalHours: 6m, refills: 1));
+        var signed = (await doctor.PostAsync<SignPrescriptionResult>($"{Prescriptions}/{draft.Id}/sign", Sign(draft))).Prescription;
+
+        // As a line signed before the least time between doses was asked for.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            (await db.Set<PrescriptionItem>().SingleAsync(i => i.PrescriptionId == signed.Id, Ct)).MinIntervalHours = null;
+            await db.SaveChangesAsync(Ct);
+        }
+
+        using var refused = await doctor.SendRawAsync(HttpMethod.Post, $"{Prescriptions}/{signed.Id}/refill",
+            new RefillPrescriptionRequest(OverrideReason: null, AcknowledgeWarnings: true, ConfirmControlledDrugs: false));
+        refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json, Ct);
+        problem.GetProperty("code").GetString().ShouldBe("prescription.prn_interval_missing");
+        problem.GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain("a refill can't be edited");
+        (await doctor.GetAsync<PrescriptionDto>($"{Prescriptions}/{signed.Id}")).RefillsRemaining.ShouldBe(1);
     }
 
     // ------------------------------------------------------------------ steps
@@ -106,8 +200,9 @@ public sealed class WhenRequiredDoseTests(HospitalServer server)
         (await doctor.GetAsync<List<PrescribableDrug>>($"/api/v1/emr/drugs?search={Uri.EscapeDataString(name)}")).Single(d => d.Code == code);
 
     /// <summary>An in-patient prescription on the stay: 1 tablet of the drug when required for fever, for 3 days.</summary>
-    private static CreatePrescriptionRequest Request(Guid patientId, Guid stayId, PrescribableDrug drug, decimal? minIntervalHours, int? most = null) =>
-        new(patientId, EncounterId: null, VisitId: null, stayId, IsInpatient: true, PractitionerId: null, Notes: null, Advice: null, RefillsAllowed: 0,
+    private static CreatePrescriptionRequest Request(Guid patientId, Guid stayId, PrescribableDrug drug, decimal? minIntervalHours, int? most = null,
+        int refills = 0) =>
+        new(patientId, EncounterId: null, VisitId: null, stayId, IsInpatient: true, PractitionerId: null, Notes: null, Advice: null, RefillsAllowed: refills,
         [
             new PrescriptionItemRequest(drug.Id, drug.Name, drug.GenericName, drug.Strength, drug.DosageForm, "Oral", "1 tab", DoseFrequency.SOS,
                 CustomFrequency: null, DosesPerDay: most, DurationDays: 3, Quantity: 9, Instructions: "For fever above 100 F", IsControlledDrug: false,
@@ -133,6 +228,16 @@ public sealed class WhenRequiredDoseTests(HospitalServer server)
         using var response = await api.SendRawAsync(HttpMethod.Post, path, body);
         response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, await response.Content.ReadAsStringAsync(Ct));
         return (await response.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json, Ct)).GetProperty("code").GetString();
+    }
+
+    /// <summary>The dose charted as given at <paramref name="at"/>, as one written up from paper after a downtime would be.</summary>
+    private async Task GivenAtAsync(Guid entryId, DateTimeOffset at)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var dose = await db.Set<MedicationAdministration>().IgnoreQueryFilters().SingleAsync(d => d.Id == entryId, Ct);
+        (dose.ScheduledAt, dose.AdministeredAt) = (at, at);
+        await db.SaveChangesAsync(Ct);
     }
 
     /// <summary>How many doses of the order are charted as given.</summary>

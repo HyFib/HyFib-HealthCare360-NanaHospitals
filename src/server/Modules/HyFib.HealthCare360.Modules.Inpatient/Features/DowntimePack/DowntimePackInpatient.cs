@@ -51,7 +51,7 @@ internal sealed class DowntimePackInpatient(DowntimePrintService sheets) : IDown
                     m.DrugName,
                     m.Dose,
                     m.Route ?? "",
-                    m.IsAsNeeded ? $"{m.Frequency} (as needed)" : m.Frequency,
+                    m.IsAsNeeded ? $"{m.Frequency} (as needed{(m.Limits is { } limits ? $"; {limits}" : "")})" : m.Frequency,
                     m.DueTimes.Count == 0 ? (m.IsAsNeeded ? "When needed" : "As ordered") : string.Join(", ", m.DueTimes.Select(Short)),
                     Flags(m),
                     "",

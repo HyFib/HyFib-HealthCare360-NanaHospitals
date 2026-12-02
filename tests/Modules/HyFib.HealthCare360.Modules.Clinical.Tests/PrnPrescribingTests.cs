@@ -78,7 +78,24 @@ public sealed class PrnPrescribingTests
             .ShouldContain(e => e.PropertyName == "MinIntervalHours", "only a medicine given when required has a least time");
         validator.Validate(Paracetamol(minIntervalHours: 6m) with { DosesPerDay = 2.5m }).Errors
             .ShouldContain(e => e.PropertyName == "DosesPerDay", "the most doses in 24 hours is a whole number");
+        validator.Validate(Paracetamol(minIntervalHours: null, quantity: 10m) with { Frequency = DoseFrequency.Custom, CustomFrequency = "SOS 6 hourly" }).Errors
+            .ShouldContain(e => e.PropertyName == "CustomFrequency", "a medicine given when required is written as SOS, with its limits");
+        validator.Validate(Paracetamol(minIntervalHours: null, quantity: 10m) with { Frequency = DoseFrequency.Custom, CustomFrequency = "1-0-1" })
+            .IsValid.ShouldBeTrue();
     }
+
+    [Theory]
+    [InlineData("SOS 6 hourly", true)]
+    [InlineData("Q6H PRN", true)]
+    [InlineData("PRN for pain", true)]
+    [InlineData("when required", true)]
+    [InlineData("s.o.s.", true)]
+    [InlineData("1-0-1", false)]
+    [InlineData("8 hourly", false)]
+    [InlineData("As directed", false)]
+    [InlineData("for 5 doses", false)]
+    public void Free_text_that_names_a_medicine_given_when_required_is_found(string text, bool mentions) =>
+        DoseCalculator.MentionsWhenRequired(text).ShouldBe(mentions);
 
     [Fact]
     public void An_inpatient_prescription_is_not_signed_with_a_medicine_given_when_required_that_has_no_least_time()

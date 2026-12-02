@@ -324,6 +324,8 @@ export interface DowntimePatient {
     isControlledDrug: boolean;
     dosesHeld: boolean;
     dueTimes: string[];
+    /** Given only when required: the order's limits in words ("at least 6 hours apart, at most 4 doses in 24 hours"). */
+    limits?: string | null;
   }[];
   /** The latest NEWS2, when NEWS2 is the patient's chart. */
   news2: { score: number; response: News2Response; isComplete: boolean; recordedAt: string } | null;

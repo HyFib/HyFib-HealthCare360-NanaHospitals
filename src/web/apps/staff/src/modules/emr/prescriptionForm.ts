@@ -4,6 +4,7 @@ import {
   DOSE_FREQUENCIES,
   dosesPerDay,
   isWhenRequired,
+  mentionsWhenRequired,
   mostDosesIn24Hours,
   quantityToDispense,
   type DoseFrequency,
@@ -135,6 +136,14 @@ const lineSchema = z
         code: 'custom',
         path: ['customFrequency'],
         message: 'Write the frequency (e.g. 1-0-1 or 8 hourly).',
+      });
+    }
+    // "SOS 6 hourly" or "PRN for pain" is neither a schedule nor an order with limits the ward can keep to (review MAR-1).
+    if (line.frequency === 'Custom' && mentionsWhenRequired(line.customFrequency)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['customFrequency'],
+        message: 'For a medicine given only when required, choose SOS and give the least time between doses.',
       });
     }
     if (line.frequency !== 'STAT' && line.durationDays === null) {

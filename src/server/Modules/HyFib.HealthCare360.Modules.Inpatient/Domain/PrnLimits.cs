@@ -21,6 +21,13 @@ public static class PrnLimits
     public static int MostIn24Hours(decimal minIntervalHours) => DoseCalculator.MostDosesIn24Hours(minIntervalHours);
 
     /// <summary>
+    /// How far either side of a dose the doses given that judge it lie: 24 hours for the most in 24 hours, or the least time
+    /// between doses when that is longer (a 48-hourly order is judged against a dose given 30 hours before).
+    /// </summary>
+    public static TimeSpan Reach(MedicationOrder order) =>
+        order.MinIntervalHours is { } hours && hours > 24m ? TimeSpan.FromMinutes((double)Math.Ceiling(hours * 60m)) : Day;
+
+    /// <summary>
     /// Why a dose of <paramref name="order"/> given at <paramref name="at"/> is refused, against the doses of it already
     /// charted as given (<paramref name="given"/>, the dose being recorded left out); null when it may go.
     /// </summary>

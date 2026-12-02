@@ -256,7 +256,7 @@ public sealed class Prescription : AuditableEntity, IFacilityScoped
         }
 
         // On the ward a nurse gives a medicine ordered only when required (SOS) when the patient needs it: the order says how
-        // soon the next dose may go, and the chart gives none sooner. At home the printed directions say it.
+        // soon the next dose may go, and the chart gives none sooner. An out-patient line may say it too.
         if (IsInpatient && WithoutLeastInterval(Items) is { } unlimited)
         {
             return Error.Rule("prescription.prn_interval_missing",

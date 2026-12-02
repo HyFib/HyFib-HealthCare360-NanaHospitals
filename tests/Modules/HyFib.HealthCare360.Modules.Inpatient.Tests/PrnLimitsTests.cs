@@ -71,6 +71,18 @@ public sealed class PrnLimitsTests
     public void An_order_without_limits_is_not_judged() =>
         PrnLimits.Refusal(Sos(hours: null, max: null), [Morning, Morning.AddMinutes(10)], Morning.AddMinutes(20)).ShouldBeNull();
 
+    [Fact]
+    public void A_dose_two_days_apart_is_kept_two_days_apart() =>
+        PrnLimits.Refusal(Sos(hours: 48, max: null), [Morning], Morning.AddHours(30))!.Code.ShouldBe(PrnLimits.TooSoonCode);
+
+    [Theory]
+    [InlineData(6, 24)]
+    [InlineData(24, 24)]
+    [InlineData(48, 48)]
+    [InlineData(72, 72)]
+    public void The_doses_that_judge_one_are_those_of_24_hours_or_of_the_least_time_either_side(double hours, double reach) =>
+        PrnLimits.Reach(Sos(hours: (decimal)hours)).ShouldBe(TimeSpan.FromHours(reach), "the chart reads the doses given this far either side");
+
     [Theory]
     [InlineData(4, 6)]
     [InlineData(5, 5)]

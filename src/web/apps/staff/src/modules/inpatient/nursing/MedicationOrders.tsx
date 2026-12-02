@@ -64,6 +64,7 @@ import {
   type SafetyAlert,
   type SignDecision,
 } from '@/modules/emr/safety';
+import { mentionsWhenRequired } from '@/modules/emr/dosing';
 import { SafetyReview } from '@/modules/emr/SafetyReview';
 import {
   COMMON_FREQUENCIES,
@@ -510,6 +511,15 @@ const orderSchema = z
   .superRefine((v, ctx) => {
     if (v.later && !fromIstInput(v.startAt)) {
       ctx.addIssue({ code: 'custom', path: ['startAt'], message: 'Enter the start time.' });
+    }
+    // "SOS 6 hourly" or "Q6H PRN" is neither a schedule nor an order with limits: SOS (or PRN) alone, with its limits.
+    if (!isWhenRequired(v.frequency) && mentionsWhenRequired(v.frequency)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['frequency'],
+        message:
+          'For a medicine given only when required, write SOS (or PRN) alone and give the least hours between doses.',
+      });
     }
     // Given only when required, the order says how soon the next dose may go (review MAR-1).
     if (isWhenRequired(v.frequency) && v.minIntervalHours === null) {

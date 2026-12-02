@@ -123,6 +123,25 @@ public static partial class DoseCalculator
         frequency == DoseFrequency.SOS
         || (frequency == DoseFrequency.Custom && WardFrequency.Parse(customFrequency).Frequency == DoseFrequency.SOS);
 
+    private static readonly string[] WhenRequiredWords = ["SOS", "PRN", "ASNEEDED", "ASREQUIRED", "WHENNEEDED", "WHENREQUIRED", "IFNEEDED", "IFREQUIRED"];
+
+    /// <summary>
+    /// Whether free text names a medicine given only when required ("SOS 6 hourly", "Q6H PRN", "PRN for pain", "when
+    /// required"), in whatever spacing, case or punctuation. Such text is refused as a custom frequency: the prescriber
+    /// chooses SOS and gives its least time between doses and its most in 24 hours, which the ward keeps to, rather than
+    /// a mixture no rule reads.
+    /// </summary>
+    public static bool MentionsWhenRequired(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        var compact = new string([.. text.Where(char.IsLetterOrDigit)]).ToUpperInvariant();
+        return WhenRequiredWords.Any(word => compact.Contains(word, StringComparison.Ordinal));
+    }
+
     /// <summary>
     /// The most doses a least time between doses allows in any 24 hours: 6 four-hourly, 5 five-hourly (at 0, 5, 10, 15
     /// and 20 hours; the sixth would be at 25), 4 seven-hourly.

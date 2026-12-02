@@ -51,7 +51,9 @@ function medicines(p: DowntimePatient): string {
         .filter(Boolean)
         .join(' · ');
       const due = m.isAsNeeded
-        ? 'As needed'
+        ? m.limits
+          ? `As needed: ${m.limits}`
+          : 'As needed'
         : m.dueTimes.length === 0
           ? '—'
           : m.dueTimes.map((t) => formatTime(t)).join(', ');
