@@ -184,8 +184,32 @@ public sealed class ClinicalOrderService(
     public Task<Result<OrderDto>> CancelItemAsync(Guid itemId, string reason, CancellationToken ct) =>
         ChangeAsync(o => o.Items.Any(i => i.Id == itemId), order => order.CancelItem(itemId, reason, time.GetUtcNow()), ct);
 
+    /// <summary>
+    /// A clinician marks a line in progress or done: only a line no department closes for them
+    /// (<see cref="ClinicianClosedCategories"/>). Any other line is refused before it changes: marked done by hand, it could no
+    /// longer be cancelled while its work is still to do, and a test would read as done with no report.
+    /// </summary>
     public Task<Result<OrderDto>> UpdateItemStatusAsync(Guid itemId, OrderItemStatus status, string? reference, CancellationToken ct) =>
-        ChangeAsync(o => o.Items.Any(i => i.Id == itemId), order => order.UpdateItemStatus(itemId, status, time.GetUtcNow(), reference), ct);
+        ChangeAsync(o => o.Items.Any(i => i.Id == itemId), order =>
+        {
+            var line = order.Items.First(i => i.Id == itemId);
+            return ClinicianClosedCategories.Contains(line.Category)
+                ? order.UpdateItemStatus(itemId, status, time.GetUtcNow(), reference)
+                : Error.Rule("order_item.department_closes",
+                    $"{line.ServiceName} is marked done by the department that does it (a test when its report is released). You can cancel it while it is pending.");
+        }, ct);
+
+    /// <summary>
+    /// The lines a clinician marks in progress or done themselves (<see cref="UpdateItemStatusAsync"/>): the work no
+    /// department closes on the order (a procedure at the bedside or in clinic, an operation, a diet, a consultation). A
+    /// laboratory, imaging or cardiology line is completed by its released report (<c>DiagnosticReportReleased</c>), and
+    /// physiotherapy, dialysis and blood are given as sessions and units their departments keep. An allow-list, so a category
+    /// added later is the departments' until said otherwise.
+    /// </summary>
+    public static readonly IReadOnlySet<ServiceCategory> ClinicianClosedCategories = new HashSet<ServiceCategory>
+    {
+        ServiceCategory.Procedure, ServiceCategory.Surgery, ServiceCategory.Dietary, ServiceCategory.Consultation,
+    };
 
     /// <summary>
     /// Cancels lines whose work had not begun when their visit or stay closed (a sample not drawn, a scan not done), as the
