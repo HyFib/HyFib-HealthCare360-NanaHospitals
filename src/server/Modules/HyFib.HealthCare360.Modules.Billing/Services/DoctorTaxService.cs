@@ -75,9 +75,11 @@ public sealed class DoctorTaxService(HospitalDbContext db, IFieldProtector prote
             rates = rates with { Rate = Math.Clamp(facilityRate, 0, 100) };
         }
 
+        // The year's fees are those credited in it: a payout on the day it was approved, as Form 26Q reports it, and one still
+        // waiting for approval on the day it was prepared (it is credited in that year or not at all, CreditYearMatches).
         var (yearStart, yearEnd) = (Start(new DateOnly(fy, 4, 1)), Start(new DateOnly(fy + 1, 4, 1)));
         var earlier = await db.Set<DoctorPayout>().AsNoTracking()
-            .Where(p => p.PractitionerId == practitionerId && p.CreatedAt >= yearStart && p.CreatedAt < yearEnd)
+            .Where(p => p.PractitionerId == practitionerId && (p.ApprovedAt ?? p.CreatedAt) >= yearStart && (p.ApprovedAt ?? p.CreatedAt) < yearEnd)
             .Select(p => new { p.GrossAmount, p.TdsAmount, p.TdsBasis })
             .ToListAsync(ct);
         var credited = earlier.Sum(p => Math.Max(0, p.GrossAmount));
@@ -92,6 +94,24 @@ public sealed class DoctorTaxService(HospitalDbContext db, IFieldProtector prote
 
     /// <summary>The tax on a payout, and the doctor's PAN (encrypted) it was worked out with.</summary>
     public sealed record PayoutTds(ProfessionalFeeTdsResult Tax, string? PanCipher);
+
+    /// <summary>
+    /// Whether a payout prepared on <paramref name="preparedOn"/> may be credited to the doctor (approved) on
+    /// <paramref name="creditedOn"/>. Its TDS was worked out on the day it was prepared, with that financial year's rates and
+    /// the fees credited in that year, and Form 26Q reports it on the day it is approved: both must fall in one financial
+    /// year, or the tax is of one year and reported in another.
+    /// </summary>
+    internal static Result CreditYearMatches(string payoutNumber, DateOnly preparedOn, DateOnly creditedOn)
+    {
+        var (prepared, credited) = (IncomeTaxRates.FinancialYearOf(preparedOn), IncomeTaxRates.FinancialYearOf(creditedOn));
+        return prepared == credited
+            ? Result.Success()
+            : Error.Rule("doctorfees.payout_other_year",
+                $"Payout {payoutNumber} was prepared in {Year(prepared)}, and its TDS worked out with that year's rates and fees. Approved now, it would be credited in {Year(credited)}. " +
+                "Discard it and prepare it again, so its tax is worked out for the year it is credited in.");
+    }
+
+    private static string Year(int fy) => $"financial year {fy}-{(fy + 1) % 100:00}";
 
     public sealed record Doctor26QResult(string FileName, byte[] Content, TdsReturnResult Return);
 
