@@ -1,11 +1,20 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Clinical.Features.Prescriptions;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
+using HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Mar;
+using HyFib.HealthCare360.Modules.Pharmacy.Domain;
+using HyFib.HealthCare360.Modules.Pharmacy.Features.Inpatient;
 using HyFib.HealthCare360.Modules.SupplyChain.Domain;
+using HyFib.HealthCare360.Modules.SupplyChain.Features.Items;
+using HyFib.HealthCare360.Modules.SupplyChain.Features.Receipts;
+using HyFib.HealthCare360.Modules.SupplyChain.Features.Stores;
+using HyFib.HealthCare360.Modules.SupplyChain.Features.Vendors;
 using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
@@ -57,12 +66,59 @@ public sealed class ExpiredBatchDoseTests(HospitalServer server)
         (await nurse.PostAsync<MarEntryDto>($"/api/v1/nursing/admissions/{stay.Id}/mar", Extra(order.Id, null))).Status.ShouldBe(MarStatus.Given);
     }
 
+    [Fact]
+    public async Task A_dose_the_pharmacy_issued_is_not_charted_as_given_once_its_batch_has_expired()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var pharmacist = await server.SignInAsync(Users.Pharmacist);
+        var storeKeeper = await server.SignInAsync(Users.HospitalAdmin);
+        var (patient, stay) = await DischargeStays.AdmitAsync(server, frontOffice, doctor);
+
+        // The IP pharmacy stocks a new injection, in date when it is received.
+        var store = (await storeKeeper.GetAsync<List<StoreDto>>("/api/v1/inventory/stores")).Single(s => s.Code == "IPPH").Id;
+        var pantoprazole = await MedicineAsync(storeKeeper);
+        await ReceiveAsync(storeKeeper, store, pantoprazole, 10m);
+
+        // Inj. Pantoprazole 40 mg IV once a day for 5 days, signed for the stay: on the chart, with no dose until it is supplied.
+        var draft = await doctor.PostAsync<PrescriptionDto>("/api/v1/clinical/prescriptions", new CreatePrescriptionRequest(
+            patient.Id, EncounterId: null, VisitId: null, AdmissionId: stay.Id, IsInpatient: true, PractitionerId: null, Notes: null, Advice: null,
+            RefillsAllowed: 0,
+            [
+                new PrescriptionItemRequest(
+                    pantoprazole, "Pantoprazole 40 mg Injection", "Pantoprazole", "40 mg", "Injection", Route: "IV", Dose: "40 mg", DoseFrequency.OD,
+                    CustomFrequency: null, DosesPerDay: null, 5, Quantity: 5, Instructions: null, IsControlledDrug: false, ControlledSchedule: null),
+            ]));
+        var signed = (await doctor.PostAsync<SignPrescriptionResult>($"/api/v1/clinical/prescriptions/{draft.Id}/sign",
+            new SignPrescriptionRequest(OverrideReason: null, AcknowledgeWarnings: true, ConfirmControlledDrugs: false, draft.Version))).Prescription;
+        var order = (await nurse.GetAsync<List<MedicationOrderDto>>($"/api/v1/nursing/admissions/{stay.Id}/medication-orders"))
+            .Single(o => o.PrescriptionId == signed.Id);
+
+        // The nurse indents the five vials for it and the pharmacist issues them: the doses on the round carry the issued batch.
+        await IndentAndIssueAsync(nurse, pharmacist, store, patient.Id, stay, pantoprazole, 5m, signed.Id);
+        var due = await FirstDueAsync(order.Id);
+        var issued = due.Batch.ShouldNotBeNull();
+
+        // The batch has expired by the time the dose is given. Recorded as given with no batch named, the issued one is
+        // checked, and the dose is refused.
+        await ExpireAsync(pantoprazole, issued, server.Today.AddDays(-1));
+        var refused = await RefusalAsync(nurse, $"/api/v1/nursing/mar/{due.Id}/record", Given(null, due.Version));
+        refused.Code.ShouldBe("medication.batch_expired");
+        refused.Message.ShouldNotBeNull().ShouldStartWith($"Batch {issued} of ");
+
+        // Given from an in-date pack, with its batch recorded, it is charted.
+        var inDate = await BatchAsync(stay.Id, pantoprazole, server.Today.AddYears(1));
+        var given = await nurse.PostAsync<MarEntryDto>($"/api/v1/nursing/mar/{due.Id}/record", Given(inDate, due.Version));
+        (given.Status, given.BatchNumber).ShouldBe((MarStatus.Given, inDate));
+    }
+
     // ------------------------------------------------------------------ steps
 
     private static AddAdHocDoseRequest Extra(Guid orderId, string? batch) =>
         new(orderId, null, "1 tab", "Oral", null, GivenNow: true, Reason: "Fever 101 F", BatchNumber: batch, WitnessConfirmationId: null, Notes: null);
 
-    private static RecordAdministrationRequest Given(string batch, uint version) => new(MarStatus.Given, null, null, batch, null, null, version);
+    private static RecordAdministrationRequest Given(string? batch, uint version) => new(MarStatus.Given, null, null, batch, null, null, version);
 
     /// <summary>A batch of the item in a store of the stay's facility, with the expiry given, under a number of the test's own.</summary>
     private async Task<string> BatchAsync(Guid admissionId, Guid itemId, DateOnly expiry)
@@ -88,16 +144,59 @@ public sealed class ExpiredBatchDoseTests(HospitalServer server)
         return number;
     }
 
-    /// <summary>The order's first dose on the round, still due, with its version.</summary>
-    private async Task<(Guid Id, uint Version)> FirstDueAsync(Guid orderId)
+    /// <summary>Every stock row of the item's batch now expires on <paramref name="expiry"/>, as if that much time had passed.</summary>
+    private async Task ExpireAsync(Guid itemId, string batch, DateOnly expiry)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var rows = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<StockBatch>().IgnoreQueryFilters()
+            .Where(b => b.ItemId == itemId && b.BatchNumber == batch)
+            .ExecuteUpdateAsync(s => s.SetProperty(b => b.ExpiryDate, (DateOnly?)expiry), Ct);
+        rows.ShouldBeGreaterThan(0);
+    }
+
+    /// <summary>The order's first dose on the round, still due, with its version and the batch it was issued from.</summary>
+    private async Task<(Guid Id, uint Version, string? Batch)> FirstDueAsync(Guid orderId)
     {
         await using var scope = server.Services.CreateAsyncScope();
         var dose = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<MedicationAdministration>().IgnoreQueryFilters().AsNoTracking()
             .Where(d => d.MedicationOrderId == orderId && d.Status == MarStatus.Due)
             .OrderBy(d => d.ScheduledAt)
-            .Select(d => new { d.Id, d.Version })
+            .Select(d => new { d.Id, d.Version, d.BatchNumber })
             .FirstAsync(Ct);
-        return (dose.Id, dose.Version);
+        return (dose.Id, dose.Version, dose.BatchNumber);
+    }
+
+    /// <summary>A medicine of Schedule H (neither controlled nor high-alert), an injection counted by the vial.</summary>
+    private static async Task<Guid> MedicineAsync(ApiClient storeKeeper) =>
+        (await storeKeeper.PostAsync<JsonElement>("/api/v1/inventory/items", new SaveItemRequest(
+            Code: $"IT-{Letters(10)}", Name: $"Pantoprazole 40 mg Injection {Letters(6)}", GenericName: "Pantoprazole", BrandName: null, Type: ItemType.Drug,
+            CategoryId: null, Strength: null, DosageForm: "Injection", PackSize: null, BaseUnit: "VIAL", PurchaseUnit: "VIAL", PurchaseUnitFactor: 1, HsnCode: "300490",
+            GstRate: 5m, Schedule: DrugSchedule.H, IsControlled: false, IsColdChain: false, VedClass: VedClass.Essential, ReorderLevel: 0, ReorderQuantity: 0,
+            MinimumStock: 0, MaximumStock: 0, Manufacturer: "Test Pharma", Barcode: null, IsActive: true, Version: null)))
+        .GetProperty("id").GetGuid();
+
+    /// <summary>The store receives <paramref name="units"/> of one batch, in date for two years; someone else posts it.</summary>
+    private async Task ReceiveAsync(ApiClient storeKeeper, Guid storeId, Guid itemId, decimal units)
+    {
+        var vendor = (await storeKeeper.GetAsync<PagedResult<VendorListItem>>("/api/v1/purchase/vendors?pageSize=100")).Items.Single(v => v.Code == "VEN-SBPD");
+        var today = server.Today;
+        await GoodsReceipts.IntoStockAsync(server, storeKeeper, new CreateGoodsReceiptRequest(
+            vendor.Id, storeId, null, $"INV-{Letters(10)}", today, today, null,
+            [new GoodsReceiptLineInput(itemId, null, $"B{Letters(8)}", null, today.AddYears(2), units, 0m, 20m, 40m, 0m, null, AcceptShortExpiry: false)],
+            SendForApproval: true));
+    }
+
+    /// <summary>The nurse indents the medicine for the patient's prescription; the pharmacist issues it.</summary>
+    private static async Task IndentAndIssueAsync(ApiClient nurse, ApiClient pharmacist, Guid store, Guid patientId, AdmissionCreated stay,
+        Guid itemId, decimal quantity, Guid prescriptionId)
+    {
+        var indent = await nurse.PostAsync<PharmacyDocumentCreated>("/api/v1/pharmacy/ward-indents", new RaiseWardIndentRequest(
+            patientId, stay.Id, stay.VisitId, "General ward (men)", stay.BedLabel, IndentUrgency.Stat, prescriptionId, null,
+            [new WardIndentLineInput(itemId, quantity, null)]));
+        var line = (await pharmacist.GetAsync<WardIndentDetail>($"/api/v1/pharmacy/ward-indents/{indent.Id}?storeId={store}")).Lines.ShouldHaveSingleItem();
+        await pharmacist.PostAsync<IpIssueCreated>("/api/v1/pharmacy/ip-issues", new IpIssueRequest(
+            store, indent.Id, null, patientId, stay.Id, stay.VisitId, [new IpIssueLineInput(itemId, quantity, null, line.Id, null, null, false)],
+            ConfirmControlledDrugs: false));
     }
 
     /// <summary>The code and message the request is refused with, as unprocessable.</summary>
@@ -108,4 +207,6 @@ public sealed class ExpiredBatchDoseTests(HospitalServer server)
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json, Ct);
         return (problem.GetProperty("code").GetString(), problem.GetProperty("detail").GetString());
     }
+
+    private static string Letters(int count) => string.Concat(Enumerable.Range(0, count).Select(_ => (char)('A' + Random.Shared.Next(26))));
 }
