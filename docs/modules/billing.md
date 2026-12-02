@@ -374,6 +374,15 @@ shows it as declined:
 * **Training.** The simulator's `simulatorLoseUploadAnswer` setting takes the sale and then reports a timeout, so all of
   the above can be tried without pulling a cable (`PosUnconfirmedSaleTests`).
 
+Only the terminal's own answer declines, cancels or times out a sale that reached it. A status poll or a cancel that gets
+no answer HC360 can read says nothing of whether the customer paid, so the sale is reported still waiting
+(`AwaitingCustomer`), with why, and asked about again by the counter and the re-check: no connection, an HTTP error (5xx
+or 4xx) or a body that cannot be read, a service address that cannot be used, a terminal no longer in the settings, or
+POS switched off (or set to an unknown provider) since the sale started. A decline there would close the sale for good:
+the approval the terminal gave would never be recorded, and the cashier would take the money a second time
+(`PosUnansweredStatusTests`). A new sale started while POS is not available is still declined at once, so the counter
+falls back to the slip.
+
 ### Cash counter — `/api/v1/billing/shifts`, day-end
 | Method | Path | Permission | Request → response |
 |---|---|---|---|

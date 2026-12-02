@@ -174,9 +174,11 @@ public sealed class PineLabsPosTerminalTests
     [InlineData("OPD-1:987654")]
     [InlineData("../x:1:1")]
     [InlineData("IPD-9:987654:100")]
-    public async Task Unknown_transaction_ids_are_declined_locally(string transactionId)
+    public async Task Unknown_transaction_ids_are_not_sent_and_not_declined(string transactionId)
     {
-        (await Terminal.GetStatusAsync(transactionId, Settings, Secrets, Ct)).Status.ShouldBe(PosTransactionStatus.Declined);
+        // Nothing can be asked of the terminal, which says nothing of whether the customer paid: the sale stays open.
+        (await Terminal.GetStatusAsync(transactionId, Settings, Secrets, Ct)).Status.ShouldBe(PosTransactionStatus.AwaitingCustomer);
+        (await Terminal.CancelAsync(transactionId, Settings, Secrets, Ct)).Status.ShouldBe(PosTransactionStatus.AwaitingCustomer);
         _http.Requests.ShouldBeEmpty();
     }
 
