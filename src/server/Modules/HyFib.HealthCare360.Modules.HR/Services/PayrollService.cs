@@ -4,6 +4,9 @@ using HyFib.HealthCare360.Modules.HR.Domain.Statutory;
 using HyFib.HealthCare360.Modules.HR.Features.Payroll;
 using HyFib.HealthCare360.Platform.Notifications;
 using Microsoft.EntityFrameworkCore.Storage;
+using ApprovalPayload = HyFib.HealthCare360.Platform.Approvals.ApprovalPayload;
+using ApprovalRequest = HyFib.HealthCare360.Platform.Approvals.ApprovalRequest;
+using PlatformApprovalStatus = HyFib.HealthCare360.Platform.Approvals.ApprovalStatus;
 
 namespace HyFib.HealthCare360.Modules.HR.Services;
 
@@ -34,6 +37,12 @@ public sealed class PayrollService(
 
     /// <summary>The payroll is not approved while someone paid by bank transfer has no bank account in force: the bank file would leave them out.</summary>
     public const string NoBankAccountCode = "payroll.no_bank_account";
+
+    /// <summary>
+    /// Refused, and the month sent back to draft: its payslips, worked out again at approval from what is in force then, differ
+    /// from the ones processed.
+    /// </summary>
+    public const string StaleCode = "payroll.stale";
 
     public async Task<Result<Guid>> CreateRunAsync(CreatePayrollRunRequest request, CancellationToken ct)
     {
@@ -156,6 +165,27 @@ public sealed class PayrollService(
                 "Process the payroll first: it is in draft, or was sent back to draft because something it was worked out with changed (an input added or taken off, attendance or leave, a salary structure, a minimum wage, the PF and ESI rates, or an employee's disability).");
         }
 
+        if (run.Status != PayrollRunStatus.Processed)
+        {
+            return Error.Rule("payroll.not_processed", "Only a processed payroll can be approved.");
+        }
+
+        // What is approved is what is paid: the payslips are worked out again, under the month's lock, from what is in force now.
+        // A change that did not send the month back (one saved while it was being processed, or one nothing sends it back for: a
+        // professional-tax slab, a pay head) would otherwise be paid on payslips worked out without it. The month goes back to
+        // draft, so it is processed again with the change before it is approved.
+        var changed = await ChangedSinceProcessingAsync(run, ct);
+        if (changed.Count > 0)
+        {
+            run.NeedsReprocessing();
+            await db.SaveChangesAsync(ct);
+            await CommitAsync(transaction, ct);
+            return Error.Rule(StaleCode,
+                $"The payslips worked out again now differ from the ones processed, so the payroll has gone back to draft: {string.Join("; ", changed.Take(5))}"
+                + (changed.Count > 5 ? $"; and {changed.Count - 5} more" : string.Empty)
+                + ". Something they were worked out with changed after the payroll was processed. Process it again, then approve it.");
+        }
+
         var errors = await db.Set<Payslip>().CountAsync(p => p.PayrollRunId == runId && p.HasErrors, ct);
         if (errors > 0)
         {
@@ -173,6 +203,12 @@ public sealed class PayrollService(
                         + (held.Count > 5 ? $"; and {held.Count - 5} more" : string.Empty);
             return Error.Rule(MinimumWageHeldCode,
                 $"{held.Count} payslip(s) pay below the minimum wage, or cannot be compared with one, and are held: {named}. Raise the pay, set the missing designation, state or minimum wage (HR → Payroll → Minimum wages), or add a minimum-wage exception with a reason for a second person to approve, then process again.");
+        }
+
+        // Maker-checker: nobody who made the month approves it, whoever processed it last.
+        if (await MakerAsync(run, userId, ct) is { } made)
+        {
+            return Error.Forbidden("payroll.maker_checker", made);
         }
 
         var result = run.Approve(userId, time.GetUtcNow());
@@ -671,6 +707,163 @@ public sealed class PayrollService(
         }
 
         return parts;
+    }
+
+    /// <summary>
+    /// The month's payslips worked out again from what is in force now, as processing does, into payslips that are not saved, and
+    /// how each differs from the one processed: its pay (gross, deductions, net), the employer's PF and ESI, or its loss of pay;
+    /// an employee paid now and not then, or then and not now. Empty when they are the same. Processing reads no clock, so the
+    /// same data works out the same payslips. What the payslips are checked against at approval as it is (the holds, the
+    /// payment details) is checked there, not here.
+    /// </summary>
+    private async Task<List<string>> ChangedSinceProcessingAsync(PayrollRun run, CancellationToken ct)
+    {
+        var context = await LoadContextAsync(run, ct);
+        var changes = new List<string>();
+        var paid = new HashSet<Guid>();
+        foreach (var employee in context.Employees)
+        {
+            var structures = context.Structures.GetValueOrDefault(employee.Id);
+            if (structures is not { Count: > 0 })
+            {
+                continue;
+            }
+
+            paid.Add(employee.Id);
+            var now = new Payslip { FacilityId = run.FacilityId, PayrollRunId = run.Id, EmployeeId = employee.Id, Year = run.Year, Month = run.Month };
+            Compute(run, employee, structures, context, now);
+            if (!context.Existing.TryGetValue(employee.Id, out var processed))
+            {
+                changes.Add($"{employee.EmployeeCode} {employee.FullName} is paid now, and was not when it was processed");
+            }
+            else if (Differences(processed, now) is { Count: > 0 } differences)
+            {
+                changes.Add($"{employee.EmployeeCode} {employee.FullName}: {string.Join(", ", differences)}");
+            }
+        }
+
+        changes.AddRange(context.Existing.Values.Where(p => !paid.Contains(p.EmployeeId)).OrderBy(p => p.EmployeeCode)
+            .Select(p => $"{p.EmployeeCode} {p.EmployeeName} was paid when it was processed, and is not now"));
+        return changes;
+    }
+
+    /// <summary>
+    /// How a payslip worked out again differs from the one processed, in what it pays and costs and its loss of pay, compared as
+    /// the payslip keeps them (two decimals): "net ₹28,000.00 then, ₹27,250.00 now".
+    /// </summary>
+    private static List<string> Differences(Payslip processed, Payslip now)
+    {
+        var differences = new List<string>();
+        foreach (var (what, then, current) in new[]
+                 {
+                     ("gross", processed.GrossEarnings, now.GrossEarnings),
+                     ("deductions", processed.TotalDeductions, now.TotalDeductions),
+                     ("net", processed.NetPay, now.NetPay),
+                     ("employer's PF", processed.EmployerPf, now.EmployerPf),
+                     ("employer's ESI", processed.EmployerEsi, now.EmployerEsi),
+                 })
+        {
+            if (Saved(then) != Saved(current))
+            {
+                differences.Add($"{what} ₹{Money.FormatInr(Saved(then))} then, ₹{Money.FormatInr(Saved(current))} now");
+            }
+        }
+
+        if (Saved(processed.LopDays) != Saved(now.LopDays))
+        {
+            differences.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"loss of pay {Saved(processed.LopDays):0.##} day(s) then, {Saved(now.LopDays):0.##} now"));
+        }
+
+        return differences;
+    }
+
+    private static decimal Saved(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
+
+    /// <summary>
+    /// Why <paramref name="userId"/> made the month, or null (maker-checker; review theme T3: the maker is whoever made, changed or
+    /// asked for it, not only who saved it): they processed it, at any time; they entered one of its inputs or took one off, the
+    /// soft-deleted ones included; or they asked for a change to it that was approved: an earning, an override, an import, a
+    /// deduction taken off, a leave encashment. What an approval made is saved by the approver, who checked it; it was made by
+    /// whoever asked for it.
+    /// </summary>
+    private async Task<string?> MakerAsync(PayrollRun run, Guid userId, CancellationToken ct)
+    {
+        if (run.ProcessedByUserId == userId || run.ProcessedByUserIds.Contains(userId))
+        {
+            return "You processed this payroll, so someone else approves it.";
+        }
+
+        var inputs = await db.Set<PayrollInput>().IgnoreQueryFilters().AsNoTracking()
+            .Where(i => i.PayrollRunId == run.Id)
+            .Select(i => new { i.Id, i.CreatedBy, i.IsDeleted, i.DeletedBy })
+            .ToListAsync(ct);
+        if (inputs.Count == 0)
+        {
+            return null;
+        }
+
+        var inputIds = inputs.Select(i => i.Id).ToList();
+        var approved = await db.Set<ApprovalRequest>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(r => r.Status == PlatformApprovalStatus.Approved
+                        && (((r.Kind == PayApprovals.InputKind || r.Kind == PayApprovals.RemovalKind) && inputIds.Contains(r.SubjectId))
+                            || (r.Kind == PayApprovals.ImportKind && r.SubjectId == run.Id)))
+            .Select(r => new { r.Kind, r.SubjectId, r.Payload, r.RequestedBy })
+            .ToListAsync(ct);
+        var encashed = await db.Set<LeaveEncashmentRecord>().IgnoreQueryFilters().AsNoTracking()
+            .Where(e => e.PayrollInputId != null && inputIds.Contains(e.PayrollInputId.Value) && e.ApprovalId != null)
+            .Select(e => new { InputId = e.PayrollInputId!.Value, ApprovalId = e.ApprovalId!.Value })
+            .ToListAsync(ct);
+        var encashmentIds = encashed.Select(e => e.ApprovalId).ToList();
+        var encashmentRequesters = encashmentIds.Count == 0
+            ? new Dictionary<Guid, Guid>()
+            : await db.Set<ApprovalRequest>().IgnoreQueryFilters().AsNoTracking()
+                .Where(r => encashmentIds.Contains(r.Id))
+                .ToDictionaryAsync(r => r.Id, r => r.RequestedBy, ct);
+
+        var askedFor = new Dictionary<Guid, Guid>();
+        foreach (var request in approved)
+        {
+            switch (request.Kind)
+            {
+                case PayApprovals.InputKind:
+                    askedFor[request.SubjectId] = request.RequestedBy;
+                    break;
+                case PayApprovals.ImportKind:
+                    foreach (var line in ApprovalPayload.Read<PayrollImportPayload>(request.Payload).Lines)
+                    {
+                        askedFor[line.InputId] = request.RequestedBy;
+                    }
+
+                    break;
+            }
+        }
+
+        foreach (var encashment in encashed)
+        {
+            if (encashmentRequesters.TryGetValue(encashment.ApprovalId, out var requestedBy))
+            {
+                askedFor[encashment.InputId] = requestedBy;
+            }
+        }
+
+        var removalAskedFor = approved.Where(r => r.Kind == PayApprovals.RemovalKind).GroupBy(r => r.SubjectId).ToDictionary(g => g.Key, g => g.First().RequestedBy);
+        foreach (var input in inputs)
+        {
+            var maker = askedFor.TryGetValue(input.Id, out var requester) ? requester : input.CreatedBy;
+            if (maker == userId)
+            {
+                return "You entered, or asked for, something this payroll pays or deducts, so someone else approves it.";
+            }
+
+            var remover = removalAskedFor.TryGetValue(input.Id, out var removalRequester) ? removalRequester : input.DeletedBy;
+            if (input.IsDeleted && remover == userId)
+            {
+                return "You took something off this payroll, or asked for that, so someone else approves it.";
+            }
+        }
+
+        return null;
     }
 
     /// <summary>A payslip paid by bank transfer with no account fixed on it: the bank file leaves it out.</summary>

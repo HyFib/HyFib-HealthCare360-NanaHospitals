@@ -31,7 +31,17 @@ public sealed class PayrollRun : AuditableEntity, IFacilityScoped
     public int Month { get; set; }
     public PayrollRunStatus Status { get; set; }
     public DateTimeOffset? ProcessedAt { get; set; }
+
+    /// <summary>Who processed the payroll last.</summary>
     public Guid? ProcessedByUserId { get; set; }
+
+    /// <summary>
+    /// Everyone who has processed the payroll, each once: a month processed by one person, sent back and processed again by
+    /// another was made by both, and neither approves it (<see cref="Approve"/>). Empty for a month last processed before
+    /// they were kept (<see cref="ProcessedByUserId"/> still holds who processed it).
+    /// </summary>
+    public List<Guid> ProcessedByUserIds { get; set; } = [];
+
     public DateTimeOffset? ApprovedAt { get; set; }
     public Guid? ApprovedByUserId { get; set; }
     public DateOnly? PaidOn { get; set; }
@@ -83,6 +93,11 @@ public sealed class PayrollRun : AuditableEntity, IFacilityScoped
 
         Status = PayrollRunStatus.Processed;
         ProcessedByUserId = userId;
+        if (userId is { } processor && !ProcessedByUserIds.Contains(processor))
+        {
+            ProcessedByUserIds = [.. ProcessedByUserIds, processor];
+        }
+
         ProcessedAt = now;
         EmployeeCount = employeeCount;
         TotalGross = gross;
@@ -116,7 +131,7 @@ public sealed class PayrollRun : AuditableEntity, IFacilityScoped
             return Error.Rule("payroll.not_processed", "Only a processed payroll can be approved.");
         }
 
-        if (ProcessedByUserId == approverUserId)
+        if (ProcessedByUserId == approverUserId || ProcessedByUserIds.Contains(approverUserId))
         {
             return Error.Forbidden("payroll.maker_checker", "The person who processed the payroll cannot approve it.");
         }
