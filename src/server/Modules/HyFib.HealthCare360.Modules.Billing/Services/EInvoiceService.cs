@@ -949,9 +949,15 @@ internal sealed class BillEInvoiceSource(HospitalDbContext db) : IEInvoiceSource
             .ToListAsync(cancellationToken);
         return bills
             .Select(b => new EInvoiceCandidate(Source, b.Id, b.BillNumber ?? string.Empty, BillingTime.LocalDate(b.FinalizedAt!.Value), b.Gstin!, b.Name,
-                b.NetAmount, b.Status == BillStatus.Cancelled))
+                b.NetAmount, IsCancelled(b.Status)))
             .ToList();
     }
+
+    /// <summary>
+    /// A bill cancelled is no tax invoice: one whose money was then refunded in full (<see cref="BillStatus.Refunded"/>) is
+    /// as cancelled as one that had nothing to refund.
+    /// </summary>
+    internal static bool IsCancelled(BillStatus status) => status is BillStatus.Cancelled or BillStatus.Refunded;
 
     public async Task<EInvoiceDocument?> FindAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -970,11 +976,15 @@ internal sealed class BillEInvoiceSource(HospitalDbContext db) : IEInvoiceSource
         }
 
         var lines = await db.Set<BillLine>().AsNoTracking().Where(l => l.BillId == bill.Id).OrderBy(l => l.SortOrder).ToListAsync(cancellationToken);
-        var items = lines
-            .Select(l => new EInvoiceItem(
-                l.Description, IsService: true, l.SacCode, l.Quantity, l.UnitPrice, l.GrossAmount, l.GrossAmount - l.TaxableAmount, l.TaxableAmount,
-                l.TaxRate, l.IgstAmount, l.CgstAmount, l.SgstAmount, l.TaxableAmount + l.IgstAmount + l.CgstAmount + l.SgstAmount))
-            .ToList();
+
+        // Returns on the bill are netted into the lines that charged what came back (the portal takes no negative line).
+        var returned = lines.Where(l => l.Quantity < 0m || l.GrossAmount < 0m).Select(l => l.ChargeId).ToList();
+        var returnOf = returned.Count == 0
+            ? new Dictionary<Guid, Guid>()
+            : await db.Set<Charge>().AsNoTracking()
+                .Where(c => returned.Contains(c.Id) && c.ReturnOfChargeId != null)
+                .ToDictionaryAsync(c => c.Id, c => c.ReturnOfChargeId!.Value, cancellationToken);
+        var (items, problem) = BillEInvoiceLines.Of(lines, returnOf);
 
         // A bill is supplied in the facility's state, whoever the buyer (BillPlaceOfSupply); one finalized before the
         // facility's GSTIN was entered has no place of supply of its own.
@@ -982,8 +992,7 @@ internal sealed class BillEInvoiceSource(HospitalDbContext db) : IEInvoiceSource
         return new EInvoiceDocument(
             Source, bill.Id, bill.FacilityId, bill.BillNumber ?? string.Empty, BillingTime.LocalDate(finalizedAt),
             new EInvoiceBuyer(gstin, payer.Name, payer.Address, payer.Phone, payer.Email), placeOfSupply,
-            items, bill.RoundOffAmount, bill.NetAmount, bill.Status == BillStatus.Cancelled,
-            lines.Any(l => l.Quantity < 0) ? "The bill has returned services; report it to the portal with a credit note for them." : null);
+            items, bill.RoundOffAmount, bill.NetAmount, IsCancelled(bill.Status), problem);
     }
 }
 

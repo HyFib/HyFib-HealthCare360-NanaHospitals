@@ -35,13 +35,47 @@ public sealed class GstReturnService(
         var filings = db.Set<GstReturnFiling>().AsNoTracking().Where(f => f.Gstin == gstin && f.ReturnType == GstReturnFiling.Gstr1);
         var filing = await filings.FirstOrDefaultAsync(f => f.Year == year && f.Month == month, ct);
         var late = await LateEntriesAsync(filings, facilities, from, to, ct);
+        var cancelled = await CancelledAfterFilingAsync(filings, facilities, from, to, ct);
         return built with
         {
             Filing = filing is null ? null : GstFilingService.Dto(filing),
             LateEntries = late,
             Problems = [.. built.Problems, .. late.Select(l => string.Create(CultureInfo.InvariantCulture,
-                $"{l.Number} of {l.Date:d MMM yyyy} was entered from paper on {l.EnteredOn:d MMM yyyy}, after GSTR-1 for {GstFilingService.Words((l.FiledYear, l.FiledMonth))} was filed (ARN {l.FiledArn}): it is not in that return. Report it as an amendment (B2BA or B2CSA) in this one."))],
+                $"{l.Number} of {l.Date:d MMM yyyy} was entered from paper on {l.EnteredOn:d MMM yyyy}, after GSTR-1 for {GstFilingService.Words((l.FiledYear, l.FiledMonth))} was filed (ARN {l.FiledArn}): it is not in that return. Report it as an amendment (B2BA or B2CSA) in this one.")),
+                .. cancelled],
         };
+    }
+
+    /// <summary>
+    /// Bills cancelled this month after the GSTR-1 of their own month was filed: that return reports them as issued, and
+    /// the return of their own month, made again, leaves them out as cancelled, so no return would show the cancellation
+    /// unless this one does. Each is a problem of this return, to report as an amendment of the invoice. A bill entered from
+    /// paper after that filing was never in it, and is not listed.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> CancelledAfterFilingAsync(
+        IQueryable<GstReturnFiling> filings, IReadOnlyCollection<Guid> facilities, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var (start, end) = BillingTime.Range(from, to);
+        var bills = await db.Set<Bill>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(b => facilities.Contains(b.FacilityId) && b.BillNumber != null && b.FinalizedAt < start && b.CancelledAt >= start && b.CancelledAt < end
+                        && (b.Status == BillStatus.Cancelled || b.Status == BillStatus.Refunded))
+            .Select(b => new { b.BillNumber, b.FinalizedAt, b.CancelledAt, b.EnteredFromPaperAt, b.NetAmount })
+            .ToListAsync(ct);
+        if (bills.Count == 0)
+        {
+            return [];
+        }
+
+        var filed = await filings.Select(f => new { f.Year, f.Month, f.Arn, f.FiledOn }).ToListAsync(ct);
+        return bills
+            .Select(b => (Bill: b, Date: BillingTime.LocalDate(b.FinalizedAt!.Value), Cancelled: BillingTime.LocalDate(b.CancelledAt!.Value)))
+            .Select(x => (x.Bill, x.Date, x.Cancelled, Filed: filed.FirstOrDefault(f => f.Year == x.Date.Year && f.Month == x.Date.Month && f.FiledOn <= x.Cancelled
+                && (x.Bill.EnteredFromPaperAt is not { } entered || BillingTime.LocalDate(entered) < f.FiledOn))))
+            .Where(x => x.Filed is not null)
+            .OrderBy(x => x.Cancelled).ThenBy(x => x.Bill.BillNumber, StringComparer.Ordinal)
+            .Select(x => string.Create(CultureInfo.InvariantCulture,
+                $"{x.Bill.BillNumber} of {x.Date:d MMM yyyy} (₹{Money.FormatInr(x.Bill.NetAmount)}) was cancelled on {x.Cancelled:d MMM yyyy}, after GSTR-1 for {GstFilingService.Words((x.Filed!.Year, x.Filed.Month))} was filed (ARN {x.Filed.Arn}) with it as issued. Report its cancellation in this return as an amendment of that invoice (B2BA or B2CSA)."))
+            .ToList();
     }
 
     /// <summary>

@@ -247,6 +247,84 @@ public static class EwayBillRequests
 public sealed record EInvoiceSeller(string? Gstin, string LegalName, Address Address, string? Phone, string? Email);
 
 /// <summary>
+/// A bill's lines as its e-invoice lists them. The portal takes no negative quantity or amount, and a return on the bill
+/// (ward stock sent back unused, say: a line with a negative quantity) is part of what the bill supplied, so each return is
+/// netted into the line that charged what came back: the line of the charge it names (<c>Charge.ReturnOfChargeId</c>,
+/// <paramref name="returnOf"/>), else a line of the same service at the same price, code and GST rate with enough left to
+/// take it. A line that came back whole leaves the invoice. The lines still add up to the bill. A return no line of the bill
+/// charged (its sale billed elsewhere) cannot be netted: that is the problem the portal would refuse the bill for.
+/// </summary>
+public static class BillEInvoiceLines
+{
+    public static (IReadOnlyList<EInvoiceItem> Items, string? Problem) Of(IReadOnlyList<BillLine> lines, IReadOnlyDictionary<Guid, Guid> returnOf)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentNullException.ThrowIfNull(returnOf);
+        var ordered = lines.OrderBy(l => l.SortOrder).ToList();
+        var sales = ordered.Where(l => !IsReturn(l)).Select(l => new Netted(l)).ToList();
+        var problems = new List<string>();
+        foreach (var line in ordered.Where(IsReturn))
+        {
+            var sale = (returnOf.TryGetValue(line.ChargeId, out var sold) ? sales.FirstOrDefault(s => s.Line.ChargeId == sold) : null)
+                       ?? sales.FirstOrDefault(s => s.Line.ServiceItemId == line.ServiceItemId && s.Line.UnitPrice == line.UnitPrice
+                                                    && s.Line.TaxRate == line.TaxRate && s.Line.SacCode == line.SacCode
+                                                    && s.Quantity + line.Quantity >= 0m && s.Gross + line.GrossAmount >= 0m);
+            if (sale is null)
+            {
+                problems.Add($"{line.Description} came back, and no line of this bill charged it: the portal takes no negative quantities or amounts. Credit it on the bill that charged it.");
+                continue;
+            }
+
+            sale.Take(line);
+        }
+
+        foreach (var sale in sales.Where(s => s.Quantity < 0m || s.Gross < 0m || s.Taxable < 0m || s.Gross - s.Taxable < 0m))
+        {
+            problems.Add($"More of {sale.Line.Description} came back than this bill charged: the portal takes no negative quantities or amounts.");
+        }
+
+        var items = sales.Where(s => s.Quantity != 0m || s.Gross != 0m || s.Taxable != 0m || s.Tax != 0m).Select(s => s.Item()).ToList();
+        return (items, problems.Count == 0 ? null : string.Join(" ", problems));
+    }
+
+    private static bool IsReturn(BillLine line) => line.Quantity < 0m || line.GrossAmount < 0m;
+
+    /// <summary>A sale line with the returns netted into it so far.</summary>
+    private sealed class Netted(BillLine line)
+    {
+        public BillLine Line { get; } = line;
+
+        public decimal Quantity { get; private set; } = line.Quantity;
+
+        public decimal Gross { get; private set; } = line.GrossAmount;
+
+        public decimal Taxable { get; private set; } = line.TaxableAmount;
+
+        public decimal Igst { get; private set; } = line.IgstAmount;
+
+        public decimal Cgst { get; private set; } = line.CgstAmount;
+
+        public decimal Sgst { get; private set; } = line.SgstAmount;
+
+        public decimal Tax => Igst + Cgst + Sgst;
+
+        public void Take(BillLine back)
+        {
+            Quantity += back.Quantity;
+            Gross += back.GrossAmount;
+            Taxable += back.TaxableAmount;
+            Igst += back.IgstAmount;
+            Cgst += back.CgstAmount;
+            Sgst += back.SgstAmount;
+        }
+
+        public EInvoiceItem Item() => new(
+            Line.Description, IsService: true, Line.SacCode, Quantity, Line.UnitPrice, Gross, Gross - Taxable, Taxable, Line.TaxRate, Igst, Cgst, Sgst,
+            Taxable + Tax);
+    }
+}
+
+/// <summary>
 /// The e-invoice JSON in the portal's schema (INV-01, version 1.1) for a B2B tax invoice or a credit note against one
 /// (<c>CRN</c>, naming the invoice in <c>RefDtls.PrecDocDtls</c>), and the checks the portal applies before it gives an
 /// IRN, so a refusal is seen here with its reason instead of on the portal.
