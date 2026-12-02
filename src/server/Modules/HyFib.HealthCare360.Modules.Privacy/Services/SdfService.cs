@@ -225,6 +225,8 @@ public sealed class SdfService(
             return problem;
         }
 
+        // The number and the DPIA that uses it commit together: a save that fails leaves no gap in the register.
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var dpia = new Dpia { Number = await numbers.NextAsync(PrivacyNumberSeries.Dpia, null, ct), Status = DpiaStatus.Draft };
         Apply(dpia, request);
         db.Add(dpia);
@@ -234,6 +236,11 @@ public sealed class SdfService(
             EntityId = dpia.Id.ToString(),
         });
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
         return Detail(dpia, null);
     }
 

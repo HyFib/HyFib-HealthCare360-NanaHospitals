@@ -287,6 +287,9 @@ withdrawing it ends the earlier ones.
 | `privacy.breach` | `DPB{YY}{SEQ:4}` | group-wide, yearly |
 | `privacy.dpia` | `DPIA{YY}{SEQ:3}` | group-wide, yearly |
 
+Each number is taken in the transaction that saves the request, breach or DPIA it numbers, so a save that fails takes
+no number and the registers have no gaps (`DpiaNumberingTests`).
+
 ## Changes in other modules
 
 - **Platform:**
