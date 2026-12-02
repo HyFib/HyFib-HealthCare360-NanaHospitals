@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using HyFib.HealthCare360.Modules.Interop.Abdm;
 using HyFib.HealthCare360.Modules.Interop.Domain;
 using HyFib.HealthCare360.Modules.Interop.Services;
 using HyFib.HealthCare360.Modules.Patients.Domain;
@@ -16,7 +17,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// Records another provider sent through ABDM join the patient's clinical record, so they follow the chart's rule (EHR-07,
 /// review IV-2): for a restricted (VIP) patient, or one in a sensitive category the doctor does not hold, the doctor can
 /// neither list nor open them, see which providers hold the patient's records, nor ask for more, and the refusal names no
-/// category. Break-the-glass opens them, as it opens the chart.
+/// category. Break-the-glass opens them, as it opens the chart. A restricted patient's ABHA checks, which show who the ABHA
+/// belongs to, follow the rule of the record the same way (review T1).
 /// </summary>
 [Collection(FeatureSwitchCollection.Name)]
 public sealed class AbdmReceivedRecordGuardTests(HospitalServer server)
@@ -63,6 +65,70 @@ public sealed class AbdmReceivedRecordGuardTests(HospitalServer server)
         {
             await SwitchAsync(enabled: false);
         }
+    }
+
+    [Fact]
+    public async Task A_restricted_patients_abha_checks_are_closed_to_staff_who_may_not_open_the_record()
+    {
+        // A check shows who the ABHA belongs to: its name, ABHA address, gender and year of birth, and how they differ.
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var vip = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), null) with { IsVip = true });
+        var (finished, waiting) = await AbhaChecksAsync(vip.Id);
+
+        try
+        {
+            await SwitchAsync(enabled: true);
+
+            // The desk checks identities but may not open a restricted record: it sees no check, starts none and enters no
+            // code, and is told nothing about the patient; ABDM is asked nothing.
+            var path = $"/api/v1/abdm/patients/{vip.Id}/abha-checks";
+            await RefusedAsync(frontOffice, HttpMethod.Get, path, null);
+            await RefusedAsync(frontOffice, HttpMethod.Post, path, new AbhaVerificationStart(AbhaLoginHint.AbhaNumber));
+            await RefusedAsync(frontOffice, HttpMethod.Post, $"/api/v1/abdm/abha-checks/{waiting}/code", new AbhaVerificationCode("246810"));
+
+            // Who may open the record sees the checks.
+            var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+            var checks = await admin.GetAsync<List<AbhaVerificationView>>(path);
+            checks.Single(c => c.Id == finished).Name.ShouldBe("Asha Rao");
+        }
+        finally
+        {
+            await SwitchAsync(enabled: false);
+        }
+    }
+
+    /// <summary>Two ABHA checks of the patient's: one finished, the ABHA's holder named, and one waiting for its code.</summary>
+    private async Task<(Guid Finished, Guid Waiting)> AbhaChecksAsync(Guid patientId)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var finished = new AbdmAbhaVerification
+        {
+            PatientId = patientId,
+            Method = AbhaLoginHint.AbhaNumber,
+            TxnId = string.Empty,
+            Status = AbhaVerificationStatus.Mismatch,
+            CodeExpiresAt = now.AddMinutes(-50),
+            CompletedAt = now.AddMinutes(-55),
+            AbhaNumberMasked = "xx-xxxx-xxxx-3210",
+            AbhaAddress = "asha.rao@sbx",
+            Name = "Asha Rao",
+            Gender = "F",
+            YearOfBirth = 1983,
+            DifferencesJson = """["The name on the ABHA is Asha Rao."]""",
+        };
+        var waiting = new AbdmAbhaVerification
+        {
+            PatientId = patientId,
+            Method = AbhaLoginHint.AbhaNumber,
+            TxnId = Guid.NewGuid().ToString(),
+            Status = AbhaVerificationStatus.CodeSent,
+            CodeExpiresAt = now.AddMinutes(9),
+        };
+        db.AddRange(finished, waiting);
+        await db.SaveChangesAsync(Ct);
+        return (finished.Id, waiting.Id);
     }
 
     private static async Task RefusedAsync(ApiClient client, HttpMethod method, string path, object? body)

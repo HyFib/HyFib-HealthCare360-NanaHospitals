@@ -91,8 +91,10 @@ internal static class AbdmEndpoints
 
         // Checking a patient's ABHA with ABDM at the desk (AbhaVerificationService): a code to the mobile number linked to
         // the ABHA on the record, which the patient reads out. Identity checks need the identity permission, as Aadhaar's do.
+        // A check shows who the ABHA belongs to, so each follows the rule of the patient's record (restricted records, for
+        // the record kept too), refusing with nothing about the patient.
         abdm.MapGet("/patients/{patientId:guid}/abha-checks", async (Guid patientId, AbhaVerificationService service, CancellationToken ct) =>
-                TypedResults.Ok(await service.ListAsync(patientId, ct)))
+                (await service.ListAsync(patientId, ct)).ToOk())
             .RequirePermission(PatientsPermissions.Read);
         abdm.MapPost("/patients/{patientId:guid}/abha-checks", async (Guid patientId, AbhaVerificationStart input, AbhaVerificationService service, CancellationToken ct) =>
                 (await service.StartAsync(patientId, input, ct)).ToOk())

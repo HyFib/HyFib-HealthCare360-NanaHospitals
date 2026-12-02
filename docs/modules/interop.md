@@ -600,7 +600,7 @@ ABHA numbers, end in).
 | GET | `/shares/{id}` | `patients.register` and `patients.contact.read` | `AbdmShareDetail`: one share in full (ABHA number, mobile number, date of birth, address) to fill in the registration form |
 | POST | `/shares/{id}/registered` | `patients.register` | `{ patientId }`: the patient registered from a waiting share, or found on record (an active, unmerged one); 409 `abdm.share_handled` once it has left the queue |
 | POST | `/shares/{id}/dismiss` | `patients.register` | Takes a waiting share off the queue without registering anyone |
-| GET | `/patients/{patientId}/abha-checks` | `patients.read` | `AbhaVerificationView[]`: the patient's last five ABHA checks with ABDM, newest first ([Checking a patient's ABHA](#checking-a-patients-abha-abdm-m1)) |
+| GET | `/patients/{patientId}/abha-checks` | `patients.read` | `AbhaVerificationView[]`: the patient's last five ABHA checks with ABDM, newest first ([Checking a patient's ABHA](#checking-a-patients-abha-abdm-m1)); 403 `patient.restricted`, naming nothing about the patient, for a restricted record (or one merged into one) the caller may not open, as for starting a check and entering its code |
 | POST | `/patients/{patientId}/abha-checks` | `patients.identity.verify` | `{ method: "AbhaNumber" \| "Mobile" }`: ABDM sends a code to the mobile number linked to the ABHA number (or mobile number) on the patient's record |
 | GET | `/patients/{patientId}/consent-requests` | `abdm.records.request` | `AbdmConsentRequestView[]`: the hospital's last 20 requests for the patient's records at other providers, with the consents granted ([Asking for a patient's records](#asking-for-a-patients-records-at-other-providers-abdm-m3)). This and the four endpoints below it, and the request's retry, follow the chart's rule: 403 `patient.restricted` for a patient whose chart the caller may not open |
 | POST | `/patients/{patientId}/consent-requests` | `abdm.records.request` | `{ purpose, hiTypes, from, to, eraseAfter }`: asks the patient, through ABDM, in the requesting doctor's name |
@@ -1107,6 +1107,13 @@ session, `X-CM-ID`, `REQUEST-ID` and `TIMESTAMP`. The token ABDM issues on a rig
 profile) is not kept, nor the code. Audited as `data` / `abdm.abha_code_sent` and `abdm.abha_checked` with what
 differed. The request shapes follow ABDM's V3 integrator guide as integrators use them against the sandbox (NHA's
 wrapper does not cover ABHA); they are to be confirmed in the hospital's sandbox run.
+
+A check shows who the ABHA belongs to (its name, ABHA address, gender and year of birth, and what differs from the
+record), so starting one, entering its code and listing a patient's checks follow the rule of the patient's record
+(EHR-07): a restricted (VIP) record, or one merged into a restricted record, only for staff with
+`patients.restricted.read` or break-the-glass (`PatientAccessGuard.EnsureCanOpenRecordKeptAsync`). Otherwise 403
+`patient.restricted`, in words that name nothing about the patient, before ABDM is asked anything
+(`AbdmReceivedRecordGuardTests`).
 
 #### Asking for a patient's records at other providers (ABDM M3)
 
