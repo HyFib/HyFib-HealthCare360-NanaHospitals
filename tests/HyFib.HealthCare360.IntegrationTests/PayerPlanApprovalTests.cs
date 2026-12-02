@@ -150,7 +150,7 @@ public sealed class PayerPlanApprovalTests(HospitalServer server)
     }
 
     [Fact]
-    public async Task A_new_payer_brings_its_own_plan_at_once_and_keeping_the_old_plan_for_it_waits()
+    public async Task A_new_kind_of_payer_waits_with_its_own_plan_and_keeping_the_old_plan_for_it_waits_too()
     {
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var billing = await server.SignInAsync(HospitalServer.Users.Billing);
@@ -174,12 +174,17 @@ public sealed class PayerPlanApprovalTests(HospitalServer server)
             await billing.PostAsync<ApprovalRequestDto>($"/api/v1/approvals/{asked.Id}/withdraw", new WithdrawApprovalRequest(asked.Version));
         }
 
-        // Converted with the payer's own plan: made at once, and its services are priced on the company's plan from now on.
+        // Converted with the payer's own plan: another kind of payer (self-pay to a company), so it waits as well, as a visit's
+        // payer does; approved, its services are priced on the company's plan from now on.
         var current = await billing.GetAsync<IpAccountDetail>($"{AccountsPath}/{account.Id}");
         using (var converted = await billing.SendRawAsync(HttpMethod.Put, $"{AccountsPath}/{account.Id}",
                    Update(current, null, estimate: 0m) with { PayerType = PayerType.Corporate, PayerId = company.Id }))
         {
-            converted.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+            converted.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            var asked = (await converted.Content.ReadFromJsonAsync<ApprovalRequestDto>(ApiClient.Json, Ct)).ShouldNotBeNull();
+            asked.Details.ShouldContain(d => d.Label == "Why it waits" && d.Value == "The payer changes kind (self-pay → company)");
+            (await billing.GetAsync<IpAccountDetail>($"{AccountsPath}/{account.Id}")).PayerType.ShouldBe(PayerType.Self, "nothing changes until it is approved");
+            await ApproveAsAccountantAsync(asked.Id);
         }
 
         var after = await billing.GetAsync<IpAccountDetail>($"{AccountsPath}/{account.Id}");
@@ -428,11 +433,13 @@ public sealed class PayerPlanApprovalTests(HospitalServer server)
             await RefusedAsync(unverified, HttpStatusCode.UnprocessableEntity, "payer.cover_not_verified");
         }
 
+        // Verified, it is asked for (another kind of payer waits for someone who may approve discounts) and made once approved.
         await admin.PostAsync($"/api/v1/insurance/policies/{policy.Id}/verify", new VerifyPolicyRequest("Employee id confirmed with the company's HR"));
         using (var covered = await billing.SendRawAsync(HttpMethod.Put, $"{AccountsPath}/{account.Id}",
                    Update(account, null, estimate: 0m) with { PayerType = PayerType.Corporate, PayerId = company.Id }))
         {
-            covered.StatusCode.ShouldBe(HttpStatusCode.NoContent, await covered.Content.ReadAsStringAsync(Ct));
+            covered.StatusCode.ShouldBe(HttpStatusCode.Accepted, await covered.Content.ReadAsStringAsync(Ct));
+            await ApproveAsAccountantAsync((await covered.Content.ReadFromJsonAsync<ApprovalRequestDto>(ApiClient.Json, Ct)).ShouldNotBeNull().Id);
         }
 
         (await billing.GetAsync<IpAccountDetail>($"{AccountsPath}/{account.Id}")).PayerId.ShouldBe(company.Id);

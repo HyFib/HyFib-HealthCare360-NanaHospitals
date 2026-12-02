@@ -13,7 +13,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
 /// Packages on OP bills (MB-02, OPB) through the API, as the billing desk uses them: a draft is billed at an
-/// out-patient package, the package absorbs the services it includes up to its caps, and whatever is beyond the package
+/// out-patient package (asked for by the desk and approved by a second person, as a package is a concession: see
+/// <see cref="PackageChoiceApprovalTests"/>), the package absorbs the services it includes up to its caps, and whatever is beyond the package
 /// is billed as usual. The package line belongs to its bill: removing the package, discarding the draft or cancelling
 /// the bill cancels it, so a later bill of the same services never carries it unasked.
 /// </summary>
@@ -48,7 +49,7 @@ public sealed class OpBillPackageTests(HospitalServer server)
         draft.Package.ShouldBeNull();
 
         // Billed at the package: one line at its price; the procedure and the consumables up to ₹1,800 are absorbed.
-        var priced = await billing.PutAsync<BillDetail>($"{Bills}/{draft.Id}/package", new SetBillPackageRequest(package.Id, draft.Version));
+        var priced = await server.SetBillPackageAsync(billing, draft, package.Id);
         var packageLine = priced.Lines.Where(l => l.Category == ServiceCategory.Package).ShouldHaveSingleItem();
         packageLine.GrossAmount.ShouldBe(5000m);
         packageLine.Description.ShouldBe("Cataract surgery (one eye)");
@@ -113,7 +114,7 @@ public sealed class OpBillPackageTests(HospitalServer server)
         await RefusedAsync(billing, draft, forOtherPlan.Id, "is priced for another tariff plan");
 
         // A package for both is accepted.
-        var priced = await billing.PutAsync<BillDetail>($"{Bills}/{draft.Id}/package", new SetBillPackageRequest(forBoth.Id, draft.Version));
+        var priced = await server.SetBillPackageAsync(billing, draft, forBoth.Id);
         priced.PatientAmount.ShouldBe(500m);
         var firstLine = priced.Lines.Where(l => l.Category == ServiceCategory.Package).ShouldHaveSingleItem();
 
@@ -130,14 +131,14 @@ public sealed class OpBillPackageTests(HospitalServer server)
         unpriced.PatientAmount.ShouldBe(600m);
 
         // Choosing it again adds a new line; choosing no package removes it the same way.
-        var again = await billing.PutAsync<BillDetail>($"{Bills}/{unpriced.Id}/package", new SetBillPackageRequest(forBoth.Id, unpriced.Version));
+        var again = await server.SetBillPackageAsync(billing, unpriced, forBoth.Id);
         again.Lines.Where(l => l.Category == ServiceCategory.Package).ShouldHaveSingleItem().ChargeId.ShouldNotBe(firstLine.ChargeId);
         var none = await billing.PutAsync<BillDetail>($"{Bills}/{again.Id}/package", new SetBillPackageRequest(null, again.Version));
         none.Package.ShouldBeNull();
         none.PatientAmount.ShouldBe(600m);
 
         // Discarding a draft at a package cancels the package line with the draft's own services.
-        var last = await billing.PutAsync<BillDetail>($"{Bills}/{none.Id}/package", new SetBillPackageRequest(forBoth.Id, none.Version));
+        var last = await server.SetBillPackageAsync(billing, none, forBoth.Id);
         using (var discarded = await billing.SendRawAsync(HttpMethod.Delete, $"{Bills}/{last.Id}?version={last.Version}"))
         {
             discarded.EnsureSuccessStatusCode();

@@ -186,7 +186,11 @@ public sealed class PreAuthService(
         }
 
         var payer = await db.Set<Payer>().Where(p => p.Id == copy.PayerId).Select(p => p.Name).FirstOrDefaultAsync(ct);
-        var patient = await db.Set<Patient>().Where(p => p.Id == copy.PatientId).Select(p => new { p.FullName, p.Uhid }).FirstOrDefaultAsync(ct);
+
+        // The request is kept and read later by a checker who may not open a restricted (VIP) record: such a patient is named
+        // by initials, as the lists do.
+        var patient = await db.Set<Patient>().Where(p => p.Id == copy.PatientId).Select(p => new { p.FullName, p.Uhid, p.IsVip }).FirstOrDefaultAsync(ct);
+        var name = patient is null ? null : patient.IsVip ? PatientNames.Restricted(patient.FullName) : patient.FullName;
         var what = payload.Kind switch
         {
             PreAuthAmountKind.Enhancement => "enhancement approved",
@@ -195,7 +199,7 @@ public sealed class PreAuthService(
         };
         List<ApprovalDetail> details =
         [
-            new("Pre-authorisation", $"{copy.Number}, {payer ?? "the insurer"}, for {(patient is null ? "the patient" : $"{patient.FullName} ({patient.Uhid})")}"),
+            new("Pre-authorisation", $"{copy.Number}, {payer ?? "the insurer"}, for {(patient is null ? "the patient" : $"{name} ({patient.Uhid})")}"),
             new("Insurer's " + what, $"₹{Money.FormatInr(payload.Amount)}" + (string.IsNullOrWhiteSpace(payload.Reference) ? string.Empty : $", reference {payload.Reference.Trim()}")),
             new("Insurer pays up to", $"₹{Money.FormatInr(before)} → ₹{Money.FormatInr(copy.EffectiveApprovedAmount)}: that much of the bill moves from the patient to the insurer"),
             new("Check", "Against the insurer's or TPA's approval letter: the amount, the reference and the patient"),

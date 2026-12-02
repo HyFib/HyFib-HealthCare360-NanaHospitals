@@ -54,6 +54,12 @@ public sealed class IpAccount : AuditableEntity, IFacilityScoped
     public Guid? DischargeApprovedBy { get; set; }
     public string? DischargeApprovalReason { get; set; }
     public DateTimeOffset? DischargeApprovedAt { get; set; }
+
+    /// <summary>
+    /// What the stay owed when management approved discharging it with dues (its unbilled services and the patient's due on
+    /// its bills): the approval covers the dues up to this much. Null for an approval recorded before the amount was kept.
+    /// </summary>
+    public decimal? DischargeApprovedDues { get; set; }
     public DateTimeOffset? CancelledAt { get; set; }
     public string? CancelReason { get; set; }
     public string? Notes { get; set; }
@@ -198,11 +204,41 @@ public sealed class IpAccount : AuditableEntity, IFacilityScoped
 
         Status = IpAccountStatus.Open;
         DischargeInitiatedAt = null;
+        return WithdrawDischargeWithDues();
+    }
+
+    /// <summary>
+    /// The stay's charges change in this unit of work (a service charged, cancelled, returned or priced again) while
+    /// management's approval to discharge it with dues stands and the patient is admitted: the approval is checked against
+    /// the dues once the whole unit of work is known, when it is saved (<see cref="StayChargesChanged"/>), so a charge
+    /// reversed and charged again for less, in either order, leaves it. Raised once a unit of work.
+    /// </summary>
+    public void ChargesChanged()
+    {
+        if (DischargeWithDuesApproved && IsActive && !DomainEvents.OfType<StayChargesChanged>().Any())
+        {
+            Raise(new StayChargesChanged(Id));
+        }
+    }
+
+    /// <summary>
+    /// Checks management's approval to discharge with dues against what the stay owes now (<paramref name="duesNow"/>): it
+    /// covers the dues it was given for (<see cref="DischargeApprovedDues"/>), and is withdrawn once they are exceeded, as a
+    /// revoked discharge withdraws it, so the discharge waits for a new approval given for the dues as they are then. An
+    /// approval recorded before its amount was kept covers what was owed before this change (<paramref name="duesBefore"/>).
+    /// Only while the patient is admitted: after, the approval has served its purpose. True when it was withdrawn.
+    /// </summary>
+    public bool RecheckDischargeWithDues(decimal duesNow, decimal duesBefore) =>
+        DischargeWithDuesApproved && IsActive && duesNow > (DischargeApprovedDues ?? duesBefore) && WithdrawDischargeWithDues();
+
+    private bool WithdrawDischargeWithDues()
+    {
         var withdrawn = DischargeWithDuesApproved;
         DischargeWithDuesApproved = false;
         DischargeApprovedBy = null;
         DischargeApprovalReason = null;
         DischargeApprovedAt = null;
+        DischargeApprovedDues = null;
         return withdrawn;
     }
 
@@ -237,8 +273,12 @@ public sealed class IpAccount : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
-    /// <summary>Management approval to discharge although dues remain (recorded against the approver).</summary>
-    public Result ApproveDischargeWithDues(Guid approverId, string reason, DateTimeOffset now)
+    /// <summary>
+    /// Management approval to discharge although dues remain (recorded against the approver), for the dues the stay has now
+    /// (<paramref name="dues"/>): dues grown past them since withdraw it (<see cref="RecheckDischargeWithDues"/>), as a revoked
+    /// discharge does.
+    /// </summary>
+    public Result ApproveDischargeWithDues(Guid approverId, string reason, decimal dues, DateTimeOffset now)
     {
         if (Status == IpAccountStatus.Closed)
         {
@@ -249,6 +289,7 @@ public sealed class IpAccount : AuditableEntity, IFacilityScoped
         DischargeApprovedBy = approverId;
         DischargeApprovalReason = reason.Trim();
         DischargeApprovedAt = now;
+        DischargeApprovedDues = Money.Round(Math.Max(dues, 0m));
         return Result.Success();
     }
 
@@ -276,6 +317,12 @@ public sealed class IpAccount : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 }
+
+/// <summary>
+/// The charges of a stay whose discharge with dues management approved changed in this unit of work: billing checks the
+/// approval against the stay's dues as the save leaves them (<see cref="IpAccount.RecheckDischargeWithDues"/>).
+/// </summary>
+public sealed record StayChargesChanged(Guid AccountId) : DomainEvent;
 
 /// <summary>Billing position of one admission, as needed for discharge clearance.</summary>
 /// <param name="ReturnsToCreditCount">

@@ -265,8 +265,12 @@ export const ipApi = {
   /** Nothing when saved; the request when a plan other than the payer's waits for a second person. */
   update: (id: string, request: UpdateIpAccountRequest) =>
     api.put<ApprovalRequestDto | undefined>(`/api/v1/billing/ip-accounts/${id}`, request),
+  /**
+   * Takes the stay's package off at once (`null`); a package chosen is a concession and waits for someone who may approve
+   * discounts (`billing.ip_package`), the stay unchanged until then: the request comes back when the server names it.
+   */
   assignPackage: (id: string, packageId: string | null, version: number) =>
-    api.put<void>(`/api/v1/billing/ip-accounts/${id}/package`, { packageId, version }),
+    api.put<ApprovalRequestDto | undefined>(`/api/v1/billing/ip-accounts/${id}/package`, { packageId, version }),
   createInterimBill: (id: string, upTo: string | null) =>
     api.post<BillDetail>(`/api/v1/billing/ip-accounts/${id}/interim-bills`, { upTo }),
   prepareFinalBill: (id: string) => api.post<BillDetail>(`/api/v1/billing/ip-accounts/${id}/final-bill`),

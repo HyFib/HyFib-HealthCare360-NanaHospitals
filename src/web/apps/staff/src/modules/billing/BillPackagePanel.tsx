@@ -2,9 +2,12 @@ import { Button, makeStyles, Select, Text, tokens, useRestoreFocusTarget } from 
 import { BoxRegular } from '@fluentui/react-icons';
 import { formatInr } from '@hc360/core';
 import { ConfirmDialog, Section, useNotify } from '@hc360/ui';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
+import { askedForApproval } from '@/modules/admin/api';
+import { approvalKeys } from '@/modules/approvals/api';
+import { PendingApprovals } from '@/modules/approvals/PendingApprovals';
 import { billingApi, type BillDetail } from './api';
 import { mastersQueries, packagesForOpBill } from './mastersApi';
 import { ActionError, Amount, Detail, DetailGrid } from './ui';
@@ -14,14 +17,20 @@ const useStyles = makeStyles({
   muted: { color: tokens.colorNeutralForeground3 },
 });
 
+/** The approval an OP draft's package waits for (a package is a concession, decided by a second person). */
+const BILL_PACKAGE_KIND = 'billing.bill_package';
+
 /**
- * The package a bill is priced at (MB-02, OPB): on an OP draft, choose, change or remove it; on any bill priced at a
- * package (an OP bill, or an IP final bill whose package is the IP account's), see what it absorbs and what is billed
- * beyond it. Renders nothing for a bill that has no package and cannot take one.
+ * The package a bill is priced at (MB-02, OPB): on an OP draft, ask for one, or change or remove it; on any bill priced at
+ * a package (an OP bill, or an IP final bill whose package is the IP account's), see what it absorbs and what is billed
+ * beyond it. A package chosen is a concession: someone who may approve discounts decides it, and the draft is charged in
+ * full until then; taking the package off is made at once. Renders nothing for a bill that has no package and cannot take
+ * one.
  */
 export function BillPackagePanel({ bill, onChanged }: { bill: BillDetail; onChanged: (detail: BillDetail) => void }) {
   const styles = useStyles();
   const notify = useNotify();
+  const queryClient = useQueryClient();
   const restoreFocusTarget = useRestoreFocusTarget();
   const canEdit = usePermission('billing.op.create');
   const editable = canEdit && bill.status === 'Draft' && bill.type === 'OutPatient';
@@ -35,13 +44,20 @@ export function BillPackagePanel({ bill, onChanged }: { bill: BillDetail; onChan
 
   const apply = useMutation({
     mutationFn: (packageId: string | null) => billingApi.setPackage(bill.id, packageId, bill.version),
-    onSuccess: (detail, packageId) => {
-      onChanged(detail);
+    onSuccess: (result) => {
       setChoice(undefined);
-      notify.success(
-        packageId ? 'Package applied' : 'Package removed',
-        `The patient's share is now ${formatInr(detail.patientAmount)}.`,
-      );
+      const asked = askedForApproval(result);
+      if (asked) {
+        notify.success(
+          'Asked for approval',
+          `${asked.summary}. Someone who may approve discounts decides it; until then the bill is charged in full.`,
+        );
+        void queryClient.invalidateQueries({ queryKey: approvalKeys.all });
+        return;
+      }
+      const detail = result as BillDetail;
+      onChanged(detail);
+      notify.success('Package removed', `The patient's share is now ${formatInr(detail.patientAmount)}.`);
     },
   });
 
@@ -107,11 +123,12 @@ export function BillPackagePanel({ bill, onChanged }: { bill: BillDetail; onChan
             The package is one line at its price; the services it includes are not charged again.
           </Text>
         )}
+        {editable && <PendingApprovals subjectType="Bill" subjectId={bill.id} kinds={[BILL_PACKAGE_KIND]} />}
       </Section>
       <ConfirmDialog
         open={choice !== undefined}
         title={choice ? `Bill at ${chosen?.name ?? 'this package'}?` : 'Remove the package?'}
-        confirmLabel={choice ? 'Apply package' : 'Remove package'}
+        confirmLabel={choice ? 'Ask for approval' : 'Remove package'}
         destructive={choice === null}
         busy={apply.isPending}
         onConfirm={() => apply.mutate(choice ?? null)}
@@ -122,7 +139,7 @@ export function BillPackagePanel({ bill, onChanged }: { bill: BillDetail; onChan
       >
         <Text block>
           {choice
-            ? `${formatInr(chosen?.price ?? 0)} is billed for the package, and the services it includes are not charged again. Services beyond it are billed as usual.`
+            ? `${formatInr(chosen?.price ?? 0)} would be billed for the package, and the services it includes not charged again; services beyond it are billed as usual. A package is a concession: someone who may approve discounts decides it, and the bill is charged in full until then.`
             : 'Every service on the bill is charged in full again.'}
         </Text>
         <ActionError error={apply.error} />

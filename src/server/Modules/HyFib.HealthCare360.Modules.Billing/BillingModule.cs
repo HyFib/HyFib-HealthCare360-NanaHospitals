@@ -46,6 +46,7 @@ public sealed class BillingModule : IModule
         services.AddScoped<StayPlanApprovals>();
         services.AddScoped<VisitPayerChanges>();
         services.AddScoped<PackageApprovals>();
+        services.AddScoped<PackageChoiceApprovals>();
         services.AddScoped<ShareRuleApprovals>();
         services.AddScoped<NonPayableApprovals>();
         services.AddScoped<RateListService>();

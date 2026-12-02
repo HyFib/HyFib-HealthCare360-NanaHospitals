@@ -23,6 +23,7 @@ public sealed class IpBillingService(
     RefundService refunds,
     TariffService tariffs,
     StayPlanApprovals stays,
+    PackageChoiceApprovals packageChoices,
     INotificationService notifications,
     IAuditLogger audit,
     ICurrentUser currentUser,
@@ -340,9 +341,11 @@ public sealed class IpBillingService(
 
     /// <summary>
     /// Changes a stay's payer, policy and plan, and the estimate given to the patient. A stay is billed on its payer's plan:
-    /// the payer terms change at once when they put it on that plan, or keep the plan it has while its payer stays the
-    /// same. Any other plan (a concession, or a dearer plan) is asked for, with the payer and policy asked with it, and a
-    /// second person decides (maker-checker): the request is returned. The estimate and notes are saved at once.
+    /// the payer terms change at once when the payer stays of the same kind and they put it on that plan, or keep the plan it
+    /// has while its payer stays the same. Another kind of payer (a stay moved to staff or charity, whose plans are
+    /// concessions nobody verifies, as much as cash converted to cashless) or any other plan (a concession, or a dearer plan)
+    /// is asked for, with the payer and policy asked with it, and a second person decides (maker-checker), as for a visit's
+    /// payer: the request is returned. The estimate and notes are saved at once.
     /// </summary>
     public async Task<Result<ApprovalRequestDto?>> UpdateAsync(Guid id, UpdateIpAccountRequest request, CancellationToken ct)
     {
@@ -442,8 +445,13 @@ public sealed class IpBillingService(
         return Result<ApprovalRequestDto?>.Ok(null);
     }
 
-    /// <summary>Assigns (or removes) the admission's package; the old package's charge is cancelled and a draft final bill re-prepared.</summary>
-    public async Task<Result> AssignPackageAsync(Guid id, AssignPackageRequest request, CancellationToken ct)
+    /// <summary>
+    /// Bills the stay at a package, or no longer (<c>null</c>). A package is a concession (the services it covers are billed
+    /// at its price), so it is asked for and a second person decides (<see cref="PackageChoiceApprovals"/>): the request is
+    /// returned, and nothing changes until it is approved. Taking the package off, which bills every service at its own price
+    /// again, is made at once: the old package's charge is cancelled and a draft final bill prepared again.
+    /// </summary>
+    public async Task<Result<ApprovalRequestDto?>> AssignPackageAsync(Guid id, AssignPackageRequest request, CancellationToken ct)
     {
         var account = await db.Set<IpAccount>().FirstOrDefaultAsync(a => a.Id == id, ct);
         if (account is null)
@@ -452,32 +460,133 @@ public sealed class IpBillingService(
         }
 
         db.SetExpectedVersion(account, request.Version);
-        if (request.PackageId is { } packageId)
+        var package = request.PackageId is { } packageId ? await StayPackageAsync(account, packageId, ct) : null;
+        if (package is { IsFailure: true } refused)
         {
-            var package = await db.Set<Package>().AsNoTracking().FirstOrDefaultAsync(p => p.Id == packageId && p.IsActive, ct);
-            if (package is null)
-            {
-                return Error.Field("packageId", "Choose an active package.");
-            }
-
-            if (!package.CanBill(BillType.InPatient))
-            {
-                return Error.Field("packageId", $"{package.Name} is a package for out-patient visits.");
-            }
-
-            // As an out-patient bill takes only a package for its plan or any plan: the plan a package is approved for
-            // decides which patients it prices.
-            if (package.TariffPlanId is { } planId && planId != account.TariffPlanId)
-            {
-                return Error.Field("packageId", $"{package.Name} is priced for another tariff plan than this stay's.");
-            }
+            return refused.Error!;
         }
 
         if (account.PackageId == request.PackageId)
         {
-            return Result.Success();
+            return Result<ApprovalRequestDto?>.Ok(null);
         }
 
+        if (package is { Value: { } chosen })
+        {
+            if (!account.IsActive)
+            {
+                return Error.Rule("billing.ip_account_inactive", "Packages can be changed only while the patient is admitted.");
+            }
+
+            // Asked for on the account as the desk read it: a stale screen is refused rather than asked over.
+            if (account.Version != request.Version)
+            {
+                return Error.ConcurrencyConflict;
+            }
+
+            if (await HasFinalizedFinalBillAsync(account.AdmissionId, ct))
+            {
+                return Error.Rule("billing.final_bill_finalized", $"Admission {account.AdmissionNumber}'s final bill is finalized: a package can no longer price it.");
+            }
+
+            var asked = await packageChoices.AskForStayAsync(account, chosen, null, ct);
+            return asked.IsSuccess ? asked.Value : asked.Error!;
+        }
+
+        var removed = await StagePackageAsync(account, null, ct);
+        if (removed.IsFailure)
+        {
+            return removed.Error!;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Result<ApprovalRequestDto?>.Ok(null);
+    }
+
+    /// <summary>
+    /// Bills an approved stay at the package asked, in the approval's transaction (the approval saves), if the stay is still
+    /// admitted, its final bill not finalized, its package still the one the request replaces, and the package still one
+    /// that may price the stay.
+    /// </summary>
+    internal async Task<Result<string>> PackageApprovedAsync(ApprovalRequest request, CancellationToken ct)
+    {
+        var asked = ApprovalPayload.Read<StayPackagePayload>(request.Payload);
+        var account = await db.Set<IpAccount>().FirstOrDefaultAsync(a => a.Id == asked.AccountId, ct);
+        if (account is null)
+        {
+            return Error.Rule("billing.ip_account_gone", "The in-patient account no longer exists, so nothing was set.");
+        }
+
+        if (!account.IsActive)
+        {
+            return Error.Rule("billing.ip_account_inactive", "The patient has been discharged; the stay's package can no longer change.");
+        }
+
+        if (account.PackageId != asked.Replaced)
+        {
+            return Error.Rule(TariffApprovals.ChangedCode, $"Admission {account.AdmissionNumber}'s package changed after this was asked for, so nothing was set. Ask again.");
+        }
+
+        if (await HasFinalizedFinalBillAsync(account.AdmissionId, ct))
+        {
+            return Error.Rule("billing.final_bill_finalized", $"Admission {account.AdmissionNumber}'s final bill was finalized after this was asked for, so nothing was set.");
+        }
+
+        var package = await StayPackageAsync(account, asked.PackageId, ct);
+        if (package.IsFailure)
+        {
+            return Error.Rule(package.Error!.Code, package.Error.Message + " Nothing was set.");
+        }
+
+        var staged = await StagePackageAsync(account, asked.PackageId, ct);
+        if (staged.IsFailure)
+        {
+            return staged.Error!;
+        }
+
+        var words = $"admission {account.AdmissionNumber} billed at package {package.Value.Code} {package.Value.Name} (₹{Money.FormatInr(package.Value.Price)})";
+        audit.Add(new AuditEntry(AuditCategories.Data, "billing.ip.package_changed",
+            $"{words} (asked for by {request.RequestedByName}, approved by {currentUser.DisplayName ?? currentUser.UserName})")
+        {
+            EntityType = nameof(IpAccount),
+            EntityId = account.Id.ToString(),
+            PatientId = account.PatientId,
+            Severity = AuditSeverity.Warning,
+            Details = new { replaced = asked.Replaced, package = asked.PackageId, package.Value.Price, approval = request.Id, requestedBy = request.RequestedBy },
+        });
+        return words;
+    }
+
+    /// <summary>The package asked for a stay, when it may price it: in use, for admissions, and priced for the stay's plan or any.</summary>
+    private async Task<Result<Package>> StayPackageAsync(IpAccount account, Guid packageId, CancellationToken ct)
+    {
+        var package = await db.Set<Package>().AsNoTracking().FirstOrDefaultAsync(p => p.Id == packageId && p.IsActive, ct);
+        if (package is null)
+        {
+            return Error.Field("packageId", "Choose an active package.");
+        }
+
+        if (!package.CanBill(BillType.InPatient))
+        {
+            return Error.Field("packageId", $"{package.Name} is a package for out-patient visits.");
+        }
+
+        // As an out-patient bill takes only a package for its plan or any plan: the plan a package is approved for
+        // decides which patients it prices.
+        if (package.TariffPlanId is { } planId && planId != account.TariffPlanId)
+        {
+            return Error.Field("packageId", $"{package.Name} is priced for another tariff plan than this stay's.");
+        }
+
+        return package;
+    }
+
+    /// <summary>
+    /// Puts the stay on <paramref name="packageId"/> (or none): the old package's charge is cancelled and a draft final bill
+    /// prepared again. Does not save.
+    /// </summary>
+    private async Task<Result> StagePackageAsync(IpAccount account, Guid? packageId, CancellationToken ct)
+    {
         foreach (var old in await db.Set<Charge>()
                      .Where(c => c.AdmissionId == account.AdmissionId && c.SourceModule == ChargeService.PackageSource && c.Status != ChargeStatus.Cancelled)
                      .ToListAsync(ct))
@@ -489,7 +598,7 @@ public sealed class IpBillingService(
             }
         }
 
-        var assigned = account.AssignPackage(request.PackageId, time.GetUtcNow());
+        var assigned = account.AssignPackage(packageId, time.GetUtcNow());
         if (assigned.IsFailure)
         {
             return assigned;
@@ -500,7 +609,6 @@ public sealed class IpBillingService(
             await StageFinalBillAsync(account, ct);
         }
 
-        await db.SaveChangesAsync(ct);
         return Result.Success();
     }
 
@@ -727,23 +835,110 @@ public sealed class IpBillingService(
         }
 
         // Made on the account as the approver read it: a discharge revoked since withdrew any approval, and one made from
-        // the screen as it was then is refused (409) rather than carried, unseen, to the next discharge.
+        // the screen as it was then is refused (409) rather than carried, unseen, to the next discharge. It covers the dues
+        // as they are now: grown past them later, it is withdrawn (RecheckDischargeApprovalAsync).
         db.SetExpectedVersion(account, version);
-        var approved = account.ApproveDischargeWithDues(approverId, reason, time.GetUtcNow());
+        var dues = DischargeClearanceRules.Evaluate(await BillingStatusProvider.PositionAsync(db, account.AdmissionId, ct)).Outstanding;
+        var approved = account.ApproveDischargeWithDues(approverId, reason, dues, time.GetUtcNow());
         if (approved.IsFailure)
         {
             return approved;
         }
 
-        audit.Add(new AuditEntry(AuditCategories.Data, "billing.discharge_with_dues.approved", $"Discharge with dues approved for admission {account.AdmissionNumber}: {reason.Trim()}")
+        audit.Add(new AuditEntry(AuditCategories.Data, "billing.discharge_with_dues.approved",
+            $"Discharge with dues approved for admission {account.AdmissionNumber}, for ₹{Money.FormatInr(dues)} due: {reason.Trim()}")
         {
             PatientId = account.PatientId,
             EntityType = nameof(IpAccount),
             EntityId = account.Id.ToString(),
             Severity = AuditSeverity.Warning,
+            Details = new { dues },
         });
         await db.SaveChangesAsync(ct);
         return Result.Success();
+    }
+
+    /// <summary>
+    /// The stay's charges changed in the unit of work being saved while management's approval to discharge it with dues
+    /// stands (<see cref="StayChargesChanged"/>): the approval is checked against what the stay owes as this save leaves it,
+    /// what the database holds with the charges and bills the unit of work adds or changes, whatever their order. Dues above
+    /// those it was approved for withdraw it, audited and told to the billing desk; a charge reversed and charged again for
+    /// less, or for the same, leaves it. Runs inside the save, which it joins.
+    /// </summary>
+    internal async Task RecheckDischargeApprovalAsync(StayChargesChanged changed, CancellationToken ct)
+    {
+        var account = db.Set<IpAccount>().Local.FirstOrDefault(a => a.Id == changed.AccountId)
+            ?? await db.Set<IpAccount>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).FirstOrDefaultAsync(a => a.Id == changed.AccountId, ct);
+        if (account is not { DischargeWithDuesApproved: true, IsActive: true })
+        {
+            return;
+        }
+
+        var before = DischargeClearanceRules.Evaluate(await BillingStatusProvider.PositionAsync(db, account.AdmissionId, ct)).Outstanding;
+        var now = Money.Round(before + DuesChangeInThisSave(account.AdmissionId));
+        var covered = account.DischargeApprovedDues ?? before;
+        var approval = new { account.DischargeApprovedBy, account.DischargeApprovalReason, account.DischargeApprovedAt, covered };
+        if (!account.RecheckDischargeWithDues(now, before))
+        {
+            return;
+        }
+
+        audit.Add(new AuditEntry(AuditCategories.Data, "billing.discharge_with_dues.withdrawn",
+            $"Discharge with dues approval withdrawn: admission {account.AdmissionNumber} owes ₹{Money.FormatInr(now)}, more than the ₹{Money.FormatInr(covered)} it was approved for")
+        {
+            PatientId = account.PatientId,
+            EntityType = nameof(IpAccount),
+            EntityId = account.Id.ToString(),
+            Severity = AuditSeverity.Warning,
+            Details = new { approval, dues = now },
+        });
+        await notifications.NotifyPermissionHoldersAsync(
+            BillingPermissions.IpManage,
+            account.FacilityId,
+            "Discharge with dues approval withdrawn",
+            $"The charges of admission {account.AdmissionNumber} changed after management approved discharging it with dues: it owes ₹{Money.FormatInr(now)}, more than the ₹{Money.FormatInr(covered)} approved. The discharge waits for a new approval.",
+            $"/billing/ip-accounts/{account.Id}",
+            "billing",
+            "warning",
+            ct);
+    }
+
+    /// <summary>
+    /// How much the unit of work being saved changes what the stay owes as the discharge clearance counts it
+    /// (<see cref="DischargeClearanceRules.Evaluate"/>): its services not on a finalized bill, by their net amounts, and the
+    /// patient's due on its bills, for the charges and bills it adds or changes.
+    /// </summary>
+    private decimal DuesChangeInThisSave(Guid admissionId)
+    {
+        var change = 0m;
+        foreach (var entry in db.ChangeTracker.Entries<Charge>().Where(e => e.Entity.AdmissionId == admissionId))
+        {
+            change += Change(
+                entry.State,
+                entry.Entity.Status == ChargeStatus.Unbilled ? entry.Entity.NetAmount : 0m,
+                () => entry.Property(c => c.Status).OriginalValue == ChargeStatus.Unbilled ? entry.Property(c => c.NetAmount).OriginalValue : 0m);
+        }
+
+        foreach (var entry in db.ChangeTracker.Entries<Bill>().Where(e => e.Entity.AdmissionId == admissionId))
+        {
+            change += Change(
+                entry.State,
+                Owed(entry.Entity.Status) ? entry.Entity.DueAmount : 0m,
+                () => Owed(entry.Property(b => b.Status).OriginalValue) ? entry.Property(b => b.DueAmount).OriginalValue : 0m);
+        }
+
+        return change;
+
+        // As BillingStatusProvider.PositionAsync counts the due on a stay's bills.
+        static bool Owed(BillStatus status) => status is not (BillStatus.Draft or BillStatus.Cancelled or BillStatus.Refunded);
+
+        static decimal Change(EntityState state, decimal now, Func<decimal> was) => state switch
+        {
+            EntityState.Added => now,
+            EntityState.Modified => now - was(),
+            EntityState.Deleted => -was(),
+            _ => 0m,
+        };
     }
 
     // ------------------------------------------------------------------ helpers

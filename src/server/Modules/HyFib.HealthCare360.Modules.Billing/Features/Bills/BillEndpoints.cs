@@ -4,6 +4,7 @@ using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Services;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
+using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Documents;
 
 namespace HyFib.HealthCare360.Modules.Billing.Features.Bills;
@@ -11,6 +12,9 @@ namespace HyFib.HealthCare360.Modules.Billing.Features.Bills;
 /// <summary>
 /// /api/v1/billing/bills — OP/IP bills: draft, services, an OP bill's package, discounts, finalize, cancel, credit notes,
 /// the printed A4 bill and its PDF, and sending it to the patient on WhatsApp (OPB, IPB, MB-02, MB-05/06, INT-WA).
+/// A bill names the services the patient had and who gave them: viewing it and every change to it (each change answers
+/// with the bill) follow the restricted-record rule (<see cref="PatientAccessGuard.EnsureCanOpenAsync"/>) and are recorded
+/// as access to the record, and the bill list shows a restricted (VIP) patient the user may not open by initials.
 /// </summary>
 internal static class BillEndpoints
 {
@@ -72,6 +76,8 @@ internal static class BillEndpoints
         bool? withDueOnly,
         HospitalDbContext db,
         IFieldProtector protector,
+        PatientAccessGuard guard,
+        IAuditLogger audit,
         TimeProvider time,
         CancellationToken ct)
     {
@@ -126,7 +132,37 @@ internal static class BillEndpoints
         }
 
         var rows = await BillQueries.Rows(bills.OrderByKey(page, Sort, b => b.CreatedAt, defaultDescending: true)).ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(await BillQueries.ToListAsync(db, rows, time, ct));
+        var list = await BillQueries.ToListAsync(db, rows, time, ct);
+
+        // A bill list shows names and UHIDs: who listed or searched bills, and whom they were shown, is PHI access, as a
+        // patient search is.
+        await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, "bill.searched",
+            page.SearchTerm is null ? "Listed bills" : $"Searched bills for \"{page.SearchTerm}\"")
+        {
+            Details = new
+            {
+                term = page.SearchTerm,
+                from,
+                to,
+                type,
+                status,
+                patientId,
+                visitId,
+                admissionId,
+                payerId,
+                withDueOnly,
+                page = page.Page,
+                matched = list.TotalCount,
+                shown = list.Items.Select(b => b.PatientId).Distinct(),
+            },
+        }, ct);
+
+        // A restricted (VIP) patient's name shows only to those who may open the record, as initials otherwise (R-3); a
+        // patient merged into a restricted record is judged by the record kept. The UHID stays, as in patient search.
+        var hidden = await guard.HiddenNamesAsync(list.Items.Select(b => b.PatientId), ct);
+        return TypedResults.Ok(list.Map(b => hidden.Contains(b.PatientId) && b.PatientName is { } name
+            ? b with { PatientName = PatientNames.Restricted(name) }
+            : b));
     }
 
     private static async Task<IResult> Get(
@@ -225,48 +261,96 @@ internal static class BillEndpoints
         return (detail, null);
     }
 
+    /// <summary>An OP draft for a patient the user may open (the visit's patient, or the patient named).</summary>
     private static async Task<IResult> Create(
-        CreateBillRequest request, BillService bills, HospitalDbContext db, TimeProvider time, IEInvoiceRegister einvoices, CancellationToken ct)
+        CreateBillRequest request, BillService bills, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time,
+        IEInvoiceRegister einvoices, CancellationToken ct)
     {
+        var patientId = request.VisitId is { } visitId
+            ? await db.Set<Visit>().Where(v => v.Id == visitId).Select(v => (Guid?)v.PatientId).FirstOrDefaultAsync(ct)
+            : request.PatientId;
+        if (patientId is { } patient && (await guard.EnsureCanOpenAsync(patient, ct)) is { IsFailure: true } refused)
+        {
+            return refused.Error!.ToProblem();
+        }
+
         var created = await bills.CreateOpDraftAsync(request, ct);
-        return created.IsSuccess
-            ? TypedResults.Created($"/api/v1/billing/bills/{created.Value}", await BillQueries.DetailAsync(db, created.Value, time, einvoices, ct))
-            : created.Error!.ToProblem();
+        if (created.IsFailure)
+        {
+            return created.Error!.ToProblem();
+        }
+
+        var detail = await BillQueries.DetailAsync(db, created.Value, time, einvoices, ct);
+        if (detail is not null)
+        {
+            await audit.PatientRecordAccessedAsync(detail.PatientId, "Created a draft bill", ct);
+        }
+
+        return TypedResults.Created($"/api/v1/billing/bills/{created.Value}", detail);
     }
 
     private static async Task<IResult> AddLine(
-        Guid id, AddBillLineRequest request, BillService bills, HospitalDbContext db, TimeProvider time, IEInvoiceRegister einvoices, CancellationToken ct) =>
-        await DetailAfterAsync(await bills.AddServiceAsync(id, request, ct), db, id, time, einvoices, ct);
+        Guid id, AddBillLineRequest request, BillService bills, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time,
+        IEInvoiceRegister einvoices, CancellationToken ct) =>
+        await ChangeAsync(id, () => bills.AddServiceAsync(id, request, ct), number => $"Added a service to bill {number}", db, guard, audit, time, einvoices, ct);
 
     private static async Task<IResult> RemoveLine(
-        Guid id, Guid lineId, uint version, BillService bills, HospitalDbContext db, TimeProvider time, IEInvoiceRegister einvoices, CancellationToken ct) =>
-        await DetailAfterAsync(await bills.RemoveLineAsync(id, lineId, version, ct), db, id, time, einvoices, ct);
-
-    private static async Task<IResult> SetPackage(
-        Guid id, SetBillPackageRequest request, BillService bills, HospitalDbContext db, TimeProvider time,
+        Guid id, Guid lineId, uint version, BillService bills, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time,
         IEInvoiceRegister einvoices, CancellationToken ct) =>
-        await DetailAfterAsync(await bills.SetPackageAsync(id, request, ct), db, id, time, einvoices, ct);
+        await ChangeAsync(id, () => bills.RemoveLineAsync(id, lineId, version, ct), number => $"Removed a line from bill {number}", db, guard, audit, time,
+            einvoices, ct);
 
-    private static async Task<IResult> Refresh(
-        Guid id, BillVersionRequest request, BillService bills, HospitalDbContext db, TimeProvider time, IEInvoiceRegister einvoices, CancellationToken ct)
+    /// <summary>
+    /// 200 with the bill when the package is taken off (made at once); 202 with the request when a package is chosen, which
+    /// waits for someone else who approves discounts (<see cref="PackageChoiceApprovals"/>), the draft unchanged until then.
+    /// </summary>
+    private static async Task<IResult> SetPackage(
+        Guid id, SetBillPackageRequest request, BillService bills, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time,
+        IEInvoiceRegister einvoices, CancellationToken ct)
     {
-        var refreshed = await bills.RefreshAsync(id, request.Version, ct);
-        return await DetailAfterAsync(refreshed.IsSuccess ? Result.Success() : refreshed.Error!, db, id, time, einvoices, ct);
+        if (await GuardAsync(id, db, guard, ct) is { } refused)
+        {
+            return refused;
+        }
+
+        var set = await bills.SetPackageAsync(id, request, ct);
+        if (set.IsFailure)
+        {
+            return set.Error!.ToProblem();
+        }
+
+        return set.Value is { } asked
+            ? TypedResults.Accepted($"/api/v1/approvals/{asked.Id}", asked)
+            : await BillAsAccessedAsync(
+                id, number => request.PackageId is null ? $"Took the package off bill {number}" : $"Viewed bill {number}", db, audit, time, einvoices, ct);
     }
 
-    private static async Task<IResult> ApplyDiscount(Guid id, ApplyDiscountRequest request, DiscountService discounts, CancellationToken ct) =>
-        (await discounts.ApplyAsync(id, request, ct)).ToOk();
+    private static async Task<IResult> Refresh(
+        Guid id, BillVersionRequest request, BillService bills, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time,
+        IEInvoiceRegister einvoices, CancellationToken ct) =>
+        await ChangeAsync(id, async () =>
+        {
+            var refreshed = await bills.RefreshAsync(id, request.Version, ct);
+            return refreshed.IsSuccess ? Result.Success() : refreshed.Error!;
+        }, number => $"Refreshed bill {number}", db, guard, audit, time, einvoices, ct);
+
+    private static async Task<IResult> ApplyDiscount(
+        Guid id, ApplyDiscountRequest request, DiscountService discounts, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+        await GuardAsync(id, db, guard, ct) is { } refused ? refused : (await discounts.ApplyAsync(id, request, ct)).ToOk();
 
     private static async Task<IResult> FinalizeBill(
-        Guid id, FinalizeBillRequest request, BillService bills, HospitalDbContext db, TimeProvider time, IEInvoiceRegister einvoices, CancellationToken ct) =>
-        await DetailAfterAsync(await bills.FinalizeAsync(id, request.Version, request.Paper, ct), db, id, time, einvoices, ct);
+        Guid id, FinalizeBillRequest request, BillService bills, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time,
+        IEInvoiceRegister einvoices, CancellationToken ct) =>
+        await ChangeAsync(id, () => bills.FinalizeAsync(id, request.Version, request.Paper, ct), number => $"Finalized bill {number}", db, guard, audit,
+            time, einvoices, ct);
 
     private static async Task<IResult> Cancel(
-        Guid id, CancelBillRequest request, BillService bills, HospitalDbContext db, TimeProvider time, IEInvoiceRegister einvoices, CancellationToken ct) =>
-        await DetailAfterAsync(await bills.CancelAsync(id, request, ct), db, id, time, einvoices, ct);
+        Guid id, CancelBillRequest request, BillService bills, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time,
+        IEInvoiceRegister einvoices, CancellationToken ct) =>
+        await ChangeAsync(id, () => bills.CancelAsync(id, request, ct), number => $"Cancelled bill {number}", db, guard, audit, time, einvoices, ct);
 
-    private static async Task<IResult> Discard(Guid id, uint version, BillService bills, CancellationToken ct) =>
-        (await bills.DiscardDraftAsync(id, version, ct)).ToNoContent();
+    private static async Task<IResult> Discard(Guid id, uint version, BillService bills, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+        await GuardAsync(id, db, guard, ct) is { } refused ? refused : (await bills.DiscardDraftAsync(id, version, ct)).ToNoContent();
 
     /// <summary>Queues the bill's PDF to the patient's mobile number on WhatsApp; 204 once queued (the log shows delivery).</summary>
     private static async Task<IResult> SendOnWhatsApp(Guid id, BillSharing sharing, PatientAccessGuard guard, HospitalDbContext db, IAuditLogger audit, CancellationToken ct)
@@ -292,24 +376,68 @@ internal static class BillEndpoints
         return sent.ToNoContent();
     }
 
-    private static async Task<IResult> RequestCreditNote(Guid id, IssueCreditNoteRequest request, RefundService refunds, CancellationToken ct) =>
-        (await refunds.RequestCreditNoteAsync(id, request, ct)).ToHttpResult(approval => TypedResults.Accepted($"/api/v1/approvals/{approval.Id}", approval));
+    private static async Task<IResult> RequestCreditNote(
+        Guid id, IssueCreditNoteRequest request, RefundService refunds, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+        await GuardAsync(id, db, guard, ct) is { } refused
+            ? refused
+            : (await refunds.RequestCreditNoteAsync(id, request, ct)).ToHttpResult(approval => TypedResults.Accepted($"/api/v1/approvals/{approval.Id}", approval));
 
-    private static async Task<IResult> RequestDebitNote(Guid id, IssueDebitNoteRequest request, DebitNoteService notes, CancellationToken ct) =>
-        (await notes.RequestAsync(id, request, ct)).ToHttpResult(approval => TypedResults.Accepted($"/api/v1/approvals/{approval.Id}", approval));
+    private static async Task<IResult> RequestDebitNote(
+        Guid id, IssueDebitNoteRequest request, DebitNoteService notes, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+        await GuardAsync(id, db, guard, ct) is { } refused
+            ? refused
+            : (await notes.RequestAsync(id, request, ct)).ToHttpResult(approval => TypedResults.Accepted($"/api/v1/approvals/{approval.Id}", approval));
 
-    private static async Task<IResult> RequestReturnCredit(Guid id, CreditReturnsRequest request, ReturnCreditService returns, CancellationToken ct) =>
-        (await returns.RequestAsync(id, request, ct)).ToHttpResult(approval => TypedResults.Accepted($"/api/v1/approvals/{approval.Id}", approval));
+    private static async Task<IResult> RequestReturnCredit(
+        Guid id, CreditReturnsRequest request, ReturnCreditService returns, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+        await GuardAsync(id, db, guard, ct) is { } refused
+            ? refused
+            : (await returns.RequestAsync(id, request, ct)).ToHttpResult(approval => TypedResults.Accepted($"/api/v1/approvals/{approval.Id}", approval));
 
-    private static async Task<IResult> DetailAfterAsync(
-        Result result, HospitalDbContext db, Guid id, TimeProvider time, IEInvoiceRegister einvoices, CancellationToken ct)
+    /// <summary>
+    /// The refusal of a bill whose patient the user may not open (404 for no such bill); null when the user may change it.
+    /// Checked before the change: a bill the user may not see is not changed either.
+    /// </summary>
+    private static async Task<IResult?> GuardAsync(Guid id, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct)
     {
-        if (result.IsFailure)
+        var patientId = await db.Set<Bill>().Where(b => b.Id == id).Select(b => (Guid?)b.PatientId).FirstOrDefaultAsync(ct);
+        if (patientId is not { } patient)
         {
-            return result.Error!.ToProblem();
+            return Error.NotFound(nameof(Bill), id).ToProblem();
         }
 
+        var access = await guard.EnsureCanOpenAsync(patient, ct);
+        return access.IsFailure ? access.Error!.ToProblem() : null;
+    }
+
+    /// <summary>
+    /// Makes a change to a bill of a patient the user may open, and answers with the bill as it is now, recorded as access to
+    /// the patient's record with what was done (<paramref name="action"/>, given the bill's number or "(draft)").
+    /// </summary>
+    private static async Task<IResult> ChangeAsync(
+        Guid id, Func<Task<Result>> change, Func<string, string> action, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time,
+        IEInvoiceRegister einvoices, CancellationToken ct)
+    {
+        if (await GuardAsync(id, db, guard, ct) is { } refused)
+        {
+            return refused;
+        }
+
+        var result = await change();
+        return result.IsFailure ? result.Error!.ToProblem() : await BillAsAccessedAsync(id, action, db, audit, time, einvoices, ct);
+    }
+
+    /// <summary>The bill as it is now, recorded as access to the patient's record with what was done.</summary>
+    private static async Task<IResult> BillAsAccessedAsync(
+        Guid id, Func<string, string> action, HospitalDbContext db, IAuditLogger audit, TimeProvider time, IEInvoiceRegister einvoices, CancellationToken ct)
+    {
         var detail = await BillQueries.DetailAsync(db, id, time, einvoices, ct);
-        return detail is null ? Error.NotFound(nameof(Bill), id).ToProblem() : TypedResults.Ok(detail);
+        if (detail is null)
+        {
+            return Error.NotFound(nameof(Bill), id).ToProblem();
+        }
+
+        await audit.PatientRecordAccessedAsync(detail.PatientId, action(detail.BillNumber ?? "(draft)"), ct);
+        return TypedResults.Ok(detail);
     }
 }

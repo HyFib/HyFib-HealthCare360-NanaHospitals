@@ -312,7 +312,7 @@ public sealed class InterimBillTests(HospitalServer server)
         // stay is not billed in parts either.
         var package = await PackageAsync(await server.SignInAsync(HospitalServer.Users.HospitalAdmin));
         var (packaged, account) = await AdmitWithAVisitAsync(frontOffice, doctor, billing, PayerType.Self, null);
-        await billing.PutAsync(Path(account, "package"), new AssignPackageRequest(package.Id, account.Version));
+        account = await server.AssignStayPackageAsync(billing, account.Id, package.Id);
 
         await RefusedAsync(billing, account, null, "billing.interim_package");
         (await BillsAsync(billing, packaged.Id)).ShouldBeEmpty();

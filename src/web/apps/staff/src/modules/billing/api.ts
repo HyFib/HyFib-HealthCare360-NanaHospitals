@@ -1037,9 +1037,13 @@ export const billingApi = {
     api.post<BillDetail>(`/api/v1/billing/bills/${billId}/lines`, request),
   removeLine: (billId: string, lineId: string, version: number) =>
     api.delete<BillDetail>(`/api/v1/billing/bills/${billId}/lines/${lineId}`, { query: { version } }),
-  /** Bills an OP draft at a package, or no longer (`null`). */
+  /**
+   * Bills an OP draft at a package, or no longer (`null`). Taken off at once: the bill comes back. A package chosen is a
+   * concession and waits for someone who may approve discounts (`billing.bill_package`): the request comes back (202), and
+   * the draft is unchanged until it is approved.
+   */
   setPackage: (billId: string, packageId: string | null, version: number) =>
-    api.put<BillDetail>(`/api/v1/billing/bills/${billId}/package`, { packageId, version }),
+    api.put<BillDetail | ApprovalRequestDto>(`/api/v1/billing/bills/${billId}/package`, { packageId, version }),
   refresh: (billId: string, version: number) =>
     api.post<BillDetail>(`/api/v1/billing/bills/${billId}/refresh`, { version }),
   applyDiscount: (billId: string, request: ApplyDiscountRequest) =>

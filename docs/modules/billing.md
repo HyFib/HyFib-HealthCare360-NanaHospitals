@@ -106,7 +106,7 @@ medical records verified for a stay or visit through `IVerifiedCodingSource`, wh
 | `billing.ip.manage` | IP accounts: packages, interim/final bills, settlement | Billing, InsuranceDesk, HospitalAdmin |
 | `billing.bills.finalize` | Finalize bills (allocates the number) | Billing, Cashier, HospitalAdmin |
 | `billing.bills.cancel` | Cancel finalized bills | HospitalAdmin, Accountant |
-| `billing.discounts.approve` | Approve discounts above a user's limit (never one's own), approve charges cancelled at the desk, discharge with dues, set limits (raising one waits for another holder) | HospitalAdmin, Accountant |
+| `billing.discounts.approve` | Approve discounts above a user's limit (never one's own), approve charges cancelled at the desk, a stay moved to another kind of payer or another plan, a stay or OP bill billed at a package, discharge with dues, set limits (raising one waits for another holder) | HospitalAdmin, Accountant |
 | `billing.payments.collect` | Collect payments, POS, payment links, advance adjustment, pay out approved refunds | Cashier, Billing, FrontOffice, HospitalAdmin |
 | `billing.refunds.request` | Request refunds, credit notes, write-offs, debit notes and the credit of returns on a bill, and ask to reverse money that did not move (a receipt not received, a refund not paid out) | Cashier, Billing, HospitalAdmin |
 | `billing.refunds.approve` | Approve refunds (the pharmacy's invoice cancellations and returns paying money out or writing stock off included, see [pharmacy.md](pharmacy.md)), credit notes, write-offs, debit notes, returns credited on a bill, reversals of money that did not move, and card and UPI settlement reports withdrawn as imported in error, someone else asked for | HospitalAdmin, Accountant |
@@ -213,29 +213,39 @@ it waits, a save must ask for the same terms (409).
 | POST | `/imports` | `billing.tariffs.manage` | multipart `file` (NHA's HBP master, .xlsx or CSV, at most 10 MB), `version` (for example `HBP 2022`) and `reason` (for the approver, at most 500 characters) → **202** `HbpImportAsked` (the import staged, with what it would change and the rows not read, and the approval request `billing.hbp_master`); nothing changes in the master until a second person approves it; 400 `file`, `version` or `reason`; 409 `approval.already_requested` while another import waits; 422 `hbp.unchanged` when the master already reads as the file does |
 
 ### Charges — `/api/v1/billing/charges`
+A patient's charges name the services they had and the doctors who gave them, so they are opened as the patient's bills
+are: a restricted (VIP) patient's only by those who may open the record (`PatientAccessGuard.EnsureCanOpenAsync`; 403
+`patient.restricted` otherwise, naming nothing of the services), and each look at them is recorded as access to the
+record (`patient.accessed`).
+
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/?patientId&visitId&admissionId&status&unbilledOnly&…` (paged) | `charges.read` / `op.create` / `ip.manage` | → `PagedResult<ChargeDto>` |
-| GET | `/{id}` | same | → `ChargeDto` |
-| POST | `/` | `billing.charges.manage` | `PostChargeRequest` → 201 `ChargeDto` (source `billing.manual`; price editable only if the service allows) |
-| POST | `/{id}/cancel` | `billing.charges.manage` | `CancelChargeRequest` → 204 cancelled; 202 `ApprovalRequestDto` for an OT, procedure, implant or bed-day charge or one above `billing.chargeCancel.approvalAbove` (`billing.charge_cancel`); refused once billed. `ChargeDto` (list and read) carries `cancelNeedsApproval` and `cancellationAskedAt` |
+| GET | `/?patientId&visitId&admissionId&status&unbilledOnly&…` (paged) | `charges.read` / `op.create` / `ip.manage` | → `PagedResult<ChargeDto>`; the patient the filters name (the visit's, the stay's) is guarded before anything is read, and audited ("Viewed the patient's charges") |
+| GET | `/{id}` | same | → `ChargeDto`; guarded and audited |
+| POST | `/` | `billing.charges.manage` | `PostChargeRequest` → 201 `ChargeDto` (source `billing.manual`; price editable only if the service allows); guarded. 422 `billing.charge_other_patient` when the admission or visit named is another patient's (its bills would never take the charge, and a stay's final bill and discharge would wait for it) |
+| POST | `/{id}/cancel` | `billing.charges.manage` | `CancelChargeRequest` → 204 cancelled; 202 `ApprovalRequestDto` for an OT, procedure, implant or bed-day charge or one above `billing.chargeCancel.approvalAbove` (`billing.charge_cancel`); refused once billed; guarded. The request names a restricted patient by initials. `ChargeDto` (list and read) carries `cancelNeedsApproval` and `cancellationAskedAt` |
 
 ### Bills — `/api/v1/billing/bills`
 Readers = any of `billing.charges.read`, `billing.op.create`, `billing.ip.manage`, `billing.payments.collect`.
 
+A bill names the services the patient had and who gave them. Viewing it and every change to it (each change answers with
+the bill: drafting, lines, the package, refreshing, discounts, finalizing, cancelling, discarding, credit and debit notes,
+returns credited) follow the restricted-record rule (`EnsureCanOpenAsync`, checked before the change, so a bill the user may
+not see is not changed either), and are recorded as access to the record with what was done ("Finalized bill …").
+
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/?from&to&type&status&patientId&visitId&admissionId&payerId&withDueOnly&search` (paged, `sort=createdAt\|finalizedAt\|billNumber\|netAmount\|dueAmount`) | readers | → `PagedResult<BillListItem>` |
+| GET | `/?from&to&type&status&patientId&visitId&admissionId&payerId&withDueOnly&search` (paged, `sort=createdAt\|finalizedAt\|billNumber\|netAmount\|dueAmount`) | readers | → `PagedResult<BillListItem>`; a restricted (VIP) patient the user may not open is named by initials, "R. K. S. (restricted)" (the UHID stays), as patient search does; each list is audited as PHI access (`bill.searched`, with the filters, how many matched and which patients were shown) |
 | GET | `/{id}` | readers | → `BillDetail` (lines as `BillLineDto` with `isReturn`, receipts, refunds, credit notes, pending discount, the `package` it is priced at; `eInvoice`, its live IRN, or `missingIrn`, `Pending` or `IrnCancelled` for a bill due an IRN without one, as every `BillDetail` answer has); PHI access guarded and audited |
 | GET | `/{id}/document` | readers | → `PrintableDocumentDto` (title, file name, page size `A4`, HTML): the [printed bill](#the-printed-bill) for the staff app to print, drafts included; guarded and audited ("Printed bill …") |
 | GET | `/{id}/pdf` | readers | → `application/pdf` attachment `bill-<number>.pdf` (a draft: `bill-draft-<UHID>-<yyyy-MM-dd>.pdf`), the same document; 503 `pdf.unavailable` when the server cannot make PDFs; guarded and audited ("Downloaded bill … as a PDF") |
 | POST | `/` | `billing.op.create` | `CreateBillRequest(visitId?, patientId?, chargeIds?)` → 201 `BillDetail`: OP draft from the visit's unbilled charges, or a patient-level draft from charges with no visit/admission |
 | POST | `/{id}/lines` | `billing.op.create` | `AddBillLineRequest` → `BillDetail` (ad-hoc service, posted as `billing.adhoc`) |
 | DELETE | `/{id}/lines/{lineId}?version` | `op.create` / `ip.manage` | → `BillDetail` (removing an OP bill's package line removes its package) |
-| PUT | `/{id}/package` | `billing.op.create` | `SetBillPackageRequest(packageId?, version)` → `BillDetail`: bills an OP draft at a package, or no longer ([Packages on OP bills](#packages-on-op-bills)). 400 `packageId` for a package that is inactive, for admissions only, or priced for another tariff plan; 422 `billing.use_ip_package` on an IP bill |
+| PUT | `/{id}/package` | `billing.op.create` | `SetBillPackageRequest(packageId?, version)`: a package chosen → **202** `ApprovalRequestDto` (`billing.bill_package`, [a package waits for a second person](#a-package-waits-for-a-second-person)), the draft unchanged until it is approved; taken off (`null`) → `BillDetail` at once ([Packages on OP bills](#packages-on-op-bills)). 400 `packageId` for a package that is inactive, for admissions only, or priced for another tariff plan; 422 `billing.use_ip_package` on an IP bill; 409 `approval.already_requested` while one waits |
 | POST | `/{id}/refresh` | `billing.op.create` | `BillVersionRequest` → `BillDetail` (pulls charges posted since the draft was made) |
 | POST | `/{id}/discount` | `op.create` / `ip.manage` | `ApplyDiscountRequest` (bill % or ₹, line ₹, reason) → `DiscountOutcome` (applied, or an approval request above the user's limit) |
-| POST | `/{id}/finalize` | `billing.bills.finalize` | `BillVersionRequest` → `BillDetail`; allocates `{FAC}OB{YY}{SEQ:7}` / `{FAC}IB{YY}{SEQ:7}`; adjusts the visit's online prepayment. 422 `billing.final_bill_stale` or `billing.return_moved` for an in-patient bill holding a return that belongs on another bill ([Returns of what an interim bill charged](#returns-of-what-an-interim-bill-charged)) |
+| POST | `/{id}/finalize` | `billing.bills.finalize` | `BillVersionRequest` → `BillDetail`; allocates `{FAC}OB{YY}{SEQ:7}` / `{FAC}IB{YY}{SEQ:7}`; adjusts the visit's online prepayment. 422 `billing.final_bill_stale` or `billing.return_moved` for an in-patient bill holding a return that belongs on another bill ([Returns of what an interim bill charged](#returns-of-what-an-interim-bill-charged)); `billing.final_bill_payer_changed` for a final bill prepared for a payer the stay has since left (prepare it again); `billing.package_pending` while a package asked for the bill, or for the stay of a final bill, waits for approval |
 | POST | `/{id}/cancel` | `billing.bills.cancel` | `CancelBillRequest(reason, version)` → `BillDetail`; charges released, advances restored, cash refunds requested. 422 `billing.bill_adjusted` once anything was recorded against the bill ([Cancelling a bill](#cancelling-a-bill)), `billing.bill_has_claim` while a claim is open, `einvoice.active` while it has a live IRN, `billing.bill_return_credited_elsewhere` for an in-patient bill a return of whose services another bill credited |
 | DELETE | `/{id}?version` | `op.create` / `ip.manage` | → 204 (discard a draft) |
 | POST | `/{id}/send-whatsapp` | `op.create` / `ip.manage` / `payments.collect` | → 204: queues the bill's PDF to the patient's mobile number on WhatsApp ([Bills on WhatsApp](#bills-on-whatsapp-int-wa)); 422 `billing.bill_not_shareable` (draft or cancelled), `billing.no_mobile`, `billing.whatsapp_opted_out` (the number replied STOP), `billing.bill_number_unverified` (the number is not verified on the patient's record); guarded and audited ("Sent a bill to the patient on WhatsApp"). The staff app's bill page offers it as "Send on WhatsApp" in the More menu |
@@ -399,15 +409,15 @@ Readers = `billing.ip.manage` or `billing.charges.read`.
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
 | GET | `/?status` (paged, `search`) · `/{id}` · `/by-admission/{admissionId}` | readers | → `IpAccountListItem` / `IpAccountDetail` |
-| PUT | `/{id}` | `billing.ip.manage` | `UpdateIpAccountRequest` (payer, policy, plan, estimate; unbilled charges re-priced) → 204; a plan other than the payer's → 202 `ApprovalRequestDto` (`billing.ip_plan`, [the stay's plan](#the-plan-a-stay-is-billed-on)); 409 `approval.already_requested` while another waits |
+| PUT | `/{id}` | `billing.ip.manage` | `UpdateIpAccountRequest` (payer, policy, plan, estimate; unbilled charges re-priced) → 204; another kind of payer, or a plan other than the payer's → 202 `ApprovalRequestDto` (`billing.ip_plan`, [the stay's plan](#the-plan-a-stay-is-billed-on)); 409 `approval.already_requested` while another waits |
 | GET | `/{id}/running-bill` | readers | → `RunningBill` (by category, by day, lines with `isReturn`, `returnsNet`, package vs actuals, insurance estimate, deposit, estimated balance); guarded + audited |
 | GET | `/{id}/package-status` | readers | → `PackageStatus` |
-| PUT | `/{id}/package` | `billing.ip.manage` | `AssignPackageRequest(packageId?)` → 204; 400 `packageId` for a package for out-patient visits only, or one priced for another tariff plan than the stay's |
+| PUT | `/{id}/package` | `billing.ip.manage` | `AssignPackageRequest(packageId?, version)` → 204. A package chosen is asked for (`billing.ip_package`, [a package waits for a second person](#a-package-waits-for-a-second-person)) and the stay keeps billing each service at its own price until it is approved: the request is listed by the approvals inbox for the account (`GET /api/v1/approvals?view=Subject&subjectType=IpAccount&subjectId=…`). Taken off (`null`) at once. 400 `packageId` for a package for out-patient visits only, or one priced for another tariff plan than the stay's; 409 when the account changed since it was read, or `approval.already_requested` while one waits; 422 `billing.final_bill_finalized` once the final bill is finalized |
 | POST | `/{id}/interim-bills` | `billing.ip.manage` | `CreateInterimBillRequest(upTo?)` → 201 `BillDetail`: the services not billed yet up to the end of `upTo` (today when empty). Self-pay, non-package stays only; 422 `billing.interim_insured`, `billing.interim_package`, `billing.ip_account_inactive`, `billing.nothing_to_bill` ([Interim bills](#interim-bills-ipb-05)) |
 | POST | `/{id}/final-bill` | `billing.ip.manage` | → 201 `BillDetail`: draft final bill (or a supplementary bill for late services, which takes no return after a final bill a payer or a package shared). Each call places the stay's returns again, as the services they return stand now and as the final bill's payer and package are; a self-paying stay's final bill takes the returns of what finalized interim bills charged. When returns are all that is left to bill, 201 with the draft that holds them: the [bill of returns](#returns-of-what-an-interim-bill-charged) of what finalized interim bills charged, when a payer or a package shares the final bill, or the draft interim bill of the services they return. 422 `billing.billed_on_interim_bills` when interim bills took every service and no return waits, `billing.nothing_to_bill` when none was charged, `billing.returns_to_credit` when only returns credited on the final bill came after it ([Returns after the bill](#returns-after-the-bill)) |
 | POST | `/{id}/settle` | `billing.ip.manage` | → `SettlementResult` (advance adjusted oldest bill first; unused advance becomes a refund request). Once the discharge has been initiated (422 `billing.discharge_not_initiated` while the account is open, a revoked discharge included) and every draft interim bill is finalized (422 `billing.interim_bill_draft`: the advance pays finalized bills only; a draft bill of returns counts as one); after the final bill, or with nothing for one (`finalBillId` null; `billing.final_bill_missing` while services wait for it) |
 | GET | `/{id}/clearance` | readers | → `ClearanceDto` (`billedOnInterimBills`: interim bills took every service, so no final bill is needed; `returnsToCreditCount` and `returnsToCreditAmount`: returns waiting to be credited on the final bill `finalBillId`, which hold nothing up) |
-| POST | `/{id}/discharge-approval` | `billing.discounts.approve` | `ApproveDischargeWithDuesRequest(reason)` → 204 |
+| POST | `/{id}/discharge-approval` | `billing.discounts.approve` | `ApproveDischargeWithDuesRequest(reason, version)` → 204. It covers the dues the stay has when it is given (its unbilled services and the patient's due on its bills, as the clearance counts them), kept with it (`ip_accounts.discharge_approved_dues`; audited `billing.discharge_with_dues.approved` with the amount). While the patient is admitted, a save that changes the stay's charges (a service charged, cancelled, returned or priced again) checks it against the dues that save leaves: more than those approved withdraws it (audited `billing.discharge_with_dues.withdrawn`, and the IP desk is told), as a revoked discharge does, and the discharge waits for a new approval given for the dues as they are then. No more leaves it: a day Inpatient reverses and charges again for a cheaper bed in one save, in either order, or a service charged after a payment brought the dues down. An approval given before the amount was kept covers what the stay owed before the change |
 
 IP account statuses: `Open`, `DischargeInitiated`, `Discharged`, `Closed`, `Cancelled` (admission cancelled; no new
 advances or packages; leftover services can still be billed; any advance is refunded through the refund flow).
@@ -415,15 +425,44 @@ advances or packages; leftover services can still be billed; any advance is refu
 #### The plan a stay is billed on
 A stay is billed on its payer's plan: the one billing resolves for its payer when the patient is admitted (the payer's
 own plan if in use, else its type's default, else the General default), shown as `payerPlanId`. Saving the stay's
-payer, policy and plan (`PUT /{id}`) is made at once when it puts the stay on that plan (no `tariffPlanId`, or the
-payer's), or keeps the plan the stay has while its payer stays the same. Any other plan (a concession, or a dearer plan)
-is asked for (`billing.ip_plan`), with the payer and policy asked with it and a `reason`, and someone else who holds
-`billing.discounts.approve` decides; the estimate and notes are saved at once. The request reads, for the approver,
-what the stay's unbilled services come to as priced now, on its payer's plan and on the plan asked (each priced on a
-copy that is never saved). Approving re-checks the stay's payer terms (`prices.changed` when any changed meanwhile), that
-the stay is not discharged, the plan and payer are in use and no draft bill waits when re-pricing was asked, then sets
-them and re-prices the unbilled services; audited `billing.ip.plan_changed`. `IpAccountDetail.pendingPlan` holds what
-waits. One waiting request per stay: while it waits, a save asking other payer terms is refused (409).
+payer, policy and plan (`PUT /{id}`) is made at once when the payer stays of the same kind (another insurer, say, on
+cover a second person verified) and it puts the stay on that payer's plan (no `tariffPlanId`, or the payer's), or keeps
+the plan the stay has while its payer stays the same. Another kind of payer (self-pay, insurer, company, scheme, staff,
+charity), as a [visit's payer](#a-third-party-pays-only-on-a-second-persons-word) does, or any other plan (a
+concession, or a dearer plan) is asked for (`billing.ip_plan`), with the payer and policy asked with it and a `reason`,
+and someone else who holds `billing.discounts.approve` decides; the estimate and notes are saved at once. The staff and
+charity plans are concessions nobody verifies, so a stay is never put on them by one person, even on the plan their kind
+of payer resolves to; cash converted to cashless waits as well. The request reads, for the approver, why it waits ("The
+payer changes kind (self-pay → staff)", or another plan than the payer's) and what the stay's unbilled services come to
+as priced now, on its payer's plan and on the plan asked (each priced on a copy that is never saved). Approving re-checks
+the stay's payer terms (`prices.changed` when any changed meanwhile), that the stay is not discharged, the plan and payer
+are in use, a third party asked for still stands behind the patient (a verified policy in date: `payer.cover_not_verified`,
+`payer.no_cover`) and no draft bill waits when re-pricing was asked, then sets them and re-prices the unbilled services;
+audited `billing.ip.plan_changed`. `IpAccountDetail.pendingPlan` holds what waits. One waiting request per stay: while it
+waits, a save asking other payer terms is refused (409).
+
+A stay's bill is split for its payer's own terms (`PayerCoverageService`): the stay's policy when it is the patient's with
+that payer (else the patient's policy with the payer valid today), and only that payer's approved pre-authorisation, under
+the bill's policy when it has one. A stay moved from one insurer to another keeps the first insurer's pre-authorisation on
+record, but it neither caps the new insurer's share nor goes on the bill (`preAuthorizationId`, `policyId`), which a claim
+copies with its TPA (`PayerSwitchPreAuthTests`). A final bill prepared for a payer the stay has since left is not
+finalized (422 `billing.final_bill_payer_changed`): prepared again, it is split for the payer the stay has now.
+
+#### A package waits for a second person
+A package bills the services it covers at its own price rather than each at theirs: a concession. Its terms are approved
+by a second person ([`billing.package`](#packages--apiv1billingpackages)), but whether a patient's stay or out-patient bill
+is billed at it is the desk's choice, so that is decided by two people too (`PackageChoiceApprovals`): the desk asks
+(`billing.ip_package` for a stay, `PUT /ip-accounts/{id}/package`; `billing.bill_package` for an OP draft,
+`PUT /bills/{id}/package`, 202), and someone else who holds `billing.discounts.approve` approves. The approver reads the
+package and its price, the package it replaces, what the services come to now at their own prices and at the package
+("₹X: the package's ₹Y and ₹Z it does not cover, −₹W against their own prices"). Until it is approved nothing changes:
+the stay's or bill's services are billed at their own prices, and the bill (an OP draft, or a stay's final bill) is not
+finalized (422 `billing.package_pending`; withdraw the request to finalize without it). Approving re-checks that the
+package is still the one the request replaces (`prices.changed`), that it may still price the stay or bill (in use, its
+use, its plan), and that the stay is admitted and its final bill not finalized, or the OP bill still a draft; then it
+bills it at the package as the desk used to at once (a stay's draft final bill prepared again), audited
+`billing.ip.package_changed` or `billing.bill.package_changed` with both names. Taking a package off, which bills every
+service at its own price again, is made at once (`PackageChoiceApprovalTests`).
 
 #### Interim bills (IPB-05)
 A self-paying patient's long stay can be billed in parts, so the family pays as the stay goes on:
@@ -733,7 +772,13 @@ both names.
   waits. The charge stays unbilled and billable meanwhile, and is cancelled (taken off its draft first) only if it is
   still unbilled at the amount asked; billed meanwhile, the approval fails and a credit note is asked for. Audited
   `billing.charge.cancelled`. A module's own cancellations (`IChargePoster.CancelAsync`: an order withdrawn, a dispense
-  returned, a visit or stay cancelled, a package changed) are not desk cancellations and are made at once.
+  returned, a visit or stay cancelled, a package changed) are not desk cancellations and are made at once. The request
+  names a restricted (VIP) patient by initials, as approvers may not open the record.
+* **A stay or an OP bill billed at a package** (`billing.ip_package`, `billing.bill_package`): someone else who holds
+  `billing.discounts.approve` approves, reading what the services come to at their own prices and at the package
+  ([a package waits for a second person](#a-package-waits-for-a-second-person)).
+* **A stay moved to another kind of payer** (`billing.ip_plan`), staff and charity among them, as well as a stay billed on
+  another plan than its payer's ([the plan a stay is billed on](#the-plan-a-stay-is-billed-on)).
 * **Cash shortages** (`billing.shift_shortage`). A drawer closed short by more than `billing.shift.shortageTolerance`
   (₹0) closes the shift with the cashier's reason and marks it `shortageAwaiting`: the shift list and the day-end report
   show "closed — shortage awaiting supervisor" (`DayEndReport.shortagesAwaiting`), and the Tally records check says no
@@ -768,6 +813,9 @@ services: a company's open credit, an insurer's PPN rates) only when a second pe
   before this rule does not count. The policies screen tells its recorder that someone else verifies it.
 * A visit keeps the payer it was registered with; a stay already on a payer keeps it while its terms change. A company's
   health check-up opens its visit from the company's batch (with the company's order number), not at the desk.
+* Moving a visit or a stay to another kind of payer (cash converted to cashless included) also waits for someone who
+  approves discounts (`billing.visit_payer`, `billing.ip_plan`), who reads what the services come to; for a third party,
+  approving checks its standing again.
 
 ## PM-JAY procedures (HBP)
 AB PM-JAY pays fixed rates for the procedures of its Health Benefit Package master (HBP), which the National Health
@@ -815,19 +863,21 @@ A visit can be billed at a package (MB-02, OPB-01..07), as an admission can: for
 day care, a minor procedure, or dental work done in one sitting. Each package says what it is **used for**: admissions,
 out-patient visits, or both. Packages made before out-patient bills could use them are for admissions.
 
-* **Choosing the package.** On a draft OP bill, whoever prepares OP bills (`billing.op.create`) picks an active package
-  for out-patient visits whose tariff plan is the bill's, or any plan (`PUT /bills/{id}/package`). The package becomes
-  one line at its price, a `billing.package` charge (reference `{billId}:{unique id}`) with the visit's doctor, and
-  `bills.package_id` records it.
+* **Choosing the package.** On a draft OP bill, whoever prepares OP bills (`billing.op.create`) asks for an active
+  package for out-patient visits whose tariff plan is the bill's, or any plan (`PUT /bills/{id}/package`, 202
+  `billing.bill_package`): a package is a concession, so someone else who may approve discounts decides it
+  ([a package waits for a second person](#a-package-waits-for-a-second-person)), and the draft is charged in full, and not
+  finalized, until then. Approved, the package becomes one line at its price, a `billing.package` charge (reference
+  `{billId}:{unique id}`) with the visit's doctor, and `bills.package_id` records it.
 * **Package vs actuals.** The package absorbs the services it includes, up to each inclusion's quantity or amount cap,
   earliest service first, exactly as an admission's package does (`PackageCalculator`). The rest is billed as usual and
   can be discounted. Lines of category Package (the package itself, a health checkup) are never absorbed. The cover is
   worked out again whenever the draft's lines change: a service added or removed, new services picked up, or a service
   cancelled by the module that charged it (`OpPackageCover`).
-* **Changing or removing it.** Choosing another package replaces the line; choosing none, or removing the package's
-  line, bills every service in full again. The package line belongs to its bill alone. It is cancelled when the package
-  is changed or removed, when the draft is discarded, and when the finalized bill is cancelled: the other services
-  return to the unbilled list, and the next bill chooses its package again.
+* **Changing or removing it.** Another package is asked for the same way, and replaces the line once approved; choosing
+  none, or removing the package's line, bills every service in full again at once. The package line belongs to its bill
+  alone. It is cancelled when the package is changed or removed, when the draft is discarded, and when the finalized bill
+  is cancelled: the other services return to the unbilled list, and the next bill chooses its package again.
 * **What the bill shows.** `BillDetail.package` gives the package, its price as billed, the services at full price, what
   it covered and what is billed beyond it, for an OP bill and for an IP final bill (whose package is the IP account's).
   The staff bill screen shows them, with the package picker on OP drafts, and the printed bill names the package.
@@ -1511,8 +1561,8 @@ Source keys in use: `inpatient.bed` / `inpatient.nursing` (`{admissionId}:{yyyy-
   specification, batch, serial), whether it was billed under an implant service (`OT-IMPLANT`, `PHARM-IMPL`) and the IST
   day it was used. Quality fills in the device of an MvPI report from them (`quality.md`).
 * `GetDischargeClearanceAsync(admissionId)` → cleared when every IP charge is on a finalized bill, the final bill exists
-  and the patient's share is paid, or management approved discharge with dues (for the discharge under way: a revoked
-  discharge withdraws the approval).
+  and the patient's share is paid, or management approved discharge with dues (for the discharge under way and the dues
+  it was given for: a revoked discharge withdraws the approval, and so do charges that leave the stay owing more).
 
 ### `IPayerDirectory` (implemented by `PayerDirectory`)
 * `GetCoverageAsync(patientId, payerId)` → `PayerCoverageSummary {payerName, policyNumber, validUntil}`, for the patient

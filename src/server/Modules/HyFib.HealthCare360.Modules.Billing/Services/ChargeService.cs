@@ -207,8 +207,10 @@ public sealed class ChargeService(
             return new ChargeCancelOutcome(null);
         }
 
-        var patient = await db.Set<Patient>().Where(p => p.Id == charge.PatientId).Select(p => new { p.Uhid, p.FullName }).FirstOrDefaultAsync(ct);
-        var who = patient is null ? "the patient" : $"{patient.FullName} ({patient.Uhid})";
+        // The request is kept and read later by approvers who may not open a restricted (VIP) record: it names such a patient
+        // by initials, as the lists do.
+        var patient = await db.Set<Patient>().Where(p => p.Id == charge.PatientId).Select(p => new { p.Uhid, p.FullName, p.IsVip }).FirstOrDefaultAsync(ct);
+        var who = patient is null ? "the patient" : $"{(patient.IsVip ? PatientNames.Restricted(patient.FullName) : patient.FullName)} ({patient.Uhid})";
         var doctor = charge.PractitionerId is { } pid ? await db.Set<Practitioner>().Where(p => p.Id == pid).Select(p => p.DisplayName).FirstOrDefaultAsync(ct) : null;
         List<ApprovalDetail> details =
         [
@@ -291,7 +293,10 @@ public sealed class ChargeService(
 
     private static string Fit(string text, int length) => text.Length <= length ? text : text[..(length - 1)] + "…";
 
-    /// <summary>Cancels a charge; one reserved by a draft bill is first taken off that draft. Does not save.</summary>
+    /// <summary>
+    /// Cancels a charge; one reserved by a draft bill is first taken off that draft. A stay's approval to discharge with dues
+    /// is checked again when the unit of work is saved (a return cancelled grows the dues). Does not save.
+    /// </summary>
     internal async Task<Result> CancelChargeAsync(Charge charge, string reason, CancellationToken ct)
     {
         if (charge.Status == ChargeStatus.Cancelled)
@@ -300,7 +305,13 @@ public sealed class ChargeService(
         }
 
         var released = await ReleaseFromDraftAsync(charge, ct);
-        return released.IsFailure ? released : charge.Cancel(reason.Trim(), time.GetUtcNow());
+        var cancelled = released.IsFailure ? released : charge.Cancel(reason.Trim(), time.GetUtcNow());
+        if (cancelled.IsSuccess && charge.AdmissionId is { } admissionId)
+        {
+            (await FindAccountAsync(admissionId, ct))?.ChargesChanged();
+        }
+
+        return cancelled;
     }
 
     /// <summary>
@@ -398,6 +409,13 @@ public sealed class ChargeService(
             return BillingDb.FacilityRequired;
         }
 
+        // A charge is billed with its stay or visit, whose bills take only their patient's services: one of another patient
+        // would wait unbilled for good, and a stay's final bill and discharge with it.
+        if (await OtherPatientsEncounterAsync(request, context, ct) is { } otherPatients)
+        {
+            return otherPatients;
+        }
+
         if (request.Quantity < 0 && request.AdmissionId is null && (request.VisitId ?? context.VisitId) is null)
         {
             return Error.Rule("billing.credit_needs_encounter", "A return must name the admission or visit whose charge it reverses.");
@@ -472,6 +490,9 @@ public sealed class ChargeService(
             await ReduceDraftAsync(charge, original, onDraft, ct);
         }
 
+        // Management approved discharging the stay with the dues it had then: dues grown past them withdraw it. That is
+        // checked when the unit of work is saved, so a day's charge reversed and charged again for less leaves it.
+        context.Stay?.ChargesChanged();
         return charge;
     }
 
@@ -549,10 +570,12 @@ public sealed class ChargeService(
     /// Re-prices unbilled charges on a (new) tariff plan — used when the IP account opens after charges were staged in
     /// the same transaction, and when an admission changes payer. Explicit price overrides are kept, and so is a return that
     /// names the charge it returns (<see cref="Charge.ReturnOfChargeId"/>): it is credited at the concession that charge
-    /// had (<see cref="StageAsync"/>), whatever plan the stay is on now, so the patient is refunded what was charged.
+    /// had (<see cref="StageAsync"/>), whatever plan the stay is on now, so the patient is refunded what was charged. A stay's
+    /// approval to discharge with dues is checked again when the unit of work is saved.
     /// </summary>
     internal async Task RepriceAsync(IEnumerable<Charge> charges, TariffPlan? plan, Guid? bedServiceItemId, CancellationToken ct)
     {
+        var stays = new HashSet<Guid>();
         foreach (var charge in charges.Where(c => c.PriceSource != PriceSource.Override && c.ReturnOfChargeId is null && c.Status == ChargeStatus.Unbilled))
         {
             var item = await db.Set<ServiceItem>().AsNoTracking().FirstOrDefaultAsync(s => s.Id == charge.ServiceItemId, ct);
@@ -565,6 +588,15 @@ public sealed class ChargeService(
             var quote = await tariffs.QuoteAsync(
                 item, plan, BillingTime.LocalDate(charge.ServiceDate), multiplier, charge.PriceSource == PriceSource.FreeFollowUp, null, ct);
             charge.ApplyPrice(quote, item.TaxRate, plan?.DefaultDiscountPercent ?? 0m, plan?.Id);
+            if (charge.AdmissionId is { } admissionId)
+            {
+                stays.Add(admissionId);
+            }
+        }
+
+        foreach (var admissionId in stays)
+        {
+            (await FindAccountAsync(admissionId, ct))?.ChargesChanged();
         }
     }
 
@@ -656,17 +688,45 @@ public sealed class ChargeService(
     {
         if (request.AdmissionId is { } admissionId && await FindAccountAsync(admissionId, ct) is { } account)
         {
-            return new ChargeContext(account.FacilityId, await tariffs.FindPlanAsync(account.TariffPlanId, ct), account.BedServiceItemId, account.VisitId);
+            return new ChargeContext(account.FacilityId, await tariffs.FindPlanAsync(account.TariffPlanId, ct), account.BedServiceItemId, account.VisitId)
+            {
+                Stay = account,
+            };
         }
 
-        if (request.VisitId is { } visitId
-            && (db.Set<Visit>().Local.FirstOrDefault(v => v.Id == visitId)
-                ?? await db.Set<Visit>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).FirstOrDefaultAsync(v => v.Id == visitId, ct)) is { } visit)
+        if (request.VisitId is { } visitId && await FindVisitAsync(visitId, ct) is { } visit)
         {
             return new ChargeContext(visit.FacilityId, await tariffs.ResolvePlanAsync(visit.PayerType, visit.PayerId, visit.FacilityId, ct), null, null);
         }
 
         return new ChargeContext(fallbackFacilityId, await tariffs.ResolvePlanAsync(PayerType.Self, null, fallbackFacilityId, ct), null, null);
+    }
+
+    /// <summary>A visit in any facility, including one added or changed in this unit of work.</summary>
+    private async Task<Visit?> FindVisitAsync(Guid visitId, CancellationToken ct) =>
+        db.Set<Visit>().Local.FirstOrDefault(v => v.Id == visitId)
+        ?? await db.Set<Visit>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).FirstOrDefaultAsync(v => v.Id == visitId, ct);
+
+    /// <summary>
+    /// The refusal of a charge whose stay or visit is another patient's: the admission's account names the patient admitted,
+    /// and the visit (the request's own, which the charge keeps) the patient it was for. Null when they are the charge's
+    /// patient, or not found (an account opened later in the same unit of work prices its charges then).
+    /// </summary>
+    private async Task<Error?> OtherPatientsEncounterAsync(ChargeRequest request, ChargeContext context, CancellationToken ct)
+    {
+        if (context.Stay is { } stay && stay.PatientId != request.PatientId)
+        {
+            return Error.Rule("billing.charge_other_patient",
+                $"Admission {stay.AdmissionNumber} is another patient's stay. Charge the service to the patient admitted, or to this patient's own stay or visit.");
+        }
+
+        if (request.VisitId is { } visitId && await FindVisitAsync(visitId, ct) is { } visit && visit.PatientId != request.PatientId)
+        {
+            return Error.Rule("billing.charge_other_patient",
+                $"Visit {visit.VisitNumber} is another patient's visit. Charge the service to the patient of the visit, or to this patient's own visit.");
+        }
+
+        return null;
     }
 
     private static Error? Validate(ChargeRequest request)
@@ -697,7 +757,11 @@ public sealed class ChargeService(
 
     private sealed record PatientFacts(Guid? MergedIntoPatientId, Guid RegisteredFacilityId);
 
-    private sealed record ChargeContext(Guid FacilityId, TariffPlan? Plan, Guid? BedServiceItemId, Guid? VisitId);
+    private sealed record ChargeContext(Guid FacilityId, TariffPlan? Plan, Guid? BedServiceItemId, Guid? VisitId)
+    {
+        /// <summary>The admission's IP account, when the charge names an admission that has one.</summary>
+        public IpAccount? Stay { get; init; }
+    }
 }
 
 /// <summary>A charge's cancellation as asked: the reason, and what it charged then (a charge changed meanwhile is not cancelled).</summary>
