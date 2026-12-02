@@ -59,6 +59,10 @@ internal sealed class FormFService(
                 "This ultrasound was done without a Form F declaration. Report it to the clinic's PCPNDT in-charge; a declaration cannot be recorded afterwards.");
         }
 
+        // The form's number and the form are saved together or not at all (T4): the Form F register the Appropriate
+        // Authority inspects has no number that no form holds, as it would after a declaration refused below, or a failed
+        // save, had taken one.
+        await using var transaction = form is null && db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         if (form is null)
         {
             var registration = await RegistrationAsync(study.FacilityId, ct);
@@ -97,6 +101,11 @@ internal sealed class FormFService(
         }
 
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
         return await ToDtoAsync(form, ct);
     }
 
