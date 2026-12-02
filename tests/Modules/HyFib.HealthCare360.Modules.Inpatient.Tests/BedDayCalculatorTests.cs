@@ -83,9 +83,34 @@ public sealed class BedDayCalculatorTests
     }
 
     [Fact]
-    public void Calendar_day_policy_charges_today_for_a_running_stay() =>
-        BedDayCalculator.DueDays(At(20, 10), null, InGeneral(At(20, 10)), At(20, 11), BedDayPolicy.CalendarDay)
+    public void Calendar_day_policy_charges_a_running_stays_day_once_it_has_ended()
+    {
+        BedDayCalculator.DueDays(At(20, 10), null, InGeneral(At(20, 10)), At(20, 11), BedDayPolicy.CalendarDay).ShouldBeEmpty();
+        BedDayCalculator.DueDays(At(20, 10), null, InGeneral(At(20, 10)), At(21, 0, 15), BedDayPolicy.CalendarDay)
             .Select(d => d.Date).ShouldBe([Day(20)]);
+    }
+
+    [Fact]
+    public void Calendar_day_policy_prices_a_day_at_the_bed_the_patient_ended_it_in()
+    {
+        // In the general ward at 10:00, stepped up to the ICU at 15:00 (IP-5, review of 2 December 2026): the hourly job that
+        // ran at 11:00 charged nothing, and the day is the ICU's once it ends.
+        IReadOnlyList<BedStay> stays =
+        [
+            new(At(20, 10), At(20, 15), General, GeneralWard),
+            new(At(20, 15), null, Icu, IcuWard, IsCriticalCare: true),
+        ];
+
+        BedDayCalculator.DueDays(At(20, 10), null, stays, At(20, 11), BedDayPolicy.CalendarDay).ShouldBeEmpty();
+        var days = BedDayCalculator.DueDays(At(20, 10), null, stays, At(21, 1), BedDayPolicy.CalendarDay);
+
+        days.Select(d => (d.Date, d.BedServiceItemId, d.IsCriticalCare)).ShouldBe([(Day(20), (Guid?)Icu, true)]);
+    }
+
+    [Fact]
+    public void Calendar_day_policy_charges_the_last_part_day_as_the_stay_ends() =>
+        BedDayCalculator.DueDays(At(20, 10), At(21, 9), InGeneral(At(20, 10)), At(21, 9), BedDayPolicy.CalendarDay)
+            .Select(d => d.Date).ShouldBe([Day(20), Day(21)]);
 
     [Fact]
     public void Nothing_is_due_before_the_admission() =>
@@ -108,6 +133,19 @@ public sealed class BedDayCalculatorTests
         var admissionId = Guid.Parse("0199a7d2-3c4f-7a10-9d2e-6b1f0c8e4a55");
 
         DailyChargeKeys.For(admissionId, new DateOnly(2026, 9, 5)).ShouldBe("0199a7d2-3c4f-7a10-9d2e-6b1f0c8e4a55:2026-09-05");
+    }
+
+    [Fact]
+    public void A_day_charged_again_has_a_key_of_its_own_and_its_revision_is_read_back()
+    {
+        var admissionId = Guid.Parse("0199a7d2-3c4f-7a10-9d2e-6b1f0c8e4a55");
+        var day = new DateOnly(2026, 9, 5);
+
+        DailyChargeKeys.For(admissionId, day, revision: 1).ShouldBe(DailyChargeKeys.For(admissionId, day));
+        DailyChargeKeys.For(admissionId, day, revision: 2).ShouldBe("0199a7d2-3c4f-7a10-9d2e-6b1f0c8e4a55:2026-09-05:2");
+        DailyChargeKeys.RevisionOf(DailyChargeKeys.For(admissionId, day)).ShouldBe(1);
+        DailyChargeKeys.RevisionOf(DailyChargeKeys.For(admissionId, day, revision: 3)).ShouldBe(3);
+        DailyChargeKeys.For(admissionId, day, revision: 99).Length.ShouldBeLessThanOrEqualTo(64, "the ledger's column holds 64 characters");
     }
 
     [Fact]
