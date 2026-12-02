@@ -82,10 +82,12 @@ the `oauth-uris` extension).
 * **Apps** (`GET /oauth2/authorize`): authorization code with PKCE (S256 only). The request is checked (client, exact
   redirect URI, `aud`, scopes) and handed to the staff app's **Authorize an app** screen, where a staff member who holds
   `fhir.read` and is assigned to the facility signs in, sees what is asked, names the patient by UHID for a `patient/`
-  grant, and allows or denies. The code is single use for ten minutes; presenting it twice revokes the token it bought.
-  It is claimed by one conditional update in the transaction that issues the token, so of several exchanges of it at
-  once one is issued a token and each other is refused (`invalid_grant`) and revokes it, as a code used twice would.
-  The token reads as that staff member, at their facility.
+  grant, and allows or denies. The code is single use for ten minutes; presenting it twice revokes the token it bought,
+  but only when presented by its client with the redirect URI and PKCE verifier it was issued for, which are checked
+  first: someone holding only an intercepted code (a public app's client id is no secret) is refused (`invalid_grant`)
+  and leaves the app's token working. It is claimed by one conditional update in the transaction that issues the token,
+  so of several exchanges of it at once one is issued a token and each other is refused (`invalid_grant`) and revokes
+  it, as a code used twice would. The token reads as that staff member, at their facility.
 * **Backend services** (`POST /oauth2/token`, `grant_type=client_credentials`): a JWT client assertion signed by a
   registered key (RS384, ES384, RS256 or ES256), `iss` = `sub` = the client id, `aud` the token endpoint, expiring within
   five minutes, each `jti` accepted once. The token reads as the client's integration account at its facility.

@@ -205,7 +205,10 @@ internal sealed class SmartAuthorization(HospitalDbContext db, IPermissionServic
 
     /// <summary>
     /// Exchanges an authorization code (RFC 6749 §4.1.3 with PKCE): the client and redirect URI it was issued for, the
-    /// verifier of its challenge, unexpired and unused. A code presented twice revokes the token it was exchanged for.
+    /// verifier of its challenge, unexpired and unused. A code presented twice, by the client it was issued to with the
+    /// redirect URI and verifier it was issued for, revokes the token it was exchanged for. Those are checked first:
+    /// someone holding only an intercepted code (a public app's client id is no secret) is refused, and cannot so end the
+    /// app's token.
     /// <para>
     /// The code is claimed by one conditional update (unused, so used now) in the transaction that issues the token: of two
     /// exchanges of it at once, the second's update waits for the first to commit and then claims nothing, so it is refused
@@ -227,15 +230,19 @@ internal sealed class SmartAuthorization(HospitalDbContext db, IPermissionServic
             return (null, OAuthError.InvalidGrant("The code is not valid for this client."));
         }
 
+        if (issued.RedirectUri != redirectUri || !SecretTokens.FixedTimeEquals(Challenge(verifier), issued.CodeChallenge))
+        {
+            return (null, OAuthError.InvalidGrant("The redirect_uri or code_verifier does not match the code."));
+        }
+
         if (issued.RedeemedAt is not null)
         {
             return (null, await UsedBeforeAsync(issued.Id, now, ct));
         }
 
-        if (issued.ExpiresAt <= now || issued.RedirectUri != redirectUri
-            || !SecretTokens.FixedTimeEquals(Challenge(verifier), issued.CodeChallenge))
+        if (issued.ExpiresAt <= now)
         {
-            return (null, OAuthError.InvalidGrant("The code has expired, or the redirect_uri or code_verifier does not match it."));
+            return (null, OAuthError.InvalidGrant("The code has expired."));
         }
 
         await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
