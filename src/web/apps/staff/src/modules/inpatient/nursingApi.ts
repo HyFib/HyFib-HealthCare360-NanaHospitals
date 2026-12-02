@@ -55,6 +55,11 @@ export interface WardHandoverItem {
   bedLabel: string | null;
   /** The stay's active care-plan problems, with their last evaluation. */
   carePlan?: CarePlanProblemDto[] | null;
+  /**
+   * The user may not open the patient's chart: the handover comes without its SBAR and pending tasks (and a restricted
+   * patient's name reads "Restricted patient"). The patient's own handover tab shows it to whoever may open the chart.
+   */
+  withheld?: boolean;
 }
 
 export interface AddHandoverRequest {
@@ -352,6 +357,8 @@ export interface AwaitingCountersignatureItem {
   wardId: string | null;
   wardName: string | null;
   bedLabel: string | null;
+  /** The user may not open the patient's chart: the order comes without its medicine (and a restricted patient's name). */
+  withheld?: boolean;
 }
 
 export interface AwaitingCountersignatureFilters {
@@ -431,6 +438,11 @@ export interface WardMarItem {
   notes?: string | null;
   /** Its order's instructions ("after food", "confirm the dose with the doctor"). */
   instructions?: string | null;
+  /**
+   * The user may not open the patient's chart: the dose comes without its medicine, dose, route, notes and instructions
+   * (and a restricted patient's name reads "Restricted patient"). It is seen and recorded on the patient's own MAR.
+   */
+  withheld?: boolean;
 }
 
 // ------------------------------------------------------------------ queries

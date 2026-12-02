@@ -87,7 +87,11 @@ public sealed record ConfirmStopRequest(uint Version);
 /// <summary>The doctor declines the stop a nurse asked for: the order goes on.</summary>
 public sealed record DeclineStopRequest(string Reason, uint Version);
 
-/// <summary>A verbal or telephone order, or a nurse's stop, waiting for the doctor's countersignature, with its patient and bed.</summary>
+/// <summary>
+/// A verbal or telephone order, or a nurse's stop, waiting for the doctor's countersignature, with its patient and bed.
+/// <paramref name="Withheld"/>: the user may not open the patient's chart, so the order comes without its medicine (and the
+/// name too, for a restricted record).
+/// </summary>
 public sealed record AwaitingCountersignatureItem(
     MedicationOrderDto Order,
     Guid AdmissionId,
@@ -96,7 +100,8 @@ public sealed record AwaitingCountersignatureItem(
     string PatientName,
     Guid? WardId,
     string? WardName,
-    string? BedLabel);
+    string? BedLabel,
+    bool Withheld = false);
 
 /// <summary>A medicine of the drug master for the ward's order form: its flags decide whether its doses are witnessed.</summary>
 public sealed record WardDrugDto(Guid Id, string Code, string Name, string? GenericName, string? Strength, string? DosageForm, bool IsControlled, bool IsHighAlert);
@@ -150,7 +155,9 @@ public sealed record RecordAdministrationRequest(
 
 /// <summary>
 /// A dose on the ward's round. <paramref name="Notes"/> are the dose's own (an extra dose's reason, what to confirm first);
-/// <paramref name="Instructions"/> are its order's ("after food", "confirm the dose with the doctor").
+/// <paramref name="Instructions"/> are its order's ("after food", "confirm the dose with the doctor"). <paramref name="Withheld"/>:
+/// the user may not open the patient's chart, so the dose comes without its medicine, dose, route, notes and instructions (and
+/// the name too, for a restricted record).
 /// </summary>
 public sealed record WardMarItem(
     Guid EntryId,
@@ -169,7 +176,8 @@ public sealed record WardMarItem(
     bool NeedsWitness = false,
     string? HeldBecause = null,
     string? Notes = null,
-    string? Instructions = null);
+    string? Instructions = null,
+    bool Withheld = false);
 
 public sealed record ScheduleResult(Guid MedicationOrderId, int DosesAdded);
 

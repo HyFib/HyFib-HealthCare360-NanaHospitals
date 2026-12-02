@@ -111,6 +111,35 @@ describe("the ward's medication round", SCREEN_TESTS, () => {
     expect(screen.getByRole('button', { name: 'Not given' })).toBeInTheDocument();
   });
 
+  it('lists a dose of a patient whose chart is closed to the nurse without the medicine, to record on the chart', async () => {
+    // The server leaves out what the chart would refuse to show (review IP-1): the round says a dose is due, not which.
+    fakeServer({
+      [`GET /api/v1/nursing/wards/${WARD_ID}/mar/due`]: [
+        dose({}),
+        dose({
+          entryId: '0192a000-0000-7000-8000-00000000f104',
+          admissionId: '0192a000-0000-7000-8000-00000000f202',
+          patientId: '0192a000-0000-7000-8000-00000000f302',
+          uhid: 'NH26000456',
+          patientName: 'Restricted patient',
+          bedLabel: 'SPW-05',
+          drugName: '',
+          dose: '',
+          route: null,
+          withheld: true,
+        }),
+      ],
+    });
+    openRound();
+
+    expect(await screen.findByText('Medicine not shown', {}, SLOW)).toBeInTheDocument();
+    expect(screen.getByText(/Restricted record: open the patient's chart/)).toBeInTheDocument();
+    // Only Asha Devi's dose is recorded from the round.
+    expect(screen.getAllByRole('button', { name: 'Given' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Not given' })).toHaveLength(1);
+    expect(screen.getByRole('group', { name: 'Restricted patient, bed SPW-05' })).toBeInTheDocument();
+  });
+
   it("shows a dose's notes and its order's instructions, such as what to confirm with the doctor first", async () => {
     fakeServer({
       [`GET /api/v1/nursing/wards/${WARD_ID}/mar/due`]: [

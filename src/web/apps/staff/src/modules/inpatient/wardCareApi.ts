@@ -183,6 +183,8 @@ export interface EscalationDto {
   reminderSentAt?: string | null;
   /** The chart that scored it (the summary names it too). */
   chart?: EarlyWarningChart;
+  /** The user may not open the patient's chart: the summary (it names vital signs) and the response are left out. */
+  withheld?: boolean;
 }
 
 // ------------------------------------------------------------------ transfer requests
@@ -226,6 +228,8 @@ export interface TransferRequestDto {
   wasAcceptedLate: boolean;
   canDecide: boolean;
   version: number;
+  /** The user may not open the patient's chart: the reason and the summary are left out (and a restricted patient's name). */
+  withheld?: boolean;
 }
 
 export interface RequestTransferBody {

@@ -33,9 +33,7 @@ internal static class MarEndpoints
             .RequirePermission(ClinicalPermissions.PrescriptionsSign).WithValidation<ConfirmStopRequest>();
         group.MapPost("/medication-orders/{id:guid}/stop/decline", DeclineStop)
             .RequirePermission(ClinicalPermissions.PrescriptionsSign).WithValidation<DeclineStopRequest>();
-        group.MapGet("/medication-orders/awaiting-countersignature",
-                async (Guid? wardId, bool? mine, bool? overdueOnly, MarService mar, CancellationToken ct) =>
-                    TypedResults.Ok(await mar.AwaitingCountersignatureAsync(wardId, mine == true, overdueOnly == true, ct)))
+        group.MapGet("/medication-orders/awaiting-countersignature", AwaitingCountersignature)
             .RequireAnyPermission(InpatientPermissions.NursingMar, InpatientPermissions.NursingInCharge);
         group.MapGet("/drugs", SearchDrugs).RequirePermission(InpatientPermissions.NursingMar);
 
@@ -43,9 +41,68 @@ internal static class MarEndpoints
         group.MapPost("/admissions/{admissionId:guid}/mar", AddAdHoc)
             .RequirePermission(InpatientPermissions.NursingMar).WithValidation<AddAdHocDoseRequest>();
         group.MapPost("/mar/{id:guid}/record", Record).RequirePermission(InpatientPermissions.NursingMar).WithValidation<RecordAdministrationRequest>();
-        group.MapGet("/wards/{wardId:guid}/mar/due", async (Guid wardId, int? withinMinutes, MarService mar, CancellationToken ct) =>
-                TypedResults.Ok(await mar.WardDueAsync(wardId, Math.Clamp(withinMinutes ?? 60, 0, 12 * 60), ct)))
-            .RequirePermission(InpatientPermissions.NursingMar);
+        group.MapGet("/wards/{wardId:guid}/mar/due", WardDue).RequirePermission(InpatientPermissions.NursingMar);
+    }
+
+    /// <summary>
+    /// The ward's medication round. A dose of a patient whose chart the user may not open is listed by bed, UHID and time, as
+    /// the ward round lists the patient (<see cref="WardPrivacy"/>), without the medicine: the patient's MAR shows it to
+    /// whoever may open the chart, and records it.
+    /// </summary>
+    private static async Task<IResult> WardDue(Guid wardId, int? withinMinutes, MarService mar, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
+    {
+        var doses = await mar.WardDueAsync(wardId, Math.Clamp(withinMinutes ?? 60, 0, 12 * 60), ct);
+        var patients = doses.Select(d => d.PatientId).Distinct().ToList();
+        var withheld = await guard.WithheldChartsAsync(patients, ct);
+        await audit.WriteAsync(WardPrivacy.Viewed("ward.mar_due.viewed", "Viewed the ward's medication round", nameof(Ward), wardId, patients, withheld), ct);
+        return TypedResults.Ok(doses.Select(d => withheld.ContainsKey(d.PatientId)
+                ? d with
+                {
+                    PatientName = WardPrivacy.Name(d.PatientName, withheld, d.PatientId),
+                    DrugName = string.Empty,
+                    Dose = string.Empty,
+                    Route = null,
+                    Notes = null,
+                    Instructions = null,
+                    Withheld = true,
+                }
+                : d)
+            .ToList());
+    }
+
+    /// <summary>
+    /// What waits for a doctor's countersignature. An order of a patient whose chart the user may not open is listed by bed,
+    /// UHID and when it is due, without the medicine (<see cref="WardPrivacy"/>); the patient's medication chart shows it to
+    /// whoever may open the chart, where it is countersigned.
+    /// </summary>
+    private static async Task<IResult> AwaitingCountersignature(
+        Guid? wardId, bool? mine, bool? overdueOnly, MarService mar, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
+    {
+        var waiting = await mar.AwaitingCountersignatureAsync(wardId, mine == true, overdueOnly == true, ct);
+        var patients = waiting.Select(w => w.PatientId).Distinct().ToList();
+        var withheld = await guard.WithheldChartsAsync(patients, ct);
+        await audit.WriteAsync(WardPrivacy.Viewed("ward.countersignatures.viewed", "Viewed the orders waiting for a countersignature", nameof(Ward), wardId,
+            patients, withheld), ct);
+        return TypedResults.Ok(waiting.Select(w => withheld.ContainsKey(w.PatientId)
+                ? w with
+                {
+                    PatientName = WardPrivacy.Name(w.PatientName, withheld, w.PatientId),
+                    Order = w.Order with
+                    {
+                        DrugName = string.Empty,
+                        GenericName = null,
+                        Strength = null,
+                        Dose = string.Empty,
+                        Route = null,
+                        Instructions = null,
+                        StopReason = null,
+                        StopRequestReason = null,
+                        Stewardship = null,
+                    },
+                    Withheld = true,
+                }
+                : w)
+            .ToList());
     }
 
     private static async Task<IResult> ListOrders(Guid admissionId, bool? activeOnly, AdmissionAccess admissions, HospitalDbContext db, MarService mar, CancellationToken ct)

@@ -176,18 +176,29 @@ export function WardMarDue({
                       </Badge>
                     )}
                   </span>
-                  <span>
-                    <Text weight="semibold">{item.drugName}</Text>
-                    <Caption1 block>
-                      {item.dose}
-                      {item.route ? ` · ${item.route}` : ''}
-                    </Caption1>
-                    {item.heldBecause && <Caption1 block>{DOSE_HOLD_LABEL[item.heldBecause]}</Caption1>}
-                    {item.notes && <Caption1 block>{item.notes}</Caption1>}
-                    {item.instructions && <Caption1 block>{item.instructions}</Caption1>}
-                  </span>
+                  {item.withheld ? (
+                    // The patient's chart is closed to this user: the round says a dose is due, not which. The patient's
+                    // own MAR shows it, and records it, to whoever may open the chart.
+                    <span>
+                      <Text weight="semibold">Medicine not shown</Text>
+                      <Caption1 block className={styles.muted}>
+                        Restricted record: open the patient&apos;s chart to see and record this dose.
+                      </Caption1>
+                    </span>
+                  ) : (
+                    <span>
+                      <Text weight="semibold">{item.drugName}</Text>
+                      <Caption1 block>
+                        {item.dose}
+                        {item.route ? ` · ${item.route}` : ''}
+                      </Caption1>
+                      {item.heldBecause && <Caption1 block>{DOSE_HOLD_LABEL[item.heldBecause]}</Caption1>}
+                      {item.notes && <Caption1 block>{item.notes}</Caption1>}
+                      {item.instructions && <Caption1 block>{item.instructions}</Caption1>}
+                    </span>
+                  )}
                   <span className={styles.actions}>
-                    {!item.heldBecause && (
+                    {!item.heldBecause && !item.withheld && (
                       <Button
                         className={styles.big}
                         appearance="primary"
@@ -197,9 +208,11 @@ export function WardMarDue({
                         Given
                       </Button>
                     )}
-                    <Button className={styles.big} onClick={() => open(item, 'Held')}>
-                      Not given
-                    </Button>
+                    {!item.withheld && (
+                      <Button className={styles.big} onClick={() => open(item, 'Held')}>
+                        Not given
+                      </Button>
+                    )}
                   </span>
                 </div>
               ))}

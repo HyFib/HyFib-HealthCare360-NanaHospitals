@@ -15,7 +15,7 @@ internal static class TransferEndpoints
             .WithValidation<RequestTransferRequest>();
 
         group.MapGet("/admissions/{id:guid}/transfer-requests", async (Guid id, TransferService transfers, CancellationToken ct) =>
-                TypedResults.Ok(await transfers.ForAdmissionAsync(id, ct)))
+                (await transfers.ForAdmissionAsync(id, ct)).ToOk())
             .RequirePermission(InpatientPermissions.AdmissionsRead);
 
         group.MapGet("/transfer-requests", async (Guid? wardId, bool? openOnly, TransferService transfers, CancellationToken ct) =>

@@ -27,6 +27,7 @@ public sealed class TransferService(
     INotificationService notifications,
     IAuditLogger audit,
     IRealtimePublisher realtime,
+    PatientAccessGuard guard,
     ICurrentUser currentUser,
     TimeProvider time)
 {
@@ -216,15 +217,42 @@ public sealed class TransferService(
     public Task<Result<TransferRequestDto>> CancelAsync(Guid id, DecideTransferRequest request, CancellationToken ct) =>
         CloseAsync(id, request, decline: false, ct);
 
-    public Task<List<TransferRequestDto>> ForAdmissionAsync(Guid admissionId, CancellationToken ct) => ListAsync(t => t.AdmissionId == admissionId, ct);
+    /// <summary>
+    /// The stay's transfer requests: only of a patient the user may serve, as the admission is (a restricted record needs the
+    /// restricted-read permission or break-the-glass), and audited as a view of the stay.
+    /// </summary>
+    public async Task<Result<List<TransferRequestDto>>> ForAdmissionAsync(Guid admissionId, CancellationToken ct)
+    {
+        var stay = await db.Set<Admission>().AsNoTracking().Where(a => a.Id == admissionId).Select(a => new { a.PatientId, a.AdmissionNumber }).FirstOrDefaultAsync(ct);
+        if (stay is null)
+        {
+            return Error.NotFound(nameof(Admission), admissionId);
+        }
+
+        var allowed = await guard.EnsureCanOpenAsync(stay.PatientId, ct);
+        if (allowed.IsFailure)
+        {
+            return allowed.Error!;
+        }
+
+        await audit.PatientRecordAccessedAsync(stay.PatientId, $"Viewed the transfer requests of admission {stay.AdmissionNumber}", ct);
+        return await ListAsync(t => t.AdmissionId == admissionId, ct);
+    }
 
     /// <summary>
     /// Open requests (pending, and urgent moves not yet accepted) by default; <paramref name="wardId"/> matches either end,
-    /// so a ward sees what it is asked to take and what it asked to send.
+    /// so a ward sees what it is asked to take and what it asked to send. Reading the list is audited with the patients it
+    /// listed (<see cref="WardPrivacy"/>).
     /// </summary>
-    public Task<List<TransferRequestDto>> ListAsync(Guid? wardId, bool openOnly, CancellationToken ct) =>
-        ListAsync(t => (wardId == null || t.ToWardId == wardId || t.FromWardId == wardId)
-                       && (!openOnly || t.Status == TransferRequestStatus.Pending || t.Status == TransferRequestStatus.MovedAwaitingAcceptance), ct);
+    public async Task<List<TransferRequestDto>> ListAsync(Guid? wardId, bool openOnly, CancellationToken ct)
+    {
+        var listed = await ListAsync(t => (wardId == null || t.ToWardId == wardId || t.FromWardId == wardId)
+                                          && (!openOnly || t.Status == TransferRequestStatus.Pending || t.Status == TransferRequestStatus.MovedAwaitingAcceptance), ct);
+        var patients = listed.Select(t => t.PatientId).Distinct().ToList();
+        await audit.WriteAsync(WardPrivacy.Viewed("inpatient.transfer_requests.viewed", "Viewed the transfer requests", nameof(Ward), wardId, patients,
+            await guard.WithheldChartsAsync(patients, ct)), ct);
+        return listed;
+    }
 
     /// <summary>
     /// Tells the nurses in charge, once, of each urgent move to or from critical care not accepted within the hour (the job
@@ -383,15 +411,19 @@ public sealed class TransferService(
 
         var now = time.GetUtcNow();
         var canDecide = await CanDecideAsync(ct);
-        var canSeeRestricted = currentUser.UserId is { } userId && await permissions.HasPermissionAsync(userId, PatientsPermissions.ReadRestricted, ct);
+
+        // A patient whose chart the user may not open is listed as the ward round lists them (WardPrivacy): without the reason
+        // and the clinical summary, and a restricted (VIP) record without the name.
+        var withheld = await guard.WithheldChartsAsync([.. rows.Select(r => r.Transfer.PatientId).Distinct()], ct);
         return rows.Select(r =>
         {
             var t = r.Transfer;
-            return new TransferRequestDto(t.Id, t.AdmissionId, r.AdmissionNumber, t.PatientId, r.Uhid,
-                r.IsVip && !canSeeRestricted ? WardRoundQueries.RestrictedName : r.FullName,
-                t.FromWardId, r.FromWard, r.FromBed, t.ToWardId, r.ToWard, t.ToBedId, r.ToBed, t.Reason, t.ClinicalSummary, t.IsUrgent, t.Status,
-                t.RequestedAt, t.RequestedByName, t.HoldUntil, t.DecidedAt, t.DecidedByName, t.DecisionNote, t.TransferredAt, t.AcceptanceDueAt,
-                t.IsAcceptanceOverdue(now), t.WasAcceptedLate, canDecide && t.IsOpen && t.RequestedBy != currentUser.UserId, t.Version);
+            var hidden = withheld.ContainsKey(t.PatientId);
+            return new TransferRequestDto(t.Id, t.AdmissionId, r.AdmissionNumber, t.PatientId, r.Uhid, WardPrivacy.Name(r.FullName, withheld, t.PatientId),
+                t.FromWardId, r.FromWard, r.FromBed, t.ToWardId, r.ToWard, t.ToBedId, r.ToBed, hidden ? string.Empty : t.Reason,
+                hidden ? string.Empty : t.ClinicalSummary, t.IsUrgent, t.Status, t.RequestedAt, t.RequestedByName, t.HoldUntil, t.DecidedAt, t.DecidedByName,
+                hidden ? null : t.DecisionNote, t.TransferredAt, t.AcceptanceDueAt, t.IsAcceptanceOverdue(now), t.WasAcceptedLate,
+                canDecide && t.IsOpen && t.RequestedBy != currentUser.UserId, t.Version, hidden);
         }).ToList();
     }
 

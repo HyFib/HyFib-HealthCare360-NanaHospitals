@@ -2,6 +2,7 @@ using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Masters;
 using HyFib.HealthCare360.Modules.Inpatient.Services;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 
 namespace HyFib.HealthCare360.Modules.Inpatient.Features.Beds;
 
@@ -92,7 +93,12 @@ internal static class BedEndpoints
         return bed is null ? Error.NotFound(nameof(Bed), id).ToProblem() : TypedResults.Ok(await BedOperations.ToDtoAsync(db, bed, ct));
     }
 
-    private static async Task<IResult> History(Guid id, [AsParameters] PageQuery query, HospitalDbContext db, CancellationToken ct)
+    /// <summary>
+    /// Who was in the bed, newest first. A restricted (VIP) patient the user may not open is named "Restricted patient", as on
+    /// the bed board (<see cref="WardPrivacy"/>); reading the list is audited with the patients it named.
+    /// </summary>
+    private static async Task<IResult> History(Guid id, [AsParameters] PageQuery query, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit,
+        CancellationToken ct)
     {
         var page = query.ToRequest();
         var result = await (
@@ -103,7 +109,10 @@ internal static class BedEndpoints
                 orderby s.FromAt descending
                 select new BedHistoryItem(a.Id, a.AdmissionNumber, p.Id, p.Uhid, p.FullName, s.Reason, s.FromAt, s.ToAt))
             .ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(result);
+        var patients = result.Items.Select(h => h.PatientId).Distinct().ToList();
+        var withheld = await guard.WithheldChartsAsync(patients, ct);
+        await audit.WriteAsync(WardPrivacy.Viewed("inpatient.bed_history.viewed", "Viewed who was in a bed", nameof(Bed), id, patients, withheld), ct);
+        return TypedResults.Ok(result.Map(h => h with { PatientName = WardPrivacy.Name(h.PatientName, withheld, h.PatientId) }));
     }
 
     private static async Task<IResult> Create(SaveBedRequest request, HospitalDbContext db, CancellationToken ct)
