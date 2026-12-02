@@ -53,6 +53,9 @@ public sealed class RegularisationService(
             return Error.Rule("attendance.locked", "Payroll for that month is locked; attendance can no longer be corrected.");
         }
 
+        // The month's payroll is locked before its status is read, so one approved meanwhile is seen, not missed.
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        await PayrollRunLocks.LockMonthsAsync(db, employee.FacilityId, request.Date, request.Date, ct);
         if (await PayrollClosedAsync(employee.FacilityId, request.Date, ct) is { } closed)
         {
             return closed;
@@ -79,6 +82,10 @@ public sealed class RegularisationService(
         };
         db.Add(regularisation);
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
 
         await approvers.NotifyRequestAsync(employeeId, employee.FacilityId, HRPermissions.AttendanceManage,
             "Attendance correction to review",
@@ -109,9 +116,16 @@ public sealed class RegularisationService(
             return Error.Forbidden(OwnCode, "This is your own attendance, so your manager or someone else in HR decides the correction.");
         }
 
-        if (approve && await PayrollClosedAsync(regularisation.FacilityId, regularisation.Date, ct) is { } closed)
+        // The decision and the attendance (and payroll) it changes are saved together, or neither is; the month's payroll is locked
+        // before its status is read, so one approved meanwhile is seen, not missed.
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        if (approve)
         {
-            return closed;
+            await PayrollRunLocks.LockMonthsAsync(db, regularisation.FacilityId, regularisation.Date, regularisation.Date, ct);
+            if (await PayrollClosedAsync(regularisation.FacilityId, regularisation.Date, ct) is { } closed)
+            {
+                return closed;
+            }
         }
 
         var now = time.GetUtcNow();
@@ -121,8 +135,6 @@ public sealed class RegularisationService(
             return result;
         }
 
-        // The decision and the attendance (and payroll) it changes are saved together, or neither is.
-        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         await db.SaveChangesAsync(ct);
         if (approve)
         {

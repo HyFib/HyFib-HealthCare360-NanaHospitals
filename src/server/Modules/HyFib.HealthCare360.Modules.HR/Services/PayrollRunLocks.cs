@@ -26,6 +26,25 @@ internal static class PayrollRunLocks
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({Key(runId)})", ct);
     }
 
+    /// <summary>
+    /// Takes the locks of the facility's payrolls for the months from <paramref name="from"/>'s to <paramref name="to"/>'s (those
+    /// made), in the caller's transaction and always in the same order, so two callers never wait on each other. A check of
+    /// their status made after it holds until the commit: leave or a correction on days of a month cannot be saved while that
+    /// month's payroll is approved, nor the payroll approved while they are saved.
+    /// </summary>
+    public static async Task LockMonthsAsync(HospitalDbContext db, Guid facilityId, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var (fromKey, toKey) = ((from.Year * 100) + from.Month, (to.Year * 100) + to.Month);
+        var runs = await db.Set<PayrollRun>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(r => r.FacilityId == facilityId && (r.Year * 100) + r.Month >= fromKey && (r.Year * 100) + r.Month <= toKey)
+            .Select(r => r.Id)
+            .ToListAsync(ct);
+        foreach (var runId in runs.OrderBy(Key))
+        {
+            await LockAsync(db, runId, ct);
+        }
+    }
+
     /// <summary>The lock key of a payroll month, the same on every server node.</summary>
     internal static long Key(Guid runId) =>
         BinaryPrimitives.ReadInt64BigEndian(SHA256.HashData(Encoding.UTF8.GetBytes($"hr.payroll_run:{runId:N}")));

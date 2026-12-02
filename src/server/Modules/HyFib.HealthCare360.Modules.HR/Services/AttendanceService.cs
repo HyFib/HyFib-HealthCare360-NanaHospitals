@@ -5,8 +5,10 @@ namespace HyFib.HealthCare360.Modules.HR.Services;
 /// <summary>
 /// Daily attendance computation (HR-04): builds each employee-day from the roster (or default shift and weekly off),
 /// holidays, approved leave and regularisations, allocates punches to days (night shifts!) and runs the pure
-/// <see cref="AttendanceCalculator"/>. Idempotent: re-running for a range recomputes it; payroll-locked days are
-/// never changed. Works without a signed-in user (nightly job), so the facility is always explicit.
+/// <see cref="AttendanceCalculator"/>. Idempotent: re-running for a range recomputes it. Days of a month whose payroll is
+/// approved, paid or locked are never changed: that month's pay is settled, so a day recomputed now (late punches, the nightly
+/// catch-up, a recompute by hand) would only make the attendance disagree with the pay. Works without a signed-in user (nightly
+/// job), so the facility is always explicit.
 /// </summary>
 public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
 {
@@ -15,13 +17,18 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
 
     private sealed record EmployeeCalendar(Guid Id, DateOnly JoiningDate, DateOnly? LeavingDate, Guid? DefaultShiftId, Weekday? WeeklyOff);
 
-    /// <summary>Recomputes <paramref name="from"/>..<paramref name="to"/> (local dates) and returns the number of employee-days written.</summary>
+    /// <summary>
+    /// Recomputes <paramref name="from"/>..<paramref name="to"/> (local dates) and returns the number of employee-days written.
+    /// Days of months whose payroll is approved, paid or locked are left as they are.
+    /// </summary>
     public async Task<int> ComputeAsync(Guid facilityId, DateOnly from, DateOnly to, IReadOnlyCollection<Guid>? employeeIds, CancellationToken ct)
     {
         if (to < from)
         {
             return 0;
         }
+
+        var closed = await ClosedMonthsAsync(facilityId, from, to, ct);
 
         var employeesQuery = db.Set<Employee>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
             .Where(e => e.FacilityId == facilityId && !e.IsAttendanceExempt && e.JoiningDate <= to && (e.LeavingDate == null || e.LeavingDate >= from));
@@ -51,12 +58,67 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
         var written = 0;
         foreach (var batch in employees.Chunk(EmployeeBatchSize))
         {
-            written += await ComputeBatchAsync(facilityId, batch, from, to, shifts, holidays, leaveTypes, ct);
+            written += await ComputeBatchAsync(facilityId, batch, from, to, shifts, holidays, leaveTypes, closed, ct);
             db.ChangeTracker.Clear();
         }
 
         return written;
     }
+
+    /// <summary>
+    /// The first day from <paramref name="from"/> to <paramref name="to"/> on which someone whose attendance is computed (on the
+    /// rolls, not exempt) has none: a night the nightly run did not cover, however much was computed by hand on the days after.
+    /// Days of months whose payroll is approved, paid or locked are not looked at, since they are not computed again. Null when
+    /// there is none.
+    /// </summary>
+    internal async Task<DateOnly?> FirstUncomputedAsync(Guid facilityId, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        if (to < from)
+        {
+            return null;
+        }
+
+        var employees = await db.Set<Employee>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(e => e.FacilityId == facilityId && !e.IsAttendanceExempt && e.JoiningDate <= to && (e.LeavingDate == null || e.LeavingDate >= from))
+            .Select(e => new { e.Id, e.JoiningDate, e.LeavingDate })
+            .ToListAsync(ct);
+        if (employees.Count == 0)
+        {
+            return null;
+        }
+
+        var computed = (await db.Set<AttendanceDay>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+                .Where(a => a.FacilityId == facilityId && a.Date >= from && a.Date <= to)
+                .Select(a => new { a.EmployeeId, a.Date })
+                .ToListAsync(ct))
+            .Select(a => (a.EmployeeId, a.Date))
+            .ToHashSet();
+        var closed = await ClosedMonthsAsync(facilityId, from, to, ct);
+        for (var date = from; date <= to; date = date.AddDays(1))
+        {
+            if (!closed.Contains(MonthKey(date))
+                && employees.Any(e => e.JoiningDate <= date && (e.LeavingDate is null || e.LeavingDate >= date) && !computed.Contains((e.Id, date))))
+            {
+                return date;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The months (yyyymm) from <paramref name="from"/>'s to <paramref name="to"/>'s whose payroll at the facility is approved, paid or locked.</summary>
+    private async Task<IReadOnlySet<int>> ClosedMonthsAsync(Guid facilityId, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var (fromKey, toKey) = (MonthKey(from), MonthKey(to));
+        return (await db.Set<PayrollRun>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+                .Where(r => r.FacilityId == facilityId && r.Status != PayrollRunStatus.Draft && r.Status != PayrollRunStatus.Processed
+                            && (r.Year * 100) + r.Month >= fromKey && (r.Year * 100) + r.Month <= toKey)
+                .Select(r => (r.Year * 100) + r.Month)
+                .ToListAsync(ct))
+            .ToHashSet();
+    }
+
+    private static int MonthKey(DateOnly date) => (date.Year * 100) + date.Month;
 
     private async Task<int> ComputeBatchAsync(
         Guid facilityId,
@@ -66,6 +128,7 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
         IReadOnlyDictionary<Guid, ShiftTimes> shifts,
         IReadOnlySet<DateOnly> holidays,
         IReadOnlyDictionary<Guid, LeaveType> leaveTypes,
+        IReadOnlySet<int> closedMonths,
         CancellationToken ct)
     {
         var ids = batch.Select(e => e.Id).ToList();
@@ -121,7 +184,7 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
             foreach (var (plan, kind, shiftId) in plans.Where(p => p.Plan.Date >= from && p.Plan.Date <= to))
             {
                 var date = plan.Date;
-                if (date < employee.JoiningDate || (employee.LeavingDate is { } left && date > left))
+                if (date < employee.JoiningDate || (employee.LeavingDate is { } left && date > left) || closedMonths.Contains(MonthKey(date)))
                 {
                     continue;
                 }

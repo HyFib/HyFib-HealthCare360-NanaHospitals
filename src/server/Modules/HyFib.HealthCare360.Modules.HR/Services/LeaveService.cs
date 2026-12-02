@@ -112,16 +112,18 @@ public sealed class LeaveService(
             }
         }
 
+        // The employee's applications take turns: two at once would each find no overlap and enough balance, and both be saved. The
+        // months' payrolls are locked too, so one approved meanwhile is seen, not missed.
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({ApplicationLockKey(employeeId)})", ct);
+        await PayrollRunLocks.LockMonthsAsync(db, employee.FacilityId, request.FromDate, request.ToDate, ct);
         if (await PayrollClosedAsync(employee.FacilityId, request.FromDate, request.ToDate,
-                month => $"Payroll for {month} is already approved, so leave cannot be applied for on its days: it would be debited while those days stay unpaid. Apply for the days after it, and ask HR to settle those (a balance adjustment, or arrears in this month's payroll).",
+                month => $"Payroll for {month} is already approved, so leave cannot be applied for on its days: it would be debited while those days stay unpaid. Apply for the days after it, and ask HR to settle those (a balance adjustment and arrears in this month's payroll).",
                 ct) is { } closed)
         {
             return closed;
         }
 
-        // The employee's applications take turns: two at once would each find no overlap and enough balance, and both be saved.
-        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({ApplicationLockKey(employeeId)})", ct);
         var overlapping = await db.Set<LeaveRequest>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .AnyAsync(l => l.EmployeeId == employeeId && (l.Status == ApprovalStatus.Pending || l.Status == ApprovalStatus.Approved)
                            && l.FromDate <= request.ToDate && l.ToDate >= request.FromDate, ct);
@@ -204,8 +206,13 @@ public sealed class LeaveService(
         }
 
         var type = await db.Set<LeaveType>().AsNoTracking().FirstAsync(t => t.Id == leave.LeaveTypeId, ct);
+
+        // The decision and the attendance (and payroll) it changes are saved together, or neither is; the months' payrolls are
+        // locked first, so one approved meanwhile is seen, not missed.
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        await PayrollRunLocks.LockMonthsAsync(db, leave.FacilityId, leave.FromDate, leave.ToDate, ct);
         if (await PayrollClosedAsync(leave.FacilityId, leave.FromDate, leave.ToDate,
-                month => $"Payroll for {month} is already approved, so this leave cannot be approved: it would be debited while the loss of pay of its days stays. Reject it, and ask HR to settle those days (a balance adjustment, or arrears in this month's payroll).",
+                month => $"Payroll for {month} is already approved, so this leave cannot be approved: it would be debited while the loss of pay of its days stays. Reject it, and ask HR to settle those days (a balance adjustment and arrears in this month's payroll).",
                 ct) is { } closed)
         {
             return closed;
@@ -226,8 +233,6 @@ public sealed class LeaveService(
             return approved;
         }
 
-        // The decision and the attendance (and payroll) it changes are saved together, or neither is.
-        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         if (type.TracksBalance)
         {
             var balance = await GetOrCreateBalanceAsync(leave.FacilityId, leave.EmployeeId, type.Id, leave.FromDate.Year, ct);
@@ -273,13 +278,17 @@ public sealed class LeaveService(
             }
         }
 
+        // The cancellation and the attendance (and payroll) it changes are saved together, or neither is; the months' payrolls are
+        // locked first, so one approved meanwhile is seen, not missed.
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var wasApproved = leave.Status == ApprovalStatus.Approved;
         LeaveType? type = null;
         if (wasApproved)
         {
             type = await db.Set<LeaveType>().AsNoTracking().FirstAsync(t => t.Id == leave.LeaveTypeId, ct);
+            await PayrollRunLocks.LockMonthsAsync(db, leave.FacilityId, leave.FromDate, leave.ToDate, ct);
             if (await PayrollClosedAsync(leave.FacilityId, leave.FromDate, leave.ToDate,
-                    month => $"Payroll for {month} is already approved, so this leave cannot be cancelled: its days were paid as leave, and the balance would be given back. Ask HR to settle it (a balance adjustment, or a recovery in this month's payroll).",
+                    month => $"Payroll for {month} is already approved, so this leave cannot be cancelled: its days were paid as leave, and the balance would be given back. Ask HR to settle it (a balance adjustment and a recovery in this month's payroll).",
                     ct) is { } closed)
             {
                 return closed;
@@ -292,8 +301,6 @@ public sealed class LeaveService(
             return result;
         }
 
-        // The cancellation and the attendance (and payroll) it changes are saved together, or neither is.
-        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         if (type is not null)
         {
             if (type.TracksBalance)
@@ -532,9 +539,10 @@ public sealed class LeaveService(
     /// <summary>
     /// Ends the employee's leave at their last working day, on separation: pending requests are cancelled, approved leave that
     /// starts after it is cancelled and leave running past it is cut short at it, its days after it given back to the balance (the
-    /// full and final settlement pays the balance out). The caller saves.
+    /// full and final settlement pays the balance out). Refused when a day given back is in a month whose payroll is approved,
+    /// paid or locked (<see cref="PayrollClosedCode"/>): that payroll paid it as leave. In the caller's transaction, which saves.
     /// </summary>
-    internal async Task EndAtAsync(Employee employee, DateOnly lastWorkingDay, CancellationToken ct)
+    internal async Task<Result> EndAtAsync(Employee employee, DateOnly lastWorkingDay, CancellationToken ct)
     {
         var today = time.LocalToday();
         var now = time.GetUtcNow();
@@ -543,7 +551,26 @@ public sealed class LeaveService(
             .ToListAsync(ct);
         if (open.Count == 0)
         {
-            return;
+            return Result.Success();
+        }
+
+        // The approved days after the last working day go back to the balance: not when a payroll already approved paid them as
+        // leave. Its month is locked first, so one approved meanwhile is seen, not missed.
+        var givenBack = open.Where(l => l.Status == ApprovalStatus.Approved).ToList();
+        if (givenBack.Count > 0)
+        {
+            var dayAfter = lastWorkingDay.AddDays(1);
+            await PayrollRunLocks.LockMonthsAsync(db, employee.FacilityId, dayAfter, givenBack.Max(l => l.ToDate), ct);
+            foreach (var leave in givenBack)
+            {
+                var from = leave.FromDate > dayAfter ? leave.FromDate : dayAfter;
+                if (await PayrollClosedAsync(employee.FacilityId, from, leave.ToDate,
+                        month => $"Payroll for {month} is already approved and paid {employee.FullName}'s leave of {from:dd MMM} to {leave.ToDate:dd MMM yyyy} as leave, after this last working day: those days are not given back now. Reopen that payroll first, or choose a last working day after the leave.",
+                        ct) is { } closed)
+                {
+                    return closed;
+                }
+            }
         }
 
         var types = await db.Set<LeaveType>().AsNoTracking().ToDictionaryAsync(t => t.Id, ct);
@@ -574,6 +601,8 @@ public sealed class LeaveService(
                 await GiveBackAsync(leave, type, released, ct);
             }
         }
+
+        return Result.Success();
     }
 
     /// <summary>Gives approved leave days back to the balance they were debited from (and so to the next year already opened).</summary>
