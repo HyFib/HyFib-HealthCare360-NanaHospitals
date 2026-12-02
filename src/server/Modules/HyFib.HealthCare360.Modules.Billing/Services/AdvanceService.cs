@@ -54,6 +54,13 @@ public sealed class AdvanceService(
     /// it was a second payment or the booking — after following any reschedules — ended up cancelled, requests a refund
     /// of what is left of it. Stages everything in the dispatcher's unit of work; allocations happen last, so a failure
     /// never burns a number.
+    /// <para>
+    /// A payment that reached a booking after it had been moved to another, which does not carry it, is refunded too
+    /// (FO-6): the payment moves with a booking only when it was paid before the move, so the visit's bill, which adjusts the
+    /// payment the booking it is for carries, would never use it, and the patient would have paid for nothing. Scheduling
+    /// hands an unpaid booking's open orders to the booking that replaces it, so a payment made on one now reaches that
+    /// booking; this covers one recorded on the old booking all the same.
+    /// </para>
     /// </summary>
     internal async Task SyncAppointmentAsync(AppointmentPrepayment payment, CancellationToken ct)
     {
@@ -74,6 +81,14 @@ public sealed class AdvanceService(
         if (booking is { Status: AppointmentStatus.Cancelled })
         {
             await RequestRefundAsync(advance, $"Prepaid appointment {booking.Number} was cancelled", ct);
+        }
+        else if (booking is not null && booking.Id != payment.AppointmentId
+                 && !string.Equals(booking.GatewayPaymentId, payment.GatewayPaymentId, StringComparison.Ordinal))
+        {
+            await RequestRefundAsync(
+                advance,
+                $"Appointment {payment.AppointmentNumber} was rescheduled to {booking.Number} before payment {payment.GatewayPaymentId} reached it: the new booking does not carry it, so it is returned",
+                ct);
         }
     }
 

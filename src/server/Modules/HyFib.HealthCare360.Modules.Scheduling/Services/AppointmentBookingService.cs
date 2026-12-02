@@ -430,6 +430,11 @@ public sealed class AppointmentBookingService(
 
         if (replacing is not null)
         {
+            // The orders the booking had before its current one that no payment was found on go with it to the new booking
+            // (Appointment.MarkRescheduled): loaded here, they are the booking's ReplacedOrders.
+            await db.Set<ReplacedPaymentOrder>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                .Where(o => o.AppointmentId == replacing.Id && o.GatewayPaymentId == null)
+                .LoadAsync(ct);
             var moved = replacing.MarkRescheduled(appointment, rescheduleReason, currentUser.UserId, now);
             if (moved.IsFailure)
             {
