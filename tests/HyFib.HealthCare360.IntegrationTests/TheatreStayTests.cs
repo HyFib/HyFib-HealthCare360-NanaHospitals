@@ -169,9 +169,13 @@ public sealed class TheatreStayTests(HospitalServer server)
         (await DischargeRefusalAsync(nurse, admission.Id)).ShouldBe(inRecovery);
         (await WhereOnTheBoardAsync(nurse, admission.Id)).ShouldStartWith("In recovery · ");
 
-        // Discharged from recovery, he is back on the ward, in his bed, and goes home.
+        // Discharged from recovery, he is back on the ward, in his bed, and goes home. The operation's charges left the stay
+        // owing more than management approved before it, so that approval was withdrawn: management approves again, for the
+        // dues as they are now.
         await BackFromRecoveryAsync(nurse, booking.Id);
         (await WhereOnTheBoardAsync(nurse, admission.Id)).ShouldNotContain("recovery");
+        (await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/by-admission/{admission.Id}")).DischargeWithDuesApproved.ShouldBeFalse();
+        await ApproveDuesAsync(billing, admission.Id);
         var discharged = await nurse.PostAsync<DischargeResult>($"/api/v1/inpatient/admissions/{admission.Id}/discharge/complete",
             new CompleteDischargeRequest(DischargeType.Normal, null, "Discharged home after the repair", NotifyPatient: false));
         discharged.Status.ShouldBe(AdmissionStatus.Discharged);
