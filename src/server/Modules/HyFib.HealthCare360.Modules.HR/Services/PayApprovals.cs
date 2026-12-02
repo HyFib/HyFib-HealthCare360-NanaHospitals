@@ -301,7 +301,7 @@ public sealed class PayApprovals(
             return Error.Rule("approval.stale", "The deduction changed after this was asked for, so nothing was changed. Ask again.");
         }
 
-        var run = await OpenRunAsync(payload.RunId, ct);
+        var run = await PayrollRunLocks.OpenForInputsAsync(db, payload.RunId, Approved, ct);
         if (run.IsFailure)
         {
             return run.Error!;
@@ -322,7 +322,8 @@ public sealed class PayApprovals(
             return own;
         }
 
-        var run = await OpenRunAsync(runId, ct);
+        // The month is locked and, if processed, sent back to draft: approved now, the change is paid once it is processed again.
+        var run = await PayrollRunLocks.OpenForInputsAsync(db, runId, Approved, ct);
         if (run.IsFailure)
         {
             return run.Error!;
@@ -359,16 +360,8 @@ public sealed class PayApprovals(
         return Result.Success();
     }
 
-    private async Task<Result<PayrollRun>> OpenRunAsync(Guid runId, CancellationToken ct)
-    {
-        var run = await db.Set<PayrollRun>().AsNoTracking().FirstOrDefaultAsync(r => r.Id == runId, ct);
-        if (run is null)
-        {
-            return Error.Rule("payroll.gone", "The payroll no longer exists, so nothing was changed.");
-        }
-
-        return run.IsEditable ? run : Error.Rule("payroll.not_editable", $"Payroll {run.Month:00}/{run.Year} is already approved, so nothing was changed.");
-    }
+    private static Error Approved(PayrollRun run) =>
+        Error.Rule("payroll.not_editable", $"Payroll {run.Month:00}/{run.Year} is already approved, so nothing was changed.");
 
     private void Audit(string action, string entityType, Guid entityId, string summary, ApprovalRequest request, object details)
     {

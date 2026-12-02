@@ -3,6 +3,7 @@ using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Modules.HR.Domain.Statutory;
 using HyFib.HealthCare360.Modules.HR.Features.Payroll;
 using HyFib.HealthCare360.Platform.Notifications;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace HyFib.HealthCare360.Modules.HR.Services;
 
@@ -27,6 +28,12 @@ public sealed class PayrollService(
     /// no state, no minimum set), without an approved exception.
     /// </summary>
     public const string MinimumWageHeldCode = "payroll.below_minimum_wage";
+
+    /// <summary>A payroll holding inputs another module posted (canteen credit, leave encashment) is not deleted: they are not posted again.</summary>
+    public const string PostedInputsCode = "payroll.has_posted_inputs";
+
+    /// <summary>The payroll is not approved while someone paid by bank transfer has no bank account in force: the bank file would leave them out.</summary>
+    public const string NoBankAccountCode = "payroll.no_bank_account";
 
     public async Task<Result<Guid>> CreateRunAsync(CreatePayrollRunRequest request, CancellationToken ct)
     {
@@ -61,6 +68,9 @@ public sealed class PayrollService(
 
     public async Task<Result<PayrollProcessResult>> ProcessAsync(Guid runId, CancellationToken ct)
     {
+        // The month's lock first: an input saved while the payslips are worked out would be missed (PayrollRunLocks).
+        await using var transaction = await BeginAsync(ct);
+        await PayrollRunLocks.LockAsync(db, runId, ct);
         var run = await db.Set<PayrollRun>().FirstOrDefaultAsync(r => r.Id == runId, ct);
         if (run is null)
         {
@@ -80,8 +90,8 @@ public sealed class PayrollService(
 
         foreach (var employee in context.Employees)
         {
-            var structure = context.Structures.GetValueOrDefault(employee.Id);
-            if (structure is null)
+            var structures = context.Structures.GetValueOrDefault(employee.Id);
+            if (structures is not { Count: > 0 })
             {
                 messages.Add($"{employee.EmployeeCode} {employee.FullName}: no salary structure in force this month — not paid.");
                 skipped++;
@@ -95,7 +105,7 @@ public sealed class PayrollService(
                 db.Add(payslip);
             }
 
-            outcomes.Add((employee, Compute(run, employee, structure, context, payslip)));
+            outcomes.Add((employee, Compute(run, employee, structures, context, payslip)));
             processed.Add(payslip);
         }
 
@@ -117,11 +127,16 @@ public sealed class PayrollService(
         }
 
         await db.SaveChangesAsync(ct);
+        await CommitAsync(transaction, ct);
         return new PayrollProcessResult(processed.Count, skipped, withErrors, messages);
     }
 
     public async Task<Result> ApproveAsync(Guid runId, CancellationToken ct)
     {
+        // The month's lock first: an input saved meanwhile either reaches the month before this reads it (and sends it back to
+        // draft) or waits until it is approved (and is refused).
+        await using var transaction = await BeginAsync(ct);
+        await PayrollRunLocks.LockAsync(db, runId, ct);
         var run = await db.Set<PayrollRun>().FirstOrDefaultAsync(r => r.Id == runId, ct);
         if (run is null)
         {
@@ -133,12 +148,12 @@ public sealed class PayrollService(
             return Error.Forbidden("auth.required", "Sign in first.");
         }
 
-        // Checked before the payslips: a month sent back to draft (a minimum wage changed after it was processed) is judged on
-        // payslips worked out again, never on the holds of its last processing.
+        // Checked before the payslips: a month sent back to draft (an input added or taken off, or a minimum wage changed, after
+        // it was processed) is judged on payslips worked out again, never on those of its last processing.
         if (run.Status == PayrollRunStatus.Draft)
         {
             return Error.Rule("payroll.not_processed",
-                "Process the payroll first: it is in draft, or was sent back to draft because something it was worked out with changed (a minimum wage, the PF and ESI rates, or an employee's disability).");
+                "Process the payroll first: it is in draft, or was sent back to draft because something it was worked out with changed (an input added or taken off, attendance or leave, a salary structure, a minimum wage, the PF and ESI rates, or an employee's disability).");
         }
 
         var errors = await db.Set<Payslip>().CountAsync(p => p.PayrollRunId == runId && p.HasErrors, ct);
@@ -183,7 +198,16 @@ public sealed class PayrollService(
             payslip.BankIfscCipher = byBank ? employee.BankIfscCipher : null;
         }
 
+        // Someone paid by bank transfer with no account in force would be left out of the bank file and never paid.
+        var unpaid = payslips.Where(Unpayable).OrderBy(p => p.EmployeeCode).ToList();
+        if (unpaid.Count > 0)
+        {
+            return Error.Rule(NoBankAccountCode,
+                $"{unpaid.Count} payslip(s) are paid by bank transfer with no bank account in force: {Named(unpaid)}. Approve the account waiting for approval, or change how they are paid, then process again.");
+        }
+
         await db.SaveChangesAsync(ct);
+        await CommitAsync(transaction, ct);
         return result;
     }
 
@@ -198,11 +222,14 @@ public sealed class PayrollService(
             return result;
         }
 
+        // Told only who was paid: nothing is credited for a payslip with no net pay, nor for a bank transfer with no account
+        // fixed at approval, which the bank file leaves out.
         var run = await db.Set<PayrollRun>().AsNoTracking().FirstAsync(r => r.Id == runId, ct);
         var userIds = await (
                 from p in db.Set<Payslip>()
                 join e in db.Set<Employee>() on p.EmployeeId equals e.Id
-                where p.PayrollRunId == runId && e.UserId != null
+                where p.PayrollRunId == runId && e.UserId != null && p.NetPay > 0
+                      && (p.PaymentMode != SalaryPaymentMode.BankTransfer || (p.BankAccountCipher != null && p.BankIfscCipher != null))
                 select e.UserId!.Value)
             .ToListAsync(ct);
         var period = new DateOnly(run.Year, run.Month, 1).ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
@@ -237,6 +264,8 @@ public sealed class PayrollService(
 
     public async Task<Result> DeleteAsync(Guid runId, CancellationToken ct)
     {
+        await using var transaction = await BeginAsync(ct);
+        await PayrollRunLocks.LockAsync(db, runId, ct);
         var run = await db.Set<PayrollRun>().FirstOrDefaultAsync(r => r.Id == runId, ct);
         if (run is null)
         {
@@ -248,10 +277,21 @@ public sealed class PayrollService(
             return Error.Rule("payroll.not_editable", "Only draft or processed payrolls can be deleted.");
         }
 
+        // What another module posted (the canteen's staff credit, an approved leave encashment) is not posted again: the canteen
+        // has marked it recovered, the leave balance is debited. Deleting the month would lose it for good.
+        var posted = await db.Set<PayrollInput>().Where(i => i.PayrollRunId == runId && i.Source == PayrollInputSource.Integration)
+            .Select(i => i.ComponentCode).ToListAsync(ct);
+        if (posted.Count > 0)
+        {
+            return Error.Rule(PostedInputsCode,
+                $"This payroll holds {posted.Count} item(s) another module posted ({string.Join(", ", posted.Distinct().Order(StringComparer.Ordinal))}): they would be lost with it and are not posted again, so it cannot be deleted. Process it again instead.");
+        }
+
         db.RemoveRange(await db.Set<Payslip>().Where(p => p.PayrollRunId == runId).ToListAsync(ct));
         db.RemoveRange(await db.Set<PayrollInput>().Where(i => i.PayrollRunId == runId).ToListAsync(ct));
         db.Remove(run);
         await db.SaveChangesAsync(ct);
+        await CommitAsync(transaction, ct);
         return Result.Success();
     }
 
@@ -302,9 +342,11 @@ public sealed class PayrollService(
         return ($"salary-transfer-{run.Year}-{run.Month:00}.csv", Encoding.UTF8.GetBytes(csv));
     }
 
+    /// <param name="Structures">Each employee's salary structures in force during the month, oldest first: the last is the one in
+    /// force at the month's end.</param>
     private sealed record PayrollContext(
         IReadOnlyList<Employee> Employees,
-        IReadOnlyDictionary<Guid, EmployeeSalaryStructure> Structures,
+        IReadOnlyDictionary<Guid, IReadOnlyList<EmployeeSalaryStructure>> Structures,
         IReadOnlyDictionary<Guid, SalaryComponent> Components,
         IReadOnlyDictionary<string, ProfessionalTaxSchedule> ProfessionalTax,
         ILookup<Guid, AttendanceLopDay> Attendance,
@@ -346,7 +388,7 @@ public sealed class PayrollService(
                 .Where(s => ids.Contains(s.EmployeeId) && s.EffectiveFrom <= end && (s.EffectiveTo == null || s.EffectiveTo >= start))
                 .ToListAsync(ct))
             .GroupBy(s => s.EmployeeId)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(s => s.EffectiveFrom).First());
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<EmployeeSalaryStructure>)[.. g.OrderBy(s => s.EffectiveFrom)]);
 
         var components = await db.Set<SalaryComponent>().AsNoTracking().ToDictionaryAsync(c => c.Id, ct);
         var professionalTax = (await db.Set<ProfessionalTaxSlab>().AsNoTracking().ToListAsync(ct))
@@ -406,22 +448,21 @@ public sealed class PayrollService(
             categories);
     }
 
-    private static PayslipOutcome Compute(PayrollRun run, Employee employee, EmployeeSalaryStructure structure, PayrollContext context, Payslip payslip)
+    /// <param name="structures">The employee's salary structures in force during the month, oldest first; the last is the one in
+    /// force at its end, whose statutory settings (PF, ESI, the professional-tax state) and deductions the payslip follows.</param>
+    private static PayslipOutcome Compute(PayrollRun run, Employee employee, IReadOnlyList<EmployeeSalaryStructure> structures, PayrollContext context, Payslip payslip)
     {
+        var structure = structures[^1];
         var inputs = context.Inputs[employee.Id].ToList();
         var lopOverride = inputs.LastOrDefault(i => i.Kind == PayrollInputKind.LopDaysOverride)?.Amount;
         var tdsOverride = inputs.LastOrDefault(i => i.Kind == PayrollInputKind.TdsOverride)?.Amount;
-        var lop = LopCalculator.Compute(run.Year, run.Month, employee.JoiningDate, employee.LeavingDate, employee.IsAttendanceExempt,
-            context.Attendance[employee.Id].ToList(), lopOverride);
+        var attendance = context.Attendance[employee.Id].ToList();
+        var lop = LopCalculator.Compute(run.Year, run.Month, employee.JoiningDate, employee.LeavingDate, employee.IsAttendanceExempt, attendance, lopOverride);
 
-        var lines = structure.Lines
-            .Where(l => context.Components.ContainsKey(l.SalaryComponentId))
-            .Select(l =>
-            {
-                var component = context.Components[l.SalaryComponentId];
-                return new SalaryLineInput(component.Code, component.Name, component.Kind, component.CalculationType, l.Value, component.SortOrder, component.WageTreatment);
-            })
-            .ToList();
+        var lines = LinesOf(structure, context);
+
+        // A revision during the month: each structure pays its own days, not the new one the whole month.
+        var parts = structures.Count > 1 ? Parts(run, employee, structures, context, attendance, lopOverride, lop) : null;
         var adjustments = inputs
             .Where(i => i.Kind is PayrollInputKind.Earning or PayrollInputKind.Deduction)
             .Select(i => new PayrollAdjustmentInput(i.ComponentCode, i.Description, i.Kind == PayrollInputKind.Earning ? SalaryComponentKind.Earning : SalaryComponentKind.Deduction, i.Amount,
@@ -439,7 +480,8 @@ public sealed class PayrollService(
             run.Year, run.Month, lop.DaysInMonth, lop.PayableDays, lines, adjustments,
             new StatutoryProfile(structure.PfApplicable, structure.PfOnActualBasic, structure.EsiApplicable, schedule,
                 context.Tax.EsiCoveredInPeriod.Contains(employee.Id), disability),
-            structure.MonthlyTds, tdsOverride, earlierHalfYear, StatutoryRateSet.InForce(context.Rates, run.Year, run.Month), minimum.Wage);
+            structure.MonthlyTds, tdsOverride, earlierHalfYear, StatutoryRateSet.InForce(context.Rates, run.Year, run.Month), minimum.Wage, parts,
+            HalfYearService.Of(run.Year, run.Month, employee.JoiningDate, employee.LeavingDate));
         var result = PayrollCalculator.Calculate(calculation);
         var warnings = new List<string>();
 
@@ -483,9 +525,13 @@ public sealed class PayrollService(
             warnings.Add($"{lop.MissingAttendanceDays} day(s) without computed attendance were treated as absent.");
         }
 
-        if (employee.PaymentMode == SalaryPaymentMode.BankTransfer && employee.BankAccountCipher is null)
+        // The bank file pays only an account in force, so a bank transfer with none would leave the employee unpaid: an error, not a
+        // warning, that holds the approval (nothing to pay, nothing to hold).
+        var noAccount = employee.PaymentMode == SalaryPaymentMode.BankTransfer && (employee.BankAccountCipher is null || employee.BankIfscCipher is null)
+                        && result.NetPay > 0;
+        if (noAccount)
         {
-            warnings.Add("Paid by bank transfer but no bank account is on record.");
+            warnings.Add("Paid by bank transfer, but no bank account is in force, so the bank file would leave this payslip out. Approve the account waiting for approval, or change how the employee is paid, then process again.");
         }
 
         var lapsed = DisabilityEvidence.Lapsed(employee.HasDisability, employee.DisabilityValidUntil, run.Year, run.Month);
@@ -517,7 +563,7 @@ public sealed class PayrollService(
         payslip.PaymentMode = employee.PaymentMode;
         payslip.BankAccountMasked = employee.BankAccountMasked;
         payslip.Warnings = warnings;
-        payslip.HasErrors = result.HasErrors;
+        payslip.HasErrors = result.HasErrors || noAccount;
         payslip.MinimumWageShortfall = result.MinimumWageShortfall;
         payslip.MinimumWage = minimum.Wage;
         payslip.MinimumWageHeld = held;
@@ -588,6 +634,62 @@ public sealed class PayrollService(
         {
             var ordinary = StatutoryRateSet.InForce(context.Rates, run.Year, run.Month).EsiWageCeiling;
             yield return $"{lapsed} employee(s) have a disability certificate that was valid until before {new DateOnly(run.Year, run.Month, 1):MMM yyyy}: the ordinary ESI ceiling of ₹{Money.FormatInr(ordinary)} applies to them. Add the renewed certificate.";
+        }
+    }
+
+    /// <summary>A salary structure's pay heads as the calculator reads them (heads since deleted are left out).</summary>
+    private static List<SalaryLineInput> LinesOf(EmployeeSalaryStructure structure, PayrollContext context) =>
+    [
+        .. structure.Lines
+            .Where(l => context.Components.ContainsKey(l.SalaryComponentId))
+            .Select(l =>
+            {
+                var component = context.Components[l.SalaryComponentId];
+                return new SalaryLineInput(component.Code, component.Name, component.Kind, component.CalculationType, l.Value, component.SortOrder, component.WageTreatment);
+            }),
+    ];
+
+    /// <summary>
+    /// The structures in force during the month, each with the days payable under it: from its start (the first one, from the
+    /// month's start) to the day before the next one starts (the last one, to the month's end), on the rolls, less the loss of pay
+    /// that fell in those days. A loss-of-pay override for the month is shared out by the days on the rolls each covers.
+    /// </summary>
+    private static List<StructurePart> Parts(PayrollRun run, Employee employee, IReadOnlyList<EmployeeSalaryStructure> structures, PayrollContext context,
+        IReadOnlyList<AttendanceLopDay> attendance, decimal? lopOverride, LopResult month)
+    {
+        var parts = new List<StructurePart>(structures.Count);
+        for (var i = 0; i < structures.Count; i++)
+        {
+            var from = i == 0 || structures[i].EffectiveFrom < run.PeriodStart ? run.PeriodStart : structures[i].EffectiveFrom;
+            var to = i == structures.Count - 1 || structures[i + 1].EffectiveFrom > run.PeriodEnd ? run.PeriodEnd : structures[i + 1].EffectiveFrom.AddDays(-1);
+            var joined = employee.JoiningDate > from ? employee.JoiningDate : from;
+            var left = employee.LeavingDate is { } leaving && leaving < to ? leaving : to;
+            var onRolls = Math.Max(0, left.DayNumber - joined.DayNumber + 1);
+            decimal? share = lopOverride is { } total && month.EmployedDays > 0 ? total * onRolls / month.EmployedDays : null;
+            var lop = LopCalculator.Compute(run.Year, run.Month, joined, left, employee.IsAttendanceExempt, attendance, share);
+            parts.Add(new StructurePart(LinesOf(structures[i], context), lop.PayableDays));
+        }
+
+        return parts;
+    }
+
+    /// <summary>A payslip paid by bank transfer with no account fixed on it: the bank file leaves it out.</summary>
+    private static bool Unpayable(Payslip payslip) =>
+        payslip.PaymentMode == SalaryPaymentMode.BankTransfer && payslip.NetPay > 0 && (payslip.BankAccountCipher is null || payslip.BankIfscCipher is null);
+
+    /// <summary>"NHEMP00042 Anitha Krishnan; …" for the first five, and how many more.</summary>
+    private static string Named(IReadOnlyList<Payslip> payslips) =>
+        string.Join("; ", payslips.Take(5).Select(p => $"{p.EmployeeCode} {p.EmployeeName}")) + (payslips.Count > 5 ? $"; and {payslips.Count - 5} more" : string.Empty);
+
+    /// <summary>A transaction of this call's own, unless the caller's is open (then null, and the caller commits).</summary>
+    private async Task<IDbContextTransaction?> BeginAsync(CancellationToken ct) =>
+        db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+
+    private static async Task CommitAsync(IDbContextTransaction? transaction, CancellationToken ct)
+    {
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
         }
     }
 

@@ -31,7 +31,7 @@ public sealed class LeaveEncashmentService(
     public const string Kind = "hr.leave_encash";
 
     /// <summary>The payroll earning the encashment is paid under: taxable, outside PF and ESI wages.</summary>
-    public const string ComponentCode = "LEAVE_ENC";
+    public const string ComponentCode = SalaryComponent.LeaveEncashmentCode;
 
     /// <summary>Days a month's wages are divided by for the daily rate, as the full and final settlement does by default.</summary>
     public const decimal Divisor = 30m;
@@ -211,15 +211,26 @@ public sealed class LeaveEncashmentService(
             return Error.Rule("approval.stale", $"The balance or the policy changed since this was asked for: {refused.Message} Nothing was paid; ask again.");
         }
 
-        var run = await db.Set<PayrollRun>().FirstOrDefaultAsync(r => r.FacilityId == employee.FacilityId && r.Year == asked.PayYear && r.Month == asked.PayMonth, ct);
-        if (run is null)
+        // The month's payroll, locked; one already processed goes back to draft, so it is not approved without the encashment
+        // whose days are debited here.
+        var found = await db.Set<PayrollRun>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .FirstOrDefaultAsync(r => r.FacilityId == employee.FacilityId && r.Year == asked.PayYear && r.Month == asked.PayMonth, ct);
+        PayrollRun run;
+        if (found is null)
         {
             run = new PayrollRun { FacilityId = employee.FacilityId, Year = asked.PayYear, Month = asked.PayMonth, Status = PayrollRunStatus.Draft };
             db.Add(run);
         }
-        else if (!run.IsEditable)
+        else
         {
-            return Error.Rule("payroll.closed", $"Payroll for {asked.PayMonth:00}/{asked.PayYear} has been approved since this was asked for, so nothing was paid. Ask again for a later month.");
+            var open = await PayrollRunLocks.OpenForInputsAsync(db, found.Id, _ => Error.Rule("payroll.closed",
+                $"Payroll for {asked.PayMonth:00}/{asked.PayYear} has been approved since this was asked for, so nothing was paid. Ask again for a later month."), ct);
+            if (open.IsFailure)
+            {
+                return open.Error!;
+            }
+
+            run = open.Value;
         }
 
         if (await PayrollInputService.CheckComponentAsync(db, ComponentCode, PayrollInputKind.Earning, ct) is { } missing)
@@ -230,6 +241,7 @@ public sealed class LeaveEncashmentService(
         var balance = await db.Set<LeaveBalance>()
             .FirstAsync(b => b.EmployeeId == employee.Id && b.LeaveTypeId == type.Id && b.Year == asked.Year, ct);
         balance.Encashed += asked.Days;
+        await LeaveService.CarryForwardAsync(db, balance, type.CarryForwardCap, ct);
 
         var description = $"Leave encashment: {asked.Days:0.#} day(s) of {type.Code} {asked.Year} at ₹{Money.FormatInr(asked.DailyRate)}";
         var input = new PayrollInput
