@@ -68,12 +68,13 @@ public sealed class DiagnosticReportGuardTests(HospitalServer server)
 
     /// <summary>
     /// The AI engine's findings on a restricted record's study (review of 2 December 2026): they are the patient's clinical
-    /// record, yet any radiologist read them and their review notes, with no access log, and anyone in the department
-    /// posted or reviewed one. They open, are posted and are reviewed only by those who may open the record, and every look
-    /// is recorded as access to the record.
+    /// record, yet any radiologist read them and their review notes, with no access log, and reviewed one. They open and are
+    /// reviewed only by those who may open the record, and every look is recorded as access to the record. The engine posts
+    /// its finding for every study it reads, a restricted record's too, so a VIP's study keeps its triage: its account holds
+    /// no restricted-read, which would open every chart to a machine.
     /// </summary>
     [Fact]
-    public async Task A_restricted_records_ai_findings_open_and_change_only_for_those_who_may_open_the_record()
+    public async Task A_restricted_records_ai_findings_open_and_are_reviewed_only_for_those_who_may_open_the_record()
     {
         var admin = await server.SignInAsync(HospitalServer.Users.Admin);
         var radiographer = await server.SignInAsync(HospitalServer.Users.Radiographer);
@@ -84,9 +85,9 @@ public sealed class DiagnosticReportGuardTests(HospitalServer server)
         var acquired = await AddStudyAsync(admin, vip, ImagingStudyStatus.Acquired);
         var submitted = new SubmitAiFindingRequest("ChestAI", "2.1", "Right lower lobe opacity, possible consolidation.", 0.91m, IsUrgent: false);
 
-        // An engine's account that may not open the record posts nothing on it; one that may, posts the finding.
-        (await StatusAsync(radiographer, HttpMethod.Post, $"/api/v1/radiology/studies/{acquired}/ai-findings", submitted)).ShouldBe(HttpStatusCode.Forbidden);
-        var finding = await admin.PostAsync<AiFindingDto>($"/api/v1/radiology/studies/{acquired}/ai-findings", submitted);
+        // The engine's account (here the radiographer's, with the worklist permission and no restricted-read) posts the finding.
+        var finding = await radiographer.PostAsync<AiFindingDto>($"/api/v1/radiology/studies/{acquired}/ai-findings", submitted);
+        finding.Status.ShouldBe(AiFindingStatus.Preliminary);
 
         // The radiologist may not open the record: the findings are neither shown nor reviewed.
         (await StatusAsync(radiologist, HttpMethod.Get, $"/api/v1/radiology/studies/{acquired}/ai-findings", null)).ShouldBe(HttpStatusCode.Forbidden);

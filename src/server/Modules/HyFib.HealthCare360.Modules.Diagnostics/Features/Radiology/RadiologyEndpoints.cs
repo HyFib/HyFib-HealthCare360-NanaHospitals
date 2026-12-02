@@ -49,8 +49,11 @@ internal static class RadiologyEndpoints
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist);
         studies.MapGet("/{id:guid}/ai-findings", AiFindings)
             .RequireAnyPermission(DiagnosticsPermissions.RadiologyReportsWrite, DiagnosticsPermissions.RadiologyReportsVerify);
-        studies.MapPost("/{id:guid}/ai-findings", (Guid id, SubmitAiFindingRequest r, ImagingService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
-                GuardedAsync(id, db, guard, async () => (await s.SubmitAiFindingAsync(id, r, ct)).ToCreated(f => $"/api/v1/radiology/studies/{id}/ai-findings"), ct))
+        // The AI engine posts its finding for every study it reads, a restricted record's too: it triages the reporting worklist
+        // and raises the urgent alert, so a VIP's study is not left without them. The answer is the finding it posted, and the
+        // engine holds the images already; its account needs no restricted-read, which would open every chart to a machine.
+        studies.MapPost("/{id:guid}/ai-findings", async (Guid id, SubmitAiFindingRequest r, ImagingService s, CancellationToken ct) =>
+                (await s.SubmitAiFindingAsync(id, r, ct)).ToCreated(f => $"/api/v1/radiology/studies/{id}/ai-findings"))
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist).WithValidation<SubmitAiFindingRequest>();
 
         var radiology = app.MapGroup("/api/v1/radiology").WithTags("Radiology");
@@ -161,16 +164,8 @@ internal static class RadiologyEndpoints
     /// (EHR-07), as the study and its report open: the answer is the study or the report as their pages show them, and
     /// writing into a restricted record reveals it. The change itself is recorded by the data audit.
     /// </summary>
-    internal static Task<IResult> ChangeAsync<T>(
-        Guid studyId, HospitalDbContext db, PatientAccessGuard guard, Func<Task<Result<T>>> change, CancellationToken ct) =>
-        GuardedAsync(studyId, db, guard, async () => (await change()).ToOk(), ct);
-
-    /// <summary>
-    /// Answers with <paramref name="answer"/> only for a user who may open the study's patient's record (EHR-07); a study not
-    /// found is 404, as is one of another facility.
-    /// </summary>
-    private static async Task<IResult> GuardedAsync(
-        Guid studyId, HospitalDbContext db, PatientAccessGuard guard, Func<Task<IResult>> answer, CancellationToken ct)
+    internal static async Task<IResult> ChangeAsync<T>(
+        Guid studyId, HospitalDbContext db, PatientAccessGuard guard, Func<Task<Result<T>>> change, CancellationToken ct)
     {
         var patientId = await db.Set<ImagingStudy>().AsNoTracking().Where(s => s.Id == studyId).Select(s => (Guid?)s.PatientId).FirstOrDefaultAsync(ct);
         if (patientId is null)
@@ -179,7 +174,7 @@ internal static class RadiologyEndpoints
         }
 
         var access = await guard.EnsureCanOpenAsync(patientId.Value, ct);
-        return access.IsFailure ? access.Error!.ToProblem() : await answer();
+        return access.IsFailure ? access.Error!.ToProblem() : (await change()).ToOk();
     }
 
     /// <summary>
