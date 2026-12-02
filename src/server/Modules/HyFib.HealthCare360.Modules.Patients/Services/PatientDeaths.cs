@@ -17,7 +17,7 @@ public sealed class PatientDeaths(HospitalDbContext db, IAuditLogger audit)
             return;
         }
 
-        (patient.IsDeceased, patient.DeceasedAt) = (true, at);
+        patient.SetDeceased(true, at);
         Audit(patient, "patient.deceased", $"Marked deceased by {source}");
     }
 
@@ -30,7 +30,7 @@ public sealed class PatientDeaths(HospitalDbContext db, IAuditLogger audit)
             return;
         }
 
-        (patient.IsDeceased, patient.DeceasedAt) = (false, null);
+        patient.SetDeceased(false, null);
         Audit(patient, "patient.deceased_cleared", $"Deceased mark taken back: {source}");
     }
 

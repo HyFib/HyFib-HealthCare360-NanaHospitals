@@ -158,6 +158,21 @@ public sealed class Patient : AuditableEntity
         Raise(new PatientsMerged(Id, targetPatientId));
     }
 
+    /// <summary>
+    /// Sets whether the patient is deceased, and since when (null when the time is not known). Marking a living patient
+    /// deceased tells other modules in the same transaction (<see cref="PatientDeceased"/>): their bookings end, so no
+    /// reminder or offer goes to the family. Taking the mark back tells nobody: what ended stays ended.
+    /// </summary>
+    public void SetDeceased(bool deceased, DateTimeOffset? at)
+    {
+        var died = deceased && !IsDeceased;
+        (IsDeceased, DeceasedAt) = (deceased, deceased ? at : null);
+        if (died)
+        {
+            Raise(new PatientDeceased(Id, at));
+        }
+    }
+
     public static string ComposeFullName(string firstName, string? middleName, string? lastName) =>
         string.Join(' ', new[] { firstName, middleName, lastName }.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim()));
 
@@ -167,6 +182,9 @@ public sealed class Patient : AuditableEntity
 public sealed record PatientRegistered(Guid PatientId, string Uhid, Guid FacilityId) : DomainEvent;
 
 public sealed record PatientsMerged(Guid SourcePatientId, Guid TargetPatientId) : DomainEvent;
+
+/// <summary>A patient was marked deceased (a death certificate, an expired discharge, or the record's own mark); <paramref name="DiedAt"/> when known.</summary>
+public sealed record PatientDeceased(Guid PatientId, DateTimeOffset? DiedAt) : DomainEvent;
 
 /// <summary>
 /// An audited, time-boxed emergency opening of a restricted (VIP or confidential) record by one user (EHR-07,
