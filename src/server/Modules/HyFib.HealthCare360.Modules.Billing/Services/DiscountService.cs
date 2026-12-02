@@ -50,10 +50,33 @@ public sealed class DiscountService(
         return limit is not null ? new DiscountAuthority(limit.MaxPercent, limit.MaxAmount) : await DefaultAuthorityAsync(ct);
     }
 
+    /// <summary>The default of the facility the user works in now, for a discount given there.</summary>
     private async Task<DiscountAuthority> DefaultAuthorityAsync(CancellationToken ct)
     {
         var fallback = await settings.GetAsync<decimal?>(DefaultLimitSetting, currentUser.FacilityId, ct) ?? 0m;
         return new DiscountAuthority(Math.Clamp(fallback, 0m, 100m), null);
+    }
+
+    /// <summary>
+    /// The defaults that can apply to a user without a limit of their own: each facility's (its own setting, else the
+    /// hospital-wide one). A user may work at any facility they are given, now or later, whichever the person setting their
+    /// limit is signed in to, so a limit is weighed against all of them: the lowest is what the user may give everywhere
+    /// before a limit of their own replaces it, and the highest what removing their own limit may let them give.
+    /// </summary>
+    private async Task<(DiscountAuthority Lowest, DiscountAuthority Highest)> DefaultAuthoritiesAsync(CancellationToken ct)
+    {
+        var defaults = new List<decimal>();
+        foreach (var facility in await db.Set<Facility>().AsNoTracking().Select(f => f.Id).ToListAsync(ct))
+        {
+            defaults.Add(Math.Clamp(await settings.GetAsync<decimal?>(DefaultLimitSetting, facility, ct) ?? 0m, 0m, 100m));
+        }
+
+        if (defaults.Count == 0)
+        {
+            defaults.Add(Math.Clamp(await settings.GetAsync<decimal?>(DefaultLimitSetting, null, ct) ?? 0m, 0m, 100m));
+        }
+
+        return (new DiscountAuthority(defaults.Min(), null), new DiscountAuthority(defaults.Max(), null));
     }
 
     public async Task<Result<DiscountOutcome>> ApplyAsync(Guid billId, ApplyDiscountRequest request, CancellationToken ct)
@@ -150,17 +173,33 @@ public sealed class DiscountService(
             return Error.Rule("billing.discount_bill_closed", "The bill is no longer a draft, so the request was withdrawn.");
         }
 
+        var lines = JsonSerializer.Deserialize<Dictionary<Guid, decimal>>(approval.LineDiscountsJson, Json) ?? new Dictionary<Guid, decimal>();
+
+        // The approval is of the discount on the bill as it was asked about: what it was given on and what it comes to. A
+        // draft changed since (a service added, removed or repriced, its package cover changed) is another bill, so the
+        // request is withdrawn and asked again, rather than its rupees sanctioned on a bill nobody approved them for.
+        // (Who may decide it, and whether it is still pending, is checked first: the request's maker cannot withdraw it this way.)
+        var preview = Preview(bill, approval.BillDiscountPercent, approval.BillDiscountAmount, lines);
+        if (approval.Status == DiscountApprovalStatus.Pending && approval.RequestedBy != approverId
+            && (preview.DiscountBase != approval.DiscountBase || preview.UserDiscount != approval.RequestedAmount))
+        {
+            approval.Withdraw(now);
+            await db.SaveChangesAsync(ct);
+            return Error.Rule("billing.discount_bill_changed",
+                $"The bill changed after this discount was asked for: it would now be ₹{Money.FormatInr(preview.UserDiscount)} on ₹{Money.FormatInr(preview.DiscountBase)}, " +
+                $"not the ₹{Money.FormatInr(approval.RequestedAmount)} on ₹{Money.FormatInr(approval.DiscountBase)} asked for. The request was withdrawn: ask again for the bill as it is now.");
+        }
+
         var decided = approval.Approve(approverId, remarks, now);
         if (decided.IsFailure)
         {
             return decided;
         }
 
-        var lines = JsonSerializer.Deserialize<Dictionary<Guid, decimal>>(approval.LineDiscountsJson, Json) ?? new Dictionary<Guid, decimal>();
         bill.SetUserDiscounts(approval.BillDiscountPercent, approval.BillDiscountAmount, lines, approval.Reason);
         bill.Recalculate();
 
-        // Sanction exactly what the approver saw: if the draft changed since, a larger discount needs a new approval.
+        // Sanction exactly what the approver saw, for this bill as it is: a change to the bill lapses it (Bill.RecordDiscountApproval).
         bill.RecordDiscountApproval(approverId, approval.RequestedAmount);
         audit.Add(new AuditEntry(AuditCategories.Data, "billing.discount.approved", $"Approved a discount of ₹{Money.FormatInr(approval.RequestedAmount)}: {approval.Reason}")
         {
@@ -251,7 +290,7 @@ public sealed class DiscountService(
 
         var notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
         var asked = new DiscountAuthority(request.MaxPercent, request.MaxAmount);
-        var before = limit is not null ? new DiscountAuthority(limit.MaxPercent, limit.MaxAmount) : await DefaultAuthorityAsync(ct);
+        var before = limit is not null ? new DiscountAuthority(limit.MaxPercent, limit.MaxAmount) : (await DefaultAuthoritiesAsync(ct)).Lowest;
         if (DiscountPolicy.Raises(before, asked))
         {
             return await AskLimitAsync(request.UserId, limit, before, asked, asked, notes, ct);
@@ -283,7 +322,7 @@ public sealed class DiscountService(
         }
 
         var before = new DiscountAuthority(limit.MaxPercent, limit.MaxAmount);
-        var fallback = await DefaultAuthorityAsync(ct);
+        var fallback = (await DefaultAuthoritiesAsync(ct)).Highest;
         if (DiscountPolicy.Raises(before, fallback))
         {
             return await AskLimitAsync(limit.UserId, limit, before, null, fallback, limit.Notes, ct);
