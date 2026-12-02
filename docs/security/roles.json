@@ -5,7 +5,7 @@
     "roles": 32,
     "permissions": 290,
     "guardedEndpoints": 1781,
-    "approvalKinds": 91
+    "approvalKinds": 93
   },
   "security": {
     "enforceMfa": true,
@@ -1607,7 +1607,7 @@
     {
       "name": "billing.discounts.approve",
       "area": "Billing",
-      "description": "Approve discounts above a user's limit, a stay billed on another plan than its payer's, a visit's payer changed to another kind or a lower price, and discharges with dues; set discount limits",
+      "description": "Approve discounts above a user's limit, a stay moved to another kind of payer or billed on another plan than its payer's, a stay or an out-patient bill billed at a package, a visit's payer changed to another kind or a lower price, and discharges with dues; set discount limits",
       "defaultRoles": [
         "Accountant",
         "HospitalAdmin"
@@ -4706,6 +4706,11 @@
       "approvePermission": "admin.system.manage"
     },
     {
+      "kind": "billing.bill_package",
+      "title": "Bill billed at a package",
+      "approvePermission": "billing.discounts.approve"
+    },
+    {
       "kind": "billing.charge_cancel",
       "title": "Charge cancelled",
       "approvePermission": "billing.discounts.approve"
@@ -4731,8 +4736,13 @@
       "approvePermission": "masters.prices.approve"
     },
     {
+      "kind": "billing.ip_package",
+      "title": "Stay billed at a package",
+      "approvePermission": "billing.discounts.approve"
+    },
+    {
       "kind": "billing.ip_plan",
-      "title": "Stay billed on another plan",
+      "title": "Stay billed to another payer or plan",
       "approvePermission": "billing.discounts.approve"
     },
     {
