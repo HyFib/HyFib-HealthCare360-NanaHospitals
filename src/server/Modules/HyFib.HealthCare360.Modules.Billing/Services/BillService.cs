@@ -555,7 +555,9 @@ public sealed class BillService(
     /// becomes a refund request that a second person must approve. Not while a claim is open on it or it has a live IRN,
     /// nor once anything was recorded against it (a credit note or write-off, a debit note, an insurer's settlement or
     /// deduction, a rejected claim's included: <see cref="Bill.AdjustedSinceFinalized"/>), as the cancellation reverses
-    /// the whole bill in the books and the GST returns while those stay. Nor, for an in-patient bill, while a return of one
+    /// the whole bill in the books and the GST returns while those stay. Nor once the GSTR-1 of the bill's month is recorded as
+    /// filed with the bill in it (<c>billing.bill_in_filed_return</c>): the bill would drop out of every return, so it is
+    /// corrected with a credit note, which the next return reports. Nor, for an in-patient bill, while a return of one
     /// of its services is credited on another bill (<c>billing.bill_return_credited_elsewhere</c>): the service would be billed
     /// again while that credit stands. A return still on a draft follows its service instead (<see cref="ReturnCredits.Place"/>).
     /// </summary>
@@ -577,6 +579,15 @@ public sealed class BillService(
         {
             return Error.Rule("einvoice.active",
                 "This bill has an IRN. Cancel the IRN on the portal within 24 hours and record it in the e-invoice register, or issue a credit note.");
+        }
+
+        // A bill in a GSTR-1 already filed is in that return as issued: cancelled, it would drop out of every return. It is
+        // corrected with a credit note, which the next return reports.
+        if (await FiledReturnHoldingAsync(bill, ct) is { } filed)
+        {
+            return Error.Rule("billing.bill_in_filed_return",
+                $"Bill {bill.BillNumber} is in GSTR-1 for {GstFilingService.Words((filed.Year, filed.Month))}, filed on {filed.FiledOn:d MMM yyyy} (ARN {filed.Arn}). " +
+                "Correct it with a credit note instead: the next GSTR-1 reports it.");
         }
 
         // Cancelling frees the bill's services to be billed again (on the stay's final bill, to a payer the stay has moved onto
@@ -662,6 +673,32 @@ public sealed class BillService(
         Error.Rule("billing.bill_return_credited_elsewhere",
             $"{credited.Description} came back and was credited on bill {credited.BillNumber}. Cancelling bill {bill.BillNumber} would bill the service again " +
             "while that credit stands: correct this bill with a credit note instead, or cancel that bill first.");
+
+    /// <summary>
+    /// The GSTR-1 recorded as filed, by the bill's facility's GSTIN, for the month the bill was finalized in, when the bill is
+    /// in it; null when none is, the facility has no GSTIN, or the bill was entered from paper after the filing was recorded
+    /// (it is reported as an amendment in a later return instead).
+    /// </summary>
+    private async Task<GstReturnFiling?> FiledReturnHoldingAsync(Bill bill, CancellationToken ct)
+    {
+        if (bill.FinalizedAt is not { } finalized)
+        {
+            return null;
+        }
+
+        var own = await db.Set<Facility>().AsNoTracking().IgnoreQueryFilters().Where(f => f.Id == bill.FacilityId).Select(f => f.Gstin).FirstOrDefaultAsync(ct);
+        if (Gstin.Normalize(own) is not { } gstin)
+        {
+            return null;
+        }
+
+        var date = BillingTime.LocalDate(finalized);
+        var filing = await db.Set<GstReturnFiling>().AsNoTracking()
+            .FirstOrDefaultAsync(f => f.Gstin == gstin && f.ReturnType == GstReturnFiling.Gstr1 && f.Year == date.Year && f.Month == date.Month, ct);
+
+        // A paper bill entered after the filing was recorded was never in it.
+        return filing is null || (bill.EnteredFromPaperAt is { } entered && entered >= filing.RecordedAt) ? null : filing;
+    }
 
     /// <summary>Deletes a draft: its charges return to the unbilled pool (ad-hoc services are cancelled).</summary>
     public async Task<Result> DiscardDraftAsync(Guid billId, uint version, CancellationToken ct)

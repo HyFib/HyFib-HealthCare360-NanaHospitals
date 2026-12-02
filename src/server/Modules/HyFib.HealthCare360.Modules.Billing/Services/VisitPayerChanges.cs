@@ -258,7 +258,10 @@ public sealed class VisitPayerChanges(
         return words;
     }
 
-    /// <summary>The visit may change payer: not cancelled, not an admission's, and with no bill other than a cancelled one.</summary>
+    /// <summary>
+    /// The visit may change payer: not cancelled, not an admission's, and with no bill other than a cancelled one (refunded
+    /// too: a cancelled bill whose money went back, which bills nothing any more).
+    /// </summary>
     private async Task<Result> OpenAsync(Visit visit, CancellationToken ct)
     {
         if (visit.Status == VisitStatus.Cancelled)
@@ -272,7 +275,7 @@ public sealed class VisitPayerChanges(
         }
 
         var bills = await db.Set<Bill>().AsNoTracking()
-            .Where(b => b.VisitId == visit.Id && b.AdmissionId == null && b.Status != BillStatus.Cancelled)
+            .Where(b => b.VisitId == visit.Id && b.AdmissionId == null && b.Status != BillStatus.Cancelled && b.Status != BillStatus.Refunded)
             .Select(b => new { b.Status, b.BillNumber })
             .ToListAsync(ct);
         if (bills.FirstOrDefault(b => b.Status != BillStatus.Draft) is { } final)
