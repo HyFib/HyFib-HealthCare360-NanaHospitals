@@ -68,7 +68,7 @@ Worklists are ordered by urgency (STAT, urgent, routine) with an explicit rank, 
 | GET | `/tests?section&orderable&includeInactive` | orders.read, orders.create or masters.manage | → `PagedResult<LabTestListItem>` (code, name, section, specimen, container, resultType, unit, isPanel, isProvisional, price, preparation) |
 | GET | `/tests/{id}` | same | → `LabTestDetail` (all master fields, `components`, `ranges`, version) |
 | POST | `/tests` | `lab.masters.manage` | `SaveLabTestRequest` (code, name, section, specimenType, container, method, tatHours, loinc, loincName (the code's LOINC name, which ABDM health records give it; only with a code, at most 255 characters; a changed code sent with the old name is refused, 400 on `loincName`), serviceItemId, isOrderable, isPanel, resultType, unit, decimals, options, instrumentChannelCodes, qcGroup, deltaThresholdPercent, allowAutoValidation, preparation, drawSeparately, interpretation, defaultReferralLabId) → 201 `{ id }` |
-| PUT | `/tests/{id}` | `lab.masters.manage` | `SaveLabTestRequest` (+`version`, `reason`) → 204; **202** with the approval request when `allowAutoValidation` goes off → on and the lab asks for a second pathologist (see *Second pathologist for the lab's safety settings*): the rest is saved, automatic verification stays off until another pathologist approves. A new test asked with it on is created with it off and asked for the same way |
+| PUT | `/tests/{id}` | `lab.masters.manage` | `SaveLabTestRequest` (+`version`, `reason`) → 204; **202** with the approval request when `allowAutoValidation` goes off → on and the lab asks for a second pathologist (see *Second pathologist for the lab's safety settings*): the rest is saved, automatic verification stays off until another pathologist approves. A new test asked with it on is created with it off and asked for the same way. Where the lab asks for a second pathologist, a change of `resultType` between a number and an answer, text or culture is refused (400 on `resultType`) while the test has critical limits the new type is not read against (a number's critical low and high, or critical answers): it would stop the lab calling the doctor for them, so they are taken away under the ranges first, which another pathologist approves (DX-6) |
 | PUT | `/tests/{id}/components` | `lab.masters.manage` | `SetComponentsRequest` (`ComponentEntry[]` testId/groupName, version) → 204; cycles are refused |
 | PUT | `/tests/{id}/ranges` | `lab.masters.manage` | `SetRangesRequest` (`ReferenceRangeDto[]`: gender, ageFromDays, ageToDays, low, high, criticalLow, criticalHigh, text, normalValues, criticalValues; version; `reason`) → 204; **202** with the approval request (`lab.safety_limits`) when a critical limit is loosened for any patient and the lab asks for a second pathologist: nothing changes until another pathologist approves; 400 on `reason` without one |
 | GET | `/instruments?includeInactive` | masters.manage or qc.manage | → `LabInstrumentDto[]` |
@@ -133,7 +133,7 @@ writes the label (`lab-tubes`); otherwise the 50 × 25 mm label page prints. See
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
 | GET | `/?status&search` | results.enter or results.verify | → `PagedResult<UnmatchedResultDto>` (analyser, sample barcode as sent, the tube and patient when known, the result it was for, channel, value, the analyser's unit, flags, status and comment, resulted and received times, reason, detail, status, who resolved it and how), newest first; `status` Open (default), Assigned or Discarded; `search` is a sample barcode, an analyser code or a channel code |
-| POST | `/{id}/assign` | `lab.results.enter` | `AssignUnmatchedResultRequest` (resultId) → 204; the value is entered on that result as an analyser's, never auto-validated; 422 `lab.result_verified` (a pathologist reopens it first), `lab.unmatched_value_invalid`, `lab.unmatched_resolved`, `lab.unmatched_withdrawn` (the analyser's withdrawal of a verified result, which is only discarded), or the result entry refusals (`lab.item_cancelled`, `lab.result_released`, `lab.sample_not_in_lab`); audited `lab.unmatched.assigned` |
+| POST | `/{id}/assign` | `lab.results.enter` | `AssignUnmatchedResultRequest` (resultId) → 204; the value is entered on that result as an analyser's, never auto-validated nor verified in bulk, with why in its held reasons (`ResultSheetLine.assignedFromUnmatched`; see *Bulk verification verifies normal results only*); a tube-number notice the result held stays (DX-8); 422 `lab.result_verified` (a pathologist reopens it first), `lab.unmatched_value_invalid`, `lab.unmatched_resolved`, `lab.unmatched_withdrawn` (the analyser's withdrawal of a verified result, which is only discarded), or the result entry refusals (`lab.item_cancelled`, `lab.result_released`, `lab.sample_not_in_lab`); audited `lab.unmatched.assigned` |
 | POST | `/{id}/discard` | `lab.results.enter` | `DiscardUnmatchedResultRequest` (reason, 5 to 300 characters) → 204; 422 `lab.unmatched_resolved`; audited `lab.unmatched.discarded` |
 
 ### Reports — `/api/v1/lab/reports`
@@ -185,7 +185,7 @@ Proficiency testing for NABL 112 and ISO 15189 7.3.7.3. Every change is audited 
 |---|---|---|---|
 | GET | `/studies?from&to&status&modality&patientId` | studies.read, worklist or reports.write | → `PagedResult<ImagingStudyListItem>`; a patient's list holds the studies of the records merged into the patient too (*Merged patient records*) |
 | GET | `/studies/{id}` | same | → `ImagingStudyDetail` (milestones, contrast, dose, StudyInstanceUID, PACS link, repeats, packageBookingId, quantity) |
-| POST | `/studies/{id}/schedule` | `radiology.worklist` | `ScheduleStudyRequest` (scheduledAt, room, stationAeTitle) → `ImagingStudyDetail` |
+| POST | `/studies/{id}/schedule` | `radiology.worklist` | `ScheduleStudyRequest` (scheduledAt, room, stationAeTitle) → `ImagingStudyDetail`. This and every other change of a study below (arrive, start, acquire, repeats, cancel, reconcile) answers with the study's detail, so it is made only for a user who may open the patient's record, as the study's page opens (`PatientAccessGuard.EnsureCanOpenAsync`; 403 `patient.restricted` for a restricted record without break-the-glass) |
 | POST | `/studies/{id}/arrive` · `/start` | `radiology.worklist` | → `ImagingStudyDetail` |
 | POST | `/studies/{id}/acquire` | `radiology.worklist` | `AcquireStudyRequest` (contrastUsed, contrastAgent — required with contrast, volume, doseNote, notes) → `ImagingStudyDetail` |
 | POST | `/studies/{id}/repeats` | `radiology.worklist` | `RecordRepeatRequest` (reason, note) → `ImagingStudyDetail` |
@@ -216,6 +216,13 @@ Proficiency testing for NABL 112 and ISO 15189 7.3.7.3. Every change is audited 
 | POST | `/studies/{id}/report/verify` | `radiology.reports.verify` | `SignReportRequest` (criticalCall — required for a critical finding, release = true) → `RadiologyReportDto`; 422 `radiology.critical_call_required` |
 | POST | `/studies/{id}/report/release` | `radiology.reports.verify` | → `RadiologyReportDto` |
 | POST | `/studies/{id}/report/addenda` | `radiology.reports.verify` | `AddAddendumRequest` (text, reason, isCriticalFinding, criticalCall) → `RadiologyReportDto` |
+
+The report's changes (save, submit, verify, release, addenda) answer with the report, so they are made only for a user who
+may open the patient's record, as the report opens (403 `patient.restricted` for a restricted record without
+break-the-glass). A cancelled study's report goes no further (DX-4): submitting, signing, releasing it or adding to it is
+refused (422 `imaging.cancelled`), so a draft written before the clinician cancelled the order and sent on from a screen
+opened before is never released to the record and the portal, or sent to the patient. The draft itself was never
+editable once the study was cancelled (422 `imaging.not_reportable`).
 | GET | `/templates?modality&bodyPart&includeInactive` | reports.write or reports.verify | → `ReportTemplateDto[]` (matching body part first) |
 | POST · PUT | `/templates` · `/templates/{id}` | `radiology.reports.verify` | `SaveReportTemplateRequest` → 201 / 204 |
 | GET | `/procedures?modality&includeInactive` | studies.read, worklist or reports.verify | → `ImagingProcedureDto[]` |
@@ -228,7 +235,8 @@ seeded `RAD-USG-OBS` and `RAD-USG-ANOMALY`) passes the flag to each study ordere
 acquired until the woman's details and her declaration are recorded (422 `form_f.required`), and its report is not signed
 until the form is completed (422 `form_f.incomplete`). A completed form cannot change (422 `form_f.completed`). A form is
 recorded only once the facility's `pcpndt.registrationNumber` is set (422 `form_f.not_registered`), and only for an
-ultrasound of a woman.
+ultrasound of a woman. The form's number is taken in the same transaction as the form is first saved, so the register
+the Appropriate Authority inspects has no gap: a declaration whose save fails gives its number back (T4).
 
 Cancelling the study closes a declared form as cancelled, only before the scan (maker-checker, slice 9). Once the study
 is started, acquired or found in PACS (`ImagingStudy.PregnancyScanPerformed`), cancelling it is refused (422
@@ -255,7 +263,7 @@ Warning (`form_f.cancel_refused`), with the reason given. A completed form is ne
 | POST | `/studies/{id}/pacs` | `cardiology.studies.manage` | → `CardiologyStudyDetail`: sends the DICOM device files the PACS set up now does not hold yet (STOW-RS; see *Cardiology to the PACS* below). 422 `cardiology.no_dicom_files`, `cardiology.in_pacs` (every DICOM file is in the PACS), `cardiology.cancelled`, `pacs.unavailable` (the integration is off or not set up; nothing sent). Guard; audit `cardiology.pacs.sent` |
 | GET | `/studies/{id}/viewer` | studies.read, studies.manage or reports.verify | → `ViewerLink` (url, studyInstanceUid) once the PACS set up now holds one of the study's files; 422 `cardiology.not_in_pacs`, `pacs.viewer_not_configured`, `pacs.accession_too_long`. Guard; audit "Opened images of {accession}" |
 | POST | `/studies/{id}/complete` | `cardiology.studies.manage` | `CompleteCardiologyRequest` (notes) → `CardiologyStudyDetail`; 422 `cardiology.no_tracing` without device output |
-| POST | `/studies/{id}/cancel` | `cardiology.studies.manage` | `CancelCardiologyRequest` (reason) → `CardiologyStudyDetail` |
+| POST | `/studies/{id}/cancel` | `cardiology.studies.manage` | `CancelCardiologyRequest` (reason) → `CardiologyStudyDetail`. This and every other change of a study and its report (schedule, start, files, complete, report save, submit, verify, release) answers with the study's detail and its report, so it is made only for a user who may open the patient's record, as the study's page opens (403 `patient.restricted` for a restricted record without break-the-glass). A cancelled study's report is not submitted, signed or released (422 `cardiology.cancelled`, DX-4) |
 | PUT | `/studies/{id}/report` | studies.manage or reports.verify | `SaveCardiologyReportRequest` (ecg: rate/rhythm/PR/QRS/QT/QTc/axis/ST-T/interpretation; echo: LVEF/chambers/valves/RWMA/diastolic function/pericardium/conclusion; tmt: protocol/duration/METs/max HR/%target/BP response/result; holter; abpm; conclusion; recommendations; isCriticalFinding) → `CardiologyStudyDetail` |
 | POST | `/studies/{id}/report/submit` | studies.manage or reports.verify | → `CardiologyStudyDetail` |
 | POST | `/studies/{id}/report/verify` | `cardiology.reports.verify` | `SignCardiologyReportRequest` (criticalCall, release = true) → `CardiologyStudyDetail`; 422 `cardiology.critical_call_required` |
@@ -280,8 +288,11 @@ name it was issued under; the PHI audit names the record each report is kept und
 
 ### Health check-up report — `/api/v1/health-checkups/bookings` (mapped by this module)
 Bookings belong to Clinical, which serves the report's data at `GET /bookings/{id}/report`. The document is made here
-because it includes the diagnostics results. Same permissions as Clinical's `/report`, `PatientAccessGuard` and a PHI
-access audit entry; the results are read after the guard.
+because it includes the diagnostics results. Same permissions as Clinical's `/report`, the chart's guard and a PHI
+access audit entry; the results are read after the guard. The report carries every released result of the package, an
+HIV test's among them, so it opens as the chart does (DX-3): a restricted (VIP) record, or one in a sensitive category the
+user holds no permission of, is refused without break-the-glass (403 `patient.restricted`, in words that name no category:
+`PatientAccessGuard.EnsureCanOpenDocumentsAsync`), so the desk, which books check-ups, does not print such a report.
 
 | Method | Path | Permission | Response |
 |---|---|---|---|
@@ -427,8 +438,14 @@ diagnostics screen.
   s.397, marked from the MLC register), and health-checkup package components are settled with the package.
 * **Interpretation**: the reference interval is chosen by sex and age in days (sex-specific first, then the narrowest age
   band); an unknown age only matches all-age intervals. Flags are computed on the unrounded value (a potassium of 6.54
-  prints "6.5" but is CriticalHigh against 6.5). Comparator values (`<0.005`, `>600`, `≤`/`≥`) and Indian digit grouping
-  (`1,20,000`) are parsed. Answer-type results flag Abnormal/Critical from the interval's normal/critical answer lists.
+  prints "6.5" but is CriticalHigh against 6.5). Comparator values (`<0.005`, `>600`, `≤`/`≥`) and digits grouped the
+  Indian way (`1,20,000`, `1,23,456.7`) or the Western way (`120,000`, `123,456.7`) are parsed. A comma anywhere else is
+  not grouping (DX-5): a decimal comma (`3,5`, `0,3`) or a slip (`12,34`) is not a number, and neither is a space between
+  digits, so `3,5` is never stored as 35, flagged against the interval as that, and verified in bulk or automatically. A
+  value typed in so is refused (400, "write decimals with a point (3.5, not 3,5) ..."), and an analyser's is kept among
+  the unmatched results as `InvalidValue`, where it cannot be put on a test. The result sheet reads numbers the same way
+  (`parseNumericResult`); both are tested against `src/web/apps/staff/src/modules/lab/numericResults.json`. Answer-type
+  results flag Abnormal/Critical from the interval's normal/critical answer lists.
   An answer written as strip readers and immunoassay analysers write it is read as the test's own answer
   (`AnalyserAnswers`) when it names the same grade and exactly one of the test's answers does: `-`, `Neg`, `Negative`,
   `Absent` or `Not detected` for Nil or Negative, `+-`, `+/-`, `±` or `TR` for Trace, `+`, `++`, `+++`, `++++` (or
@@ -565,15 +582,18 @@ diagnostics screen.
 * **Bulk verification verifies normal results only** (L5). The worklist's "Verify normal results" verifies, across the
   ticked tubes, only results that are normal (`BulkVerification`): entered and flagged Normal against an interval that
   applies, the delta check passed, not a culture, no remarks, and nothing from the analyser to look at (no flag or `N`,
-  final, in the test's unit, no comment), on a tube with no tube-number notice, and no call that told the doctor another
-  value (`ResultSheetLine.told`: a critical value phoned and entered again since, normal or not, needs the call that
-  corrects it). Anything flagged, critical, without an interval, delta-failed or with remarks waits for its sample's own
-  result sheet. The dialog plans with that rule (`isReadyForBulkVerify`) and sends the request as a bulk verification
+  final, in the test's unit, no comment), on a tube with no tube-number notice, not put on its test by hand from the
+  unmatched results (`ResultSheetLine.assignedFromUnmatched`, DX-1: a person chose the tube, perhaps over the analyser's
+  word that the sample was another patient's, and the reasons saying so show only on the sheet), and no call that told
+  the doctor another value (`ResultSheetLine.told`: a critical value phoned and entered again since, normal or not, needs
+  the call that corrects it). Anything flagged, critical, without an interval, delta-failed or with remarks waits for its
+  sample's own result sheet. The dialog plans with that rule (`isReadyForBulkVerify`) and sends the request as a bulk verification
   (`bulk`, with each result at the version of the plan it showed); a result that changes after the plan was shown (a live
   refresh), or is entered since, is left out and named ("Changed after the samples were read"). The server applies the
   same rule itself, whatever the client sent, and when the request names any result that is not normal it verifies
   nothing and names them with why (422 `lab.bulk_not_normal`: "Potassium 5.9 mmol/L on tube 1000012342 (flagged high)",
-  "... (the doctor was told another value)"). The dialog then leaves those out and reads the samples again. Both sides
+  "... (the doctor was told another value)", "... (put on this test by hand from the unmatched results; the analyser
+  named another patient for the sample)"). The dialog then leaves those out and reads the samples again. Both sides
   are tested against one list of cases (`src/web/apps/staff/src/modules/lab/bulkVerification.json`). A bulk verification
   documents no critical call and acknowledges no tube-number notice (400); a QC override and release work as for any
   verification. Verifying an abnormal result on its sample's sheet is unchanged: the critical call, the QC override and
@@ -769,6 +789,11 @@ it as an attachment, and the WhatsApp message carries it when its template has a
 mobile number is verified (`VerifiedNumbers`, ASVS V6.6.1: a number typed one digit wrong, or one the telco gave to
 someone new, gets the notice without the report; see portal.md, *A number nobody has verified*). The e-mail keeps the PDF
 either way. SMS never carries it. Only released content is ever made into these PDFs.
+
+**A protected record on a shared number.** A record in a protected category gets no SMS or WhatsApp, with or without the
+PDF, when another patient has its number (`SharedNumbers`, Patients). The record is read as the release or amendment holds
+it (DX-2): a reactive HIV result puts the record in the HIV category in the same save that queues "report ready" (or
+"report amended"), so the first reactive report is not sent to the family's phone either.
 
 | Document kind | Id | Made by |
 |---|---|---|
