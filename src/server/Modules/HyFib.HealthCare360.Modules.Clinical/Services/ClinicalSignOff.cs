@@ -30,17 +30,21 @@ public interface IStayCareTeams
 /// <item>a discharge summary is signed by the stay's consultant or a doctor on its care team, as themselves
 /// (<see cref="DischargeSummaryCareTeamSetting"/>);</item>
 /// <item>another doctor's signed encounter is amended by its author, or by another doctor with the author's or the head of
-/// the department's approval (<see cref="EncounterAmendByAuthorSetting"/>);</item>
+/// the department's approval, and another doctor's open encounter is written and signed only by a doctor covering for its
+/// author (<see cref="EncounterAmendByAuthorSetting"/>);</item>
 /// <item>another doctor's critical result is acknowledged by a doctor covering for them: on the same stay's care team, or
 /// with a recorded handover (<see cref="CriticalResultCoveringSetting"/>).</item>
 /// </list>
 /// </summary>
 public static class ClinicalSignOff
 {
-    /// <summary>On (the default): only the stay's consultant or a doctor on its care team signs its discharge summary.</summary>
+    /// <summary>On (the default): only the stay's consultant or a doctor on its care team signs or amends its discharge summary.</summary>
     public const string DischargeSummaryCareTeamSetting = "clinical.dischargeSummary.careTeamOnly";
 
-    /// <summary>On (the default): a signed encounter is amended at once only by its author; anyone else asks.</summary>
+    /// <summary>
+    /// On (the default): an encounter is its author's. A signed one is amended at once only by its author, anyone else asks;
+    /// an open one is written and signed by its author or a doctor covering for them (<see cref="MayWriteEncounter"/>).
+    /// </summary>
     public const string EncounterAmendByAuthorSetting = "clinical.encounters.amendByAuthorOnly";
 
     /// <summary>On (the default): another doctor's critical result is acknowledged only by a covering doctor.</summary>
@@ -86,17 +90,35 @@ public static class ClinicalSignOff
             return false;
         }
 
-        if (doctor == ordering)
+        return doctor == ordering || Covers(ordering, doctor, patientId, stay, handovers, now);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="doctor"/> writes and signs <paramref name="encounter"/> while it is open: its author (the
+    /// doctor it was started for), a doctor on the care team of its stay when the author is on it too, or a doctor the author
+    /// handed this patient (or all their patients) over to, while the handover runs. Never an account that is not a doctor's:
+    /// a signature records the signer's own doctor.
+    /// </summary>
+    public static bool MayWriteEncounter(Encounter encounter, Guid? doctor, StayCareTeam? stay, IEnumerable<DoctorHandover> handovers, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(encounter);
+        ArgumentNullException.ThrowIfNull(handovers);
+        return doctor is { } writer
+               && (writer == encounter.PractitionerId || Covers(encounter.PractitionerId, writer, encounter.PatientId, stay, handovers, now));
+    }
+
+    /// <summary>
+    /// Whether <paramref name="doctor"/> covers for <paramref name="author"/> on <paramref name="patientId"/>: both on the care
+    /// team of the patient's stay, or on a handover from the author for this patient (or all) that runs at <paramref name="now"/>.
+    /// </summary>
+    private static bool Covers(Guid author, Guid doctor, Guid patientId, StayCareTeam? stay, IEnumerable<DoctorHandover> handovers, DateTimeOffset now)
+    {
+        if (stay is not null && stay.PatientId == patientId && stay.Includes(author) && stay.Includes(doctor))
         {
             return true;
         }
 
-        if (stay is not null && stay.PatientId == patientId && stay.Includes(ordering) && stay.Includes(doctor))
-        {
-            return true;
-        }
-
-        return handovers.Any(h => h.FromPractitionerId == ordering && h.ToPractitionerId == doctor && (h.PatientId is null || h.PatientId == patientId)
+        return handovers.Any(h => h.FromPractitionerId == author && h.ToPractitionerId == doctor && (h.PatientId is null || h.PatientId == patientId)
                                   && h.CoversAt(now));
     }
 }

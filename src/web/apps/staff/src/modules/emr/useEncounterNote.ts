@@ -17,7 +17,7 @@ export function useEncounterNote(encounter: EncounterDetail, today: string) {
   const queryClient = useQueryClient();
   const [defaults] = useState<EncounterFormValues>(() => toFormValues(encounter));
   const form = useForm<EncounterFormValues>({
-    resolver: zodResolver(encounterFormSchema(today)),
+    resolver: zodResolver(encounterFormSchema(today, encounter.followUpDate)),
     defaultValues: defaults,
     mode: 'onBlur',
   });
