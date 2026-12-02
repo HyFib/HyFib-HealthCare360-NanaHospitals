@@ -40,6 +40,8 @@ describe('session', () => {
 
   it('tells the server how long nobody has used the app when it refreshes in the background', async () => {
     vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-09T07:58:00Z'));
+    useSession.setState({ status: 'authenticated', accessToken: 't1', user: user() });
     vi.setSystemTime(new Date('2026-10-09T08:00:00Z'));
     markActivity();
     vi.setSystemTime(new Date('2026-10-09T08:04:30Z'));

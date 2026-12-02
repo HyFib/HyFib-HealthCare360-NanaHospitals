@@ -114,13 +114,15 @@ export const useSession = create<SessionState>((set, get) => ({
   setUser: (user) => set({ user }),
   setLocked: (locked) => set({ locked }),
   // The session is over: the server ended it (it expired, perhaps during an outage while the user was typing, or was
-  // ended elsewhere), or it was signed out (`auth.logout`, which first removes the user's drafts when they signed out
-  // themselves). The keys of writes whose outcome was not known are forgotten, and the user's drafts are closed; those
-  // kept on this computer stay, encrypted under the user's key, for them to find once they sign in again (SRS DED-10).
-  // They go once they are `DRAFT_KEPT_DAYS` old without their user signing in here (`openDrafts`).
+  // ended elsewhere), or it was signed out (`auth.logout`, which first removes the user's drafts, and forgets the keys of
+  // writes whose outcome was not known, when they signed out themselves). The user's drafts are closed; those kept on
+  // this computer stay, encrypted under the user's key, for them to find once they sign in again (SRS DED-10), and so do
+  // the keys of the writes in them, so that saving one again does not save it twice. The drafts go once they are
+  // `DRAFT_KEPT_DAYS` old without their user signing in here (`openDrafts`). The use kept for a page that opens next is
+  // forgotten too: nobody uses this session any more.
   clear: () => {
     closeDrafts();
-    forgetRememberedKeys();
+    forgetUse();
     set({ status: 'anonymous', accessToken: null, expiresAt: null, user: null, locked: false });
   },
 }));
@@ -149,6 +151,19 @@ let refreshing: Promise<string | null> | null = null;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 let lastActivity = Date.now();
 
+/** When this page took up the session it holds (signed in, or restored it); null while it holds none. */
+let heldFrom: number | null = null;
+useSession.subscribe((state, previous) => {
+  if (state.status !== 'authenticated') {
+    heldFrom = null;
+  } else if (previous.status !== 'authenticated') {
+    heldFrom = Date.now();
+  }
+});
+
+/** Sign-outs in this window, or told by another: an answer that left before one is not taken up after it. */
+let signOuts = 0;
+
 export function configureAuth(options: { clientType: ClientType }): void {
   clientType = options.clientType;
 }
@@ -166,17 +181,67 @@ activityChannel?.addEventListener('message', () => {
 });
 
 /**
+ * The last use of the session on this computer, kept for a page that opens next (a reload, a new window): opening a
+ * page is no sign of the session's user at the screen, so the page tells the server of this use, or of none, never of
+ * its own opening (review W-1). Kept only while a session is in use and unlocked, and forgotten when it ends.
+ */
+const KEPT_USE = 'hc360:last-use';
+
+/** What a page that has seen no use of its session says when it refreshes (`X-HC360-Idle`; AuthService.NoUseReported). */
+const NO_USE = 'none';
+
+function keptUse(): number | null {
+  try {
+    const at = Number(localStorage.getItem(KEPT_USE));
+    return Number.isFinite(at) && at > 0 && at <= Date.now() ? at : null;
+  } catch {
+    return null;
+  }
+}
+
+function keepUse(at: number): void {
+  try {
+    localStorage.setItem(KEPT_USE, String(at));
+  } catch {
+    // No storage (private mode, or blocked): a page that opens next says it has seen no use.
+  }
+}
+
+function forgetUse(): void {
+  try {
+    localStorage.removeItem(KEPT_USE);
+  } catch {
+    // No storage: nothing kept.
+  }
+}
+
+/**
  * Notes that someone is using the app now. Key presses, clicks, touches and scrolling count by themselves; an app calls
  * this for use the browser does not see, such as a video consultation in progress. It counts for the app's other
- * windows too.
+ * windows too, and for a page that opens next while the session is in use and unlocked.
  */
 export function markActivity(): void {
   const now = Date.now();
   lastActivity = now;
-  if (activityChannel && now - lastShared >= ACTIVITY_SHARE_MS) {
+  if (now - lastShared >= ACTIVITY_SHARE_MS) {
     lastShared = now;
-    activityChannel.postMessage(null);
+    activityChannel?.postMessage(null);
+    const { status, locked } = useSession.getState();
+    if (status === 'authenticated' && !locked) {
+      keepUse(now);
+    }
   }
+}
+
+/**
+ * What a refresh tells the server of use (`X-HC360-Idle`): whole seconds since the session was last used, here since this
+ * page took it up or in another of the app's windows, or else as kept for a page that opens; `none` when there was none.
+ * Use of the page before it held the session (the sign-in page, or moving the mouse while a reloaded page restores it)
+ * is not use of the session.
+ */
+function useReport(): string {
+  const at = heldFrom !== null && lastActivity >= heldFrom ? lastActivity : keptUse();
+  return at === null ? NO_USE : String(Math.max(0, Math.floor((Date.now() - at) / 1000)));
 }
 
 // The signs of use the idle lock (useIdle) and the server both count from, so they agree on when it was last used.
@@ -237,7 +302,12 @@ export function whenUnlocked(signal?: AbortSignal): Promise<boolean> {
   });
 }
 
-async function authFetch(path: string, body?: unknown, headers?: Record<string, string>): Promise<AuthResult> {
+async function authFetch(
+  path: string,
+  body?: unknown,
+  headers?: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<AuthResult> {
   const response = await fetch(`/api/v1/auth/${path}`, {
     method: 'POST',
     credentials: 'same-origin',
@@ -249,12 +319,99 @@ async function authFetch(path: string, body?: unknown, headers?: Record<string, 
       ...headers,
     },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
   });
   if (!response.ok) {
     throw await toApiError(response);
   }
   return response.status === 204 ? {} : ((await response.json()) as AuthResult);
 }
+
+/*
+ * A sign-out the server has not heard of yet (review W-1). Signed out while the server could not be reached (an outage,
+ * the WiFi down), the session ends here at once, but its refresh cookie, which script cannot remove, stays in the browser,
+ * and the session stays open on the server: the next reload on this computer would take it up again, unlocked. So the
+ * sign-out is kept on this computer until the server has it: before this app takes up any session again (a refresh, a
+ * page opening, another window's), the server is told first, and while it cannot be told no session is taken up. Signing
+ * in replaces the cookie, after which there is nothing left to tell.
+ */
+const SIGN_OUT_PENDING = 'hc360:sign-out-pending';
+
+/** How long signing out waits for the server before it ends the session here and tells the server later. */
+const SIGN_OUT_WAIT_MS = 8_000;
+
+/** Where the browser keeps nothing (private mode, storage blocked or full): this page still knows. */
+let signOutPendingHere = false;
+
+function signOutPending(): boolean {
+  if (signOutPendingHere) {
+    return true;
+  }
+  try {
+    return localStorage.getItem(SIGN_OUT_PENDING) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function keepSignOutPending(pending: boolean): void {
+  signOutPendingHere = false;
+  try {
+    if (pending) {
+      localStorage.setItem(SIGN_OUT_PENDING, String(Date.now()));
+    } else {
+      localStorage.removeItem(SIGN_OUT_PENDING);
+    }
+  } catch {
+    signOutPendingHere = pending;
+  }
+}
+
+/** Tells the server of the sign-out it has not had yet. True once it has it: the session is over there too. */
+async function tellSignOut(): Promise<boolean> {
+  try {
+    await authFetch('logout', undefined, undefined, AbortSignal.timeout(SIGN_OUT_WAIT_MS));
+    keepSignOutPending(false);
+    return true;
+  } catch {
+    // Unreachable still, or the server could not save it: kept for the next time.
+    return false;
+  }
+}
+
+/** Before a sign-in: the session signed out before it ends on the server first, where the server can be reached. */
+async function tellPendingSignOut(): Promise<void> {
+  if (signOutPending()) {
+    await tellSignOut();
+  }
+}
+
+/*
+ * Signing out in one of the app's windows ends the session in the others (review W-2): they share it (one refresh
+ * cookie), and one left on the previous user's screens would take up the next user's session through the cookie, so
+ * that what was typed there for one person would be saved as another.
+ */
+interface SignedOutMessage {
+  signedOut: true;
+  /** Signed out of a locked screen for someone else: the drafts, and the keys of writes in them, stay. */
+  keepDrafts: boolean;
+}
+
+const sessionChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('hc360:session');
+(sessionChannel as { unref?: () => void } | null)?.unref?.();
+sessionChannel?.addEventListener('message', (event: MessageEvent<SignedOutMessage | null>) => {
+  if (event.data?.signedOut !== true) {
+    return;
+  }
+  signOuts++;
+  clearTimeout(refreshTimer);
+  if (!event.data.keepDrafts) {
+    forgetRememberedKeys();
+  }
+  if (useSession.getState().status !== 'anonymous') {
+    useSession.getState().clear();
+  }
+});
 
 /** What the portal adds to an OTP request: the language the patient chose and the proof of work. */
 export interface OtpOptions {
@@ -275,17 +432,27 @@ function accept(result: AuthResult): AuthResult {
   return result;
 }
 
+/** A sign-in's session: it holds the cookie now, so a sign-out kept for an earlier one has nothing left to tell. */
+function signedIn(result: AuthResult): AuthResult {
+  if (result.accessToken) {
+    keepSignOutPending(false);
+  }
+  return accept(result);
+}
+
 export const auth = {
   async login(
     userName: string,
     password: string,
     device?: { deviceId?: string; deviceSecret?: string; facilityId?: string },
   ) {
-    return accept(await authFetch('login', { userName, password, ...device }));
+    await tellPendingSignOut();
+    return signedIn(await authFetch('login', { userName, password, ...device }));
   },
 
   async verifyMfa(challengeId: string, code: string) {
-    return accept(await authFetch('mfa', { challengeId, code }));
+    await tellPendingSignOut();
+    return signedIn(await authFetch('mfa', { challengeId, code }));
   },
 
   /**
@@ -299,7 +466,8 @@ export const auth = {
   },
 
   async verifyOtp(challengeId: string, code: string, options: OtpOptions = {}) {
-    return accept(await authFetch('otp/verify', { challengeId, code }, otpHeaders(options)));
+    await tellPendingSignOut();
+    return signedIn(await authFetch('otp/verify', { challengeId, code }, otpHeaders(options)));
   },
 
   /** Adopts tokens returned by other auth endpoints (change password, MFA enable, facility switch). */
@@ -309,14 +477,35 @@ export const auth = {
 
   /**
    * Single-flight refresh, taking turns with the app's other windows (`oneWindowAtATime`); network failures keep the
-   * session (WiFi blips must not sign people out). It tells the server how long nobody has used the app, since refreshing
-   * alone, in the background, is no sign of anyone at the screen: the server locks the screen and ends the session by
-   * that.
+   * session (WiFi blips must not sign people out). It tells the server how long nobody has used the app (`useReport`),
+   * since refreshing alone, in the background, is no sign of anyone at the screen: the server locks the screen and ends
+   * the session by that.
+   *
+   * No session is taken up while a sign-out on this computer has not reached the server: it is sent first, and the
+   * session ends here whether or not it can be (review W-1). Nor is one that belongs to someone else: the app's windows
+   * share the refresh cookie, so after another user signed in elsewhere on this computer it renews their session, and
+   * this window's screens, the previous user's, must not carry on in it (review W-2).
    */
   refresh(): Promise<string | null> {
     refreshing ??= oneWindowAtATime(async () => {
       try {
-        const result = await authFetch('refresh', undefined, { 'X-HC360-Idle': String(idleSeconds()) });
+        if (signOutPending()) {
+          await tellSignOut();
+          endHere();
+          return null;
+        }
+        const before = signOuts;
+        const result = await authFetch('refresh', undefined, { 'X-HC360-Idle': useReport() });
+        if (before !== signOuts || signOutPending()) {
+          // Signed out (here, or in another window) while the answer was on its way: it is not taken up.
+          endHere();
+          return null;
+        }
+        const held = useSession.getState().user;
+        if (held && result.user && result.user.id !== held.id) {
+          endHere();
+          return null;
+        }
         accept(result);
         return result.accessToken ?? null;
       } catch (error) {
@@ -336,7 +525,8 @@ export const auth = {
    * Restores the session from the refresh cookie on app start. Without it the sign-in page shows. Whether the server
    * said the session is over (it expired while the app was closed, or during an outage) or could not answer (a server
    * error, the WiFi down), nobody signed out, so the drafts stay for their user to find once signed in again (SRS
-   * DED-10).
+   * DED-10). The page has just opened, so it tells the server only of use it knows of (`useReport`): a session left
+   * unused for the idle lock time comes back locked, whoever reloaded the page.
    */
   async restore(): Promise<boolean> {
     const token = await auth.refresh();
@@ -357,24 +547,36 @@ export const auth = {
 
   /**
    * Ends the session, on the server too. Signed out by its own user, their drafts go with it (they were asked first), so
-   * nothing they typed stays for the next user. `keepDrafts` is for a session ended by someone else, as from a locked
-   * screen ("Not Asha? Sign out"), or by a user who never had their drafts open in it: nobody chose to discard them, so
-   * they stay, sealed under the user's key, for the user's next sign-in.
+   * nothing they typed stays for the next user, and so do the keys of writes whose outcome was not known. `keepDrafts` is
+   * for a session ended by someone else, as from a locked screen ("Not Asha? Sign out"), or by a user who never had their
+   * drafts open in it: nobody chose to discard them, so they stay, sealed under the user's key, for the user's next
+   * sign-in, with those keys.
+   *
+   * The session ends here at once, and in the app's other windows (review W-2); the server is told next, and where it
+   * cannot be reached the sign-out is kept until it has it (review W-1).
    */
   async logout(options: { keepDrafts?: boolean } = {}) {
     const userId = useSession.getState().user?.id;
-    try {
-      await authFetch('logout');
-    } catch {
-      // Sign out locally even if the server is unreachable.
-    }
+    const keepDrafts = options.keepDrafts === true;
+    signOuts++;
     clearTimeout(refreshTimer);
-    if (!options.keepDrafts) {
+    keepSignOutPending(true);
+    if (!keepDrafts) {
       clearDrafts(userId);
+      forgetRememberedKeys();
     }
+    // The screens go at once, here and in the app's other windows, without waiting for the server.
+    sessionChannel?.postMessage({ signedOut: true, keepDrafts } satisfies SignedOutMessage);
     useSession.getState().clear();
+    await tellSignOut();
   },
 };
+
+/** The session ends in this window (not on the server): its screens go, and nothing renews it. */
+function endHere(): void {
+  clearTimeout(refreshTimer);
+  useSession.getState().clear();
+}
 
 /**
  * The app's windows on this computer share one refresh cookie, which the server replaces at every refresh. One presented
