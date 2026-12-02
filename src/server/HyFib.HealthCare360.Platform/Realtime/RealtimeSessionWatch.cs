@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using HyFib.HealthCare360.Platform.Security;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
@@ -27,8 +28,10 @@ internal static class RealtimeSessionWatch
 
     /// <summary>
     /// Looks at the connection's session every <paramref name="interval"/> until the connection closes, and closes it
-    /// (<see cref="HubCallerContext.Abort"/>) once the session is no longer open and unlocked. A look that fails (the
-    /// database is away for a moment) leaves the connection as it is until the next: its token still expires.
+    /// (<see cref="HubCallerContext.Abort"/>) once the session is no longer open and unlocked. The first look comes at a
+    /// moment of the connection's own within the first interval (<see cref="FirstLookIn"/>), so the connections that open
+    /// together (every screen reconnecting after a restart) do not all look at once, every interval after. A look that
+    /// fails (the database is away for a moment) leaves the connection as it is until the next: its token still expires.
     /// </summary>
     public static async Task WatchAsync(
         HubCallerContext connection, ISessionValidator sessions, TimeSpan interval, TimeProvider time, ILogger logger)
@@ -36,8 +39,9 @@ internal static class RealtimeSessionWatch
         var closed = connection.ConnectionAborted;
         try
         {
+            await Task.Delay(FirstLookIn(interval), time, closed);
             using var timer = new PeriodicTimer(interval, time);
-            while (await timer.WaitForNextTickAsync(closed))
+            do
             {
                 bool active;
                 try
@@ -56,10 +60,15 @@ internal static class RealtimeSessionWatch
                     return;
                 }
             }
+            while (await timer.WaitForNextTickAsync(closed));
         }
         catch (OperationCanceledException) when (closed.IsCancellationRequested)
         {
             // The connection closed: nothing more to watch.
         }
     }
+
+    /// <summary>When a connection first looks at its session: a moment drawn at random within the first <paramref name="interval"/>.</summary>
+    internal static TimeSpan FirstLookIn(TimeSpan interval) =>
+        TimeSpan.FromMilliseconds(RandomNumberGenerator.GetInt32(Math.Max(1, (int)Math.Min(int.MaxValue, interval.TotalMilliseconds))));
 }

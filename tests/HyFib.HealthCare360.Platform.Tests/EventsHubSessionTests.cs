@@ -78,6 +78,16 @@ public sealed class EventsHubSessionTests
     }
 
     [Fact]
+    public void Connections_look_first_at_moments_of_their_own_within_the_first_interval()
+    {
+        // Every screen reconnects at once after a restart: their looks at the session would otherwise come all together.
+        var firstLooks = Enumerable.Range(0, 50).Select(_ => RealtimeSessionWatch.FirstLookIn(EventsHub.SessionCheckInterval)).ToList();
+
+        firstLooks.ShouldAllBe(at => at >= TimeSpan.Zero && at < EventsHub.SessionCheckInterval);
+        firstLooks.Distinct().Count().ShouldBeGreaterThan(1);
+    }
+
+    [Fact]
     public async Task A_session_that_has_ended_follows_nothing_more_and_its_connection_closes()
     {
         Grant("lab.orders.read");
