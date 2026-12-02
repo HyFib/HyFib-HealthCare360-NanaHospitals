@@ -71,6 +71,16 @@ public sealed class PlannedMeal : Entity, IFacilityScoped
             Remarks = reason;
         }
     }
+
+    /// <summary>The patient moved to another bed: a meal still to be served goes there. Served and cancelled meals stay as they were.</summary>
+    public void MoveTo(Guid? wardId, string? bedLabel)
+    {
+        if (Status == MealDeliveryStatus.Planned)
+        {
+            WardId = wardId;
+            BedLabel = bedLabel;
+        }
+    }
 }
 
 /// <summary>Delivery transitions: Planned → Delivered or NotTaken; Delivered → Returned. Cancelled meals are final.</summary>

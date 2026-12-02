@@ -20,20 +20,26 @@ public sealed record DietForPlanning(
     Guid? WardId,
     string? BedLabel);
 
-public sealed record PlannedMealSnapshot(Guid Id, Guid DietOrderId, Guid AdmissionId, DateOnly PlanDate, MealSlot Slot, MealDeliveryStatus Status);
+/// <summary>A planned meal as the planner needs it, with the ward and bed it is to be taken to.</summary>
+public sealed record PlannedMealSnapshot(
+    Guid Id, Guid DietOrderId, Guid AdmissionId, DateOnly PlanDate, MealSlot Slot, MealDeliveryStatus Status, Guid? WardId = null, string? BedLabel = null);
 
 public sealed record MealToAdd(DietForPlanning Diet, MealSlot Slot);
 
-public sealed record MealPlanChanges(IReadOnlyList<MealToAdd> ToAdd, IReadOnlyList<Guid> ToCancel)
+/// <summary>A planned meal to be taken to the patient's new ward and bed.</summary>
+public sealed record MealMove(Guid MealId, Guid? WardId, string? BedLabel);
+
+public sealed record MealPlanChanges(IReadOnlyList<MealToAdd> ToAdd, IReadOnlyList<Guid> ToCancel, IReadOnlyList<MealMove> ToMove)
 {
-    public bool IsEmpty => ToAdd.Count == 0 && ToCancel.Count == 0;
+    public bool IsEmpty => ToAdd.Count == 0 && ToCancel.Count == 0 && ToMove.Count == 0;
 }
 
 /// <summary>
-/// Ward-wise meal planning (DIET-02). Reconciling a day's plan with the active diet orders is idempotent, so the plan can
+/// Ward-wise meal planning (DIET-02). Reconciling a day's plan with the diet orders in force is idempotent, so the plan can
 /// be regenerated at any time: meals still to be served are added, planned meals whose order stopped or no longer covers
-/// that round are cancelled (a switch to nil-by-mouth cancels the next meal immediately), served meals are never
-/// touched, and nothing is added for a round whose service time has passed.
+/// that round are cancelled (a switch to nil-by-mouth cancels the next meal immediately), meals still to be served go to
+/// the ward and bed the patient is in now, served meals are never touched, and nothing is added for a round whose service
+/// time has passed.
 /// </summary>
 public static class MealPlanner
 {
@@ -46,6 +52,15 @@ public static class MealPlanner
                         && (!active.TryGetValue(m.DietOrderId, out var diet) || diet.IsNilByMouth || !MealSlots.Contains(diet.Slots, m.Slot)))
             .Select(m => m.Id)
             .ToHashSet();
+
+        // A meal planned before the patient moved would otherwise be taken to the old bed, and to whoever lies in it now.
+        var toMove = existing
+            .Where(m => m.PlanDate == planDate && IsCancellable(m, now) && !toCancel.Contains(m.Id))
+            .Select(m => (Meal: m, Diet: active[m.DietOrderId]))
+            .Where(x => x.Diet.WardId is not null
+                        && (x.Meal.WardId != x.Diet.WardId || !string.Equals(x.Meal.BedLabel, x.Diet.BedLabel, StringComparison.Ordinal)))
+            .Select(x => new MealMove(x.Meal.Id, x.Diet.WardId, x.Diet.BedLabel))
+            .ToList();
 
         var toAdd = new List<MealToAdd>();
         foreach (var diet in active.Values.Where(d => !d.IsNilByMouth))
@@ -69,11 +84,17 @@ public static class MealPlanner
             }
         }
 
-        return new MealPlanChanges(toAdd, toCancel.ToList());
+        return new MealPlanChanges(toAdd, toCancel.ToList(), toMove);
     }
 
     /// <summary>Planned meals to cancel from <paramref name="from"/> on (discharge): rounds already served stay as they are.</summary>
-    public static IReadOnlyList<Guid> CancelFrom(IEnumerable<PlannedMealSnapshot> meals, DateTimeOffset from) =>
+    public static IReadOnlyList<Guid> CancelFrom(IEnumerable<PlannedMealSnapshot> meals, DateTimeOffset from) => StillToServe(meals, from);
+
+    /// <summary>
+    /// Planned meals still to be served after <paramref name="from"/>: those a move to another bed then takes along. A
+    /// round served before the move, or still marked planned though its time has passed, stays where the patient was.
+    /// </summary>
+    public static IReadOnlyList<Guid> StillToServe(IEnumerable<PlannedMealSnapshot> meals, DateTimeOffset from) =>
         meals.Where(m => IsCancellable(m, from)).Select(m => m.Id).ToList();
 
     private static bool IsCancellable(PlannedMealSnapshot meal, DateTimeOffset now) =>

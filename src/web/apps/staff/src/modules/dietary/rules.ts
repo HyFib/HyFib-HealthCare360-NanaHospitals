@@ -129,6 +129,32 @@ export const COMMON_RESTRICTIONS = [
 
 export const MAX_RESTRICTIONS = 10;
 
+/** What the panel needs of a diet order to tell which one the kitchen serves. */
+export interface DietOrderSpan {
+  status: string;
+  startDate: string;
+  endDate: string | null;
+}
+
+/**
+ * The stay's diet today and the change waiting for a later day. An order changed from a later day stays active until the
+ * day before the change (its end date) and the change waits for its first day, so both are active until then. `current`
+ * is the active order in force today, else the next one waiting for its day; `next` is a change waiting after `current`.
+ * Dates are "yyyy-MM-dd" (IST), as the server sends them.
+ */
+export function dietInForce<T extends DietOrderSpan>(
+  orders: readonly T[],
+  today: string,
+): { current: T | null; next: T | null } {
+  const active = orders.filter((o) => o.status === 'Active' && (o.endDate === null || o.endDate >= today));
+  const waiting = active.filter((o) => o.startDate > today).sort((a, b) => a.startDate.localeCompare(b.startDate));
+  const inForce = active.find((o) => o.startDate <= today) ?? null;
+  if (inForce) {
+    return { current: inForce, next: waiting[0] ?? null };
+  }
+  return { current: waiting[0] ?? null, next: waiting[1] ?? null };
+}
+
 /** Free text or chips → clean restriction list: trimmed, no blanks, no duplicates (case-insensitive), at most 10. */
 export function normalizeRestrictions(values: readonly string[]): string[] {
   const seen = new Set<string>();

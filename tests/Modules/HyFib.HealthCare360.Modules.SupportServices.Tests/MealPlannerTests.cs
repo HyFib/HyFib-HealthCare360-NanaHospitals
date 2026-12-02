@@ -14,8 +14,9 @@ public sealed class MealPlannerTests
         new(orderId ?? Guid.NewGuid(), Admission, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), code, code, nilByMouth, slots, FoodPreference.Vegetarian,
             ["No onion"], null, null, Guid.NewGuid(), "GWM-03");
 
-    private static PlannedMealSnapshot Meal(Guid orderId, MealSlot slot, MealDeliveryStatus status = MealDeliveryStatus.Planned, DateOnly? date = null) =>
-        new(Guid.NewGuid(), orderId, Admission, date ?? Today, slot, status);
+    private static PlannedMealSnapshot Meal(
+        Guid orderId, MealSlot slot, MealDeliveryStatus status = MealDeliveryStatus.Planned, DateOnly? date = null, DietForPlanning? at = null) =>
+        new(Guid.NewGuid(), orderId, Admission, date ?? Today, slot, status, at?.WardId, at?.BedLabel);
 
     [Fact]
     public void Every_round_of_the_diet_is_planned_for_a_future_day()
@@ -38,7 +39,7 @@ public sealed class MealPlannerTests
     public void Regenerating_an_up_to_date_plan_changes_nothing()
     {
         var diet = Diet();
-        PlannedMealSnapshot[] existing = [.. MealSlots.Split(diet.Slots).Select(s => Meal(diet.DietOrderId, s))];
+        PlannedMealSnapshot[] existing = [.. MealSlots.Split(diet.Slots).Select(s => Meal(diet.DietOrderId, s, at: diet))];
 
         MealPlanner.Reconcile(Today, [diet], existing, At(5)).IsEmpty.ShouldBeTrue();
     }

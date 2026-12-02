@@ -52,7 +52,7 @@ internal sealed class DietServiceOrderPlacedHandler(HospitalDbContext db, MealPl
             .OrderByDescending(o => o.CreatedAt)
             .ToListAsync(cancellationToken);
         var previous = current.FirstOrDefault();
-        current.ForEach(o => o.Supersede(today, now));
+        current.ForEach(o => o.Supersede(today, today, now));
 
         var instructions = string.IsNullOrWhiteSpace(domainEvent.ClinicalNotes) ? domainEvent.ServiceName : domainEvent.ClinicalNotes;
         var order = new DietOrder
@@ -76,7 +76,7 @@ internal sealed class DietServiceOrderPlacedHandler(HospitalDbContext db, MealPl
             NeedsReview = matched is null || previous is null,
         };
         db.Add(order);
-        await mealPlans.ReconcileAdmissionAsync(admission.Id, [order], today, now, cancellationToken);
+        await mealPlans.ReplanAdmissionAsync(admission.Id, now, cancellationToken);
     }
 }
 
@@ -95,8 +95,20 @@ internal sealed class DietServiceOrderCancelledHandler(HospitalDbContext db, Mea
         var now = time.GetUtcNow();
         var reason = $"Clinical order cancelled: {domainEvent.Reason}";
         order.Stop(null, reason.Length <= 300 ? reason : reason[..300], IndiaClock.LocalDate(now), now);
-        await mealPlans.ReconcileAdmissionAsync(order.AdmissionId, [], IndiaClock.LocalDate(now), now, cancellationToken);
+        await mealPlans.ReplanAdmissionAsync(order.AdmissionId, now, cancellationToken);
     }
+}
+
+/// <summary>
+/// A transfer (PatientTransferred): the patient's meals still to be served after the move go to the new ward and bed,
+/// so the pantry does not take them to the old bed, whose next patient may be on another diet or allergic to them. Handled
+/// again, it finds the meals already there. The hourly plan takes any meal planned before to where the patient is now
+/// as well (<see cref="MealPlanner.Reconcile"/>).
+/// </summary>
+internal sealed class DietPatientTransferredHandler(MealPlanService mealPlans) : IDomainEventHandler<PatientTransferred>
+{
+    public Task HandleAsync(PatientTransferred domainEvent, CancellationToken cancellationToken) =>
+        mealPlans.RelocateAsync(domainEvent.AdmissionId, domainEvent.ToBedId, domainEvent.ToWardId, domainEvent.TransferredAt, cancellationToken);
 }
 
 /// <summary>Discharge (DIET-01): the diet order completes and meals planned after the discharge time are cancelled.</summary>

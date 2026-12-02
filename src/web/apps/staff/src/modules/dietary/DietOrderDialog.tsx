@@ -22,7 +22,7 @@ import {
   ToggleButton,
 } from '@fluentui/react-components';
 import { FoodRegular } from '@fluentui/react-icons';
-import { isApiError, todayIso, useDebouncedValue } from '@hc360/core';
+import { formatDateOnly, isApiError, todayIso, useDebouncedValue } from '@hc360/core';
 import { CheckboxGroup, useNotify, useUnsavedChanges, useValuesChanged } from '@hc360/ui';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -65,8 +65,9 @@ export interface DietAdmission {
 }
 
 /**
- * Write (or change) the diet for an admitted patient. The new order replaces the current one and today's meal plan
- * is updated at once; nil by mouth cancels the next meal immediately.
+ * Write (or change) the diet for an admitted patient. The new order replaces the current one from the day it starts and
+ * the meal plan is updated at once: nil by mouth from today cancels the next meal immediately, while a change from
+ * tomorrow leaves the rest of today's meals as they are.
  */
 export function DietOrderDialog({
   admission,
@@ -140,7 +141,9 @@ export function DietOrderDialog({
     onSuccess: (order) => {
       notify.success(
         `${order.dietName ?? 'Diet'} ordered for ${admission.patientName}`,
-        'Today’s meal plan has been updated.',
+        startDate > todayIso()
+          ? `It starts on ${formatDateOnly(startDate)}; today’s meals are served as before.`
+          : 'Today’s meal plan has been updated.',
       );
       void queryClient.invalidateQueries({ queryKey: dietaryKeys.all });
       onClose();

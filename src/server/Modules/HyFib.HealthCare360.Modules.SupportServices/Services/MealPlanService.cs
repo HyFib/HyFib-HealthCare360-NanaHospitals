@@ -10,8 +10,9 @@ namespace HyFib.HealthCare360.Modules.SupportServices.Services;
 
 /// <summary>
 /// Ward-wise meal plans (DIET-02), kitchen production lists (DIET-03), meal delivery tracking (DIET-04) and optional
-/// daily diet charges to the IP bill (DIET-05). Planning is idempotent and reconciles with the live diet orders, so the
-/// hourly job, a manual regeneration and a diet change during the day all converge on the same plan.
+/// daily diet charges to the IP bill (DIET-05). Planning is idempotent and reconciles with the diet orders in force on
+/// the day (<see cref="DietOrder.IsEffectiveOn"/>) and with where the patient lies now, so the hourly job, a manual
+/// regeneration, a diet change during the day and a transfer all converge on the same plan.
 /// </summary>
 public sealed class MealPlanService(
     HospitalDbContext db,
@@ -25,10 +26,11 @@ public sealed class MealPlanService(
     /// <summary>Facility setting (bool): post one diet charge per admission per day. Off by default (many hospitals include food in the bed tariff).</summary>
     public const string DietChargesSetting = "supportservices.diet.chargesEnabled";
 
-    /// <summary>Generates or refreshes the plan of a date for every active diet order, then posts due diet charges.</summary>
+    /// <summary>Generates or refreshes the plan of a date for every diet order in force on it, then posts due diet charges.</summary>
     public async Task<MealPlanResult> GenerateAsync(DateOnly date, CancellationToken ct)
     {
         var now = time.GetUtcNow();
+        await CloseEndedOrdersAsync(IndiaClock.LocalDate(now), now, ct);
         var diets = await ActiveDietsAsync(date, null, ct);
         var existing = await db.Set<PlannedMeal>().Where(m => m.PlanDate == date).ToListAsync(ct);
         var changes = MealPlanner.Reconcile(date, diets, existing.Select(Snapshot).ToList(), now);
@@ -40,19 +42,78 @@ public sealed class MealPlanService(
         // The charge poster only stages the charges in this unit of work: they reach the IP bill when saved.
         await db.SaveChangesAsync(ct);
         var planned = await db.Set<PlannedMeal>().CountAsync(m => m.PlanDate == date && m.Status != MealDeliveryStatus.Cancelled, ct);
-        return new MealPlanResult(date, changes.ToAdd.Count, changes.ToCancel.Count, planned, charges);
+        return new MealPlanResult(date, changes.ToAdd.Count, changes.ToCancel.Count, planned, charges, changes.ToMove.Count);
     }
 
     /// <summary>
-    /// Stages plan changes for one admission from in-memory active orders (a new, superseded or stopped order not yet
-    /// saved). Used inside other units of work, including domain-event handlers, so it never saves.
+    /// Stages plan changes for one admission on one date from its diet orders as this unit of work has them: saved ones
+    /// with their changes not yet saved (an order just superseded or stopped), and new ones not yet saved. Used inside
+    /// other units of work, including domain-event handlers, so it never saves.
     /// </summary>
-    public async Task ReconcileAdmissionAsync(Guid admissionId, IReadOnlyCollection<DietOrder> activeOrders, DateOnly date, DateTimeOffset asOf, CancellationToken ct)
+    public async Task ReconcileAdmissionAsync(Guid admissionId, DateOnly date, DateTimeOffset asOf, CancellationToken ct)
     {
-        var existing = await db.Set<PlannedMeal>().Where(m => m.AdmissionId == admissionId && m.PlanDate == date).ToListAsync(ct);
-        var diets = await DietsForAsync(admissionId, activeOrders.Where(o => o.IsEffectiveOn(date)).ToList(), ct);
+        var saved = await db.Set<PlannedMeal>().Where(m => m.AdmissionId == admissionId && m.PlanDate == date).ToListAsync(ct);
+        var staged = db.Set<PlannedMeal>().Local.Where(m => m.AdmissionId == admissionId && m.PlanDate == date);
+        var existing = saved.Concat(staged).DistinctBy(m => m.Id).ToList();
+        var diets = await DietsForAsync(admissionId, await OrdersInForceAsync(admissionId, date, ct), ct);
         var changes = MealPlanner.Reconcile(date, diets, existing.Select(Snapshot).ToList(), asOf);
         Apply(changes, existing, date, asOf);
+    }
+
+    /// <summary>
+    /// Stages the admission's plan for today and, if the kitchen has already planned it, for tomorrow, after a diet order
+    /// was written, replaced or stopped (<see cref="ReconcileAdmissionAsync"/>). Never saves.
+    /// </summary>
+    public async Task ReplanAdmissionAsync(Guid admissionId, DateTimeOffset asOf, CancellationToken ct)
+    {
+        var today = IndiaClock.LocalDate(asOf);
+        await ReconcileAdmissionAsync(admissionId, today, asOf, ct);
+        var tomorrow = today.AddDays(1);
+        if (await db.Set<PlannedMeal>().AnyAsync(m => m.PlanDate == tomorrow, ct))
+        {
+            await ReconcileAdmissionAsync(admissionId, tomorrow, asOf, ct);
+        }
+    }
+
+    /// <summary>
+    /// Stages the move of an admission's meals still to be served after <paramref name="from"/> (a transfer) to the bed it
+    /// went to and that bed's ward. Used inside the transfer's unit of work, so it never saves.
+    /// </summary>
+    public async Task RelocateAsync(Guid admissionId, Guid toBedId, Guid? toWardId, DateTimeOffset from, CancellationToken ct)
+    {
+        var bed = await db.Set<Bed>().AsNoTracking().Where(b => b.Id == toBedId).Select(b => new { b.WardId, b.Label }).FirstOrDefaultAsync(ct);
+        var firstDate = IndiaClock.LocalDate(from);
+        var meals = await db.Set<PlannedMeal>()
+            .Where(m => m.AdmissionId == admissionId && m.PlanDate >= firstDate && m.Status == MealDeliveryStatus.Planned)
+            .ToListAsync(ct);
+        var moving = MealPlanner.StillToServe(meals.Select(Snapshot), from).ToHashSet();
+        foreach (var meal in meals.Where(m => moving.Contains(m.Id)))
+        {
+            meal.MoveTo(toWardId ?? bed?.WardId, bed?.Label);
+        }
+    }
+
+    /// <summary>
+    /// Closes the orders a later order replaced from a day that has now come (<see cref="DietOrder.CloseIfEnded"/>), so
+    /// the lists of active orders no longer show them. Staged with the plan.
+    /// </summary>
+    private async Task CloseEndedOrdersAsync(DateOnly today, DateTimeOffset now, CancellationToken ct)
+    {
+        var ended = await db.Set<DietOrder>()
+            .Where(o => o.Status == DietOrderStatus.Active && o.EndDate != null && o.EndDate < today)
+            .ToListAsync(ct);
+        ended.ForEach(o => o.CloseIfEnded(today, now));
+    }
+
+    /// <summary>
+    /// The admission's orders in force on <paramref name="date"/> as this unit of work has them: an order superseded or
+    /// stopped but not yet saved is left out, and one written but not yet saved is in.
+    /// </summary>
+    private async Task<List<DietOrder>> OrdersInForceAsync(Guid admissionId, DateOnly date, CancellationToken ct)
+    {
+        var saved = await db.Set<DietOrder>().Where(o => o.AdmissionId == admissionId && o.Status == DietOrderStatus.Active).ToListAsync(ct);
+        var staged = db.Set<DietOrder>().Local.Where(o => o.AdmissionId == admissionId);
+        return saved.Concat(staged).DistinctBy(o => o.Id).Where(o => o.IsEffectiveOn(date)).ToList();
     }
 
     /// <summary>Stages the cancellation of an admission's planned meals served after <paramref name="from"/> (discharge).</summary>
@@ -261,6 +322,12 @@ public sealed class MealPlanService(
             meal.Cancel("Diet order changed or stopped.");
         }
 
+        var moves = changes.ToMove.ToDictionary(m => m.MealId);
+        foreach (var meal in existing.Where(m => moves.ContainsKey(m.Id)))
+        {
+            meal.MoveTo(moves[meal.Id].WardId, moves[meal.Id].BedLabel);
+        }
+
         foreach (var add in changes.ToAdd)
         {
             db.Add(new PlannedMeal
@@ -290,5 +357,5 @@ public sealed class MealPlanService(
         o.Id, o.AdmissionId, o.PatientId, o.FacilityId, o.DietTypeId, code, name, category == DietCategory.NilByMouth, o.MealSlots, o.Preference,
         o.Restrictions, o.AllergyNotes, o.Instructions, wardId, bedLabel);
 
-    private static PlannedMealSnapshot Snapshot(PlannedMeal m) => new(m.Id, m.DietOrderId, m.AdmissionId, m.PlanDate, m.Slot, m.Status);
+    private static PlannedMealSnapshot Snapshot(PlannedMeal m) => new(m.Id, m.DietOrderId, m.AdmissionId, m.PlanDate, m.Slot, m.Status, m.WardId, m.BedLabel);
 }

@@ -24,7 +24,7 @@ public sealed class DietOrderTests
     {
         var order = Active();
 
-        order.Supersede(Today, Now);
+        order.Supersede(Today, Today, Now);
 
         order.Status.ShouldBe(DietOrderStatus.Stopped);
         order.EndDate.ShouldBe(Today.AddDays(-1));
@@ -37,7 +37,7 @@ public sealed class DietOrderTests
     {
         var order = Active(Today);
 
-        order.Supersede(Today, Now);
+        order.Supersede(Today, Today, Now);
 
         order.EndDate.ShouldBe(Today);
         order.IsEffectiveOn(Today).ShouldBeFalse();

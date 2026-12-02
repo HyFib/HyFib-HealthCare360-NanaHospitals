@@ -8,8 +8,9 @@ namespace HyFib.HealthCare360.Modules.SupportServices.Services;
 
 /// <summary>
 /// Diet orders from doctors, dietitians and nurses (DIET-01) and from clinical orders. A new order supersedes the
-/// admission's current one and today's (and an already planned tomorrow's) meal plan is reconciled in the same
-/// transaction, so a switch to nil-by-mouth before surgery cancels the next meal immediately.
+/// admission's current one from its first day and today's (and an already planned tomorrow's) meal plan is reconciled in
+/// the same transaction, so a switch to nil-by-mouth before surgery cancels the next meal immediately, while a change
+/// from tomorrow leaves the rest of today's meals as they were.
 /// </summary>
 public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealPlans, ICurrentUser currentUser, TimeProvider time)
 {
@@ -42,7 +43,7 @@ public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealP
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var current = await db.Set<DietOrder>().Where(o => o.AdmissionId == admission.Id && o.Status == DietOrderStatus.Active).ToListAsync(ct);
-        current.ForEach(o => o.Supersede(start, now));
+        current.ForEach(o => o.Supersede(start, today, now));
         var order = new DietOrder
         {
             FacilityId = admission.FacilityId,
@@ -65,7 +66,7 @@ public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealP
         db.Add(order);
         await db.SaveChangesAsync(ct);
 
-        await ReplanAsync(admission.Id, [order], now, ct);
+        await mealPlans.ReplanAdmissionAsync(admission.Id, now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return await GetAsync(order.Id, ct);
@@ -86,7 +87,8 @@ public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealP
             return stopped.Error!;
         }
 
-        await ReplanAsync(order.AdmissionId, [], now, ct);
+        // Another order of the stay may still be in force today (one this order was to replace from tomorrow): its meals stay.
+        await mealPlans.ReplanAdmissionAsync(order.AdmissionId, now, ct);
         await db.SaveChangesAsync(ct);
         return await GetAsync(order.Id, ct);
     }
@@ -146,18 +148,6 @@ public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealP
                 r.Order.CalorieTargetKcal, r.Order.MealSlots, MealSlots.Split(r.Order.MealSlots), r.Order.StartDate, r.Order.EndDate, r.Order.Status,
                 r.Order.Source, r.Order.OrderedByName, r.Order.NeedsReview, r.Order.CreatedAt, r.Order.StoppedAt, r.Order.StopReason))
             .ToList();
-    }
-
-    /// <summary>Reconciles today's plan and, if the kitchen already planned it, tomorrow's.</summary>
-    private async Task ReplanAsync(Guid admissionId, IReadOnlyCollection<DietOrder> activeOrders, DateTimeOffset now, CancellationToken ct)
-    {
-        var today = IndiaClock.LocalDate(now);
-        await mealPlans.ReconcileAdmissionAsync(admissionId, activeOrders, today, now, ct);
-        var tomorrow = today.AddDays(1);
-        if (await db.Set<PlannedMeal>().AnyAsync(m => m.PlanDate == tomorrow, ct))
-        {
-            await mealPlans.ReconcileAdmissionAsync(admissionId, activeOrders, tomorrow, now, ct);
-        }
     }
 
     /// <summary>Who ordered the diet: dietitians and nurses are told apart from doctors by their practitioner record.</summary>

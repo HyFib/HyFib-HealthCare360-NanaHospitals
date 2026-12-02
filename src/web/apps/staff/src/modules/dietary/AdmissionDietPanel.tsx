@@ -12,7 +12,7 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { CheckmarkRegular, EditRegular, FoodRegular, StopRegular, WarningRegular } from '@fluentui/react-icons';
-import { formatDateOnly, formatDateTime } from '@hc360/core';
+import { formatDateOnly, formatDateTime, todayIso } from '@hc360/core';
 import { DataTable, EmptyState, ErrorState, StatusBadge, useNotify } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -20,7 +20,7 @@ import { usePermission } from '@/lib/permissions';
 import { ReasonDialog } from '@/modules/inpatient/ReasonDialog';
 import { DIET_SOURCE_LABEL, dietaryApi, dietaryKeys, dietaryQueries, type DietOrderDto } from './api';
 import { DietOrderDialog, type DietAdmission } from './DietOrderDialog';
-import { describeSlots, PREFERENCE_LABEL } from './rules';
+import { describeSlots, dietInForce, PREFERENCE_LABEL } from './rules';
 
 const useStyles = makeStyles({
   current: {
@@ -47,7 +47,8 @@ export function AdmissionDietPanel({ admission, canOrder }: { admission: DietAdm
   const orders = useQuery(dietaryQueries.admissionOrders(admission.admissionId));
   const [editing, setEditing] = useState<'new' | DietOrderDto | null>(null);
   const [stopping, setStopping] = useState<DietOrderDto | null>(null);
-  const current = orders.data?.find((o) => o.status === 'Active') ?? null;
+  // The diet served today; a change from a later day waits beside it until then.
+  const { current, next } = dietInForce(orders.data ?? [], todayIso());
 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: dietaryKeys.all });
   const review = useMutation({
@@ -125,9 +126,18 @@ export function AdmissionDietPanel({ admission, canOrder }: { admission: DietAdm
           )}
           {current.instructions && <Text>Kitchen: {current.instructions}</Text>}
           <Caption1 className={styles.muted}>
-            From {formatDateOnly(current.startDate)} · ordered by{' '}
+            From {formatDateOnly(current.startDate)}
+            {current.endDate ? ` until ${formatDateOnly(current.endDate)}` : ''} · ordered by{' '}
             {current.orderedByName ?? DIET_SOURCE_LABEL[current.source]} ({DIET_SOURCE_LABEL[current.source]})
           </Caption1>
+          {next && (
+            <MessageBar intent="info">
+              <MessageBarBody>
+                From {formatDateOnly(next.startDate)} the diet changes to {next.dietName ?? next.dietCode}; meals until
+                then are served as above.
+              </MessageBarBody>
+            </MessageBar>
+          )}
         </section>
       ) : orders.data && orders.data.length > 0 ? (
         <MessageBar intent="info" style={{ marginBottom: 12 }}>
