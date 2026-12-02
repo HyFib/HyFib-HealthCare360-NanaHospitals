@@ -348,8 +348,8 @@ public sealed class ClaimService(
             new("Why it waits", threshold == 0m
                 ? "Every insurance write-off is approved by a second person"
                 : claim.DeductionAmount > 0m
-                    ? $"With the ₹{Money.FormatInr(claim.DeductionAmount)} written off on this claim before, more than ₹{Money.FormatInr(threshold)}, the most the desk writes off alone on a claim"
-                    : $"More than ₹{Money.FormatInr(threshold)}, the most the desk writes off alone on a claim"),
+                    ? $"With the ₹{Money.FormatInr(claim.DeductionAmount)} already written off on this claim, more than ₹{Money.FormatInr(threshold)}, the most the desk writes off alone"
+                    : $"More than ₹{Money.FormatInr(threshold)}, the most the desk writes off alone"),
         ];
         return await approvals.RequestAsync(
             WriteOffKind,

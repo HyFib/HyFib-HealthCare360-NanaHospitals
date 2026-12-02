@@ -9,6 +9,7 @@ using HyFib.HealthCare360.Modules.Billing.Services;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Modules.Patients.Features.Visits;
+using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Settings;
@@ -77,30 +78,31 @@ public sealed class ClaimRaiseAndWriteOffTests(HospitalServer server)
         using var created = await desk.SendRawAsync(HttpMethod.Post, Claims, new CreateClaimRequest(bill.Id, null, null, null, null, null));
         created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync(Ct));
         var claimId = (await created.Content.ReadFromJsonAsync<JsonObject>(ApiClient.Json, Ct))!["id"]!.GetValue<Guid>();
+        var settle = $"{Claims}/{claimId}/settle";
 
         // ₹600 deducted from the first tranche: within the ₹1,000 the desk writes off alone, posted at once.
         var claim = await desk.GetAsync<ClaimDetail>($"{Claims}/{claimId}");
-        (await SettleAsync(desk, claim, 4_000m, 600m, "Room rent above the policy's cap")).ShouldBe(HttpStatusCode.NoContent);
+        using (var atOnce = await desk.SendRawAsync(HttpMethod.Post, settle, Tranche(claim, 4_000m, 600m, "Room rent above the policy's cap")))
+        {
+            atOnce.StatusCode.ShouldBe(HttpStatusCode.NoContent, await atOnce.Content.ReadAsStringAsync(Ct));
+        }
 
-        // ₹600 more from the second: ₹1,200 written off on the claim in all, so it waits for a second person.
+        // ₹600 more from the second: ₹1,200 written off on the claim in all, so it waits for a second person, who is told why.
         claim = await desk.GetAsync<ClaimDetail>($"{Claims}/{claimId}");
-        (await SettleAsync(desk, claim, 4_000m, 600m, "Consumables the policy does not pay for")).ShouldBe(HttpStatusCode.Accepted);
+        using (var waits = await desk.SendRawAsync(HttpMethod.Post, settle, Tranche(claim, 4_000m, 600m, "Consumables the policy does not pay for")))
+        {
+            waits.StatusCode.ShouldBe(HttpStatusCode.Accepted, await waits.Content.ReadAsStringAsync(Ct));
+            (await ApiClient.ReadAsync<ApprovalRequestDto>(waits, HttpMethod.Post, settle)).Details.Single(d => d.Label == "Why it waits").Value
+                .ShouldBe("With the ₹600.00 already written off on this claim, more than ₹1,000.00, the most the desk writes off alone");
+        }
+
         claim = await desk.GetAsync<ClaimDetail>($"{Claims}/{claimId}");
         (claim.SettledAmount, claim.DeductionAmount, claim.WriteOffAskedAt is not null).ShouldBe((8_000m, 600m, true));
     }
 
-    /// <summary>Records a tranche with one deduction: 204 when posted at once, 202 when its write-off waits for approval.</summary>
-    private static async Task<HttpStatusCode> SettleAsync(ApiClient desk, ClaimDetail claim, decimal amount, decimal deducted, string reason)
-    {
-        using var response = await desk.SendRawAsync(HttpMethod.Post, $"{Claims}/{claim.Id}/settle",
-            new SettleClaimRequest(amount, [new DeductionInput(reason, deducted)], "UTR" + Digits(9), null, null, claim.Version));
-        if (response.StatusCode is not (HttpStatusCode.NoContent or HttpStatusCode.Accepted))
-        {
-            throw new ShouldAssertException($"Settling claim {claim.ClaimNumber}: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync(Ct)}");
-        }
-
-        return response.StatusCode;
-    }
+    /// <summary>A tranche of the insurer's settlement of <paramref name="claim"/>, with one deduction.</summary>
+    private static SettleClaimRequest Tranche(ClaimDetail claim, decimal amount, decimal deducted, string reason) =>
+        new(amount, [new DeductionInput(reason, deducted)], "UTR" + Digits(9), null, null, claim.Version);
 
     /// <summary>Waits until the request waits for an advisory lock, or is answered without waiting.</summary>
     private async Task WaitingOrDoneAsync(Task<HttpResponseMessage> request)
