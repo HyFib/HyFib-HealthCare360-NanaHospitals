@@ -167,9 +167,11 @@ internal static class StockEndpoints
 
     /// <summary>
     /// Quality hold / recall: the batch is excluded from every allocation until unblocked (explicitly audited). Placed on a
-    /// batch held after a cold-chain excursion, it is a hold of its own beside that one, which it never erases. Asked for the
-    /// whole lot (<see cref="BlockBatchRequest.WholeLot"/>), every row of the lot in the store is held: the same lot bought
-    /// from another supplier is a row of its own, which would otherwise stay issuable.
+    /// batch held after a cold-chain excursion, it is a hold of its own beside that one, which it never erases. A recall, and
+    /// a hold asked for the whole lot (<see cref="BlockBatchRequest.WholeLot"/>), holds every row of the lot in the store, the
+    /// empty ones too: the same lot bought from another supplier is a row of its own, which would otherwise stay issuable.
+    /// The lot is the item's batch number, whatever the row's expiry or MRP, as the recall trace finds it; stock of the lot
+    /// that comes in later is held with it (<see cref="StockService.ReceiveAsync"/>).
     /// </summary>
     private static async Task<IResult> Block(Guid id, BlockBatchRequest request, HospitalDbContext db, StockService stock, IAuditLogger audit, CancellationToken ct)
     {
@@ -180,10 +182,11 @@ internal static class StockEndpoints
             return Error.NotFound(nameof(StockBatch), id).ToProblem();
         }
 
-        // The lot's rows share the batch's (store, item) lock, taken above.
-        List<StockBatch> rows = request.WholeLot
+        // The lot's rows share the batch's (store, item) lock, taken above. A recall is for the lot, always.
+        var wholeLot = request.WholeLot || request.Recall;
+        List<StockBatch> rows = wholeLot
             ? await db.Set<StockBatch>()
-                .Where(b => b.StoreId == batch.StoreId && b.ItemId == batch.ItemId && b.BatchNumber == batch.BatchNumber && b.ExpiryDate == batch.ExpiryDate)
+                .Where(b => b.StoreId == batch.StoreId && b.ItemId == batch.ItemId && b.BatchNumber == batch.BatchNumber)
                 .ToListAsync(ct)
             : [batch];
         foreach (var row in rows)
@@ -200,7 +203,7 @@ internal static class StockEndpoints
                 EntityType = nameof(StockBatch),
                 EntityId = row.Id.ToString(),
                 Severity = AuditSeverity.Warning,
-                Details = new { recall = row.IsRecalled, wholeLot = request.WholeLot, rowAskedFor = batch.Id },
+                Details = new { recall = row.IsRecalled, wholeLot, rowAskedFor = batch.Id },
             });
         }
 

@@ -72,12 +72,13 @@ export function BatchDrawer({
     void queryClient.invalidateQueries({ queryKey: ['pharmacy', 'stock'] });
   };
 
-  // The lot's other rows in the store: the same number and expiry, bought from another supplier.
+  // The lot's other rows listed here: the same batch number, bought from another supplier (or with another expiry or MRP).
+  // The server holds the empty ones too, and stock of the lot that comes in later.
   const lotRows = (batch: BatchStock) =>
-    (batches.data ?? []).filter(
-      (b) => b.batchId !== batch.batchId && b.batchNumber === batch.batchNumber && b.expiryDate === batch.expiryDate,
-    );
+    (batches.data ?? []).filter((b) => b.batchId !== batch.batchId && b.batchNumber === batch.batchNumber);
   const blockingLot = blocking ? lotRows(blocking) : [];
+  // A recall is for the whole lot, always.
+  const holdsLot = recall || wholeLot;
   const block = useMutation({
     mutationFn: ({ batch, reason, lot }: { batch: BatchStock; reason: string; lot: boolean }) =>
       inventoryApi.blockBatch(batch.batchId, reason, recall, lot),
@@ -299,16 +300,21 @@ export function BatchDrawer({
                 onChange={(_, d) => setRecall(d.checked === true)}
                 label="A manufacturer's or regulator's recall (released only with a second person's approval)"
               />
-              {blockingLot.length > 0 && (
-                <Checkbox
-                  checked={wholeLot}
-                  onChange={(_, d) => setWholeLot(d.checked === true)}
-                  label={`The whole lot: every row of batch ${blocking.batchNumber} in this store, also those bought from ${lotSuppliers(blockingLot)}`}
-                />
-              )}
+              <Checkbox
+                checked={holdsLot}
+                disabled={recall}
+                onChange={(_, d) => setWholeLot(d.checked === true)}
+                label={
+                  recall
+                    ? `The whole lot: a recall holds every row of batch ${blocking.batchNumber} in this store, those with no stock left too`
+                    : `The whole lot: every row of batch ${blocking.batchNumber} in this store, those with no stock left too${
+                        blockingLot.length > 0 ? `, also those bought from ${lotSuppliers(blockingLot)}` : ''
+                      }`
+                }
+              />
             </>
           }
-          onSubmit={(reason) => block.mutate({ batch: blocking, reason, lot: blockingLot.length > 0 && wholeLot })}
+          onSubmit={(reason) => block.mutate({ batch: blocking, reason, lot: holdsLot })}
           onClose={() => {
             block.reset();
             setBlocking(null);

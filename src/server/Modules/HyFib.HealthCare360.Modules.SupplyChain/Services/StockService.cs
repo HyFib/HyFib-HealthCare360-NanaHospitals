@@ -336,6 +336,7 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
             return received.Error!;
         }
 
+        await HoldWithLotAsync(batch, ct);
         await HoldDuringColdChainExcursionAsync(slot.Value, batch, receipt.Quantity, excursions, found: false, ct);
         return Post(slot.Value, batch, movement, receipt.Quantity, reference, counterpartStoreId, null);
     }
@@ -368,8 +369,50 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
             return received.Error!;
         }
 
+        await HoldWithLotAsync(batch, ct);
         await HoldDuringColdChainExcursionAsync(slot, batch, quantity, excursions, found: false, ct);
         return Post(slot, batch, movement, quantity, reference, counterpartStoreId, null);
+    }
+
+    /// <summary>
+    /// Stock coming into a row of a lot held in the store (a recall or a quality hold on a row of the same item and batch
+    /// number, whatever its supplier, expiry or MRP) is held with it, with that hold's reason, a recall staying a recall, and
+    /// audited. Each supplier's stock of a lot is a row of its own (SC-7), so before, the lot received again from another
+    /// supplier after a recall was a new row, and issuable. The lot is matched by its number alone, as the recall trace
+    /// finds it: a recall notice names the number, and the same item's number on a row with another expiry or MRP is the
+    /// same lot entered otherwise. A cold-chain hold is not carried: it is for stock an excursion reached, which this was not.
+    /// Under the item's (store, item) lock, taken by the caller.
+    /// </summary>
+    private async Task HoldWithLotAsync(StockBatch batch, CancellationToken ct)
+    {
+        if (batch.BlockReason is not null)
+        {
+            return;
+        }
+
+        var (storeId, itemId, number, id) = (batch.StoreId, batch.ItemId, batch.BatchNumber, batch.Id);
+        var saved = await db.Set<StockBatch>()
+            .Where(b => b.StoreId == storeId && b.ItemId == itemId && b.BatchNumber == number && b.Id != id && b.BlockReason != null)
+            .ToListAsync(ct);
+        var held = db.Set<StockBatch>().Local
+            .Where(b => b.StoreId == storeId && b.ItemId == itemId && b.BatchNumber == number && b.Id != id && b.BlockReason != null)
+            .Concat(saved)
+            .DistinctBy(b => b.Id)
+            .OrderByDescending(b => b.IsRecalled)
+            .FirstOrDefault();
+        if (held is null || batch.Block(held.BlockReason!, held.IsRecalled).IsFailure)
+        {
+            return;
+        }
+
+        audit.Add(new AuditEntry(AuditCategories.Data, "stock_batch.blocked",
+            $"Batch {batch.BatchNumber} {(batch.IsRecalled ? "recalled" : "blocked")} as it came in, as the rest of its lot is: {batch.BlockReason}")
+        {
+            EntityType = nameof(StockBatch),
+            EntityId = batch.Id.ToString(),
+            Severity = AuditSeverity.Warning,
+            Details = new { recall = batch.IsRecalled, heldWith = held.Id },
+        });
     }
 
     /// <summary>
@@ -934,7 +977,9 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
         var consumed = 0m;
 
         // A picked batch is the lot in hand: its rows from other suppliers are the same lot, and their reservations are used too.
+        // A picked row that is held or expired gives nothing from its lot: the issue is refused for it (PlanForSlotAsync).
         var picked = line.BatchId is { } pickedId ? await TrackBatchAsync(slot, pickedId, ct) : null;
+        var pickedUsable = picked is not null && picked.EnsureIssuable(today).IsSuccess;
         foreach (var reservation in reservations)
         {
             if (consumed >= line.Quantity)
@@ -943,7 +988,7 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
             }
 
             var batch = await TrackBatchAsync(slot, reservation.BatchId, ct);
-            if (batch is null || batch.EnsureIssuable(today).IsFailure || (line.BatchId is not null && (picked is null || !batch.IsSameLot(picked))))
+            if (batch is null || batch.EnsureIssuable(today).IsFailure || (line.BatchId is not null && (!pickedUsable || !batch.IsSameLot(picked!))))
             {
                 // Expired/blocked reserved stock stays reserved until the document is closed and releases it.
                 continue;

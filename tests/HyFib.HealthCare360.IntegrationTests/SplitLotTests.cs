@@ -1,5 +1,7 @@
+using System.Net;
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Adjustments;
+using HyFib.HealthCare360.Modules.SupplyChain.Features.Receipts;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Stock;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Transfers;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Vendors;
@@ -46,8 +48,39 @@ public sealed class SplitLotTests(HospitalServer server)
         (await SupplyStock.BatchesAsync(server, store, item)).Select(b => (b.VendorId, b.QuantityOnHand))
             .ShouldBe([((Guid?)balaji.Id, 0m), (deccan.Id, 2m)]);
 
-        // A recall of the lot, asked for on Balaji's row, holds Deccan's too.
-        await administrator.PostAsync($"/api/v1/inventory/stock/batches/{balajis.Id}/block", new BlockBatchRequest("Recall notice 31/2026", Recall: true, WholeLot: true));
+        // A recall of the lot, asked for on Balaji's row (empty by now), holds Deccan's too: a recall is for the whole lot,
+        // its empty rows included, without being asked.
+        await administrator.PostAsync($"/api/v1/inventory/stock/batches/{balajis.Id}/block", new BlockBatchRequest("Recall notice 31/2026", Recall: true));
         (await SupplyStock.BatchesAsync(server, store, item)).ShouldAllBe(b => b.IsBlocked && b.IsRecalled);
+    }
+
+    [Fact]
+    public async Task A_recalled_lot_received_again_from_another_supplier_is_held_with_it()
+    {
+        var administrator = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var store = await SupplyStock.NewStoreAsync(administrator, "Recall store");
+        var ward = await SupplyStock.NewStoreAsync(administrator, "Recall ward");
+        var item = await SupplyStock.NewMedicineAsync(administrator, "Ondansetron 4 mg");
+        var (balaji, deccan) = (await SupplyStock.VendorAsync(administrator, "VEN-SBPD"), await SupplyStock.VendorAsync(administrator, "VEN-DPD"));
+        var lot = $"ON{SupplyStock.Letters(6)}";
+        await SupplyStock.ReceiveAsync(server, administrator, store, item, balaji, lot, 10m);
+        var balajis = (await SupplyStock.BatchesAsync(server, store, item)).Single();
+
+        // The manufacturer recalls the lot.
+        await administrator.PostAsync($"/api/v1/inventory/stock/batches/{balajis.Id}/block", new BlockBatchRequest("Recall notice 44/2026", Recall: true));
+
+        // The same lot then comes in from another supplier, its expiry entered otherwise: a row of its own, held with the lot.
+        // Before, it was a new row, unheld, and issued.
+        var today = server.Today;
+        await GoodsReceipts.IntoStockAsync(server, administrator, new CreateGoodsReceiptRequest(
+            deccan, store, null, $"INV-{SupplyStock.Letters(10)}", today, today, null,
+            [new GoodsReceiptLineInput(item, null, lot, null, today.AddYears(3), 6m, 0m, 80m, 120m, 0m, null, AcceptShortExpiry: false)],
+            SendForApproval: true));
+
+        var deccans = (await SupplyStock.BatchesAsync(server, store, item)).Single(b => b.VendorId == deccan);
+        (deccans.IsBlocked, deccans.IsRecalled, deccans.BlockReason).ShouldBe((true, true, "Recall notice 44/2026"));
+        using var issue = await administrator.SendRawAsync(HttpMethod.Post, "/api/v1/inventory/transfers",
+            new DispatchTransferRequest(store, ward, "For the wards", [new TransferLineInput(item, 1m, null)]));
+        issue.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, "nothing of a recalled lot is issued");
     }
 }

@@ -57,8 +57,8 @@ public sealed record ReservationRow(
 
 /// <param name="Recall">A manufacturer's or regulator's recall (not a local quality hold): released only with a second person's approval.</param>
 /// <param name="WholeLot">
-/// Hold every row of the lot in the store (the same number and expiry), whichever supplier each was bought from: the same
-/// lot from two suppliers is two rows, and a recall or quality hold is for the lot.
+/// Hold every row of the lot in the store (the item's batch number, whatever the row's supplier, expiry or MRP, the empty
+/// rows too): the same lot from two suppliers is two rows, and a quality hold may be for the lot. A recall always is.
 /// </param>
 public sealed record BlockBatchRequest(string Reason, bool Recall = false, bool WholeLot = false);
 
