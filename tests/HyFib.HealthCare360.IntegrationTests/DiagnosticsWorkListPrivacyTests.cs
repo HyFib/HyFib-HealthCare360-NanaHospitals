@@ -26,7 +26,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// named restricted (VIP) patients to everyone in the department, as the bed board, the doctor's worklist, the ward round and
 /// the OPD queue do not. A restricted patient the user may not open now reads "Restricted patient", the UHID, the numbers
 /// and the test or study kept so the bench still matches the sample; a patient in a sensitive category the user does not
-/// hold keeps the name and loses the clinical text; whoever may open the record sees it all; and every list is recorded.
+/// hold keeps the name and loses free text the bench does not need; whoever may open the record sees it all; and every list
+/// view is recorded, once for a refresh. The statutory Form F register stays complete.
 /// </summary>
 public sealed class DiagnosticsWorkListPrivacyTests(HospitalServer server)
 {
@@ -85,6 +86,28 @@ public sealed class DiagnosticsWorkListPrivacyTests(HospitalServer server)
         opened.PatientBirthDate.ShouldNotBeNull().Length.ShouldBe(8, "yyyyMMdd, as the modality gets it");
         opened.IsRestricted.ShouldBeFalse();
         opened.PatientName.ShouldContain(name, Case.Insensitive);
+    }
+
+    /// <summary>
+    /// The screens fetch their lists again every minute and on every live event: each fetch wrote an access entry, burying the
+    /// real ones in the trail. The same view by the same user is recorded once in 15 minutes; a new page or filter is again.
+    /// </summary>
+    [Fact]
+    public async Task A_refresh_of_the_same_list_is_recorded_once_and_another_page_or_filter_again()
+    {
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var tube = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-FBS");
+        var search = $"/api/v1/lab/worklist?search={tube.Barcode}";
+        var summary = $"Searched the lab worklist for \"{tube.Barcode}\"";
+
+        await lab.GetAsync<PagedResult<WorklistItem>>(search);
+        await lab.GetAsync<PagedResult<WorklistItem>>(search);
+        await lab.GetAsync<PagedResult<WorklistItem>>(search);
+        (await AuditCountAsync("lab.worklist.searched", summary)).ShouldBe(1, "two refreshes of the same view record nothing new");
+
+        await lab.GetAsync<PagedResult<WorklistItem>>($"{search}&page=2");
+        await lab.GetAsync<PagedResult<WorklistItem>>($"{search}&priority=Routine");
+        (await AuditCountAsync("lab.worklist.searched", summary)).ShouldBe(3, "another page, and another filter, are other views");
     }
 
     [Fact]
@@ -200,6 +223,13 @@ public sealed class DiagnosticsWorkListPrivacyTests(HospitalServer server)
     private static async Task<CriticalCallDto> CallAsync(ApiClient api, Guid id, DateOnly day) =>
         (await api.GetAsync<PagedResult<CriticalCallDto>>($"/api/v1/lab/critical-calls?from={day:yyyy-MM-dd}&to={day:yyyy-MM-dd}&pageSize=200"))
             .Items.Single(c => c.Id == id);
+
+    private async Task<int> AuditCountAsync(string action, string summary)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking()
+            .CountAsync(e => e.Action == action && e.Summary == summary, Ct);
+    }
 
     private async Task<AuditEvent> AuditAsync(string action, string summary)
     {
