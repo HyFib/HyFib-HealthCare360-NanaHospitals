@@ -205,22 +205,34 @@ used yet. A failed load's page shows the recall its look-back made, an empty BI 
 | GET | `/diet-types?includeInactive` | any dietary orders/masters permission | → `DietTypeDto[]` |
 | POST | `/diet-types` | `dietary.masters.manage` | `SaveDietTypeRequest` (code, name, category, chargeServiceItemId, defaultMealSlots) → 201 |
 | PUT | `/diet-types/{id}` | `dietary.masters.manage` | `SaveDietTypeRequest` (+`version`) → 204 |
-| GET | `/orders?status&wardId&needsReview` | `dietary.orders.read` | → `DietOrderDto[]` (active by default) |
+| GET | `/orders?status&wardId&needsReview` | `dietary.orders.read` | → `DietOrderDto[]` (active by default: an order replaced from a day that has come is left out, though the hourly job may not have closed it yet) |
 | GET | `/orders/{id}` | `dietary.orders.read` | → `DietOrderDto` |
 | GET | `/admissions/{admissionId}/orders` | `dietary.orders.read` | → `DietOrderDto[]` |
-| POST | `/orders` | `dietary.orders.manage` | `CreateDietOrderRequest` (admissionId, dietTypeId, preference Vegetarian/NonVegetarian/Eggetarian/Jain, restrictions, allergyNotes, instructions, fluidRestrictionMl, calorieTargetKcal, mealSlots, startDate) → 201; supersedes the admission's current order and replans today (and tomorrow if planned) |
-| POST | `/orders/{id}/stop` | `dietary.orders.manage` | `StopDietOrderRequest` → `DietOrderDto` (meals not yet served are cancelled) |
+| POST | `/orders` | `dietary.orders.manage` | `CreateDietOrderRequest` (admissionId, dietTypeId, preference Vegetarian/NonVegetarian/Eggetarian/Jain, restrictions, allergyNotes, instructions, fluidRestrictionMl, calorieTargetKcal, mealSlots, startDate) → 201; supersedes the admission's current order from `startDate` and replans today (and tomorrow if planned). From today, the current order closes at once (nil-by-mouth cancels the next meal); from a later day it stays active, with `endDate` the day before and `stopReason` naming the change, so the rest of today's meals are served as ordered, and the hourly job closes it once that day has passed |
+| POST | `/orders/{id}/stop` | `dietary.orders.manage` | `StopDietOrderRequest` → `DietOrderDto` (its meals not yet served are cancelled; another order of the stay still in force today keeps its meals). 422 `diet.not_active` for an order that has ended |
 | POST | `/orders/{id}/review` | `dietary.orders.manage` | → `DietOrderDto` (clears `needsReview`) |
-| POST | `/meal-plans/generate` | `dietary.meals.manage` | `GenerateMealPlanRequest` (date: yesterday…+2 days) → `MealPlanResult` (added, cancelled, planned, charges posted) |
+| POST | `/meal-plans/generate` | `dietary.meals.manage` | `GenerateMealPlanRequest` (date: yesterday…+2 days) → `MealPlanResult` (added, cancelled, planned, charges posted, moved to a new bed) |
 | GET | `/meal-plans?date&wardId&slot` | `dietary.meals.manage` or `dietary.orders.read` | → `WardMealPlan[]` (ward-wise `PlannedMealDto` lines with bed, diet, preference, restrictions, allergies, delivery status) |
 | GET | `/meal-plans/production?date` | `dietary.meals.manage` | → `ProductionSummary` (per round and diet: veg/non-veg/egg/Jain counts, special notes "bed: restrictions (allergy: …)"; rounds in service order, diets by code). Counts the facility's planned meals of the date (`KitchenProduction`): cancelled ones are left out, a nil-by-mouth patient has none, and after a diet change the rounds already served stay with the old diet and the rest are counted under the new one, once the plan is regenerated; a stopped order drops out (`KitchenProductionTests`, `KitchenProductionListTests`, `DietProductionTests`) |
 | POST | `/meals/{id}/delivery` | `dietary.meals.manage` | `RecordDeliveryRequest` (Delivered/NotTaken — reason required/Returned, remarks, `version`) → `PlannedMealDto` |
 | POST | `/meal-plans/deliveries` | `dietary.meals.manage` | `BulkDeliveryRequest` (date, slot, wardId, status Delivered) → `BulkDeliveryResult` |
 
 Meal rounds (IST): 06:00 early morning, 08:00 breakfast, 11:00 mid-morning, 13:00 lunch, 16:30 evening, 19:30
-dinner, 21:30 bedtime. Planning is idempotent: meals are added only for rounds not yet served, planned meals are
-cancelled when the order stops or changes (nil-by-mouth cancels the next meal immediately), served meals are never
-changed. Delivery: Planned → Delivered or NotTaken; Delivered → Returned.
+dinner, 21:30 bedtime. Planning is idempotent and plans the orders in force on the day (`DietOrder.IsEffectiveOn`:
+active, started and not past the end a later order set), so a diet change, a manual regeneration and the hourly job
+agree: meals are added only for rounds not yet served, planned meals are cancelled when the order stops or changes
+(nil-by-mouth cancels the next meal immediately), meals still to be served go to the ward and bed the patient lies in
+now, and served meals are never changed. Delivery: Planned → Delivered or NotTaken; Delivered → Returned.
+
+**Transfers.** A transfer (`PatientTransferred`, raised by Inpatient) moves the patient's meals still to be served after
+the move to the new ward and bed, in the transfer's own transaction (`DietPatientTransferredHandler`); meals already
+served, or due before the move, stay where the patient was. The hourly plan takes any meal planned at an old bed to the
+patient's current one as well. Without it the meals stayed on the old ward's round, at the old bed, for its next
+patient (`MealRelocationTests`, `MealsAfterTransferTests`).
+
+**A change from a later day** ("nil by mouth from the day of surgery") leaves today's meals, and the next days' up to
+the change, as ordered (`DietChangeFromLaterDayTests`, `DietChangeAheadTests`). The admission's diet panel shows the
+diet served today and the change waiting beside it.
 
 ## Canteen — `/api/v1/canteen`
 | Method | Path | Permission | Request → response |
@@ -237,7 +249,7 @@ changed. Delivery: Planned → Delivered or NotTaken; Delivered → Returned.
 | GET | `/sales?date&status&paymentMode&employeeCode&search` (paged) | sales.create or reports.read | → `PagedResult<CanteenSaleListItem>` |
 | GET | `/sales/{id}` | same | → `CanteenSaleDto` with `pendingCancellation` (a cancellation waiting) and `ownSale` (the reader sold it) |
 | POST | `/sales/{id}/cancel` | `canteen.sales.cancel` | `CancelSaleRequest` → 202 the approval request (`canteen.sale_cancel`); the bill stands until approved. Same business day only (422 `canteen.day_closed`, `canteen.sale_cancelled`) |
-| GET | `/reports/daily?date` | `canteen.reports.read` | → `DailySalesSummary` (bills, cancelled, taxable, CGST, SGST, round-off, net; by payment mode, customer type, category; item consumption and closing stock; `byHsnSac`: quantity, taxable, CGST, SGST and total per HSN/SAC code and GST rate, for the GSTR-1 HSN summary) |
+| GET | `/reports/daily?date` | `canteen.reports.read` | → `DailySalesSummary` (bills, cancelled, taxable, CGST, SGST, round-off, net; by payment mode, customer type, category; item consumption and closing stock, the stock at the end of that day, worked back from the stock now through the bills, cancellations and stock movements since (`CanteenClosingStock`); `byHsnSac`: quantity, taxable, CGST, SGST and total per HSN/SAC code and GST rate, for the GSTR-1 HSN summary) |
 
 A bill is paid when it is made, so its cancellation pays money back and waits for a second person (maker-checker): any
 canteen user who may cancel asks with a reason (the cashier who sold it included), and someone who holds
@@ -538,7 +550,7 @@ No integration events are raised.
 
 ## Settings, numbers, notifications, jobs, seed
 * Settings: `cssd.biIntervalDays` (whole days a sterilizer's BI test cycle covers the loads without a BI of their own after it, 1 to 7, default 1; lengthening it waits for a second administrator), `cssd.requalificationPasses` (empty BI test cycles in a row that must pass after a failed BI, 1 to 10, default 1; the count in force when a failure is recorded applies to it; AAMI ST79 advises 3 after a failure with no cause found; lowering it waits for a second administrator), `cssd.biMaxIncubationHours` (hours within which a BI is read, 1 to 168, default 48; one unread past it no longer counts as its sterilizer's BI test and CSSD is told; raising it waits for a second administrator), `supportservices.diet.chargesEnabled` (bool, default false; explained on the staff app's Settings page), `supportservices.canteen.staffCreditLimit` (decimal, default 3000; 0 = no limit), `bmw.authorisationNumber`, `bmw.cbwtf`, `bmw.hcfId` (the HCF identifier on every bag's label), `ambulance.waiverApproval` (bool, on unless false; switching it off waits for a second administrator).
-* Number series (yearly): `cssd-wash` → `{FAC}CW{YY}{SEQ:6}`, `cssd-cycle` → `{FAC}CS{YY}{SEQ:6}`, `cssd-request` → `{FAC}CQ{YY}{SEQ:6}`, `canteen-bill` → `{FAC}CN{YY}{SEQ:7}`, `mortuary-body` → `{FAC}MB{YY}{SEQ:5}`, `ambulance-trip` → `{FAC}AT{YY}{SEQ:6}`, `linen-movement` → `{FAC}LN{YY}{SEQ:6}`.
+* Number series (yearly): `cssd-wash` → `{FAC}CW{YY}{SEQ:6}`, `cssd-cycle` → `{FAC}CS{YY}{SEQ:6}`, `cssd-request` → `{FAC}CQ{YY}{SEQ:6}`, `canteen-bill` → `{FAC}CN{YY}{SEQ:7}`, `mortuary-body` → `{FAC}MB{YY}{SEQ:5}`, `ambulance-trip` → `{FAC}AT{YY}{SEQ:6}`, `linen-movement` → `{FAC}LN{YY}{SEQ:6}`. Every number is taken in the transaction of the record it numbers (the bio-medical waste bags and handovers, the mortuary register, ambulance trips and linen movements included), so a save refused or failed after the number was drawn gives it back and leaves no gap in the register (`WasteHandoverNumberTests`).
 * Notifications: in-app only — CSSD recall (critical, to the failed load's facility; one per failed BI, for its whole look-back: how far back it goes, the loads recalled and failed, packs and issues, the patients, the loads released early with the patients their packs were used on, and the sterilizer out of use; or, for a released load whose cycle record does not show a valid cycle, its own packs) and count discrepancy (warning) to `cssd.recalls`; a BI unread past the longest incubation (warning, once per load) to `cssd.release`; urgent request (warning) to `cssd.process`. The recall alert and the unread-BI alert go through the outbox (`supportservices.cssd-alert`, local lane), queued in the transaction of the recall or of the mark that the BI's holders were told: neither is saved without its alert, and an alert that fails to go out is tried again.
 * Jobs: `DailyMealPlanJob` — at start-up and hourly when `PlatformOptions.RunsJobs`: generates/refreshes today's and tomorrow's plans for every facility and posts today's diet charges when enabled. `BiologicalIndicatorOverdueJob` — at start-up and every 15 minutes when `PlatformOptions.RunsJobs`: tells each facility's `cssd.release` holders of each BI a load carries that is still unread past `cssd.biMaxIncubationHours`, once.
 * Seed `SupportServicesSeeder` (Order 170, every installation, idempotent by code): service items `DIET-STD` (Rs. 300/day), `DIET-THER` (Rs. 450/day), `DIET-ENT` (Rs. 400/day), and the ambulance fares `AMB-BLS` (Rs. 1,000), `AMB-ALS` (Rs. 2,500), `AMB-PTS` (Rs. 800), `AMB-HEARSE` (Rs. 1,200) and `AMB-KM` (Rs. 25 a km), SAC 999315; 13 diet types (NORMAL, SOFT, SEMI-SOLID, LIQUID, CLEAR-LIQUID, DIABETIC, RENAL, CARDIAC, HIGH-PROTEIN, LOW-FAT, BLAND, RT-FEED, NPO); a linen list for the default facility (bed sheet, draw sheet, pillow cover, patient gown, OT gown, towel, blanket, with their expected washes); 8 instrument sets for the default facility (MAJOR-TRAY, MINOR-TRAY, LSCS-SET, DELIVERY-SET, DRESSING-SET, SUTURE-SET, CATH-SET, LAPARO-SET); a 28-item canteen menu (idli, dosa, meals, thali, biryani, tea, coffee, snacks, juices, sweets, packaged water and biscuits with tracked stock; HSN 220190 for water, 190531 for biscuits and 080119 for tender coconut, SAC 996333 for everything made in the canteen).
