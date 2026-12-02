@@ -232,13 +232,14 @@ internal static class RadiologyEndpoints
 
     /// <summary>
     /// The facility's DICOM modality worklist for one day as JSON, as the worklist server offers it to modalities (for
-    /// checking what a modality should see). The modalities get the patients' names, which go into the images; a person
-    /// who may not open a patient's chart sees the patient as the bed board shows them (<see cref="WorkListPrivacy"/>), the
-    /// UHID, the accession number and the procedure kept, and the list is recorded as PHI access.
+    /// checking what a modality should see), with each patient's age as the lists show it. The modalities get the patients'
+    /// names and dates of birth, which go into the images; a person who may not open a patient's chart sees the patient as
+    /// the bed board shows them (<see cref="WorkListPrivacy"/>): "Restricted patient", no date of birth, the age, the UHID,
+    /// the accession number and the procedure kept. The list is recorded as PHI access.
     /// </summary>
     private static async Task<IResult> ModalityWorklist(
-        DateOnly? date, string? station, Modality? modality, IModalityWorklistSource source, HospitalDbContext db, WorkListPrivacy privacy,
-        ICurrentUser user, TimeProvider time, CancellationToken ct)
+        DateOnly? date, string? station, Modality? modality, IModalityWorklistSource source, HospitalDbContext db, DiagnosticsLookups lookups,
+        WorkListPrivacy privacy, ICurrentUser user, TimeProvider time, CancellationToken ct)
     {
         if (user.FacilityId is not { } facilityId)
         {
@@ -256,11 +257,17 @@ internal static class RadiologyEndpoints
         var studyIds = items.Select(i => i.StudyId).ToList();
         var patientOf = await db.Set<ImagingStudy>().AsNoTracking().Where(s => studyIds.Contains(s.Id))
             .ToDictionaryAsync(s => s.Id, s => s.PatientId, ct);
+        var patients = await lookups.PatientsAsync([.. patientOf.Values.Distinct()], ct);
         var withheld = await privacy.WithheldAsync(patientOf.Values, ct);
         await privacy.ListedAsync("radiology.modality_worklist.searched", "the modality worklist", null, new { date = day, station, modality }, null,
             items.Count, patientOf.Values, ct);
+        var today = DiagnosticsTime.Today(time);
         return TypedResults.Ok(items
-            .Select(i => withheld.IsRestricted(patientOf.GetValueOrDefault(i.StudyId)) ? i with { PatientName = WorkListPrivacy.RestrictedName } : i)
+            .Select(i =>
+            {
+                var patientId = patientOf.GetValueOrDefault(i.StudyId);
+                return ModalityWorklistCheckItem.From(i, patients.GetValueOrDefault(patientId)?.AgeOn(today), withheld.IsRestricted(patientId));
+            })
             .ToList());
     }
 

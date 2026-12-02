@@ -39,8 +39,9 @@ internal sealed class UnmatchedResultService(
 
     /// <summary>
     /// The facility's results waiting to be matched (or those assigned or discarded), newest first. A sample's patient whose
-    /// chart the user may not open is shown as the bed board shows them (<see cref="WorkListPrivacy"/>); a restricted one's
-    /// detail, which can name the patient (a patient mismatch does), reads "Restricted record", the reason kept beside it.
+    /// chart the user may not open is shown as the bed board shows them (<see cref="WorkListPrivacy"/>). A patient mismatch's
+    /// detail names the sample's patient: for a restricted one, their name and UHID are taken out of it, and what the
+    /// analyser sent, whom it named among it, stays for the lab to judge the mismatch (<see cref="WithoutSamplePatient"/>).
     /// </summary>
     public async Task<PagedResult<UnmatchedResultDto>> ListAsync(PageRequest page, UnmatchedResultStatus status, CancellationToken ct)
     {
@@ -68,7 +69,7 @@ internal sealed class UnmatchedResultService(
                 u.Id, u.InstrumentCode, u.SampleBarcode, u.SampleId, u.PatientId, patient?.Uhid, withheld.Name(u.PatientId, patient?.FullName),
                 u.LabResultId, u.LabResultId is { } resultId ? tests.GetValueOrDefault(resultId) : null, u.ChannelCode, u.Value, u.InstrumentUnit,
                 u.InstrumentFlags, u.InstrumentStatus, u.InstrumentComment, u.ResultedAt, u.ReceivedAt, u.Reason,
-                withheld.IsRestricted(u.PatientId) ? WorkListPrivacy.RestrictedText : u.Detail, u.Status, u.AssignedResultId, u.DiscardReason,
+                withheld.IsRestricted(u.PatientId) ? WithoutSamplePatient(u) : u.Detail, u.Status, u.AssignedResultId, u.DiscardReason,
                 u.ResolvedBy is { } by ? users.GetValueOrDefault(by) : null, u.ResolvedAt)
             {
                 IsRestricted = withheld.IsRestricted(u.PatientId),
@@ -76,6 +77,15 @@ internal sealed class UnmatchedResultService(
             };
         });
     }
+
+    /// <summary>
+    /// The detail of a result kept for a restricted sample patient, as the list shows it to a user who may not open the
+    /// record: a patient mismatch's without the sample's patient's name and UHID (<see cref="InstrumentResultSink.WithoutSamplePatient"/>),
+    /// "Restricted record" for one not worded as a mismatch is, and any other reason's as it is: it names no patient.
+    /// </summary>
+    internal static string WithoutSamplePatient(UnmatchedLabResult unmatched) => unmatched.Reason == UnmatchedResultReason.PatientMismatch
+        ? InstrumentResultSink.WithoutSamplePatient(unmatched.Detail) ?? WorkListPrivacy.RestrictedText
+        : unmatched.Detail;
 
     /// <summary>
     /// Puts the analyser's result on a test of a sample in the lab, through the result entry path: interpreted against

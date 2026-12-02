@@ -10,12 +10,13 @@ namespace HyFib.HealthCare360.Modules.Diagnostics.Services;
 /// worklists and the modality worklist's JSON; and a tube found by its barcode:
 /// <list type="bullet">
 /// <item>a restricted (VIP) record reads "Restricted patient". The UHID, the age and sex, the accession and tube numbers
-/// and the test or study stay, so the bench still matches the sample and the patient by UHID and barcode;</item>
+/// and the test or study stay, so the bench still matches the sample and the patient by UHID and barcode. Its clinical
+/// free text is left out (a critical call's finding and notes), and so is what would name the patient another way (the
+/// patient's name and UHID in an analyser's patient mismatch, a date of birth);</item>
 /// <item>a record in a sensitive category the user does not hold (HIV, mental health, MTP, sexual violence) keeps its
-/// name and UHID.</item>
+/// name and UHID, and what the department's own pages show of it (a critical call's finding); only free text the bench
+/// does not need goes (a critical call's notes).</item>
 /// </list>
-/// Either way the clinical free text is left out (a critical call's finding and notes), and so is what would name a
-/// restricted patient another way (the analyser's word on the sample's patient).
 /// Nothing says why: a row is marked restricted or confidential, not with the category. Whoever may open restricted
 /// records, or has break-the-glass running for the patient, sees the row as before. The PCPNDT Form F register is not one
 /// of these lists: it is statutory, and names every woman in full to the holders of its own permission.
@@ -29,9 +30,6 @@ internal sealed class WorkListPrivacy(PatientAccessGuard guard, IAuditLogger aud
 
     /// <summary>Clinical text a restricted record's row must show something for.</summary>
     public const string RestrictedText = "Restricted record";
-
-    /// <summary>Clinical text a confidential record's row must show something for.</summary>
-    public const string ConfidentialText = "Confidential record";
 
     /// <summary>Which of <paramref name="patientIds"/> have a chart the user may not open, and how their rows read.</summary>
     public async Task<WithheldCharts> WithheldAsync(IEnumerable<Guid?> patientIds, CancellationToken ct) =>
@@ -71,10 +69,10 @@ internal sealed class WithheldCharts(IReadOnlyDictionary<Guid, ChartWithholding>
     /// <summary>A restricted (VIP) record the user may not open: its name reads "Restricted patient".</summary>
     public bool IsRestricted(Guid? patientId) => patientId is { } id && charts.TryGetValue(id, out var why) && why == ChartWithholding.Restricted;
 
-    /// <summary>A record in a sensitive category the user does not hold: its name stays, its clinical text goes.</summary>
+    /// <summary>A record in a sensitive category the user does not hold: its name stays, free text the bench does not need goes.</summary>
     public bool IsConfidential(Guid? patientId) => patientId is { } id && charts.TryGetValue(id, out var why) && why == ChartWithholding.Confidential;
 
-    /// <summary>Either: the row leaves out the clinical free text.</summary>
+    /// <summary>Either: the row leaves out free text the bench does not need.</summary>
     public bool Withholds(Guid? patientId) => patientId is { } id && charts.ContainsKey(id);
 
     /// <summary>The name the row shows.</summary>
@@ -83,10 +81,6 @@ internal sealed class WithheldCharts(IReadOnlyDictionary<Guid, ChartWithholding>
     /// <inheritdoc cref="Name(Guid, string)"/>
     public string? Name(Guid? patientId, string? name) => IsRestricted(patientId) ? WorkListPrivacy.RestrictedName : name;
 
-    /// <summary>Clinical free text the row may go without: none for a withheld chart.</summary>
+    /// <summary>Free text the row may go without: none for a withheld chart.</summary>
     public string? Text(Guid? patientId, string? text) => Withholds(patientId) ? null : text;
-
-    /// <summary>Clinical text the row must show something for: "Restricted record" or "Confidential record" for a withheld chart.</summary>
-    public string Said(Guid? patientId, string text) =>
-        IsRestricted(patientId) ? WorkListPrivacy.RestrictedText : IsConfidential(patientId) ? WorkListPrivacy.ConfidentialText : text;
 }

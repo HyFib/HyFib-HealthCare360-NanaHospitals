@@ -41,16 +41,19 @@ export interface CriticalCallDetails {
 
 /**
  * How a department work list shows a patient whose chart the user may not open, as the bed board does (the server's
- * WorkListPrivacy): a restricted (VIP) record reads "Restricted patient", its UHID, age and sex, numbers and tests kept;
- * a record in a sensitive category the user does not hold keeps its name. Either way the row's clinical text is left out.
- * Whoever may open the record sees it as before, with neither set.
+ * WorkListPrivacy): a restricted (VIP) record reads "Restricted patient", its UHID, age and sex, numbers and tests kept,
+ * its clinical text left out; a record in a sensitive category the user does not hold keeps its name, and only its
+ * free-text notes are left out. Whoever may open the record sees it as before, with neither set.
  */
 export interface RecordPrivacy {
   isRestricted?: boolean;
   isConfidential?: boolean;
 }
 
-/** A critical call in the register: for a withheld chart the finding reads "Restricted record" or "Confidential record", without notes. */
+/**
+ * A critical call in the register: for a restricted record the user may not open the finding reads "Restricted record";
+ * a confidential one keeps its finding, as the department's pages show it. Either way the notes are left out.
+ */
 export interface CriticalCallDto extends RecordPrivacy {
   id: string;
   kind: DiagnosticKind;

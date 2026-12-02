@@ -5,7 +5,7 @@ import type { RecordPrivacy } from './types';
 /**
  * Marks a work-list row whose patient's chart the user may not open, as the ward screens mark it: "Restricted" for a
  * restricted (VIP) record, whose name the server sends as "Restricted patient", and "Confidential" for a record in a
- * sensitive category the user does not hold, whose clinical text is left out. Nothing for any other row. The badge says
+ * sensitive category the user does not hold, whose free-text notes are left out. Nothing for any other row. The badge says
  * neither why nor which category, as the bed board does not.
  */
 export function RecordPrivacyBadge({ isRestricted, isConfidential }: RecordPrivacy) {
@@ -24,7 +24,7 @@ export function RecordPrivacyBadge({ isRestricted, isConfidential }: RecordPriva
   if (isConfidential) {
     return (
       <Tooltip
-        content="Confidential record (a sensitive category you do not hold): its clinical details are hidden."
+        content="Confidential record (a sensitive category you do not hold): free-text notes are left out of this list."
         relationship="description"
       >
         <Badge size="small" appearance="tint" color="subtle" icon={<LockClosedRegular />}>

@@ -256,8 +256,9 @@ internal static class LabOrderEndpoints
 
     /// <summary>
     /// Critical call register (NABH): every documented critical communication in the period. A patient whose chart the user
-    /// may not open is shown as the bed board shows them, and the finding and notes, the patient's clinical record, are left
-    /// out (<see cref="WorkListPrivacy"/>).
+    /// may not open is shown as the bed board shows them (<see cref="WorkListPrivacy"/>): a restricted (VIP) record's finding
+    /// reads "Restricted record", as its result sheet would not open; a record in a sensitive category keeps its finding, as
+    /// the department's own pages show it, and either way the notes, free text, are left out.
     /// </summary>
     private static async Task<IResult> CriticalCalls(
         [AsParameters] PageQuery query, DateOnly? from, DateOnly? to, DiagnosticKind? kind, HospitalDbContext db, DiagnosticsLookups lookups,
@@ -279,7 +280,8 @@ internal static class LabOrderEndpoints
             page.Page, paged.TotalCount, paged.Items.Select(c => c.PatientId), ct);
         return TypedResults.Ok(paged.Map(c => new CriticalCallDto(
             c.Id, c.Kind, c.PatientId, patients.GetValueOrDefault(c.PatientId)?.Uhid ?? string.Empty,
-            withheld.Name(c.PatientId, patients.GetValueOrDefault(c.PatientId)?.FullName ?? string.Empty), withheld.Said(c.PatientId, c.Finding),
+            withheld.Name(c.PatientId, patients.GetValueOrDefault(c.PatientId)?.FullName ?? string.Empty),
+            withheld.IsRestricted(c.PatientId) ? WorkListPrivacy.RestrictedText : c.Finding,
             c.InformedPersonName, c.InformedPersonRole, c.Method, c.InformedAt, c.ReadBackConfirmed,
             c.CalledByUserId is { } by ? users.GetValueOrDefault(by) : null, withheld.Text(c.PatientId, c.Notes), c.LabResultId, c.ImagingStudyId,
             c.CardiologyStudyId)

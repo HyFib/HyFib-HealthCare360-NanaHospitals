@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory.Rules;
 using Microsoft.Extensions.Logging;
@@ -53,7 +54,7 @@ namespace HyFib.HealthCare360.Modules.Diagnostics.Services;
 /// pathologist with a notice (<see cref="TubeNumbers.DoubtAsync"/>) that must be acknowledged, per result, when verifying.
 /// </para>
 /// </summary>
-internal sealed class InstrumentResultSink(
+internal sealed partial class InstrumentResultSink(
     HospitalDbContext db,
     ResultEvaluator evaluator,
     ResultCalculator calculator,
@@ -415,6 +416,21 @@ internal sealed class InstrumentResultSink(
         static string? Shown(string? text) =>
             text is null ? null : TextLimits.Clip(string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), 64);
     }
+
+    /// <summary>
+    /// A patient mismatch's detail (<see cref="PatientMismatch"/>) without the sample's own patient: their name and UHID, as
+    /// a list shows it to a user who may not open a restricted record. What the analyser sent, and whom it named, stay, as the
+    /// lab needs them to judge the mismatch. Null when the detail is not worded as a mismatch is.
+    /// </summary>
+    internal static string? WithoutSamplePatient(string detail)
+    {
+        var match = SamplePatientPattern().Match(detail);
+        return match.Success ? detail[..match.Index] + ", not the sample's patient, whose record is restricted." : null;
+    }
+
+    /// <summary>The end of a mismatch's detail that names the sample's patient: ", not the sample's patient Name (UHID).".</summary>
+    [GeneratedRegex(@", not the sample's patient .+ \([^()]+\)\.$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex SamplePatientPattern();
 
     /// <summary>A result for a test whose value is settled already: verified, or given earlier in this message.</summary>
     private static Unplaced? Conflict(

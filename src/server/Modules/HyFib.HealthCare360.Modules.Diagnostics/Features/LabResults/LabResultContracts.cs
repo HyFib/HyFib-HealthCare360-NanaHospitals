@@ -197,7 +197,7 @@ public sealed record CriticalCallDto(
     /// </summary>
     public bool IsRestricted { get; init; }
 
-    /// <summary>A record in a sensitive category the user does not hold: the name stays, the finding reads "Confidential record", the notes go.</summary>
+    /// <summary>A record in a sensitive category the user does not hold: the name and the finding stay, as the department's pages show them; the notes go.</summary>
     public bool IsConfidential { get; init; }
 }
 

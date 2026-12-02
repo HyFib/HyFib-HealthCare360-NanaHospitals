@@ -76,10 +76,19 @@ public sealed class DiagnosticsWorkListPrivacyTests(HospitalServer server)
             .PatientName.ShouldContain(name);
         (await admin.GetAsync<PagedResult<CardiologyStudyListItem>>($"/api/v1/cardiology/studies?search={ecg}")).Items.ShouldHaveSingleItem()
             .PatientName.ShouldContain(name);
+
+        // The modality worklist's JSON shows the age, not the date of birth, beside "Restricted patient"; the modality gets both.
+        var checking = (await radiographer.GetAsync<List<ModalityWorklistCheckItem>>("/api/v1/radiology/worklist/mwl")).Single(i => i.StudyId == xray.Id);
+        (checking.PatientName, checking.PatientBirthDate, checking.IsRestricted, checking.PatientId).ShouldBe((RestrictedName, (string?)null, true, vip.Uhid));
+        checking.PatientAge.ShouldNotBeNullOrWhiteSpace();
+        var opened = (await admin.GetAsync<List<ModalityWorklistCheckItem>>("/api/v1/radiology/worklist/mwl")).Single(i => i.StudyId == xray.Id);
+        opened.PatientBirthDate.ShouldNotBeNull().Length.ShouldBe(8, "yyyyMMdd, as the modality gets it");
+        opened.IsRestricted.ShouldBeFalse();
+        opened.PatientName.ShouldContain(name, Case.Insensitive);
     }
 
     [Fact]
-    public async Task A_patient_in_a_sensitive_category_keeps_the_name_and_loses_the_clinical_text_for_those_who_do_not_hold_it()
+    public async Task A_patient_in_a_sensitive_category_keeps_the_name_and_the_finding_and_loses_the_notes_for_those_who_do_not_hold_it()
     {
         var admin = await server.SignInAsync(HospitalServer.Users.Admin);
         var lab = await server.SignInAsync(HospitalServer.Users.Lab);
@@ -88,11 +97,12 @@ public sealed class DiagnosticsWorkListPrivacyTests(HospitalServer server)
         var day = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-2));
         var call = await AddCriticalCallAsync(admin, patient.Id, day, "CD4 count 45 cells/µL (CriticalLow)", "Told the ART centre's doctor.");
 
-        // The lab technician holds no HIV permission: the register names the patient, without the finding or the notes.
+        // The lab technician holds no HIV permission: the register names the patient and keeps the finding, as the patient's
+        // result sheet shows it to them; the notes, free text the bench does not need, are left out.
         var shown = await CallAsync(lab, call, day);
         shown.PatientName.ShouldContain(name);
         (shown.Uhid, shown.IsRestricted, shown.IsConfidential).ShouldBe((patient.Uhid, false, true));
-        (shown.Finding, shown.Notes).ShouldBe(("Confidential record", (string?)null));
+        (shown.Finding, shown.Notes).ShouldBe(("CD4 count 45 cells/µL (CriticalLow)", (string?)null));
         (shown.InformedPersonName, shown.ReadBackConfirmed).ShouldBe(("Dr. Meena", true), "who was told, and that it was read back, stay");
 
         // Whoever may open the record reads the call as before.

@@ -33,9 +33,8 @@ public sealed record UnmatchedResultDto(
     DateTimeOffset? ResolvedAt)
 {
     /// <summary>
-    /// The sample's patient is a restricted (VIP) record the user may not open: the name reads "Restricted patient", and a
-    /// patient mismatch's detail, which names the sample's patient, says only that the analyser named another patient
-    /// (<c>WorkListPrivacy</c>).
+    /// The sample's patient is a restricted (VIP) record the user may not open: the name reads "Restricted patient", and their
+    /// name and UHID are taken out of a patient mismatch's detail, what the analyser sent staying (<c>WorkListPrivacy</c>).
     /// </summary>
     public bool IsRestricted { get; init; }
 

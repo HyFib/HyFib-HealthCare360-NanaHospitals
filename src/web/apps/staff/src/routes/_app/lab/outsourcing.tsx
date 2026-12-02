@@ -217,6 +217,7 @@ function OutsourcingPage() {
                           itemId: item.itemId,
                           testName: item.testName,
                           patientName: item.patientName,
+                          uhid: item.uhid,
                           barcode: item.barcode,
                           referralLabId: item.referralLabId,
                         })
@@ -234,6 +235,7 @@ function OutsourcingPage() {
                           testName: item.testName,
                           patientId: item.patientId,
                           patientName: item.patientName,
+                          uhid: item.uhid,
                           referralLabName: item.referralLabName,
                         })
                       }
