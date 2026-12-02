@@ -24,19 +24,28 @@ internal static class RadiologyEndpoints
         var studies = app.MapGroup("/api/v1/radiology/studies").WithTags("Radiology");
         studies.MapGet("/", List).RequireAnyPermission(readers);
         studies.MapGet("/{id:guid}", Get).RequireAnyPermission(readers);
-        studies.MapPost("/{id:guid}/schedule", async (Guid id, ScheduleStudyRequest r, ImagingService s, CancellationToken ct) => (await s.ScheduleAsync(id, r, ct)).ToOk())
+
+        // Each change answers with the study as its page shows it, so it is made only for a user who may open the study.
+        studies.MapPost("/{id:guid}/schedule", (Guid id, ScheduleStudyRequest r, ImagingService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, db, guard, () => s.ScheduleAsync(id, r, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist).WithValidation<ScheduleStudyRequest>();
-        studies.MapPost("/{id:guid}/arrive", async (Guid id, ImagingService s, CancellationToken ct) => (await s.ArriveAsync(id, ct)).ToOk())
+        studies.MapPost("/{id:guid}/arrive", (Guid id, ImagingService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, db, guard, () => s.ArriveAsync(id, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist);
-        studies.MapPost("/{id:guid}/start", async (Guid id, ImagingService s, CancellationToken ct) => (await s.StartAsync(id, ct)).ToOk())
+        studies.MapPost("/{id:guid}/start", (Guid id, ImagingService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, db, guard, () => s.StartAsync(id, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist);
-        studies.MapPost("/{id:guid}/acquire", async (Guid id, AcquireStudyRequest r, ImagingService s, CancellationToken ct) => (await s.AcquireAsync(id, r, ct)).ToOk())
+        studies.MapPost("/{id:guid}/acquire", (Guid id, AcquireStudyRequest r, ImagingService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, db, guard, () => s.AcquireAsync(id, r, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist).WithValidation<AcquireStudyRequest>();
-        studies.MapPost("/{id:guid}/repeats", async (Guid id, RecordRepeatRequest r, ImagingService s, CancellationToken ct) => (await s.RecordRepeatAsync(id, r, ct)).ToOk())
+        studies.MapPost("/{id:guid}/repeats", (Guid id, RecordRepeatRequest r, ImagingService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, db, guard, () => s.RecordRepeatAsync(id, r, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist).WithValidation<RecordRepeatRequest>();
-        studies.MapPost("/{id:guid}/cancel", async (Guid id, CancelStudyRequest r, ImagingService s, CancellationToken ct) => (await s.CancelAsync(id, r.Reason, ct)).ToOk())
+        studies.MapPost("/{id:guid}/cancel", (Guid id, CancelStudyRequest r, ImagingService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, db, guard, () => s.CancelAsync(id, r.Reason, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist).WithValidation<CancelStudyRequest>();
-        studies.MapPost("/{id:guid}/reconcile", async (Guid id, ImagingService s, CancellationToken ct) => (await s.ReconcileAsync(id, ct)).ToOk())
+        studies.MapPost("/{id:guid}/reconcile", (Guid id, ImagingService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, db, guard, () => s.ReconcileAsync(id, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist);
         studies.MapGet("/{id:guid}/ai-findings", async (Guid id, ImagingService s, CancellationToken ct) => TypedResults.Ok(await s.AiFindingsAsync(id, ct)))
             .RequireAnyPermission(DiagnosticsPermissions.RadiologyReportsWrite, DiagnosticsPermissions.RadiologyReportsVerify);
@@ -140,6 +149,24 @@ internal static class RadiologyEndpoints
         var found = await ReportStudyLookup.Radiology(db.Set<RadiologyReport>().AsNoTracking(), db.Set<ImagingStudy>().AsNoTracking(), reportId)
             .FirstOrDefaultAsync(ct);
         return found is null ? Error.NotFound("Radiology report", reportId).ToProblem() : TypedResults.Ok(found);
+    }
+
+    /// <summary>
+    /// A change to an imaging study or its report, made and answered only for a user who may open the patient's record
+    /// (EHR-07), as the study and its report open: the answer is the study or the report as their pages show them, and
+    /// writing into a restricted record reveals it. The change itself is recorded by the data audit.
+    /// </summary>
+    internal static async Task<IResult> ChangeAsync<T>(
+        Guid studyId, HospitalDbContext db, PatientAccessGuard guard, Func<Task<Result<T>>> change, CancellationToken ct)
+    {
+        var patientId = await db.Set<ImagingStudy>().AsNoTracking().Where(s => s.Id == studyId).Select(s => (Guid?)s.PatientId).FirstOrDefaultAsync(ct);
+        if (patientId is null)
+        {
+            return Error.NotFound(nameof(ImagingStudy), studyId).ToProblem();
+        }
+
+        var access = await guard.EnsureCanOpenAsync(patientId.Value, ct);
+        return access.IsFailure ? access.Error!.ToProblem() : (await change()).ToOk();
     }
 
     private static async Task<IResult> Get(Guid id, ImagingService service, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)

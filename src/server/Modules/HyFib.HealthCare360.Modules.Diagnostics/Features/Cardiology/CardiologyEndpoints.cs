@@ -29,27 +29,37 @@ internal static class CardiologyEndpoints
         var studies = app.MapGroup("/api/v1/cardiology/studies").WithTags("Cardiology");
         studies.MapGet("/", List).RequireAnyPermission(readers);
         studies.MapGet("/{id:guid}", Get).RequireAnyPermission(readers);
-        studies.MapPost("/{id:guid}/schedule", async (Guid id, ScheduleCardiologyRequest r, CardiologyService s, CancellationToken ct) => (await s.ScheduleAsync(id, r, ct)).ToOk())
+        // Each change answers with the study as its page shows it, report and all, so it is made only for a user who may
+        // open the study (ChangeAsync).
+        studies.MapPost("/{id:guid}/schedule", (Guid id, ScheduleCardiologyRequest r, CardiologyService s, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, s, guard, () => s.ScheduleAsync(id, r, ct), ct))
             .RequirePermission(Manage).WithValidation<ScheduleCardiologyRequest>();
-        studies.MapPost("/{id:guid}/start", async (Guid id, StartCardiologyRequest r, CardiologyService s, CancellationToken ct) => (await s.StartAsync(id, r, ct)).ToOk())
+        studies.MapPost("/{id:guid}/start", (Guid id, StartCardiologyRequest r, CardiologyService s, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, s, guard, () => s.StartAsync(id, r, ct), ct))
             .RequirePermission(Manage).WithValidation<StartCardiologyRequest>();
-        studies.MapPost("/{id:guid}/files", async (Guid id, AttachDeviceFilesRequest r, CardiologyService s, CancellationToken ct) => (await s.AttachFilesAsync(id, r, ct)).ToOk())
+        studies.MapPost("/{id:guid}/files", (Guid id, AttachDeviceFilesRequest r, CardiologyService s, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, s, guard, () => s.AttachFilesAsync(id, r, ct), ct))
             .RequirePermission(Manage).WithValidation<AttachDeviceFilesRequest>();
         studies.MapPost("/{id:guid}/pacs", SendToPacs).RequirePermission(Manage);
         studies.MapGet("/{id:guid}/viewer", Viewer).RequireAnyPermission(readers);
-        studies.MapPost("/{id:guid}/complete", async (Guid id, CompleteCardiologyRequest r, CardiologyService s, CancellationToken ct) => (await s.CompleteAsync(id, r, ct)).ToOk())
+        studies.MapPost("/{id:guid}/complete", (Guid id, CompleteCardiologyRequest r, CardiologyService s, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, s, guard, () => s.CompleteAsync(id, r, ct), ct))
             .RequirePermission(Manage).WithValidation<CompleteCardiologyRequest>();
-        studies.MapPost("/{id:guid}/cancel", async (Guid id, CancelCardiologyRequest r, CardiologyService s, CancellationToken ct) => (await s.CancelAsync(id, r.Reason, ct)).ToOk())
+        studies.MapPost("/{id:guid}/cancel", (Guid id, CancelCardiologyRequest r, CardiologyService s, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, s, guard, () => s.CancelAsync(id, r.Reason, ct), ct))
             .RequirePermission(Manage).WithValidation<CancelCardiologyRequest>();
 
-        studies.MapPut("/{id:guid}/report", async (Guid id, SaveCardiologyReportRequest r, CardiologyService s, CancellationToken ct) => (await s.SaveReportAsync(id, r, ct)).ToOk())
+        studies.MapPut("/{id:guid}/report", (Guid id, SaveCardiologyReportRequest r, CardiologyService s, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, s, guard, () => s.SaveReportAsync(id, r, ct), ct))
             .RequireAnyPermission(Manage, Verify).WithValidation<SaveCardiologyReportRequest>().FirstSaveCreates();
-        studies.MapPost("/{id:guid}/report/submit", async (Guid id, SubmitCardiologyReportRequest r, CardiologyService s, CancellationToken ct) =>
-                (await s.SubmitReportAsync(id, r.Version, ct)).ToOk())
+        studies.MapPost("/{id:guid}/report/submit", (Guid id, SubmitCardiologyReportRequest r, CardiologyService s, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, s, guard, () => s.SubmitReportAsync(id, r.Version, ct), ct))
             .RequireAnyPermission(Manage, Verify).WithValidation<SubmitCardiologyReportRequest>();
-        studies.MapPost("/{id:guid}/report/verify", async (Guid id, SignCardiologyReportRequest r, CardiologyService s, CancellationToken ct) => (await s.VerifyReportAsync(id, r, ct)).ToOk())
+        studies.MapPost("/{id:guid}/report/verify", (Guid id, SignCardiologyReportRequest r, CardiologyService s, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, s, guard, () => s.VerifyReportAsync(id, r, ct), ct))
             .RequirePermission(Verify).WithValidation<SignCardiologyReportRequest>();
-        studies.MapPost("/{id:guid}/report/release", async (Guid id, CardiologyService s, CancellationToken ct) => (await s.ReleaseReportAsync(id, ct)).ToOk())
+        studies.MapPost("/{id:guid}/report/release", (Guid id, CardiologyService s, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, s, guard, () => s.ReleaseReportAsync(id, ct), ct))
             .RequirePermission(Verify);
         studies.MapGet("/{id:guid}/report/print", Print).RequireAnyPermission(readers);
         studies.MapGet("/{id:guid}/report/document", Document).RequireAnyPermission(readers);
@@ -135,6 +145,23 @@ internal static class CardiologyEndpoints
 
         var paged = await studies.OrderByUrgency(s => s.Priority).ThenBy(s => s.AcquiredAt).ToPagedResultAsync(page, ct);
         return TypedResults.Ok(await ToListItemsAsync(paged, db, lookups, time, ct));
+    }
+
+    /// <summary>
+    /// A change to a cardiology study or its report, made and answered only for a user who may open the patient's record
+    /// (EHR-07), as the study opens: the answer is the study as its page shows it, with the report, and writing into a
+    /// restricted record reveals it. The change itself is recorded by the data audit.
+    /// </summary>
+    private static async Task<IResult> ChangeAsync(
+        Guid studyId, CardiologyService service, PatientAccessGuard guard, Func<Task<Result<CardiologyStudyDetail>>> change, CancellationToken ct)
+    {
+        if (await service.PatientOfAsync(studyId, ct) is not { } study)
+        {
+            return Error.NotFound(nameof(CardiologyStudy), studyId).ToProblem();
+        }
+
+        var access = await guard.EnsureCanOpenAsync(study.PatientId, ct);
+        return access.IsFailure ? access.Error!.ToProblem() : (await change()).ToOk();
     }
 
     /// <summary>Sends the study's DICOM files to the PACS (INT-PACS). Patient data leaves HC360, so a restricted record is checked first.</summary>
