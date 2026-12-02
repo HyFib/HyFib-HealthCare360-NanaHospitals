@@ -8,6 +8,7 @@ import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatDate } from '@/i18n/format';
 import { useProfileStore } from '@/lib/profileStore';
 import { portalTypeScale } from '@/lib/theme';
 import type { PortalConsentArtefact, PublicPrivacyInfo } from '@/lib/types';
@@ -143,6 +144,23 @@ describe('consents through a consent manager', () => {
     expect(server.requests.filter((r) => r.method === 'POST').map((r) => r.path)).toEqual([
       `/api/v1/portal/privacy/consent-artefacts/${ARTEFACT_ID}/withdraw`,
     ]);
+  });
+
+  it('shows a consent that has not started yet from its first day, with its end date, never as ended', async () => {
+    const notYet: PortalConsentArtefact = {
+      ...ARTEFACT,
+      validFrom: '2099-01-01T00:00:00Z',
+      validUntil: '2099-07-01T00:00:00Z',
+      inForce: false,
+    };
+    server = createFakeFetch({ ...PORTAL_ANSWERS, 'GET /api/v1/portal/privacy/consent-artefacts': [notYet] });
+    vi.stubGlobal('fetch', vi.fn(server.fetch));
+    open('/portal/my-privacy/consents');
+
+    expect(await screen.findByText(`From ${formatDate(notYet.validFrom, 'en')}`, {}, SLOW)).toBeInTheDocument();
+    expect(screen.getByText(formatDate(notYet.validUntil, 'en'))).toBeInTheDocument();
+    expect(screen.queryByText(/Ended on/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Withdraw this consent' })).toBeInTheDocument();
   });
 
   it('says so when no consent manager sent any', async () => {

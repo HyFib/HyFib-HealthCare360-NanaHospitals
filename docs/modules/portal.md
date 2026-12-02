@@ -183,6 +183,7 @@ The paths below are router paths. In the address bar they sit under `/portal`.
 | `/my-privacy/data` | yes | The summary of the data held about the person (DPDP Act s11): details, each kind of record with counts and dates, purpose, basis and how long it is kept, consents, who received it, service providers. Print or save as PDF |
 | `/my-privacy/requests`, `/my-privacy/requests/new?type=correction\|erasure\|grievance`, `/my-privacy/requests/{id}` | yes | Requests: list, a new correction, erasure or concern (for yourself, your child, or a family member), and each request with its history, the reply, and withdraw |
 | `/my-privacy/nominee` | yes | Name, replace or remove the person's nominee (DPDP Act s14). Only the patient does it, signed in with a verified number that is theirs alone (FO-5); from a number the family shares or a family link the server refuses (422 `portal.nominee_patient_only`) and the sheet shows why |
+| `/my-privacy/consents` | yes | Consents given through a consent manager (DPDP Act s6(7)): what each is for, what it covers, its end date, and whether it is in force, withdrawn ("Withdrawn on"), ended ("Ended on") or not started yet ("From {validFrom}": it shares nothing until then). Withdraw one here |
 | `/my-privacy/notices/{id}` | yes | A personal data breach notice in full (DPDP Rules 2025, rule 7(1)) |
 
 ### Links the server sends or prints

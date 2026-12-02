@@ -11,6 +11,7 @@ import { PortalPage } from '@/components/PortalPage';
 import { ErrorBlock, LoadingCards } from '@/components/States';
 import { useT, type MessageKey } from '@/i18n';
 import { useFormat } from '@/i18n/useFormat';
+import { useNow } from '@/lib/hooks';
 import type { PortalConsentArtefact } from '@/lib/types';
 import { useToast } from '@/lib/toast';
 import { privacyApi, privacyQueries } from '@/modules/privacy/api';
@@ -46,9 +47,23 @@ function ConsentsPage() {
   const artefacts = useQuery(privacyQueries.consentArtefacts(profile.id));
   const [withdrawing, setWithdrawing] = useState<PortalConsentArtefact | null>(null);
   const [busy, setBusy] = useState(false);
+  const now = useNow(60_000);
   const purpose = (artefact: PortalConsentArtefact) => {
     const key = purposeKey(artefact.purpose);
     return key ? t(key) : artefact.purpose;
+  };
+  const status = (artefact: PortalConsentArtefact) => {
+    if (artefact.inForce) {
+      return t('myPrivacy.consents.inForce');
+    }
+    if (artefact.status === 'Withdrawn') {
+      return t('myPrivacy.consents.withdrawn', { date: f.date(artefact.withdrawnAt ?? artefact.validUntil) });
+    }
+    // Not started yet: it shares nothing until its first day, and it has not ended.
+    if (new Date(artefact.validFrom).getTime() > now) {
+      return t('myPrivacy.consents.startsOn', { date: f.date(artefact.validFrom) });
+    }
+    return t('myPrivacy.consents.expired', { date: f.date(artefact.validUntil) });
   };
 
   const withdraw = async () => {
@@ -99,13 +114,7 @@ function ConsentsPage() {
                 { label: t('myPrivacy.consents.validUntil'), value: f.date(artefact.validUntil) },
               ]}
             />
-            <p className={styles.status}>
-              {artefact.inForce
-                ? t('myPrivacy.consents.inForce')
-                : artefact.status === 'Withdrawn'
-                  ? t('myPrivacy.consents.withdrawn', { date: f.date(artefact.withdrawnAt ?? artefact.validUntil) })
-                  : t('myPrivacy.consents.expired', { date: f.date(artefact.validUntil) })}
-            </p>
+            <p className={styles.status}>{status(artefact)}</p>
             {artefact.status === 'Active' && (
               <Button
                 appearance="secondary"
