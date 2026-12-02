@@ -77,6 +77,13 @@ public sealed class PrescriptionService(
             return Error.Field("visitId", "This visit does not belong to the patient.");
         }
 
+        // An in-patient prescription goes on a stay: the medication chart takes it from the stay, and the IP pharmacy issues it
+        // on the stay. One with none would be signed and then neither charted nor issued (the OP counter refuses it too).
+        if (request.IsInpatient && admissionId is null)
+        {
+            return InpatientWithoutStay();
+        }
+
         // The stay the prescription goes on (and the pharmacy issues and charges to) is the patient's own, here, still going on:
         // checked under the stay's lock, which a discharge takes too, so a discharge at the same moment is seen or waits.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -223,7 +230,12 @@ public sealed class PrescriptionService(
         return await ToDtoAsync(prescription, ct);
     }
 
-    /// <summary>Repeat prescription (ERX-05): a new draft with the same medicines, for the current doctor to review and sign.</summary>
+    /// <summary>
+    /// Repeat prescription (ERX-05): a new draft with the same medicines, for the current doctor to review and sign. It is the
+    /// prescription written again, so it goes on the same encounter, visit and stay: an in-patient repeat is charted and issued
+    /// on the stay (and refused once the stay has ended), one written in a teleconsultation keeps the telemedicine rules, and a
+    /// restricted antibiotic's first-dose window carries over within the stay as it does for any re-order.
+    /// </summary>
     public async Task<Result<PrescriptionDto>> RepeatAsync(Guid id, CancellationToken ct)
     {
         var loaded = await LoadAsync(id, ct);
@@ -234,9 +246,13 @@ public sealed class PrescriptionService(
 
         var source = loaded.Value;
         return await CreateAsync(new CreatePrescriptionRequest(
-            source.PatientId, null, null, null, source.IsInpatient, currentUser.PractitionerId ?? source.PractitionerId, source.Notes, source.Advice,
-            source.RefillsAllowed, source.Items.OrderBy(i => i.Sequence).Select(ToRequest).ToList()), ct);
+            source.PatientId, source.EncounterId, source.VisitId, source.AdmissionId, source.IsInpatient, currentUser.PractitionerId ?? source.PractitionerId,
+            source.Notes, source.Advice, source.RefillsAllowed, source.Items.OrderBy(i => i.Sequence).Select(ToRequest).ToList()), ct);
     }
+
+    /// <summary>The refusal of an in-patient prescription that names no stay.</summary>
+    private static Error InpatientWithoutStay() =>
+        Error.Field("admissionId", "An in-patient prescription is written on the patient's admission. Choose the admission, or write it as an out-patient prescription.");
 
     /// <summary>
     /// Authorised refill (ERX-05): consumes one refill of a signed prescription and issues it as a new signed
@@ -244,7 +260,8 @@ public sealed class PrescriptionService(
     /// checks run again because allergies or other medicines may have changed. A prescription with a controlled drug
     /// (Schedule H1 or X, or NDPS, as the drug master says now) is not refilled: the doctor writes a new one. A blocking
     /// alert found at refill is overridden only by the doctor who wrote the prescription, signed in as themselves; anyone
-    /// else's refill is refused and the doctor is told (another doctor repeats it as their own prescription instead).
+    /// else's refill is refused and the doctor is told (another doctor repeats it as their own prescription instead). The refill
+    /// goes on the prescription's own encounter, visit and stay, as a repeat does: an in-patient one only while its stay goes on.
     /// </summary>
     public async Task<Result<SignPrescriptionResult>> RefillAsync(Guid id, RefillPrescriptionRequest request, CancellationToken ct)
     {
@@ -255,6 +272,10 @@ public sealed class PrescriptionService(
         }
 
         var source = loaded.Value;
+        if (source.IsInpatient && source.AdmissionId is null)
+        {
+            return InpatientWithoutStay();
+        }
 
         // A refill is issued as it stands, so a medicine typed in without its generic name, before a prescription had to
         // name it, can't be named here: the doctor repeats the prescription as a draft and names it there.
@@ -279,13 +300,28 @@ public sealed class PrescriptionService(
                 + "Repeat the prescription as a new draft, enter the generic name and sign that.");
         }
 
+        // An in-patient refill is issued on its stay only while the stay goes on, checked under the stay's lock as a new
+        // prescription is (a discharge at the same moment is seen or waits).
+        var facilityId = currentUser.FacilityId ?? source.FacilityId;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (source.AdmissionId is { } stayId)
+        {
+            await EncounterLocks.LockAsync(db, [stayId], ct);
+            if (await ClinicalStays.RefusalAsync(admissions, stayId, source.PatientId, facilityId, mustGoOn: true, "prescribed", ct) is { } endedStay)
+            {
+                return endedStay;
+            }
+        }
+
         var refill = new Prescription
         {
-            FacilityId = currentUser.FacilityId ?? source.FacilityId,
+            FacilityId = facilityId,
             PatientId = source.PatientId,
+            EncounterId = source.EncounterId,
+            VisitId = source.VisitId,
+            AdmissionId = source.AdmissionId,
             PractitionerId = source.PractitionerId,
-            IsInpatient = source.IsInpatient,
+            IsInpatient = source.IsInpatient || source.AdmissionId is not null,
             PrescribedAt = time.GetUtcNow(),
             Notes = source.Notes,
             Advice = source.Advice,
