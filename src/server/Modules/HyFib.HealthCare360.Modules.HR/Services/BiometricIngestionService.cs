@@ -17,7 +17,7 @@ public sealed record PunchIngestResult(int Accepted, int Duplicates, int Unknown
 /// (clock drift into the future, very old backlogs) are refused, and device bookkeeping is written with
 /// set-based updates so a terminal polling every 30 seconds does not flood the audit trail.
 /// </summary>
-public sealed class BiometricIngestionService(HospitalDbContext db, TimeProvider time, IIntegrationLogger integrationLog)
+public sealed class BiometricIngestionService(HospitalDbContext db, TimeProvider time, IIntegrationLogger integrationLog, AttendanceService attendance)
 {
     public const string IntegrationName = "biometric";
     public static readonly TimeSpan MaxClockSkew = TimeSpan.FromMinutes(10);
@@ -112,6 +112,7 @@ public sealed class BiometricIngestionService(HospitalDbContext db, TimeProvider
             .ToDictionaryAsync(e => e.Pin, e => e.Id, StringComparer.Ordinal, ct);
 
         int accepted = 0, duplicates = 0, unknown = 0;
+        var matched = new List<(Guid EmployeeId, DateOnly Date)>();
         foreach (var candidate in valid)
         {
             if (!seen.Add((candidate.Pin, candidate.PunchedAt.UtcTicks)))
@@ -124,6 +125,10 @@ public sealed class BiometricIngestionService(HospitalDbContext db, TimeProvider
             if (employeeId is null)
             {
                 unknown++;
+            }
+            else
+            {
+                matched.Add((employeeId.Value, DateOnly.FromDateTime(HrClock.ToLocal(candidate.PunchedAt))));
             }
 
             db.Add(new AttendancePunch
@@ -144,10 +149,31 @@ public sealed class BiometricIngestionService(HospitalDbContext db, TimeProvider
         }
 
         await db.SaveChangesAsync(ct);
+        await RecomputeLateDaysAsync(device.FacilityId, matched, ct);
         await integrationLog.LogAsync(new IntegrationLogEntry(IntegrationName, ProviderName(source), "punches.received",
             IntegrationDirection.Inbound, true, Reference: device.SerialNumber,
             Response: $"accepted={accepted} duplicates={duplicates} unknownPins={unknown} rejected={rejected}", FacilityId: device.FacilityId), ct);
         return new PunchIngestResult(accepted, duplicates, unknown, rejected);
+    }
+
+    /// <summary>
+    /// Punches dated yesterday or earlier (a terminal off line sends its backlog late) recompute their days now. The nightly run
+    /// computes only the two days before its own date, so those days would stay absent, each a day's loss of pay. A punch also
+    /// recomputes the day before its date: a night shift's morning out-punch belongs to it.
+    /// </summary>
+    private async Task RecomputeLateDaysAsync(Guid facilityId, IReadOnlyList<(Guid EmployeeId, DateOnly Date)> punches, CancellationToken ct)
+    {
+        var today = time.LocalToday();
+        var late = punches.Where(p => p.Date < today).ToList();
+        if (late.Count == 0)
+        {
+            return;
+        }
+
+        var to = late.Max(p => p.Date);
+        var from = late.Min(p => p.Date).AddDays(-1);
+        var earliest = to.AddDays(-(AttendanceService.MaxRangeDays - 1));
+        await attendance.ComputeAsync(facilityId, from < earliest ? earliest : from, to, [.. late.Select(p => p.EmployeeId).Distinct()], ct);
     }
 
     /// <summary>Records a successful upload (and the terminal's new ATTLOG stamp).</summary>
