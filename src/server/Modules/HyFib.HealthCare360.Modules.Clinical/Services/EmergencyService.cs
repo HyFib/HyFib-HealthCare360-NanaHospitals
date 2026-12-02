@@ -952,6 +952,9 @@ internal sealed class EmergencyService(
             return Error.Field("childVictim", "The patient's date of birth is not known: say whether they are under 18, as the POCSO Act protects a child.");
         }
 
+        // A new entry's MLC number is taken with the entry: an entry refused, or failing to save, gives it back, so the
+        // register keeps no gap.
+        await using var transaction = await RegisterTransaction.BeginAsync(db, ct);
         var mlc = await db.Set<MlcRecord>().FirstOrDefaultAsync(m => m.VisitId == c.VisitId, ct);
         if (mlc is null)
         {
@@ -1009,6 +1012,7 @@ internal sealed class EmergencyService(
         await FreeTreatment.MarkAsync(db, mlc, ct);
 
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         await PublishAsync(c, ct);
         return await DetailAsync(c, ct);
     }

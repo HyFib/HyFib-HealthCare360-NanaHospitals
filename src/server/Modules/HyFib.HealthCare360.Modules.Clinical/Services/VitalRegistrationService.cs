@@ -62,6 +62,8 @@ internal sealed class VitalRegistrationService(
             return Error.NotFound(nameof(Patient), baby);
         }
 
+        // A new birth's register number is taken with the birth: a birth refused, or failing to save, gives it back.
+        await using var transaction = await RegisterTransaction.BeginAsync(db, ct);
         BirthRecord? birth;
         if (id is { } existing)
         {
@@ -108,6 +110,7 @@ internal sealed class VitalRegistrationService(
         }
 
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return await BirthDtoAsync(birth, ct);
     }
 
@@ -119,6 +122,9 @@ internal sealed class VitalRegistrationService(
             return Error.NotFound(nameof(Patient), request.PatientId);
         }
 
+        // A new certificate's register number is taken with it, and the request for a second doctor's confirmation is made in
+        // the same transaction: a certificate refused, or failing to save, gives the number back and asks no one.
+        await using var transaction = await RegisterTransaction.BeginAsync(db, ct);
         DeathRecord? death;
         if (id is { } existing)
         {
@@ -193,11 +199,11 @@ internal sealed class VitalRegistrationService(
         if (!await ConfirmationRequiredAsync(death.FacilityId, ct))
         {
             await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
             return await DeathDtoAsync(death, ct);
         }
 
         // The certificate, and the request for a second doctor to confirm it as saved, are kept together or not at all.
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.SaveChangesAsync(ct);
         var asked = await AskConfirmationAsync(death, ct);
         if (asked.IsFailure)

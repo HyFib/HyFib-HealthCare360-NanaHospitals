@@ -42,6 +42,9 @@ public sealed class HealthCheckupService(
     /// <summary>The Patients module keeps a visit's cancel reason to 300 characters.</summary>
     private const int MaxVisitCancelReason = 300;
 
+    /// <summary>Where a corporate batch goes back to when one employee's booking is refused (<see cref="BookCorporateAsync"/>).</summary>
+    private const string BatchBookingSavepoint = "corporate_booking";
+
     private static readonly ServiceCategory[] DiagnosticCategories = [ServiceCategory.Laboratory, ServiceCategory.Radiology, ServiceCategory.Cardiology];
 
     // ------------------------------------------------------------------ packages
@@ -243,12 +246,24 @@ public sealed class HealthCheckupService(
         foreach (var patientId in request.PatientIds.Distinct())
         {
             var allowed = await access.EnsureCanRecordAsync(patientId, ct);
-            var booking = allowed.IsFailure
-                ? allowed.Error!
-                : await BookCoreAsync(facilityId, patientId, package, request.ScheduledDate, null, request.Notes, batch, ct);
+            if (allowed.IsFailure)
+            {
+                skipped.Add(new BatchSkip(patientId, allowed.Error!.Message));
+                continue;
+            }
+
+            // A booking refused once it has taken its numbers (the booking's, and its tests' order's) gives them back, while the
+            // batch goes on: the registers keep no number of a booking that was never made.
+            await transaction.CreateSavepointAsync(BatchBookingSavepoint, ct);
+            var booking = await BookCoreAsync(facilityId, patientId, package, request.ScheduledDate, null, request.Notes, batch, ct);
             if (booking.IsFailure)
             {
+                await transaction.RollbackToSavepointAsync(BatchBookingSavepoint, ct);
                 skipped.Add(new BatchSkip(patientId, booking.Error!.Message));
+            }
+            else
+            {
+                await transaction.ReleaseSavepointAsync(BatchBookingSavepoint, ct);
             }
         }
 
