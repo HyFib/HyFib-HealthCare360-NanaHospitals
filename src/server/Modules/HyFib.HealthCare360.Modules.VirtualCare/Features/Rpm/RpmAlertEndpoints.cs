@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.VirtualCare.Domain;
 using HyFib.HealthCare360.Modules.VirtualCare.Services;
 using HyFib.HealthCare360.Platform.Realtime;
@@ -23,7 +24,10 @@ internal static class RpmAlertEndpoints
             .WithValidation<AlertActionRequest>();
     }
 
-    /// <summary>Active alerts by default, critical first, newest first.</summary>
+    /// <summary>
+    /// Active alerts by default, critical first, newest first. An alert of a patient whose chart the user may not open is
+    /// listed as the doctor's worklist lists them, without its reading (<see cref="WorkListPrivacy"/>).
+    /// </summary>
     private static async Task<IResult> List(
         [AsParameters] PageQuery query,
         RpmAlertStatus? status,
@@ -31,6 +35,7 @@ internal static class RpmAlertEndpoints
         Guid? enrollmentId,
         Guid? patientId,
         HospitalDbContext db,
+        PatientAccessGuard guard,
         CancellationToken ct)
     {
         var alerts = db.Set<RpmAlert>().AsNoTracking();
@@ -62,7 +67,8 @@ internal static class RpmAlertEndpoints
                     a.RaisedAt, a.LastOccurredAt, a.Occurrences, a.AcknowledgedAt, a.ResolvedAt, a.Notes,
                     a.EscalationLevel, a.EscalatedAt, a.Escalations, a.PagingGap, a.NobodyPaged))
             .ToPagedResultAsync(query.ToRequest(), ct);
-        return TypedResults.Ok(result);
+        var withheld = await guard.WithheldChartsAsync([.. result.Items.Select(a => a.PatientId).Distinct()], ct);
+        return TypedResults.Ok(withheld.Count == 0 ? result : result.Map(a => withheld.TryGetValue(a.PatientId, out var why) ? WorkListPrivacy.Mask(a, why) : a));
     }
 
     private static async Task<IResult> ChangeAsync(

@@ -46,7 +46,10 @@ internal static class TelehealthEndpoints
         return TypedResults.Ok(new TelehealthConfig(iceServers.Select(IceServerDto.From).ToList(), (int)earlyJoin.TotalMinutes, TelehealthHub.Path));
     }
 
-    /// <summary>A doctor's (or the facility's) consultations for a day or range; <c>mine=true</c> lists the signed-in doctor's own.</summary>
+    /// <summary>
+    /// A doctor's (or the facility's) consultations for a day or range; <c>mine=true</c> lists the signed-in doctor's own. A
+    /// patient whose chart the user may not open is shown as the doctor's worklist shows them (<see cref="WorkListPrivacy"/>).
+    /// </summary>
     private static async Task<IResult> List(
         DateOnly? date,
         DateOnly? to,
@@ -54,6 +57,7 @@ internal static class TelehealthEndpoints
         TelehealthStatus? status,
         bool? mine,
         HospitalDbContext db,
+        PatientAccessGuard guard,
         ICurrentUser user,
         TimeProvider time,
         CancellationToken ct)
@@ -81,7 +85,9 @@ internal static class TelehealthEndpoints
             sessions = sessions.Where(s => s.Status == status);
         }
 
-        return TypedResults.Ok(await TelehealthQueries.ListAsync(db, sessions, time.Today(), ct));
+        var rows = await TelehealthQueries.ListAsync(db, sessions, time.Today(), ct);
+        var withheld = await guard.WithheldChartsAsync([.. rows.Select(r => r.PatientId).Distinct()], ct);
+        return TypedResults.Ok(rows.Select(r => withheld.TryGetValue(r.PatientId, out var why) ? WorkListPrivacy.Mask(r, why) : r).ToList());
     }
 
     private static async Task<IResult> Get(Guid id, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time, CancellationToken ct)
@@ -106,14 +112,16 @@ internal static class TelehealthEndpoints
         (await sessions.CreateAsync(request, ct)).ToCreated(link => $"/api/v1/telehealth/sessions/{link.SessionId}");
 
     /// <summary>Starts the consultation (creates the telehealth visit for EMR notes and e-prescriptions).</summary>
-    private static async Task<IResult> Start(Guid id, TelehealthSessionService sessions, HospitalDbContext db, TimeProvider time, CancellationToken ct) =>
-        await DetailResultAsync(await sessions.StartAsync(id, ct), db, time, ct);
+    private static async Task<IResult> Start(Guid id, TelehealthSessionService sessions, HospitalDbContext db, PatientAccessGuard guard, TimeProvider time, CancellationToken ct) =>
+        await DetailResultAsync(await sessions.StartAsync(id, ct), db, guard, time, ct);
 
-    private static async Task<IResult> End(Guid id, EndTelehealthSessionRequest request, TelehealthSessionService sessions, HospitalDbContext db, TimeProvider time, CancellationToken ct) =>
-        await DetailResultAsync(await sessions.EndAsync(id, request.QualityNotes, ct), db, time, ct);
+    private static async Task<IResult> End(
+        Guid id, EndTelehealthSessionRequest request, TelehealthSessionService sessions, HospitalDbContext db, PatientAccessGuard guard, TimeProvider time, CancellationToken ct) =>
+        await DetailResultAsync(await sessions.EndAsync(id, request.QualityNotes, ct), db, guard, time, ct);
 
-    private static async Task<IResult> Cancel(Guid id, CancelTelehealthSessionRequest request, TelehealthSessionService sessions, HospitalDbContext db, TimeProvider time, CancellationToken ct) =>
-        await DetailResultAsync(await sessions.CancelAsync(id, request.Reason, ct), db, time, ct);
+    private static async Task<IResult> Cancel(
+        Guid id, CancelTelehealthSessionRequest request, TelehealthSessionService sessions, HospitalDbContext db, PatientAccessGuard guard, TimeProvider time, CancellationToken ct) =>
+        await DetailResultAsync(await sessions.CancelAsync(id, request.Reason, ct), db, guard, time, ct);
 
     private static async Task<IResult> ResendLink(Guid id, TelehealthSessionService sessions, CancellationToken ct) =>
         (await sessions.ResendLinkAsync(id, ct)).ToOk();
@@ -138,7 +146,7 @@ internal static class TelehealthEndpoints
             return access.Error!.ToProblem();
         }
 
-        return await DetailResultAsync(await sessions.RecordTelehealthConsentAsync(id, request.Notes, ct), db, time, ct);
+        return await DetailResultAsync(await sessions.RecordTelehealthConsentAsync(id, request.Notes, ct), db, guard, time, ct);
     }
 
     private static async Task<IResult> Messages(Guid id, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
@@ -162,11 +170,21 @@ internal static class TelehealthEndpoints
     private static async Task<IResult> PostMessage(Guid id, PostTelehealthMessageRequest request, TelehealthSessionService sessions, CancellationToken ct) =>
         (await sessions.PostMessageAsync(id, request.Text, ct)).ToCreated(m => $"/api/v1/telehealth/sessions/{id}/messages");
 
-    private static async Task<IResult> DetailResultAsync(Result<TelehealthSession> result, HospitalDbContext db, TimeProvider time, CancellationToken ct)
+    /// <summary>
+    /// The consultation as it is after a change, for whoever may open the patient's chart, as <see cref="Get"/> shows it.
+    /// Anyone else (the front desk cancelling a restricted patient's consultation from the list) is answered 204: the
+    /// change is made, and the consultation's details (the patient, who joined) are not shown.
+    /// </summary>
+    private static async Task<IResult> DetailResultAsync(Result<TelehealthSession> result, HospitalDbContext db, PatientAccessGuard guard, TimeProvider time, CancellationToken ct)
     {
         if (result.IsFailure)
         {
             return result.Error!.ToProblem();
+        }
+
+        if ((await guard.WithheldChartsAsync([result.Value.PatientId], ct)).Count > 0)
+        {
+            return TypedResults.NoContent();
         }
 
         var detail = await TelehealthQueries.DetailAsync(db, result.Value.Id, time.Today(), ct);

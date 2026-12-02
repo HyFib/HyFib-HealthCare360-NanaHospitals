@@ -89,7 +89,10 @@ internal static class RpmEnrollmentEndpoints
         return id is null ? TypedResults.Created($"/api/v1/rpm/programs/{program.Id}", new { program.Id }) : TypedResults.NoContent();
     }
 
-    /// <summary>Monitoring worklist: patients with critical alerts first, then open alerts, then the most recent readings.</summary>
+    /// <summary>
+    /// Monitoring worklist: patients with critical alerts first, then open alerts, then the most recent readings. A patient
+    /// whose chart the user may not open is shown as the doctor's worklist shows them (<see cref="WorkListPrivacy"/>).
+    /// </summary>
     private static async Task<IResult> ListEnrollments(
         [AsParameters] PageQuery query,
         RpmEnrollmentStatus? status,
@@ -97,6 +100,7 @@ internal static class RpmEnrollmentEndpoints
         Guid? practitionerId,
         HospitalDbContext db,
         IFieldProtector protector,
+        PatientAccessGuard guard,
         TimeProvider time,
         CancellationToken ct)
     {
@@ -151,9 +155,14 @@ internal static class RpmEnrollmentEndpoints
             .ToPagedResultAsync(page, ct);
 
         var today = time.Today();
-        return TypedResults.Ok(result.Map(r => new RpmEnrollmentListItem(
-            r.Id, r.PatientId, r.Uhid, r.FullName, r.Gender, r.DateOfBirth is { } dob ? Age.Format(dob, today) : null, r.ProgramId, r.ProgramName,
-            r.Kind, r.Status, r.StartDate, r.EndDate, r.LastReadingAt, r.Open, r.Critical)));
+        var withheld = await guard.WithheldChartsAsync([.. result.Items.Select(r => r.PatientId).Distinct()], ct);
+        return TypedResults.Ok(result.Map(r =>
+        {
+            var item = new RpmEnrollmentListItem(
+                r.Id, r.PatientId, r.Uhid, r.FullName, r.Gender, r.DateOfBirth is { } dob ? Age.Format(dob, today) : null, r.ProgramId, r.ProgramName,
+                r.Kind, r.Status, r.StartDate, r.EndDate, r.LastReadingAt, r.Open, r.Critical);
+            return withheld.TryGetValue(r.PatientId, out var why) ? WorkListPrivacy.Mask(item, why) : item;
+        }));
     }
 
     private static async Task<IResult> GetEnrollment(Guid id, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, VirtualCareSettings settings, TimeProvider time, CancellationToken ct)
