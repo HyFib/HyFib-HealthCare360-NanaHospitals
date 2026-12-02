@@ -9,7 +9,8 @@ namespace HyFib.HealthCare360.Modules.SupplyChain.Services;
 /// <summary>
 /// Preventive maintenance (AST-03), breakdown tickets (AST-04) and calibration (AST-05). A breakdown that takes
 /// equipment out of use sets the asset Under maintenance and alerts biomedical engineering at once; resolving
-/// the last open ticket returns it to service.
+/// the last open ticket returns it to service, unless its latest calibration failed: only a passing calibration
+/// returns that equipment to use.
 /// </summary>
 public sealed class MaintenanceService(
     HospitalDbContext db,
@@ -181,11 +182,15 @@ public sealed class MaintenanceService(
                 return resolved;
             }
 
-            var otherOpen = await db.Set<MaintenanceTicket>().AnyAsync(
-                o => o.AssetId == t.AssetId && o.Id != t.Id
-                     && (o.Status == TicketStatus.Open || o.Status == TicketStatus.Assigned || o.Status == TicketStatus.InProgress), ct);
+            var otherOpen = await OpenTicketAsync(t.AssetId, t.Id, ct);
             var asset = await db.Set<Asset>().FirstAsync(a => a.Id == t.AssetId, ct);
-            return !otherOpen && asset.Status == AssetStatus.UnderMaintenance ? asset.ReturnToService() : Result.Success();
+
+            // Equipment that failed its calibration stays out of use however its breakdowns are resolved: a repair is not a
+            // calibration, and only a passing one (RecordCalibrationAsync) returns it to use.
+            var calibration = await LatestCalibrationAsync(t.AssetId, ct);
+            return !otherOpen && asset.Status == AssetStatus.UnderMaintenance && Asset.MayReturnToService(calibration?.Outcome)
+                ? asset.ReturnToService()
+                : Result.Success();
         }, ct);
 
     public Task<Result> CloseAsync(Guid ticketId, CancellationToken ct) =>
@@ -196,7 +201,10 @@ public sealed class MaintenanceService(
 
     // ------------------------------------------------------------------ calibration
 
-    /// <summary>Records a certificate; the asset's next calibration date follows the latest one, and a failed calibration takes the equipment out of use.</summary>
+    /// <summary>
+    /// Records a certificate; the asset's next calibration date follows the latest one, a failed calibration takes the
+    /// equipment out of use, and a passing one after a failure returns it to use when no breakdown ticket on it is open.
+    /// </summary>
     public async Task<Result<Guid>> RecordCalibrationAsync(Guid assetId, RecordCalibrationRequest request, CancellationToken ct)
     {
         var asset = await db.Set<Asset>().FirstOrDefaultAsync(a => a.Id == assetId, ct);
@@ -219,8 +227,8 @@ public sealed class MaintenanceService(
         db.Add(record);
 
         // The new certificate is only staged, so this is the latest one already on file.
-        var latest = await db.Set<CalibrationRecord>().Where(c => c.AssetId == assetId).MaxAsync(c => (DateOnly?)c.CalibratedOn, ct);
-        var applied = asset.RecordCalibration(record, latest);
+        var latest = await LatestCalibrationAsync(assetId, ct);
+        var applied = asset.RecordCalibration(record, latest, await OpenTicketAsync(assetId, null, ct));
         if (applied.IsFailure)
         {
             return applied.Error!;
@@ -274,6 +282,23 @@ public sealed class MaintenanceService(
             .ThenBy(x => x.AssetName, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
+
+    /// <summary>The latest calibration certificate on file for the asset (the newest date; of two on one day, the later entered).</summary>
+    private async Task<(DateOnly CalibratedOn, CalibrationResult Outcome)?> LatestCalibrationAsync(Guid assetId, CancellationToken ct)
+    {
+        var latest = await db.Set<CalibrationRecord>().AsNoTracking()
+            .Where(c => c.AssetId == assetId)
+            .OrderByDescending(c => c.CalibratedOn).ThenByDescending(c => c.CreatedAt)
+            .Select(c => new { c.CalibratedOn, c.Outcome })
+            .FirstOrDefaultAsync(ct);
+        return latest is null ? null : (latest.CalibratedOn, latest.Outcome);
+    }
+
+    /// <summary>Whether a breakdown ticket on the asset, other than <paramref name="exceptTicketId"/>, is still open.</summary>
+    private Task<bool> OpenTicketAsync(Guid assetId, Guid? exceptTicketId, CancellationToken ct) =>
+        db.Set<MaintenanceTicket>().AnyAsync(
+            o => o.AssetId == assetId && o.Id != exceptTicketId
+                 && (o.Status == TicketStatus.Open || o.Status == TicketStatus.Assigned || o.Status == TicketStatus.InProgress), ct);
 
     private async Task<Result> ChangeTicketAsync(Guid ticketId, Func<MaintenanceTicket, Task<Result>> change, CancellationToken ct)
     {
