@@ -141,6 +141,11 @@ and `npx eslint apps/portal`.
   them, with the reason on each ("Share again at the front desk"); the family member is added again with both codes,
   or in the portal with a code from the patient. A family link that follows its holder's change of number stays in force
   (the new number was proved by the change's own code).
+* **Realtime topics follow the same rule (ID-6).** A portal token may follow a patient's topic on `/hubs/events`
+  (`patient:{id}`, which says when the patient's vitals or alerts change) only for a record the portal shows the account
+  (`PortalPatientScope.CanAccessAsync`, checked in `PatientsRealtimeTopics` as the video waiting room checks it), not
+  for the account's patient claim: that is the record the account first signed in as, which may have moved to another
+  number since, the old one now someone else's. A client that asks for any other patient's topic is refused.
 * **Clearing.** Signing out, idle sign-out (after 20 minutes, never during a video call) and switching family members
   clear the query cache.
 * **Unsaved changes (SRS UX-08).** A sheet with a form asks "Discard your changes?" before *Not now*, its close button,
