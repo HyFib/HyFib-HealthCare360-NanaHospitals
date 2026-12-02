@@ -5,10 +5,12 @@ import type * as Session from './session';
 import { auth, useSession, type AuthUser } from './session';
 
 /**
- * Sessions on shared ward computers (review T5). A sign-out the server could not be told of is kept until it is (W-1),
- * and a page that has just opened tells the server of no use of its own (W-1). Signing out in one window ends the
- * session in the others, and no window takes up another user's session through the cookie they share (W-2). The keys of
- * writes whose outcome is not known go only when their user signs out (W-5).
+ * Sessions on shared ward computers (review T5). A sign-out the server could not be told of is kept until it is, while the
+ * session could still be taken up (W-1), and a page that has just opened tells the server of no use of its own, but of
+ * the last use kept on the computer: signing in and unlocking count (W-1). Signing out in one window ends the session in
+ * the others, and no window takes up another user's session through the cookie they share (W-2); a facility switch in one
+ * has the others take up the new tokens at once (W-7). The keys of writes whose outcome is not known go only when their
+ * user signs out (W-5). A window remembers whose session it held, for the sign-in page after a reload (W-3).
  */
 
 const asha: AuthUser = {
@@ -140,6 +142,16 @@ describe('signing out while the server cannot be reached (W-1)', () => {
     expect(api.paths()).toEqual(['logout']);
   });
 
+  it('drops a sign-out older than the server keeps an unused session, and asks for its session as usual', async () => {
+    localStorage.setItem(PENDING, String(Date.now() - 121 * 60_000));
+    const api = server({ refresh: () => answer(401, { code: 'auth.session_ended' }) });
+
+    expect(await (await openPage()).auth.restore()).toBe(false);
+
+    expect(api.paths()).toEqual(['refresh']);
+    expect(localStorage.getItem(PENDING)).toBeNull();
+  });
+
   it('tells the server of the sign-out it missed before signing in again', async () => {
     const page = await openPage();
     page.useSession.getState().setAuth({ accessToken: 't1', expiresAt: null, user: asha });
@@ -180,6 +192,33 @@ describe('a page that has just opened (W-1)', () => {
     await (await openPage()).auth.restore();
 
     expect(api.calls[0]?.idle).toBe('90');
+  });
+
+  it('counts signing in as use of the session, for the page that opens next', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T09:00:00Z'));
+    server({ login: () => answer(200, { accessToken: 't1', expiresAt: null, user: asha }) });
+    await (await openPage()).auth.login('asha', 'Morning rounds at seven');
+
+    // Nobody touches the screen after signing in; its user reloads the page a few minutes later.
+    vi.setSystemTime(new Date('2026-12-02T09:04:00Z'));
+    const api = server({ refresh: () => answer(200, { accessToken: 't2', expiresAt: null, user: asha }) });
+    await (await openPage()).auth.restore();
+
+    expect(api.calls[0]).toEqual({ path: 'refresh', idle: '240' });
+  });
+
+  it('counts unlocking as use of the session, for the page that opens next', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T09:00:00Z'));
+    const page = await openPage();
+    page.useSession.getState().setAuth({ accessToken: 't1', expiresAt: null, user: asha });
+    page.useSession.getState().setLocked(true);
+
+    vi.setSystemTime(new Date('2026-12-02T09:30:00Z'));
+    page.useSession.getState().setLocked(false);
+
+    expect(localStorage.getItem(KEPT_USE)).toBe(String(Date.parse('2026-12-02T09:30:00Z')));
   });
 
   it('keeps no use of a locked screen, and forgets the use once the session ends', async () => {
@@ -251,6 +290,34 @@ describe("the app's other windows (W-2)", () => {
 
     expect(page.useSession.getState().status).toBe('anonymous');
     expect(page.useSession.getState().accessToken).toBeNull();
+  });
+});
+
+describe("a facility switch in one of the app's windows (W-7)", () => {
+  it('has the others take up the new tokens at once', async () => {
+    const mumbai = { ...asha, facilityId: 'f-mumbai', facilityName: 'Mumbai' };
+    server({ refresh: () => answer(200, { accessToken: 't-mumbai', expiresAt: null, user: mumbai }) });
+    const first = await openPage();
+    const second = await openPage();
+    first.useSession.getState().setAuth({ accessToken: 't1', expiresAt: null, user: asha });
+    second.useSession.getState().setAuth({ accessToken: 't1b', expiresAt: null, user: asha });
+
+    first.auth.switchedFacility({ accessToken: 't-switched', expiresAt: null, user: mumbai });
+
+    await vi.waitFor(() => expect(second.useSession.getState().accessToken).toBe('t-mumbai'));
+    expect(second.useSession.getState().user?.facilityId).toBe('f-mumbai');
+    expect(first.useSession.getState().accessToken).toBe('t-switched');
+  });
+});
+
+describe('the user whose session a window held (W-3)', () => {
+  it('is remembered for its reloads', async () => {
+    const page = await openPage();
+    page.useSession.getState().setAuth({ accessToken: 't1', expiresAt: null, user: asha });
+    page.useSession.getState().clear();
+
+    expect(page.lastUserHere()).toBe('u-asha');
+    expect((await openPage()).lastUserHere()).toBe('u-asha');
   });
 });
 

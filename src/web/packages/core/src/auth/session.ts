@@ -112,7 +112,13 @@ export const useSession = create<SessionState>((set, get) => ({
     }
   },
   setUser: (user) => set({ user }),
-  setLocked: (locked) => set({ locked }),
+  // Unlocking is use of the session: kept for a page that opens next, so its own user's reload is not taken for nobody.
+  setLocked: (locked) => {
+    set({ locked });
+    if (!locked && get().status === 'authenticated') {
+      keepUse(Date.now());
+    }
+  },
   // The session is over: the server ended it (it expired, perhaps during an outage while the user was typing, or was
   // ended elsewhere), or it was signed out (`auth.logout`, which first removes the user's drafts, and forgets the keys of
   // writes whose outcome was not known, when they signed out themselves). The user's drafts are closed; those kept on
@@ -159,7 +165,38 @@ useSession.subscribe((state, previous) => {
   } else if (previous.status !== 'authenticated') {
     heldFrom = Date.now();
   }
+  if (state.user && state.user.id !== previous.user?.id) {
+    keepWindowUser(state.user.id);
+  }
 });
+
+/**
+ * The user whose session this window last held, kept for its reloads (in sessionStorage, which each window has its own
+ * of): the screen a session ended on is someone's, and the sign-in page takes the next user back to it only if it is
+ * theirs (review W-3).
+ */
+const WINDOW_USER = 'hc360:window-user';
+
+/** The same, for this page: what it knows without storage. */
+let windowUser: string | null = null;
+
+function keepWindowUser(userId: string): void {
+  windowUser = userId;
+  try {
+    sessionStorage.setItem(WINDOW_USER, userId);
+  } catch {
+    // No storage: this page still knows, though a reload of the window will not.
+  }
+}
+
+/** The user whose session this window last held (`WINDOW_USER`), if it is known. */
+export function lastUserHere(): string | null {
+  try {
+    return windowUser ?? sessionStorage.getItem(WINDOW_USER);
+  } catch {
+    return windowUser;
+  }
+}
 
 /** Sign-outs in this window, or told by another: an answer that left before one is not taken up after it. */
 let signOuts = 0;
@@ -256,11 +293,6 @@ export function lastActivityAt(): number {
   return lastActivity;
 }
 
-/** Whole seconds since someone last used the app. */
-export function idleSeconds(): number {
-  return Math.max(0, Math.floor((Date.now() - lastActivity) / 1000));
-}
-
 /**
  * Resolves once the screen is unlocked (true), or the session is over (false): for a request the server refused because
  * the screen is locked, to be sent again when it can be answered. Rejects when `signal` aborts first.
@@ -333,29 +365,47 @@ async function authFetch(
  * and the session stays open on the server: the next reload on this computer would take it up again, unlocked. So the
  * sign-out is kept on this computer until the server has it: before this app takes up any session again (a refresh, a
  * page opening, another window's), the server is told first, and while it cannot be told no session is taken up. Signing
- * in replaces the cookie, after which there is nothing left to tell.
+ * in replaces the cookie, after which there is nothing left to tell. It is kept with when it was made, and kept only as
+ * long as the session could still be taken up (`SIGN_OUT_PENDING_KEPT_MS`).
  */
 const SIGN_OUT_PENDING = 'hc360:sign-out-pending';
 
 /** How long signing out waits for the server before it ends the session here and tells the server later. */
 const SIGN_OUT_WAIT_MS = 8_000;
 
-/** Where the browser keeps nothing (private mode, storage blocked or full): this page still knows. */
-let signOutPendingHere = false;
+/**
+ * How long a sign-out the server has not had is kept: the server's idle limit (`Security:SessionIdleMinutes`, 120 minutes
+ * by default; the portal's is 20). Nobody has used the session since it was signed out, so by then the server ends it at
+ * its next refresh; before then, the page that opens reports no use, and a staff session comes back locked.
+ */
+const SIGN_OUT_PENDING_KEPT_MS = 120 * 60_000;
+
+/** When a sign-out the server has not had was made, where the browser keeps nothing (private mode, storage blocked or full). */
+let signOutPendingHere: number | null = null;
 
 function signOutPending(): boolean {
-  if (signOutPendingHere) {
-    return true;
+  const now = Date.now();
+  if (signOutPendingHere !== null) {
+    if (now - signOutPendingHere < SIGN_OUT_PENDING_KEPT_MS) {
+      return true;
+    }
+    signOutPendingHere = null;
   }
   try {
-    return localStorage.getItem(SIGN_OUT_PENDING) !== null;
+    const at = Number(localStorage.getItem(SIGN_OUT_PENDING) ?? Number.NaN);
+    if (now - at < SIGN_OUT_PENDING_KEPT_MS) {
+      return true;
+    }
+    // None, or older than the session could still be taken up, or not one this app kept.
+    localStorage.removeItem(SIGN_OUT_PENDING);
+    return false;
   } catch {
     return false;
   }
 }
 
 function keepSignOutPending(pending: boolean): void {
-  signOutPendingHere = false;
+  signOutPendingHere = null;
   try {
     if (pending) {
       localStorage.setItem(SIGN_OUT_PENDING, String(Date.now()));
@@ -363,7 +413,7 @@ function keepSignOutPending(pending: boolean): void {
       localStorage.removeItem(SIGN_OUT_PENDING);
     }
   } catch {
-    signOutPendingHere = pending;
+    signOutPendingHere = pending ? Date.now() : null;
   }
 }
 
@@ -397,15 +447,32 @@ interface SignedOutMessage {
   keepDrafts: boolean;
 }
 
+/**
+ * The session was moved to another facility in one of the app's windows (`auth.switchedFacility`): the others take up its
+ * new tokens at once (review W-7), rather than go on with the previous facility's until their next refresh.
+ */
+interface FacilitySwitchedMessage {
+  facilitySwitched: true;
+}
+
+type SessionMessage = SignedOutMessage | FacilitySwitchedMessage;
+
 const sessionChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('hc360:session');
 (sessionChannel as { unref?: () => void } | null)?.unref?.();
-sessionChannel?.addEventListener('message', (event: MessageEvent<SignedOutMessage | null>) => {
-  if (event.data?.signedOut !== true) {
+sessionChannel?.addEventListener('message', (event: MessageEvent<SessionMessage | null>) => {
+  const message = event.data;
+  if (message && 'facilitySwitched' in message) {
+    if (useSession.getState().status === 'authenticated') {
+      void auth.refresh();
+    }
+    return;
+  }
+  if (message?.signedOut !== true) {
     return;
   }
   signOuts++;
   clearTimeout(refreshTimer);
-  if (!event.data.keepDrafts) {
+  if (!message.keepDrafts) {
     forgetRememberedKeys();
   }
   if (useSession.getState().status !== 'anonymous') {
@@ -432,10 +499,14 @@ function accept(result: AuthResult): AuthResult {
   return result;
 }
 
-/** A sign-in's session: it holds the cookie now, so a sign-out kept for an earlier one has nothing left to tell. */
+/**
+ * A sign-in's session: it holds the cookie now, so a sign-out kept for an earlier one has nothing left to tell. Signing in
+ * is use of the session, kept for a page that opens next (`useReport`).
+ */
 function signedIn(result: AuthResult): AuthResult {
   if (result.accessToken) {
     keepSignOutPending(false);
+    keepUse(Date.now());
   }
   return accept(result);
 }
@@ -470,9 +541,20 @@ export const auth = {
     return signedIn(await authFetch('otp/verify', { challengeId, code }, otpHeaders(options)));
   },
 
-  /** Adopts tokens returned by other auth endpoints (change password, MFA enable, facility switch). */
+  /** Adopts tokens returned by other auth endpoints (change password, MFA enable). */
   apply(result: AuthResult): AuthResult {
     return accept(result);
+  },
+
+  /**
+   * Adopts the tokens of a facility switch, and has the app's other windows take up the session's new tokens at once: they
+   * share the session, which is now in the new facility, and a window left on the previous one's tokens would go on
+   * getting its live updates and could not follow the new one's (review W-7).
+   */
+  switchedFacility(result: AuthResult): AuthResult {
+    accept(result);
+    sessionChannel?.postMessage({ facilitySwitched: true } satisfies FacilitySwitchedMessage);
+    return result;
   },
 
   /**
