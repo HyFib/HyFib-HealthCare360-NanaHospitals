@@ -149,7 +149,7 @@ internal static class AdmissionEndpoints
         await audit.WriteAsync(WardPrivacy.Viewed("inpatient.admissions.searched",
             page.SearchTerm is null ? "Listed admissions" : $"Searched admissions for \"{page.SearchTerm}\"", "Ward", wardId, patients, withheld), ct);
         return TypedResults.Ok(result.Map(a => new AdmissionListItem(
-            a.Id, a.AdmissionNumber, a.PatientId, a.Uhid, WardPrivacy.Name(a.FullName, withheld, a.PatientId), a.Gender,
+            a.Id, a.AdmissionNumber, a.PatientId, a.Uhid, WardPrivacy.SearchName(a.FullName, withheld, a.PatientId), a.Gender,
             a.DateOfBirth is { } dob ? Age.Format(dob, today) : null, a.Status, a.Type, a.AdmittedAt, a.DischargedAt, a.WardId, a.WardName, a.BedId, a.BedLabel,
             a.ConsultantPractitionerId, a.ConsultantName, LengthOfStay.Days(a.AdmittedAt, a.DischargedAt ?? now), a.PayerType, a.IsMlc)));
     }
@@ -198,27 +198,11 @@ internal static class AdmissionEndpoints
     }
 
     /// <summary>
-    /// A view of a stay that is not the admission itself (its beds, its day charges, its consultants' visits): only of a patient
-    /// the user may serve, as the admission is (a restricted record needs the restricted-read permission or break-the-glass),
-    /// and audited. Null when allowed.
+    /// A view of a stay that is not the admission itself (its beds, its day charges, its consultants' visits), as
+    /// <see cref="WardPrivacy.OpenStayAsync"/> allows it: the refusal, or null when allowed.
     /// </summary>
-    private static async Task<IResult?> OpenStayAsync(Guid admissionId, string what, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
-    {
-        var stay = await db.Set<Admission>().AsNoTracking().Where(a => a.Id == admissionId).Select(a => new { a.PatientId, a.AdmissionNumber }).FirstOrDefaultAsync(ct);
-        if (stay is null)
-        {
-            return Error.NotFound(nameof(Admission), admissionId).ToProblem();
-        }
-
-        var allowed = await guard.EnsureCanOpenAsync(stay.PatientId, ct);
-        if (allowed.IsFailure)
-        {
-            return allowed.Error!.ToProblem();
-        }
-
-        await audit.PatientRecordAccessedAsync(stay.PatientId, $"Viewed {what} of admission {stay.AdmissionNumber}", ct);
-        return null;
-    }
+    private static async Task<IResult?> OpenStayAsync(Guid admissionId, string what, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        await WardPrivacy.OpenStayAsync(db, guard, audit, admissionId, what, ct) is { IsFailure: true } refused ? refused.Error!.ToProblem() : null;
 
     /// <summary>
     /// The wristband of a patient in a bed. The allergy mark comes from the chart here rather than from what the person
@@ -288,12 +272,19 @@ internal static class AdmissionEndpoints
                 select new DailyChargeDto(c.ChargeDate, c.Kind, c.ServiceItemId, s != null ? s.Code : null, c.SourceReference, c.ChargeId, c.PostedAt, c.CancelledAt))
             .ToListAsync(ct));
 
+    /// <summary>
+    /// The consultants' visits of the stay. Their notes are clinical text: for a patient whose chart is closed to the user (a
+    /// sensitive category the user does not hold) the visits are listed without them, as the ward's lists leave such text out.
+    /// </summary>
     private static async Task<IResult> Visits(Guid id, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
     {
-        if (await OpenStayAsync(id, "the consultants' visits", db, guard, audit, ct) is { } refused)
+        var opened = await WardPrivacy.OpenStayAsync(db, guard, audit, id, "the consultants' visits", ct);
+        if (opened.IsFailure)
         {
-            return refused;
+            return opened.Error!.ToProblem();
         }
+
+        var closedChart = await WardPrivacy.ClosedChartAsync(guard, opened.Value, ct);
 
         var rows = await (
                 from v in db.Set<ConsultantVisit>().AsNoTracking()
@@ -303,7 +294,11 @@ internal static class AdmissionEndpoints
                 orderby v.VisitedAt descending
                 select new { Visit = v, Name = p != null ? p.DisplayName : null })
             .ToListAsync(ct);
-        return TypedResults.Ok(rows.Select(r => InpatientChargeService.ToDto(r.Visit, r.Name)).ToList());
+        return TypedResults.Ok(rows.Select(r =>
+        {
+            var visit = InpatientChargeService.ToDto(r.Visit, r.Name);
+            return closedChart ? visit with { Notes = null } : visit;
+        }).ToList());
     }
 
     private static async Task<IResult> ForPatient(Guid patientId, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time, CancellationToken ct)

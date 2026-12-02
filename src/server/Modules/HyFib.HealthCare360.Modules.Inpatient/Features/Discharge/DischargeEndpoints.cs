@@ -19,7 +19,7 @@ internal static class DischargeEndpoints
                 (await discharges.RevokeAsync(id, r, ct)).ToOk())
             .RequirePermission(InpatientPermissions.Discharge).WithValidation<RevokeDischargeRequest>();
         group.MapGet("/clearance", async (Guid id, DischargeService discharges, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
-                await OpenAsync(id, "Viewed the billing clearance", db, guard, audit, ct) ?? (await discharges.ClearanceAsync(id, ct)).ToOk())
+                await OpenAsync(id, "the billing clearance", db, guard, audit, ct) ?? (await discharges.ClearanceAsync(id, ct)).ToOk())
             .RequireAnyPermission(InpatientPermissions.Discharge, InpatientPermissions.AdmissionsRead);
         // Closed at once (200), or, for an absconded patient or a death pending post-mortem, asked for (202 with the request).
         group.MapPost("/complete", async (Guid id, CompleteDischargeRequest r, DischargeService discharges, CancellationToken ct) =>
@@ -28,7 +28,7 @@ internal static class DischargeEndpoints
             .RequirePermission(InpatientPermissions.Discharge).WithValidation<CompleteDischargeRequest>();
         group.MapGet("/death-certificate", async (Guid id, DischargeService discharges, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit,
                     CancellationToken ct) =>
-                await OpenAsync(id, "Viewed the death certificate's standing", db, guard, audit, ct) ?? (await discharges.DeathCertificateAsync(id, ct)).ToOk())
+                await OpenAsync(id, "the death certificate's standing", db, guard, audit, ct) ?? (await discharges.DeathCertificateAsync(id, ct)).ToOk())
             .RequireAnyPermission(InpatientPermissions.Discharge, InpatientPermissions.AdmissionsRead);
 
         app.MapGet("/api/v1/inpatient/discharges/pending", Pending)
@@ -85,25 +85,9 @@ internal static class DischargeEndpoints
     }
 
     /// <summary>
-    /// A view of the stay's discharge (its billing clearance, the patient's death certificate): only of a patient the user may
-    /// serve (a restricted record needs the restricted-read permission or break-the-glass), and audited as the stay's view is.
-    /// Null when allowed.
+    /// A view of the stay's discharge (its billing clearance, the patient's death certificate), as
+    /// <see cref="WardPrivacy.OpenStayAsync"/> allows it: the refusal, or null when allowed.
     /// </summary>
-    private static async Task<IResult?> OpenAsync(Guid admissionId, string what, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
-    {
-        var stay = await db.Set<Admission>().AsNoTracking().Where(a => a.Id == admissionId).Select(a => new { a.PatientId, a.AdmissionNumber }).FirstOrDefaultAsync(ct);
-        if (stay is null)
-        {
-            return Error.NotFound(nameof(Admission), admissionId).ToProblem();
-        }
-
-        var allowed = await guard.EnsureCanOpenAsync(stay.PatientId, ct);
-        if (allowed.IsFailure)
-        {
-            return allowed.Error!.ToProblem();
-        }
-
-        await audit.PatientRecordAccessedAsync(stay.PatientId, $"{what} of admission {stay.AdmissionNumber}", ct);
-        return null;
-    }
+    private static async Task<IResult?> OpenAsync(Guid admissionId, string what, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        await WardPrivacy.OpenStayAsync(db, guard, audit, admissionId, what, ct) is { IsFailure: true } refused ? refused.Error!.ToProblem() : null;
 }

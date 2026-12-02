@@ -219,24 +219,13 @@ public sealed class TransferService(
 
     /// <summary>
     /// The stay's transfer requests: only of a patient the user may serve, as the admission is (a restricted record needs the
-    /// restricted-read permission or break-the-glass), and audited as a view of the stay.
+    /// restricted-read permission or break-the-glass), and audited as a view of the stay (<see cref="WardPrivacy.OpenStayAsync"/>).
+    /// For a chart closed to the user they come without the reason, the summary and the note, as on the ward's list.
     /// </summary>
     public async Task<Result<List<TransferRequestDto>>> ForAdmissionAsync(Guid admissionId, CancellationToken ct)
     {
-        var stay = await db.Set<Admission>().AsNoTracking().Where(a => a.Id == admissionId).Select(a => new { a.PatientId, a.AdmissionNumber }).FirstOrDefaultAsync(ct);
-        if (stay is null)
-        {
-            return Error.NotFound(nameof(Admission), admissionId);
-        }
-
-        var allowed = await guard.EnsureCanOpenAsync(stay.PatientId, ct);
-        if (allowed.IsFailure)
-        {
-            return allowed.Error!;
-        }
-
-        await audit.PatientRecordAccessedAsync(stay.PatientId, $"Viewed the transfer requests of admission {stay.AdmissionNumber}", ct);
-        return await ListAsync(t => t.AdmissionId == admissionId, ct);
+        var opened = await WardPrivacy.OpenStayAsync(db, guard, audit, admissionId, "the transfer requests", ct);
+        return opened.IsFailure ? opened.Error! : await ListAsync(t => t.AdmissionId == admissionId, ct);
     }
 
     /// <summary>

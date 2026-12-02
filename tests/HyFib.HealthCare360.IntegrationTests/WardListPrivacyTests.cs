@@ -14,8 +14,9 @@ namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
 /// The in-patient lists follow the restricted-record rule (IP-1, review of 2 December 2026), as the bed board and the ward
-/// round do: a restricted (VIP) patient the user may not open is "Restricted patient", and the clinical text the chart would
-/// refuse (a handover's SBAR, a dose's medicine, a restraint's method, a transfer's summary) is left out, for a patient in a
+/// round do: a restricted (VIP) patient the user may not open is "Restricted patient" (on the admissions search, by the
+/// initials, as the patient search shows them), and the clinical text the chart would refuse (a handover's SBAR, a dose's
+/// medicine, a restraint's method, a transfer's summary, a consultant's visit notes) is left out, for a patient in a
 /// sensitive category the user does not hold too; the bed and what needs doing stay. Views of a stay other than the
 /// admission itself need the same access as the admission. Reading a list is audited with the patients it listed.
 /// </summary>
@@ -73,7 +74,7 @@ public sealed class WardListPrivacyTests(HospitalServer server)
             (await nurse.GetAsync<List<PendingDischargeItem>>($"/api/v1/inpatient/discharges/pending?wardId={wardId}"))
                 .Single(p => p.AdmissionId == stay.Id).PatientName.ShouldBe("Restricted patient");
             (await nurse.GetAsync<PagedResult<AdmissionListItem>>($"{DischargeStays.Admissions}?wardId={wardId}&activeOnly=true&pageSize=200"))
-                .Items.Single(a => a.Id == stay.Id).PatientName.ShouldBe("Restricted patient");
+                .Items.Single(a => a.Id == stay.Id).PatientName.ShouldBe(PatientNames.Restricted(name), "a search tells two patients apart by the initials");
             (await nurse.GetAsync<PagedResult<BedHistoryItem>>($"/api/v1/beds/{stay.BedId}/history")).Items.Single(h => h.AdmissionId == stay.Id)
                 .PatientName.ShouldBe("Restricted patient");
 
@@ -115,6 +116,8 @@ public sealed class WardListPrivacyTests(HospitalServer server)
             new AddHandoverRequest("Day two after the procedure, bleeding settled", null, null, null, null));
         await nurse.PostAsync<MarEntryDto>($"/api/v1/nursing/admissions/{stay.Id}/mar", new AddAdHocDoseRequest(
             null, "Misoprostol 200 mcg Tablet", "1 tablet", "Oral", DateTimeOffset.UtcNow.AddMinutes(10), GivenNow: false, null, null, null, null));
+        await doctor.PostAsync<ConsultantVisitDto>($"{DischargeStays.Admissions}/{stay.Id}/consultant-visits",
+            new RecordConsultantVisitRequest(null, null, "Bleeding settled after the evacuation; continue observation"));
 
         // The record is put in the MTP category, which the ward's nurses do not hold.
         await RestrictedRecords.PutInCategoryAsync(server, patient.Id, SensitiveCategory.Mtp);
@@ -124,9 +127,15 @@ public sealed class WardListPrivacyTests(HospitalServer server)
         var dose = (await nurse.GetAsync<List<WardMarItem>>($"/api/v1/nursing/wards/{wardId}/mar/due?withinMinutes=60")).Single(d => d.AdmissionId == stay.Id);
         (dose.PatientName, dose.DrugName, dose.Withheld).ShouldBe((name, string.Empty, true));
 
-        // Out of the category, the sheet shows it all again.
+        // The stay's consultant visits open for the nurse, as the admission does, without their notes.
+        (await nurse.GetAsync<List<ConsultantVisitDto>>($"{DischargeStays.Admissions}/{stay.Id}/consultant-visits"))
+            .ShouldHaveSingleItem().Notes.ShouldBeNull();
+
+        // Out of the category, the sheet and the visits show it all again.
         await RestrictedRecords.PutInCategoryAsync(server, patient.Id, SensitiveCategory.None);
         (await nurse.GetAsync<List<WardHandoverItem>>($"/api/v1/nursing/wards/{wardId}/handovers")).Single(h => h.Handover.AdmissionId == stay.Id)
             .Handover.Situation.ShouldBe("Day two after the procedure, bleeding settled");
+        (await nurse.GetAsync<List<ConsultantVisitDto>>($"{DischargeStays.Admissions}/{stay.Id}/consultant-visits"))
+            .ShouldHaveSingleItem().Notes.ShouldBe("Bleeding settled after the evacuation; continue observation");
     }
 }
