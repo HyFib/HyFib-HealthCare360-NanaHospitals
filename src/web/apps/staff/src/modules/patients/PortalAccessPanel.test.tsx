@@ -439,13 +439,13 @@ describe('Links to the portal', () => {
     expect(dialog).toHaveTextContent('This number replied STOP on WhatsApp, so the link goes by SMS.');
   });
 
-  it('says why no link can be sent for a record in a protected category', async () => {
+  it('says why no link can be sent for a record whose portal access is given at the desk', async () => {
     readLinks.mockResolvedValue(
       portalLinks({
         cannotSend: {
-          code: 'portal.link_sensitive',
+          code: 'portal.link_desk_only',
           message:
-            'This record is in a protected category. Give portal access at the front desk after checking that the number is the patient’s own.',
+            'A portal link is not sent for this record. Give portal access at the front desk after checking that the number is the patient’s own.',
         },
       }),
     );
@@ -453,7 +453,7 @@ describe('Links to the portal', () => {
 
     const button = await screen.findByRole('button', { name: 'Send portal link' });
     expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription(/This record is in a protected category/);
+    expect(button).toHaveAccessibleDescription(/A portal link is not sent for this record/);
   });
 
   it('shows the links but no send button to staff who do not register patients', async () => {

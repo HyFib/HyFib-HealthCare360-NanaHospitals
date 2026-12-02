@@ -60,7 +60,9 @@ and `npx eslint apps/portal`.
   token. The link itself signs nobody in: whoever holds it can only send a code to the patient's own number. A link
   works for 7 days, until a newer one is sent, and only while the record still has the number it went to and is in no
   protected category; anything else shows "This link no longer works" with a button to the normal sign-in. Someone
-  already signed in on the phone goes straight to home.
+  already signed in on the phone goes straight to home. For a record in a protected category the desk is told what to
+  do, not why (as the chart's refusal, C-2): `portal.link_desk_only`, "A portal link is not sent for this record. Give
+  portal access at the front desk after checking that the number is the patient's own."
 * **A change of the registered number (PP-01).** The portal signs in with the mobile number on the patient's record, so
   staff cannot change it alone: the edit (`PUT /api/v1/patients/{id}`) refuses a new number (400 on `phone`,
   `patient.phone_needs_code`). The staff console's edit screen shows the number read-only with "Change number", which

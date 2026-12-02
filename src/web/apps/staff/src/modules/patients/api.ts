@@ -562,7 +562,7 @@ export interface PortalLinkDto {
   revokedReason: string | null;
 }
 
-/** Why no link can be sent now, by code (`portal.link_sensitive`, `portal.link_no_mobile`…) and in words. */
+/** Why no link can be sent now, by code (`portal.link_desk_only`, `portal.link_no_mobile`…) and in words. */
 export interface PortalLinkRefusal {
   code: string;
   message: string;
@@ -922,8 +922,8 @@ export const portalFamilyApi = {
 /**
  * Sending a link to the patient portal to the patient's registered number needs `patients.register`. A new link replaces
  * the one sent before. The server answers 422 with `portal.link_no_address` (the portal is off or has no public
- * address), `portal.link_inactive`, `portal.link_no_mobile`, `portal.link_sensitive` (a protected category: portal
- * access is given at the desk), `portal.link_whatsapp_stopped` (WhatsApp alone, to a number that replied STOP) and
+ * address), `portal.link_inactive`, `portal.link_no_mobile`, `portal.link_desk_only` (portal access is given at the
+ * desk; it names no reason), `portal.link_whatsapp_stopped` (WhatsApp alone, to a number that replied STOP) and
  * `portal.link_throttled` (3 links in 24 hours).
  */
 export const portalLinkApi = {

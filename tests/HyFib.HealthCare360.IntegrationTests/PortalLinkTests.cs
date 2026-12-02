@@ -165,14 +165,16 @@ public sealed class PortalLinkTests(HospitalServer server)
             new SetSensitiveCategoriesRequest([SensitiveCategory.MentalHealth], "Diagnosis recorded in the clinic", categories.Version));
 
         await ShouldNotWorkAsync(server.AnonymousOnPortal(ownAddress: true), token, "the record was put in a protected category");
-        var problem = await ShouldBeRefusedAsync(frontOffice, patient.Id, [NotificationChannel.Sms], "portal.link_sensitive");
+        var problem = await ShouldBeRefusedAsync(frontOffice, patient.Id, [NotificationChannel.Sms], "portal.link_desk_only");
         problem.ShouldContain("Give portal access at the front desk after checking that the number is the patient's own.");
+        problem.ShouldNotContain("categor", Case.Insensitive, "the desk is told what to do, not that the record is in a protected category");
 
         // The panel says why before anyone tries, to those who may send links.
         var links = await frontOffice.GetAsync<PatientPortalLinksDto>(ListPath(patient.Id));
-        links.CannotSend.ShouldNotBeNull().Code.ShouldBe("portal.link_sensitive");
+        links.CannotSend.ShouldNotBeNull().Code.ShouldBe("portal.link_desk_only");
 
-        // Staff who may read the record but not send links are not told why: the reason would say that it is in a protected category.
+        // Staff who may read the record but not send links are not told why: they have nothing to do with it, and the
+        // refusal still marks the record as one whose portal access is given at the desk.
         var asReader = await doctor.GetAsync<PatientPortalLinksDto>(ListPath(patient.Id));
         asReader.CannotSend.ShouldBeNull("the doctor may read the record but not send links");
         asReader.Links.ShouldNotBeEmpty();
