@@ -97,10 +97,14 @@ internal sealed class DocumentCopyJob(
         var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
         using var bookkeeping = db.CommitLocally();
 
-        // Every document, those of every facility and those deleted (kept for retention) too.
+        // Every document, those of every facility and those deleted (kept for retention) too; the newest first. One tried
+        // DocumentCopyWarnings.StuckAfter times and more without a copy (its file missing, say: a failure of its own does
+        // not end the round) goes after all the others, the least tried first, so that a batch's worth of them, failing every
+        // round, holds back none of the rest, and each is still tried in its turn.
         var due = await Documents(db).AsNoTracking()
             .Where(f => f.CopiedAt == null)
-            .OrderByDescending(f => f.CreatedAt)
+            .OrderBy(f => f.CopyAttempts < DocumentCopyWarnings.StuckAfter ? 0 : f.CopyAttempts)
+            .ThenByDescending(f => f.CreatedAt)
             .Take(Batch)
             .Select(f => new { f.Id, f.StoragePath, f.EncryptionKeyId })
             .ToListAsync(ct);
