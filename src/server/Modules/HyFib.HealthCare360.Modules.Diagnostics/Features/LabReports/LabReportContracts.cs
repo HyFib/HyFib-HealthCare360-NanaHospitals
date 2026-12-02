@@ -16,7 +16,14 @@ public sealed record LabReportListItem(
     bool IsPartial,
     int Revision,
     DateTimeOffset OrderedAt,
-    DateTimeOffset? ReleasedAt);
+    DateTimeOffset? ReleasedAt)
+{
+    /// <summary>A restricted (VIP) record the user may not open: the name reads "Restricted patient" (<c>WorkListPrivacy</c>).</summary>
+    public bool IsRestricted { get; init; }
+
+    /// <summary>A record in a sensitive category the user does not hold: the name stays, the clinical text is left out.</summary>
+    public bool IsConfidential { get; init; }
+}
 
 public sealed record ReleaseOutcome(Guid ReportId, IReadOnlyList<Guid> ReleasedItemIds, bool IsPartial, string? VerificationCode);
 

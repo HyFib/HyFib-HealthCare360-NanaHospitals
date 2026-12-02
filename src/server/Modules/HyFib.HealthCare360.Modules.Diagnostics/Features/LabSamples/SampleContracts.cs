@@ -21,7 +21,14 @@ public sealed record PendingCollectionItem(
     IReadOnlyList<string> Tests,
     IReadOnlyList<string> Preparation,
     DateTimeOffset OrderedAt,
-    bool IsRecollection);
+    bool IsRecollection)
+{
+    /// <summary>A restricted (VIP) record the user may not open: the name reads "Restricted patient" (<c>WorkListPrivacy</c>).</summary>
+    public bool IsRestricted { get; init; }
+
+    /// <summary>A record in a sensitive category the user does not hold: the name stays, the clinical text is left out.</summary>
+    public bool IsConfidential { get; init; }
+}
 
 /// <param name="Consents">
 /// For HIV tests on the tubes: on what each is done, recorded before its sample is drawn (HIV and AIDS Act 2017, s.5).
@@ -75,7 +82,14 @@ public sealed record SampleLookup(
     IReadOnlyList<string> Tests,
     DateTimeOffset? CollectedAt,
     DateTimeOffset? ReceivedAt,
-    SampleRejectionReason? RejectionReason);
+    SampleRejectionReason? RejectionReason)
+{
+    /// <summary>A restricted (VIP) record the user may not open: the name reads "Restricted patient" (<c>WorkListPrivacy</c>).</summary>
+    public bool IsRestricted { get; init; }
+
+    /// <summary>A record in a sensitive category the user does not hold: the name stays, the clinical text is left out.</summary>
+    public bool IsConfidential { get; init; }
+}
 
 public sealed class CollectSamplesRequestValidator : AbstractValidator<CollectSamplesRequest>
 {

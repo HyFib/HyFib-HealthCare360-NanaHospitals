@@ -89,6 +89,7 @@ internal static class CardiologyEndpoints
         Guid? patientId,
         HospitalDbContext db,
         DiagnosticsLookups lookups,
+        WorkListPrivacy privacy,
         MergedRecords merged,
         IFieldProtector protector,
         TimeProvider time,
@@ -128,12 +129,15 @@ internal static class CardiologyEndpoints
         }
 
         var paged = await studies.OrderByUrgency(s => s.Priority).ThenBy(s => s.ScheduledAt ?? s.OrderedAt).ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(await ToListItemsAsync(paged, db, lookups, time, ct));
+        await privacy.ListedAsync("cardiology.studies.searched", "cardiology studies", page.SearchTerm, new { from, to, status, studyType, patientId },
+            page.Page, paged.TotalCount, paged.Items.Select(s => s.PatientId), ct);
+        return TypedResults.Ok(await ToListItemsAsync(paged, db, lookups, privacy, time, ct));
     }
 
     /// <summary>Completed studies waiting for the cardiologist: STAT first, then the oldest.</summary>
     private static async Task<IResult> ReportingWorklist(
-        [AsParameters] PageQuery query, CardiologyStudyType? studyType, HospitalDbContext db, DiagnosticsLookups lookups, TimeProvider time, CancellationToken ct)
+        [AsParameters] PageQuery query, CardiologyStudyType? studyType, HospitalDbContext db, DiagnosticsLookups lookups, WorkListPrivacy privacy,
+        TimeProvider time, CancellationToken ct)
     {
         var page = query.ToRequest();
         var studies = db.Set<CardiologyStudy>().AsNoTracking()
@@ -144,7 +148,9 @@ internal static class CardiologyEndpoints
         }
 
         var paged = await studies.OrderByUrgency(s => s.Priority).ThenBy(s => s.AcquiredAt).ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(await ToListItemsAsync(paged, db, lookups, time, ct));
+        await privacy.ListedAsync("cardiology.reporting_worklist.searched", "the cardiology reporting worklist", page.SearchTerm, new { studyType },
+            page.Page, paged.TotalCount, paged.Items.Select(s => s.PatientId), ct);
+        return TypedResults.Ok(await ToListItemsAsync(paged, db, lookups, privacy, time, ct));
     }
 
     /// <summary>
@@ -273,11 +279,17 @@ internal static class CardiologyEndpoints
         return (view, null);
     }
 
+    /// <summary>
+    /// The page's studies as the lists show them; a patient whose chart the user may not open is shown as the bed board shows
+    /// them (<see cref="WorkListPrivacy"/>): the UHID, the age and sex, the accession number and the study stay.
+    /// </summary>
     private static async Task<PagedResult<CardiologyStudyListItem>> ToListItemsAsync(
-        PagedResult<CardiologyStudy> paged, HospitalDbContext db, DiagnosticsLookups lookups, TimeProvider time, CancellationToken ct)
+        PagedResult<CardiologyStudy> paged, HospitalDbContext db, DiagnosticsLookups lookups, WorkListPrivacy privacy, TimeProvider time,
+        CancellationToken ct)
     {
         var ids = paged.Items.Select(s => s.Id).ToList();
         var patients = await lookups.PatientsAsync(paged.Items.Select(s => s.PatientId).Distinct().ToList(), ct);
+        var withheld = await privacy.WithheldAsync(paged.Items.Select(s => s.PatientId), ct);
         var reports = await db.Set<CardiologyReport>().AsNoTracking().Where(r => ids.Contains(r.CardiologyStudyId))
             .Select(r => new { r.CardiologyStudyId, r.Status, r.IsCriticalFinding }).ToDictionaryAsync(r => r.CardiologyStudyId, ct);
         var today = DiagnosticsTime.Today(time);
@@ -286,9 +298,13 @@ internal static class CardiologyEndpoints
             var patient = patients.GetValueOrDefault(s.PatientId);
             var report = reports.GetValueOrDefault(s.Id);
             return new CardiologyStudyListItem(
-                s.Id, s.AccessionNumber, s.PatientId, patient?.Uhid ?? string.Empty, patient?.FullName ?? string.Empty, patient?.Gender ?? Gender.Unknown,
-                patient?.AgeOn(today), s.PatientClass, s.StudyName, s.StudyType, s.Priority, s.Status, s.OrderedAt, s.ScheduledAt, report?.Status,
-                report?.IsCriticalFinding ?? false);
+                s.Id, s.AccessionNumber, s.PatientId, patient?.Uhid ?? string.Empty, withheld.Name(s.PatientId, patient?.FullName ?? string.Empty),
+                patient?.Gender ?? Gender.Unknown, patient?.AgeOn(today), s.PatientClass, s.StudyName, s.StudyType, s.Priority, s.Status, s.OrderedAt,
+                s.ScheduledAt, report?.Status, report?.IsCriticalFinding ?? false)
+            {
+                IsRestricted = withheld.IsRestricted(s.PatientId),
+                IsConfidential = withheld.IsConfidential(s.PatientId),
+            };
         });
     }
 }

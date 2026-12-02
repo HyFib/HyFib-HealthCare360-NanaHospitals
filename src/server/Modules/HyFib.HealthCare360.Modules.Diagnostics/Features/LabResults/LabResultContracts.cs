@@ -22,7 +22,14 @@ public sealed record WorklistItem(
     int Entered,
     int Verified,
     int Critical,
-    IReadOnlyList<string> Tests);
+    IReadOnlyList<string> Tests)
+{
+    /// <summary>A restricted (VIP) record the user may not open: the name reads "Restricted patient" (<c>WorkListPrivacy</c>).</summary>
+    public bool IsRestricted { get; init; }
+
+    /// <summary>A record in a sensitive category the user does not hold: the name stays, the clinical text is left out.</summary>
+    public bool IsConfidential { get; init; }
+}
 
 public sealed record SusceptibilityDto(string Antibiotic, SusceptibilityInterpretation Interpretation, string? Mic);
 
@@ -182,7 +189,17 @@ public sealed record CriticalCallDto(
     string? Notes,
     Guid? LabResultId,
     Guid? ImagingStudyId,
-    Guid? CardiologyStudyId);
+    Guid? CardiologyStudyId)
+{
+    /// <summary>
+    /// A restricted (VIP) record the user may not open: the name reads "Restricted patient", the finding "Restricted record",
+    /// and the notes are left out (<c>WorkListPrivacy</c>).
+    /// </summary>
+    public bool IsRestricted { get; init; }
+
+    /// <summary>A record in a sensitive category the user does not hold: the name stays, the finding reads "Confidential record", the notes go.</summary>
+    public bool IsConfidential { get; init; }
+}
 
 /// <summary>Shared by lab, radiology and cardiology sign-off requests.</summary>
 public sealed class CriticalCallDetailsValidator : AbstractValidator<CriticalCallDetails>

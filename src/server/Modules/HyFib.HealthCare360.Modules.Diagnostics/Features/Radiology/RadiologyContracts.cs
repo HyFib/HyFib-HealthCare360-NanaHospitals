@@ -24,7 +24,14 @@ public sealed record ImagingStudyListItem(
     string? Room,
     bool HasUrgentAiFinding,
     DiagnosticReportStatus? ReportStatus,
-    bool IsCriticalFinding);
+    bool IsCriticalFinding)
+{
+    /// <summary>A restricted (VIP) record the user may not open: the name reads "Restricted patient" (<c>WorkListPrivacy</c>).</summary>
+    public bool IsRestricted { get; init; }
+
+    /// <summary>A record in a sensitive category the user does not hold: the name stays, the clinical text is left out.</summary>
+    public bool IsConfidential { get; init; }
+}
 
 public sealed record ImagingRepeatDto(Guid Id, ImageRepeatReason Reason, string? Note, DateTimeOffset RecordedAt);
 

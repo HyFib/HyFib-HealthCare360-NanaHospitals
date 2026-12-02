@@ -77,6 +77,7 @@ internal static class RadiologyEndpoints
         Guid? patientId,
         HospitalDbContext db,
         DiagnosticsLookups lookups,
+        WorkListPrivacy privacy,
         MergedRecords merged,
         IFieldProtector protector,
         TimeProvider time,
@@ -116,12 +117,15 @@ internal static class RadiologyEndpoints
         }
 
         var paged = await studies.OrderByUrgency(s => s.Priority).ThenBy(s => s.ScheduledAt ?? s.OrderedAt).ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(await ToListItemsAsync(paged, db, lookups, time, ct));
+        await privacy.ListedAsync("radiology.studies.searched", "imaging studies", page.SearchTerm, new { from, to, status, modality, patientId },
+            page.Page, paged.TotalCount, paged.Items.Select(s => s.PatientId), ct);
+        return TypedResults.Ok(await ToListItemsAsync(paged, db, lookups, privacy, time, ct));
     }
 
     /// <summary>Studies waiting for a radiologist: urgent AI triage and STAT first, then the oldest acquisitions.</summary>
     private static async Task<IResult> ReportingWorklist(
-        [AsParameters] PageQuery query, Modality? modality, HospitalDbContext db, DiagnosticsLookups lookups, TimeProvider time, CancellationToken ct)
+        [AsParameters] PageQuery query, Modality? modality, HospitalDbContext db, DiagnosticsLookups lookups, WorkListPrivacy privacy, TimeProvider time,
+        CancellationToken ct)
     {
         var page = query.ToRequest();
         var studies = db.Set<ImagingStudy>().AsNoTracking()
@@ -136,7 +140,9 @@ internal static class RadiologyEndpoints
             .ThenByUrgency(s => s.Priority)
             .ThenBy(s => s.AcquiredAt)
             .ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(await ToListItemsAsync(paged, db, lookups, time, ct));
+        await privacy.ListedAsync("radiology.reporting_worklist.searched", "the radiology reporting worklist", page.SearchTerm, new { modality },
+            page.Page, paged.TotalCount, paged.Items.Select(s => s.PatientId), ct);
+        return TypedResults.Ok(await ToListItemsAsync(paged, db, lookups, privacy, time, ct));
     }
 
     /// <summary>
@@ -230,11 +236,14 @@ internal static class RadiologyEndpoints
     }
 
     /// <summary>
-    /// The facility's DICOM modality worklist for one day as JSON, exactly as the worklist server offers it to modalities
-    /// (for checking what a modality should see).
+    /// The facility's DICOM modality worklist for one day as JSON, as the worklist server offers it to modalities (for
+    /// checking what a modality should see). The modalities get the patients' names, which go into the images; a person
+    /// who may not open a patient's chart sees the patient as the bed board shows them (<see cref="WorkListPrivacy"/>), the
+    /// UHID, the accession number and the procedure kept, and the list is recorded as PHI access.
     /// </summary>
     private static async Task<IResult> ModalityWorklist(
-        DateOnly? date, string? station, Modality? modality, IModalityWorklistSource source, ICurrentUser user, TimeProvider time, CancellationToken ct)
+        DateOnly? date, string? station, Modality? modality, IModalityWorklistSource source, HospitalDbContext db, WorkListPrivacy privacy,
+        ICurrentUser user, TimeProvider time, CancellationToken ct)
     {
         if (user.FacilityId is not { } facilityId)
         {
@@ -248,14 +257,28 @@ internal static class RadiologyEndpoints
 
         var day = date ?? DiagnosticsTime.Today(time);
         string[] codes = modality is { } m ? [DicomConventions.ModalityCode(m)] : [];
-        return TypedResults.Ok(await source.FindAsync(new ModalityWorklistQuery(facilityId, day, day, codes, station), ct));
+        var items = await source.FindAsync(new ModalityWorklistQuery(facilityId, day, day, codes, station), ct);
+        var studyIds = items.Select(i => i.StudyId).ToList();
+        var patientOf = await db.Set<ImagingStudy>().AsNoTracking().Where(s => studyIds.Contains(s.Id))
+            .ToDictionaryAsync(s => s.Id, s => s.PatientId, ct);
+        var withheld = await privacy.WithheldAsync(patientOf.Values, ct);
+        await privacy.ListedAsync("radiology.modality_worklist.searched", "the modality worklist", null, new { date = day, station, modality }, null,
+            items.Count, patientOf.Values, ct);
+        return TypedResults.Ok(items
+            .Select(i => withheld.IsRestricted(patientOf.GetValueOrDefault(i.StudyId)) ? i with { PatientName = WorkListPrivacy.RestrictedName } : i)
+            .ToList());
     }
 
+    /// <summary>
+    /// The page's studies as the lists show them; a patient whose chart the user may not open is shown as the bed board shows
+    /// them (<see cref="WorkListPrivacy"/>): the UHID, the age and sex, the accession number and the study stay.
+    /// </summary>
     private static async Task<PagedResult<ImagingStudyListItem>> ToListItemsAsync(
-        PagedResult<ImagingStudy> paged, HospitalDbContext db, DiagnosticsLookups lookups, TimeProvider time, CancellationToken ct)
+        PagedResult<ImagingStudy> paged, HospitalDbContext db, DiagnosticsLookups lookups, WorkListPrivacy privacy, TimeProvider time, CancellationToken ct)
     {
         var ids = paged.Items.Select(s => s.Id).ToList();
         var patients = await lookups.PatientsAsync(paged.Items.Select(s => s.PatientId).Distinct().ToList(), ct);
+        var withheld = await privacy.WithheldAsync(paged.Items.Select(s => s.PatientId), ct);
         var reports = await db.Set<RadiologyReport>().AsNoTracking().Where(r => ids.Contains(r.ImagingStudyId))
             .Select(r => new { r.ImagingStudyId, r.Status, r.IsCriticalFinding }).ToDictionaryAsync(r => r.ImagingStudyId, ct);
         var urgent = await db.Set<ImagingAiFinding>().AsNoTracking()
@@ -268,9 +291,13 @@ internal static class RadiologyEndpoints
             var patient = patients.GetValueOrDefault(s.PatientId);
             var report = reports.GetValueOrDefault(s.Id);
             return new ImagingStudyListItem(
-                s.Id, s.AccessionNumber, s.PatientId, patient?.Uhid ?? string.Empty, patient?.FullName ?? string.Empty, patient?.Gender ?? Gender.Unknown,
-                patient?.AgeOn(today), s.PatientClass, s.StudyName, s.Modality, s.BodyPart, s.Priority, s.Status, s.OrderedAt, s.ScheduledAt, s.Room,
-                urgent.Contains(s.Id), report?.Status, report?.IsCriticalFinding ?? false);
+                s.Id, s.AccessionNumber, s.PatientId, patient?.Uhid ?? string.Empty, withheld.Name(s.PatientId, patient?.FullName ?? string.Empty),
+                patient?.Gender ?? Gender.Unknown, patient?.AgeOn(today), s.PatientClass, s.StudyName, s.Modality, s.BodyPart, s.Priority, s.Status,
+                s.OrderedAt, s.ScheduledAt, s.Room, urgent.Contains(s.Id), report?.Status, report?.IsCriticalFinding ?? false)
+            {
+                IsRestricted = withheld.IsRestricted(s.PatientId),
+                IsConfidential = withheld.IsConfidential(s.PatientId),
+            };
         });
     }
 }

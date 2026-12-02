@@ -30,7 +30,18 @@ public sealed record UnmatchedResultDto(
     Guid? AssignedResultId,
     string? DiscardReason,
     string? ResolvedBy,
-    DateTimeOffset? ResolvedAt);
+    DateTimeOffset? ResolvedAt)
+{
+    /// <summary>
+    /// The sample's patient is a restricted (VIP) record the user may not open: the name reads "Restricted patient", and a
+    /// patient mismatch's detail, which names the sample's patient, says only that the analyser named another patient
+    /// (<c>WorkListPrivacy</c>).
+    /// </summary>
+    public bool IsRestricted { get; init; }
+
+    /// <summary>The sample's patient is in a sensitive category the user does not hold: the name stays, the clinical text is left out.</summary>
+    public bool IsConfidential { get; init; }
+}
 
 /// <summary>The result (a test's line on a sample's result sheet) the analyser's value belongs on.</summary>
 public sealed record AssignUnmatchedResultRequest(Guid ResultId);

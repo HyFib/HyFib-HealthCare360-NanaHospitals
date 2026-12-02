@@ -28,7 +28,11 @@ internal static class SampleEndpoints
         orders.MapGet("/{id:guid}/labels", Labels).RequireAnyPermission(DiagnosticsPermissions.LabSamplesCollect, DiagnosticsPermissions.LabSamplesReceive);
     }
 
-    /// <summary>Tubes waiting to be drawn: STAT first, then oldest first. Recollections are marked.</summary>
+    /// <summary>
+    /// Tubes waiting to be drawn: STAT first, then oldest first. Recollections are marked. A patient whose chart the user may
+    /// not open is shown as the bed board shows them (<see cref="WorkListPrivacy"/>): the UHID and the order number stay, so
+    /// the phlebotomist still finds the patient and draws the right tubes.
+    /// </summary>
     private static async Task<IResult> PendingCollection(
         [AsParameters] PageQuery query,
         LabSection? section,
@@ -36,6 +40,7 @@ internal static class SampleEndpoints
         PatientClass? patientClass,
         HospitalDbContext db,
         DiagnosticsLookups lookups,
+        WorkListPrivacy privacy,
         IFieldProtector protector,
         TubeNumbers tubeNumbers,
         TimeProvider time,
@@ -78,6 +83,9 @@ internal static class SampleEndpoints
                 select new { SampleId = i.SampleId!.Value, i.TestName, t.Preparation })
             .ToListAsync(ct);
         var patients = await lookups.PatientsAsync(paged.Items.Select(s => s.PatientId).Distinct().ToList(), ct);
+        var withheld = await privacy.WithheldAsync(paged.Items.Select(s => s.PatientId), ct);
+        await privacy.ListedAsync("lab.collection.searched", "the tubes to draw", page.SearchTerm, new { section, priority, patientClass }, page.Page,
+            paged.TotalCount, paged.Items.Select(s => s.PatientId), ct);
         var today = DiagnosticsTime.Today(time);
 
         return TypedResults.Ok(paged.Map(s =>
@@ -87,9 +95,13 @@ internal static class SampleEndpoints
             var tests = items.Where(i => i.SampleId == s.Id).ToList();
             return new PendingCollectionItem(
                 s.Id, s.Barcode, s.LabOrderId, order?.AccessionNumber ?? string.Empty, s.PatientId, patient?.Uhid ?? string.Empty,
-                patient?.FullName ?? string.Empty, patient?.Gender ?? Gender.Unknown, patient?.AgeOn(today), order?.PatientClass ?? PatientClass.OutPatient,
-                s.Priority, s.Container, s.SpecimenType, s.Section, tests.Select(t => t.TestName).ToList(),
-                tests.Select(t => t.Preparation).OfType<string>().Distinct().ToList(), order?.OrderedAt ?? default, s.RecollectionOfSampleId is not null);
+                withheld.Name(s.PatientId, patient?.FullName ?? string.Empty), patient?.Gender ?? Gender.Unknown, patient?.AgeOn(today),
+                order?.PatientClass ?? PatientClass.OutPatient, s.Priority, s.Container, s.SpecimenType, s.Section, tests.Select(t => t.TestName).ToList(),
+                tests.Select(t => t.Preparation).OfType<string>().Distinct().ToList(), order?.OrderedAt ?? default, s.RecollectionOfSampleId is not null)
+            {
+                IsRestricted = withheld.IsRestricted(s.PatientId),
+                IsConfidential = withheld.IsConfidential(s.PatientId),
+            };
         }));
     }
 
@@ -122,6 +134,25 @@ internal static class SampleEndpoints
     private static async Task<IResult> Recollect(Guid id, SampleService samples, CancellationToken ct) =>
         (await samples.RecollectAsync(id, ct)).ToOk();
 
-    private static async Task<IResult> ByBarcode(string barcode, SampleService samples, CancellationToken ct) =>
-        (await samples.FindByBarcodeAsync(barcode, ct)).ToOk();
+    /// <summary>
+    /// A tube found by its barcode, as the receiving desk's list and the bench show it: a patient whose chart the user may
+    /// not open is shown as the bed board shows them (<see cref="WorkListPrivacy"/>), the UHID and the tube's tests kept.
+    /// </summary>
+    private static async Task<IResult> ByBarcode(string barcode, SampleService samples, WorkListPrivacy privacy, CancellationToken ct)
+    {
+        var found = await samples.FindByBarcodeAsync(barcode, ct);
+        if (found.IsFailure)
+        {
+            return found.Error!.ToProblem();
+        }
+
+        var tube = found.Value;
+        var withheld = await privacy.WithheldAsync(new[] { tube.PatientId }, ct);
+        return TypedResults.Ok(tube with
+        {
+            PatientName = withheld.Name(tube.PatientId, tube.PatientName),
+            IsRestricted = withheld.IsRestricted(tube.PatientId),
+            IsConfidential = withheld.IsConfidential(tube.PatientId),
+        });
+    }
 }

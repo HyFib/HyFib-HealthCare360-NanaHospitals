@@ -15,6 +15,7 @@ internal sealed class FormFService(
     INumberSeries numbers,
     ISettingsService settings,
     DiagnosticsLookups lookups,
+    WorkListPrivacy privacy,
     ICurrentUser currentUser,
     TimeProvider time)
 {
@@ -145,7 +146,12 @@ internal sealed class FormFService(
         return await ToDtoAsync(form, ct);
     }
 
-    /// <summary>The facility's forms of a month: completed ones by the date of the ultrasound, and those still open.</summary>
+    /// <summary>
+    /// The facility's forms of a month: completed ones by the date of the ultrasound, and those still open. A woman whose
+    /// chart the user may not open is shown as the bed board shows her (<see cref="WorkListPrivacy"/>), as the MTP register
+    /// shows her: a restricted record's name, and her husband's or father's, which would name her too, are withheld, and so
+    /// is the result, the clinical text of a restricted or confidential record.
+    /// </summary>
     public async Task<FormFRegister> RegisterAsync(int year, int month, CancellationToken ct)
     {
         var first = new DateOnly(year, month, 1);
@@ -158,11 +164,18 @@ internal sealed class FormFService(
             .ToListAsync(ct);
         var studies = await StudiesAsync(forms, ct);
         var patients = await lookups.PatientsAsync([.. forms.Select(f => f.PatientId).Distinct()], ct);
+        var withheld = await privacy.WithheldAsync(forms.Select(f => f.PatientId), ct);
         var rows = forms.Select(f => new FormFRegisterRow(
             f.Id, f.FormNumber, f.ImagingStudyId, studies.GetValueOrDefault(f.ImagingStudyId) ?? string.Empty,
-            patients.GetValueOrDefault(f.PatientId)?.Uhid ?? string.Empty, patients.GetValueOrDefault(f.PatientId)?.FullName ?? string.Empty,
-            f.AgeYears, f.HusbandOrFatherName, f.LivingSons, f.LivingDaughters, f.WeeksOfPregnancy, f.LastMenstrualPeriod, ReferredBy(f),
-            f.Indications, f.ProcedureDate, f.ResultText, f.MtpIndicated, f.DoctorName, f.Status)).ToList();
+            patients.GetValueOrDefault(f.PatientId)?.Uhid ?? string.Empty, withheld.Name(f.PatientId, patients.GetValueOrDefault(f.PatientId)?.FullName ?? string.Empty),
+            f.AgeYears, withheld.IsRestricted(f.PatientId) ? WorkListPrivacy.RestrictedText : f.HusbandOrFatherName, f.LivingSons, f.LivingDaughters,
+            f.WeeksOfPregnancy, f.LastMenstrualPeriod, ReferredBy(f), f.Indications, f.ProcedureDate, withheld.Text(f.PatientId, f.ResultText), f.MtpIndicated,
+            f.DoctorName, f.Status)
+        {
+            PatientId = f.PatientId,
+            IsRestricted = withheld.IsRestricted(f.PatientId),
+            IsConfidential = withheld.IsConfidential(f.PatientId),
+        }).ToList();
         var registration = currentUser.FacilityId is { } facility ? await RegistrationAsync(facility, ct) : null;
         return new FormFRegister(year, month, registration ?? string.Empty, rows, rows.Count(r => r.Status == FormFStatus.Declared));
     }

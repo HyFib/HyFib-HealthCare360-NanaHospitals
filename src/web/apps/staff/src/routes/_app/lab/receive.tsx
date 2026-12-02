@@ -33,6 +33,7 @@ import { LAB_PERMISSIONS, labApi, labKeys, labQueries, type SampleLookup } from 
 import { PriorityBadge, SampleStatusBadge, TubeChip } from '@/modules/lab/badges';
 import { beep, scanSoundEnabled, setScanSoundEnabled } from '@/modules/lab/beep';
 import { errorMessage } from '@/modules/lab/common/errors';
+import { RecordPrivacyBadge } from '@/modules/lab/common/RecordPrivacyBadge';
 import { sectionLabel } from '@/modules/lab/labels';
 import { RejectSampleDialog, type RejectTarget } from '@/modules/lab/RejectSampleDialog';
 import { isMistypedTubeNumber, MISTYPED_TUBE_NUMBER, splitScans } from '@/modules/lab/scan';
@@ -432,6 +433,10 @@ function ReceivePage() {
                       <Caption1 className={styles.muted}>
                         {row.sample.ageSex} · {row.sample.uhid}
                       </Caption1>{' '}
+                      <RecordPrivacyBadge
+                        isRestricted={row.sample.isRestricted}
+                        isConfidential={row.sample.isConfidential}
+                      />{' '}
                       <PriorityBadge priority={row.sample.priority} /> <SampleStatusBadge status={row.sample.status} />
                       <Caption1 block>
                         <TubeChip container={row.sample.container} /> {sectionLabel[row.sample.section]} ·{' '}

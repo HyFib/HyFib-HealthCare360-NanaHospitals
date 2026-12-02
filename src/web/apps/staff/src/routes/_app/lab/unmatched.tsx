@@ -39,6 +39,7 @@ import {
 } from '@/modules/lab/api';
 import { AssignUnmatchedDialog } from '@/modules/lab/AssignUnmatchedDialog';
 import { ReasonDialog } from '@/modules/lab/common/ReasonDialog';
+import { RecordPrivacyBadge } from '@/modules/lab/common/RecordPrivacyBadge';
 import { searchOneOf, searchPage, searchText } from '@/modules/lab/common/search';
 import { unmatchedReasonLabel, unmatchedStatusLabel } from '@/modules/lab/labels';
 import { analyserReading } from '@/modules/lab/unmatched';
@@ -174,6 +175,7 @@ function UnmatchedResultsPage() {
                       {row.patientName} · {row.uhid}
                     </Caption1>
                   )}
+                  <RecordPrivacyBadge isRestricted={row.isRestricted} isConfidential={row.isConfidential} />
                   {row.testName && <Caption1>{row.testName}</Caption1>}
                 </span>
               ),

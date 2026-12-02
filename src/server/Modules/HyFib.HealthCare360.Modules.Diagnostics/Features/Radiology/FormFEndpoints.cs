@@ -81,10 +81,22 @@ internal static class FormFEndpoints
         return problem ?? await document!.ToPdfAsync(renderer, ct);
     }
 
-    private static async Task<IResult> Register(int? year, int? month, FormFService forms, TimeProvider time, CancellationToken ct)
+    /// <summary>
+    /// The month's register on the screen. It names the women scanned, so whoever looked, and whom it showed, is recorded as
+    /// PHI access, as for the MTP register; a woman whose chart the user may not open is shown as the bed board shows her.
+    /// </summary>
+    private static async Task<IResult> Register(int? year, int? month, FormFService forms, WorkListPrivacy privacy, TimeProvider time, CancellationToken ct)
     {
         var (y, m) = Month(year, month, time);
-        return m is < 1 or > 12 ? Error.Field("month", "Choose a month from 1 to 12.").ToProblem() : TypedResults.Ok(await forms.RegisterAsync(y, m, ct));
+        if (m is < 1 or > 12)
+        {
+            return Error.Field("month", "Choose a month from 1 to 12.").ToProblem();
+        }
+
+        var register = await forms.RegisterAsync(y, m, ct);
+        await privacy.ListedAsync("radiology.form_f.register.viewed", "the PCPNDT Form F register", null, new { year = y, month = m }, null,
+            register.Rows.Count, register.Rows.Select(r => r.PatientId), ct);
+        return TypedResults.Ok(register);
     }
 
     private static async Task<IResult> Export(int? year, int? month, FormFService forms, IAuditLogger audit, TimeProvider time, CancellationToken ct)

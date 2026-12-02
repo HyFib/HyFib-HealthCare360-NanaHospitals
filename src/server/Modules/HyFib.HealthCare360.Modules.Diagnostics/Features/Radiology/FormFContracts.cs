@@ -85,7 +85,20 @@ public sealed record FormFRegisterRow(
     string? Result,
     bool MtpIndicated,
     string? DoctorName,
-    FormFStatus Status);
+    FormFStatus Status)
+{
+    /// <summary>The woman's patient record.</summary>
+    public Guid PatientId { get; init; }
+
+    /// <summary>
+    /// A restricted (VIP) record the user may not open: the woman's name reads "Restricted patient", her husband's or
+    /// father's "Restricted record", and the result is left out (<c>WorkListPrivacy</c>).
+    /// </summary>
+    public bool IsRestricted { get; init; }
+
+    /// <summary>A record in a sensitive category the user does not hold: the names stay, the result is left out.</summary>
+    public bool IsConfidential { get; init; }
+}
 
 /// <summary>
 /// The month's forms: completed ones by the date of the ultrasound, and any still open from the month, which must be

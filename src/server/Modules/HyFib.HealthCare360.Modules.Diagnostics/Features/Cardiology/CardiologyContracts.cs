@@ -21,7 +21,14 @@ public sealed record CardiologyStudyListItem(
     DateTimeOffset OrderedAt,
     DateTimeOffset? ScheduledAt,
     DiagnosticReportStatus? ReportStatus,
-    bool IsCriticalFinding);
+    bool IsCriticalFinding)
+{
+    /// <summary>A restricted (VIP) record the user may not open: the name reads "Restricted patient" (<c>WorkListPrivacy</c>).</summary>
+    public bool IsRestricted { get; init; }
+
+    /// <summary>A record in a sensitive category the user does not hold: the name stays, the clinical text is left out.</summary>
+    public bool IsConfidential { get; init; }
+}
 
 /// <summary>A device file; <paramref name="Pacs"/> says what the PACS did with it, once a DICOM file was sent there.</summary>
 public sealed record DeviceFileDto(Guid Id, string? FileName, string? ContentType, long? SizeBytes, DeviceFilePacsDto? Pacs = null);

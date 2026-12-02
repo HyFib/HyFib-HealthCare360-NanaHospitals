@@ -19,9 +19,13 @@ internal static class OutsourcingEndpoints
         group.MapPost("/items/{itemId:guid}/receive", ReceiveReport).RequirePermission(DiagnosticsPermissions.LabResultsEnter).WithValidation<ReceiveExternalReportRequest>();
     }
 
+    /// <summary>
+    /// The tests sent out, not yet reported first. A patient whose chart the user may not open is shown as the bed board shows
+    /// them (<see cref="WorkListPrivacy"/>): the UHID, the order and tube numbers and the test stay.
+    /// </summary>
     private static async Task<IResult> List(
-        [AsParameters] PageQuery query, bool? pendingOnly, Guid? referralLabId, HospitalDbContext db, DiagnosticsLookups lookups, TimeProvider time,
-        CancellationToken ct)
+        [AsParameters] PageQuery query, bool? pendingOnly, Guid? referralLabId, HospitalDbContext db, DiagnosticsLookups lookups, WorkListPrivacy privacy,
+        TimeProvider time, CancellationToken ct)
     {
         var page = query.ToRequest();
         var items = db.Set<LabOrderItem>().AsNoTracking().Where(i => i.ReferralLabId != null && i.Status != LabOrderItemStatus.Cancelled);
@@ -64,14 +68,22 @@ internal static class OutsourcingEndpoints
             .ToPagedResultAsync(page, ct);
 
         var patients = await lookups.PatientsAsync(paged.Items.Select(i => i.PatientId).Distinct().ToList(), ct);
+        var withheld = await privacy.WithheldAsync(paged.Items.Select(i => i.PatientId), ct);
+        await privacy.ListedAsync("lab.outsourced.searched", "the tests sent out", page.SearchTerm, new { pendingOnly, referralLabId }, page.Page,
+            paged.TotalCount, paged.Items.Select(i => i.PatientId), ct);
         var now = time.GetUtcNow();
         return TypedResults.Ok(paged.Map(i =>
         {
             DateTimeOffset? due = i.SentOutAt?.AddDays(i.TatDays);
             return new OutsourcedItem(
                 i.Id, i.LabOrderId, i.AccessionNumber, i.PatientId, patients.GetValueOrDefault(i.PatientId)?.Uhid ?? string.Empty,
-                patients.GetValueOrDefault(i.PatientId)?.FullName ?? string.Empty, i.TestName, i.Status, i.SampleId, i.Barcode, i.ReferralLabId, i.LabName,
-                i.CollectedAt, i.SentOutAt, i.DispatchReference, i.ExternalReportReceivedAt, due, i.ExternalReportReceivedAt is null && due < now);
+                withheld.Name(i.PatientId, patients.GetValueOrDefault(i.PatientId)?.FullName ?? string.Empty), i.TestName, i.Status, i.SampleId, i.Barcode,
+                i.ReferralLabId, i.LabName, i.CollectedAt, i.SentOutAt, i.DispatchReference, i.ExternalReportReceivedAt, due,
+                i.ExternalReportReceivedAt is null && due < now)
+            {
+                IsRestricted = withheld.IsRestricted(i.PatientId),
+                IsConfidential = withheld.IsConfidential(i.PatientId),
+            };
         }));
     }
 

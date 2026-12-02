@@ -19,6 +19,7 @@ internal sealed class UnmatchedResultService(
     LabResultService results,
     CriticalValueNotifier critical,
     DiagnosticsLookups lookups,
+    WorkListPrivacy privacy,
     DiagnosticsRealtime realtime,
     IAuditLogger audit,
     ICurrentUser currentUser,
@@ -36,7 +37,11 @@ internal sealed class UnmatchedResultService(
     /// <summary>Why a result assigned by hand waits for a person (<see cref="AssignedResults.HeldReasons"/>).</summary>
     internal static IReadOnlyList<string> HeldReasons(UnmatchedLabResult unmatched) => AssignedResults.HeldReasons(unmatched);
 
-    /// <summary>The facility's results waiting to be matched (or those assigned or discarded), newest first.</summary>
+    /// <summary>
+    /// The facility's results waiting to be matched (or those assigned or discarded), newest first. A sample's patient whose
+    /// chart the user may not open is shown as the bed board shows them (<see cref="WorkListPrivacy"/>); a restricted one's
+    /// detail, which can name the patient (a patient mismatch does), reads "Restricted record", the reason kept beside it.
+    /// </summary>
     public async Task<PagedResult<UnmatchedResultDto>> ListAsync(PageRequest page, UnmatchedResultStatus status, CancellationToken ct)
     {
         var rows = db.Set<UnmatchedLabResult>().AsNoTracking().Where(u => u.Status == status);
@@ -53,14 +58,22 @@ internal sealed class UnmatchedResultService(
             ? []
             : await db.Set<LabResult>().AsNoTracking().Where(r => resultIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.TestName, ct);
         var users = await lookups.UserNamesAsync(paged.Items.Select(u => u.ResolvedBy), ct);
+        var withheld = await privacy.WithheldAsync(paged.Items.Select(u => u.PatientId), ct);
+        await privacy.ListedAsync("lab.unmatched.searched", "the unmatched analyser results", page.SearchTerm, new { status }, page.Page,
+            paged.TotalCount, paged.Items.Select(u => u.PatientId), ct);
         return paged.Map(u =>
         {
             var patient = u.PatientId is { } patientId ? patients.GetValueOrDefault(patientId) : null;
             return new UnmatchedResultDto(
-                u.Id, u.InstrumentCode, u.SampleBarcode, u.SampleId, u.PatientId, patient?.Uhid, patient?.FullName, u.LabResultId,
-                u.LabResultId is { } resultId ? tests.GetValueOrDefault(resultId) : null, u.ChannelCode, u.Value, u.InstrumentUnit,
-                u.InstrumentFlags, u.InstrumentStatus, u.InstrumentComment, u.ResultedAt, u.ReceivedAt, u.Reason, u.Detail, u.Status,
-                u.AssignedResultId, u.DiscardReason, u.ResolvedBy is { } by ? users.GetValueOrDefault(by) : null, u.ResolvedAt);
+                u.Id, u.InstrumentCode, u.SampleBarcode, u.SampleId, u.PatientId, patient?.Uhid, withheld.Name(u.PatientId, patient?.FullName),
+                u.LabResultId, u.LabResultId is { } resultId ? tests.GetValueOrDefault(resultId) : null, u.ChannelCode, u.Value, u.InstrumentUnit,
+                u.InstrumentFlags, u.InstrumentStatus, u.InstrumentComment, u.ResultedAt, u.ReceivedAt, u.Reason,
+                withheld.IsRestricted(u.PatientId) ? WorkListPrivacy.RestrictedText : u.Detail, u.Status, u.AssignedResultId, u.DiscardReason,
+                u.ResolvedBy is { } by ? users.GetValueOrDefault(by) : null, u.ResolvedAt)
+            {
+                IsRestricted = withheld.IsRestricted(u.PatientId),
+                IsConfidential = withheld.IsConfidential(u.PatientId),
+            };
         });
     }
 

@@ -6,6 +6,7 @@ import type {
   DiagnosticReportStatus,
   OrderPriority,
   PatientClass,
+  RecordPrivacy,
   ReportStudyRef,
   TatSummary,
 } from '@/modules/lab/common/types';
@@ -74,7 +75,7 @@ export type FormFReferral = 'Doctor' | 'Self';
 
 // ------------------------------------------------------------------------------------------------ studies
 
-export interface ImagingStudyListItem {
+export interface ImagingStudyListItem extends RecordPrivacy {
   id: string;
   accessionNumber: string;
   patientId: string;
@@ -230,11 +231,12 @@ export interface CompleteFormFRequest {
   version: number;
 }
 
-export interface FormFRegisterRow {
+export interface FormFRegisterRow extends RecordPrivacy {
   id: string;
   formNumber: string;
   studyId: string;
   accessionNumber: string;
+  patientId?: string;
   uhid: string;
   patientName: string;
   ageYears: number;

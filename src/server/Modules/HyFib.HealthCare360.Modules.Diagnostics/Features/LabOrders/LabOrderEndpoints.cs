@@ -52,6 +52,7 @@ internal static class LabOrderEndpoints
         Guid? patientId,
         HospitalDbContext db,
         DiagnosticsLookups lookups,
+        WorkListPrivacy privacy,
         MergedRecords merged,
         IFieldProtector protector,
         TimeProvider time,
@@ -110,6 +111,9 @@ internal static class LabOrderEndpoints
             .Where(r => ids.Contains(r.LabOrderId))
             .Select(r => new { r.LabOrderId, r.Id, r.Status })
             .ToListAsync(ct);
+        var withheld = await privacy.WithheldAsync(paged.Items.Select(o => o.PatientId), ct);
+        await privacy.ListedAsync("lab.orders.searched", "lab orders", page.SearchTerm, new { from, to, status, priority, patientClass, patientId },
+            page.Page, paged.TotalCount, paged.Items.Select(o => o.PatientId), ct);
         var today = DiagnosticsTime.Today(time);
 
         return TypedResults.Ok(paged.Map(o =>
@@ -118,9 +122,13 @@ internal static class LabOrderEndpoints
             var tests = items.Where(i => i.LabOrderId == o.Id).ToList();
             var report = reports.FirstOrDefault(r => r.LabOrderId == o.Id);
             return new LabOrderListItem(
-                o.Id, o.AccessionNumber, o.PatientId, patient?.Uhid ?? string.Empty, patient?.FullName ?? string.Empty, patient?.Gender ?? Gender.Unknown,
-                patient?.AgeOn(today), o.PatientClass, o.Source, o.Priority, o.Status, o.OrderedAt, tests.Count,
-                tests.Count(i => i.Status == LabOrderItemStatus.Released), tests.Select(i => i.TestName).ToList(), report?.Id, report?.Status);
+                o.Id, o.AccessionNumber, o.PatientId, patient?.Uhid ?? string.Empty, withheld.Name(o.PatientId, patient?.FullName ?? string.Empty),
+                patient?.Gender ?? Gender.Unknown, patient?.AgeOn(today), o.PatientClass, o.Source, o.Priority, o.Status, o.OrderedAt, tests.Count,
+                tests.Count(i => i.Status == LabOrderItemStatus.Released), tests.Select(i => i.TestName).ToList(), report?.Id, report?.Status)
+            {
+                IsRestricted = withheld.IsRestricted(o.PatientId),
+                IsConfidential = withheld.IsConfidential(o.PatientId),
+            };
         }));
     }
 
@@ -246,10 +254,14 @@ internal static class LabOrderEndpoints
             rejections.OrderByDescending(r => r.Count).ToList()));
     }
 
-    /// <summary>Critical call register (NABH): every documented critical communication in the period.</summary>
+    /// <summary>
+    /// Critical call register (NABH): every documented critical communication in the period. A patient whose chart the user
+    /// may not open is shown as the bed board shows them, and the finding and notes, the patient's clinical record, are left
+    /// out (<see cref="WorkListPrivacy"/>).
+    /// </summary>
     private static async Task<IResult> CriticalCalls(
-        [AsParameters] PageQuery query, DateOnly? from, DateOnly? to, DiagnosticKind? kind, HospitalDbContext db, DiagnosticsLookups lookups, TimeProvider time,
-        CancellationToken ct)
+        [AsParameters] PageQuery query, DateOnly? from, DateOnly? to, DiagnosticKind? kind, HospitalDbContext db, DiagnosticsLookups lookups,
+        WorkListPrivacy privacy, TimeProvider time, CancellationToken ct)
     {
         var page = query.ToRequest();
         var (start, end) = DiagnosticsTime.Range(from, to, time);
@@ -262,9 +274,18 @@ internal static class LabOrderEndpoints
         var paged = await calls.OrderByDescending(c => c.InformedAt).ToPagedResultAsync(page, ct);
         var patients = await lookups.PatientsAsync(paged.Items.Select(c => c.PatientId).Distinct().ToList(), ct);
         var users = await lookups.UserNamesAsync(paged.Items.Select(c => c.CalledByUserId), ct);
+        var withheld = await privacy.WithheldAsync(paged.Items.Select(c => c.PatientId), ct);
+        await privacy.ListedAsync("diagnostics.critical_calls.searched", "the critical call register", page.SearchTerm, new { from, to, kind },
+            page.Page, paged.TotalCount, paged.Items.Select(c => c.PatientId), ct);
         return TypedResults.Ok(paged.Map(c => new CriticalCallDto(
-            c.Id, c.Kind, c.PatientId, patients.GetValueOrDefault(c.PatientId)?.Uhid ?? string.Empty, patients.GetValueOrDefault(c.PatientId)?.FullName ?? string.Empty,
-            c.Finding, c.InformedPersonName, c.InformedPersonRole, c.Method, c.InformedAt, c.ReadBackConfirmed,
-            c.CalledByUserId is { } by ? users.GetValueOrDefault(by) : null, c.Notes, c.LabResultId, c.ImagingStudyId, c.CardiologyStudyId)));
+            c.Id, c.Kind, c.PatientId, patients.GetValueOrDefault(c.PatientId)?.Uhid ?? string.Empty,
+            withheld.Name(c.PatientId, patients.GetValueOrDefault(c.PatientId)?.FullName ?? string.Empty), withheld.Said(c.PatientId, c.Finding),
+            c.InformedPersonName, c.InformedPersonRole, c.Method, c.InformedAt, c.ReadBackConfirmed,
+            c.CalledByUserId is { } by ? users.GetValueOrDefault(by) : null, withheld.Text(c.PatientId, c.Notes), c.LabResultId, c.ImagingStudyId,
+            c.CardiologyStudyId)
+        {
+            IsRestricted = withheld.IsRestricted(c.PatientId),
+            IsConfidential = withheld.IsConfidential(c.PatientId),
+        }));
     }
 }

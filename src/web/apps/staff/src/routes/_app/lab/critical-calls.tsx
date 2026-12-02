@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { labQueries } from '@/modules/lab/api';
 import { DateRangeFields } from '@/modules/lab/common/DateRangeFields';
+import { RecordPrivacyBadge } from '@/modules/lab/common/RecordPrivacyBadge';
 import { searchDate, searchOneOf, searchPage } from '@/modules/lab/common/search';
 import type { CommunicationMethod, CriticalCallDto, DiagnosticKind } from '@/modules/lab/common/types';
 import { useLabLive } from '@/modules/lab/useLabLive';
@@ -107,6 +108,7 @@ function CriticalCallsPage() {
                 <span className={styles.cell}>
                   <Text weight="semibold">{call.patientName}</Text>
                   <Caption1 className={styles.muted}>{call.uhid}</Caption1>
+                  <RecordPrivacyBadge isRestricted={call.isRestricted} isConfidential={call.isConfidential} />
                 </span>
               ),
             },

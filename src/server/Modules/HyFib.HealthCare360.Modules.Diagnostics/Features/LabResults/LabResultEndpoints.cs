@@ -27,7 +27,10 @@ internal static class LabResultEndpoints
             .WithValidation<CriticalCallDetails>();
     }
 
-    /// <summary>Tubes in the lab by bench: STAT and critical first, then by receipt time.</summary>
+    /// <summary>
+    /// Tubes in the lab by bench: STAT and critical first, then by receipt time. A patient whose chart the user may not open
+    /// is shown as the bed board shows them (<see cref="WorkListPrivacy"/>), and the list is recorded as PHI access.
+    /// </summary>
     private static async Task<IResult> Worklist(
         [AsParameters] PageQuery query,
         LabSection? section,
@@ -35,6 +38,7 @@ internal static class LabResultEndpoints
         OrderPriority? priority,
         HospitalDbContext db,
         DiagnosticsLookups lookups,
+        WorkListPrivacy privacy,
         IFieldProtector protector,
         TubeNumbers tubeNumbers,
         TimeProvider time,
@@ -89,6 +93,9 @@ internal static class LabResultEndpoints
         var orders = await db.Set<LabOrder>().AsNoTracking().Where(o => orderIds.Contains(o.Id))
             .Select(o => new { o.Id, o.AccessionNumber, o.PatientClass }).ToDictionaryAsync(o => o.Id, ct);
         var patients = await lookups.PatientsAsync(paged.Items.Select(s => s.PatientId).Distinct().ToList(), ct);
+        var withheld = await privacy.WithheldAsync(paged.Items.Select(s => s.PatientId), ct);
+        await privacy.ListedAsync("lab.worklist.searched", "the lab worklist", page.SearchTerm, new { section, status, priority }, page.Page,
+            paged.TotalCount, paged.Items.Select(s => s.PatientId), ct);
         var today = DiagnosticsTime.Today(time);
 
         return TypedResults.Ok(paged.Map(s =>
@@ -98,9 +105,13 @@ internal static class LabResultEndpoints
             var order = orders.GetValueOrDefault(s.LabOrderId);
             return new WorklistItem(
                 s.Id, s.Barcode, s.LabOrderId, order?.AccessionNumber ?? string.Empty, s.PatientId, patient?.Uhid ?? string.Empty,
-                patient?.FullName ?? string.Empty, patient?.AgeOn(today), patient?.Gender ?? Gender.Unknown, order?.PatientClass ?? PatientClass.OutPatient,
-                s.Priority, s.Section, s.Status, s.ReceivedAt, count?.Pending ?? 0, count?.Entered ?? 0, count?.Verified ?? 0, count?.Critical ?? 0,
-                items.Where(i => i.SampleId == s.Id).Select(i => i.TestName).ToList());
+                withheld.Name(s.PatientId, patient?.FullName ?? string.Empty), patient?.AgeOn(today), patient?.Gender ?? Gender.Unknown,
+                order?.PatientClass ?? PatientClass.OutPatient, s.Priority, s.Section, s.Status, s.ReceivedAt, count?.Pending ?? 0, count?.Entered ?? 0,
+                count?.Verified ?? 0, count?.Critical ?? 0, items.Where(i => i.SampleId == s.Id).Select(i => i.TestName).ToList())
+            {
+                IsRestricted = withheld.IsRestricted(s.PatientId),
+                IsConfidential = withheld.IsConfidential(s.PatientId),
+            };
         }));
     }
 
