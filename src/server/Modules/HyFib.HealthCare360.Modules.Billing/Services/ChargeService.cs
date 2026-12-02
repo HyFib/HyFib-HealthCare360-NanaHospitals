@@ -426,9 +426,15 @@ public sealed class ChargeService(
             : null;
 
         var serviceDate = request.ServiceDate ?? time.GetUtcNow();
-        var quote = await tariffs.QuoteAsync(
-            item, context.Plan, BillingTime.LocalDate(serviceDate), context.Plan?.MultiplierFor(context.BedServiceItemId) ?? 1m,
-            isFreeFollowUp, request.UnitPriceOverride, ct);
+
+        // A return that names the charge it returns is credited at that charge's unit price, as it was charged, whatever the
+        // stay's plan prices the service at now (a stay moved from self-pay to a TPA since, say): the patient gets back what was
+        // charged, no more and no less. A price the caller names (the pharmacy's MRP) is taken as it is.
+        var quote = original is not null && request.UnitPriceOverride is null
+            ? new PriceQuote(original.UnitPrice, original.PriceSource, original.BedMultiplier, null)
+            : await tariffs.QuoteAsync(
+                item, context.Plan, BillingTime.LocalDate(serviceDate), context.Plan?.MultiplierFor(context.BedServiceItemId) ?? 1m,
+                isFreeFollowUp, request.UnitPriceOverride, ct);
 
         // A device is never charged above the MRP on its pack, nor a price-controlled one above its NPPA ceiling (DPCO 2013).
         // A credit (a device returned) gives back what was charged, whatever the limit is now.
@@ -461,9 +467,10 @@ public sealed class ChargeService(
             Room = item.Category == ServiceCategory.BedCharge ? request.Room : null,
             Device = request.Device,
         };
-        // A return is credited at the concession and the GST rate the charge it returns had, whatever plan the stay is on now
-        // (one moved onto a payer whose plan gives a concession since, say) and whatever rate the service carries now: the
-        // patient is refunded what was charged, GST as paid, and a return after the bill is credited against its sale's line.
+        // A return is credited at the unit price (above), the concession and the GST rate the charge it returns had, whatever
+        // plan the stay is on now (one moved onto a payer whose plan gives a concession since, say) and whatever rate the
+        // service carries now: the patient is refunded what was charged, GST as paid, and a return after the bill is credited
+        // against its sale's line.
         if (original is not null)
         {
             charge.ApplyPrice(quote, original.TaxRate, original.DiscountPercent, original.TariffPlanId);

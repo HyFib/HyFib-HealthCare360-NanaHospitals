@@ -1,6 +1,10 @@
 using System.Net;
+using HyFib.HealthCare360.Modules.Billing.Domain;
+using HyFib.HealthCare360.Modules.Billing.Features.Bills;
 using HyFib.HealthCare360.Modules.Billing.Features.Charges;
 using HyFib.HealthCare360.Modules.Billing.Features.Inpatient;
+using HyFib.HealthCare360.Modules.Billing.Features.Insurance;
+using HyFib.HealthCare360.Modules.Billing.Features.Tariffs;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Visits;
 using HyFib.HealthCare360.Platform.Auditing;
@@ -124,6 +128,74 @@ public sealed class StayChargeTests(HospitalServer server)
         var withdrawn = await billing.GetAsync<ClearanceDto>($"{Accounts}/{account.Id}/clearance");
         (withdrawn.Cleared, withdrawn.DischargeWithDuesApproved, withdrawn.Outstanding).ShouldBe((false, false, approved + 100m));
         (await WithdrawalsAsync(account.Id)).ShouldBe(1);
+    }
+
+    /// <summary>
+    /// A day already on a finalized bill is credited rather than reversed: Inpatient posts a −1 that names the day's charge
+    /// (<see cref="ChargeRequest.ReturnOf"/>) and no price. The credit gives back the day as it was charged, at its unit price,
+    /// concession and GST rate, even after the stay moved to a TPA whose plan prices the day otherwise: the patient is credited
+    /// what was charged, no more and no less.
+    /// </summary>
+    [Fact]
+    public async Task A_credit_naming_a_charged_day_gives_back_what_it_was_charged_after_the_stay_moves_to_a_tpa()
+    {
+        var billing = await server.SignInAsync(HospitalServer.Users.Billing);
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var insurer = await BillingStay.InsurerAsync(server, "Credit Assure");
+        PolicyDto? policy = null;
+        await using var stay = await BillingStay.AdmitAsync(server, covered: async patient => policy = await server.VerifiedPolicyAsync(patient, insurer.Id));
+        var day = await BillingStay.ServiceAsync(server, "Room day (credit test)", 3_000m);
+
+        // The day is charged while the stay pays for itself, at the catalogue's ₹3,000, and billed on an interim bill.
+        var charged = $"{stay.AdmissionId}:credit-test:1";
+        await PostAsync(DayRequest(stay, day.Id, charged, 1m, returnOf: null));
+        var account = await stay.AccountAsync(billing);
+        var draft = await billing.PostAsync<BillDetail>($"{Accounts}/{account.Id}/interim-bills", new CreateInterimBillRequest(null));
+        await billing.PostAsync<BillDetail>($"/api/v1/billing/bills/{draft.Id}/finalize", new BillVersionRequest(draft.Version));
+
+        // The stay moves to the TPA, whose plan prices the day at ₹2,200.
+        account = await server.UpdateStayAsync(billing, account.Id, new UpdateIpAccountRequest(
+            account.EstimatedAmount, PayerType.Insurance, insurer.Id, null, policy!.Id, RepriceUnbilledCharges: false, Notes: null, account.Version));
+        account.PayerId.ShouldBe(insurer.Id);
+        await server.SaveTariffPricesAsync(admin, account.TariffPlanId.ShouldNotBeNull(), new SaveTariffPriceRequest(day.Id, 2_200m, server.Today.AddDays(-1), null));
+
+        // The day is credited, naming its charge, with no price: it gives back the ₹3,000 charged, not the TPA's ₹2,200.
+        var credited = $"{charged}:credit";
+        await PostAsync(DayRequest(stay, day.Id, credited, -1m, returnOf: charged));
+        var original = await ChargeOfAsync(charged);
+        var credit = await ChargeOfAsync(credited);
+        original.GrossAmount.ShouldBe(3_000m);
+        (credit.ReturnOfChargeId, credit.UnitPrice, credit.GrossAmount, credit.DiscountPercent, credit.TaxRate)
+            .ShouldBe(((Guid?)original.Id, original.UnitPrice, -original.GrossAmount, original.DiscountPercent, original.TaxRate));
+    }
+
+    private static ChargeRequest DayRequest(BillingStay stay, Guid serviceItemId, string reference, decimal quantity, string? returnOf) => new()
+    {
+        PatientId = stay.PatientId,
+        AdmissionId = stay.AdmissionId,
+        ServiceItemId = serviceItemId,
+        Quantity = quantity,
+        Description = "Room day",
+        SourceModule = BedDays,
+        SourceReference = reference,
+        ReturnOf = returnOf is null ? null : new ChargeSource(BedDays, returnOf),
+        ServiceDate = DateTimeOffset.UtcNow,
+    };
+
+    /// <summary>A charge posted through <see cref="IChargePoster"/>, as a module posts it, and saved.</summary>
+    private async Task PostAsync(ChargeRequest request)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var posted = await scope.ServiceProvider.GetRequiredService<IChargePoster>().PostAsync(request, Ct);
+        posted.IsSuccess.ShouldBeTrue(posted.Error?.Message);
+        await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().SaveChangesAsync(Ct);
+    }
+
+    private async Task<Charge> ChargeOfAsync(string sourceReference)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Charge>().IgnoreQueryFilters().AsNoTracking()
+            .SingleAsync(c => c.SourceModule == BedDays && c.SourceReference == sourceReference, Ct);
     }
 
     private static async Task ApproveDischargeWithDuesAsync(ApiClient accountant, IpAccountDetail account)
