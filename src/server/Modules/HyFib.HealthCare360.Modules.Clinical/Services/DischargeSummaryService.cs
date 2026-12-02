@@ -12,6 +12,7 @@ namespace HyFib.HealthCare360.Modules.Clinical.Services;
 public sealed class DischargeSummaryService(
     HospitalDbContext db,
     ClinicalAccess access,
+    IAdmissionDirectory admissions,
     ICurrentUser currentUser,
     PatientContactAccess contacts,
     ISettingsService settings,
@@ -24,6 +25,13 @@ public sealed class DischargeSummaryService(
         if (allowed.IsFailure)
         {
             return allowed.Error!;
+        }
+
+        // The stay and the encounter a summary is written on are the patient's own: one written on another patient's stay
+        // would read that stay's record into it (the prefill) and stand for that stay at its discharge.
+        if (await OwnershipRefusalAsync(admissionId, request.PatientId, request.EncounterId, ct) is { } notTheirs)
+        {
+            return notTheirs;
         }
 
         var recorded = await Summaries().Where(s => s.AdmissionId == admissionId).Select(s => s.DiagnosisCodes)
@@ -81,29 +89,40 @@ public sealed class DischargeSummaryService(
     /// administrator approves).
     /// </summary>
     public Task<Result<DischargeSummaryDto>> SignAsync(Guid id, uint version, CancellationToken ct) =>
-        ChangeAsync(id, version, async summary =>
+        ChangeAsync(id, version, async summary => await CareTeamRefusalAsync(summary, amending: false, ct) is { } refused
+            ? refused
+            : await SignedAsync(summary, summary.Sign(currentUser.UserId, currentUser.PractitionerId, time.GetUtcNow()), ct), ct);
+
+    /// <summary>
+    /// Why the signed-in user may not sign, or amend, <paramref name="summary"/>; null when they may. Only the stay's
+    /// consultant or a doctor on its care team signs or amends it, as themselves (maker-checker, slice 15), unless the
+    /// hospital lets any doctor (<see cref="ClinicalSignOff.DischargeSummaryCareTeamSetting"/> off, which a second
+    /// administrator approves). An amendment answers for the stay as the signature does: the summary goes to the patient, the
+    /// portal and other providers over the signer's name, with the amending doctor named on it.
+    /// </summary>
+    private async Task<Error?> CareTeamRefusalAsync(DischargeSummary summary, bool amending, CancellationToken ct)
+    {
+        if (await settings.GetAsync<bool?>(ClinicalSignOff.DischargeSummaryCareTeamSetting, summary.FacilityId, ct) == false)
         {
-            if (await settings.GetAsync<bool?>(ClinicalSignOff.DischargeSummaryCareTeamSetting, summary.FacilityId, ct) != false)
-            {
-                if (currentUser.PractitionerId is not { } signer)
-                {
-                    return Error.Forbidden("discharge_summary.doctor_required",
-                        "A discharge summary is signed by a doctor as themselves: your account is not linked to a doctor in the practitioner list.");
-                }
+            return null;
+        }
 
-                var team = await careTeams.OfAdmissionAsync(summary.AdmissionId, ct);
-                if (!ClinicalSignOff.MaySignDischargeSummary(signer, team))
-                {
-                    var consultant = team?.ConsultantId is { } c ? (await PrintQueries.PractitionerNamesAsync(db, [c], ct)).GetValueOrDefault(c) : null;
-                    return Error.Forbidden("discharge_summary.not_care_team",
-                        $"Only the stay's consultant{(consultant is null ? string.Empty : $" ({consultant})")} or a doctor on its care team signs its discharge summary.");
-                }
+        if (currentUser.PractitionerId is not { } doctor)
+        {
+            return Error.Forbidden("discharge_summary.doctor_required",
+                $"A discharge summary is {(amending ? "amended" : "signed")} by a doctor as themselves: your account is not linked to a doctor in the practitioner list.");
+        }
 
-                return await SignedAsync(summary, summary.Sign(currentUser.UserId, signer, time.GetUtcNow()), ct);
-            }
+        var team = await careTeams.OfAdmissionAsync(summary.AdmissionId, ct);
+        if (ClinicalSignOff.MaySignDischargeSummary(doctor, team))
+        {
+            return null;
+        }
 
-            return await SignedAsync(summary, summary.Sign(currentUser.UserId, currentUser.PractitionerId, time.GetUtcNow()), ct);
-        }, ct);
+        var consultant = team?.ConsultantId is { } c ? (await PrintQueries.PractitionerNamesAsync(db, [c], ct)).GetValueOrDefault(c) : null;
+        return Error.Forbidden("discharge_summary.not_care_team",
+            $"Only the stay's consultant{(consultant is null ? string.Empty : $" ({consultant})")} or a doctor on its care team {(amending ? "amends" : "signs")} its discharge summary.");
+    }
 
     private async Task<Result> SignedAsync(DischargeSummary summary, Result signed, CancellationToken ct)
     {
@@ -115,6 +134,10 @@ public sealed class DischargeSummaryService(
         return signed;
     }
 
+    /// <summary>
+    /// Amends the signed summary with a reason, the text as it was kept in its history; by the stay's consultant or a doctor
+    /// on its care team, as for signing (<see cref="CareTeamRefusalAsync"/>). The print names the doctor who amended it.
+    /// </summary>
     public async Task<Result<DischargeSummaryDto>> AmendAsync(Guid id, AmendDischargeSummaryRequest request, CancellationToken ct)
     {
         var recorded = await Summaries().Where(s => s.Id == id).Select(s => s.DiagnosisCodes).FirstOrDefaultAsync(ct);
@@ -124,13 +147,22 @@ public sealed class DischargeSummaryService(
             return codes.Error!;
         }
 
-        return await ChangeAsync(id, request.Version,
-            summary => Task.FromResult(summary.Amend(request.ToContent(), request.Reason, currentUser.UserId, time.GetUtcNow())), ct);
+        return await ChangeAsync(id, request.Version, async summary => await CareTeamRefusalAsync(summary, amending: true, ct) is { } refused
+            ? refused
+            : summary.Amend(request.ToContent(), request.Reason, currentUser.UserId, time.GetUtcNow()), ct);
     }
 
-    /// <summary>Suggested content from diagnoses, orders, prescriptions and the latest encounter of the admission.</summary>
-    public async Task<DischargeSummaryPrefill> PrefillAsync(Guid admissionId, CancellationToken ct)
+    /// <summary>
+    /// Suggested content from diagnoses, orders, prescriptions and the latest encounter of the admission, which must be the
+    /// stay of <paramref name="patientId"/>: the patient whose chart the caller opened is the only one whose stay is read.
+    /// </summary>
+    public async Task<Result<DischargeSummaryPrefill>> PrefillAsync(Guid admissionId, Guid patientId, CancellationToken ct)
     {
+        if (await OwnershipRefusalAsync(admissionId, patientId, null, ct) is { } notTheirs)
+        {
+            return notTheirs;
+        }
+
         var encounters = await db.Set<Encounter>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .Where(e => e.AdmissionId == admissionId)
             .OrderBy(e => e.StartedAt)
@@ -174,6 +206,24 @@ public sealed class DischargeSummaryService(
             last?.FollowUpAdvice);
     }
 
+    /// <summary>
+    /// Why <paramref name="admissionId"/>, or <paramref name="encounterId"/> when one is named, is not the patient's own
+    /// (a field error, naming neither the other patient nor their stay); null when both are. Asked of Inpatient's directory,
+    /// in any facility, and of a stay that has ended too: a summary is often written after the discharge.
+    /// </summary>
+    private async Task<Error?> OwnershipRefusalAsync(Guid admissionId, Guid patientId, Guid? encounterId, CancellationToken ct)
+    {
+        if (await ClinicalStays.RefusalAsync(admissions, admissionId, patientId, null, mustGoOn: false, "recorded", ct) is { } wrongStay)
+        {
+            return wrongStay;
+        }
+
+        return encounterId is { } id
+               && !await db.Set<Encounter>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AnyAsync(e => e.Id == id && e.PatientId == patientId, ct)
+            ? Error.Field("encounterId", "This encounter is not this patient's. Choose the patient's own encounter.")
+            : null;
+    }
+
     public async Task<Result<DischargeSummaryPrint>> PrintAsync(Guid id, CancellationToken ct)
     {
         var summary = await Summaries().AsNoTracking().Include(s => s.Amendments).FirstOrDefaultAsync(s => s.Id == id, ct);
@@ -193,14 +243,20 @@ public sealed class DischargeSummaryService(
 
     public IQueryable<DischargeSummary> Summaries() => db.Set<DischargeSummary>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]);
 
+    /// <summary>The summary as the API gives it; its <see cref="DischargeSummary.Amendments"/> must be loaded.</summary>
     public async Task<DischargeSummaryDto> ToDtoAsync(DischargeSummary s, CancellationToken ct)
     {
-        var names = await PrintQueries.PractitionerNamesAsync(db, [s.PractitionerId], ct);
+        var names = await PrintQueries.PractitionerNamesAsync(db, [s.PractitionerId, s.SignedByPractitionerId], ct);
+        var latest = s.Amendments.OrderByDescending(a => a.AmendedAt).FirstOrDefault();
         return new DischargeSummaryDto(s.Id, s.AdmissionId, s.PatientId, s.EncounterId, s.PractitionerId,
             s.PractitionerId is { } p ? names.GetValueOrDefault(p) : null, s.AdmittedAt, s.DischargedAt, s.Diagnoses, s.DiagnosisCodes,
             s.PresentingComplaints, s.CourseInHospital, s.Procedures, s.InvestigationsSummary, s.ConditionAtDischarge, s.Medications, s.Advice,
             s.FollowUpDate, s.FollowUpInstructions, s.Status, s.SignedAt, s.SignedByPractitionerId, s.AmendmentReason, s.AmendedAt, s.Amendments.Count,
-            s.Version);
+            s.Version)
+        {
+            SignedByName = s.SignedByPractitionerId is { } signer ? names.GetValueOrDefault(signer) : null,
+            AmendedByName = latest is null ? null : await PrintQueries.UserNameAsync(db, latest.AmendedByUserId, ct),
+        };
     }
 
     private async Task<Result<DischargeSummaryDto>> ChangeAsync(Guid id, uint version, Func<DischargeSummary, Task<Result>> change, CancellationToken ct)

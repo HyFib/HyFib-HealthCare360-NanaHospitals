@@ -40,11 +40,14 @@ internal static class DischargeSummaryEndpoints
     private static async Task<IResult> Save(Guid admissionId, SaveDischargeSummaryRequest request, DischargeSummaryService summaries, CancellationToken ct) =>
         (await summaries.SaveDraftAsync(admissionId, request, ct)).ToOk();
 
-    /// <summary>Structured suggestions only (diagnoses, procedures, investigations, medicines); nothing is generated.</summary>
+    /// <summary>
+    /// Structured suggestions only (diagnoses, procedures, investigations, medicines); nothing is generated. The chart opened
+    /// is <c>patientId</c>'s, so only that patient's own stay is read (400 on <c>admissionId</c> for another's).
+    /// </summary>
     private static async Task<IResult> Prefill(Guid admissionId, Guid patientId, DischargeSummaryService summaries, ClinicalAccess access, CancellationToken ct)
     {
         var opened = await access.OpenAsync(patientId, "Prepared discharge summary", ct);
-        return opened.IsFailure ? opened.Error!.ToProblem() : TypedResults.Ok(await summaries.PrefillAsync(admissionId, ct));
+        return opened.IsFailure ? opened.Error!.ToProblem() : (await summaries.PrefillAsync(admissionId, patientId, ct)).ToOk();
     }
 
     private static async Task<IResult> Sign(Guid id, SignDischargeSummaryRequest request, DischargeSummaryService summaries, CancellationToken ct) =>

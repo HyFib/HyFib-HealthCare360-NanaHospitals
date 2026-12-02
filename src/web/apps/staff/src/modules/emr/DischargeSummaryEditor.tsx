@@ -371,8 +371,9 @@ export function DischargeSummaryEditor({
               {amending ? 'Amending a signed summary' : current.status === 'Amended' ? 'Signed and amended' : 'Signed'}
             </MessageBarTitle>
             Signed {formatDateTime(current.signedAt)}
+            {current.signedByName ? ` by ${current.signedByName}` : ''}
             {current.amendedAt
-              ? ` · last amended ${formatDateTime(current.amendedAt)}: ${current.amendmentReason ?? ''}`
+              ? ` · last amended ${formatDateTime(current.amendedAt)}${current.amendedByName ? ` by ${current.amendedByName}` : ''}: ${current.amendmentReason ?? ''}`
               : ''}
             {current.amendmentCount > 1 ? ` (${current.amendmentCount} amendments)` : ''}.
             {amending ? ' Make the corrections, then record the amendment with a reason.' : ''}

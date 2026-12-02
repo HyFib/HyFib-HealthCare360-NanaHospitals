@@ -399,8 +399,12 @@ export interface EncounterDetail extends EncounterContent {
   templateId: string | null;
   signedAt: string | null;
   signedByPractitionerId: string | null;
+  /** The doctor who signed the note: its author, or a doctor covering for them. Absent from an older server. */
+  signedByName?: string | null;
   amendmentReason: string | null;
   amendedAt: string | null;
+  /** Who made the latest amendment (their doctor's name, else their account's). Absent from an older server. */
+  amendedByName?: string | null;
   amendments: EncounterAmendment[];
   version: number;
 }
@@ -794,8 +798,12 @@ export interface DischargeSummaryDto extends DischargeContent {
   status: DischargeSummaryStatus;
   signedAt: string | null;
   signedByPractitionerId: string | null;
+  /** The doctor who signed the summary. Absent from an older server. */
+  signedByName?: string | null;
   amendmentReason: string | null;
   amendedAt: string | null;
+  /** Who made the latest amendment (their doctor's name, else their account's). Absent from an older server. */
+  amendedByName?: string | null;
   amendmentCount: number;
   version: number;
 }
