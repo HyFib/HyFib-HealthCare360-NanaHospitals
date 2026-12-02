@@ -353,11 +353,13 @@ No events are raised. Real time: `telehealth.changed` on `Topics.Facility(facili
 
 ## Background job
 
-`VirtualCareJobs` (only when `PlatformOptions.RunsJobs`). Every minute: climbs the escalation levels due of critical alerts
-nobody acknowledged (`VirtualCareMonitor.EscalateUnacknowledgedAsync`, across facilities, each level claimed in the
-database, above). Every 15 minutes: marks unstarted sessions `Missed` one hour after their end; raises a `DeviceSilence`
-alert once per silence for assigned devices of active enrolments with no contact for `rpm.deviceSilenceHours`, nudges the
-patient and notifies the care team in-app.
+`VirtualCareJobs` (only when `PlatformOptions.RunsJobs`). Every minute: climbs the escalation levels due of critical
+alerts nobody acknowledged (`VirtualCareMonitor.EscalateUnacknowledgedAsync`, across facilities, each level claimed in
+the database, above). Every 15 minutes: marks unstarted sessions `Missed` one hour after their end; raises a
+`DeviceSilence` alert once per silence for assigned devices of active enrolments with no contact for
+`rpm.deviceSilenceHours`, nudges the patient and notifies the care team in-app. Each facility's threshold is applied in
+the query, the longest silent first, at most 200 a round (the rest at the next round), so devices merely quiet for a
+while never fill the batch and keep a real silence from alerting (`DeviceSilenceSweepTests`).
 
 Audit: `rpm.alert_escalated` (Critical) for each level an unacknowledged critical alert climbs, beside the alert's own data
 audit.

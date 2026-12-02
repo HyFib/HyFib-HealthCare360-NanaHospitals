@@ -130,38 +130,41 @@ internal sealed class VirtualCareMonitor(
         return missed.Count;
     }
 
+    /// <summary>
+    /// Raises a silence alert for each assigned device of an active enrolment that has sent nothing for its facility's
+    /// threshold (<see cref="RpmDevice.IsSilent"/>), at most <see cref="BatchSize"/> a round, the longest silent first. Each
+    /// facility's threshold is applied in the query, so a batch holds only devices silent past it: devices merely quiet for
+    /// a while (a BP monitor used twice a day) never fill it and keep real silences from alerting. Those over the batch
+    /// alert at the next round, as each alerted device drops out until its next reading.
+    /// </summary>
     public async Task<int> RaiseSilenceAlertsAsync(CancellationToken ct)
     {
         var now = time.GetUtcNow();
-
-        // The shortest allowed threshold is one hour; each device is then checked against its facility's setting.
-        var candidatesBefore = now.AddHours(-1);
-        var candidates = await (
-                from d in db.Set<RpmDevice>()
-                join e in db.Set<RpmEnrollment>() on d.EnrollmentId equals (Guid?)e.Id
-                where d.IsActive && d.SilenceAlertRaisedAt == null && e.Status == RpmEnrollmentStatus.Active
-                      && (d.LastSeenAt ?? d.AssignedAt) < candidatesBefore
-                select new { Device = d, Enrollment = e })
-            .Take(BatchSize)
-            .ToListAsync(ct);
-        if (candidates.Count == 0)
-        {
-            return 0;
-        }
-
-        var thresholds = new Dictionary<Guid, TimeSpan>();
+        var watched =
+            from d in db.Set<RpmDevice>()
+            join e in db.Set<RpmEnrollment>() on d.EnrollmentId equals (Guid?)e.Id
+            where d.IsActive && d.SilenceAlertRaisedAt == null && e.Status == RpmEnrollmentStatus.Active
+            select new { Device = d, Enrollment = e };
+        var facilities = await watched.Select(x => x.Device.FacilityId).Distinct().OrderBy(f => f).ToListAsync(ct);
         var raised = new List<RpmAlert>();
-        foreach (var candidate in candidates)
+        foreach (var facilityId in facilities)
         {
-            if (!thresholds.TryGetValue(candidate.Device.FacilityId, out var threshold))
-            {
-                threshold = await settings.DeviceSilenceAsync(candidate.Device.FacilityId, ct);
-                thresholds[candidate.Device.FacilityId] = threshold;
-            }
-
-            if (candidate.Device.IsSilent(now, threshold))
+            var threshold = await settings.DeviceSilenceAsync(facilityId, ct);
+            var silentSince = now - threshold;
+            var candidates = await watched
+                .Where(x => x.Device.FacilityId == facilityId && (x.Device.LastSeenAt ?? x.Device.AssignedAt ?? x.Device.CreatedAt) <= silentSince)
+                .OrderBy(x => x.Device.LastSeenAt ?? x.Device.AssignedAt ?? x.Device.CreatedAt)
+                .ThenBy(x => x.Device.Id)
+                .Take(BatchSize - raised.Count)
+                .ToListAsync(ct);
+            foreach (var candidate in candidates.Where(c => c.Device.IsSilent(now, threshold)))
             {
                 raised.Add(await alerts.RaiseSilenceAsync(candidate.Enrollment, candidate.Device, threshold, now, ct));
+            }
+
+            if (raised.Count >= BatchSize)
+            {
+                break;
             }
         }
 
