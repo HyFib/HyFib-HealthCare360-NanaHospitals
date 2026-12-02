@@ -3135,7 +3135,7 @@
     {
       "name": "inventory.drug_class.approve",
       "area": "Inventory",
-      "description": "Approve a drug made less strictly handled: no longer controlled or high-alert, or a lower schedule (not your own)",
+      "description": "Approve a drug made less strictly handled (no longer controlled or high-alert, or a lower schedule) or an item taken off the cold chain (not your own)",
       "defaultRoles": [
         "HospitalAdmin",
         "Pharmacist"
