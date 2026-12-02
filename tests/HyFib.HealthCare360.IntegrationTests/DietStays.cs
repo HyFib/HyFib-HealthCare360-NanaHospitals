@@ -1,4 +1,3 @@
-using System.Text.Json;
 using HyFib.HealthCare360.Modules.Clinical.Features.Orders;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
@@ -29,16 +28,16 @@ internal static class DietStays
 
     /// <summary>
     /// The doctor's clinical diet order for the stay, from the EMR: a service of the Dietary category whose code names the
-    /// diet ("DIET-NPO" for NPO), made once for the run by the administrator.
+    /// diet ("DIET-NPO" for NPO), made once for the run by the administrator and put in use by the other.
     /// </summary>
     public static async Task<OrderDto> ClinicalDietOrderAsync(HospitalServer server, ApiClient doctor, AdmissionCreated admission, Guid patientId, string dietCode)
     {
         var code = "DIET-" + dietCode;
         var admin = await server.SignInAsync(HospitalServer.Users.Admin);
         var serviceId = (await admin.GetAsync<List<ServiceItemDto>>($"/api/v1/masters/lookups/services?search={code}")).FirstOrDefault(s => s.Code == code)?.Id
-            ?? (await admin.PostAsync<JsonElement>("/api/v1/masters/services", new SaveServiceItemRequest(
+            ?? (await server.CreateServiceAsync(admin, new SaveServiceItemRequest(
                 code, $"Diet order: {dietCode}", ShortName: null, ServiceCategory.Dietary, DepartmentId: null, BasePrice: 0m, TaxRate: 0m, SacCode: null,
-                IsDiscountAllowed: false, IsPriceEditable: false, Description: null, IsActive: true, Version: null))).GetProperty("id").GetGuid();
+                IsDiscountAllowed: false, IsPriceEditable: false, Description: null, IsActive: true, Version: null))).Id;
         return await doctor.PostAsync<OrderDto>("/api/v1/clinical/orders", new PlaceOrderRequest(
             patientId, EncounterId: null, admission.VisitId, admission.Id, OrderPriority.Routine, "Nil by mouth from now: theatre in the morning",
             [new OrderLineRequest(serviceId, null)], OrderSetId: null, ConfirmDuplicates: true));
