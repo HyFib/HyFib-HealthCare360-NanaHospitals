@@ -468,6 +468,12 @@ export interface WardIndentLineDto {
   remainingQuantity: number;
   remarks: string | null;
   available: number | null;
+  /**
+   * How many days a batch issued for the line must last (InpatientPharmacyService.WardShelfLifeDays): the course of the
+   * prescription line it supplies, up to a week, and at least to the end of tomorrow. The server always sends it; read it
+   * with `indentLineShelfLifeDays`.
+   */
+  minimumShelfLifeDays?: number;
 }
 
 export interface WardIndentDetail {

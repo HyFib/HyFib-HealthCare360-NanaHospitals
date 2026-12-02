@@ -110,6 +110,7 @@ import {
   substitutionProblems,
   substitutionWithForm,
   suggestedQuantity,
+  wardShelfLifeDays,
   type BatchIssuePlan,
   type SubstitutionKind,
 } from '@/modules/pharmacy/dispense';
@@ -368,7 +369,10 @@ function EntryScreen({
   const plans: LinePlan[] = openLines.map((line) => {
     const choice = choices[line.id] ?? {};
     const item = effective(line);
-    const minDays = entry.isInpatient ? 0 : dispensingShelfLifeDays(line.durationDays);
+    // As the server asks: a course to the ward up to a week, at the OP counter up to 30 days.
+    const minDays = entry.isInpatient
+      ? wardShelfLifeDays(line.durationDays)
+      : dispensingShelfLifeDays(line.durationDays);
     const batches = item ? stock.batches.get(item.itemId) : undefined;
     const usable = batches ? usableQuantity(batches, minDays) : null;
     const suggested = usable === null ? line.remainingQuantity : suggestedQuantity(line.remainingQuantity, usable);

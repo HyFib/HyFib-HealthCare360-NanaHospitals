@@ -49,6 +49,19 @@ public sealed class InpatientPharmacyService(
     public const string ConsumablesServiceCode = "PHARM-CONS";
     public const string ImplantsServiceCode = "PHARM-IMPL";
 
+    /// <summary>The most days an issue to the ward asks a batch to last: a ward is supplied for a few days at a time.</summary>
+    public const int WardMaxShelfLifeDays = 7;
+
+    /// <summary>
+    /// How many days a batch issued to the ward must last (review finding PH-3), so a medicine never reaches the ward to
+    /// expire before its doses are given: the course of the prescription line it is issued for, up to a week (a ward is
+    /// supplied for a few days at a time: indents are daily, and the MAR charts a day ahead from an issue), and at least to
+    /// the end of tomorrow, for the doses the MAR charts from the issue. A line with no course (a ward indent of its own, a
+    /// direct issue) lasts to the end of tomorrow. As at the OP counter, FEFO skips a batch that does not last, and a batch
+    /// named that does not is refused (<c>stock.batch_short_expiry</c>).
+    /// </summary>
+    public static int WardShelfLifeDays(int? courseDays) => Math.Clamp(courseDays ?? 1, 1, WardMaxShelfLifeDays);
+
     /// <param name="FormOverride">
     /// A substitute of another dosage form or release issued for the prescription line, with the pharmacist's clinical reason
     /// and both presentations (audited at Critical); null otherwise.
@@ -420,7 +433,7 @@ public sealed class InpatientPharmacyService(
         var reference = new StockReference(PharmacyStockReferences.IpIssue, issue.Id, issue.Number);
         var issued = await stock.IssueAsync(
             new StockIssueRequest(store.Value.Id, StockMovementType.Dispense, reference,
-                planned.Select(p => new StockDemand(p.Item.Id, p.Input.Quantity, p.Input.BatchId, p.Key)).ToList()),
+                planned.Select(p => new StockDemand(p.Item.Id, p.Input.Quantity, p.Input.BatchId, p.Key, WardShelfLifeDays(p.QueueLine?.DurationDays))).ToList()),
             ct);
         if (issued.IsFailure)
         {

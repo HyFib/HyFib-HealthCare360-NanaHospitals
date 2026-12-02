@@ -90,6 +90,23 @@ export function substitutionWithForm(kind: SubstitutionKind, formRefused: boolea
   return formRefused && kind === 'none' ? 'substitution' : kind;
 }
 
+/** InpatientPharmacyService.WardMaxShelfLifeDays: the most days an issue to the ward asks a batch to last. */
+export const WARD_MAX_SHELF_LIFE_DAYS = 7;
+
+/**
+ * Server shelf-life rule for an issue to the ward (InpatientPharmacyService.WardShelfLifeDays): the course of the
+ * prescription line it is issued for, up to a week, and at least to the end of tomorrow; a line with no course (a ward
+ * indent of its own) lasts to the end of tomorrow.
+ */
+export function wardShelfLifeDays(courseDays: number | null | undefined): number {
+  return Math.min(Math.max(courseDays ?? 1, 1), WARD_MAX_SHELF_LIFE_DAYS);
+}
+
+/** How many days a batch issued for a ward indent's line must last, as the server worked it out for the line. */
+export function indentLineShelfLifeDays(line: { minimumShelfLifeDays?: number }): number {
+  return wardShelfLifeDays(line.minimumShelfLifeDays);
+}
+
 export interface BatchIssueInput {
   /** Quantity to hand over now (base units). */
   quantity: number;

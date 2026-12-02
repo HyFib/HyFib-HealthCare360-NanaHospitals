@@ -362,6 +362,14 @@ charge it again; more than is left (a replacement ampoule) is the indent's own. 
 prescription and its doctor. A medicine the prescription does not carry is issued on the indent alone, and the MAR
 charts it on the chart's line of that drug, if any (`docs/modules/inpatient.md`, *What the pharmacy issues*).
 
+**A batch that lasts** (review finding PH-3). FEFO, or a batch named, with a minimum shelf life, as at the OP counter: a
+line issued for a prescription line lasts its course, up to a week (a ward is supplied for a few days at a time: indents
+are daily, and the MAR charts a day ahead from an issue), and every line at least to the end of tomorrow, for the doses
+the MAR charts from the issue; a line with no course (an indent of the ward's own, a direct issue) lasts to the end of
+tomorrow (`InpatientPharmacyService.WardShelfLifeDays`). FEFO passes over a batch that does not last, and one named that
+does not is refused (422 `stock.batch_short_expiry`). `WardIndentDetail` gives each line's `minimumShelfLifeDays`, and the
+IP queue's lines their course, so the issue screens suggest what the server takes.
+
 **Charges** go through `IChargePoster`, which is implemented by Billing and idempotent on SourceModule + SourceReference:
 * Each issue line is posted at its price (`UnitPriceOverride` = the line's `unitPrice`) with
   `SourceModule = "pharmacy.ip"` and `SourceReference = <issue line id>`. Service `PHARM-MED` (drugs), `PHARM-IMPL`

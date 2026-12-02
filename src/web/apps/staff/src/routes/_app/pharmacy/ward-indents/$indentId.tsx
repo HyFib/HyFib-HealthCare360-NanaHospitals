@@ -67,6 +67,7 @@ import { BatchPick } from '@/modules/pharmacy/BatchPick';
 import { useItemMaster, usePharmacyBatches } from '@/modules/pharmacy/counter';
 import {
   controlledItems,
+  indentLineShelfLifeDays,
   itemsFromErrorData,
   planBatchIssue,
   suggestedQuantity,
@@ -132,6 +133,8 @@ function WardIndentPage() {
 
 interface LinePlan {
   line: WardIndentLineDto;
+  /** How many days a batch issued for the line must last, as the server asks (InpatientPharmacyService.WardShelfLifeDays). */
+  minDays: number;
   quantityText: string;
   quantity: number;
   usable: number | null;
@@ -165,8 +168,9 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
   const previousIssues = (issues.data?.items ?? []).filter((i) => i.wardIndentId === indent.id);
 
   const plans: LinePlan[] = openLines.map((line) => {
+    const minDays = indentLineShelfLifeDays(line);
     const batches = stock.batches.get(line.itemId);
-    const usable = batches ? usableQuantity(batches) : null;
+    const usable = batches ? usableQuantity(batches, minDays) : null;
     const suggested = usable === null ? line.remainingQuantity : suggestedQuantity(line.remainingQuantity, usable);
     const quantityText = quantities[line.id] ?? String(suggested);
     const quantity = parseNumber(quantityText) ?? 0;
@@ -175,7 +179,7 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
     const plan =
       quantity > 0
         ? planBatchIssue(
-            { quantity, remaining: line.remainingQuantity, batchId, minimumShelfLifeDays: 0 },
+            { quantity, remaining: line.remainingQuantity, batchId, minimumShelfLifeDays: minDays },
             batches,
             unit,
           )
@@ -185,7 +189,7 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
         ipIssueAmount(a.quantity, batches?.find((b) => b.batchId === a.batchId)?.mrp ?? 0),
       ),
     );
-    return { line, quantityText, quantity, usable, batches, batchId, plan, amount };
+    return { line, minDays, quantityText, quantity, usable, batches, batchId, plan, amount };
   });
   const active = plans.filter((p) => p.quantity > 0);
   const problems = active.flatMap((p) => (p.plan?.problems ?? []).map((problem) => `${p.line.itemName}: ${problem}`));
@@ -412,6 +416,7 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
                       batches={p.batches}
                       allocations={p.plan?.allocation.allocations ?? []}
                       pickedBatchId={p.batchId}
+                      minimumShelfLifeDays={p.minDays}
                       onPick={(batchId) => setBatchIds((prev) => ({ ...prev, [p.line.id]: batchId }))}
                     />
                   ) : (

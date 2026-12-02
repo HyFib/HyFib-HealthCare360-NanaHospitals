@@ -36,6 +36,10 @@ public sealed record WardIndentListItem(
     string? RaisedBy,
     int LineCount);
 
+/// <param name="MinimumShelfLifeDays">
+/// How many days a batch issued for the line must last (<see cref="InpatientPharmacyService.WardShelfLifeDays"/>): the course
+/// of the prescription line it supplies, up to a week, and at least to the end of tomorrow.
+/// </param>
 public sealed record WardIndentLineDto(
     Guid Id,
     Guid ItemId,
@@ -44,7 +48,8 @@ public sealed record WardIndentLineDto(
     decimal IssuedQuantity,
     decimal RemainingQuantity,
     string? Remarks,
-    decimal? Available);
+    decimal? Available,
+    int MinimumShelfLifeDays = 1);
 
 public sealed record WardIndentDetail(
     Guid Id,
