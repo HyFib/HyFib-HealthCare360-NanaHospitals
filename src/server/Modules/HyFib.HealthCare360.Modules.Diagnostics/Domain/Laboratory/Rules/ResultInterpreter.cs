@@ -56,26 +56,71 @@ internal static class ResultInterpreter
         }
     }
 
-    /// <summary>Accepts "12.5", "1,20,000", "&lt;0.01", "≥ 600" and "-2.5"; commas are digit grouping (Indian style).</summary>
+    /// <summary>
+    /// Accepts "12.5", "-2.5", "&lt;0.01", "≥ 600", and digits grouped by commas the Indian way ("1,20,000",
+    /// "1,23,456.7") or the Western way ("120,000", "123,456.7"). A comma anywhere else is not grouping: a decimal comma
+    /// ("0,3", "3,5") or a slip ("12,34") is not a number, so it is refused rather than read as 3 or 35 (DX-5), and so is a
+    /// space between digits. Spaces after the comparator or the sign are allowed. A number never carries the same text read
+    /// two ways: the staff app reads it alike (<c>parseNumericResult</c> in <c>lab/flags.ts</c>; both are tested against
+    /// <c>src/web/apps/staff/src/modules/lab/numericResults.json</c>).
+    /// </summary>
     internal static bool TryParseNumeric(string raw, out string? comparator, out decimal value)
     {
         comparator = null;
-        var text = raw.Replace(" ", string.Empty, StringComparison.Ordinal)
-            .Replace(",", string.Empty, StringComparison.Ordinal)
-            .Replace("≤", "<=", StringComparison.Ordinal)
-            .Replace("≥", ">=", StringComparison.Ordinal);
-
+        value = 0;
+        var text = raw.Trim().Replace("≤", "<=", StringComparison.Ordinal).Replace("≥", ">=", StringComparison.Ordinal);
         foreach (var candidate in Comparators)
         {
             if (text.StartsWith(candidate, StringComparison.Ordinal))
             {
                 comparator = candidate;
-                text = text[candidate.Length..];
+                text = text[candidate.Length..].TrimStart();
                 break;
             }
         }
 
-        return decimal.TryParse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value);
+        var sign = string.Empty;
+        if (text.StartsWith('-') || text.StartsWith('+'))
+        {
+            sign = text[..1];
+            text = text[1..].TrimStart();
+        }
+
+        var point = text.IndexOf('.', StringComparison.Ordinal);
+        var whole = point < 0 ? text : text[..point];
+        var fraction = point < 0 ? string.Empty : text[(point + 1)..];
+        if ((whole.Length == 0 && fraction.Length == 0) || !fraction.All(char.IsAsciiDigit) || !IsWholeNumber(whole))
+        {
+            return false;
+        }
+
+        var digits = (whole.Length == 0 ? "0" : whole.Replace(",", string.Empty, StringComparison.Ordinal)) + (fraction.Length == 0 ? string.Empty : "." + fraction);
+        return decimal.TryParse(sign + digits, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value);
+    }
+
+    /// <summary>
+    /// The digits before the decimal point: none (".5"), plain digits, or digits grouped by commas the Indian way (one or two
+    /// digits, then groups of two, then a last group of three: 1,23,456) or the Western way (one to three digits, then groups
+    /// of three: 123,456). A grouped number does not start with 0: "0,300" is a decimal comma, not three hundred.
+    /// </summary>
+    internal static bool IsWholeNumber(string whole)
+    {
+        if (!whole.Contains(',', StringComparison.Ordinal))
+        {
+            return whole.All(char.IsAsciiDigit);
+        }
+
+        var groups = whole.Split(',');
+        if (groups.Any(g => g.Length == 0 || !g.All(char.IsAsciiDigit)) || groups[0][0] == '0' || groups[^1].Length != 3)
+        {
+            return false;
+        }
+
+        var first = groups[0].Length;
+        var between = groups[1..^1];
+        var western = first <= 3 && between.All(g => g.Length == 3);
+        var indian = first <= 2 && between.All(g => g.Length == 2);
+        return western || indian;
     }
 
     /// <summary>Flag for an exact numeric value. Limits are exclusive: a value equal to a limit is inside the interval.</summary>
@@ -172,7 +217,9 @@ internal static class ResultInterpreter
     {
         if (!TryParseNumeric(raw, out var comparator, out var number))
         {
-            return Error.Field("value", $"{test.Name} needs a number (for example 12.5, <0.01 or >600).");
+            return Error.Field("value", raw.Contains(',', StringComparison.Ordinal)
+                ? $"{test.Name} needs a number: write decimals with a point (3.5, not 3,5), and commas only between groups of digits (1,20,000 or 120,000)."
+                : $"{test.Name} needs a number (for example 12.5, <0.01 or >600).");
         }
 
         var flag = range is null

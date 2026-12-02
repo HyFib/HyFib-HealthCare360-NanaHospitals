@@ -22,6 +22,7 @@ import {
   TUBE_NUMBER_HINT,
 } from './flags';
 import bulkVerification from './bulkVerification.json';
+import numericResults from './numericResults.json';
 import unitSpellings from './unitSpellings.json';
 
 function range(partial: Partial<ReferenceRangeDto>): ReferenceRangeDto {
@@ -133,6 +134,19 @@ describe('numeric parsing', () => {
     expect(parseNumericResult('12..5')).toBeNull();
     expect(parseNumericResult('')).toBeNull();
     expect(parseNumericResult('1e5')).toBeNull();
+  });
+
+  // DX-5: the server's NumericResultTests read the same cases, so the screen previews what the server stores. A decimal comma
+  // ("3,5") used to be read as digit grouping, 35, and flagged against the interval as that.
+  it.each(numericResults.read.map((c) => [c.text, c] as const))(
+    'reads %j as the server does',
+    (_, { text, comparator, value }) => {
+      expect(parseNumericResult(text)).toEqual({ comparator, value });
+    },
+  );
+
+  it.each(numericResults.refused)('does not read %j as a number, as the server does not', (text) => {
+    expect(parseNumericResult(text)).toBeNull();
   });
 
   it('refuses a long run of digits that is not a number at once', () => {
@@ -267,6 +281,12 @@ describe('line interpretation while typing', () => {
       deltaExceeded: false,
     });
     expect(interpretLine(pending, { value: 'high' }, context).invalid).toMatch(/number/);
+    // A decimal comma is not read as digits: the technician is told how to write the number.
+    expect(interpretLine(pending, { value: '3,5' }, context)).toMatchObject({
+      flag: null,
+      invalid:
+        'Write decimals with a point (3.5, not 3,5), and commas only between groups of digits (1,20,000 or 120,000).',
+    });
     // Clearing a value that was never saved is not a change.
     expect(interpretLine(pending, { value: '' }, context)).toMatchObject({ flag: null, invalid: null, dirty: false });
     // Clearing a saved value is a change without a flag.
