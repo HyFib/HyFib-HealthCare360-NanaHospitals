@@ -1,6 +1,13 @@
 import { formatNumber } from '@hc360/core';
 import { z } from 'zod';
-import { DOSE_FREQUENCIES, quantityToDispense, type DoseFrequency } from './dosing';
+import {
+  DOSE_FREQUENCIES,
+  dosesPerDay,
+  isWhenRequired,
+  mostDosesIn24Hours,
+  quantityToDispense,
+  type DoseFrequency,
+} from './dosing';
 import type { PrescribableDrug } from './prescriptionsApi';
 
 /**
@@ -26,6 +33,9 @@ export interface RxLineValues {
   instructions: string;
   isControlledDrug: boolean;
   controlledSchedule: string;
+  /** Given only when required (SOS): the least hours between doses (needed in-patient), and the most doses in 24 hours. */
+  minIntervalHours: number | null;
+  maxPer24Hours: number | null;
 }
 
 export interface RxFormValues {
@@ -59,6 +69,8 @@ export function emptyLine(): RxLineValues {
     instructions: '',
     isControlledDrug: false,
     controlledSchedule: '',
+    minIntervalHours: null,
+    maxPer24Hours: null,
   };
 }
 
@@ -68,10 +80,29 @@ export function isBlankLine(line: Pick<RxLineValues, 'drugName' | 'dose'>): bool
   return !line.drugName.trim() && !line.dose.trim();
 }
 
-/** Quantity the server will calculate (null when it cannot: liquids, SOS…). */
+/**
+ * For a medicine given only when required, the most doses in 24 hours as the server counts them: its own most, or what
+ * its least time between doses allows, whichever is fewer. Null for any other medicine, or one with neither.
+ */
+export function whenRequiredPerDay(
+  line: Pick<RxLineValues, 'frequency' | 'customFrequency' | 'minIntervalHours' | 'maxPer24Hours'>,
+): number | null {
+  return isWhenRequired(line.frequency, line.customFrequency)
+    ? dosesPerDay(line.frequency, line.customFrequency, line.maxPer24Hours, line.minIntervalHours)
+    : null;
+}
+
+/** Quantity the server will calculate (null when it cannot: liquids, SOS with no limits…). */
 export function autoQuantity(line: RxLineValues): number | null {
   const days = line.frequency === 'STAT' ? 1 : (line.durationDays ?? 0);
-  return quantityToDispense(line.dose, line.strength, line.frequency, line.customFrequency, null, days);
+  return quantityToDispense(
+    line.dose,
+    line.strength,
+    line.frequency,
+    line.customFrequency,
+    whenRequiredPerDay(line),
+    days,
+  );
 }
 
 export function effectiveQuantity(line: RxLineValues): number | null {
@@ -95,6 +126,8 @@ const lineSchema = z
     instructions: z.string().max(500),
     isControlledDrug: z.boolean(),
     controlledSchedule: z.string().max(8),
+    minIntervalHours: z.number().min(0.5, 'At least 30 minutes.').max(72, 'At most 72 hours.').nullable(),
+    maxPer24Hours: z.number().int('Use a whole number.').min(1, 'At least 1.').max(24, 'At most 24.').nullable(),
   })
   .superRefine((line, ctx) => {
     if (line.frequency === 'Custom' && !line.customFrequency.trim()) {
@@ -136,6 +169,22 @@ export const rxFormSchema = z.object({
   refillsAllowed: z.number().int().min(0).max(12, 'At most 12 refills.'),
 });
 
+/**
+ * An in-patient prescription: a medicine given only when required also says the least time between doses, as the server
+ * asks before signing, for the ward gives the next dose no sooner (review MAR-1).
+ */
+export const inpatientRxFormSchema = rxFormSchema.superRefine((values, ctx) => {
+  values.lines.forEach((line, index) => {
+    if (isWhenRequired(line.frequency, line.customFrequency) && line.minIntervalHours === null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['lines', index, 'minIntervalHours'],
+        message: 'Enter the least hours between doses: the ward gives the next dose no sooner.',
+      });
+    }
+  });
+});
+
 export interface ItemRequest {
   drugItemId: string | null;
   drugName: string;
@@ -152,11 +201,13 @@ export interface ItemRequest {
   instructions: string | null;
   isControlledDrug: boolean;
   controlledSchedule: string | null;
+  minIntervalHours: number | null;
 }
 
 const text = (value: string) => value.trim() || null;
 
 export function toItemRequest(line: RxLineValues): ItemRequest {
+  const whenRequired = isWhenRequired(line.frequency, line.customFrequency);
   return {
     drugItemId: line.drugItemId,
     drugName: line.drugName.trim(),
@@ -167,12 +218,14 @@ export function toItemRequest(line: RxLineValues): ItemRequest {
     dose: line.dose.trim(),
     frequency: line.frequency,
     customFrequency: line.frequency === 'Custom' ? text(line.customFrequency) : null,
-    dosesPerDay: null,
+    // Given only when required, the most doses in 24 hours; the server counts every other medicine from its frequency.
+    dosesPerDay: whenRequired ? line.maxPer24Hours : null,
     durationDays: line.frequency === 'STAT' ? 1 : (line.durationDays ?? 1),
     quantity: line.quantity !== null && line.quantity > 0 ? line.quantity : null,
     instructions: text(line.instructions),
     isControlledDrug: line.isControlledDrug,
     controlledSchedule: line.isControlledDrug ? (text(line.controlledSchedule)?.toUpperCase() ?? null) : null,
+    minIntervalHours: whenRequired ? line.minIntervalHours : null,
   };
 }
 
@@ -213,10 +266,20 @@ export interface SavedItem {
   instructions: string | null;
   isControlledDrug: boolean;
   controlledSchedule: string | null;
+  /** Given only when required: the most doses in 24 hours as the server keeps it, and the least hours between doses. */
+  dosesPerDay?: number | null;
+  minIntervalHours?: number | null;
 }
 
-/** Form row from a saved line; a quantity equal to the calculated one stays "automatic" so edits recalculate it. */
+/**
+ * Form row from a saved line; a quantity equal to the calculated one stays "automatic" so edits recalculate it, and so
+ * does a most doses in 24 hours that is only what the least time between doses allows.
+ */
 export function fromSavedItem(item: SavedItem): RxLineValues {
+  const whenRequired = isWhenRequired(item.frequency, item.customFrequency);
+  const minIntervalHours = whenRequired ? (item.minIntervalHours ?? null) : null;
+  const most = whenRequired ? (item.dosesPerDay ?? null) : null;
+  const allowed = minIntervalHours !== null ? mostDosesIn24Hours(minIntervalHours) : null;
   const line: RxLineValues = {
     key: newLineKey(),
     drugItemId: item.drugItemId,
@@ -233,6 +296,8 @@ export function fromSavedItem(item: SavedItem): RxLineValues {
     instructions: item.instructions ?? '',
     isControlledDrug: item.isControlledDrug,
     controlledSchedule: item.controlledSchedule ?? '',
+    minIntervalHours,
+    maxPer24Hours: most !== null && most !== allowed ? most : null,
   };
   return autoQuantity(line) === item.quantity ? line : { ...line, quantity: item.quantity > 0 ? item.quantity : null };
 }

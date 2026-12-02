@@ -204,12 +204,42 @@ export function parseCustomFrequency(text: string | null | undefined): number | 
   }
 }
 
-/** Administrations per day; null for SOS (no fixed schedule) and unreadable custom text. */
+const WHEN_REQUIRED = new Set(['SOS', 'PRN', 'ASNEEDED', 'ASREQUIRED']);
+
+/**
+ * A medicine given only when required: SOS, or a custom frequency written for it ("PRN", "as needed", "as required"), as
+ * the server reads it. Not "as directed": the doctor directs each dose.
+ */
+export function isWhenRequired(frequency: DoseFrequency, customFrequency?: string | null): boolean {
+  if (frequency === 'SOS') {
+    return true;
+  }
+  return frequency === 'Custom' && WHEN_REQUIRED.has((customFrequency ?? '').replace(/[\s._-]/g, '').toUpperCase());
+}
+
+/** The most doses a least time between doses allows in any 24 hours: 6 four-hourly, 5 five-hourly, 4 seven-hourly. */
+export function mostDosesIn24Hours(minIntervalHours: number): number {
+  return ceilSafe(24 / minIntervalHours);
+}
+
+/**
+ * Administrations per day; null for unreadable custom text. A medicine given only when required counts at the most it may
+ * be given in 24 hours: its own most, or what its least time between doses allows, whichever is fewer (null with neither).
+ */
 export function dosesPerDay(
   frequency: DoseFrequency,
   customFrequency?: string | null,
   explicitPerDay?: number | null,
+  minIntervalHours?: number | null,
 ): number | null {
+  if (isWhenRequired(frequency, customFrequency)) {
+    const most = explicitPerDay !== null && explicitPerDay !== undefined && explicitPerDay > 0 ? explicitPerDay : null;
+    const byInterval =
+      minIntervalHours !== null && minIntervalHours !== undefined && minIntervalHours > 0
+        ? mostDosesIn24Hours(minIntervalHours)
+        : null;
+    return most !== null && byInterval !== null ? Math.min(most, byInterval) : (most ?? byInterval);
+  }
   if (explicitPerDay !== null && explicitPerDay !== undefined && explicitPerDay > 0) {
     return explicitPerDay;
   }
@@ -335,6 +365,20 @@ export interface DirectionsInput {
   durationDays?: number | null;
   route?: string | null;
   instructions?: string | null;
+  /** For a medicine given only when required: the least hours between doses and the most doses in 24 hours. */
+  minIntervalHours?: number | null;
+  maxPer24Hours?: number | null;
+}
+
+/** "6 hours", "1 hour", "30 minutes", "1 hour 30 minutes". */
+export function hoursText(hours: number): string {
+  const minutes = Math.round(hours * 60);
+  const [h, m] = [Math.floor(minutes / 60), minutes % 60];
+  const whole = h === 1 ? '1 hour' : `${h} hours`;
+  if (h === 0) {
+    return `${m} minutes`;
+  }
+  return m === 0 ? whole : `${whole} ${m} minutes`;
 }
 
 /** One-line directions: "1 tab · twice a day (BD) · 5 days · after food". */
@@ -344,6 +388,14 @@ export function directionsText(line: DirectionsInput): string {
       ? line.customFrequency?.trim() || 'as directed'
       : `${frequencyMeaning[line.frequency].toLowerCase()} (${line.frequency})`;
   const parts = [line.dose.trim(), frequency];
+  if (isWhenRequired(line.frequency, line.customFrequency)) {
+    if (line.minIntervalHours) {
+      parts.push(`at least ${hoursText(line.minIntervalHours)} apart`);
+    }
+    if (line.maxPer24Hours) {
+      parts.push(`at most ${line.maxPer24Hours} in 24 hours`);
+    }
+  }
   if (line.frequency !== 'STAT') {
     const duration = durationText(line.durationDays);
     if (duration) {

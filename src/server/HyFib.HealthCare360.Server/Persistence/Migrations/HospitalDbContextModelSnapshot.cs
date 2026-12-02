@@ -13266,6 +13266,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_deleted");
 
+                    b.Property<decimal?>("MinIntervalHours")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("min_interval_hours");
+
                     b.Property<Guid>("PrescriptionId")
                         .HasColumnType("uuid")
                         .HasColumnName("prescription_id");
@@ -25366,6 +25371,15 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<DateTimeOffset?>("LastDispensedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_dispensed_at");
+
+                    b.Property<int?>("MaxDosesPer24Hours")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_doses_per24hours");
+
+                    b.Property<decimal?>("MinIntervalHours")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("min_interval_hours");
 
                     b.Property<string>("Mode")
                         .IsRequired()

@@ -6,6 +6,8 @@ using HyFib.HealthCare360.Modules.SupplyChain.Domain;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Settings;
+using DoseCalculator = HyFib.HealthCare360.Modules.Clinical.Domain.Safety.DoseCalculator;
+using PrescriptionItem = HyFib.HealthCare360.Modules.Clinical.Domain.PrescriptionItem;
 
 namespace HyFib.HealthCare360.Modules.Inpatient.Services;
 
@@ -198,6 +200,8 @@ public sealed class MarService(
             StartAt = start,
             EndAt = request.DurationDays is > 0 ? start.AddDays(request.DurationDays.Value) : null,
             Instructions = Clean(request.Instructions),
+            MinIntervalHours = DoseSchedule.IsWhenRequired(request.Frequency) ? request.MinIntervalHours : null,
+            MaxDosesPer24Hours = DoseSchedule.IsWhenRequired(request.Frequency) ? request.MaxDosesPer24Hours : null,
             IsControlledDrug = request.IsControlledDrug || drug.Controlled,
             IsHighAlert = request.IsHighAlert || drug.HighAlert,
             Source = MedicationOrderSource.Manual,
@@ -597,6 +601,12 @@ public sealed class MarService(
             {
                 return stewardshipCheck.Error!;
             }
+
+            // A medicine given only when required goes no sooner after another, and no more often in 24 hours, than its order says.
+            if (order is not null && await PrnRefusalAsync(order, entry.Id, request.AdministeredAt ?? now, ct) is { } prn)
+            {
+                return prn;
+            }
         }
 
         var witness = await WitnessAsync(request.WitnessConfirmationId, entry, ct);
@@ -642,6 +652,29 @@ public sealed class MarService(
         return ToDto(entry, now, await GraceAsync(entry.FacilityId, ct), order);
     }
 
+    /// <summary>
+    /// Why a dose of a medicine given only when required may not be charted as given at <paramref name="at"/>
+    /// (<see cref="PrnLimits"/>), or null. It runs in the dose's own transaction, under the order's lock
+    /// (<see cref="PrnDoseLocks"/>) held to its commit, so two nurses charting a dose of it at once are judged one after the
+    /// other: the second sees the first.
+    /// </summary>
+    private async Task<Error?> PrnRefusalAsync(MedicationOrder order, Guid? entryId, DateTimeOffset at, CancellationToken ct)
+    {
+        if (!DoseSchedule.IsWhenRequired(order.Frequency) || (order.MinIntervalHours is not > 0 && order.MaxDosesPer24Hours is not > 0))
+        {
+            return null;
+        }
+
+        await PrnDoseLocks.LockAsync(db, order.Id, ct);
+        var (from, to) = (at - TimeSpan.FromHours(24), at + TimeSpan.FromHours(24));
+        var given = await db.Set<MedicationAdministration>().AsNoTracking()
+            .Where(m => m.MedicationOrderId == order.Id && m.Id != entryId && m.Status == MarStatus.Given
+                        && m.AdministeredAt != null && m.AdministeredAt > from && m.AdministeredAt < to)
+            .Select(m => m.AdministeredAt!.Value)
+            .ToListAsync(ct);
+        return PrnLimits.Refusal(order, given, at);
+    }
+
     private async Task<string> WardNameAsync(Guid admissionId, CancellationToken ct) =>
         await (from a in db.Set<Admission>()
                join w in db.Set<Ward>() on a.WardId equals w.Id
@@ -685,6 +718,12 @@ public sealed class MarService(
             if (stewardshipCheck.IsFailure)
             {
                 return stewardshipCheck.Error!;
+            }
+
+            // A dose given when required goes no sooner after another, and no more often in 24 hours, than its order says.
+            if (order is not null && await PrnRefusalAsync(order, null, request.ScheduledAt ?? now, ct) is { } prn)
+            {
+                return prn;
             }
         }
 
@@ -792,10 +831,36 @@ public sealed class MarService(
             .ToListAsync(ct);
 
         var drugs = await DrugClassesAsync([.. signed.Lines.Where(l => l.DrugItemId is not null).Select(l => l.DrugItemId!.Value).Distinct()], ct);
+        var limits = await PrnLimitsOfLinesAsync(lineIds, ct);
         foreach (var line in signed.Lines.Where(l => !charted.Contains(l.LineId)))
         {
-            db.Add(MedicationOrder.FromPrescriptionLine(signed, line, admission.Value.FacilityId, admissionId, admission.Value.PatientId, drugs));
+            var order = MedicationOrder.FromPrescriptionLine(signed, line, admission.Value.FacilityId, admissionId, admission.Value.PatientId, drugs);
+            if (DoseSchedule.IsWhenRequired(order.Frequency) && limits.TryGetValue(line.LineId, out var limit))
+            {
+                (order.MinIntervalHours, order.MaxDosesPer24Hours) = limit;
+            }
+
+            db.Add(order);
         }
+    }
+
+    /// <summary>
+    /// The least time between doses and the most doses in 24 hours of the prescription lines given only when required
+    /// (MAR-1), by line. The prescription is being signed in this save, so its lines are read where the save holds them first.
+    /// </summary>
+    private async Task<Dictionary<Guid, (decimal? MinIntervalHours, int? MaxDosesPer24Hours)>> PrnLimitsOfLinesAsync(
+        IReadOnlyCollection<Guid> lineIds, CancellationToken ct)
+    {
+        var tracked = db.ChangeTracker.Entries<PrescriptionItem>().Select(e => e.Entity).Where(i => lineIds.Contains(i.Id)).ToList();
+        var missing = lineIds.Except(tracked.Select(i => i.Id)).ToList();
+        var stored = missing.Count == 0
+            ? []
+            : await db.Set<PrescriptionItem>().AsNoTracking().Where(i => missing.Contains(i.Id)).ToListAsync(ct);
+        return tracked.Concat(stored)
+            .Where(i => DoseCalculator.IsWhenRequired(i.Frequency, i.CustomFrequency))
+            .ToDictionary(i => i.Id, i => (
+                i.MinIntervalHours is > 0 ? i.MinIntervalHours : null,
+                i.DosesPerDay is >= 1 ? (int?)(int)Math.Floor(i.DosesPerDay.Value) : null));
     }
 
     public async Task StopPrescriptionAsync(PrescriptionCancelled cancelled, CancellationToken ct)
@@ -1091,7 +1156,7 @@ public sealed class MarService(
         o.IsHighAlert, o.Mode, o.IsEmergency, o.OrderedByPractitionerId, orderedByName, o.EnteredByName, o.AwaitingCountersignature, o.CountersignDueAt,
         o.CountersignOverdue(now), o.CountersignedAt, o.CountersignedByName, o.StopPending, o.StopPending ? o.StopRequestedAt : null,
         o.StopPending ? o.StopRequestedByName : null, o.StopPending ? o.StopRequestReason : null, o.StopCountersignOverdue(now), o.DosesHeld, canCountersign,
-        o.Version, stewardship);
+        o.Version, stewardship, o.MinIntervalHours, o.MaxDosesPer24Hours, PrnLimits.Describe(o.MinIntervalHours, o.MaxDosesPer24Hours));
 
     internal static MarEntryDto ToDto(
         MedicationAdministration m, DateTimeOffset now, TimeSpan grace, MedicationOrder? order, WardAntimicrobialRequest? stewardship = null) => new(

@@ -98,6 +98,9 @@ internal static class MarEndpoints
                         StopReason = null,
                         StopRequestReason = null,
                         Stewardship = null,
+                        MinIntervalHours = null,
+                        MaxDosesPer24Hours = null,
+                        Limits = null,
                     },
                     Withheld = true,
                 }

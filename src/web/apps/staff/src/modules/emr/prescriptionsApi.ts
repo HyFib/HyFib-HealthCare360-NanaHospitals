@@ -24,6 +24,11 @@ export interface PrescriptionItemRequest {
   instructions: string | null;
   isControlledDrug: boolean;
   controlledSchedule: string | null;
+  /**
+   * For a medicine given only when required (SOS): the least hours between doses, needed on an in-patient prescription;
+   * `dosesPerDay` is then the most doses in 24 hours.
+   */
+  minIntervalHours?: number | null;
 }
 
 export interface PrescriptionItemDto extends Omit<PrescriptionItemRequest, 'quantity'> {

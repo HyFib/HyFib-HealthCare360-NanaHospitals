@@ -304,6 +304,11 @@ export interface MedicationOrderDto {
   version: number;
   /** Set when the medicine is a restricted antibiotic with a request: waiting for (or given) the stewardship team's decision. */
   stewardship?: WardAntimicrobialRequest | null;
+  /** Given only when required: the least hours between doses and the most doses in 24 hours (review MAR-1). */
+  minIntervalHours?: number | null;
+  maxDosesPer24Hours?: number | null;
+  /** Those limits in words ("at least 6 hours apart, at most 4 doses in 24 hours"); null when the order has none. */
+  limits?: string | null;
 }
 
 export interface AddMedicationOrderRequest {
@@ -332,6 +337,19 @@ export interface AddMedicationOrderRequest {
    * without it such an order is refused (`medication.safety_block`, with the alerts).
    */
   overrideReason?: string | null;
+  /**
+   * Given only when required (SOS, PRN): the least hours between doses (required) and the most doses in 24 hours; no
+   * dose is charted as given beyond them. Sent for no other medicine.
+   */
+  minIntervalHours?: number | null;
+  maxDosesPer24Hours?: number | null;
+}
+
+const WHEN_REQUIRED = new Set(['SOS', 'PRN', 'ASNEEDED', 'ASREQUIRED']);
+
+/** A frequency of a medicine given only when required (SOS, PRN, as needed), as the server reads it: not "as directed". */
+export function isWhenRequired(frequency: string): boolean {
+  return WHEN_REQUIRED.has(frequency.replace(/[\s._-]/g, '').toUpperCase());
 }
 
 /** A medicine of the drug master for the ward's order form (`GET /api/v1/nursing/drugs`). */

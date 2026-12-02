@@ -63,6 +63,16 @@ public sealed class MedicationOrder : AuditableEntity, IFacilityScoped
     public string? Instructions { get; set; }
 
     /// <summary>
+    /// For a medicine given only when required (<see cref="DoseSchedule.IsWhenRequired"/>), the least time between doses in
+    /// hours: no dose is charted as given sooner after another (<see cref="PrnLimits"/>). From the prescription line, or the
+    /// ward order. Null for any other medicine, and on an order charted before it was asked for (MAR-1).
+    /// </summary>
+    public decimal? MinIntervalHours { get; set; }
+
+    /// <summary>For a medicine given only when required, the most doses charted as given in any 24 hours; null when not limited.</summary>
+    public int? MaxDosesPer24Hours { get; set; }
+
+    /// <summary>
     /// Schedule H1/X or narcotic: administration needs a witness (second nurse). From the drug master when the order names
     /// an item of it; an order typed in without one is handled as high-alert (<see cref="IsHighAlert"/>), so the flags cannot
     /// be cleared by typing a name instead of picking the drug.

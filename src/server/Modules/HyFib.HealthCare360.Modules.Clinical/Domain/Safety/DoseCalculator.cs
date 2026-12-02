@@ -84,10 +84,20 @@ public static partial class DoseCalculator
 
     /// <summary>
     /// Administrations per day. For custom "1-0-1" patterns the numbers are doses at each time of day, so "2-0-2"
-    /// means four doses a day. Returns null for SOS without an explicit maximum and for unreadable custom text.
+    /// means four doses a day. A medicine given only when required (<see cref="IsWhenRequired"/>) is counted at the most
+    /// it may be given in 24 hours: its stated maximum (<paramref name="explicitPerDay"/>), or as many as its least time
+    /// between doses allows (<paramref name="minIntervalHours"/>, <see cref="MostDosesIn24Hours"/>), whichever is fewer.
+    /// Returns null for SOS with neither, and for unreadable custom text.
     /// </summary>
-    public static decimal? DosesPerDay(DoseFrequency frequency, string? customFrequency, decimal? explicitPerDay)
+    public static decimal? DosesPerDay(DoseFrequency frequency, string? customFrequency, decimal? explicitPerDay, decimal? minIntervalHours = null)
     {
+        if (IsWhenRequired(frequency, customFrequency))
+        {
+            var most = explicitPerDay is > 0 ? explicitPerDay : null;
+            decimal? byInterval = minIntervalHours is > 0 ? MostDosesIn24Hours(minIntervalHours.Value) : null;
+            return most is { } m && byInterval is { } b ? Math.Min(m, b) : most ?? byInterval;
+        }
+
         if (explicitPerDay is > 0)
         {
             return explicitPerDay;
@@ -104,6 +114,21 @@ public static partial class DoseCalculator
             _ => null,
         };
     }
+
+    /// <summary>
+    /// A medicine given only when required: SOS, or a custom frequency the ward writes for it ("PRN", "as needed", "as
+    /// required"; <see cref="WardFrequency"/>). "As directed" is not: the doctor directs each dose.
+    /// </summary>
+    public static bool IsWhenRequired(DoseFrequency frequency, string? customFrequency) =>
+        frequency == DoseFrequency.SOS
+        || (frequency == DoseFrequency.Custom && WardFrequency.Parse(customFrequency).Frequency == DoseFrequency.SOS);
+
+    /// <summary>
+    /// The most doses a least time between doses allows in any 24 hours: 6 four-hourly, 5 five-hourly (at 0, 5, 10, 15
+    /// and 20 hours; the sixth would be at 25), 4 seven-hourly.
+    /// </summary>
+    public static int MostDosesIn24Hours(decimal minIntervalHours) =>
+        minIntervalHours <= 0 ? throw new ArgumentOutOfRangeException(nameof(minIntervalHours)) : (int)Math.Ceiling(24m / minIntervalHours);
 
     public static decimal? ParseCustomFrequency(string? text)
     {

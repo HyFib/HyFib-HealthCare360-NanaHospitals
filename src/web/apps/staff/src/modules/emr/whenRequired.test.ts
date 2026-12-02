@@ -1,0 +1,129 @@
+import { describe, expect, it } from 'vitest';
+import { isWhenRequired as wardWhenRequired } from '../inpatient/nursingApi';
+import { directionsText, dosesPerDay, hoursText, isWhenRequired, mostDosesIn24Hours } from './dosing';
+import {
+  autoQuantity,
+  emptyLine,
+  fromSavedItem,
+  inpatientRxFormSchema,
+  rxFormSchema,
+  toItemRequest,
+  whenRequiredPerDay,
+  type RxFormValues,
+  type RxLineValues,
+} from './prescriptionForm';
+
+// A medicine given only when required (SOS) says how soon the next dose may go, and may say the most doses in 24 hours
+// (review MAR-1): an in-patient prescription needs the first, as the server asks before signing, and the quantity is
+// counted at the most the medicine may be given.
+
+function line(partial: Partial<RxLineValues>): RxLineValues {
+  return {
+    ...emptyLine(),
+    drugName: 'Dolo 650',
+    genericName: 'Paracetamol',
+    strength: '650 mg',
+    dosageForm: 'Tablet',
+    route: 'Oral',
+    dose: '1 tab',
+    frequency: 'SOS',
+    durationDays: 3,
+    ...partial,
+  };
+}
+
+const form = (lines: RxLineValues[]): RxFormValues => ({ lines, advice: '', notes: '', refillsAllowed: 0 });
+
+describe('a medicine given when required', () => {
+  it('is SOS, or a custom PRN, "as needed" or "as required"; not "as directed" or a schedule', () => {
+    expect(isWhenRequired('SOS')).toBe(true);
+    expect(isWhenRequired('Custom', 'PRN')).toBe(true);
+    expect(isWhenRequired('Custom', 'as needed')).toBe(true);
+    expect(isWhenRequired('Custom', 'As directed')).toBe(false);
+    expect(isWhenRequired('Custom', '1-0-1')).toBe(false);
+    expect(isWhenRequired('TDS')).toBe(false);
+    // The ward's order form reads its free-text frequency the same way.
+    expect(['SOS', 'prn', 'As needed', 'as required'].every(wardWhenRequired)).toBe(true);
+    expect(['As directed', 'STAT', 'Q6H'].some(wardWhenRequired)).toBe(false);
+  });
+
+  it('is counted at the most it may be given in 24 hours', () => {
+    expect(mostDosesIn24Hours(4)).toBe(6);
+    expect(mostDosesIn24Hours(5)).toBe(5);
+    expect(mostDosesIn24Hours(7)).toBe(4);
+    expect(mostDosesIn24Hours(0.5)).toBe(48);
+    expect(dosesPerDay('SOS', null, null, 6)).toBe(4);
+    expect(dosesPerDay('SOS', null, 3, 6)).toBe(3);
+    expect(dosesPerDay('SOS', null, 6, 6)).toBe(4);
+    expect(dosesPerDay('SOS')).toBeNull();
+    expect(dosesPerDay('BD', null, null, 6)).toBe(2);
+  });
+
+  it('gets a quantity from its least time between doses', () => {
+    expect(autoQuantity(line({}))).toBeNull();
+    expect(autoQuantity(line({ minIntervalHours: 6 }))).toBe(12);
+    expect(autoQuantity(line({ minIntervalHours: 6, maxPer24Hours: 3 }))).toBe(9);
+    expect(whenRequiredPerDay(line({ frequency: 'TDS', minIntervalHours: 6 }))).toBeNull();
+  });
+
+  it('sends its limits, and none for another medicine', () => {
+    expect(toItemRequest(line({ minIntervalHours: 6, maxPer24Hours: 3 }))).toMatchObject({
+      minIntervalHours: 6,
+      dosesPerDay: 3,
+    });
+    expect(toItemRequest(line({ frequency: 'TDS', minIntervalHours: 6, maxPer24Hours: 3 }))).toMatchObject({
+      minIntervalHours: null,
+      dosesPerDay: null,
+    });
+  });
+
+  it('reads its limits back, a most that the hours allow anyway left blank', () => {
+    const saved = {
+      drugItemId: null,
+      drugName: 'Dolo 650',
+      genericName: 'Paracetamol',
+      strength: '650 mg',
+      dosageForm: 'Tablet',
+      route: 'Oral',
+      dose: '1 tab',
+      frequency: 'SOS' as const,
+      customFrequency: null,
+      durationDays: 3,
+      quantity: 12,
+      instructions: null,
+      isControlledDrug: false,
+      controlledSchedule: null,
+    };
+    expect(fromSavedItem({ ...saved, dosesPerDay: 4, minIntervalHours: 6 })).toMatchObject({
+      minIntervalHours: 6,
+      maxPer24Hours: null,
+      quantity: null,
+    });
+    expect(fromSavedItem({ ...saved, dosesPerDay: 3, minIntervalHours: 6, quantity: 9 })).toMatchObject({
+      minIntervalHours: 6,
+      maxPer24Hours: 3,
+      quantity: null,
+    });
+  });
+
+  it('needs the least time between doses on an in-patient prescription only', () => {
+    // With no limits its quantity is not counted: the doctor types it.
+    const unlimited = form([line({ quantity: 10 })]);
+    expect(rxFormSchema.safeParse(unlimited).success).toBe(true);
+    const inpatient = inpatientRxFormSchema.safeParse(unlimited);
+    expect(inpatient.success).toBe(false);
+    expect(inpatient.error?.issues[0]?.path).toEqual(['lines', 0, 'minIntervalHours']);
+    expect(inpatientRxFormSchema.safeParse(form([line({ minIntervalHours: 6 })])).success).toBe(true);
+    expect(inpatientRxFormSchema.safeParse(form([line({ frequency: 'TDS', quantity: 9 })])).success).toBe(true);
+  });
+
+  it('says its limits in the directions', () => {
+    expect(hoursText(6)).toBe('6 hours');
+    expect(hoursText(1)).toBe('1 hour');
+    expect(hoursText(0.5)).toBe('30 minutes');
+    expect(hoursText(1.5)).toBe('1 hour 30 minutes');
+    expect(
+      directionsText({ dose: '1 tab', frequency: 'SOS', durationDays: 3, minIntervalHours: 6, maxPer24Hours: 3 }),
+    ).toBe('1 tab · only when required (SOS) · at least 6 hours apart · at most 3 in 24 hours · 3 days');
+  });
+});

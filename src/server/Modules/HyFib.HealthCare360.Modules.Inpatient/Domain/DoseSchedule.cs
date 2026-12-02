@@ -30,12 +30,20 @@ public static partial class DoseSchedule
 
     private static readonly Dictionary<int, int> IntervalAnchors = new() { [1] = 0, [2] = 0, [3] = 0, [4] = 2, [6] = 0, [8] = 6, [12] = 8, [24] = 9 };
 
-    private static readonly string[] AsNeeded = ["SOS", "PRN", "ASNEEDED", "ASREQUIRED", "ASDIRECTED"];
+    private static readonly string[] WhenRequired = ["SOS", "PRN", "ASNEEDED", "ASREQUIRED"];
+
+    private static readonly string[] AsNeeded = [.. WhenRequired, "ASDIRECTED"];
 
     private static readonly string[] Immediate = ["STAT", "NOW", "IMMEDIATELY", "ONCE"];
 
     /// <summary>Given only when required (SOS/PRN) or on the doctor's direction: no automatic schedule.</summary>
     public static bool IsAsNeeded(string? frequency) => Normalize(frequency) is { } f && AsNeeded.Contains(f);
+
+    /// <summary>
+    /// Given only when required (SOS, PRN, as needed, as required): the nurse judges when, within the order's least time
+    /// between doses and most doses in 24 hours (<see cref="PrnLimits"/>). Not "as directed": the doctor directs each dose.
+    /// </summary>
+    public static bool IsWhenRequired(string? frequency) => Normalize(frequency) is { } f && WhenRequired.Contains(f);
 
     /// <summary>A single dose now (STAT).</summary>
     public static bool IsImmediate(string? frequency) => Normalize(frequency) is { } f && Immediate.Contains(f);

@@ -414,7 +414,7 @@ public sealed class PrescriptionService(
         p.CancelledAt, p.CancelReason,
         p.Items.OrderBy(i => i.Sequence).Select(i => new PrescriptionItemDto(i.Id, i.Sequence, i.DrugItemId, i.DrugName, i.GenericName, i.Strength,
             i.DosageForm, i.Route, i.Dose, i.Frequency, i.CustomFrequency, i.FrequencyText, i.DosesPerDay, i.DurationDays, i.Quantity, i.Instructions,
-            i.IsControlledDrug, i.ControlledSchedule)).ToList(),
+            i.IsControlledDrug, i.ControlledSchedule, i.MinIntervalHours)).ToList(),
         p.Version,
         p.IsDigitallySigned,
         p.DigitallySignedAt,
@@ -771,10 +771,14 @@ public sealed class PrescriptionService(
 
     internal static PrescriptionItem ToItem(PrescriptionItemRequest r)
     {
-        var dosesPerDay = DoseCalculator.DosesPerDay(r.Frequency, r.CustomFrequency, r.DosesPerDay);
+        // A medicine given only when required is counted at the most it may be given in 24 hours: its stated most, or as many
+        // as its least time between doses allows (MAR-1). The least time is kept for no other medicine.
+        var minInterval = DoseCalculator.IsWhenRequired(r.Frequency, r.CustomFrequency) && r.MinIntervalHours is > 0 ? r.MinIntervalHours : null;
+        var dosesPerDay = DoseCalculator.DosesPerDay(r.Frequency, r.CustomFrequency, r.DosesPerDay, minInterval);
         var quantity = r.Quantity is > 0
             ? r.Quantity.Value
-            : DoseCalculator.QuantityToDispense(r.Dose, r.Strength, r.Frequency, r.CustomFrequency, r.DosesPerDay, r.DurationDays) ?? 0m;
+            : DoseCalculator.QuantityToDispense(r.Dose, r.Strength, r.Frequency, r.CustomFrequency, minInterval is null ? r.DosesPerDay : dosesPerDay,
+                r.DurationDays) ?? 0m;
         return new PrescriptionItem
         {
             DrugItemId = r.DrugItemId,
@@ -787,6 +791,7 @@ public sealed class PrescriptionService(
             Frequency = r.Frequency,
             CustomFrequency = r.Frequency == DoseFrequency.Custom ? Clean(r.CustomFrequency) : null,
             DosesPerDay = dosesPerDay is { } perDay ? Math.Round(perDay, 4) : null,
+            MinIntervalHours = minInterval,
             DurationDays = r.Frequency == DoseFrequency.STAT ? 1 : r.DurationDays,
             Quantity = quantity,
             Instructions = Clean(r.Instructions),
@@ -795,9 +800,10 @@ public sealed class PrescriptionService(
         };
     }
 
+    /// <summary>A line as a request again, to repeat or refill it: its least time between doses goes with it (MAR-1).</summary>
     private static PrescriptionItemRequest ToRequest(PrescriptionItem i) => new(
         i.DrugItemId, i.DrugName, i.GenericName, i.Strength, i.DosageForm, i.Route, i.Dose, i.Frequency, i.CustomFrequency, i.DosesPerDay,
-        i.DurationDays, i.Quantity, i.Instructions, i.IsControlledDrug, i.ControlledSchedule);
+        i.DurationDays, i.Quantity, i.Instructions, i.IsControlledDrug, i.ControlledSchedule, i.MinIntervalHours);
 
     /// <summary>144-bit random URL-safe token printed as the QR verification code.</summary>
     private static string NewVerificationToken() =>
