@@ -16,12 +16,19 @@ import {
 } from '@fluentui/react-components';
 import { formatInr } from '@hc360/core';
 import { useNotify, useUnsavedChanges, useValuesChanged } from '@hc360/ui';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { billingApi, type RefundDto } from './api';
+import { billingApi, billingQueries, type RefundDto } from './api';
 import { useAttemptKey, useBillingPrint, useRefreshBilling } from './hooks';
-import { REFUND_PAYOUT_MODE_LABEL, REFUND_PAYOUT_MODES, REFUND_PURPOSE_LABEL, type PaymentMode } from './labels';
+import { REFUND_PURPOSE_LABEL } from './labels';
 import { amountInputText, parseRupees } from './money';
+import {
+  ALL_PAYOUT_MODES,
+  REFUND_PAYOUT_LABEL,
+  refundPayoutChoices,
+  refundReceiptFilters,
+  type RefundPayoutMode,
+} from './refundPayout';
 import { ActionError, AmountField, ReasonDialog, SummaryList, SummaryRow, Amount } from './ui';
 
 const useStyles = makeStyles({
@@ -200,27 +207,37 @@ export function DecideRefundDialog({
   );
 }
 
-/** Pays out an approved refund: cash from the drawer (needs an open shift), or a stated reversal/transfer reference. */
+/**
+ * Pays out an approved refund, back the way its money came in (the way most of it came is offered first): cash from the
+ * drawer (needs an open shift) only for cash paid, a reversal to what paid, or a bank transfer or cheque to the patient.
+ */
 export function PayRefundDialog({ refund, onClose }: { refund: RefundDto; onClose: () => void }) {
   const styles = useStyles();
   const notify = useNotify();
   const refresh = useRefreshBilling();
   const { printRefund } = useBillingPrint();
   const [attemptKey] = useAttemptKey();
-  const [mode, setMode] = useState<PaymentMode>('Cash');
+  const filters = refundReceiptFilters(refund);
+  const receipts = useQuery({ ...billingQueries.receipts(filters ?? {}), enabled: filters !== null });
+  // How the money came in decides the ways offered; unknown (the receipts unreadable), every way is offered and none chosen.
+  const choices = filters === null || receipts.data ? refundPayoutChoices(refund, receipts.data?.items ?? []) : null;
+  const [chosen, setChosen] = useState<RefundPayoutMode | null>(null);
+  const mode = chosen ?? choices?.preferred ?? null;
+  const modes: readonly RefundPayoutMode[] = choices?.modes ?? (receipts.isError ? ALL_PAYOUT_MODES : []);
   const [reference, setReference] = useState('');
-  const needsReference = mode !== 'Cash' && mode !== 'PaymentGateway';
-  const valid = !needsReference || reference.trim().length > 0;
+  const needsReference = mode !== null && mode !== 'Cash' && mode !== 'PaymentGateway';
+  const valid = mode !== null && (!needsReference || reference.trim().length > 0);
 
   const pay = useMutation({
-    mutationFn: () => billingApi.payRefund(refund.id, mode, reference.trim() || null, { idempotencyKey: attemptKey }),
-    onSuccess: () => {
+    mutationFn: (paidBy: RefundPayoutMode) =>
+      billingApi.payRefund(refund.id, paidBy, reference.trim() || null, { idempotencyKey: attemptKey }),
+    onSuccess: (_, paidBy) => {
       notify.success('Refund paid', `${formatInr(refund.amount)} to ${refund.patientName ?? 'the patient'}`);
       void refresh();
       void printRefund({
         ...refund,
         status: 'Paid',
-        mode,
+        mode: paidBy,
         reference: reference.trim() || null,
         paidAt: new Date().toISOString(),
       });
@@ -234,8 +251,8 @@ export function PayRefundDialog({ refund, onClose }: { refund: RefundDto; onClos
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (valid && !pay.isPending) {
-              pay.mutate();
+            if (mode !== null && valid && !pay.isPending) {
+              pay.mutate(mode);
             }
           }}
         >
@@ -249,16 +266,37 @@ export function PayRefundDialog({ refund, onClose }: { refund: RefundDto; onClos
                   <Amount value={refund.amount} size="large" />
                 </SummaryRow>
               </SummaryList>
-              <Field label="How is the money returned?" required>
-                <Select value={mode} onChange={(_, data) => setMode(data.value as PaymentMode)} autoFocus>
-                  {REFUND_PAYOUT_MODES.map((m) => (
-                    <option key={m} value={m}>
-                      {REFUND_PAYOUT_MODE_LABEL[m]}
-                    </option>
-                  ))}
-                </Select>
+              <Field
+                label="How is the money returned?"
+                required
+                hint={
+                  choices?.cameIn
+                    ? `It was paid by ${choices.cameIn}: it goes back the same way, or into the patient's bank account.`
+                    : "It goes back the way it was paid, or into the patient's bank account."
+                }
+              >
+                {receipts.isPending && filters !== null ? (
+                  <Spinner size="tiny" label="Checking how it was paid…" />
+                ) : (
+                  <Select
+                    value={mode ?? ''}
+                    onChange={(_, data) => setChosen(data.value as RefundPayoutMode)}
+                    autoFocus
+                  >
+                    {mode === null && (
+                      <option value="" disabled>
+                        Choose how it is returned
+                      </option>
+                    )}
+                    {modes.map((m) => (
+                      <option key={m} value={m}>
+                        {REFUND_PAYOUT_LABEL[m]}
+                      </option>
+                    ))}
+                  </Select>
+                )}
               </Field>
-              {mode !== 'Cash' && (
+              {mode !== null && mode !== 'Cash' && (
                 <Field
                   label={mode === 'PaymentGateway' ? 'Reference (optional)' : 'Reversal, transfer or cheque reference'}
                   required={needsReference}

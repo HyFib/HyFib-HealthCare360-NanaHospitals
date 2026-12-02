@@ -27,7 +27,8 @@ public sealed class RefundService(
     IEInvoiceQueue einvoices,
     ICurrentUser currentUser,
     TimeProvider time,
-    ILogger<RefundService> logger)
+    ILogger<RefundService> logger,
+    DoctorFeeService fees)
 {
     public async Task<Result<Guid>> RequestAsync(RequestRefundRequest request, CancellationToken ct)
     {
@@ -145,7 +146,11 @@ public sealed class RefundService(
         return Result.Success();
     }
 
-    /// <summary>Pays out an approved refund and reduces the bill's refundable balance, the IP advance or the patient advance.</summary>
+    /// <summary>
+    /// Pays out an approved refund and reduces the bill's refundable balance, the IP advance or the patient advance. The money
+    /// goes back the way it came in (<see cref="RefundPayouts"/>): in cash, by card, UPI, wallet or the payment gateway only
+    /// as far as it came in that way; by bank transfer or cheque, any of it.
+    /// </summary>
     public async Task<Result> PayAsync(Guid id, PayRefundRequest request, CancellationToken ct)
     {
         var refund = await db.Set<Refund>().FirstOrDefaultAsync(r => r.Id == id, ct);
@@ -162,6 +167,13 @@ public sealed class RefundService(
         if (request.Mode is not (PaymentMode.Cash or PaymentMode.PaymentGateway) && string.IsNullOrWhiteSpace(request.Reference))
         {
             return Error.Field("reference", "Enter the transfer, reversal or cheque reference.");
+        }
+
+        // The money goes back the way it came in: cash only for cash paid, a reversal only to what paid (RefundPayouts).
+        if (RefundPayouts.FollowsPayment(request.Mode)
+            && RefundPayouts.Refusal(refund, request.Mode, await RefundPayouts.LeftByModeAsync(db, refund, ct)) is { } wrongWay)
+        {
+            return wrongWay;
         }
 
         var shift = request.Mode == PaymentMode.Cash ? await shifts.RequireOpenShiftAsync(ct) : Result<CashierShift?>.Ok(await shifts.CurrentAsync(ct));
@@ -374,7 +386,10 @@ public sealed class RefundService(
         var note = new CreditNote
         {
             FacilityId = bill.FacilityId,
-            Number = await numbers.NextAsync(BillingNumberSeries.CreditNote, bill.FacilityId, ct),
+
+            // A write-off is no GST credit note: it takes a number of its own series, so the credit notes' series that
+            // GSTR-1 table 13 reports has no gaps.
+            Number = await numbers.NextAsync(asked.Kind == CreditNoteKind.WriteOff ? BillingNumberSeries.WriteOff : BillingNumberSeries.CreditNote, bill.FacilityId, ct),
             Kind = asked.Kind,
             BillId = bill.Id,
             PatientId = bill.PatientId,
@@ -393,6 +408,12 @@ public sealed class RefundService(
         }
 
         db.Add(note);
+        if (asked.Kind != CreditNoteKind.WriteOff)
+        {
+            // What the note credits comes off the doctors' shares of what it credits (a write-off is a bad debt: they stand).
+            await fees.FollowCreditsAsync(bill, ct);
+        }
+
         if (asked.Kind is CreditNoteKind.CreditNote or CreditNoteKind.PayerShare && note.Lines.Count > 0 && !timeBarred && bill.TaxAmount != 0
             && bill.PayerId is not null)
         {
