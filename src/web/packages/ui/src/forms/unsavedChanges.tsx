@@ -74,7 +74,11 @@ export function leaveQuestionFor(navigation?: Navigation): LeaveQuestion | undef
   return questions.findLast((question) => question?.destructive !== false) ?? questions.at(-1);
 }
 
-type Ask = (navigation?: Navigation) => Promise<boolean>;
+/**
+ * How an app's LeaveGuard asks before leaving in a way the router cannot stop: for `navigation`, or with `question` when
+ * the leaving has one of its own (signing out, `confirmSigningOut`).
+ */
+type Ask = (navigation?: Navigation, question?: LeaveQuestion) => Promise<boolean>;
 
 let asker: Ask | null = null;
 
@@ -99,6 +103,24 @@ export async function confirmLeaving(navigation?: Navigation): Promise<boolean> 
     return true;
   }
   const leave = await asker(navigation);
+  if (leave) {
+    losing.forEach((registration) => registration.allow());
+  }
+  return leave;
+}
+
+/**
+ * Before signing out, which removes the user's drafts from this computer with them (SRS DED-10): asks first when a form
+ * has unsaved changes, or drafts are kept (`draftsKept`, from forms left earlier), and answers whether to go on. The
+ * question says they go: a form's own "a draft is kept on this computer", true when leaving a screen, is not true of
+ * signing out (review W-6). Once the user chose to sign out, the navigations that follow do not ask again.
+ */
+export async function confirmSigningOut(draftsKept = false): Promise<boolean> {
+  const losing = blocking();
+  if ((losing.length === 0 && !draftsKept) || !asker) {
+    return true;
+  }
+  const leave = await asker(undefined, SIGN_OUT_DISCARDING_DRAFTS);
   if (leave) {
     losing.forEach((registration) => registration.allow());
   }
@@ -388,12 +410,23 @@ export const LEAVE_WITHOUT_SAVING: LeaveQuestion = {
   destructive: true,
 };
 
-/** Asked instead by a form that keeps a draft on this computer while it is typed in (useFormDraft). */
+/**
+ * Asked instead by a form that keeps a draft on this computer while it is typed in (useFormDraft), when the app leaves
+ * its screen. Not when signing out, which removes the drafts: `SIGN_OUT_DISCARDING_DRAFTS`.
+ */
 export const LEAVE_KEEPING_DRAFT: LeaveQuestion = {
   title: 'Leave without saving?',
   body: 'It is not saved yet. A draft is kept on this computer and offered again when you come back.',
   confirmLabel: 'Leave',
   destructive: false,
+};
+
+/** What the staff app asks before signing out with something not saved (`confirmSigningOut`). */
+export const SIGN_OUT_DISCARDING_DRAFTS: LeaveQuestion = {
+  title: 'Sign out without saving?',
+  body: 'Signing out removes from this computer what you have not saved, including the drafts kept for forms you left.',
+  confirmLabel: 'Sign out and discard',
+  destructive: true,
 };
 
 /**

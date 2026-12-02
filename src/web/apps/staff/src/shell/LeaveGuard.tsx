@@ -37,11 +37,12 @@ export function LeaveGuard() {
   );
   const blocker = useBlocker({ shouldBlockFn, enableBeforeUnload: beforeUnload, withResolver: true });
 
-  // Signing out and switching facility ask the same question before they start (confirmLeaving).
+  // Switching facility asks the same question before it starts (confirmLeaving); signing out asks its own, since it
+  // removes the drafts a form would say are kept (confirmSigningOut).
   useEffect(
     () =>
-      askToLeaveWith(async (navigation) => {
-        setQuestion(leaveQuestionFor(navigation) ?? LEAVE_WITHOUT_SAVING);
+      askToLeaveWith(async (navigation, own) => {
+        setQuestion(own ?? leaveQuestionFor(navigation) ?? LEAVE_WITHOUT_SAVING);
         await returnFocus();
         return new Promise<boolean>((resolve) => setAsked({ answer: resolve }));
       }),

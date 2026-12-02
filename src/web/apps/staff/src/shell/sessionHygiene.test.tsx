@@ -1,0 +1,105 @@
+import type * as Core from '@hc360/core';
+import { closeDrafts, draftStorage, draftStorageKey, useSession, type AuthResult } from '@hc360/core';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SHELL_SCREEN_ANSWERS } from '@/test/accessibility/fixtures/shell';
+import { fakeServer, openScreen, SCREEN_TESTS, SLOW, STAFF_USER, stubBrowserApis } from '@/test/appScreen';
+
+// The staff app on a shared ward computer (review T5): a session the server ended leaves nothing it fetched for the next
+// user (W-3); signing out asks before it removes drafts kept on this computer, and says so (W-6); a facility switch opens
+// the live-update connection again, with the new facility's token (W-7).
+
+/** The tokens the app's live-update connection was opened with, one for each time it was opened. */
+const connections = vi.hoisted(() => [] as string[]);
+
+vi.mock('@hc360/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof Core>();
+  const { useEffect } = await import('react');
+  return {
+    ...actual,
+    RealtimeProvider: ({ children, accessTokenFactory }: { children: ReactNode; accessTokenFactory: () => string }) => {
+      useEffect(() => {
+        connections.push(accessTokenFactory());
+      }, [accessTokenFactory]);
+      return children;
+    },
+  };
+});
+
+const MUMBAI = STAFF_USER.facilities[1]!;
+
+beforeEach(() => {
+  stubBrowserApis();
+  connections.length = 0;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  closeDrafts();
+  localStorage.clear();
+});
+
+describe('a session the server ended', SCREEN_TESTS, () => {
+  it('leaves nothing it fetched for whoever signs in next', async () => {
+    fakeServer(SHELL_SCREEN_ANSWERS);
+    const { queryClient } = openScreen('/patients');
+    expect(await screen.findByText('NH26000123', {}, SLOW)).toBeInTheDocument();
+
+    // It expired during an outage, or an administrator ended it: the sign-in page shows for the next user.
+    act(() => useSession.getState().clear());
+
+    expect(await screen.findByLabelText(/User name/, {}, SLOW)).toBeInTheDocument();
+    const cached = JSON.stringify(
+      queryClient
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.state.data),
+    );
+    expect(cached).not.toContain('NH26000123');
+  });
+});
+
+describe('signing out', SCREEN_TESTS, () => {
+  it('asks first when drafts are kept on this computer, saying that they go', async () => {
+    fakeServer({ ...SHELL_SCREEN_ANSWERS, 'POST /api/v1/auth/logout': null });
+    openScreen('/patients');
+    expect(await screen.findByText('NH26000123', {}, SLOW)).toBeInTheDocument();
+    // A form left earlier, which said its draft was kept on this computer.
+    draftStorage.setItem(
+      draftStorageKey(STAFF_USER.id, 'lab-order-new:no-patient'),
+      JSON.stringify({ value: { notes: 'Two tubes' }, savedAt: Date.now() }),
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: `Account menu for ${STAFF_USER.displayName}` }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Sign out/ }));
+
+    const question = await screen.findByRole('alertdialog', { name: 'Sign out without saving?' });
+    expect(question).toHaveTextContent('including the drafts kept for forms you left');
+    expect(question).not.toHaveTextContent('A draft is kept on this computer');
+    await userEvent.click(within(question).getByRole('button', { name: 'Stay' }));
+    expect(useSession.getState().status).toBe('authenticated');
+  });
+});
+
+describe('switching facility', SCREEN_TESTS, () => {
+  it("opens the live-update connection again, with the new facility's token", async () => {
+    const switched: AuthResult = {
+      accessToken: 'token-mumbai',
+      expiresAt: new Date(Date.now() + 8 * 3600_000).toISOString(),
+      user: { ...STAFF_USER, facilityId: MUMBAI.id, facilityName: MUMBAI.name },
+    };
+    fakeServer({ ...SHELL_SCREEN_ANSWERS, 'POST /api/v1/auth/switch-facility': switched });
+    openScreen('/patients');
+    expect(await screen.findByText('NH26000123', {}, SLOW)).toBeInTheDocument();
+    expect(connections).toEqual(['test-token']);
+
+    await userEvent.click(screen.getByRole('button', { name: `Account menu for ${STAFF_USER.displayName}` }));
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: MUMBAI.name }));
+
+    await waitFor(() => expect(useSession.getState().user?.facilityId).toBe(MUMBAI.id));
+    await waitFor(() => expect(connections).toEqual(['test-token', 'token-mumbai']));
+  });
+});

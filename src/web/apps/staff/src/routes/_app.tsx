@@ -1,11 +1,13 @@
 import { auth, RealtimeProvider, useSession } from '@hc360/core';
 import { LoadingState } from '@hc360/ui';
+import { useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Outlet, redirect, useNavigate, useRouter } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { AppShell } from '@/shell/AppShell';
 import { LockScreen } from '@/shell/LockScreen';
 import { RestrictedSession } from '@/shell/RestrictedSession';
 import { useLockSync } from '@/shell/lockSync';
+import { useRealtimeConnection } from '@/shell/realtimeConnection';
 
 /** Every staff screen lives under this layout: it requires a session and renders the application frame. */
 export const Route = createFileRoute('/_app')({
@@ -25,6 +27,8 @@ function AppLayout() {
   const locked = useSession((s) => s.locked);
   const navigate = useNavigate();
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const connection = useRealtimeConnection((s) => s.generation);
   useLockSync();
 
   // Session ended elsewhere (signed out, revoked by an administrator, idle timeout on the server), or here from the
@@ -33,13 +37,15 @@ function AppLayout() {
   // "returning" to the one before.
   useEffect(() => {
     if (status === 'anonymous') {
+      // Nothing the session fetched stays for whoever signs in next on this computer (review W-3).
+      queryClient.clear();
       const { pathname, href } = router.state.location;
       if (pathname !== '/login') {
         // The session is over: unsaved changes cannot be saved any more, so nothing holds the sign-in page back.
         void navigate({ to: '/login', search: { redirect: href }, replace: true, ignoreBlocker: true });
       }
     }
-  }, [status, navigate, router]);
+  }, [status, navigate, router, queryClient]);
 
   if (!user) {
     return <LoadingState label="Signing you in…" />;
@@ -50,9 +56,11 @@ function AppLayout() {
     return <RestrictedSession restriction={user.restriction} />;
   }
 
-  // No live updates reach a locked screen: the server refuses the connection until it is unlocked.
+  // No live updates reach a locked screen: the server refuses the connection until it is unlocked. A facility switch
+  // opens the connection again (`connection`), so that it carries the new facility's claims.
   return (
     <RealtimeProvider
+      key={connection}
       accessTokenFactory={() => useSession.getState().accessToken ?? ''}
       enabled={status === 'authenticated' && !locked}
     >
