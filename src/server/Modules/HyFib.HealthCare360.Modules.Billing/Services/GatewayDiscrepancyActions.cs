@@ -16,6 +16,7 @@ public sealed class GatewayDiscrepancyActions(
     PaymentGatewayService payments,
     PrepaymentChecker prepayments,
     AdvanceService advances,
+    ReceiptService receipts,
     GatewayRefundTracker refundTracker,
     GatewaySettlementService settlements,
     GatewayDiscrepancyService discrepancies,
@@ -125,7 +126,7 @@ public sealed class GatewayDiscrepancyActions(
 
             return await KeepAsAdvanceAsync(
                 discrepancy, order.FacilityId, order.PatientId, order.OrderId, order.Provider, null, null,
-                $"Online payment {paymentId} that could not be applied where it was meant to go", ct);
+                $"Online payment {paymentId} that could not be applied where it was meant to go", ct, order.Method, order.BillId, order.IpAccountId);
         }
 
         if (discrepancy.AppointmentId is { } appointmentId)
@@ -190,10 +191,17 @@ public sealed class GatewayDiscrepancyActions(
             "This payment is not linked to a bill, an admission or an appointment in HC360. Find out what it was for, record it at the counter if needed, and mark the exception resolved with a note.");
     }
 
-    /// <summary>The money is kept on the patient's account as an advance, dated when the gateway took it.</summary>
+    /// <summary>
+    /// The money is kept on the patient's account as an advance, dated when the gateway took it. Money paid from a wallet
+    /// is cash under the Income-tax Act (s.269ST), as at its capture: when taking it would reach the limit
+    /// (<see cref="ReceiptService.CheckOnlineCashAsync"/>), for the bill or admission it was paid for
+    /// (<paramref name="billId"/>, <paramref name="ipAccountId"/>), it is not kept at all, but refunded; when it is kept, its
+    /// receipt says it came from a wallet, so it counts in the patient's cash after it.
+    /// </summary>
+    /// <param name="method">How the gateway says it was paid (a wallet, a card, UPI...), when known.</param>
     private async Task<Result<string>> KeepAsAdvanceAsync(
         GatewayDiscrepancy discrepancy, Guid facilityId, Guid patientId, string? orderId, string? provider, Guid? appointmentId, string? appointmentNumber,
-        string notes, CancellationToken ct)
+        string notes, CancellationToken ct, string? method = null, Guid? billId = null, Guid? ipAccountId = null)
     {
         if (discrepancy.GatewayAmount is not > 0m)
         {
@@ -201,11 +209,29 @@ public sealed class GatewayDiscrepancyActions(
         }
 
         var paidAt = discrepancy.GatewayAt is { } at && at < time.GetUtcNow() ? at : time.GetUtcNow();
+        var wallet = string.Equals(method, BillingCashReceipts.GatewayWallet, StringComparison.Ordinal);
         PatientAdvance advance;
         await using (var transaction = await db.BeginOwnedTransactionAsync(ct))
         {
+            var cash = await receipts.CheckOnlineCashAsync(facilityId, patientId, billId, ipAccountId, discrepancy.GatewayAmount.Value, method, paidAt, ct);
+            if (cash.IsFailure)
+            {
+                return Error.Rule(CashLimit.Code,
+                    $"Online payment {discrepancy.Key} of ₹{Money.FormatInr(discrepancy.GatewayAmount.Value)} was made from a wallet, which the Income-tax Act counts as cash, " +
+                    $"and ₹{Money.FormatInr(CashLimit.Limit)} or more may not be taken in cash (s.269ST): in one payment, for one bill or admission, or from one patient in a day. " +
+                    "It cannot be kept as an advance. Refund it to the patient from the payment gateway's dashboard, and resolve this exception with a note.");
+            }
+
             advance = await advances.RecordOnlinePaymentAsync(
                 facilityId, patientId, discrepancy.GatewayAmount.Value, discrepancy.Key, orderId, provider, notes, paidAt, appointmentId, appointmentNumber, ct);
+            if (wallet && db.Set<Receipt>().Local.FirstOrDefault(r => r.Id == advance.ReceiptId) is { } receipt)
+            {
+                foreach (var line in receipt.Payments.Where(p => p.Mode == PaymentMode.PaymentGateway && p.ExternalId == discrepancy.Key))
+                {
+                    line.Reference = BillingCashReceipts.GatewayWallet;
+                }
+            }
+
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
         }
