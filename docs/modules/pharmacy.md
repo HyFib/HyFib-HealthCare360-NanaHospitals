@@ -370,6 +370,14 @@ tomorrow (`InpatientPharmacyService.WardShelfLifeDays`). FEFO passes over a batc
 does not is refused (422 `stock.batch_short_expiry`). `WardIndentDetail` gives each line's `minimumShelfLifeDays`, and the
 IP queue's lines their course, so the issue screens suggest what the server takes.
 
+**Where the medicines go** (review finding PH-4). The ward and bed an indent carries are the ones the ward gave when it
+raised it, and the patient may have moved since. So the indent screen reads the stay's ward and bed at issue time, from
+the admission (`GET /api/v1/inpatient/admissions/{id}`, for staff who may read admissions, as the IP pharmacist may): the
+issued dialog says where to send the medicines, warns when the patient has moved, and the ward slip names the stay's bed.
+The indent's own ward and bed are printed only when the stay cannot be read; the list of indents labels them "when
+raised". The pharmacy does not reference Inpatient, and `IAdmissionDirectory` gives no ward or bed, so the server keeps
+the indent's words as given.
+
 **Charges** go through `IChargePoster`, which is implemented by Billing and idempotent on SourceModule + SourceReference:
 * Each issue line is posted at its price (`UnitPriceOverride` = the line's `unitPrice`) with
   `SourceModule = "pharmacy.ip"` and `SourceReference = <issue line id>`. Service `PHARM-MED` (drugs), `PHARM-IMPL`

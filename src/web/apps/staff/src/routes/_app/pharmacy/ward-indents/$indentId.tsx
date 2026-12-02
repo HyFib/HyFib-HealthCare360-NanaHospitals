@@ -76,6 +76,7 @@ import {
 import { IP_READERS, PHARMACY_PERMISSIONS as P } from '@/modules/pharmacy/permissions';
 import { ipIssueAmount } from '@/modules/pharmacy/pricing';
 import { printIpIssueSlip } from '@/modules/pharmacy/print';
+import { locationText, useStayReader, wardDestination, type WardDestination } from '@/modules/pharmacy/stayLocation';
 
 export const Route = createFileRoute('/_app/pharmacy/ward-indents/$indentId')({
   component: WardIndentPage,
@@ -158,6 +159,11 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
   const [confirmControlled, setConfirmControlled] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [done, setDone] = useState<IpIssueCreated | null>(null);
+  // Where the medicines go, read from the stay at issue time: the patient may have moved to another bed after the ward
+  // raised the indent (review finding PH-4). The indent's own ward and bed stand in only when the stay cannot be read.
+  const raisedFrom = { wardName: indent.wardName, bedLabel: indent.bedLabel };
+  const readStay = useStayReader(indent.admissionId);
+  const [destination, setDestination] = useState<WardDestination | null>(null);
 
   const open = indent.status === 'Pending' || indent.status === 'PartiallyIssued';
   const openLines = indent.lines.filter((l) => l.remainingQuantity > 0);
@@ -220,6 +226,7 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
       }),
     onSuccess: (result) => {
       setDone(result);
+      void readStay().then((now) => setDestination(wardDestination(raisedFrom, now)));
       void queryClient.invalidateQueries({ queryKey: pharmacyKeys.ward });
       void queryClient.invalidateQueries({ queryKey: pharmacyKeys.stock });
       void queryClient.invalidateQueries({ queryKey: pharmacyKeys.dashboard });
@@ -265,10 +272,10 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
   };
   useHotkey('f9', submit, { allowInInputs: true, enabled: ready });
 
+  // The slip names the bed the stay has as it prints, not the one the ward gave when it raised the indent.
   const printSlip = (issueId: string) =>
-    void queryClient
-      .fetchQuery(pharmacyQueries.ipIssue(issueId))
-      .then((detail) => printIpIssueSlip(detail, letterhead, { wardName: indent.wardName, bedLabel: indent.bedLabel }))
+    void Promise.all([queryClient.fetchQuery(pharmacyQueries.ipIssue(issueId)), readStay()])
+      .then(([detail, now]) => printIpIssueSlip(detail, letterhead, wardDestination(raisedFrom, now).location))
       .catch((error: unknown) => notify.error(error, 'The slip did not print'));
 
   // Leaving the screen or closing the window with unsaved changes asks first (SRS UX-08).
@@ -304,7 +311,7 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
             STAT
           </Badge>
         )}
-        <Caption1>Ward {[indent.wardName, indent.bedLabel].filter(Boolean).join(' / ') || 'not given'}</Caption1>
+        <Caption1>{locationText(raisedFrom) ? `Raised from ${locationText(raisedFrom)}` : 'Ward not given'}</Caption1>
         <Caption1>
           Raised {formatRelative(indent.raisedAt)}
           {indent.raisedBy ? ` by ${indent.raisedBy}` : ''} · {formatDateTime(indent.raisedAt)}
@@ -525,7 +532,19 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
                 <Caption1>Issue {done?.number}</Caption1>
                 <span className={styles.big}>{formatInr(done?.totalAmount)}</span>
                 <Caption1>charged to the IP account</Caption1>
+                {destination && locationText(destination.location) && (
+                  <Text weight="semibold">Send to {locationText(destination.location)}</Text>
+                )}
               </div>
+              {destination?.moved && (
+                <MessageBar intent="warning" layout="multiline">
+                  <MessageBarBody>
+                    <MessageBarTitle>The patient has moved</MessageBarTitle>
+                    Now in {locationText(destination.location)}. The indent was raised from {locationText(raisedFrom)}:
+                    send the medicines to the new bed.
+                  </MessageBarBody>
+                </MessageBar>
+              )}
             </DialogContent>
             <DialogActions fluid>
               <Button icon={<PrintRegular />} onClick={() => done && printSlip(done.id)}>
