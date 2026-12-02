@@ -369,6 +369,8 @@
   "message.portal.account_required": "पहले रोगी पोर्टल में साइन इन करें।",
   "message.portal.patient_denied": "यह रिकॉर्ड आपके मोबाइल नंबर से जुड़ा नहीं है।",
   "message.portal.whatsapp_not_holder": "WhatsApp संदेश केवल रोगी के अपने मोबाइल नंबर से साइन इन करके ही चालू या बंद किए जा सकते हैं।",
+  "message.portal.consent_patient_only": "ये संदेश केवल रोगी ही चालू कर सकते हैं, उस मोबाइल नंबर से साइन इन करके जो केवल उनका अपना हो। वे अस्पताल में भी कह सकते हैं।",
+  "message.portal.nominee_patient_only": "नामांकित व्यक्ति को केवल रोगी ही चुन या बदल सकते हैं, उस मोबाइल नंबर से साइन इन करके जो केवल उनका अपना हो। वे यह अस्पताल में भी कर सकते हैं।",
   "message.portal.family_already_linked": "यह सदस्य पहले से आपके परिवार में जुड़ा है।",
   "message.portal.family_already_sees": "यह मोबाइल नंबर पहले से ही यह रिकॉर्ड देख सकता है।",
   "message.portal.family_code_expired": "यह कोड अब इस्तेमाल नहीं किया जा सकता। नया कोड माँगें।",
