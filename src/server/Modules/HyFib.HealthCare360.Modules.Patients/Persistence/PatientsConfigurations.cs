@@ -276,6 +276,8 @@ internal sealed class PortalFamilyCodeConfiguration : IEntityTypeConfiguration<P
         b.Property(x => x.AccountPhone).HasMaxLength(20);
         b.Property(x => x.TargetPhone).HasMaxLength(20);
         b.Property(x => x.CodeHash).HasMaxLength(64);
+        b.Property(x => x.MemberCodeHash).HasMaxLength(64);
+        b.Ignore(x => x.IsFrontDesk);
         b.HasIndex(x => new { x.AccountPhone, x.CreatedAt });
         b.HasIndex(x => new { x.TargetPhone, x.CreatedAt });
     }

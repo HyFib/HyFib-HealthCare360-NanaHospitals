@@ -12,11 +12,17 @@ public sealed record LinkFamilyMemberRequest(string AccountPhone, FamilyRelation
 
 public sealed record FamilyLinkCreated(Guid Id);
 
-/// <summary>The code went to the patient's own number (<paramref name="SentTo"/>, masked); nothing is shared until it is entered.</summary>
-public sealed record FamilyDeskCodeSent(Guid CodeId, string SentTo, DateTimeOffset ExpiresAt);
+/// <summary>
+/// One code went to the patient's own number (<paramref name="SentTo"/>, masked) and one to the family member's
+/// (<paramref name="MemberSentTo"/>, masked); nothing is shared until both are entered.
+/// </summary>
+public sealed record FamilyDeskCodeSent(Guid CodeId, string SentTo, DateTimeOffset ExpiresAt, string MemberSentTo);
 
-/// <summary>The code the patient read out, and who agreed (the patient, or their guardian by name).</summary>
-public sealed record ConfirmFamilyLinkRequest(string Code, string ConsentGivenBy);
+/// <summary>
+/// The code the patient read out, who agreed (the patient, or their guardian by name), and the code the family member read
+/// out from their own phone (<paramref name="MemberCode"/>), which proves the number staff typed is theirs. Both are needed.
+/// </summary>
+public sealed record ConfirmFamilyLinkRequest(string Code, string ConsentGivenBy, string? MemberCode = null);
 
 public sealed record RevokeFamilyLinkRequest(string Reason);
 
@@ -87,6 +93,7 @@ public sealed class ConfirmFamilyLinkRequestValidator : AbstractValidator<Confir
     public ConfirmFamilyLinkRequestValidator()
     {
         RuleFor(x => x.Code).NotEmpty().WithMessage("Enter the code the patient received.").MaximumLength(10);
+        RuleFor(x => x.MemberCode).NotEmpty().WithMessage("Enter the code the family member received.").MaximumLength(10);
         RuleFor(x => x.ConsentGivenBy).NotEmpty().SafeText(200)
             .WithMessage("Say who agreed: the patient, or their guardian by name.");
     }

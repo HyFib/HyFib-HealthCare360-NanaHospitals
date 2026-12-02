@@ -145,6 +145,21 @@ export function shareServerErrors(error: unknown): { fields: [ShareFormField, st
   return { fields, other };
 }
 
+/**
+ * Which of the two codes the server found wrong when sharing at the desk: a 400 names `code` (the patient's), `memberCode`
+ * (the family member's) or both. Null for any other refusal (the codes expired, the patient's number changed, or a 400
+ * about something else), which the dialog shows as it is.
+ */
+export function wrongCodes(error: unknown): { patient: boolean; member: boolean } | null {
+  if (!isApiError(error) || !error.isValidation) {
+    return null;
+  }
+  const fields = Object.keys(error.fieldErrors);
+  const patient = fields.includes('code');
+  const member = fields.includes('memberCode');
+  return patient || member ? { patient, member } : null;
+}
+
 // ------------------------------------------------------------------ links to the portal sent to the patient's number
 
 /** "SMS", "WhatsApp" or "SMS and WhatsApp". */

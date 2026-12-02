@@ -30069,6 +30069,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
 
+                    b.Property<string>("MemberCodeHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("member_code_hash");
+
                     b.Property<Guid?>("PatientId")
                         .HasColumnType("uuid")
                         .HasColumnName("patient_id");
@@ -30108,6 +30113,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("account_phone");
+
+                    b.Property<DateTimeOffset?>("AccountPhoneConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("account_phone_confirmed_at");
 
                     b.Property<string>("CodeSentTo")
                         .HasMaxLength(20)

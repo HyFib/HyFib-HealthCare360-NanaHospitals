@@ -40,14 +40,16 @@ public sealed class PortalFamilyTests(HospitalServer server)
             (await ownNumber.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("portal.family_same_number");
         }
 
-        // A code goes to the mother's own number, and nothing is shared until the desk enters it (maker-checker, slice 14).
+        // A code goes to the mother's own number and one to the son's, and nothing is shared until the desk enters both
+        // (maker-checker, slice 14; FO-1).
         var sent = await frontOffice.PostAsync<FamilyDeskCodeSent>(path, new LinkFamilyMemberRequest(sonPhone, FamilyRelation.Parent, "  Patient  ", true));
         sent.SentTo.ShouldBe(Phone.Mask(Phone.Normalize(motherPhone)!));
+        sent.MemberSentTo.ShouldBe(Phone.Mask(Phone.Normalize(sonPhone)!));
         (await frontOffice.GetAsync<PatientPortalAccessDto>(path)).Links.ShouldBeEmpty("No link until the patient's code is entered.");
         var sonBefore = await server.SignInToPortalAsync(sonPhone);
         (await sonBefore.GetAsync<List<PatientSummary>>("/api/v1/portal/profiles")).ShouldNotContain(p => p.Id == mother.Id);
         await frontOffice.PostAsync<FamilyLinkCreated>($"{path}/codes/{sent.CodeId}/confirm",
-            new ConfirmFamilyLinkRequest(await server.DeskFamilyCodeAsync(mother.Id), "  Patient  "));
+            new ConfirmFamilyLinkRequest(await server.DeskFamilyCodeAsync(mother.Id), "  Patient  ", await FamilyDeskLinks.MemberCodeAsync(server, sonPhone)));
         using (var again = await frontOffice.SendRawAsync(HttpMethod.Post, path, new LinkFamilyMemberRequest(sonPhone, FamilyRelation.Parent, "Patient", true)))
         {
             again.StatusCode.ShouldBe(HttpStatusCode.Conflict);
@@ -96,6 +98,8 @@ public sealed class PortalFamilyTests(HospitalServer server)
         var daughterPhone = NewMobile();
         var daughter = await server.SignInToPortalAsync(daughterPhone);
 
+        // The code goes only to a number verified as the patient's (FO-7), as the desk verifies it.
+        await server.VerifyPatientPhonesAsync(fatherPhone);
         var sent = await daughter.PostAsync<FamilyCodeSent>("/api/v1/portal/family/codes",
             new RequestFamilyCodeRequest(father.Uhid.ToLowerInvariant(), fatherPhone, FamilyRelation.Parent));
         var message = await FamilyCodeMessageAsync(fatherPhone);
@@ -183,6 +187,7 @@ public sealed class PortalFamilyTests(HospitalServer server)
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var (father, fatherPhone) = await RegisterPatientAsync(frontOffice, "Kiran");
+        await server.VerifyPatientPhonesAsync(fatherPhone);
         var account = await server.SignInToPortalAsync(NewMobile());
         var sent = await account.PostAsync<FamilyCodeSent>("/api/v1/portal/family/codes",
             new RequestFamilyCodeRequest(father.Uhid, fatherPhone, FamilyRelation.Parent));
@@ -213,6 +218,7 @@ public sealed class PortalFamilyTests(HospitalServer server)
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var (sister, sisterPhone) = await RegisterPatientAsync(frontOffice, "Lata");
+        await server.VerifyPatientPhonesAsync(sisterPhone);
         var account = await server.SignInToPortalAsync(NewMobile());
 
         var requests = await Task.WhenAll(Enumerable.Range(0, 8)
@@ -242,9 +248,9 @@ public sealed class PortalFamilyTests(HospitalServer server)
         var (kept, _) = await RegisterPatientAsync(frontOffice, "Kamala");
         var grandsonPhone = NewMobile();
         var sisterPhone = NewMobile();
-        await server.LinkFamilyAtDeskAsync(frontOffice, duplicate.Id, new LinkFamilyMemberRequest(grandsonPhone, FamilyRelation.Grandparent, "Patient", true));
-        await server.LinkFamilyAtDeskAsync(frontOffice, duplicate.Id, new LinkFamilyMemberRequest(sisterPhone, FamilyRelation.Sibling, "Patient", true));
-        await server.LinkFamilyAtDeskAsync(frontOffice, kept.Id, new LinkFamilyMemberRequest(sisterPhone, FamilyRelation.Sibling, "Patient", true));
+        await FamilyDeskLinks.LinkAsync(server, frontOffice, duplicate.Id, new LinkFamilyMemberRequest(grandsonPhone, FamilyRelation.Grandparent, "Patient", true));
+        await FamilyDeskLinks.LinkAsync(server, frontOffice, duplicate.Id, new LinkFamilyMemberRequest(sisterPhone, FamilyRelation.Sibling, "Patient", true));
+        await FamilyDeskLinks.LinkAsync(server, frontOffice, kept.Id, new LinkFamilyMemberRequest(sisterPhone, FamilyRelation.Sibling, "Patient", true));
 
         var mrd = await server.SignInAsync(HospitalServer.Users.MrdOfficer);
         await MakerChecker.MergeAsync(mrd, await server.SignInAsync(HospitalServer.Users.MrdVerifier), duplicate.Id, kept.Id, "Registered twice");
@@ -265,8 +271,8 @@ public sealed class PortalFamilyTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var (patient, phone) = await RegisterPatientAsync(frontOffice, "Lakshmi");
         var (husband, _) = await RegisterPatientAsync(frontOffice, "Gopal");
-        await server.LinkFamilyAtDeskAsync(frontOffice, patient.Id, new LinkFamilyMemberRequest(NewMobile(), FamilyRelation.Parent, "Patient", true));
-        await server.LinkFamilyAtDeskAsync(frontOffice, husband.Id, new LinkFamilyMemberRequest(phone, FamilyRelation.Spouse, "Patient", true));
+        await FamilyDeskLinks.LinkAsync(server, frontOffice, patient.Id, new LinkFamilyMemberRequest(NewMobile(), FamilyRelation.Parent, "Patient", true));
+        await FamilyDeskLinks.LinkAsync(server, frontOffice, husband.Id, new LinkFamilyMemberRequest(phone, FamilyRelation.Spouse, "Patient", true));
 
         var portal = await server.SignInToPortalAsync(phone);
         var created = await portal.PostAsync<PortalRequestCreated>("/api/v1/portal/privacy/requests", new PortalDataRequestCreate(

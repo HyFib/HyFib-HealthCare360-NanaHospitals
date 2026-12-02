@@ -12,6 +12,7 @@ import {
   shareFormSchema,
   shareServerErrors,
   toLinkRequest,
+  wrongCodes,
   type ShareFormValues,
 } from './portalAccess';
 
@@ -104,6 +105,35 @@ describe('the share form', () => {
         }),
       ),
     ).toEqual({ fields: [], other: ['This mobile number can already see the record.'] });
+  });
+});
+
+describe('the two codes at the desk', () => {
+  const wrong = (errors: Record<string, string[]>) =>
+    wrongCodes(new ApiError({ status: 400, title: 'Please correct the highlighted fields.', errors }));
+
+  it('names which code the server found wrong', () => {
+    expect(wrong({ code: ['The code is incorrect.'] })).toEqual({ patient: true, member: false });
+    expect(wrong({ memberCode: ['The code is incorrect.'] })).toEqual({ patient: false, member: true });
+    expect(wrong({ code: ['The code is incorrect.'], memberCode: ['The code is incorrect.'] })).toEqual({
+      patient: true,
+      member: true,
+    });
+  });
+
+  it('leaves any other refusal to be shown as it is', () => {
+    expect(wrong({ consentGivenBy: ['Say who agreed: the patient, or their guardian by name.'] })).toBeNull();
+    expect(
+      wrongCodes(
+        new ApiError({
+          status: 422,
+          title: 'Not allowed',
+          code: 'portal.family_code_expired',
+          detail: 'This code can no longer be used. Send a new one.',
+        }),
+      ),
+    ).toBeNull();
+    expect(wrongCodes(new Error('offline'))).toBeNull();
   });
 });
 

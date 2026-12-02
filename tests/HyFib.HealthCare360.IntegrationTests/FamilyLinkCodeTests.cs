@@ -14,9 +14,9 @@ namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
 /// Sharing a patient's reports and bills with another mobile number at the front desk (MAKER-CHECKER.md, slice 14): a code
-/// goes by SMS to the patient's own registered number, the one a new number is confirmed with (PR #279), and no link exists
-/// until the desk enters it: wrong codes count, a patient with no number cannot share this way, and a code sent to a number
-/// the patient no longer has shares nothing.
+/// goes by SMS to the patient's own registered number, the one a new number is confirmed with (PR #279), another to the
+/// family member's number (FO-1), and no link exists until the desk enters both: wrong codes count, a patient with no number
+/// cannot share this way, and a code sent to a number the patient no longer has shares nothing.
 /// </summary>
 public sealed class FamilyLinkCodeTests(HospitalServer server)
 {
@@ -32,19 +32,20 @@ public sealed class FamilyLinkCodeTests(HospitalServer server)
 
         var sent = await frontOffice.PostAsync<FamilyDeskCodeSent>(path, new LinkFamilyMemberRequest(familyPhone, FamilyRelation.Child, "Patient", true));
         var messages = await DeskMessagesAsync();
-        messages.ShouldContain(m => m.To == Phone.Normalize(patientPhone), "The code goes to the patient's own number.");
-        messages.ShouldNotContain(m => m.To == Phone.Normalize(familyPhone), "Nothing goes to the number asking to see the records.");
+        messages.ShouldContain(m => m.To == Phone.Normalize(patientPhone), "The patient's code goes to the patient's own number.");
+        messages.ShouldNotContain(m => m.To == Phone.Normalize(familyPhone), "The family member's number gets a code of its own, which names no patient.");
         var code = await server.DeskFamilyCodeAsync(patient.Id);
+        var memberCode = await FamilyDeskLinks.MemberCodeAsync(server, familyPhone);
         var wrong = code == "000000" ? "111111" : "000000";
 
         for (var attempt = 1; attempt <= PortalFamilyCodeMaxAttempts; attempt++)
         {
-            using var refused = await frontOffice.SendRawAsync(HttpMethod.Post, $"{path}/codes/{sent.CodeId}/confirm", new ConfirmFamilyLinkRequest(wrong, "Patient"));
+            using var refused = await frontOffice.SendRawAsync(HttpMethod.Post, $"{path}/codes/{sent.CodeId}/confirm", new ConfirmFamilyLinkRequest(wrong, "Patient", memberCode));
             refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest, $"try {attempt}");
         }
 
         // Five wrong tries spend the code: even the right one now shares nothing.
-        using (var spent = await frontOffice.SendRawAsync(HttpMethod.Post, $"{path}/codes/{sent.CodeId}/confirm", new ConfirmFamilyLinkRequest(code, "Patient")))
+        using (var spent = await frontOffice.SendRawAsync(HttpMethod.Post, $"{path}/codes/{sent.CodeId}/confirm", new ConfirmFamilyLinkRequest(code, "Patient", memberCode)))
         {
             spent.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
             (await spent.Content.ReadAsStringAsync(Ct)).ShouldContain("portal.family_code_expired");
@@ -55,7 +56,7 @@ public sealed class FamilyLinkCodeTests(HospitalServer server)
         (await family.GetAsync<List<PatientSummary>>("/api/v1/portal/profiles")).ShouldNotContain(p => p.Id == patient.Id);
 
         // A new code, entered right, makes the link: named to who agreed and the number the code went to.
-        var link = await server.LinkFamilyAtDeskAsync(frontOffice, patient.Id, new LinkFamilyMemberRequest(familyPhone, FamilyRelation.Child, "Patient", true));
+        var link = await FamilyDeskLinks.LinkAsync(server, frontOffice, patient.Id, new LinkFamilyMemberRequest(familyPhone, FamilyRelation.Child, "Patient", true));
         var made = (await frontOffice.GetAsync<PatientPortalAccessDto>(path)).Links.ShouldHaveSingleItem();
         (made.Id, made.Source, made.CodeSentTo, made.IsActive).ShouldBe((link.Id, FamilyLinkSource.FrontDesk, Phone.Normalize(patientPhone), true));
         (await family.GetAsync<List<PatientSummary>>("/api/v1/portal/profiles")).ShouldContain(p => p.Id == patient.Id);
@@ -79,8 +80,10 @@ public sealed class FamilyLinkCodeTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(Users.FrontOffice);
         var (patient, _) = await RegisterAsync(frontOffice, NewMobile());
         var path = $"/api/v1/patients/{patient.Id}/portal-family";
-        var sent = await frontOffice.PostAsync<FamilyDeskCodeSent>(path, new LinkFamilyMemberRequest(NewMobile(), FamilyRelation.Sibling, "Patient", true));
+        var familyPhone = NewMobile();
+        var sent = await frontOffice.PostAsync<FamilyDeskCodeSent>(path, new LinkFamilyMemberRequest(familyPhone, FamilyRelation.Sibling, "Patient", true));
         var code = await server.DeskFamilyCodeAsync(patient.Id);
+        var memberCode = await FamilyDeskLinks.MemberCodeAsync(server, familyPhone);
 
         // The patient's number changes (with its own code, to the new number) before the desk enters the first code.
         var newPhone = NewMobile();
@@ -88,7 +91,7 @@ public sealed class FamilyLinkCodeTests(HospitalServer server)
         await frontOffice.PostAsync<PhoneChangeConfirmed>($"/api/v1/patients/{patient.Id}/phone-change/{change.ChangeId}/confirm",
             new ConfirmPhoneChangeRequest(await PhoneCodeAsync(newPhone)));
 
-        using var refused = await frontOffice.SendRawAsync(HttpMethod.Post, $"{path}/codes/{sent.CodeId}/confirm", new ConfirmFamilyLinkRequest(code, "Patient"));
+        using var refused = await frontOffice.SendRawAsync(HttpMethod.Post, $"{path}/codes/{sent.CodeId}/confirm", new ConfirmFamilyLinkRequest(code, "Patient", memberCode));
         refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await refused.Content.ReadAsStringAsync(Ct)).ShouldContain("portal.family_number_changed");
         (await frontOffice.GetAsync<PatientPortalAccessDto>(path)).Links.ShouldBeEmpty();

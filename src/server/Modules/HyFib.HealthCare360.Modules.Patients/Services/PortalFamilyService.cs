@@ -5,6 +5,7 @@ using System.Text;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Platform.Identity;
+using HyFib.HealthCare360.Platform.Localization;
 using HyFib.HealthCare360.Platform.Notifications;
 
 namespace HyFib.HealthCare360.Modules.Patients.Services;
@@ -15,6 +16,12 @@ namespace HyFib.HealthCare360.Modules.Patients.Services;
 /// enter it as the patient reads it out (MAKER-CHECKER.md, slice 14), in the portal the account holder enters it as the
 /// patient passed it on. No link exists until the code comes back. Each side can see the link and end it.
 /// <see cref="PortalPatientScope"/> reads the links in force, so a link made or ended takes effect at once.
+/// <para>
+/// A link shows the patient's records only to a number proved to be the family member's
+/// (<see cref="PortalFamilyLink.AccountPhoneConfirmedAt"/>): at the desk a second code goes to the number staff typed, and
+/// the family member reads it out with the patient's, so a digit typed wrong shares nothing with the stranger who holds the
+/// number; in the portal the account holder signed in with the number by a code sent to it.
+/// </para>
 /// </summary>
 public sealed class PortalFamilyService(
     HospitalDbContext db,
@@ -68,12 +75,21 @@ public sealed class PortalFamilyService(
     public const string DeskCodeTemplate = "portal.family_code_desk";
 
     /// <summary>
+    /// The SMS with the code the front desk asks the family member for, to the number staff typed for them: the message that
+    /// confirms a mobile number at the hospital (<see cref="PatientPhoneVerificationService.Template"/>). It names neither
+    /// the patient nor the records, so a number typed wrong tells its holder nothing.
+    /// </summary>
+    public const string MemberCodeTemplate = PatientPhoneVerificationService.Template;
+
+    /// <summary>
     /// Starts sharing the patient's records with the portal account of a family member's number at the front desk: a code
-    /// goes by SMS to the patient's own registered mobile number, and nothing is shared until staff enter it as the patient
-    /// reads it out (<see cref="ConfirmAtFrontDeskAsync"/>). The code is the portal's: six digits, ten minutes, five tries,
-    /// used once, kept only hashed, and as many per number as the portal allows (<see cref="RequestCodeAsync"/>), the
-    /// mechanism a new mobile number is confirmed with (<see cref="PatientPhoneChangeService"/>). A patient with no mobile
-    /// number of their own cannot share their records this way (<c>portal.family_no_patient_phone</c>).
+    /// goes by SMS to the patient's own registered mobile number, and another to the family member's, and nothing is shared
+    /// until staff enter both, as the patient and the family member read them out (<see cref="ConfirmAtFrontDeskAsync"/>).
+    /// The patient's code is their agreement; the family member's proves the number typed is theirs. The codes are the
+    /// portal's: six digits, ten minutes, five tries for the pair, used once, kept only hashed, and as many per number as the
+    /// portal allows (<see cref="RequestCodeAsync"/>), the mechanism a new mobile number is confirmed with
+    /// (<see cref="PatientPhoneChangeService"/>). A patient with no mobile number of their own cannot share their records
+    /// this way (<c>portal.family_no_patient_phone</c>).
     /// </summary>
     public async Task<Result<FamilyDeskCodeSent>> LinkAtFrontDeskAsync(Guid patientId, LinkFamilyMemberRequest request, CancellationToken ct)
     {
@@ -126,8 +142,11 @@ public sealed class PortalFamilyService(
             ExpiresAt = now + PortalFamilyCode.Lifetime,
         };
         var secret = SecretTokens.NewNumericCode(6);
+        var memberSecret = SecretTokens.NewNumericCode(6);
         code.CodeHash = HashOf(code.Id, secret);
+        code.MemberCodeHash = MemberHashOf(code.Id, memberSecret);
         db.Add(code);
+        var minutes = ((int)PortalFamilyCode.Lifetime.TotalMinutes).ToString(CultureInfo.InvariantCulture);
         notifications.Queue(
             DeskCodeTemplate,
             NotificationRecipient.Patient(patientPhone, null, patientId, null, patient.PreferredLanguage),
@@ -135,12 +154,22 @@ public sealed class PortalFamilyService(
             {
                 ["code"] = secret,
                 ["number"] = Phone.Mask(accountPhone),
-                ["minutes"] = ((int)PortalFamilyCode.Lifetime.TotalMinutes).ToString(CultureInfo.InvariantCulture),
+                ["minutes"] = minutes,
             },
             [NotificationChannel.Sms],
             PortalFamilyCode.Lifetime);
+
+        // The family member's code, to the number staff typed: it names no patient and no records, so a stranger who holds a
+        // number typed wrong learns nothing, and the family member at the desk, who never gets it, cannot read it out. Written
+        // in the patient's language, the family's likeliest, or English.
+        notifications.Queue(
+            MemberCodeTemplate,
+            new NotificationRecipient(accountPhone, null, patientId, null, PatientLanguages.OrDefault(PatientLanguages.FromPreference(patient.PreferredLanguage))),
+            new Dictionary<string, string> { ["code"] = memberSecret, ["minutes"] = minutes },
+            [NotificationChannel.Sms],
+            PortalFamilyCode.Lifetime);
         audit.Add(new AuditEntry(AuditCategories.Data, "portal.family.code_sent",
-            $"Code sent to the patient's mobile number {Phone.Mask(patientPhone)} to share {patient.Uhid} with the portal account of {Phone.Mask(accountPhone)} at the front desk; agreed by {request.ConsentGivenBy.Trim()}")
+            $"Codes sent to the patient's mobile number {Phone.Mask(patientPhone)} and to the family member's number {Phone.Mask(accountPhone)} to share {patient.Uhid} with the portal account of {Phone.Mask(accountPhone)} at the front desk; agreed by {request.ConsentGivenBy.Trim()}")
         {
             PatientId = patientId,
             EntityType = nameof(PortalFamilyCode),
@@ -148,13 +177,15 @@ public sealed class PortalFamilyService(
         });
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return new FamilyDeskCodeSent(code.Id, Phone.Mask(patientPhone), code.ExpiresAt);
+        return new FamilyDeskCodeSent(code.Id, Phone.Mask(patientPhone), code.ExpiresAt, Phone.Mask(accountPhone));
     }
 
     /// <summary>
-    /// Makes the front desk's link when the code entered is the one sent to the patient's number: wrong codes count (five
-    /// tries, judged one at a time), and the link is made only while the patient still has the number the code went to
-    /// (<c>portal.family_number_changed</c>). Protected (restricted) records stay as hidden in the portal as before.
+    /// Makes the front desk's link when the codes entered are the one sent to the patient's number and the one sent to the
+    /// family member's: wrong codes count (five tries for the pair, judged one at a time, each wrong code named), and the
+    /// link is made only while the patient still has the number the code went to (<c>portal.family_number_changed</c>). The
+    /// link is in force at once: the family member's code proved their number. Protected (restricted) records stay as
+    /// hidden in the portal as before. A code sent before the family member's was asked for shares nothing.
     /// </summary>
     public async Task<Result<FamilyLinkCreated>> ConfirmAtFrontDeskAsync(Guid patientId, Guid codeId, ConfirmFamilyLinkRequest request, CancellationToken ct)
     {
@@ -174,14 +205,17 @@ public sealed class PortalFamilyService(
 
     private async Task<Result<FamilyLinkCreated>> ConfirmTakingTurnsAsync(Guid patientId, Guid codeId, ConfirmFamilyLinkRequest request, CancellationToken ct)
     {
+        // Only a code the desk sent, with one to each number: a portal request's code, or one the desk sent before the family
+        // member's was asked for, cannot prove the family member's number.
         var code = await db.Set<PortalFamilyCode>().FirstOrDefaultAsync(c => c.Id == codeId && c.PatientId == patientId, ct);
-        if (code is null)
+        if (code is null || !code.IsFrontDesk)
         {
             return Error.Rule("portal.family_code_expired", "This code can no longer be used. Send a new one.");
         }
 
         var now = time.GetUtcNow();
-        var verified = code.Verify(HashOf(code.Id, request.Code.Trim()), now);
+        var memberCode = request.MemberCode?.Trim();
+        var verified = code.Verify(HashOf(code.Id, request.Code.Trim()), string.IsNullOrEmpty(memberCode) ? null : MemberHashOf(code.Id, memberCode), now);
         if (verified.IsFailure)
         {
             return verified.Error!;
@@ -214,10 +248,11 @@ public sealed class PortalFamilyService(
             LinkedByUserId = currentUser.UserId,
             ConsentGivenBy = request.ConsentGivenBy.Trim(),
             CodeSentTo = code.TargetPhone,
+            AccountPhoneConfirmedAt = now,
         };
         db.Add(link);
         Audit(link, "portal.family.linked",
-            $"{patient.Uhid} shared with the portal account of {Phone.Mask(code.AccountPhone)} at the front desk, confirmed by a code sent to the patient's number {Phone.Mask(code.TargetPhone)}; agreed by {link.ConsentGivenBy}");
+            $"{patient.Uhid} shared with the portal account of {Phone.Mask(code.AccountPhone)} at the front desk, confirmed by a code sent to the patient's number {Phone.Mask(code.TargetPhone)} and one sent to the family member's number {Phone.Mask(code.AccountPhone)}; agreed by {link.ConsentGivenBy}");
         return new FamilyLinkCreated(link.Id);
     }
 
@@ -256,7 +291,10 @@ public sealed class PortalFamilyService(
 
     // ------------------------------------------------------------------ portal
 
-    /// <summary>The family members on other numbers this account sees, and the accounts that see its own patients.</summary>
+    /// <summary>
+    /// The family members on other numbers this account sees, and the accounts that see its own patients: the links in force
+    /// (<see cref="PortalFamilyLink.InForce"/>), so a link whose number was never proved names nobody to anyone.
+    /// </summary>
     public async Task<Result<PortalFamilyDto>> PortalFamilyAsync(CancellationToken ct)
     {
         if (await scope.AccountPhoneAsync(ct) is not { } phone)
@@ -265,17 +303,18 @@ public sealed class PortalFamilyService(
         }
 
         var own = await scope.OwnNumberPatientIdsAsync(ct);
+        var links = db.Set<PortalFamilyLink>().AsNoTracking().Where(PortalFamilyLink.InForce);
         var linked = await (
-                from l in db.Set<PortalFamilyLink>().AsNoTracking()
+                from l in links
                 join p in db.Set<Patient>() on l.PatientId equals p.Id
-                where l.AccountPhone == phone && l.RevokedAt == null && p.IsActive && p.MergedIntoPatientId == null
+                where l.AccountPhone == phone && p.IsActive && p.MergedIntoPatientId == null
                 orderby l.LinkedAt
                 select new PortalLinkedRelativeDto(l.Id, p.Id, p.FullName, p.Uhid, l.Relation, l.Source, l.LinkedAt))
             .ToListAsync(ct);
         var sharedWith = await (
-                from l in db.Set<PortalFamilyLink>().AsNoTracking()
+                from l in links
                 join p in db.Set<Patient>() on l.PatientId equals p.Id
-                where own.Contains(l.PatientId) && l.RevokedAt == null
+                where own.Contains(l.PatientId)
                 orderby l.LinkedAt
                 select new { l.Id, l.PatientId, p.FullName, l.AccountPhone, l.Relation, l.LinkedAt })
             .ToListAsync(ct);
@@ -286,8 +325,15 @@ public sealed class PortalFamilyService(
     }
 
     /// <summary>
-    /// Sends a code to the family member's own number when the UHID and the number belong to the same patient. The answer
-    /// is the same either way, and both the account and the number are limited in how many codes they get.
+    /// Sends a code to the family member's own number when the UHID and the number belong to the same patient, and the
+    /// patient's number is verified as theirs (<see cref="VerifiedNumbers"/>). The answer is the same either way, and both
+    /// the account and the number are limited in how many codes they get.
+    /// <para>
+    /// An unverified number may be a digit typed wrong at the desk, or one the telco gave to someone new: its holder would
+    /// get the code, and with a UHID guessed (a few hundred tries a day) give their own account the patient's records through
+    /// a link, which the portal shows at once, while the number's own sign-in waits for the patient's date of birth or UHID
+    /// (<see cref="PortalPatientScope"/>). So such a patient gets no code here; the desk verifies the number first.
+    /// </para>
     /// </summary>
     public async Task<Result<FamilyCodeSent>> RequestCodeAsync(RequestFamilyCodeRequest request, CancellationToken ct)
     {
@@ -323,10 +369,11 @@ public sealed class PortalFamilyService(
         var uhid = request.Uhid.Trim().ToUpperInvariant();
         var patient = await db.Set<Patient>()
             .Where(p => p.Uhid == uhid && p.Phone == target && p.IsActive && p.MergedIntoPatientId == null)
+            .Where(VerifiedNumbers.Verified)
             .Select(p => new { p.Id, p.PreferredLanguage })
             .FirstOrDefaultAsync(ct);
         if (patient is not null
-            && await db.Set<PortalFamilyLink>().AnyAsync(l => l.AccountPhone == accountPhone && l.PatientId == patient.Id && l.RevokedAt == null, ct))
+            && await db.Set<PortalFamilyLink>().Where(PortalFamilyLink.InForce).AnyAsync(l => l.AccountPhone == accountPhone && l.PatientId == patient.Id, ct))
         {
             // Only a family member the account already sees gets this answer.
             return Error.Conflict("portal.family_already_linked", "This family member is already in your family.");
@@ -403,6 +450,8 @@ public sealed class PortalFamilyService(
             return Error.Rule("portal.family_code_expired", "This code can no longer be used. Ask for a new one.");
         }
 
+        // The account holder signed in with their number by a code sent to it, and entered the code the patient's number got:
+        // the link is in force at once. A link the account already had whose number was never proved is proved now.
         var link = await db.Set<PortalFamilyLink>()
             .FirstOrDefaultAsync(l => l.AccountPhone == accountPhone && l.PatientId == patient.Id && l.RevokedAt == null, ct);
         if (link is null)
@@ -416,10 +465,17 @@ public sealed class PortalFamilyService(
                 LinkedAt = now,
                 LinkedByUserId = currentUser.UserId,
                 CodeSentTo = code.TargetPhone,
+                AccountPhoneConfirmedAt = now,
             };
             db.Add(link);
             Audit(link, "portal.family.linked",
                 $"{patient.Uhid} shared with the portal account of {Phone.Mask(accountPhone)} by a code sent to {Phone.Mask(code.TargetPhone)}");
+        }
+        else if (link.AccountPhoneConfirmedAt is null)
+        {
+            link.AccountPhoneConfirmedAt = now;
+            Audit(link, "portal.family.confirmed",
+                $"The portal account of {Phone.Mask(accountPhone)} sees {patient.Uhid} now: signed in with its number, it entered a code sent to {Phone.Mask(code.TargetPhone)}");
         }
 
         return new PortalLinkedRelativeDto(link.Id, patient.Id, patient.FullName, patient.Uhid, link.Relation, link.Source, link.LinkedAt);
@@ -529,7 +585,13 @@ public sealed class PortalFamilyService(
                 continue;
             }
 
+            // The new number was proved the holder's by the code the change was confirmed with: a link in force stays in force.
             link.AccountPhone = newPhone;
+            if (link.AccountPhoneConfirmedAt is not null)
+            {
+                link.AccountPhoneConfirmedAt = now;
+            }
+
             moved++;
             Audit(link, "portal.family.moved",
                 $"The portal account of {Phone.Mask(oldPhone)} moved to {Phone.Mask(newPhone)} with its holder's change of number, and still sees the record");
@@ -543,6 +605,9 @@ public sealed class PortalFamilyService(
     private static Error NotSignedIn => Error.Forbidden("portal.account_required", "Sign in to the patient portal first.");
 
     private static string HashOf(Guid codeId, string code) => SecretTokens.Hash($"{codeId:N}:{code}");
+
+    /// <summary>The family member's code, hashed apart from the patient's: one entered in the other's place matches neither.</summary>
+    private static string MemberHashOf(Guid codeId, string code) => SecretTokens.Hash($"{codeId:N}:member:{code}");
 
     /// <summary>
     /// Holds a lock per key until the caller's transaction ends (<c>pg_advisory_xact_lock</c>), in ascending order so two
