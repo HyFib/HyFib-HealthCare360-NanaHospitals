@@ -8,21 +8,33 @@ namespace HyFib.HealthCare360.Platform.Files.OneDrive;
 /// <summary>
 /// The server's <c>documents check</c> command, which <c>Enable-HC360DocumentCopy.ps1</c> runs before it turns the copy on
 /// (gap review D2): it signs in to Microsoft 365 as the app registration with this server's certificate, puts a file in
-/// the OneDrive folder, reads it back, compares it and its QuickXorHash with what it sent, and deletes it. So the copy is
-/// turned on only once the hospital's own tenant has shown that it takes HC360's copies, and each step that fails says
-/// what to put right. Exit code 0 when every step went, 1 when the settings cannot work, 2 when a step failed.
+/// the OneDrive folder, reads it back, compares it and its QuickXorHash with what it sent, finds it among the folder's
+/// changes as the standby will (Graph's delta of the drive, the file placed by its folders' IDs), and deletes it. So the
+/// copy is turned on only once the hospital's own tenant has shown that it takes HC360's copies and gives them to the
+/// standby, and each step that fails says what to put right. Exit code 0 when every step went, 1 when the settings cannot
+/// work, 2 when a step failed.
 /// </summary>
 public static class DocumentCopyCheckCommand
 {
+    /// <summary>How many times the folder's changes are read for the file put, and how long apart: Graph may list it a moment late.</summary>
+    private const int ListedTries = 6;
+
+    private static readonly TimeSpan ListedEvery = TimeSpan.FromSeconds(5);
+
     public static Task<int> RunAsync(DocumentCopyOptions copy, TextWriter output, TextWriter error, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(copy);
         var options = Options.Create(new PlatformOptions { DocumentCopy = copy });
-        return RunAsync(copy, new OutboundClients(), new StoreDocumentCopyCertificate(options), output, error, ct);
+        return RunAsync(copy, new OutboundClients(), new StoreDocumentCopyCertificate(options), output, error, ListedEvery, ct);
     }
 
+    internal static Task<int> RunAsync(
+        DocumentCopyOptions copy, IHttpClientFactory clients, IDocumentCopyCertificate certificate, TextWriter output, TextWriter error, CancellationToken ct) =>
+        RunAsync(copy, clients, certificate, output, error, ListedEvery, ct);
+
     internal static async Task<int> RunAsync(
-        DocumentCopyOptions copy, IHttpClientFactory clients, IDocumentCopyCertificate certificate, TextWriter output, TextWriter error, CancellationToken ct)
+        DocumentCopyOptions copy, IHttpClientFactory clients, IDocumentCopyCertificate certificate, TextWriter output, TextWriter error, TimeSpan listedEvery,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(copy);
         ArgumentNullException.ThrowIfNull(output);
@@ -62,8 +74,19 @@ public static class DocumentCopyCheckCommand
                 return 2;
             }
 
+            step = "finding the file among the folder's changes";
+            await output.WriteLineAsync("    It reads back whole. Finding it among the folder's changes, as the standby will");
+            if (!await ListedAsync(folder, path, listedEvery, ct))
+            {
+                await error.WriteLineAsync(
+                    $"Microsoft Graph's changes of the drive ({copy.DriveId}) do not list {copy.Folder}/{path}, so the standby could not find the documents to fill " +
+                    "its documents folder from. Check that the drive ID is the OneDrive's the folder is in; if it is, run the check again in a few minutes.");
+                await folder.DeleteAsync(path, ct);
+                return 2;
+            }
+
             step = "deleting the file";
-            await output.WriteLineAsync("    It reads back whole. Deleting it");
+            await output.WriteLineAsync("    The standby would find it. Deleting it");
             await folder.DeleteAsync(path, ct);
             await output.WriteLineAsync("The OneDrive folder takes HC360's copies.");
             return 0;
@@ -73,6 +96,28 @@ public static class DocumentCopyCheckCommand
             await error.WriteLineAsync($"Failed {step}: {e.Message}");
             await error.WriteLineAsync(Advice(e.Failure, copy));
             return 2;
+        }
+    }
+
+    /// <summary>
+    /// Whether the folder's changes, read from the start as a standby's first run reads them, list the file at
+    /// <paramref name="path"/>: up to <see cref="ListedTries"/> times, <paramref name="every"/> apart.
+    /// </summary>
+    private static async Task<bool> ListedAsync(OneDriveFolder folder, string path, TimeSpan every, CancellationToken ct)
+    {
+        for (var tried = 1; ; tried++)
+        {
+            if ((await folder.ChangesAsync(null, ct)).Files.Any(f => string.Equals(f.Path, path, StringComparison.Ordinal)))
+            {
+                return true;
+            }
+
+            if (tried == ListedTries)
+            {
+                return false;
+            }
+
+            await Task.Delay(every, ct);
         }
     }
 

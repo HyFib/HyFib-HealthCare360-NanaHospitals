@@ -1,4 +1,5 @@
 using System.Buffers.Text;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -14,17 +15,31 @@ namespace HyFib.HealthCare360.Platform.Tests;
 /// A Microsoft Entra ID and Microsoft Graph of the tests' own: one tenant, one app registration whose certificate it
 /// checks each sign-in against, and one drive whose files are held in memory, with Graph's answers: an item with its
 /// QuickXorHash, a redirect to a download address that needs no token, Graph's errors, and the drive's delta, a page at
-/// a time. Paths are the drive's, from its root: <c>HC360/files/2026/12/….bin</c>.
+/// a time. Paths are the drive's, from its root: <c>HC360/files/2026/12/….bin</c>; a file's folders are made as it is put.
 /// </summary>
+/// <remarks>
+/// The delta is as Microsoft Learn's "driveItem: delta" describes it, not as a test would like it: an item's
+/// <c>parentReference</c> has the ID of its folder and no <c>path</c> ("won't include a value for path ... always track
+/// items by id"); the first look lists the root, every folder and every file; a later one lists each item changed since,
+/// with the folders above it ("the parent hierarchy of the changed items", Best practices for discovering files and
+/// detecting changes at scale); a deleted item comes with its ID and no name (OneDrive for work or school omits it); only
+/// the properties <c>$select</c> names are given, and the links carry it on; and a link Graph no longer takes is answered
+/// 410 Gone (<see cref="ExpireDeltaLinks"/>).
+/// </remarks>
 internal sealed class FakeGraph : HttpMessageHandler
 {
     public const string Tenant = "nanahospitals.onmicrosoft.com";
     public const string ClientId = "6f0c4b8e-2d1a-4c3e-9b7f-1a2b3c4d5e6f";
     public const string DriveId = "b!testdrive";
+    public const string RootId = "01ROOTOFTHETESTDRIVE0000000000000";
     public const int PageSize = 2;
 
+    private readonly Lock _lock = new();
     private readonly List<(string Path, bool Deleted)> _changes = [];
+    private readonly HashSet<string> _folders = new(StringComparer.Ordinal);
     private readonly HashSet<string> _validTokens = [];
+    private readonly List<(HttpMethod Method, Uri Uri, bool HadToken)> _requests = [];
+    private int _generation;
 
     public FakeGraph()
     {
@@ -36,10 +51,20 @@ internal sealed class FakeGraph : HttpMessageHandler
     /// <summary>The certificate registered on the app registration, with its private key, as the server holds it.</summary>
     public X509Certificate2 Certificate { get; }
 
-    public Dictionary<string, byte[]> Files { get; } = new(StringComparer.Ordinal);
+    /// <summary>The drive's files by path. The server's background jobs reach it as the tests do, so it takes both at once.</summary>
+    public ConcurrentDictionary<string, byte[]> Files { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Each request: its method, its address, and whether it carried a token.</summary>
-    public List<(HttpMethod Method, Uri Uri, bool HadToken)> Requests { get; } = [];
+    /// <summary>Each request so far: its method, its address, and whether it carried a token.</summary>
+    public IReadOnlyList<(HttpMethod Method, Uri Uri, bool HadToken)> Requests
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _requests];
+            }
+        }
+    }
 
     public int TokensIssued { get; private set; }
 
@@ -52,15 +77,47 @@ internal sealed class FakeGraph : HttpMessageHandler
     /// <summary>Where Graph's redirect for a download points: https unless a test says otherwise.</summary>
     public string DownloadScheme { get; set; } = "https";
 
-    /// <summary>Graph no longer takes the tokens it gave: the next request with one is refused (401).</summary>
-    public void RevokeTokens() => _validTokens.Clear();
+    /// <summary>A later look lists the items changed without the folders above them, as Graph does when asked to (deltaExcludeParent).</summary>
+    public bool ExcludeParents { get; set; }
 
-    /// <summary>A file put on the drive by someone else, as through Graph.</summary>
+    /// <summary>The delta lists each item before the folders it is in: Graph promises no order.</summary>
+    public bool ChildrenFirst { get; set; }
+
+    /// <summary>Graph no longer takes the tokens it gave: the next request with one is refused (401).</summary>
+    public void RevokeTokens()
+    {
+        lock (_lock)
+        {
+            _validTokens.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Graph no longer takes the delta links it gave (kept too long, or its own state changed): each is answered 410 Gone,
+    /// with a link that looks at the drive from the start.
+    /// </summary>
+    public void ExpireDeltaLinks()
+    {
+        lock (_lock)
+        {
+            _generation++;
+        }
+    }
+
+    /// <summary>A file put on the drive by someone else, as through Graph: its folders are made as need be.</summary>
     public void Put(string path, byte[] content)
     {
-        Files[path] = content;
-        _changes.Add((path, false));
+        lock (_lock)
+        {
+            MakeFolders(path);
+            Files[path] = content;
+            _changes.Add((path, false));
+        }
     }
+
+    /// <summary>The ID Graph gives the item at <paramref name="path"/> (the root's for an empty path), the same for as long as it is there.</summary>
+    public static string IdOf(string path) =>
+        path.Length == 0 ? RootId : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)))[..32];
 
     /// <summary>Options with the copy on, to this tenant, app and drive.</summary>
     public static IOptions<PlatformOptions> Options(string folder = "HC360") => Microsoft.Extensions.Options.Options.Create(new PlatformOptions
@@ -87,7 +144,11 @@ internal sealed class FakeGraph : HttpMessageHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var uri = request.RequestUri!;
-        Requests.Add((request.Method, uri, request.Headers.Authorization is not null));
+        lock (_lock)
+        {
+            _requests.Add((request.Method, uri, request.Headers.Authorization is not null));
+        }
+
         if (Offline)
         {
             throw new HttpRequestException("No such host is known. (graph.microsoft.com:443)");
@@ -134,9 +195,12 @@ internal sealed class FakeGraph : HttpMessageHandler
                 "AADSTS700027: The certificate with identifier used to sign the client assertion is not registered on application.\r\nTrace ID: 1", entra: true);
         }
 
-        var token = $"token-{++TokensIssued}";
-        _validTokens.Add(token);
-        return Json(HttpStatusCode.OK, new JsonObject { ["token_type"] = "Bearer", ["expires_in"] = 3599, ["access_token"] = token });
+        lock (_lock)
+        {
+            var token = $"token-{++TokensIssued}";
+            _validTokens.Add(token);
+            return Json(HttpStatusCode.OK, new JsonObject { ["token_type"] = "Bearer", ["expires_in"] = 3599, ["access_token"] = token });
+        }
     }
 
     /// <summary>Signed with the registered certificate's key, for this tenant's token endpoint and this app.</summary>
@@ -174,7 +238,13 @@ internal sealed class FakeGraph : HttpMessageHandler
 
     private async Task<HttpResponseMessage> GraphAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        if (request.Headers.Authorization is not { Scheme: "Bearer", Parameter: { } token } || !_validTokens.Contains(token))
+        bool tokenHolds;
+        lock (_lock)
+        {
+            tokenHolds = request.Headers.Authorization is { Scheme: "Bearer", Parameter: { } token } && _validTokens.Contains(token);
+        }
+
+        if (!tokenHolds)
         {
             return Error(HttpStatusCode.Unauthorized, "InvalidAuthenticationToken", "Access token has expired or is not yet valid.");
         }
@@ -187,9 +257,21 @@ internal sealed class FakeGraph : HttpMessageHandler
         }
 
         var rest = raw[drive.Length..];
+        var select = Selected(request.RequestUri!);
         if (rest == "root/delta" && request.Method == HttpMethod.Get)
         {
-            return Delta(request.RequestUri!);
+            lock (_lock)
+            {
+                return Delta(request.RequestUri!, select);
+            }
+        }
+
+        if (rest == "root" && request.Method == HttpMethod.Get)
+        {
+            lock (_lock)
+            {
+                return Json(HttpStatusCode.OK, Only(RootItem(), select));
+            }
         }
 
         if (!rest.StartsWith("root:/", StringComparison.Ordinal))
@@ -200,11 +282,14 @@ internal sealed class FakeGraph : HttpMessageHandler
         if (rest.EndsWith(":/children", StringComparison.Ordinal) && request.Method == HttpMethod.Get)
         {
             var folder = string.Join('/', rest["root:/".Length..^":/children".Length].Split('/').Select(Uri.UnescapeDataString));
-            var children = Files.Keys.Where(k => k.StartsWith(folder + "/", StringComparison.Ordinal) && !k[(folder.Length + 1)..].Contains('/'))
-                .Order(StringComparer.Ordinal).Select(k => (JsonNode)Item(k)).ToArray();
-            return children.Length == 0 && !Files.Keys.Any(k => k.StartsWith(folder + "/", StringComparison.Ordinal))
-                ? Error(HttpStatusCode.NotFound, "itemNotFound", "The resource could not be found.")
-                : Json(HttpStatusCode.OK, new JsonObject { ["value"] = new JsonArray(children) });
+            lock (_lock)
+            {
+                var children = Files.Keys.Where(k => k.StartsWith(folder + "/", StringComparison.Ordinal) && !k[(folder.Length + 1)..].Contains('/'))
+                    .Order(StringComparer.Ordinal).Select(k => (JsonNode)Only(FileItem(k, inDelta: false), select)).ToArray();
+                return !_folders.Contains(folder)
+                    ? Error(HttpStatusCode.NotFound, "itemNotFound", "The resource could not be found.")
+                    : Json(HttpStatusCode.OK, new JsonObject { ["value"] = new JsonArray(children) });
+            }
         }
 
         var content = rest.EndsWith(":/content", StringComparison.Ordinal);
@@ -213,7 +298,10 @@ internal sealed class FakeGraph : HttpMessageHandler
         if (content && request.Method == HttpMethod.Put)
         {
             Put(path, await request.Content!.ReadAsByteArrayAsync(ct));
-            return Json(HttpStatusCode.Created, Item(path));
+            lock (_lock)
+            {
+                return Json(HttpStatusCode.Created, FileItem(path, inDelta: false));
+            }
         }
 
         if (!Files.ContainsKey(path))
@@ -230,56 +318,197 @@ internal sealed class FakeGraph : HttpMessageHandler
 
         if (request.Method == HttpMethod.Delete)
         {
-            Files.Remove(path);
-            _changes.Add((path, true));
+            lock (_lock)
+            {
+                Files.TryRemove(path, out _);
+                _changes.Add((path, true));
+            }
+
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         }
 
-        return Json(HttpStatusCode.OK, Item(path));
+        lock (_lock)
+        {
+            return Json(HttpStatusCode.OK, Only(FileItem(path, inDelta: false), select));
+        }
     }
 
-    /// <summary>The changes since the link's token, a page of <see cref="PageSize"/> at a time, as Graph pages them.</summary>
-    private HttpResponseMessage Delta(Uri uri)
+    /// <summary>
+    /// The drive's delta from the link's token (the whole drive without one), a page of <see cref="PageSize"/> items at a
+    /// time; 410 Gone for a link of before <see cref="ExpireDeltaLinks"/>.
+    /// </summary>
+    private HttpResponseMessage Delta(Uri uri, string[]? select)
     {
         var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
-        var since = int.Parse(query["token"] ?? "0", System.Globalization.CultureInfo.InvariantCulture);
-        var skip = int.Parse(query["skip"] ?? "0", System.Globalization.CultureInfo.InvariantCulture);
-        var latest = _changes.Skip(since).Select(c => c.Path).Distinct().ToList();
-        var page = new JsonArray();
-        foreach (var path in latest.Skip(skip).Take(PageSize))
+        var baseUrl = $"https://graph.microsoft.com/v1.0/drives/{Uri.EscapeDataString(DriveId)}/root/delta";
+        var keep = select is null ? string.Empty : "$select=" + string.Join(',', select) + "&";
+        int? since = null;
+        if (query["token"] is { } token)
         {
-            page.Add(Files.ContainsKey(path)
-                ? Item(path)
-                : new JsonObject { ["name"] = path.Split('/')[^1], ["deleted"] = new JsonObject { ["state"] = "deleted" }, ["parentReference"] = new JsonObject() });
+            var parts = token.Split('-');
+            if (int.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture) != _generation)
+            {
+                var gone = Json(HttpStatusCode.Gone, new JsonObject
+                {
+                    ["error"] = new JsonObject
+                    {
+                        ["code"] = "resyncRequired",
+                        ["message"] = "Resync required. Replace any local items with the server's version (including deletes) if you're sure that the service was " +
+                                      "up to date with your local changes when you last sync'd. Upload any local changes that the server doesn't know about.",
+                        ["innerError"] = new JsonObject { ["code"] = "resyncChangesApplyDifferences" },
+                    },
+                });
+                gone.Headers.Location = new Uri($"{baseUrl}?{keep}".TrimEnd('?', '&'));
+                return gone;
+            }
+
+            since = int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture);
         }
 
-        var body = new JsonObject { ["value"] = page };
-        var baseUrl = $"https://graph.microsoft.com/v1.0/drives/{Uri.EscapeDataString(DriveId)}/root/delta";
-        if (skip + PageSize < latest.Count)
+        var skip = int.Parse(query["skip"] ?? "0", System.Globalization.CultureInfo.InvariantCulture);
+        var items = since is { } from ? ChangedSince(from) : Everything();
+        if (ChildrenFirst)
         {
-            body["@odata.nextLink"] = $"{baseUrl}?token={since}&skip={skip + PageSize}";
+            items.Reverse();
+        }
+
+        var body = new JsonObject { ["value"] = new JsonArray([.. items.Skip(skip).Take(PageSize).Select(i => (JsonNode)Only(i, select))]) };
+        var tokenPart = query["token"] is { } given ? $"token={given}&" : string.Empty;
+        if (skip + PageSize < items.Count)
+        {
+            body["@odata.nextLink"] = $"{baseUrl}?{keep}{tokenPart}skip={skip + PageSize}";
         }
         else
         {
-            body["@odata.deltaLink"] = $"{baseUrl}?token={_changes.Count}";
+            body["@odata.deltaLink"] = $"{baseUrl}?{keep}token={_generation}-{_changes.Count}";
         }
 
         return Json(HttpStatusCode.OK, body);
     }
 
-    private JsonObject Item(string path)
+    /// <summary>The first look: the root, every folder and every file.</summary>
+    private List<JsonObject> Everything() =>
+    [
+        RootItem(),
+        .. _folders.Order(StringComparer.Ordinal).Select(FolderItem),
+        .. Files.Keys.Order(StringComparer.Ordinal).Select(path => FileItem(path, inDelta: true)),
+    ];
+
+    /// <summary>Each item changed since <paramref name="since"/>, in its latest state, after the folders above it unless <see cref="ExcludeParents"/>.</summary>
+    private List<JsonObject> ChangedSince(int since)
+    {
+        var items = new List<JsonObject>();
+        var listed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var path in _changes.Skip(since).Select(c => c.Path).Distinct(StringComparer.Ordinal).ToList())
+        {
+            if (!ExcludeParents)
+            {
+                foreach (var folder in FoldersAbove(path))
+                {
+                    if (listed.Add(folder))
+                    {
+                        items.Add(folder.Length == 0 ? RootItem() : FolderItem(folder));
+                    }
+                }
+            }
+
+            if (listed.Add(path))
+            {
+                items.Add(_folders.Contains(path) ? FolderItem(path) : Files.ContainsKey(path) ? FileItem(path, inDelta: true) : DeletedItem(path));
+            }
+        }
+
+        return items;
+    }
+
+    /// <summary>The folders above <paramref name="path"/>, the root (empty) first.</summary>
+    private static IEnumerable<string> FoldersAbove(string path)
+    {
+        yield return string.Empty;
+        for (var slash = path.IndexOf('/', StringComparison.Ordinal); slash > 0; slash = path.IndexOf('/', slash + 1))
+        {
+            yield return path[..slash];
+        }
+    }
+
+    private void MakeFolders(string path)
     {
         var slash = path.LastIndexOf('/');
-        var folder = slash < 0 ? string.Empty : path[..slash];
+        if (slash <= 0 || _folders.Contains(path[..slash]))
+        {
+            return;
+        }
+
+        MakeFolders(path[..slash]);
+        _folders.Add(path[..slash]);
+        _changes.Add((path[..slash], false));
+    }
+
+    private static JsonObject RootItem() => new()
+    {
+        ["id"] = RootId,
+        ["name"] = "root",
+        ["folder"] = new JsonObject { ["childCount"] = 1 },
+        ["root"] = new JsonObject(),
+        ["parentReference"] = new JsonObject { ["driveType"] = "business", ["driveId"] = DriveId },
+    };
+
+    private static JsonObject FolderItem(string path)
+    {
+        var (folder, name) = Split(path);
         return new JsonObject
         {
-            ["id"] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)))[..16],
-            ["name"] = path[(slash + 1)..],
-            ["size"] = Files[path].LongLength,
-            ["file"] = new JsonObject { ["hashes"] = new JsonObject { ["quickXorHash"] = QuickXorHash.Of(Files[path]) } },
-            ["parentReference"] = new JsonObject { ["driveId"] = DriveId, ["path"] = $"/drives/{DriveId}/root:" + (folder.Length > 0 ? "/" + folder : string.Empty) },
+            ["id"] = IdOf(path),
+            ["name"] = name,
+            ["folder"] = new JsonObject { ["childCount"] = 1 },
+            ["parentReference"] = new JsonObject { ["driveType"] = "business", ["driveId"] = DriveId, ["id"] = IdOf(folder) },
         };
     }
+
+    /// <summary>A file as Graph gives it: in the delta, its folder by ID alone; elsewhere by its path too.</summary>
+    private JsonObject FileItem(string path, bool inDelta)
+    {
+        var (folder, name) = Split(path);
+        var parent = new JsonObject { ["driveType"] = "business", ["driveId"] = DriveId, ["id"] = IdOf(folder) };
+        if (!inDelta)
+        {
+            parent["path"] = $"/drives/{DriveId}/root:" + (folder.Length > 0 ? "/" + string.Join('/', folder.Split('/').Select(Uri.EscapeDataString)) : string.Empty);
+        }
+
+        var bytes = Files[path];
+        return new JsonObject
+        {
+            ["id"] = IdOf(path),
+            ["name"] = name,
+            ["size"] = bytes.LongLength,
+            ["file"] = new JsonObject { ["hashes"] = new JsonObject { ["quickXorHash"] = QuickXorHash.Of(bytes) } },
+            ["parentReference"] = parent,
+        };
+    }
+
+    /// <summary>A deleted item as OneDrive for work or school gives it in the delta: its ID, its folder's, and no name.</summary>
+    private static JsonObject DeletedItem(string path) => new()
+    {
+        ["id"] = IdOf(path),
+        ["deleted"] = new JsonObject { ["state"] = "deleted" },
+        ["parentReference"] = new JsonObject { ["driveType"] = "business", ["driveId"] = DriveId, ["id"] = IdOf(Split(path).Folder) },
+    };
+
+    private static (string Folder, string Name) Split(string path)
+    {
+        var slash = path.LastIndexOf('/');
+        return slash < 0 ? (string.Empty, path) : (path[..slash], path[(slash + 1)..]);
+    }
+
+    /// <summary>The properties <c>$select</c> names, or null when it names none (all are given).</summary>
+    private static string[]? Selected(Uri uri) =>
+        System.Web.HttpUtility.ParseQueryString(uri.Query)["$select"]?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>The item with only the properties <paramref name="select"/> names, as Graph gives it.</summary>
+    private static JsonObject Only(JsonObject item, string[]? select) =>
+        select is null
+            ? item
+            : new JsonObject(item.Where(p => select.Contains(p.Key, StringComparer.OrdinalIgnoreCase)).Select(p => KeyValuePair.Create(p.Key, p.Value?.DeepClone())));
 
     public static HttpResponseMessage Error(HttpStatusCode status, string code, string message, bool entra = false) =>
         Json(status, entra

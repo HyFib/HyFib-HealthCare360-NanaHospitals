@@ -131,7 +131,16 @@ internal sealed class GraphTokens(
 
         using (response)
         {
-            var body = await response.Content.ReadAsStringAsync(ct);
+            string body;
+            try
+            {
+                body = await response.Content.ReadAsStringAsync(ct);
+            }
+            catch (Exception e) when (e is HttpRequestException or IOException || (e is OperationCanceledException && !ct.IsCancellationRequested))
+            {
+                throw new OneDriveException(OneDriveFailure.Unreachable, $"Microsoft Entra ID ({new Uri(endpoint).Host}) broke off its answer: {e.Message}", e);
+            }
+
             if (!response.IsSuccessStatusCode)
             {
                 var failure = (int)response.StatusCode >= 500 || response.StatusCode == HttpStatusCode.TooManyRequests
@@ -140,17 +149,38 @@ internal sealed class GraphTokens(
                 throw new OneDriveException(failure, $"Microsoft Entra ID refused HC360's sign-in ({(int)response.StatusCode}): {TokenError(body)}");
             }
 
-            var json = JsonNode.Parse(body);
-            var token = json?["access_token"]?.GetValue<string>();
-            var seconds = json?["expires_in"] is { } expires
-                ? expires.GetValueKind() == JsonValueKind.String ? int.Parse(expires.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture) : expires.GetValue<int>()
-                : 3600;
+            var (token, seconds) = ReadToken(body);
             if (string.IsNullOrEmpty(token))
             {
                 throw new OneDriveException(OneDriveFailure.Credentials, "Microsoft Entra ID answered HC360's sign-in without an access token.");
             }
 
             return (token, now.AddSeconds(Math.Max(60, seconds - 300)));
+        }
+    }
+
+    /// <summary>
+    /// The access token and its lifetime in seconds (an hour when not given). An answer that is not Entra ID's (a proxy's
+    /// page in its place) is OneDrive out of reach, which passes, not an error that fails the save waiting for its copy.
+    /// </summary>
+    private static (string? Token, int Seconds) ReadToken(string body)
+    {
+        try
+        {
+            var json = JsonNode.Parse(body) as JsonObject;
+            var token = json?["access_token"] is JsonValue access && access.TryGetValue<string>(out var text) ? text : null;
+            var seconds = json?["expires_in"] switch
+            {
+                JsonValue expires when expires.TryGetValue<int>(out var number) => number,
+                JsonValue expires when expires.TryGetValue<string>(out var written)
+                    && int.TryParse(written, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number) => number,
+                _ => 3600,
+            };
+            return (token, seconds);
+        }
+        catch (JsonException e)
+        {
+            throw new OneDriveException(OneDriveFailure.Unreachable, "Microsoft Entra ID answered HC360's sign-in with something that is not JSON (a proxy in the way?).", e);
         }
     }
 
@@ -194,9 +224,11 @@ internal sealed class GraphTokens(
     {
         try
         {
-            var json = JsonNode.Parse(body);
-            var error = json?["error"]?.GetValue<string>();
-            var description = json?["error_description"]?.GetValue<string>()?.Split('\n', 2)[0].Trim();
+            var json = JsonNode.Parse(body) as JsonObject;
+            var error = json?["error"] is JsonValue code && code.TryGetValue<string>(out var said) ? said : null;
+            var description = json?["error_description"] is JsonValue text && text.TryGetValue<string>(out var described)
+                ? described.Split('\n', 2)[0].Trim()
+                : null;
             if (error is not null)
             {
                 return description is { Length: > 0 } ? $"{error}: {description}" : error;
