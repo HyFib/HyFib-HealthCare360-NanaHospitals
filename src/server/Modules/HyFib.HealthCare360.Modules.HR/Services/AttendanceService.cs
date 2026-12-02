@@ -102,6 +102,7 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
 
         var now = time.GetUtcNow();
         var written = 0;
+        var lossOfPayChanged = new HashSet<(int Year, int Month)>();
         foreach (var employee in batch)
         {
             var plans = new List<(AttendanceDayPlan Plan, DayKind Kind, Guid? ShiftId)>();
@@ -110,8 +111,11 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
                 plans.Add(PlanDay(employee, date, roster[(employee.Id, date)].Select(r => (r.ShiftId, r.IsWeekOff)).ToList(), shifts, holidays));
             }
 
+            // A corrected out-time with no in-time is placed by the day's shift (a night shift's morning out-punch is the next
+            // day's), so it falls in that day's punch window.
             var approved = regularisations[employee.Id].ToList();
-            var allPunches = punches[employee.Id].Concat(approved.SelectMany(r => r.RequestedPunches()));
+            var shiftOn = plans.ToDictionary(p => p.Plan.Date, p => p.Plan.Shift);
+            var allPunches = punches[employee.Id].Concat(approved.SelectMany(r => r.RequestedPunches(shiftOn.GetValueOrDefault(r.Date))));
             var allocated = PunchAllocator.Allocate(plans.Select(p => p.Plan).ToList(), allPunches);
 
             foreach (var (plan, kind, shiftId) in plans.Where(p => p.Plan.Date >= from && p.Plan.Date <= to))
@@ -136,7 +140,13 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
                     IsRegularised: dayRegularisations.Count > 0);
                 var outcome = AttendanceCalculator.Calculate(input);
 
-                if (!existing.TryGetValue((employee.Id, date), out var day))
+                // Payroll counts a day with no computed attendance as a day's loss of pay (LopCalculator).
+                var lossOfPayBefore = 1m;
+                if (existing.TryGetValue((employee.Id, date), out var day))
+                {
+                    lossOfPayBefore = day.LopDays;
+                }
+                else
                 {
                     day = new AttendanceDay { FacilityId = facilityId, EmployeeId = employee.Id, Date = date };
                     db.Add(day);
@@ -145,8 +155,19 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
                 if (day.Apply(outcome, shiftId, HrClock.ToUtc, dayPunches.Count, now).IsSuccess)
                 {
                     written++;
+                    if (day.LopDays != lossOfPayBefore)
+                    {
+                        lossOfPayChanged.Add((date.Year, date.Month));
+                    }
                 }
             }
+        }
+
+        // A processed payroll was worked out with the loss of pay as it was (a correction approved since, leave decided, punches
+        // that came late): its month goes back to draft, to be processed again before it can be approved.
+        if (lossOfPayChanged.Count > 0)
+        {
+            await PayrollReprocessing.SendBackFacilityMonthsAsync(db, facilityId, lossOfPayChanged, ct);
         }
 
         await db.SaveChangesAsync(ct);
