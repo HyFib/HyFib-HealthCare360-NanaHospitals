@@ -7,6 +7,7 @@ import {
   auditTrailKeptText,
   auditYearsError,
   availableCorrectionFields,
+  awareAtFixedReason,
   breachClock,
   breachListClock,
   breachPeopleText,
@@ -314,6 +315,16 @@ describe('the 72-hour clock', () => {
 
   it('allows an extension only beyond the usual 72 hours', () => {
     expect(extensionMinimum('2026-10-01T04:30:00Z')).toBe('2026-10-04T04:30:00.000Z');
+  });
+
+  it('fixes when the hospital became aware once the Board or CERT-In has been told', () => {
+    expect(awareAtFixedReason({ boardInformedAt: null, certInReportedAt: null })).toBeNull();
+    expect(awareAtFixedReason({ boardInformedAt: '2026-10-01T06:00:00Z', certInReportedAt: null })).toMatch(
+      /Board has been told/,
+    );
+    expect(awareAtFixedReason({ boardInformedAt: null, certInReportedAt: '2026-10-01T05:00:00Z' })).toMatch(
+      /CERT-In has been told/,
+    );
   });
 });
 

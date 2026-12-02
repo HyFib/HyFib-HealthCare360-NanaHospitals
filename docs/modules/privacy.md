@@ -181,7 +181,7 @@ Availability`. Data categories: `Identity, Contact, Health, Financial, Governmen
 | GET | `/` | `openOnly, search, page, pageSize` → `PagedResult<BreachListItem {id, breachNumber, title, status, awareAt, reportDueAt, reportOverdue, estimatedAffected, affectedListed, notified, boardInformedAt, reportSubmittedAt, certInType, certInReportDueAt, certInReportedAt, certInReportOverdue}>` |
 | GET | `/{id}` | → `BreachDetail {…, description, occurredFrom, occurredTo, nature[], location, dataCategories[], consequences, mitigation, principalSteps, cause, findings, remediation, principalNotice, boardInformedAt, reportDueAt, extendedUntil, reportSubmittedAt, boardReference, closedAt, closingNote, notifiedAt, withoutContact, missingForReport[], missingForNotice[], version, certInType, certInReportDueAt (awareAt + 6 h), certInReportedAt, certInReference, certInReportOverdue}` |
 | POST | `/` | `SaveBreachRequest {title, description, awareAt, occurredFrom?, occurredTo?, nature[], location?, dataCategories[], estimatedAffected?, consequences?, mitigation?, principalSteps?, cause?, findings?, remediation?, principalNotice? (≤ 320, the SMS), version?, certInType? (a CERT-In Annexure I kind, or none; kept as it was once CERT-In has been told)}` → 201 `{id, breachNumber}`; alerts every holder. `cause` is rule 7(2)(b)(i) (the events and reasons), `findings` rule 7(2)(b)(iii) (any findings about who caused it) |
-| PUT | `/{id}` | same, with `version` |
+| PUT | `/{id}` | same, with `version`. `awareAt` is fixed once the Board or CERT-In has been told (400 on `awareAt`; the same minute is no change) |
 | POST | `/{id}/board-informed` | `{at, reference?}`: the Board was told |
 | POST | `/{id}/extension` | `{until, reference?}`: the Board allowed more time (after the 72 hours) |
 | POST | `/{id}/report-submitted` | `{at, reference?}`: needs the Board told first, and `missingForReport` empty |
@@ -194,7 +194,9 @@ Availability`. Data categories: `Identity, Contact, Health, Financial, Governmen
 | POST | `/{id}/notify` | needs `missingForNotice` empty and the breach not closed → `{queued, withoutContact, alreadyNotified}` |
 
 **The 72-hour clock** starts at `awareAt`. `reportDueAt` = `awareAt` + 72 h, or the extension. `reportOverdue` is
-true until the report is recorded.
+true until the report is recorded. `awareAt` can be corrected while the breach is recorded, and is fixed once the Board
+or CERT-In has been told (`Breach.ChangeAwareAt`): their deadlines run from it and what they were told gives it, so a
+report sent late cannot be made to look on time. The edit form shows it greyed out, saying why.
 
 **Notices.**
 

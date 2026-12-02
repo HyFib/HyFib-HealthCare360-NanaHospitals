@@ -478,6 +478,20 @@ export function nextBreachStep(status: BreachStatus): 'boardInformed' | 'reportS
   }
 }
 
+/**
+ * Why the time the hospital became aware can no longer change, or null while it can: once the Board or CERT-In has been
+ * told, their deadlines run from it, and the server refuses a change (Breach.ChangeAwareAt).
+ */
+export function awareAtFixedReason(breach: {
+  boardInformedAt: string | null;
+  certInReportedAt: string | null;
+}): string | null {
+  if (breach.boardInformedAt) {
+    return 'Fixed once the Board has been told: the deadline for its report runs from it.';
+  }
+  return breach.certInReportedAt ? 'Fixed once CERT-In has been told: the deadline for its report runs from it.' : null;
+}
+
 /** The earliest end of an extension: the Board can only extend beyond the usual 72 hours. */
 export function extensionMinimum(awareAtIso: string): string {
   return new Date(Date.parse(awareAtIso) + 72 * HOUR).toISOString();
