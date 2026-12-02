@@ -31,8 +31,9 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// a change to a year's leave balance, an encashment and a full and final settlement included, reaches the next year's opening
 /// balance (SQH-9); an exemption from attendance waits for a second person, or for a new employee is shown to whoever approves
 /// their salary structure, and nobody edits or separates their own record (SQH-7); an employee's own tax declaration and
-/// computation are theirs whichever facility they are signed in at (SQH-24). Separation gives back no leave a payroll already
-/// approved paid, and a rejoiner's new record takes their sign-in, so their own pay is kept from them there too.
+/// computation are theirs whichever facility they are signed in at (SQH-24). Separation is recorded as it happened even when a
+/// payroll already approved paid days after the last working day: leave it paid stays debited, and HR are told what to recover;
+/// a rejoiner's new record takes their sign-in, so their own pay is kept from them there too.
 /// </summary>
 public sealed class EmployeeRecordReviewTests(HospitalServer server)
 {
@@ -200,7 +201,7 @@ public sealed class EmployeeRecordReviewTests(HospitalServer server)
     }
 
     [Fact]
-    public async Task Separation_does_not_give_back_leave_a_payroll_already_approved_paid()
+    public async Task Separation_keeps_debited_the_leave_a_payroll_already_approved_paid_and_says_so()
     {
         var admin = await server.SignInAsync(Users.HospitalAdmin);
         var manager = await server.SignInAsync(Users.HrManager);
@@ -223,17 +224,20 @@ public sealed class EmployeeRecordReviewTests(HospitalServer server)
 
         try
         {
-            // A last working day before the leave would give those days back, to be paid again in the settlement: refused, and the
-            // employee is not separated.
+            // Leaving on Monday 10 March, before the leave: the separation is recorded as it happened. The leave is cancelled, but
+            // its three days stay debited (the payroll paid them as leave, and the full and final settlement recovers their pay), and
+            // HR are told so, and that March was paid in full.
             var version = (await admin.GetAsync<EmployeeDetail>($"{Employees}/{employee.Id}")).Version;
-            (await TheatreCases.RefusalAsync(admin, HttpMethod.Post, $"{Employees}/{employee.Id}/separate",
-                    new SeparateEmployeeRequest(new DateOnly(2098, 3, 10), SeparationReason.Resignation, null, version)))
-                .ShouldBe((HttpStatusCode.UnprocessableEntity, LeaveService.PayrollClosedCode));
-            (await admin.GetAsync<EmployeeDetail>($"{Employees}/{employee.Id}")).Status.ShouldBe(EmployeeStatus.Active);
-
-            // A last working day after the leave gives nothing back.
-            await admin.PostAsync($"{Employees}/{employee.Id}/separate", new SeparateEmployeeRequest(new DateOnly(2098, 3, 20), SeparationReason.Resignation, null, version));
+            var outcome = await admin.PostAsync<SeparationOutcome>($"{Employees}/{employee.Id}/separate",
+                new SeparateEmployeeRequest(new DateOnly(2098, 3, 10), SeparationReason.Resignation, null, version));
+            (await admin.GetAsync<EmployeeDetail>($"{Employees}/{employee.Id}")).Status.ShouldBe(EmployeeStatus.Separated);
+            (await admin.GetAsync<PagedResult<LeaveRequestDto>>($"{Leave}/requests?employeeId={employee.Id}")).Items.Single(r => r.Id == leave)
+                .Status.ShouldBe(Modules.HR.Domain.ApprovalStatus.Cancelled);
             (await ClosingAsync(admin, employee.Id, 2098)).ShouldBe(7m);
+            outcome.Warnings.Count.ShouldBe(2);
+            outcome.Warnings.ShouldContain(w => w.StartsWith("The payroll of March 2098 is already approved", StringComparison.Ordinal));
+            outcome.Warnings.ShouldContain(w => w.StartsWith("3 day(s) of Earned Leave from 17 Mar to 19 Mar 2098", StringComparison.Ordinal));
+            (await AuditAsync("leave.separation_paid_days_kept", leave)).Severity.ShouldBe(AuditSeverity.Warning);
         }
         finally
         {

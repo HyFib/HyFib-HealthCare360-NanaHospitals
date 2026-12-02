@@ -8,6 +8,7 @@ using HyFib.HealthCare360.Modules.HR.Features.Payroll;
 using HyFib.HealthCare360.Modules.HR.Features.Rostering;
 using HyFib.HealthCare360.Modules.HR.Services;
 using HyFib.HealthCare360.Platform.Identity;
+using HyFib.HealthCare360.Platform.Integrations;
 using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.SharedKernel;
@@ -315,11 +316,30 @@ public sealed class LeaveAndAttendanceReviewTests(HospitalServer server)
         var run = await RunAsync(admin, day.Year, day.Month);
         try
         {
-            // The month's payroll is approved, so its pay is settled: the day's punches, come late, do not change its attendance.
+            // The month's payroll is approved, so its pay is settled: the day's punches, come late, do not change its attendance,
+            // and the recompute says which month it left as it was.
             await SetStatusAsync(run, PayrollRunStatus.Approved);
             await PunchAsync(employee.Id, pin, day.ToDateTime(new TimeOnly(8, 55)));
             await PunchAsync(employee.Id, pin, day.ToDateTime(new TimeOnly(17, 40)));
-            await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(day, day, employee.Id));
+            var skipped = await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(day, day, employee.Id));
+            skipped.EmployeeDays.ShouldBe(0);
+            skipped.SkippedMonths.ShouldBe([day.ToString("MMMM yyyy", CultureInfo.InvariantCulture)]);
+            (await DayAsync(admin, employee.Id, day)).Status.ShouldBe(AttendanceStatus.Absent);
+
+            // Punches a terminal sends late for that month are kept, and the integration log names the month left as it was.
+            var serial = "SET" + Random.Shared.NextInt64(1_000_000_000, 9_999_999_999).ToString(CultureInfo.InvariantCulture);
+            var registered = await admin.PostAsync<DeviceKeyIssued>("/api/v1/hr/biometric-devices",
+                new SaveBiometricDeviceRequest(serial, $"Terminal {serial}", "Ward 5", null, "SpeedFace V5L", "10.20.30.97", true, null));
+            await using (var scope = server.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+                var device = await db.Set<BiometricDevice>().IgnoreQueryFilters().AsNoTracking().SingleAsync(d => d.Id == registered.DeviceId, Ct);
+                var result = await scope.ServiceProvider.GetRequiredService<BiometricIngestionService>().IngestAsync(device,
+                    [new PunchCandidate(pin, HrClock.ToUtc(day.ToDateTime(new TimeOnly(13, 5))), PunchDirection.In, 0, 1, null)], PunchSource.Adms, Ct);
+                result.Accepted.ShouldBe(1);
+                (await db.Set<IntegrationLog>().AsNoTracking().CountAsync(l => l.Operation == "punches.closed_month" && l.Reference == serial, Ct)).ShouldBe(1);
+            }
+
             (await DayAsync(admin, employee.Id, day)).Status.ShouldBe(AttendanceStatus.Absent);
 
             // Reopened, the month is computed again with them.

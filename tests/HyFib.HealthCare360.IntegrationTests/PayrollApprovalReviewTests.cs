@@ -1,8 +1,10 @@
 using System.Net;
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.HR.Domain;
+using HyFib.HealthCare360.Modules.HR.Domain.Statutory;
 using HyFib.HealthCare360.Modules.HR.Features.Employees;
 using HyFib.HealthCare360.Modules.HR.Features.Payroll;
+using HyFib.HealthCare360.Modules.HR.Features.Statutory;
 using HyFib.HealthCare360.Modules.HR.Services;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Notifications;
@@ -18,11 +20,12 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// <summary>
 /// What a payroll's approval pays (review of the HR fixes, 2 December 2026): the payslips are worked out again at approval,
 /// and a month whose figures changed after it was processed goes back to draft, whatever changed and however it raced the
-/// processing (SQH-1); separation and a new joining date send a processed month back at once; nobody who made the month
+/// processing (SQH-1), a minimum wage among them; a TDS difference alone is approved as processed, but not in March nor in a
+/// leaver's last month; separation and a new joining date send a processed month back at once; nobody who made the month
 /// approves it, whoever processed it last (T3); the approval refuses a payee paid by bank transfer with no account in force
 /// (SQH-6), and "salary credited" reaches only those paid something.
 /// </summary>
-/// <remarks>Each test uses a month of its own (May to September 2025) and puts it back as it found it.</remarks>
+/// <remarks>Each test uses months of its own (January to October 2025) and puts them back as it found them.</remarks>
 public sealed class PayrollApprovalReviewTests(HospitalServer server)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -219,6 +222,151 @@ public sealed class PayrollApprovalReviewTests(HospitalServer server)
         }
     }
 
+    [Fact]
+    public async Task A_tax_declaration_saved_after_processing_changes_only_tds_and_the_month_is_approved_as_processed()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var manager = await server.SignInAsync(Users.HrManager);
+
+        // ₹20,000 basic and ₹8,000 house rent a month: no tax on that alone, so no TDS in October as processed. (With a PAN: without
+        // one, TDS is at least 20 % of the income, s.206AA, more than this pay, and every later month's payslip would be in error.)
+        var employee = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Declares") with { JoiningDate = new DateOnly(2025, 1, 1), Pan = Pan() });
+        await StructureAsync(admin, employee.Id, 20_000, new DateOnly(2025, 1, 1), null);
+        var run = await RunAsync(admin, 2025, 10);
+        try
+        {
+            await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{run}/process");
+            var processed = Tds(await PayslipAsync(admin, run, employee));
+
+            // The employee declares a previous employer's salary after processing (proof season): October's TDS would change, and
+            // nothing else.
+            await DeclareAsync(admin, employee.Id, 2025);
+
+            // October is not the year's last month: the months left take the TDS up, so the month is approved as processed.
+            await server.ReleaseMinimumWageHoldsAsync(run);
+            await manager.PostAsync($"{Payroll}/runs/{run}/approve");
+            (await StatusAsync(admin, run)).ShouldBe(PayrollRunStatus.Approved);
+            Tds(await PayslipAsync(admin, run, employee)).ShouldBe(processed);
+
+            // Worked out again, the declaration does change October's TDS.
+            await manager.PostAsync($"{Payroll}/runs/{run}/reopen", new ReopenPayrollRequest("Declaration in"));
+            await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{run}/process");
+            Tds(await PayslipAsync(admin, run, employee)).ShouldNotBe(processed);
+        }
+        finally
+        {
+            await RemoveRunAsync(server, run);
+        }
+    }
+
+    [Fact]
+    public async Task In_march_or_a_leavers_last_month_a_tds_change_refuses_approval()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var manager = await server.SignInAsync(Users.HrManager);
+
+        // ₹20,000 basic and ₹8,000 house rent a month from January 2025; a previous employer's salary declared after processing
+        // brings tax for 2024-25, so TDS.
+        var staying = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("March") with { JoiningDate = new DateOnly(2025, 1, 1), Pan = Pan() });
+        var leaving = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Leaver") with { JoiningDate = new DateOnly(2025, 1, 1), Pan = Pan() });
+        foreach (var employee in new[] { staying, leaving })
+        {
+            await StructureAsync(admin, employee.Id, 20_000, new DateOnly(2025, 1, 1), null);
+        }
+
+        // March, the year's last month: no month is left to take a TDS difference up.
+        var march = await RunAsync(admin, 2025, 3);
+        try
+        {
+            await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{march}/process");
+            await DeclareAsync(admin, staying.Id, 2024);
+            await server.ReleaseMinimumWageHoldsAsync(march);
+            (await TheatreCases.RefusalAsync(manager, HttpMethod.Post, $"{Payroll}/runs/{march}/approve", null))
+                .ShouldBe((HttpStatusCode.UnprocessableEntity, PayrollService.StaleCode));
+        }
+        finally
+        {
+            await RemoveRunAsync(server, march);
+        }
+
+        // February, the month the other one leaves in: the same.
+        var version = (await admin.GetAsync<EmployeeDetail>($"{Employees}/{leaving.Id}")).Version;
+        await admin.PostAsync($"{Employees}/{leaving.Id}/separate", new SeparateEmployeeRequest(new DateOnly(2025, 2, 28), SeparationReason.Resignation, null, version));
+        var february = await RunAsync(admin, 2025, 2);
+        try
+        {
+            await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{february}/process");
+            await DeclareAsync(admin, leaving.Id, 2024);
+            await server.ReleaseMinimumWageHoldsAsync(february);
+            (await TheatreCases.RefusalAsync(manager, HttpMethod.Post, $"{Payroll}/runs/{february}/approve", null))
+                .ShouldBe((HttpStatusCode.UnprocessableEntity, PayrollService.StaleCode));
+        }
+        finally
+        {
+            await RemoveRunAsync(server, february);
+        }
+    }
+
+    [Fact]
+    public async Task A_minimum_wage_that_reached_the_month_without_sending_it_back_is_caught_at_approval()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var manager = await server.SignInAsync(Users.HrManager);
+        var state = "Q" + Letters(2).ToUpperInvariant();
+        await SaveProfessionalTaxAsync(admin, state, 200m);
+        var designation = await admin.PostAsync<Created>("/api/v1/hr/designations",
+            new SaveDesignationRequest("MR" + Letters(8).ToUpperInvariant(), "Minimum wage review " + Letters(5), StaffCategory.Medical, 9, true, null));
+        var employee = await admin.PostAsync<EmployeeCreated>($"{Employees}/",
+            Employee("Minimum") with { JoiningDate = new DateOnly(2025, 1, 1), DesignationId = designation.Id });
+        await StructureAsync(admin, employee.Id, 20_000, new DateOnly(2025, 1, 1), state);
+        var run = await RunAsync(admin, 2025, 1);
+        var minimum = new MinimumWageSetting { StateCode = state, Category = StaffCategory.Medical, EffectiveFrom = new DateOnly(2025, 1, 1), MonthlyWage = 50_000m, Notes = "Committed while the month was processed" };
+        try
+        {
+            // Processed with no minimum for the state: nothing to compare with.
+            await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{run}/process");
+            (await PayslipAsync(admin, run, employee)).MinimumWageUnchecked.ShouldBeTrue();
+
+            // A minimum committed while the month was being processed reaches it without sending it back (as one racing the
+            // processing did): the pay is the same, the comparison is not, and approval sends the month back.
+            await using (var scope = server.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+                db.Add(minimum);
+                await db.SaveChangesAsync(Ct);
+            }
+
+            await server.ReleaseMinimumWageHoldsAsync(run);
+            (await TheatreCases.RefusalAsync(manager, HttpMethod.Post, $"{Payroll}/runs/{run}/approve", null))
+                .ShouldBe((HttpStatusCode.UnprocessableEntity, PayrollService.StaleCode));
+            (await StatusAsync(admin, run)).ShouldBe(PayrollRunStatus.Draft);
+        }
+        finally
+        {
+            await using (var scope = server.Services.CreateAsyncScope())
+            {
+                await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<MinimumWageSetting>().Where(m => m.Id == minimum.Id)
+                    .ExecuteDeleteAsync(CancellationToken.None);
+            }
+
+            await RemoveRunAsync(server, run);
+        }
+    }
+
+    private static decimal Tds(PayslipDto payslip) => payslip.Deductions.SingleOrDefault(d => d.Code == SalaryComponent.TdsCode)?.Amount ?? 0m;
+
+    /// <summary>An individual's PAN of the test's own (ABCPD1234E: a P fourth).</summary>
+    private static string Pan() =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Letters(3).ToUpperInvariant()}P{Letters(1).ToUpperInvariant()}{Random.Shared.Next(1000, 10000)}{Letters(1).ToUpperInvariant()}");
+
+    /// <summary>
+    /// A previous employer's ₹12,00,000 of salary and ₹60,000 of TDS in the year from April <paramref name="year"/>: tax on the
+    /// year's income, so a TDS this month that the salary alone did not bring.
+    /// </summary>
+    private static Task DeclareAsync(ApiClient hr, Guid employeeId, int year) =>
+        hr.PutAsync($"/api/v1/hr/statutory/employees/{employeeId}/tax-declarations/{year}", new SaveTaxDeclarationRequest(
+            TaxRegime.New, 0, false, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, PreviousEmployerSalary: 1_200_000, PreviousEmployerTds: 60_000, "Form 16 of the previous employer", null));
+
     /// <summary>A salary structure of basic and house rent at 40 % of it, its professional-tax state <paramref name="state"/>, approved by the other HR user.</summary>
     private async Task StructureAsync(ApiClient hr, Guid employeeId, decimal basic, DateOnly from, string? state)
     {
@@ -265,4 +413,6 @@ public sealed class PayrollApprovalReviewTests(HospitalServer server)
         return await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<UserNotification>().AsNoTracking()
             .CountAsync(n => n.UserId == userId && n.Title == "Salary for May 2025 credited", Ct);
     }
+
+    private sealed record Created(Guid Id);
 }
