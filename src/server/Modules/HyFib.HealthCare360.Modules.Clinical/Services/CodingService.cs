@@ -63,28 +63,13 @@ public sealed class CodingService(
     }
 
     /// <summary>
-    /// Why the episode a new coding names (its stay, encounter or visit) is not the patient's own; null when each is. A
-    /// coding's suggestions read the diagnoses of its episode by its patient's rights, so another patient's episode would
-    /// show that patient's diagnoses to whoever may open this one.
+    /// Why the episode a new coding names (its stay, encounter or visit) is another patient's; null when each is the
+    /// patient's own (<see cref="ClinicalStays.OtherPatientsEpisodeAsync"/>). A coding's suggestions read the diagnoses of
+    /// its episode by its patient's rights, so another patient's episode would show that patient's diagnoses to whoever may
+    /// open this one.
     /// </summary>
-    private async Task<Error?> EpisodeRefusalAsync(CreateCodingRequest request, CancellationToken ct)
-    {
-        if (await ClinicalStays.RefusalAsync(admissions, request.AdmissionId, request.PatientId, null, mustGoOn: false, "coded", ct) is { } wrongStay)
-        {
-            return wrongStay;
-        }
-
-        if (request.EncounterId is { } encounterId
-            && !await db.Set<Encounter>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AnyAsync(e => e.Id == encounterId && e.PatientId == request.PatientId, ct))
-        {
-            return Error.Field("encounterId", "This encounter is not this patient's. Choose the patient's own encounter.");
-        }
-
-        return request.VisitId is { } visitId
-               && !await db.Set<Visit>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AnyAsync(v => v.Id == visitId && v.PatientId == request.PatientId, ct)
-            ? Error.Field("visitId", "This visit is not this patient's. Choose the patient's own visit.")
-            : null;
-    }
+    private Task<Error?> EpisodeRefusalAsync(CreateCodingRequest request, CancellationToken ct) =>
+        ClinicalStays.OtherPatientsEpisodeAsync(db, admissions, request.PatientId, request.AdmissionId, request.EncounterId, request.VisitId, ct);
 
     /// <summary>Pending coding record for an admission (created when the patient is discharged). The caller saves.</summary>
     public async Task<EncounterCoding> EnsureForAdmissionAsync(Guid admissionId, Guid patientId, Guid facilityId, Guid? visitId, DateOnly episodeDate, CancellationToken ct)

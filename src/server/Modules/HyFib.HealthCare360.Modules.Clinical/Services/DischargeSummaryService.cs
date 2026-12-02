@@ -207,22 +207,13 @@ public sealed class DischargeSummaryService(
     }
 
     /// <summary>
-    /// Why <paramref name="admissionId"/>, or <paramref name="encounterId"/> when one is named, is not the patient's own
-    /// (a field error, naming neither the other patient nor their stay); null when both are. Asked of Inpatient's directory,
-    /// in any facility, and of a stay that has ended too: a summary is often written after the discharge.
+    /// Why <paramref name="admissionId"/>, or <paramref name="encounterId"/> when one is named, is another patient's (a
+    /// field error, naming neither the other patient nor their stay); null when both are the patient's own
+    /// (<see cref="ClinicalStays.OtherPatientsEpisodeAsync"/>): in any facility, and of a stay that has ended too, as a
+    /// summary is often written after the discharge.
     /// </summary>
-    private async Task<Error?> OwnershipRefusalAsync(Guid admissionId, Guid patientId, Guid? encounterId, CancellationToken ct)
-    {
-        if (await ClinicalStays.RefusalAsync(admissions, admissionId, patientId, null, mustGoOn: false, "recorded", ct) is { } wrongStay)
-        {
-            return wrongStay;
-        }
-
-        return encounterId is { } id
-               && !await db.Set<Encounter>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AnyAsync(e => e.Id == id && e.PatientId == patientId, ct)
-            ? Error.Field("encounterId", "This encounter is not this patient's. Choose the patient's own encounter.")
-            : null;
-    }
+    private Task<Error?> OwnershipRefusalAsync(Guid admissionId, Guid patientId, Guid? encounterId, CancellationToken ct) =>
+        ClinicalStays.OtherPatientsEpisodeAsync(db, admissions, patientId, admissionId, encounterId, null, ct);
 
     public async Task<Result<DischargeSummaryPrint>> PrintAsync(Guid id, CancellationToken ct)
     {
