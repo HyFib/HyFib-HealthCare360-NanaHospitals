@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Platform.Integrations;
+using Microsoft.Extensions.Logging;
 
 namespace HyFib.HealthCare360.Modules.HR.Services;
 
@@ -17,7 +18,12 @@ public sealed record PunchIngestResult(int Accepted, int Duplicates, int Unknown
 /// (clock drift into the future, very old backlogs) are refused, and device bookkeeping is written with
 /// set-based updates so a terminal polling every 30 seconds does not flood the audit trail.
 /// </summary>
-public sealed class BiometricIngestionService(HospitalDbContext db, TimeProvider time, IIntegrationLogger integrationLog, AttendanceService attendance)
+public sealed class BiometricIngestionService(
+    HospitalDbContext db,
+    TimeProvider time,
+    IIntegrationLogger integrationLog,
+    AttendanceService attendance,
+    ILogger<BiometricIngestionService> logger)
 {
     public const string IntegrationName = "biometric";
     public static readonly TimeSpan MaxClockSkew = TimeSpan.FromMinutes(10);
@@ -149,7 +155,10 @@ public sealed class BiometricIngestionService(HospitalDbContext db, TimeProvider
         }
 
         await db.SaveChangesAsync(ct);
-        await RecomputeLateDaysAsync(device.FacilityId, matched, ct);
+
+        // The punches are saved: they are acknowledged whatever happens next. A terminal told otherwise sends them again, and they
+        // are then skipped as duplicates, so their days would never be computed.
+        await RecomputeLateDaysAsync(device, source, matched);
         await integrationLog.LogAsync(new IntegrationLogEntry(IntegrationName, ProviderName(source), "punches.received",
             IntegrationDirection.Inbound, true, Reference: device.SerialNumber,
             Response: $"accepted={accepted} duplicates={duplicates} unknownPins={unknown} rejected={rejected}", FacilityId: device.FacilityId), ct);
@@ -159,9 +168,11 @@ public sealed class BiometricIngestionService(HospitalDbContext db, TimeProvider
     /// <summary>
     /// Punches dated yesterday or earlier (a terminal off line sends its backlog late) recompute their days now. The nightly run
     /// computes only the two days before its own date, so those days would stay absent, each a day's loss of pay. A punch also
-    /// recomputes the day before its date: a night shift's morning out-punch belongs to it.
+    /// recomputes the day before its date: a night shift's morning out-punch belongs to it. The punches are already saved, so
+    /// this runs to its end even if the terminal hangs up, and a failure is logged (and shown on the integrations dashboard, with
+    /// the days to compute by hand) rather than refusing punches that are kept.
     /// </summary>
-    private async Task RecomputeLateDaysAsync(Guid facilityId, IReadOnlyList<(Guid EmployeeId, DateOnly Date)> punches, CancellationToken ct)
+    private async Task RecomputeLateDaysAsync(BiometricDevice device, PunchSource source, IReadOnlyList<(Guid EmployeeId, DateOnly Date)> punches)
     {
         var today = time.LocalToday();
         var late = punches.Where(p => p.Date < today).ToList();
@@ -173,7 +184,20 @@ public sealed class BiometricIngestionService(HospitalDbContext db, TimeProvider
         var to = late.Max(p => p.Date);
         var from = late.Min(p => p.Date).AddDays(-1);
         var earliest = to.AddDays(-(AttendanceService.MaxRangeDays - 1));
-        await attendance.ComputeAsync(facilityId, from < earliest ? earliest : from, to, [.. late.Select(p => p.EmployeeId).Distinct()], ct);
+        from = from < earliest ? earliest : from;
+        try
+        {
+            await attendance.ComputeAsync(device.FacilityId, from, to, [.. late.Select(p => p.EmployeeId).Distinct()], CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            db.ChangeTracker.Clear();
+            logger.LogError(ex, "Attendance of {From} to {To} was not computed again for the punches terminal {Serial} sent late", from, to, device.SerialNumber);
+            await integrationLog.LogAsync(new IntegrationLogEntry(IntegrationName, ProviderName(source), "punches.recompute_failed", IntegrationDirection.Inbound, false,
+                Reference: device.SerialNumber,
+                Error: $"Punches received late were kept, but the attendance of {from:dd MMM yyyy} to {to:dd MMM yyyy} was not computed again. Compute those days under HR → Attendance.",
+                FacilityId: device.FacilityId), CancellationToken.None);
+        }
     }
 
     /// <summary>Records a successful upload (and the terminal's new ATTLOG stamp).</summary>

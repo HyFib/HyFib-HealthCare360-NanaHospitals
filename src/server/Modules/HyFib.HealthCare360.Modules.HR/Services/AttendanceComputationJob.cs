@@ -78,10 +78,10 @@ internal sealed class AttendanceComputationJob(
         var total = 0;
         foreach (var facilityId in facilities)
         {
-            var lastComputed = await db.Set<AttendanceDay>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-                .Where(a => a.FacilityId == facilityId && a.Date < today)
-                .MaxAsync(a => (DateOnly?)a.Date, ct);
-            total += await attendance.ComputeAsync(facilityId, WindowStart(today, lastComputed), today.AddDays(-1), null, ct);
+            // The first day someone has no attendance on, not the last day anyone has: a day computed by hand (one employee, a late
+            // punch) after nights the run missed does not hide the days before it.
+            var uncomputed = await attendance.FirstUncomputedAsync(facilityId, today.AddDays(-AttendanceService.MaxRangeDays), today.AddDays(-3), ct);
+            total += await attendance.ComputeAsync(facilityId, WindowStart(today, uncomputed), today.AddDays(-1), null, ct);
         }
 
         await transaction.CommitAsync(ct);
@@ -90,15 +90,16 @@ internal sealed class AttendanceComputationJob(
 
     /// <summary>
     /// The first day a night's run computes: the day before yesterday, or, after nights it did not run (the server was off, the
-    /// run failed), the day after the last day computed for the facility, so those days are not left uncomputed (payroll would
-    /// count each as a day's loss of pay); never more than the <see cref="AttendanceService.MaxRangeDays"/> days one computation covers.
+    /// run failed), the first day someone has no attendance on (<see cref="AttendanceService.FirstUncomputedAsync"/>), so those
+    /// days are not left uncomputed (payroll would count each as a day's loss of pay); never more than the
+    /// <see cref="AttendanceService.MaxRangeDays"/> days one computation covers.
     /// </summary>
-    internal static DateOnly WindowStart(DateOnly today, DateOnly? lastComputed)
+    internal static DateOnly WindowStart(DateOnly today, DateOnly? firstUncomputed)
     {
         var from = today.AddDays(-2);
-        if (lastComputed is { } last && last.AddDays(1) < from)
+        if (firstUncomputed is { } first && first < from)
         {
-            from = last.AddDays(1);
+            from = first;
         }
 
         var earliest = today.AddDays(-AttendanceService.MaxRangeDays);
