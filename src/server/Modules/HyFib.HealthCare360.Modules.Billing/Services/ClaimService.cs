@@ -86,12 +86,22 @@ public sealed class ClaimService(
             return Error.Field("claimedAmount", $"Claim between ₹1 and ₹{Money.FormatInr(bill.PayerOutstanding)}.");
         }
 
+        // The claim is the bill's payer's, so it takes the bill's policy and pre-auth only when they are that payer's. A stay's
+        // bill finalized before its pre-auth was matched to its payer can name the pre-auth of the insurer the stay had
+        // before: the claim takes neither that pre-auth nor the TPA, codes and documents that come with it.
+        var policy = bill.PolicyId is { } policyId
+            ? await db.Set<PatientPolicy>().AsNoTracking().Where(p => p.Id == policyId && p.PayerId == payerId)
+                .Select(p => new { p.Id, p.TpaId }).FirstOrDefaultAsync(ct)
+            : null;
         var preAuth = bill.PreAuthorizationId is { } preAuthId
             ? await db.Set<PreAuthorization>().AsNoTracking().Include(p => p.Procedures).FirstOrDefaultAsync(p => p.Id == preAuthId, ct)
             : null;
-        var tpaId = preAuth?.TpaId ?? (bill.PolicyId is { } policyId
-            ? await db.Set<PatientPolicy>().Where(p => p.Id == policyId).Select(p => p.TpaId).FirstOrDefaultAsync(ct)
-            : null);
+        if (preAuth is not null && !IsPayersPreAuth(preAuth.PayerId, preAuth.PolicyId, payerId, policy?.Id))
+        {
+            preAuth = null;
+        }
+
+        var tpaId = preAuth?.TpaId ?? policy?.TpaId;
         var verified = await VerifiedCodingAsync(bill.PatientId, bill.AdmissionId, bill.VisitId, ct);
         var (diagnosisCodes, procedureCodes) = InitialCoding(verified, preAuth);
 
@@ -114,8 +124,8 @@ public sealed class ClaimService(
             PatientId = bill.PatientId,
             PayerId = payerId,
             TpaId = tpaId,
-            PolicyId = bill.PolicyId,
-            PreAuthorizationId = bill.PreAuthorizationId,
+            PolicyId = policy?.Id,
+            PreAuthorizationId = preAuth?.Id,
             ClaimedAmount = claimed,
             DiagnosisCodes = Clean(request.DiagnosisCodes) ?? diagnosisCodes,
             ProcedureCodes = Clean(request.ProcedureCodes) ?? procedureCodes,
@@ -129,6 +139,15 @@ public sealed class ClaimService(
         await transaction.CommitAsync(ct);
         return claim.Id;
     }
+
+    /// <summary>
+    /// Whether a claim of <paramref name="payerId"/>, on a bill under <paramref name="policyId"/> (one of that payer's
+    /// policies, or none), takes a pre-auth of <paramref name="preAuthPayerId"/> under <paramref name="preAuthPolicyId"/>:
+    /// only the payer's own, and under the bill's policy when the bill names one. Another insurer's pre-auth (one the stay
+    /// had before it moved to this payer) is not this claim's.
+    /// </summary>
+    internal static bool IsPayersPreAuth(Guid preAuthPayerId, Guid preAuthPolicyId, Guid payerId, Guid? policyId) =>
+        preAuthPayerId == payerId && (policyId is null || preAuthPolicyId == policyId);
 
     /// <summary>
     /// Holds the raising of claims on <paramref name="billId"/> until the caller's transaction ends (a PostgreSQL advisory
