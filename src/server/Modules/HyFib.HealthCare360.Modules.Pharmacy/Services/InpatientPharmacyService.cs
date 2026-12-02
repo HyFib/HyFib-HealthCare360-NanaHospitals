@@ -693,7 +693,9 @@ public sealed class InpatientPharmacyService(
         var itemIds = plan.Lines.Select(l => l.Line.ItemId).ToList();
         var highAlert = await db.Set<Item>().AsNoTracking().Where(i => itemIds.Contains(i.Id) && i.IsHighAlert).Select(i => i.Id).ToListAsync(ct);
         var flagged = plan.Lines.Where(l => !l.Restock && (Item.NeedsRegister(l.Line.Schedule, l.Line.IsControlled) || highAlert.Contains(l.Line.ItemId))).ToList();
-        var party = patient is null ? "Unknown patient" : $"{patient.Name} ({patient.Uhid})";
+
+        // Kept and read by whoever decides it: a restricted patient is named by the initials.
+        var party = patient is null ? "Unknown patient" : await PharmacyPrivacy.PartyAsync(guard, patient, ct);
         List<ApprovalDetail> details =
         [
             new("Issue", $"{issue.Number}, issued {DocumentFormat.DateTime(issue.IssuedAt)}"),

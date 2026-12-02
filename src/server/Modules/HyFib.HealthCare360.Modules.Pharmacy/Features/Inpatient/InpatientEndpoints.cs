@@ -39,9 +39,13 @@ internal static class InpatientEndpoints
             .RequirePermission(PharmacyPermissions.IpIssue).WithValidation<WardReturnRequest>();
     }
 
-    /// <summary>Open indents first — STAT before routine, oldest first — so the IP counter works the list top-down.</summary>
+    /// <summary>
+    /// Open indents first — STAT before routine, oldest first — so the IP counter works the list top-down. A restricted (VIP)
+    /// patient the reader may not open is named by the initials (<see cref="PharmacyPrivacy"/>).
+    /// </summary>
     private static async Task<IResult> ListIndents(
-        [AsParameters] PageQuery query, WardIndentStatus? status, Guid? admissionId, bool? includeClosed, HospitalDbContext db, IFieldProtector protector, CancellationToken ct)
+        [AsParameters] PageQuery query, WardIndentStatus? status, Guid? admissionId, bool? includeClosed, HospitalDbContext db, IFieldProtector protector,
+        PatientAccessGuard guard, CancellationToken ct)
     {
         var page = query.ToRequest();
         var indents = db.Set<WardIndent>().AsNoTracking();
@@ -76,7 +80,8 @@ internal static class InpatientEndpoints
                     db.Set<User>().Where(u => u.Id == i.RaisedByUserId).Select(u => u.DisplayName).FirstOrDefault(),
                     i.Lines.Count))
             .ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(result);
+        var hidden = await PharmacyPrivacy.HiddenAsync(guard, result.Items.Select(i => (Guid?)i.PatientId), ct);
+        return TypedResults.Ok(result.Map(i => i with { PatientName = PharmacyPrivacy.Name(i.PatientName, i.PatientId, hidden) }));
     }
 
     private static async Task<IResult> GetIndent(
@@ -159,7 +164,8 @@ internal static class InpatientEndpoints
                     i.Id, i.Number, i.PatientId, p.FullName, p.Uhid, i.AdmissionId, i.WardIndentId, i.IssuedAt, i.TotalAmount, i.Lines.Count,
                     db.Set<User>().Where(u => u.Id == i.IssuedByUserId).Select(u => u.DisplayName).FirstOrDefault()))
             .ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(result);
+        var hidden = await PharmacyPrivacy.HiddenAsync(guard, result.Items.Select(i => (Guid?)i.PatientId), ct);
+        return TypedResults.Ok(result.Map(i => i with { PatientName = PharmacyPrivacy.Name(i.PatientName, i.PatientId, hidden) }));
     }
 
     private static async Task<IResult> GetIssue(

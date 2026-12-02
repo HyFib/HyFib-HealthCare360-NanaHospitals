@@ -45,7 +45,8 @@ public sealed class SaleAdjustmentService(
     IOutbox outbox,
     IAuditLogger audit,
     ICurrentUser currentUser,
-    TimeProvider time)
+    TimeProvider time,
+    PatientAccessGuard guard)
 {
     /// <summary>A same-day invoice cancelled, its money paid back and its stock put back.</summary>
     public const string CancelKind = "pharmacy.sale_cancel";
@@ -501,10 +502,11 @@ public sealed class SaleAdjustmentService(
     private static string Items(IEnumerable<(string Name, string Batch, decimal Quantity)> items) =>
         string.Join("; ", items.Select(i => $"{i.Name} × {StockErrors.Format(i.Quantity)} (batch {i.Batch})"));
 
+    /// <summary>The patient or customer as the approval request names them: a restricted patient by the initials (<see cref="PharmacyPrivacy.PartyAsync"/>).</summary>
     private async Task<string> PartyAsync(PharmacySale sale, CancellationToken ct)
     {
         var patient = sale.PatientId is { } patientId ? await PharmacyLookups.PatientAsync(db, patientId, ct) : null;
-        return patient is not null ? $"{patient.Name} ({patient.Uhid})" : sale.CustomerName ?? "Walk-in customer";
+        return patient is not null ? await PharmacyPrivacy.PartyAsync(guard, patient, ct) : sale.CustomerName ?? "Walk-in customer";
     }
 
     private async Task<string> InvoiceWordsAsync(PharmacySale sale, CancellationToken ct)

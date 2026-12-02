@@ -174,7 +174,7 @@ blocked, expired or used up is warned about, not picked. Scanners that type like
 | GET | `/stock?storeId&search&inStockOnly&take` | Counter staff | → `PharmacyStockRow[]` (schedule, controlled, Rx-only, cold chain, available, MRP, nearest expiry): the first `take` matching items by name (30 unless given, at most 100); with `inStockOnly`, the first `take` the store can sell. A pharmacy tag's barcode as `search` (`PCM500#AB1234`) finds the item by its exact code and adds `scanned` (the batch it names, or why it cannot be handed out) |
 | GET | `/stock/batches?storeId&itemId&includeEmpty` | Counter staff | → `BatchStock[]` (FEFO order) |
 | GET | `/sales?page&from&to&status&type&storeId&withDues` | `pharmacy.sales` or `pharmacy.returns` | → paged `PharmacySaleListItem` |
-| GET | `/sales/{id}` · `/sales/{id}/returns` | same | → `PharmacySaleDetail` (GST invoice: HSN, batch, expiry, CGST/SGST, round-off, payments, each refund with the payment it paid back; `pending`: a cancellation or return waiting for approval; `ownSale`: the reader sold it or took its payment) · `SaleReturnDto[]` |
+| GET | `/sales/{id}` · `/sales/{id}/returns` | same | → `PharmacySaleDetail` (GST invoice: HSN, batch, expiry, CGST/SGST, round-off, payments, each refund with the payment it paid back; `pending`: a cancellation or return waiting for approval; `ownSale`: the reader sold it or took its payment) · `SaleReturnDto[]`. A registered patient's invoice, and its returns, open as the patient's record does (403 `patient.restricted`), each read recorded as access to it |
 | POST | `/sales/safety-check` | `pharmacy.sales` | `CounterSaleSafetyCheckRequest` (patientId?, itemIds) → 200 `DispensingSafetyCheckResponse` (checked, isBlocked, alerts): the allergy and interaction check the sale will get (below), before it is made; nothing is saved. A patient goes through `PatientAccessGuard` |
 | POST | `/sales/counter` | `pharmacy.sales` | `CounterSaleRequest` (storeId, patientId? or customerName/customerPhone, prescription? {prescriberName, prescriberRegistrationNumber, prescriptionDate, reference}, lines[itemId, quantity, batchId?], discountPercent, payments, confirmControlledDrugs, buyer? {gstin, legalName, deliveryState?, address?}, paper? {number, at}, safetyOverrideReason?) → 201 `PharmacySaleCreated` (with `safetyAlerts`). 422 `pharmacy.safety_block` (data: the findings) when the allergy and interaction check stops it (below). The outside prescription is kept as presented, its date with it (`PharmacySaleDetail.prescriptionDate`, printed on the invoice beside its reference), so the sale is matched to the paper it was made against; a date after today is refused (400 `prescription.prescriptionDate`). Cash is held to the Income-tax Act's limit with the billing counters' (422 `payments.cash_limit`, see `docs/modules/billing.md`): an invoice is one transaction, and a patient's cash counts with what they paid at billing that day |
 | POST | `/sales/{id}/payments` | `pharmacy.sales` | `CollectPaymentRequest` (mode, amount, reference, terminalSaleId?) → 204 (`payment.exceeds_due`, `payments.cash_limit`) |
@@ -529,6 +529,18 @@ Refill rules. Authorised on the original OP prescription only, at most 12 refill
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
 | GET | `/api/v1/pharmacy/dashboard?storeId` | any of `pharmacy.queue.read`, `pharmacy.sales`, `pharmacy.ip.issue` | → `PharmacyDashboard` (pending OP/IP entries, partly dispensed, pending ward indents and refills, today's sales/amount/refunds by payment mode, near-expiry (90 days) batches and MRP value, average OP wait) |
+
+### Restricted patients in the pharmacy's lists
+The lists follow the restricted-record rules (SECURITY.md, Restricted records; review finding IP-1), as patient search and
+the OPD queue do (`PharmacyPrivacy`, over `PatientAccessGuard.HiddenNamesAsync`). The prescription queue, the ward indents,
+the issues to the wards, the staff refill requests and the invoices name a restricted (VIP) patient by the initials,
+"R. K. S. (restricted)", to a reader who may not open the record (the pharmacist, by default), and in full to one who may
+(`patients.restricted.read`, or break-the-glass running for that patient); the UHID and the prescription, indent, issue,
+request and invoice numbers stay, so the patient is still served. Opening any of them goes through the patient guard. A
+record in a sensitive category keeps its name, as on the bed board: these lists carry nothing of the chart. A cancellation
+or return asked on an invoice, and a ward return asked on an issue, name a restricted patient by the initials in the
+approval request's summary and details, whoever asked, since whoever decides it reads them later
+(`PatientAccessGuard.RestrictedPatientsAsync`).
 
 ## Events
 
