@@ -18,6 +18,9 @@ public sealed record PayrollInputAdded(Guid? Id, ApprovalRequestDto? Approval);
 /// </summary>
 public sealed class PayrollInputService(HospitalDbContext db, ICurrentUser currentUser, PayApprovals pay)
 {
+    /// <summary>Refused: an earning another module posted (a leave encashment) taken off a payroll by itself.</summary>
+    public const string PostedEarningCode = "payroll.posted_earning";
+
     public async Task<Result<PayrollInputAdded>> AddAsync(Guid runId, SavePayrollInputRequest request, CancellationToken ct)
     {
         var run = await EditableRunAsync(runId, ct);
@@ -97,6 +100,14 @@ public sealed class PayrollInputService(HospitalDbContext db, ICurrentUser curre
         if (await pay.OwnPayAsync([input.EmployeeId], approving: false, ct) is { } own)
         {
             return own;
+        }
+
+        // An earning another module posted (a leave encashment) pays for something already given up: the encashed days are
+        // debited from the leave balance. Taken off alone, the employee would lose both the days and the pay.
+        if (input.Source == PayrollInputSource.Integration && input.Kind == PayrollInputKind.Earning)
+        {
+            return Error.Rule(PostedEarningCode,
+                $"This earning was posted by another module ({input.SourceReference}): it pays for leave days already debited from the balance, so it is not taken off here. To undo it, recover it with a deduction in this payroll and credit the days back with a leave balance adjustment, each approved as usual.");
         }
 
         if (PayChangeRule.RemovalWaits(input.Kind, input.Source, input.CreatedBy, currentUser.UserId))

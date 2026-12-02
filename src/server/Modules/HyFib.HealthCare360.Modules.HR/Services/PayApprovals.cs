@@ -10,7 +10,9 @@ namespace HyFib.HealthCare360.Modules.HR.Services;
 /// revision), an additional earning, a loss-of-pay or TDS override (either way: an override replaces what attendance and
 /// the approved structure say). What lowers it is made at once: a deduction added. A deduction removed waits when another
 /// module posted it (canteen credit, an advance) or another person entered it; one's own entry is taken back at once.
-/// Earnings and overrides already in a run are removed at once: the pay then follows attendance and the approved structure.
+/// Earnings and overrides already in a run are removed at once: the pay then follows attendance and the approved structure. An
+/// earning another module posted (a leave encashment, whose days are debited) is not taken off by itself
+/// (<see cref="PayrollInputService.PostedEarningCode"/>).
 /// </summary>
 public static class PayChangeRule
 {
@@ -101,6 +103,13 @@ public sealed class PayApprovals(
                     ? $"The structure in force since {latest:dd MMM yyyy} closes the day before; every payroll from {request.EffectiveFrom:MMM yyyy} pays this one."
                     : $"Every payroll from {request.EffectiveFrom:MMM yyyy} pays this structure (the employee has none yet)."),
         ];
+        // A new employee's exemption from attendance is made with the record (a later one waits for its own approval): it reaches
+        // pay only through a salary structure, so the one who approves the structure sees it and approves the pay with it.
+        if (await db.Set<Employee>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking().AnyAsync(e => e.Id == employeeId && e.IsAttendanceExempt, ct))
+        {
+            details.Add(new("Attendance", "Exempt from attendance: paid for every day on the rolls, with loss of pay only for unpaid leave."));
+        }
+
         if (request.Notes is { Length: > 0 } notes)
         {
             details.Add(new("Notes", notes.Trim()));
