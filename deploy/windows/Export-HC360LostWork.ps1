@@ -27,7 +27,9 @@
          nothing that is listed. One that began before the standby took over and committed after is listed whole.
       5. The saves to enter again: HC360 writes an audit event in the transaction of every save, and the events of those
          transactions that the new primary does not have (by id and time) are the list. An event saved before the
-         standby took over and only sealed after it is on the new primary already, and is left out.
+         standby took over and only sealed after it is on the new primary already, and is left out. So are sign-ins and
+         records viewed, printed or exported (audit categories auth and phi): nothing to enter again, they are counted in
+         summary.txt and kept, with every other event, in rows\audit.audit_events.csv.
       6. The documents of those transactions that the new primary does not have are copied from the old primary's
          documents folder, encrypted as HC360 keeps them.
     Rows those transactions deleted are not listed, as their values can no longer be read; the list of saves shows the
@@ -351,9 +353,17 @@ function New-RowExportSql([object] $Table, [long[]] $Xids) {
     return "$(New-LostXidsSql $Xids)`nSELECT t.xmin::text AS hc360_lost_xid, t.* FROM $($Table.quoted) t WHERE t.xmin IN (SELECT x FROM lost) ORDER BY t.xmin::text::bigint"
 }
 
-# The audit events the transactions $Xids wrote, or changed (an event is sealed after it is saved): id and time, in UTC.
+# The audit events the transactions $Xids wrote, or changed (an event is sealed after it is saved): id, time in UTC, and
+# category.
 function New-AuditCandidatesSql([long[]] $Xids) {
-    return "$(New-LostXidsSql $Xids)`nSELECT e.id, to_char(e.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') AS occurred_utc FROM audit.audit_events e WHERE e.xmin IN (SELECT x FROM lost) ORDER BY 1"
+    return "$(New-LostXidsSql $Xids)`nSELECT e.id, to_char(e.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') AS occurred_utc, e.category FROM audit.audit_events e WHERE e.xmin IN (SELECT x FROM lost) ORDER BY 1"
+}
+
+# Whether an audit event of $Category records a save that staff must enter again: not a sign-in, sign-out or failed
+# sign-in (auth), nor a record viewed, searched, printed or exported (phi). Those only record that someone did so, and
+# commit on the primary alone while saving is paused for the standby, so after a failover they are many.
+function Test-SaveToEnterAgain([string] $Category) {
+    return $Category -cnotin @('auth', 'phi')
 }
 
 # Which of the audit events $Events (id, occurred_utc) the database has, with the same id and time: their ids.
@@ -761,11 +771,13 @@ function Export-LostWork {
                 if ($candidates.Count -gt 0) {
                     foreach ($row in (Get-PsqlRows $psql $CurrentPort $Database $User $Password (New-AuditPresentSql $candidates) $work)) { $present[[string] $row.id] = $true }
                 }
-                $lostIds = [long[]] @($candidates | Where-Object { -not $present.ContainsKey([string] $_.id) } | ForEach-Object { [long] $_.id })
+                $lost = @($candidates | Where-Object { -not $present.ContainsKey([string] $_.id) })
+                $lostIds = [long[]] @($lost | Where-Object { Test-SaveToEnterAgain ([string] $_.category) } | ForEach-Object { [long] $_.id })
                 Invoke-Psql $psql $ReadPort $Database $User $OldPassword (New-LostWorkSql $xids $lostIds) (Join-Path $Output 'lost-work.csv')
                 $result.LostWork = $lostIds.Count
                 $summary.Add("Saves to enter again on the new primary (lost-work.csv): $($lostIds.Count).")
                 if ($present.Count -gt 0) { $summary.Add("    $($present.Count) audit event(s) these transactions changed, saved before the standby took over, are on the new primary already and left out.") }
+                if ($lost.Count -gt $lostIds.Count) { $summary.Add("    $($lost.Count - $lostIds.Count) sign-in(s) and record view(s) recorded meanwhile are left out: nothing to enter again (rows\audit.audit_events.csv has them).") }
             }
             else { $summary.Add("Database $Database has no HC360 audit events (audit.audit_events, patients.patients): no list of saves was made.") }
 
@@ -812,7 +824,8 @@ function Export-LostWork {
 
             $summary.Add('')
             $summary.Add('How to read this folder:')
-            $summary.Add('    lost-work.csv     the saves to enter again on the new primary, oldest first: who saved what, for which patient (UHID).')
+            $summary.Add('    lost-work.csv     the saves to enter again on the new primary, oldest first: who saved what, for which patient (UHID);')
+            $summary.Add('                      not sign-ins, nor records viewed, printed or exported.')
             $summary.Add('                      Check each against the new primary before entering it: staff may have entered it again already.')
             $summary.Add('    transactions.csv  every transaction the old primary committed after the standby took over, and the rows it left.')
             $summary.Add('    rows\             those rows, whole, as the old primary left them; hc360_lost_xid is the transaction that wrote each.')
