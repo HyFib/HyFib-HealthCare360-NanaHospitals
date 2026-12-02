@@ -3,6 +3,7 @@ using HyFib.HealthCare360.Modules.VirtualCare.Features.Telehealth;
 using HyFib.HealthCare360.Modules.VirtualCare.Hubs;
 using HyFib.HealthCare360.Modules.VirtualCare.Persistence;
 using HyFib.HealthCare360.Modules.VirtualCare.Services;
+using Microsoft.AspNetCore.SignalR;
 
 namespace HyFib.HealthCare360.Modules.VirtualCare;
 
@@ -69,6 +70,10 @@ public sealed class VirtualCareModule : IModule
         services.AddScoped<VirtualCareMonitor>();
         services.AddHostedService<VirtualCareJobs>();
 
+        // Every call to the telehealth hub checks the caller's sign-in session (ID-5): a connection outlives its session.
+        services.AddSingleton<TelehealthSessionGate>();
+        services.AddSignalR().AddHubOptions<TelehealthHub>(hub => hub.AddFilter<TelehealthSessionGate>());
+
         // One partition per month of measurement (SCAL-04); the platform keeps next months' ready.
         services.AddMonthlyPartitions(RpmReadingConfiguration.Partitions);
     }
@@ -83,7 +88,8 @@ public sealed class VirtualCareModule : IModule
         RpmIngestEndpoints.Map(endpoints);
         // No switch on the hub itself: guests and patients connect without a facility, so a gate here could only read the
         // hospital-wide switch. Every way to join checks video consultations for the consultation's own facility, and
-        // nothing else works without joining.
+        // nothing else works without joining. Not closed when the token expires, which would cut a consultation every few
+        // minutes: every call checks the session instead (TelehealthSessionGate).
         endpoints.MapHub<TelehealthHub>(TelehealthHub.Path);
     }
 }
