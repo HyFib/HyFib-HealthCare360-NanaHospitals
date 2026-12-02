@@ -240,7 +240,9 @@ public sealed class IpBillingService(
             a.TariffPlanId, planName, a.PolicyId, a.AttendingPractitionerId, doctor, a.BedServiceItemId, bedCode, a.AdmittedAt, a.DischargeInitiatedAt,
             a.DischargedAt, a.Status, a.EstimatedAmount, a.DepositReceived, a.DepositAdjusted, a.DepositRefunded, a.DepositBalance, a.PackageId,
             packageName, a.DischargeWithDuesApproved, a.DischargeApprovalReason, a.Notes, a.Version, await BillFreeTreatment.ReasonAsync(db, a.VisitId, ct),
-            (await tariffs.ResolvePlanAsync(a.PayerType, a.PayerId, a.FacilityId, ct))?.Id, a.IsActive ? await stays.PendingAsync(a.Id, ct) : null);
+            (await tariffs.ResolvePlanAsync(a.PayerType, a.PayerId, a.FacilityId, ct))?.Id, a.IsActive ? await stays.PendingAsync(a.Id, ct) : null,
+            a.DischargeWithDuesApproved ? a.DischargeApprovedDues : null,
+            a.IsActive ? await packageChoices.PendingForStayAsync(a.Id, time.GetUtcNow(), ct) : null);
     }
 
     public async Task<Result<RunningBill>> RunningBillAsync(Guid id, CancellationToken ct)
@@ -331,10 +333,11 @@ public sealed class IpBillingService(
             .Where(b => b.AdmissionId == admissionId && b.IsFinalBill && b.Status != BillStatus.Draft && b.Status != BillStatus.Cancelled && b.Status != BillStatus.Refunded)
             .Select(b => (Guid?)b.Id)
             .FirstOrDefaultAsync(ct);
+        // An approval given for less than the stay has come to owe does not clear it, and may be given again: shown as none.
         return new ClearanceDto(
             clearance.Cleared, clearance.Outstanding, clearance.Reason, position.UnbilledCount, position.UnbilledAmount, position.HasFinalBill,
-            position.PatientDue, position.DepositBalance, position.DischargeWithDuesApproved, position.BilledOnInterimBills,
-            position.ReturnsToCreditCount, position.ReturnsToCreditAmount, finalBillId);
+            position.PatientDue, position.DepositBalance, position.ApprovalCoversDues, position.BilledOnInterimBills,
+            position.ReturnsToCreditCount, position.ReturnsToCreditAmount, finalBillId, position.DischargeApprovedDues);
     }
 
     // ------------------------------------------------------------------ commands

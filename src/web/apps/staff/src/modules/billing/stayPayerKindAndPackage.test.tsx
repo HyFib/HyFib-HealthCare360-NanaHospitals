@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeServer, openScreen, paged, SCREEN_TESTS, SLOW, stubBrowserApis } from '@/test/appScreen';
 import type { ApprovalRequestDto } from '@/modules/approvals/api';
-import type { IpAccountDetail } from './ipApi';
+import type { IpAccountDetail, PendingStayPackage } from './ipApi';
 import type { PackageListItem, TariffPlanListItem } from './mastersApi';
 
 // A stay moved to another kind of payer, and a stay billed at a package, are concessions one IP desk user no longer gives
@@ -128,6 +128,16 @@ const PACKAGE_ASKED: ApprovalRequestDto = {
   version: 1,
 };
 
+const PACKAGE_WAITING: PendingStayPackage = {
+  approvalId: PACKAGE_ASKED.id,
+  packageId: herniaPackage,
+  packageCode: 'PKG-HERNIA',
+  packageName: 'Hernia repair',
+  packagePrice: 22000,
+  requestedBy: 'Dr. Meera Iyer',
+  requestedAt: '2026-11-21T06:00:00Z',
+};
+
 /** What the in-patient account screen asks for besides the account. */
 function screenAnswers(answers: Record<string, unknown>) {
   return {
@@ -208,13 +218,15 @@ describe("a stay's payer kind and package, waiting for approval", SCREEN_TESTS, 
     let asked = false;
     server = fakeServer(
       screenAnswers({
+        // Once asked, the account names the package waiting, as it names a plan waiting.
+        [`GET /api/v1/billing/ip-accounts/${accountId}`]: () =>
+          asked ? { ...ACCOUNT, pendingPackage: PACKAGE_WAITING } : ACCOUNT,
         [`GET /api/v1/billing/ip-accounts/${accountId}/package-status`]: null,
         'GET /api/v1/billing/packages': PACKAGES,
         [`PUT /api/v1/billing/ip-accounts/${accountId}/package`]: () => {
           asked = true;
-          return null;
+          return PACKAGE_ASKED;
         },
-        'GET /api/v1/approvals': () => paged(asked ? [PACKAGE_ASKED] : []),
       }),
     );
     const user = userEvent.setup();
@@ -229,8 +241,15 @@ describe("a stay's payer kind and package, waiting for approval", SCREEN_TESTS, 
     const put = server.requests.find((request) => request.method === 'PUT');
     expect(put?.body).toEqual({ packageId: herniaPackage, version: 11 });
 
-    // The request waits, named; the stay still has no package.
-    await waitFor(() => expect(screen.getByText(PACKAGE_ASKED.summary)).toBeInTheDocument(), SLOW);
+    // The request waits, named with the package and its price, and who asked; the stay still has no package.
+    await waitFor(
+      () =>
+        expect(
+          screen.getByText(/Billed at PKG-HERNIA Hernia repair \(₹22,000\.00\) \(now no package\)/),
+        ).toBeInTheDocument(),
+      SLOW,
+    );
+    expect(screen.getByText(/asked for by Dr\. Meera Iyer/)).toBeInTheDocument();
     expect(screen.getByText('No package')).toBeInTheDocument();
   });
 });

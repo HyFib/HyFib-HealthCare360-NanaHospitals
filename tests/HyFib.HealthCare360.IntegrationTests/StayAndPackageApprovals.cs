@@ -42,14 +42,20 @@ internal static class StayAndPackageApprovals
     public static async Task<IpAccountDetail> AssignStayPackageAsync(this HospitalServer server, ApiClient billing, Guid accountId, Guid? packageId)
     {
         var account = await billing.GetAsync<IpAccountDetail>($"{Accounts}/{accountId}");
-        using (var response = await billing.SendRawAsync(HttpMethod.Put, $"{Accounts}/{accountId}/package", new AssignPackageRequest(packageId, account.Version)))
-        {
-            response.IsSuccessStatusCode.ShouldBeTrue(await response.Content.ReadAsStringAsync());
-        }
-
+        var path = $"{Accounts}/{accountId}/package";
+        using var response = await billing.SendRawAsync(HttpMethod.Put, path, new AssignPackageRequest(packageId, account.Version));
         if (packageId is not null && account.PackageId != packageId)
         {
-            await server.ApproveAsAccountantAsync((await server.WaitingStayPackageAsync(billing, accountId)).Id);
+            // A package chosen is asked for (202, with the request), and the account names it waiting.
+            response.StatusCode.ShouldBe(HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
+            var asked = await ApiClient.ReadAsync<ApprovalRequestDto>(response, HttpMethod.Put, path);
+            asked.Kind.ShouldBe(PackageChoiceApprovals.StayKind);
+            (await billing.GetAsync<IpAccountDetail>($"{Accounts}/{accountId}")).PendingPackage.ShouldNotBeNull().ApprovalId.ShouldBe(asked.Id);
+            await server.ApproveAsAccountantAsync(asked.Id);
+        }
+        else
+        {
+            response.StatusCode.ShouldBe(HttpStatusCode.NoContent, await response.Content.ReadAsStringAsync());
         }
 
         var assigned = await billing.GetAsync<IpAccountDetail>($"{Accounts}/{accountId}");

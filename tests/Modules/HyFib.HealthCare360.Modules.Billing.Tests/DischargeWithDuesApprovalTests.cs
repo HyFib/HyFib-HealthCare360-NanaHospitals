@@ -91,6 +91,31 @@ public sealed class DischargeWithDuesApprovalTests
         account.DischargeWithDuesApproved.ShouldBeFalse();
     }
 
+    /// <summary>
+    /// The clearance reads the approval with the dues it was given for: it clears the stay while the stay owes no more than
+    /// them, however the dues grew past them (a payment reversed, a part-paid bill cancelled: nothing a charge changed, so the
+    /// approval stands), and says what it was approved for and what is owed when it does not.
+    /// </summary>
+    [Fact]
+    public void The_clearance_takes_an_approval_for_the_dues_it_was_given_for()
+    {
+        static AdmissionBillingPosition Position(decimal unbilled, decimal due, decimal? approvedDues) =>
+            new(unbilled > 0 ? 1 : 0, unbilled, true, false, due, 0m, DischargeWithDuesApproved: true, DischargeApprovedDues: approvedDues);
+
+        var within = DischargeClearanceRules.Evaluate(Position(600m, 400m, 1_000m));
+        (within.Cleared, within.Outstanding, within.Reason).ShouldBe((true, 1_000m, "Discharge with dues approved by management."));
+        Position(600m, 400m, 1_000m).ApprovalCoversDues.ShouldBeTrue();
+
+        var past = DischargeClearanceRules.Evaluate(Position(600m, 1_400m, 1_000m));
+        (past.Cleared, past.Outstanding).ShouldBe((false, 2_000m));
+        past.Reason.ShouldBe("Discharge with dues was approved for ₹1,000.00; the stay owes ₹2,000.00 now. It needs a new approval.");
+        Position(600m, 1_400m, 1_000m).ApprovalCoversDues.ShouldBeFalse();
+
+        // An approval recorded before its amount was kept covers what the stay owes, as it did.
+        DischargeClearanceRules.Evaluate(Position(600m, 1_400m, null)).Cleared.ShouldBeTrue();
+        Position(600m, 1_400m, null).ApprovalCoversDues.ShouldBeTrue();
+    }
+
     [Fact]
     public void After_the_patient_left_the_approval_stands()
     {

@@ -54,7 +54,6 @@ import { usePermission } from '@/lib/permissions';
 import { askedForApproval } from '@/modules/admin/api';
 import { PendingGrantNotice } from '@/modules/admin/PendingGrantNotice';
 import { approvalKeys } from '@/modules/approvals/api';
-import { PendingApprovals } from '@/modules/approvals/PendingApprovals';
 import { insuranceQueries } from '@/modules/insurance/api';
 import { PAYER_CATEGORY_LABEL, PREAUTH_STATUS_LABEL, preAuthTone } from '@/modules/insurance/labels';
 import { billingQueries } from './api';
@@ -245,9 +244,6 @@ export function IpBillsPanel({ account }: { account: IpAccountDetail }) {
 
 // ------------------------------------------------------------------ package
 
-/** The approval a stay's package waits for (a package is a concession, decided by a second person). */
-const STAY_PACKAGE_KIND = 'billing.ip_package';
-
 /**
  * Package vs actuals (IPB-04): what the package absorbs, the excess billed separately and the hospital's gain or loss. A
  * package chosen is a concession: someone who may approve discounts decides it, and the stay's services are billed at their
@@ -377,7 +373,7 @@ export function IpPackagePanel({ account }: { account: IpAccountDetail }) {
             price.
           </Text>
         )}
-        <PendingApprovals subjectType="IpAccount" subjectId={account.id} kinds={[STAY_PACKAGE_KIND]} />
+        <PendingPackageNotice account={account} />
       </Section>
       <ConfirmDialog
         open={choice !== undefined}
@@ -495,6 +491,29 @@ export function IpPayerPanel({ account }: { account: IpAccountDetail }) {
       )}
       {editing && <IpPayerDialog account={account} onClose={() => setEditing(false)} />}
     </div>
+  );
+}
+
+/** The package a stay waits to be billed at, against the one in use (a package is a concession, decided by a second person). */
+function PendingPackageNotice({ account }: { account: IpAccountDetail }) {
+  const pending = account.pendingPackage;
+  if (!pending) {
+    return null;
+  }
+  const asked = [pending.packageCode, pending.packageName].filter(Boolean).join(' ') || 'A package';
+  const price = pending.packagePrice != null ? ` (${formatInr(pending.packagePrice)})` : '';
+  return (
+    <PendingGrantNotice
+      approvalId={pending.approvalId}
+      what={`Billed at ${asked}${price} (now ${account.packageName ?? 'no package'})`}
+      requestedBy={pending.requestedBy}
+      requestedAt={pending.requestedAt}
+      decides={
+        account.packageName
+          ? `Someone who may approve discounts decides it; until then the stay stays on ${account.packageName}.`
+          : "Someone who may approve discounts decides it; until then the stay's services are billed at their own prices."
+      }
+    />
   );
 }
 
@@ -871,6 +890,7 @@ export function IpDischargePanel({ account }: { account: IpAccountDetail }) {
                 <MessageBarBody>
                   <MessageBarTitle>Discharge with dues approved</MessageBarTitle>
                   {account.dischargeApprovalReason}
+                  {c.dischargeApprovedDues != null && ` (for dues up to ${formatInr(c.dischargeApprovedDues)})`}
                 </MessageBarBody>
               </MessageBar>
             )}

@@ -17,24 +17,29 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// asked, with the stay's IP account. When the test ends the stay is cancelled and the nurse cleans the bed it left, as the
 /// run's other tests read the same ward.
 /// </summary>
-internal sealed class BillingStay(HospitalServer server, ApiClient frontOffice, Guid wardId, Guid patientId, Guid admissionId) : IAsyncDisposable
+internal sealed class BillingStay(
+    HospitalServer server, ApiClient frontOffice, Guid wardId, VisitAndQueuePrivacyTests.Registered patient, Guid admissionId) : IAsyncDisposable
 {
     private const string Accounts = "/api/v1/billing/ip-accounts";
 
-    public Guid PatientId => patientId;
+    public Guid PatientId => patient.Id;
+
+    /// <summary>The patient admitted, as registered: their UHID, full name and last name.</summary>
+    public VisitAndQueuePrivacyTests.Registered Patient => patient;
 
     public Guid AdmissionId => admissionId;
 
     /// <summary>
     /// A new patient admitted to a new bed of the men's general ward, paying for himself, or on a third party
-    /// (<paramref name="payerType"/>, <paramref name="payerId"/>) whose cover <paramref name="covered"/> verifies first.
+    /// (<paramref name="payerType"/>, <paramref name="payerId"/>) whose cover <paramref name="covered"/> verifies first; a
+    /// restricted (VIP) patient when <paramref name="vip"/>.
     /// </summary>
     public static async Task<BillingStay> AdmitAsync(
-        HospitalServer server, PayerType payerType = PayerType.Self, Guid? payerId = null, Func<Guid, Task>? covered = null)
+        HospitalServer server, PayerType payerType = PayerType.Self, Guid? payerId = null, Func<Guid, Task>? covered = null, bool vip = false)
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
-        var patient = await VisitAndQueuePrivacyTests.RegisterAsync(frontOffice, "Arjun", "Stay" + Letters(8), isVip: false);
+        var patient = await VisitAndQueuePrivacyTests.RegisterAsync(frontOffice, "Arjun", "Stay" + Letters(8), isVip: vip);
         if (covered is not null)
         {
             await covered(patient.Id);
@@ -49,7 +54,7 @@ internal sealed class BillingStay(HospitalServer server, ApiClient frontOffice, 
             ProvisionalDiagnosis: "Cellulitis of the right leg", ReferredBy: null, PayerType: payerType, PayerId: payerId, PolicyNumber: null,
             IsMlc: false, MlcNumber: null, ExpectedDischargeDate: null, AttendantName: null, AttendantRelation: null, AttendantPhone: null,
             AdmittedAt: null, Notes: null));
-        return new BillingStay(server, frontOffice, ward.Id, patient.Id, admission.Id);
+        return new BillingStay(server, frontOffice, ward.Id, patient, admission.Id);
     }
 
     /// <summary>The stay's IP account as the billing desk reads it now.</summary>
@@ -58,7 +63,7 @@ internal sealed class BillingStay(HospitalServer server, ApiClient frontOffice, 
 
     /// <summary>The billing desk charges the service to the stay (a manual charge).</summary>
     public async Task<ChargeDto> ChargeAsync(ApiClient billing, Guid serviceItemId, decimal quantity = 1m) =>
-        await billing.PostAsync<ChargeDto>("/api/v1/billing/charges", new PostChargeRequest(patientId, null, admissionId, serviceItemId, quantity, null, null, null, null, null));
+        await billing.PostAsync<ChargeDto>("/api/v1/billing/charges", new PostChargeRequest(patient.Id, null, admissionId, serviceItemId, quantity, null, null, null, null, null));
 
     /// <summary>A procedure at this base price, in use (its price approved by the other administrator).</summary>
     public static async Task<ServiceItemDto> ServiceAsync(HospitalServer server, string name, decimal price, ServiceCategory category = ServiceCategory.Procedure)

@@ -10,6 +10,10 @@ public sealed record StayPackagePayload(Guid AccountId, Guid PackageId, Guid? Re
 /// <summary>An OP draft's package asked for, and the package it replaces (a change made meanwhile is not overwritten).</summary>
 public sealed record BillPackagePayload(Guid BillId, Guid PackageId, Guid? Replaced);
 
+/// <summary>A stay's package waiting for a second person: the package asked, at its price, and who asked it when.</summary>
+public sealed record PendingStayPackage(
+    Guid ApprovalId, Guid PackageId, string? PackageCode, string? PackageName, decimal? PackagePrice, string RequestedBy, DateTimeOffset RequestedAt);
+
 /// <summary>
 /// The package a stay or an OP bill is billed at (MB-02, IPB-04) is a concession: the services it covers are billed at the
 /// package's price, not each at its own. The package's terms were approved by a second person (<see cref="PackageApprovals"/>),
@@ -96,6 +100,25 @@ public sealed class PackageChoiceApprovals(HospitalDbContext db, IApprovals appr
     /// <summary>Whether a package of the kind waits for a second person on the record (a stay's account, or a bill).</summary>
     public async Task<bool> WaitingAsync(string kind, string subjectType, Guid subjectId, CancellationToken ct) =>
         (await approvals.WaitingSinceAsync(kind, subjectType, [subjectId], ct)).ContainsKey(subjectId);
+
+    /// <summary>The package asked for the stay and waiting for a second person, if any (the newest, when the request lapsed and was asked again).</summary>
+    public async Task<PendingStayPackage?> PendingForStayAsync(Guid accountId, DateTimeOffset now, CancellationToken ct)
+    {
+        var request = await db.Set<ApprovalRequest>().AsNoTracking()
+            .Where(r => r.Kind == StayKind && r.SubjectType == nameof(IpAccount) && r.SubjectId == accountId && r.Status == ApprovalStatus.Pending && r.ExpiresAt > now)
+            .OrderByDescending(r => r.RequestedAt)
+            .FirstOrDefaultAsync(ct);
+        if (request is null)
+        {
+            return null;
+        }
+
+        var asked = ApprovalPayload.Read<StayPackagePayload>(request.Payload);
+        var package = await db.Set<Package>().AsNoTracking().Where(p => p.Id == asked.PackageId)
+            .Select(p => new { p.Code, p.Name, p.Price })
+            .FirstOrDefaultAsync(ct);
+        return new PendingStayPackage(request.Id, asked.PackageId, package?.Code, package?.Name, package?.Price, request.RequestedByName, request.RequestedAt);
+    }
 
     /// <summary>The package as the approver reads it: its code and name, and its price.</summary>
     private static string Describe(Package package) => $"{package.Code} {package.Name}, {Rupees(package.Price)}";

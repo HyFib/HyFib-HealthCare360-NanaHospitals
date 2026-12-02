@@ -83,15 +83,20 @@ public sealed class PackageChoiceApprovalTests(HospitalServer server)
         await stay.ChargeAsync(billing, surgery.Id);
         var account = await stay.AccountAsync(billing);
 
-        // Asked for: the stay keeps billing each service at its own price until it is approved, and the request says what
-        // the stay's services come to now and at the package.
+        // Asked for (202, with the request): the stay keeps billing each service at its own price until it is approved, its
+        // account names the package waiting, and the request says what the stay's services come to now and at the package.
+        ApprovalRequestDto asked;
         using (var answer = await billing.SendRawAsync(HttpMethod.Put, $"{Accounts}/{account.Id}/package", new AssignPackageRequest(package.Id, account.Version)))
         {
-            answer.IsSuccessStatusCode.ShouldBeTrue(await answer.Content.ReadAsStringAsync(Ct));
+            answer.StatusCode.ShouldBe(HttpStatusCode.Accepted, await answer.Content.ReadAsStringAsync(Ct));
+            asked = (await answer.Content.ReadFromJsonAsync<ApprovalRequestDto>(ApiClient.Json, Ct)).ShouldNotBeNull();
         }
 
-        (await billing.GetAsync<IpAccountDetail>($"{Accounts}/{account.Id}")).PackageId.ShouldBeNull();
-        var asked = await server.WaitingStayPackageAsync(billing, account.Id);
+        var waiting = await billing.GetAsync<IpAccountDetail>($"{Accounts}/{account.Id}");
+        waiting.PackageId.ShouldBeNull();
+        var pending = waiting.PendingPackage.ShouldNotBeNull();
+        (pending.ApprovalId, pending.PackageId, pending.PackageName, pending.PackagePrice).ShouldBe((asked.Id, package.Id, package.Name, (decimal?)22_000m));
+        (await server.WaitingStayPackageAsync(billing, account.Id)).Id.ShouldBe(asked.Id);
         asked.Summary.ShouldStartWith($"Admission {account.AdmissionNumber} billed at package");
         asked.Details.Single(d => d.Label == "Why it waits").Value.ShouldContain("concession");
         asked.Details.Single(d => d.Label == "At the package").Value.ShouldContain("−₹8,000.00");

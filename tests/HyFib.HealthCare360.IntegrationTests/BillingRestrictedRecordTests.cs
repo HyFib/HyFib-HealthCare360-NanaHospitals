@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using HyFib.HealthCare360.Modules.Billing.Features.Bills;
 using HyFib.HealthCare360.Modules.Billing.Features.Charges;
+using HyFib.HealthCare360.Modules.Billing.Features.Inpatient;
+using HyFib.HealthCare360.Modules.Billing.Features.Payments;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Auditing;
@@ -24,6 +26,7 @@ public sealed class BillingRestrictedRecordTests(HospitalServer server)
 {
     private const string Charges = "/api/v1/billing/charges";
     private const string Bills = "/api/v1/billing/bills";
+    private const string Accounts = "/api/v1/billing/ip-accounts";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -67,13 +70,20 @@ public sealed class BillingRestrictedRecordTests(HospitalServer server)
             .ShouldAllBe(b => b.PatientName != vip.FullName);
         (await admin.GetAsync<PagedResult<BillListItem>>($"{Bills}?patientId={vip.Id}")).Items.ShouldHaveSingleItem().PatientName.ShouldBe(vip.FullName);
 
-        // The administrator lists the charges, recorded as access to the record; each list of bills is recorded with whom it showed.
+        // What the patient owes, and for which bills, is opened as the bills are: refused to the desk, read by the administrator.
+        await RefusedAsync(billing, HttpMethod.Get, $"/api/v1/billing/patients/{vip.Id}/dues", null);
+        (await admin.GetAsync<PatientDues>($"/api/v1/billing/patients/{vip.Id}/dues")).PatientId.ShouldBe(vip.Id);
+
+        // The administrator lists the charges, recorded as access to the record, as the dues are; each list of bills is recorded
+        // with whom it showed.
         (await admin.GetAsync<PagedResult<ChargeDto>>($"{Charges}?patientId={vip.Id}")).Items.ShouldContain(c => c.Id == charge.Id);
         await using (var scope = server.Services.CreateAsyncScope())
         {
             var events = scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking();
             (await events.CountAsync(e => e.Action == "patient.accessed" && e.PatientId == vip.Id && e.Summary == "Viewed the patient's charges", Ct))
                 .ShouldBe(1, "the desk was refused before anything was read");
+            (await events.CountAsync(e => e.Action == "patient.accessed" && e.PatientId == vip.Id && e.Summary == "Viewed the patient's dues", Ct))
+                .ShouldBe(1, "the desk was refused before the dues were read");
             var searches = await events.Where(e => e.Action == "bill.searched" && e.Category == AuditCategories.PhiAccess).ToListAsync(Ct);
             searches.Count(e => e.Details != null && e.Details.Contains(vip.Id.ToString(), StringComparison.Ordinal)).ShouldBeGreaterThanOrEqualTo(2);
         }
@@ -81,6 +91,56 @@ public sealed class BillingRestrictedRecordTests(HospitalServer server)
         // Cleared away: the administrator discards the draft.
         using var discarded = await admin.SendRawAsync(HttpMethod.Delete, $"{Bills}/{unchanged.Id}?version={unchanged.Version}");
         discarded.IsSuccessStatusCode.ShouldBeTrue(await discarded.Content.ReadAsStringAsync(Ct));
+    }
+
+    /// <summary>
+    /// A stay's account names the patient, the services they had and what they owe: the billing desk is refused a VIP's stay,
+    /// read or changed, with nothing changed, and its list names the VIP by initials; each list of stays, and each look at one,
+    /// is recorded as access.
+    /// </summary>
+    [Fact]
+    public async Task The_billing_desk_is_refused_a_vip_patients_stay_and_sees_the_name_as_initials_in_the_list()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var billing = await server.SignInAsync(HospitalServer.Users.Billing);
+        await using var stay = await BillingStay.AdmitAsync(server, vip: true);
+        var account = await stay.AccountAsync(admin);
+
+        // The desk is refused the stay's account, by id and by admission, its running bill, package and clearance.
+        foreach (var path in new[]
+                 {
+                     $"{Accounts}/{account.Id}", $"{Accounts}/by-admission/{stay.AdmissionId}", $"{Accounts}/{account.Id}/running-bill",
+                     $"{Accounts}/{account.Id}/package-status", $"{Accounts}/{account.Id}/clearance",
+                 })
+        {
+            await RefusedAsync(billing, HttpMethod.Get, path, null);
+        }
+
+        // And every change to it, which changes nothing: no bill drafted, the payer, estimate and package as they were.
+        await RefusedAsync(billing, HttpMethod.Post, $"{Accounts}/{account.Id}/interim-bills", new CreateInterimBillRequest(null));
+        await RefusedAsync(billing, HttpMethod.Post, $"{Accounts}/{account.Id}/final-bill", null);
+        await RefusedAsync(billing, HttpMethod.Post, $"{Accounts}/{account.Id}/settle", null);
+        await RefusedAsync(billing, HttpMethod.Put, $"{Accounts}/{account.Id}", new UpdateIpAccountRequest(
+            account.EstimatedAmount + 10_000m, PayerType.Self, null, null, null, RepriceUnbilledCharges: false, Notes: null, account.Version));
+        await RefusedAsync(billing, HttpMethod.Put, $"{Accounts}/{account.Id}/package", new AssignPackageRequest(null, account.Version));
+        (await admin.GetAsync<PagedResult<BillListItem>>($"{Bills}?admissionId={stay.AdmissionId}")).Items.ShouldBeEmpty();
+        var unchanged = await stay.AccountAsync(admin);
+        (unchanged.Version, unchanged.EstimatedAmount).ShouldBe((account.Version, account.EstimatedAmount));
+
+        // The list of stays names the VIP by initials to the desk, the UHID kept; the administrator sees the name.
+        var listed = (await billing.GetAsync<PagedResult<IpAccountListItem>>($"{Accounts}?search={account.AdmissionNumber}")).Items.ShouldHaveSingleItem();
+        (listed.PatientName, listed.Uhid).ShouldBe((PatientNames.Restricted(stay.Patient.FullName), stay.Patient.Uhid));
+        (await admin.GetAsync<PagedResult<IpAccountListItem>>($"{Accounts}?search={account.AdmissionNumber}")).Items.ShouldHaveSingleItem()
+            .PatientName.ShouldBe(stay.Patient.FullName);
+
+        // Each list is recorded as PHI access with whom it showed; the administrator's looks at the stay as access to the record.
+        await using var scope = server.Services.CreateAsyncScope();
+        var events = scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking();
+        var searches = await events.Where(e => e.Action == "ip_account.searched" && e.Category == AuditCategories.PhiAccess).ToListAsync(Ct);
+        searches.Count(e => e.Details != null && e.Details.Contains(stay.PatientId.ToString(), StringComparison.Ordinal)).ShouldBeGreaterThanOrEqualTo(2);
+        (await events.CountAsync(e => e.Action == "patient.accessed" && e.PatientId == stay.PatientId
+                                      && e.Summary == $"Viewed the IP account of admission {account.AdmissionNumber}", Ct))
+            .ShouldBe(2, "the administrator read it twice; the desk was refused before anything was read");
     }
 
     [Fact]

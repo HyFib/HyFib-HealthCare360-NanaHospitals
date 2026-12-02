@@ -116,8 +116,21 @@ internal static class PaymentEndpoints
     private static async Task<IResult> CollectDeposit(Guid id, CollectDepositRequest request, ReceiptService receipts, HospitalDbContext db, TimeProvider time, CancellationToken ct) =>
         await CreatedReceiptAsync(await receipts.CollectDepositAsync(id, request, ct), db, time, ct);
 
-    private static async Task<IResult> Dues(Guid patientId, HospitalDbContext db, AdvanceService advances, TimeProvider time, CancellationToken ct)
+    /// <summary>
+    /// A patient's bills still owing and the advances they hold: what the patient owes, and what for, is opened as the bills
+    /// are, a restricted (VIP) patient's only by those who may open the record (<see cref="PatientAccessGuard.EnsureCanOpenAsync"/>),
+    /// and each look is recorded as access to the record.
+    /// </summary>
+    private static async Task<IResult> Dues(
+        Guid patientId, HospitalDbContext db, AdvanceService advances, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time, CancellationToken ct)
     {
+        var access = await guard.EnsureCanOpenAsync(patientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!.ToProblem();
+        }
+
+        await audit.PatientRecordAccessedAsync(patientId, "Viewed the patient's dues", ct);
         var rows = await BillQueries.Rows(db.Set<Bill>().AsNoTracking()
                 .Where(b => b.PatientId == patientId && b.DueAmount > 0 && (b.Status == BillStatus.Finalized || b.Status == BillStatus.PartiallyPaid))
                 .OrderBy(b => b.FinalizedAt))

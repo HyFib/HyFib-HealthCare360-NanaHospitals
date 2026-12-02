@@ -52,27 +52,28 @@ internal sealed class BillingStatusProvider(HospitalDbContext db, ChargeRefusals
     /// leaving with it. Each stay whose account is not closed counts its unbilled services (a final bill not yet finalized included:
     /// a reserved charge is still unbilled) and the patient's due on its bills (<see cref="DischargeClearanceRules.Evaluate"/>);
     /// dues on finalized or part-paid bills of a closed stay and of the outpatient department count too. A stay's approval is its IP
-    /// account's "discharge with dues" approval; an outpatient bill has none, and a stay that still owes without one is not approved.
+    /// account's "discharge with dues" approval, for no less than the stay owes now (<see cref="AdmissionBillingPosition.ApprovalCoversDues"/>);
+    /// an outpatient bill has none, and a stay that still owes without one is not approved.
     /// </summary>
     public async Task<PatientBillStanding> GetBillStandingAsync(Guid patientId, CancellationToken cancellationToken)
     {
-        var accounts = await db.Set<IpAccount>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+        var openStays = await db.Set<IpAccount>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
             .Where(a => a.PatientId == patientId && a.Status != IpAccountStatus.Closed && a.Status != IpAccountStatus.Cancelled)
-            .Select(a => new { a.AdmissionId, a.DischargeWithDuesApproved })
+            .Select(a => a.AdmissionId)
             .ToListAsync(cancellationToken);
         var outstanding = 0m;
         var approved = true;
-        foreach (var account in accounts)
+        foreach (var admissionId in openStays)
         {
-            var owed = DischargeClearanceRules.Evaluate(await PositionAsync(db, account.AdmissionId, cancellationToken)).Outstanding;
+            var position = await PositionAsync(db, admissionId, cancellationToken);
+            var owed = DischargeClearanceRules.Evaluate(position).Outstanding;
             if (owed > 0)
             {
                 outstanding += owed;
-                approved &= account.DischargeWithDuesApproved;
+                approved &= position.ApprovalCoversDues;
             }
         }
 
-        var openStays = accounts.Select(a => a.AdmissionId).ToList();
         var due = await db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
             .Where(b => b.PatientId == patientId && (b.Status == BillStatus.Finalized || b.Status == BillStatus.PartiallyPaid) && b.DueAmount > 0
                         && (b.AdmissionId == null || !openStays.Contains(b.AdmissionId.Value)))
@@ -138,6 +139,8 @@ internal sealed class BillingStatusProvider(HospitalDbContext db, ChargeRefusals
     /// Unbilled services, final bill and patient dues of an admission. A charge reserved by a draft bill still counts as
     /// unbilled: only a finalized bill clears a service. Returns of what a final bill a payer or a package shared charged,
     /// come back after it, are not unbilled services: they wait to be credited on that bill (<see cref="ReturnCredits"/>).
+    /// With management's approval to discharge with dues, the dues it was given for, which it covers no more than while the
+    /// patient is admitted.
     /// </summary>
     internal static async Task<AdmissionBillingPosition> PositionAsync(HospitalDbContext db, Guid admissionId, CancellationToken ct)
     {
@@ -161,12 +164,21 @@ internal sealed class BillingStatusProvider(HospitalDbContext db, ChargeRefusals
 
         var account = await db.Set<IpAccount>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .Where(a => a.AdmissionId == admissionId)
-            .Select(a => new { Balance = a.DepositReceived - a.DepositAdjusted - a.DepositRefunded, a.DischargeWithDuesApproved })
+            .Select(a => new
+            {
+                Balance = a.DepositReceived - a.DepositAdjusted - a.DepositRefunded,
+                a.DischargeWithDuesApproved,
+                a.DischargeApprovedDues,
+                Admitted = a.Status == IpAccountStatus.Open || a.Status == IpAccountStatus.DischargeInitiated,
+            })
             .FirstOrDefaultAsync(ct);
 
+        // The approval is held to its amount while the patient is admitted, as it is withdrawn only then: once the patient has
+        // left it has served its purpose (IpAccount.RecheckDischargeWithDues).
         return new AdmissionBillingPosition(
             unbilledCount, unbilledAmount, hasCharges, bills.Any(b => b.IsFinalBill), bills.Sum(b => b.DueAmount),
-            account?.Balance ?? 0m, account?.DischargeWithDuesApproved ?? false, returns.Count, -returns.Sum(c => c.NetAmount));
+            account?.Balance ?? 0m, account?.DischargeWithDuesApproved ?? false, returns.Count, -returns.Sum(c => c.NetAmount),
+            account is { DischargeWithDuesApproved: true, Admitted: true } ? account.DischargeApprovedDues : null);
     }
 
     internal static ChargeBillingState ToState(ChargeStatus status, BillStatus? billStatus) => status switch
