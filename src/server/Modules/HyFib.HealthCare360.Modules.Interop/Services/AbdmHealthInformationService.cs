@@ -35,8 +35,10 @@ public sealed record AbdmReceivedRecordView(AbdmReceivedRecordSummary Record, Js
 /// <item><b>Push</b> (<see cref="ReceiveAsync"/>): the provider posts pages naming the transaction. Each is checked
 /// (a transaction awaiting pages, the consent still granted and not past its erase date, the page within the count
 /// first announced, ECDH on Curve25519), each entry decrypted with the request's key and the provider's, its care context
-/// checked against the artefact, its content read as a FHIR bundle and its MD5 checksum compared. What cannot be read is
-/// kept as an error, so the provider is told.</item>
+/// checked against the artefact, its content read as a FHIR bundle and its MD5 checksum compared. A page of which nothing
+/// decrypts is refused and not kept: only the provider the request reached encrypts for its key, so a page posted by anyone
+/// else who learned the transaction id neither takes the provider's page's place nor ends the transfer. In a page that
+/// does decrypt, what cannot be read is kept as an error, so the provider is told.</item>
 /// <item><b>Notify</b>: when every page has arrived, the private key is dropped and the consent manager told which care
 /// contexts arrived (<c>OK</c>) and which could not be read (<c>ERRORED</c>), <c>TRANSFERRED</c> when any arrived.</item>
 /// <item><b>Erase</b> (<see cref="EraseAsync"/>): the records are deleted outright when the patient revokes the
@@ -249,12 +251,22 @@ internal sealed class AbdmHealthInformationService(
         var careContexts = (JsonSerializer.Deserialize<List<AbdmGatewayMessages.ConsentCareContext>>(artefact.CareContextsJson, AbdmGatewayMessages.Json) ?? [])
             .Select(c => c.CareContextReference).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var privateKey = Convert.FromBase64String(protector.Unprotect(request.PrivateKeyCipher)!);
-        var records = new List<AbdmReceivedRecord>(entries.Count);
+        var read = new List<(AbdmReceivedRecord Record, bool Decrypted)>(entries.Count);
         for (var i = 0; i < entries.Count; i++)
         {
-            records.Add(Read(entries[i], i, page, request, careContexts, privateKey, hipPublicKey, hipNonce));
+            read.Add(Read(entries[i], i, page, request, careContexts, privateKey, hipPublicKey, hipNonce));
         }
 
+        // Only a page encrypted for this transfer's key comes from whoever the request reached: one of which nothing
+        // decrypts is refused, and neither takes the page's place (a page is kept once) nor sets how many pages there are.
+        // Someone who learned the transaction id cannot so displace the provider's pages or end the transfer early.
+        if (!read.Exists(r => r.Decrypted))
+        {
+            log.LogWarning("A page for an ABDM transfer was refused: none of its records decrypt with the transfer's key");
+            return Error.Validation("abdm.push_undecryptable", "None of the page's records decrypt with this transfer's key, so the page was not kept.");
+        }
+
+        var records = read.ConvertAll(r => r.Record);
         request.PageCount ??= count;
         db.AddRange(records);
         audit.Add(new AuditEntry(AuditCategories.PhiAccess, Received, $"Records received from {artefact.HipName ?? artefact.HipId ?? "another provider"} through ABDM")
@@ -407,7 +419,12 @@ internal sealed class AbdmHealthInformationService(
         return await EraseAsync(due, "the consent's erase date passed", ct);
     }
 
-    private AbdmReceivedRecord Read(
+    /// <summary>
+    /// One entry of a page, as kept: its FHIR bundle, or what is wrong with it. <c>Decrypted</c> says whether its content
+    /// decrypted with the transfer's key (whatever else is wrong with it), which only the provider the request reached can
+    /// make happen; the content of a record with any problem is never kept.
+    /// </summary>
+    private (AbdmReceivedRecord Record, bool Decrypted) Read(
         AbdmGatewayMessages.ReceivedEntry entry, int index, int page, AbdmHealthInformationRequest request,
         HashSet<string> careContexts, byte[] privateKey, string hipPublicKey, string hipNonce)
     {
@@ -420,12 +437,13 @@ internal sealed class AbdmHealthInformationService(
             EntryIndex = index,
         };
 
-        string? problem = null;
+        var decrypted = string.IsNullOrEmpty(entry.Content) ? null : Fidelius.Decrypt(entry.Content, privateKey, request.Nonce, hipPublicKey, hipNonce);
+        string? problem;
         if (record.CareContextReference.Length == 0 || !careContexts.Contains(record.CareContextReference))
         {
             problem = "The record names a care context the patient's consent does not cover.";
         }
-        else if (string.IsNullOrEmpty(entry.Content))
+        else if (decrypted is null)
         {
             problem = entry.Link is { Length: > 0 } ? "The record was sent as a link, which HC360 does not follow." : "The record has no content.";
         }
@@ -433,27 +451,22 @@ internal sealed class AbdmHealthInformationService(
         {
             problem = $"The record is {Clip(media, 60)}, not a FHIR bundle.";
         }
-
-        if (problem is null)
+        else if (decrypted.IsFailure)
         {
-            var decrypted = Fidelius.Decrypt(entry.Content!, privateKey, request.Nonce, hipPublicKey, hipNonce);
-            if (decrypted.IsFailure)
+            problem = decrypted.Error!.Message;
+        }
+        else
+        {
+            problem = ReadBundle(decrypted.Value, record);
+            if (problem is null)
             {
-                problem = decrypted.Error!.Message;
-            }
-            else
-            {
-                problem = ReadBundle(decrypted.Value, record);
-                if (problem is null)
-                {
-                    record.Content = decrypted.Value;
-                    record.ChecksumMatches = string.Equals(entry.Checksum?.Trim(), Md5(decrypted.Value), StringComparison.OrdinalIgnoreCase);
-                }
+                record.Content = decrypted.Value;
+                record.ChecksumMatches = string.Equals(entry.Checksum?.Trim(), Md5(decrypted.Value), StringComparison.OrdinalIgnoreCase);
             }
         }
 
         record.Error = Clip(problem, 500);
-        return record;
+        return (record, decrypted is { IsSuccess: true });
     }
 
     /// <summary>Null when the text is a FHIR bundle, with its title and date taken; else what is wrong.</summary>

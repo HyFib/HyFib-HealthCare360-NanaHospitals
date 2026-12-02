@@ -21,8 +21,9 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// and a fake ABDM gateway (<see cref="FakeAbdmGateway"/>): a doctor asks, the consent manager takes the request
 /// (on-init), the patient grants it with two artefacts, which the hospital acknowledges and fetches, and an artefact
 /// arrives with its provider and records. Its records are asked for with a fresh key pair, pushed by the provider in
-/// two pages encrypted for that key (one record readable, one for a visit not consented, one altered on the way), and
-/// the consent manager is told which arrived; the doctor reads the one that did. Later the patient revokes the consent
+/// two pages encrypted for that key (one record readable, two for a visit not consented, one altered on the way), and
+/// the consent manager is told which arrived; the doctor reads the one that did. A page of which nothing decrypts with the
+/// transfer's key (a forger's, or one whose only record was altered on the way) is refused and counts for nothing. Later the patient revokes the consent
 /// and what was received is erased. Staff without the permission cannot ask; a
 /// patient without an ABHA address cannot be asked; a call for another HIU is ignored.
 /// </summary>
@@ -131,6 +132,14 @@ public sealed class AbdmConsentRequestTests(HospitalServer server)
             await CallAsync(AbdmGatewayCallbackEndpoints.HealthInformationOnRequestPath,
                 new { hiRequest = new { transactionId, sessionStatus = "REQUESTED" }, response = new { requestId = hiCall.Header("REQUEST-ID") } });
 
+            // Someone who learned the transaction id posts a page first, encrypted for a key of their own rather than this
+            // transfer's: nothing of it decrypts, so it is refused, and it neither takes page 1's place nor ends the transfer
+            // as a transfer of one page.
+            var forger = Fidelius.Generate();
+            var notOurs = Fidelius.Generate();
+            (await PushAsync(Page(1, 1, transactionId, forger, [Entry("visit/1", Bundle("Forged"), forger, notOurs.PublicKey, notOurs.Nonce)])))
+                .ShouldBe(HttpStatusCode.BadRequest);
+
             // Page 1 of 2: a record for a covered visit, and one for a visit the consent does not cover.
             (await PushAsync(Page(1, 2, transactionId, hip,
             [
@@ -139,10 +148,15 @@ public sealed class AbdmConsentRequestTests(HospitalServer server)
             ]))).ShouldBe(HttpStatusCode.Accepted);
             Gateway.CallsTo(HttpAbdmGatewayClient.TransferNotifyPath).ShouldNotContain(c => c.Json().GetProperty("notification").GetProperty("transactionId").GetString() == transactionId);
 
-            // Page 2: a record altered on the way, which does not decrypt. Then every page is in: the consent manager is told.
+            // Page 2: a record altered on the way, which does not decrypt. Alone it proves nothing of the page, which is refused;
+            // sent again beside a record that decrypts (for a visit not consented), it is kept as an error. Then every page is
+            // in: the consent manager is told.
             var altered = Entry("visit/2", Bundle("Discharge summary"), hip, hiuPublicKey, hiuNonce);
             altered = altered with { content = Convert.ToBase64String([.. Convert.FromBase64String(altered.content).Select((b, i) => i == 0 ? (byte)(b ^ 1) : b)]) };
-            (await PushAsync(Page(2, 2, transactionId, hip, [altered]))).ShouldBe(HttpStatusCode.Accepted);
+            (await PushAsync(Page(2, 2, transactionId, hip, [altered]))).ShouldBe(HttpStatusCode.BadRequest);
+            Gateway.CallsTo(HttpAbdmGatewayClient.TransferNotifyPath).ShouldNotContain(c => c.Json().GetProperty("notification").GetProperty("transactionId").GetString() == transactionId);
+            (await PushAsync(Page(2, 2, transactionId, hip, [altered, Entry("visit/9", Bundle("Not consented either"), hip, hiuPublicKey, hiuNonce)])))
+                .ShouldBe(HttpStatusCode.Accepted);
             var received = Gateway.CallsTo(HttpAbdmGatewayClient.TransferNotifyPath)
                 .Single(c => c.Json().GetProperty("notification").GetProperty("transactionId").GetString() == transactionId);
             received.Header("X-HIU-ID").ShouldBe(AbdmLinkingTests.HipId);
@@ -168,7 +182,7 @@ public sealed class AbdmConsentRequestTests(HospitalServer server)
             var records = await doctor.GetAsync<List<AbdmReceivedRecordSummary>>($"/api/v1/abdm/patients/{patient.Id}/received-records");
             var readable = records.Single(r => r.Error is null);
             (readable.Title, readable.CareContextReference, readable.HipName, readable.ChecksumMatches).ShouldBe(("Consultation, City Care", "visit/1", "City Care Hospital", true));
-            records.Count(r => r.Error is not null).ShouldBe(2);
+            records.Count(r => r.Error is not null).ShouldBe(3);
             var opened = await doctor.GetAsync<AbdmReceivedRecordView>($"/api/v1/abdm/patients/{patient.Id}/received-records/{readable.Id}");
             opened.Bundle!.Value.GetProperty("resourceType").GetString().ShouldBe("Bundle");
             var shown = (await ListAsync(doctor, patient.Id)).Single(r => r.Id == sent.Id).Artefacts.Single(a => a.ArtefactId == first);
