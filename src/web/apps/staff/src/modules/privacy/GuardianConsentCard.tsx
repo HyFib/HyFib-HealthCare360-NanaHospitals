@@ -29,6 +29,7 @@ import {
 import { isChild } from './childAge';
 import { PRIVACY_PERMISSIONS as P } from './labels';
 import { PlainTable } from './PlainTable';
+import { artefactStatusText } from './rules';
 
 const useStyles = makeStyles({
   stack: { display: 'flex', flexDirection: 'column', gap: '12px' },
@@ -376,7 +377,7 @@ function ArtefactTable({ patientId, canLog }: { patientId: string; canLog: boole
             header: 'Status',
             width: 120,
             render: (r) => (
-              <StatusBadge status={r.inForce ? 'In force' : r.status} tone={r.inForce ? 'success' : 'subtle'} />
+              <StatusBadge status={artefactStatusText(r, Date.now())} tone={r.inForce ? 'success' : 'subtle'} />
             ),
           },
           {

@@ -492,6 +492,28 @@ export function awareAtFixedReason(breach: {
   return breach.certInReportedAt ? 'Fixed once CERT-In has been told: the deadline for its report runs from it.' : null;
 }
 
+/**
+ * A consent manager's artefact as the patient's consents show it: "In force"; "From 9 Dec" while its validity has not
+ * begun (the server makes it the patient's consent then, and shares nothing before); "Expired" once its validity is over,
+ * before the server's round ends it; or how it ended.
+ */
+export function artefactStatusText(
+  artefact: { status: string; inForce: boolean; validFrom: string; validUntil: string },
+  nowMs: number,
+): string {
+  if (artefact.inForce) {
+    return 'In force';
+  }
+  if (artefact.status !== 'Active') {
+    return artefact.status;
+  }
+  const from = Date.parse(artefact.validFrom);
+  if (from > nowMs) {
+    return `From ${shortDate(from, nowMs)}`;
+  }
+  return Date.parse(artefact.validUntil) <= nowMs ? 'Expired' : artefact.status;
+}
+
 /** The earliest end of an extension: the Board can only extend beyond the usual 72 hours. */
 export function extensionMinimum(awareAtIso: string): string {
   return new Date(Date.parse(awareAtIso) + 72 * HOUR).toISOString();
