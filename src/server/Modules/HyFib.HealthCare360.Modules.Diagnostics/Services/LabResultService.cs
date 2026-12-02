@@ -633,6 +633,7 @@ internal sealed class LabResultService(
                 {
                     IsCalculated = CalculatedResults.IsCalculated(r),
                     TubeNumberNotice = HasTubeNumberNotice(r, noticedTubes),
+                    AssignedFromUnmatched = r.AssignedFromUnmatched,
                     Formula = ResultFormulas.For(r.TestCode)?.Expression,
                     SuggestedValue = ResultFormulas.SuggestedValue(r.TestCode),
                     Told = CriticalCalls.ToldOtherValue(r, calls[r.Id])?.Finding,

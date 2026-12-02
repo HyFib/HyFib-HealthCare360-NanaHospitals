@@ -1,5 +1,5 @@
 {
-  "about": "Results waiting for a pathologist, and whether they are normal: verified together by the worklist's 'Verify normal results', or held for an individual look on the sample's own result sheet. Each case is the base line with its changes; 'told' is what the doctor was last told of the result when it is not its value now (a call documented for another value). Read by the server's BulkVerificationTests (Diagnostics), which refuses a bulk verification naming any result that is not normal, and the staff app's flags.test.ts (isReadyForBulkVerify), so both hold back the same results.",
+  "about": "Results waiting for a pathologist, and whether they are normal: verified together by the worklist's 'Verify normal results', or held for an individual look on the sample's own result sheet. Each case is the base line with its changes; 'told' is what the doctor was last told of the result when it is not its value now (a call documented for another value). 'heldReasons' are why the result waits for a person as the server stores them, and 'assignedFromUnmatched' what the server tells the screen of them (a lab user put the analyser's result on the test from the unmatched results). Read by the server's BulkVerificationTests (Diagnostics), which refuses a bulk verification naming any result that is not normal, and the staff app's flags.test.ts (isReadyForBulkVerify), so both hold back the same results.",
   "base": {
     "status": "Entered",
     "resultType": "Numeric",
@@ -12,6 +12,8 @@
     "instrumentStatus": null,
     "instrumentComment": null,
     "tubeNumberNotice": false,
+    "heldReasons": [],
+    "assignedFromUnmatched": false,
     "told": null
   },
   "cases": [
@@ -60,6 +62,57 @@
     {
       "name": "its tube's number may have been mistyped",
       "changes": { "tubeNumberNotice": true },
+      "normal": false
+    },
+    {
+      "name": "from an analyser that raised nothing, held back only because automatic verification is off for the test",
+      "changes": {
+        "instrumentUnit": "mmol/l",
+        "instrumentFlags": "N",
+        "instrumentStatus": "F",
+        "heldReasons": ["Auto-validation is switched off for this test."]
+      },
+      "normal": true
+    },
+    {
+      "name": "put on the test by hand from the unmatched results",
+      "changes": {
+        "instrumentUnit": "mmol/l",
+        "instrumentFlags": "N",
+        "instrumentStatus": "F",
+        "heldReasons": [
+          "A lab user put this analyser result on the test from the unmatched results, so a person verifies it."
+        ],
+        "assignedFromUnmatched": true
+      },
+      "normal": false
+    },
+    {
+      "name": "put on the test by hand after the analyser named another patient for the sample",
+      "changes": {
+        "instrumentUnit": "mmol/l",
+        "instrumentFlags": "N",
+        "instrumentStatus": "F",
+        "heldReasons": [
+          "A lab user put this analyser result on the test from the unmatched results, so a person verifies it.",
+          "The analyser named another patient for the sample: EM360 sent sample 1000000005 for VERMA RAVI, not the sample's patient Suresh Kumar (NH260000123)."
+        ],
+        "assignedFromUnmatched": true
+      },
+      "normal": false
+    },
+    {
+      "name": "put on the test by hand after the tube number typed on the analyser did not check",
+      "changes": {
+        "instrumentUnit": "mmol/l",
+        "instrumentFlags": "N",
+        "instrumentStatus": "F",
+        "heldReasons": [
+          "A lab user put this analyser result on the test from the unmatched results, so a person verifies it.",
+          "The analyser sent a tube number whose check digit does not match, so a person chose the tube: 1000000006 was typed on the analyser."
+        ],
+        "assignedFromUnmatched": true
+      },
       "normal": false
     },
     {

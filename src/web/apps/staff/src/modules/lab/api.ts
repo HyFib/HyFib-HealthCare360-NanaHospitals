@@ -781,6 +781,11 @@ export interface ResultSheetLine {
    * waiting on that tube is flagged, a value HC360 calculated from it too. Verified on the sample's own sheet, never in bulk.
    */
   tubeNumberNotice?: boolean;
+  /**
+   * A lab user put the analyser's result on this test from the unmatched results (why is in `heldReasons`: the analyser
+   * may have named another patient for the sample). Verified on the sample's own sheet, never in bulk.
+   */
+  assignedFromUnmatched?: boolean;
   /** HC360 calculated the value from other results of the order and sample: never verified automatically. */
   isCalculated?: boolean;
   /** The formula that fills this test ("Total protein − Albumin"); null for one that is measured. */

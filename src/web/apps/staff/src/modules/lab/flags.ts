@@ -475,12 +475,19 @@ type ReviewedLine = Pick<
   | 'instrumentStatus'
   | 'instrumentComment'
   | 'tubeNumberNotice'
+  | 'assignedFromUnmatched'
   | 'told'
 >;
 
 /** Why a result for a tube whose number may have been mistyped is never ready for bulk verification. */
 export const TUBE_NUMBER_HINT =
   "Tube number may be mistyped: check the patient's name on the analyser against the tube's label";
+
+/**
+ * Why an analyser result a lab user put on the test from the unmatched results is never ready for bulk verification: a
+ * person chose the tube, perhaps over the analyser's word that it was another patient's (the reasons say which).
+ */
+export const ASSIGNED_BY_HAND_HINT = 'Put on this test by hand from the unmatched results: read why before verifying';
 
 /**
  * Why a pathologist should look at a result before verifying it (the same facts that stop auto-validation, the
@@ -494,6 +501,9 @@ export function reviewHints(
   const hints: string[] = [];
   if (line.tubeNumberNotice) {
     hints.push(TUBE_NUMBER_HINT);
+  }
+  if (line.assignedFromUnmatched) {
+    hints.push(ASSIGNED_BY_HAND_HINT);
   }
   if (interpretation.invalid) {
     hints.push(interpretation.invalid);

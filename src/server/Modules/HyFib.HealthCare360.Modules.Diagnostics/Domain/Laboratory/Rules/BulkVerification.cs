@@ -6,12 +6,14 @@ namespace HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory.Rules;
 /// other, whatever the client. A result is normal when it is entered and flagged Normal against an interval that applies
 /// to the patient, its delta check passed, it is not a culture, it carries no remarks, what an analyser said with it is
 /// nothing to look at (no flag or N, final, in the test's unit, no comment), its tube carries no notice that its number
-/// may have been mistyped, and no call told the doctor another value of it (<see cref="CriticalCalls.ToldOtherValue"/>:
-/// the call that corrects it is due). These are the staff app's review hints (<c>reviewHints</c> and
-/// <c>isReadyForBulkVerify</c> in <c>lab/flags.ts</c>), read on the result as stored; both are tested against one list of
-/// cases (<c>src/web/apps/staff/src/modules/lab/bulkVerification.json</c>). Anything else (high, low, abnormal or critical,
-/// no interval, a large change from the previous result...) waits for the pathologist on the sample's own result sheet,
-/// where the critical call, the QC override and the tube-number notice are asked for as they are for any result.
+/// may have been mistyped, a lab user did not put it on its test by hand from the unmatched results (DX-1,
+/// <see cref="AssignedResults"/>: the analyser may have named another patient for the sample), and no call told the doctor
+/// another value of it (<see cref="CriticalCalls.ToldOtherValue"/>: the call that corrects it is due). These are the staff
+/// app's review hints (<c>reviewHints</c> and <c>isReadyForBulkVerify</c> in <c>lab/flags.ts</c>), read on the result as
+/// stored; both are tested against one list of cases (<c>src/web/apps/staff/src/modules/lab/bulkVerification.json</c>).
+/// Anything else (high, low, abnormal or critical, no interval, a large change from the previous result...) waits for the
+/// pathologist on the sample's own result sheet, where the critical call, the QC override and the tube-number notice are
+/// asked for as they are for any result.
 /// </summary>
 internal static class BulkVerification
 {
@@ -39,6 +41,9 @@ internal static class BulkVerification
         {
             reasons.Add("the tube's number may have been mistyped");
         }
+
+        // A person chose the test for the analyser's value, perhaps over the analyser's word that it was another patient's.
+        reasons.AddRange(AssignedResults.WhyNotNormal(result.HeldReasons));
 
         if (result.IsCritical)
         {

@@ -145,8 +145,22 @@ public sealed class LabResult : AuditableEntity, IFacilityScoped
     /// </summary>
     public bool CarriesTubeNumberNotice => HeldReasons.Any(AutoValidationPolicy.IsTubeNumberNotice);
 
+    /// <summary>
+    /// True when a lab user put the analyser's result on this test from the unmatched results (the reasons in
+    /// <see cref="HeldReasons"/>, <see cref="AssignedResults"/>): a person, not the tube number, chose where it went, and the
+    /// analyser may have named another patient for it. Like the tube-number notice, it is verified only on its own sheet,
+    /// never in bulk; a value typed in again replaces the analyser's, and these reasons go with it.
+    /// </summary>
+    public bool AssignedFromUnmatched => AssignedResults.AssignedByHand(HeldReasons);
+
     /// <summary>An analyser result left for a person: why the auto-validation rules did not verify it.</summary>
     public void HoldForReview(IEnumerable<string> reasons) => HeldReasons = [.. reasons];
+
+    /// <summary>
+    /// Adds why a person verifies this result to the reasons it holds, keeping those it holds already: a result put on its
+    /// test by hand keeps the notice about its tube's number that its entry kept, with why a person chose the test.
+    /// </summary>
+    public void AddHeldReasons(IEnumerable<string> reasons) => HeldReasons = [.. HeldReasons, .. reasons.Where(r => !HeldReasons.Contains(r))];
 
     /// <summary>
     /// The analyser that gave the value withdrew it (posted in error, deleted), before it was verified: the value stops

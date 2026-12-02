@@ -18,6 +18,7 @@ import {
   requiredCallLabel,
   reviewHints,
   selectRange,
+  ASSIGNED_BY_HAND_HINT,
   TUBE_NUMBER_HINT,
 } from './flags';
 import bulkVerification from './bulkVerification.json';
@@ -367,6 +368,29 @@ describe('verification hints', () => {
     expect(isReadyForBulkVerify(noticed, normal)).toBe(false);
     expect(isReadyForBulkVerify({ ...noticed, tubeNumberNotice: false }, normal)).toBe(true);
     expect(isReadyForBulkVerify({ ...noticed, tubeNumberNotice: undefined }, normal)).toBe(true);
+  });
+
+  // DX-1: a lab user put the analyser's value on this test from the unmatched results, perhaps over the analyser's word that
+  // it was another patient's. However normal, the pathologist reads why on the sample's own sheet: never in bulk.
+  it('never lets a result put on its test by hand from the unmatched results be verified in bulk, and says why', () => {
+    const normal = { flag: 'Normal' as const, deltaExceeded: false, invalid: null, dirty: false };
+    const assigned = line({
+      status: 'Entered',
+      value: '4.2',
+      flag: 'Normal',
+      instrumentCode: 'EM360',
+      instrumentStatus: 'F',
+      assignedFromUnmatched: true,
+      heldReasons: [
+        'A lab user put this analyser result on the test from the unmatched results, so a person verifies it.',
+        'The analyser named another patient for the sample: EM360 sent sample 1000000005 for VERMA RAVI.',
+      ],
+    });
+
+    expect(reviewHints(assigned, normal)).toEqual([ASSIGNED_BY_HAND_HINT]);
+    expect(isReadyForBulkVerify(assigned, normal)).toBe(false);
+    expect(isReadyForBulkVerify({ ...assigned, assignedFromUnmatched: false }, normal)).toBe(true);
+    expect(isReadyForBulkVerify({ ...assigned, assignedFromUnmatched: undefined }, normal)).toBe(true);
   });
 
   it('holds a normal value the analyser flagged, did not report as final, sent in another unit or commented on', () => {

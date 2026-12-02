@@ -80,6 +80,12 @@ public sealed record ResultSheetLine(
     /// <summary>The analyser's result came for a tube whose number may have been mistyped (a notice is in <see cref="HeldReasons"/>): never verified in bulk.</summary>
     public bool TubeNumberNotice { get; init; }
 
+    /// <summary>
+    /// A lab user put the analyser's result on this test from the unmatched results (why is in <see cref="HeldReasons"/>: the
+    /// analyser may have named another patient for the sample): verified on the sample's own sheet, never in bulk.
+    /// </summary>
+    public bool AssignedFromUnmatched { get; init; }
+
     /// <summary>The formula that fills this analyte ("Total protein − Albumin"); null for one that is measured.</summary>
     public string? Formula { get; init; }
 
