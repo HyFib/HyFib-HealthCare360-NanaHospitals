@@ -9,22 +9,25 @@ import { fakeServer, openScreen, SCREEN_TESTS, SLOW, STAFF_USER, stubBrowserApis
 
 // The staff app on a shared ward computer (review T5): a session the server ended leaves nothing it fetched for the next
 // user (W-3); signing out asks before it removes drafts kept on this computer, and says so (W-6); a facility switch opens
-// the live-update connection again, with the new facility's token (W-7).
+// the live-update connection again, with the new facility's token, in this window and in the app's others (W-7).
 
-/** The tokens the app's live-update connection was opened with, one for each time it was opened. */
+/** The tokens the app's live-update connection was opened with, and the screen it was opened on, each time it was opened. */
 const connections = vi.hoisted(() => [] as string[]);
 
 vi.mock('@hc360/core', async (importOriginal) => {
   const actual = await importOriginal<typeof Core>();
   const { useEffect, useState } = await import('react');
+  const { useRouterState } = await import('@tanstack/react-router');
   return {
     ...actual,
     // Opens its connection once, when it mounts, with the token the factory gives then, as the real one does.
     RealtimeProvider: ({ children, accessTokenFactory }: { children: ReactNode; accessTokenFactory: () => string }) => {
       const [tokenAtMount] = useState(() => accessTokenFactory);
+      const path = useRouterState({ select: (state) => state.location.pathname });
+      const [pathAtMount] = useState(path);
       useEffect(() => {
-        connections.push(tokenAtMount());
-      }, [tokenAtMount]);
+        connections.push(`${tokenAtMount()} on ${pathAtMount}`);
+      }, [tokenAtMount, pathAtMount]);
       return children;
     },
   };
@@ -96,12 +99,34 @@ describe('switching facility', SCREEN_TESTS, () => {
     fakeServer({ ...SHELL_SCREEN_ANSWERS, 'POST /api/v1/auth/switch-facility': switched });
     openScreen('/patients');
     expect(await screen.findByText('NH26000123', {}, SLOW)).toBeInTheDocument();
-    expect(connections).toEqual(['test-token']);
+    expect(connections).toEqual(['test-token on /patients']);
 
     await userEvent.click(screen.getByRole('button', { name: `Account menu for ${STAFF_USER.displayName}` }));
     await userEvent.click(await screen.findByRole('menuitemradio', { name: MUMBAI.name }));
 
-    await waitFor(() => expect(useSession.getState().user?.facilityId).toBe(MUMBAI.id));
-    await waitFor(() => expect(connections).toEqual(['test-token', 'token-mumbai']));
+    // Once the window has left the screen it was on (the home screen's code loads first), so that the screen is not
+    // fetched again under the new facility.
+    await waitFor(() => expect(useSession.getState().user?.facilityId).toBe(MUMBAI.id), SLOW);
+    await waitFor(() => expect(connections).toEqual(['test-token on /patients', 'token-mumbai on /']));
+  });
+
+  it("in another of the app's windows opens this one's live-update connection again, with the new facility's token", async () => {
+    const refreshed: AuthResult = {
+      accessToken: 'token-mumbai',
+      expiresAt: new Date(Date.now() + 8 * 3600_000).toISOString(),
+      user: { ...STAFF_USER, facilityId: MUMBAI.id, facilityName: MUMBAI.name },
+    };
+    fakeServer({ ...SHELL_SCREEN_ANSWERS, 'POST /api/v1/auth/refresh': refreshed });
+    openScreen('/patients');
+    expect(await screen.findByText('NH26000123', {}, SLOW)).toBeInTheDocument();
+    expect(connections).toEqual(['test-token on /patients']);
+
+    // Another window of the app switched the session's facility, and says so to the others.
+    const otherWindow = new BroadcastChannel('hc360:session');
+    otherWindow.postMessage({ facilitySwitched: true });
+    otherWindow.close();
+
+    await waitFor(() => expect(useSession.getState().user?.facilityId).toBe(MUMBAI.id), SLOW);
+    await waitFor(() => expect(connections).toEqual(['test-token on /patients', 'token-mumbai on /patients']));
   });
 });
