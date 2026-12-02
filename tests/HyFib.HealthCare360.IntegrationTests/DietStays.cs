@@ -1,9 +1,13 @@
+using System.Text.Json;
+using HyFib.HealthCare360.Modules.Clinical.Features.Orders;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Modules.SupportServices.Domain.Dietary;
 using HyFib.HealthCare360.Modules.SupportServices.Features.Dietary;
+using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Identity;
+using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.SharedKernel;
 
 namespace HyFib.HealthCare360.IntegrationTests;
@@ -18,6 +22,30 @@ internal static class DietStays
 
     /// <summary>Front office registers a new patient and admits him, self-paying, to a new bed of the ward, under the doctor.</summary>
     public static async Task<(Guid AdmissionId, TestBed Bed)> AdmitAsync(HospitalServer server, string wardCode)
+    {
+        var (admission, _, bed) = await AdmitPatientAsync(server, wardCode);
+        return (admission.Id, bed);
+    }
+
+    /// <summary>
+    /// The doctor's clinical diet order for the stay, from the EMR: a service of the Dietary category whose code names the
+    /// diet ("DIET-NPO" for NPO), made once for the run by the administrator.
+    /// </summary>
+    public static async Task<OrderDto> ClinicalDietOrderAsync(HospitalServer server, ApiClient doctor, AdmissionCreated admission, Guid patientId, string dietCode)
+    {
+        var code = "DIET-" + dietCode;
+        var admin = await server.SignInAsync(HospitalServer.Users.Admin);
+        var serviceId = (await admin.GetAsync<List<ServiceItemDto>>($"/api/v1/masters/lookups/services?search={code}")).FirstOrDefault(s => s.Code == code)?.Id
+            ?? (await admin.PostAsync<JsonElement>("/api/v1/masters/services", new SaveServiceItemRequest(
+                code, $"Diet order: {dietCode}", ShortName: null, ServiceCategory.Dietary, DepartmentId: null, BasePrice: 0m, TaxRate: 0m, SacCode: null,
+                IsDiscountAllowed: false, IsPriceEditable: false, Description: null, IsActive: true, Version: null))).GetProperty("id").GetGuid();
+        return await doctor.PostAsync<OrderDto>("/api/v1/clinical/orders", new PlaceOrderRequest(
+            patientId, EncounterId: null, admission.VisitId, admission.Id, OrderPriority.Routine, "Nil by mouth from now: theatre in the morning",
+            [new OrderLineRequest(serviceId, null)], OrderSetId: null, ConfirmDuplicates: true));
+    }
+
+    /// <summary>As <see cref="AdmitAsync"/>, with the admission as created (its visit) and the patient.</summary>
+    public static async Task<(AdmissionCreated Admission, Guid PatientId, TestBed Bed)> AdmitPatientAsync(HospitalServer server, string wardCode)
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
@@ -38,7 +66,7 @@ internal static class DietStays
             ProvisionalDiagnosis: "Elective hernia repair", ReferredBy: null, PayerType: PayerType.Self, PayerId: null, PolicyNumber: null,
             IsMlc: false, MlcNumber: null, ExpectedDischargeDate: null, AttendantName: null, AttendantRelation: null, AttendantPhone: null,
             AdmittedAt: null, Notes: null));
-        return (admission.Id, bed);
+        return (admission, patient.Id, bed);
     }
 
     /// <summary>A diet order for the stay, from <paramref name="start"/> (today when null), with the diet's usual rounds.</summary>

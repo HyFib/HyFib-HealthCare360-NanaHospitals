@@ -81,12 +81,19 @@ public sealed class DietOrder : AuditableEntity, IFacilityScoped
     }
 
     /// <summary>
+    /// Why an order a new one replaced from <paramref name="newStart"/> stopped, or stops (<see cref="Supersede"/>); also
+    /// how the orders a cancelled clinical diet order replaced are found again (<see cref="DietSchedule.Restore"/>).
+    /// </summary>
+    public static string SupersededReason(DateOnly newStart) =>
+        string.Create(CultureInfo.InvariantCulture, $"Superseded by a new diet order from {newStart:dd-MM-yyyy}.");
+
+    /// <summary>
     /// A new order for the same admission replaces this one from <paramref name="newStart"/>. A change from a later day
     /// leaves this order in force until the day before: it stays active with that end date, so the rest of today's meals
     /// are served as ordered and the hourly meal plan, which plans only the orders in force, keeps them too. It is closed
-    /// once that day has passed (<see cref="CloseIfEnded"/>). A change from today closes it now. A new order is fitted in
-    /// with <see cref="DietSchedule.Fit"/>, which never lets it replace a change scheduled to start on or after its first
-    /// day: it ends before that change instead.
+    /// once that day has passed (<see cref="CloseIfEnded"/>). A change from today closes it now, and so does one replacing
+    /// an order that has not started yet: it never starts. A new order is fitted in with <see cref="DietSchedule.Fit"/>,
+    /// which lets only nil by mouth replace a change scheduled on or after its first day; any other order ends before it.
     /// </summary>
     public void Supersede(DateOnly newStart, DateOnly today, DateTimeOffset now)
     {
@@ -103,7 +110,7 @@ public sealed class DietOrder : AuditableEntity, IFacilityScoped
             return;
         }
 
-        var reason = string.Create(CultureInfo.InvariantCulture, $"Superseded by a new diet order from {newStart:dd-MM-yyyy}.");
+        var reason = SupersededReason(newStart);
         if (lastDate >= today && lastDate >= StartDate)
         {
             EndDate = lastDate;
@@ -144,6 +151,33 @@ public sealed class DietOrder : AuditableEntity, IFacilityScoped
 
         EndDate = null;
         StopReason = null;
+    }
+
+    /// <summary>
+    /// The order that replaced this one was cancelled (a clinical diet order withdrawn by the clinician,
+    /// <see cref="DietSchedule.Restore"/>): this one is in force again, until the next change still scheduled
+    /// (<paramref name="nextChange"/>) or with no end, and waits for the dietitian's review, as the stay's diet changed
+    /// without a dietitian deciding it.
+    /// </summary>
+    public void Reinstate(DateOnly? nextChange)
+    {
+        if (Status != DietOrderStatus.Stopped)
+        {
+            return;
+        }
+
+        Status = DietOrderStatus.Active;
+        StoppedAt = null;
+        StoppedBy = null;
+        NeedsReview = true;
+        ReviewedAt = null;
+        ReviewedBy = null;
+        EndDate = null;
+        StopReason = null;
+        if (nextChange is { } next)
+        {
+            EndBefore(next);
+        }
     }
 
     /// <summary>

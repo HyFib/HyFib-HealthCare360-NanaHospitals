@@ -74,8 +74,9 @@ export interface DietAdmission {
 /**
  * Write (or change) the diet for an admitted patient. The new order replaces the current one from the day it starts and
  * the meal plan is updated at once: nil by mouth from today cancels the next meal immediately, while a change from
- * tomorrow leaves the rest of today's meals as they are. A change already scheduled is never lost to it: the dialog says
- * that the new order ends the day before a later one, and that one from the scheduled change's own day is refused.
+ * tomorrow leaves the rest of today's meals as they are. A change already scheduled is never lost to a feeding order: the
+ * dialog says that the new order ends the day before a later one, and that one from the scheduled change's own day is
+ * refused. Nil by mouth replaces the changes scheduled from its first day on, and the dialog says which.
  */
 export function DietOrderDialog({
   admission,
@@ -123,9 +124,13 @@ export function DietOrderDialog({
   const fluidOk = fluidNumber === null || (Number.isInteger(fluidNumber) && fluidNumber >= 100 && fluidNumber <= 5000);
   const caloriesOk =
     calorieNumber === null || (Number.isInteger(calorieNumber) && calorieNumber >= 300 && calorieNumber <= 5000);
-  // A change already scheduled is never replaced by this order: from its day it is refused, before it this one ends then.
-  const { clash, endsBefore } = scheduledAround(stay.data ?? [], startDate, todayIso());
+  // A feeding order never replaces a change already scheduled: from its day it is refused, before it this one ends then.
+  // Nil by mouth replaces the changes scheduled from its first day on, which never start.
+  const { clash, endsBefore, replaces } = scheduledAround(stay.data ?? [], startDate, todayIso(), nilByMouth);
   const valid = Boolean(type) && fluidOk && caloriesOk && (nilByMouth || rounds.length > 0) && !clash;
+  const replacedWords = replaces
+    .map((o) => `the change to ${dietLabel(o)} scheduled from ${formatDateOnly(o.startDate)}`)
+    .join(' and ');
 
   const toggleRestriction = (value: string) =>
     setRestrictions((current) =>
@@ -156,9 +161,11 @@ export function DietOrderDialog({
           : 'Today’s meal plan has been updated.';
       notify.success(
         `${order.dietName ?? 'Diet'} ordered for ${admission.patientName}`,
-        order.endDate && endsBefore
-          ? `${starts} It runs until ${formatDateOnly(order.endDate)}: ${dietLabel(endsBefore)} still starts on ${formatDateOnly(endsBefore.startDate)} as scheduled.`
-          : starts,
+        replaces.length > 0
+          ? `${starts} It replaces ${replacedWords}, and waits for the dietitian to plan the feeding again.`
+          : order.endDate && endsBefore
+            ? `${starts} It runs until ${formatDateOnly(order.endDate)}: ${dietLabel(endsBefore)} still starts on ${formatDateOnly(endsBefore.startDate)} as scheduled.`
+            : starts,
       );
       void queryClient.invalidateQueries({ queryKey: dietaryKeys.all });
       onClose();
@@ -230,7 +237,15 @@ export function DietOrderDialog({
                   </Select>
                 </Field>
               </div>
-              {clash ? (
+              {replaces.length > 0 ? (
+                <MessageBar intent="warning" layout="multiline">
+                  <MessageBarBody>
+                    <MessageBarTitle>This replaces {replacedWords}</MessageBarTitle>
+                    Nil by mouth stays until a new diet is ordered: the scheduled change will not start, so the patient
+                    is not fed when it comes due. The order waits for the dietitian to plan the feeding again.
+                  </MessageBarBody>
+                </MessageBar>
+              ) : clash ? (
                 <MessageBar intent="warning" layout="multiline">
                   <MessageBarBody>
                     <MessageBarTitle>

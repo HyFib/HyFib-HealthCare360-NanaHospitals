@@ -48,6 +48,7 @@ import { DietOrderDialog, type DietAdmission } from '@/modules/dietary/DietOrder
 import {
   describeSlots,
   dietInForce,
+  gainsDaysFrom,
   isScheduledChange,
   PREFERENCE_SHORT,
   stopDescription,
@@ -112,6 +113,17 @@ function DietOrdersPage() {
     const { current } = stayOf(admissionId);
     return current && !isScheduledChange(current, today) ? current : null;
   };
+  // The order a withdrawn change gives its days to: the diet in force, or an earlier change still scheduled. Read from the
+  // stay's own orders, as a filter (ward, needs review) may leave that order off the list.
+  const withdrawingStay = useQuery({
+    ...dietaryQueries.admissionOrders(withdrawing?.admissionId ?? ''),
+    enabled: withdrawing !== null,
+  });
+  const keptOnWithdrawal = (withdrawn: DietOrderDto) =>
+    gainsDaysFrom(
+      withdrawingStay.data ?? (orders.data ?? []).filter((o) => o.admissionId === withdrawn.admissionId),
+      withdrawn,
+    );
 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: dietaryKeys.all });
   const review = useMutation({
@@ -130,11 +142,11 @@ function DietOrdersPage() {
       refresh();
     },
   });
-  // A change withdrawn before its day: the diet in force stays in force on the days the change would have had.
+  // A change withdrawn before its day: the order before it stays in force on the days the change would have had.
   const withdraw = useMutation({
     mutationFn: ({ order, reason }: { order: DietOrderDto; reason: string }) => dietaryApi.stopOrder(order.id, reason),
     onSuccess: (_, { order }) => {
-      const kept = inForceOf(order.admissionId);
+      const kept = keptOnWithdrawal(order);
       notify.success(
         'Change withdrawn',
         kept
@@ -154,7 +166,7 @@ function DietOrdersPage() {
   });
   const reviewCount = (orders.data ?? []).filter((o) => o.needsReview).length;
   const stoppingNext = stopping ? stayOf(stopping.admissionId).next : null;
-  const withdrawingKept = withdrawing ? inForceOf(withdrawing.admissionId) : null;
+  const withdrawingKept = withdrawing ? keptOnWithdrawal(withdrawing) : null;
 
   return (
     <Page>

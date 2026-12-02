@@ -27,7 +27,14 @@ import { usePermission } from '@/lib/permissions';
 import { ReasonDialog } from '@/modules/inpatient/ReasonDialog';
 import { DIET_SOURCE_LABEL, dietaryApi, dietaryKeys, dietaryQueries, type DietOrderDto } from './api';
 import { DietOrderDialog, type DietAdmission } from './DietOrderDialog';
-import { describeSlots, dietInForce, isScheduledChange, PREFERENCE_LABEL, stopDescription } from './rules';
+import {
+  describeSlots,
+  dietInForce,
+  gainsDaysFrom,
+  isScheduledChange,
+  PREFERENCE_LABEL,
+  stopDescription,
+} from './rules';
 
 const useStyles = makeStyles({
   current: {
@@ -77,14 +84,17 @@ export function AdmissionDietPanel({ admission, canOrder }: { admission: DietAdm
       refresh();
     },
   });
-  // A change withdrawn before its day: the diet served now stays in force on the days the change would have had.
+  // A change withdrawn before its day: the order before it stays in force on the days the change would have had.
+  const keptOnWithdrawal = (withdrawn: DietOrderDto) => gainsDaysFrom(orders.data ?? [], withdrawn);
+  const withdrawingKept = withdrawing ? keptOnWithdrawal(withdrawing) : null;
   const withdraw = useMutation({
     mutationFn: ({ order, reason }: { order: DietOrderDto; reason: string }) => dietaryApi.stopOrder(order.id, reason),
     onSuccess: (_, { order }) => {
+      const kept = keptOnWithdrawal(order);
       notify.success(
         'Change withdrawn',
-        current && current.id !== order.id
-          ? `${dietOf(current)} stays in force from ${formatDateOnly(order.startDate)} as well.`
+        kept
+          ? `${dietOf(kept)} stays in force from ${formatDateOnly(order.startDate)} as well.`
           : `${dietOf(order)} will not start on ${formatDateOnly(order.startDate)}.`,
       );
       setWithdrawing(null);
@@ -284,8 +294,8 @@ export function AdmissionDietPanel({ admission, canOrder }: { admission: DietAdm
             : 'Withdraw this change?'
         }
         description={
-          current && withdrawing && current.id !== withdrawing.id
-            ? `${dietOf(current)} stays in force on that day and after, until another change.`
+          withdrawingKept
+            ? `${dietOf(withdrawingKept)} stays in force on that day and after, until another change.`
             : 'The change will not start. Order a diet for the days after if the patient needs one.'
         }
         placeholder="e.g. Surgery postponed"

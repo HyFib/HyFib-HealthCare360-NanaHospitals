@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using HyFib.HealthCare360.Modules.Clinical.Features.Orders;
 using HyFib.HealthCare360.Modules.SupportServices.Domain.Dietary;
 using HyFib.HealthCare360.Modules.SupportServices.Features.Dietary;
 
@@ -125,5 +126,88 @@ public sealed class DietChangeAheadTests(HospitalServer server)
         var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json, TestContext.Current.CancellationToken);
         problem.GetProperty("code").GetString().ShouldBe("diet.change_scheduled");
         problem.GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain(fasting.Name);
+    }
+
+    [Fact]
+    public async Task Nil_by_mouth_ordered_today_replaces_a_feeding_change_scheduled_for_tomorrow()
+    {
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var pantry = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var (admissionId, _) = await DietStays.AdmitAsync(server, "GWM");
+        var tomorrow = server.Today.AddDays(1);
+        var (normal, soft, fasting) = (await DietStays.DietAsync(doctor, "NORMAL"), await DietStays.DietAsync(doctor, "SOFT"), await DietStays.DietAsync(doctor, "NPO"));
+        await doctor.PostAsync<DietOrderDto>(DietStays.Orders, DietStays.Order(admissionId, normal));
+        var softFromTomorrow = await doctor.PostAsync<DietOrderDto>(DietStays.Orders, DietStays.Order(admissionId, soft, tomorrow));
+        await DietStays.GenerateAsync(pantry, tomorrow);
+        (await DietStays.MealsAsync(pantry, tomorrow, admissionId)).ShouldNotBeEmpty("tomorrow's soft diet is planned");
+
+        // Nil by mouth from now (theatre in the morning): the soft diet scheduled for tomorrow never starts, and is not served.
+        var nilByMouth = await doctor.PostAsync<DietOrderDto>(DietStays.Orders, DietStays.Order(admissionId, fasting));
+
+        (nilByMouth.EndDate, nilByMouth.NeedsReview).ShouldBe(((DateOnly?)null, true), "it stays until a dietitian plans the feeding again");
+        (await pantry.GetAsync<DietOrderDto>($"{DietStays.Orders}/{softFromTomorrow.Id}")).Status.ShouldBe(DietOrderStatus.Stopped);
+        (await DietStays.MealsAsync(pantry, tomorrow, admissionId)).ShouldBeEmpty("breakfast is not taken to a patient who is nil by mouth");
+        await DietStays.GenerateAsync(pantry, tomorrow);
+        (await DietStays.MealsAsync(pantry, tomorrow, admissionId)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_clinical_nil_by_mouth_order_replaces_a_feeding_change_scheduled_for_tomorrow()
+    {
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var pantry = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var (admission, patientId, _) = await DietStays.AdmitPatientAsync(server, "GWM");
+        var tomorrow = server.Today.AddDays(1);
+        var (normal, soft) = (await DietStays.DietAsync(doctor, "NORMAL"), await DietStays.DietAsync(doctor, "SOFT"));
+        await doctor.PostAsync<DietOrderDto>(DietStays.Orders, DietStays.Order(admission.Id, normal));
+        var softFromTomorrow = await doctor.PostAsync<DietOrderDto>(DietStays.Orders, DietStays.Order(admission.Id, soft, tomorrow));
+        await DietStays.GenerateAsync(pantry, tomorrow);
+        (await DietStays.MealsAsync(pantry, tomorrow, admission.Id)).ShouldNotBeEmpty("tomorrow's soft diet is planned");
+
+        // At night the surgeon orders nil by mouth from the EMR. Before, it ended tonight, before the soft diet, which was
+        // still served at breakfast to a patient going to theatre.
+        await DietStays.ClinicalDietOrderAsync(server, doctor, admission, patientId, "NPO");
+
+        var orders = await pantry.GetAsync<List<DietOrderDto>>($"/api/v1/dietary/admissions/{admission.Id}/orders");
+        orders.Single(o => o.Source == DietOrderSource.ClinicalOrder).ShouldSatisfyAllConditions(
+            o => o.DietCode.ShouldBe("NPO"),
+            o => o.EndDate.ShouldBeNull(),
+            o => o.NeedsReview.ShouldBeTrue());
+        orders.Single(o => o.Id == softFromTomorrow.Id).Status.ShouldBe(DietOrderStatus.Stopped);
+        (await DietStays.MealsAsync(pantry, tomorrow, admission.Id)).ShouldBeEmpty("tomorrow's meal plan for the patient is empty");
+        await DietStays.GenerateAsync(pantry, tomorrow);
+        (await DietStays.MealsAsync(pantry, tomorrow, admission.Id)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_cancelled_clinical_diet_order_gives_the_stay_back_the_diets_it_replaced()
+    {
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var pantry = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var (admission, patientId, _) = await DietStays.AdmitPatientAsync(server, "GWM");
+        var tomorrow = server.Today.AddDays(1);
+        var (normal, soft) = (await DietStays.DietAsync(doctor, "NORMAL"), await DietStays.DietAsync(doctor, "SOFT"));
+        var current = await doctor.PostAsync<DietOrderDto>(DietStays.Orders, DietStays.Order(admission.Id, normal));
+        var softFromTomorrow = await doctor.PostAsync<DietOrderDto>(DietStays.Orders, DietStays.Order(admission.Id, soft, tomorrow));
+        var clinical = await DietStays.ClinicalDietOrderAsync(server, doctor, admission, patientId, "NPO");
+
+        // The clinician cancels the order (entered for the wrong patient's surgery): the stay's diets come back, as they were,
+        // for the dietitian to review. Before, the stay was left with no diet, and no meals.
+        await doctor.PostAsync($"/api/v1/clinical/orders/items/{clinical.Items.Single().Id}/cancel", new CancelOrderRequest("Ordered for the wrong patient"));
+
+        var orders = await pantry.GetAsync<List<DietOrderDto>>($"/api/v1/dietary/admissions/{admission.Id}/orders");
+        orders.Single(o => o.Source == DietOrderSource.ClinicalOrder).Status.ShouldBe(DietOrderStatus.Stopped);
+        orders.Single(o => o.Id == current.Id).ShouldSatisfyAllConditions(
+            o => o.Status.ShouldBe(DietOrderStatus.Active),
+            o => o.EndDate.ShouldBe(server.Today, "the soft diet still starts tomorrow"),
+            o => o.NeedsReview.ShouldBeTrue());
+        orders.Single(o => o.Id == softFromTomorrow.Id).ShouldSatisfyAllConditions(
+            o => o.Status.ShouldBe(DietOrderStatus.Active),
+            o => o.EndDate.ShouldBeNull(),
+            o => o.NeedsReview.ShouldBeTrue());
+        await DietStays.GenerateAsync(pantry, tomorrow);
+        var tomorrows = await DietStays.MealsAsync(pantry, tomorrow, admission.Id);
+        tomorrows.ShouldNotBeEmpty();
+        tomorrows.ShouldAllBe(m => m.DietCode == "SOFT");
     }
 }

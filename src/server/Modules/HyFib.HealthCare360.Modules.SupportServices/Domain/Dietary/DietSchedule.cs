@@ -3,11 +3,14 @@ namespace HyFib.HealthCare360.Modules.SupportServices.Domain.Dietary;
 /// <summary>
 /// How a stay's diet orders follow one another (DIET-01). An order is written without an end: it is in force from its first
 /// day until the day before the next order starts. A new order replaces the orders that start before it from its first day
-/// (<see cref="DietOrder.Supersede"/>), and never a change already scheduled after its first day: it ends the day before
-/// that change, which still starts then, so "nil by mouth from the day of surgery" is not lost to a diet ordered today.
-/// A new order from the very day a change is scheduled would replace that change without anyone deciding so: the caller
-/// refuses it (<see cref="ScheduledOn"/>). A change withdrawn before its first day gives its days back to the order it was
-/// to replace (<see cref="Withdraw"/>).
+/// (<see cref="DietOrder.Supersede"/>). A change already scheduled after its first day is not replaced by an order that
+/// feeds the patient: that order ends the day before the change, which still starts then, so "nil by mouth from the day of
+/// surgery" is not lost to a diet ordered today. Nil by mouth is the other way round: it replaces the changes scheduled on
+/// or after its first day too (they never start), so a patient kept fasting is not fed when a change ordered earlier comes
+/// due; the dietitian then plans the feeding again. A feeding order from the very day a change is scheduled would replace
+/// that change without anyone deciding so: the caller refuses it (<see cref="ScheduledOn"/>). A change withdrawn before its
+/// first day gives its days back to the order it was to replace (<see cref="Withdraw"/>), and a cancelled clinical diet
+/// order gives the stay back the orders it replaced (<see cref="Restore"/>).
 /// </summary>
 public static class DietSchedule
 {
@@ -21,22 +24,29 @@ public static class DietSchedule
 
     /// <summary>
     /// Fits a new <paramref name="order"/> in among the stay's active orders (<paramref name="stay"/>, without it): those that
-    /// have started or start before it are replaced from its first day, and it ends the day before the first change
-    /// scheduled after its first day. An order from the day a change is scheduled is refused before (<see cref="ScheduledOn"/>).
+    /// have started or start before it are replaced from its first day. A feeding order ends the day before the first change
+    /// scheduled after its first day; a feeding order from the day a change is scheduled is refused before
+    /// (<see cref="ScheduledOn"/>). Nil by mouth (<paramref name="nilByMouth"/>) replaces the changes scheduled on or after
+    /// its first day as well, which never start; they are returned, and the caller has the dietitian review the order.
     /// </summary>
-    public static void Fit(IReadOnlyCollection<DietOrder> stay, DietOrder order, DateOnly today, DateTimeOffset now)
+    public static IReadOnlyList<DietOrder> Fit(IReadOnlyCollection<DietOrder> stay, DietOrder order, DateOnly today, DateTimeOffset now, bool nilByMouth = false)
     {
         ArgumentNullException.ThrowIfNull(order);
         var others = stay.Where(o => !ReferenceEquals(o, order)).ToList();
-        foreach (var replaced in others.Where(o => o.StartDate < order.StartDate || o.StartDate <= today))
+        var supplanted = nilByMouth
+            ? others.Where(o => o.Status == DietOrderStatus.Active && o.StartDate > today && o.StartDate >= order.StartDate).ToList()
+            : [];
+        foreach (var replaced in others.Where(o => o.StartDate < order.StartDate || o.StartDate <= today).Concat(supplanted))
         {
             replaced.Supersede(order.StartDate, today, now);
         }
 
-        if (NextChange(others, order.StartDate, today) is { } next)
+        if (!nilByMouth && NextChange(others, order.StartDate, today) is { } next)
         {
             order.EndBefore(next.StartDate);
         }
+
+        return supplanted;
     }
 
     /// <summary>
@@ -61,5 +71,36 @@ public static class DietSchedule
         }
 
         return reopened;
+    }
+
+    /// <summary>
+    /// A clinical diet order <paramref name="cancelled"/> by the clinician: the orders it replaced when it was written are in
+    /// force again, as they would have been without it, each until the next change still scheduled, and they wait for the
+    /// dietitian's review (<see cref="DietOrder.Reinstate"/>). Without this the stay had no diet, and no meals, once the
+    /// clinical order was cancelled. They are the orders it closed in the save that wrote it: stopped with its reason, and
+    /// last changed at the moment it was created. Returns them; none when it replaced nothing.
+    /// </summary>
+    public static IReadOnlyList<DietOrder> Restore(IReadOnlyCollection<DietOrder> stay, DietOrder cancelled, DateOnly today)
+    {
+        ArgumentNullException.ThrowIfNull(cancelled);
+        var reason = DietOrder.SupersededReason(cancelled.StartDate);
+        var replaced = stay
+            .Where(o => !ReferenceEquals(o, cancelled) && o.Status == DietOrderStatus.Stopped && o.StopReason == reason && o.UpdatedAt == cancelled.CreatedAt)
+            .ToList();
+        foreach (var order in replaced)
+        {
+            order.Reinstate(null);
+        }
+
+        var active = stay.Where(o => o.Status == DietOrderStatus.Active).ToList();
+        foreach (var order in replaced)
+        {
+            if (NextChange(active, order.StartDate, today) is { } next)
+            {
+                order.EndBefore(next.StartDate);
+            }
+        }
+
+        return replaced;
     }
 }

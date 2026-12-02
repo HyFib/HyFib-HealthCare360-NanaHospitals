@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isScheduledChange, scheduledAround, stopDescription } from './rules';
+import { gainsDaysFrom, isScheduledChange, scheduledAround, stopDescription } from './rules';
 
 // A diet change scheduled for a later day is never lost to a nearer order (review of SC-1): an order before it ends the
 // day before it, and one from its very day is refused. The screens say so before the order is written, withdraw a
@@ -19,19 +19,53 @@ describe('scheduledAround', () => {
   const nilByMouth = order('npo', '2026-12-04');
 
   it('a diet from tomorrow ends the day before nil by mouth scheduled for the day of surgery', () => {
-    expect(scheduledAround([nilByMouth, normal], '2026-12-03', TODAY)).toEqual({ clash: null, endsBefore: nilByMouth });
+    expect(scheduledAround([nilByMouth, normal], '2026-12-03', TODAY)).toEqual({
+      clash: null,
+      endsBefore: nilByMouth,
+      replaces: [],
+    });
   });
 
   it('a diet from the day of surgery meets the change scheduled that day', () => {
-    expect(scheduledAround([nilByMouth, normal], '2026-12-04', TODAY)).toEqual({ clash: nilByMouth, endsBefore: null });
+    expect(scheduledAround([nilByMouth, normal], '2026-12-04', TODAY)).toEqual({
+      clash: nilByMouth,
+      endsBefore: null,
+      replaces: [],
+    });
   });
 
   it('nothing is in the way of a diet when no change is scheduled after it', () => {
-    expect(scheduledAround([normal], TODAY, TODAY)).toEqual({ clash: null, endsBefore: null });
+    expect(scheduledAround([normal], TODAY, TODAY)).toEqual({ clash: null, endsBefore: null, replaces: [] });
     expect(scheduledAround([order('soft', '2026-12-03', null, 'Stopped')], TODAY, TODAY)).toEqual({
       clash: null,
       endsBefore: null,
+      replaces: [],
     });
+  });
+
+  it('nil by mouth replaces the feeding changes scheduled from its day on, and is refused none of them', () => {
+    const soft = order('soft', '2026-12-03');
+    const liquid = order('liquid', '2026-12-05');
+
+    expect(scheduledAround([liquid, soft, normal], TODAY, TODAY, true)).toEqual({
+      clash: null,
+      endsBefore: null,
+      replaces: [soft, liquid],
+    });
+    expect(scheduledAround([liquid, soft, normal], '2026-12-03', TODAY, true).replaces).toEqual([soft, liquid]);
+    expect(scheduledAround([liquid, soft, normal], '2026-12-04', TODAY, true).replaces).toEqual([liquid]);
+  });
+});
+
+describe('gainsDaysFrom', () => {
+  it('names the order that ends the day before the withdrawn change: the diet in force, or an earlier change', () => {
+    const normal = order('normal', '2026-11-28', '2026-12-02');
+    const soft = order('soft', '2026-12-03', '2026-12-04');
+    const liquid = order('liquid', '2026-12-05');
+
+    expect(gainsDaysFrom([liquid, soft, normal], soft)).toBe(normal);
+    expect(gainsDaysFrom([liquid, soft, normal], liquid)).toBe(soft);
+    expect(gainsDaysFrom([soft], soft)).toBeNull();
   });
 });
 

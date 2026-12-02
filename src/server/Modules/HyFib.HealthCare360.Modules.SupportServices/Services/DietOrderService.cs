@@ -12,8 +12,9 @@ namespace HyFib.HealthCare360.Modules.SupportServices.Services;
 /// admission's current one from its first day and today's (and an already planned tomorrow's) meal plan is reconciled in
 /// the same transaction, so a switch to nil-by-mouth before surgery cancels the next meal immediately, while a change
 /// from tomorrow leaves the rest of today's meals as they were. A change already scheduled is never lost to a later
-/// order (<see cref="DietSchedule"/>): an order before it ends the day before it, one from its day is refused, and a
-/// change withdrawn before its day gives the days back to the diet it was to replace.
+/// feeding order (<see cref="DietSchedule"/>): an order before it ends the day before it, one from its day is refused, and a
+/// change withdrawn before its day gives the days back to the diet it was to replace. Nil by mouth replaces the changes
+/// scheduled after it, and waits for the dietitian's review.
 /// </summary>
 public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealPlans, ICurrentUser currentUser, TimeProvider time)
 {
@@ -49,7 +50,8 @@ public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealP
 
         // A change already scheduled from that day would be replaced without anyone deciding so ("nil by mouth from the
         // day of surgery" lost to a diet ordered for the same day): it is withdrawn first, on purpose, or the day changed.
-        if (DietSchedule.ScheduledOn(current, start, today) is { } scheduled)
+        // Nil by mouth replaces it, as it replaces every change scheduled after it (below).
+        if (!dietType.IsNilByMouth && DietSchedule.ScheduledOn(current, start, today) is { } scheduled)
         {
             var scheduledDiet = await db.Set<DietType>().AsNoTracking().Where(t => t.Id == scheduled.DietTypeId).Select(t => t.Name).FirstOrDefaultAsync(ct);
             return Error.Rule("diet.change_scheduled", string.Create(CultureInfo.InvariantCulture,
@@ -77,8 +79,14 @@ public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealP
             OrderedByName = orderedBy ?? currentUser.DisplayName,
         };
 
-        // It replaces the orders before it from its first day, and ends the day before a change scheduled after it.
-        DietSchedule.Fit(current, order, today, now);
+        // It replaces the orders before it from its first day, and ends the day before a change scheduled after it. Nil by
+        // mouth replaces the changes scheduled after it too, so the patient is not fed when one comes due, and the dietitian
+        // then plans the feeding again.
+        if (DietSchedule.Fit(current, order, today, now, dietType.IsNilByMouth).Count > 0)
+        {
+            order.NeedsReview = true;
+        }
+
         db.Add(order);
         await db.SaveChangesAsync(ct);
 

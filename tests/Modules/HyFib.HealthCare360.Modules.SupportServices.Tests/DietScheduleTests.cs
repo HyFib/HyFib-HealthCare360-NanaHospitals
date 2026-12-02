@@ -4,11 +4,13 @@ using HyFib.HealthCare360.Modules.SupportServices.Domain.Dietary;
 namespace HyFib.HealthCare360.Modules.SupportServices.Tests;
 
 /// <summary>
-/// A diet change scheduled for a later day is never lost (review of SC-1). Nil by mouth is scheduled from the day of
-/// surgery; a diabetic diet ordered today, before it, ends the day before surgery, and the patient is still nil by mouth
-/// that day. Before, the diet ordered today closed the scheduled change, which then never started, and the patient was
-/// fed on the day of surgery with no warning. A change withdrawn before its day gives the days back to the diet it was to
-/// replace: before, that diet kept the end the change had given it, and the stay had no diet, and no meals, from then on.
+/// A diet change scheduled for a later day is never lost to a feeding order (review of SC-1). Nil by mouth is scheduled
+/// from the day of surgery; a diabetic diet ordered today, before it, ends the day before surgery, and the patient is still
+/// nil by mouth that day. Before, the diet ordered today closed the scheduled change, which then never started, and the
+/// patient was fed on the day of surgery with no warning. Nil by mouth ordered now is the other way round: a soft diet
+/// scheduled for tomorrow never starts, so breakfast is not served to a patient going to theatre. A change withdrawn before
+/// its day gives the days back to the diet it was to replace, and a cancelled clinical diet order gives back the orders it
+/// replaced: before, the stay was left with no diet, and no meals.
 /// </summary>
 public sealed class DietScheduleTests
 {
@@ -133,6 +135,99 @@ public sealed class DietScheduleTests
         normal.Status.ShouldBe(DietOrderStatus.Stopped, "stopped from now, the stay has no diet until a new one is ordered");
     }
 
+    [Fact]
+    public void Nil_by_mouth_replaces_a_feeding_change_scheduled_after_it_which_never_starts()
+    {
+        var normal = Order(Today.AddDays(-3));
+        var soft = Order(Tomorrow);
+        DietSchedule.Fit([normal], soft, Today, Now);
+
+        var nilByMouth = Order(Today);
+        var supplanted = DietSchedule.Fit([normal, soft], nilByMouth, Today, Now, nilByMouth: true);
+
+        supplanted.ShouldBe([soft]);
+        soft.Status.ShouldBe(DietOrderStatus.Stopped, "the soft diet scheduled for tomorrow never starts");
+        nilByMouth.EndDate.ShouldBeNull("the patient stays nil by mouth until a new diet is ordered");
+        Served(Tomorrow, normal, soft, nilByMouth).ShouldBe([nilByMouth], "breakfast is not served to a patient kept nil by mouth");
+    }
+
+    [Fact]
+    public void Nil_by_mouth_from_the_day_a_change_is_scheduled_replaces_it_and_the_diet_before_ends_the_day_before()
+    {
+        var normal = Order(Today.AddDays(-3));
+        var soft = Order(SurgeryDay);
+        DietSchedule.Fit([normal], soft, Today, Now);
+
+        var nilByMouth = Order(SurgeryDay);
+        DietSchedule.ScheduledOn([normal, soft], SurgeryDay, Today).ShouldBeSameAs(soft, "a feeding order from that day would be refused");
+        DietSchedule.Fit([normal, soft], nilByMouth, Today, Now, nilByMouth: true).ShouldBe([soft]);
+
+        normal.EndDate.ShouldBe(Tomorrow);
+        Served(SurgeryDay, normal, soft, nilByMouth).ShouldBe([nilByMouth]);
+    }
+
+    [Fact]
+    public void A_cancelled_clinical_order_gives_the_stay_back_the_orders_it_replaced_for_review()
+    {
+        var normal = Order(Today.AddDays(-3));
+        var soft = Order(Tomorrow);
+        DietSchedule.Fit([normal], soft, Today, Now);
+        var nilByMouth = Order(Today);
+        DietSchedule.Fit([normal, soft], nilByMouth, Today, Now, nilByMouth: true);
+        Saved(at: Now.AddSeconds(1), created: nilByMouth, changed: [normal, soft]);
+
+        nilByMouth.Stop(null, "Clinical order cancelled: wrong patient", Today, Now.AddHours(1)).IsSuccess.ShouldBeTrue();
+        DietSchedule.Restore([normal, soft, nilByMouth], nilByMouth, Today).ShouldBe([normal, soft], ignoreOrder: true);
+
+        normal.ShouldSatisfyAllConditions(
+            o => o.Status.ShouldBe(DietOrderStatus.Active),
+            o => o.EndDate.ShouldBe(Today, "the soft diet still starts tomorrow"),
+            o => o.NeedsReview.ShouldBeTrue());
+        soft.ShouldSatisfyAllConditions(
+            o => o.Status.ShouldBe(DietOrderStatus.Active),
+            o => o.EndDate.ShouldBeNull(),
+            o => o.NeedsReview.ShouldBeTrue());
+        Served(Today, normal, soft, nilByMouth).ShouldBe([normal]);
+        Served(Tomorrow, normal, soft, nilByMouth).ShouldBe([soft]);
+    }
+
+    [Fact]
+    public void A_cancelled_clinical_order_gives_back_only_what_it_replaced_itself()
+    {
+        var older = Order(Today.AddDays(-3));
+        var morning = Order(Today);
+        DietSchedule.Fit([older], morning, Today, Now);
+        Saved(at: Now, created: morning, changed: [older]);
+        var clinical = Order(Today);
+        DietSchedule.Fit([older, morning], clinical, Today, Now.AddHours(2));
+        Saved(at: Now.AddHours(2), created: clinical, changed: [morning]);
+
+        clinical.Stop(null, "Clinical order cancelled", Today, Now.AddHours(3)).IsSuccess.ShouldBeTrue();
+
+        DietSchedule.Restore([older, morning, clinical], clinical, Today).ShouldBe([morning]);
+        older.Status.ShouldBe(DietOrderStatus.Stopped, "the morning's order replaced it, not the cancelled one");
+    }
+
+    [Fact]
+    public void A_clinical_order_that_replaced_nothing_gives_nothing_back()
+    {
+        var clinical = Order(Today);
+        Saved(at: Now, created: clinical, changed: []);
+        clinical.Stop(null, "Clinical order cancelled", Today, Now.AddHours(1)).IsSuccess.ShouldBeTrue();
+
+        DietSchedule.Restore([clinical], clinical, Today).ShouldBeEmpty();
+    }
+
     /// <summary>The orders the kitchen serves on the day.</summary>
     private static List<DietOrder> Served(DateOnly date, params DietOrder[] orders) => [.. orders.Where(o => o.IsEffectiveOn(date))];
+
+    /// <summary>What the unit of work stamps when it saves: the new order created, and the orders it changed updated, at one moment.</summary>
+    private static void Saved(DateTimeOffset at, DietOrder created, IEnumerable<DietOrder> changed)
+    {
+        created.CreatedAt = at;
+        foreach (var order in changed)
+        {
+            order.UpdatedAt = at;
+        }
+    }
 }

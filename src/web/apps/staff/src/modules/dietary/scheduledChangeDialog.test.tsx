@@ -3,7 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addDays } from '@/modules/inpatient/time';
-import { fakeServer } from '@/test/appScreen';
+import { fakeServer, stubBrowserApis } from '@/test/appScreen';
 import { renderPicker } from '@/test/searchPickers';
 import type { DietOrderDto, DietTypeDto } from './api';
 import { DietOrderDialog } from './DietOrderDialog';
@@ -26,6 +26,13 @@ const DIABETIC: DietTypeDto = {
   displayOrder: 1,
   isActive: true,
   version: 1,
+};
+const NIL_BY_MOUTH: DietTypeDto = {
+  ...DIABETIC,
+  id: 'd3',
+  code: 'NPO',
+  name: 'Nil by mouth (NPO)',
+  category: 'NilByMouth',
 };
 const ADMISSION = { admissionId: 'a1', patientId: 'p1', patientName: 'Asha Raman' };
 
@@ -89,5 +96,35 @@ describe('DietOrderDialog with a change scheduled', () => {
     expect(screen.getByText(/To replace it, withdraw that change first/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Order diet' })).toBeDisabled();
     await waitFor(() => expect(server.requests.some((r) => r.method === 'POST')).toBe(false));
+  });
+
+  it('says that nil by mouth replaces a soft diet scheduled for tomorrow, and orders it', async () => {
+    // The nil-by-mouth warning lays itself out with ResizeObserver, which jsdom lacks.
+    stubBrowserApis();
+    const tomorrow = addDays(todayIso(), 1);
+    const soft = { ...scheduled(tomorrow), id: 'soft', dietCode: 'SOFT', dietName: 'Soft diet' };
+    const server = fakeServer({
+      'GET /api/v1/dietary/diet-types': [DIABETIC, NIL_BY_MOUTH],
+      'GET /api/v1/dietary/admissions/a1/orders': [soft],
+      'POST /api/v1/dietary/orders': {
+        ...soft,
+        id: 'npo',
+        dietCode: 'NPO',
+        dietName: 'Nil by mouth (NPO)',
+        startDate: todayIso(),
+      },
+    });
+    const user = userEvent.setup();
+    renderPicker(<DietOrderDialog admission={ADMISSION} onClose={vi.fn()} />);
+    await screen.findByRole('option', { name: 'Nil by mouth (NPO) (NPO)' });
+    await user.selectOptions(screen.getByRole('combobox', { name: /^Diet/ }), 'Nil by mouth (NPO) (NPO)');
+
+    expect(await screen.findByText(/This replaces the change to Soft diet scheduled from/)).toBeVisible();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Starts' }), 'Tomorrow');
+    expect(screen.getByText(/This replaces the change to Soft diet scheduled from/)).toBeVisible();
+    expect(screen.queryByText(/A change is already scheduled from/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Order diet' }));
+    await waitFor(() => expect(server.requests.some((r) => r.method === 'POST')).toBe(true));
   });
 });

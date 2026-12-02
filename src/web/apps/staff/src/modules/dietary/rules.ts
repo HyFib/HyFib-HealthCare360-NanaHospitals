@@ -4,6 +4,8 @@
  * array. Requests send the combination as its numeric mask, which the server's enum converter accepts.
  */
 
+import { addDays } from '@/modules/inpatient/time';
+
 export type MealSlot = 'EarlyMorning' | 'Breakfast' | 'MidMorning' | 'Lunch' | 'Evening' | 'Dinner' | 'Bedtime';
 
 export const MEAL_SLOTS: readonly MealSlot[] = [
@@ -163,22 +165,38 @@ export function isScheduledChange(order: DietOrderSpan, today: string): boolean 
 }
 
 /**
- * What a new order from `start` meets among the stay's changes already scheduled, as the server decides it: a change
- * scheduled from that very day is not replaced (the order is refused, `clash`), and the first change scheduled after it
- * still starts then, the new order ending the day before it (`endsBefore`).
+ * What a new order from `start` meets among the stay's changes already scheduled, as the server decides it. A feeding
+ * order does not replace them: one scheduled from that very day refuses it (`clash`), and the first one scheduled after
+ * it still starts then, the new order ending the day before it (`endsBefore`). Nil by mouth replaces every change
+ * scheduled on or after its first day (`replaces`): they never start, so a patient kept fasting is not fed when one of
+ * them comes due, and the dietitian plans the feeding again.
  */
 export function scheduledAround<T extends DietOrderSpan>(
   orders: readonly T[],
   start: string,
   today: string,
-): { clash: T | null; endsBefore: T | null } {
+  nilByMouth = false,
+): { clash: T | null; endsBefore: T | null; replaces: T[] } {
   const waiting = orders
     .filter((o) => isScheduledChange(o, today))
     .sort((a, b) => a.startDate.localeCompare(b.startDate));
+  if (nilByMouth) {
+    return { clash: null, endsBefore: null, replaces: waiting.filter((o) => o.startDate >= start) };
+  }
   return {
     clash: waiting.find((o) => o.startDate === start) ?? null,
     endsBefore: waiting.find((o) => o.startDate > start) ?? null,
+    replaces: [],
   };
+}
+
+/**
+ * The order a change withdrawn before its day gives its days to, as the server decides it: the active order ending the
+ * day before the change starts (the diet in force, or an earlier change still scheduled). None when nothing ends then.
+ */
+export function gainsDaysFrom<T extends DietOrderSpan>(orders: readonly T[], withdrawn: DietOrderSpan): T | null {
+  const dayBefore = addDays(withdrawn.startDate, -1);
+  return orders.find((o) => o !== withdrawn && o.status === 'Active' && o.endDate === dayBefore) ?? null;
 }
 
 /**
