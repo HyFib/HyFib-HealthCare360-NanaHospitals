@@ -611,6 +611,14 @@ nurses charting a dose at once are judged one after the other. `MedicationOrderD
 `maxDosesPer24Hours` and `limits` ("at least 6 hours apart, at most 4 doses in 24 hours"). A line charted before these
 were asked for has no limits and is not judged; a dose with no order is witnessed, as before.
 
+**No dose from an expired batch** (review PH-3, the MAR half; the pharmacy's issue is checked on its side). A dose
+charted as given, an extra dose given now or a dose on the round recorded as given, is refused with 422
+`medication.batch_expired` ("Batch … of … expired on dd-MMM-yyyy. Give the dose from an in-date pack and record its
+batch number.") when its batch had expired before the day, in IST, it was given: the batch the nurse records, else the
+one the pharmacy issued the dose from, of the order's drug-master item, every stock row of that batch number in the
+facility having expired (a batch number may come from several suppliers). A medicine typed in with no drug-master item,
+a dose with no batch recorded, and a batch the stores do not have (the patient's own medicine) are not checked.
+
 **Ward lists and restricted records** (EHR-07; review IP-1). The lists a ward works from name many patients at once, so
 each asks `PatientAccessGuard.WithheldChartsAsync` which of them the user may not open: a restricted (VIP) record's name
 reads "Restricted patient" (`WardRoundQueries.RestrictedName`) without `patients.restricted.read`, and a record whose

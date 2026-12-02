@@ -607,6 +607,13 @@ public sealed class MarService(
             {
                 return prn;
             }
+
+            // Nor is a dose given from a batch that had expired by the day it was given (PH-3).
+            if (await ExpiredBatchAsync(entry.FacilityId, order?.DrugItemId, request.BatchNumber ?? entry.BatchNumber, entry.DrugName,
+                    request.AdministeredAt ?? now, ct) is { } expired)
+            {
+                return expired;
+            }
         }
 
         var witness = await WitnessAsync(request.WitnessConfirmationId, entry, ct);
@@ -674,6 +681,36 @@ public sealed class MarService(
             .Select(m => m.AdministeredAt!.Value)
             .ToListAsync(ct);
         return PrnLimits.Refusal(order, given, at);
+    }
+
+    /// <summary>
+    /// Why a dose may not be charted as given from <paramref name="batch"/> of the order's item (PH-3, MAR half): every stock
+    /// row of the batch in the facility (one per supplier, since a batch number may come from several) had expired before
+    /// the day, in IST, the dose was given (<paramref name="at"/>). Null when it may: no item (a medicine typed in), no batch
+    /// recorded, a batch the stores do not have (the patient's own medicine), or one row of it still in date or with no
+    /// expiry recorded.
+    /// </summary>
+    private async Task<Error?> ExpiredBatchAsync(Guid facilityId, Guid? itemId, string? batch, string drug, DateTimeOffset at, CancellationToken ct)
+    {
+        if (itemId is not { } item || string.IsNullOrWhiteSpace(batch))
+        {
+            return null;
+        }
+
+        var number = batch.Trim();
+        var expiries = await db.Set<StockBatch>().AsNoTracking()
+            .Where(b => b.FacilityId == facilityId && b.ItemId == item && b.BatchNumber == number)
+            .Select(b => b.ExpiryDate)
+            .ToListAsync(ct);
+        var day = IndiaClock.LocalDate(at);
+        if (expiries.Count == 0 || expiries.Any(e => e is null || e >= day))
+        {
+            return null;
+        }
+
+        var expiredOn = expiries.Max()!.Value.ToString("dd-MMM-yyyy", System.Globalization.CultureInfo.InvariantCulture);
+        return Error.Rule("medication.batch_expired",
+            $"Batch {number} of {drug} expired on {expiredOn}. Give the dose from an in-date pack and record its batch number.");
     }
 
     private async Task<string> WardNameAsync(Guid admissionId, CancellationToken ct) =>
@@ -746,6 +783,13 @@ public sealed class MarService(
 
         if (request.GivenNow)
         {
+            // No dose is given from a batch that had expired by the day it was given (PH-3).
+            if (await ExpiredBatchAsync(admission.FacilityId, order?.DrugItemId, request.BatchNumber ?? entry.BatchNumber, entry.DrugName,
+                    entry.ScheduledAt, ct) is { } expired)
+            {
+                return expired;
+            }
+
             var witness = await WitnessAsync(request.WitnessConfirmationId, entry, ct);
             if (witness.IsFailure)
             {
