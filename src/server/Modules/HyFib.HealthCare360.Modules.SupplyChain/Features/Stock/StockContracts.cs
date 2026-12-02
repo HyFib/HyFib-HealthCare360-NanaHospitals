@@ -56,7 +56,11 @@ public sealed record ReservationRow(
     DateTimeOffset CreatedAt);
 
 /// <param name="Recall">A manufacturer's or regulator's recall (not a local quality hold): released only with a second person's approval.</param>
-public sealed record BlockBatchRequest(string Reason, bool Recall = false);
+/// <param name="WholeLot">
+/// Hold every row of the lot in the store (the same number and expiry), whichever supplier each was bought from: the same
+/// lot from two suppliers is two rows, and a recall or quality hold is for the lot.
+/// </param>
+public sealed record BlockBatchRequest(string Reason, bool Recall = false, bool WholeLot = false);
 
 public sealed class BlockBatchRequestValidator : AbstractValidator<BlockBatchRequest>
 {

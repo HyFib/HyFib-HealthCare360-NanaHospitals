@@ -106,12 +106,17 @@ export async function printTransferNote(transfer: TransferDetail, letterhead: Le
  */
 export function buildCountSheetHtml(count: CountDetail, letterhead: Letterhead): string {
   const rows = [...count.lines]
-    .sort((a, b) => a.itemName.localeCompare(b.itemName) || a.batchNumber.localeCompare(b.batchNumber))
+    .sort(
+      (a, b) =>
+        a.itemName.localeCompare(b.itemName) ||
+        a.batchNumber.localeCompare(b.batchNumber) ||
+        (a.supplier ?? '').localeCompare(b.supplier ?? ''),
+    )
     .map(
-      (
-        l,
-        i,
-      ) => `<tr><td>${i + 1}</td><td>${escapeHtml(l.itemName)}</td><td>${escapeHtml(l.batchNumber)}</td><td>${escapeHtml(formatExpiry(l.expiryDate))}</td>
+      (l, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(l.itemName)}</td><td>${escapeHtml(l.batchNumber)}${
+        // The same lot from two suppliers is two lines, told apart by the supplier.
+        l.supplier ? `<br><small>${escapeHtml(l.supplier)}</small>` : ''
+      }</td><td>${escapeHtml(formatExpiry(l.expiryDate))}</td>
         <td class="blank"></td><td class="blank"></td></tr>`,
     )
     .join('');

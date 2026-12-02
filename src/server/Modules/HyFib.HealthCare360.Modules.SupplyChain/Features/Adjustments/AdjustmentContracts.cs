@@ -81,6 +81,9 @@ public sealed record CountListItem(
     int CountedLines,
     Guid? AdjustmentId);
 
+/// <param name="Supplier">
+/// Who the batch row's stock was bought from: the same lot from two suppliers is two rows, and two lines alike but for it.
+/// </param>
 public sealed record CountLineDto(
     Guid Id,
     Guid ItemId,
@@ -92,7 +95,8 @@ public sealed record CountLineDto(
     decimal? CountedQuantity,
     decimal? VarianceQuantity,
     decimal UnitCost,
-    string? Remarks);
+    string? Remarks,
+    string? Supplier = null);
 
 public sealed record CountDetail(
     Guid Id,

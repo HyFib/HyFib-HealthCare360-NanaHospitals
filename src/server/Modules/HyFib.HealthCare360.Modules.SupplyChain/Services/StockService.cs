@@ -85,7 +85,11 @@ public sealed record StockConsumption(
 /// <summary>A consumption or return ledger row of one consuming record, for working out what is still to reverse.</summary>
 internal sealed record ConsumptionEntry(Guid LedgerEntryId, Guid BatchId, decimal Quantity);
 
-/// <summary>Read model of a batch for pickers and availability checks.</summary>
+/// <summary>
+/// Read model of a batch for pickers and availability checks. The same lot from two suppliers is two rows, told apart by
+/// <paramref name="Supplier"/>.
+/// </summary>
+/// <param name="Supplier">The supplier the row's stock was bought from; null for stock with none (opening stock).</param>
 public sealed record BatchStock(
     Guid BatchId,
     Guid StoreId,
@@ -103,7 +107,9 @@ public sealed record BatchStock(
     string? BlockReason,
     int? DaysToExpiry,
     bool IsRecalled = false,
-    string? ColdChainHold = null);
+    string? ColdChainHold = null,
+    Guid? VendorId = null,
+    string? Supplier = null);
 
 /// <summary>
 /// The only way stock quantities change (INV-04); used by SupplyChain documents and by other modules (Pharmacy
@@ -141,7 +147,9 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
             .ThenBy(b => b.ExpiryDate)
             .ThenBy(b => b.ReceivedOn)
             .ToListAsync(ct);
-        return batches.Select(b => ToBatchStock(b, today)).ToList();
+        var vendorIds = batches.Where(b => b.VendorId != null).Select(b => b.VendorId!.Value).Distinct().ToList();
+        var suppliers = await db.Set<Vendor>().AsNoTracking().Where(v => vendorIds.Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.Name, ct);
+        return batches.Select(b => ToBatchStock(b, today, b.VendorId is { } vendor ? suppliers.GetValueOrDefault(vendor) : null)).ToList();
     }
 
     /// <summary>Quantity FEFO could hand out today per item (unreserved, unexpired, unblocked).</summary>
@@ -721,10 +729,10 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
     internal static string NormalizeBatch(string? batchNumber) =>
         string.IsNullOrWhiteSpace(batchNumber) ? NoBatch : batchNumber.Trim().ToUpperInvariant();
 
-    internal static BatchStock ToBatchStock(StockBatch b, DateOnly today) => new(
+    internal static BatchStock ToBatchStock(StockBatch b, DateOnly today, string? supplier = null) => new(
         b.Id, b.StoreId, b.ItemId, b.BatchNumber, b.ExpiryDate, b.Mrp, b.PurchaseRate, b.GstRate, b.QuantityOnHand, b.QuantityReserved,
         b.QuantityAvailable, b.IsExpired(today), b.IsBlocked, b.HoldReasons, b.ExpiryDate is { } expiry ? expiry.DayNumber - today.DayNumber : null,
-        b.IsRecalled, b.ColdChainHoldReason);
+        b.IsRecalled, b.ColdChainHoldReason, b.VendorId, supplier);
 
     // ------------------------------------------------------------------ internals
 
@@ -924,6 +932,9 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
 
         var now = time.GetUtcNow();
         var consumed = 0m;
+
+        // A picked batch is the lot in hand: its rows from other suppliers are the same lot, and their reservations are used too.
+        var picked = line.BatchId is { } pickedId ? await TrackBatchAsync(slot, pickedId, ct) : null;
         foreach (var reservation in reservations)
         {
             if (consumed >= line.Quantity)
@@ -932,7 +943,7 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
             }
 
             var batch = await TrackBatchAsync(slot, reservation.BatchId, ct);
-            if (batch is null || batch.EnsureIssuable(today).IsFailure || (line.BatchId is { } picked && picked != batch.Id))
+            if (batch is null || batch.EnsureIssuable(today).IsFailure || (line.BatchId is not null && (picked is null || !batch.IsSameLot(picked))))
             {
                 // Expired/blocked reserved stock stays reserved until the document is closed and releases it.
                 continue;
@@ -980,13 +991,36 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
                 return StockErrors.ShortExpiry(batch.BatchNumber, batch.ExpiryDate);
             }
 
-            var take = Math.Min(quantity, batch.QuantityAvailable);
-            if (take < quantity && !allowPartial)
+            // The same lot bought from another supplier is a row of its own (SC-7), and a scan names one row of it: what that
+            // row lacks comes from the lot's other usable rows, the oldest receipt first, as the strips in hand are one lot.
+            List<StockBatch> lot =
+            [
+                batch,
+                .. slot.Batches.Where(b => !ReferenceEquals(b, batch) && b.IsSameLot(batch) && b.QuantityAvailable > 0 && b.EnsureIssuable(today).IsSuccess)
+                    .OrderBy(b => b.ReceivedOn).ThenBy(b => b.CreatedAt),
+            ];
+            var allocations = new List<BatchAllocation>();
+            var left = quantity;
+            foreach (var row in lot)
             {
-                return StockErrors.Insufficient($"{slot.Item.Name} (batch {batch.BatchNumber})", batch.QuantityAvailable, quantity);
+                var take = Math.Min(left, row.QuantityAvailable);
+                if (take > 0)
+                {
+                    allocations.Add(new BatchAllocation(row.Id, row.BatchNumber, row.ExpiryDate, take));
+                    left -= take;
+                }
+
+                if (left <= 0)
+                {
+                    break;
+                }
             }
 
-            IReadOnlyList<BatchAllocation> allocations = take > 0 ? [new BatchAllocation(batch.Id, batch.BatchNumber, batch.ExpiryDate, take)] : [];
+            if (left > 0 && !allowPartial)
+            {
+                return StockErrors.Insufficient($"{slot.Item.Name} (batch {batch.BatchNumber})", lot.Sum(b => b.QuantityAvailable), quantity);
+            }
+
             return new AllocationPlan(allocations, quantity);
         }
 

@@ -141,11 +141,22 @@ internal static class AdjustmentEndpoints
         }
 
         var storeName = await db.Set<Store>().Where(s => s.Id == c.StoreId).Select(s => s.Name).FirstOrDefaultAsync(ct) ?? string.Empty;
+
+        // The same lot bought from two suppliers is two rows, so two lines alike but for the supplier, who tells them apart.
+        var batchIds = c.Lines.Select(l => l.BatchId).Distinct().ToList();
+        var suppliers = await (
+                from b in db.Set<StockBatch>().AsNoTracking()
+                join v in db.Set<Vendor>() on b.VendorId equals (Guid?)v.Id
+                where batchIds.Contains(b.Id)
+                select new { b.Id, v.Name })
+            .ToDictionaryAsync(x => x.Id, x => x.Name, ct);
         return TypedResults.Ok(new CountDetail(
             c.Id, c.Number, c.StoreId, storeName, c.Status, c.StartedAt, c.SubmittedAt, c.ItemTypeFilter, c.CategoryFilterId, c.Remarks, c.AdjustmentId,
-            c.Lines.OrderBy(l => l.ItemName).ThenBy(l => l.ExpiryDate).Select(l => new CountLineDto(
-                l.Id, l.ItemId, l.ItemName, l.BatchId, l.BatchNumber, l.ExpiryDate, l.SystemQuantity, l.CountedQuantity, l.VarianceQuantity,
-                l.UnitCost, l.Remarks)).ToList(),
+            c.Lines.OrderBy(l => l.ItemName).ThenBy(l => l.ExpiryDate).ThenBy(l => l.BatchNumber, StringComparer.Ordinal)
+                .ThenBy(l => suppliers.GetValueOrDefault(l.BatchId), StringComparer.Ordinal)
+                .Select(l => new CountLineDto(
+                    l.Id, l.ItemId, l.ItemName, l.BatchId, l.BatchNumber, l.ExpiryDate, l.SystemQuantity, l.CountedQuantity, l.VarianceQuantity,
+                    l.UnitCost, l.Remarks, suppliers.GetValueOrDefault(l.BatchId))).ToList(),
             c.Version));
     }
 }

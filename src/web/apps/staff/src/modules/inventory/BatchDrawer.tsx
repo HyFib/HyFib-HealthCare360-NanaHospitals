@@ -30,7 +30,8 @@ import { ExpiryText } from './StockBits';
 
 /**
  * Batch drill-down for one item in one store: FEFO order, expiry, MRP and cost, reservations, and quality holds.
- * A blocked batch is never sold, dispensed or issued until it is released.
+ * A blocked batch is never sold, dispensed or issued until it is released. The same lot bought from two suppliers is two
+ * rows, each with its supplier, and a hold can take the whole lot.
  */
 export function BatchDrawer({
   storeId,
@@ -59,6 +60,7 @@ export function BatchDrawer({
   const [includeEmpty, setIncludeEmpty] = useState(false);
   const [blocking, setBlocking] = useState<BatchStock | null>(null);
   const [recall, setRecall] = useState(false);
+  const [wholeLot, setWholeLot] = useState(true);
   const [releasing, setReleasing] = useState<BatchStock | null>(null);
   const [tagging, setTagging] = useState<BatchStock | null>(null);
   const batches = useQuery({ ...inventoryQueries.batches(storeId, itemId, includeEmpty), enabled: canRead });
@@ -70,15 +72,22 @@ export function BatchDrawer({
     void queryClient.invalidateQueries({ queryKey: ['pharmacy', 'stock'] });
   };
 
+  // The lot's other rows in the store: the same number and expiry, bought from another supplier.
+  const lotRows = (batch: BatchStock) =>
+    (batches.data ?? []).filter(
+      (b) => b.batchId !== batch.batchId && b.batchNumber === batch.batchNumber && b.expiryDate === batch.expiryDate,
+    );
+  const blockingLot = blocking ? lotRows(blocking) : [];
   const block = useMutation({
-    mutationFn: ({ batch, reason }: { batch: BatchStock; reason: string }) =>
-      inventoryApi.blockBatch(batch.batchId, reason, recall),
-    onSuccess: (_, { batch }) => {
+    mutationFn: ({ batch, reason, lot }: { batch: BatchStock; reason: string; lot: boolean }) =>
+      inventoryApi.blockBatch(batch.batchId, reason, recall, lot),
+    onSuccess: (_, { batch, lot }) => {
       notify.success(
-        `Batch ${batch.batchNumber} is on hold`,
+        lot ? `Every row of batch ${batch.batchNumber} is on hold` : `Batch ${batch.batchNumber} is on hold`,
         'It will not be sold, dispensed or issued until released.',
       );
       setBlocking(null);
+      setWholeLot(true);
       refresh();
     },
   });
@@ -154,6 +163,12 @@ export function BatchDrawer({
                   header: 'Free',
                   align: 'end',
                   render: (b) => <Text weight="semibold">{formatQty(b.available)}</Text>,
+                },
+                {
+                  key: 'supplier',
+                  header: 'Supplier',
+                  priority: 'low',
+                  render: (b) => b.supplier ?? '—',
                 },
                 { key: 'mrp', header: 'MRP', align: 'end', render: (b) => formatInr(b.mrp) },
                 { key: 'cost', header: 'Cost', align: 'end', priority: 'low', render: (b) => formatInr(b.unitCost) },
@@ -278,17 +293,27 @@ export function BatchDrawer({
           busy={block.isPending}
           error={block.error}
           extra={
-            <Checkbox
-              checked={recall}
-              onChange={(_, d) => setRecall(d.checked === true)}
-              label="A manufacturer's or regulator's recall (released only with a second person's approval)"
-            />
+            <>
+              <Checkbox
+                checked={recall}
+                onChange={(_, d) => setRecall(d.checked === true)}
+                label="A manufacturer's or regulator's recall (released only with a second person's approval)"
+              />
+              {blockingLot.length > 0 && (
+                <Checkbox
+                  checked={wholeLot}
+                  onChange={(_, d) => setWholeLot(d.checked === true)}
+                  label={`The whole lot: every row of batch ${blocking.batchNumber} in this store, also those bought from ${lotSuppliers(blockingLot)}`}
+                />
+              )}
+            </>
           }
-          onSubmit={(reason) => block.mutate({ batch: blocking, reason })}
+          onSubmit={(reason) => block.mutate({ batch: blocking, reason, lot: blockingLot.length > 0 && wholeLot })}
           onClose={() => {
             block.reset();
             setBlocking(null);
             setRecall(false);
+            setWholeLot(true);
           }}
         >
           Held stock stays on the shelf but is never sold, dispensed, issued or transferred until someone releases it.
@@ -325,4 +350,10 @@ export function BatchDrawer({
       )}
     </OverlayDrawer>
   );
+}
+
+/** "Medisupply and another supplier": the suppliers of a lot's other rows, as the hold dialog names them. */
+function lotSuppliers(rows: readonly BatchStock[]): string {
+  const names = [...new Set(rows.map((r) => r.supplier ?? 'no supplier (opening stock)'))];
+  return names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }
