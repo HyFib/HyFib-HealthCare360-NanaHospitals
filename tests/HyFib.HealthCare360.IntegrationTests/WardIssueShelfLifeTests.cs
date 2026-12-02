@@ -5,11 +5,15 @@ using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
 using HyFib.HealthCare360.Modules.Pharmacy.Domain;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Inpatient;
+using HyFib.HealthCare360.Modules.SupplyChain.Domain;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Receipts;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Stores;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Vendors;
 using HyFib.HealthCare360.Modules.SupplyChain.Services;
+using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace HyFib.HealthCare360.IntegrationTests;
 
@@ -34,7 +38,7 @@ public sealed class WardIssueShelfLifeTests(HospitalServer server)
         var admission = await AdmitAsync(frontOffice, doctor, patient.Id);
         var store = (await admin.GetAsync<List<StoreDto>>("/api/v1/inventory/stores")).Single(s => s.Code == "IPPH").Id;
 
-        // Two batches on the IP pharmacy's shelf: one good for two years, and one that expires today, which FEFO would take first.
+        // Two batches on the IP pharmacy's shelf: one good for two years, and one at its last day, which FEFO would take first.
         var medicine = await OwnMedicine.OnTheShelfAsync(server, pharmacist, tablets: 10m, storeId: store);
         var endsToday = await ReceiveEndingTodayAsync(admin, store, medicine.ItemId);
         var batches = await pharmacist.GetAsync<List<BatchStock>>($"/api/v1/pharmacy/stock/batches?storeId={store}&itemId={medicine.ItemId}");
@@ -72,7 +76,10 @@ public sealed class WardIssueShelfLifeTests(HospitalServer server)
             AdmittedAt: null, Notes: null));
     }
 
-    /// <summary>A batch of the item that expires today (in India), received into the store with its short expiry accepted; its number.</summary>
+    /// <summary>
+    /// A batch of the item on the store's shelf that has come to its last day: received a month before it expires (a
+    /// receipt refuses goods that expire on the day), then aged to expire today (in India), as it would on the shelf; its number.
+    /// </summary>
     private async Task<string> ReceiveEndingTodayAsync(ApiClient storeKeeper, Guid storeId, Guid itemId)
     {
         var vendor = (await storeKeeper.GetAsync<PagedResult<VendorListItem>>("/api/v1/purchase/vendors?pageSize=100")).Items.Single(v => v.Code == "VEN-SBPD");
@@ -80,8 +87,14 @@ public sealed class WardIssueShelfLifeTests(HospitalServer server)
         var batchNumber = $"END{Letters(8).ToUpperInvariant()}";
         await GoodsReceipts.IntoStockAsync(server, storeKeeper, new CreateGoodsReceiptRequest(
             vendor.Id, storeId, null, $"INV-{Letters(10).ToUpperInvariant()}", today, today, null,
-            [new GoodsReceiptLineInput(itemId, null, batchNumber, null, today, 10m, 0m, 16m, 32m, 0m, null, AcceptShortExpiry: true)],
+            [new GoodsReceiptLineInput(itemId, null, batchNumber, null, today.AddDays(30), 10m, 0m, 16m, 32m, 0m, null, AcceptShortExpiry: true)],
             SendForApproval: true));
+
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var batch = await db.Set<StockBatch>().IgnoreQueryFilters().SingleAsync(b => b.ItemId == itemId && b.BatchNumber == batchNumber, Ct);
+        batch.ExpiryDate = today;
+        await db.SaveChangesAsync(Ct);
         return batchNumber;
     }
 
