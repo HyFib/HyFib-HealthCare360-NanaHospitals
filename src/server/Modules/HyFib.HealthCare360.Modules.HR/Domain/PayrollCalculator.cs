@@ -26,6 +26,19 @@ public sealed record StatutoryProfile(
     bool PfApplicable, bool PfOnActualBasic, bool EsiApplicable, ProfessionalTaxSchedule? ProfessionalTax, bool EsiCoveredInPeriod = false,
     bool PersonWithDisability = false);
 
+/// <summary>
+/// One salary structure in force for part of the payroll month (a revision from the 16th: the old one to the 15th, the new one
+/// after), and the days payable under it (its days on the rolls less the loss of pay that fell in them).
+/// </summary>
+public sealed record StructurePart(IReadOnlyList<SalaryLineInput> Lines, decimal PayableDays);
+
+/// <param name="Lines">The salary structure in force at the month's end: its deductions, its full monthly amounts (the
+/// contracted gross ESI coverage and the TDS projection read) and, when <paramref name="Parts"/> is not given, its earnings
+/// over <paramref name="PayableDays"/>.</param>
+/// <param name="PayableDays">The month's payable days, all structures together.</param>
+/// <param name="Parts">Every structure in force during the month, in order, each paying its earnings for its own payable days;
+/// null when one structure was in force all month.</param>
+/// <param name="HalfYear">The employee's time on the rolls in the half-year, for a half-yearly professional tax; null when not known.</param>
 public sealed record PayrollCalculationInput(
     int Year,
     int Month,
@@ -38,7 +51,9 @@ public sealed record PayrollCalculationInput(
     decimal? TdsOverride = null,
     decimal? EarlierHalfYearGross = null,
     StatutoryRateSet? Rates = null,
-    decimal? MinimumWage = null);
+    decimal? MinimumWage = null,
+    IReadOnlyList<StructurePart>? Parts = null,
+    HalfYearService? HalfYear = null);
 
 public sealed record CalculatedPayLine(
     string Code,
@@ -69,10 +84,13 @@ public sealed record PayrollCalculationResult(
     decimal WagesForMinimum = 0m);
 
 /// <summary>
-/// Computes one payslip (HR-06/07). Earnings from the structure are pro-rated by payable days ÷ days in month;
-/// percentage heads are a percentage of basic. One-off inputs are added as they are. Statutory deductions follow:
-/// PF on the month's wages (<see cref="ProvidentFund.Wages"/>; the ceiling in force), ESI on earned gross when contracted
-/// gross is within the ceiling in force (higher for a person with a disability), state professional tax, and the projected monthly TDS (or this month's override). Structure
+/// Computes one payslip (HR-06/07). Earnings from the structure are pro-rated by payable days ÷ days in month, and when the
+/// structure was revised during the month each structure pays for its own days (<see cref="StructurePart"/>); percentage heads
+/// are a percentage of basic. One-off inputs are added as they are. Statutory deductions follow:
+/// PF on the month's wages (<see cref="ProvidentFund.Wages"/>; the ceiling in force), ESI on earned gross less leave encashment
+/// and pay on leaving, when contracted gross is within the ceiling in force (higher for a person with a disability), state
+/// professional tax (a half-yearly one on the employee's time in the half-year, <see cref="HalfYearService"/>), and the
+/// projected monthly TDS (or this month's override). Structure
 /// deductions are not pro-rated. A negative net pay is reported as an error rather than silently capped, because it
 /// means the inputs are wrong.
 /// </summary>
@@ -93,33 +111,33 @@ public static class PayrollCalculator
             hasErrors = true;
         }
 
-        var fullBasic = basicLine?.CalculationType == SalaryCalculationType.Fixed ? basicLine.Value : 0;
-        var factor = input.DaysInMonth <= 0 ? 0 : Math.Clamp(input.PayableDays, 0, input.DaysInMonth) / input.DaysInMonth;
-        var earnedBasic = Money.Round(fullBasic * factor);
+        var fullBasic = FixedBasic(input.Lines);
         if (input.PayableDays <= 0)
         {
             warnings.Add("No payable days this month.");
         }
 
-        var standardGross = 0m;
-        var earned = new List<(decimal Amount, WageTreatment Treatment)>();
+        // Each structure in force during the month pays its earnings for its own payable days (a revision from the 16th: the
+        // old pay to the 15th, the new after it); a structure in force all month pays them over the month's payable days.
+        var parts = input.Parts is { Count: > 0 } given ? given : [new StructurePart(input.Lines, input.PayableDays)];
+        var earnedBasic = parts.Sum(p => Money.Round(FixedBasic(p.Lines) * Factor(p.PayableDays, input.DaysInMonth)));
+        var standardGross = input.Lines.Where(l => l.Kind == SalaryComponentKind.Earning).Sum(l => FullAmount(l, fullBasic));
+        var earned = new List<(string Code, decimal Amount, WageTreatment Treatment)>();
 
         // The salary structure's own earnings, without the month's one-off adjustments (arrears, incentives): the regular wages
         // the minimum wage is compared with.
-        var regular = new List<(decimal Amount, WageTreatment Treatment)>();
-        foreach (var line in input.Lines.Where(l => l.Kind == SalaryComponentKind.Earning).OrderBy(l => l.SortOrder))
+        var regular = new List<(string Code, decimal Amount, WageTreatment Treatment)>();
+        foreach (var (line, treatment) in Earnings(parts, input.Lines, input.DaysInMonth))
         {
-            var full = FullAmount(line, fullBasic);
-            standardGross += full;
-            lines.Add(new CalculatedPayLine(line.Code, line.Name, SalaryComponentKind.Earning, full, Money.Round(full * factor), false, line.SortOrder));
-            earned.Add((lines[^1].Amount, line.Treatment));
+            lines.Add(line);
+            earned.Add((line.Code, line.Amount, treatment));
             regular.Add(earned[^1]);
         }
 
         foreach (var adjustment in input.Adjustments.Where(a => a.Kind == SalaryComponentKind.Earning && a.Amount != 0))
         {
             lines.Add(new CalculatedPayLine(adjustment.Code, adjustment.Name, SalaryComponentKind.Earning, 0, Money.Round(adjustment.Amount), false, 500));
-            earned.Add((lines[^1].Amount, adjustment.Treatment));
+            earned.Add((adjustment.Code, lines[^1].Amount, adjustment.Treatment));
         }
 
         var gross = lines.Where(l => l.Kind == SalaryComponentKind.Earning).Sum(l => l.Amount);
@@ -135,9 +153,12 @@ public static class PayrollCalculator
         var employeePf = ProvidentFund.EmployeeContribution(pfWage, rates.PfEmployeeRate);
         var employerPf = ProvidentFund.EmployerContribution(pfWage, rates.PfEmployerRate);
 
+        // ESI is on the month's earned wages: leave encashment and pay on leaving (gratuity, retrenchment compensation) are paid
+        // but are not ESI wages (ESI Act s.2(22)(d); Code on Social Security s.2(88)(j), (k); docs/modules/hr.md).
         var esiCovered = input.Statutory.EsiApplicable
                          && (EmployeeStateInsurance.IsCovered(standardGross, rates.EsiCeilingFor(input.Statutory.PersonWithDisability)) || input.Statutory.EsiCoveredInPeriod);
-        var esiWage = esiCovered ? gross : 0;
+        var outsideEsiWages = earned.Where(e => e.Code == SalaryComponent.LeaveEncashmentCode || e.Treatment == WageTreatment.PaidOnLeaving).Sum(e => e.Amount);
+        var esiWage = esiCovered ? Math.Max(0, gross - outsideEsiWages) : 0;
         var employeeEsi = EmployeeStateInsurance.EmployeeContribution(esiWage, rates.EsiEmployeeRate);
         var employerEsi = EmployeeStateInsurance.EmployerContribution(esiWage, rates.EsiEmployerRate);
 
@@ -149,7 +170,7 @@ public static class PayrollCalculator
         var shortfall = input.MinimumWage is { } minimum ? MinimumWages.Shortfall(minimum, minimumWages, input.PayableDays, input.DaysInMonth) : 0m;
 
         var halfYearIncome = input.EarlierHalfYearGross is { } earlier ? earlier + gross : (decimal?)null;
-        var professionalTax = ProfessionalTaxCalculator.Compute(input.Statutory.ProfessionalTax, input.Month, gross, halfYearIncome);
+        var professionalTax = ProfessionalTaxCalculator.Compute(input.Statutory.ProfessionalTax, input.Month, gross, halfYearIncome, input.HalfYear);
         var tds = Money.Round(Math.Max(0, input.TdsOverride ?? input.MonthlyTds));
 
         AddStatutory(lines, SalaryComponent.PfCode, "Provident Fund (employee)", employeePf, 900);
@@ -183,6 +204,47 @@ public static class PayrollCalculator
 
     private static decimal FullAmount(SalaryLineInput line, decimal fullBasic) =>
         line.CalculationType == SalaryCalculationType.PercentOfBasic ? Money.PercentOf(fullBasic, line.Value) : Money.Round(line.Value);
+
+    /// <summary>A structure's fixed monthly basic (percentage heads are a percentage of it); 0 without one.</summary>
+    private static decimal FixedBasic(IReadOnlyList<SalaryLineInput> lines) =>
+        lines.FirstOrDefault(l => l.Code == BasicCode && l.Kind == SalaryComponentKind.Earning) is { CalculationType: SalaryCalculationType.Fixed } basic ? basic.Value : 0;
+
+    /// <summary>The share of a month's pay that <paramref name="payableDays"/> earn.</summary>
+    private static decimal Factor(decimal payableDays, int daysInMonth) => daysInMonth <= 0 ? 0 : Math.Clamp(payableDays, 0, daysInMonth) / daysInMonth;
+
+    /// <summary>
+    /// The structures' earnings for the month, one line per pay head: what each structure earned for its own payable days, added
+    /// up, with the full monthly amount of the last structure that paid the head (the one in force at the month's end, for a head
+    /// it has). In the order of the structure in force at the month's end, then the heads only an earlier structure paid.
+    /// </summary>
+    private static List<(CalculatedPayLine Line, WageTreatment Treatment)> Earnings(
+        IReadOnlyList<StructurePart> parts, IReadOnlyList<SalaryLineInput> current, int daysInMonth)
+    {
+        var earned = new Dictionary<string, (CalculatedPayLine Line, WageTreatment Treatment)>(StringComparer.Ordinal);
+        var firstSeen = new List<string>();
+        foreach (var part in parts)
+        {
+            var basic = FixedBasic(part.Lines);
+            var factor = Factor(part.PayableDays, daysInMonth);
+            foreach (var line in part.Lines.Where(l => l.Kind == SalaryComponentKind.Earning).OrderBy(l => l.SortOrder))
+            {
+                var full = FullAmount(line, basic);
+                var amount = Money.Round(full * factor);
+                if (earned.TryGetValue(line.Code, out var before))
+                {
+                    earned[line.Code] = (before.Line with { Name = line.Name, FullAmount = full, Amount = before.Line.Amount + amount, SortOrder = line.SortOrder }, line.Treatment);
+                }
+                else
+                {
+                    earned[line.Code] = (new CalculatedPayLine(line.Code, line.Name, SalaryComponentKind.Earning, full, amount, false, line.SortOrder), line.Treatment);
+                    firstSeen.Add(line.Code);
+                }
+            }
+        }
+
+        var currentCodes = current.Where(l => l.Kind == SalaryComponentKind.Earning).OrderBy(l => l.SortOrder).Select(l => l.Code).ToList();
+        return [.. currentCodes.Where(earned.ContainsKey).Concat(firstSeen.Where(c => !currentCodes.Contains(c))).Distinct().Select(c => earned[c])];
+    }
 
     private static void AddStatutory(List<CalculatedPayLine> lines, string code, string name, decimal amount, int sortOrder)
     {
