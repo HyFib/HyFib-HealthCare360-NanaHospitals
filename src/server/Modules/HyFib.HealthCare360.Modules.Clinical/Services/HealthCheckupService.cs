@@ -465,6 +465,27 @@ public sealed class HealthCheckupService(
             .Select(i => new ItineraryItemDto(i.Id, i.Sequence, i.DepartmentId, i.DepartmentName, i.Description, i.Status, i.CompletedAt, i.Notes)).ToList(),
         b.Version);
 
+    /// <summary>
+    /// A booking as a list shows it (the day's bookings, a corporate batch): for a patient whose chart the user may not open
+    /// (<paramref name="withheld"/>), a restricted (VIP) one by initials, and either way without the doctor's summary and
+    /// recommendations or the notes of the booking and its stops (<see cref="ListPrivacy"/>). The package, the stops and the
+    /// UHID stay, so the desk still checks the patient in and walks them through the day.
+    /// </summary>
+    public static BookingDto ToListDto(PackageBooking b, string? uhid, string? patientName, IReadOnlyDictionary<Guid, ChartWithholding> withheld)
+    {
+        var booking = ToDto(b, uhid, ListPrivacy.Name(withheld, b.PatientId, patientName));
+        return withheld.ContainsKey(b.PatientId)
+            ? booking with
+            {
+                Notes = null,
+                Summary = null,
+                Recommendations = null,
+                CancelReason = null,
+                Itinerary = [.. booking.Itinerary.Select(i => i with { Notes = null })],
+            }
+            : booking;
+    }
+
     public static PackageDto ToDto(HealthPackage p) => new(
         p.Id, p.Code, p.Name, p.Description, p.Gender, p.MinAgeYears, p.MaxAgeYears, p.Price, p.ServiceItemId, p.IsActive,
         p.Items.OrderBy(i => i.Sequence)

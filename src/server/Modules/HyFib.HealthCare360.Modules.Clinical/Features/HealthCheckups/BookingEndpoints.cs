@@ -34,9 +34,12 @@ internal static class BookingEndpoints
         group.MapGet("/corporate-batches/{id:guid}", GetBatch).RequirePermission(ClinicalPermissions.HealthCheckManage);
     }
 
-    /// <summary>Bookings of a day (default today, IST) — the checkup desk's list.</summary>
+    /// <summary>
+    /// Bookings of a day (default today, IST) — the checkup desk's list. A patient whose chart the user may not open is listed
+    /// without the doctor's summary and the notes, a restricted (VIP) one by initials (<see cref="HealthCheckupService.ToListDto"/>).
+    /// </summary>
     private static async Task<IResult> List([AsParameters] PageQuery query, DateOnly? date, BookingStatus? status, Guid? corporateBatchId, HospitalDbContext db,
-        IFieldProtector protector, TimeProvider time, CancellationToken ct)
+        IFieldProtector protector, PatientAccessGuard guard, TimeProvider time, CancellationToken ct)
     {
         var page = query.ToRequest();
         var bookings = db.Set<PackageBooking>().AsNoTracking().Include(b => b.Itinerary).AsQueryable();
@@ -60,7 +63,8 @@ internal static class BookingEndpoints
                 orderby b.ScheduledDate, b.BookingNumber
                 select new { Booking = b, p.Uhid, p.FullName })
             .ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(result.Map(x => HealthCheckupService.ToDto(x.Booking, x.Uhid, x.FullName)));
+        var withheld = await guard.WithheldChartsAsync([.. result.Items.Select(x => x.Booking.PatientId).Distinct()], ct);
+        return TypedResults.Ok(result.Map(x => HealthCheckupService.ToListDto(x.Booking, x.Uhid, x.FullName, withheld)));
     }
 
     private static async Task<IResult> Book(BookCheckupRequest request, HealthCheckupService checkups, CancellationToken ct) =>
@@ -134,7 +138,8 @@ internal static class BookingEndpoints
     private static async Task<IResult> BookBatch(CorporateBatchRequest request, HealthCheckupService checkups, CancellationToken ct) =>
         (await checkups.BookCorporateAsync(request, ct)).ToCreated(r => $"/api/v1/health-checkups/corporate-batches/{r.BatchId}");
 
-    private static async Task<IResult> GetBatch(Guid id, HospitalDbContext db, CancellationToken ct)
+    /// <summary>A corporate batch and its bookings, listed as the day's bookings are (<see cref="HealthCheckupService.ToListDto"/>).</summary>
+    private static async Task<IResult> GetBatch(Guid id, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct)
     {
         var batch = await db.Set<CorporateCheckupBatch>().AsNoTracking().FirstOrDefaultAsync(b => b.Id == id, ct);
         if (batch is null)
@@ -149,11 +154,12 @@ internal static class BookingEndpoints
                 orderby p.FullName
                 select new { Booking = b, p.Uhid, p.FullName })
             .ToListAsync(ct);
+        var withheld = await guard.WithheldChartsAsync([.. bookings.Select(x => x.Booking.PatientId).Distinct()], ct);
         return TypedResults.Ok(new
         {
             Batch = new CorporateBatchDto(batch.Id, batch.BatchNumber, batch.PayerId, batch.CorporateName, batch.ContactPerson, batch.ContactPhone, batch.Reference, batch.PackageId,
                 batch.ScheduledDate, batch.BookedCount, batch.SkippedCount, batch.Notes, batch.CreatedAt),
-            Bookings = bookings.Select(x => HealthCheckupService.ToDto(x.Booking, x.Uhid, x.FullName)).ToList(),
+            Bookings = bookings.Select(x => HealthCheckupService.ToListDto(x.Booking, x.Uhid, x.FullName, withheld)).ToList(),
         });
     }
 }

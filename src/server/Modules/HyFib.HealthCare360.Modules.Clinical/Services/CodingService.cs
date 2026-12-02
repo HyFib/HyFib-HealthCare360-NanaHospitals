@@ -14,6 +14,7 @@ namespace HyFib.HealthCare360.Modules.Clinical.Services;
 public sealed class CodingService(
     HospitalDbContext db,
     ClinicalAccess access,
+    IAdmissionDirectory admissions,
     ICurrentUser currentUser,
     TimeProvider time,
     Catalogue.IcdClassificationProvider classification)
@@ -29,6 +30,12 @@ public sealed class CodingService(
         if (allowed.IsFailure)
         {
             return allowed.Error!;
+        }
+
+        // The episode coded is the patient's own: its diagnoses are read by the coding's patient's rights (suggestions).
+        if (await EpisodeRefusalAsync(request, ct) is { } notTheirs)
+        {
+            return notTheirs;
         }
 
         var existing = await Codings()
@@ -55,6 +62,30 @@ public sealed class CodingService(
         return await ToDtoAsync(coding, ct);
     }
 
+    /// <summary>
+    /// Why the episode a new coding names (its stay, encounter or visit) is not the patient's own; null when each is. A
+    /// coding's suggestions read the diagnoses of its episode by its patient's rights, so another patient's episode would
+    /// show that patient's diagnoses to whoever may open this one.
+    /// </summary>
+    private async Task<Error?> EpisodeRefusalAsync(CreateCodingRequest request, CancellationToken ct)
+    {
+        if (await ClinicalStays.RefusalAsync(admissions, request.AdmissionId, request.PatientId, null, mustGoOn: false, "coded", ct) is { } wrongStay)
+        {
+            return wrongStay;
+        }
+
+        if (request.EncounterId is { } encounterId
+            && !await db.Set<Encounter>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AnyAsync(e => e.Id == encounterId && e.PatientId == request.PatientId, ct))
+        {
+            return Error.Field("encounterId", "This encounter is not this patient's. Choose the patient's own encounter.");
+        }
+
+        return request.VisitId is { } visitId
+               && !await db.Set<Visit>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AnyAsync(v => v.Id == visitId && v.PatientId == request.PatientId, ct)
+            ? Error.Field("visitId", "This visit is not this patient's. Choose the patient's own visit.")
+            : null;
+    }
+
     /// <summary>Pending coding record for an admission (created when the patient is discharged). The caller saves.</summary>
     public async Task<EncounterCoding> EnsureForAdmissionAsync(Guid admissionId, Guid patientId, Guid facilityId, Guid? visitId, DateOnly episodeDate, CancellationToken ct)
     {
@@ -72,12 +103,22 @@ public sealed class CodingService(
         return coding;
     }
 
+    /// <summary>
+    /// Codes the episode. Coding reads and writes the chart's diagnoses, so the chart's guard applies and the access is
+    /// recorded in the PHI access audit, as opening the coding is.
+    /// </summary>
     public async Task<Result<CodingDto>> SaveAsync(Guid id, SaveCodingRequest request, CancellationToken ct)
     {
         var coding = await Codings().Include(c => c.Entries).FirstOrDefaultAsync(c => c.Id == id, ct);
         if (coding is null)
         {
             return Error.NotFound(nameof(EncounterCoding), id);
+        }
+
+        var opened = await access.OpenAsync(coding.PatientId, "Coded the episode", ct);
+        if (opened.IsFailure)
+        {
+            return opened.Error!;
         }
 
         var recorded = coding.Entries.Select(e => (e.Kind, e.Code)).ToHashSet();
@@ -99,12 +140,19 @@ public sealed class CodingService(
         return await ToDtoAsync(coding, ct);
     }
 
+    /// <summary>A second coder verifies the codes, which they read: the chart's guard applies, and the access is audited.</summary>
     public async Task<Result<CodingDto>> VerifyAsync(Guid id, uint version, CancellationToken ct)
     {
         var coding = await Codings().Include(c => c.Entries).FirstOrDefaultAsync(c => c.Id == id, ct);
         if (coding is null)
         {
             return Error.NotFound(nameof(EncounterCoding), id);
+        }
+
+        var opened = await access.OpenAsync(coding.PatientId, "Verified the coding", ct);
+        if (opened.IsFailure)
+        {
+            return opened.Error!;
         }
 
         db.SetExpectedVersion(coding, version);
@@ -118,13 +166,22 @@ public sealed class CodingService(
         return await ToDtoAsync(coding, ct);
     }
 
-    /// <summary>Diagnoses documented for the episode (encounters and the discharge summary) as coding suggestions.</summary>
+    /// <summary>
+    /// Diagnoses documented for the episode (encounters and the discharge summary) as coding suggestions: the chart's
+    /// diagnoses, opened under the chart's guard and recorded in the PHI access audit as reading the chart is.
+    /// </summary>
     public async Task<Result<IReadOnlyList<CodingSuggestion>>> SuggestionsAsync(Guid id, CancellationToken ct)
     {
         var coding = await Codings().AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct);
         if (coding is null)
         {
             return Error.NotFound(nameof(EncounterCoding), id);
+        }
+
+        var opened = await access.OpenAsync(coding.PatientId, "Viewed coding suggestions", ct);
+        if (opened.IsFailure)
+        {
+            return opened.Error!;
         }
 
         var encounterIds = await db.Set<Encounter>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])

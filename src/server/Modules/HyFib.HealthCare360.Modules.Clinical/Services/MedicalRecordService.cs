@@ -15,6 +15,7 @@ public sealed class MedicalRecordService(
     HospitalDbContext db,
     INumberSeries numbers,
     ClinicalAccess access,
+    PatientAccessGuard guard,
     ICurrentUser currentUser,
     ISettingsService settings,
     TimeProvider time)
@@ -167,6 +168,12 @@ public sealed class MedicalRecordService(
             return Error.NotFound(nameof(MedicalRecord), chartId);
         }
 
+        var allowed = await access.EnsureCanOpenAsync(chart.PatientId, ct);
+        if (allowed.IsFailure)
+        {
+            return allowed.Error!;
+        }
+
         if (chart.Status == MedicalRecordStatus.Archived)
         {
             return Error.Rule("chart.archived", "This chart is archived.");
@@ -257,17 +264,24 @@ public sealed class MedicalRecordService(
     public Task<Result<RecordRequestDto>> CancelRequestAsync(Guid id, string reason, CancellationToken ct) =>
         ChangeRequestAsync(id, r => r.Cancel(reason), ct);
 
+    /// <summary>
+    /// The request as the records desk sees it, as the request list shows it: a patient whose chart the user may not open by
+    /// UHID, a restricted (VIP) one by initials, without the request's details (<see cref="ListPrivacy"/>).
+    /// </summary>
     public async Task<RecordRequestDto> ToDtoAsync(RecordRequest r, CancellationToken ct)
     {
         var patient = await db.Set<Patient>().Where(p => p.Id == r.PatientId).Select(p => new { p.Uhid, p.FullName }).FirstOrDefaultAsync(ct);
         var files = await db.Set<RecordCopyFile>().AsNoTracking().Where(f => f.RecordRequestId == r.Id).ToListAsync(ct);
-        return ToDto(r, patient?.Uhid, patient?.FullName, time.Today(), time.GetUtcNow(), files);
+        var withheld = await guard.WithheldChartsAsync([r.PatientId], ct);
+        return ToDto(r, patient?.Uhid, patient?.FullName, time.Today(), time.GetUtcNow(), files, withheld);
     }
 
-    public static RecordRequestDto ToDto(RecordRequest r, string? uhid, string? patientName, DateOnly today, DateTimeOffset now, IEnumerable<RecordCopyFile> files) => new(
-        r.Id, r.RequestNumber, r.PatientId, uhid, patientName, r.MedicalRecordId, r.RequestedByName, r.RequestingDepartment, r.Purpose, r.Details,
-        r.IsPatientRequest, r.EffectiveStatus(today), r.RequestedAt, r.IssuedAt, r.DueBackOn, r.ReturnedAt, r.CancelReason, r.CopyDueAt,
-        r.IsCopyLate(now), [.. files.OrderBy(f => f.Sequence).Select(ToDto)]);
+    /// <summary>A request's row; <paramref name="withheld"/> are the patients whose chart the user may not open (<see cref="ListPrivacy"/>).</summary>
+    public static RecordRequestDto ToDto(RecordRequest r, string? uhid, string? patientName, DateOnly today, DateTimeOffset now, IEnumerable<RecordCopyFile> files,
+        IReadOnlyDictionary<Guid, ChartWithholding> withheld) => new(
+        r.Id, r.RequestNumber, r.PatientId, uhid, ListPrivacy.Name(withheld, r.PatientId, patientName), r.MedicalRecordId, r.RequestedByName,
+        r.RequestingDepartment, r.Purpose, ListPrivacy.Text(withheld, r.PatientId, r.Details), r.IsPatientRequest, r.EffectiveStatus(today), r.RequestedAt,
+        r.IssuedAt, r.DueBackOn, r.ReturnedAt, r.CancelReason, r.CopyDueAt, r.IsCopyLate(now), [.. files.OrderBy(f => f.Sequence).Select(ToDto)]);
 
     public static RecordCopyFileDto ToDto(RecordCopyFile f) =>
         new(f.Id, f.Sequence, f.DocumentKind, f.DocumentId, f.Title, f.DocumentDate, f.FileName, f.SizeBytes, f.Sha256, f.ProducedAt);
@@ -290,12 +304,22 @@ public sealed class MedicalRecordService(
         return await ToDtoAsync(request, ct);
     }
 
+    /// <summary>
+    /// Changes the chart: its deficiencies, completion and archiving. Working on a chart reveals it and the answer is the chart
+    /// itself, so the chart's guard applies, as for opening it.
+    /// </summary>
     private async Task<Result<MedicalRecordDto>> ChangeAsync(Guid chartId, Func<MedicalRecord, Result> change, CancellationToken ct)
     {
         var chart = await Charts().Include(m => m.Deficiencies).FirstOrDefaultAsync(m => m.Id == chartId, ct);
         if (chart is null)
         {
             return Error.NotFound(nameof(MedicalRecord), chartId);
+        }
+
+        var allowed = await access.EnsureCanOpenAsync(chart.PatientId, ct);
+        if (allowed.IsFailure)
+        {
+            return allowed.Error!;
         }
 
         var result = change(chart);
