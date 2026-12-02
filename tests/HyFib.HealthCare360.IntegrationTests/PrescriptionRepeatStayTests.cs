@@ -112,6 +112,38 @@ public sealed class PrescriptionRepeatStayTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task An_outpatient_repeat_or_refill_goes_on_the_visit_while_it_is_open_and_on_none_once_it_is_over()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var patientId = (await LabVerificationTests.RegisterPatientAsync(server)).Id;
+        var practitionerId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
+        var departmentId = (await frontOffice.GetAsync<JsonElement>($"/api/v1/masters/practitioners/{practitionerId}")).GetProperty("departmentId").GetGuid();
+        var visit = await frontOffice.PostAsync<VisitDetail>("/api/v1/visits", new CreateVisitRequest(
+            patientId, VisitType.OutPatient, departmentId, practitionerId, null, PayerType.Self, null, ReferralSource.Self, null, "Acidity", false, null,
+            null, TokenPriority.Normal, IssueToken: false, NotifyPatient: false));
+        var encounter = await doctor.PostAsync<EncounterDetail>("/api/v1/emr/encounters", new StartEncounterRequest(
+            patientId, visit.Id, AdmissionId: null, Type: null, DepartmentId: null, PractitionerId: null, TemplateId: null, ChiefComplaint: "Acidity"));
+        var drug = await DrugAsync(doctor, "Pantoprazole", "DRG-PANTO40");
+        var source = await SignAsync(doctor, await doctor.PostAsync<PrescriptionDto>(Prescriptions, new CreatePrescriptionRequest(
+            patientId, encounter.Id, VisitId: null, AdmissionId: null, IsInpatient: false, PractitionerId: null, Notes: null, Advice: null, RefillsAllowed: 1,
+            [Line(drug, "Oral", "1 tab", DoseFrequency.OD)])));
+        (source.EncounterId, source.VisitId).ShouldBe(((Guid?)encounter.Id, (Guid?)visit.Id));
+
+        // While the visit goes on, a repeat is written in it.
+        var repeat = await doctor.PostAsync<PrescriptionDto>($"{Prescriptions}/{source.Id}/repeat");
+        (repeat.EncounterId, repeat.VisitId).ShouldBe(((Guid?)encounter.Id, (Guid?)visit.Id));
+
+        // Once the visit is over, a repeat or a refill is a prescription of its own, on no old encounter or visit.
+        await frontOffice.PostAsync($"/api/v1/visits/{visit.Id}/complete");
+        var later = await doctor.PostAsync<PrescriptionDto>($"{Prescriptions}/{source.Id}/repeat");
+        (later.EncounterId, later.VisitId, later.AdmissionId).ShouldBe(((Guid?)null, (Guid?)null, (Guid?)null));
+        var refill = (await doctor.PostAsync<SignPrescriptionResult>($"{Prescriptions}/{source.Id}/refill",
+            new RefillPrescriptionRequest(OverrideReason: null, AcknowledgeWarnings: true, ConfirmControlledDrugs: false))).Prescription;
+        (refill.EncounterId, refill.VisitId).ShouldBe(((Guid?)null, (Guid?)null));
+    }
+
+    [Fact]
     public async Task A_repeat_of_a_teleconsultations_prescription_keeps_the_telemedicine_rules()
     {
         var frontOffice = await server.SignInAsync(Users.FrontOffice);

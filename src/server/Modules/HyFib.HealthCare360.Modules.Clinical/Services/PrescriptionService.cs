@@ -231,10 +231,12 @@ public sealed class PrescriptionService(
     }
 
     /// <summary>
-    /// Repeat prescription (ERX-05): a new draft with the same medicines, for the current doctor to review and sign. It is the
-    /// prescription written again, so it goes on the same encounter, visit and stay: an in-patient repeat is charted and issued
-    /// on the stay (and refused once the stay has ended), one written in a teleconsultation keeps the telemedicine rules, and a
-    /// restricted antibiotic's first-dose window carries over within the stay as it does for any re-order.
+    /// Repeat prescription (ERX-05): a new draft with the same medicines, for the current doctor to review and sign. An
+    /// in-patient repeat is the prescription written again on the stay: it is charted and issued there (and refused once the
+    /// stay has ended), and a restricted antibiotic's first-dose window carries over within the stay as it does for any
+    /// re-order. It goes on the source's encounter and visit only while that visit is still open (<see cref="CarriedAsync"/>):
+    /// one written again in the same teleconsultation keeps the telemedicine rules, and one made after the visit is over (an
+    /// out-patient repeat months later, perhaps by another doctor) is a prescription of its own, on no old encounter or visit.
     /// </summary>
     public async Task<Result<PrescriptionDto>> RepeatAsync(Guid id, CancellationToken ct)
     {
@@ -245,9 +247,30 @@ public sealed class PrescriptionService(
         }
 
         var source = loaded.Value;
+        var (encounterId, visitId) = await CarriedAsync(source, ct);
         return await CreateAsync(new CreatePrescriptionRequest(
-            source.PatientId, source.EncounterId, source.VisitId, source.AdmissionId, source.IsInpatient, currentUser.PractitionerId ?? source.PractitionerId,
+            source.PatientId, encounterId, visitId, source.AdmissionId, source.IsInpatient, currentUser.PractitionerId ?? source.PractitionerId,
             source.Notes, source.Advice, source.RefillsAllowed, source.Items.OrderBy(i => i.Sequence).Select(ToRequest).ToList()), ct);
+    }
+
+    /// <summary>
+    /// The encounter and visit a repeat or refill goes on: the source's while its visit is still open (checked in or in
+    /// consultation, as an in-patient stay's visit is until the discharge), else none, as before repeats kept them. A visit
+    /// that is over (completed or cancelled) is not reopened by a prescription made later: its free treatment, its
+    /// teleconsultation and its stewardship window are that visit's, not the new prescription's.
+    /// </summary>
+    private async Task<(Guid? EncounterId, Guid? VisitId)> CarriedAsync(Prescription source, CancellationToken ct)
+    {
+        var visitId = source.VisitId ?? (source.EncounterId is { } encounterId
+            ? await db.Set<Encounter>().AsNoTracking().Where(e => e.Id == encounterId).Select(e => e.VisitId).FirstOrDefaultAsync(ct)
+            : null);
+        if (visitId is not { } id)
+        {
+            return (null, null);
+        }
+
+        var open = await db.Set<Visit>().AsNoTracking().AnyAsync(v => v.Id == id && (v.Status == VisitStatus.Open || v.Status == VisitStatus.InProgress), ct);
+        return open ? (source.EncounterId, source.VisitId) : (null, null);
     }
 
     /// <summary>The refusal of an in-patient prescription that names no stay.</summary>
@@ -322,12 +345,13 @@ public sealed class PrescriptionService(
             }
         }
 
+        var (encounterId, visitId) = await CarriedAsync(source, ct);
         var refill = new Prescription
         {
             FacilityId = facilityId,
             PatientId = source.PatientId,
-            EncounterId = source.EncounterId,
-            VisitId = source.VisitId,
+            EncounterId = encounterId,
+            VisitId = visitId,
             AdmissionId = source.AdmissionId,
             PractitionerId = source.PractitionerId,
             IsInpatient = source.IsInpatient || source.AdmissionId is not null,
