@@ -1,12 +1,21 @@
+/** The approval an exemption from attendance waits in (an existing employee's; a new one's is made at once). */
+export const ATTENDANCE_EXEMPTION_KIND = 'hr.attendance_exempt';
+
 /**
  * Refusals of maker-checker slice 11 in words, with what to do next: salary payment details, pay (structures, earnings,
- * overrides, deductions taken off) and leave credits are asked for by one person and approved by another, and nobody
- * changes or approves their own pay or leave.
+ * overrides, deductions taken off, an exemption from attendance) and leave credits are asked for by one person and approved
+ * by another, and nobody changes or approves their own pay or leave, nor edits their own employee record.
  */
 export function payRefusal(code: string | undefined): string | null {
   switch (code) {
     case 'hr.pay_own':
       return 'This is your own pay: someone else in HR enters the change, and another person who approves payroll approves it.';
+    case 'hr.employee_own':
+      return 'This is your own employee record: someone else in HR changes it, or links your sign-in to it.';
+    case 'payroll.has_posted_inputs':
+      return 'This payroll holds a deduction or an earning another module posted (canteen credit, leave encashment), which is not posted again. Process it again instead of deleting it.';
+    case 'payroll.no_bank_account':
+      return 'Someone is paid by bank transfer with no bank account in force. Approve the account waiting for approval, or change how they are paid, then process again.';
     case 'hr.leave_own':
       return 'This is your own leave: someone else in HR adjusts the balance or decides the request.';
     case 'hr.bank_details_own':

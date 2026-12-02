@@ -71,6 +71,7 @@ public sealed class HRModule : IModule
 
         // Maker-checker slice 11: payment details, pay and leave credits asked for and approved by someone else.
         services.AddScoped<PaymentDetailsApprovals>();
+        services.AddScoped<AttendanceExemptionApprovals>();
         services.AddScoped<PayApprovals>();
         services.AddScoped<MinimumWageService>();
         services.AddScoped<LeaveEncashmentService>();

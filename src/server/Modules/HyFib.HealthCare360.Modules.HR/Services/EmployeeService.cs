@@ -12,7 +12,10 @@ namespace HyFib.HealthCare360.Modules.HR.Services;
 /// <summary>
 /// Employee master (HR-01/02): code allocation, link validation (department, designation, manager without loops,
 /// user account, practitioner, terminal PIN), encryption of bank/PAN details and separation. Salary payment details (the
-/// bank account and the payment mode) are asked for and wait for a second person (<see cref="PaymentDetailsApprovals"/>).
+/// bank account and the payment mode) are asked for and wait for a second person (<see cref="PaymentDetailsApprovals"/>), as
+/// does an exemption from attendance on an existing record (<see cref="AttendanceExemptionApprovals"/>). Nobody edits their own
+/// employee record or links their own sign-in to one (<see cref="OwnCode"/>): the link is how their own pay and leave are kept
+/// from them (maker-checker slice 11).
 /// </summary>
 public sealed class EmployeeService(
     HospitalDbContext db,
@@ -21,14 +24,24 @@ public sealed class EmployeeService(
     ICurrentUser currentUser,
     INotificationService notifications,
     PaymentDetailsApprovals paymentDetails,
+    AttendanceExemptionApprovals exemptions,
+    LeaveService leave,
     IAuditLogger audit,
     TimeProvider time)
 {
+    /// <summary>Refused: editing one's own employee record, or linking one's own sign-in to an employee record.</summary>
+    public const string OwnCode = "hr.employee_own";
+
     public async Task<Result<EmployeeCreated>> CreateAsync(SaveEmployeeRequest request, CancellationToken ct)
     {
         if (currentUser.FacilityId is not { } facilityId)
         {
             return Error.Rule("facility.required", "Select a facility before adding employees.");
+        }
+
+        if (request.UserId is { } userId && userId == currentUser.UserId)
+        {
+            return OwnRecord();
         }
 
         var employee = new Employee { FacilityId = facilityId };
@@ -85,9 +98,24 @@ public sealed class EmployeeService(
             return Error.Rule("employee.separated", "Separated employees are kept for records and cannot be edited.");
         }
 
+        // One's own record (whose sign-in link keeps one's own pay and leave from one), or one's sign-in moved onto a record:
+        // someone else in HR makes the change.
+        if (currentUser.UserId is { } userId && (employee.UserId == userId || request.UserId == userId))
+        {
+            return OwnRecord();
+        }
+
         if (request.Version is not { } version)
         {
             return Error.Field("version", "Reload the employee and try again.");
+        }
+
+        // An exemption from attendance waits for a second person, as a payment mode does: one asked for at a time.
+        var exempting = request.IsAttendanceExempt && !employee.IsAttendanceExempt;
+        if (exempting && request.PaymentMode != employee.PaymentMode)
+        {
+            return Error.Field("isAttendanceExempt",
+                "The payment mode and the exemption from attendance are each approved by someone else: save one, then the other.");
         }
 
         var problem = await ValidateReferencesAsync(employee, request, ct)
@@ -102,6 +130,11 @@ public sealed class EmployeeService(
         var previousPractitionerId = employee.PractitionerId;
         var previousPayInputs = PayInputsOf(employee);
         Apply(employee, request);
+        if (exempting)
+        {
+            // Paid by attendance until the exemption is approved.
+            employee.IsAttendanceExempt = false;
+        }
         if (previousPractitionerId is not null && previousPractitionerId != employee.PractitionerId)
         {
             await AuditPractitionerLinkMovedAsync(employee, previousPractitionerId.Value, ct);
@@ -123,6 +156,17 @@ public sealed class EmployeeService(
         }
 
         ApprovalRequestDto? asked = null;
+        if (exempting)
+        {
+            var requested = await exemptions.AskAsync(employee, ct);
+            if (requested.IsFailure)
+            {
+                return requested.Error!;
+            }
+
+            asked = requested.Value;
+        }
+
         if (request.PaymentMode != employee.PaymentMode)
         {
             var details = PaymentDetails.Of(employee) with { Mode = request.PaymentMode };
@@ -230,25 +274,27 @@ public sealed class EmployeeService(
         }
 
         db.SetExpectedVersion(employee, request.Version);
+        var previousPractitionerId = employee.PractitionerId;
         var result = employee.Separate(request.LastWorkingDay, request.Reason, request.Note);
         if (result.IsFailure)
         {
             return result;
         }
 
-        // Nothing may be rostered or pending beyond the last working day.
+        // The practitioner link is let go (Employee.Separate): a lapse it lifts is audited as for a link moved by hand.
+        if (previousPractitionerId is { } practitionerId)
+        {
+            await AuditPractitionerLinkMovedAsync(employee, practitionerId, ct);
+        }
+
+        // Nothing may be rostered, pending or taken as leave beyond the last working day.
         var lastDay = request.LastWorkingDay;
         foreach (var entry in await db.Set<RosterEntry>().Where(r => r.EmployeeId == id && r.Date > lastDay).ToListAsync(ct))
         {
             db.Remove(entry);
         }
 
-        var now = time.GetUtcNow();
-        foreach (var leave in await db.Set<LeaveRequest>().Where(l => l.EmployeeId == id && l.Status == ApprovalStatus.Pending).ToListAsync(ct))
-        {
-            leave.Cancel("Employee separated.", time.LocalToday(), byHr: true, now);
-        }
-
+        await leave.EndAtAsync(employee, lastDay, ct);
         await db.SaveChangesAsync(ct);
 
         if (employee.UserId is not null)
@@ -381,9 +427,15 @@ public sealed class EmployeeService(
         return null;
     }
 
-    /// <summary>What of an employee a processed payroll's payslip was worked out with beyond the pay itself.</summary>
-    private static (Guid? DesignationId, EmploymentType EmploymentType, bool HasDisability, DateOnly? DisabilityValidUntil, string? Certificate)
-        PayInputsOf(Employee e) => (e.DesignationId, e.EmploymentType, e.HasDisability, e.DisabilityValidUntil, e.DisabilityCertificateNumber);
+    /// <summary>
+    /// What of an employee a processed payroll's payslip was worked out with beyond the pay itself, the attendance exemption (loss
+    /// of pay from attendance, or from unpaid leave only) included.
+    /// </summary>
+    private static (Guid? DesignationId, EmploymentType EmploymentType, bool HasDisability, DateOnly? DisabilityValidUntil, string? Certificate, bool AttendanceExempt)
+        PayInputsOf(Employee e) => (e.DesignationId, e.EmploymentType, e.HasDisability, e.DisabilityValidUntil, e.DisabilityCertificateNumber, e.IsAttendanceExempt);
+
+    private static Error OwnRecord() =>
+        Error.Forbidden(OwnCode, "This is your own employee record: someone else in HR changes it, or links your sign-in to it.");
 
     private void Apply(Employee employee, SaveEmployeeRequest request)
     {

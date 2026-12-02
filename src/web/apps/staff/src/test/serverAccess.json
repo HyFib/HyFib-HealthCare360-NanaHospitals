@@ -2864,6 +2864,7 @@
     "dialysis.infection_status": "dialysis.infection_status.approve",
     "doctorfees.rule": "masters.prices.approve",
     "engagement.campaign_schedule": "crm.campaigns.approve",
+    "hr.attendance_exempt": "hr.payroll.approve",
     "hr.bank_details": "hr.payroll.approve",
     "hr.leave_adjust": "hr.leave.approve",
     "hr.leave_encash": "hr.payroll.approve",
