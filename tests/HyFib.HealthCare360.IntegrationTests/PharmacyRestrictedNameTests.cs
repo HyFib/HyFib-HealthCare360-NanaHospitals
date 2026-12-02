@@ -121,22 +121,42 @@ public sealed class PharmacyRestrictedNameTests(HospitalServer server)
         var admissionId = Guid.CreateVersion7();
         var entry = new PharmacyQueueEntry
         {
-            FacilityId = facilityId, PrescriptionId = Guid.CreateVersion7(), PrescriptionNumber = "RXVIP" + Digits(9), PatientId = patientId,
-            PractitionerId = practitionerId, SignedAt = now, ReceivedAt = now,
+            FacilityId = facilityId,
+            PrescriptionId = Guid.CreateVersion7(),
+            PrescriptionNumber = "RXVIP" + Digits(9),
+            PatientId = patientId,
+            PractitionerId = practitionerId,
+            SignedAt = now,
+            ReceivedAt = now,
         };
         var refill = new RefillRequest
         {
-            FacilityId = facilityId, Number = "RFVIP" + Digits(9), QueueEntryId = entry.Id, PatientId = patientId, Channel = RefillChannel.Staff, RequestedAt = now,
+            FacilityId = facilityId,
+            Number = "RFVIP" + Digits(9),
+            QueueEntryId = entry.Id,
+            PatientId = patientId,
+            Channel = RefillChannel.Staff,
+            RequestedAt = now,
         };
         var indent = new WardIndent
         {
-            FacilityId = facilityId, Number = "WIVIP" + Digits(9), PatientId = patientId, AdmissionId = admissionId, WardName = "General Ward", BedLabel = "GW-01",
+            FacilityId = facilityId,
+            Number = "WIVIP" + Digits(9),
+            PatientId = patientId,
+            AdmissionId = admissionId,
+            WardName = "General Ward",
+            BedLabel = "GW-01",
             RaisedAt = now,
         };
         var issue = new IpIssue { FacilityId = facilityId, Number = "IPVIP" + Digits(9), StoreId = storeId, PatientId = patientId, AdmissionId = admissionId, IssuedAt = now };
         var sale = new PharmacySale
         {
-            FacilityId = facilityId, InvoiceNumber = "NHVIP" + Digits(9), Type = SaleType.Counter, StoreId = storeId, PatientId = patientId, CustomerName = fullName,
+            FacilityId = facilityId,
+            InvoiceNumber = "NHVIP" + Digits(9),
+            Type = SaleType.Counter,
+            StoreId = storeId,
+            PatientId = patientId,
+            CustomerName = fullName,
             SoldAt = now,
         };
         await using var scope = server.Services.CreateAsyncScope();
