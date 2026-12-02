@@ -121,9 +121,9 @@ public sealed class WorklistQueries(HospitalDbContext db, PatientAccessGuard gua
                 r.DateOfBirth is { } dob ? Age.Format(dob, date) : null, r.ChiefComplaint, r.IsFollowUp, r.Token.IssuedAt,
                 (int)Math.Max(0, ((r.Token.CalledAt ?? now) - r.Token.IssuedAt).TotalMinutes), r.Encounter?.Id, r.Encounter?.Status,
                 r.HasAllergies, r.HasCriticalAlerts)
-            {
-                ConsultEncounterId = ConsultEncounter(viewer, r.OwnEncounterId, r.Encounter?.Id),
-            })
+        {
+            ConsultEncounterId = ConsultEncounter(viewer, r.OwnEncounterId, r.Encounter?.Id),
+        })
             .ToList();
     }
 
@@ -140,9 +140,9 @@ public sealed class WorklistQueries(HospitalDbContext db, PatientAccessGuard gua
                 r.Appointment.IsTelehealth, r.Appointment.Reason, r.Appointment.PatientId, r.Uhid, r.FullName, r.Gender,
                 r.DateOfBirth is { } dob ? Age.Format(dob, date) : null, r.Appointment.PractitionerId, r.PractitionerName, r.Appointment.VisitId,
                 r.Appointment.CheckedInAt, r.TokenLabel, r.EncounterId, r.EncounterStatus, r.HasAllergies, r.HasCriticalAlerts)
-            {
-                ConsultEncounterId = ConsultEncounter(viewer, r.OwnEncounterId, r.EncounterId),
-            })
+        {
+            ConsultEncounterId = ConsultEncounter(viewer, r.OwnEncounterId, r.EncounterId),
+        })
             .ToList();
     }
 
