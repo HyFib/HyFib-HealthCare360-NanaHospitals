@@ -16,7 +16,6 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { RequirePermission } from '@/modules/hr/shared/NoAccess';
-import { RecordPrivacyBadge } from '@/modules/lab/common/RecordPrivacyBadge';
 import { radiologyApi, radiologyQueries, RADIOLOGY_PERMISSIONS, type FormFRegisterRow } from '@/modules/radiology/api';
 import { formFIndicationLabel } from '@/modules/radiology/labels';
 
@@ -139,8 +138,7 @@ function FormFRegisterPage() {
               header: 'Woman',
               render: (r) => (
                 <span>
-                  <Text weight="semibold">{r.patientName}</Text>{' '}
-                  <RecordPrivacyBadge isRestricted={r.isRestricted} isConfidential={r.isConfidential} />
+                  <Text weight="semibold">{r.patientName}</Text>
                   <Caption1 block>
                     {r.uhid} · {r.ageYears} years · {r.livingSons} son(s), {r.livingDaughters} daughter(s)
                   </Caption1>

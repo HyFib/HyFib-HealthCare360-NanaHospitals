@@ -231,7 +231,8 @@ export interface CompleteFormFRequest {
   version: number;
 }
 
-export interface FormFRegisterRow extends RecordPrivacy {
+/** A line of the statutory register: it names every woman in full to its holders, whatever her record. */
+export interface FormFRegisterRow {
   id: string;
   formNumber: string;
   studyId: string;

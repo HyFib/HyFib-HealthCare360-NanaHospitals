@@ -6,12 +6,15 @@ using HyFib.HealthCare360.Modules.Diagnostics.Features.LabOrders;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.LabResults;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.LabSamples;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.Radiology;
+using HyFib.HealthCare360.Modules.Diagnostics.Services;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.Platform.Security;
+using HyFib.HealthCare360.Platform.Settings;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -95,6 +98,92 @@ public sealed class DiagnosticsWorkListPrivacyTests(HospitalServer server)
         // Whoever may open the record reads the call as before.
         var opened = await CallAsync(admin, call, day);
         (opened.Finding, opened.Notes, opened.IsConfidential).ShouldBe(("CD4 count 45 cells/µL (CriticalLow)", "Told the ART centre's doctor.", false));
+    }
+
+    /// <summary>
+    /// The PCPNDT Form F register is statutory: the Appropriate Authority receives it whole. A radiologist holds the
+    /// register's permission and not restricted-read; for a restricted woman in the MTP category, the masking of the work
+    /// lists had blanked her name, her husband's and the result in the register and in the CSV that is sent. Both name her in
+    /// full, and each view is still audited.
+    /// </summary>
+    [Fact]
+    public async Task The_form_f_register_names_a_restricted_woman_in_full_to_its_holders_on_screen_and_in_the_export()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.Admin);
+        var radiologistName = "it-radiologist-" + Letters(6);
+        await server.CreateStaffAccountAsync(radiologistName, SystemRoles.Radiologist);
+        var (radiologist, _) = await server.SignInNewSessionAsync(radiologistName);
+        var facilityId = await FacilityAsync(admin);
+        var (woman, name) = await RegisterAsync(admin, vip: true, Gender.Female);
+        await PutInCategoryAsync(woman.Id, SensitiveCategory.Mtp);
+        var study = $"/api/v1/radiology/studies/{await AddPregnancyScanAsync(facilityId, woman.Id)}";
+
+        await using var settingScope = server.Services.CreateAsyncScope();
+        var settings = settingScope.ServiceProvider.GetRequiredService<ISettingsService>();
+        await settings.SetAsync(FormFService.RegistrationSetting, "PNDT/TN/2026/0091", facilityId, false, Ct);
+        try
+        {
+            var declared = await admin.PutAsync<FormFDto>($"{study}/form-f", new SaveFormFDeclarationRequest(
+                AgeYears: 29, HusbandOrFatherName: "Rajesh Iyer", Address: "7, Lake Road, Madurai 625002", Phone: "9876500011",
+                LivingSons: 0, LivingDaughters: 0, LastMenstrualPeriod: null, WeeksOfPregnancy: 11, FormFReferral.Doctor,
+                ReferringDoctorName: "Dr. Kavitha Raman", ReferringDoctorAddress: "Raman Clinic, Anna Nagar, Madurai",
+                [FormFIndication.GestationalAge], OtherIndication: null, SignedFormFileId: null, WomanDeclared: true));
+            await admin.PostAsync($"{study}/start");
+            await admin.PostAsync($"{study}/acquire", new AcquireStudyRequest(false, null, null, null, null));
+            var completed = await admin.PostAsync<FormFDto>($"{study}/form-f/complete", new CompleteFormFRequest(
+                "Single live intrauterine gestation of 11 weeks.", "Dr. Kavitha Raman", DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5)),
+                false, null, DoctorDeclared: true, declared.Version));
+            var day = completed.ProcedureDate.ShouldNotBeNull();
+
+            var register = await radiologist.GetAsync<FormFRegister>($"/api/v1/radiology/form-f/register?year={day.Year}&month={day.Month}");
+            var row = register.Rows.Single(r => r.FormNumber == completed.FormNumber);
+            row.PatientName.ShouldContain(name);
+            (row.Uhid, row.HusbandOrFatherName, row.Result, row.PatientId).ShouldBe(
+                (woman.Uhid, "Rajesh Iyer", "Single live intrauterine gestation of 11 weeks.", woman.Id));
+            using (var export = await radiologist.SendRawAsync(HttpMethod.Get, $"/api/v1/radiology/form-f/register/export?year={day.Year}&month={day.Month}"))
+            {
+                export.StatusCode.ShouldBe(System.Net.HttpStatusCode.OK);
+                var csv = await export.Content.ReadAsStringAsync(Ct);
+                var line = csv.Split('\n').Single(l => l.Contains(completed.FormNumber, StringComparison.Ordinal));
+                line.ShouldContain(name);
+                line.ShouldContain("Rajesh Iyer");
+                line.ShouldContain("Single live intrauterine gestation of 11 weeks.");
+                line.ShouldNotContain(RestrictedName);
+            }
+
+            var viewed = await AuditAsync("radiology.form_f.register.viewed", string.Create(
+                System.Globalization.CultureInfo.InvariantCulture, $"Viewed the PCPNDT Form F register ({day.Year}-{day.Month:00}, {register.Rows.Count} forms)"));
+            viewed.Details.ShouldNotBeNull().ShouldContain(woman.Id.ToString());
+        }
+        finally
+        {
+            await settings.RemoveAsync(FormFService.RegistrationSetting, facilityId, Ct);
+        }
+    }
+
+    /// <summary>An ultrasound in pregnancy ordered for the woman at the facility: its Form F is declared before the scan.</summary>
+    private async Task<Guid> AddPregnancyScanAsync(Guid facilityId, Guid patientId)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var study = new ImagingStudy
+        {
+            FacilityId = facilityId,
+            PatientId = patientId,
+            AccessionNumber = "NHRDW" + Digits(7),
+            ServiceCode = "RAD-USG-OBS",
+            StudyName = "USG obstetric",
+            Modality = Modality.US,
+            BodyPart = "Abdomen",
+            Priority = OrderPriority.Routine,
+            OrderedAt = DateTimeOffset.UtcNow.AddSeconds(-5),
+            Status = ImagingStudyStatus.Ordered,
+            RequiresFormF = true,
+            StudyInstanceUid = DicomConventions.NewUid(),
+        };
+        db.Add(study);
+        await db.SaveChangesAsync(Ct);
+        return study.Id;
     }
 
     /// <summary>A critical call of the register for the day, as <paramref name="api"/> is shown it.</summary>
@@ -196,12 +285,12 @@ public sealed class DiagnosticsWorkListPrivacyTests(HospitalServer server)
         (await admin.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId ?? throw new InvalidOperationException("The administrator has no facility.");
 
     /// <summary>A new patient, VIP or not, and the last name, which no other patient of the run has.</summary>
-    private static async Task<(PatientCreated Patient, string Name)> RegisterAsync(ApiClient admin, bool vip)
+    private static async Task<(PatientCreated Patient, string Name)> RegisterAsync(ApiClient admin, bool vip, Gender gender = Gender.Male)
     {
-        var first = TestPatients.FirstName("Gopal");
+        var first = TestPatients.FirstName(gender == Gender.Female ? "Meena" : "Gopal");
         var last = "Worklist" + Letters(8);
         var created = await TestPatients.RegisterAsync(admin, new RegisterPatientRequest(
-            Title: null, FirstName: first, MiddleName: null, LastName: last, Gender: Gender.Male,
+            Title: null, FirstName: first, MiddleName: null, LastName: last, Gender: gender,
             DateOfBirth: new DateOnly(1962, 1, 1).AddDays(Random.Shared.Next(7300)), AgeYears: null, AgeMonths: null,
             Phone: "9" + Digits(9), AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,

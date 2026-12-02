@@ -82,10 +82,11 @@ internal static class FormFEndpoints
     }
 
     /// <summary>
-    /// The month's register on the screen. It names the women scanned, so whoever looked, and whom it showed, is recorded as
-    /// PHI access, as for the MTP register; a woman whose chart the user may not open is shown as the bed board shows her.
+    /// The month's register on the screen. It is statutory, so it names every woman in full to the holders of its permission,
+    /// as the MTP register does (<see cref="FormFService.RegisterAsync"/>); whoever looked, and whom it showed, is recorded
+    /// as PHI access every time, as for the MTP register.
     /// </summary>
-    private static async Task<IResult> Register(int? year, int? month, FormFService forms, WorkListPrivacy privacy, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> Register(int? year, int? month, FormFService forms, IAuditLogger audit, TimeProvider time, CancellationToken ct)
     {
         var (y, m) = Month(year, month, time);
         if (m is < 1 or > 12)
@@ -94,8 +95,11 @@ internal static class FormFEndpoints
         }
 
         var register = await forms.RegisterAsync(y, m, ct);
-        await privacy.ListedAsync("radiology.form_f.register.viewed", "the PCPNDT Form F register", null, new { year = y, month = m }, null,
-            register.Rows.Count, register.Rows.Select(r => r.PatientId), ct);
+        await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, "radiology.form_f.register.viewed",
+            string.Create(CultureInfo.InvariantCulture, $"Viewed the PCPNDT Form F register ({y}-{m:00}, {register.Rows.Count} forms)"))
+        {
+            Details = new { shown = register.Rows.Select(r => r.PatientId).Distinct() },
+        }, ct);
         return TypedResults.Ok(register);
     }
 

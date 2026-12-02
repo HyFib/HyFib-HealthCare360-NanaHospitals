@@ -87,17 +87,8 @@ public sealed record FormFRegisterRow(
     string? DoctorName,
     FormFStatus Status)
 {
-    /// <summary>The woman's patient record.</summary>
+    /// <summary>The woman's patient record (the register names her in full, whatever her record: it is statutory).</summary>
     public Guid PatientId { get; init; }
-
-    /// <summary>
-    /// A restricted (VIP) record the user may not open: the woman's name reads "Restricted patient", her husband's or
-    /// father's "Restricted record", and the result is left out (<c>WorkListPrivacy</c>).
-    /// </summary>
-    public bool IsRestricted { get; init; }
-
-    /// <summary>A record in a sensitive category the user does not hold: the names stay, the result is left out.</summary>
-    public bool IsConfidential { get; init; }
 }
 
 /// <summary>

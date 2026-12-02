@@ -7,18 +7,20 @@ namespace HyFib.HealthCare360.Modules.Diagnostics.Services;
 /// <see cref="PatientAccessGuard.WithheldChartsAsync"/>), as the bed board, the doctor's worklist, the ward round and the OPD
 /// queue show it. The lists are the lab worklist, the phlebotomy list, the accession list, the report list, outsourced
 /// tests, unmatched analyser results, the critical call register, the radiology and cardiology study lists and reporting
-/// worklists, and the Form F register; and a tube found by its barcode:
+/// worklists and the modality worklist's JSON; and a tube found by its barcode:
 /// <list type="bullet">
 /// <item>a restricted (VIP) record reads "Restricted patient". The UHID, the age and sex, the accession and tube numbers
 /// and the test or study stay, so the bench still matches the sample and the patient by UHID and barcode;</item>
 /// <item>a record in a sensitive category the user does not hold (HIV, mental health, MTP, sexual violence) keeps its
 /// name and UHID.</item>
 /// </list>
-/// Either way the clinical free text is left out (a critical call's finding and notes, a Form F's result), and so is what
-/// would name a restricted patient another way (the analyser's word on the sample's patient, a Form F's husband or father).
+/// Either way the clinical free text is left out (a critical call's finding and notes), and so is what would name a
+/// restricted patient another way (the analyser's word on the sample's patient).
 /// Nothing says why: a row is marked restricted or confidential, not with the category. Whoever may open restricted
-/// records, or has break-the-glass running for the patient, sees the row as before. Every list is recorded as the visit
-/// list is (A-1, <c>visit.searched</c>): what was listed or searched for, how many matched and whom it showed.
+/// records, or has break-the-glass running for the patient, sees the row as before. The PCPNDT Form F register is not one
+/// of these lists: it is statutory, and names every woman in full to the holders of its own permission.
+/// Every list is recorded as the visit list is (A-1, <c>visit.searched</c>): what was listed or searched for, how many
+/// matched and whom it showed.
 /// </summary>
 internal sealed class WorkListPrivacy(PatientAccessGuard guard, IAuditLogger audit)
 {
