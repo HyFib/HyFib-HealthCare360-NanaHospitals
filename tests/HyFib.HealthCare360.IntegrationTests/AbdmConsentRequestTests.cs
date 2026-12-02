@@ -11,6 +11,7 @@ using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Features;
 using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.Platform.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -25,7 +26,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// the consent manager is told which arrived; the doctor reads the one that did. A page of which nothing decrypts with the
 /// transfer's key (a forger's, or one whose only record was altered on the way) is refused and counts for nothing. Later the patient revokes the consent
 /// and what was received is erased. Staff without the permission cannot ask; a
-/// patient without an ABHA address cannot be asked; a call for another HIU is ignored.
+/// patient without an ABHA address cannot be asked; a call for another HIU is ignored. A transfer whose pages never all
+/// arrive (its only page all links, so refused) is closed a day later: its key dropped and the consent manager told.
 /// </summary>
 [Collection(FeatureSwitchCollection.Name)]
 public sealed class AbdmConsentRequestTests(HospitalServer server)
@@ -273,6 +275,136 @@ public sealed class AbdmConsentRequestTests(HospitalServer server)
             (await db.Set<AuditEvent>().AsNoTracking().AnyAsync(a => a.PatientId == patient.Id && a.Action == AbdmHealthInformationService.Erased, ct)).ShouldBeTrue();
         }
     }
+
+    [Fact]
+    public async Task A_transfer_whose_pages_never_all_arrive_is_closed_a_day_later_and_the_consent_manager_told()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var patient = await TestPatients.RegisterAsync(frontOffice, AbdmExportTests.Registration(AbdmExportTests.NewAbha(), "stall." + AbdmExportTests.Letters(8) + "@sbx"));
+        var ct = TestContext.Current.CancellationToken;
+        var transactionId = Guid.NewGuid().ToString();
+        var hiu = Fidelius.Generate();
+        Guid waitingId, unansweredId;
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var protector = scope.ServiceProvider.GetRequiredService<IFieldProtector>();
+            var eraseAt = DateTimeOffset.UtcNow.AddDays(30);
+            var request = new AbdmConsentRequest
+            {
+                PatientId = patient.Id,
+                AbhaAddress = "stall@sbx",
+                GatewayRequestId = Guid.NewGuid(),
+                Status = AbdmConsentRequestStatus.Granted,
+                Purpose = "CAREMGT",
+                HiTypes = "OPConsultation",
+                RequesterName = "Dr. Test",
+                DateFrom = DateTimeOffset.UtcNow.AddYears(-1),
+                DateTo = DateTimeOffset.UtcNow,
+                DataEraseAt = eraseAt,
+            };
+            var artefact = new AbdmConsentArtefact
+            {
+                ConsentRequestEntityId = request.Id,
+                PatientId = patient.Id,
+                ArtefactId = Guid.NewGuid().ToString(),
+                Status = AbdmHealthInformationService.Granted,
+                HipId = "IN2910000001",
+                HipName = "City Care Hospital",
+                DataEraseAt = eraseAt,
+                CareContextsJson = JsonSerializer.Serialize(new[]
+                {
+                    new { patientReference = "PAT-1", careContextReference = "visit/1" },
+                    new { patientReference = "PAT-1", careContextReference = "visit/2" },
+                }),
+            };
+            var waiting = new AbdmHealthInformationRequest
+            {
+                ArtefactEntityId = artefact.Id,
+                PatientId = patient.Id,
+                GatewayRequestId = Guid.NewGuid(),
+                Status = AbdmHealthInformationStatus.Requested,
+                TransactionId = transactionId,
+                PrivateKeyCipher = protector.Protect(Convert.ToBase64String(hiu.PrivateKey)),
+                Nonce = hiu.Nonce,
+                KeyExpiresAt = eraseAt,
+            };
+            var unanswered = new AbdmHealthInformationRequest
+            {
+                ArtefactEntityId = artefact.Id,
+                PatientId = patient.Id,
+                GatewayRequestId = Guid.NewGuid(),
+                Status = AbdmHealthInformationStatus.Sent,
+                PrivateKeyCipher = protector.Protect(Convert.ToBase64String(Fidelius.Generate().PrivateKey)),
+                Nonce = "nonce",
+                KeyExpiresAt = eraseAt,
+            };
+            db.AddRange(request, artefact, waiting, unanswered);
+            await db.SaveChangesAsync(ct);
+            (waitingId, unansweredId) = (waiting.Id, unanswered.Id);
+        }
+
+        try
+        {
+            await SwitchAsync(enabled: true);
+            await AbdmLinkingTests.SetUpGatewayAsync(server, enabled: true);
+
+            // The provider's only page is links, which HC360 does not follow: nothing of it decrypts, so it is refused,
+            // and the transfer goes on waiting.
+            var hip = Fidelius.Generate();
+            (await PushAsync(LinkPage(transactionId, hip, "visit/1"))).ShouldBe(HttpStatusCode.BadRequest);
+
+            // A day later the hourly job closes it, and the request the consent manager never answered.
+            await using (var scope = server.Services.CreateAsyncScope())
+            {
+                await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AbdmHealthInformationRequest>()
+                    .Where(r => r.Id == waitingId || r.Id == unansweredId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(r => r.CreatedAt, DateTimeOffset.UtcNow - AbdmHealthInformationService.TransferDeadline - TimeSpan.FromMinutes(1)), ct);
+                (await scope.ServiceProvider.GetRequiredService<AbdmHealthInformationService>().CloseStalledAsync(ct)).ShouldBeGreaterThanOrEqualTo(2);
+            }
+
+            // Both failed with their keys dropped; the consent manager is told nothing arrived, each care context ERRORED.
+            await using (var scope = server.Services.CreateAsyncScope())
+            {
+                var transfers = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AbdmHealthInformationRequest>().AsNoTracking()
+                    .Where(r => r.Id == waitingId || r.Id == unansweredId).ToListAsync(ct);
+                transfers.ShouldAllBe(r => r.Status == AbdmHealthInformationStatus.Failed && r.PrivateKeyCipher == null && r.CompletedAt != null);
+                transfers.Single(r => r.Id == waitingId).Error.ShouldNotBeNull().ShouldContain("24 hours");
+            }
+
+            var told = Gateway.CallsTo(HttpAbdmGatewayClient.TransferNotifyPath)
+                .Single(c => c.Json().GetProperty("notification").GetProperty("transactionId").GetString() == transactionId);
+            var statuses = told.Json().GetProperty("notification").GetProperty("statusNotification");
+            statuses.GetProperty("sessionStatus").GetString().ShouldBe("FAILED");
+            statuses.GetProperty("statusResponses").EnumerateArray()
+                .Select(r => (r.GetProperty("careContextReference").GetString(), r.GetProperty("hiStatus").GetString()))
+                .OrderBy(r => r.Item1).ShouldBe([("visit/1", "ERRORED"), ("visit/2", "ERRORED")]);
+
+            // The transfer is over: a page arriving now is refused.
+            (await PushAsync(Page(1, 1, transactionId, hip, [Entry("visit/1", Bundle("Late"), hip, hiu.PublicKey, hiu.Nonce)]))).ShouldBe(HttpStatusCode.NotFound);
+        }
+        finally
+        {
+            await AbdmLinkingTests.RemoveGatewayAsync(server);
+            await SwitchAsync(enabled: false);
+        }
+    }
+
+    /// <summary>A page whose one record is sent as a link to fetch, as a provider may for a large document.</summary>
+    private static object LinkPage(string transactionId, FideliusKeyPair hip, string careContext) => new
+    {
+        pageNumber = 1,
+        pageCount = 1,
+        transactionId,
+        entries = new[] { new { link = "https://hip.example.in/records/1", media = "application/fhir+json", checksum = "0", careContextReference = careContext } },
+        keyMaterial = new
+        {
+            cryptoAlg = "ECDH",
+            curve = "Curve25519",
+            dhPublicKey = new { expiry = EraseAt, parameters = "Curve25519/32byte random key", keyValue = hip.PublicKey },
+            nonce = hip.Nonce,
+        },
+    };
 
     private sealed record PushEntry(string content, string media, string checksum, string careContextReference);
 

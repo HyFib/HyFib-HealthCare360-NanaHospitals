@@ -1160,9 +1160,13 @@ Then the records themselves (`AbdmHealthInformationService`):
    otherwise), while the consent is granted and before its erase date, with a page number within the count its first
    page announced (at most 100) and ECDH Curve25519 key material (400 otherwise); a page sent twice is kept once.
    Each entry is decrypted with the request's private key and the provider's public key and nonce. A page of which no
-   entry decrypts is refused (400 `abdm.push_undecryptable`) and counts for nothing: only the provider the request
-   reached encrypts for its key, so a page posted by anyone else who learned the transaction id neither takes the
-   provider's page's place (a page is kept once) nor sets how many pages there are, which would end the transfer early.
+   entry decrypts is refused (400 `abdm.push_undecryptable`) and counts for nothing, so a page posted by someone who has
+   only the transaction id, not the request's key material, neither takes the provider's page's place (a page is kept
+   once) nor sets how many pages there are, which would end the transfer early. This does not prove who sent a page: the
+   request's public key and nonce travel to the provider through the gateway and the consent manager, and whoever sees
+   them on the way can encrypt for them too. Keeping a transfer to the key material of its first accepted page is a
+   follow-up. A genuine page can be refused so too (all of it links, or all damaged): the transfer is then closed at its
+   deadline (step 8).
    In a page that decrypts, an entry for a care context the consent does not cover, sent as a link, not FHIR JSON,
    altered on the way (AES-GCM's tag), or not a FHIR bundle is kept as an error, not as a record. A readable one is kept
    with its Composition's title and date, and whether the entry's checksum (the MD5 of the document, as ABDM names it)
@@ -1172,7 +1176,14 @@ Then the records themselves (`AbdmHealthInformationService`):
    `POST /data-flow/v3/health-information/notify` as the HIU, `{ notification: { consentId, transactionId, doneAt,
    notifier: { type: HIU, id }, statusNotification: { sessionStatus, hipId, statusResponses: [{ careContextReference,
    hiStatus, description }] } } }`, `OK` per care context received and `ERRORED` with the reason otherwise,
-   `TRANSFERRED` when any arrived and `FAILED` when none did.
+   `TRANSFERRED` when any arrived and `FAILED` when none did. A transfer still waiting 24 hours after it was asked for
+   (`TransferDeadline`; a provider sends its pages within minutes) is closed by the hourly job
+   (`AbdmReceivedRecordEraser`, `CloseStalledAsync`), as a refused genuine page would otherwise keep it waiting, its key
+   kept and the consent manager never told: under the transfer's lock (a page arriving meanwhile waits, then finds it
+   closed), it is marked `Failed` with how many of the pages arrived, what arrived is kept and shown, the private key is
+   dropped, and the consent manager is told as above, with each care context of the consent that never arrived `ERRORED`
+   ("Not received within 24 hours of the request."). A request the consent manager never answered has no transaction to
+   report on: it is failed and its key dropped (`AbdmConsentRequestTests`).
 9. The tab lists the records received; a doctor opens one to read its entries (diagnoses, observations with their
    values, medicines with their dosage, documents, with any PDF inside to open), as text, never as the bundle's HTML
    narrative. Each opening is audited as `phi` / `abdm.records_viewed`.
