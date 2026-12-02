@@ -4982,7 +4982,7 @@
     },
     {
       "kind": "inventory.drug_class",
-      "title": "Drug classification",
+      "title": "Drug classification or cold chain",
       "approvePermission": "inventory.drug_class.approve"
     },
     {

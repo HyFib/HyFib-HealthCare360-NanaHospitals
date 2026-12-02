@@ -154,12 +154,15 @@ public sealed class DrugClassApprovals(HospitalDbContext db, ICurrentUser curren
     private static string Fit(string text, int length) => text.Length <= length ? text : text[..(length - 1)] + "…";
 }
 
-/// <summary>A drug handled less strictly: whoever keeps the item master asks, another who may approve it (a pharmacist) decides.</summary>
+/// <summary>
+/// A drug handled less strictly, or any item (a reagent too) taken off the cold chain: whoever keeps the item master asks,
+/// another who may approve it (a pharmacist) decides.
+/// </summary>
 internal sealed class DrugClassApproval(DrugClassApprovals classes) : IApprovalAction
 {
     public string Kind => DrugClassApprovals.Kind;
 
-    public string Title => "Drug classification";
+    public string Title => "Drug classification or cold chain";
 
     public string ApprovePermission => SupplyChainPermissions.DrugClassApprove;
 

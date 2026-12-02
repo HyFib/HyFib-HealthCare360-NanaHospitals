@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.SupplyChain.Services;
+using HyFib.HealthCare360.Platform.Approvals;
 
 namespace HyFib.HealthCare360.Modules.SupplyChain.Tests;
 
@@ -45,10 +46,29 @@ public sealed class ColdChainClassTests
             .ShouldBe("It is no longer kept at 2–8 °C: when a refrigerator holding it goes out of range, its stock there is no longer held for a decision.");
 
     [Fact]
-    public void A_request_asked_for_before_the_cold_chain_was_part_of_the_class_reads_as_not_cold_chain()
+    public void A_request_asked_for_before_the_cold_chain_was_part_of_the_class_is_stale_on_a_cold_chain_item()
     {
-        var asked = System.Text.Json.JsonSerializer.Deserialize<DrugSafetyClass>("""{"Schedule":2,"IsControlled":false,"IsHighAlert":false,"TelemedicineList":null}""")!;
+        // Insulin, high-alert and kept cold, made "not high-alert" before this release: its payload, as stored then, has no
+        // cold chain in either class, and reads as "not cold chain".
+        var item = new Item { Code = "INS40", Name = "Insulin regular 40 IU/ml" };
+        Insulin.ApplyTo(item);
+        var before = BeforeTheColdChain(ApprovalPayload.Write(new DrugClassPayload(item.Id, Insulin, Insulin with { IsHighAlert = false })));
 
-        asked.IsColdChain.ShouldBeFalse();
+        var asked = ApprovalPayload.Read<DrugClassPayload>(before);
+
+        (asked.Replaced.IsColdChain, asked.Asked.IsColdChain).ShouldBe((false, false));
+        // The class it replaces is no longer the item's, so approving it is refused as stale (DrugClassApprovals.ApplyAsync):
+        // applied, it would have taken the insulin off the cold chain, which nobody asked for.
+        DrugSafetyClass.Of(item).ShouldNotBe(asked.Replaced);
+        DrugSafetyClass.Of(item).IsWeakenedBy(asked.Asked).ShouldBeTrue();
+    }
+
+    /// <summary>The payload as this release's predecessor wrote it: the classes without the cold chain.</summary>
+    private static string BeforeTheColdChain(string payload)
+    {
+        var json = System.Text.Json.Nodes.JsonNode.Parse(payload)!.AsObject();
+        json["replaced"]!.AsObject().Remove("isColdChain").ShouldBeTrue();
+        json["asked"]!.AsObject().Remove("isColdChain").ShouldBeTrue();
+        return json.ToJsonString();
     }
 }
