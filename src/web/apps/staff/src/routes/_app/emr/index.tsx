@@ -53,6 +53,7 @@ import { useStartEncounter } from '@/modules/emr/useStartEncounter';
 import { WardRoundList } from '@/modules/emr/WardRoundList';
 import {
   appointmentSummaryText,
+  consultEncounterId,
   parseWorklistView,
   summariseAppointments,
   summariseRound,
@@ -220,22 +221,28 @@ function WorklistPage() {
 
   useHotkey('f2', () => canQueue && departmentId && !callNext.isPending && callNext.mutate(), { allowInInputs: true });
 
+  const openNote = (encounterId: string) =>
+    void navigate({ to: '/emr/encounters/$encounterId', params: { encounterId } });
+
   const consultAppointment = (appointment: WorklistAppointment) => {
     const entry = queue.find((q) => q.visitId === appointment.visitId);
+    const own = consultEncounterId(appointment);
     if (entry) {
       consult(entry);
-    } else if (appointment.encounterId) {
-      void navigate({ to: '/emr/encounters/$encounterId', params: { encounterId: appointment.encounterId } });
+    } else if (own) {
+      openNote(own);
     } else if (appointment.visitId) {
       start.mutate({ patientId: appointment.patientId, visitId: appointment.visitId });
     }
   };
 
   // One call: the encounter's start puts the visit's token in service on the server, in the same transaction. A token
-  // start sent alongside it raced it for the visit, and the one saved second was refused (409).
+  // start sent alongside it raced it for the visit, and the one saved second was refused (409). The doctor continues their
+  // own note on the visit, or starts one: a colleague's open note is theirs to write (the server says so on saving).
   const consult = (entry: WorklistQueueEntry) => {
-    if (entry.encounterId) {
-      void navigate({ to: '/emr/encounters/$encounterId', params: { encounterId: entry.encounterId } });
+    const own = consultEncounterId(entry);
+    if (own) {
+      openNote(own);
       return;
     }
     start.mutate({ patientId: entry.patientId, visitId: entry.visitId });
@@ -462,11 +469,11 @@ function WorklistPage() {
                           onClick={() => consult(e)}
                           disabled={start.isPending}
                         >
-                          {e.encounterId ? 'Continue' : 'Start'}
+                          {consultEncounterId(e) ? 'Continue' : 'Start'}
                         </Button>
                       )}
                       {canWrite && e.encounterId && ['Completed', 'Cancelled', 'NoShow'].includes(e.tokenStatus) && (
-                        <Button size="small" onClick={() => consult(e)}>
+                        <Button size="small" onClick={() => e.encounterId && openNote(e.encounterId)}>
                           Open note
                         </Button>
                       )}
@@ -507,6 +514,7 @@ function WorklistPage() {
                   now={new Date(now)}
                   onOpenChart={openChart}
                   onConsult={consultAppointment}
+                  onOpenNote={(a) => a.encounterId && openNote(a.encounterId)}
                   onOpenVideo={() => void navigate({ to: '/telehealth' })}
                   video={videoOn}
                 />

@@ -82,20 +82,25 @@ function toUpdate(d: DiagnosisDto, patch: Partial<Pick<DiagnosisDto, 'type' | 'i
   };
 }
 
-/** The diagnoses of one encounter: ranked ICD search (Enter adds), known problems to carry forward, quick edits. */
+/**
+ * The diagnoses of one encounter: ranked ICD search (Enter adds), known problems to carry forward, quick edits. Another
+ * doctor's open note (`readOnly`) shows them to read: they are written with its note.
+ */
 export function EncounterDiagnoses({
   patientId,
   encounterId,
   problems,
+  readOnly = false,
 }: {
   patientId: string;
   encounterId: string;
   problems: readonly ProblemSummary[];
+  readOnly?: boolean;
 }) {
   const styles = useStyles();
   const notify = useNotify();
   const queryClient = useQueryClient();
-  const canWrite = usePermission('clinical.emr.write');
+  const canWrite = usePermission('clinical.emr.write') && !readOnly;
   const diagnoses = useQuery(emrQueries.diagnoses(patientId, encounterId));
   const items = diagnoses.data ?? [];
   const [type, setType] = useState<DiagnosisType>('Provisional');

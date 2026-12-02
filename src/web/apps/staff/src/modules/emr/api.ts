@@ -103,8 +103,15 @@ export interface WorklistQueueEntry {
   isFollowUp: boolean;
   issuedAt: string;
   waitingMinutes: number;
+  /** The visit's latest note, whoever wrote it: its status is the visit's. */
   encounterId: string | null;
   encounterStatus: EncounterStatus | null;
+  /**
+   * The note Start or Continue opens: the signed-in doctor's own note on the visit, null when they have none (they start
+   * their own, even beside a colleague's open note); for an account that writes for a doctor, the visit's latest. Absent
+   * from an older server.
+   */
+  consultEncounterId?: string | null;
   hasActiveAllergies: boolean;
   hasCriticalAlerts: boolean;
   /** A restricted (VIP) record the user may not open: the name reads "Restricted patient", without the complaint. */
@@ -133,8 +140,11 @@ export interface WorklistAppointment {
   visitId: string | null;
   checkedInAt: string | null;
   tokenLabel: string | null;
+  /** The visit's latest note, whoever wrote it. */
   encounterId: string | null;
   encounterStatus: EncounterStatus | null;
+  /** The note Start or Continue opens, as on the queue. Absent from an older server. */
+  consultEncounterId?: string | null;
   hasActiveAllergies: boolean;
   hasCriticalAlerts: boolean;
   /** A restricted (VIP) record the user may not open: the name reads "Restricted patient", without the reason. */
@@ -407,6 +417,13 @@ export interface EncounterDetail extends EncounterContent {
   amendedByName?: string | null;
   amendments: EncounterAmendment[];
   version: number;
+  /**
+   * The signed-in user may write the open note and its diagnoses: its author, a doctor covering for them, or an account
+   * that writes for its doctor. Absent from an older server, which let anyone who may write encounters write it.
+   */
+  mayWrite?: boolean;
+  /** The signed-in user may sign the open note: its author or a doctor covering for them, never a scribe. */
+  maySign?: boolean;
 }
 
 export interface StartEncounterRequest {

@@ -40,8 +40,13 @@ internal static class DiagnosisEndpoints
         return TypedResults.Ok(rows.Select(ToDto).ToList());
     }
 
+    /// <summary>
+    /// Records a diagnosis of the encounter. An open encounter's diagnoses are written as its note is: by its author, a
+    /// doctor covering for them, or a scribe, never by another doctor (403 <c>encounter.not_author</c>), as they print on
+    /// its summary under its doctor's name.
+    /// </summary>
     private static async Task<IResult> Add(Guid encounterId, AddDiagnosisRequest request, ClinicalAccess access, NotifiableDiseases notifiable,
-        HospitalDbContext db, ICurrentUser user, TimeProvider time, CancellationToken ct)
+        HospitalDbContext db, EncounterService encounters, ICurrentUser user, TimeProvider time, CancellationToken ct)
     {
         var encounter = await db.Set<Encounter>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).FirstOrDefaultAsync(e => e.Id == encounterId, ct);
         if (encounter is null)
@@ -53,6 +58,11 @@ internal static class DiagnosisEndpoints
         if (allowed.IsFailure)
         {
             return allowed.Error!.ToProblem();
+        }
+
+        if (await encounters.WriteRefusalAsync(encounter, ct) is { } notTheirs)
+        {
+            return notTheirs.ToProblem();
         }
 
         string? code = null;
@@ -101,8 +111,12 @@ internal static class DiagnosisEndpoints
         return TypedResults.Created($"/api/v1/emr/patients/{encounter.PatientId}/diagnoses", ToDto(diagnosis));
     }
 
-    private static async Task<IResult> Update(Guid id, UpdateDiagnosisRequest request, ClinicalAccess access, HospitalDbContext db, TimeProvider time,
-        CancellationToken ct)
+    /// <summary>
+    /// Changes a diagnosis (its type, whether it is primary, its status). One of another doctor's open encounter is changed
+    /// as that encounter's note is (<see cref="Add"/>); one of a signed encounter, or of the problem list, by anyone who may.
+    /// </summary>
+    private static async Task<IResult> Update(Guid id, UpdateDiagnosisRequest request, ClinicalAccess access, HospitalDbContext db, EncounterService encounters,
+        TimeProvider time, CancellationToken ct)
     {
         var diagnosis = await db.Set<Diagnosis>().FirstOrDefaultAsync(d => d.Id == id, ct);
         if (diagnosis is null)
@@ -114,6 +128,13 @@ internal static class DiagnosisEndpoints
         if (allowed.IsFailure)
         {
             return allowed.Error!.ToProblem();
+        }
+
+        if (diagnosis.EncounterId is { } ofEncounter
+            && await db.Set<Encounter>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).FirstOrDefaultAsync(e => e.Id == ofEncounter, ct) is { } encounter
+            && await encounters.WriteRefusalAsync(encounter, ct) is { } notTheirs)
+        {
+            return notTheirs.ToProblem();
         }
 
         db.SetExpectedVersion(diagnosis, request.Version);

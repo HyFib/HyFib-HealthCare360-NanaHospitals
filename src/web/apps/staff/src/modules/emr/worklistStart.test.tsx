@@ -24,6 +24,8 @@ const VISIT = id('003');
 const TOKEN = id('004');
 const ENCOUNTER = id('005');
 const APPOINTMENT = id('006');
+/** A colleague's note on the same visit (a shared department queue): theirs to write, not this doctor's. */
+const COLLEAGUES_NOTE = id('007');
 
 const WAITING: WorklistQueueEntry = {
   tokenId: TOKEN,
@@ -159,6 +161,40 @@ describe('starting a consultation from the worklist (EMR-01)', SCREEN_TESTS, () 
 
     await expectNoteOpened(router);
     expect(writes()).toEqual(['POST /api/v1/queue/call-next', 'POST /api/v1/emr/encounters']);
+  });
+
+  it("starts the doctor's own note beside a colleague's open one, with the visit", async () => {
+    token = {
+      ...WAITING,
+      tokenStatus: 'InService',
+      encounterId: COLLEAGUES_NOTE,
+      encounterStatus: 'InProgress',
+      consultEncounterId: null,
+    };
+    const { router } = openScreen('/emr');
+    const table = await queueTable();
+
+    expect(await within(table).findByText('Note open', {}, SLOW)).toBeInTheDocument();
+    await userEvent.click(within(table).getByRole('button', { name: 'Start' }));
+
+    await expectNoteOpened(router);
+    expect(writes()).toEqual(['POST /api/v1/emr/encounters']);
+  });
+
+  it("continues the doctor's own note on the visit without starting another", async () => {
+    token = {
+      ...WAITING,
+      tokenStatus: 'InService',
+      encounterId: COLLEAGUES_NOTE,
+      encounterStatus: 'InProgress',
+      consultEncounterId: ENCOUNTER,
+    };
+    const { router } = openScreen('/emr');
+
+    await userEvent.click(await within(await queueTable()).findByRole('button', { name: 'Continue' }, SLOW));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/emr/encounters/${ENCOUNTER}`), SLOW);
+    expect(writes()).toEqual([]);
   });
 
   it('starts a booking from the appointments tab with the encounter call alone', async () => {

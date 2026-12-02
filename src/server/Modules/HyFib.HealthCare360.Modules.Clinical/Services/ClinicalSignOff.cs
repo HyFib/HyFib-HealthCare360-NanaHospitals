@@ -108,6 +108,39 @@ public static class ClinicalSignOff
     }
 
     /// <summary>
+    /// <see cref="MayWriteEncounter(Encounter, Guid?, StayCareTeam?, IEnumerable{DoctorHandover}, DateTimeOffset)"/>, and
+    /// also the consultant supervising a resident's note (<see cref="SupervisesResident"/>): a resident's note is completed
+    /// and signed by their consultant, as themselves.
+    /// </summary>
+    public static bool MayWriteEncounter(
+        Encounter encounter, EncounterWriter? writer, EncounterSupervision supervision, StayCareTeam? stay, IEnumerable<DoctorHandover> handovers, DateTimeOffset now) =>
+        MayWriteEncounter(encounter, writer?.PractitionerId, stay, handovers, now)
+        || (writer is not null && SupervisesResident(encounter, writer, supervision, stay));
+
+    /// <summary>
+    /// Whether <paramref name="writer"/> supervises the resident who wrote <paramref name="encounter"/>: a consultant (not a
+    /// resident) who is the consultant of the patient's stay the note is written on, the doctor the patient came to see on
+    /// the note's visit, or the head of the note's department, who also approves another doctor's amendment of it. HC360
+    /// keeps no list of which consultant supervises which resident, so these are the consultants who answer for the
+    /// patient the resident saw.
+    /// </summary>
+    public static bool SupervisesResident(Encounter encounter, EncounterWriter writer, EncounterSupervision supervision, StayCareTeam? stay)
+    {
+        ArgumentNullException.ThrowIfNull(encounter);
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(supervision);
+        if (supervision.AuthorKind != PractitionerKind.Resident || !PractitionerKinds.IsDoctor(writer.Kind) || writer.Kind == PractitionerKind.Resident
+            || writer.PractitionerId == encounter.PractitionerId)
+        {
+            return false;
+        }
+
+        return (stay is not null && stay.PatientId == encounter.PatientId && stay.ConsultantId == writer.PractitionerId)
+               || supervision.VisitDoctorId == writer.PractitionerId
+               || supervision.DepartmentHeadId == writer.PractitionerId;
+    }
+
+    /// <summary>
     /// Whether <paramref name="doctor"/> covers for <paramref name="author"/> on <paramref name="patientId"/>: both on the care
     /// team of the patient's stay, or on a handover from the author for this patient (or all) that runs at <paramref name="now"/>.
     /// </summary>
@@ -122,6 +155,15 @@ public static class ClinicalSignOff
                                   && h.CoversAt(now));
     }
 }
+
+/// <summary>A doctor writing an encounter that is not theirs: their practitioner record and its kind.</summary>
+public sealed record EncounterWriter(Guid PractitionerId, PractitionerKind Kind);
+
+/// <summary>
+/// Who supervises an encounter's author (<see cref="ClinicalSignOff.SupervisesResident"/>): the author's kind, the doctor
+/// the patient came to see on its visit, and the head of its department.
+/// </summary>
+public sealed record EncounterSupervision(PractitionerKind AuthorKind, Guid? VisitDoctorId, Guid? DepartmentHeadId);
 
 /// <summary>An amendment another doctor asked for, as asked.</summary>
 public sealed record EncounterAmendPayload(Guid EncounterId, Features.Encounters.AmendEncounterRequest Request);

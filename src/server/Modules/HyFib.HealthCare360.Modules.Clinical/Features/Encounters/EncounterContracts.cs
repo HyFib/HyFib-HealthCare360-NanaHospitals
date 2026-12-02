@@ -117,6 +117,15 @@ public sealed record EncounterDetail(
 
     /// <summary>Who made the latest amendment: their doctor's name, or their account's when it is not linked to a doctor.</summary>
     public string? AmendedByName { get; init; }
+
+    /// <summary>
+    /// The signed-in user may write the open note and its diagnoses: its author, a doctor covering for them, or an account
+    /// that writes for its doctor (a scribe). False once it is signed, when it changes only through an amendment.
+    /// </summary>
+    public bool MayWrite { get; init; }
+
+    /// <summary>The signed-in user may sign the open note: its author, or a doctor covering for them, never a scribe.</summary>
+    public bool MaySign { get; init; }
 }
 
 public static class EncounterMapping
@@ -148,6 +157,17 @@ public static class EncounterFollowUpRule
     public static Error? Refusal(DateOnly? saved, DateOnly? asked, DateOnly today) =>
         asked is { } date && date != saved && (date < today || date > today.AddYears(2))
             ? Error.Field("followUpDate", Message)
+            : null;
+
+    /// <summary>
+    /// Why an open note may not be signed on <paramref name="today"/> with its follow-up date <paramref name="saved"/>: a date
+    /// that has passed books no follow-up (the follow-up is booked for a date after the day of signing), and nobody would be
+    /// told. The doctor chooses a new date, or takes it off. Null when the date is today or later, or there is none.
+    /// </summary>
+    public static Error? SignRefusal(DateOnly? saved, DateOnly today) =>
+        saved is { } date && date < today
+            ? Error.Rule("encounter.follow_up_passed",
+                $"The follow-up date, {date:d MMM yyyy}, has passed, so signing would book no follow-up. Choose a new date, or take it off, and sign again.")
             : null;
 }
 
