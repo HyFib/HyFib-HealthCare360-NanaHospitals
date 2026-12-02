@@ -220,8 +220,9 @@ export const telehealthQueries = {
 export const telehealthApi = {
   create: (request: CreateTelehealthSessionRequest) => api.post<TelehealthLinkIssued>(`${BASE}/sessions`, request),
   start: (id: string) => api.post<TelehealthSessionDetail>(`${BASE}/sessions/${id}/start`),
+  /** Empty (204) for a doctor who may no longer open the patient's chart (break-the-glass ran out): it ended all the same. */
   end: (id: string, qualityNotes: string | null) =>
-    api.post<TelehealthSessionDetail>(`${BASE}/sessions/${id}/end`, { qualityNotes }),
+    api.post<TelehealthSessionDetail | undefined>(`${BASE}/sessions/${id}/end`, { qualityNotes }),
   cancel: (id: string, reason: string) =>
     api.post<TelehealthSessionDetail>(`${BASE}/sessions/${id}/cancel`, { reason }),
   resendLink: (id: string) => api.post<TelehealthLinkIssued>(`${BASE}/sessions/${id}/resend-link`),

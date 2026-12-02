@@ -381,7 +381,8 @@ export function EndSessionDialog({
   open: boolean;
   sessionId: string;
   onClose: () => void;
-  onEnded: (session: TelehealthSessionDetail) => void;
+  /** The consultation as it ended; undefined when the doctor may no longer open the patient's chart (no details). */
+  onEnded: (session: TelehealthSessionDetail | undefined) => void;
 }) {
   const closing = useCloseRequests({ onClose });
   return (
@@ -402,7 +403,7 @@ function EndSessionContent({
 }: {
   sessionId: string;
   onClose: () => void;
-  onEnded: (session: TelehealthSessionDetail) => void;
+  onEnded: (session: TelehealthSessionDetail | undefined) => void;
 }) {
   const styles = useStyles();
   const notify = useNotify();

@@ -159,12 +159,12 @@ request or hub call that saved it still succeeds (REL-03), so nobody sends a cha
 | GET | `/sessions?date&to&practitionerId&status&mine` | `telehealth.sessions.read` | ≤ 31 days → `TelehealthSessionListItem[]`; a patient whose chart the caller may not open as on the doctor's worklist (see [Lists and restricted records](#lists-and-restricted-records)) |
 | GET | `/sessions/{id}` | `telehealth.sessions.read` | → `TelehealthSessionDetail` (participants with quality, who is admitted to a call in progress (`admitted`: `AdmittedPerson { participantId, role, displayName, admittedAt, inCall, leftAt }`), message count, link info); guard + PHI audit |
 | POST | `/sessions` | `telehealth.sessions.manage` | `CreateTelehealthSessionRequest` (appointmentId **or** patientId + practitionerId + scheduledStartAt, durationMinutes 5–120, sendLink) → 201 `TelehealthLinkIssued { sessionId, joinUrl, expiresAt, sent }` |
-| POST | `/sessions/{id}/start` | `telehealth.consult` | → `TelehealthSessionDetail` (visit created, appointment InConsultation); 422 `telehealth.consent_required` without the patient's consent to a video consultation |
+| POST | `/sessions/{id}/start` | `telehealth.consult` | → `TelehealthSessionDetail` (visit created, appointment InConsultation); 422 `telehealth.consent_required` without the patient's consent to a video consultation; 403 `patient.restricted` (naming no category) before anything is started, for a doctor who may not open the patient's chart: they could neither join the call nor write its notes |
 | POST | `/sessions/{id}/end` | `telehealth.consult` | `EndTelehealthSessionRequest` (qualityNotes) → `TelehealthSessionDetail` |
 | POST | `/sessions/{id}/cancel` | `telehealth.sessions.manage` | `CancelTelehealthSessionRequest` (reason) → `TelehealthSessionDetail`; start, end, cancel and the telehealth consent answer 204 instead to a caller who may not open the patient's chart (the change is made, its details not shown) |
 | POST | `/sessions/{id}/resend-link` | `telehealth.sessions.manage` | → `TelehealthLinkIssued` (old link stops working) |
 | POST | `/sessions/{id}/recording-consent` | `telehealth.consult` | `RecordingConsentRequest { granted }` → 204 |
-| POST | `/sessions/{id}/telehealth-consent` | `telehealth.consult` | `TelehealthConsentRequest { notes }` (what the patient was told and agreed to, by voice; required, ≤ 800) → `TelehealthSessionDetail`; adds a `Telehealth` consent unless one is in force; chart access checked |
+| POST | `/sessions/{id}/telehealth-consent` | `telehealth.consult` | `TelehealthConsentRequest { notes }` (what the patient was told and agreed to, by voice; required, ≤ 800) → `TelehealthSessionDetail`; adds a `Telehealth` consent unless one is in force; 403 `patient.restricted` first, and nothing recorded, for a doctor who may not open the patient's chart |
 | GET | `/sessions/{id}/messages` | `telehealth.sessions.read` | → `TelehealthMessageDto[]` (PHI audit) |
 | POST | `/sessions/{id}/messages` | `telehealth.consult` | `PostTelehealthMessageRequest { text }` → 201 `TelehealthMessageDto` |
 
@@ -212,7 +212,7 @@ Permission `portal.access`, scoped by `PortalPatientScope`.
 | POST / PUT | `/programs`, `/programs/{id}` | `rpm.manage` | `SaveRpmProgramRequest` → 201 `{ id }` / 204 |
 | GET | `/enrollments?status&programId&practitionerId&search` | `rpm.read` | → `PagedResult<RpmEnrollmentListItem>` (critical alerts first; a patient whose chart the caller may not open as on the doctor's worklist) |
 | GET | `/enrollments/{id}` | `rpm.read` | → `RpmEnrollmentDetail` (care team: each member's `isPrimary`, `isActive`, `hasMobile`, so the screen shows who alerts cannot page; thresholds, devices, open alerts); guard + PHI audit |
-| POST | `/enrollments` | `rpm.manage` | `EnrollPatientRequest` (patientId, programId, careTeamPractitionerIds, primaryPractitionerId, startDate, goals, notes) → 201 `{ id }` |
+| POST | `/enrollments` | `rpm.manage` | `EnrollPatientRequest` (patientId, programId, careTeamPractitionerIds, primaryPractitionerId, startDate, goals, notes) → 201 `{ id }`; 409 `rpm.already_enrolled` "This patient is already enrolled in {programme}." (not by name: whoever enrols may not open a restricted patient's record) |
 | PUT | `/enrollments/{id}` | `rpm.manage` | `UpdateEnrollmentRequest` (care team, status, statusReason — required to withdraw, goals, notes, **version**) → 204 |
 | DELETE | `/enrollments/{id}` | `rpm.manage` | only while it has no readings or alerts → 204 |
 | PUT | `/enrollments/{id}/thresholds` | `rpm.manage` | `SetThresholdsRequest { thresholds[{ type, min, max, criticalMin, criticalMax }], version }` → 204 |
@@ -260,7 +260,12 @@ enrolment ([interop.md](interop.md#abdm-health-records-ehr-08)).
 **Alert routing (RPM-03).** New or escalated alerts: SMS/WhatsApp `rpm.alert` to the active care-team practitioners with
 a mobile number (first name + UHID only), queued in the outbox in the ingestion transaction; in-app notification to every
 holder of `rpm.alerts.manage` in the facility after commit. A send that fails is tried again until it goes, for 6 hours,
-and the alert stays open in the queue meanwhile (`RpmAlertJourneyTests`).
+and the alert stays open in the queue meanwhile (`RpmAlertJourneyTests`). Every alert handler reads the in-app notices,
+whoever may open the record, so a restricted (VIP) patient, or one merged into a restricted record
+(`PatientAccessGuard.RestrictedPatientsAsync`), is named there only `Restricted patient (<UHID>)`, and the notice carries
+no reading: its body is `Restricted record` (`RpmAlertNotices`); the alert shows the reading to whoever may open the
+record. The escalation notices below do the same. The care team's pages still name the patient by first name and UHID
+(`RpmRestrictedNoticeTests`, `VirtualCareWorkListPrivacyTests`).
 
 **Who could not be paged (RPM-03).** Paging no longer skips anyone in silence (`CareTeamPaging`). The alert records why
 the care team was not all paged (`pagingGap`): `Nobody was paged by SMS: no care team on file.`, `… nobody in the care team
@@ -303,7 +308,8 @@ Notification templates with the key `rpm.alert_escalation`, for example
 `HC360 RPM: {{patient}} {{reading}}, unacknowledged {{minutes}} min, last at {{time}}.` On a channel where it is not set up
 (or switched off) the page goes in the care team's `rpm.alert` with the reading alone, as the care team was paged; whether
 that template is registered with the operator or approved by Meta is the hospital's to check, not something HC360 knows.
-The in-app notice reads `Critical alert not acknowledged: <first name> (<UHID>)`, its body saying how long and to whom.
+The in-app notice reads `Critical alert not acknowledged: <first name> (<UHID>)`, its body saying how long and to whom;
+for a restricted patient `Critical alert not acknowledged: Restricted patient (<UHID>)`, with no reading.
 
 A job that was stopped climbs straight to the level due. Each level is recorded on the alert (`escalations`) and audited
 (`rpm.alert_escalated`, Critical, with the level, how long, how many were paged and told, and who could not be reached; the

@@ -111,9 +111,27 @@ internal static class TelehealthEndpoints
     private static async Task<IResult> Create(CreateTelehealthSessionRequest request, TelehealthSessionService sessions, CancellationToken ct) =>
         (await sessions.CreateAsync(request, ct)).ToCreated(link => $"/api/v1/telehealth/sessions/{link.SessionId}");
 
-    /// <summary>Starts the consultation (creates the telehealth visit for EMR notes and e-prescriptions).</summary>
-    private static async Task<IResult> Start(Guid id, TelehealthSessionService sessions, HospitalDbContext db, PatientAccessGuard guard, TimeProvider time, CancellationToken ct) =>
-        await DetailResultAsync(await sessions.StartAsync(id, ct), db, guard, time, ct);
+    /// <summary>
+    /// Starts the consultation (creates the telehealth visit for EMR notes and e-prescriptions). Only a doctor who may open
+    /// the patient's chart may: one who may not could neither join the call (<see cref="TelehealthHub.JoinAsClinician"/>)
+    /// nor write its notes, so nothing is started, and the refusal names no category.
+    /// </summary>
+    private static async Task<IResult> Start(Guid id, TelehealthSessionService sessions, HospitalDbContext db, PatientAccessGuard guard, TimeProvider time, CancellationToken ct)
+    {
+        var patientId = await db.Set<TelehealthSession>().Where(s => s.Id == id).Select(s => (Guid?)s.PatientId).FirstOrDefaultAsync(ct);
+        if (patientId is null)
+        {
+            return Error.NotFound(nameof(TelehealthSession), id).ToProblem();
+        }
+
+        var access = await guard.EnsureCanOpenDocumentsAsync(patientId.Value, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!.ToProblem();
+        }
+
+        return await DetailResultAsync(await sessions.StartAsync(id, ct), db, guard, time, ct);
+    }
 
     private static async Task<IResult> End(
         Guid id, EndTelehealthSessionRequest request, TelehealthSessionService sessions, HospitalDbContext db, PatientAccessGuard guard, TimeProvider time, CancellationToken ct) =>
@@ -172,8 +190,9 @@ internal static class TelehealthEndpoints
 
     /// <summary>
     /// The consultation as it is after a change, for whoever may open the patient's chart, as <see cref="Get"/> shows it.
-    /// Anyone else (the front desk cancelling a restricted patient's consultation from the list) is answered 204: the
-    /// change is made, and the consultation's details (the patient, who joined) are not shown.
+    /// Anyone else (the front desk cancelling a restricted patient's consultation from the list, a doctor ending one after
+    /// their break-the-glass ran out) is answered 204: the change is made, and the consultation's details (the patient, who
+    /// joined) are not shown.
     /// </summary>
     private static async Task<IResult> DetailResultAsync(Result<TelehealthSession> result, HospitalDbContext db, PatientAccessGuard guard, TimeProvider time, CancellationToken ct)
     {

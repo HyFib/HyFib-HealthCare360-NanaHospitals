@@ -441,9 +441,17 @@ function Console({ session, config }: { session: TelehealthSessionDetail; config
         onClose={() => setEnding(false)}
         onEnded={(detail) => {
           setEnding(false);
-          call.finish(detail.status);
-          queryClient.setQueryData(telehealthKeys.session(session.id), detail);
-          notify.success('Consultation ended', 'Write the notes and the prescription against the visit.');
+          if (detail) {
+            call.finish(detail.status);
+            queryClient.setQueryData(telehealthKeys.session(session.id), detail);
+            notify.success('Consultation ended', 'Write the notes and the prescription against the visit.');
+          } else {
+            // Ended, but the doctor may no longer open the chart (break-the-glass ran out), so the server sent no details:
+            // hang up and read the consultation again, as far as they may.
+            call.finish('Completed');
+            void queryClient.invalidateQueries({ queryKey: telehealthKeys.session(session.id) });
+            notify.success('Consultation ended');
+          }
         }}
       />
       <RecordingConsentDialog open={consentOpen} sessionId={session.id} onClose={() => setConsentOpen(false)} />
