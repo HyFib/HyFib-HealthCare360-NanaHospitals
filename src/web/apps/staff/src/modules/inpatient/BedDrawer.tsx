@@ -83,7 +83,8 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-type Pending = { action: BedAction } | null;
+/** The action being confirmed, and the bed's version when its dialog opened: what the user saw is what they act on. */
+type Pending = { action: BedAction; version: number } | null;
 
 /** Everything about one bed and what may be done with it, in a side panel that keeps the board visible. */
 export function BedDrawer({
@@ -123,7 +124,7 @@ export function BedDrawer({
   });
 
   const run = useMutation({
-    mutationFn: async ({ action, text }: { action: BedAction; text?: string }) => {
+    mutationFn: async ({ action, text, version }: { action: BedAction; text?: string; version?: number }) => {
       switch (action) {
         case 'cancelReservation':
           return bedApi.cancelReservation(bed.bedId);
@@ -136,7 +137,7 @@ export function BedDrawer({
         case 'endMaintenance':
           return bedApi.endMaintenance(bed.bedId);
         case 'sendForCleaning':
-          return bedApi.sendForCleaning(bed.bedId, text || null, bed.version ?? 0);
+          return bedApi.sendForCleaning(bed.bedId, text || null, version ?? bed.version ?? 0);
         case 'startCleaning':
           return task ? bedApi.startCleaning(task.id) : undefined;
         case 'completeCleaning':
@@ -181,7 +182,7 @@ export function BedDrawer({
       run.mutate({ action });
       return;
     }
-    setPending({ action });
+    setPending({ action, version: bed.version ?? 0 });
   };
 
   const occupant = bed.occupant;
@@ -390,7 +391,7 @@ export function BedDrawer({
         destructive={reasonAction === 'block'}
         busy={run.isPending}
         error={run.error}
-        onConfirm={(text) => reasonAction && run.mutate({ action: reasonAction, text })}
+        onConfirm={(text) => reasonAction && run.mutate({ action: reasonAction, text, version: pending?.version })}
         onCancel={() => setPending(null)}
       />
 

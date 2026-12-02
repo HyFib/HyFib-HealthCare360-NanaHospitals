@@ -65,6 +65,13 @@ public sealed class Bed : AuditableEntity, IFacilityScoped
     /// </summary>
     public Result Release(string reason, DateTimeOffset now, Guid? admissionId = null)
     {
+        // Another stay's bed now (sent for cleaning with this stay's patient in it, then cleaned and given to someone else):
+        // this stay has nothing to release, and the other patient's bed is left as it is.
+        if (admissionId is not null && CurrentAdmissionId is not null && CurrentAdmissionId != admissionId)
+        {
+            return Error.Rule("bed.other_stay", $"Bed {Label} is another patient's now: this stay does not release it.");
+        }
+
         if (Status != BedStatus.Occupied && admissionId is not null && CurrentAdmissionId == admissionId)
         {
             var cleaned = Status == BedStatus.Cleaning ? Result.Success() : MoveTo(BedStatus.Cleaning, reason, now);

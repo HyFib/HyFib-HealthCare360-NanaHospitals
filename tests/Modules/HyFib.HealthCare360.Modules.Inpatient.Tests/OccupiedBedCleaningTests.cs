@@ -48,10 +48,24 @@ public sealed class OccupiedBedCleaningTests
         var bed = NewBed(BedStatus.Cleaning);
         bed.CurrentAdmissionId = stay;
 
-        bed.Release("Cleaning after discharge", Now, Guid.NewGuid()).Error!.Code.ShouldBe("bed.not_occupied", "another stay does not release it");
+        bed.Release("Cleaning after discharge", Now, Guid.NewGuid()).Error!.Code.ShouldBe("bed.other_stay", "another stay does not release it");
         bed.Release("Cleaning after discharge", Now, stay).IsSuccess.ShouldBeTrue();
 
         (bed.Status, bed.CurrentAdmissionId).ShouldBe((BedStatus.Cleaning, (Guid?)null));
+    }
+
+    [Fact]
+    public void A_stay_does_not_release_a_bed_another_patient_is_in_now()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var bed = NewBed();
+        bed.Occupy(second, Guid.NewGuid(), Now).IsSuccess.ShouldBeTrue();
+
+        // The first stay, whose patient the bed was sent for cleaning with before that was refused, ends now: the second
+        // patient's bed is left as it is.
+        bed.Release("Cleaning after discharge", Now.AddHours(2), first).Error!.Code.ShouldBe("bed.other_stay");
+        (bed.Status, bed.CurrentAdmissionId).ShouldBe((BedStatus.Occupied, (Guid?)second));
     }
 
     [Fact]
