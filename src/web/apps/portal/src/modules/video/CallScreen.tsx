@@ -306,10 +306,15 @@ export function CallScreen({
     return () => call.stop();
   }, [call]);
 
+  // Only a live consultation (the waiting room or the call) holds off the idle sign-out and counts as use. The screens
+  // after it (ended, could not join) do not: on a shared phone the session must still end after a quiet spell.
   useEffect(() => {
+    if (!live) {
+      return;
+    }
     setInCall(true);
     return () => setInCall(false);
-  }, [setInCall]);
+  }, [live, setInCall]);
 
   useWakeLock(live);
 
