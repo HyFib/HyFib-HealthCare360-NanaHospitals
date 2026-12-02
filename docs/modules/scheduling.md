@@ -13,7 +13,9 @@ Doctor OPD schedules, appointments, front-desk check-in and Online Doctor Appoin
 
 * **DoctorSchedule** – a recurring weekly OPD session: practitioner, facility, department, weekday, start/end (IST
   wall clock), slot minutes (5–120), patients per slot (1–20), mode `InPerson | Telehealth | Both`, room, effective
-  from/to, active. A doctor's sessions may never overlap in time at any branch (409 `schedule.overlap`).
+  from/to, active. A doctor's sessions may never overlap in time at any branch (409 `schedule.overlap`): it is checked
+  under the doctor's lock as the session is saved, so two sessions added or changed at the same moment take turns and
+  the second sees the first (FO-9).
 * **ScheduleException** – dated `Leave | Block | ExtraSession`. No times = whole days. Leave usually applies at every
   branch (`FacilityId = null`); an extra session belongs to the current facility and carries its own slot settings.
 * **Stranded booking** (`Domain/StrandedBookings.cs`, pure) – an open (`Booked`/`Confirmed`) booking whose doctor the
@@ -59,7 +61,39 @@ Doctor OPD schedules, appointments, front-desk check-in and Online Doctor Appoin
   video switched off is refused too. Video appointments already booked stay; rescheduling one with
   `isTelehealth: false` moves it to an in-person visit, and cancelling works as always.
 * Rescheduling books the new slot and marks the old row `Rescheduled` in the same transaction; online prepayment moves
-  to the new booking; the freed slot is offered to the waitlist.
+  to the new booking; the freed slot is offered to the waitlist. A booking moved before it is paid hands its gateway
+  orders to the new booking (FO-6): the one it was being paid with, which it no longer names, and each earlier one no
+  payment was found on become the new booking's `ReplacedOrders`. The gateway can still take money on them (a checkout
+  left open, a UPI request approved late), and Billing's webhook, re-check and settlement match then find it under the
+  new booking: its own payment when nothing else paid it, a second payment refunded otherwise. The new booking starts a
+  payment of its own, at its own fee. Billing refunds a payment recorded on the old booking all the same, when the new
+  booking does not carry it (`AdvanceService.SyncAppointmentAsync`).
+* The patient is read again under the patient's lock before anything is booked: a merge (`PatientsMerged`) and a
+  recorded death (`PatientDeceased`) take the same lock in their own transaction, so a booking that waited for one finds
+  the record merged (422 `patient.merged`) or the patient deceased (422 `patient.inactive`).
+* **The restricted-record rule (EHR-07, FO-3).** The appointment list, the calendar and the waitlist show a patient
+  whose chart the user may not open as the OPD queue does (`AppointmentPrivacy`, `PatientAccessGuard.WithheldChartsAsync`):
+  a restricted (VIP) record by its initials ("R. K. S. (restricted)"), the UHID kept; a record in a sensitive category
+  the user does not hold by its name. Either way the booking's own words (its reason and notes, a waitlist request's
+  notes) are left out, and nothing says why. A booking's details, and every action that answers with them (book,
+  reschedule, cancel, confirm, no-show) and the waitlist's add, book and cancel, are refused (403 `patient.restricted`)
+  before anything changes when the patient is restricted and the user may not open the record; the details leave out the
+  reason and notes when the chart is closed to the user. Check-in answers with numbers only, and is not refused.
+* **Merged records (FO-2).** When a duplicate record is merged into another, `PatientsMergedHandler` moves the
+  duplicate's appointments and waitlist requests to the record kept, in the merge's transaction, under both records'
+  booking locks. A patient never holds two bookings at one time: a duplicate's open booking that overlaps one the record
+  kept holds is cancelled (`Duplicate`, by the system, no message), and of the two the one paid online is kept when only
+  one is. A patient waits once for a doctor: the duplicate's open request for a doctor the record kept already waits for
+  is cancelled. Everything else moves as it is, history included. Audited as `scheduling.bookings_moved`.
+* **A patient who has died (FO-4).** Marking a patient deceased (`Patient.SetDeceased`: a death certificate, an expired
+  discharge, or the record's own mark approved) raises `PatientDeceased`, and `PatientDeceasedHandler` cancels every open
+  booking from the time of death on (`Other`, "Cancelled when the patient's death was recorded.", by the system, no
+  message) and closes the open waitlist requests; a prepayment is refunded as for any cancellation. Audited as
+  `scheduling.bookings_ended_at_death`. The freed slots are not offered to the waitlist there; they are free to book. Taking
+  the mark back restores nothing. Whatever way a patient came to be marked deceased, no confirmation, reminder,
+  cancellation, doctor-unavailable notice or waitlist offer goes for them (`AppointmentNotifier`), the reminder job leaves
+  their bookings out of its batch, and a freed slot is not offered to them; the same holds for a record merged into
+  another or no longer in use.
 * **An unpaid booking is never cancelled for non-payment by HC360** (gap #35, decided by the hospital on
   2026-11-06). A portal booking whose online payment was started and never made stays booked and keeps its slot:
   a payment that failed, expired or was abandoned changes nothing, reminders go out as for any booking, and the
@@ -154,7 +188,7 @@ the scope answers 404.
 |---|---|---|
 | GET | `/api/v1/portal/appointments?scope=upcoming|past|all` | → `PortalAppointment[]` (doctor, specialty, department, branch, status, payment, fee, `canCancel`, `canReschedule`, `canPay`) |
 | GET | `/api/v1/portal/appointments/{id}` | → `PortalAppointment` |
-| POST | `/api/v1/portal/appointments` | `PortalBookAppointmentRequest` (patientId, practitionerId, startsAt, visitType, isTelehealth, reason, payOnline, telehealthConsent: required true for a video consultation, recorded as the patient's `Telehealth` consent unless one is in force) → 201 `PortalBookingResult { appointment, payment?: PaymentCheckout, message? }` |
+| POST | `/api/v1/portal/appointments` | `PortalBookAppointmentRequest` (patientId, practitionerId, startsAt, visitType, isTelehealth, reason, payOnline, telehealthConsent: required true for a video consultation, recorded as the patient's `Telehealth` consent unless one is in force, and only when the sign-in identifies the patient, their verified number with no other patient on it (FO-5): booked through a family link or on a number the family shares, the consultation is booked and the doctor takes the patient's own consent by voice at the start of the call) → 201 `PortalBookingResult { appointment, payment?: PaymentCheckout, message? }` |
 | POST | `/api/v1/portal/appointments/{id}/cancel` | `PortalCancelAppointmentRequest` (reason) → 204 |
 | POST | `/api/v1/portal/appointments/{id}/reschedule` | `PortalRescheduleAppointmentRequest` (startsAt, reason) → `PortalAppointment` (new booking) |
 | POST | `/api/v1/portal/appointments/{id}/payment` | → `PaymentCheckout { provider, orderId, amount, currency, checkoutKey, paymentLinkUrl }` (422 when the gateway is unavailable) |
@@ -202,6 +236,8 @@ Recording the same payment again changes nothing; another payment on an order th
 | Handled | `VisitStarted` (Patients) | the linked appointment moves to `InConsultation` (queue token started or encounter opened) |
 | Handled | `VisitCompleted` (Patients) | appointment `Completed` |
 | Handled | `VisitCancelled` (Patients) | check-in reverted (`Booked`/`Confirmed`) |
+| Handled | `PatientsMerged` (Patients) | the duplicate's appointments and waitlist requests move to the record kept; one booking at a time, one request per doctor (above) |
+| Handled | `PatientDeceased` (Patients) | open bookings from the time of death on cancelled, open waitlist requests closed, no message (above) |
 
 Real time: `appointments.changed` on `Topics.Facility(facilityId)` with `{ id, practitionerId, departmentId, status,
 startsAt }` after every change. Check-ins through the Patients visit screen also publish `visits.changed`.

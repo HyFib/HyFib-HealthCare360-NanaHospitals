@@ -111,6 +111,21 @@ order), in its own transaction: a check-in under either UHID at that moment is e
 waits with `patient.merge_open_visits` as above, or waits until the merge commits. The approver never gets the
 database's refusal as a conflict that says nothing.
 
+The merge raises `PatientsMerged` in its transaction, and every module moves the duplicate's work to the record kept.
+Scheduling moves its appointments and waitlist requests (FO-2): the patient keeps one booking at any one time (a
+duplicate's booking at the same time as one of the record kept is cancelled as a duplicate booking) and waits once for a
+doctor; see [scheduling.md](scheduling.md#booking-rules-and-concurrency).
+
+## A patient who has died
+
+A patient is marked deceased by a death certificate, an expired discharge, or the record's own mark (`IsDeceased` on
+the record's edit, which a second person approves). Each goes through `Patient.SetDeceased`, which raises
+`PatientDeceased` in the same transaction when a living patient is marked (FO-4): Scheduling cancels the bookings from
+the time of death on and closes the waitlist requests, with no message to the family
+([scheduling.md](scheduling.md#booking-rules-and-concurrency)). Taking the mark back (a certificate made on the wrong
+patient) raises nothing and restores nothing: the desk books again. New visits and bookings for a deceased patient are
+refused, as before.
+
 ## Endpoints
 
 | Method | Path | Permission | Request → Response |

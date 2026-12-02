@@ -49,7 +49,7 @@ are stored as text, so lists never sort by an enum in SQL; priorities and status
 ### Follow-up calls (`/api/v1/crm/follow-ups`, `crm.followups.manage`)
 | Method | Path | Body → Response |
 |---|---|---|
-| GET | `/` | filters `status, type, priority, assigneeUserId, mine, overdueOnly, includeClosed, dueFrom, dueTo`. `search` matches the UHID or the name. High priority first, then due date → `FollowUpListItem` (phone masked, `reminderSentAt`) |
+| GET | `/` | filters `status, type, priority, assigneeUserId, mine, overdueOnly, includeClosed, dueFrom, dueTo`. `search` matches the UHID or the name. High priority first, then due date → `FollowUpListItem` (phone masked, `reminderSentAt`). A restricted (VIP) patient the user may not open is named by initials, "R. K. S. (restricted)", the UHID kept (EHR-07, FO-3) |
 | GET | `/{id}` | → `FollowUpDetail` with the full number to call, `source` and `reminderSentAt`. Applies the restricted-record (VIP) guard and writes a patient-record-access audit |
 | POST | `/` | `CreateFollowUpRequest {patientId, visitId, type, dueDate, assigneeUserId, priority, notes}` → 201. The due date cannot be in the past, and the visit must belong to the patient |
 | PUT | `/{id}` | `UpdateFollowUpRequest {dueDate, assigneeUserId, priority, notes, version}` → 204 |
@@ -116,7 +116,11 @@ Consent is re-checked **at send time**, not only when the campaign is scheduled.
 * the `portal.baseUrl` setting set to an https address.
 
 **Sending.** `CampaignDispatcher` runs every minute on job nodes (`PlatformOptions.RunsJobs`):
-* It sends only inside the TRAI promotional window, 10:00–21:00 IST.
+* It sends only inside the TRAI promotional window, 10:00–21:00 IST, and that is checked when a message goes, not
+  only when it is queued (FO-8): each message lives until the window closes that day (`CampaignSendWindow.TimeLeft`),
+  so one the outbox could not send in time (the internet down, a provider failing) is dropped at 21:00, never sent late
+  at night; and no batch starts in the window's last 15 minutes (`CampaignDispatcher.LastBatchBefore`). A campaign still
+  sending carries on when the window opens the next morning.
 * It works under a cluster-wide advisory lock.
 * Each batch has up to 200 patients and runs in its own transaction, with at most 5 batches per campaign each minute.
 * Every message goes through `INotificationService`, the outbox, so it survives internet outages.
@@ -231,7 +235,7 @@ What the public endpoints never do:
 | POST | `/feedback` | `PortalFeedbackRequest {patientId, formId (Portal or General), visitId, ratings, nps, comment, wantsCallback, contactPhone}` → `{responseId, thankYou, complaintNumber}`. The visit must be the patient's own visit at that hospital |
 | GET | `/feedback?patientId=` | the patient's feedback with complaint number and status (latest 100) |
 | GET | `/communication-preferences?patientId=` | → `CommunicationPreferences {marketing, updates, marketingChangedAt, updatesChangedAt, whatsApp, whatsAppChangedAt, whatsAppEditable}`. `whatsApp` is the number's WhatsApp choice (opted in, no STOP in force); `whatsAppEditable` is true only when signed in with the patient's own number |
-| PUT | `/communication-preferences` | `{patientId, marketing, updates, whatsApp?}` → 204. Only actual changes are recorded (given or withdrawn "via patient portal"). `whatsApp` true records a portal opt-in for the number and lifts a STOP it sent; false records an opt-out, as a STOP does; left out, nothing changes. Changing it from another number is 422 `portal.whatsapp_not_holder` |
+| PUT | `/communication-preferences` | `{patientId, marketing, updates, whatsApp?}` → 204. Only actual changes are recorded (given or withdrawn "via patient portal"). `whatsApp` true records a portal opt-in for the number and lifts a STOP it sent; false records an opt-out, as a STOP does; left out, nothing changes. Changing it from another number is 422 `portal.whatsapp_not_holder`. Consent is given only by the patient (FO-5): switching marketing or updates on needs a sign-in that identifies the patient (`PortalPatientScope.SignInIdentifiesAsync`: their verified number, no other patient on it), otherwise 422 `portal.consent_patient_only` and nothing changes; switching off works from any account that sees the patient, as easily as giving it |
 
 Every patient id is checked with `PortalPatientScope`: the verified mobile number's family records only. Any other id
 gets 403 `portal.patient_denied`.
@@ -410,8 +414,12 @@ changes come with an EF migration in `src/server/HyFib.HealthCare360.Server/Pers
   [integrations.md](integrations.md#opt-in-tracking).
 * Personal feedback and opt-out tokens are 128-bit random values and are stored only as SHA-256 hashes. QR tokens
   identify a form, never a person, and can be rotated.
-* Lists show masked mobile numbers. Opening a follow-up, a linked feedback response, a linked complaint or the 360°
-  view is audited as patient-record access, and follow-ups and the 360° view apply the VIP restricted-record guard.
+* Lists show masked mobile numbers, and the follow-up worklist names a restricted (VIP) patient the user may not open
+  by initials (FO-3). Opening a follow-up, a linked feedback response, a linked complaint or the 360° view is audited as
+  patient-record access, and follow-ups and the 360° view apply the VIP restricted-record guard.
+* A family member on a number the family shares, or seeing a patient through a family link, can withdraw the patient's
+  messaging consent in the portal but not give it (FO-5): the sign-in says someone in the family holds the phone, not
+  that the patient is the one asking.
 * All data is facility-scoped except Patients' group-wide identity and the spend read model. Leads, campaigns,
   complaints and so on of another facility return 404.
 

@@ -119,15 +119,28 @@ and `npx eslint apps/portal`.
   when signed in with a number that is theirs alone; otherwise the hospital gives it in person (`SharedNumberTests`).
 * **Family on other numbers (PP-01).** A family member with their own mobile number joins the account in one of two
   ways. In the portal (`/profile/family`), the account holder enters the relative's UHID, mobile number and relation;
-  the server sends a 6-digit code to that number when the UHID and the number belong to the same active patient, and
-  the relative agrees by passing the code on. At the front desk, staff check both people's identity documents, record
-  who agreed (the patient or their guardian), and ask to share the records with the family member's number (the staff
-  console's "Portal access" tab on the patient's profile): a 6-digit code goes by SMS to the patient's own registered
-  number (`portal.family_code_desk`), and the link is made only when staff enter it as the patient reads it out
-  (MAKER-CHECKER.md, slice 14). A patient with no mobile number of their own cannot share this way. Either side can end a link: the account holder removes the
-  relative, and anyone signed in with the patient's own number sees "Who else sees your records" and stops sharing.
-  Staff end links at the front desk too. A link in force gives the account the same access as a patient on its own
-  number, and ending it takes effect on the next request.
+  the server sends a 6-digit code to that number when the UHID and the number belong to the same active patient whose
+  number is verified, and the relative agrees by passing the code on. At the front desk, staff check both people's
+  identity documents, record who agreed (the patient or their guardian), and ask to share the records with the family
+  member's number (the staff console's "Portal access" tab on the patient's profile): a 6-digit code goes by SMS to the
+  patient's own registered number (`portal.family_code_desk`) and another to the family member's number
+  (`patients.verify_code`, the message that confirms a number at the hospital, which names neither the patient nor the
+  records), and the link is made only when staff enter both, as the patient and the family member read them out
+  (MAKER-CHECKER.md, slice 14). Five tries for the pair; a wrong one is named (`code` or `memberCode`), so the desk can
+  tell a number typed wrong from a code read out wrong. A patient with no mobile number of their own cannot share this
+  way. Either side can end a link: the account holder removes the relative, and anyone signed in with the patient's own
+  number sees "Who else sees your records" and stops sharing. Staff end links at the front desk too. A link in force
+  gives the account the same access as a patient on its own number, and ending it takes effect on the next request.
+* **A link shows nothing until the family member's number is proved (FO-1).** The desk types the family member's
+  number, and any number can sign in to the portal: a digit typed wrong would have given a stranger the patient's
+  reports, prescriptions, bills and discharge summaries. So a link is in force only once its number is proved
+  (`PortalFamilyLink.AccountPhoneConfirmedAt`, read by `PortalPatientScope` through `PortalFamilyLink.InForce`): at the
+  desk by the family member's code, in the portal by the account holder's own sign-in. A link without it gives the
+  account nothing: no profile, no record, no name in the family page, and the number reaches nobody. The desk links made
+  before the second code was asked for were never proved, so migration `20261202100000_ProveFamilyMembersNumber` ended
+  them, with the reason on each ("Share again at the front desk"); the family member is added again with both codes,
+  or in the portal with a code from the patient. A family link that follows its holder's change of number stays in force
+  (the new number was proved by the change's own code).
 * **Clearing.** Signing out, idle sign-out (after 20 minutes, never during a video call) and switching family members
   clear the query cache.
 * **Unsaved changes (SRS UX-08).** A sheet with a form asks "Discard your changes?" before *Not now*, its close button,
@@ -153,7 +166,7 @@ The paths below are router paths. In the address bar they sit under `/portal`.
 | `/bills`, `/bills/{id}` | yes | Bills, amount due, online payment; Download PDF or print a bill; receipts (print); refunds, where each stands and the reference to trace it by |
 | `/records`, `/records/discharge/{id}`, `/records/request` | yes | Health summary, discharge summaries (Download PDF or print), request a copy of records |
 | `/my-feedback`, `/my-feedback/{formId}` | yes | Feedback forms and the patient's feedback with complaint status |
-| `/profile`, `/profile/preferences` | yes | Details, family, language, SMS and WhatsApp choices, sign out. "Messages on WhatsApp" records the number's WhatsApp opt-in (or opt-out, as a STOP would), and lifts a STOP the number sent; it can be changed only when signed in with the patient's own number, and is shown read-only, with the reason, to a family member on another number |
+| `/profile`, `/profile/preferences` | yes | Details, family, language, SMS and WhatsApp choices, sign out. "Messages on WhatsApp" records the number's WhatsApp opt-in (or opt-out, as a STOP would), and lifts a STOP the number sent; it can be changed only when signed in with the patient's own number, and is shown read-only, with the reason, to a family member on another number. Health offers and updates are switched on only by the patient, signed in with a verified number that is theirs alone (FO-5); from a number the family shares or a family link they can be switched off, and switching one on shows the server's refusal (`portal.consent_patient_only`) |
 | `/profile/family` | yes | Family on other numbers: the relatives the account sees (Remove), add a relative with a code sent to their number, and the accounts that see the records of someone on this number (Stop sharing) |
 | `/feedback/{token}` | no | Personal feedback link (SMS after a visit or stay) |
 | `/feedback/form/{token}` | no | QR poster form. Add `?kiosk=true` on a kiosk tablet, which then resets itself after each response |
@@ -164,7 +177,7 @@ The paths below are router paths. In the address bar they sit under `/portal`.
 | `/my-privacy` | yes | "Your privacy": breach notices first, then see your data, correct, erase, raise a concern, your requests, your nominee, messages you get, and whom to contact |
 | `/my-privacy/data` | yes | The summary of the data held about the person (DPDP Act s11): details, each kind of record with counts and dates, purpose, basis and how long it is kept, consents, who received it, service providers. Print or save as PDF |
 | `/my-privacy/requests`, `/my-privacy/requests/new?type=correction\|erasure\|grievance`, `/my-privacy/requests/{id}` | yes | Requests: list, a new correction, erasure or concern (for yourself, your child, or a family member), and each request with its history, the reply, and withdraw |
-| `/my-privacy/nominee` | yes | Name, replace or remove the person's nominee (DPDP Act s14) |
+| `/my-privacy/nominee` | yes | Name, replace or remove the person's nominee (DPDP Act s14). Only the patient does it, signed in with a verified number that is theirs alone (FO-5); from a number the family shares or a family link the server refuses (422 `portal.nominee_patient_only`) and the sheet shows why |
 | `/my-privacy/notices/{id}` | yes | A personal data breach notice in full (DPDP Rules 2025, rule 7(1)) |
 
 ### Links the server sends or prints
@@ -406,8 +419,11 @@ the record's preferred language, else English.
   change, or with the patient's date of birth or UHID here; until then the portal tells the account how many wait and
   nothing else. Five wrong answers a day per number, counted under a lock on the number; each try audited, nothing typed
   kept (*A number nobody has verified*, above).
-* **Family codes.** The code goes only to the relative's own registered number, and the first answer is the same
-  whether or not the UHID and the number match, so the page cannot be used to find out whose number is whose. The code
+* **Family codes.** The code goes only to the relative's own registered number, and only once that number is verified
+  as theirs (FO-7): an unverified number may be one typed wrong at the desk, whose holder would get the code and, with a
+  UHID guessed, see the patient through a link while the number's own sign-in still waits for confirmation. The first
+  answer is the same whether or not the UHID and the number match, so the page cannot be used to find out whose number
+  is whose. The code
   field has no one-time-code autofill, because the code arrives on the relative's phone. The server stores codes
   hashed, allows 5 tries per code and 10 minutes, and limits codes per account (5 an hour) and per number (3 in 15
   minutes). Tries of one code, and code requests for one account or number, take turns (a PostgreSQL advisory lock
