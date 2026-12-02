@@ -16,11 +16,14 @@ using Microsoft.Extensions.DependencyInjection;
 namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
-/// A consent manager's artefact for record sharing (DPDP Rules 2025, rule 4) shares what it names, from when it says
-/// (review IV-1): an artefact for allergies lets another provider read the patient's allergies through the FHIR API and
-/// not their vital signs; an item that names no kind of record is refused, never read as the whole record; and an artefact
-/// that starts next week is the patient's consent from next week, not before, unless the patient refuses at the desk
-/// meanwhile, which ends it and tells the consent manager.
+/// A consent manager's artefact for record sharing (DPDP Rules 2025, rule 4) shares what it names, for the patient's care,
+/// from when it says (review IV-1): an artefact for allergies lets another provider treating the patient read their
+/// allergies through the FHIR API, and not their vital signs, nor anyone read them for research; items are read in the
+/// words consent managers use (singular, FHIR and ABDM types); an item that names no kind of record is refused, never read
+/// as the whole record, with what to name instead where there is something; an artefact that starts next week is the
+/// patient's consent from next week, not before, unless the patient refuses or withdraws record sharing at the desk
+/// meanwhile, which ends it and tells the consent manager; and a consent recorded from an artefact before all this shares,
+/// from the next round, only what it names.
 /// </summary>
 public sealed class ConsentArtefactScopeTests(HospitalServer server)
 {
@@ -39,6 +42,7 @@ public sealed class ConsentArtefactScopeTests(HospitalServer server)
 
         var consent = (await ConsentsAsync(patient)).ShouldHaveSingleItem();
         consent.ShareKinds.ShouldBe([SharedRecordKind.Allergies]);
+        consent.SharePurposes.ShouldBe(ConsentManagerService.CarePurposes);
         consent.ShareUntil.ShouldNotBeNull();
 
         (await ScopedRecordSharingTests.FhirAsync(partner, $"AllergyIntolerance/{allergy}", "TREAT")).Status.ShouldBe(200);
@@ -46,6 +50,24 @@ public sealed class ConsentArtefactScopeTests(HospitalServer server)
             .ShouldBe([allergy.ToString("D")]);
         ScopedRecordSharingTests.Matches((await ScopedRecordSharingTests.FhirAsync(partner, $"Observation?patient={patient}", "TREAT")).Body)
             .ShouldNotContain(id => id.Contains(vitals.ToString("D"), StringComparison.Ordinal), "the patient agreed to share allergies, not vital signs");
+
+        // For the patient's care: not for research, which an artefact cannot name.
+        (await ScopedRecordSharingTests.FhirAsync(partner, $"AllergyIntolerance/{allergy}", "HRESCH")).Refusal
+            .ShouldBe((403, "consent-required"), "the patient agreed to share for their care, not for research");
+    }
+
+    [Fact]
+    public async Task Items_are_read_in_the_words_consent_managers_use()
+    {
+        var (patient, principal) = await RegisterPatientAsync();
+        var (code, secret) = await RegisterSimulatorAsync();
+
+        // An ABDM health-information type that is two kinds, a kind in the singular, and a FHIR resource type.
+        using var answer = await SendEventAsync(code, secret, Granted("art-" + Letters(10), principal, ["DiagnosticReport", "allergy", "Immunization"], DateTimeOffset.UtcNow.AddMinutes(-1)));
+
+        answer.StatusCode.ShouldBe(HttpStatusCode.OK, await answer.Content.ReadAsStringAsync(Ct));
+        (await ConsentsAsync(patient)).ShouldHaveSingleItem().ShareKinds
+            .ShouldBe([SharedRecordKind.Allergies, SharedRecordKind.LabResults, SharedRecordKind.ScansAndHeartTests, SharedRecordKind.Immunisations]);
     }
 
     [Fact]
@@ -60,6 +82,7 @@ public sealed class ConsentArtefactScopeTests(HospitalServer server)
         var problem = await answer.Content.ReadAsStringAsync(Ct);
         problem.ShouldContain("privacy.cm_items");
         problem.ShouldContain("discharge-summary");
+        problem.ShouldContain("name documents", Case.Sensitive, "the consent manager is told what to send instead");
         (await ConsentsAsync(patient)).ShouldBeEmpty();
     }
 
@@ -103,6 +126,140 @@ public sealed class ConsentArtefactScopeTests(HospitalServer server)
         (ended.Status, ended.WithdrawnVia, ended.ConsentRecordId).ShouldBe((ConsentArtefactStatus.Withdrawn, (ConsentWithdrawalSource?)ConsentWithdrawalSource.Staff, (Guid?)null));
         ended.WithdrawalSentAt.ShouldNotBeNull("the consent manager (here the simulator) is told");
         (await ConsentsAsync(patient)).ShouldNotContain(c => c.Granted && c.RevokedAt == null && c.ShareKinds.Contains(SharedRecordKind.Allergies));
+    }
+
+    [Fact]
+    public async Task A_withdrawal_at_the_desk_after_an_artefact_arrived_ends_it_before_it_begins()
+    {
+        var (code, secret) = await RegisterSimulatorAsync();
+        var desk = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+
+        // The patient agreed at the desk to share their lab results. An artefact for next week arrives; then the patient
+        // withdraws record sharing at the desk, which withdraws every grant of it: the artefact would have been one.
+        var (patient, principal) = await RegisterPatientAsync();
+        var deskConsent = await DeskConsentAsync(patient);
+        var later = "art-" + Letters(10);
+        using (var answer = await SendEventAsync(code, secret, Granted(later, principal, ["allergies"], DateTimeOffset.UtcNow.AddDays(7))))
+        {
+            answer.StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        await WithdrawAtDeskAsync(desk, deskConsent);
+        await StartAsync(later);
+        var ended = (await ArtefactsAsync(patient)).Single(a => a.ArtefactId == later);
+        (ended.Status, ended.WithdrawnVia, ended.ConsentRecordId).ShouldBe((ConsentArtefactStatus.Withdrawn, (ConsentWithdrawalSource?)ConsentWithdrawalSource.Staff, (Guid?)null));
+        ended.WithdrawalSentAt.ShouldNotBeNull("the consent manager (here the simulator) is told");
+        (await ConsentsAsync(patient)).ShouldAllBe(c => c.RevokedAt != null, "nothing is shared");
+
+        // The same when what the desk withdraws is another artefact's consent, in force: withdrawing a standing permission
+        // on the consents screen withdraws every grant of it, the one next week's artefact would have made too.
+        var (second, secondPrincipal) = await RegisterPatientAsync();
+        var (now, nextWeek) = ("art-" + Letters(10), "art-" + Letters(10));
+        using (var inForce = await SendEventAsync(code, secret, Granted(now, secondPrincipal, ["vital-signs"], DateTimeOffset.UtcNow.AddMinutes(-1))))
+        {
+            inForce.StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        using (var starting = await SendEventAsync(code, secret, Granted(nextWeek, secondPrincipal, ["allergies"], DateTimeOffset.UtcNow.AddDays(7))))
+        {
+            starting.StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        await WithdrawAtDeskAsync(desk, (await ConsentsAsync(second)).ShouldHaveSingleItem().Id);
+        await StartAsync(nextWeek);
+        var artefacts = await ArtefactsAsync(second);
+        artefacts.ShouldAllBe(a => a.Status == ConsentArtefactStatus.Withdrawn && a.WithdrawnVia == ConsentWithdrawalSource.Staff);
+        artefacts.Single(a => a.ArtefactId == nextWeek).ConsentRecordId.ShouldBeNull("it never became the patient's consent");
+        (await ConsentsAsync(second)).ShouldAllBe(c => c.RevokedAt != null);
+    }
+
+    [Fact]
+    public async Task A_consent_recorded_from_an_artefact_before_scoping_shares_from_the_next_round_only_what_it_names()
+    {
+        var (patient, _) = await RegisterPatientAsync();
+        var (code, _) = await RegisterSimulatorAsync();
+        var (named, unnamed) = ("art-" + Letters(10), "art-" + Letters(10));
+
+        // As recorded before: the whole record, for any purpose.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var managerId = await db.Set<ConsentManager>().Where(m => m.Code == code).Select(m => m.Id).SingleAsync(Ct);
+            var received = DateTimeOffset.UtcNow.AddDays(-3);
+            foreach (var (artefactId, items) in new[] { (named, new List<string> { "lab-reports" }), (unnamed, new List<string> { "lab-reports", "discharge-summary" }) })
+            {
+                var consent = new PatientConsent
+                {
+                    PatientId = patient,
+                    Type = ConsentType.DataSharing,
+                    ConsentVersion = "cm:" + code,
+                    Granted = true,
+                    CapturedAt = received,
+                    ShareUntil = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(60)),
+                };
+                db.AddRange(consent, new ConsentArtefact
+                {
+                    ConsentManagerId = managerId,
+                    ArtefactId = artefactId,
+                    PatientId = patient,
+                    Purpose = ConsentType.DataSharing,
+                    DataItems = items,
+                    ValidFrom = received,
+                    ValidUntil = DateTimeOffset.UtcNow.AddDays(60),
+                    Status = ConsentArtefactStatus.Active,
+                    ReceivedAt = received,
+                    ConsentRecordId = consent.Id,
+                });
+            }
+
+            await db.SaveChangesAsync(Ct);
+        }
+
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ConsentManagerService>().SweepAsync(Ct);
+        }
+
+        var artefacts = await ArtefactsAsync(patient);
+        var consents = await ConsentsAsync(patient);
+        var scoped = consents.Single(c => c.Id == artefacts.Single(a => a.ArtefactId == named).ConsentRecordId);
+        scoped.RevokedAt.ShouldBeNull();
+        scoped.ShareKinds.ShouldBe([SharedRecordKind.LabResults]);
+        scoped.SharePurposes.ShouldBe(ConsentManagerService.CarePurposes);
+
+        // One whose items do not all name kinds of records is ended, not read as the whole record, and the consent
+        // manager told.
+        var ended = artefacts.Single(a => a.ArtefactId == unnamed);
+        (ended.Status, ended.WithdrawnVia).ShouldBe((ConsentArtefactStatus.Withdrawn, (ConsentWithdrawalSource?)ConsentWithdrawalSource.Staff));
+        ended.WithdrawalSentAt.ShouldNotBeNull();
+        consents.Single(c => c.Id == ended.ConsentRecordId).RevokedAt.ShouldNotBeNull();
+    }
+
+    /// <summary>A record-sharing consent given at the desk a month ago, for the patient's lab results.</summary>
+    private async Task<Guid> DeskConsentAsync(Guid patientId)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var consent = new PatientConsent
+        {
+            PatientId = patientId,
+            Type = ConsentType.DataSharing,
+            Granted = true,
+            CapturedAt = DateTimeOffset.UtcNow.AddDays(-30),
+            ShareKinds = [SharedRecordKind.LabResults],
+            Notes = "Agreed at the desk to share lab results",
+        };
+        db.Add(consent);
+        await db.SaveChangesAsync(Ct);
+        return consent.Id;
+    }
+
+    /// <summary>The desk withdraws a consent on the patient's consents screen.</summary>
+    private static async Task WithdrawAtDeskAsync(ApiClient desk, Guid consentId)
+    {
+        using var withdrawn = await desk.SendRawAsync(HttpMethod.Post, $"/api/v1/patients/consents/{consentId}/revoke",
+            new RevokeConsentRequest("No longer wants records shared"));
+        withdrawn.StatusCode.ShouldBe(HttpStatusCode.NoContent, await withdrawn.Content.ReadAsStringAsync(Ct));
     }
 
     /// <summary>The artefact's validity begins (it is moved to a minute ago) and the quarter-hourly round runs.</summary>

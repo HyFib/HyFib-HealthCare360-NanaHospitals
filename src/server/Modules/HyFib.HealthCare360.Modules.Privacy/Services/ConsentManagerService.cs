@@ -322,15 +322,16 @@ public sealed class ConsentManagerService(
         }
 
         // Record sharing covers the kinds of records the items name, and nothing else: an item naming no kind is refused,
-        // never read as the whole record.
+        // never read as the whole record, and one naming records shared only within a wider kind says what to name instead.
         IReadOnlyList<SharedRecordKind> kinds = [];
         if (purpose == ConsentType.DataSharing)
         {
             var named = SharingDataItems.Read(items);
             if (named.Unknown.Count > 0)
             {
+                var refused = string.Join("; ", named.Unknown.Select(item => SharingDataItems.WhyRefused(item) is { } why ? $"{item} ({why})" : item));
                 return Error.Validation("privacy.cm_items",
-                    $"These data items name no kind of record the hospital shares: {Fit(string.Join(", ", named.Unknown), 300)}. "
+                    $"These data items are not kinds of records the hospital shares: {Fit(refused, 600)}. "
                     + $"For record sharing, name the kinds: {string.Join(", ", SharingDataItems.All)}.");
             }
 
@@ -404,10 +405,19 @@ public sealed class ConsentManagerService(
     }
 
     /// <summary>
+    /// What a consent manager's record-sharing consent may be read for: the patient's care (treatment, emergency treatment,
+    /// coordinating their care) and the patient's own request. An artefact names no purpose of use, so payment, public
+    /// health and research, which a desk consent may name, are not read under one.
+    /// </summary>
+    public static readonly IReadOnlyList<SharingPurpose> CarePurposes =
+        [SharingPurpose.Treatment, SharingPurpose.EmergencyTreatment, SharingPurpose.CareManagement, SharingPurpose.PatientRequest];
+
+    /// <summary>
     /// Records the artefact as the patient's consent of its purpose, so every check that reads consents honours it. It counts
     /// as given when the hospital received it, so a refusal recorded at the hospital after that comes after it. A record-
-    /// sharing consent shares only the kinds of records the artefact names (<paramref name="kinds"/>), to every account other
-    /// care providers read with (an artefact names none), and ends on the artefact's last day.
+    /// sharing consent shares only the kinds of records the artefact names (<paramref name="kinds"/>), for the patient's care
+    /// (<see cref="CarePurposes"/>), to every account other care providers read with (an artefact names none), and ends on
+    /// the artefact's last day.
     /// </summary>
     private void RecordConsent(ConsentArtefact artefact, ConsentManager manager, IReadOnlyList<SharedRecordKind> kinds)
     {
@@ -416,18 +426,24 @@ public sealed class ConsentManagerService(
         {
             PatientId = artefact.PatientId,
             Type = artefact.Purpose,
-            ConsentVersion = $"cm:{manager.Code}",
+            ConsentVersion = ConsentVersionOf(manager),
             Granted = true,
             CapturedAt = artefact.ReceivedAt,
             SignedByRelation = artefact.GivenByGuardian ? "Parent or guardian (consent manager)" : null,
             Notes = Fit($"Consent artefact {artefact.ArtefactId} from consent manager {manager.Name} ({manager.RegistrationNumber}), "
                         + $"valid from {artefact.ValidFrom:yyyy-MM-dd} until {artefact.ValidUntil:yyyy-MM-dd}: {string.Join(", ", artefact.DataItems)}", 1000),
             ShareKinds = sharing ? [.. kinds] : [],
+            SharePurposes = sharing ? [.. CarePurposes] : [],
             ShareUntil = sharing ? DateOnly.FromDateTime(artefact.ValidUntil.ToOffset(TimeSpan.FromMinutes(330)).DateTime) : null,
         };
         db.Add(consent);
         artefact.ConsentRecordId = consent.Id;
     }
+
+    /// <summary>The version a consent made from a consent manager's artefact is recorded under: <c>cm:{code}</c>.</summary>
+    private static string ConsentVersionOf(ConsentManager manager) => ConsentVersionPrefix + manager.Code;
+
+    private const string ConsentVersionPrefix = "cm:";
 
     private async Task<Result<ConsentManagerEventAnswer>> WithdrawFromManagerAsync(ConsentManager manager, string artefactId, DateTimeOffset now, CancellationToken ct)
     {
@@ -488,9 +504,10 @@ public sealed class ConsentManagerService(
 
     /// <summary>
     /// The quarter-hourly round: artefacts past their validity are ended; those whose validity has begun since they arrived
-    /// become the patient's consent, or end when the patient refused that purpose at the hospital meanwhile; a consent revoked
-    /// at the desk ends its artefact too (and the consent manager is told of both); and withdrawals not yet acknowledged
-    /// are sent again.
+    /// become the patient's consent, or end when the patient refused or withdrew that purpose at the hospital meanwhile; a
+    /// record-sharing consent made before consents were scoped by their data items is scoped once, or ended
+    /// (<see cref="ScopeAsync"/>); a consent revoked at the desk ends its artefact too (and the consent manager is told of
+    /// each artefact ended here); and withdrawals not yet acknowledged are sent again.
     /// </summary>
     public async Task<int> SweepAsync(CancellationToken ct)
     {
@@ -510,6 +527,17 @@ public sealed class ConsentManagerService(
         foreach (var artefact in starting)
         {
             await StartAsync(artefact, managers[artefact.ConsentManagerId], now, ct);
+            changed++;
+        }
+
+        // Once: record-sharing consents made before artefacts were scoped by their data items share the whole record.
+        var unscoped = await db.Set<ConsentArtefact>()
+            .Where(a => a.Status == ConsentArtefactStatus.Active && a.Purpose == ConsentType.DataSharing && a.ConsentRecordId != null
+                        && db.Set<PatientConsent>().Any(c => c.Id == a.ConsentRecordId && c.RevokedAt == null && c.ShareKinds.Count == 0))
+            .Take(500).ToListAsync(ct);
+        foreach (var artefact in unscoped)
+        {
+            await ScopeAsync(artefact, now, ct);
             changed++;
         }
 
@@ -563,8 +591,13 @@ public sealed class ConsentManagerService(
 
     /// <summary>
     /// An artefact whose validity has begun since it arrived becomes the patient's consent now. The patient's word at the
-    /// hospital after it arrived comes after it, so a refusal of its purpose recorded there meanwhile ends it instead, as a
-    /// withdrawal made at the hospital, which the consent manager is told of.
+    /// hospital after it arrived comes after it, so it ends instead, as a withdrawal made at the hospital, which the consent
+    /// manager is told of, when meanwhile:
+    /// <list type="bullet">
+    /// <item>a refusal of its purpose was recorded there;</item>
+    /// <item>its purpose was withdrawn there (<see cref="WithdrawnAtHospitalSince"/>), which withdraws every grant of a standing
+    /// permission, as this artefact's consent would have been withdrawn had it begun.</item>
+    /// </list>
     /// </summary>
     private async Task StartAsync(ConsentArtefact artefact, ConsentManager manager, DateTimeOffset now, CancellationToken ct)
     {
@@ -572,6 +605,12 @@ public sealed class ConsentManagerService(
         if (await db.Set<PatientConsent>().AnyAsync(c => c.PatientId == patientId && c.Type == purpose && !c.Granted && c.CapturedAt > receivedAt, ct))
         {
             await EndAsync(artefact, ConsentArtefactStatus.Withdrawn, ConsentWithdrawalSource.Staff, "The patient refused this consent at the hospital before it began", null, now, ct);
+            return;
+        }
+
+        if (await WithdrawnAtHospitalSince(patientId, purpose, receivedAt).AnyAsync(ct))
+        {
+            await EndAsync(artefact, ConsentArtefactStatus.Withdrawn, ConsentWithdrawalSource.Staff, "The patient withdrew this consent at the hospital before it began", null, now, ct);
             return;
         }
 
@@ -584,6 +623,53 @@ public sealed class ConsentManagerService(
             EntityType = nameof(ConsentArtefact),
             EntityId = artefact.Id.ToString(),
             Details = new { manager = manager.Code, artefact = artefact.ArtefactId, purpose, from = artefact.ValidFrom, until = artefact.ValidUntil },
+        });
+    }
+
+    /// <summary>
+    /// The patient's grants of <paramref name="purpose"/> withdrawn at the hospital after <paramref name="since"/>, on the
+    /// consents screen or in the portal, where withdrawing a standing permission withdraws every grant of it: any grant
+    /// recorded at the hospital, withdrawn at all; and a consent manager's consent withdrawn by a person there other than by
+    /// withdrawing its own artefact, which ends that artefact alone, at the moment its consent is withdrawn. A consent
+    /// manager's consent that ended with its artefact, at the consent manager or with its validity, was nobody's word here.
+    /// </summary>
+    private IQueryable<PatientConsent> WithdrawnAtHospitalSince(Guid patientId, ConsentType purpose, DateTimeOffset since) =>
+        db.Set<PatientConsent>().Where(c => c.PatientId == patientId && c.Type == purpose && c.Granted && c.RevokedAt > since
+                                            && (!c.ConsentVersion.StartsWith(ConsentVersionPrefix)
+                                                || (c.RevokedByUserId != null
+                                                    && !db.Set<ConsentArtefact>().Any(a => a.ConsentRecordId == c.Id && a.WithdrawnAt == c.RevokedAt))));
+
+    /// <summary>
+    /// A record-sharing consent made from an artefact before consents were scoped by their data items (it shares the whole
+    /// record, for any purpose) shares from now what its data items name, for the patient's care (<see cref="CarePurposes"/>).
+    /// One whose items do not all name kinds of records is ended, rather than read as the whole record, and the consent
+    /// manager is told, so it can send the patient's consent again in words the hospital reads.
+    /// </summary>
+    private async Task ScopeAsync(ConsentArtefact artefact, DateTimeOffset now, CancellationToken ct)
+    {
+        var named = SharingDataItems.Read(artefact.DataItems);
+        if (named.Unknown.Count > 0 || named.Kinds.Count == 0)
+        {
+            await EndAsync(artefact, ConsentArtefactStatus.Withdrawn, ConsentWithdrawalSource.Staff,
+                Fit($"Its data items are not all kinds of records the hospital shares ({string.Join(", ", named.Unknown)}): it is ended rather than read as the whole record", 500),
+                null, now, ct);
+            return;
+        }
+
+        var consent = await db.Set<PatientConsent>().FirstAsync(c => c.Id == artefact.ConsentRecordId, ct);
+        consent.ShareKinds = [.. named.Kinds];
+        if (consent.SharePurposes.Count == 0)
+        {
+            consent.SharePurposes = [.. CarePurposes];
+        }
+
+        audit.Add(new AuditEntry(AuditCategories.Data, "privacy.cm_consent_scoped",
+            $"Consent for record sharing (artefact {artefact.ArtefactId}) now shares only what it names: {string.Join(", ", named.Kinds.Select(SharingDataItems.NameOf))}")
+        {
+            PatientId = artefact.PatientId,
+            EntityType = nameof(ConsentArtefact),
+            EntityId = artefact.Id.ToString(),
+            Details = new { artefact = artefact.ArtefactId, items = artefact.DataItems, kinds = named.Kinds, purposes = consent.SharePurposes },
         });
     }
 

@@ -325,28 +325,43 @@ the consent manager. The secret is kept encrypted with the data key.
   validUntil, givenByGuardian}}`. The UHID and the mobile number must both match an active patient. The purpose is one
   that needs consent and is not health care: `DataSharing`, `Research`, `SmsWhatsAppUpdates`, `MarketingCommunication`,
   `Photography`.
-- For `DataSharing`, each data item names a kind of record HC360 shares through the FHIR API (`SharingDataItems`):
-  `visits`, `allergies`, `medicines`, `lab-results`, `scans-and-heart-tests`, `vital-signs`, `documents`,
-  `immunisations`, `clinical-notes`, `counselling-notes`, `procedures`, in any case and with dashes, underscores or
-  spaces between the words, or another name for the same kind (`encounters`, `allergy-intolerances`, `medications`,
-  `prescriptions`, `lab-reports`, `vitals`, `immunizations`, `vaccinations`, `vaccination-record`,
-  `counseling-notes`). An item that names no kind (`discharge-summary`, say: discharge summaries are shared with every
-  document filed with the record) is refused, 400 `privacy.cm_items` naming the items and the kinds, never read as the
-  whole record.
+- For `DataSharing`, each data item names kinds of records HC360 shares through the FHIR API (`SharingDataItems`),
+  compared by its letters and digits in any case: a kind's name, plural or singular (`visits`, `allergies`, `medicines`,
+  `lab-results`, `scans-and-heart-tests`, `vital-signs`, `documents`, `immunisations`, `clinical-notes`,
+  `counselling-notes`, `procedures`; `visit`, `allergy`, `lab-result`…), another name for the same kind (`encounters`,
+  `medications`, `prescriptions`, `lab-reports`, `vitals`, `immunizations`, `vaccinations`, `vaccination-record`,
+  `counseling-notes`, singular too), a FHIR resource type that is one kind (`AllergyIntolerance`, `MedicationRequest`,
+  `Immunization`, `Procedure`, `Encounter`), or an ABDM health-information type HC360 sends: `Prescription` (medicines),
+  `ImmunizationRecord` (immunisations) and `DiagnosticReport`, which is two kinds (lab results, and scans and heart
+  tests). Any other item is refused, 400 `privacy.cm_items` naming the items and the kinds, never read as the whole
+  record; one naming records HC360 shares only within a wider kind, or not at all, says what to send instead:
+  `discharge-summary` or `DischargeSummary` ("discharge summaries are shared only with the record's other documents: name
+  documents"), `OPConsultation` (visits, clinical notes and medicines), `HealthDocumentRecord` (documents or clinical
+  notes), `WellnessRecord` (vital signs, lab results, or scans and heart tests), `Condition` or `diagnoses` (visits),
+  `Observation` (lab results or vital signs), `DocumentReference` (documents, clinical notes or counselling notes) and
+  `Invoice` (bills are not shared). A narrower kind for discharge summaries alone is a follow-up.
 - `consent.withdrawn`: `{eventId, kind, artefact {id}}`.
 - A withdrawal made at the hospital goes back as `POST {baseUrl}/artefacts/{id}/withdrawal`, signed the same way, and is
   sent again every quarter of an hour until the consent manager answers 2xx (at most 48 tries).
 
 **Honouring an artefact.** An accepted artefact is recorded as the patient's consent of its purpose (`patient_consents`,
 version `cm:{code}`, with the artefact, the consent manager and the data items in its notes), as given when the hospital
-received it. A sharing consent shares the kinds of records its data items name and no others, with every account other
-care providers read with (an artefact names none), for any purpose, and ends on the artefact's last day. Every existing
-check that reads consents therefore honours it: campaigns, update messages, record sharing, research. An artefact is in
-force from its `validFrom`, never before: one that starts later is kept (`inForce: false`, answered `recorded, in force
-from …`) and becomes the patient's consent at the first quarter-hourly round after it starts
-(`ConsentManagerService.SweepAsync`, audited `privacy.cm_consent_started`), unless the patient refused that purpose at
-the hospital after it arrived: their later word ends it (withdrawn at the hospital), and the consent manager is told. It
-ends:
+received it. A sharing consent shares the kinds of records its data items name and no others, for the patient's care
+only: treatment, emergency treatment, care management and the patient's own request (`TREAT`, `ETREAT`, `CAREMGT`,
+`PATRQT`; `ConsentManagerService.CarePurposes`), never payment (`HPAYMT`), public health (`PUBHLTH`) or research
+(`HRESCH`), which a consent recorded at the desk may name and an artefact cannot; with every account other care providers
+read with (an artefact names none); and it ends on the artefact's last day. Naming purposes and recipients in the
+protocol is a follow-up. Every existing check that reads consents therefore honours it: campaigns, update messages,
+record sharing, research. An artefact is in force from its `validFrom`, never before: one that starts later is kept
+(`inForce: false`, answered `recorded, in force from …`, shown as "From 9 Dec" on the patient's consents) and becomes the
+patient's consent at the first quarter-hourly round after it starts (`ConsentManagerService.SweepAsync`, audited
+`privacy.cm_consent_started`), unless after it arrived the patient refused that purpose at the hospital, or withdrew it
+there (any consent of it recorded at the hospital withdrawn, or a consent manager's consent of it withdrawn on the
+consents screen, where withdrawing a standing permission withdraws every grant of it): their later word ends it
+(withdrawn at the hospital), and the consent manager is told. A record-sharing consent made from an artefact before
+consents were scoped by their data items (it shared the whole record, for any purpose) is scoped once, at the next round,
+to what its data items name, for the patient's care (audited `privacy.cm_consent_scoped`); one whose items do not all
+name kinds of records is ended instead, and the consent manager told. It ends:
 
 - at the consent manager (`consent.withdrawn`), when the patient's consent is revoked here;
 - in the portal or at the desk (`POST /api/v1/portal/privacy/consent-artefacts/{id}/withdraw`,
