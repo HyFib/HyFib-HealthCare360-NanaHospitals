@@ -2,6 +2,7 @@ using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Clinical.Domain.Safety;
 using HyFib.HealthCare360.Modules.Clinical.Services;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 
 namespace HyFib.HealthCare360.Modules.Clinical.Features.Prescriptions;
 
@@ -215,23 +216,43 @@ internal static class DrugSafetyEndpoints
         return id is null ? TypedResults.Created($"/api/v1/clinical/dose-limits/{limit.Id}", dto) : TypedResults.Ok(dto);
     }
 
-    /// <summary>Register for a date range (IST calendar dates), newest first.</summary>
-    private static async Task<IResult> Register([AsParameters] PageQuery query, DateOnly? from, DateOnly? to, HospitalDbContext db, TimeProvider time,
-        CancellationToken ct)
+    /// <summary>
+    /// Register for a date range (IST calendar dates), newest first. A line names a patient and the Schedule H1/X medicine
+    /// prescribed for them, so it shows the patient only to a user who may open their chart (EHR-07): a restricted (VIP)
+    /// record, or one in a sensitive category the user does not hold, is shown by its initials and without its UHID. The
+    /// medicine, the prescriber and the quantity stay, which is what the register is kept for. Who read the register, and
+    /// whose lines it showed, is PHI access and is audited.
+    /// </summary>
+    private static async Task<IResult> Register([AsParameters] PageQuery query, DateOnly? from, DateOnly? to, HospitalDbContext db, PatientAccessGuard guard,
+        IAuditLogger audit, TimeProvider time, CancellationToken ct)
     {
-        var today = Patients.Services.PatientQueries.Today(time);
-        var (start, end) = ClinicalClock.RangeUtc(from ?? today.AddDays(-30), to ?? today);
+        var today = PatientQueries.Today(time);
+        var (first, last) = (from ?? today.AddDays(-30), to ?? today);
+        var (start, end) = ClinicalClock.RangeUtc(first, last);
+        var request = query.ToRequest();
         var page = await (
                 from r in db.Set<ControlledDrugRegisterEntry>().AsNoTracking()
                 join p in db.Set<Patient>() on r.PatientId equals p.Id
                 where r.PrescribedAt >= start && r.PrescribedAt < end
                 orderby r.PrescribedAt descending
                 select new { Entry = r, p.Uhid, p.FullName })
-            .ToPagedResultAsync(query.ToRequest(), ct);
+            .ToPagedResultAsync(request, ct);
+        var patients = page.Items.Select(x => x.Entry.PatientId).Distinct().ToList();
+        var withheld = await guard.WithheldChartsAsync(patients, ct);
+        await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, "clinical.controlled_register.viewed",
+            $"Viewed the controlled-drug register for {first:yyyy-MM-dd} to {last:yyyy-MM-dd}")
+        {
+            EntityType = nameof(ControlledDrugRegisterEntry),
+            Details = new { from = first, to = last, page = request.Page, shown = patients.Where(id => !withheld.ContainsKey(id)), initialsOnly = withheld.Keys },
+        }, ct);
         var names = await PrintQueries.PractitionerNamesAsync(db, page.Items.Select(x => (Guid?)x.Entry.PractitionerId), ct);
-        return TypedResults.Ok(page.Map(x => new ControlledDrugRegisterDto(x.Entry.Id, x.Entry.PrescriptionId, x.Entry.PrescriptionNumber, x.Entry.PatientId, x.Uhid,
-            x.FullName, x.Entry.PractitionerId, names.GetValueOrDefault(x.Entry.PractitionerId), x.Entry.DrugName, x.Entry.GenericName, x.Entry.Strength,
-            x.Entry.Schedule, x.Entry.Quantity, x.Entry.PrescribedAt, x.Entry.ConfirmedByUserId)));
+        return TypedResults.Ok(page.Map(x =>
+        {
+            var hidden = withheld.ContainsKey(x.Entry.PatientId);
+            return new ControlledDrugRegisterDto(x.Entry.Id, x.Entry.PrescriptionId, x.Entry.PrescriptionNumber, x.Entry.PatientId, hidden ? null : x.Uhid,
+                hidden ? PatientNames.Restricted(x.FullName) : x.FullName, x.Entry.PractitionerId, names.GetValueOrDefault(x.Entry.PractitionerId),
+                x.Entry.DrugName, x.Entry.GenericName, x.Entry.Strength, x.Entry.Schedule, x.Entry.Quantity, x.Entry.PrescribedAt, x.Entry.ConfirmedByUserId);
+        }));
     }
 
     private static string Canonical(string name) => DrugNames.Components(name).FirstOrDefault() ?? string.Empty;
