@@ -599,7 +599,7 @@ ABHA numbers, end in).
 | POST | `/shares/{id}/dismiss` | `patients.register` | Takes a waiting share off the queue without registering anyone |
 | GET | `/patients/{patientId}/abha-checks` | `patients.read` | `AbhaVerificationView[]`: the patient's last five ABHA checks with ABDM, newest first ([Checking a patient's ABHA](#checking-a-patients-abha-abdm-m1)) |
 | POST | `/patients/{patientId}/abha-checks` | `patients.identity.verify` | `{ method: "AbhaNumber" \| "Mobile" }`: ABDM sends a code to the mobile number linked to the ABHA number (or mobile number) on the patient's record |
-| GET | `/patients/{patientId}/consent-requests` | `abdm.records.request` | `AbdmConsentRequestView[]`: the hospital's last 20 requests for the patient's records at other providers, with the consents granted ([Asking for a patient's records](#asking-for-a-patients-records-at-other-providers-abdm-m3)) |
+| GET | `/patients/{patientId}/consent-requests` | `abdm.records.request` | `AbdmConsentRequestView[]`: the hospital's last 20 requests for the patient's records at other providers, with the consents granted ([Asking for a patient's records](#asking-for-a-patients-records-at-other-providers-abdm-m3)). This and the four endpoints below it, and the request's retry, follow the chart's rule: 403 `patient.restricted` for a patient whose chart the caller may not open |
 | POST | `/patients/{patientId}/consent-requests` | `abdm.records.request` | `{ purpose, hiTypes, from, to, eraseAfter }`: asks the patient, through ABDM, in the requesting doctor's name |
 | POST | `/patients/{patientId}/consent-artefacts/{artefactId}/records-requests` | `abdm.records.request` | Asks again for the records under a granted consent (after one failed); 409 while a request of the last 15 minutes awaits its records |
 | GET | `/patients/{patientId}/received-records` | `abdm.records.request` | `AbdmReceivedRecordSummary[]`: the records received from other providers while their consents last, without content |
@@ -1167,6 +1167,14 @@ Then the records themselves (`AbdmHealthInformationService`):
     audited as `phi` / `abdm.records_erased`, one entry per patient naming the records erased (`records`, their ids,
     never their content). The deletes, the keys dropped and the entries commit in one transaction: an erase that fails
     part-way erases nothing, and nothing is erased without its entry.
+
+What staff ask for and read here follows the chart's rule (EHR-07), as the records join the patient's clinical record:
+listing the requests and the providers that hold the patient's records, asking (and asking again), asking for the
+records under a consent, and listing and opening the records received all need the caller to be able to open the
+patient's chart, and the chart of the record kept when it was merged
+(`PatientAccessGuard.EnsureCanOpenDocumentsOfRecordKeptAsync`): a restricted (VIP) record needs
+`patients.restricted.read` or break-the-glass, and one in a sensitive category the category's permission. Otherwise 403
+`patient.restricted`, in words that name no category. The gateway's callbacks are not affected.
 
 NHA's wrapper, which this follows for the shapes, has faults HC360 does not copy: it sends the HIU's notification of
 records received under a header named `HIU` rather than `X-HIU-ID`, and reports a success as `ERRORED`/`FAILED`; it

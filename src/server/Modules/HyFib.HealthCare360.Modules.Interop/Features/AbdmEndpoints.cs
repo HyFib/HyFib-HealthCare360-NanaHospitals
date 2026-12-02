@@ -98,9 +98,10 @@ internal static class AbdmEndpoints
                 (await service.StartAsync(patientId, input, ct)).ToOk())
             .RequirePermission(PatientsPermissions.IdentityVerify)
             .WithValidation<AbhaVerificationStart>();
-        // The hospital as HIU (ABDM M3): asking the patient to share their records at other providers.
+        // The hospital as HIU (ABDM M3): asking the patient to share their records at other providers. Each of these follows
+        // the chart's rule (restricted records and sensitive categories, for the record kept too), refusing with no category.
         abdm.MapGet("/patients/{patientId:guid}/consent-requests", async (Guid patientId, AbdmConsentRequestService service, CancellationToken ct) =>
-                TypedResults.Ok(await service.ListAsync(patientId, ct)))
+                (await service.ListAsync(patientId, ct)).ToOk())
             .RequirePermission(InteropPermissions.AbdmRecordsRequest);
         abdm.MapPost("/patients/{patientId:guid}/consent-requests", async (Guid patientId, AbdmConsentRequestInput input, AbdmConsentRequestService service, CancellationToken ct) =>
                 (await service.RequestAsync(patientId, input, ct)).ToOk())
@@ -113,7 +114,7 @@ internal static class AbdmEndpoints
                 (await service.RequestAsync(patientId, artefactId, ct)).ToOk())
             .RequirePermission(InteropPermissions.AbdmRecordsRequest);
         abdm.MapGet("/patients/{patientId:guid}/received-records", async (Guid patientId, AbdmHealthInformationService service, CancellationToken ct) =>
-                TypedResults.Ok(await service.ListAsync(patientId, ct)))
+                (await service.ListAsync(patientId, ct)).ToOk())
             .RequirePermission(InteropPermissions.AbdmRecordsRequest);
         abdm.MapGet("/patients/{patientId:guid}/received-records/{recordId:guid}", async (Guid patientId, Guid recordId, AbdmHealthInformationService service, CancellationToken ct) =>
                 (await service.ReadAsync(patientId, recordId, ct)).ToOk())

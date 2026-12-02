@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.Interop.Abdm;
 using HyFib.HealthCare360.Modules.Interop.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using Microsoft.Extensions.Logging;
 
 namespace HyFib.HealthCare360.Modules.Interop.Services;
@@ -41,12 +42,17 @@ public sealed record AbdmReceivedRecordView(AbdmReceivedRecordSummary Record, Js
 /// <item><b>Erase</b> (<see cref="EraseAsync"/>): the records are deleted outright when the patient revokes the
 /// consent, when it expires, and at its erase date (<see cref="AbdmReceivedRecordEraser"/>); none is shown past it.</item>
 /// </list>
+/// Staff ask for, list and open the records under the chart's rule (EHR-07): another provider's record of a restricted
+/// (VIP) patient, or of one in a sensitive category, only for those who may open the chart, for the patient and for the
+/// record kept when it was merged (<see cref="PatientAccessGuard.EnsureCanOpenDocumentsOfRecordKeptAsync"/>), with a
+/// refusal that names no category.
 /// </summary>
 internal sealed class AbdmHealthInformationService(
     HospitalDbContext db,
     AbdmGatewayConfiguration configuration,
     IAbdmGatewayClient gateway,
     IFieldProtector protector,
+    PatientAccessGuard guard,
     IAuditLogger audit,
     TimeProvider time,
     ILogger<AbdmHealthInformationService> log)
@@ -68,6 +74,11 @@ internal sealed class AbdmHealthInformationService(
     /// <summary>Asks for the records under the patient's granted artefact again, for a doctor.</summary>
     public async Task<Result<Guid>> RequestAsync(Guid patientId, string artefactId, CancellationToken ct)
     {
+        if ((await guard.EnsureCanOpenDocumentsOfRecordKeptAsync(patientId, ct)).Error is { } denied)
+        {
+            return denied;
+        }
+
         var artefact = await db.Set<AbdmConsentArtefact>().FirstOrDefaultAsync(a => a.PatientId == patientId && a.ArtefactId == artefactId, ct);
         return artefact is null
             ? Error.NotFound("abdm.artefact_not_found", "No consent of this patient's has that id.")
@@ -278,8 +289,13 @@ internal sealed class AbdmHealthInformationService(
     }
 
     /// <summary>The records received for the patient, newest first, while their consents last.</summary>
-    public async Task<IReadOnlyList<AbdmReceivedRecordSummary>> ListAsync(Guid patientId, CancellationToken ct)
+    public async Task<Result<IReadOnlyList<AbdmReceivedRecordSummary>>> ListAsync(Guid patientId, CancellationToken ct)
     {
+        if ((await guard.EnsureCanOpenDocumentsOfRecordKeptAsync(patientId, ct)).Error is { } denied)
+        {
+            return denied;
+        }
+
         var now = time.GetUtcNow();
         var rows = await (
             from r in db.Set<AbdmReceivedRecord>().AsNoTracking()
@@ -288,12 +304,17 @@ internal sealed class AbdmHealthInformationService(
             where r.PatientId == patientId && a.Status == Granted && a.DataEraseAt > now
             orderby r.RecordDate descending, r.CreatedAt descending
             select new { r, a.ArtefactId, a.HipName }).Take(200).ToListAsync(ct);
-        return [.. rows.Select(x => Summary(x.r, x.ArtefactId, x.HipName))];
+        return Result<IReadOnlyList<AbdmReceivedRecordSummary>>.Ok([.. rows.Select(x => Summary(x.r, x.ArtefactId, x.HipName))]);
     }
 
     /// <summary>A received record with its bundle, for a doctor; audited as a read of the patient's records.</summary>
     public async Task<Result<AbdmReceivedRecordView>> ReadAsync(Guid patientId, Guid recordId, CancellationToken ct)
     {
+        if ((await guard.EnsureCanOpenDocumentsOfRecordKeptAsync(patientId, ct)).Error is { } denied)
+        {
+            return denied;
+        }
+
         var now = time.GetUtcNow();
         var row = await (
             from r in db.Set<AbdmReceivedRecord>().AsNoTracking()
