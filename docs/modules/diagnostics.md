@@ -197,9 +197,9 @@ Proficiency testing for NABL 112 and ISO 15189 7.3.7.3. Every change is audited 
 | GET | `/studies/{id}/images/series/{seriesUid}` | `radiology.images.view` | → `ImageSeriesDetail` (the series' objects in instance-number order, with frame counts, up to 2000) |
 | GET | `/studies/{id}/images/series/{seriesUid}/thumbnail` | `radiology.images.view`, rate limit `radiology-images` | → JPEG or PNG at 160 px: the PACS's series thumbnail, or the middle image rendered small |
 | GET | `/studies/{id}/images/series/{seriesUid}/instances/{instanceUid}/rendered?frame&size` | `radiology.images.view`, rate limit `radiology-images` | → JPEG or PNG; `size` 64–2048 (default 1024), `frame` 1–10000 for multi-frame objects |
-| GET · POST | `/studies/{id}/ai-findings` | GET: reports.write/verify · POST: `radiology.worklist` | `SubmitAiFindingRequest` (engine, version, finding, confidence, isUrgent) → `AiFindingDto`. Both only for a user who may open the patient's record, as the study opens (403 `patient.restricted`; an engine's account posts for a restricted record only with restricted-read); the GET audits "Viewed the AI findings of imaging study …" |
+| GET · POST | `/studies/{id}/ai-findings` | GET: reports.write/verify · POST: `radiology.worklist` | `SubmitAiFindingRequest` (engine, version, finding, confidence, isUrgent) → `AiFindingDto`. The GET opens only for a user who may open the patient's record, as the study does (403 `patient.restricted`), and audits "Viewed the AI findings of imaging study …". The POST is the AI engine's, for every study it reads, a restricted record's too: its account needs no restricted-read, so a VIP's study keeps its triage (the urgent alert and the worklist's priority), and the answer is only the finding it posted |
 | POST | `/ai-findings/{findingId}/review` | reports.write or reports.verify | `ReviewAiFindingRequest` (acknowledge, note) → `AiFindingDto`; only for a user who may open the record of the finding's study |
-| GET | `/worklist/mwl?date&station&modality` | `radiology.worklist` | → `ModalityWorklistItem[]`: the signed-in facility's worklist for one day as the DICOM worklist server offers it (PN names, `yyyyMMdd`/`HHmmss`, sex M/F/O, XR sent as CR, 2.25 UIDs), for checking what a modality should see. A restricted patient the user may not open reads "Restricted patient" here (the modality itself gets the name, for the images); audited as a work list |
+| GET | `/worklist/mwl?date&station&modality` | `radiology.worklist` | → `ModalityWorklistCheckItem[]`: the signed-in facility's worklist for one day as the DICOM worklist server offers it (PN names, `yyyyMMdd`/`HHmmss`, sex M/F/O, XR sent as CR, 2.25 UIDs), with each patient's age, for checking what a modality should see. A restricted patient the user may not open reads "Restricted patient" here, without the date of birth (`isRestricted`); the modality itself gets both, for the images. Audited as a work list |
 | GET | `/reporting-worklist?modality` | reports.write or reports.verify | → `PagedResult<ImagingStudyListItem>` (urgent AI findings, then STAT, then oldest acquisition) |
 | GET | `/reports/{reportId}` | studies.read, worklist or reports.write (same as `/studies`) | → `ReportStudyRef` (studyId, reportId, status). Opens a report from the doctor's worklist (`WorklistResult.reportId`) or the patient's chart (a timeline result's `id`, a completed order line's `resultReference`) by its study; 404 when the report or its study is not visible in the facility. Ids only, so no PHI audit (opening the study audits) |
 | GET | `/tat?from&to&modality` | studies.read or reports.verify | → `RadiologyTatReport` (order→acquisition→report median/P90 per modality, repeat rate and reasons) |
@@ -250,8 +250,8 @@ Warning (`form_f.cancel_refused`), with the reason given. A completed form is ne
 | PUT | `/studies/{id}/form-f` | form_f.record or .sign | `SaveFormFDeclarationRequest` (age, husband or father, address, phone, living sons and daughters, LMP or weeks, referral and referring doctor, indications, womanDeclared = true, version: null on the first save) → `FormFDto` |
 | POST | `/studies/{id}/form-f/complete` | `radiology.form_f.sign` | `CompleteFormFRequest` (result, conveyedTo, conveyedOn, mtpIndicated, mtpIndication, doctorDeclared = true, version) → `FormFDto`; only once the study is acquired; the signer is recorded as the performing doctor |
 | GET | `/studies/{id}/form-f/document` · `/pdf` | as GET | → the printable Form F (Sections A, B and D) / its PDF; audited |
-| GET | `/form-f/register?year&month` | `radiology.form_f.register` | → `FormFRegister` (completed forms by date of the ultrasound, and the month's forms not yet completed) |
-| GET | `/form-f/register/export?year&month` | `radiology.form_f.register` | → CSV; audited as a PHI export (`radiology.form_f.exported`) |
+| GET | `/form-f/register?year&month` | `radiology.form_f.register` | → `FormFRegister` (completed forms by date of the ultrasound, and the month's forms not yet completed). Statutory, so every woman is named in full, whatever her record; each view is audited (`radiology.form_f.register.viewed`, with the women shown) |
+| GET | `/form-f/register/export?year&month` | `radiology.form_f.register` | → CSV for the Appropriate Authority, complete like the register; audited as a PHI export (`radiology.form_f.exported`) |
 
 ### Cardiology — `/api/v1/cardiology`
 | Method | Path | Permission | Request → response |
@@ -361,28 +361,35 @@ The department's lists show a patient whose chart the user may not open as the b
 ward round and the OPD queue show them (`WorkListPrivacy`, from `PatientAccessGuard.WithheldChartsAsync`): the lab
 worklist and its critical-results card, the tubes to draw, the order (accession) list, the report list, the tests sent
 out, the unmatched analyser results, a tube found by its barcode at the receiving desk, the critical call register, the
-radiology and cardiology study lists and reporting worklists, the modality worklist's JSON, and the PCPNDT Form F
-register and its export.
+radiology and cardiology study lists and reporting worklists, and the modality worklist's JSON.
 
 * A restricted (VIP) record reads "Restricted patient" (`isRestricted`). The UHID, the age and sex, the accession and
   tube numbers and the test or study stay, so the bench still matches the sample and the patient by UHID and barcode.
-  What would name the patient another way goes too: an unmatched result's detail (a patient mismatch names the tube's
-  patient) reads "Restricted record", and a Form F row's husband or father reads "Restricted record".
+  Its clinical free text goes (a critical call's finding reads "Restricted record", and its notes go), and so does what
+  would name the patient another way: a patient mismatch's detail among the unmatched results loses the sample's
+  patient's name and UHID (what the analyser sent, and whom it named, stay for the lab to judge the mismatch), and the
+  modality worklist's JSON loses the date of birth (the age shows, as on the lists).
 * A record in a sensitive category the user does not hold (HIV, mental health, MTP, sexual violence) keeps its name and
-  UHID (`isConfidential`), so the patient is still served.
-* Either way the clinical free text is left out: a critical call's finding reads "Restricted record" or "Confidential
-  record" and its notes go, and a Form F row's result goes. The test or study stays, because the bench performs it.
-  Nothing says why: the row is marked, not with the category.
+  UHID (`isConfidential`), so the patient is still served, and what the department's own pages show of it (a critical
+  call's finding). Only free text the bench does not need goes (a critical call's notes). Nothing says why: the row is
+  marked, not with the category.
 * Whoever holds restricted-read, or has break-the-glass running for the patient, sees the list as before.
 * Every list view is recorded as the visit list is (A-1, `visit.searched`): a PHI-access entry with what was listed or
   searched for, the filters, the page, how many matched and the patients shown (`lab.worklist.searched`,
   `lab.collection.searched`, `lab.orders.searched`, `lab.reports.searched`, `lab.outsourced.searched`,
   `lab.unmatched.searched`, `diagnostics.critical_calls.searched`, `radiology.studies.searched`,
-  `radiology.reporting_worklist.searched`, `radiology.modality_worklist.searched`, `radiology.form_f.register.viewed`,
-  `cardiology.studies.searched`, `cardiology.reporting_worklist.searched`). The Form F export keeps its own
-  `radiology.form_f.exported`.
+  `radiology.reporting_worklist.searched`, `radiology.modality_worklist.searched`, `cardiology.studies.searched`,
+  `cardiology.reporting_worklist.searched`). The screens fetch their lists again every minute and on live events, so the
+  same view by the same user (the same list, search, filters and page, showing the same patients) is recorded once in 15
+  minutes, on any server (`IClusterStore`); a new search, page or patient on the page records a new entry.
 
-The screens mark such a row with a "Restricted" or "Confidential" badge, as the ward screens do (`RecordPrivacyBadge`).
+The PCPNDT Form F register is not one of these lists. It is statutory: the register and its export for the Appropriate
+Authority name every woman in full, with her husband or father and the result, whatever her record, to the holders of
+`radiology.form_f.register`, as the MTP register does. Every view is audited (`radiology.form_f.register.viewed`, with
+the women shown) and every export (`radiology.form_f.exported`).
+
+The screens mark a masked row with a "Restricted" or "Confidential" badge, as the ward screens do (`RecordPrivacyBadge`),
+and the send-out and receive-report dialogs show the UHID beside the name, so an outside report is checked against it.
 Opening the record from a row is guarded as before: a restricted record's sheet, study or report asks for break-the-glass.
 
 ## Workflow rules
