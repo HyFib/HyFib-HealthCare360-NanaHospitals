@@ -69,6 +69,33 @@ public sealed class StayEndWardWorkTests(HospitalServer server)
         (await BedAsync(nurse, bed.BedId)).Status.ShouldBe(BedStatus.Vacant);
     }
 
+    [Fact]
+    public async Task An_urgent_move_whose_acceptance_was_never_recorded_is_closed_when_the_stay_ends()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var (_, stay) = await DischargeStays.AdmitAsync(server, frontOffice, doctor);
+
+        // A step-up to the ICU, moved at once: the ICU is to record its acceptance within the hour.
+        var icu = await TestBeds.AddAsync(server, "ICU");
+        var moved = await nurse.PostAsync<TransferRequestDto>($"{DischargeStays.Admissions}/{stay.Id}/transfer-requests",
+            new RequestTransferRequest(icu.BedId, "NEWS2 9: septic shock", "Hypotensive despite 2 L fluids; noradrenaline needed.", null, null, true));
+        moved.Status.ShouldBe(TransferRequestStatus.MovedAwaitingAcceptance);
+        (await OpenTransfersAsync(nurse, moved.ToWardId)).ShouldContain(t => t.Id == moved.Id);
+
+        // The stay ends before anyone records the acceptance: the move leaves the ICU's open list, closed with the reason.
+        await frontOffice.PostAsync($"{DischargeStays.Admissions}/{stay.Id}/cancel", new CancelAdmissionRequest("Admitted under the wrong patient's record"));
+        (await OpenTransfersAsync(nurse, moved.ToWardId)).ShouldNotContain(t => t.Id == moved.Id);
+        var closed = (await nurse.GetAsync<List<TransferRequestDto>>($"/api/v1/inpatient/transfer-requests?openOnly=false&wardId={moved.ToWardId}"))
+            .Single(t => t.Id == moved.Id);
+        (closed.Status, closed.DecisionNote, closed.IsAcceptanceOverdue).ShouldBe(
+            (TransferRequestStatus.StayEnded, "Closed with no acceptance recorded: the admission was cancelled.", false));
+    }
+
+    private static async Task<List<TransferRequestDto>> OpenTransfersAsync(ApiClient nurse, Guid wardId) =>
+        await nurse.GetAsync<List<TransferRequestDto>>($"/api/v1/inpatient/transfer-requests?wardId={wardId}");
+
     private static async Task<List<EscalationDto>> OpenOnWardAsync(ApiClient nurse, Guid wardId) =>
         await nurse.GetAsync<List<EscalationDto>>($"/api/v1/nursing/escalations?wardId={wardId}");
 

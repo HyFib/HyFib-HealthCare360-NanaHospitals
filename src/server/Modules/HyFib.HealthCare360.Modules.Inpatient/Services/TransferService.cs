@@ -257,15 +257,29 @@ public sealed class TransferService(
     /// <summary>
     /// Runs in the unit of work that ends the stay (a completed discharge, a cancelled admission): a transfer still waiting for
     /// the receiving ward is cancelled, for <paramref name="reason"/>, and the bed it held for the patient is released at once
-    /// rather than at the end of its hold. Audited. Stages only; never saves (the bed board is told after the commit).
+    /// rather than at the end of its hold; an urgent move whose acceptance is still to be recorded is closed
+    /// (<see cref="TransferRequest.CloseForStayEnd"/>), so neither stays on the receiving ward's open list. Audited. Stages
+    /// only; never saves (the bed board is told after the commit).
     /// </summary>
     internal async Task CancelForStayEndAsync(Guid admissionId, string reason, CancellationToken ct)
     {
         var now = time.GetUtcNow();
         var ignore = new[] { HospitalDbContext.FacilityFilter };
-        var waiting = await db.Set<TransferRequest>().IgnoreQueryFilters(ignore)
-            .Where(t => t.AdmissionId == admissionId && t.Status == TransferRequestStatus.Pending)
+        var open = await db.Set<TransferRequest>().IgnoreQueryFilters(ignore)
+            .Where(t => t.AdmissionId == admissionId
+                        && (t.Status == TransferRequestStatus.Pending || t.Status == TransferRequestStatus.MovedAwaitingAcceptance))
             .ToListAsync(ct);
+        foreach (var moved in open.Where(t => t.Status == TransferRequestStatus.MovedAwaitingAcceptance && t.CloseForStayEnd(reason, now).IsSuccess))
+        {
+            audit.Add(new AuditEntry(AuditCategories.Clinical, "inpatient.transfer_closed_stay_ended", $"Closed the urgent transfer with no acceptance recorded: {reason}")
+            {
+                PatientId = moved.PatientId,
+                EntityType = nameof(TransferRequest),
+                EntityId = moved.Id.ToString(),
+            });
+        }
+
+        var waiting = open.Where(t => t.Status == TransferRequestStatus.Pending).ToList();
         foreach (var transfer in waiting.Where(t => t.Cancel(currentUser.UserId, currentUser.DisplayName ?? "HC360", reason, now).IsSuccess))
         {
             var bed = await db.Set<Bed>().IgnoreQueryFilters(ignore).FirstOrDefaultAsync(b => b.Id == transfer.ToBedId, ct);

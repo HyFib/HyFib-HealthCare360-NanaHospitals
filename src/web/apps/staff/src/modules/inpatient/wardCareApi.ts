@@ -190,13 +190,16 @@ export interface EscalationDto {
 
 // ------------------------------------------------------------------ transfer requests
 
-export type TransferRequestStatus = 'Pending' | 'Completed' | 'MovedAwaitingAcceptance' | 'Declined' | 'Cancelled';
+/** StayEnded: an urgent move whose acceptance was never recorded, closed when the stay ended. */
+export type TransferRequestStatus =
+  'Pending' | 'Completed' | 'MovedAwaitingAcceptance' | 'Declined' | 'Cancelled' | 'StayEnded';
 export const TRANSFER_STATUS_LABEL: Record<TransferRequestStatus, string> = {
   Pending: 'Waiting for the receiving ward',
   Completed: 'Accepted, moved',
   MovedAwaitingAcceptance: 'Moved (urgent), acceptance due',
   Declined: 'Declined',
   Cancelled: 'Cancelled',
+  StayEnded: 'Closed: the stay ended',
 };
 
 export interface TransferRequestDto {
