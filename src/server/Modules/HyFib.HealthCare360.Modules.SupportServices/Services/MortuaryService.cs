@@ -185,10 +185,18 @@ internal sealed class MortuaryService(
             return Error.Field("policeStation", "Name the police station of a medico-legal body.");
         }
 
+        // The number and the body's record are kept together or not at all: a save that fails (the slot taken meanwhile) leaves
+        // no gap in the mortuary register.
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         body.Number = await numbers.NextAsync(SupportServicesNumberSeries.MortuaryBody, facility, ct);
         body.Store(slot);
         db.Add(body);
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
         return await DtoAsync(body, ct);
     }
 
