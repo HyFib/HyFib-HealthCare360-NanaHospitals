@@ -426,6 +426,8 @@ export interface BedBoardItem {
   reservedUntil: string | null;
   occupant: BedOccupant | null;
   alerts: BedAlert[];
+  /** The bed's row version, sent back with an action taken on it (sending it for cleaning) so a stale board is refused. */
+  version?: number;
 }
 
 export interface BedCounts {
@@ -1051,8 +1053,9 @@ export const bedApi = {
   startMaintenance: (bedId: string, reason: string) =>
     api.post<BedDto>(`/api/v1/beds/${bedId}/maintenance`, { reason }),
   endMaintenance: (bedId: string) => api.post<BedDto>(`/api/v1/beds/${bedId}/maintenance/complete`),
-  sendForCleaning: (bedId: string, notes: string | null) =>
-    api.post<BedDto>(`/api/v1/beds/${bedId}/cleaning`, { notes }),
+  /** Refused for a bed a patient is in, and for a bed changed since the board showed it (`version`). */
+  sendForCleaning: (bedId: string, notes: string | null, version: number) =>
+    api.post<BedDto>(`/api/v1/beds/${bedId}/cleaning`, { notes, version }),
   startCleaning: (taskId: string) => api.post<HousekeepingTaskDto>(`/api/v1/beds/housekeeping/${taskId}/start`),
   completeCleaning: (taskId: string, notes: string | null) =>
     api.post<HousekeepingTaskDto>(`/api/v1/beds/housekeeping/${taskId}/complete`, { notes }),

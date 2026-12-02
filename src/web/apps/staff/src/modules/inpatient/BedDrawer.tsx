@@ -136,7 +136,7 @@ export function BedDrawer({
         case 'endMaintenance':
           return bedApi.endMaintenance(bed.bedId);
         case 'sendForCleaning':
-          return bedApi.sendForCleaning(bed.bedId, text || null);
+          return bedApi.sendForCleaning(bed.bedId, text || null, bed.version ?? 0);
         case 'startCleaning':
           return task ? bedApi.startCleaning(task.id) : undefined;
         case 'completeCleaning':

@@ -65,7 +65,7 @@ public sealed class BedBoardService(
                 }
 
                 return new BedBoardItem(b.Id, b.Label, b.RoomId is { } roomId ? rooms.GetValueOrDefault(roomId) : null, b.Status, b.StatusReason,
-                    b.StatusChangedAt, b.HasOxygen, b.HasVentilator, b.HasMonitor, b.ReservedUntil, occupant, alerts);
+                    b.StatusChangedAt, b.HasOxygen, b.HasVentilator, b.HasMonitor, b.ReservedUntil, occupant, alerts, b.Version);
             }).ToList();
             return new BedBoardWard(w.Id, w.Code, w.Name, w.Type, w.Floor, w.NurseStation, BedCounts.From(wardBeds.Select(b => b.Status)), items);
         }).ToList();

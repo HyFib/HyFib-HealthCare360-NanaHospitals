@@ -38,8 +38,10 @@ internal static class BedEndpoints
             .RequirePermission(InpatientPermissions.BedsManage).WithValidation<BedReasonRequest>();
         group.MapPost("/{id:guid}/maintenance/complete", async (Guid id, BedService beds, CancellationToken ct) => (await beds.EndMaintenanceAsync(id, ct)).ToOk())
             .RequirePermission(InpatientPermissions.BedsManage);
-        group.MapPost("/{id:guid}/cleaning", async (Guid id, BedNoteRequest r, BedService beds, CancellationToken ct) => (await beds.MarkForCleaningAsync(id, r.Notes, ct)).ToOk())
-            .RequireAnyPermission(InpatientPermissions.BedsManage, InpatientPermissions.BedsHousekeeping).WithValidation<BedNoteRequest>();
+        // Only a bed no patient is in, as the board showed it: a stale board's request is refused (409).
+        group.MapPost("/{id:guid}/cleaning", async (Guid id, SendForCleaningRequest r, BedService beds, CancellationToken ct) =>
+                (await beds.MarkForCleaningAsync(id, r.Notes, r.Version, ct)).ToOk())
+            .RequireAnyPermission(InpatientPermissions.BedsManage, InpatientPermissions.BedsHousekeeping).WithValidation<SendForCleaningRequest>();
 
         group.MapGet("/housekeeping", async (HousekeepingStatus? status, Guid? wardId, BedBoardService board, CancellationToken ct) =>
                 TypedResults.Ok(await board.HousekeepingAsync(status, wardId, ct)))
