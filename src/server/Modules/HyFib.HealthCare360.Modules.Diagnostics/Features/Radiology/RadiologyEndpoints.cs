@@ -47,10 +47,10 @@ internal static class RadiologyEndpoints
         studies.MapPost("/{id:guid}/reconcile", (Guid id, ImagingService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
                 ChangeAsync(id, db, guard, () => s.ReconcileAsync(id, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist);
-        studies.MapGet("/{id:guid}/ai-findings", async (Guid id, ImagingService s, CancellationToken ct) => TypedResults.Ok(await s.AiFindingsAsync(id, ct)))
+        studies.MapGet("/{id:guid}/ai-findings", AiFindings)
             .RequireAnyPermission(DiagnosticsPermissions.RadiologyReportsWrite, DiagnosticsPermissions.RadiologyReportsVerify);
-        studies.MapPost("/{id:guid}/ai-findings", async (Guid id, SubmitAiFindingRequest r, ImagingService s, CancellationToken ct) =>
-                (await s.SubmitAiFindingAsync(id, r, ct)).ToCreated(f => $"/api/v1/radiology/studies/{id}/ai-findings"))
+        studies.MapPost("/{id:guid}/ai-findings", (Guid id, SubmitAiFindingRequest r, ImagingService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                GuardedAsync(id, db, guard, async () => (await s.SubmitAiFindingAsync(id, r, ct)).ToCreated(f => $"/api/v1/radiology/studies/{id}/ai-findings"), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist).WithValidation<SubmitAiFindingRequest>();
 
         var radiology = app.MapGroup("/api/v1/radiology").WithTags("Radiology");
@@ -60,8 +60,7 @@ internal static class RadiologyEndpoints
             .RequireAnyPermission(DiagnosticsPermissions.RadiologyReportsWrite, DiagnosticsPermissions.RadiologyReportsVerify);
         radiology.MapPost("/pacs/reconcile", async (ImagingService s, CancellationToken ct) => (await s.ReconcileRecentAsync(ct)).ToOk())
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist);
-        radiology.MapPost("/ai-findings/{findingId:guid}/review", async (Guid findingId, ReviewAiFindingRequest r, ImagingService s, CancellationToken ct) =>
-                (await s.ReviewAiFindingAsync(findingId, r, ct)).ToOk())
+        radiology.MapPost("/ai-findings/{findingId:guid}/review", ReviewAiFinding)
             .RequireAnyPermission(DiagnosticsPermissions.RadiologyReportsWrite, DiagnosticsPermissions.RadiologyReportsVerify)
             .WithValidation<ReviewAiFindingRequest>();
         radiology.MapGet("/tat", async (DateOnly? from, DateOnly? to, Modality? modality, ImagingService s, CancellationToken ct) =>
@@ -156,8 +155,16 @@ internal static class RadiologyEndpoints
     /// (EHR-07), as the study and its report open: the answer is the study or the report as their pages show them, and
     /// writing into a restricted record reveals it. The change itself is recorded by the data audit.
     /// </summary>
-    internal static async Task<IResult> ChangeAsync<T>(
-        Guid studyId, HospitalDbContext db, PatientAccessGuard guard, Func<Task<Result<T>>> change, CancellationToken ct)
+    internal static Task<IResult> ChangeAsync<T>(
+        Guid studyId, HospitalDbContext db, PatientAccessGuard guard, Func<Task<Result<T>>> change, CancellationToken ct) =>
+        GuardedAsync(studyId, db, guard, async () => (await change()).ToOk(), ct);
+
+    /// <summary>
+    /// Answers with <paramref name="answer"/> only for a user who may open the study's patient's record (EHR-07); a study not
+    /// found is 404, as is one of another facility.
+    /// </summary>
+    private static async Task<IResult> GuardedAsync(
+        Guid studyId, HospitalDbContext db, PatientAccessGuard guard, Func<Task<IResult>> answer, CancellationToken ct)
     {
         var patientId = await db.Set<ImagingStudy>().AsNoTracking().Where(s => s.Id == studyId).Select(s => (Guid?)s.PatientId).FirstOrDefaultAsync(ct);
         if (patientId is null)
@@ -166,7 +173,42 @@ internal static class RadiologyEndpoints
         }
 
         var access = await guard.EnsureCanOpenAsync(patientId.Value, ct);
-        return access.IsFailure ? access.Error!.ToProblem() : (await change()).ToOk();
+        return access.IsFailure ? access.Error!.ToProblem() : await answer();
+    }
+
+    /// <summary>
+    /// The AI engine's findings on a study (IMG-05): what it found, how sure it was, whether it is urgent, and who reviewed
+    /// it with their note. They are the patient's clinical record, so they open as the study does: only for a user who may
+    /// open the patient's record (EHR-07), and every look is audited as a look at the record.
+    /// </summary>
+    private static async Task<IResult> AiFindings(
+        Guid id, ImagingService service, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
+    {
+        var study = await db.Set<ImagingStudy>().AsNoTracking().Where(s => s.Id == id).Select(s => new { s.PatientId, s.AccessionNumber }).FirstOrDefaultAsync(ct);
+        if (study is null)
+        {
+            return Error.NotFound(nameof(ImagingStudy), id).ToProblem();
+        }
+
+        var access = await guard.EnsureCanOpenAsync(study.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!.ToProblem();
+        }
+
+        var findings = await service.AiFindingsAsync(id, ct);
+        await audit.PatientRecordAccessedAsync(study.PatientId, $"Viewed the AI findings of imaging study {study.AccessionNumber}", ct);
+        return TypedResults.Ok(findings);
+    }
+
+    /// <summary>A radiologist's review of an AI finding, made only for a user who may open the study's patient's record.</summary>
+    private static async Task<IResult> ReviewAiFinding(
+        Guid findingId, ReviewAiFindingRequest request, ImagingService service, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct)
+    {
+        var studyId = await db.Set<ImagingAiFinding>().AsNoTracking().Where(f => f.Id == findingId).Select(f => (Guid?)f.ImagingStudyId).FirstOrDefaultAsync(ct);
+        return studyId is null
+            ? Error.NotFound(nameof(ImagingAiFinding), findingId).ToProblem()
+            : await ChangeAsync(studyId.Value, db, guard, () => service.ReviewAiFindingAsync(findingId, request, ct), ct);
     }
 
     private static async Task<IResult> Get(Guid id, ImagingService service, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)

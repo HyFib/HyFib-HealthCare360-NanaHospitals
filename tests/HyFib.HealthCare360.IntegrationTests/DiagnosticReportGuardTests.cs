@@ -4,11 +4,13 @@ using HyFib.HealthCare360.Modules.Diagnostics.Domain.Imaging;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.Cardiology;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.Radiology;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
+using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
 using HyFib.HealthCare360.SharedKernel;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HyFib.HealthCare360.IntegrationTests;
@@ -62,6 +64,46 @@ public sealed class DiagnosticReportGuardTests(HospitalServer server)
             .ShouldBe(HttpStatusCode.Forbidden);
         var ecgNow = await admin.GetAsync<CardiologyStudyDetail>($"/api/v1/cardiology/studies/{ecg}");
         (ecgNow.Status, ecgNow.Report).ShouldBe((CardiologyStudyStatus.Acquired, (CardiologyReportDto?)null));
+    }
+
+    /// <summary>
+    /// The AI engine's findings on a restricted record's study (review of 2 December 2026): they are the patient's clinical
+    /// record, yet any radiologist read them and their review notes, with no access log, and anyone in the department
+    /// posted or reviewed one. They open, are posted and are reviewed only by those who may open the record, and every look
+    /// is recorded as access to the record.
+    /// </summary>
+    [Fact]
+    public async Task A_restricted_records_ai_findings_open_and_change_only_for_those_who_may_open_the_record()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.Admin);
+        var radiographer = await server.SignInAsync(HospitalServer.Users.Radiographer);
+        var radiologistName = "it-radiologist-" + Letters(6);
+        await server.CreateStaffAccountAsync(radiologistName, SystemRoles.Radiologist);
+        var (radiologist, _) = await server.SignInNewSessionAsync(radiologistName);
+        var vip = await RegisterAsync(admin, vip: true);
+        var acquired = await AddStudyAsync(admin, vip, ImagingStudyStatus.Acquired);
+        var submitted = new SubmitAiFindingRequest("ChestAI", "2.1", "Right lower lobe opacity, possible consolidation.", 0.91m, IsUrgent: false);
+
+        // An engine's account that may not open the record posts nothing on it; one that may, posts the finding.
+        (await StatusAsync(radiographer, HttpMethod.Post, $"/api/v1/radiology/studies/{acquired}/ai-findings", submitted)).ShouldBe(HttpStatusCode.Forbidden);
+        var finding = await admin.PostAsync<AiFindingDto>($"/api/v1/radiology/studies/{acquired}/ai-findings", submitted);
+
+        // The radiologist may not open the record: the findings are neither shown nor reviewed.
+        (await StatusAsync(radiologist, HttpMethod.Get, $"/api/v1/radiology/studies/{acquired}/ai-findings", null)).ShouldBe(HttpStatusCode.Forbidden);
+        (await StatusAsync(radiologist, HttpMethod.Post, $"/api/v1/radiology/ai-findings/{finding.Id}/review", new ReviewAiFindingRequest(true, "Agree.")))
+            .ShouldBe(HttpStatusCode.Forbidden);
+        (await StatusAsync(radiologist, HttpMethod.Post, $"/api/v1/radiology/ai-findings/{Guid.NewGuid()}/review", new ReviewAiFindingRequest(true, null)))
+            .ShouldBe(HttpStatusCode.NotFound);
+
+        // Whoever may open it reads and reviews them, and each look is recorded as access to the record.
+        (await admin.PostAsync<AiFindingDto>($"/api/v1/radiology/ai-findings/{finding.Id}/review", new ReviewAiFindingRequest(true, "Agree.")))
+            .Status.ShouldBe(AiFindingStatus.Acknowledged);
+        (await admin.GetAsync<List<AiFindingDto>>($"/api/v1/radiology/studies/{acquired}/ai-findings")).ShouldHaveSingleItem().Finding
+            .ShouldBe("Right lower lobe opacity, possible consolidation.");
+        await using var scope = server.Services.CreateAsyncScope();
+        (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking()
+                .CountAsync(e => e.PatientId == vip && e.Action == "patient.accessed" && e.Summary!.StartsWith("Viewed the AI findings of imaging study "), Ct))
+            .ShouldBe(1, "the refused look is not a look");
     }
 
     /// <summary>An X-ray chest of the patient at the admin's facility, in <paramref name="status"/>, as the radiology screens would have left it.</summary>
