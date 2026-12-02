@@ -15,7 +15,9 @@ namespace HyFib.HealthCare360.Modules.VirtualCare.Hubs;
 /// <summary>
 /// WebRTC signalling for 1:1 video consultations at <c>/hubs/telehealth</c> (TEL-02/03/05). Three ways in:
 /// staff with a JWT and <c>telehealth.consult</c>; portal patients with a JWT whose <c>PortalPatientScope</c> covers
-/// the session's patient; and guests holding the time-limited join token from the SMS/WhatsApp link, who give their own
+/// the session's patient on the account's own number (a family member it reaches only through a family link, from a number
+/// of their own, joins as a guest under their own name: <see cref="JoinAsPatient"/>); and guests holding the time-limited
+/// join token from the SMS/WhatsApp link, who give their own
 /// name (<see cref="TelehealthGuestName"/>). Patients wait in a virtual waiting room until a clinician admits them; only
 /// participants in the call may exchange offers, answers, ICE candidates and chat, a patient-side connection's offers,
 /// answers and ICE candidates go only to the doctor's connections, and the doctor can turn away anyone waiting and remove
@@ -138,7 +140,12 @@ public sealed class TelehealthHub(
         return await JoinResultAsync(session, participant, inCall: true);
     }
 
-    /// <summary>A signed-in portal patient (or a family member sharing the verified mobile number) enters the waiting room.</summary>
+    /// <summary>
+    /// A signed-in portal patient (or a family member sharing the verified mobile number) enters the waiting room as the
+    /// patient. A family member who reaches the patient through a family link, from a mobile number of their own, is not the
+    /// patient: they join as a guest under their own name (<see cref="FamilyMemberName"/>), wait for the doctor as anyone the
+    /// link reaches does, and the doctor can remove them from the call, which a portal patient never is.
+    /// </summary>
     public async Task<TelehealthJoinResult> JoinAsPatient(Guid sessionId)
     {
         var caller = new HubCallerUser(Context.User);
@@ -155,9 +162,15 @@ public sealed class TelehealthHub(
         }
 
         var session = await FindAsync(sessionId);
-        if (session is null || !await new PortalPatientScope(db, caller).CanAccessAsync(session.PatientId, Aborted))
+        var scope = new PortalPatientScope(db, caller);
+        if (session is null || !await scope.CanAccessAsync(session.PatientId, Aborted))
         {
             throw new HubException("This consultation is not linked to your mobile number.");
+        }
+
+        if (!(await scope.OwnNumberPatientIdsAsync(Aborted)).Contains(session.PatientId))
+        {
+            return await JoinPatientSideAsync(session, TelehealthRole.Guest, userId, FamilyMemberName(caller.DisplayName), returning: null, waitingAs: null, credential: null);
         }
 
         var name = await db.Set<Patient>().Where(p => p.Id == session.PatientId).Select(p => p.FullName).FirstOrDefaultAsync(Aborted);
@@ -577,6 +590,18 @@ public sealed class TelehealthHub(
         }
 
         return await JoinResultAsync(session, participant, inCall, keep);
+    }
+
+    /// <summary>
+    /// How the doctor sees a family member who joined from the portal through a family link: by the name of their own portal
+    /// account (the patient their own number belongs to, else their masked number), marked as a family member, never by the
+    /// patient's name.
+    /// </summary>
+    internal static string FamilyMemberName(string? accountName)
+    {
+        const string Marker = " (family member)";
+        var own = string.Join(' ', (accountName ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return own.Length == 0 ? "Family member" : (own.Length > 100 ? own[..100] : own) + Marker;
     }
 
     private TelehealthParticipant NewSeat(TelehealthSession session, TelehealthRole role, Guid? userId, string displayName, DateTimeOffset now, DateTimeOffset? admittedAt) =>
