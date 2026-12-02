@@ -17,9 +17,11 @@ namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
 /// Sessions on shared ward computers and family phones (review T5), over the real API: a page that has just opened is no
-/// sign of its session's user at the screen (W-1); refreshes of one token at once leave one chain of tokens, not two
-/// (ID-8); a live connection to the events hub ends with its session (ID-5); and a portal account follows the patient its
-/// mobile number finds now (ID-6). Each test signs in a session of its own, so the accounts' cached sessions stay.
+/// sign of its session's user at the screen, and one that knows of no use brings a staff session back locked (W-1);
+/// refreshes of one token at once leave one chain of tokens, not two (ID-8); a live connection to the events hub ends with
+/// its session (ID-5); and a portal account keeps its patient while that record is still its own to see, and follows the
+/// one its mobile number finds once it is not (ID-6). Each test signs in a session of its own, so the accounts' cached
+/// sessions stay.
 /// </summary>
 public sealed class SessionHygieneTests(HospitalServer server)
 {
@@ -66,10 +68,26 @@ public sealed class SessionHygieneTests(HospitalServer server)
         var (client, cookie) = await server.SignInNewSessionAsync(HospitalServer.Users.Pharmacist);
         await IdleAsync(client, TimeSpan.FromMinutes(3));
 
-        using var restored = await RefreshAsync(cookie, NoUse);
+        // Its own user reloads it: the app kept the session's last use on the computer, three minutes ago, and says so.
+        using var restored = await RefreshAsync(cookie, "180");
 
         (await restored.Content.ReadFromJsonAsync<AuthResult>(ApiClient.Json, Ct))!.Restriction.ShouldBeNull();
         (await StatusOfAsync(client)).ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task A_page_that_knows_of_no_use_brings_the_session_back_locked_however_soon_it_opens()
+    {
+        var (client, cookie) = await server.SignInNewSessionAsync(HospitalServer.Users.Pharmacist);
+        await IdleAsync(client, TimeSpan.FromMinutes(3));
+
+        // The computer kept no last use (its storage was cleared or is blocked, or the sign-out never reached the server):
+        // well within the idle lock time, the screen still comes back locked, for its own user's PIN.
+        using var restored = await RefreshAsync(cookie, NoUse);
+
+        restored.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await restored.Content.ReadFromJsonAsync<AuthResult>(ApiClient.Json, Ct))!.Restriction.ShouldBe(AuthService.RestrictionLocked);
+        (await StatusOfAsync(client)).ShouldBe(Locked);
     }
 
     [Fact]
@@ -170,6 +188,41 @@ public sealed class SessionHygieneTests(HospitalServer server)
         var result = (await refreshed.Content.ReadFromJsonAsync<AuthResult>(ApiClient.Json, Ct))!;
         PatientClaimOf(result.AccessToken.ShouldNotBeNull()).ShouldBe(son.Id);
         result.User!.PatientId.ShouldBe(son.Id);
+    }
+
+    [Fact]
+    public async Task A_portal_account_keeps_its_patient_when_an_older_record_on_its_number_is_verified_later()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var phone = "9" + string.Concat(Enumerable.Range(0, 9).Select(_ => (char)('0' + Random.Shared.Next(10))));
+
+        // The mother was registered first, with a record in a protected category; her son after her, on the family's
+        // phone. Only his number is confirmed when the phone first signs in to the portal: the account is his.
+        var mother = await RegisterAsync(frontOffice, "Kamala", phone, new DateOnly(1952, 4, 2));
+        var son = await RegisterAsync(frontOffice, "Arun", phone, new DateOnly(1981, 9, 14));
+        await MarkSensitiveAsync(mother.Id, SensitiveCategory.Hiv);
+        await SetNumberVerifiedAsync(mother.Id, false);
+        await SetNumberVerifiedAsync(son.Id, true);
+        var (portal, cookie) = await server.SignInToPortalWithCookieAsync(phone, numberVerified: false);
+        PatientClaimOf(portal.Http.DefaultRequestHeaders.Authorization!.Parameter!).ShouldBe(son.Id);
+
+        // Her number is confirmed at the desk later: hers is now the earliest verified record on the number.
+        await SetNumberVerifiedAsync(mother.Id, true);
+
+        // The account stays her son's: his record is still its own to see, and hers is never shown to a number another
+        // patient shares.
+        using var refreshed = await RefreshPortalAsync(cookie);
+        refreshed.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var result = (await refreshed.Content.ReadFromJsonAsync<AuthResult>(ApiClient.Json, Ct))!;
+        PatientClaimOf(result.AccessToken.ShouldNotBeNull()).ShouldBe(son.Id);
+        result.User!.PatientId.ShouldBe(son.Id);
+
+        // So too on the events hub: the account follows his record, not hers.
+        var onStaffAddress = new ApiClient(new HttpClient(server.CreateHandler()) { BaseAddress = new Uri("http://localhost/") });
+        onStaffAddress.Http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", result.AccessToken);
+        await using var hub = await LongPollingHub.ConnectAsync(onStaffAddress, "/hubs/events");
+        (await hub.InvokeAsync(nameof(EventsHub.Subscribe), Topics.Patient(son.Id))).ShouldBeNull();
+        (await hub.InvokeAsync(nameof(EventsHub.Subscribe), Topics.Patient(mother.Id))).ShouldNotBeNull();
     }
 
     /// <summary>A refresh as the app sends it, with <paramref name="idle"/> as its report of when the app was last used.</summary>
@@ -274,6 +327,31 @@ public sealed class SessionHygieneTests(HospitalServer server)
         await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Patient>()
             .Where(p => p.Id == patientId)
             .ExecuteUpdateAsync(s => s.SetProperty(p => p.Phone, number).SetProperty(p => p.PhoneVerifiedNumber, number).SetProperty(p => p.PhoneVerifiedAt, now), Ct);
+    }
+
+    /// <summary>The patient's number confirmed with the code sent to it, as the desk does (or not yet).</summary>
+    private async Task SetNumberVerifiedAsync(Guid patientId, bool verified)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var patients = scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Patient>().Where(p => p.Id == patientId);
+        if (verified)
+        {
+            var now = DateTimeOffset.UtcNow;
+            await patients.ExecuteUpdateAsync(s => s.SetProperty(p => p.PhoneVerifiedAt, now).SetProperty(p => p.PhoneVerifiedNumber, p => p.Phone), Ct);
+        }
+        else
+        {
+            await patients.ExecuteUpdateAsync(s => s.SetProperty(p => p.PhoneVerifiedAt, (DateTimeOffset?)null).SetProperty(p => p.PhoneVerifiedNumber, (string?)null), Ct);
+        }
+    }
+
+    /// <summary>The patient's record in a protected category, as the clinician who records the diagnosis marks it.</summary>
+    private async Task MarkSensitiveAsync(Guid patientId, SensitiveCategory categories)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Patient>()
+            .Where(p => p.Id == patientId)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.SensitiveCategories, categories), Ct);
     }
 
     private static Task<PatientCreated> RegisterAsync(ApiClient frontOffice, string firstName, string phone, DateOnly born) =>

@@ -164,9 +164,11 @@ public sealed class EventsHub(
     public Task Unsubscribe(string topic) => Groups.RemoveFromGroupAsync(Context.ConnectionId, topic);
 
     /// <summary>
-    /// The caller as the topic check sees them. A portal account's patient is the one its mobile number finds now
-    /// (<see cref="IPortalAccountResolver"/>, as signing in does), not the one its token names: a patient whose record has
-    /// moved to another number since the token was issued is no longer the account's to follow.
+    /// The caller as the topic check sees them. A portal account's patient is the account's as it stands now, not the one
+    /// its token names: the patient it has while that record is still one it is shown on its own number
+    /// (<see cref="PortalAccountPatient.StillShownAsync"/>), else the one its number finds (<see cref="IPortalAccountResolver"/>,
+    /// as signing in does). A patient whose record has moved to another number since the token was issued is no longer the
+    /// account's to follow, and an older record on a shared number verified since does not take its place (review ID-6).
     /// </summary>
     private async Task<ClaimsPrincipal?> SubscriberAsync(ClaimsPrincipal? user, CancellationToken ct)
     {
@@ -177,13 +179,19 @@ public sealed class EventsHub(
             return user;
         }
 
-        var phone = await services.GetRequiredService<HospitalDbContext>().Set<User>().AsNoTracking()
+        var db = services.GetRequiredService<HospitalDbContext>();
+        var account = await db.Set<User>().AsNoTracking()
             .Where(u => u.Id == userId && u.IsActive)
-            .Select(u => u.Phone)
+            .Select(u => new { u.Phone, u.PatientId })
             .FirstOrDefaultAsync(ct);
-        var patientId = string.IsNullOrEmpty(phone)
-            ? null
-            : (await services.GetRequiredService<IPortalAccountResolver>().ResolveAsync(phone, ct))?.PatientId;
+        Guid? patientId = null;
+        if (account is { Phone: { Length: > 0 } phone })
+        {
+            patientId = account.PatientId is { } kept && await PortalAccountPatient.StillShownAsync(db, phone, kept, ct)
+                ? kept
+                : (await services.GetRequiredService<IPortalAccountResolver>().ResolveAsync(phone, ct))?.PatientId;
+        }
+
         List<Claim> claims = [.. user.Claims.Where(c => c.Type != HcClaims.Patient)];
         if (patientId is { } current)
         {

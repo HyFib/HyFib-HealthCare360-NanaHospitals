@@ -268,15 +268,17 @@ public sealed class AuthService(
     /// <summary>
     /// Whole seconds since someone last used the app (a key press, click or touch), sent with each refresh. The refresh
     /// itself is no sign of anyone at the screen: the app refreshes in the background every few minutes. A page that has
-    /// just opened (a reload, a new window) and knows of no use since its session was last used here says
+    /// just opened (a reload, a new window) reports the last use the app keeps on the computer, or, knowing of none,
     /// <see cref="NoUseReported"/>.
     /// </summary>
     public const string IdleHeader = "X-HC360-Idle";
 
     /// <summary>
-    /// <see cref="IdleHeader"/> from a page that has just opened and knows of no use: opening it is no sign of the
-    /// session's user at the screen (the next person may have reloaded it), so the session's last use, as recorded, decides
-    /// whether it comes back locked or ended. Any other value that is not a number of seconds counts the same.
+    /// <see cref="IdleHeader"/> from a page that knows of no use of its session: it has just opened and the computer kept no
+    /// last use (its storage was cleared or is blocked, or its user signed out). Opening a page is no sign of the session's
+    /// user at the screen (the next person may have reloaded it), so it is not use: a staff session comes back locked
+    /// wherever the idle lock is on, and any session ends once its last recorded use is past the idle limit. Any other value
+    /// that is not a number of seconds counts the same.
     /// </summary>
     public const string NoUseReported = "none";
 
@@ -790,7 +792,8 @@ public sealed class AuthService(
         }
         else
         {
-            // The patient the number finds now: one whose record has moved to another number since is not the account's.
+            // The account's patient while still the account's to see; one whose record has moved to another number since is
+            // not, and the account takes the patient the number finds now.
             await FollowPortalPatientAsync(user, ct);
         }
 
@@ -890,12 +893,12 @@ public sealed class AuthService(
 
         // Nobody has used the app for too long: the session ends (ASVS V7.3.1). Use is what the app reports, since the
         // refresh itself happens in the background; a locked screen's reports are not use, as nobody has unlocked it, and
-        // neither is a page that has just opened: its report says none (NoUseReported), so a session its user left, or
-        // signed out of while the server could not be reached, comes back locked or ended, not open to whoever reloads it.
-        if (session.LockedAt is null)
-        {
-            RecordActivity(session, http, now);
-        }
+        // neither is a page that knows of no use: it has just opened, and the computer kept no last use of the session
+        // (NoUseReported). Such a page does not keep a session open: a staff session comes back locked where the idle lock
+        // is on, whatever its last use (a reload by its own user finds the last use kept, so only a page whose storage is
+        // cleared or blocked asks for the PIN), and any session ends past the idle limit. So a session its user left, or
+        // signed out of while the server could not be reached, is not open to whoever reloads it.
+        var used = session.LockedAt is not null || RecordActivity(session, http, now);
 
         if (now - session.LastActiveAt > IdleLimit(session))
         {
@@ -903,16 +906,19 @@ public sealed class AuthService(
             return await EndedAsync(session, transaction, http, ct);
         }
 
-        var locks = session.LockedAt is null && await IdleLockMinutesAsync(user, roles, session, ct) is > 0 and var lockMinutes
-            && now - session.LastActiveAt >= TimeSpan.FromMinutes(lockMinutes);
+        var lockMinutes = session.LockedAt is null ? await IdleLockMinutesAsync(user, roles, session, ct) : 0;
+        var locks = lockMinutes > 0 && (!used || now - session.LastActiveAt >= TimeSpan.FromMinutes(lockMinutes));
         if (locks)
         {
-            // The app should have locked the screen itself: it may have been kept from it, or the request was lost.
-            Lock(session, user, now, "Screen locked by the server: nobody had used it for the idle lock time");
+            // The app should have locked the screen itself: it may have been kept from it, or the request was lost; or the
+            // page has just opened and knows of no use of the session.
+            Lock(session, user, now, used
+                ? "Screen locked by the server: nobody had used it for the idle lock time"
+                : "Screen locked by the server: the page that asked for the session had just opened, and knew of no use of it");
         }
 
-        // The account's patient as the portal sign-in finds it now (it follows the patient's mobile number), so the token
-        // names no patient whose record has moved to another number since.
+        // The account's patient: the one it has while that record is still the account's to see, else the one the number
+        // finds now, so the token names no patient whose record has moved to another number since.
         await FollowPortalPatientAsync(user, ct);
 
         token.UsedAt ??= now; // the grace runs from the first use: retries do not extend it
@@ -1724,13 +1730,14 @@ public sealed class AuthService(
 
     /// <summary>
     /// Takes the app's report of when someone last used it (<see cref="IdleHeader"/>); it can only move forward. A page
-    /// that has just opened reports none (<see cref="NoUseReported"/>), and so does anything that is not a number of
-    /// seconds: opening a page is no use. An app that sends no report at all, still open from before the server learned
-    /// to read it, counts each refresh as use, as it did then, until the page is reloaded. A client could claim use either
-    /// way, so this weakens nothing: the idle lock is there for a workstation left unattended, which runs the hospital's
-    /// own app.
+    /// that has just opened and knows of no use reports none (<see cref="NoUseReported"/>), and anything else that is not
+    /// a number of seconds counts the same: opening a page is no use. Answers whether the report was one of use: false
+    /// for none, which locks a staff session where the idle lock is on (<see cref="RefreshAsync"/>). An app that sends no
+    /// report at all, still open from before the server learned to read it, counts each refresh as use, as it did then,
+    /// until the page is reloaded. A client could claim use either way, so this weakens nothing: the idle lock is there
+    /// for a workstation left unattended, which runs the hospital's own app.
     /// </summary>
-    private static void RecordActivity(UserSession session, HttpContext http, DateTimeOffset now)
+    private static bool RecordActivity(UserSession session, HttpContext http, DateTimeOffset now)
     {
         DateTimeOffset activeAt;
         if (!http.Request.Headers.TryGetValue(IdleHeader, out var reported))
@@ -1743,24 +1750,34 @@ public sealed class AuthService(
         }
         else
         {
-            return;
+            return false;
         }
 
         if (activeAt > session.LastActiveAt)
         {
             session.LastActiveAt = activeAt;
         }
+
+        return true;
     }
 
     /// <summary>
-    /// Points a portal account at the patient its mobile number finds now (<see cref="IPortalAccountResolver"/>: the earliest
-    /// active record on the number whose number is verified), with that patient's name, or at none, with the masked number,
-    /// as a first sign-in would. A record whose number has moved to another one since is no longer the account's, so the
-    /// tokens it is given stop naming it (the <c>pat</c> claim the real-time topics read). Staff accounts are left alone.
+    /// Keeps a portal account on its patient while that record is still one the account is shown on its own number
+    /// (<see cref="PortalAccountPatient.StillShownAsync"/>). Once it is not (its number moved to another, say), points the
+    /// account at the patient the number finds now (<see cref="IPortalAccountResolver"/>), with that patient's name, or at
+    /// none, with the masked number, as a first sign-in would, so the tokens it is given stop naming a record that is no
+    /// longer its (the <c>pat</c> claim the real-time topics read). It does not move while its patient stays shown: an older
+    /// record on a shared number verified later, perhaps one in a protected category, does not take the account (review
+    /// ID-6). Staff accounts are left alone.
     /// </summary>
     private async Task FollowPortalPatientAsync(User user, CancellationToken ct)
     {
         if (user.Type != UserType.Patient || string.IsNullOrEmpty(user.Phone))
+        {
+            return;
+        }
+
+        if (user.PatientId is { } current && await PortalAccountPatient.StillShownAsync(db, user.Phone, current, ct))
         {
             return;
         }
