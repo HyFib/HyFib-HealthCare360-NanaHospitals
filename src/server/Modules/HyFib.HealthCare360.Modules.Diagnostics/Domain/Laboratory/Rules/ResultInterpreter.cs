@@ -60,9 +60,9 @@ internal static class ResultInterpreter
     /// Accepts "12.5", "-2.5", "&lt;0.01", "≥ 600", and digits grouped by commas the Indian way ("1,20,000",
     /// "1,23,456.7") or the Western way ("120,000", "123,456.7"). A comma anywhere else is not grouping: a decimal comma
     /// ("0,3", "3,5") or a slip ("12,34") is not a number, so it is refused rather than read as 3 or 35 (DX-5), and so is a
-    /// space between digits. Spaces after the comparator or the sign are allowed. A number never carries the same text read
-    /// two ways: the staff app reads it alike (<c>parseNumericResult</c> in <c>lab/flags.ts</c>; both are tested against
-    /// <c>src/web/apps/staff/src/modules/lab/numericResults.json</c>).
+    /// space between digits. Spaces after the comparator or the sign are allowed. The result sheet reads a number the same
+    /// way (<c>parseNumericResult</c> in <c>lab/flags.ts</c>), so it previews what is stored; both are tested against
+    /// <c>src/web/apps/staff/src/modules/lab/numericResults.json</c>.
     /// </summary>
     internal static bool TryParseNumeric(string raw, out string? comparator, out decimal value)
     {
