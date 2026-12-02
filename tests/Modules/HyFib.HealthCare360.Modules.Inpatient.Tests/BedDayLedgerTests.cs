@@ -52,6 +52,22 @@ public sealed class BedDayLedgerTests
     }
 
     [Fact]
+    public void A_night_the_billing_desk_waived_is_neither_charged_again_nor_reversed()
+    {
+        // The desk took the 1st's bed charge off the bill; the patient then turns out to have been in the ICU that night, and
+        // the stay to have ended before the 2nd's census.
+        LedgerDay[] ledger =
+        [
+            new(Day(1), DailyChargeKind.Bed, General, Cancelled: false, Waived: true), Charged(1, DailyChargeKind.Nursing, Nursing),
+            new(Day(2), DailyChargeKind.Bed, General, Cancelled: false, Waived: true), Charged(2, DailyChargeKind.Nursing, Nursing),
+        ];
+
+        var plan = BedDayLedger.Plan([Due(1, Icu)], ledger, stayEnded: true, Nursing);
+
+        plan.Select(a => (a.Step, a.Date, a.Kind)).ShouldBe([(DayChargeStep.Reverse, Day(2), DailyChargeKind.Nursing)]);
+    }
+
+    [Fact]
     public void A_running_stays_days_charged_and_not_yet_due_are_left()
     {
         var plan = BedDayLedger.Plan([], [Charged(1, DailyChargeKind.Bed, General), Charged(1, DailyChargeKind.Nursing, Nursing)], stayEnded: false, Nursing);

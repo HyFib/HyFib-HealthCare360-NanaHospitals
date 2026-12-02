@@ -96,8 +96,12 @@ public static class BedDayCalculator
     }
 }
 
-/// <summary>A day charge in this module's ledger (<see cref="BedDayCharge"/>), as <see cref="BedDayLedger"/> reads it.</summary>
-public sealed record LedgerDay(DateOnly Date, DailyChargeKind Kind, Guid ServiceItemId, bool Cancelled);
+/// <summary>
+/// A day charge in this module's ledger (<see cref="BedDayCharge"/>), as <see cref="BedDayLedger"/> reads it.
+/// <paramref name="Cancelled"/>: this module reversed it. <paramref name="Waived"/>: the billing desk took it off the bill
+/// (cancelled it there, with a second person's approval), so it is neither reversed nor charged again.
+/// </summary>
+public sealed record LedgerDay(DateOnly Date, DailyChargeKind Kind, Guid ServiceItemId, bool Cancelled, bool Waived = false);
 
 public enum DayChargeStep
 {
@@ -121,7 +125,7 @@ public sealed record DayChargeAction(DayChargeStep Step, DateOnly Date, DailyCha
 /// step-up to the ICU entered the next morning puts the night in the ICU. So a day charged that the stay, now ended, no longer
 /// owes is reversed; a bed day charged at a bed class other than the one due is reversed and charged again at the right one;
 /// and a day reversed that is due again is charged again. Until the stay ends, a day charged and not yet due is left: it
-/// is only not due yet.
+/// is only not due yet. A day the billing desk waived is left as the desk left it, whatever its bed class turns out to be.
 /// </summary>
 public static class BedDayLedger
 {
@@ -132,7 +136,7 @@ public static class BedDayLedger
     {
         var dueByDate = due.ToDictionary(d => d.Date);
         var actions = new List<DayChargeAction>();
-        foreach (var charged in ledger.Where(c => !c.Cancelled))
+        foreach (var charged in ledger.Where(c => !c.Cancelled && !c.Waived))
         {
             if (!dueByDate.TryGetValue(charged.Date, out var day))
             {
@@ -199,4 +203,10 @@ public static class DailyChargeKeys
     }
 
     public static string SourceFor(DailyChargeKind kind) => kind == DailyChargeKind.Bed ? BedSource : NursingSource;
+
+    /// <summary>
+    /// The key of the credit of a day charge that billing will not reverse, being on a finalized bill already
+    /// ("{its key}:credit"): billing credits the day where it was billed, as it credits a return after a bill.
+    /// </summary>
+    public static string CreditOf(string sourceReference) => sourceReference + ":credit";
 }

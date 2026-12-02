@@ -146,6 +146,10 @@ public sealed class BedDayCalculatorTests
         DailyChargeKeys.RevisionOf(DailyChargeKeys.For(admissionId, day)).ShouldBe(1);
         DailyChargeKeys.RevisionOf(DailyChargeKeys.For(admissionId, day, revision: 3)).ShouldBe(3);
         DailyChargeKeys.For(admissionId, day, revision: 99).Length.ShouldBeLessThanOrEqualTo(64, "the ledger's column holds 64 characters");
+
+        // A day on a finalized bill is credited under a key of its own, made from the day's.
+        DailyChargeKeys.CreditOf(DailyChargeKeys.For(admissionId, day, revision: 2)).ShouldBe("0199a7d2-3c4f-7a10-9d2e-6b1f0c8e4a55:2026-09-05:2:credit");
+        DailyChargeKeys.CreditOf(DailyChargeKeys.For(admissionId, day, revision: 99)).Length.ShouldBeLessThanOrEqualTo(64);
     }
 
     [Fact]

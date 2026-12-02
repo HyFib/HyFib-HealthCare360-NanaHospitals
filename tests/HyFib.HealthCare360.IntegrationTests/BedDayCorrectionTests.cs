@@ -1,6 +1,8 @@
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.Billing.Domain;
+using HyFib.HealthCare360.Modules.Billing.Features.Bills;
 using HyFib.HealthCare360.Modules.Billing.Features.Charges;
+using HyFib.HealthCare360.Modules.Billing.Features.Inpatient;
 using HyFib.HealthCare360.Modules.Billing.Services;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
@@ -19,7 +21,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// <summary>
 /// The day charges follow a discharge or transfer recorded after the hourly job with an earlier time (IP-3, review of 2
 /// December 2026): a night the stay no longer owes is reversed, and a night charged at the old bed class is charged again
-/// at the one the patient was in. The days are posted as the hourly job (<see cref="BedDayChargeJob"/>) posts them.
+/// at the one the patient was in. A night on a finalized bill is credited there instead of reversed, and a night the
+/// billing desk waived stays waived. The days are posted as the hourly job (<see cref="BedDayChargeJob"/>) posts them.
 /// </summary>
 public sealed class BedDayCorrectionTests(HospitalServer server)
 {
@@ -90,7 +93,78 @@ public sealed class BedDayCorrectionTests(HospitalServer server)
         (await BedChargesAsync(billing, stay.Id, today.AddDays(-1))).ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task A_night_on_a_finalized_bill_charged_at_the_old_bed_class_is_credited_there_and_charged_again()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var billing = await server.SignInAsync(Users.Billing);
+        var general = await WardAsync(admin, await BedServiceAsync(admin, 1500m));
+        var highDependency = await WardAsync(admin, await BedServiceAsync(admin, 4500m));
+        var today = server.Today;
+        var night = today.AddDays(-1);
+        var stay = await AdmitAsync(general, IndiaClock.AtLocal(night, new TimeOnly(9, 0)));
+        await PostDueBedDaysAsync(stay.Id);
+
+        // The desk bills last night on an interim bill, and finalizes it.
+        var account = await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/by-admission/{stay.Id}");
+        var interim = await billing.PostAsync<BillDetail>($"/api/v1/billing/ip-accounts/{account.Id}/interim-bills", new CreateInterimBillRequest(night));
+        await billing.PostAsync<BillDetail>($"/api/v1/billing/bills/{interim.Id}/finalize", new BillVersionRequest(interim.Version));
+
+        // In the morning the ward records that the patient was moved to high dependency at 22:00 last night.
+        await TransferAsync(stay.Id, await TestBeds.AddAsync(admin, highDependency.Id), IndiaClock.AtLocal(night, new TimeOnly(22, 0)));
+        await PostDueBedDaysAsync(stay.Id);
+        await PostDueBedDaysAsync(stay.Id);
+
+        // The night at the general ward stays on the finalized bill and is credited, once; it is charged again at high dependency.
+        var first = DailyChargeKeys.For(stay.Id, night);
+        var charges = await NightAsync(billing, stay.Id, night);
+        charges.Single(c => c.SourceReference == first).ShouldSatisfyAllConditions(
+            c => c.Status.ShouldNotBe(ChargeStatus.Cancelled), c => c.BillId.ShouldBe(interim.Id));
+        charges.Single(c => c.SourceReference == DailyChargeKeys.CreditOf(first)).ShouldSatisfyAllConditions(
+            c => c.Quantity.ShouldBe(-1m), c => c.ServiceItemId.ShouldBe(general.BedServiceItemId!.Value), c => c.Status.ShouldNotBe(ChargeStatus.Cancelled));
+        charges.Single(c => c.SourceReference == DailyChargeKeys.For(stay.Id, night, revision: 2)).ServiceItemId.ShouldBe(highDependency.BedServiceItemId!.Value);
+        (await LedgerAsync(stay.Id, night, DailyChargeKind.Bed)).SourceReference.ShouldBe(DailyChargeKeys.For(stay.Id, night, revision: 2));
+    }
+
+    [Fact]
+    public async Task A_night_the_billing_desk_waived_is_not_charged_again_when_its_bed_class_changes()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var billing = await server.SignInAsync(Users.Billing);
+        var general = await WardAsync(admin, await BedServiceAsync(admin, 1500m));
+        var highDependency = await WardAsync(admin, await BedServiceAsync(admin, 4500m));
+        var today = server.Today;
+        var night = today.AddDays(-1);
+        var stay = await AdmitAsync(general, IndiaClock.AtLocal(night, new TimeOnly(9, 0)));
+        await PostDueBedDaysAsync(stay.Id);
+
+        // The desk takes last night's bed charge off the bill, with the accountant's approval.
+        var charged = (await BedChargesAsync(billing, stay.Id, night)).ShouldHaveSingleItem();
+        await server.CancelChargeAsync(billing, charged.Id, "Waived: the bed was not ready until after midnight");
+
+        // The step-up to high dependency at 22:00 last night is recorded in the morning: the waived night stays waived.
+        await TransferAsync(stay.Id, await TestBeds.AddAsync(admin, highDependency.Id), IndiaClock.AtLocal(night, new TimeOnly(22, 0)));
+        await PostDueBedDaysAsync(stay.Id);
+        (await BedChargesAsync(billing, stay.Id, night)).ShouldBeEmpty();
+        var ledger = await LedgerAsync(stay.Id, night, DailyChargeKind.Bed);
+        (ledger.SourceReference, ledger.ServiceItemId, ledger.CancelledAt).ShouldBe((DailyChargeKeys.For(stay.Id, night), general.BedServiceItemId!.Value, (DateTimeOffset?)null));
+    }
+
     // ------------------------------------------------------------------ steps
+
+    /// <summary>A transfer recorded now, with the time the patient moved.</summary>
+    private async Task TransferAsync(Guid admissionId, TestBed bed, DateTimeOffset movedAt)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        (await scope.ServiceProvider.GetRequiredService<AdmissionService>().TransferAsync(admissionId, new TransferPatientRequest(
+            bed.BedId, "Stepped up to high dependency", null, null, movedAt), Ct)).IsSuccess.ShouldBeTrue();
+    }
+
+    /// <summary>Every bed charge of the stay for the night, credits and cancelled ones too.</summary>
+    private static async Task<List<ChargeDto>> NightAsync(ApiClient billing, Guid admissionId, DateOnly day) =>
+        (await billing.GetAsync<PagedResult<ChargeDto>>($"/api/v1/billing/charges?admissionId={admissionId}&pageSize=200"))
+        .Items.Where(c => c.SourceModule == DailyChargeKeys.BedSource && BillingTime.LocalDate(c.ServiceDate) == day)
+        .ToList();
 
     private async Task PostDueBedDaysAsync(Guid admissionId)
     {
