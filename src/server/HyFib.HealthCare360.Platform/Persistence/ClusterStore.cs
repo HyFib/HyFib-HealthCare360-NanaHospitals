@@ -87,11 +87,20 @@ internal sealed class ClusterEntryConfiguration : IEntityTypeConfiguration<Clust
 /// <summary>
 /// <see cref="IClusterStore"/> on <c>platform.cluster_entries</c>, each call one <c>INSERT … ON CONFLICT</c> or
 /// <c>DELETE</c> on a connection of its own (a scope of its own), so it may be used from a singleton and never joins the
-/// caller's transaction.
+/// caller's transaction. What it keeps is short-lived bookkeeping (a count of attempts, a token spent, a job's turn
+/// claimed), so a write commits on this server at once, without waiting for the warm standby, and goes on while saving is
+/// paused (<see cref="StandbyMode"/>): waiting for a standby that does not answer, a sign-in would wait with it up to the
+/// command's timeout, and the job scheduler with each claim of a turn.
 /// </summary>
 internal sealed class ClusterStore(IServiceScopeFactory scopes, TimeProvider time) : IClusterStore
 {
     public const int MaxKeyLength = 200;
+
+    /// <summary>
+    /// Makes the transaction it is run in commit on this server alone, without waiting for the standby: for that
+    /// transaction only, so nothing of it stays on the connection (nor on a server connection a pooler hands on).
+    /// </summary>
+    internal const string CommitLocallySql = "SET LOCAL synchronous_commit = local";
 
     public async Task<bool> TryAddAsync(string key, TimeSpan lifetime, CancellationToken cancellationToken = default)
     {
@@ -106,7 +115,7 @@ internal sealed class ClusterStore(IServiceScopeFactory scopes, TimeProvider tim
             ON CONFLICT (key) DO UPDATE SET count = 1, expires_at = EXCLUDED.expires_at WHERE e.expires_at <= @now
             RETURNING 1
             """;
-        return await ExecuteAsync(sql, key, now, now + lifetime, async reader => await reader.ReadAsync(cancellationToken), cancellationToken);
+        return await ExecuteAsync(sql, key, now, now + lifetime, writes: true, async reader => await reader.ReadAsync(cancellationToken), cancellationToken);
     }
 
     public async Task<ClusterCount> IncrementAsync(string key, TimeSpan window, CancellationToken cancellationToken = default)
@@ -123,7 +132,7 @@ internal sealed class ClusterStore(IServiceScopeFactory scopes, TimeProvider tim
                 expires_at = CASE WHEN e.expires_at <= @now THEN EXCLUDED.expires_at ELSE e.expires_at END
             RETURNING count, expires_at
             """;
-        return await ExecuteAsync(sql, key, now, now + window, async reader =>
+        return await ExecuteAsync(sql, key, now, now + window, writes: true, async reader =>
         {
             await reader.ReadAsync(cancellationToken);
             return new ClusterCount(reader.GetInt64(0), reader.GetFieldValue<DateTimeOffset>(1));
@@ -144,7 +153,7 @@ internal sealed class ClusterStore(IServiceScopeFactory scopes, TimeProvider tim
                 expires_at = EXCLUDED.expires_at
             RETURNING count, expires_at
             """;
-        return await ExecuteAsync(sql, key, now, now + quiet, async reader =>
+        return await ExecuteAsync(sql, key, now, now + quiet, writes: true, async reader =>
         {
             await reader.ReadAsync(cancellationToken);
             return new ClusterCount(reader.GetInt64(0), reader.GetFieldValue<DateTimeOffset>(1));
@@ -155,14 +164,14 @@ internal sealed class ClusterStore(IServiceScopeFactory scopes, TimeProvider tim
     {
         Check(key);
         const string sql = "SELECT count FROM platform.cluster_entries WHERE key = @key AND expires_at > @now";
-        return await ExecuteAsync(sql, key, time.GetUtcNow(), expires: null,
+        return await ExecuteAsync(sql, key, time.GetUtcNow(), expires: null, writes: false,
             async reader => await reader.ReadAsync(cancellationToken) ? reader.GetInt64(0) : 0, cancellationToken);
     }
 
     public async Task RemoveAsync(string key, CancellationToken cancellationToken = default)
     {
         Check(key);
-        await ExecuteAsync("DELETE FROM platform.cluster_entries WHERE key = @key", key, now: null, expires: null,
+        await ExecuteAsync("DELETE FROM platform.cluster_entries WHERE key = @key", key, now: null, expires: null, writes: true,
             _ => Task.FromResult(true), cancellationToken);
     }
 
@@ -172,29 +181,53 @@ internal sealed class ClusterStore(IServiceScopeFactory scopes, TimeProvider tim
         ArgumentOutOfRangeException.ThrowIfGreaterThan(key.Length, MaxKeyLength, nameof(key));
     }
 
+    /// <summary>
+    /// Runs <paramref name="sql"/> and reads its answer with <paramref name="read"/>; a statement that <paramref name="writes"/>
+    /// in a transaction of its own that commits on this server alone (<see cref="CommitLocallySql"/>). The statement is
+    /// Npgsql's own, which HC360's interceptors never see: they neither refuse it while saving is paused nor make it commit
+    /// locally, so it does so itself.
+    /// </summary>
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "Constant statements; the key and times are parameters.")]
     private async Task<T> ExecuteAsync<T>(
-        string sql, string key, DateTimeOffset? now, DateTimeOffset? expires, Func<NpgsqlDataReader, Task<T>> read, CancellationToken cancellationToken)
+        string sql, string key, DateTimeOffset? now, DateTimeOffset? expires, bool writes, Func<NpgsqlDataReader, Task<T>> read, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
         await db.Database.OpenConnectionAsync(cancellationToken);
         try
         {
-            await using var command = new NpgsqlCommand(sql, (NpgsqlConnection)db.Database.GetDbConnection());
-            command.Parameters.AddWithValue("key", key);
-            if (now is { } at)
+            var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+            await using var transaction = writes ? await connection.BeginTransactionAsync(cancellationToken) : null;
+            if (transaction is not null)
             {
-                command.Parameters.AddWithValue("now", at);
+                await using var local = new NpgsqlCommand(CommitLocallySql, connection, transaction);
+                await local.ExecuteNonQueryAsync(cancellationToken);
             }
 
-            if (expires is { } end)
+            T result;
+            await using (var command = new NpgsqlCommand(sql, connection, transaction))
             {
-                command.Parameters.AddWithValue("expires", end);
+                command.Parameters.AddWithValue("key", key);
+                if (now is { } at)
+                {
+                    command.Parameters.AddWithValue("now", at);
+                }
+
+                if (expires is { } end)
+                {
+                    command.Parameters.AddWithValue("expires", end);
+                }
+
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+                result = await read(reader);
             }
 
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            return await read(reader);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            return result;
         }
         finally
         {
@@ -310,6 +343,9 @@ internal sealed class ClusterStoreCleanup(IServiceScopeFactory scopes, TimeProvi
             {
                 await using var scope = scopes.CreateAsyncScope();
                 var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+
+                // Bookkeeping, as the entries are: it goes on while saving is paused for the standby.
+                using var bookkeeping = db.CommitLocally();
                 var now = time.GetUtcNow();
                 var removed = await db.Set<ClusterEntry>().Where(e => e.ExpiresAt <= now).ExecuteDeleteAsync(stoppingToken);
                 if (removed > 0)
