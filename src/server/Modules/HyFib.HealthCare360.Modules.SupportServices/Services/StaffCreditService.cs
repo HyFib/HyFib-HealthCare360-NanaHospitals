@@ -105,7 +105,12 @@ public sealed class StaffCreditService(
         return (content, $"canteen-staff-credit-{monthText}.csv");
     }
 
-    /// <summary>Records HR's payroll deduction of each employee's balance at the end of the month.</summary>
+    /// <summary>
+    /// Records HR's payroll deduction of each employee's balance at the end of the month. Settlements of one month take turns
+    /// under a lock on it, and each reads what is settled only once it holds the lock: two at once (a double click, two
+    /// clerks) both saw nothing settled and both deducted, until the second failed as a duplicate, or on a deadlock. A month
+    /// already deducted is refused (409) rather than settled again.
+    /// </summary>
     public async Task<Result<SettlementResult>> SettleAsync(SettleStaffCreditRequest request, CancellationToken ct)
     {
         if (currentUser.FacilityId is not { } facilityId)
@@ -127,6 +132,11 @@ public sealed class StaffCreditService(
 
         var period = StaffCreditRules.PeriodOf(firstDay);
         var codes = request.EmployeeCodes?.Select(StaffCreditRules.NormalizeEmployeeCode).ToList();
+
+        // HR's deduction service saves as it goes, so the whole settlement runs in one transaction, and settlements of the
+        // month take turns: what is due is read under the lock, after any settlement before it has committed.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"canteen.staff_credit.settle:" + facilityId.ToString("N") + ":" + period}, 0))", ct);
         var balances = await db.Set<StaffCreditEntry>().AsNoTracking()
             .Where(e => e.EntryDate < nextMonth && (codes == null || codes.Contains(e.EmployeeCode)))
             .GroupBy(e => e.EmployeeCode)
@@ -138,10 +148,14 @@ public sealed class StaffCreditService(
             .ToListAsync(ct);
         var names = await LatestNamesAsync(ct);
 
-        var due = balances.Where(b => b.Balance > 0 && !settled.Contains(b.EmployeeCode)).ToList();
+        // One employee after another in code order, as every settlement takes them, so two never wait on each other's rows.
+        var owing = balances.Where(b => b.Balance > 0).ToList();
+        var due = owing.Where(b => !settled.Contains(b.EmployeeCode)).OrderBy(b => b.EmployeeCode, StringComparer.Ordinal).ToList();
+        if (due.Count == 0 && owing.Count > 0)
+        {
+            return Error.Conflict("canteen.period_settled", $"Staff credit for {period} has already been deducted from salaries.");
+        }
 
-        // HR's deduction service saves as it goes, so the whole settlement runs in one transaction.
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var skipped = new List<string>();
         var deducted = 0;
         var amount = 0m;
