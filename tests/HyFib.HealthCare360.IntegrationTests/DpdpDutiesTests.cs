@@ -370,6 +370,8 @@ public sealed class DpdpDutiesTests(HospitalServer server)
 
         var ledger = server.Services.GetRequiredService<ErasureLedger>();
         var forged = new ErasureLedgerEntry(Guid.NewGuid(), Guid.NewGuid(), "FORGED", patient.Id, [ErasureService.NomineeItem], DateTimeOffset.UtcNow, Mac: new string('A', 64));
+        // The ledger's folder exists only once something has been erased; this test may run before anything has.
+        Directory.CreateDirectory(Path.GetDirectoryName(ledger.Path)!);
         await File.AppendAllTextAsync(ledger.Path, JsonSerializer.Serialize(forged, ApiClient.Json) + Environment.NewLine, Ct);
 
         await using var scope = server.Services.CreateAsyncScope();
