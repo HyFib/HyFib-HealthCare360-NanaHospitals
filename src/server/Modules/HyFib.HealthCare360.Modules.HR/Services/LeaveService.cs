@@ -538,11 +538,13 @@ public sealed class LeaveService(
 
     /// <summary>
     /// Ends the employee's leave at their last working day, on separation: pending requests are cancelled, approved leave that
-    /// starts after it is cancelled and leave running past it is cut short at it, its days after it given back to the balance (the
-    /// full and final settlement pays the balance out). Refused when a day given back is in a month whose payroll is approved,
-    /// paid or locked (<see cref="PayrollClosedCode"/>): that payroll paid it as leave. In the caller's transaction, which saves.
+    /// starts after it is cancelled and leave running past it is cut short at it. Its days after the last working day go back to
+    /// the balance (the full and final settlement pays the balance out), except the days in a month whose payroll is approved,
+    /// paid or locked: that payroll paid them as leave, so they stay debited, audited (<c>leave.separation_paid_days_kept</c>),
+    /// and the full and final settlement recovers the pay for days after the last working day. Nothing is refused: a separation
+    /// is recorded as it happened. In the caller's transaction, which saves. Returns what HR is told of those days.
     /// </summary>
-    internal async Task<Result> EndAtAsync(Employee employee, DateOnly lastWorkingDay, CancellationToken ct)
+    internal async Task<IReadOnlyList<string>> EndAtAsync(Employee employee, DateOnly lastWorkingDay, CancellationToken ct)
     {
         var today = time.LocalToday();
         var now = time.GetUtcNow();
@@ -551,58 +553,106 @@ public sealed class LeaveService(
             .ToListAsync(ct);
         if (open.Count == 0)
         {
-            return Result.Success();
+            return [];
         }
 
-        // The approved days after the last working day go back to the balance: not when a payroll already approved paid them as
-        // leave. Its month is locked first, so one approved meanwhile is seen, not missed.
-        var givenBack = open.Where(l => l.Status == ApprovalStatus.Approved).ToList();
-        if (givenBack.Count > 0)
+        // The months whose payroll is approved, among those of approved days after the last working day: they paid them as leave.
+        // Locked first, so one approved meanwhile is seen, not missed.
+        var dayAfter = lastWorkingDay.AddDays(1);
+        var approved = open.Where(l => l.Status == ApprovalStatus.Approved).ToList();
+        IReadOnlySet<int> closed = new HashSet<int>();
+        if (approved.Count > 0)
         {
-            var dayAfter = lastWorkingDay.AddDays(1);
-            await PayrollRunLocks.LockMonthsAsync(db, employee.FacilityId, dayAfter, givenBack.Max(l => l.ToDate), ct);
-            foreach (var leave in givenBack)
-            {
-                var from = leave.FromDate > dayAfter ? leave.FromDate : dayAfter;
-                if (await PayrollClosedAsync(employee.FacilityId, from, leave.ToDate,
-                        month => $"Payroll for {month} is already approved and paid {employee.FullName}'s leave of {from:dd MMM} to {leave.ToDate:dd MMM yyyy} as leave, after this last working day: those days are not given back now. Reopen that payroll first, or choose a last working day after the leave.",
-                        ct) is { } closed)
-                {
-                    return closed;
-                }
-            }
+            await PayrollRunLocks.LockMonthsAsync(db, employee.FacilityId, dayAfter, approved.Max(l => l.ToDate), ct);
+            closed = await ClosedMonthsAsync(employee.FacilityId, dayAfter, approved.Max(l => l.ToDate), ct);
         }
 
+        var told = new List<string>();
         var types = await db.Set<LeaveType>().AsNoTracking().ToDictionaryAsync(t => t.Id, ct);
         var isNonWorking = await NonWorkingDaysAsync(employee, open.Min(l => l.FromDate), open.Max(l => l.ToDate), ct);
         foreach (var leave in open)
         {
-            if (leave.Status == ApprovalStatus.Pending || leave.FromDate > lastWorkingDay)
+            var type = types[leave.LeaveTypeId];
+            if (leave.Status == ApprovalStatus.Pending)
             {
-                var wasApproved = leave.Status == ApprovalStatus.Approved;
                 leave.Cancel("Employee separated.", today, byHr: true, now);
-                if (wasApproved)
-                {
-                    await GiveBackAsync(leave, types[leave.LeaveTypeId], leave.Days, ct);
-                }
-
                 continue;
             }
 
-            // Approved and running past the last working day: it ends with that day.
-            var type = types[leave.LeaveTypeId];
-            var kept = LeaveDayCounter.Count(leave.FromDate, leave.FromSession, lastWorkingDay, LeaveSession.SecondHalf, isNonWorking, type.CountsNonWorkingDays);
-            var released = leave.Days - kept;
-            leave.ToDate = lastWorkingDay;
-            leave.ToSession = LeaveSession.SecondHalf;
-            leave.Days = kept;
-            if (released > 0)
+            // Approved, with days after the last working day: those a closed month paid stay debited, the others go back.
+            var (from, to) = (leave.FromDate > dayAfter ? leave.FromDate : dayAfter, leave.ToDate);
+            var paid = PaidInClosedMonths(leave, from, closed, isNonWorking, type);
+            decimal released;
+            if (leave.FromDate > lastWorkingDay)
             {
-                await GiveBackAsync(leave, type, released, ct);
+                released = leave.Days;
+                leave.Cancel("Employee separated.", today, byHr: true, now);
+            }
+            else
+            {
+                var kept = LeaveDayCounter.Count(leave.FromDate, leave.FromSession, lastWorkingDay, LeaveSession.SecondHalf, isNonWorking, type.CountsNonWorkingDays);
+                released = leave.Days - kept;
+                leave.ToDate = lastWorkingDay;
+                leave.ToSession = LeaveSession.SecondHalf;
+                leave.Days = kept;
+            }
+
+            if (released - paid > 0)
+            {
+                await GiveBackAsync(leave, type, released - paid, ct);
+            }
+
+            if (paid > 0)
+            {
+                var words = $"{paid:0.#} day(s) of {type.Name} from {from:dd MMM} to {to:dd MMM yyyy}, after the last working day {lastWorkingDay:dd MMM yyyy}, were paid as leave by a payroll already approved: they stay debited, and the full and final settlement recovers their pay.";
+                told.Add(words);
+                audit.Add(new AuditEntry(AuditCategories.Data, "leave.separation_paid_days_kept", $"{employee.EmployeeCode}: {words}")
+                {
+                    EntityType = nameof(LeaveRequest),
+                    EntityId = leave.Id.ToString(),
+                    Severity = AuditSeverity.Warning,
+                    Details = new { employee.EmployeeCode, lastWorkingDay, from, to, paidDays = paid, leaveType = type.Code },
+                });
             }
         }
 
-        return Result.Success();
+        return told;
+    }
+
+    /// <summary>
+    /// The days of <paramref name="leave"/> from <paramref name="from"/> to its end that fall in <paramref name="closedMonths"/>
+    /// (yyyymm), counted as the leave counts them (its sessions at its two ends, its type's non-working days).
+    /// </summary>
+    private static decimal PaidInClosedMonths(LeaveRequest leave, DateOnly from, IReadOnlySet<int> closedMonths, Func<DateOnly, bool> isNonWorking, LeaveType type)
+    {
+        var paid = 0m;
+        for (var month = new DateOnly(from.Year, from.Month, 1); month <= leave.ToDate; month = month.AddMonths(1))
+        {
+            if (!closedMonths.Contains((month.Year * 100) + month.Month))
+            {
+                continue;
+            }
+
+            var start = from > month ? from : month;
+            var monthEnd = month.AddMonths(1).AddDays(-1);
+            var end = leave.ToDate < monthEnd ? leave.ToDate : monthEnd;
+            paid += LeaveDayCounter.Count(start, start == leave.FromDate ? leave.FromSession : LeaveSession.FirstHalf,
+                end, end == leave.ToDate ? leave.ToSession : LeaveSession.SecondHalf, isNonWorking, type.CountsNonWorkingDays);
+        }
+
+        return paid;
+    }
+
+    /// <summary>The months (yyyymm) from <paramref name="from"/>'s to <paramref name="to"/>'s whose payroll at the facility is approved, paid or locked.</summary>
+    private async Task<IReadOnlySet<int>> ClosedMonthsAsync(Guid facilityId, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var (fromKey, toKey) = ((from.Year * 100) + from.Month, (to.Year * 100) + to.Month);
+        return (await db.Set<PayrollRun>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+                .Where(r => r.FacilityId == facilityId && r.Status != PayrollRunStatus.Draft && r.Status != PayrollRunStatus.Processed
+                            && (r.Year * 100) + r.Month >= fromKey && (r.Year * 100) + r.Month <= toKey)
+                .Select(r => (r.Year * 100) + r.Month)
+                .ToListAsync(ct))
+            .ToHashSet();
     }
 
     /// <summary>Gives approved leave days back to the balance they were debited from (and so to the next year already opened).</summary>

@@ -155,5 +155,5 @@ internal static class EmployeeEndpoints
         (await employees.RequestPaymentDetailsAsync(id, request, ct)).ToHttpResult(asked => TypedResults.Accepted($"/api/v1/approvals/{asked.Id}", asked));
 
     private static async Task<IResult> Separate(Guid id, SeparateEmployeeRequest request, EmployeeService employees, CancellationToken ct) =>
-        (await employees.SeparateAsync(id, request, ct)).ToNoContent();
+        (await employees.SeparateAsync(id, request, ct)).ToOk();
 }

@@ -267,7 +267,12 @@ public sealed class EmployeeService(
         return await paymentDetails.AskAsync(employee, asked.Details, asked.Index, request.ConfirmSharedAccount, request.Reason, ct);
     }
 
-    public async Task<Result> SeparateAsync(Guid id, SeparateEmployeeRequest request, CancellationToken ct)
+    /// <summary>
+    /// Separates the employee as it happened, whatever was paid already: what a payroll already approved paid for days after the
+    /// last working day (the month's salary, approved leave kept debited) is returned for HR to recover in the full and final
+    /// settlement.
+    /// </summary>
+    public async Task<Result<SeparationOutcome>> SeparateAsync(Guid id, SeparateEmployeeRequest request, CancellationToken ct)
     {
         var employee = await db.Set<Employee>().FirstOrDefaultAsync(e => e.Id == id, ct);
         if (employee is null)
@@ -286,19 +291,28 @@ public sealed class EmployeeService(
         var result = employee.Separate(request.LastWorkingDay, request.Reason, request.Note);
         if (result.IsFailure)
         {
-            return result;
+            return result.Error!;
         }
 
-        // Nothing may be rostered, pending or taken as leave beyond the last working day: leave ended there, unless a payroll
-        // already approved paid its days.
+        // Nothing may be rostered, pending or taken as leave beyond the last working day. The months from the last working day's
+        // on whose payroll is approved already paid the employee for days after it (their salary, approved leave kept debited):
+        // HR are told, to recover it in the full and final settlement.
         var lastDay = request.LastWorkingDay;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var ended = await leave.EndAtAsync(employee, lastDay, ct);
-        if (ended.IsFailure)
+        var warnings = new List<string>();
+        var paidMonths = await db.Set<PayrollRun>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(r => r.FacilityId == employee.FacilityId && r.Status != PayrollRunStatus.Draft && r.Status != PayrollRunStatus.Processed
+                        && (r.Year * 100) + r.Month >= (lastDay.Year * 100) + lastDay.Month)
+            .OrderBy(r => r.Year).ThenBy(r => r.Month)
+            .Select(r => new { r.Year, r.Month })
+            .ToListAsync(ct);
+        if (paidMonths.Count > 0)
         {
-            return ended;
+            var months = string.Join(", ", paidMonths.Select(m => new DateOnly(m.Year, m.Month, 1).ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)));
+            warnings.Add($"The payroll of {months} is already approved: it paid {employee.FullName} the full month, past the last working day {lastDay:dd MMM yyyy}. Recover the days after it in the full and final settlement.");
         }
 
+        warnings.AddRange(await leave.EndAtAsync(employee, lastDay, ct));
         foreach (var entry in await db.Set<RosterEntry>().Where(r => r.EmployeeId == id && r.Date > lastDay).ToListAsync(ct))
         {
             db.Remove(entry);
@@ -324,7 +338,7 @@ public sealed class EmployeeService(
                 "/admin/users", "security", "warning", ct);
         }
 
-        return Result.Success();
+        return new SeparationOutcome(warnings);
     }
 
     private async Task<Error?> ValidateReferencesAsync(Employee employee, SaveEmployeeRequest request, CancellationToken ct)

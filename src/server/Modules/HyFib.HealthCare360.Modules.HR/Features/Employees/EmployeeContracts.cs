@@ -135,6 +135,12 @@ public sealed record UpdateBankDetailsRequest(
 
 public sealed record SeparateEmployeeRequest(DateOnly LastWorkingDay, SeparationReason Reason, string? Note, uint Version);
 
+/// <summary>
+/// A separation made, and what HR should know of its pay: a payroll already approved that paid days after the last working day
+/// (salary, or approved leave kept debited), which the full and final settlement recovers.
+/// </summary>
+public sealed record SeparationOutcome(IReadOnlyList<string> Warnings);
+
 /// <param name="BankApprovalId">The request a new employee's bank account waits in, when one was given.</param>
 public sealed record EmployeeCreated(Guid Id, string EmployeeCode, Guid? BankApprovalId = null);
 
