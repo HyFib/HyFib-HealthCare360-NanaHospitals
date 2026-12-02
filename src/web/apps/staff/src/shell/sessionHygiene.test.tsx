@@ -16,13 +16,15 @@ const connections = vi.hoisted(() => [] as string[]);
 
 vi.mock('@hc360/core', async (importOriginal) => {
   const actual = await importOriginal<typeof Core>();
-  const { useEffect } = await import('react');
+  const { useEffect, useState } = await import('react');
   return {
     ...actual,
+    // Opens its connection once, when it mounts, with the token the factory gives then, as the real one does.
     RealtimeProvider: ({ children, accessTokenFactory }: { children: ReactNode; accessTokenFactory: () => string }) => {
+      const [tokenAtMount] = useState(() => accessTokenFactory);
       useEffect(() => {
-        connections.push(accessTokenFactory());
-      }, [accessTokenFactory]);
+        connections.push(tokenAtMount());
+      }, [tokenAtMount]);
       return children;
     },
   };
