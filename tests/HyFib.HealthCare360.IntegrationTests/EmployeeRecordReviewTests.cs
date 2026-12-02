@@ -7,6 +7,7 @@ using HyFib.HealthCare360.Modules.HR.Features.Attendance;
 using HyFib.HealthCare360.Modules.HR.Features.Credentials;
 using HyFib.HealthCare360.Modules.HR.Features.Employees;
 using HyFib.HealthCare360.Modules.HR.Features.Leave;
+using HyFib.HealthCare360.Modules.HR.Features.Payroll;
 using HyFib.HealthCare360.Modules.HR.Features.Statutory;
 using HyFib.HealthCare360.Modules.HR.Services;
 using HyFib.HealthCare360.Platform.Approvals;
@@ -27,9 +28,11 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// <summary>
 /// The employee record and what hangs off it (code review of 2 December 2026): separation lets the practitioner link go, so a
 /// rejoining doctor's renewed registration is the one read for prescribing (SQH-10), and ends leave at the last working day;
-/// a change to a year's leave balance reaches the next year's opening balance (SQH-9); an exemption from attendance waits for
-/// a second person, and nobody edits their own record (SQH-7); an employee's own tax declaration and computation are theirs
-/// whichever facility they are signed in at (SQH-24).
+/// a change to a year's leave balance, an encashment and a full and final settlement included, reaches the next year's opening
+/// balance (SQH-9); an exemption from attendance waits for a second person, or for a new employee is shown to whoever approves
+/// their salary structure, and nobody edits or separates their own record (SQH-7); an employee's own tax declaration and
+/// computation are theirs whichever facility they are signed in at (SQH-24). Separation gives back no leave a payroll already
+/// approved paid, and a rejoiner's new record takes their sign-in, so their own pay is kept from them there too.
 /// </summary>
 public sealed class EmployeeRecordReviewTests(HospitalServer server)
 {
@@ -196,6 +199,147 @@ public sealed class EmployeeRecordReviewTests(HospitalServer server)
         }
     }
 
+    [Fact]
+    public async Task Separation_does_not_give_back_leave_a_payroll_already_approved_paid()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var manager = await server.SignInAsync(Users.HrManager);
+        var employee = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Paidleave"));
+        var earned = await LeaveTypeAsync(admin, "EL");
+        await CreditAsync(admin, employee.Id, earned, 2098, 10);
+        // Monday 17 to Wednesday 19 March 2098.
+        var leave = await ApplyAsync(admin, employee.Id, earned, new DateOnly(2098, 3, 17), new DateOnly(2098, 3, 19));
+        await manager.PostAsync($"{Leave}/requests/{leave}/approve", new DecisionRequest("Approved"));
+
+        // March 2098's payroll is approved: it paid those three days as leave.
+        var run = new PayrollRun { Year = 2098, Month = 3, Status = PayrollRunStatus.Approved };
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            run.FacilityId = await db.Set<Employee>().IgnoreQueryFilters().Where(e => e.Id == employee.Id).Select(e => e.FacilityId).SingleAsync(Ct);
+            db.Add(run);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        try
+        {
+            // A last working day before the leave would give those days back, to be paid again in the settlement: refused, and the
+            // employee is not separated.
+            var version = (await admin.GetAsync<EmployeeDetail>($"{Employees}/{employee.Id}")).Version;
+            (await TheatreCases.RefusalAsync(admin, HttpMethod.Post, $"{Employees}/{employee.Id}/separate",
+                    new SeparateEmployeeRequest(new DateOnly(2098, 3, 10), SeparationReason.Resignation, null, version)))
+                .ShouldBe((HttpStatusCode.UnprocessableEntity, LeaveService.PayrollClosedCode));
+            (await admin.GetAsync<EmployeeDetail>($"{Employees}/{employee.Id}")).Status.ShouldBe(EmployeeStatus.Active);
+
+            // A last working day after the leave gives nothing back.
+            await admin.PostAsync($"{Employees}/{employee.Id}/separate", new SeparateEmployeeRequest(new DateOnly(2098, 3, 20), SeparationReason.Resignation, null, version));
+            (await ClosingAsync(admin, employee.Id, 2098)).ShouldBe(7m);
+        }
+        finally
+        {
+            await using var scope = server.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<PayrollRun>().IgnoreQueryFilters().Where(r => r.Id == run.Id)
+                .ExecuteDeleteAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task A_rejoiners_new_record_takes_their_sign_in_and_their_own_pay_and_record_are_kept_from_them_there()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var userName = "it-rejoin-" + Letters(8);
+        await server.CreateStaffAccountAsync(userName, SystemRoles.HrManager);
+        var hr = await server.SignInAsync(userName);
+        var userId = (await hr.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("id").GetGuid();
+        var first = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Rejoin") with { UserId = userId });
+
+        // Nobody separates their own record (it leads to their own full and final settlement).
+        var version = (await admin.GetAsync<EmployeeDetail>($"{Employees}/{first.Id}")).Version;
+        var separation = new SeparateEmployeeRequest(new DateOnly(2026, 1, 31), SeparationReason.Resignation, "Moved away", version);
+        (await TheatreCases.RefusalAsync(hr, HttpMethod.Post, $"{Employees}/{first.Id}/separate", separation))
+            .ShouldBe((HttpStatusCode.Forbidden, EmployeeService.OwnCode));
+        await admin.PostAsync($"{Employees}/{first.Id}/separate", separation);
+
+        // Rejoining, the new record takes the same sign-in; the separated one keeps it.
+        var rejoined = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Rejoin") with { UserId = userId });
+        (await admin.GetAsync<EmployeeDetail>($"{Employees}/{first.Id}")).UserId.ShouldBe(userId);
+        (await admin.GetAsync<EmployeeDetail>($"{Employees}/{rejoined.Id}")).UserId.ShouldBe(userId);
+
+        // Their own pay and record on the new one are someone else's, as on the old one.
+        var components = (await hr.GetAsync<List<SalaryComponentDto>>($"{Payroll}/components")).ToDictionary(c => c.Code);
+        (await TheatreCases.RefusalAsync(hr, HttpMethod.Post, $"{Employees}/{rejoined.Id}/salary-structures", new SaveSalaryStructureRequest(
+                new DateOnly(2026, 2, 1), null, 0, PfApplicable: false, PfOnActualBasic: false, EsiApplicable: false, null, "Rejoined",
+                [new SalaryStructureLineInput(components["BASIC"].Id, 90_000)])))
+            .ShouldBe((HttpStatusCode.Forbidden, PayApprovals.OwnCode));
+        var record = await admin.GetAsync<EmployeeDetail>($"{Employees}/{rejoined.Id}");
+        (await TheatreCases.RefusalAsync(hr, HttpMethod.Put, $"{Employees}/{rejoined.Id}",
+                Employee("Rejoin") with { FirstName = record.FirstName, LastName = record.LastName, UserId = userId, Version = record.Version }))
+            .ShouldBe((HttpStatusCode.Forbidden, EmployeeService.OwnCode));
+    }
+
+    [Fact]
+    public async Task A_new_employees_exemption_from_attendance_is_shown_to_whoever_approves_their_salary_structure()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var employee = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Shown", exempt: true));
+        var components = (await admin.GetAsync<List<SalaryComponentDto>>($"{Payroll}/components")).ToDictionary(c => c.Code);
+        var asked = await admin.PostAsync<ApprovalRequestDto>($"{Employees}/{employee.Id}/salary-structures", new SaveSalaryStructureRequest(
+            new DateOnly(2025, 12, 1), null, 0, PfApplicable: false, PfOnActualBasic: false, EsiApplicable: false, null, "Appointment letter",
+            [new SalaryStructureLineInput(components["BASIC"].Id, 40_000)]));
+
+        // Made with the record, the exemption reaches pay only through the structure: its approver sees it.
+        asked.Details.ShouldContain(d => d.Label == "Attendance" && d.Value.StartsWith("Exempt from attendance", StringComparison.Ordinal));
+        await server.ApproveHrChangeAsync(asked.Id);
+    }
+
+    [Fact]
+    public async Task An_encashment_and_a_full_and_final_settlement_reach_the_next_years_opening_balance()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var manager = await server.SignInAsync(Users.HrManager);
+
+        // In service: twelve days of an encashable leave of the test's own in 2095, all carried into 2096 (the cap is 30).
+        var code = "EF" + Letters(6).ToUpperInvariant();
+        await admin.PostAsync($"{Leave}/types", new SaveLeaveTypeRequest(code, "Encashable leave " + code, 0, 30, IsEncashable: true, IsPaid: true,
+            AllowHalfDay: false, TracksBalance: true, CountsNonWorkingDays: false, null, null, null, IsActive: true, null, InServiceEncashmentDaysPerYear: 10,
+            MinimumBalanceAfterEncashment: 0));
+        var type = await LeaveTypeAsync(admin, code);
+        var encashing = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Encashes") with { JoiningDate = new DateOnly(2025, 1, 1) });
+        await StructureAsync(server, admin, encashing.Id, 30_000, new DateOnly(2025, 1, 1));
+        await CreditAsync(admin, encashing.Id, type, 2095, 12);
+        await admin.PostAsync<CreditLeaveResult>($"{Leave}/balances/credit", new CreditLeaveRequest(2096));
+        (await OpeningAsync(admin, encashing.Id, 2096, code)).ShouldBe(12m);
+
+        // Four of them encashed, paid in April 2025's payroll: eight are left in 2095, and eight are carried, not twelve.
+        var asked = await TheatreCases.AcceptedAsync(admin, HttpMethod.Post, $"{Leave}/encashments",
+            new EncashLeaveRequest(encashing.Id, type, 2095, 4, 2025, 4, "Four days encashed"));
+        await server.ApproveHrChangeAsync(asked.Id);
+        var run = await RunAsync(admin, 2025, 4);
+        try
+        {
+            (await OpeningAsync(admin, encashing.Id, 2096, code)).ShouldBe(8m);
+        }
+        finally
+        {
+            await RemoveRunAsync(server, run);
+        }
+
+        // On leaving: ten days of earned leave in 2093, all carried into 2094; the full and final settlement pays them out, and
+        // none is carried any more.
+        var leaving = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Settles") with { JoiningDate = new DateOnly(2025, 1, 1) });
+        await StructureAsync(server, admin, leaving.Id, 20_000, new DateOnly(2025, 1, 1));
+        var earned = await LeaveTypeAsync(admin, "EL");
+        await CreditAsync(admin, leaving.Id, earned, 2093, 10);
+        await admin.PostAsync<CreditLeaveResult>($"{Leave}/balances/credit", new CreditLeaveRequest(2094));
+        (await OpeningAsync(admin, leaving.Id, 2094)).ShouldBe(10m);
+        var version = (await admin.GetAsync<EmployeeDetail>($"{Employees}/{leaving.Id}")).Version;
+        await admin.PostAsync($"{Employees}/{leaving.Id}/separate", new SeparateEmployeeRequest(new DateOnly(2093, 6, 30), SeparationReason.Resignation, null, version));
+        var settled = await manager.PostAsync<FullAndFinalDto>($"/api/v1/hr/statutory/employees/{leaving.Id}/full-and-final/settle",
+            new FullAndFinalRequest(null, 0, 0, false, false, 0, null, 30, StatutoryBonus.MinimumRate, null, null));
+        settled.LeaveEncashment.Days.ShouldBe(10m);
+        (await OpeningAsync(admin, leaving.Id, 2094)).ShouldBe(0m);
+    }
+
     private async Task<LapsedRegistration?> LapsedAsync(Guid practitionerId)
     {
         await using var scope = server.Services.CreateAsyncScope();
@@ -222,8 +366,8 @@ public sealed class EmployeeRecordReviewTests(HospitalServer server)
     private static async Task<decimal> ClosingAsync(ApiClient hr, Guid employeeId, int year) =>
         (await hr.GetAsync<List<LeaveBalanceDto>>($"{Leave}/balances?employeeId={employeeId}&year={year}")).Single(b => b.LeaveTypeCode == "EL").Closing;
 
-    private static async Task<decimal> OpeningAsync(ApiClient hr, Guid employeeId, int year) =>
-        (await hr.GetAsync<List<LeaveBalanceDto>>($"{Leave}/balances?employeeId={employeeId}&year={year}")).Single(b => b.LeaveTypeCode == "EL").Opening;
+    private static async Task<decimal> OpeningAsync(ApiClient hr, Guid employeeId, int year, string code = "EL") =>
+        (await hr.GetAsync<List<LeaveBalanceDto>>($"{Leave}/balances?employeeId={employeeId}&year={year}")).Single(b => b.LeaveTypeCode == code).Opening;
 
     private async Task<AuditEvent> AuditAsync(string action, Guid entityId)
     {

@@ -115,6 +115,12 @@ public sealed class PayrollAfterProcessingTests(HospitalServer server)
             (await StatusAsync(admin, run)).ShouldBe(PayrollRunStatus.Draft);
             await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{run}/process");
             (await PayslipAsync(admin, run, employee)).Earnings.Single(e => e.Code == LeaveEncashmentService.ComponentCode).Amount.ShouldBe(3_000m);
+
+            // The earning pays for days already debited: it is not taken off by itself, leaving the employee without both.
+            var encashed = (await admin.GetAsync<List<PayrollInputDto>>($"{Payroll}/runs/{run}/inputs"))
+                .Single(i => i.EmployeeId == employee.Id && i.ComponentCode == LeaveEncashmentService.ComponentCode);
+            (await TheatreCases.RefusalAsync(admin, HttpMethod.Delete, $"{Payroll}/inputs/{encashed.Id}", null))
+                .ShouldBe((HttpStatusCode.UnprocessableEntity, PayrollInputService.PostedEarningCode));
         }
         finally
         {

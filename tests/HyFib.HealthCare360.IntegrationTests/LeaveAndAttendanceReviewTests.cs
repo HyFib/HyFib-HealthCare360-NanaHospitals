@@ -23,7 +23,9 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// processed sends it back to draft, and leave or a correction on days of a month whose payroll is approved is refused (SQH-5);
 /// a night shift's missed out-punch corrected with the out-time only lands on the next morning (SQH-3); nobody decides a
 /// correction of their own attendance (SQH-21); HR apply and cancel only for their own facility's employees, and an employee's
-/// applications take turns; punches a terminal sends days late recompute their days.
+/// applications take turns; punches a terminal sends days late recompute their days. A correction waiting when its month's
+/// payroll is approved is not approved after it, nor is that month's attendance computed again; the nightly run catches up from
+/// the first day someone has no attendance on.
 /// </summary>
 public sealed class LeaveAndAttendanceReviewTests(HospitalServer server)
 {
@@ -205,10 +207,20 @@ public sealed class LeaveAndAttendanceReviewTests(HospitalServer server)
         var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
         await using (var transaction = await db.Database.BeginTransactionAsync(Ct))
         {
-            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({LeaveService.ApplicationLockKey(employee.Id)})", Ct);
+            var key = LeaveService.ApplicationLockKey(employee.Id);
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({key})", Ct);
             var waiting = admin.SendRawAsync(HttpMethod.Post, $"{Employees}/{employee.Id}/leave-requests",
                 new ApplyLeaveRequest(lop, day, LeaveSession.FirstHalf, day, LeaveSession.SecondHalf, "Second application", null));
-            await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+
+            // Until the application is waiting on the employee's lock: PostgreSQL lists it there, not granted.
+            var giveUp = DateTimeOffset.UtcNow.AddMinutes(1);
+            while (await WaitersAsync(db, key) == 0)
+            {
+                waiting.IsCompleted.ShouldBeFalse("the application ended without waiting for the one holding the employee's turn");
+                (DateTimeOffset.UtcNow < giveUp).ShouldBeTrue("the application never came to wait on the employee's lock");
+                await Task.Delay(TimeSpan.FromMilliseconds(50), Ct);
+            }
+
             waiting.IsCompleted.ShouldBeFalse("the application waits for the one holding the employee's turn");
             db.Add(new LeaveRequest
             {
@@ -260,6 +272,97 @@ public sealed class LeaveAndAttendanceReviewTests(HospitalServer server)
         }
 
         (await DayAsync(admin, employee.Id, day)).Status.ShouldBe(AttendanceStatus.Present);
+    }
+
+    [Fact]
+    public async Task A_correction_waiting_when_its_months_payroll_is_approved_is_not_approved_after()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var manager = await server.SignInAsync(Users.HrManager);
+        var employee = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Waited", exempt: false));
+        var day = await RecentWorkingDayAsync(admin, daysAgo: 4);
+        var asked = await admin.PostAsync<Guid>($"{Employees}/{employee.Id}/regularisations",
+            new RequestRegularisationRequest(day, RegularisationKind.OnDuty, null, null, "Blood donation camp at the college"));
+        var run = await RunAsync(admin, day.Year, day.Month);
+        try
+        {
+            // Asked for while the month was open; its payroll approved meanwhile, the day's pay is settled, so it is not approved.
+            await SetStatusAsync(run, PayrollRunStatus.Approved);
+            (await TheatreCases.RefusalAsync(manager, HttpMethod.Post, $"{Attendance}/regularisations/{asked}/approve", new DecisionRequest("Camp confirmed")))
+                .ShouldBe((HttpStatusCode.UnprocessableEntity, RegularisationService.PayrollClosedCode));
+        }
+        finally
+        {
+            await SetStatusAsync(run, PayrollRunStatus.Draft);
+            await RemoveRunAsync(server, run);
+            await using var scope = server.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AttendanceRegularisation>().IgnoreQueryFilters().Where(r => r.Id == asked)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.IsDeleted, true), CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task Attendance_of_a_month_whose_payroll_is_approved_is_not_computed_again()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var general = (await admin.GetAsync<List<ShiftDto>>("/api/v1/hr/shifts")).Single(s => s.Code == "GEN").Id;
+        var pin = Pin();
+        var employee = await admin.PostAsync<EmployeeCreated>($"{Employees}/",
+            Employee("Settled", exempt: false) with { DefaultShiftId = general, WeeklyOff = null, BiometricPin = pin });
+        var day = await RecentWorkingDayAsync(admin, daysAgo: 8);
+        await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(day, day, employee.Id));
+        (await DayAsync(admin, employee.Id, day)).Status.ShouldBe(AttendanceStatus.Absent);
+        var run = await RunAsync(admin, day.Year, day.Month);
+        try
+        {
+            // The month's payroll is approved, so its pay is settled: the day's punches, come late, do not change its attendance.
+            await SetStatusAsync(run, PayrollRunStatus.Approved);
+            await PunchAsync(employee.Id, pin, day.ToDateTime(new TimeOnly(8, 55)));
+            await PunchAsync(employee.Id, pin, day.ToDateTime(new TimeOnly(17, 40)));
+            await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(day, day, employee.Id));
+            (await DayAsync(admin, employee.Id, day)).Status.ShouldBe(AttendanceStatus.Absent);
+
+            // Reopened, the month is computed again with them.
+            await SetStatusAsync(run, PayrollRunStatus.Draft);
+            await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(day, day, employee.Id));
+            (await DayAsync(admin, employee.Id, day)).Status.ShouldBe(AttendanceStatus.Present);
+        }
+        finally
+        {
+            await SetStatusAsync(run, PayrollRunStatus.Draft);
+            await RemoveRunAsync(server, run);
+        }
+    }
+
+    [Fact]
+    public async Task The_nightly_run_starts_from_the_first_day_someone_has_no_attendance_on_not_the_last_day_anyone_has()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var annexe = await AnnexeAsync(admin);
+        var employee = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Gap", exempt: false) with { WeeklyOff = null });
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        await db.Set<Employee>().Where(e => e.Id == employee.Id).ExecuteUpdateAsync(s => s.SetProperty(e => e.FacilityId, annexe), Ct);
+        var attendance = scope.ServiceProvider.GetRequiredService<AttendanceService>();
+
+        // Computed to twelve days ago; the nights after went uncomputed until the last four days were computed by hand.
+        await attendance.ComputeAsync(annexe, Today.AddDays(-20), Today.AddDays(-12), [employee.Id], Ct);
+        await attendance.ComputeAsync(annexe, Today.AddDays(-6), Today.AddDays(-3), [employee.Id], Ct);
+
+        // The run starts from the first day missing, eleven days ago, not from the day after the last day computed.
+        var missing = await attendance.FirstUncomputedAsync(annexe, Today.AddDays(-20), Today.AddDays(-3), Ct);
+        missing.ShouldBe(Today.AddDays(-11));
+        AttendanceComputationJob.WindowStart(Today, missing).ShouldBe(Today.AddDays(-11));
+    }
+
+    /// <summary>How many sessions wait, not granted, on the transaction-scoped advisory lock <paramref name="key"/>.</summary>
+    private static Task<int> WaitersAsync(HospitalDbContext db, long key)
+    {
+        // pg_locks shows a bigint advisory key as its high and low 32 bits (classid, objid), with objsubid 1.
+        var (high, low) = ((long)((ulong)key >> 32), (long)((ulong)key & 0xFFFF_FFFF));
+        return db.Database.SqlQuery<int>(
+                $"SELECT count(*)::int AS \"Value\" FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objsubid = 1 AND classid::bigint = {high} AND objid::bigint = {low}")
+            .SingleAsync(Ct);
     }
 
     /// <summary>A weekday at least <paramref name="daysAgo"/> days back, neither it nor the next day a holiday, within the 45 days a correction may be asked for.</summary>
