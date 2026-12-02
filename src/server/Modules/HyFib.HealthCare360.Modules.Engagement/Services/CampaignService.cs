@@ -295,6 +295,9 @@ public sealed class CampaignService(HospitalDbContext db, ICurrentUser currentUs
 
         var now = time.GetUtcNow();
         var channel = campaign.Channel == CampaignChannel.WhatsApp ? NotificationChannel.WhatsApp : NotificationChannel.Sms;
+
+        // Not after the window closes today (TRAI): a message the outbox has not sent by then is dropped, not sent at night.
+        var notAfter = CampaignSendWindow.TimeLeft(EngagementClock.ToLocal(now));
         foreach (var patient in batch)
         {
             var token = OpaqueToken.New();
@@ -303,7 +306,7 @@ public sealed class CampaignService(HospitalDbContext db, ICurrentUser currentUs
                 new NotificationRecipient(patient.Phone, null, patient.Id, patient.FullName, LanguageCode(patient.PreferredLanguage)),
                 new Dictionary<string, string> { ["message"] = campaign.Message, ["optout"] = PublicLinks.OptOut(baseUrl, token) },
                 [channel],
-                TimeSpan.FromDays(2),
+                notAfter,
                 campaign.FacilityId);
 
             db.Add(new CampaignRecipient
