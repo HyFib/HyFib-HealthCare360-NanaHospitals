@@ -16,7 +16,7 @@ import { createFileRoute, Navigate, useNavigate } from '@tanstack/react-router';
 import { usePermission } from '@/lib/permissions';
 import { DecisionButtons } from '@/modules/hr/ApprovalActions';
 import { hrApi, hrKeys, hrQueries } from '@/modules/hr/api';
-import { formatDays } from '@/modules/hr/attendance';
+import { formatDays, skippedMonthsNote } from '@/modules/hr/attendance';
 import {
   CREDENTIAL_VIEWERS,
   credentialExpiry,
@@ -83,10 +83,13 @@ function Overview() {
   const compute = useMutation({
     mutationFn: () => hrApi.computeAttendance(today, today),
     onSuccess: (result) => {
-      notify.success(
-        "Today's attendance updated",
-        `${result.employeeDays} employee-days computed from the terminal punches.`,
-      );
+      const detail = `${result.employeeDays} employee-days computed from the terminal punches.`;
+      const skipped = skippedMonthsNote(result.skippedMonths);
+      if (skipped) {
+        notify.warning("Today's attendance updated", `${detail} ${skipped}`);
+      } else {
+        notify.success("Today's attendance updated", detail);
+      }
       void queryClient.invalidateQueries({ queryKey: hrKeys.attendance });
     },
     onError: (error) => notify.error(error, 'Could not compute attendance'),

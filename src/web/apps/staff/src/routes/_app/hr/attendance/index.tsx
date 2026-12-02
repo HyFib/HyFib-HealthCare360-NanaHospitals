@@ -7,6 +7,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toOptions, useDepartments } from '@/lib/lookups';
 import { hrApi, hrKeys, hrQueries } from '@/modules/hr/api';
+import { skippedMonthsNote } from '@/modules/hr/attendance';
 import { AttendanceTable } from '@/modules/hr/AttendanceTable';
 import type { PickedEmployee } from '@/modules/hr/EmployeePicker';
 import {
@@ -75,7 +76,13 @@ function DailySheetPage() {
   const compute = useMutation({
     mutationFn: () => hrApi.computeAttendance(date, date),
     onSuccess: (result) => {
-      notify.success('Attendance computed', `${result.employeeDays} employee-days for ${formatDateOnly(date)}.`);
+      const detail = `${result.employeeDays} employee-days for ${formatDateOnly(date)}.`;
+      const skipped = skippedMonthsNote(result.skippedMonths);
+      if (skipped) {
+        notify.warning('Attendance computed', `${detail} ${skipped}`);
+      } else {
+        notify.success('Attendance computed', detail);
+      }
       void queryClient.invalidateQueries({ queryKey: hrKeys.attendance });
     },
     onError: (error) => notify.error(error, 'Could not compute attendance'),
