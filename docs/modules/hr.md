@@ -65,7 +65,7 @@ All list endpoints accept `page, pageSize, search, sort, desc` and return `{ ite
 | POST | `/api/v1/hr/employees` | employees.manage | `SaveEmployeeRequest` (optional `bank`) → 201 `EmployeeCreated {id, employeeCode, bankApprovalId}`: the payment mode is saved, a bank account given waits (`hr.bank_details`) |
 | PUT | `/api/v1/hr/employees/{id}` | employees.manage | `SaveEmployeeRequest` (`version` required; `pan`: null = keep, "" = remove) → 204; a payment mode other than the one in force, or `isAttendanceExempt` turned on, is asked for in the same save → 202 the approval request (`hr.bank_details` or `hr.attendance_exempt`, one at a time: 400 on `isAttendanceExempt` for both), the rest saved; one's own record → 403 `hr.employee_own` |
 | PUT | `/api/v1/hr/employees/{id}/bank-details` | employees.manage | `UpdateBankDetailsRequest {paymentMode, bankName, accountNumber, ifsc, confirmSharedAccount, reason, version}` (no account keeps the one on record) → 202 the approval request (`hr.bank_details`); 409 `employee.bank_account_shared` when another current employee is paid into the same account, `approval.already_requested` while a change waits |
-| POST | `/api/v1/hr/employees/{id}/separate` | employees.manage | `SeparateEmployeeRequest {lastWorkingDay, reason, note, version}` → 204; one's own record → 403 `hr.employee_own`. Roster entries after the last working day are removed; pending leave is cancelled, approved leave starting after it is cancelled and leave running past it ends with it, the days after it given back to the balance (the full and final settlement pays it out), unless a payroll already approved paid them as leave (422 `leave.payroll_closed`: reopen it, or choose a later last working day). A processed payroll of the last working day's month or after goes back to draft. The practitioner link is let go (a clinician who rejoins is linked by the new record, whose registrations are the ones read for prescribing); a lapse that lifts is audited `employee.practitioner_link_lapse_lifted`, and a separated doctor's lapse stops blocking prescribing from then, until their sign-in is disabled (user administrators are told to). The sign-in link stays |
+| POST | `/api/v1/hr/employees/{id}/separate` | employees.manage | `SeparateEmployeeRequest {lastWorkingDay, reason, note, version}` → 200 `SeparationOutcome {warnings}`; one's own record → 403 `hr.employee_own`. A separation is recorded as it happened, whatever was paid already. Roster entries after the last working day are removed; pending leave is cancelled, approved leave starting after it is cancelled and leave running past it ends with it, the days after it given back to the balance (the full and final settlement pays it out), except the days in a month whose payroll is approved, paid or locked: that payroll paid them as leave, so they stay debited (audited `leave.separation_paid_days_kept`) and the settlement recovers their pay. A processed payroll of the last working day's month or after goes back to draft. The warnings name what a payroll already approved paid for days after the last working day, to recover in the full and final settlement: those leave days, and the full salary of an approved month the last working day falls in (or of one after it). The practitioner link is let go (a clinician who rejoins is linked by the new record, whose registrations are the ones read for prescribing); a lapse that lifts is audited `employee.practitioner_link_lapse_lifted`, and a separated doctor's lapse stops blocking prescribing from then, until their sign-in is disabled (user administrators are told to). The sign-in link stays |
 | GET/POST/PUT | `/api/v1/hr/designations[/{id}]` | read: employees.read or .manage; write: employees.manage | `SaveDesignationRequest {code, name, category, grade, isActive, version}` |
 | GET | `/api/v1/hr/credentials` | credentials.manage or employees.read | `expiringWithinDays, type, departmentId` → `CredentialDto` (with `stage`, `daysToExpiry`), soonest expiry first |
 | GET/POST | `/api/v1/hr/employees/{employeeId}/credentials` | GET: credentials.manage or employees.read; POST: credentials.manage | `SaveCredentialRequest {type, name, number, issuingAuthority, issuedOn, expiresOn, fileId, notes}` |
@@ -189,7 +189,7 @@ logged, as soon as the terminal calls or is read again.
 |---|---|---|---|
 | GET | `/api/v1/hr/attendance?from&to&employeeId&departmentId&status` | attendance.manage | → `AttendanceDayDto` (status, first in/last out, worked/late/early/OT minutes, day fractions, flags) |
 | GET | `/api/v1/hr/attendance/summary?year&month&departmentId` | attendance.manage | → `AttendanceSummaryRow[]` (the pre-payroll check sheet) |
-| POST | `/api/v1/hr/attendance/compute` | attendance.manage | `ComputeAttendanceRequest {from, to (≤ today, ≤ 62 days), employeeId?}` → `{employeeDays}` |
+| POST | `/api/v1/hr/attendance/compute` | attendance.manage | `ComputeAttendanceRequest {from, to (≤ today, ≤ 62 days), employeeId?}` → `{employeeDays, skippedMonths}`: the months of the range whose payroll is approved, paid or locked ("November 2026"), whose days are left as they are; the screens say so |
 | GET | `/api/v1/hr/attendance/punches?employeeId&from&to` | attendance.manage | ≤ 31 days → `PunchDto[]` |
 | GET | `/api/v1/hr/attendance/unmatched-pins` | attendance.manage | PINs seen on terminals without an employee |
 | GET | `/api/v1/hr/attendance/regularisations?status` | attendance.manage | → `RegularisationDto` |
@@ -205,11 +205,14 @@ in the night's punch window; with an in-time, an out-time at or before it is the
 Attendance recomputed after the month's payroll was processed (a correction approved, leave decided, punches that came late,
 the nightly run) sends that payroll back to draft when a day's loss of pay changes, so it is processed again before it can be
 approved. Days of a month whose payroll is approved, paid or locked are not computed again at all (late punches, the nightly
-catch-up, a recompute by hand): that month's pay is settled. Leave and corrections take the month's payroll lock before they
-look at its status, so one approved at the same moment is seen. Punches dated before today (a terminal off line sends its
-backlog late) recompute their days, and the day before each (a night shift's out-punch), as they arrive; the punches are
-acknowledged whatever happens, and a recompute that fails is logged (`punches.recompute_failed` on the integrations
-dashboard, with the days to compute by hand).
+catch-up, a recompute by hand): that month's pay is settled. A recompute by hand names those months (`skippedMonths`), and late
+punches for them are kept and named in the integration log (`punches.closed_month`); any difference is settled with arrears.
+Leave and corrections take the month's payroll lock before they look at its status, so one approved at the same moment is
+seen. Punches dated before today (a terminal off line sends its backlog late) recompute their days, and the day before each (a
+night shift's out-punch), as they arrive; the punches are acknowledged whatever happens, and a recompute that fails is logged
+(`punches.recompute_failed` on the integrations dashboard, with the days to compute by hand). For a terminal HC360 reads,
+whose punches are saved in the read's transaction, the recompute runs in a savepoint, so its failure is rolled back alone and
+the punches stay.
 
 Daily rules (`AttendanceCalculator`, unit-tested): first punch is in and last punch is out. Worked time is the span
 minus the shift break. A single punch is a missed punch (absent until regularised). Worked time ≥ full-day minutes
@@ -305,12 +308,21 @@ processed again before it can be approved. Processing, approval, deletion and ev
 transaction-scoped advisory lock per run), so an input saved while the payslips are worked out waits for them and then
 sends the month back. Not every change sends a month back (a professional-tax slab, a pay head), and one saved while the
 month is being processed can miss it, so approval does not rely on it: under the month's lock it works the payslips out
-again from what is in force then, and when any employee's gross, deductions, net, employer's PF or ESI or loss-of-pay days
-differ from the ones processed, or someone is paid now and was not then (or the other way), the month goes back to draft
-and the approval is refused (422 `payroll.stale`, naming the payslips that changed): it is processed again, then approved.
-What the payslips are checked against as they stand at approval (the minimum-wage holds, the payment details) is checked
-there, not compared. Employees are told "salary credited" when the run is marked paid only for payslips that paid
-something (net pay above zero, and for a bank transfer an account fixed at approval).
+again from what is in force then, and when any employee's gross, deductions, TDS, net, employer's PF or ESI, loss-of-pay
+days or minimum-wage comparison (the minimum, the shortfall, whether there is one to compare with) differ from the ones
+processed, or someone is paid now and was not then (or the other way), the month goes back to draft and the approval is
+refused (422 `payroll.stale`, naming the payslips that changed): it is processed again, then approved. The minimum-wage
+hold itself, and the payment details, are checked as they stand at approval, not compared.
+
+One difference does not refuse approval: TDS alone. A payslip whose TDS differs, with everything else as processed (gross,
+the deductions other than TDS, net plus TDS, the employer's PF and ESI, the loss of pay, the minimum-wage comparison), is
+approved as processed. TDS is the year's tax spread over its months (s.192): a tax declaration saved since (employees save
+theirs under My HR at any time, most in January to March), or an earlier month worked out again, changes this month's
+projection, and the months left in the year take the difference up. Not in March, the year's last month, nor in the month
+an employee leaves in: no month is left to take it up, so there a TDS difference refuses approval like any other.
+
+Employees are told "salary credited" when the run is marked paid only for payslips that paid something (net pay above zero,
+and for a bank transfer an account fixed at approval).
 
 Calculators (pure, unit-tested):
 * **LOP** (`LopCalculator`): calendar-day basis. LOP = absent days + unpaid leave within the employment period. Days
