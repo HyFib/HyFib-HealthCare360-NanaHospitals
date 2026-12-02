@@ -1,16 +1,5 @@
-import {
-  Button,
-  Caption1,
-  makeStyles,
-  MessageBar,
-  MessageBarActions,
-  MessageBarBody,
-  Spinner,
-  Switch,
-  Text,
-  tokens,
-} from '@fluentui/react-components';
-import { CalendarAddRegular, DocumentArrowLeftRegular, SaveRegular } from '@fluentui/react-icons';
+import { Button, Caption1, makeStyles, Spinner, Switch, Text, tokens } from '@fluentui/react-components';
+import { CalendarAddRegular, SaveRegular } from '@fluentui/react-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { formatDateOnly, formatRelative, formatTime, todayIso, useHotkey } from '@hc360/core';
 import { LEAVE_KEEPING_DRAFT, LoadingState, Page, PageHeader, Section, useLeaveGuard, useNotify } from '@hc360/ui';
@@ -19,7 +8,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { usePermission } from '@/lib/permissions';
-import { useFormDraft } from '@/lib/useFormDraft';
+import { usePatientFormDraft } from '@/lib/patientFormDraft';
 import { otApi, otKeys, type SurgeryCreated } from '@/modules/ot/api';
 import { anaesthesiaShort, lateralityLabel, priorityLabel } from '@/modules/ot/labels';
 import { slotConflicts } from '@/modules/ot/logic';
@@ -112,7 +101,13 @@ function BookingForm({ defaults }: { defaults: SurgeryFormValues }) {
     defaultValues: defaults,
     mode: 'onTouched',
   });
-  const draft = useFormDraft(form, 'ot-book-surgery');
+  // Kept and offered for the patient chosen on the form only (review W-4).
+  const draft = usePatientFormDraft(form, 'ot-book-surgery', (savedAt, ofPatient) => (
+    <>
+      An unsaved booking{ofPatient ? ' for this patient' : ''} from {formatRelative(savedAt)} was found on this
+      computer.
+    </>
+  ));
   const [scheduleNow, patient, procedureName, laterality, priority, anaesthesiaType, date, time, durationMinutes] =
     useWatch({
       control: form.control,
@@ -174,20 +169,7 @@ function BookingForm({ defaults }: { defaults: SurgeryFormValues }) {
         breadcrumbs={[{ label: 'OT calendar', onClick: () => void navigate({ to: '/ot' }) }, { label: 'Book surgery' }]}
       />
 
-      {draft.saved && (
-        <MessageBar intent="info" icon={<DocumentArrowLeftRegular />}>
-          <MessageBarBody>
-            An unsaved booking from {formatRelative(new Date(draft.saved.savedAt).toISOString())} was found on this
-            computer.
-          </MessageBarBody>
-          <MessageBarActions>
-            <Button onClick={draft.restore}>Restore it</Button>
-            <Button appearance="subtle" onClick={draft.discard}>
-              Discard
-            </Button>
-          </MessageBarActions>
-        </MessageBar>
-      )}
+      {draft.offer}
 
       <form onSubmit={(event) => void submit(event)} noValidate>
         <div className={styles.layout}>

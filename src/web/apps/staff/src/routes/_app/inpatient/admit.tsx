@@ -19,13 +19,7 @@ import {
   Text,
   tokens,
 } from '@fluentui/react-components';
-import {
-  CheckmarkCircleRegular,
-  DocumentArrowLeftRegular,
-  PersonAddRegular,
-  PrintRegular,
-  TagRegular,
-} from '@fluentui/react-icons';
+import { CheckmarkCircleRegular, PersonAddRegular, PrintRegular, TagRegular } from '@fluentui/react-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   formatDateTime,
@@ -62,7 +56,7 @@ import { z } from 'zod';
 import { useLetterhead } from '@/lib/letterhead';
 import { enumOptions, toOptions, useDepartments, usePractitioners } from '@/lib/lookups';
 import { usePermission } from '@/lib/permissions';
-import { useFormDraft } from '@/lib/useFormDraft';
+import { usePatientFormDraft } from '@/lib/patientFormDraft';
 import {
   ADMISSION_SOURCE_LABEL,
   ADMISSION_SOURCES,
@@ -232,7 +226,13 @@ function AdmitPatientPage() {
     notifyPatient: true,
   };
   const form = useForm<AdmitValues>({ resolver: zodResolver(schema), defaultValues: defaults, mode: 'onTouched' });
-  const draft = useFormDraft(form, 'inpatient-admit');
+  // Kept and offered for the patient chosen on the form only (review W-4).
+  const draft = usePatientFormDraft(form, 'inpatient-admit', (savedAt, ofPatient) => (
+    <>
+      An unfinished admission{ofPatient ? ' of this patient' : ''} from {formatRelative(savedAt)} was found on this
+      computer.
+    </>
+  ));
   const [patient, departmentId, admittingId, source, payerType, isMlc, earlier, consultantId, bedId, admittedAtInput] =
     useWatch({
       control: form.control,
@@ -431,20 +431,7 @@ function AdmitPatientPage() {
         ]}
       />
 
-      {draft.saved && (
-        <MessageBar intent="info" icon={<DocumentArrowLeftRegular />}>
-          <MessageBarBody>
-            An unfinished admission from {formatRelative(new Date(draft.saved.savedAt).toISOString())} was found on this
-            computer.
-          </MessageBarBody>
-          <MessageBarActions>
-            <Button onClick={draft.restore}>Restore it</Button>
-            <Button appearance="subtle" onClick={draft.discard}>
-              Discard
-            </Button>
-          </MessageBarActions>
-        </MessageBar>
-      )}
+      {draft.offer}
 
       <form onSubmit={submit} noValidate>
         <div className={styles.layout}>
