@@ -231,7 +231,10 @@ Permission `portal.access`, scoped by `PortalPatientScope`.
 | POST | `/ingest` | anonymous, `RequireRateLimiting(RateLimitPolicies.Device)` (120 a minute per device key), header `X-Device-Key` | see below → `IngestResult { accepted, duplicates, rejected[], alertsRaised }` |
 
 **Device ingestion (`POST /api/v1/rpm/ingest`).** Unknown or wrong keys get the same 401; bodies over 1 MB are
-refused. Bodies accepted (≤ 500 readings):
+refused. A reading the device measured before it was assigned to the patient (`RpmDevice.MeasuredForCurrentPatient`,
+to the second) is rejected: a device given to another patient keeps its key, and a store-and-forward device sends what
+it queued, so it was someone else's (enter it by hand if it was this patient's). Assigning a device again to the
+enrolment it already reports for keeps the time it was assigned. Bodies accepted (≤ 500 readings):
 
 ```json
 { "readings": [ { "type": "SystolicBp", "value": 128, "unit": "mmHg", "measuredAt": "2026-09-26T08:15:00+05:30" },

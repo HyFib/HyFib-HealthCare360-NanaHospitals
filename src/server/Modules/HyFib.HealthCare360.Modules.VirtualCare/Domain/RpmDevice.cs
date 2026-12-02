@@ -48,13 +48,32 @@ public sealed class RpmDevice : AuditableEntity, IFacilityScoped
 
     public bool Accepts(string? presentedKey) => IsActive && DeviceApiKeys.Verify(presentedKey, ApiKeyHash);
 
+    /// <summary>
+    /// Gives the device to an enrolment (or takes it back with null). Its readings are that patient's from now: one it
+    /// measured before (<see cref="MeasuredForCurrentPatient"/>), still queued on a store-and-forward device, was someone
+    /// else's. Assigning it again to the enrolment it already reports for keeps the time it was assigned to it.
+    /// </summary>
     public void AssignTo(RpmEnrollment? enrollment, DateTimeOffset now)
     {
+        if (enrollment is not null && enrollment.Id == EnrollmentId && AssignedAt is not null)
+        {
+            SilenceAlertRaisedAt = null;
+            return;
+        }
+
         EnrollmentId = enrollment?.Id;
         PatientId = enrollment?.PatientId;
         AssignedAt = enrollment is null ? null : now;
         SilenceAlertRaisedAt = null;
     }
+
+    /// <summary>
+    /// Whether a reading the device measured at <paramref name="measuredAt"/> (to the second, as devices time-stamp them)
+    /// is its current patient's: measured since the device was assigned to them. Before that it belonged to whoever had
+    /// the device then, so it is not filed, alerted or shared as this patient's.
+    /// </summary>
+    public bool MeasuredForCurrentPatient(DateTimeOffset measuredAt) =>
+        AssignedAt is not { } assigned || measuredAt >= new DateTimeOffset(assigned.UtcTicks - (assigned.UtcTicks % TimeSpan.TicksPerSecond), TimeSpan.Zero);
 
     public void Deactivate()
     {
