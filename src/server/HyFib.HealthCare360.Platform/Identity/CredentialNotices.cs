@@ -60,19 +60,17 @@ internal static class CredentialNotices
     public static IReadOnlyList<string> QueueTemporaryPassword(INotificationService notifications, User user, string password, DateTimeOffset expiresAt, DateTimeOffset at)
     {
         List<NotificationChannel> channels = [];
-        List<string> sentTo = [];
         if (!string.IsNullOrWhiteSpace(user.Phone))
         {
             channels.Add(NotificationChannel.Sms);
-            sentTo.Add($"mobile {Phone.Mask(user.Phone)}");
         }
 
         if (!string.IsNullOrWhiteSpace(user.Email))
         {
             channels.Add(NotificationChannel.Email);
-            sentTo.Add($"e-mail {Masking.MaskEmail(user.Email)}");
         }
 
+        var sentTo = TemporaryPasswordGoesTo(user);
         notifications.Queue(
             TemporaryPasswordTemplateKey,
             new NotificationRecipient(user.Phone, user.Email, null, user.DisplayName),
@@ -86,6 +84,26 @@ internal static class CredentialNotices
             expiresIn: expiresAt - at,
             facilityId: user.DefaultFacilityId);
         return sentTo;
+    }
+
+    /// <summary>
+    /// Where a temporary password for the account goes, masked, as an administrator is told it: "mobile +91******3210" and
+    /// "e-mail a***@example.com", whichever the account has.
+    /// </summary>
+    public static IReadOnlyList<string> TemporaryPasswordGoesTo(User user)
+    {
+        List<string> to = [];
+        if (!string.IsNullOrWhiteSpace(user.Phone))
+        {
+            to.Add($"mobile {Phone.Mask(user.Phone)}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(user.Email))
+        {
+            to.Add($"e-mail {Masking.MaskEmail(user.Email)}");
+        }
+
+        return to;
     }
 
     /// <summary>
