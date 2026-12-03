@@ -43,29 +43,49 @@ internal sealed class EncounterAuthorship(
     public async Task<EncounterRight> RightAsync(Encounter encounter, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(encounter);
-        if (await settings.GetAsync<bool?>(ClinicalSignOff.EncounterAmendByAuthorSetting, encounter.FacilityId, ct) == false)
+        return (await RightsAsync([encounter], ct))[encounter.Id];
+    }
+
+    /// <summary>
+    /// What the signed-in user may do with each of <paramref name="encounters"/> while it is open: the one rule for a single
+    /// note (<see cref="RightAsync"/>) and for the worklist's visits. The setting (once per facility), the user's doctor,
+    /// the authors' kinds, the visits' doctors, the department heads and the handovers are each read once for all of them;
+    /// a stay's care team once per stay, from Inpatient, which gives it one stay at a time.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, EncounterRight>> RightsAsync(IReadOnlyCollection<Encounter> encounters, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(encounters);
+        var rights = new Dictionary<Guid, EncounterRight>();
+        if (encounters.Count == 0)
         {
-            return EncounterRight.Unrestricted;
+            return rights;
         }
 
-        if (currentUser.PractitionerId is { } own && own == encounter.PractitionerId)
+        var unrestricted = new HashSet<Guid>();
+        foreach (var facility in encounters.Select(e => e.FacilityId).Distinct())
         {
-            return EncounterRight.Author;
+            if (await settings.GetAsync<bool?>(ClinicalSignOff.EncounterAmendByAuthorSetting, facility, ct) == false)
+            {
+                unrestricted.Add(facility);
+            }
         }
 
-        if (await WriterAsync(ct) is not { } writer)
+        var own = currentUser.PractitionerId;
+        var others = encounters.Where(e => !unrestricted.Contains(e.FacilityId) && e.PractitionerId != own).ToList();
+        var writer = others.Count > 0 ? await WriterAsync(ct) : null;
+        var cover = writer is not null ? await CoverAsync(others, writer, ct) : null;
+        foreach (var encounter in encounters)
         {
-            return EncounterRight.Scribe;
+            rights[encounter.Id] = unrestricted.Contains(encounter.FacilityId) ? EncounterRight.Unrestricted
+                : encounter.PractitionerId == own ? EncounterRight.Author
+                : writer is null || cover is null ? EncounterRight.Scribe
+                : ClinicalSignOff.MayWriteEncounter(encounter, writer, cover.Supervision(encounter),
+                    encounter.AdmissionId is { } stay ? cover.Stays.GetValueOrDefault(stay) : null, cover.Handovers, cover.Now)
+                    ? EncounterRight.Covering
+                    : EncounterRight.None;
         }
 
-        var now = time.GetUtcNow();
-        var stay = encounter.AdmissionId is { } admissionId ? await careTeams.OfAdmissionAsync(admissionId, ct) : null;
-        var handovers = await db.Set<DoctorHandover>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-            .Where(h => h.FromPractitionerId == encounter.PractitionerId && h.ToPractitionerId == writer.PractitionerId && h.EndedAt == null && h.Until > now)
-            .ToListAsync(ct);
-        return ClinicalSignOff.MayWriteEncounter(encounter, writer, await SupervisionAsync(encounter, ct), stay, handovers, now)
-            ? EncounterRight.Covering
-            : EncounterRight.None;
+        return rights;
     }
 
     /// <summary>Why the signed-in user may not write the open <paramref name="encounter"/> (or its diagnoses); null when they may.</summary>
@@ -100,18 +120,48 @@ internal sealed class EncounterAuthorship(
         return kind is { } k && PractitionerKinds.IsDoctor(k) ? new EncounterWriter(practitionerId, k) : null;
     }
 
-    private async Task<EncounterSupervision> SupervisionAsync(Encounter encounter, CancellationToken ct)
+    /// <summary>What decides whether <paramref name="writer"/> covers for the authors of <paramref name="encounters"/>, read set by set.</summary>
+    private async Task<Cover> CoverAsync(IReadOnlyCollection<Encounter> encounters, EncounterWriter writer, CancellationToken ct)
     {
-        var authorKind = await db.Set<Practitioner>().AsNoTracking().IgnoreQueryFilters().Where(p => p.Id == encounter.PractitionerId)
-            .Select(p => p.Kind).FirstOrDefaultAsync(ct);
-        var visitDoctor = encounter.VisitId is { } visitId
-            ? await db.Set<Visit>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(v => v.Id == visitId)
-                .Select(v => v.PractitionerId).FirstOrDefaultAsync(ct)
-            : null;
-        var head = encounter.DepartmentId is { } departmentId
-            ? await db.Set<Department>().AsNoTracking().IgnoreQueryFilters().Where(d => d.Id == departmentId).Select(d => d.HeadPractitionerId).FirstOrDefaultAsync(ct)
-            : null;
-        return new EncounterSupervision(authorKind, visitDoctor, head);
+        var now = time.GetUtcNow();
+        var authors = encounters.Select(e => e.PractitionerId).Distinct().ToList();
+        var visitIds = encounters.Select(e => e.VisitId).OfType<Guid>().Distinct().ToList();
+        var departmentIds = encounters.Select(e => e.DepartmentId).OfType<Guid>().Distinct().ToList();
+        var kinds = await db.Set<Practitioner>().AsNoTracking().IgnoreQueryFilters().Where(p => authors.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, p => p.Kind, ct);
+        var visitDoctors = visitIds.Count == 0
+            ? []
+            : await db.Set<Visit>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(v => visitIds.Contains(v.Id))
+                .ToDictionaryAsync(v => v.Id, v => v.PractitionerId, ct);
+        var heads = departmentIds.Count == 0
+            ? []
+            : await db.Set<Department>().AsNoTracking().IgnoreQueryFilters().Where(d => departmentIds.Contains(d.Id))
+                .ToDictionaryAsync(d => d.Id, d => d.HeadPractitionerId, ct);
+        var handovers = await db.Set<DoctorHandover>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(h => authors.Contains(h.FromPractitionerId) && h.ToPractitionerId == writer.PractitionerId && h.EndedAt == null && h.Until > now)
+            .ToListAsync(ct);
+        var stays = new Dictionary<Guid, StayCareTeam?>();
+        foreach (var admissionId in encounters.Select(e => e.AdmissionId).OfType<Guid>().Distinct())
+        {
+            stays[admissionId] = await careTeams.OfAdmissionAsync(admissionId, ct);
+        }
+
+        return new Cover(now, kinds, visitDoctors, heads, handovers, stays);
+    }
+
+    /// <summary>The facts <see cref="ClinicalSignOff.MayWriteEncounter(Encounter, EncounterWriter?, EncounterSupervision, StayCareTeam?, IEnumerable{DoctorHandover}, DateTimeOffset)"/> needs, preloaded.</summary>
+    private sealed record Cover(
+        DateTimeOffset Now,
+        Dictionary<Guid, PractitionerKind> AuthorKinds,
+        Dictionary<Guid, Guid?> VisitDoctors,
+        Dictionary<Guid, Guid?> DepartmentHeads,
+        List<DoctorHandover> Handovers,
+        Dictionary<Guid, StayCareTeam?> Stays)
+    {
+        public EncounterSupervision Supervision(Encounter encounter) => new(
+            AuthorKinds.GetValueOrDefault(encounter.PractitionerId),
+            encounter.VisitId is { } visit ? VisitDoctors.GetValueOrDefault(visit) : null,
+            encounter.DepartmentId is { } department ? DepartmentHeads.GetValueOrDefault(department) : null);
     }
 
     private async Task<Error> NotAuthorAsync(Encounter encounter, CancellationToken ct)

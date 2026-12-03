@@ -26,7 +26,7 @@ public sealed class WorklistQueries(HospitalDbContext db, PatientAccessGuard gua
     /// Continue then open that note rather than start a second one.
     /// </summary>
     public async Task<EmrWorklist> BuildAsync(
-        DateOnly date, Guid? practitionerId, Guid? departmentId, Guid? viewerPractitionerId, Func<Guid, CancellationToken, Task<bool>>? continues,
+        DateOnly date, Guid? practitionerId, Guid? departmentId, Guid? viewerPractitionerId, Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlySet<Guid>>>? continues,
         CancellationToken ct)
     {
         departmentId ??= practitionerId is { } pid
@@ -74,7 +74,7 @@ public sealed class WorklistQueries(HospitalDbContext db, PatientAccessGuard gua
     /// The visits where the viewing doctor has no note of their own and the visit's open note is one they continue (covering
     /// for its author, or supervising the resident who wrote it): Start and Continue open that note.
     /// </summary>
-    private static async Task<EmrWorklist> WithCoveredNotesAsync(EmrWorklist worklist, Func<Guid, CancellationToken, Task<bool>> continues, CancellationToken ct)
+    private static async Task<EmrWorklist> WithCoveredNotesAsync(EmrWorklist worklist, Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlySet<Guid>>> continues, CancellationToken ct)
     {
         var candidates = worklist.Queue.Where(q => q.ConsultEncounterId is null && q.EncounterStatus == EncounterStatus.InProgress).Select(q => q.EncounterId)
             .Concat(worklist.Appointments.Where(a => a.ConsultEncounterId is null && a.EncounterStatus == EncounterStatus.InProgress).Select(a => a.EncounterId))
@@ -86,14 +86,7 @@ public sealed class WorklistQueries(HospitalDbContext db, PatientAccessGuard gua
             return worklist;
         }
 
-        var covered = new HashSet<Guid>();
-        foreach (var encounterId in candidates)
-        {
-            if (await continues(encounterId, ct))
-            {
-                covered.Add(encounterId);
-            }
-        }
+        var covered = await continues(candidates, ct);
 
         return worklist with
         {

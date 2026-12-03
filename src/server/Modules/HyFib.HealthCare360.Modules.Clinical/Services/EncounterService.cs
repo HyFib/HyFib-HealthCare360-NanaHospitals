@@ -54,16 +54,25 @@ public sealed class EncounterService(
     }
 
     /// <summary>
-    /// Whether the signed-in doctor continues the open encounter <paramref name="encounterId"/> as their own work: they wrote
-    /// it, or cover for its author (the same stay's care team, a handover, or the consultant supervising a resident). The
-    /// worklist then opens it for them rather than start a second note on the visit.
+    /// Which of the open encounters <paramref name="encounterIds"/> the signed-in doctor continues as their own work: they
+    /// wrote it, or cover for its author (the same stay's care team, a handover, or the consultant supervising a resident),
+    /// by the rule a single note's rights follow (<see cref="EncounterAuthorship.RightsAsync"/>), read for all of them at once.
+    /// The worklist then opens such a note rather than start a second one on the visit.
     /// </summary>
-    public async Task<bool> ContinuesAsync(Guid encounterId, CancellationToken ct)
+    public async Task<IReadOnlySet<Guid>> ContinuableAsync(IReadOnlyCollection<Guid> encounterIds, CancellationToken ct)
     {
-        var encounter = await db.Set<Encounter>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-            .FirstOrDefaultAsync(e => e.Id == encounterId, ct);
-        return encounter is { IsLocked: false }
-               && await Authorship.RightAsync(encounter, ct) is EncounterRight.Author or EncounterRight.Covering;
+        ArgumentNullException.ThrowIfNull(encounterIds);
+        if (encounterIds.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var open = (await db.Set<Encounter>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                .Where(e => encounterIds.Contains(e.Id)).ToListAsync(ct))
+            .Where(e => !e.IsLocked)
+            .ToList();
+        var rights = await Authorship.RightsAsync(open, ct);
+        return open.Where(e => rights[e.Id] is EncounterRight.Author or EncounterRight.Covering).Select(e => e.Id).ToHashSet();
     }
 
     /// <summary>

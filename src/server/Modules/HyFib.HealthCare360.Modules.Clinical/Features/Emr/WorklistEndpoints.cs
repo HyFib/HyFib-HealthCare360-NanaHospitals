@@ -47,7 +47,7 @@ internal static class WorklistEndpoints
     private static async Task<IResult> Worklist(DateOnly? date, Guid? practitionerId, Guid? departmentId, WorklistQueries queries, EncounterService encounters,
         ICurrentUser user, TimeProvider time, CancellationToken ct) =>
         TypedResults.Ok(await queries.BuildAsync(date ?? time.Today(), practitionerId ?? user.PractitionerId, departmentId, user.PractitionerId,
-            encounters.ContinuesAsync, ct));
+            encounters.ContinuableAsync, ct));
 
     /// <summary>
     /// Records that the doctor has seen a released report (critical results stay on top until acknowledged). Where the lab
