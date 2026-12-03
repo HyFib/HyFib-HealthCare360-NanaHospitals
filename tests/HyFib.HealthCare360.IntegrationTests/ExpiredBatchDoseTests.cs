@@ -25,7 +25,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// No dose is charted as given from a batch that had expired by the day it was given (PH-3, MAR half, review of 2 December
 /// 2026): neither an extra dose given now nor a dose on the round recorded as given. A dose from an in-date pack of the same
 /// medicine is charted as before. The batch is the one the nurse records, or the one the pharmacy issued the dose from, and
-/// its number is matched whatever its case and on any item, as the pharmacy may issue another brand in the ordered one's place.
+/// its number is matched whatever its case, on the ordered item or another brand of the same generic medicine, as the pharmacy
+/// may issue one in the ordered one's place.
 /// </summary>
 public sealed class ExpiredBatchDoseTests(HospitalServer server)
 {
@@ -68,7 +69,7 @@ public sealed class ExpiredBatchDoseTests(HospitalServer server)
     }
 
     [Fact]
-    public async Task A_batch_of_another_brand_or_written_in_small_letters_is_checked_too()
+    public async Task The_batch_of_another_brand_of_the_medicine_or_written_in_small_letters_is_checked_too()
     {
         var frontOffice = await server.SignInAsync(Users.FrontOffice);
         var doctor = await server.SignInAsync(Users.Doctor);

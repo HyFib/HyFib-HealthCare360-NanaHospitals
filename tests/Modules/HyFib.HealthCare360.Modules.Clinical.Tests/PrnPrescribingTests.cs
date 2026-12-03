@@ -107,6 +107,8 @@ public sealed class PrnPrescribingTests
     [InlineData("As directed", false)]
     [InlineData("for 5 doses", false)]
     [InlineData("Alternate days", false)]
+    [InlineData("as requested by surgeon", false)]
+    [InlineData("As required", true)]
     [InlineData("दिन में दो बार", false)]
     [InlineData("நாளொன்றுக்கு இரண்டு முறை", false)]
     public void Free_text_that_names_a_medicine_given_when_required_is_found(string text, bool mentions) =>

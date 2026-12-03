@@ -229,15 +229,19 @@ function compact(text: string): string {
 }
 
 /**
- * The words of a medicine given only when required, compacted, as the server has them: in English ("as req." and "as
- * reqd" read as ASREQ), and in Hindi and Tamil as the printed directions say SOS and as doctors write it ("need", "if
+ * The words of a medicine given only when required, compacted, as the server has them: in English ("as reqd"; "as
+ * req" alone is AS_REQ, as ASREQ would also find "as requested"), and in Hindi and Tamil as the printed directions say SOS and as doctors write it ("need", "if
  * needed").
  */
+/** "as req" or "as req." as words of their own: not "as requested". */
+const AS_REQ = /\bas\W*req\b/i;
+
 const WHEN_REQUIRED_WORDS = [
   'SOS',
   'PRN',
   'ASNEEDED',
-  'ASREQ',
+  'ASREQUIRED',
+  'ASREQD',
   'WHENNEEDED',
   'WHENREQUIRED',
   'WHENEVER',
@@ -257,7 +261,7 @@ const WHEN_REQUIRED_WORDS = [
  */
 export function mentionsWhenRequired(text: string | null | undefined): boolean {
   const letters = compact(text ?? '');
-  return letters.length > 0 && WHEN_REQUIRED_WORDS.some((word) => letters.includes(word));
+  return (letters.length > 0 && WHEN_REQUIRED_WORDS.some((word) => letters.includes(word))) || AS_REQ.test(text ?? '');
 }
 
 /** The most doses a least time between doses allows in any 24 hours: 6 four-hourly, 5 five-hourly, 4 seven-hourly. */

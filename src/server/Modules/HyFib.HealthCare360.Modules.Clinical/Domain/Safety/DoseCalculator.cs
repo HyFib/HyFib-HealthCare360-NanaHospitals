@@ -125,14 +125,14 @@ public static partial class DoseCalculator
         || (frequency == DoseFrequency.Custom && WardFrequency.Parse(customFrequency).Frequency == DoseFrequency.SOS);
 
     /// <summary>
-    /// The words of a medicine given only when required, as <see cref="Compact"/> leaves them: in English ("as req." and "as
-    /// reqd" read as ASREQ), and in Hindi and Tamil as the printed directions say SOS (<see cref="FrequencyLabels"/>) and as
+    /// The words of a medicine given only when required, as <see cref="Compact"/> leaves them: in English ("as reqd"; "as
+    /// req" on its own is <see cref="AsReq"/>, as ASREQ alone would also find "as requested"), and in Hindi and Tamil as the printed directions say SOS (<see cref="FrequencyLabels"/>) and as
     /// doctors write it ("need", "if needed"). Compacting drops a Hindi or Tamil vowel sign, so a phrase is compacted here
     /// the same way as the text it is looked for in.
     /// </summary>
     private static readonly string[] WhenRequiredWords =
     [
-        "SOS", "PRN", "ASNEEDED", "ASREQ", "WHENNEEDED", "WHENREQUIRED", "WHENEVER", "IFNEEDED", "IFREQUIRED", "IFNECESSARY",
+        "SOS", "PRN", "ASNEEDED", "ASREQUIRED", "ASREQD", "WHENNEEDED", "WHENREQUIRED", "WHENEVER", "IFNEEDED", "IFREQUIRED", "IFNECESSARY",
         "ASNECESSARY", "NEEDBASED", "ONDEMAND",
         .. new[] { "आवश्यकता", "ज़रूरत", "தேவைப்படும்போது", "தேவைப்பட்டால்", "தேவையானால்", "தேவைக்கேற்ப" }.Select(Compact),
     ];
@@ -151,8 +151,12 @@ public static partial class DoseCalculator
         }
 
         var compact = Compact(text);
-        return compact.Length > 0 && WhenRequiredWords.Any(word => compact.Contains(word, StringComparison.Ordinal));
+        return (compact.Length > 0 && WhenRequiredWords.Any(word => compact.Contains(word, StringComparison.Ordinal))) || AsReq().IsMatch(text);
     }
+
+    /// <summary>"as req" or "as req." as words of their own: not "as requested".</summary>
+    [GeneratedRegex(@"\bas\W*req\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex AsReq();
 
     /// <summary>
     /// The text's letters and digits, upper-case, with no spaces, punctuation, accents or (in Hindi and Tamil) vowel signs.

@@ -145,7 +145,9 @@ describe('a medicine given when required', () => {
         'தேவைப்பட்டால்',
       ].every(mentionsWhenRequired),
     ).toBe(true);
-    expect(['Alternate days', 'दिन में दो बार', 'நாளொன்றுக்கு இரண்டு முறை'].some(mentionsWhenRequired)).toBe(false);
+    expect(
+      ['Alternate days', 'as requested by surgeon', 'दिन में दो बार', 'நாளொன்றுக்கு இரண்டு முறை'].some(mentionsWhenRequired),
+    ).toBe(false);
     const mixed = rxFormSchema.safeParse(
       form([line({ frequency: 'Custom', customFrequency: 'SOS 6 hourly', quantity: 10 })]),
     );

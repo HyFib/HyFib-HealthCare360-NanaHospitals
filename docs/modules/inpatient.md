@@ -618,9 +618,9 @@ charted as given, an extra dose given now or a dose on the round recorded as giv
 `medication.batch_expired` ("Batch … of … expired on dd-MMM-yyyy. Give the dose from an in-date pack and record its
 batch number.") when its batch had expired before the day, in IST, it was given: the batch the nurse records, else the
 one the pharmacy issued the dose from, every stock row of that batch number in the facility having expired. The number
-is matched trimmed and whatever its case, and on any item, not only the ordered one: the IP pharmacy may issue another
-brand in its place, and a batch number may come from several suppliers. A row of the number still in date, or with no
-expiry recorded, lets the dose through. An order of a medicine typed in with no drug-master item, a dose with no batch
+is matched trimmed and whatever its case, on the ordered item or another brand of the same generic name (the IP pharmacy
+may issue one in its place); another product's batch of the same number is not looked at. A batch number may come from
+several suppliers: a row of the number still in date, or with no expiry recorded, lets the dose through. An order of a medicine typed in with no drug-master item, a dose with no batch
 recorded, and a batch the stores do not have (the patient's own medicine) are not checked.
 
 **Ward lists and restricted records** (EHR-07; review IP-1). The lists a ward works from name many patients at once, so

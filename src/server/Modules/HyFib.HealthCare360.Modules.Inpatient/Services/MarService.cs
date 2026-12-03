@@ -684,25 +684,33 @@ public sealed class MarService(
     }
 
     /// <summary>
-    /// Why a dose of an order of a drug-master item (<paramref name="itemId"/>) may not be charted as given from
-    /// <paramref name="batch"/> (PH-3, MAR half): every stock row of that batch number in the facility had expired before the
-    /// day, in IST, the dose was given (<paramref name="at"/>). The number is matched whatever its case or the spaces around
-    /// it, and on any item: the IP pharmacy may issue another brand of the ordered drug in its place, and one batch number may
-    /// come from several suppliers. A row of another product that shares the number, still in date or with no expiry
-    /// recorded, lets the dose through. Null when it may be charted: no item (a medicine typed in), no batch recorded, a batch
-    /// the stores do not have (the patient's own medicine), or one row of the number in date.
+    /// Why a dose of an order of the drug-master item <paramref name="orderedItemId"/> may not be charted as given from
+    /// <paramref name="batch"/> (PH-3, MAR half): every stock row of that batch number in the facility, of the ordered item or
+    /// another brand of the same generic medicine (the IP pharmacy may issue one in its place), had expired before the day, in
+    /// IST, the dose was given (<paramref name="at"/>). The number is matched whatever its case or the spaces around it, and
+    /// one batch number may come from several suppliers. Another product's batch of the same number is not looked at. Null
+    /// when the dose may be charted: no item (a medicine typed in), no batch recorded, a batch the stores do not have (the
+    /// patient's own medicine), or one row of the number in date or with no expiry recorded.
     /// </summary>
-    private async Task<Error?> ExpiredBatchAsync(Guid facilityId, Guid? itemId, string? batch, string drug, DateTimeOffset at, CancellationToken ct)
+    private async Task<Error?> ExpiredBatchAsync(Guid facilityId, Guid? orderedItemId, string? batch, string drug, DateTimeOffset at, CancellationToken ct)
     {
-        if (itemId is null || string.IsNullOrWhiteSpace(batch))
+        if (orderedItemId is not { } ordered || string.IsNullOrWhiteSpace(batch))
         {
             return null;
         }
 
+        // The ordered item and its other brands: the items of the same generic name, or the item alone when it names none.
+        var generic = await db.Set<Item>().AsNoTracking().Where(i => i.Id == ordered).Select(i => i.GenericName).FirstOrDefaultAsync(ct);
+        var key = string.IsNullOrWhiteSpace(generic) ? null : generic.Trim().ToUpperInvariant();
+        List<Guid> items = key is null
+            ? [ordered]
+            : await db.Set<Item>().AsNoTracking().Where(i => i.Id == ordered || (i.GenericName != null && i.GenericName.Trim().ToUpper() == key))
+                .Select(i => i.Id).ToListAsync(ct);
+
         var number = batch.Trim();
-        var key = number.ToUpperInvariant();
+        var upper = number.ToUpperInvariant();
         var expiries = await db.Set<StockBatch>().AsNoTracking()
-            .Where(b => b.FacilityId == facilityId && b.BatchNumber.Trim().ToUpper() == key)
+            .Where(b => b.FacilityId == facilityId && items.Contains(b.ItemId) && b.BatchNumber.Trim().ToUpper() == upper)
             .Select(b => b.ExpiryDate)
             .ToListAsync(ct);
         var day = IndiaClock.LocalDate(at);
