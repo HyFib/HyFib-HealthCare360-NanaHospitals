@@ -189,6 +189,9 @@ public sealed class IdempotencyMiddleware(RequestDelegate next, ILogger<Idempote
     /// <summary>The property a request asks not to be known as its sender with (<see cref="AsksAnonymityAsync"/>).</summary>
     private const string AnonymousFlag = "IsAnonymous";
 
+    /// <summary>The key the requests' hashes are made with, derived once (as <see cref="SharedRateLimits"/> derives its own).</summary>
+    private byte[]? _hashKey;
+
     private const int MaxStoredBodyBytes = 256 * 1024;
     private const int MaxKeyLength = 128;
 
@@ -247,7 +250,7 @@ public sealed class IdempotencyMiddleware(RequestDelegate next, ILogger<Idempote
     internal async Task HandleAsync(HttpContext context, string key, IIdempotencyStore store, ICurrentUser currentUser, IFieldProtector protector, TimeProvider time)
     {
         var endpoint = context.GetEndpoint();
-        var requestHash = await HashRequestAsync(context.Request, protector);
+        var requestHash = await HashRequestAsync(context.Request, _hashKey ??= protector.DeriveKey(RequestHashPurpose));
         var scope = await AsksAnonymityAsync(context.Request, endpoint)
             ? AnonymousScope
             : currentUser.UserId?.ToString("N") ?? "anon:" + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
@@ -560,33 +563,25 @@ public sealed class IdempotencyMiddleware(RequestDelegate next, ILogger<Idempote
     }
 
     /// <summary>The request's method, path, query and body, hashed both ways (<see cref="RequestHash"/>).</summary>
-    private static async Task<RequestHash> HashRequestAsync(HttpRequest request, IFieldProtector protector)
+    private static async Task<RequestHash> HashRequestAsync(HttpRequest request, byte[] key)
     {
         request.EnableBuffering();
-        var key = protector.DeriveKey(RequestHashPurpose);
-        try
-        {
-            using var keyed = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, key);
-            using var plain = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            var head = System.Text.Encoding.UTF8.GetBytes($"{request.Method} {request.Path}{request.QueryString}\n");
-            keyed.AppendData(head);
-            plain.AppendData(head);
+        using var keyed = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, key);
+        using var plain = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var head = System.Text.Encoding.UTF8.GetBytes($"{request.Method} {request.Path}{request.QueryString}\n");
+        keyed.AppendData(head);
+        plain.AppendData(head);
 
-            var buffer = new byte[16 * 1024];
-            int read;
-            while ((read = await request.Body.ReadAsync(buffer, request.HttpContext.RequestAborted)) > 0)
-            {
-                keyed.AppendData(buffer, 0, read);
-                plain.AppendData(buffer, 0, read);
-            }
-
-            request.Body.Position = 0;
-            return new RequestHash(KeyedHashPrefix + Base64Url.EncodeToString(keyed.GetHashAndReset()), Convert.ToHexString(plain.GetHashAndReset()));
-        }
-        finally
+        var buffer = new byte[16 * 1024];
+        int read;
+        while ((read = await request.Body.ReadAsync(buffer, request.HttpContext.RequestAborted)) > 0)
         {
-            CryptographicOperations.ZeroMemory(key);
+            keyed.AppendData(buffer, 0, read);
+            plain.AppendData(buffer, 0, read);
         }
+
+        request.Body.Position = 0;
+        return new RequestHash(KeyedHashPrefix + Base64Url.EncodeToString(keyed.GetHashAndReset()), Convert.ToHexString(plain.GetHashAndReset()));
     }
 
     /// <summary>
@@ -683,12 +678,19 @@ internal sealed class IdempotencyCleanupService(IServiceScopeFactory scopeFactor
 
         heartbeats.Expect(nameof(IdempotencyCleanupService), TimeSpan.FromHours(1));
         using var timer = new PeriodicTimer(TimeSpan.FromHours(1), time);
+        var first = true;
         do
         {
             try
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+                if (first)
+                {
+                    await RemovePasswordHashesAsync(db, stoppingToken);
+                    first = false;
+                }
+
                 var now = time.GetUtcNow();
                 var removed = await db.Set<IdempotencyRecord>().Where(r => r.ExpiresAt < now).ExecuteDeleteAsync(stoppingToken);
                 if (removed > 0)
@@ -705,4 +707,19 @@ internal sealed class IdempotencyCleanupService(IServiceScopeFactory scopeFactor
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
+
+    /// <summary>
+    /// Deletes the records made before request hashes were keyed (review of 2 December 2026, ID-1) of requests that gave the
+    /// password again (<see cref="ReauthenticateRequest"/>): their plain SHA-256 of the body is a hash of the password,
+    /// guessable offline, and the backup recovery key's answer was kept with it. Their retry runs again rather than being
+    /// answered as one: ending sessions again changes nothing, and a new recovery key is shown to who asked.
+    /// </summary>
+    internal static Task<int> RemovePasswordHashesAsync(HospitalDbContext db, CancellationToken ct) =>
+        db.Set<IdempotencyRecord>()
+            .Where(r => !r.RequestHash.StartsWith(IdempotencyMiddleware.KeyedHashPrefix)
+                        && (r.Path.Contains("/auth/sessions/")
+                            || r.Path.EndsWith("/admin/sessions/end-all")
+                            || r.Path.EndsWith("/recovery-key")
+                            || (r.Path.Contains("/keys/data/") && r.Path.EndsWith("/retire"))))
+            .ExecuteDeleteAsync(ct);
 }
