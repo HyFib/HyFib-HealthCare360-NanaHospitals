@@ -539,10 +539,11 @@ public sealed class LeaveService(
     /// <summary>
     /// Ends the employee's leave at their last working day, on separation: pending requests are cancelled, approved leave that
     /// starts after it is cancelled and leave running past it is cut short at it. Its days after the last working day go back to
-    /// the balance (the full and final settlement pays the balance out), except the days in a month whose payroll is approved,
-    /// paid or locked: that payroll paid them as leave, so they stay debited, audited (<c>leave.separation_paid_days_kept</c>),
-    /// and the full and final settlement recovers the pay for days after the last working day. Nothing is refused: a separation
-    /// is recorded as it happened. In the caller's transaction, which saves. Returns what HR is told of those days.
+    /// the balance, all of them, so the balance agrees with the leave register (the full and final settlement pays out encashable
+    /// leave). Days of paid leave in a month whose payroll is approved, paid or locked were paid with that month, after the
+    /// last working day: they go back too, and their pay is recovered in the full and final settlement with the other days
+    /// after the last working day. That is audited (<c>leave.separation_paid_days</c>) and HR are told. Nothing is refused: a
+    /// separation is recorded as it happened. In the caller's transaction, which saves. Returns what HR is told of those days.
     /// </summary>
     internal async Task<IReadOnlyList<string>> EndAtAsync(Employee employee, DateOnly lastWorkingDay, CancellationToken ct)
     {
@@ -556,8 +557,8 @@ public sealed class LeaveService(
             return [];
         }
 
-        // The months whose payroll is approved, among those of approved days after the last working day: they paid them as leave.
-        // Locked first, so one approved meanwhile is seen, not missed.
+        // The months whose payroll is approved, among those of approved days after the last working day: they paid the days of
+        // paid leave in them. Locked first, so one approved meanwhile is seen, not missed.
         var dayAfter = lastWorkingDay.AddDays(1);
         var approved = open.Where(l => l.Status == ApprovalStatus.Approved).ToList();
         IReadOnlySet<int> closed = new HashSet<int>();
@@ -579,9 +580,10 @@ public sealed class LeaveService(
                 continue;
             }
 
-            // Approved, with days after the last working day: those a closed month paid stay debited, the others go back.
+            // Approved, with days after the last working day: they all go back. Those of paid leave a closed month paid were paid
+            // with it, so HR are told to recover their pay.
             var (from, to) = (leave.FromDate > dayAfter ? leave.FromDate : dayAfter, leave.ToDate);
-            var paid = PaidInClosedMonths(leave, from, closed, isNonWorking, type);
+            var paid = type.IsPaid ? PaidInClosedMonths(leave, from, closed, isNonWorking, type) : 0m;
             decimal released;
             if (leave.FromDate > lastWorkingDay)
             {
@@ -597,16 +599,19 @@ public sealed class LeaveService(
                 leave.Days = kept;
             }
 
-            if (released - paid > 0)
+            if (released > 0)
             {
-                await GiveBackAsync(leave, type, released - paid, ct);
+                await GiveBackAsync(leave, type, released, ct);
             }
 
             if (paid > 0)
             {
-                var words = $"{paid:0.#} day(s) of {type.Name} from {from:dd MMM} to {to:dd MMM yyyy}, after the last working day {lastWorkingDay:dd MMM yyyy}, were paid as leave by a payroll already approved: they stay debited, and the full and final settlement recovers their pay.";
+                var back = !type.TracksBalance ? string.Empty
+                    : type.IsEncashable ? " They are back in the balance, which the full and final settlement pays out."
+                    : " They are back in the balance.";
+                var words = $"{paid:0.#} day(s) of {type.Name} from {from:dd MMM} to {to:dd MMM yyyy}, after the last working day {lastWorkingDay:dd MMM yyyy}, were paid as leave by a payroll already approved.{back} Recover their pay in the full and final settlement with the other days after the last working day.";
                 told.Add(words);
-                audit.Add(new AuditEntry(AuditCategories.Data, "leave.separation_paid_days_kept", $"{employee.EmployeeCode}: {words}")
+                audit.Add(new AuditEntry(AuditCategories.Data, "leave.separation_paid_days", $"{employee.EmployeeCode}: {words}")
                 {
                     EntityType = nameof(LeaveRequest),
                     EntityId = leave.Id.ToString(),

@@ -269,8 +269,8 @@ public sealed class EmployeeService(
 
     /// <summary>
     /// Separates the employee as it happened, whatever was paid already: what a payroll already approved paid for days after the
-    /// last working day (the month's salary, approved leave kept debited) is returned for HR to recover in the full and final
-    /// settlement.
+    /// last working day (the month's salary, leave days given back to the balance) is returned for HR to recover in the full and
+    /// final settlement.
     /// </summary>
     public async Task<Result<SeparationOutcome>> SeparateAsync(Guid id, SeparateEmployeeRequest request, CancellationToken ct)
     {
@@ -294,15 +294,17 @@ public sealed class EmployeeService(
             return result.Error!;
         }
 
-        // Nothing may be rostered, pending or taken as leave beyond the last working day. The months from the last working day's
-        // on whose payroll is approved already paid the employee for days after it (their salary, approved leave kept debited):
-        // HR are told, to recover it in the full and final settlement.
+        // Nothing may be rostered, pending or taken as leave beyond the last working day. The months of the days after it whose
+        // payroll is approved already paid the employee for those days (their salary, leave given back to the balance): HR are
+        // told, to recover it in the full and final settlement. A last working day on a month's last day leaves none in that month.
         var lastDay = request.LastWorkingDay;
+        var dayAfter = lastDay.AddDays(1);
+        var afterKey = (dayAfter.Year * 100) + dayAfter.Month;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var warnings = new List<string>();
         var paidMonths = await db.Set<PayrollRun>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
             .Where(r => r.FacilityId == employee.FacilityId && r.Status != PayrollRunStatus.Draft && r.Status != PayrollRunStatus.Processed
-                        && (r.Year * 100) + r.Month >= (lastDay.Year * 100) + lastDay.Month)
+                        && (r.Year * 100) + r.Month >= afterKey)
             .OrderBy(r => r.Year).ThenBy(r => r.Month)
             .Select(r => new { r.Year, r.Month })
             .ToListAsync(ct);

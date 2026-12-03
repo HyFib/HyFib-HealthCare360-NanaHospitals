@@ -137,7 +137,7 @@ public sealed record SeparateEmployeeRequest(DateOnly LastWorkingDay, Separation
 
 /// <summary>
 /// A separation made, and what HR should know of its pay: a payroll already approved that paid days after the last working day
-/// (salary, or approved leave kept debited), which the full and final settlement recovers.
+/// (salary, or approved leave whose days are back in the balance), which the full and final settlement recovers.
 /// </summary>
 public sealed record SeparationOutcome(IReadOnlyList<string> Warnings);
 
