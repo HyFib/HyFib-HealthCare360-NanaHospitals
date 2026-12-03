@@ -62,7 +62,14 @@ for every year, the year and month for every month, the year, month and day for 
 
 Changing when a series starts again never issues a number twice. Counting carries on in the current period and starts
 again from 1 only at the next boundary. For example, an OP bill series at bill 500 of 2026, changed in October to
-`{FAC}OB{YY}{MM}{SEQ:4}` starting again every month, issues `NHOB26100501` next, and `NHOB26110001` on 1 November.
+`{FAC}OB{YY}{MM}-{SEQ:4}` starting again every month, issues `NHOB2610-0501` next, and `NHOB2611-0001` on 1 November.
+(Without the `-` it would be refused: `{FAC}OB{YY}{MM}{SEQ:4}` can make numbers the yearly format made, see below.)
+
+The period a number counts in is decided as the series' row is locked for it, from the reset the row has then (an
+administrator may change it at the same moment), and it never goes back. Just after midnight, a number whose server read
+the clock before midnight but got the row after a number of the new period counts on in the new period and is dated at
+its start, rather than start the old period again from 1, which would issue that period's first numbers a second time
+and then, at the next number, the new period's.
 
 ## The rules a format must follow
 
@@ -93,9 +100,19 @@ saving.
   - **Never clash:** `B1{SEQ}` and `B2{SEQ}`, or one format at facilities NH1 and NH2.
 
   The editor checks the facility you are signed in to as you type; saving checks every facility. Restoring a default
-  is always allowed:
+  is allowed whatever other series' defaults look like:
   refunds and pharmacy refill requests share the default `{FAC}RF{YY}{SEQ:6}`, and credit notes and canteen bills both
   start `{FAC}CN{YY}`, but each pair is kept in different tables.
+* A changed format must not be able to make the numbers this series has issued already, in the format it has now (with
+  `{FAC}` in front of a stored format without it, for a series that must carry it). The count goes on after a change,
+  but a format whose numbers read alike makes the old ones again: OP bills counted every year as
+  `{FAC}OB{YY}{SEQ:6}`, changed to start again every month as `{FAC}OB{YY}{MM}{SEQ:4}`, would issue bill 110001 of the
+  year (`NHOB26110001`) again as the first bill of November. The check is the one between two series above ("This
+  series has issued numbers in …, which can make the same numbers"), and a default restored is checked too. A change of
+  the running number's padding alone (`{SEQ:6}` to `{SEQ:7}`) is always allowed when the format in use contains the date
+  of its period: its numbers equal earlier ones only with the same running number and date, and the count goes on past
+  every number of the current period. Only the format in use is known: a series changed twice is not checked against
+  its first format.
 * For a GST document, at most 16 characters and not starting with 0 (see above). The message gives the length part by
   part.
 * A stored running number padded to more than 12 digits (possible only from before these rules) is padded to 12 when

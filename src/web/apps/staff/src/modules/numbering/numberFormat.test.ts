@@ -432,8 +432,15 @@ describe('checkChange', () => {
     ['{FAC}OB{YYYY}{SEQ:6}', '{FAC}OB-{YY}{SEQ:7}'],
     ['{FAC}B{YY}X{SEQ:5}', '{FAC}BX{YY}{SEQ:5}'],
   ])('lets %s be used beside %s, whose letters differ', (format, other) => {
+    // In use now, a format none of these can make the numbers of (numberFormatIssued.test.ts checks that).
     expect(
-      checkChange(change({ format, otherFormats: [{ name: 'IP bill', format: other, isDefault: false }] })),
+      checkChange(
+        change({
+          format,
+          currentFormat: '{FAC}/OB/{YY}/{SEQ:7}',
+          otherFormats: [{ name: 'IP bill', format: other, isDefault: false }],
+        }),
+      ),
     ).toEqual({});
   });
 

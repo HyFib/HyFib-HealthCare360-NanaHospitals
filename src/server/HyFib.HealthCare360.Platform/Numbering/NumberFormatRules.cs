@@ -411,6 +411,11 @@ public static class NumberFormatRules
             {
                 Add(FormatField, SameNumbersMessage(change, same));
             }
+
+            if (formatChanged && IssuedNumbersMessage(change) is { } issued)
+            {
+                Add(FormatField, issued);
+            }
         }
 
         if (change.StartAt is { } startAt)
@@ -562,6 +567,42 @@ public static class NumberFormatRules
 
         var codes = withCode.Count == 1 ? $"code {withCode[0]}" : $"codes {JoinWords(withCode, "and")}";
         return $"{other.Name} uses {other.Format}. With the facility {codes} in place of {{FAC}}, the two can make the same numbers. {fix}";
+    }
+
+    /// <summary>
+    /// Why the changed format can make numbers this series has issued already, or null when it cannot. Numbers already
+    /// issued keep the format they were made in (with {FAC} in front of a stored format that lacks it, for a series that
+    /// must carry it), and the count goes on from them after the change, but a new format that can make the same numbers
+    /// makes them again: OP bills counted every year as {FAC}OB{YY}{SEQ:6}, changed to start again every month as
+    /// {FAC}OB{YY}{MM}{SEQ:4}, make bill 110001 of the year again on 1 November as the month's first. The check is that of
+    /// two series (<see cref="CanMakeSameNumbers"/>), with one exception: a format that differs from the one in use only
+    /// in the running number's padding ({SEQ:6} to {SEQ:7}), when that one contains the date of its period, never makes a
+    /// number again. Its numbers equal earlier ones only with the same running number and the same date parts, and the
+    /// count goes on past every number issued in the current period (the next number set is above them too), while the
+    /// date parts of every earlier period differ.
+    /// </summary>
+    private static string? IssuedNumbersMessage(NumberFormatChange change)
+    {
+        var issued = NumberSeriesService.WithFacilityCode(change.Series, change.CurrentFormat);
+        if ((PaddingAlone(issued, change.Format) && ResetProblem(issued, change.CurrentResetPolicy) is null)
+            || !Alike(change.Format, change.FacilityCode, issued, change.FacilityCode))
+        {
+            return null;
+        }
+
+        const string Fix = "Change the letters, - or / so that new numbers can be told apart from those already issued.";
+        return HasFacilityCode(issued) == HasFacilityCode(change.Format) && CanMakeSameNumbers(issued, null, change.Format, null)
+            ? $"This series has issued numbers in {issued}, which can make the same numbers: the two differ only in digits, dates or the length of the running number. {Fix}"
+            : $"This series has issued numbers in {issued}. With the facility code {change.FacilityCode} in place of {{FAC}}, the two can make the same numbers. {Fix}";
+    }
+
+    /// <summary>Whether two formats have the same parts in the same order, the running number's padding aside.</summary>
+    private static bool PaddingAlone(string format, string other)
+    {
+        var parts = NumberFormat.Parse(format);
+        var otherParts = NumberFormat.Parse(other);
+        return parts.Count == otherParts.Count && parts.Zip(otherParts).All(pair => pair.First.Kind == pair.Second.Kind
+            && (pair.First.Kind == NumberFormatPartKind.Sequence || string.Equals(pair.First.Text, pair.Second.Text, StringComparison.Ordinal)));
     }
 
     /// <summary>

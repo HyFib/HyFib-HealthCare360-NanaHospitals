@@ -171,7 +171,12 @@ public sealed class NumberFormatRulesTests
     [InlineData("{FAC}OB{YYYY}{SEQ:6}", "{FAC}OB-{YY}{SEQ:7}")]
     [InlineData("{FAC}B{YY}X{SEQ:5}", "{FAC}BX{YY}{SEQ:5}")]
     public void Formats_whose_letters_differ_can_be_used_together(string format, string other) =>
-        NumberFormatRules.Check(Change(OpBill, format) with { OtherFormats = [new OtherNumberFormat("IP bill", other, IsDefault: false)] })
+        NumberFormatRules.Check(Change(OpBill, format) with
+        {
+            // In use now, a format none of these can make the numbers of (NumberIssuedNumbersTests checks that).
+            CurrentFormat = "{FAC}/OB/{YY}/{SEQ:7}",
+            OtherFormats = [new OtherNumberFormat("IP bill", other, IsDefault: false)],
+        })
             .ShouldBeEmpty();
 
     [Theory]
@@ -277,6 +282,7 @@ public sealed class NumberFormatRulesTests
         NumberFormatRules.Check(Change(OpBill, "{FAC}OB{YYYY}{SEQ:6}") with
         {
             FacilityCode = "NH1",
+            CurrentFormat = "{FAC}/OB/{YY}/{SEQ:7}",
             OtherFormats = [new OtherNumberFormat("OP bill at facility NH2", "{FAC}OB{YYYY}{SEQ:6}", IsDefault: false, FacilityCode: "NH2", SameSeries: true)],
         }).ShouldBeEmpty("NH1OB... and NH2OB... can never be the same number.");
 
