@@ -90,12 +90,51 @@ public sealed class PrnPrescribingTests
     [InlineData("PRN for pain", true)]
     [InlineData("when required", true)]
     [InlineData("s.o.s.", true)]
+    [InlineData("as reqd", true)]
+    [InlineData("As req.", true)]
+    [InlineData("whenever needed", true)]
+    [InlineData("if necessary", true)]
+    [InlineData("As necessary", true)]
+    [InlineData("need-based", true)]
+    [InlineData("On demand", true)]
+    [InlineData("आवश्यकता होने पर", true)]
+    [InlineData("जरूरत पड़ने पर", true)]
+    [InlineData("ज़रूरत हो तो", true)]
+    [InlineData("தேவைப்படும்போது மட்டும்", true)]
+    [InlineData("தேவைப்பட்டால்", true)]
     [InlineData("1-0-1", false)]
     [InlineData("8 hourly", false)]
     [InlineData("As directed", false)]
     [InlineData("for 5 doses", false)]
+    [InlineData("Alternate days", false)]
+    [InlineData("दिन में दो बार", false)]
+    [InlineData("நாளொன்றுக்கு இரண்டு முறை", false)]
     public void Free_text_that_names_a_medicine_given_when_required_is_found(string text, bool mentions) =>
         DoseCalculator.MentionsWhenRequired(text).ShouldBe(mentions);
+
+    [Fact]
+    public void A_hindi_letter_with_a_dot_reads_alike_typed_as_one_character_or_as_two() =>
+        DoseCalculator.MentionsWhenRequired("ज़रूरत होने पर").ShouldBeTrue("ज़ typed as one character");
+
+    [Fact]
+    public void An_inpatient_line_given_when_required_only_in_words_is_not_signed()
+    {
+        var worded = PrescriptionService.ToItem(Paracetamol(minIntervalHours: null, quantity: 10m) with { Frequency = DoseFrequency.Custom, CustomFrequency = "Q6H PRN" });
+
+        var refused = Draft(inpatient: true, worded).Sign(Signature, Now);
+
+        refused.Error!.Code.ShouldBe(Prescription.PrnFreeTextCode);
+        refused.Error.Message.ShouldContain("Paracetamol 650 mg Tablet");
+        refused.Error.Message.ShouldContain("\"Q6H PRN\"");
+    }
+
+    [Fact]
+    public void An_outpatient_line_in_words_is_signed_as_the_directions_say() =>
+        Draft(inpatient: false, PrescriptionService.ToItem(Paracetamol(minIntervalHours: null, quantity: 10m) with
+        {
+            Frequency = DoseFrequency.Custom,
+            CustomFrequency = "Q6H PRN",
+        })).Sign(Signature, Now).IsSuccess.ShouldBeTrue();
 
     [Fact]
     public void An_inpatient_prescription_is_not_signed_with_a_medicine_given_when_required_that_has_no_least_time()

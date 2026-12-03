@@ -234,9 +234,10 @@ public sealed class PrescriptionService(
     /// Repeat prescription (ERX-05): a new draft with the same medicines, for the current doctor to review and sign. An
     /// in-patient repeat is the prescription written again on the stay: it is charted and issued there (and refused once the
     /// stay has ended), and a restricted antibiotic's first-dose window carries over within the stay as it does for any
-    /// re-order. It goes on the source's encounter and visit only while that visit is still open (<see cref="CarriedAsync"/>):
+    /// re-order. It goes on the source's encounter and visit only while that visit still goes on (<see cref="CarriesVisit"/>):
     /// one written again in the same teleconsultation keeps the telemedicine rules, and one made after the visit is over (an
-    /// out-patient repeat months later, perhaps by another doctor) is a prescription of its own, on no old encounter or visit.
+    /// out-patient repeat months later, perhaps by another doctor, even if that visit was never closed) is a prescription of
+    /// its own, on no old encounter or visit.
     /// </summary>
     public async Task<Result<PrescriptionDto>> RepeatAsync(Guid id, CancellationToken ct)
     {
@@ -254,10 +255,10 @@ public sealed class PrescriptionService(
     }
 
     /// <summary>
-    /// The encounter and visit a repeat or refill goes on: the source's while its visit is still open (checked in or in
-    /// consultation, as an in-patient stay's visit is until the discharge), else none, as before repeats kept them. A visit
-    /// that is over (completed or cancelled) is not reopened by a prescription made later: its free treatment, its
-    /// teleconsultation and its stewardship window are that visit's, not the new prescription's.
+    /// The encounter and visit a repeat or refill goes on: the source's while its visit still goes on
+    /// (<see cref="CarriesVisit"/>), else none, as before repeats kept them. A visit that is over is not reopened by a
+    /// prescription made later: its free treatment, its teleconsultation and its stewardship window are that visit's, not the
+    /// new prescription's.
     /// </summary>
     private async Task<(Guid? EncounterId, Guid? VisitId)> CarriedAsync(Prescription source, CancellationToken ct)
     {
@@ -269,9 +270,20 @@ public sealed class PrescriptionService(
             return (null, null);
         }
 
-        var open = await db.Set<Visit>().AsNoTracking().AnyAsync(v => v.Id == id && (v.Status == VisitStatus.Open || v.Status == VisitStatus.InProgress), ct);
-        return open ? (source.EncounterId, source.VisitId) : (null, null);
+        var visit = await db.Set<Visit>().AsNoTracking().Where(v => v.Id == id).Select(v => new { v.Type, v.Status, v.VisitedAt }).FirstOrDefaultAsync(ct);
+        return visit is not null && CarriesVisit(visit.Type, visit.Status, visit.VisitedAt, time.GetUtcNow()) ? (source.EncounterId, source.VisitId) : (null, null);
     }
+
+    /// <summary>
+    /// Whether a repeat or refill goes on its source's visit (review C-1): while the visit is open (checked in, or in
+    /// consultation, as an in-patient stay's visit is until the discharge), and an out-patient or telehealth visit only on the
+    /// day, in India, it began. Those two can stay open for good (a teleconsultation's visit is never completed, and an
+    /// out-patient one is closed only at the queue or the desk), so one open from an earlier day is over in all but name.
+    /// An in-patient stay's visit, and an emergency, day-care or health check-up visit, are closed by their own flows.
+    /// </summary>
+    public static bool CarriesVisit(VisitType type, VisitStatus status, DateTimeOffset visitedAt, DateTimeOffset now) =>
+        status is VisitStatus.Open or VisitStatus.InProgress
+        && (type is not (VisitType.OutPatient or VisitType.Telehealth) || ClinicalClock.LocalDate(visitedAt) == ClinicalClock.LocalDate(now));
 
     /// <summary>The refusal of an in-patient prescription that names no stay.</summary>
     private static Error InpatientWithoutStay() =>
@@ -330,6 +342,15 @@ public sealed class PrescriptionService(
             return Error.Rule("prescription.prn_interval_missing",
                 $"{unlimited.DrugName} is given only when required and has no least time between doses on prescription {source.PrescriptionNumber}, "
                 + "and a refill can't be edited. Repeat the prescription as a new draft, enter the least time between doses and sign that.");
+        }
+
+        // Nor one whose frequency says so only in words ("Q6H PRN"), which sets the ward no limits.
+        if ((source.IsInpatient || source.AdmissionId is not null) && Prescription.WhenRequiredInWords(items) is { } worded)
+        {
+            return Error.Rule(Prescription.PrnFreeTextCode,
+                $"The frequency of {worded.DrugName} on prescription {source.PrescriptionNumber}, \"{worded.CustomFrequency}\", says it is given only "
+                + "when required but sets the ward no limits, and a refill can't be edited. Repeat the prescription as a new draft, "
+                + "choose SOS with the least time between doses and sign that.");
         }
 
         // An in-patient refill is issued on its stay only while the stay goes on, checked under the stay's lock as a new

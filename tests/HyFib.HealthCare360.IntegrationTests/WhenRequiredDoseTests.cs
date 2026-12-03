@@ -189,6 +189,39 @@ public sealed class WhenRequiredDoseTests(HospitalServer server)
         (await doctor.GetAsync<PrescriptionDto>($"{Prescriptions}/{signed.Id}")).RefillsRemaining.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task The_ward_gets_no_line_given_when_required_only_in_words_by_a_refill_or_a_repeat()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var (patient, stay) = await DischargeStays.AdmitAsync(server, frontOffice, doctor);
+        var paracetamol = await DrugAsync(doctor, "Paracetamol", "DRG-PCM500");
+        var draft = await doctor.PostAsync<PrescriptionDto>(Prescriptions, Request(patient.Id, stay.Id, paracetamol, minIntervalHours: 6m, refills: 1));
+        var signed = (await doctor.PostAsync<SignPrescriptionResult>($"{Prescriptions}/{draft.Id}/sign", Sign(draft))).Prescription;
+
+        // As a line signed before such text was refused: "Q6H PRN", which no rule reads, and no limits.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var line = await db.Set<PrescriptionItem>().SingleAsync(i => i.PrescriptionId == signed.Id, Ct);
+            (line.Frequency, line.CustomFrequency, line.MinIntervalHours) = (DoseFrequency.Custom, "Q6H PRN", null);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        // A refill can't be edited, so it says to repeat the prescription; nothing is used up.
+        using var refused = await doctor.SendRawAsync(HttpMethod.Post, $"{Prescriptions}/{signed.Id}/refill",
+            new RefillPrescriptionRequest(OverrideReason: null, AcknowledgeWarnings: true, ConfirmControlledDrugs: false));
+        refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json, Ct);
+        problem.GetProperty("code").GetString().ShouldBe(Prescription.PrnFreeTextCode);
+        problem.GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain("a refill can't be edited");
+        (await doctor.GetAsync<PrescriptionDto>($"{Prescriptions}/{signed.Id}")).RefillsRemaining.ShouldBe(1);
+
+        // The repeat carries the text to its draft, which is not signed as it stands: the doctor chooses SOS with its limits.
+        var repeat = await doctor.PostAsync<PrescriptionDto>($"{Prescriptions}/{signed.Id}/repeat");
+        (await RefusalAsync(doctor, $"{Prescriptions}/{repeat.Id}/sign", Sign(repeat))).ShouldBe(Prescription.PrnFreeTextCode);
+    }
+
     // ------------------------------------------------------------------ steps
 
     private static string Orders(Guid stayId) => $"/api/v1/nursing/admissions/{stayId}/medication-orders";

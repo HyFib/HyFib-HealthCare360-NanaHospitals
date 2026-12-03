@@ -171,7 +171,66 @@ public sealed class PrescriptionRepeatStayTests(HospitalServer server)
         (await SignRefusalAsync(doctor, repeat)).ShouldBe(ProhibitedCode);
     }
 
+    [Fact]
+    public async Task A_visit_left_open_from_an_earlier_day_is_not_carried_to_a_repeat_or_refill()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var practitionerId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
+        var departmentId = (await frontOffice.GetAsync<JsonElement>($"/api/v1/masters/practitioners/{practitionerId}")).GetProperty("departmentId").GetGuid();
+        var drug = await DrugAsync(doctor, "Pantoprazole", "DRG-PANTO40");
+
+        // An out-patient consultation of today, with a signed prescription that may be refilled once: a repeat goes on it.
+        var (visit, encounter, patientId) = await ConsultationAsync(frontOffice, doctor, VisitType.OutPatient, departmentId, practitionerId);
+        var source = await SignAsync(doctor, await doctor.PostAsync<PrescriptionDto>(Prescriptions, new CreatePrescriptionRequest(
+            patientId, encounter.Id, VisitId: null, AdmissionId: null, IsInpatient: false, PractitionerId: null, Notes: null, Advice: null, RefillsAllowed: 1,
+            [Line(drug, "Oral", "1 tab", DoseFrequency.OD)])));
+        var today = await doctor.PostAsync<PrescriptionDto>($"{Prescriptions}/{source.Id}/repeat");
+        (today.EncounterId, today.VisitId).ShouldBe(((Guid?)encounter.Id, (Guid?)visit.Id));
+
+        // Three months on, the visit was never closed at the desk: a repeat or a refill is a prescription of its own.
+        await BackdateAsync(visit.Id, days: 90);
+        var later = await doctor.PostAsync<PrescriptionDto>($"{Prescriptions}/{source.Id}/repeat");
+        (later.EncounterId, later.VisitId).ShouldBe(((Guid?)null, (Guid?)null));
+        var refill = (await doctor.PostAsync<SignPrescriptionResult>($"{Prescriptions}/{source.Id}/refill",
+            new RefillPrescriptionRequest(OverrideReason: null, AcknowledgeWarnings: true, ConfirmControlledDrugs: false))).Prescription;
+        (refill.EncounterId, refill.VisitId).ShouldBe(((Guid?)null, (Guid?)null));
+
+        // A teleconsultation's visit is never completed: repeated the same day its prescription stays on it, months later not.
+        var (call, consultation, caller) = await ConsultationAsync(frontOffice, doctor, VisitType.Telehealth, null, practitionerId);
+        var draft = await doctor.PostAsync<PrescriptionDto>(Prescriptions, new CreatePrescriptionRequest(
+            caller, consultation.Id, VisitId: null, AdmissionId: null, IsInpatient: false, PractitionerId: null, Notes: null, Advice: null, RefillsAllowed: 0,
+            [Line(drug, "Oral", "1 tab", DoseFrequency.OD)]));
+        var sameDay = await doctor.PostAsync<PrescriptionDto>($"{Prescriptions}/{draft.Id}/repeat");
+        (sameDay.EncounterId, sameDay.VisitId).ShouldBe(((Guid?)consultation.Id, (Guid?)call.Id));
+        await BackdateAsync(call.Id, days: 90);
+        var inPerson = await doctor.PostAsync<PrescriptionDto>($"{Prescriptions}/{draft.Id}/repeat");
+        (inPerson.EncounterId, inPerson.VisitId).ShouldBe(((Guid?)null, (Guid?)null));
+    }
+
     // ------------------------------------------------------------------ steps
+
+    /// <summary>A new patient's visit of the kind given, checked in by the desk, and the doctor's consultation in it.</summary>
+    private async Task<(VisitDetail Visit, EncounterDetail Encounter, Guid PatientId)> ConsultationAsync(ApiClient frontOffice, ApiClient doctor, VisitType type,
+        Guid? departmentId, Guid practitionerId)
+    {
+        var patientId = (await LabVerificationTests.RegisterPatientAsync(server)).Id;
+        var visit = await frontOffice.PostAsync<VisitDetail>("/api/v1/visits", new CreateVisitRequest(
+            patientId, type, departmentId, practitionerId, null, PayerType.Self, null, ReferralSource.Self, null, "Acidity", false, null,
+            null, TokenPriority.Normal, IssueToken: false, NotifyPatient: false));
+        var encounter = await doctor.PostAsync<EncounterDetail>("/api/v1/emr/encounters", new StartEncounterRequest(
+            patientId, visit.Id, AdmissionId: null, Type: null, DepartmentId: null, PractitionerId: null, TemplateId: null, ChiefComplaint: "Acidity"));
+        return (visit, encounter, patientId);
+    }
+
+    /// <summary>The visit as if it began <paramref name="days"/> days earlier, and was left open since.</summary>
+    private async Task BackdateAsync(Guid visitId, int days)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var visits = scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Visit>().IgnoreQueryFilters().Where(v => v.Id == visitId);
+        var began = (await visits.Select(v => v.VisitedAt).SingleAsync(Ct)).AddDays(-days);
+        (await visits.ExecuteUpdateAsync(s => s.SetProperty(v => v.VisitedAt, began), Ct)).ShouldBe(1);
+    }
 
     /// <summary>A medicine of the seeded drug master, found as a prescriber finds it: by name.</summary>
     private static async Task<PrescribableDrug> DrugAsync(ApiClient doctor, string name, string code) =>

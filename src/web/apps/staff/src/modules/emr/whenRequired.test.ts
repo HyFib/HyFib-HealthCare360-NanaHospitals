@@ -129,6 +129,23 @@ describe('a medicine given when required', () => {
       true,
     );
     expect(['1-0-1', '8 hourly', 'As directed', 'for 5 doses'].some(mentionsWhenRequired)).toBe(false);
+    expect(
+      [
+        'as reqd',
+        'As req.',
+        'whenever needed',
+        'if necessary',
+        'As necessary',
+        'need-based',
+        'On demand',
+        'आवश्यकता होने पर',
+        'जरूरत पड़ने पर',
+        'ज़रूरत हो तो',
+        'தேவைப்படும்போது மட்டும்',
+        'தேவைப்பட்டால்',
+      ].every(mentionsWhenRequired),
+    ).toBe(true);
+    expect(['Alternate days', 'दिन में दो बार', 'நாளொன்றுக்கு இரண்டு முறை'].some(mentionsWhenRequired)).toBe(false);
     const mixed = rxFormSchema.safeParse(
       form([line({ frequency: 'Custom', customFrequency: 'SOS 6 hourly', quantity: 10 })]),
     );

@@ -217,24 +217,47 @@ export function isWhenRequired(frequency: DoseFrequency, customFrequency?: strin
   return frequency === 'Custom' && WHEN_REQUIRED.has((customFrequency ?? '').replace(/[\s._-]/g, '').toUpperCase());
 }
 
+/**
+ * The text's letters and digits, upper-case, with no spaces, punctuation, accents or (in Hindi and Tamil) vowel signs, as
+ * the server compacts it. Decomposed first, so a Hindi letter with a dot below compacts alike however it was typed.
+ */
+function compact(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[^\p{L}\p{Nd}]/gu, '')
+    .toUpperCase();
+}
+
+/**
+ * The words of a medicine given only when required, compacted, as the server has them: in English ("as req." and "as
+ * reqd" read as ASREQ), and in Hindi and Tamil as the printed directions say SOS and as doctors write it ("need", "if
+ * needed").
+ */
 const WHEN_REQUIRED_WORDS = [
   'SOS',
   'PRN',
   'ASNEEDED',
-  'ASREQUIRED',
+  'ASREQ',
   'WHENNEEDED',
   'WHENREQUIRED',
+  'WHENEVER',
   'IFNEEDED',
   'IFREQUIRED',
+  'IFNECESSARY',
+  'ASNECESSARY',
+  'NEEDBASED',
+  'ONDEMAND',
+  ...['आवश्यकता', 'ज़रूरत', 'தேவைப்படும்போது', 'தேவைப்பட்டால்', 'தேவையானால்', 'தேவைக்கேற்ப'].map(compact),
 ];
 
 /**
  * Whether free text names a medicine given only when required ("SOS 6 hourly", "Q6H PRN", "PRN for pain", "when
- * required"), as the server reads it. Such text is refused as a frequency: the prescriber chooses SOS and gives its limits.
+ * required", "आवश्यकता होने पर"), as the server reads it. Such text is refused as a frequency: the prescriber chooses SOS
+ * and gives its limits.
  */
 export function mentionsWhenRequired(text: string | null | undefined): boolean {
-  const compact = (text ?? '').replace(/[^\p{L}\p{N}]/gu, '').toUpperCase();
-  return compact.length > 0 && WHEN_REQUIRED_WORDS.some((word) => compact.includes(word));
+  const letters = compact(text ?? '');
+  return letters.length > 0 && WHEN_REQUIRED_WORDS.some((word) => letters.includes(word));
 }
 
 /** The most doses a least time between doses allows in any 24 hours: 6 four-hourly, 5 five-hourly, 4 seven-hourly. */

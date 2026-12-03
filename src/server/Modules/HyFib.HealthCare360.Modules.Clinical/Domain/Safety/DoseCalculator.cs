@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace HyFib.HealthCare360.Modules.Clinical.Domain.Safety;
@@ -123,13 +124,24 @@ public static partial class DoseCalculator
         frequency == DoseFrequency.SOS
         || (frequency == DoseFrequency.Custom && WardFrequency.Parse(customFrequency).Frequency == DoseFrequency.SOS);
 
-    private static readonly string[] WhenRequiredWords = ["SOS", "PRN", "ASNEEDED", "ASREQUIRED", "WHENNEEDED", "WHENREQUIRED", "IFNEEDED", "IFREQUIRED"];
+    /// <summary>
+    /// The words of a medicine given only when required, as <see cref="Compact"/> leaves them: in English ("as req." and "as
+    /// reqd" read as ASREQ), and in Hindi and Tamil as the printed directions say SOS (<see cref="FrequencyLabels"/>) and as
+    /// doctors write it ("need", "if needed"). Compacting drops a Hindi or Tamil vowel sign, so a phrase is compacted here
+    /// the same way as the text it is looked for in.
+    /// </summary>
+    private static readonly string[] WhenRequiredWords =
+    [
+        "SOS", "PRN", "ASNEEDED", "ASREQ", "WHENNEEDED", "WHENREQUIRED", "WHENEVER", "IFNEEDED", "IFREQUIRED", "IFNECESSARY",
+        "ASNECESSARY", "NEEDBASED", "ONDEMAND",
+        .. new[] { "आवश्यकता", "ज़रूरत", "தேவைப்படும்போது", "தேவைப்பட்டால்", "தேவையானால்", "தேவைக்கேற்ப" }.Select(Compact),
+    ];
 
     /// <summary>
     /// Whether free text names a medicine given only when required ("SOS 6 hourly", "Q6H PRN", "PRN for pain", "when
-    /// required"), in whatever spacing, case or punctuation. Such text is refused as a custom frequency: the prescriber
-    /// chooses SOS and gives its least time between doses and its most in 24 hours, which the ward keeps to, rather than
-    /// a mixture no rule reads.
+    /// required", "आवश्यकता होने पर"), in whatever spacing, case or punctuation. Such text is refused as a custom frequency:
+    /// the prescriber chooses SOS and gives its least time between doses and its most in 24 hours, which the ward keeps to,
+    /// rather than a mixture no rule reads.
     /// </summary>
     public static bool MentionsWhenRequired(string? text)
     {
@@ -138,8 +150,28 @@ public static partial class DoseCalculator
             return false;
         }
 
-        var compact = new string([.. text.Where(char.IsLetterOrDigit)]).ToUpperInvariant();
-        return WhenRequiredWords.Any(word => compact.Contains(word, StringComparison.Ordinal));
+        var compact = Compact(text);
+        return compact.Length > 0 && WhenRequiredWords.Any(word => compact.Contains(word, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The text's letters and digits, upper-case, with no spaces, punctuation, accents or (in Hindi and Tamil) vowel signs.
+    /// It is decomposed first, so a Hindi letter with a dot below compacts alike whether it was typed as one character or as
+    /// the letter and the dot.
+    /// </summary>
+    private static string Compact(string text)
+    {
+        string decomposed;
+        try
+        {
+            decomposed = text.Normalize(NormalizationForm.FormD);
+        }
+        catch (ArgumentException)
+        {
+            decomposed = text;
+        }
+
+        return new string([.. decomposed.Where(char.IsLetterOrDigit)]).ToUpperInvariant();
     }
 
     /// <summary>
