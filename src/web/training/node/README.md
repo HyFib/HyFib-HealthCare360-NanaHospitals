@@ -62,7 +62,11 @@ for one): copy the zips to a folder on `C:` first. It:
    SYSTEM; a backup of the database every night at 02:30 (the newest 30 kept) as **NETWORK SERVICE**; and keeps the
    computer from sleeping on mains power. The portal answers the internet, so it runs with an identity of its own (its
    task SID) and no privileges, and may change only the database and its logs, and read only its copy and the videos:
-   it cannot read the tunnel's credentials or the accounts' files;
+   it cannot read the tunnel's credentials or the accounts' files. That makes a fault in the portal much less useful
+   to whoever finds one than SYSTEM was, but not harmless: the process is still LOCAL SERVICE, in the groups Users and
+   Authenticated Users, and such a process can get the account's usual privileges back by registering a task of its
+   own, then SYSTEM with a known "potato" attack. A standard user account of its own would close that; it is not done
+   here. A later run never sets the rules of a folder the portal may change again, and stops if it finds a link there;
 8. checks the portal on this computer, then through the tunnel at `https://training-origin.hyfib.com/training`.
 
 `C:\hc360-training` and `C:\hc360-accounts` are made private to SYSTEM, the Administrators and you. The logs are in
@@ -166,7 +170,8 @@ file to `C:\Windows\System32\config\systemprofile\.cloudflared\` if the service 
 **Actions › Demo site › Run workflow** in GitHub. It deploys the demo with the proxy that sends `/training` to
 `https://training-origin.hyfib.com`, the tunnel of step 4, then checks that https://hc360.hyfib.com/training answers 200
 and `/training/api/me` 401, through the tunnel: so steps 2 and 4 must be running when it does. It also runs by itself
-when the demo or the portal changes on `main`. A tunnel at another address goes in the repository variable
+when the demo or the portal changes on `main`. A tunnel at another address (in the hyfib.com zone, so that the portal
+sees each person's own address: `deploy-config.mjs` refuses another) goes in the repository variable
 `TRAINING_ORIGIN` (Settings › Secrets and variables › Actions › Variables, as a repository variable); `none` there
 deploys the demo without `/training`. Leave `TRAINING_D1_ID` unset.
 

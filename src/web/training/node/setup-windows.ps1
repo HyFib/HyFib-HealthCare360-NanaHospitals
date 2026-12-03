@@ -40,8 +40,15 @@
     SID, "NT TASK\HyFib-Training-<task>") and only the right to pass through folders, and may read or change only
     what they need: the portal reads the portal's copy and the videos, and changes the database and its own logs; the
     backup reads the portal's copy, and changes the database and the backups. Neither can read the tunnel's
-    credentials or the accounts' files, or change what SYSTEM runs. So a fault in the portal that let someone run
-    code there would not give them this computer.
+    credentials or the accounts' files, or change what SYSTEM runs. This makes a fault in the portal that let someone
+    run code there much less useful to them than SYSTEM was, but it is not a wall: their token is still LOCAL SERVICE's,
+    in the groups Users and Authenticated Users (so it reads what those may read), and such a process can get the
+    account's usual privileges back by registering a task of its own ("FullPowers"), then SYSTEM with a known
+    "potato" attack. A dedicated standard user account would close that; it is not done here.
+
+    A run of this script changes the rules of a folder the portal's or the backup's account may change only when that
+    account has none there yet, and stops, changing nothing, if it finds a link (a junction, a symbolic or hard link) in
+    one: before anything else touches those folders, every process of those accounts that names <DataDir> is stopped.
 
     Node.js and cloudflared must be installed for all users in Program Files, not reached through a link (as nvm's
     C:\Program Files\nodejs is): the tasks run them, so only an administrator may be able to change them.
@@ -190,14 +197,27 @@ function Grant-TaskAccess([string] $Path, [string] $Sid, [string] $Rights, [swit
     Set-Acl -LiteralPath $Path -AclObject $acl
 }
 
-# The database's folder, which the portal's account may change, holds no link: this script (as an administrator) opens
-# the database there, and a link put there could send what it writes to another file.
+# A folder the portal's or the backup's account may change holds no link, nor is one: this script (as an administrator)
+# opens the database there and sets the folders' rules, and a link put there by those accounts could send what it
+# writes, or the rules it sets, to another file or folder (C:\Windows, say).
 function Assert-NoLink([string] $Folder) {
-    $items = @(Get-Item -LiteralPath $Folder -Force) + @(Get-ChildItem -LiteralPath $Folder -Force -ErrorAction SilentlyContinue)
+    if (-not (Test-Path -LiteralPath $Folder)) { return }
+    $top = Get-Item -LiteralPath $Folder -Force
+    $items = @($top)
+    if (-not ($top.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { $items += @(Get-ChildItem -LiteralPath $Folder -Force -Recurse -ErrorAction SilentlyContinue) }
     foreach ($item in $items) {
         $linked = ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -or ($item -is [System.IO.FileInfo] -and $item.LinkType -eq 'HardLink')
-        if ($linked) { throw "$($item.FullName) is a link, which this setup never makes: something has changed the database's folder. Look at it, and remove the link, before running this again." }
+        if ($linked) { throw "$($item.FullName) is a link, which this setup never makes: something has changed a folder the portal's or the backup's account may change. Nothing was changed. Look at it, and remove the link, before running this again." }
     }
+}
+
+# Lets a task's SID change a folder (Assert-NoLink first): only when that SID has no rule of its own there yet, that is
+# when this script made the folder or has not opened it to that task before. A folder the task could already change is
+# left as it is: its rules are never set again, so a link the task put there could not carry them elsewhere.
+function Initialize-TaskFolder([string] $Path, [string] $Sid) {
+    Assert-NoLink $Path
+    $own = @((Get-Acl -LiteralPath $Path).GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $Sid })
+    if (-not $own.Count) { Grant-TaskAccess $Path $Sid 'Modify' }
 }
 
 function New-Folder([string] $Path) {
@@ -341,6 +361,13 @@ function Stop-Training([switch] $Tunnel) {
     $ours = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'node.exe' OR Name = 'cloudflared.exe'" | Where-Object {
             $line = $_.CommandLine
             $line -and @($marks | Where-Object { $line.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0
+        })
+    # And anything else the portal's or the backup's account runs that names <DataDir>: those accounts may change folders
+    # this script then works in, and nothing of theirs may be changing them meanwhile.
+    $ours += @(Get-CimInstance -ClassName Win32_Process | Where-Object {
+            $_.CommandLine -and $_.CommandLine.IndexOf($DataDir, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
+            @($ours | Where-Object ProcessId -EQ $_.ProcessId).Count -eq 0 -and
+            @('S-1-5-19', 'S-1-5-20') -contains (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction SilentlyContinue).Sid
         })
     foreach ($process in $ours) {
         Write-Done "Stopping $($process.Name) (process $($process.ProcessId))"
@@ -513,11 +540,13 @@ if (-not $SkipTunnel) {
 # ------------------------------------------------------------------------------------------------- the folders
 
 Write-Step 'The folders'
-foreach ($folder in @($DataDir, $AccountsDir)) {
-    New-Folder $folder | Out-Null
-    Set-PrivateAcl $folder
-    Write-Done "$folder (SYSTEM, the Administrators and $([Environment]::UserName) only)"
-}
+# <DataDir>'s rules are set when it is made, and not again: set again, they would pass on into the folders the portal's
+# and the backup's accounts may change, and through any link there. <AccountsDir> is theirs to nobody but those three.
+if (New-Folder $DataDir) { Set-PrivateAcl $DataDir }
+elseif (-not (Get-Acl -LiteralPath $DataDir).AreAccessRulesProtected) { Write-Warning "$DataDir is not private (its rules were changed): make it private to SYSTEM, the Administrators and you." }
+New-Folder $AccountsDir | Out-Null
+Set-PrivateAcl $AccountsDir
+foreach ($folder in @($DataDir, $AccountsDir)) { Write-Done "$folder (SYSTEM, the Administrators and $([Environment]::UserName) only)" }
 foreach ($folder in @($logs, $portalLogs, $backupLogs, $videos, $tunnelDir, $databaseDir)) { New-Folder $folder | Out-Null }
 if ((New-Folder $BackupDir) -and -not $BackupDir.StartsWith('\\')) { Set-PrivateAcl $BackupDir }
 Write-Done "Backups: $BackupDir"
@@ -665,14 +694,20 @@ if ($listener) {
     throw "Port $Port is taken by $what. Stop it (a portal started by hand?) or choose another -Port, then run this again."
 }
 
-# A database from before its folder of its own: moved there, with its write-ahead log, now that the portal is stopped.
+# The folders the portal's and the backup's accounts may change, checked now that nothing of theirs runs, and again
+# before each step that works in them.
+$taskFolders = @($databaseDir, $portalLogs, $backupLogs)
+if (-not $BackupDir.StartsWith('\\')) { $taskFolders += $BackupDir }
+foreach ($folder in $taskFolders) { Assert-NoLink $folder }
+# A database from before its folder of its own: copied there (new files, with the folder's rules), with its write-ahead
+# log, now that the portal is stopped; then the old one is removed.
 if ((Test-Path -LiteralPath $oldDatabase) -and -not (Test-Path -LiteralPath $database)) {
     foreach ($suffix in '', '-wal', '-shm') {
-        if (Test-Path -LiteralPath "$oldDatabase$suffix") { Move-Item -LiteralPath "$oldDatabase$suffix" -Destination "$database$suffix" }
+        if (Test-Path -LiteralPath "$oldDatabase$suffix") { Copy-Item -LiteralPath "$oldDatabase$suffix" -Destination "$database$suffix" }
     }
+    foreach ($suffix in '', '-wal', '-shm') { Remove-Item -LiteralPath "$oldDatabase$suffix" -Force -ErrorAction SilentlyContinue }
     Write-Done "The database moved to $databaseDir, the folder the portal's own account may change."
 }
-Assert-NoLink $databaseDir
 $env:HC360_TRAINING_DATA = $databaseDir
 $env:HC360_TRAINING_PORT = "$Port"
 if (-not $freshDatabase -and (Test-Path -LiteralPath $appServer)) {
@@ -736,6 +771,7 @@ if ($absent.Count -lt $moduleIds.Count) {
 # ------------------------------------------------------------------------------------------------- 6. the database
 
 Write-Step "The database: $database"
+foreach ($folder in $taskFolders) { Assert-NoLink $folder }
 Invoke-Node @($appServer, '--migrate') 'The database could not be brought up to date'
 if (Test-Path -LiteralPath $usersSql) {
     if ($freshDatabase -or -not (Test-Path -LiteralPath $loaded)) {
@@ -760,12 +796,12 @@ Write-Step 'Starting with Windows'
 foreach ($folder in @($appDir, $videos, $byDepartment)) {
     if (Test-Path -LiteralPath $folder) { Grant-TaskAccess $folder $portalSid 'ReadAndExecute' }
 }
-Grant-TaskAccess $databaseDir $portalSid 'Modify'
-Grant-TaskAccess $portalLogs $portalSid 'Modify'
 Grant-TaskAccess $appDir $backupSid 'ReadAndExecute'
-Grant-TaskAccess $databaseDir $backupSid 'Modify'
-Grant-TaskAccess $backupLogs $backupSid 'Modify'
-if (-not $BackupDir.StartsWith('\\')) { Grant-TaskAccess $BackupDir $backupSid 'Modify' }
+Initialize-TaskFolder $databaseDir $portalSid
+Initialize-TaskFolder $portalLogs $portalSid
+Initialize-TaskFolder $databaseDir $backupSid
+Initialize-TaskFolder $backupLogs $backupSid
+if (-not $BackupDir.StartsWith('\\')) { Initialize-TaskFolder $BackupDir $backupSid }
 Write-Done "The portal runs as LOCAL SERVICE ($portalSid), the backup as NETWORK SERVICE ($backupSid): each reads and changes only its own folders."
 
 $portalLog = Join-Path $portalLogs 'portal.log'

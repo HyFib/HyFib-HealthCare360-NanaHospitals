@@ -173,6 +173,22 @@ New-Item -ItemType Junction -Path $link -Target $own | Out-Null
 try { Assert (-not (Test-AdminOnlyProgram (Join-Path $link 'node.exe'))) 'nor through a link in Program Files (as nvm makes)' }
 finally { [System.IO.Directory]::Delete($link) }
 
+# The setup takes Node.js from Program Files only. CI's setup-node puts it in the tool cache: when Program Files has
+# none new enough, the one on the Path is copied into a folder of Program Files of the test's own, put first on the
+# Path for the setup, and removed at the end.
+$testNode = $null
+$programNode = Join-Path $env:ProgramFiles 'nodejs\node.exe'
+$programVersion = if (Test-Path -LiteralPath $programNode) { (& $programNode --version) -replace '^v', '' } else { $null }
+if (-not $programVersion -or [version] $programVersion -lt [version] '22.16.0' -or ([version] $programVersion).Major -eq 23) {
+    $pathNode = (Get-Command 'node.exe' -CommandType Application | Select-Object -First 1).Path
+    $testNode = Join-Path $env:ProgramFiles ('hc360-test-node-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    New-Item -ItemType Directory -Force -Path $testNode | Out-Null
+    Copy-Item -LiteralPath $pathNode -Destination (Join-Path $testNode 'node.exe')
+    $env:Path = "$testNode;$env:Path"
+    Write-Host "Node.js for the setup: $pathNode copied to $testNode (Program Files has $(if ($programVersion) { $programVersion } else { 'none' }))"
+}
+else { Write-Host "Node.js for the setup: $programNode ($programVersion)" }
+
 # ------------------------------------------------------------------------------------------------- the fixtures
 
 $modules = Get-Content -LiteralPath (Join-Path $training 'content\modules.json') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -196,6 +212,9 @@ try {
     Write-Host "A first setup: the video package, the staff list, the portal ($($PSVersionTable.PSVersion))"
     $code = Invoke-Setup @('-ZipFolder', $zips, '-Roster', $roster)
     Assert ($code -eq 0) "the setup finished (exit code $code)"
+    $used = @(Get-PortalProcess | ForEach-Object { $_.ExecutablePath }) | Select-Object -First 1
+    Write-Host "  the portal runs $used"
+    Assert ($used -and $used.StartsWith("$($env:ProgramFiles)\", [StringComparison]::OrdinalIgnoreCase)) 'with the Node.js of Program Files'
 
     $portalTask = Get-ScheduledTask -TaskPath $taskPath -TaskName 'HC360 training portal' -ErrorAction SilentlyContinue
     Assert ($null -ne $portalTask) "the task 'HC360 training portal' is registered"
@@ -375,6 +394,31 @@ try {
     Assert (Test-Path -LiteralPath $known) 'the videos unzipped before are still there'
     Assert ((Invoke-Request '/training').Status -eq 200) 'and the portal runs on'
     Assert (-not (Test-Path -LiteralPath (Join-Path $data 'videos-incoming'))) 'with nothing left half unzipped'
+
+    # A folder the portal's account may change, made a junction (as a process of that account could), to a folder it
+    # may not: the setup stops, and sets no rule through it.
+    $portalTask | Disable-ScheduledTask | Out-Null
+    $portalTask | Stop-ScheduledTask
+    foreach ($process in (Get-PortalProcess)) { Stop-Process -Id $process.ProcessId -Force; Wait-Process -Id $process.ProcessId -Timeout 15 -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 2
+    $portalLogs = Join-Path $data 'logs\portal'
+    $elsewhere = Join-Path $work 'not-the-portals'
+    New-Item -ItemType Directory -Force -Path $elsewhere | Out-Null
+    Rename-Item -LiteralPath $portalLogs -NewName 'portal-real'
+    New-Item -ItemType Junction -Path $portalLogs -Target $elsewhere | Out-Null
+    try {
+        $ErrorActionPreference = 'Continue'
+        $output = & $shell -NoProfile -ExecutionPolicy Bypass -File $setup -DataDir $data -AccountsDir $accounts -Port $port -SkipTunnel 2>&1
+        $code = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        $said = ConvertTo-Said $output
+        Assert ($code -ne 0 -and $said -match 'isalink') "a junction at logs\portal is refused (exit code $code)"
+        Assert ($null -eq (Get-RightsOf $elsewhere $sids['HC360 training portal'])) 'and no rule is set where it leads'
+    }
+    finally {
+        [System.IO.Directory]::Delete($portalLogs)
+        Rename-Item -LiteralPath (Join-Path $data 'logs\portal-real') -NewName 'portal'
+    }
 }
 catch {
     Assert $false "the checks stopped at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
@@ -390,6 +434,7 @@ finally {
     Assert ((Invoke-Request '/training').Status -eq 0) 'nothing answers on the port'
     Assert (Test-Path -LiteralPath (Join-Path $data 'database\training.sqlite')) 'the database stays'
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+    if ($testNode) { Remove-Item -LiteralPath $testNode -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 if ($script:failures) { Write-Host "$($script:failures) check(s) failed." -ForegroundColor Red; exit 1 }
