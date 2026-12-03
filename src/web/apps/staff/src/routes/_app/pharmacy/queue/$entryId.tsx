@@ -107,11 +107,15 @@ import {
   evaluateSubstitution,
   itemsFromErrorData,
   planBatchIssue,
+  planWardIssue,
+  shortDatedText,
   substitutionProblems,
   substitutionWithForm,
   suggestedQuantity,
   wardShelfLifeDays,
   type BatchIssuePlan,
+  type ShortDatedBatch,
+  type WardIssuePlan,
   type SubstitutionKind,
 } from '@/modules/pharmacy/dispense';
 import { MedicineSearch } from '@/modules/pharmacy/MedicineSearch';
@@ -142,6 +146,7 @@ import { SafetyOverrides } from '@/modules/pharmacy/SafetyOverrides';
 import { unacknowledgedOverrides } from '@/modules/pharmacy/overrideAcknowledgement';
 import { ipIssueAmount, priceSaleLine, saleTotals, type SaleLinePrice } from '@/modules/pharmacy/pricing';
 import { directionsText, printIpIssueSlip, printLabels, printReceipt, type DrugLabel } from '@/modules/pharmacy/print';
+import { ShortDatedDialog } from '@/modules/pharmacy/ShortDatedDialog';
 
 export const Route = createFileRoute('/_app/pharmacy/queue/$entryId')({
   validateSearch: (s: Record<string, unknown>): { ip?: boolean } => ({
@@ -274,7 +279,7 @@ interface LinePlan {
   /** The item's schedule and NDPS flag, from the drug master once it is read. */
   schedule: DrugSchedule | null;
   isControlled: boolean;
-  plan: BatchIssuePlan | null;
+  plan: (BatchIssuePlan & Partial<Pick<WardIssuePlan, 'shortDated'>>) | null;
   problems: string[];
   priced: SaleLinePrice[];
   amount: number;
@@ -338,6 +343,8 @@ function EntryScreen({
   // A sale written on paper while HC360 was down: the number and the time on it.
   const [paperSale, setPaperSale] = useState<PaperSaleEntry>(NOT_A_PAPER_SALE);
   const [done, setDone] = useState<Done | null>(null);
+  // An issue to the ward from batches that do not last the days it supplies goes out only with a reason (review finding PH-3).
+  const [askingShortReason, setAskingShortReason] = useState(false);
   const [changedElsewhere, setChangedElsewhere] = useState(false);
   // What the allergy and interaction check refused the dispensing with (for the products chosen then), and the pharmacist's
   // reason for going ahead over what it found.
@@ -369,15 +376,18 @@ function EntryScreen({
   const plans: LinePlan[] = openLines.map((line) => {
     const choice = choices[line.id] ?? {};
     const item = effective(line);
-    // As the server asks: a course to the ward up to a week, at the OP counter up to 30 days.
-    const minDays = entry.isInpatient
-      ? wardShelfLifeDays(line.durationDays)
-      : dispensingShelfLifeDays(line.durationDays);
+    // As the server asks: to the ward, the days the quantity issued covers of the course, up to a week; at the OP counter,
+    // the course up to 30 days.
+    const daysFor = (issued: number) =>
+      entry.isInpatient
+        ? wardShelfLifeDays(line.durationDays, line.requestedQuantity, issued)
+        : dispensingShelfLifeDays(line.durationDays);
     const batches = item ? stock.batches.get(item.itemId) : undefined;
-    const usable = batches ? usableQuantity(batches, minDays) : null;
+    const usable = batches ? usableQuantity(batches, daysFor(line.remainingQuantity)) : null;
     const suggested = usable === null ? line.remainingQuantity : suggestedQuantity(line.remainingQuantity, usable);
     const quantityText = choice.quantity ?? String(suggested);
     const quantity = parseNumber(quantityText) ?? 0;
+    const minDays = daysFor(quantity);
     const refused = formMismatches[line.id];
     const formMismatch = refused && item && refused.itemId === item.itemId ? refused : null;
     const kind: SubstitutionKind = item
@@ -391,7 +401,7 @@ function EntryScreen({
     const unit = item ? (detail?.baseUnit ?? item.baseUnit) : null;
     const plan =
       item && quantity > 0
-        ? planBatchIssue(
+        ? (entry.isInpatient ? planWardIssue : planBatchIssue)(
             {
               quantity,
               remaining: line.remainingQuantity,
@@ -454,6 +464,9 @@ function EntryScreen({
   const pending = active.some((p) => p.plan?.pending);
   const overridesWaiting = unacknowledgedOverrides(active.map((p) => p.line)).length > 0;
   const problems = active.flatMap((p) => p.problems.map((problem) => `${p.item?.name ?? p.line.drugName}: ${problem}`));
+  const shortDated: { itemName: string; batch: ShortDatedBatch }[] = active.flatMap((p) =>
+    (p.plan?.shortDated ?? []).map((batch) => ({ itemName: p.item?.name ?? p.line.drugName, batch })),
+  );
   const totals = saleTotals(active.flatMap((p) => p.priced));
   const ipTotal = sumNumbers(active.map((p) => p.amount));
   const controlled = controlledItems(
@@ -557,7 +570,13 @@ function EntryScreen({
   };
 
   const submit = useMutation({
-    mutationFn: async ({ labels }: { labels: DrugLabel[] }): Promise<Done> => {
+    mutationFn: async ({
+      labels,
+      shortExpiryReason = null,
+    }: {
+      labels: DrugLabel[];
+      shortExpiryReason?: string | null;
+    }): Promise<Done> => {
       if (!storeId) {
         throw new Error('No store');
       }
@@ -583,6 +602,7 @@ function EntryScreen({
           visitId: null,
           lines,
           confirmControlledDrugs: controlled.length > 0 && confirmControlled,
+          shortExpiryReason,
         });
         return { kind: 'issue', id: issued.id, number: issued.number, total: issued.totalAmount, labels };
       }
@@ -610,6 +630,7 @@ function EntryScreen({
       return { kind: 'sale', sale, labels };
     },
     onSuccess: (result) => {
+      setAskingShortReason(false);
       setDone(result);
       refreshAll();
       if (result.kind === 'sale' && prefs.autoPrintReceipt) {
@@ -641,7 +662,10 @@ function EntryScreen({
       }
       if (
         isApiError(error) &&
-        (error.code?.startsWith('stock.') || error.code === 'payment.mismatch' || error.isConflict)
+        (error.code?.startsWith('stock.') ||
+          error.code === 'ip_issue.short_expiry' ||
+          error.code === 'payment.mismatch' ||
+          error.isConflict)
       ) {
         stock.refetch();
         void queryClient.invalidateQueries({ queryKey: ['pharmacy', 'queue', 'detail', entry.id] });
@@ -662,7 +686,11 @@ function EntryScreen({
 
   const dispense = () => {
     if (ready && !submit.isPending) {
-      submit.mutate({ labels: buildLabels() });
+      if (entry.isInpatient && shortDated.length > 0) {
+        setAskingShortReason(true);
+      } else {
+        submit.mutate({ labels: buildLabels() });
+      }
     }
   };
   useHotkey('f9', dispense, { allowInInputs: true, enabled: ready });
@@ -1002,6 +1030,15 @@ function EntryScreen({
                     </Caption1>
                   ))}
                 {plans
+                  .filter((p) => p.quantity > 0 && (p.plan?.shortDated?.length ?? 0) > 0)
+                  .map((p) => (
+                    <Caption1 key={`short-${p.line.id}`} block className={styles.problem}>
+                      <WarningRegular /> {p.item?.name ?? p.line.drugName}: nothing in stock lasts the {p.minDays}{' '}
+                      {p.minDays === 1 ? 'day' : 'days'} this issue supplies: {shortDatedText(p.plan!.shortDated!)}. It
+                      goes out with your reason.
+                    </Caption1>
+                  ))}
+                {plans
                   .filter((p) => p.quantity > 0 && p.formMismatch)
                   .map((p) => {
                     const giving = `${p.item?.name ?? 'this product'} for ${p.line.drugName}`;
@@ -1286,6 +1323,15 @@ function EntryScreen({
           </DialogBody>
         </DialogSurface>
       </Dialog>
+      {askingShortReason && (
+        <ShortDatedDialog
+          lines={shortDated}
+          busy={submit.isPending}
+          error={submit.error}
+          onSubmit={(reason) => submit.mutate({ labels: buildLabels(), shortExpiryReason: reason })}
+          onClose={() => setAskingShortReason(false)}
+        />
+      )}
     </Page>
   );
 }

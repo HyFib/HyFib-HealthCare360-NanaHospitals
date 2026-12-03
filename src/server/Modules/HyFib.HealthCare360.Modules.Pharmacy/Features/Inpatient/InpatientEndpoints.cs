@@ -119,18 +119,12 @@ internal static class InpatientEndpoints
             ? await InventoryQueries.AvailabilityAsync(db, store, indent.Lines.Select(l => l.ItemId).ToList(), today, ct)
             : new Dictionary<Guid, StockAvailability>();
 
-        // The prescription the indent supplies, whose lines' courses say how long a batch issued for them must last, as the
-        // issue reads them (InpatientPharmacyService.IssueAsync).
-        var prescribed = indent.PrescriptionId is { } prescriptionId
-            ? await db.Set<PharmacyQueueEntry>().AsNoTracking().Include(e => e.Lines)
-                .FirstOrDefaultAsync(e => e.PrescriptionId == prescriptionId && e.RefillOfEntryId == null && e.IsInpatient && e.AdmissionId == indent.AdmissionId, ct)
-            : null;
         return TypedResults.Ok(new WardIndentDetail(
             indent.Id, indent.Number, patient, indent.AdmissionId, indent.VisitId, indent.WardName, indent.BedLabel, indent.Urgency, indent.Status,
             indent.RaisedAt, raisedBy, indent.PrescriptionId, indent.Remarks, indent.CancelReason,
             indent.Lines.OrderBy(l => l.ItemName).Select(l => new WardIndentLineDto(
                 l.Id, l.ItemId, l.ItemName, l.RequestedQuantity, l.IssuedQuantity, l.RemainingQuantity, l.Remarks, stock.GetValueOrDefault(l.ItemId)?.Available,
-                InpatientPharmacyService.WardShelfLifeDays(prescribed?.LineSuppliedBy(l.ItemId)?.DurationDays))).ToList(),
+                InpatientPharmacyService.WardMinShelfLifeDays)).ToList(),
             indent.Version));
     }
 
@@ -200,7 +194,8 @@ internal static class InpatientEndpoints
             issue.Id, issue.Number, issue.StoreId, patient, issue.AdmissionId, issue.WardIndentId, issue.QueueEntryId, issue.IssuedAt, issuedBy,
             issue.TotalAmount,
             issue.Lines.OrderBy(l => l.ItemName).Select(l => new IpIssueLineDto(
-                l.Id, l.ItemId, l.ItemName, l.BatchNumber, l.ExpiryDate, l.Quantity, l.UnitMrp, l.Amount, l.ReturnedQuantity, l.ChargeId, l.UnitPrice)).ToList(),
+                l.Id, l.ItemId, l.ItemName, l.BatchNumber, l.ExpiryDate, l.Quantity, l.UnitMrp, l.Amount, l.ReturnedQuantity, l.ChargeId, l.UnitPrice,
+                l.ShortExpiryReason)).ToList(),
             returns.Select(r => new WardReturnDto(
                 r.Id, r.Number, r.ReturnedAt, r.Reason, r.CreditAmount,
                 r.Lines.Select(l => new WardReturnLineDto(l.IpIssueLineId, l.ItemName, l.BatchNumber, l.Quantity, l.CreditAmount, l.Restocked, l.ChargeReversal)).ToList()))

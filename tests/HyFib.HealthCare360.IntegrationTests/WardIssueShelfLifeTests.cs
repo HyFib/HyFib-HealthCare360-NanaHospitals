@@ -10,6 +10,7 @@ using HyFib.HealthCare360.Modules.SupplyChain.Features.Receipts;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Stores;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Vendors;
 using HyFib.HealthCare360.Modules.SupplyChain.Services;
+using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -20,8 +21,9 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// <summary>
 /// What the IP pharmacy issues to a ward lasts the doses it goes for (review finding PH-3): FEFO passes over a batch that
 /// expires before they are given (here, one that expires today, when the MAR charts the doses a day ahead), and a batch
-/// named that does not last is refused, as at the OP counter. A ward indent says how long a batch issued for each of its
-/// lines must last, so the issue screen suggests what the server takes.
+/// named that does not last is refused, as at the OP counter. An indent, daily or STAT, supplies the doses due now and lasts
+/// to the end of tomorrow. When nothing in the store lasts that long, the issue is not refused outright: it names the
+/// short-dated batches and the date, and goes out with the pharmacist's reason, audited and kept on the issue's line.
 /// </summary>
 public sealed class WardIssueShelfLifeTests(HospitalServer server)
 {
@@ -63,6 +65,65 @@ public sealed class WardIssueShelfLifeTests(HospitalServer server)
         (await pharmacist.GetAsync<WardIndentDetail>($"/api/v1/pharmacy/ward-indents/{indent.Id}?storeId={store}")).Lines.ShouldHaveSingleItem()
             .MinimumShelfLifeDays.ShouldBe(1);
     }
+
+    [Fact]
+    public async Task A_stat_indent_with_only_stock_that_expires_today_goes_out_with_the_pharmacists_reason()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var pharmacist = await server.SignInAsync(HospitalServer.Users.Pharmacist);
+        var patient = await VisitAndQueuePrivacyTests.RegisterAsync(frontOffice, "Meena", "Stat" + Letters(8), isVip: false);
+        var admission = await AdmitAsync(frontOffice, doctor, patient.Id);
+        var store = (await admin.GetAsync<List<StoreDto>>("/api/v1/inventory/stores")).Single(s => s.Code == "IPPH").Id;
+
+        // The only stock of the medicine is at its last day.
+        var medicine = await OwnMedicine.OnTheShelfAsync(server, pharmacist, tablets: 10m, storeId: store);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var batch = await db.Set<StockBatch>().IgnoreQueryFilters().SingleAsync(b => b.Id == medicine.Batch.BatchId, Ct);
+            batch.ExpiryDate = today;
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var indent = await pharmacist.PostAsync<PharmacyDocumentCreated>("/api/v1/pharmacy/ward-indents", new RaiseWardIndentRequest(
+            patient.Id, admission.Id, null, "Semi-private ward", admission.BedLabel, IndentUrgency.Stat, null, null,
+            [new WardIndentLineInput(medicine.ItemId, 2m, null)]));
+        var line = (await pharmacist.GetAsync<WardIndentDetail>($"/api/v1/pharmacy/ward-indents/{indent.Id}?storeId={store}")).Lines.ShouldHaveSingleItem();
+        line.MinimumShelfLifeDays.ShouldBe(1);
+        IpIssueRequest Issue(string? reason) => new(store, indent.Id, null, null, null, null,
+            [new IpIssueLineInput(medicine.ItemId, 2m, null, line.Id, null, null, false)], false, reason);
+
+        // Without a reason it is refused, naming the batch, its expiry and the date the supply must last to.
+        using (var refused = await pharmacist.SendRawAsync(HttpMethod.Post, "/api/v1/pharmacy/ip-issues", Issue(null)))
+        {
+            refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, await refused.Content.ReadAsStringAsync(Ct));
+            var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json, Ct);
+            problem.GetProperty("code").GetString().ShouldBe("ip_issue.short_expiry");
+            var message = problem.GetProperty("detail").GetString()!;
+            message.ShouldContain(medicine.Batch.BatchNumber);
+            message.ShouldContain($"lasts to {Day(today.AddDays(1))}");
+            message.ShouldContain($"expiring {Day(today)}");
+        }
+
+        // With one, it goes to the ward from that batch, the reason kept on the line and recorded.
+        var issued = await pharmacist.PostAsync<IpIssueCreated>("/api/v1/pharmacy/ip-issues", Issue("STAT dose due now; delivery tomorrow"));
+        var sent = (await pharmacist.GetAsync<IpIssueDetail>($"/api/v1/pharmacy/ip-issues/{issued.Id}")).Lines.ShouldHaveSingleItem();
+        (sent.BatchNumber, sent.ExpiryDate, sent.Quantity, sent.ShortExpiryReason)
+            .ShouldBe((medicine.Batch.BatchNumber, (DateOnly?)today, 2m, "STAT dose due now; delivery tomorrow"));
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var audited = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking()
+                .Where(e => e.Action == "pharmacy.ip_issue_short_dated" && e.EntityId == issued.Id.ToString())
+                .Select(e => e.Summary)
+                .ToListAsync(Ct);
+            audited.ShouldHaveSingleItem()!.ShouldContain("STAT dose due now; delivery tomorrow");
+        }
+    }
+
+    private static string Day(DateOnly date) => HyFib.HealthCare360.Platform.Documents.DocumentFormat.Date(date);
 
     private async Task<AdmissionCreated> AdmitAsync(ApiClient frontOffice, ApiClient doctor, Guid patientId)
     {

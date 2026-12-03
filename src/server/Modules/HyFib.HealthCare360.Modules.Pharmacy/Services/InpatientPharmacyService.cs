@@ -49,18 +49,32 @@ public sealed class InpatientPharmacyService(
     public const string ConsumablesServiceCode = "PHARM-CONS";
     public const string ImplantsServiceCode = "PHARM-IMPL";
 
+    /// <summary>The fewest days an issue to the ward asks a batch to last: to the end of tomorrow, for the doses the MAR charts.</summary>
+    public const int WardMinShelfLifeDays = 1;
+
     /// <summary>The most days an issue to the ward asks a batch to last: a ward is supplied for a few days at a time.</summary>
     public const int WardMaxShelfLifeDays = 7;
 
     /// <summary>
-    /// How many days a batch issued to the ward must last (review finding PH-3), so a medicine never reaches the ward to
-    /// expire before its doses are given: the course of the prescription line it is issued for, up to a week (a ward is
-    /// supplied for a few days at a time: indents are daily, and the MAR charts a day ahead from an issue), and at least to
-    /// the end of tomorrow, for the doses the MAR charts from the issue. A line with no course (a ward indent of its own, a
-    /// direct issue) lasts to the end of tomorrow. As at the OP counter, FEFO skips a batch that does not last, and a batch
-    /// named that does not is refused (<c>stock.batch_short_expiry</c>).
+    /// How many days a batch issued for an in-patient prescription's line must last (review finding PH-3): the days the
+    /// quantity issued now covers of the line's course (<paramref name="issuedQuantity"/> of the
+    /// <paramref name="courseQuantity"/> prescribed for <paramref name="courseDays"/> days), so the whole course when it
+    /// supplies the whole course, at least to the end of tomorrow and at most a week. An issue against a ward indent (daily
+    /// or STAT) and a direct issue supply the doses due now: they last to the end of tomorrow
+    /// (<see cref="WardMinShelfLifeDays"/>). FEFO passes over a batch that does not last; when nothing in the store lasts
+    /// that long, a batch in date today goes out only with the pharmacist's reason (<see cref="IpIssueRequest.ShortExpiryReason"/>),
+    /// audited and shown on the ward slip.
     /// </summary>
-    public static int WardShelfLifeDays(int? courseDays) => Math.Clamp(courseDays ?? 1, 1, WardMaxShelfLifeDays);
+    public static int WardShelfLifeDays(int courseDays, decimal courseQuantity, decimal issuedQuantity)
+    {
+        if (courseDays <= 0 || courseQuantity <= 0 || issuedQuantity <= 0)
+        {
+            return WardMinShelfLifeDays;
+        }
+
+        var covered = Math.Ceiling(issuedQuantity * courseDays / courseQuantity);
+        return (int)Math.Clamp(covered, WardMinShelfLifeDays, Math.Min(courseDays, WardMaxShelfLifeDays));
+    }
 
     /// <param name="FormOverride">
     /// A substitute of another dosage form or release issued for the prescription line, with the pharmacist's clinical reason
@@ -367,6 +381,13 @@ public sealed class InpatientPharmacyService(
             planned.Add(new PlannedLine(Guid.CreateVersion7(), input, item, indentLine, queueLine, formOverride));
         }
 
+        // How long each line's stock must last, and what goes out short-dated with the pharmacist's reason (review finding PH-3).
+        var shelfLife = await ShelfLifeAsync(store.Value.Id, planned, entry is not null, request.ShortExpiryReason, ct);
+        if (shelfLife.IsFailure)
+        {
+            return shelfLife.Error!;
+        }
+
         // The stewardship checks and the issue are one transaction, and the checks read the requests they rely on FOR SHARE: a
         // rejection, a review that stops a course, or a withdrawal (a stopped order, a cancelled prescription, the end of the
         // stay) recorded as the vial is issued is either read here, and the issue refused, or recorded after it.
@@ -432,9 +453,7 @@ public sealed class InpatientPharmacyService(
         };
         var reference = new StockReference(PharmacyStockReferences.IpIssue, issue.Id, issue.Number);
         var issued = await stock.IssueAsync(
-            new StockIssueRequest(store.Value.Id, StockMovementType.Dispense, reference,
-                planned.Select(p => new StockDemand(p.Item.Id, p.Input.Quantity, p.Input.BatchId, p.Key, WardShelfLifeDays(p.QueueLine?.DurationDays))).ToList()),
-            ct);
+            new StockIssueRequest(store.Value.Id, StockMovementType.Dispense, reference, shelfLife.Value.Demands), ct);
         if (issued.IsFailure)
         {
             return issued.Error!;
@@ -469,6 +488,7 @@ public sealed class InpatientPharmacyService(
                     WardIndentLineId = p.IndentLine?.Id,
                     QueueLineId = p.QueueLine?.Id,
                     PrescriptionLineId = p.QueueLine?.PrescriptionLineId,
+                    ShortExpiryReason = shelfLife.Value.ShortDated(p.Key, moved.ExpiryDate),
                 });
             }
 
@@ -494,6 +514,20 @@ public sealed class InpatientPharmacyService(
         issue.TotalAmount = issue.Lines.Sum(l => l.Amount);
         issue.MarkIssued();
         db.Add(issue);
+        if (issue.Lines.Where(l => l.ShortExpiryReason is not null).ToList() is { Count: > 0 } shortDated)
+        {
+            var sent = string.Join("; ", shortDated.Select(l =>
+                $"{l.ItemName} × {StockErrors.Format(l.Quantity)}, batch {l.BatchNumber} expiring {DocumentFormat.Date(l.ExpiryDate)}"));
+            var summary = $"Issue {issue.Number} sent to the ward short-dated: {sent}. Nothing in stock lasted the days it supplies. Reason: {shelfLife.Value.Reason}";
+            audit.Add(new AuditEntry(AuditCategories.Data, "pharmacy.ip_issue_short_dated", summary.Length <= 1000 ? summary : summary[..999] + "…")
+            {
+                PatientId = patientId,
+                EntityType = nameof(IpIssue),
+                EntityId = issue.Id.ToString(),
+                Severity = AuditSeverity.Warning,
+                Details = new { issue.Number, reason = shelfLife.Value.Reason, lines = shortDated.Select(l => new { l.ItemName, l.BatchNumber, l.ExpiryDate, l.Quantity }) },
+            });
+        }
         foreach (var p in planned.Where(p => p.FormOverride is not null && p.QueueLine is not null))
         {
             var (outcome, asPrescribed, handedOver) = p.FormOverride!.Value;
@@ -558,6 +592,118 @@ public sealed class InpatientPharmacyService(
         }
 
         return new IpIssueCreated(issue.Id, issue.Number, issue.TotalAmount);
+    }
+
+    /// <summary>
+    /// What an issue asks of the stock, line by line, and the lines that may go out short-dated:
+    /// <see cref="ShortDated"/> gives the reason for a batch that does not last to the date its line must last to.
+    /// </summary>
+    private sealed record ShelfLifePlan(IReadOnlyList<StockDemand> Demands, IReadOnlyDictionary<Guid, DateOnly> MustLastTo, string? Reason)
+    {
+        public string? ShortDated(Guid line, DateOnly? expiry) =>
+            Reason is not null && expiry is { } date && MustLastTo.TryGetValue(line, out var lastTo) && date < lastTo ? Reason : null;
+    }
+
+    /// <summary>
+    /// How long each line's stock must last (<see cref="WardShelfLifeDays"/>) and what the issue asks of the stock. When what
+    /// lasts covers a drug, a batch named that does not last is refused, naming the date it must last to. When it does not,
+    /// and batches in date today make up the rest, the issue is refused naming them and that date unless the pharmacist gives
+    /// a reason: then what lasts goes first, and the rest comes from those batches, earliest expiry first.
+    /// </summary>
+    private async Task<Result<ShelfLifePlan>> ShelfLifeAsync(
+        Guid storeId, IReadOnlyList<PlannedLine> planned, bool fromQueue, string? shortExpiryReason, CancellationToken ct)
+    {
+        var today = time.Today();
+        var reason = string.IsNullOrWhiteSpace(shortExpiryReason) ? null : shortExpiryReason.Trim();
+        var issuedFor = planned.Where(p => p.QueueLine is not null).GroupBy(p => p.QueueLine!.Id).ToDictionary(g => g.Key, g => g.Sum(p => p.Input.Quantity));
+        int DaysFor(PlannedLine p) => fromQueue && p.QueueLine is { } line
+            ? WardShelfLifeDays(line.DurationDays, line.RequestedQuantity, issuedFor[line.Id])
+            : WardMinShelfLifeDays;
+
+        var demands = new List<StockDemand>();
+        var mustLastTo = new Dictionary<Guid, DateOnly>();
+        var refusals = new List<string>();
+        foreach (var group in planned.GroupBy(p => (p.Item.Id, Days: DaysFor(p))))
+        {
+            var (itemId, days) = group.Key;
+            var name = group.First().Item.Name;
+            var lastTo = today.AddDays(days);
+            var requested = group.Sum(p => p.Input.Quantity);
+            var plan = await stock.PlanAsync(storeId, itemId, requested, new AllocationOptions(AllowPartial: true, MinimumShelfLifeDays: days), ct);
+            var lasting = plan.IsSuccess ? plan.Value.Allocated : 0m;
+            var batches = await stock.GetBatchesAsync(storeId, itemId, includeEmpty: false, ct);
+            if (lasting >= requested)
+            {
+                foreach (var p in group.Where(p => p.Input.BatchId is not null))
+                {
+                    if (batches.FirstOrDefault(b => b.BatchId == p.Input.BatchId) is { ExpiryDate: { } expiry } named && expiry < lastTo)
+                    {
+                        return Error.Rule("stock.batch_short_expiry",
+                            $"{name}: batch {named.BatchNumber} expires on {DocumentFormat.Date(expiry)}, and this issue must last to {DocumentFormat.Date(lastTo)}. Pick a batch that lasts.");
+                    }
+                }
+
+                demands.AddRange(group.Select(p => new StockDemand(itemId, p.Input.Quantity, p.Input.BatchId, p.Key, days)));
+                continue;
+            }
+
+            var shortDated = batches
+                .Where(b => !b.IsExpired && !b.IsBlocked && !b.IsRecalled && b.ColdChainHold is null && b.Available > 0 && b.ExpiryDate is { } expiry && expiry < lastTo)
+                .ToList();
+            if (shortDated.Count == 0)
+            {
+                // Simply not enough: the stock refuses it, as any shortage.
+                demands.AddRange(group.Select(p => new StockDemand(itemId, p.Input.Quantity, p.Input.BatchId, p.Key, days)));
+                continue;
+            }
+
+            if (reason is null)
+            {
+                refusals.Add(ShortDatedWords(name, days, lastTo, lasting, shortDated));
+                continue;
+            }
+
+            var lastingLeft = lasting;
+            foreach (var p in group)
+            {
+                mustLastTo[p.Key] = lastTo;
+                if (p.Input.BatchId is { } batchId)
+                {
+                    var expiry = batches.FirstOrDefault(b => b.BatchId == batchId)?.ExpiryDate;
+                    demands.Add(new StockDemand(itemId, p.Input.Quantity, batchId, p.Key, expiry is null || expiry >= lastTo ? days : 0));
+                    continue;
+                }
+
+                var lastingPart = Math.Min(lastingLeft, p.Input.Quantity);
+                lastingLeft -= lastingPart;
+                if (lastingPart > 0)
+                {
+                    demands.Add(new StockDemand(itemId, lastingPart, null, p.Key, days));
+                }
+
+                if (p.Input.Quantity > lastingPart)
+                {
+                    demands.Add(new StockDemand(itemId, p.Input.Quantity - lastingPart, null, p.Key, 0));
+                }
+            }
+        }
+
+        if (refusals.Count > 0)
+        {
+            return Error.Rule("ip_issue.short_expiry",
+                $"{string.Join(" ", refusals)} To send it for the doses due before it expires, give the reason: the ward slip shows its expiry.");
+        }
+
+        return new ShelfLifePlan(demands, mustLastTo, reason);
+    }
+
+    /// <summary>"Ceftriaxone 1 g: nothing in stock lasts to 04 Dec 2026, the 1 day this issue supplies. In date today: batch C12, expiring 03 Dec 2026 (10 left)."</summary>
+    private static string ShortDatedWords(string name, int days, DateOnly lastTo, decimal lasting, IReadOnlyList<BatchStock> shortDated)
+    {
+        var what = lasting > 0 ? $"only {StockErrors.Format(lasting)} in stock lasts" : "nothing in stock lasts";
+        var batches = string.Join(", ", shortDated.OrderBy(b => b.ExpiryDate).Select(b =>
+            $"batch {b.BatchNumber}, expiring {DocumentFormat.Date(b.ExpiryDate)} ({StockErrors.Format(b.Available)} left)"));
+        return $"{name}: {what} to {DocumentFormat.Date(lastTo)}, the {days} day{(days == 1 ? string.Empty : "s")} this issue supplies. In date today: {batches}.";
     }
 
     // ------------------------------------------------------------------ ward returns
