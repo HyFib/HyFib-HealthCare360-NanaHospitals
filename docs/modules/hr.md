@@ -65,7 +65,7 @@ All list endpoints accept `page, pageSize, search, sort, desc` and return `{ ite
 | POST | `/api/v1/hr/employees` | employees.manage | `SaveEmployeeRequest` (optional `bank`) → 201 `EmployeeCreated {id, employeeCode, bankApprovalId}`: the payment mode is saved, a bank account given waits (`hr.bank_details`) |
 | PUT | `/api/v1/hr/employees/{id}` | employees.manage | `SaveEmployeeRequest` (`version` required; `pan`: null = keep, "" = remove) → 204; a payment mode other than the one in force, or `isAttendanceExempt` turned on, is asked for in the same save → 202 the approval request (`hr.bank_details` or `hr.attendance_exempt`, one at a time: 400 on `isAttendanceExempt` for both), the rest saved; one's own record → 403 `hr.employee_own` |
 | PUT | `/api/v1/hr/employees/{id}/bank-details` | employees.manage | `UpdateBankDetailsRequest {paymentMode, bankName, accountNumber, ifsc, confirmSharedAccount, reason, version}` (no account keeps the one on record) → 202 the approval request (`hr.bank_details`); 409 `employee.bank_account_shared` when another current employee is paid into the same account, `approval.already_requested` while a change waits |
-| POST | `/api/v1/hr/employees/{id}/separate` | employees.manage | `SeparateEmployeeRequest {lastWorkingDay, reason, note, version}` → 200 `SeparationOutcome {warnings}`; one's own record → 403 `hr.employee_own`. A separation is recorded as it happened, whatever was paid already. Roster entries after the last working day are removed; pending leave is cancelled, approved leave starting after it is cancelled and leave running past it ends with it, the days after it given back to the balance (the full and final settlement pays it out), except the days in a month whose payroll is approved, paid or locked: that payroll paid them as leave, so they stay debited (audited `leave.separation_paid_days_kept`) and the settlement recovers their pay. A processed payroll of the last working day's month or after goes back to draft. The warnings name what a payroll already approved paid for days after the last working day, to recover in the full and final settlement: those leave days, and the full salary of an approved month the last working day falls in (or of one after it). The practitioner link is let go (a clinician who rejoins is linked by the new record, whose registrations are the ones read for prescribing); a lapse that lifts is audited `employee.practitioner_link_lapse_lifted`, and a separated doctor's lapse stops blocking prescribing from then, until their sign-in is disabled (user administrators are told to). The sign-in link stays |
+| POST | `/api/v1/hr/employees/{id}/separate` | employees.manage | `SeparateEmployeeRequest {lastWorkingDay, reason, note, version}` → 200 `SeparationOutcome {warnings}`; one's own record → 403 `hr.employee_own`. A separation is recorded as it happened, whatever was paid already. Roster entries after the last working day are removed; pending leave is cancelled, approved leave starting after it is cancelled and leave running past it ends with it, all the days after it given back to the balance (the full and final settlement pays out encashable leave), so the balance agrees with the leave register. Days of paid leave in a month whose payroll is approved, paid or locked were paid with that month: they go back too, and their pay is recovered in the full and final settlement with the other days after the last working day (audited `leave.separation_paid_days`). A processed payroll of the last working day's month or after goes back to draft. The warnings name what a payroll already approved paid for days after the last working day, to recover in the full and final settlement: those leave days, and the full salary of an approved month with days after the last working day (the month it falls in, unless it is that month's last day, and any after it). The practitioner link is let go (a clinician who rejoins is linked by the new record, whose registrations are the ones read for prescribing); a lapse that lifts is audited `employee.practitioner_link_lapse_lifted`, and a separated doctor's lapse stops blocking prescribing from then, until their sign-in is disabled (user administrators are told to). The sign-in link stays |
 | GET/POST/PUT | `/api/v1/hr/designations[/{id}]` | read: employees.read or .manage; write: employees.manage | `SaveDesignationRequest {code, name, category, grade, isActive, version}` |
 | GET | `/api/v1/hr/credentials` | credentials.manage or employees.read | `expiringWithinDays, type, departmentId` → `CredentialDto` (with `stage`, `daysToExpiry`), soonest expiry first |
 | GET/POST | `/api/v1/hr/employees/{employeeId}/credentials` | GET: credentials.manage or employees.read; POST: credentials.manage | `SaveCredentialRequest {type, name, number, issuingAuthority, issuedOn, expiresOn, fileId, notes}` |
@@ -206,7 +206,8 @@ Attendance recomputed after the month's payroll was processed (a correction appr
 the nightly run) sends that payroll back to draft when a day's loss of pay changes, so it is processed again before it can be
 approved. Days of a month whose payroll is approved, paid or locked are not computed again at all (late punches, the nightly
 catch-up, a recompute by hand): that month's pay is settled. A recompute by hand names those months (`skippedMonths`), and late
-punches for them are kept and named in the integration log (`punches.closed_month`); any difference is settled with arrears.
+punches for them are kept, named in the integration log (`punches.closed_month`) and told to the attendance managers
+(`hr.attendance.manage`), as a terminal gone quiet is; any difference is settled with arrears.
 Leave and corrections take the month's payroll lock before they look at its status, so one approved at the same moment is
 seen. Punches dated before today (a terminal off line sends its backlog late) recompute their days, and the day before each (a
 night shift's out-punch), as they arrive; the punches are acknowledged whatever happens, and a recompute that fails is logged
@@ -310,16 +311,22 @@ sends the month back. Not every change sends a month back (a professional-tax sl
 month is being processed can miss it, so approval does not rely on it: under the month's lock it works the payslips out
 again from what is in force then, and when any employee's gross, deductions, TDS, net, employer's PF or ESI, loss-of-pay
 days or minimum-wage comparison (the minimum, the shortfall, whether there is one to compare with) differ from the ones
-processed, or someone is paid now and was not then (or the other way), the month goes back to draft and the approval is
-refused (422 `payroll.stale`, naming the payslips that changed): it is processed again, then approved. The minimum-wage
-hold itself, and the payment details, are checked as they stand at approval, not compared.
+processed, or what the TDS of the month and the next ones reads from the payslip (the standard gross, basic and HRA, and
+whether TDS was worked out without a PAN), or someone is paid now and was not then (or the other way), the month goes back to
+draft and the approval is refused (422 `payroll.stale`, naming the payslips that changed): it is processed again, then
+approved. The minimum-wage hold itself, and the payment details, are checked as they stand at approval, not compared.
 
 One difference does not refuse approval: TDS alone. A payslip whose TDS differs, with everything else as processed (gross,
-the deductions other than TDS, net plus TDS, the employer's PF and ESI, the loss of pay, the minimum-wage comparison), is
-approved as processed. TDS is the year's tax spread over its months (s.192): a tax declaration saved since (employees save
-theirs under My HR at any time, most in January to March), or an earlier month worked out again, changes this month's
-projection, and the months left in the year take the difference up. Not in March, the year's last month, nor in the month
-an employee leaves in: no month is left to take it up, so there a TDS difference refuses approval like any other.
+the deductions other than TDS, net plus TDS, the employer's PF and ESI, the loss of pay, the minimum-wage comparison, and what
+the TDS projection reads from the month's pay: the standard gross, basic and HRA, the employee's PF and the professional
+tax), is approved as processed. TDS is the year's tax spread over its months (s.192): a tax declaration saved since
+(employees save theirs under My HR at any time, most in January to March), or an earlier month worked out again, changes
+this month's projection, and the months left in the year take the difference up. Not in March, the year's last month, nor
+in the month an employee leaves in: no month is left to take it up, so there a TDS difference refuses approval like any
+other. Nor when pay moved between basic and HRA with the same gross (a salary revision that raced the processing): only TDS
+changes, through the HRA exemption, but the payslip would pay the old split. Nor when a PAN was added or taken off since:
+without one, TDS is at least 20 % of the income (s.206AA), a rule of its own rather than a projection the months left
+correct.
 
 Employees are told "salary credited" when the run is marked paid only for payslips that paid something (net pay above zero,
 and for a bank transfer an account fixed at approval).
@@ -513,8 +520,9 @@ so finds none lapsed while HR is not loaded).
 ## Notifications
 In-app only (`NotifyUsersAsync` / `NotifyPermissionHoldersAsync`): leave and regularisation requests (to the manager,
 or HR when there is no manager), decisions (to the employee), salary bank account changed (to the employee, as a
-fraud alert), salary credited, credential expiry, separated employee (to `admin.users.manage` holders), and an
-attendance terminal not heard from (to `hr.attendance.manage` holders, once per outage). No SMS templates.
+fraud alert), salary credited, credential expiry, separated employee (to `admin.users.manage` holders), an attendance
+terminal not heard from (to `hr.attendance.manage` holders, once per outage), and punches a terminal sent late for a month
+whose payroll is approved (to `hr.attendance.manage` holders). No SMS templates.
 
 ## Number series
 `hr.employee`: `{FAC}EMP{SEQ:5}`, per facility, never resets (e.g. `NHEMP00042`).
