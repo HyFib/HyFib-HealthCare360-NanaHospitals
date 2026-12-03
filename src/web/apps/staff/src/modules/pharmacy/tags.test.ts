@@ -13,9 +13,35 @@ const {
   MAX_TAGS,
   pharmacyTagData,
   printPharmacyTags,
+  sameLot,
   scannedBatchProblem,
   tagCount,
 } = await import('./tags');
+
+describe('a scanned tag of the lot a bill line already sells', () => {
+  const scanned: ScannedBatch = {
+    batchNumber: 'AB1234',
+    batchId: 'row-2',
+    expiryDate: '2027-09-30',
+    mrp: 2.5,
+    available: 30,
+    problem: null,
+  };
+
+  it('is the same batch when another stock row of the lot was scanned (same number, expiry and MRP)', () => {
+    expect(sameLot({ batchNumber: 'ab1234 ', expiryDate: '2027-09-30', mrp: 2.5 }, scanned)).toBe(true);
+  });
+
+  it("is another batch when the expiry or the MRP differs, or the line's batch is not known", () => {
+    expect(sameLot({ batchNumber: 'AB1234', expiryDate: '2027-10-31', mrp: 2.5 }, scanned)).toBe(false);
+    expect(sameLot({ batchNumber: 'AB1234', expiryDate: '2027-09-30', mrp: 2.75 }, scanned)).toBe(false);
+    expect(sameLot({ batchNumber: 'XY9', expiryDate: '2027-09-30', mrp: 2.5 }, scanned)).toBe(false);
+    expect(sameLot(undefined, scanned)).toBe(false);
+    expect(sameLot({ batchNumber: 'AB1234', expiryDate: '2027-09-30', mrp: 2.5 }, { ...scanned, batchId: null })).toBe(
+      false,
+    );
+  });
+});
 
 const tag = {
   itemCode: 'pcm500',

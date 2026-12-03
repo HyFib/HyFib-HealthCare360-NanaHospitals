@@ -98,14 +98,21 @@ internal static class SaleEndpoints
         return TypedResults.Ok(rows);
     }
 
-    /// <summary>The store's batch a tag names: the usable one expiring first, or why none can be handed out.</summary>
+    /// <summary>
+    /// The store's batch a tag names: the usable lot expiring first, or why none can be handed out. One lot (the same
+    /// batch number, expiry and MRP) can be kept in several rows, one per supplier; what it has to sell is every usable
+    /// row of it, as the stock hands a short row on to the others of its lot.
+    /// </summary>
     internal static ScannedBatch Scanned(string batchNumber, IReadOnlyList<BatchStock> batches)
     {
         var named = batches.Where(b => BatchTag.Matches(b.BatchNumber, batchNumber)).ToList();
-        var usable = named.Where(b => b.Available > 0 && !b.IsExpired && !b.IsBlocked).OrderBy(b => b.ExpiryDate ?? DateOnly.MaxValue).FirstOrDefault();
+        var sellable = named.Where(b => b.Available > 0 && !b.IsExpired && !b.IsBlocked).ToList();
+        var usable = sellable.OrderBy(b => b.ExpiryDate ?? DateOnly.MaxValue).FirstOrDefault();
         if (usable is not null)
         {
-            return new ScannedBatch(usable.BatchNumber, usable.BatchId, usable.ExpiryDate, usable.Mrp, usable.Available, null);
+            var lot = sellable.Where(b => string.Equals(b.BatchNumber, usable.BatchNumber, StringComparison.OrdinalIgnoreCase)
+                                          && b.ExpiryDate == usable.ExpiryDate && b.Mrp == usable.Mrp);
+            return new ScannedBatch(usable.BatchNumber, usable.BatchId, usable.ExpiryDate, usable.Mrp, lot.Sum(b => b.Available), null);
         }
 
         var problem = named.Count == 0 ? $"Batch {batchNumber} is not in this store."
