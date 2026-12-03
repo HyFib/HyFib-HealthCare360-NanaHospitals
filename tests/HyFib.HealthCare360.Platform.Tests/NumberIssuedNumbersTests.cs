@@ -54,6 +54,29 @@ public sealed class NumberIssuedNumbersTests
         NumberFormatRules.Check(restore).Keys.ShouldContain(NumberFormatRules.FormatField);
     }
 
+    [Fact]
+    public void A_format_that_can_make_the_numbers_of_a_format_used_before_is_refused()
+    {
+        // Every year as {FAC}OB{YY}{SEQ:6}, then every month as {FAC}OB/{YY}{MM}/{SEQ:4}, which started counting again from 1:
+        // back to the first format, the year's bills 000001 onwards would come round again. (Review of 2 December 2026.)
+        var back = Change(OpBill, OpBill.DefaultFormat) with
+        {
+            CurrentFormat = "{FAC}OB/{YY}{MM}/{SEQ:4}",
+            CurrentResetPolicy = NumberResetPolicy.Monthly,
+            EarlierFormats = [OpBill.DefaultFormat],
+        };
+
+        NumberFormatRules.Check(back)[NumberFormatRules.FormatField].ShouldBe([
+            "This series issued numbers in {FAC}OB{YY}{SEQ:6} before, which can make the same numbers: the two differ only in digits, dates or the length of the running number. Change the letters, - or / so that new numbers can be told apart from those already issued.",
+        ]);
+
+        // The padding alone changed is refused too: the count may have started again since.
+        NumberFormatRules.Check(back with { Format = "{FAC}OB{YY}{SEQ:7}" }).Keys.ShouldContain(NumberFormatRules.FormatField);
+
+        // A format none of them can make the numbers of is allowed.
+        NumberFormatRules.Check(back with { Format = "{FAC}OB-{YY}-{SEQ:6}" }).ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData("{FAC}OB{YY}{SEQ:7}")]
     [InlineData("{FAC}OB{YY}{SEQ:5}")]

@@ -20,6 +20,12 @@ public sealed record NumberFormatChange
 
     public required NumberResetPolicy CurrentResetPolicy { get; init; }
 
+    /// <summary>
+    /// The formats this series used before the one in use, as its changes were audited (<c>numbering.changed</c>): the numbers
+    /// they issued stay, and a changed format must not make them again either.
+    /// </summary>
+    public IReadOnlyCollection<string> EarlierFormats { get; init; } = [];
+
     /// <summary>The last number issued in the current period (0 if none yet).</summary>
     public long LastNumber { get; init; }
 
@@ -416,6 +422,10 @@ public static class NumberFormatRules
             {
                 Add(FormatField, issued);
             }
+            else if (formatChanged && EarlierNumbersMessage(change) is { } earlier)
+            {
+                Add(FormatField, earlier);
+            }
         }
 
         if (change.StartAt is { } startAt)
@@ -594,6 +604,31 @@ public static class NumberFormatRules
         return HasFacilityCode(issued) == HasFacilityCode(change.Format) && CanMakeSameNumbers(issued, null, change.Format, null)
             ? $"This series has issued numbers in {issued}, which can make the same numbers: the two differ only in digits, dates or the length of the running number. {Fix}"
             : $"This series has issued numbers in {issued}. With the facility code {change.FacilityCode} in place of {{FAC}}, the two can make the same numbers. {Fix}";
+    }
+
+    /// <summary>
+    /// Why the changed format can make numbers this series issued in a format it used before the one in use, or null. Its
+    /// count may have started again since (a format changed back after one that started again every month), so no format
+    /// that can make the same numbers is allowed, the running number's padding alone included: OP bills counted every year
+    /// as A, changed to B and later back to A, would make A's numbers of the year again from B's count.
+    /// </summary>
+    private static string? EarlierNumbersMessage(NumberFormatChange change)
+    {
+        foreach (var format in change.EarlierFormats)
+        {
+            var issued = NumberSeriesService.WithFacilityCode(change.Series, format);
+            if (!Alike(change.Format, change.FacilityCode, issued, change.FacilityCode))
+            {
+                continue;
+            }
+
+            const string Fix = "Change the letters, - or / so that new numbers can be told apart from those already issued.";
+            return HasFacilityCode(issued) == HasFacilityCode(change.Format) && CanMakeSameNumbers(issued, null, change.Format, null)
+                ? $"This series issued numbers in {issued} before, which can make the same numbers: the two differ only in digits, dates or the length of the running number. {Fix}"
+                : $"This series issued numbers in {issued} before. With the facility code {change.FacilityCode} in place of {{FAC}}, the two can make the same numbers. {Fix}";
+        }
+
+        return null;
     }
 
     /// <summary>Whether two formats have the same parts in the same order, the running number's padding aside.</summary>

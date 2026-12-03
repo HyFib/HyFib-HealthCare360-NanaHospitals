@@ -111,8 +111,11 @@ saving.
   series has issued numbers in …, which can make the same numbers"), and a default restored is checked too. A change of
   the running number's padding alone (`{SEQ:6}` to `{SEQ:7}`) is always allowed when the format in use contains the date
   of its period: its numbers equal earlier ones only with the same running number and date, and the count goes on past
-  every number of the current period. Only the format in use is known: a series changed twice is not checked against
-  its first format.
+  every number of the current period. It must not be able to make the numbers of any format the series used before
+  either, as its changes were audited (`numbering.changed`), the padding alone included ("This series issued numbers in
+  … before"): changed from A to a format that started counting again every month and later back to A, the series would
+  make A's numbers of the year again. A format whose change the audit trail no longer keeps is not known. The staff app's
+  editor checks the format in use as you type; saving checks the earlier ones too.
 * For a GST document, at most 16 characters and not starting with 0 (see above). The message gives the length part by
   part.
 * A stored running number padded to more than 12 digits (possible only from before these rules) is padded to 12 when
