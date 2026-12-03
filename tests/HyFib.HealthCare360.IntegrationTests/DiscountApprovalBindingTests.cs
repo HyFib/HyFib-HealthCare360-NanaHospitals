@@ -92,6 +92,23 @@ public sealed class DiscountApprovalBindingTests(HospitalServer server)
         asked.Details.Single(d => d.Label == "Own-authority discount limit").Value.ShouldBe("10% → the default (20%)");
     }
 
+    [Fact]
+    public async Task Setting_a_limit_equal_to_the_approvers_own_default_waits_when_the_users_other_facility_gives_less()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var cashier = await server.SignInAsync(Users.Cashier);
+        var cashierId = (await cashier.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("id").GetGuid();
+        await using var setup = await DefaultsAsync(home: 10m, branch: 0m);
+        await setup.NoLimitAsync(cashierId);
+
+        // 10 % is no raise at the hospital, where the administrator works, but the cashier may work at the branch, where they
+        // give nothing on their own: a raise, which waits for a second approver.
+        using var response = await admin.SendRawAsync(HttpMethod.Put, $"{Limits}/", new SaveDiscountLimitRequest(cashierId, 10m, null, "Counter cover"));
+        var text = await response.Content.ReadAsStringAsync(Ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.Accepted, text);
+        setup.Asked(JsonSerializer.Deserialize<ApprovalRequestDto>(text, ApiClient.Json).ShouldNotBeNull());
+    }
+
     private async Task<(ApiClient Admin, ApiClient Billing, ApiClient Accountant)> StaffAsync() =>
         (await server.SignInAsync(Users.HospitalAdmin), await server.SignInAsync(Users.Billing), await server.SignInAsync(Users.Accountant));
 
@@ -159,6 +176,7 @@ public sealed class DiscountApprovalBindingTests(HospitalServer server)
     {
         private Guid? _limitId;
         private ApprovalRequestDto? _asked;
+        private (Guid UserId, decimal MaxPercent, decimal? MaxAmount, string? Notes)? _restore;
 
         /// <summary>The user's own limit of <paramref name="percent"/>, as if it had been set and approved before the test.</summary>
         public async Task<Guid> LimitAsync(Guid userId, decimal percent)
@@ -175,6 +193,19 @@ public sealed class DiscountApprovalBindingTests(HospitalServer server)
 
         public void Asked(ApprovalRequestDto asked) => _asked = asked;
 
+        /// <summary>The user has no limit of their own for the rest of the test; theirs is put back after.</summary>
+        public async Task NoLimitAsync(Guid userId)
+        {
+            await using var scope = server.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var own = await db.Set<DiscountLimit>().AsNoTracking().FirstOrDefaultAsync(l => l.UserId == userId, Ct);
+            if (own is not null)
+            {
+                _restore = (userId, own.MaxPercent, own.MaxAmount, own.Notes);
+                await db.Set<DiscountLimit>().Where(l => l.UserId == userId).ExecuteDeleteAsync(Ct);
+            }
+        }
+
         public async ValueTask DisposeAsync()
         {
             await using var scope = server.Services.CreateAsyncScope();
@@ -188,6 +219,11 @@ public sealed class DiscountApprovalBindingTests(HospitalServer server)
             if (_limitId is { } limitId)
             {
                 await db.Set<DiscountLimit>().Where(l => l.Id == limitId).ExecuteDeleteAsync(CancellationToken.None);
+            }
+
+            if (_restore is { } own)
+            {
+                db.Add(new DiscountLimit { UserId = own.UserId, MaxPercent = own.MaxPercent, MaxAmount = own.MaxAmount, Notes = own.Notes });
             }
 
             if (hospitalDefault is null)

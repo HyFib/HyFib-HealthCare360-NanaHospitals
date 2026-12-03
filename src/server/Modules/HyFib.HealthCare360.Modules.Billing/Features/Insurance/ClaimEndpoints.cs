@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Services;
+using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
 
 namespace HyFib.HealthCare360.Modules.Billing.Features.Insurance;
@@ -24,7 +25,8 @@ internal static class ClaimEndpoints
     }
 
     private static async Task<IResult> List(
-        [AsParameters] PageQuery query, ClaimStatus? status, Guid? payerId, Guid? patientId, HospitalDbContext db, TimeProvider time, CancellationToken ct)
+        [AsParameters] PageQuery query, ClaimStatus? status, Guid? payerId, Guid? patientId, HospitalDbContext db, PatientAccessGuard guard, TimeProvider time,
+        CancellationToken ct)
     {
         var page = query.ToRequest();
         var claims = db.Set<InsuranceClaim>().AsNoTracking();
@@ -56,12 +58,16 @@ internal static class ClaimEndpoints
                 select new { Claim = c, b.BillNumber, PayerName = p.Name })
             .ToPagedResultAsync(page, ct);
         var patients = await PatientQueries.SummariesAsync(db, result.Items.Select(r => r.Claim.PatientId), BillingTime.Today(time), fullContacts: false, ct);
+
+        // A restricted (VIP) patient the user may not open shows as initials, as in the bills list (R-3); the UHID stays.
+        var hidden = await guard.HiddenNamesAsync(result.Items.Select(r => r.Claim.PatientId), ct);
         return TypedResults.Ok(result.Map(r =>
         {
             var c = r.Claim;
             var patient = patients.GetValueOrDefault(c.PatientId);
+            var name = patient?.FullName is { } fullName && hidden.Contains(c.PatientId) ? PatientNames.Restricted(fullName) : patient?.FullName;
             return new ClaimListItem(
-                c.Id, c.ClaimNumber, c.BillId, r.BillNumber, c.PatientId, patient?.Uhid, patient?.FullName, c.PayerId, r.PayerName, c.ClaimedAmount,
+                c.Id, c.ClaimNumber, c.BillId, r.BillNumber, c.PatientId, patient?.Uhid, name, c.PayerId, r.PayerName, c.ClaimedAmount,
                 c.ApprovedAmount, c.SettledAmount, c.DeductionAmount, c.Status, c.SubmittedAt);
         }));
     }
@@ -99,31 +105,92 @@ internal static class ClaimEndpoints
             await claims.WriteOffApprovalAboveAsync(c.FacilityId, ct)));
     }
 
-    private static async Task<IResult> Create(CreateClaimRequest request, ClaimService claims, CancellationToken ct)
+    // Raising and changing a claim apply the rules of viewing it: the restricted record guard on its patient, and an entry in
+    // the PHI access audit saying what was done with it.
+    private static async Task<IResult> Create(
+        CreateClaimRequest request, ClaimService claims, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
     {
+        var patientId = await db.Set<Bill>().AsNoTracking().Where(b => b.Id == request.BillId).Select(b => (Guid?)b.PatientId).FirstOrDefaultAsync(ct);
+        if (patientId is not { } patient)
+        {
+            return Error.NotFound(nameof(Bill), request.BillId).ToProblem();
+        }
+
+        var access = await guard.EnsureCanOpenAsync(patient, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!.ToProblem();
+        }
+
         var created = await claims.CreateAsync(request, ct);
-        return created.IsSuccess ? TypedResults.Created($"/api/v1/insurance/claims/{created.Value}", new { id = created.Value }) : created.Error!.ToProblem();
+        if (created.IsFailure)
+        {
+            return created.Error!.ToProblem();
+        }
+
+        var number = await db.Set<InsuranceClaim>().AsNoTracking().Where(c => c.Id == created.Value).Select(c => c.ClaimNumber).FirstAsync(ct);
+        await audit.PatientRecordAccessedAsync(patient, $"Raised insurance claim {number}", ct);
+        return TypedResults.Created($"/api/v1/insurance/claims/{created.Value}", new { id = created.Value });
     }
 
-    private static async Task<IResult> UpdateCoding(Guid id, UpdateClaimCodingRequest request, ClaimService claims, CancellationToken ct) =>
-        (await claims.UpdateCodingAsync(id, request, ct)).ToNoContent();
+    private static Task<IResult> UpdateCoding(
+        Guid id, UpdateClaimCodingRequest request, ClaimService claims, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        ChangeAsync(id, "Changed the coding of", async () => Done(await claims.UpdateCodingAsync(id, request, ct)), db, guard, audit, ct);
 
-    private static async Task<IResult> RaiseQuery(Guid id, ClaimTextRequest request, ClaimService claims, CancellationToken ct) =>
-        (await claims.RaiseQueryAsync(id, request.Text, ct)).ToNoContent();
+    private static Task<IResult> RaiseQuery(
+        Guid id, ClaimTextRequest request, ClaimService claims, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        ChangeAsync(id, "Recorded the payer's query on", async () => Done(await claims.RaiseQueryAsync(id, request.Text, ct)), db, guard, audit, ct);
 
-    private static async Task<IResult> AnswerQuery(Guid id, ClaimTextRequest request, ClaimService claims, CancellationToken ct) =>
-        (await claims.AnswerQueryAsync(id, request.Text, ct)).ToNoContent();
+    private static Task<IResult> AnswerQuery(
+        Guid id, ClaimTextRequest request, ClaimService claims, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        ChangeAsync(id, "Answered the payer's query on", async () => Done(await claims.AnswerQueryAsync(id, request.Text, ct)), db, guard, audit, ct);
 
-    private static async Task<IResult> Approve(Guid id, ApproveClaimRequest request, ClaimService claims, CancellationToken ct) =>
-        (await claims.ApproveAsync(id, request.ApprovedAmount, ct)).ToNoContent();
+    private static Task<IResult> Approve(
+        Guid id, ApproveClaimRequest request, ClaimService claims, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        ChangeAsync(id, "Recorded the payer's approval of", async () => Done(await claims.ApproveAsync(id, request.ApprovedAmount, ct)), db, guard, audit, ct);
 
     /// <summary>204 once posted; 202 with the approval when the deductions above the threshold wait (the money is posted).</summary>
-    private static async Task<IResult> Settle(Guid id, SettleClaimRequest request, ClaimService claims, CancellationToken ct) =>
-        (await claims.SettleAsync(id, request, ct)).ToHttpResult(WrittenOffOrAsked);
+    private static Task<IResult> Settle(
+        Guid id, SettleClaimRequest request, ClaimService claims, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        ChangeAsync(id, "Recorded a settlement of", async () => Done(await claims.SettleAsync(id, request, ct)), db, guard, audit, ct);
 
     /// <summary>204 once rejected; 202 with the approval when the unpaid balance above the threshold waits (nothing changes).</summary>
-    private static async Task<IResult> Reject(Guid id, RejectClaimRequest request, ClaimService claims, CancellationToken ct) =>
-        (await claims.RejectAsync(id, request, ct)).ToHttpResult(WrittenOffOrAsked);
+    private static Task<IResult> Reject(
+        Guid id, RejectClaimRequest request, ClaimService claims, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        ChangeAsync(id, "Recorded the payer's rejection of", async () => Done(await claims.RejectAsync(id, request, ct)), db, guard, audit, ct);
+
+    /// <summary>
+    /// Makes <paramref name="change"/> to claim <paramref name="id"/> for a user who may open its patient's record, as viewing
+    /// the claim needs, and once it is made records "<paramref name="what"/> insurance claim …" in the PHI access audit.
+    /// </summary>
+    private static async Task<IResult> ChangeAsync(
+        Guid id, string what, Func<Task<(bool Made, IResult Response)>> change, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit,
+        CancellationToken ct)
+    {
+        var claim = await db.Set<InsuranceClaim>().AsNoTracking().Where(c => c.Id == id).Select(c => new { c.PatientId, c.ClaimNumber }).FirstOrDefaultAsync(ct);
+        if (claim is null)
+        {
+            return Error.NotFound(nameof(InsuranceClaim), id).ToProblem();
+        }
+
+        var access = await guard.EnsureCanOpenAsync(claim.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!.ToProblem();
+        }
+
+        var (made, response) = await change();
+        if (made)
+        {
+            await audit.PatientRecordAccessedAsync(claim.PatientId, $"{what} insurance claim {claim.ClaimNumber}", ct);
+        }
+
+        return response;
+    }
+
+    private static (bool Made, IResult Response) Done(Result result) => (result.IsSuccess, result.ToNoContent());
+
+    private static (bool Made, IResult Response) Done(Result<ClaimWriteOffOutcome> result) => (result.IsSuccess, result.ToHttpResult(WrittenOffOrAsked));
 
     private static IResult WrittenOffOrAsked(ClaimWriteOffOutcome outcome) =>
         outcome.Asked is { } asked ? TypedResults.Accepted($"/api/v1/approvals/{asked.Id}", asked) : TypedResults.NoContent();

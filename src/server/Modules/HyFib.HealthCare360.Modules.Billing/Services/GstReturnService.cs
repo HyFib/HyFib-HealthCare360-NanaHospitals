@@ -59,23 +59,56 @@ public sealed class GstReturnService(
         var bills = await db.Set<Bill>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .Where(b => facilities.Contains(b.FacilityId) && b.BillNumber != null && b.FinalizedAt < start && b.CancelledAt >= start && b.CancelledAt < end
                         && (b.Status == BillStatus.Cancelled || b.Status == BillStatus.Refunded))
-            .Select(b => new { b.BillNumber, b.FinalizedAt, b.CancelledAt, b.EnteredFromPaperAt, b.NetAmount })
+            .Select(b => new { b.Id, b.BillNumber, b.FinalizedAt, b.CancelledAt, b.EnteredFromPaperAt, b.NetAmount, b.PayerId })
             .ToListAsync(ct);
         if (bills.Count == 0)
         {
             return [];
         }
 
-        var filed = await filings.Select(f => new { f.Year, f.Month, f.Arn, f.FiledOn }).ToListAsync(ct);
-        return bills
-            .Select(b => (Bill: b, Date: BillingTime.LocalDate(b.FinalizedAt!.Value), Cancelled: BillingTime.LocalDate(b.CancelledAt!.Value)))
-            .Select(x => (x.Bill, x.Date, x.Cancelled, Filed: filed.FirstOrDefault(f => f.Year == x.Date.Year && f.Month == x.Date.Month && f.FiledOn <= x.Cancelled
-                && (x.Bill.EnteredFromPaperAt is not { } entered || BillingTime.LocalDate(entered) < f.FiledOn))))
+        // As for paper bills entered late (LateEntriesAsync), the filing is placed by when it was recorded: a bill cancelled
+        // after that instant was in the return as issued, and a paper bill entered after it never was.
+        var filed = await filings.Select(f => new { f.Year, f.Month, f.Arn, f.RecordedAt }).ToListAsync(ct);
+        var late = bills
+            .Select(b => (Bill: b, Date: BillingTime.LocalDate(b.FinalizedAt!.Value)))
+            .Select(x => (x.Bill, x.Date, Filed: filed.FirstOrDefault(f => f.Year == x.Date.Year && f.Month == x.Date.Month && f.RecordedAt <= x.Bill.CancelledAt
+                && (x.Bill.EnteredFromPaperAt is not { } entered || entered < f.RecordedAt))))
             .Where(x => x.Filed is not null)
-            .OrderBy(x => x.Cancelled).ThenBy(x => x.Bill.BillNumber, StringComparer.Ordinal)
-            .Select(x => string.Create(CultureInfo.InvariantCulture,
-                $"{x.Bill.BillNumber} of {x.Date:d MMM yyyy} (₹{Money.FormatInr(x.Bill.NetAmount)}) was cancelled on {x.Cancelled:d MMM yyyy}, after GSTR-1 for {GstFilingService.Words((x.Filed!.Year, x.Filed.Month))} was filed (ARN {x.Filed.Arn}) with it as issued. Report its cancellation in this return as an amendment of that invoice (B2BA or B2CSA)."))
+            .OrderBy(x => x.Bill.CancelledAt).ThenBy(x => x.Bill.BillNumber, StringComparer.Ordinal)
             .ToList();
+        if (late.Count == 0)
+        {
+            return [];
+        }
+
+        // How the invoice was reported decides where its cancellation goes: B2B (the payer has a GSTIN) to B2BA, B2C to B2CSA,
+        // and a bill with no GST at all was an exempt supply (table 8), which has no amendment of its own.
+        var ids = late.Select(x => x.Bill.Id).ToList();
+        var rates = (await db.Set<BillLine>().AsNoTracking().Where(l => ids.Contains(l.BillId))
+                .GroupBy(l => new { l.BillId, l.TaxRate })
+                .Select(g => new { g.Key.BillId, g.Key.TaxRate, Taxable = g.Sum(l => l.TaxableAmount), Tax = g.Sum(l => l.TaxAmount) })
+                .ToListAsync(ct))
+            .ToLookup(r => r.BillId);
+        var payerIds = late.Where(x => x.Bill.PayerId != null).Select(x => x.Bill.PayerId!.Value).Distinct().ToList();
+        var registered = (await db.Set<Payer>().AsNoTracking().Where(p => payerIds.Contains(p.Id) && p.Gstin != null).Select(p => p.Id).ToListAsync(ct)).ToHashSet();
+        return late.Select(x =>
+        {
+            var lines = rates[x.Bill.Id].Where(r => r.Taxable != 0m || r.Tax != 0m).OrderByDescending(r => r.TaxRate).ToList();
+            var taxed = lines.Where(r => r.Tax != 0m).ToList();
+            var head = string.Create(CultureInfo.InvariantCulture,
+                $"{x.Bill.BillNumber} of {x.Date:d MMM yyyy} (₹{Money.FormatInr(x.Bill.NetAmount)}) was cancelled on {BillingTime.LocalDate(x.Bill.CancelledAt!.Value):d MMM yyyy}, after GSTR-1 for {GstFilingService.Words((x.Filed!.Year, x.Filed.Month))} was filed (ARN {x.Filed.Arn}) with it as issued.");
+            if (taxed.Count == 0)
+            {
+                return string.Create(CultureInfo.InvariantCulture,
+                    $"{head} It was an exempt supply (table 8), which has no amendment: take its ₹{Money.FormatInr(lines.Sum(r => r.Taxable))} off the exempt supplies this return reports.");
+            }
+
+            var byRate = string.Join(", ", taxed.Select(r => string.Create(CultureInfo.InvariantCulture,
+                $"₹{Money.FormatInr(r.Taxable)} taxable at {r.TaxRate:0.##}% with ₹{Money.FormatInr(r.Tax)} GST")));
+            return x.Bill.PayerId is { } payer && registered.Contains(payer)
+                ? $"{head} Report it in this return as an amendment of that B2B invoice (B2BA), its value nil: it carried {byRate}."
+                : $"{head} Report its cancellation in this return as an amendment of that month's B2C supplies (B2CSA), taking off {byRate}.";
+        }).ToList();
     }
 
     /// <summary>

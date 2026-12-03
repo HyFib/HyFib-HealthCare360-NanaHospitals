@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.Billing.Domain;
+using HyFib.HealthCare360.Modules.Billing.Features.Payments;
 
 namespace HyFib.HealthCare360.Modules.Billing.Services;
 
@@ -21,10 +22,11 @@ internal static class RefundPayouts
 
     /// <summary>
     /// What came in by each mode to the money <paramref name="refund"/> returns, net of what receipt reversals took back as
-    /// never received, less what other refunds of the same money paid back that way.
+    /// never received, less what other refunds of the same money paid back that way; and whether that money is a stay's.
     /// </summary>
-    public static async Task<IReadOnlyDictionary<PaymentMode, decimal>> LeftByModeAsync(HospitalDbContext db, Refund refund, CancellationToken ct)
+    public static async Task<RefundWays> LeftByModeAsync(HospitalDbContext db, Refund refund, CancellationToken ct)
     {
+        var stayOf = false;
         var receipts = db.Set<Receipt>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]);
         var refunds = db.Set<Refund>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .Where(r => r.Id != refund.Id && r.Status == RefundStatus.Paid && r.PayoutReversedAt == null && r.Mode != null && r.Mode != PaymentMode.Advance);
@@ -46,6 +48,7 @@ internal static class RefundPayouts
                 : await db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(b => b.Id == refund.BillId).Select(b => b.IpAccountId).FirstOrDefaultAsync(ct);
             if (stay is { } accountId)
             {
+                stayOf = true;
                 var bills = db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(b => b.IpAccountId == accountId).Select(b => (Guid?)b.Id);
                 paidIn = receipts.Where(r => r.IpAccountId == accountId && (r.Purpose == ReceiptPurpose.Deposit || r.Purpose == ReceiptPurpose.BillPayment));
                 paidOut = refunds.Where(r => r.IpAccountId == accountId || bills.Contains(r.BillId));
@@ -96,11 +99,25 @@ internal static class RefundPayouts
             left[paid.Mode] = left.GetValueOrDefault(paid.Mode) - paid.Amount;
         }
 
-        return left;
+        return new RefundWays(left, stayOf);
+    }
+
+    /// <summary>The ways <paramref name="refund"/> may be paid out, with what is left to pay back each way, as the pay dialog offers them.</summary>
+    public static RefundPayoutWays Ways(Refund refund, RefundWays ways)
+    {
+        var amount = refund.Amount;
+        var cameIn = ways.Left.Where(m => m.Value > 0m && FollowsPayment(m.Key))
+            .OrderByDescending(m => m.Value)
+            .Select(m => new RefundPayoutWay(m.Key, m.Value, m.Value >= amount))
+            .ToList();
+        List<RefundPayoutWay> toTheBank = [new(PaymentMode.NetBanking, null, true), new(PaymentMode.Cheque, null, true)];
+        var preferred = cameIn.FirstOrDefault(w => w.Covers)?.Mode ?? PaymentMode.NetBanking;
+        return new RefundPayoutWays(refund.Id, amount, ways.Stay, [.. cameIn, .. toTheBank], preferred);
     }
 
     /// <summary>Why <paramref name="refund"/> cannot be paid out by <paramref name="mode"/>, given what came in by each mode; null when it can.</summary>
-    public static Error? Refusal(Refund refund, PaymentMode mode, IReadOnlyDictionary<PaymentMode, decimal> left)
+    /// <param name="stay">The money is a stay's (an admission's advances and bills), so it is named "this admission".</param>
+    public static Error? Refusal(Refund refund, PaymentMode mode, IReadOnlyDictionary<PaymentMode, decimal> left, bool stay = false)
     {
         if (!FollowsPayment(mode))
         {
@@ -113,22 +130,21 @@ internal static class RefundPayouts
             return null;
         }
 
-        var what = refund.Purpose switch
-        {
-            RefundPurpose.Bill => "this bill",
-            RefundPurpose.Deposit => "this admission",
-            _ => "this advance",
-        };
-        var ways = left.Where(m => m.Value > 0m && FollowsPayment(m.Key))
-            .OrderByDescending(m => m.Value)
-            .Select(m => $"{Way(m.Key)} (₹{Money.FormatInr(m.Value)})")
-            .ToList();
+        var what = stay || refund.Purpose == RefundPurpose.Deposit ? "this admission"
+            : refund.Purpose == RefundPurpose.Bill ? "this bill"
+            : "this advance";
+        var cameIn = left.Where(m => m.Value > 0m && FollowsPayment(m.Key)).OrderByDescending(m => m.Value).ToList();
+        var covering = cameIn.Where(m => m.Value >= refund.Amount).Select(m => $"{Way(m.Key)} (₹{Money.FormatInr(m.Value)})").ToList();
         var came = room > 0m
             ? $"Only ₹{Money.FormatInr(room)} paid for {what} came {Way(mode)}"
             : $"Nothing paid for {what} came {Way(mode)}";
-        var back = ways.Count == 0
-            ? "Pay it into the patient's bank account, by bank transfer or cheque."
-            : $"Pay it back the way it came in: {string.Join(", ", ways)}; or into the patient's bank account, by bank transfer or cheque.";
+        var back = covering.Count > 0
+            ? $"Pay it back the way it came in: {string.Join(", ", covering)}; or into the patient's bank account, by bank transfer or cheque."
+            : cameIn.Count > 0
+                ? "A refund is paid out one way, and no single way it came in holds all of it. Reject it and ask for separate refunds of at most "
+                  + string.Join(" and ", cameIn.Select(m => $"₹{Money.FormatInr(m.Value)} {Way(m.Key)}"))
+                  + ", or pay it into the patient's bank account, by bank transfer or cheque."
+                : "Pay it into the patient's bank account, by bank transfer or cheque.";
         return Error.Rule("billing.refund_mode", $"{came}, so the ₹{Money.FormatInr(refund.Amount)} refund cannot go back that way. {back}");
     }
 
@@ -145,3 +161,6 @@ internal static class RefundPayouts
         _ => mode.ToString(),
     };
 }
+
+/// <summary>What came in by each mode to the money a refund returns, less what went back that way; and whether it is a stay's.</summary>
+public sealed record RefundWays(IReadOnlyDictionary<PaymentMode, decimal> Left, bool Stay);

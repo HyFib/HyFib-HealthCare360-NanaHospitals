@@ -81,6 +81,33 @@ public sealed class BillEInvoiceLinesTests
         items.ShouldHaveSingleItem().Description.ShouldBe("Dressing — minor");
     }
 
+    [Fact]
+    public void A_return_at_another_price_than_its_charge_is_not_netted_but_reported()
+    {
+        var sold = Line(Gloves, "Surgical gloves (box)", 4m, 50m, 0m, 18m, 1);
+        var back = Line(Gloves, "Returned: Surgical gloves (box)", -1m, 45m, 0m, 18m, 2);
+
+        var (items, problem) = BillEInvoiceLines.Of([sold, back], new Dictionary<Guid, Guid> { [back.ChargeId] = sold.ChargeId });
+
+        problem.ShouldBe("Returned: Surgical gloves (box) came back at ₹45.00 a unit, but was charged at ₹50.00: credit it with a credit note.");
+        items.ShouldHaveSingleItem().Quantity.ShouldBe(4m);
+    }
+
+    [Fact]
+    public void A_line_whose_whole_quantity_came_back_with_an_amount_left_is_reported()
+    {
+        // Two boxes sold, both returned, but credited at less than they were charged: ₹10 of the line is left with no quantity.
+        var sold = Line(Gloves, "Surgical gloves (box)", 2m, 50m, 0m, 0m, 1);
+        var back = Line(Gloves, "Returned: Surgical gloves (box)", -2m, 50m, 0m, 0m, 2);
+        back.GrossAmount = -90m;
+        back.TaxableAmount = -90m;
+        back.NetAmount = -90m;
+
+        var (_, problem) = BillEInvoiceLines.Of([sold, back], new Dictionary<Guid, Guid> { [back.ChargeId] = sold.ChargeId });
+
+        problem.ShouldBe("All of Surgical gloves (box) came back, but ₹10.00 of it is still charged: the portal takes no amount without a quantity. Credit what is left with a credit note.");
+    }
+
     /// <summary>
     /// A bill line of <paramref name="quantity"/> at <paramref name="unitPrice"/>, less <paramref name="discountPercent"/> %,
     /// with GST at <paramref name="rate"/> % split into CGST and SGST (a return has a negative quantity and amounts).

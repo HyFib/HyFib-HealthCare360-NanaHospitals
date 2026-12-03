@@ -18,7 +18,7 @@ import { formatInr } from '@hc360/core';
 import { useNotify, useUnsavedChanges, useValuesChanged } from '@hc360/ui';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { billingApi, billingQueries, type RefundDto } from './api';
+import { billingApi, type RefundDto } from './api';
 import { useAttemptKey, useBillingPrint, useRefreshBilling } from './hooks';
 import { REFUND_PURPOSE_LABEL } from './labels';
 import { amountInputText, parseRupees } from './money';
@@ -26,8 +26,9 @@ import {
   ALL_PAYOUT_MODES,
   REFUND_PAYOUT_LABEL,
   refundPayoutChoices,
-  refundReceiptFilters,
+  refundPayoutWaysQuery,
   type RefundPayoutMode,
+  type RefundPayoutOption,
 } from './refundPayout';
 import { ActionError, AmountField, ReasonDialog, SummaryList, SummaryRow, Amount } from './ui';
 
@@ -217,13 +218,14 @@ export function PayRefundDialog({ refund, onClose }: { refund: RefundDto; onClos
   const refresh = useRefreshBilling();
   const { printRefund } = useBillingPrint();
   const [attemptKey] = useAttemptKey();
-  const filters = refundReceiptFilters(refund);
-  const receipts = useQuery({ ...billingQueries.receipts(filters ?? {}), enabled: filters !== null });
-  // How the money came in decides the ways offered; unknown (the receipts unreadable), every way is offered and none chosen.
-  const choices = filters === null || receipts.data ? refundPayoutChoices(refund, receipts.data?.items ?? []) : null;
+  const ways = useQuery(refundPayoutWaysQuery(refund.id));
+  // The server says how the money came in and which ways hold all of it; unreadable, every way is offered and none chosen.
+  const choices = ways.data ? refundPayoutChoices(ways.data) : null;
   const [chosen, setChosen] = useState<RefundPayoutMode | null>(null);
   const mode = chosen ?? choices?.preferred ?? null;
-  const modes: readonly RefundPayoutMode[] = choices?.modes ?? (receipts.isError ? ALL_PAYOUT_MODES : []);
+  const options: readonly RefundPayoutOption[] =
+    choices?.options ??
+    (ways.isError ? ALL_PAYOUT_MODES.map((m) => ({ mode: m, label: REFUND_PAYOUT_LABEL[m], disabled: false })) : []);
   const [reference, setReference] = useState('');
   const needsReference = mode !== null && mode !== 'Cash' && mode !== 'PaymentGateway';
   const valid = mode !== null && (!needsReference || reference.trim().length > 0);
@@ -270,12 +272,14 @@ export function PayRefundDialog({ refund, onClose }: { refund: RefundDto; onClos
                 label="How is the money returned?"
                 required
                 hint={
-                  choices?.cameIn
-                    ? `It was paid by ${choices.cameIn}: it goes back the same way, or into the patient's bank account.`
-                    : "It goes back the way it was paid, or into the patient's bank account."
+                  choices?.cameIn && choices.preferred === 'NetBanking'
+                    ? `It was paid by ${choices.cameIn}, and no single way holds all of it: a refund goes back one way. Pay it into the patient's bank account, or reject it and ask for a refund for each way.`
+                    : choices?.cameIn
+                      ? `It was paid by ${choices.cameIn}: it goes back the same way, or into the patient's bank account.`
+                      : "It goes back the way it was paid, or into the patient's bank account."
                 }
               >
-                {receipts.isPending && filters !== null ? (
+                {ways.isPending ? (
                   <Spinner size="tiny" label="Checking how it was paid…" />
                 ) : (
                   <Select
@@ -288,9 +292,9 @@ export function PayRefundDialog({ refund, onClose }: { refund: RefundDto; onClos
                         Choose how it is returned
                       </option>
                     )}
-                    {modes.map((m) => (
-                      <option key={m} value={m}>
-                        {REFUND_PAYOUT_LABEL[m]}
+                    {options.map((o) => (
+                      <option key={o.mode} value={o.mode} disabled={o.disabled}>
+                        {o.label}
                       </option>
                     ))}
                   </Select>

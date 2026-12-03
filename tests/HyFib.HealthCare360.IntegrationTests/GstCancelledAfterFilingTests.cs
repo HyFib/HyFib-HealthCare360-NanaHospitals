@@ -12,9 +12,10 @@ using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
 namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
-/// A bill of a month whose GSTR-1 was filed, cancelled after the filing, is in that return as issued; the GSTR-1 of the
-/// month it was cancelled in lists it, to report its cancellation as an amendment, so no return leaves it out. A bill
-/// cancelled in the month it was billed needs nothing of the kind.
+/// A bill of a month whose GSTR-1 was filed, cancelled after the filing (as bills were until such a cancellation was
+/// refused for a credit note), is in that return as issued; the GSTR-1 of the month it was cancelled in lists it, to report
+/// its cancellation as an amendment, so no return leaves it out. A bill cancelled in the month it was billed needs nothing
+/// of the kind.
 /// </summary>
 public sealed class GstCancelledAfterFilingTests(HospitalServer server)
 {
@@ -35,22 +36,31 @@ public sealed class GstCancelledAfterFilingTests(HospitalServer server)
         await ForgetAsync(last);
         try
         {
-            // A bill of the 15th of last month, and one of today.
+            // An exempt bill and a taxed one of the 15th of last month, and a bill of today.
             var billed = await FinalizedBillAsync(admin, billing, 1_200m);
             var billedOn = new DateOnly(last.Year, last.Month, 15);
             await BackdateAsync(billed.Id, billedOn);
+            var taxed = await FinalizedBillAsync(admin, billing, 1_000m, 18m);
+            await BackdateAsync(taxed.Id, billedOn);
             var todays = await FinalizedBillAsync(admin, billing, 800m);
 
-            // Last month's GSTR-1 is filed today, with the first bill in it; then both bills are cancelled.
+            // Last month's GSTR-1 is filed today, with the first bill in it, and then the bill is cancelled: as one could be until
+            // a bill of a filed return was refused cancellation (it is corrected with a credit note now), so it is put in the
+            // database as such a bill was left. Today's bill, of a month not filed, is cancelled as any bill is.
             var filing = await accountant.PostAsync<Gstr1Filing>($"{Returns}/gstr1/filing", new MarkGstr1FiledRequest($"{last:yyyy-MM}", "AA330000000777Z", today));
-            await CancelAsync(admin, billing, billed);
+            await CancelledBeforeRefusalAsync(billed.Id, DateTimeOffset.UtcNow);
+            await CancelledBeforeRefusalAsync(taxed.Id, DateTimeOffset.UtcNow);
             await CancelAsync(admin, billing, todays);
 
-            // This month's return says to report the first bill's cancellation; the bill of today is no concern of a filed return.
+            // This month's return says how to report each cancellation: the exempt bill's in table 8, which has no amendment, the
+            // taxed one (to a patient) in B2CSA with its value and GST by rate. The bill of today is no concern of a filed return.
             var gstr1 = await accountant.GetAsync<Gstr1Return>($"{Returns}/gstr1?month={today:yyyy-MM}");
             var listed = gstr1.Problems.Where(p => p.Contains("was cancelled on", StringComparison.Ordinal)).ToList();
             listed.ShouldContain(string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"{billed.BillNumber} of {billedOn:d MMM yyyy} (₹1,200.00) was cancelled on {today:d MMM yyyy}, after GSTR-1 for {new DateOnly(last.Year, last.Month, 1):MMMM yyyy} was filed (ARN {filing.Arn}) with it as issued. Report its cancellation in this return as an amendment of that invoice (B2BA or B2CSA)."));
+                $"{billed.BillNumber} of {billedOn:d MMM yyyy} (₹1,200.00) was cancelled on {today:d MMM yyyy}, after GSTR-1 for {new DateOnly(last.Year, last.Month, 1):MMMM yyyy} was filed (ARN {filing.Arn}) with it as issued. It was an exempt supply (table 8), which has no amendment: take its ₹1,200.00 off the exempt supplies this return reports."));
+            listed.Single(p => p.StartsWith(taxed.BillNumber!, StringComparison.Ordinal)).ShouldSatisfyAllConditions(
+                p => p.ShouldContain("as an amendment of that month's B2C supplies (B2CSA), taking off ₹"),
+                p => p.ShouldContain("taxable at 18% with ₹"));
             listed.ShouldNotContain(p => p.StartsWith(todays.BillNumber!, StringComparison.Ordinal));
         }
         finally
@@ -63,6 +73,21 @@ public sealed class GstCancelledAfterFilingTests(HospitalServer server)
     {
         var current = await billing.GetAsync<BillDetail>($"{Bills}/{bill.Id}");
         await admin.PostAsync<BillDetail>($"{Bills}/{bill.Id}/cancel", new CancelBillRequest("Billed in error", current.Version));
+    }
+
+    /// <summary>
+    /// The bill as one of a filed return was left when it was cancelled before such cancellations were refused: cancelled at
+    /// <paramref name="at"/>, owing nothing.
+    /// </summary>
+    private async Task CancelledBeforeRefusalAsync(Guid billId, DateTimeOffset at)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Bill>().IgnoreQueryFilters().Where(b => b.Id == billId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(b => b.Status, BillStatus.Cancelled)
+                .SetProperty(b => b.CancelReason, "Billed in error")
+                .SetProperty(b => b.CancelledAt, (DateTimeOffset?)at)
+                .SetProperty(b => b.DueAmount, 0m), Ct)).ShouldBe(1);
     }
 
     /// <summary>The bill as if it had been finalized on <paramref name="day"/>, at noon in India.</summary>
@@ -81,10 +106,10 @@ public sealed class GstCancelledAfterFilingTests(HospitalServer server)
             .Where(f => f.Gstin == EInvoicing.Hospital && f.Year == month.Year && f.Month == month.Month).ExecuteDeleteAsync(Ct);
     }
 
-    private async Task<BillDetail> FinalizedBillAsync(ApiClient admin, ApiClient billing, decimal price)
+    private async Task<BillDetail> FinalizedBillAsync(ApiClient admin, ApiClient billing, decimal price, decimal taxRate = 0m)
     {
         var service = await server.CreateServiceAsync(admin, new SaveServiceItemRequest(
-            $"SV-{Letters(8)}", "Counselling session", null, ServiceCategory.Miscellaneous, null, price, 0m, null, true, false, null, true, null));
+            $"SV-{Letters(8)}", "Counselling session", null, ServiceCategory.Miscellaneous, null, price, taxRate, taxRate == 0m ? null : "999799", true, false, null, true, null));
         var frontOffice = await server.SignInAsync(Users.FrontOffice);
         var patient = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
             Title: "Ms.", FirstName: TestPatients.FirstName("Lakshmi"), MiddleName: null, LastName: "Gst" + Letters(8), Gender: Gender.Female,

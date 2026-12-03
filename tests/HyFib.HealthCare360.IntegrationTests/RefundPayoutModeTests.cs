@@ -43,7 +43,8 @@ public sealed class RefundPayoutModeTests(HospitalServer server)
         // Not from the drawer, nothing came in cash; not to the card or by UPI alone, neither took it all.
         (await RefusedAsync(billing, splitRefund, new PayRefundRequest(PaymentMode.Cash, null))).ShouldBe(
             "Nothing paid for this bill came in cash, so the ₹1,000.00 refund cannot go back that way. "
-            + "Pay it back the way it came in: by card (₹800.00), by UPI (₹200.00); or into the patient's bank account, by bank transfer or cheque.");
+            + "A refund is paid out one way, and no single way it came in holds all of it. Reject it and ask for separate refunds of at most "
+            + "₹800.00 by card and ₹200.00 by UPI, or pay it into the patient's bank account, by bank transfer or cheque.");
         (await RefusedAsync(billing, splitRefund, new PayRefundRequest(PaymentMode.Card, "RRN" + Digits(9))))
             .ShouldStartWith("Only ₹800.00 paid for this bill came by card, so the ₹1,000.00 refund cannot go back that way.");
 

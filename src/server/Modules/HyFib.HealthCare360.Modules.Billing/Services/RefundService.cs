@@ -171,7 +171,8 @@ public sealed class RefundService(
 
         // The money goes back the way it came in: cash only for cash paid, a reversal only to what paid (RefundPayouts).
         if (RefundPayouts.FollowsPayment(request.Mode)
-            && RefundPayouts.Refusal(refund, request.Mode, await RefundPayouts.LeftByModeAsync(db, refund, ct)) is { } wrongWay)
+            && await RefundPayouts.LeftByModeAsync(db, refund, ct) is var ways
+            && RefundPayouts.Refusal(refund, request.Mode, ways.Left, ways.Stay) is { } wrongWay)
         {
             return wrongWay;
         }

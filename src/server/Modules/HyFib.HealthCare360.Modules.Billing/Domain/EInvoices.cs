@@ -265,7 +265,15 @@ public static class BillEInvoiceLines
         var problems = new List<string>();
         foreach (var line in ordered.Where(IsReturn))
         {
-            var sale = (returnOf.TryGetValue(line.ChargeId, out var sold) ? sales.FirstOrDefault(s => s.Line.ChargeId == sold) : null)
+            var named = returnOf.TryGetValue(line.ChargeId, out var sold) ? sales.FirstOrDefault(s => s.Line.ChargeId == sold) : null;
+            if (named is not null && named.Line.UnitPrice != line.UnitPrice)
+            {
+                // Netted at another price, the line's quantity and amount would no longer agree on the portal.
+                problems.Add($"{line.Description} came back at ₹{Money.FormatInr(line.UnitPrice)} a unit, but was charged at ₹{Money.FormatInr(named.Line.UnitPrice)}: credit it with a credit note.");
+                continue;
+            }
+
+            var sale = named
                        ?? sales.FirstOrDefault(s => s.Line.ServiceItemId == line.ServiceItemId && s.Line.UnitPrice == line.UnitPrice
                                                     && s.Line.TaxRate == line.TaxRate && s.Line.SacCode == line.SacCode
                                                     && s.Quantity + line.Quantity >= 0m && s.Gross + line.GrossAmount >= 0m);
@@ -281,6 +289,11 @@ public static class BillEInvoiceLines
         foreach (var sale in sales.Where(s => s.Quantity < 0m || s.Gross < 0m || s.Taxable < 0m || s.Gross - s.Taxable < 0m))
         {
             problems.Add($"More of {sale.Line.Description} came back than this bill charged: the portal takes no negative quantities or amounts.");
+        }
+
+        foreach (var sale in sales.Where(s => s.Quantity == 0m && (s.Gross != 0m || s.Taxable != 0m || s.Tax != 0m)))
+        {
+            problems.Add($"All of {sale.Line.Description} came back, but ₹{Money.FormatInr(sale.Gross)} of it is still charged: the portal takes no amount without a quantity. Credit what is left with a credit note.");
         }
 
         var items = sales.Where(s => s.Quantity != 0m || s.Gross != 0m || s.Taxable != 0m || s.Tax != 0m).Select(s => s.Item()).ToList();

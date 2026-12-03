@@ -20,7 +20,33 @@ public sealed class RefundPayoutTests
 
         refused.Code.ShouldBe("billing.refund_mode");
         refused.Message.ShouldBe("Nothing paid for this bill came in cash, so the ₹1,000.00 refund cannot go back that way. "
-                                 + "Pay it back the way it came in: by card (₹800.00), by UPI (₹200.00); or into the patient's bank account, by bank transfer or cheque.");
+                                 + "A refund is paid out one way, and no single way it came in holds all of it. Reject it and ask for separate refunds of at most "
+                                 + "₹800.00 by card and ₹200.00 by UPI, or pay it into the patient's bank account, by bank transfer or cheque.");
+    }
+
+    [Fact]
+    public void A_bills_refund_from_a_stays_money_is_named_the_admissions()
+    {
+        var refund = Refund(RefundPurpose.Bill, 900m);
+        var cameIn = new Dictionary<PaymentMode, decimal> { [PaymentMode.Cash] = 5_000m };
+
+        RefundPayouts.Refusal(refund, PaymentMode.Card, cameIn, stay: true).ShouldNotBeNull().Message
+            .ShouldBe("Nothing paid for this admission came by card, so the ₹900.00 refund cannot go back that way. "
+                      + "Pay it back the way it came in: in cash (₹5,000.00); or into the patient's bank account, by bank transfer or cheque.");
+    }
+
+    [Fact]
+    public void The_way_offered_first_holds_all_of_the_refund_else_it_is_a_bank_transfer()
+    {
+        var split = RefundPayouts.Ways(Refund(RefundPurpose.Bill, 1_000m),
+            new RefundWays(new Dictionary<PaymentMode, decimal> { [PaymentMode.Card] = 800m, [PaymentMode.Upi] = 200m, [PaymentMode.Cash] = 0m }, Stay: false));
+        split.Ways.Select(w => (w.Mode, w.Left, w.Covers)).ShouldBe(
+            [(PaymentMode.Card, 800m, false), (PaymentMode.Upi, 200m, false), (PaymentMode.NetBanking, null, true), (PaymentMode.Cheque, null, true)]);
+        split.Preferred.ShouldBe(PaymentMode.NetBanking);
+
+        var card = RefundPayouts.Ways(Refund(RefundPurpose.Bill, 500m),
+            new RefundWays(new Dictionary<PaymentMode, decimal> { [PaymentMode.Upi] = 300m, [PaymentMode.Card] = 500m }, Stay: true));
+        (card.Preferred, card.Stay).ShouldBe((PaymentMode.Card, true));
     }
 
     [Fact]

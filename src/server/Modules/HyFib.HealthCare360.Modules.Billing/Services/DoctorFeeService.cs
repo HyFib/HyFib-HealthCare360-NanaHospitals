@@ -63,7 +63,8 @@ public sealed class DoctorFeeService(
             .Select(g => g.Key.BillLineId)
             .ToHashSet();
         var lastOccurrence = entries.Where(e => e.ReversalOfId is null).GroupBy(e => e.BillLineId).ToDictionary(g => g.Key, g => g.Max(e => e.Occurrence));
-        var left = await LeftOfLinesAsync(bill, ct);
+        // Where fees are earned on payment, money written off was never collected: it comes off the shares too.
+        var left = await LeftOfLinesAsync(bill, await AccruesOnPaymentAsync(bill.FacilityId, ct), ct);
 
         var practitionerIds = lines.Select(l => l.PractitionerId!.Value).Distinct().ToList();
         var rules = (await db.Set<DoctorShareRule>().AsNoTracking()
@@ -130,7 +131,7 @@ public sealed class DoctorFeeService(
         var lineIds = lines.Keys.ToList();
         var entries = await db.Set<DoctorFeeAccrual>().IgnoreQueryFilters().Where(a => lineIds.Contains(a.BillLineId)).ToListAsync(ct);
         entries.AddRange(db.Set<DoctorFeeAccrual>().Local.Where(a => lineIds.Contains(a.BillLineId) && !entries.Contains(a)));
-        var left = await LeftOfLinesAsync(bill, ct);
+        var left = await LeftOfLinesAsync(bill, await AccruesOnPaymentAsync(bill.FacilityId, ct), ct);
         var today = BillingTime.Today(time);
         foreach (var chain in Chains(entries).Where(c => c.Standing != 0m && c.Original.BasisAmount > 0m))
         {
@@ -146,10 +147,11 @@ public sealed class DoctorFeeService(
 
     /// <summary>
     /// What is left of each of the bill's lines, as a fraction of it: less what returns of it on the bill took back and
-    /// what credit notes issued on it credited (a write-off, which credits no service, aside). A credit note that names no
-    /// services (on a bill without GST) is taken off all of them alike, in proportion to what is left of each.
+    /// what credit notes issued on it credited. A credit note that names no services (on a bill without GST) is taken off
+    /// all of them alike, in proportion to what is left of each; so is a write-off when <paramref name="writeOffs"/> (fees
+    /// earned on payment: money written off was never collected), and otherwise it is left aside (fees earned on the bill).
     /// </summary>
-    private async Task<Dictionary<Guid, decimal>> LeftOfLinesAsync(Bill bill, CancellationToken ct)
+    private async Task<Dictionary<Guid, decimal>> LeftOfLinesAsync(Bill bill, bool writeOffs, CancellationToken ct)
     {
         var lineIds = bill.Lines.Select(l => l.Id).ToList();
         var credited = (await db.Set<CreditNoteLine>().AsNoTracking()
@@ -163,15 +165,16 @@ public sealed class DoctorFeeService(
 
         // Credit notes of the bill that name no services: saved, or issued in this unit of work.
         var unnamed = (await db.Set<CreditNote>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
-                .Where(c => c.BillId == bill.Id && c.Kind != CreditNoteKind.WriteOff && !db.Set<CreditNoteLine>().Any(l => l.CreditNoteId == c.Id))
+                .Where(c => c.BillId == bill.Id && (writeOffs || c.Kind != CreditNoteKind.WriteOff) && !db.Set<CreditNoteLine>().Any(l => l.CreditNoteId == c.Id))
                 .Select(c => new { c.Id, c.Amount })
                 .ToListAsync(ct))
-            .Concat(db.Set<CreditNote>().Local.Where(c => c.BillId == bill.Id && c.Kind != CreditNoteKind.WriteOff && c.Lines.Count == 0)
+            .Concat(db.Set<CreditNote>().Local.Where(c => c.BillId == bill.Id && (writeOffs || c.Kind != CreditNoteKind.WriteOff) && c.Lines.Count == 0)
                 .Select(c => new { c.Id, c.Amount }))
             .DistinctBy(c => c.Id)
             .Sum(c => c.Amount);
 
-        // Returns on the bill itself, each taken back from the line that charged it (the charge it names).
+        // Returns on the bill itself, each taken back from the line that charged it: the charge it names, else a line of the
+        // same service at the same price and rate with enough left to take it (as the e-invoice nets them, BillEInvoiceLines).
         var returned = new Dictionary<Guid, decimal>();
         var returns = bill.Lines.Where(l => l.Quantity < 0m || l.NetAmount < 0m).ToList();
         if (returns.Count > 0)
@@ -182,7 +185,10 @@ public sealed class DoctorFeeService(
                 .ToDictionaryAsync(c => c.Id, c => c.ReturnOfChargeId!.Value, ct);
             foreach (var line in returns)
             {
-                if (returnOf.TryGetValue(line.ChargeId, out var soldCharge) && bill.Lines.FirstOrDefault(l => l.ChargeId == soldCharge && l.NetAmount > 0m) is { } sale)
+                var sale = (returnOf.TryGetValue(line.ChargeId, out var soldCharge) ? bill.Lines.FirstOrDefault(l => l.ChargeId == soldCharge && l.NetAmount > 0m) : null)
+                           ?? bill.Lines.FirstOrDefault(l => l.NetAmount > 0m && l.ServiceItemId == line.ServiceItemId && l.UnitPrice == line.UnitPrice
+                                                             && l.TaxRate == line.TaxRate && l.NetAmount - returned.GetValueOrDefault(l.Id) + line.NetAmount >= 0m);
+                if (sale is not null)
                 {
                     returned[sale.Id] = returned.GetValueOrDefault(sale.Id) - line.NetAmount;
                 }
@@ -440,17 +446,19 @@ public sealed class DoctorFeeService(
         }
 
         db.SetExpectedVersion(payout, version);
+
+        // Approval credits the fees to the doctor (Form 26Q's date): the year its TDS was worked out for must be that one.
+        // Checked before the payout is approved, so a refusal leaves it as it was.
+        if (payout.Status == PayoutStatus.Draft
+            && DoctorTaxService.CreditYearMatches(payout.PayoutNumber, BillingTime.LocalDate(payout.CreatedAt), BillingTime.Today(time)) is { IsFailure: true } year)
+        {
+            return year;
+        }
+
         var approved = payout.Approve(approverId, time.GetUtcNow());
         if (approved.IsFailure)
         {
             return approved;
-        }
-
-        // Approval credits the fees to the doctor (Form 26Q's date): the year its TDS was worked out for must be that one.
-        var year = DoctorTaxService.CreditYearMatches(payout.PayoutNumber, BillingTime.LocalDate(payout.CreatedAt), BillingTime.Today(time));
-        if (year.IsFailure)
-        {
-            return year;
         }
 
         await db.SaveChangesAsync(ct);

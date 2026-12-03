@@ -18,8 +18,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// <summary>
 /// A doctor's share follows what their service finally comes to (DFA-02): a credit note on it takes the share down pro
 /// rata by a dated entry against the accrual. Where fees are earned on payment, a bill settled by a credit note or a
-/// write-off accrues them too: the credit note's part taken off, the write-off's (a bad debt, numbered apart from the GST
-/// credit notes) not.
+/// write-off accrues them too, on what was collected: the credit note's part taken off, and the write-off's (a bad debt,
+/// numbered apart from the GST credit notes), which was never collected.
 /// </summary>
 public sealed class DoctorFeeCreditTests(HospitalServer server)
 {
@@ -70,8 +70,8 @@ public sealed class DoctorFeeCreditTests(HospitalServer server)
         (await StatementAsync(accountant, doctor.Id)).Accruals.Select(a => (a.BillNumber, a.BasisAmount, a.ShareAmount))
             .ShouldBe([(credited.BillNumber!, 6_000m, 3_000m)]);
 
-        // ₹9,000 paid and ₹1,000 written off as bad debt: settled, the whole share is earned. The write-off is numbered apart
-        // from the GST credit notes.
+        // ₹9,000 paid and ₹1,000 written off as bad debt: settled, the share of the ₹9,000 collected is earned. The write-off is
+        // numbered apart from the GST credit notes.
         var writtenOff = await statements.BillAsync(billing, (surgery, 1m, doctor.Id));
         await PayAsync(billing, writtenOff, 9_000m);
         await CreditAsync(billing, accountant, writtenOff, new IssueCreditNoteRequest(CreditNoteKind.WriteOff, 1_000m, "Patient cannot pay the rest"));
@@ -80,8 +80,8 @@ public sealed class DoctorFeeCreditTests(HospitalServer server)
         var number = settled.CreditNotes.ShouldHaveSingleItem().Number;
         number.ShouldContain("WO");
         number.ShouldNotContain("CN");
-        (await StatementAsync(accountant, doctor.Id)).Accruals.Where(a => a.BillNumber == writtenOff.BillNumber).Select(a => a.ShareAmount)
-            .ShouldBe([5_000m]);
+        (await StatementAsync(accountant, doctor.Id)).Accruals.Where(a => a.BillNumber == writtenOff.BillNumber).Select(a => (a.BasisAmount, a.ShareAmount))
+            .ShouldBe([(9_000m, 4_500m)]);
     }
 
     private async Task<(ApiClient Admin, ApiClient Billing, ApiClient Accountant)> StaffAsync() =>

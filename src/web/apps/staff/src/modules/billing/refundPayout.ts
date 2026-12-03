@@ -1,24 +1,22 @@
-import type { ReceiptFilters, ReceiptListItem, RefundDto } from './api';
-import { PAYMENT_MODE_LABEL, REFUND_PAYOUT_MODE_LABEL, type PaymentMode } from './labels';
+import { formatInr } from '@hc360/core';
+import { queryOptions } from '@tanstack/react-query';
+import { api } from '@/lib/api';
+import { billingKeys } from './api';
+import { PAYMENT_MODE_LABEL, REFUND_PAYOUT_MODE_LABEL } from './labels';
 
 /**
- * A refund goes back the way its money came in (the server holds each way to what came in by it): cash only for cash paid,
- * a card, UPI or wallet reversal only for money paid that way, the online payment reversed through the gateway; and a bank
- * transfer or cheque to the patient for any of it.
+ * A refund goes back the way its money came in (the server holds each way to what came in by it, less what went back
+ * that way): cash only for cash paid, a card, UPI or wallet reversal only for money paid that way, the online payment
+ * reversed through the gateway; and a bank transfer or cheque to the patient for any of it. A refund is paid out one way.
  */
 export type RefundPayoutMode = 'Cash' | 'Card' | 'Upi' | 'Wallet' | 'PaymentGateway' | 'NetBanking' | 'Cheque';
-
-/** The ways that return any of the money: into the patient's bank account. */
-const TO_THE_BANK: RefundPayoutMode[] = ['NetBanking', 'Cheque'];
-
-const FOLLOWS_PAYMENT: readonly PaymentMode[] = ['Cash', 'Card', 'Upi', 'Wallet', 'PaymentGateway'];
 
 export const REFUND_PAYOUT_LABEL: Record<RefundPayoutMode, string> = {
   ...REFUND_PAYOUT_MODE_LABEL,
   Wallet: 'Back to the wallet',
 };
 
-/** Every way, for when how the money came in cannot be read: the server still refuses a way it did not come in. */
+/** Every way, for when the server's ways cannot be read: the server still refuses a way the money did not come in. */
 export const ALL_PAYOUT_MODES: readonly RefundPayoutMode[] = [
   'Cash',
   'Card',
@@ -29,58 +27,60 @@ export const ALL_PAYOUT_MODES: readonly RefundPayoutMode[] = [
   'Cheque',
 ];
 
-/** The receipts whose money the refund returns: the stay's (an advance, or a bill of the stay), else the bill's; none for a patient advance. */
-export function refundReceiptFilters(
-  refund: Pick<RefundDto, 'purpose' | 'billId' | 'ipAccountId'>,
-): ReceiptFilters | null {
-  if (refund.purpose === 'Advance') {
-    return null;
-  }
-  if (refund.ipAccountId) {
-    return { ipAccountId: refund.ipAccountId, pageSize: 100 };
-  }
-  return refund.billId ? { billId: refund.billId, pageSize: 100 } : null;
+/** One way a refund may go back (GET /refunds/{id}/payout-ways). */
+export interface RefundPayoutWay {
+  mode: RefundPayoutMode;
+  /** What came in this way and was not paid back that way yet; null for a bank transfer or cheque, which take any of it. */
+  left: number | null;
+  /** The whole refund may go back this way. */
+  covers: boolean;
+}
+
+export interface RefundPayoutWays {
+  refundId: string;
+  amount: number;
+  /** The money is an admission's (its advances and bills), not one bill's. */
+  stay: boolean;
+  /** The ways the money came in, largest first, then a bank transfer and a cheque. */
+  ways: RefundPayoutWay[];
+  /** The first way the money came in that holds all of the refund, else a bank transfer. */
+  preferred: RefundPayoutMode;
+}
+
+export const refundPayoutWaysQuery = (refundId: string) =>
+  queryOptions({
+    queryKey: [...billingKeys.all, 'refunds', refundId, 'payout-ways'],
+    queryFn: ({ signal }) => api.get<RefundPayoutWays>(`/api/v1/billing/refunds/${refundId}/payout-ways`, { signal }),
+  });
+
+export interface RefundPayoutOption {
+  mode: RefundPayoutMode;
+  label: string;
+  /** A way that does not hold all of the refund: shown, but not offered. */
+  disabled: boolean;
 }
 
 export interface RefundPayoutChoices {
-  /** The ways it may go back, the way most of the money came in first. */
-  modes: RefundPayoutMode[];
-  /** The way to offer first: how most of it came in, or a bank transfer when none of it came a way that can be reversed. */
+  options: RefundPayoutOption[];
+  /** The way offered first: one that holds all of it, else a bank transfer. */
   preferred: RefundPayoutMode;
-  /** How it came in, in words ("Card + UPI"); null when not known. */
+  /** How it came in, in words ("Card + UPI"); null when none of it came a way that can be reversed. */
   cameIn: string | null;
 }
 
-/**
- * The ways a refund may be paid out, from how its money came in: a patient advance came in online; a bill's or a stay's
- * money as its receipts say (money not received taken off; an advance adjusted on an out-patient bill came in online,
- * and on a stay's bill it is the stay's advance, counted with the advance itself).
- */
-export function refundPayoutChoices(
-  refund: Pick<RefundDto, 'purpose' | 'ipAccountId'>,
-  receipts: readonly ReceiptListItem[],
-): RefundPayoutChoices {
-  const cameIn = new Map<PaymentMode, number>();
-  if (refund.purpose === 'Advance') {
-    cameIn.set('PaymentGateway', 1);
-  }
-  for (const receipt of receipts) {
-    const kept = receipt.amount - (receipt.reversedAmount ?? 0);
-    if (kept <= 0) {
-      continue;
-    }
-    for (const part of receipt.modes.split('+').map((m) => m.trim() as PaymentMode)) {
-      const mode = part === 'Advance' && !refund.ipAccountId ? 'PaymentGateway' : part;
-      if (FOLLOWS_PAYMENT.includes(mode)) {
-        cameIn.set(mode, (cameIn.get(mode) ?? 0) + kept);
-      }
-    }
-  }
-  const ways = [...cameIn.entries()].sort((a, b) => b[1] - a[1]).map(([mode]) => mode as RefundPayoutMode);
-  const modes = [...ways, ...TO_THE_BANK];
+/** The dialog's choices from the server's ways: a way that cannot take the whole refund says how much it can. */
+export function refundPayoutChoices(ways: RefundPayoutWays): RefundPayoutChoices {
+  const reversible = ways.ways.filter((w) => w.left !== null);
   return {
-    modes,
-    preferred: ways[0] ?? 'NetBanking',
-    cameIn: ways.length === 0 ? null : ways.map((mode) => PAYMENT_MODE_LABEL[mode]).join(' + '),
+    options: ways.ways.map((w) => ({
+      mode: w.mode,
+      label:
+        w.covers || w.left === null
+          ? REFUND_PAYOUT_LABEL[w.mode]
+          : `${REFUND_PAYOUT_LABEL[w.mode]} (only ${formatInr(w.left)} came this way)`,
+      disabled: !w.covers,
+    })),
+    preferred: ways.preferred,
+    cameIn: reversible.length === 0 ? null : reversible.map((w) => PAYMENT_MODE_LABEL[w.mode]).join(' + '),
   };
 }
