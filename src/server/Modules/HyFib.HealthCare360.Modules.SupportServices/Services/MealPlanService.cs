@@ -319,13 +319,19 @@ public sealed class MealPlanService(
         var cancel = changes.ToCancel.ToHashSet();
         foreach (var meal in existing.Where(m => cancel.Contains(m.Id)))
         {
-            meal.Cancel("Diet order changed or stopped.");
+            meal.Cancel(PlannedMeal.DietChangedReason);
         }
 
         var moves = changes.ToMove.ToDictionary(m => m.MealId);
         foreach (var meal in existing.Where(m => moves.ContainsKey(m.Id)))
         {
             meal.MoveTo(moves[meal.Id].WardId, moves[meal.Id].BedLabel);
+        }
+
+        var restore = changes.ToRestore.ToDictionary(r => r.MealId);
+        foreach (var meal in existing.Where(m => restore.ContainsKey(m.Id)))
+        {
+            meal.Restore(restore[meal.Id].Diet);
         }
 
         foreach (var add in changes.ToAdd)
@@ -357,5 +363,6 @@ public sealed class MealPlanService(
         o.Id, o.AdmissionId, o.PatientId, o.FacilityId, o.DietTypeId, code, name, category == DietCategory.NilByMouth, o.MealSlots, o.Preference,
         o.Restrictions, o.AllergyNotes, o.Instructions, wardId, bedLabel);
 
-    private static PlannedMealSnapshot Snapshot(PlannedMeal m) => new(m.Id, m.DietOrderId, m.AdmissionId, m.PlanDate, m.Slot, m.Status, m.WardId, m.BedLabel);
+    private static PlannedMealSnapshot Snapshot(PlannedMeal m) => new(m.Id, m.DietOrderId, m.AdmissionId, m.PlanDate, m.Slot, m.Status, m.WardId, m.BedLabel,
+        m.Status == MealDeliveryStatus.Cancelled && m.Remarks == PlannedMeal.DietChangedReason);
 }

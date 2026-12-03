@@ -21,17 +21,27 @@ public sealed record DietForPlanning(
     string? BedLabel);
 
 /// <summary>A planned meal as the planner needs it, with the ward and bed it is to be taken to.</summary>
+/// <remarks><paramref name="CancelledForDietChange"/>: cancelled because its order changed or stopped (<see cref="PlannedMeal.DietChangedReason"/>), not on discharge.</remarks>
 public sealed record PlannedMealSnapshot(
-    Guid Id, Guid DietOrderId, Guid AdmissionId, DateOnly PlanDate, MealSlot Slot, MealDeliveryStatus Status, Guid? WardId = null, string? BedLabel = null);
+    Guid Id, Guid DietOrderId, Guid AdmissionId, DateOnly PlanDate, MealSlot Slot, MealDeliveryStatus Status, Guid? WardId = null, string? BedLabel = null,
+    bool CancelledForDietChange = false);
 
 public sealed record MealToAdd(DietForPlanning Diet, MealSlot Slot);
+
+/// <summary>
+/// A meal cancelled when its order changed or stopped, planned again: the order is in force for that round once more (a
+/// change withdrawn before its day, or a clinical diet order cancelled). The meal keeps its row, one per order and round.
+/// </summary>
+public sealed record MealToRestore(Guid MealId, DietForPlanning Diet, MealSlot Slot);
 
 /// <summary>A planned meal to be taken to the patient's new ward and bed.</summary>
 public sealed record MealMove(Guid MealId, Guid? WardId, string? BedLabel);
 
 public sealed record MealPlanChanges(IReadOnlyList<MealToAdd> ToAdd, IReadOnlyList<Guid> ToCancel, IReadOnlyList<MealMove> ToMove)
 {
-    public bool IsEmpty => ToAdd.Count == 0 && ToCancel.Count == 0 && ToMove.Count == 0;
+    public IReadOnlyList<MealToRestore> ToRestore { get; init; } = [];
+
+    public bool IsEmpty => ToAdd.Count == 0 && ToCancel.Count == 0 && ToMove.Count == 0 && ToRestore.Count == 0;
 }
 
 /// <summary>
@@ -39,7 +49,8 @@ public sealed record MealPlanChanges(IReadOnlyList<MealToAdd> ToAdd, IReadOnlyLi
 /// be regenerated at any time: meals still to be served are added, planned meals whose order stopped or no longer covers
 /// that round are cancelled (a switch to nil-by-mouth cancels the next meal immediately), meals still to be served go to
 /// the ward and bed the patient is in now, served meals are never touched, and nothing is added for a round whose service
-/// time has passed.
+/// time has passed. A round an order already had is not planned twice: a meal cancelled on discharge stays cancelled, and
+/// one cancelled because its order changed is planned again only if that order is in force for the round once more.
 /// </summary>
 public static class MealPlanner
 {
@@ -63,6 +74,7 @@ public static class MealPlanner
             .ToList();
 
         var toAdd = new List<MealToAdd>();
+        var toRestore = new List<MealToRestore>();
         foreach (var diet in active.Values.Where(d => !d.IsNilByMouth))
         {
             foreach (var slot in MealSlots.Split(diet.Slots))
@@ -72,19 +84,29 @@ public static class MealPlanner
                     continue;
                 }
 
-                // One meal per patient per round; and a round this order already had (even if cancelled) is never re-planned.
-                var alreadyPlanned = existing.Any(m => m.PlanDate == planDate && m.Slot == slot
-                                                       && (m.DietOrderId == diet.DietOrderId
-                                                           || (m.AdmissionId == diet.AdmissionId && m.Status != MealDeliveryStatus.Cancelled && !toCancel.Contains(m.Id))))
-                                     || toAdd.Any(a => a.Diet.AdmissionId == diet.AdmissionId && a.Slot == slot);
-                if (!alreadyPlanned)
+                // One meal per patient per round, and one row per order and round.
+                var own = existing.FirstOrDefault(m => m.PlanDate == planDate && m.Slot == slot && m.DietOrderId == diet.DietOrderId);
+                var roundTaken = existing.Any(m => m.PlanDate == planDate && m.Slot == slot && m.DietOrderId != diet.DietOrderId && m.AdmissionId == diet.AdmissionId
+                                                   && m.Status != MealDeliveryStatus.Cancelled && !toCancel.Contains(m.Id))
+                                 || toAdd.Any(a => a.Diet.AdmissionId == diet.AdmissionId && a.Slot == slot)
+                                 || toRestore.Any(r => r.Diet.AdmissionId == diet.AdmissionId && r.Slot == slot);
+                if (roundTaken)
+                {
+                    continue;
+                }
+
+                if (own is null)
                 {
                     toAdd.Add(new MealToAdd(diet, slot));
+                }
+                else if (own.Status == MealDeliveryStatus.Cancelled && own.CancelledForDietChange)
+                {
+                    toRestore.Add(new MealToRestore(own.Id, diet, slot));
                 }
             }
         }
 
-        return new MealPlanChanges(toAdd, toCancel.ToList(), toMove);
+        return new MealPlanChanges(toAdd, toCancel.ToList(), toMove) { ToRestore = toRestore };
     }
 
     /// <summary>Planned meals to cancel from <paramref name="from"/> on (discharge): rounds already served stay as they are.</summary>

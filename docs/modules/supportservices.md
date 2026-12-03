@@ -252,7 +252,10 @@ in force, or an earlier change still scheduled) is in force again on its days, u
 (before, that order kept the end the change gave it, and the stay had no diet and no meals from then on). A clinical diet
 order cancelled by the clinician gives the stay back the orders it replaced when it was written (the ones it closed in the
 same save), each until the next change still scheduled, flagged for the dietitian's review; before, the stay was left with
-no diet. The order dialog says what a new order does to a scheduled change before it is written ("This replaces the change
+no diet. Either way, the meals of the order back in force that were cancelled when it was replaced or cut short are
+planned again (the same rows, to the patient's bed now) for the rounds still to come, unless another meal has the round;
+before, a round an order had once was never planned again, so the stay got no meals on those days. A meal cancelled on
+discharge stays cancelled. The order dialog says what a new order does to a scheduled change before it is written ("This replaces the change
 to … scheduled from …" for nil by mouth); the admission's diet panel and the dietitian's list mark the change as scheduled
 and offer Withdraw for it, not Stop, naming the order that keeps its days; and the Stop dialog says that today's remaining
 meals are cancelled too, pointing nil by mouth from a later day to Change diet.
