@@ -171,7 +171,7 @@ try {
     # What it starts with, and its line endings, say what went wrong without showing the key.
     $start = (@($pem.ToCharArray() | Select-Object -First 3 | ForEach-Object { '{0:X4}' -f [int] $_ })) -join ' '
     Assert ($pem -match "^-----BEGIN $PrivateKeyLabel-----" -and $pem.Trim() -ceq ($made.Key -join "`n")) "GitHub CLI is given the key it showed, a PKCS#8 PEM, on standard input, with no byte order mark (it starts $start; $(([regex]::Matches($pem, "`r")).Count) CR)"
-    Assert (@($made.Calls) -contains 'secret set HC360_RELEASE_SIGNING_KEY --repo HyFib/HyFib-HealthCare360-NanaHospitals') "as the release workflow's secret (calls: $($made.Calls -join '; '))"
+    Assert (@($made.Calls) -contains 'secret set HC360_RELEASE_SIGNING_KEY --env release-signing --repo HyFib/HyFib-HealthCare360-NanaHospitals') "as the secret of the release workflow's release-signing environment, never the repository's (review DK-5; calls: $($made.Calls -join '; '))"
     $leftNames = @($made.Left | ForEach-Object { $_.Name })
     Assert ($leftNames.Count -eq 1 -and $leftNames[0] -like 'HC360-Release-Key-*-public.txt') "only the public key's file is written where it runs (found: $($leftNames -join ', '))"
     $keyBody = ($pem -split "`n")[1].Trim()
@@ -277,6 +277,33 @@ try {
 }
 finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# Review DK-5: the key was a repository secret, which a workflow run on any branch of the repository could read, and the
+# release workflow runs for pull requests. Now only the signing job reads it, from the release-signing environment, which
+# the repository's settings limit to tags; that job runs only for a tag's push.
+Write-Host 'Only the signing job, in the release-signing environment and for a tag, has the key'
+$workflow = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\.github\workflows\release.yml')) -replace "`r`n", "`n"
+# Each job's text, from its name under jobs: to the next job's.
+$jobsAt = $workflow.IndexOf("`njobs:`n")
+$jobs = [ordered]@{}
+foreach ($match in [regex]::Matches($workflow.Substring($jobsAt), '(?m)^  (?<name>[a-z][a-z0-9-]*):\n(?<body>(?:(?:    .*)?\n)*)')) {
+    $jobs[$match.Groups['name'].Value] = $match.Groups['body'].Value
+}
+Assert ((@($jobs.Keys) -join ',') -eq 'package,sign,bundle,release') "the jobs: package, sign, bundle, release (found: $(@($jobs.Keys) -join ','))"
+$withKey = @($jobs.Keys | Where-Object { $jobs[$_] -match 'secrets\.HC360_RELEASE_SIGNING_KEY' })
+Assert ((@($withKey) -join ',') -eq 'sign') "only the signing job names the key (found in: $(@($withKey) -join ','))"
+Assert ($workflow.Substring(0, $jobsAt) -notmatch 'secrets\.') 'no secret at the workflow''s level'
+if ($jobs.Contains('sign')) {
+    Assert ($jobs['sign'] -match '(?m)^    environment: release-signing$') 'the signing job runs in the release-signing environment'
+    Assert ($jobs['sign'] -match "(?m)^    if: github\.event_name == 'push' && startsWith\(github\.ref, 'refs/tags/v'\)$") 'and only for a tag''s push'
+    Assert ($jobs['sign'] -notmatch 'contents: write') 'and cannot write to the repository'
+}
+Assert ($workflow.Substring(0, $jobsAt) -match "(?m)^permissions:\n  contents: read\n") 'the workflow may only read the repository, unless a job says otherwise'
+$writers = @($jobs.Keys | Where-Object { $jobs[$_] -match 'contents: write' })
+Assert ((@($writers) -join ',') -eq 'release') "only the release job may write (found: $(@($writers) -join ','))"
+if ($jobs.Contains('release')) {
+    Assert ($jobs['release'] -match "(?m)^    if: github\.event_name == 'push' && startsWith\(github\.ref, 'refs/tags/v'\)$") 'and it runs only for a tag''s push'
 }
 
 if ($script:failures) {
