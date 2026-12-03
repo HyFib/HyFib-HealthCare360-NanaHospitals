@@ -503,12 +503,20 @@ public enum ChartWithholding
 /// </summary>
 internal sealed class PortalAccountResolver(HospitalDbContext db) : IPortalAccountResolver
 {
+    /// <summary>
+    /// The patient a portal account on <paramref name="phoneE164"/> belongs to: the earliest registered active record with
+    /// the number verified, and of two registered at the same moment (paper registrations from downtime keep the paper form's
+    /// time, so a family's records can tie), the one with the lower UHID, then id: the same record on every sign-in, so the
+    /// account's name and patient do not change between them.
+    /// </summary>
     public async Task<PortalAccount?> ResolveAsync(string phoneE164, CancellationToken cancellationToken)
     {
         var patient = await db.Set<Patient>().AsNoTracking()
             .Where(p => p.Phone == phoneE164 && p.IsActive && p.MergedIntoPatientId == null)
             .Where(VerifiedNumbers.Verified)
             .OrderBy(p => p.RegisteredAt)
+            .ThenBy(p => p.Uhid)
+            .ThenBy(p => p.Id)
             .Select(p => new { p.Id, p.FullName })
             .FirstOrDefaultAsync(cancellationToken);
         return patient is null ? null : new PortalAccount(patient.Id, patient.FullName);
