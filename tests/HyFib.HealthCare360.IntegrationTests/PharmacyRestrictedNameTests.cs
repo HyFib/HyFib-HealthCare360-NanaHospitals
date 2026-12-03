@@ -5,7 +5,9 @@ using HyFib.HealthCare360.Modules.Pharmacy.Domain;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Inpatient;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Queue;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Refills;
+using HyFib.HealthCare360.Modules.Pharmacy.Features.Registers;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Sales;
+using HyFib.HealthCare360.Modules.SupplyChain.Domain;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Stores;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Auditing;
@@ -124,6 +126,93 @@ public sealed class PharmacyRestrictedNameTests(HospitalServer server)
             request.Summary.ShouldContain(initials);
             request.Summary.ShouldNotContain(lastName);
             request.Details.ShouldAllBe(d => !d.Value.Contains(lastName));
+        }
+    }
+
+    [Fact]
+    public async Task The_statutory_registers_name_a_restricted_patient_by_the_initials_on_screen_record_each_page_and_keep_the_export_whole()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var pharmacist = await server.SignInAsync(HospitalServer.Users.Pharmacist);
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var lastName = "Veiled" + Letters(8);
+        var vip = await VisitAndQueuePrivacyTests.RegisterAsync(frontOffice, "Rajiv", lastName, isVip: true);
+        var initials = $"R. {char.ToUpperInvariant(lastName[0])}. (restricted)";
+        var facilityId = (await pharmacist.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("facilityId").GetGuid();
+        var medicine = await OwnMedicine.OnTheShelfAsync(server, admin, schedule: DrugSchedule.H);
+        var controlledItem = Guid.CreateVersion7();
+        var issueNumber = "IPREG" + Digits(9);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var issue = new IpIssue
+            {
+                FacilityId = facilityId,
+                Number = issueNumber,
+                StoreId = medicine.StoreId,
+                PatientId = vip.Id,
+                AdmissionId = Guid.CreateVersion7(),
+                IssuedAt = DateTimeOffset.UtcNow,
+            };
+            issue.Lines.Add(new IpIssueLine
+            {
+                IpIssueId = issue.Id,
+                ItemId = medicine.ItemId,
+                ItemName = "Schedule H medicine",
+                Schedule = DrugSchedule.H,
+                BatchId = medicine.Batch.BatchId,
+                BatchNumber = medicine.Batch.BatchNumber,
+                Quantity = 2m,
+            });
+            db.AddRange(issue, new ControlledDrugRegisterEntry
+            {
+                FacilityId = facilityId,
+                OccurredAt = DateTimeOffset.UtcNow,
+                StoreId = medicine.StoreId,
+                ItemId = controlledItem,
+                ItemName = "Morphine 10 mg injection",
+                Schedule = DrugSchedule.X,
+                IsControlled = true,
+                BatchNumber = "MOR1",
+                MovementType = StockMovementType.Dispense,
+                QuantityOut = 1m,
+                PatientId = vip.Id,
+                PatientName = vip.FullName,
+                PatientUhid = vip.Uhid,
+                PatientAddress = "12 Marine Drive, Mumbai",
+                ReferenceModule = "test",
+                LedgerEntryId = Guid.CreateVersion7(),
+            });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var controlled = $"/api/v1/pharmacy/registers/controlled?itemId={controlledItem}";
+        var asPharmacist = (await pharmacist.GetAsync<PagedResult<ControlledRegisterRow>>(controlled)).Items.ShouldHaveSingleItem();
+        (asPharmacist.PatientName, asPharmacist.PatientUhid, asPharmacist.PatientAddress).ShouldBe((initials, vip.Uhid, (string?)null));
+        var asAdmin = (await admin.GetAsync<PagedResult<ControlledRegisterRow>>(controlled)).Items.ShouldHaveSingleItem();
+        (asAdmin.PatientName, asAdmin.PatientAddress).ShouldBe((vip.FullName, "12 Marine Drive, Mumbai"));
+
+        var scheduleH = (await pharmacist.GetAsync<PagedResult<ScheduleHRegisterRow>>($"/api/v1/pharmacy/registers/schedule-h?storeId={medicine.StoreId}&pageSize=200"))
+            .Items.Single(r => r.DocumentNumber == issueNumber);
+        scheduleH.PatientName.ShouldBe(initials);
+
+        // The export is the register the inspector is given: every name and address in full, and recorded as before.
+        using (var export = await pharmacist.SendRawAsync(HttpMethod.Get, $"/api/v1/pharmacy/registers/controlled/export?itemId={controlledItem}"))
+        {
+            export.StatusCode.ShouldBe(HttpStatusCode.OK);
+            var csv = await export.Content.ReadAsStringAsync(Ct);
+            csv.ShouldContain(vip.FullName);
+            csv.ShouldContain("12 Marine Drive");
+        }
+
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var viewed = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking()
+                .Where(e => e.UserName == HospitalServer.Users.Pharmacist && e.Category == AuditCategories.PhiAccess && e.Action == "pharmacy.register.viewed")
+                .Select(e => e.Summary)
+                .ToListAsync(Ct);
+            viewed.ShouldContain(v => v!.StartsWith("Controlled-drug register viewed", StringComparison.Ordinal));
+            viewed.ShouldContain(v => v!.StartsWith("Schedule H register viewed", StringComparison.Ordinal));
         }
     }
 

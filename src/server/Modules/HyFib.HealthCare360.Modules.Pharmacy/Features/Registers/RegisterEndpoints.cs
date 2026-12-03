@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Pharmacy.Domain;
+using HyFib.HealthCare360.Modules.Pharmacy.Services;
 using HyFib.HealthCare360.Modules.SupplyChain.Domain;
 using HyFib.HealthCare360.Platform.Identity;
 
@@ -30,7 +32,8 @@ public sealed record ControlledRegisterRow(
     string? PrescriptionNumber,
     string? ReferenceNumber,
     string? RecordedBy,
-    string? Remarks);
+    string? Remarks,
+    Guid? PatientId = null);
 
 public sealed record ScheduleHRegisterRow(
     DateTimeOffset IssuedAt,
@@ -41,7 +44,8 @@ public sealed record ScheduleHRegisterRow(
     string? PrescriptionNumber,
     string ItemName,
     string BatchNumber,
-    decimal Quantity);
+    decimal Quantity,
+    Guid? PatientId = null);
 
 /// <summary>
 /// Minimal RFC 4180 CSV for register exports. Cells that a spreadsheet would treat as formulas are prefixed with
@@ -86,7 +90,10 @@ internal static class Csv
 
 /// <summary>
 /// /api/v1/pharmacy/registers — statutory registers (PH-06): the controlled-drug register (Schedule H1/X and NDPS,
-/// with running balances) and the Schedule H sales register, viewable and exportable. Exports are audited (PRV-04).
+/// with running balances) and the Schedule H sales register, viewable and exportable. Each page read and each export is
+/// audited (PRV-04). On screen a restricted (VIP) patient the reader may not open is named by the initials, without the
+/// address, as the clinical controlled-drug register and the pharmacy's lists do; the export, the register the inspector
+/// is given, keeps every name and address in full.
 /// </summary>
 internal static class RegisterEndpoints
 {
@@ -103,12 +110,23 @@ internal static class RegisterEndpoints
     }
 
     private static async Task<IResult> Controlled(
-        [AsParameters] PageQuery query, Guid? storeId, Guid? itemId, DrugSchedule? schedule, DateOnly? from, DateOnly? to, HospitalDbContext db, TimeProvider time, CancellationToken ct)
+        [AsParameters] PageQuery query, Guid? storeId, Guid? itemId, DrugSchedule? schedule, DateOnly? from, DateOnly? to, HospitalDbContext db,
+        PatientAccessGuard guard, IAuditLogger audit, TimeProvider time, CancellationToken ct)
     {
         var page = query.ToRequest();
-        var rows = ControlledQuery(db, storeId, itemId, schedule, Range(from, to, time));
-        return TypedResults.Ok(await rows.ToPagedResultAsync(page, ct));
+        var range = Range(from, to, time);
+        var result = await ControlledQuery(db, storeId, itemId, schedule, range).ToPagedResultAsync(page, ct);
+        await ViewedAsync(audit, "Controlled-drug register", range, page.Page, result.Items.Count, ct);
+        var hidden = await PharmacyPrivacy.HiddenAsync(guard, result.Items.Select(r => r.PatientId), ct);
+        return TypedResults.Ok(result.Map(r => r.PatientId is { } id && hidden.Contains(id)
+            ? r with { PatientName = PharmacyPrivacy.OptionalName(r.PatientName, r.PatientId, hidden), PatientAddress = null }
+            : r));
     }
+
+    /// <summary>A page of a register read on screen, recorded as the exports are.</summary>
+    private static Task ViewedAsync(IAuditLogger audit, string register, (DateOnly From, DateOnly To) range, int page, int lines, CancellationToken ct) =>
+        audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, "pharmacy.register.viewed",
+            string.Create(CultureInfo.InvariantCulture, $"{register} viewed ({range.From:yyyy-MM-dd} to {range.To:yyyy-MM-dd}, page {page}, {lines} lines)")), ct);
 
     private static async Task<IResult> ExportControlled(
         Guid? storeId, Guid? itemId, DrugSchedule? schedule, DateOnly? from, DateOnly? to, HospitalDbContext db, IAuditLogger audit, TimeProvider time, CancellationToken ct)
@@ -137,11 +155,17 @@ internal static class RegisterEndpoints
     }
 
     private static async Task<IResult> ScheduleH(
-        [AsParameters] PageQuery query, Guid? storeId, DateOnly? from, DateOnly? to, HospitalDbContext db, TimeProvider time, CancellationToken ct)
+        [AsParameters] PageQuery query, Guid? storeId, DateOnly? from, DateOnly? to, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit,
+        TimeProvider time, CancellationToken ct)
     {
         var page = query.ToRequest();
-        var rows = await ScheduleHRowsAsync(db, storeId, Range(from, to, time), ct);
-        return TypedResults.Ok(new PagedResult<ScheduleHRegisterRow>(rows.Skip(page.Skip).Take(page.Take).ToList(), page.Page, page.Take, rows.Count));
+        var range = Range(from, to, time);
+        var rows = await ScheduleHRowsAsync(db, storeId, range, ct);
+        var shown = rows.Skip(page.Skip).Take(page.Take).ToList();
+        await ViewedAsync(audit, "Schedule H register", range, page.Page, shown.Count, ct);
+        var hidden = await PharmacyPrivacy.HiddenAsync(guard, shown.Select(r => r.PatientId), ct);
+        shown = [.. shown.Select(r => r with { PatientName = PharmacyPrivacy.OptionalName(r.PatientName, r.PatientId, hidden) })];
+        return TypedResults.Ok(new PagedResult<ScheduleHRegisterRow>(shown, page.Page, page.Take, rows.Count));
     }
 
     private static async Task<IResult> ExportScheduleH(
@@ -196,7 +220,7 @@ internal static class RegisterEndpoints
                 r.BalanceAfter, r.PatientName, r.PatientUhid, r.PatientAddress, r.PrescriberName, r.PrescriberRegistrationNumber,
                 r.PrescriptionNumber, r.ReferenceNumber,
                 db.Set<User>().Where(u => u.Id == r.RecordedByUserId).Select(u => u.DisplayName).FirstOrDefault(),
-                r.Remarks));
+                r.Remarks, r.PatientId));
     }
 
     /// <summary>Schedule H medicines handed out at the counters and to the wards in the period (Rule 65: record of H sales).</summary>
@@ -209,7 +233,7 @@ internal static class RegisterEndpoints
                 where i.Schedule == DrugSchedule.H && s.Status != SaleStatus.Cancelled && s.SoldAt >= start && s.SoldAt < end
                       && (storeId == null || s.StoreId == storeId)
                 select new ScheduleHRegisterRow(s.SoldAt, s.InvoiceNumber, "Pharmacy sale", s.CustomerName, s.PrescriberName, s.PrescriptionNumber,
-                    i.ItemName, i.BatchNumber, i.Quantity - i.ReturnedQuantity))
+                    i.ItemName, i.BatchNumber, i.Quantity - i.ReturnedQuantity, s.PatientId))
             .Take(20_000)
             .ToListAsync(ct);
         var issued = await (
@@ -217,7 +241,7 @@ internal static class RegisterEndpoints
                 join i in db.Set<IpIssue>() on l.IpIssueId equals i.Id
                 join p in db.Set<Patient>() on i.PatientId equals p.Id
                 where l.Schedule == DrugSchedule.H && i.IssuedAt >= start && i.IssuedAt < end && (storeId == null || i.StoreId == storeId)
-                select new ScheduleHRegisterRow(i.IssuedAt, i.Number, "IP issue", p.FullName, null, null, l.ItemName, l.BatchNumber, l.Quantity - l.ReturnedQuantity))
+                select new ScheduleHRegisterRow(i.IssuedAt, i.Number, "IP issue", p.FullName, null, null, l.ItemName, l.BatchNumber, l.Quantity - l.ReturnedQuantity, (Guid?)i.PatientId))
             .Take(20_000)
             .ToListAsync(ct);
         return sold.Concat(issued).Where(r => r.Quantity > 0).OrderBy(r => r.IssuedAt).ToList();
