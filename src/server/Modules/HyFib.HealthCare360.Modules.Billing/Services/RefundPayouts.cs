@@ -43,10 +43,7 @@ internal static class RefundPayouts
         }
         else
         {
-            var stay = refund.Purpose == RefundPurpose.Deposit
-                ? refund.IpAccountId
-                : await db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(b => b.Id == refund.BillId).Select(b => b.IpAccountId).FirstOrDefaultAsync(ct);
-            if (stay is { } accountId)
+            if (await StayOfAsync(db, refund, ct) is { } accountId)
             {
                 stayOf = true;
                 var bills = db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(b => b.IpAccountId == accountId).Select(b => (Guid?)b.Id);
@@ -102,13 +99,44 @@ internal static class RefundPayouts
         return new RefundWays(left, stayOf);
     }
 
+    /// <summary>
+    /// The stay whose money <paramref name="refund"/> returns: its in-patient account for an advance's refund, or the
+    /// account of the bill it is for (a stay's bill); null for an out-patient bill or a patient advance.
+    /// </summary>
+    public static async Task<Guid?> StayOfAsync(HospitalDbContext db, Refund refund, CancellationToken ct) =>
+        refund.Purpose switch
+        {
+            RefundPurpose.Advance => null,
+            RefundPurpose.Deposit => refund.IpAccountId,
+            _ => refund.IpAccountId
+                 ?? await db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(b => b.Id == refund.BillId).Select(b => b.IpAccountId).FirstOrDefaultAsync(ct),
+        };
+
+    /// <summary>
+    /// Holds the payouts of the money <paramref name="refund"/> returns (the stay's, the bill's, or the patient advance's)
+    /// until the caller's transaction ends, so two refunds of it are weighed against what came in one after the other.
+    /// </summary>
+    public static async Task LockAsync(HospitalDbContext db, Refund refund, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("Lock a refund's money inside the transaction that pays it out.");
+        }
+
+        var scope = refund.Purpose == RefundPurpose.Advance ? $"advance:{refund.AdvanceId:N}"
+            : await StayOfAsync(db, refund, ct) is { } stay ? $"stay:{stay:N}"
+            : $"bill:{refund.BillId:N}";
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"billing.refund_money:" + scope}, 0))", ct);
+    }
+
     /// <summary>The ways <paramref name="refund"/> may be paid out, with what is left to pay back each way, as the pay dialog offers them.</summary>
-    public static RefundPayoutWays Ways(Refund refund, RefundWays ways)
+    /// <param name="gatewayReversible">An online payment of this money can be reversed through the gateway for the whole refund.</param>
+    public static RefundPayoutWays Ways(Refund refund, RefundWays ways, bool gatewayReversible = true)
     {
         var amount = refund.Amount;
         var cameIn = ways.Left.Where(m => m.Value > 0m && FollowsPayment(m.Key))
             .OrderByDescending(m => m.Value)
-            .Select(m => new RefundPayoutWay(m.Key, m.Value, m.Value >= amount))
+            .Select(m => new RefundPayoutWay(m.Key, m.Value, m.Value >= amount && (m.Key != PaymentMode.PaymentGateway || gatewayReversible)))
             .ToList();
         List<RefundPayoutWay> toTheBank = [new(PaymentMode.NetBanking, null, true), new(PaymentMode.Cheque, null, true)];
         var preferred = cameIn.FirstOrDefault(w => w.Covers)?.Mode ?? PaymentMode.NetBanking;

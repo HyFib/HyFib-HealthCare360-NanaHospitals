@@ -169,7 +169,10 @@ public sealed class RefundService(
             return Error.Field("reference", "Enter the transfer, reversal or cheque reference.");
         }
 
-        // The money goes back the way it came in: cash only for cash paid, a reversal only to what paid (RefundPayouts).
+        // The money goes back the way it came in: cash only for cash paid, a reversal only to what paid (RefundPayouts). Payouts
+        // of the same money (a stay's, a bill's, an advance's) are weighed and saved one after the other.
+        await using var transaction = await db.BeginOwnedTransactionAsync(ct);
+        await RefundPayouts.LockAsync(db, refund, ct);
         if (RefundPayouts.FollowsPayment(request.Mode)
             && await RefundPayouts.LeftByModeAsync(db, refund, ct) is var ways
             && RefundPayouts.Refusal(refund, request.Mode, ways.Left, ways.Stay) is { } wrongWay)
@@ -263,6 +266,7 @@ public sealed class RefundService(
             throw;
         }
 
+        await transaction.CommitAsync(ct);
         return Result.Success();
     }
 
@@ -628,23 +632,31 @@ public sealed class RefundService(
 
     /// <summary>
     /// The online payment a gateway refund reverses: an online patient advance (appointment prepayment) on its own
-    /// payment; bills and IP advances on the latest paid payment link or checkout large enough to cover the refund.
+    /// payment; bills and IP advances on the latest paid payment link or checkout large enough to cover the refund, of the
+    /// bill or of its stay (the stay's advances and bills: the money a stay's refund is weighed against, RefundPayouts).
     /// <paramref name="alreadyPaidOut"/> is set when the refund is sent again after the gateway failed it, so its amount
     /// already counts against the advance.
     /// </summary>
-    internal async Task<GatewayPaymentRef?> GatewayPaymentForAsync(Refund refund, CancellationToken ct, bool alreadyPaidOut = false) =>
-        refund.Purpose == RefundPurpose.Advance
-            ? await db.Set<PatientAdvance>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+    internal async Task<GatewayPaymentRef?> GatewayPaymentForAsync(Refund refund, CancellationToken ct, bool alreadyPaidOut = false)
+    {
+        if (refund.Purpose == RefundPurpose.Advance)
+        {
+            return await db.Set<PatientAdvance>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
                 .Where(a => a.Id == refund.AdvanceId && a.Amount - a.RefundedAmount + (alreadyPaidOut ? refund.Amount : 0m) >= refund.Amount)
                 .Select(a => new GatewayPaymentRef(a.Provider, a.GatewayPaymentId, a.GatewayOrderId))
-                .FirstOrDefaultAsync(ct)
-            : await db.Set<GatewayOrder>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-                .Where(o => o.FacilityId == refund.FacilityId)
-                .Where(o => (refund.BillId != null && o.BillId == refund.BillId) || (refund.IpAccountId != null && o.IpAccountId == refund.IpAccountId))
-                .Where(o => o.Status == GatewayOrderStatus.Paid && o.GatewayPaymentId != null && o.PaidAmount >= refund.Amount)
-                .OrderByDescending(o => o.PaidAt)
-                .Select(o => new GatewayPaymentRef(o.Provider, o.GatewayPaymentId!, o.OrderId))
                 .FirstOrDefaultAsync(ct);
+        }
+
+        var stay = await RefundPayouts.StayOfAsync(db, refund, ct);
+        var stayBills = db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(b => stay != null && b.IpAccountId == stay).Select(b => (Guid?)b.Id);
+        return await db.Set<GatewayOrder>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(o => o.FacilityId == refund.FacilityId)
+            .Where(o => (refund.BillId != null && o.BillId == refund.BillId) || (stay != null && (o.IpAccountId == stay || stayBills.Contains(o.BillId))))
+            .Where(o => o.Status == GatewayOrderStatus.Paid && o.GatewayPaymentId != null && o.PaidAmount >= refund.Amount)
+            .OrderByDescending(o => o.PaidAt)
+            .Select(o => new GatewayPaymentRef(o.Provider, o.GatewayPaymentId!, o.OrderId))
+            .FirstOrDefaultAsync(ct);
+    }
 
     internal Task NotifyApproversAsync(Refund refund, CancellationToken ct) =>
         notifications.NotifyPermissionHoldersAsync(

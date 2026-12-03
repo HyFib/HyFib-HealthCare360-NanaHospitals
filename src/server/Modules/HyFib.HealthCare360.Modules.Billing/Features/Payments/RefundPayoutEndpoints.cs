@@ -13,12 +13,19 @@ internal static class RefundPayoutEndpoints
     public static void Map(IEndpointRouteBuilder app) =>
         app.MapGet("/api/v1/billing/refunds/{id:guid}/payout-ways", Ways).WithTags("Billing - Payments").RequirePermission(BillingPermissions.PaymentsCollect);
 
-    private static async Task<IResult> Ways(Guid id, HospitalDbContext db, CancellationToken ct)
+    private static async Task<IResult> Ways(Guid id, HospitalDbContext db, RefundService refunds, CancellationToken ct)
     {
         var refund = await db.Set<Refund>().AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
-        return refund is null
-            ? Error.NotFound(nameof(Refund), id).ToProblem()
-            : TypedResults.Ok(RefundPayouts.Ways(refund, await RefundPayouts.LeftByModeAsync(db, refund, ct)));
+        if (refund is null)
+        {
+            return Error.NotFound(nameof(Refund), id).ToProblem();
+        }
+
+        // The gateway way holds the refund only when one online payment of this money can be reversed for all of it, as
+        // paying it out that way needs (RefundService.GatewayPaymentForAsync).
+        var ways = await RefundPayouts.LeftByModeAsync(db, refund, ct);
+        var reversible = ways.Left.GetValueOrDefault(PaymentMode.PaymentGateway) >= refund.Amount && await refunds.GatewayPaymentForAsync(refund, ct) is not null;
+        return TypedResults.Ok(RefundPayouts.Ways(refund, ways, reversible));
     }
 }
 

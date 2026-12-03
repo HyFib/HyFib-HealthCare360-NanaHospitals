@@ -52,8 +52,9 @@ public sealed class ChargebackNumberTests(HospitalServer server)
             response.IsSuccessStatusCode.ShouldBeFalse(await response.Content.ReadAsStringAsync(Ct));
         }
 
-        // The number went back with the case: the next case takes it.
+        // The number went back with the case: the next case takes it (freed here, so the register is left as it was).
         (await CounterAsync(held.FacilityId)).ShouldBe(held.Counter);
+        await FreeAsync(held.Number);
     }
 
     [Fact]
@@ -113,12 +114,15 @@ public sealed class ChargebackNumberTests(HospitalServer server)
         var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
         var receipt = await db.Set<Receipt>().IgnoreQueryFilters().AsNoTracking().Include(r => r.Payments).SingleAsync(r => r.Id == receiptId, Ct);
         var payment = receipt.Payments.First();
+        // The register's next number no case holds (one a run before this test may have left held is passed over).
         string held;
-        await using (var transaction = await db.Database.BeginTransactionAsync(Ct))
+        do
         {
+            await using var transaction = await db.Database.BeginTransactionAsync(Ct);
             held = await scope.ServiceProvider.GetRequiredService<INumberSeries>().NextAsync(BillingNumberSeries.PaymentDispute, receipt.FacilityId, Ct);
             await transaction.CommitAsync(Ct);
         }
+        while (await db.Set<PaymentDispute>().IgnoreQueryFilters().AnyAsync(d => d.Number == held, Ct));
 
         await db.Database.ExecuteSqlAsync(
             $"UPDATE platform.number_series SET current_value = current_value - 1 WHERE key = {BillingNumberSeries.PaymentDispute.Key} AND facility_id = {receipt.FacilityId}", Ct);

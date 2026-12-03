@@ -1,15 +1,22 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Bills;
+using HyFib.HealthCare360.Modules.Billing.Features.Gateway;
 using HyFib.HealthCare360.Modules.Billing.Features.Inpatient;
 using HyFib.HealthCare360.Modules.Billing.Features.Payments;
 using HyFib.HealthCare360.Modules.Billing.Features.Shifts;
+using HyFib.HealthCare360.Modules.Billing.Services;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Masters;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Platform.Organization;
+using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.Platform.Settings;
 using HyFib.HealthCare360.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
 
 namespace HyFib.HealthCare360.IntegrationTests;
@@ -22,6 +29,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 public sealed class RefundPayoutWaysTests(HospitalServer server)
 {
     private const string Bills = "/api/v1/billing/bills";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
     public async Task A_refund_no_single_way_holds_is_offered_a_bank_transfer_first()
@@ -50,6 +59,71 @@ public sealed class RefundPayoutWaysTests(HospitalServer server)
     [Fact]
     public async Task A_refund_of_a_stays_bill_is_offered_the_ways_the_stays_money_came_in()
     {
+        var billing = await server.SignInAsync(Users.Billing);
+        var (refundId, _) = await StayBillRefundAsync(new PaymentLineInput(PaymentMode.Cash, 5_000m, null, null, null, null, null, null));
+
+        // The bill's refund is weighed against the stay's money: the advance's cash holds all of it, and is offered first.
+        var ways = await billing.GetAsync<RefundPayoutWays>($"/api/v1/billing/refunds/{refundId}/payout-ways");
+        (ways.Stay, ways.Preferred).ShouldBe((true, PaymentMode.Cash));
+        ways.Ways.Single(w => w.Mode == PaymentMode.Cash).ShouldSatisfyAllConditions(w => w.Left.ShouldBe(5_000m), w => w.Covers.ShouldBeTrue());
+        ways.Ways.Single(w => w.Mode == PaymentMode.Card).Covers.ShouldBeTrue();
+        ways.Ways.ShouldNotContain(w => w.Mode == PaymentMode.PaymentGateway);
+    }
+
+    [Fact]
+    public async Task Two_payouts_of_a_stays_money_are_weighed_one_after_the_other()
+    {
+        var billing = await server.SignInAsync(Users.Billing);
+        var (refundId, interim) = await StayBillRefundAsync(new PaymentLineInput(PaymentMode.Cash, 5_000m, null, null, null, null, null, null));
+
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        await using (var other = await db.Database.BeginTransactionAsync(Ct))
+        {
+            // Another refund of the stay is being paid out in cash, and holds the stay's money while it is.
+            var otherRefund = await db.Set<Refund>().IgnoreQueryFilters().SingleAsync(r => r.Id == refundId, Ct);
+            await RefundPayouts.LockAsync(db, otherRefund, Ct);
+            var paying = billing.SendRawAsync(HttpMethod.Post, $"/api/v1/billing/refunds/{refundId}/pay", new PayRefundRequest(PaymentMode.Cash, null));
+            await WaitingOrDoneAsync(paying);
+
+            // It pays back all of the stay's cash, ₹5,000 of its advance.
+            var now = DateTimeOffset.UtcNow;
+            var deposit = Refund.Request(interim.FacilityId, "ITRF" + Letters(12).ToUpperInvariant(), RefundPurpose.Deposit, interim.PatientId, null,
+                interim.IpAccountId, 5_000m, "Advance not needed", Guid.CreateVersion7(), "Cashier", now);
+            deposit.Approve(Guid.CreateVersion7(), null, now).IsSuccess.ShouldBeTrue();
+            deposit.MarkPaid(PaymentMode.Cash, null, null, null, null, now).IsSuccess.ShouldBeTrue();
+            db.Add(deposit);
+            await db.SaveChangesAsync(Ct);
+            await other.CommitAsync(Ct);
+
+            // Let through once that is saved, this refund finds no cash left to go back by.
+            using var response = await paying;
+            var text = await response.Content.ReadAsStringAsync(Ct);
+            response.StatusCode.ShouldBe(System.Net.HttpStatusCode.UnprocessableEntity, text);
+            text.ShouldContain("billing.refund_mode");
+        }
+    }
+
+    [Fact]
+    public async Task A_stay_bills_refund_goes_back_through_the_gateway_that_took_the_stays_advance()
+    {
+        await using var gateway = await PaymentsToSimulatorAsync();
+        var billing = await server.SignInAsync(Users.Billing);
+        var (refundId, _) = await StayBillRefundAsync(null);
+
+        // The advance was paid online: the gateway way holds the refund and is offered first, and the payout reverses it.
+        var ways = await billing.GetAsync<RefundPayoutWays>($"/api/v1/billing/refunds/{refundId}/payout-ways");
+        (ways.Preferred, ways.Ways.Single(w => w.Mode == PaymentMode.PaymentGateway).Covers).ShouldBe((PaymentMode.PaymentGateway, true));
+        using var paid = await billing.SendRawAsync(HttpMethod.Post, $"/api/v1/billing/refunds/{refundId}/pay", new PayRefundRequest(PaymentMode.PaymentGateway, null));
+        paid.StatusCode.ShouldBe(System.Net.HttpStatusCode.NoContent, await paid.Content.ReadAsStringAsync(Ct));
+    }
+
+    /// <summary>
+    /// A self-paying stay whose advance is <paramref name="advance"/> (or ₹5,000 paid online through a payment link when
+    /// null), and an interim bill of today paid by card, then cancelled: its refund, approved, and the bill.
+    /// </summary>
+    private async Task<(Guid RefundId, BillDetail Interim)> StayBillRefundAsync(PaymentLineInput? advance)
+    {
         var frontOffice = await server.SignInAsync(Users.FrontOffice);
         var doctor = await server.SignInAsync(Users.Doctor);
         var billing = await server.SignInAsync(Users.Billing);
@@ -57,7 +131,6 @@ public sealed class RefundPayoutWaysTests(HospitalServer server)
         var accountant = await server.SignInAsync(Users.Accountant);
         await OpenShiftAsync(billing);
 
-        // A stay with ₹5,000 advanced in cash, and an interim bill of today paid by card, then cancelled.
         var consultantId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
         var ward = (await frontOffice.GetAsync<List<WardDto>>("/api/v1/inpatient/wards")).Single(w => w.Code == "GWM");
         var bed = await TestBeds.AddAsync(server, ward.Id);
@@ -68,8 +141,16 @@ public sealed class RefundPayoutWaysTests(HospitalServer server)
             IsMlc: false, MlcNumber: null, ExpectedDischargeDate: null, AttendantName: null, AttendantRelation: null, AttendantPhone: null,
             AdmittedAt: null, Notes: null));
         var account = await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/by-admission/{admission.Id}");
-        await billing.PostAsync<ReceiptDto>($"/api/v1/billing/ip-accounts/{account.Id}/deposits",
-            new CollectDepositRequest([new PaymentLineInput(PaymentMode.Cash, 5_000m, null, null, null, null, null, null)], "Advance at admission"));
+        if (advance is not null)
+        {
+            await billing.PostAsync<ReceiptDto>($"/api/v1/billing/ip-accounts/{account.Id}/deposits", new CollectDepositRequest([advance], "Advance at admission"));
+        }
+        else
+        {
+            var link = await billing.PostAsync<GatewayOrderDto>("/api/v1/billing/payment-links", new CreatePaymentLinkRequest(null, account.Id, 5_000m, false, false));
+            (await billing.PostAsync<GatewayOrderDto>($"/api/v1/billing/payment-links/{link.Id}/refresh")).Status.ShouldBe(GatewayOrderStatus.Paid);
+        }
+
         var visit = await doctor.PostAsync<ConsultantVisitDto>($"/api/v1/inpatient/admissions/{admission.Id}/consultant-visits",
             new RecordConsultantVisitRequest(null, null, "Seen on the ward round"));
         visit.IsCharged.ShouldBeTrue(visit.ChargeError);
@@ -77,14 +158,50 @@ public sealed class RefundPayoutWaysTests(HospitalServer server)
         interim = await billing.PostAsync<BillDetail>($"{Bills}/{interim.Id}/finalize", new BillVersionRequest(interim.Version));
         await billing.PostAsync<ReceiptDto>("/api/v1/billing/receipts", new CollectPaymentRequest(interim.Id,
             [new PaymentLineInput(PaymentMode.Card, interim.DueAmount, null, "4242", "Visa", null, null, null)], null));
-        var refundId = await CancelledAndApprovedAsync(admin, billing, accountant, interim.Id);
+        return (await CancelledAndApprovedAsync(admin, billing, accountant, interim.Id), interim);
+    }
 
-        // The bill's refund is weighed against the stay's money: the advance's cash holds all of it, and is offered first.
-        var ways = await billing.GetAsync<RefundPayoutWays>($"/api/v1/billing/refunds/{refundId}/payout-ways");
-        (ways.Stay, ways.Preferred).ShouldBe((true, PaymentMode.Cash));
-        ways.Ways.Single(w => w.Mode == PaymentMode.Cash).ShouldSatisfyAllConditions(w => w.Left.ShouldBe(5_000m), w => w.Covers.ShouldBeTrue());
-        ways.Ways.Single(w => w.Mode == PaymentMode.Card).Covers.ShouldBeTrue();
-        ways.Ways.ShouldNotContain(w => w.Mode == PaymentMode.PaymentGateway);
+    /// <summary>Waits until the request waits for an advisory lock, or is answered without waiting.</summary>
+    private async Task WaitingOrDoneAsync(Task<HttpResponseMessage> request)
+    {
+        for (var waited = TimeSpan.Zero; waited < TimeSpan.FromMinutes(1); waited += TimeSpan.FromMilliseconds(100))
+        {
+            if (request.IsCompleted)
+            {
+                return;
+            }
+
+            await using var scope = server.Services.CreateAsyncScope();
+            var waiting = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Database
+                .SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM pg_locks WHERE locktype = 'advisory' AND NOT granted""").SingleAsync(Ct);
+            if (waiting > 0)
+            {
+                return;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(100), Ct);
+        }
+
+        throw new ShouldAssertException("The payout neither waited for the stay's lock nor was answered within a minute.");
+    }
+
+    /// <summary>Online payments go to the training gateway for the rest of the test; then the settings are put back.</summary>
+    private async Task<IAsyncDisposable> PaymentsToSimulatorAsync()
+    {
+        const string key = "integrations.payment";
+        const string secretKey = "integrations.payment.secret";
+        var admin = await server.SignInAsync(Users.Admin);
+        var before = (await admin.GetAsync<List<SettingDto>>($"/api/v1/admin/settings?prefix={key}"))
+            .FirstOrDefault(s => s.Key == key && s.FacilityId is null)?.Value;
+        await server.SaveSettingAsync(admin, key, new SaveSettingRequest(
+            new JsonObject { ["enabled"] = true, ["provider"] = "simulator", ["simulatorSettlementDays"] = 0 }, null, false, null));
+        await server.SaveSettingAsync(admin, secretKey, new SaveSettingRequest(
+            new JsonObject { ["simulatorSecret"] = "integration-test-simulator-key" }, null, true, null));
+        return new Restore(async () =>
+        {
+            await server.SaveSettingAsync(admin, key, new SaveSettingRequest(before?.DeepClone() ?? new JsonObject { ["enabled"] = false }, null, false, null));
+            await server.SaveSettingAsync(admin, secretKey, new SaveSettingRequest(new JsonObject(), null, true, null));
+        });
     }
 
     private static async Task<Guid> CancelledAndApprovedAsync(ApiClient admin, ApiClient billing, ApiClient accountant, Guid billId)
@@ -115,6 +232,11 @@ public sealed class RefundPayoutWaysTests(HospitalServer server)
         {
             await billing.PostAsync<ShiftDto>("/api/v1/billing/shifts/open", new OpenShiftRequest("OP counter 1", OpeningFloat: 0m));
         }
+    }
+
+    private sealed class Restore(Func<Task> restore) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync() => await restore();
     }
 
     private static string Letters(int count) => new(Enumerable.Range(0, count).Select(_ => (char)('a' + Random.Shared.Next(26))).ToArray());
