@@ -360,8 +360,9 @@ there (any consent of it recorded at the hospital withdrawn, or a consent manage
 consents screen, where withdrawing a standing permission withdraws every grant of it): their later word ends it
 (withdrawn at the hospital), and the consent manager is told. A record-sharing consent made from an artefact before
 consents were scoped by their data items (it shared the whole record, for any purpose) is scoped once, at the next round,
-to what its data items name, for the patient's care (audited `privacy.cm_consent_scoped`); one whose items do not all
-name kinds of records is ended instead, and the consent manager told. It ends:
+to what its data items name, for the patient's care (audited `privacy.cm_consent_scoped`, with the items dropped because
+they name no kind: the rest is still shared); one none of whose items names a kind is ended by the hospital (withdrawn
+via `Hospital`, "Ended by the hospital, not withdrawn by the patient…"), and the consent manager told. It ends:
 
 - at the consent manager (`consent.withdrawn`), when the patient's consent is revoked here;
 - in the portal or at the desk (`POST /api/v1/portal/privacy/consent-artefacts/{id}/withdraw`,

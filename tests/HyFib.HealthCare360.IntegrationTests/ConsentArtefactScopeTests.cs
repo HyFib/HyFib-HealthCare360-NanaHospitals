@@ -8,6 +8,7 @@ using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.FrontOffice;
 using HyFib.HealthCare360.Modules.Privacy.Domain;
 using HyFib.HealthCare360.Modules.Privacy.Services;
+using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -178,7 +179,7 @@ public sealed class ConsentArtefactScopeTests(HospitalServer server)
     {
         var (patient, _) = await RegisterPatientAsync();
         var (code, _) = await RegisterSimulatorAsync();
-        var (named, unnamed) = ("art-" + Letters(10), "art-" + Letters(10));
+        var (named, partly, unnamed) = ("art-" + Letters(10), "art-" + Letters(10), "art-" + Letters(10));
 
         // As recorded before: the whole record, for any purpose.
         await using (var scope = server.Services.CreateAsyncScope())
@@ -186,7 +187,12 @@ public sealed class ConsentArtefactScopeTests(HospitalServer server)
             var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
             var managerId = await db.Set<ConsentManager>().Where(m => m.Code == code).Select(m => m.Id).SingleAsync(Ct);
             var received = DateTimeOffset.UtcNow.AddDays(-3);
-            foreach (var (artefactId, items) in new[] { (named, new List<string> { "lab-reports" }), (unnamed, new List<string> { "lab-reports", "discharge-summary" }) })
+            foreach (var (artefactId, items) in new[]
+                     {
+                         (named, new List<string> { "lab-reports" }),
+                         (partly, new List<string> { "lab-reports", "discharge-summary" }),
+                         (unnamed, new List<string> { "discharge-summary" }),
+                     })
             {
                 var consent = new PatientConsent
                 {
@@ -227,12 +233,26 @@ public sealed class ConsentArtefactScopeTests(HospitalServer server)
         scoped.ShareKinds.ShouldBe([SharedRecordKind.LabResults]);
         scoped.SharePurposes.ShouldBe(ConsentManagerService.CarePurposes);
 
-        // One whose items do not all name kinds of records is ended, not read as the whole record, and the consent
-        // manager told.
+        // One with an item that names no kind still shares what the others name; the item dropped is in the audit.
+        var narrowed = artefacts.Single(a => a.ArtefactId == partly);
+        narrowed.Status.ShouldBe(ConsentArtefactStatus.Active);
+        var kept = consents.Single(c => c.Id == narrowed.ConsentRecordId);
+        kept.RevokedAt.ShouldBeNull();
+        kept.ShareKinds.ShouldBe([SharedRecordKind.LabResults]);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var entityId = narrowed.Id.ToString();
+            (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking()
+                    .SingleAsync(e => e.Action == "privacy.cm_consent_scoped" && e.EntityId == entityId, Ct))
+                .Summary.ShouldNotBeNull().ShouldContain("dropped, naming no records the hospital shares: discharge-summary");
+        }
+
+        // One none of whose items names a kind is ended by the hospital, not as the patient's withdrawal, rather than read
+        // as the whole record, and the consent manager told.
         var ended = artefacts.Single(a => a.ArtefactId == unnamed);
-        (ended.Status, ended.WithdrawnVia).ShouldBe((ConsentArtefactStatus.Withdrawn, (ConsentWithdrawalSource?)ConsentWithdrawalSource.Staff));
+        (ended.Status, ended.WithdrawnVia).ShouldBe((ConsentArtefactStatus.Withdrawn, (ConsentWithdrawalSource?)ConsentWithdrawalSource.Hospital));
         ended.WithdrawalSentAt.ShouldNotBeNull();
-        consents.Single(c => c.Id == ended.ConsentRecordId).RevokedAt.ShouldNotBeNull();
+        consents.Single(c => c.Id == ended.ConsentRecordId).RevokedReason.ShouldNotBeNull().ShouldStartWith("Ended by the hospital, not withdrawn by the patient");
     }
 
     /// <summary>A record-sharing consent given at the desk a month ago, for the patient's lab results.</summary>

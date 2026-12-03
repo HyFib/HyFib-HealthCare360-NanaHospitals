@@ -38,12 +38,21 @@ public enum ConsentArtefactStatus
     Expired,
 }
 
-/// <summary>Who withdrew a consent: the patient at the consent manager, or at the hospital (portal or desk).</summary>
+/// <summary>
+/// Who ended a consent: the patient at the consent manager, or at the hospital (portal or desk); or the hospital itself,
+/// which cannot honour it (<see cref="Hospital"/>), not the patient's word.
+/// </summary>
 public enum ConsentWithdrawalSource
 {
     ConsentManager = 0,
     Portal,
     Staff,
+
+    /// <summary>
+    /// The hospital ended it: none of its data items names records the hospital shares, so it cannot be honoured as given.
+    /// The consent manager is told, as of a withdrawal made at the hospital.
+    /// </summary>
+    Hospital,
 }
 
 /// <summary>

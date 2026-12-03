@@ -642,16 +642,17 @@ public sealed class ConsentManagerService(
     /// <summary>
     /// A record-sharing consent made from an artefact before consents were scoped by their data items (it shares the whole
     /// record, for any purpose) shares from now what its data items name, for the patient's care (<see cref="CarePurposes"/>).
-    /// One whose items do not all name kinds of records is ended, rather than read as the whole record, and the consent
-    /// manager is told, so it can send the patient's consent again in words the hospital reads.
+    /// Items that name no kind are dropped, and recorded in the audit; the rest is still shared. One none of whose items names
+    /// a kind is ended by the hospital (<see cref="ConsentWithdrawalSource.Hospital"/>), rather than read as the whole record,
+    /// and the consent manager is told, so it can send the patient's consent again in words the hospital reads.
     /// </summary>
     private async Task ScopeAsync(ConsentArtefact artefact, DateTimeOffset now, CancellationToken ct)
     {
         var named = SharingDataItems.Read(artefact.DataItems);
-        if (named.Unknown.Count > 0 || named.Kinds.Count == 0)
+        if (named.Kinds.Count == 0)
         {
-            await EndAsync(artefact, ConsentArtefactStatus.Withdrawn, ConsentWithdrawalSource.Staff,
-                Fit($"Its data items are not all kinds of records the hospital shares ({string.Join(", ", named.Unknown)}): it is ended rather than read as the whole record", 500),
+            await EndAsync(artefact, ConsentArtefactStatus.Withdrawn, ConsentWithdrawalSource.Hospital,
+                Fit($"Ended by the hospital, not withdrawn by the patient: none of its data items names records the hospital shares ({string.Join(", ", named.Unknown)})", 500),
                 null, now, ct);
             return;
         }
@@ -664,12 +665,13 @@ public sealed class ConsentManagerService(
         }
 
         audit.Add(new AuditEntry(AuditCategories.Data, "privacy.cm_consent_scoped",
-            $"Consent for record sharing (artefact {artefact.ArtefactId}) now shares only what it names: {string.Join(", ", named.Kinds.Select(SharingDataItems.NameOf))}")
+            $"Consent for record sharing (artefact {artefact.ArtefactId}) now shares only what it names: {string.Join(", ", named.Kinds.Select(SharingDataItems.NameOf))}"
+            + (named.Unknown.Count > 0 ? $"; dropped, naming no records the hospital shares: {Fit(string.Join(", ", named.Unknown), 300)}" : string.Empty))
         {
             PatientId = artefact.PatientId,
             EntityType = nameof(ConsentArtefact),
             EntityId = artefact.Id.ToString(),
-            Details = new { artefact = artefact.ArtefactId, items = artefact.DataItems, kinds = named.Kinds, purposes = consent.SharePurposes },
+            Details = new { artefact = artefact.ArtefactId, items = artefact.DataItems, kinds = named.Kinds, dropped = named.Unknown, purposes = consent.SharePurposes },
         });
     }
 
@@ -699,7 +701,8 @@ public sealed class ConsentManagerService(
 
     private async Task SendWithdrawalAsync(ConsentArtefact artefact, CancellationToken ct)
     {
-        if (artefact.WithdrawnVia is not (ConsentWithdrawalSource.Portal or ConsentWithdrawalSource.Staff) || artefact.WithdrawalSentAt is not null)
+        if (artefact.WithdrawnVia is not (ConsentWithdrawalSource.Portal or ConsentWithdrawalSource.Staff or ConsentWithdrawalSource.Hospital)
+            || artefact.WithdrawalSentAt is not null)
         {
             return;
         }

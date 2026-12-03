@@ -65,7 +65,10 @@ Integration partners (a referral hospital, a health information exchange) get th
    Staff see a patient's clinical notes, procedures, vital signs, diagnoses and doses from every facility; the ABDM
    export, a staff download for the patient's own locker, is not limited this way.
 4. The partner states why it reads in `X-Purpose-Of-Use` with each request (for example `TREAT`), as patients'
-   consents may allow some purposes only ([Consent and access rules](#consent-and-access-rules)).
+   consents may allow some purposes only ([Consent and access rules](#consent-and-access-rules)). A patient who shares
+   through a consent manager (DPDP, [privacy.md](privacy.md)) can be read only with `X-Purpose-Of-Use` set to `TREAT`,
+   `ETREAT`, `CAREMGT` or `PATRQT`: without the header their records are not shared, so a search comes back empty and a
+   read is refused.
 
 ### SMART on FHIR (partner applications)
 
@@ -230,7 +233,10 @@ not be decrypted (no value).
 | any | anything else under `/fhir` | anonymous, rate limit `public` | `OperationOutcome` 404 (unknown interaction) or 405 (the API is read-only) |
 
 * Every read and search may carry `X-Purpose-Of-Use` (an HL7 v3 ActReason code, see
-  [Consent and access rules](#consent-and-access-rules)); an unknown code is refused with 400 `invalid-parameter`.
+  [Consent and access rules](#consent-and-access-rules)); an unknown code is refused with 400 `invalid-parameter`. A
+  consent limited to some purposes admits only a reader who states one of them: a patient sharing through a consent
+  manager is read only with `TREAT`, `ETREAT`, `CAREMGT` or `PATRQT`, and without the header their records are left out
+  of searches (which come back empty) and a read is refused (403 `consent-required`).
 * Content type `application/fhir+json; charset=utf-8`; `_pretty=true` indents. `_format` and `Accept` must allow JSON
   (406 otherwise). Responses carry `Cache-Control: no-store` (the CapabilityStatement `no-cache`).
 * Paging: `_count` (default 20, capped at **100** — the `self` link shows the size used; `0` returns only `total`) and
