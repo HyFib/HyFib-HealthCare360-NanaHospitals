@@ -94,8 +94,21 @@ gets each question's stem and options only, and the explanations only after the 
 
 **Accounts.** HR (in the portal, below) gives each person a user name (`kavya.op`) and a temporary password (`K7QH-M3XP-9RTD`). At the first
 sign-in the portal asks for a new password, and refuses everything else until it has one: at least 10 characters, not
-the temporary one, and without the person's user name or name. Five wrong passwords in a row lock the account for 15
-minutes; the message never says which part was wrong. A sign-in lasts 12 hours from the last use.
+the temporary one, without the person's user name or name, and not one that people often choose (`Password@2026`,
+`Nana#Hospital1`, only digits: `lib/accounts.mjs`, `isCommonPassword`). A temporary password HR gives in the portal
+works for 3 days (72 hours); after that, sign-in says so and HR gives a new one. The roster's first passwords do not
+expire, as nobody could give the administrator a new one. A sign-in lasts 12 hours from the last use.
+
+Wrong passwords, at sign-in and at a password change, are counted over the last 15 minutes by the address they come
+from (Cloudflare's `CF-Connecting-IP`), in the table `sign_in_failures`:
+
+- 5 to one account from one address lock that account **for that address**: someone guessing from elsewhere cannot keep
+  the person out. While it is locked, no password is checked, not even by a password change in a session already open.
+- 20 to one account from any addresses lock it everywhere.
+- 50 from one address, to any user names (those no account has included), make that address wait; 500 from everywhere
+  together make every sign-in wait. The answer is 429, "Wait 15 minutes".
+
+The message never says which part was wrong. HR's **Reset password**, and **Activate**, clear the account's count.
 
 ## How it is made
 
@@ -270,7 +283,7 @@ $W dev --config wrangler.local.jsonc                                # http://127
 ## Tests
 
 ```bash
-node --test src/web/training/test/                 # the rules: 142 tests, about two seconds
+node --test src/web/training/test/                 # the rules: 163 tests, about a minute
 node --test src/web/training/e2e/portal.e2e.mjs    # the portal under wrangler dev: 24 tests, about six minutes
 ```
 
@@ -289,6 +302,10 @@ progress for and take the quiz of every required or optional video of theirs and
 required videos) and `optional`; every required video passed and an optional one failed is complete, and only optional
 videos passed is at 0; the report, its CSV and a person's page; the statistics of a video counting every attempt; the
 staff routes' two counts; and `/api/curriculum` and its page for HR, the administrator and no learner.
+`test/limits.test.mjs` runs it the same way (`test/harness.mjs`, where each call to the database takes a turn of the
+event loop, as a round trip to D1 does, so that requests sent at once interleave): the sign-in limits by address and
+user name, a locked account's password change, the expiry of HR's temporary passwords, and two quiz starts, or two
+progress posts, sent at once.
 
 The end-to-end test runs `wrangler dev` with `wrangler.local.jsonc`, a local D1 and R2 in a temporary folder, the
 migrations, accounts made by `roster.mjs` from a small roster, and three real videos from `training/out`. Chromium signs

@@ -51,13 +51,28 @@ const COOKIE = 'hc360t';
 const SESSION_MS = 12 * 60 * 60 * 1000;
 /** A session's expiry moves on with use, written at most this often. */
 const SESSION_REFRESH_MS = 5 * 60 * 1000;
-const MAX_FAILED = 5;
-const LOCK_MS = 15 * 60 * 1000;
+/**
+ * Wrong passwords (at sign-in, or at a password change) counted over the last 15 minutes (migrations/0003): from one
+ * address to one account, the account locks for that address (so that someone guessing elsewhere cannot keep a person
+ * out); to one account from every address, it locks for all; from one address to any accounts, or from everywhere, sign-in
+ * waits. The address is Cloudflare's CF-Connecting-IP.
+ */
+export const LIMITS = Object.freeze({ windowMs: 15 * 60 * 1000, pair: 5, account: 20, address: 50, everyone: 500 });
+/** A temporary password from HR (a new account, or a reset) signs in for this long. */
+export const TEMPORARY_PASSWORD_MS = 72 * 60 * 60 * 1000;
 // 64 KB: a list of 100 people to add at once, with long names and four roles each, is more than 16 KB of JSON.
 const MAX_BODY = 64 * 1024;
 const CSP = "default-src 'self'; media-src 'self'; frame-ancestors 'none'";
 const SIGN_IN_FAILED =
   'Sign-in failed. Check your user name and password, and try again. After 5 wrong passwords in a row, the account is locked for 15 minutes.';
+const TOO_MANY = {
+  error: 'too_many_attempts',
+  message: 'There have been too many wrong passwords. Wait 15 minutes, then try again.',
+};
+const PASSWORD_EXPIRED = {
+  error: 'password_expired',
+  message: 'This temporary password has expired: it works for 3 days. Ask HR for a new one.',
+};
 
 export default {
   async fetch(request, env) {
@@ -286,7 +301,7 @@ async function authenticate(cx) {
   const tokenHash = await sha256Hex(token);
   const row = await cx.env.DB.prepare(
     `SELECT s.expires_at AS expires_at, s.created_at AS signed_in_at, u.id, u.username, u.name, u.department, u.roles,
-            u.is_admin, u.can_report, u.can_manage, u.must_change, u.password_hash
+            u.is_admin, u.can_report, u.can_manage, u.must_change, u.password_hash, u.locked_until
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1`,
   )
@@ -299,50 +314,95 @@ async function authenticate(cx) {
       .run();
     cx.cookies.push(sessionCookie(token));
   }
-  cx.auth = { user: toUser(row), tokenHash, signedInAt: row.signed_in_at, passwordHash: row.password_hash };
+  cx.auth = {
+    user: toUser(row),
+    tokenHash,
+    signedInAt: row.signed_in_at,
+    passwordHash: row.password_hash,
+    lockedUntil: row.locked_until ?? 0,
+  };
   return cx.auth;
 }
 
 const cleanUsername = (value) => (typeof value === 'string' ? value.trim().toLowerCase() : '');
 
-/** A wrong password: counted, and at the fifth in a row the account locks for 15 minutes (and the count restarts). */
-async function countFailure(db, userId, now) {
-  await db
+/** Where a request came from, as Cloudflare says (the same under node/server.mjs, behind the tunnel). */
+const clientAddress = (cx) => (cx.request.headers.get('CF-Connecting-IP') ?? '').trim().slice(0, 64) || 'unknown';
+
+/**
+ * What the wrong passwords of the last 15 minutes allow for this user name from this address: 'ok', 'locked' (the
+ * account, for this address or for all) or 'wait' (this address, or everyone, has tried too often). Read before any
+ * password is checked, so that a locked account is not a password oracle.
+ */
+async function failureState(db, username, ip, now) {
+  const since = now - LIMITS.windowMs;
+  const row = await db
     .prepare(
-      `UPDATE users SET
-         locked_until = CASE WHEN failed_count + 1 >= ?1 THEN ?2 ELSE locked_until END,
-         failed_count = CASE WHEN failed_count + 1 >= ?1 THEN 0 ELSE failed_count + 1 END
-       WHERE id = ?3`,
+      `SELECT COUNT(*) AS everyone,
+              COALESCE(SUM(ip = ?2), 0) AS address,
+              COALESCE(SUM(username = ?3), 0) AS account,
+              COALESCE(SUM(username = ?3 AND ip = ?2), 0) AS pair
+         FROM sign_in_failures WHERE at > ?1`,
     )
-    .bind(MAX_FAILED, now + LOCK_MS, userId)
-    .run();
+    .bind(since, ip, username)
+    .first();
+  if (row.address >= LIMITS.address || row.everyone >= LIMITS.everyone) return 'wait';
+  if (row.pair >= LIMITS.pair || row.account >= LIMITS.account) return 'locked';
+  return 'ok';
 }
+
+/** A wrong password, counted (and failures older than a day forgotten). */
+const recordFailure = (db, username, ip, now) =>
+  db.batch([
+    db.prepare('INSERT INTO sign_in_failures (at, username, ip) VALUES (?, ?, ?)').bind(now, username, ip),
+    db.prepare('DELETE FROM sign_in_failures WHERE at < ?').bind(now - 24 * 60 * 60 * 1000),
+  ]);
+
+/** Statements that forget an account's wrong passwords: from every address, or (`ip`) from one. */
+const forgetFailures = (db, username, ip) =>
+  ip
+    ? db.prepare('DELETE FROM sign_in_failures WHERE username = ? AND ip = ?').bind(username, ip)
+    : db.prepare('DELETE FROM sign_in_failures WHERE username = ?').bind(username);
 
 async function login(cx, _auth, body) {
   const db = cx.env.DB;
   const username = cleanUsername(body.username);
   const password = typeof body.password === 'string' ? body.password : '';
   const failed = () => json({ error: 'sign_in_failed', message: SIGN_IN_FAILED }, 401);
-  const user =
-    username && username.length <= 64
-      ? await db
-          .prepare('SELECT id, password_hash, must_change, locked_until, active FROM users WHERE username = ?')
-          .bind(username)
-          .first()
-      : null;
-  const usable = user && user.active && !(user.locked_until > cx.now) && password && password.length <= MAX_PASSWORD;
+  if (!username || username.length > 64) {
+    await verifyPassword(password.slice(0, MAX_PASSWORD), DUMMY_HASH);
+    return failed();
+  }
+  const ip = clientAddress(cx);
+  const state = await failureState(db, username, ip, cx.now);
+  if (state === 'wait') return json(TOO_MANY, 429, { 'Retry-After': String(LIMITS.windowMs / 1000) });
+  const user = await db
+    .prepare(
+      'SELECT id, password_hash, must_change, password_expires_at, locked_until, active FROM users WHERE username = ?',
+    )
+    .bind(username)
+    .first();
+  const usable =
+    user &&
+    user.active &&
+    !(user.locked_until > cx.now) &&
+    state === 'ok' &&
+    password &&
+    password.length <= MAX_PASSWORD;
   // The same work whatever is wrong, so that the time taken does not tell an account that exists from one that does not.
   const matches = await verifyPassword(password.slice(0, MAX_PASSWORD), usable ? user.password_hash : DUMMY_HASH);
-  if (!usable) return failed();
-  if (!matches) {
-    await countFailure(db, user.id, cx.now);
+  if (!usable || !matches) {
+    // A locked account's tries are not counted again: the lock ends 15 minutes after the last wrong password checked.
+    if (state === 'ok') await recordFailure(db, username, ip, cx.now);
     return failed();
+  }
+  if (user.must_change && user.password_expires_at != null && user.password_expires_at <= cx.now) {
+    return json(PASSWORD_EXPIRED, 401);
   }
   const token = randomToken(32);
   await db.batch([
-    db
-      .prepare('UPDATE users SET failed_count = 0, locked_until = NULL, last_login_at = ? WHERE id = ?')
-      .bind(cx.now, user.id),
+    db.prepare('UPDATE users SET failed_count = 0, last_login_at = ? WHERE id = ?').bind(cx.now, user.id),
+    forgetFailures(db, username, ip),
     db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(cx.now),
     db
       .prepare('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
@@ -369,8 +429,21 @@ async function changePassword(cx, auth, body) {
   const next = normalizePassword(typeof body.newPassword === 'string' ? body.newPassword : '');
   const problem = passwordProblem(next, current, auth.user.username);
   if (problem) return json({ error: 'weak_password', message: problem }, 400);
+  // A locked account checks no password here either: a held session must not be a way round the lock.
+  const ip = clientAddress(cx);
+  const state = auth.lockedUntil > cx.now ? 'locked' : await failureState(db, auth.user.username, ip, cx.now);
+  if (state === 'wait') return json(TOO_MANY, 429, { 'Retry-After': String(LIMITS.windowMs / 1000) });
+  if (state === 'locked') {
+    return json(
+      {
+        error: 'locked',
+        message: 'After 5 wrong passwords in a row, the account is locked for 15 minutes. Try again later.',
+      },
+      403,
+    );
+  }
   if (!(await verifyPassword(current.slice(0, MAX_PASSWORD), auth.passwordHash))) {
-    await countFailure(db, auth.user.id, cx.now);
+    await recordFailure(db, auth.user.username, ip, cx.now);
     return json(
       { error: 'wrong_password', message: 'The current password is not right. Type the password you signed in with.' },
       400,
@@ -379,9 +452,10 @@ async function changePassword(cx, auth, body) {
   await db.batch([
     db
       .prepare(
-        'UPDATE users SET password_hash = ?, must_change = 0, failed_count = 0, locked_until = NULL WHERE id = ?',
+        'UPDATE users SET password_hash = ?, must_change = 0, password_expires_at = NULL, failed_count = 0, locked_until = NULL WHERE id = ?',
       )
       .bind(await hashPassword(next), auth.user.id),
+    forgetFailures(db, auth.user.username),
     // Signed out everywhere else.
     db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').bind(auth.user.id, auth.tokenHash),
   ]);
@@ -489,7 +563,7 @@ async function statusesFor(cx, user, ids) {
     const results = await db.batch(
       failed.map(([id, last]) =>
         db
-          .prepare('SELECT from_s, to_s FROM views WHERE user_id = ? AND module = ? AND at > ?')
+          .prepare('SELECT from_s, to_s FROM views WHERE user_id = ? AND module = ? AND at > ? AND pending = 0')
           .bind(user.id, id, last.submitted_at),
       ),
     );
@@ -605,14 +679,30 @@ async function postProgress(cx, auth, body) {
   }
   const claim = unionSeconds(ranges);
   if (claim > 0) {
+    // Written first (pending), then checked against every other post, this one's rows left out: two posts at once each
+    // see the other, so together they cannot claim more than one could (a check before writing let both through). A post
+    // that fails the check is taken back; one that passes stops being pending, and only then counts as watched.
+    const inserted = await db.batch(
+      ranges.map(([from, to]) =>
+        db
+          .prepare(
+            'INSERT INTO views (user_id, module, from_s, to_s, at, pending) VALUES (?, ?, ?, ?, ?, 1) RETURNING id',
+          )
+          .bind(auth.user.id, mod.id, from, to, cx.now),
+      ),
+    );
+    const mine = JSON.stringify(inserted.map((r) => r.results[0].id));
     const { results: posts } = await db
       .prepare(
-        'SELECT at, SUM(to_s - from_s) AS seconds FROM views WHERE user_id = ? AND at > ? GROUP BY at ORDER BY at DESC LIMIT 2000',
+        `SELECT at, SUM(to_s - from_s) AS seconds FROM views
+          WHERE user_id = ? AND at > ? AND id NOT IN (SELECT value FROM json_each(?))
+          GROUP BY at ORDER BY at DESC LIMIT 2000`,
       )
-      .bind(auth.user.id, cx.now - WINDOW_MS)
+      .bind(auth.user.id, cx.now - WINDOW_MS, mine)
       .all();
     const check = plausible({ now: cx.now, claim, posts, sessionStart: auth.signedInAt });
     if (!check.ok) {
+      await db.prepare('DELETE FROM views WHERE id IN (SELECT value FROM json_each(?))').bind(mine).run();
       return json(
         {
           error: 'implausible_progress',
@@ -624,19 +714,19 @@ async function postProgress(cx, auth, body) {
         422,
       );
     }
-    const results = await db.batch([
-      ...ranges.map(([from, to]) =>
-        db
-          .prepare('INSERT INTO views (user_id, module, from_s, to_s, at) VALUES (?, ?, ?, ?, ?)')
-          .bind(auth.user.id, mod.id, from, to, cx.now),
-      ),
-      db.prepare('SELECT from_s, to_s FROM views WHERE user_id = ? AND module = ?').bind(auth.user.id, mod.id),
+    const [, { results: views }] = await db.batch([
+      db.prepare('UPDATE views SET pending = 0 WHERE id IN (SELECT value FROM json_each(?))').bind(mine),
+      db
+        .prepare('SELECT from_s, to_s FROM views WHERE user_id = ? AND module = ? AND pending = 0')
+        .bind(auth.user.id, mod.id),
     ]);
-    const all = results.at(-1).results.map((r) => [r.from_s, r.to_s]);
+    const all = views.map((r) => [r.from_s, r.to_s]);
+    // The union only grows: a post that read the views before another's were accepted cannot lower it.
     await db
       .prepare(
         `INSERT INTO progress (user_id, module, watched_seconds, duration, updated_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (user_id, module) DO UPDATE SET watched_seconds = excluded.watched_seconds,
+         ON CONFLICT (user_id, module) DO UPDATE SET
+           watched_seconds = MIN(MAX(progress.watched_seconds, excluded.watched_seconds), excluded.duration),
            duration = excluded.duration, updated_at = excluded.updated_at`,
       )
       .bind(auth.user.id, mod.id, Math.min(unionSeconds(all), mod.seconds), mod.seconds, cx.now)
@@ -690,11 +780,27 @@ async function startQuiz(cx, auth, _body, id) {
   if (!open || ids.length !== QUIZ_SIZE || !ids.every((q) => QUESTIONS.has(q))) {
     const previous = results.find((a) => a.submitted_at != null);
     ids = drawQuestions(QUIZ[id], mod.objectives.length, previous ? parseList(previous.question_ids) : []);
-    const row = await db
-      .prepare('INSERT INTO attempts (user_id, module, question_ids, started_at) VALUES (?, ?, ?, ?) RETURNING id')
-      .bind(auth.user.id, id, JSON.stringify(ids), cx.now)
-      .first();
-    attemptId = row.id;
+    try {
+      // An open attempt whose questions the quiz no longer has is dropped (it was never sent). The unique index
+      // attempts_one_open (migrations/0003) lets only one start at a time make an attempt.
+      const [, inserted] = await db.batch([
+        db.prepare('DELETE FROM attempts WHERE id = ? AND submitted_at IS NULL').bind(open?.id ?? 0),
+        db
+          .prepare('INSERT INTO attempts (user_id, module, question_ids, started_at) VALUES (?, ?, ?, ?) RETURNING id')
+          .bind(auth.user.id, id, JSON.stringify(ids), cx.now),
+      ]);
+      attemptId = inserted.results[0].id;
+    } catch (error) {
+      if (!isUniqueClash(error)) throw error;
+      // Another start (a second tab, a double click) made it first: that attempt is given, with its questions.
+      const made = await db
+        .prepare('SELECT id, question_ids FROM attempts WHERE user_id = ? AND module = ? AND submitted_at IS NULL')
+        .bind(auth.user.id, id)
+        .first();
+      if (!made) throw error;
+      attemptId = made.id;
+      ids = parseList(made.question_ids);
+    }
   }
   return json({ attemptId, module: id, questions: ids.map((q) => publicQuestion(QUESTIONS.get(q))), rules: RULES });
 }
@@ -1249,10 +1355,19 @@ async function staffCreate(cx, auth, body) {
   const statements = rows.flatMap((row, i) => [
     db
       .prepare(
-        `INSERT INTO users (username, name, department, roles, is_admin, can_report, can_manage, password_hash, must_change, active, created_at, created_by)
-         VALUES (?, ?, ?, ?, 0, 0, 0, ?, 1, 1, ?, ?)`,
+        `INSERT INTO users (username, name, department, roles, is_admin, can_report, can_manage, password_hash, must_change, password_expires_at, active, created_at, created_by)
+         VALUES (?, ?, ?, ?, 0, 0, 0, ?, 1, ?, 1, ?, ?)`,
       )
-      .bind(row.username, row.name, row.department, JSON.stringify(row.roles), hashes[i], cx.now, auth.user.id),
+      .bind(
+        row.username,
+        row.name,
+        row.department,
+        JSON.stringify(row.roles),
+        hashes[i],
+        cx.now + TEMPORARY_PASSWORD_MS,
+        cx.now,
+        auth.user.id,
+      ),
     db
       .prepare(
         `INSERT INTO account_events (at, actor_id, actor_username, action, target_id, target_username, detail)
@@ -1348,14 +1463,20 @@ async function resetPassword(cx, auth, body) {
   await db.batch([
     db
       .prepare(
-        'UPDATE users SET password_hash = ?, must_change = 1, failed_count = 0, locked_until = NULL WHERE id = ?',
+        'UPDATE users SET password_hash = ?, must_change = 1, password_expires_at = ?, failed_count = 0, locked_until = NULL WHERE id = ?',
       )
-      .bind(await hashPassword(temporary), row.id),
+      .bind(await hashPassword(temporary), cx.now + TEMPORARY_PASSWORD_MS, row.id),
+    forgetFailures(db, row.username),
     db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(row.id),
     eventRow(db, cx, auth, 'password_reset', row),
   ]);
   // Shown once, to the person who asked; it is not kept anywhere but as a hash.
-  return json({ username: row.username, name: row.name, temporaryPassword: temporary });
+  return json({
+    username: row.username,
+    name: row.name,
+    temporaryPassword: temporary,
+    expiresAt: cx.now + TEMPORARY_PASSWORD_MS,
+  });
 }
 
 async function setActive(cx, auth, body, active) {
@@ -1370,6 +1491,7 @@ async function setActive(cx, auth, body, active) {
     db
       .prepare('UPDATE users SET active = ?, failed_count = 0, locked_until = NULL WHERE id = ?')
       .bind(active ? 1 : 0, row.id),
+    forgetFailures(db, row.username),
     ...(active ? [] : [db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(row.id)]),
     eventRow(db, cx, auth, active ? 'activated' : 'deactivated', row),
   ]);

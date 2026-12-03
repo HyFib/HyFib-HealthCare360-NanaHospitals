@@ -64,7 +64,7 @@ function printSlips(people) {
         el('p', { text: `Department: ${p.department}` }),
         el('p', {}, 'User name: ', el('strong', { text: p.username })),
         el('p', {}, 'Temporary password: ', el('strong', { class: 'secret', text: p.temporaryPassword })),
-        el('p', { text: 'You will choose your own password at the first sign-in.' }),
+        el('p', { text: 'Sign in within 3 days: then this password stops working. You will choose your own.' }),
       ),
     ),
   );
@@ -101,7 +101,7 @@ function showPassword(box, intro, person) {
     el('p', {}, 'Temporary password:'),
     el('p', { class: 'secret', text: person.temporaryPassword }),
     el('p', {
-      text: 'This password is shown only now. Give it to the person yourself. They choose their own password when they sign in.',
+      text: 'This password is shown only now, and works for 3 days. Give it to the person yourself. They choose their own password when they sign in.',
     }),
     el(
       'div',
@@ -340,7 +340,7 @@ $('many-create').addEventListener('click', async () => {
     'ok',
     el('p', { text: `${created.length} account${created.length === 1 ? ' is' : 's are'} made.` }),
     el('p', {
-      text: 'The temporary passwords are shown only now. Download them or print the slips before you leave this page, and give each person their own.',
+      text: 'The temporary passwords are shown only now, and each works for 3 days. Download them or print the slips before you leave this page, and give each person their own.',
     }),
     el(
       'div',
