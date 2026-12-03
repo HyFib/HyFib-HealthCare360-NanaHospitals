@@ -5,6 +5,7 @@ using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Files;
 using HyFib.HealthCare360.Platform.Localization;
 using HyFib.HealthCare360.Platform.Messaging;
+using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Numbering;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
@@ -60,7 +61,7 @@ public static class ModuleServiceCollectionExtensions
 {
     /// <summary>
     /// Registers the modules and scans their assemblies for validators, seeders, domain-event handlers, outbox handlers,
-    /// approval actions, record history sources and the owners of stored files,
+    /// approval actions, record history sources, the owners of stored files and the checks of messages to patients' numbers,
     /// so modules never need to touch shared registration code.
     /// </summary>
     public static ModuleCatalog AddHospitalModules(this IServiceCollection services, IConfiguration configuration, IEnumerable<IModule> modules)
@@ -79,6 +80,7 @@ public static class ModuleServiceCollectionExtensions
             RegisterImplementations(services, assembly, typeof(IApprovalAction));
             RegisterImplementations(services, assembly, typeof(IRecordHistorySource));
             RegisterImplementations(services, assembly, typeof(IStoredFileOwner));
+            RegisterImplementations(services, assembly, typeof(IPatientNumberCheck));
             RegisterOpenGeneric(services, assembly, typeof(IDomainEventHandler<>));
         }
 
