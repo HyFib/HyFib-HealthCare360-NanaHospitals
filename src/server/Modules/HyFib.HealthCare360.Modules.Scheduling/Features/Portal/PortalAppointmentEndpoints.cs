@@ -279,6 +279,8 @@ internal static class PortalAppointmentEndpoints
             return Error.NotFound(nameof(Appointment), id).ToProblem();
         }
 
+        // A booking moved before its payment went through: the payment is the new booking's (FO-6).
+        appointment = await payments.CarrierAsync(appointment, ct);
         var result = await payments.ConfirmAsync(appointment, request.OrderId.Trim(), request.PaymentId.Trim(), request.Signature.Trim(), ct);
         if (result.IsFailure)
         {
@@ -311,6 +313,7 @@ internal static class PortalAppointmentEndpoints
             return Error.NotFound(nameof(Appointment), id).ToProblem();
         }
 
+        appointment = await payments.CarrierAsync(appointment, ct);
         var alreadyPaid = appointment.PaymentStatus == AppointmentPaymentStatus.PaidOnline;
         var result = await payments.VerifyWithGatewayAsync(appointment, ct);
         if (result.IsFailure)

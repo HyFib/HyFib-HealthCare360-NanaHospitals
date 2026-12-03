@@ -1,7 +1,14 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using HyFib.HealthCare360.Integrations.Domain;
 using HyFib.HealthCare360.Modules.Billing.Domain;
+using HyFib.HealthCare360.Modules.Billing.Features.Gateway;
 using HyFib.HealthCare360.Modules.Billing.Services;
 using HyFib.HealthCare360.Modules.Scheduling.Domain;
 using HyFib.HealthCare360.Modules.Scheduling.Features.Appointments;
+using HyFib.HealthCare360.Modules.Scheduling.Features.Portal;
 using HyFib.HealthCare360.Platform.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -91,5 +98,103 @@ public sealed class RescheduledPaymentOrderTests(HospitalServer server)
                 r => r.Amount.ShouldBe(advance.Amount),
                 r => r.Reason.ShouldContain($"was rescheduled to {moved.Number}"));
         }
+    }
+
+    [Fact]
+    public async Task The_checkout_left_open_on_a_moved_booking_pays_the_new_booking_by_its_webhook()
+    {
+        await using var gateway = await BookingPaidTwiceTests.PaymentsToSimulatorAsync(server);
+        var (portal, booked, order) = await PortalBookingStartedAsync("Sivakami", daysAhead: 11);
+        var moved = await MoveAsync(booked.Id, daysAhead: 12);
+
+        // The patient pays the checkout still open on their phone, after the desk moved the booking.
+        var payment = await PayAsync(order);
+        (await DeliverAsync(OrderPaid(order, payment))).ShouldBe(new WebhookAck(true));
+
+        var now = await AppointmentAsync(server, moved.Id);
+        (now.PaymentStatus, now.GatewayOrderId, now.GatewayPaymentId).ShouldBe((AppointmentPaymentStatus.PaidOnline, order, payment));
+        (await AppointmentAsync(server, booked.Id)).GatewayPaymentId.ShouldBeNull("the payment is the new booking's, not the moved one's");
+        (await portal.GetAsync<List<PortalAppointment>>("/api/v1/portal/appointments")).Single(a => a.Id == moved.Id).PaymentStatus
+            .ShouldBe(AppointmentPaymentStatus.PaidOnline);
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var advance = await db.Set<PatientAdvance>().IgnoreQueryFilters().AsNoTracking().SingleAsync(a => a.GatewayPaymentId == payment, Ct);
+        (await db.Set<Refund>().IgnoreQueryFilters().AnyAsync(r => r.AdvanceId == advance.Id, Ct)).ShouldBeFalse("it paid the booking, nothing to refund");
+    }
+
+    [Fact]
+    public async Task Checking_the_payment_of_a_moved_booking_answers_for_the_booking_it_was_moved_to()
+    {
+        await using var gateway = await BookingPaidTwiceTests.PaymentsToSimulatorAsync(server);
+        var (portal, booked, order) = await PortalBookingStartedAsync("Thangam", daysAhead: 13);
+        var moved = await MoveAsync(booked.Id, daysAhead: 14);
+        var payment = await PayAsync(order);
+
+        // The portal comes back to the booking it opened the checkout from: it is told the payment went through, for the
+        // booking the patient now has, not "no online payment was started" (which would have them pay again).
+        var answer = await portal.PostAsync<PortalAppointment>($"/api/v1/portal/appointments/{booked.Id}/payment/verify");
+        (answer.Id, answer.PaymentStatus).ShouldBe((moved.Id, AppointmentPaymentStatus.PaidOnline));
+        (await AppointmentAsync(server, moved.Id)).GatewayPaymentId.ShouldBe(payment);
+    }
+
+    private const string SimulatorSecret = "integration-test-simulator-key";
+
+    /// <summary>A patient's portal booking, paid online, whose checkout the patient opened and has not paid yet.</summary>
+    private async Task<(ApiClient Portal, PortalAppointment Booked, string OrderId)> PortalBookingStartedAsync(string firstName, int daysAhead)
+    {
+        var desk = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await DoctorIdAsync(server);
+        var (patient, phone) = await RegisterAsync(desk, firstName);
+        var slot = (await FreeSlotsAsync(desk, doctor, daysAhead)).Single();
+        var portal = await server.SignInToPortalAsync(phone);
+        var booked = await portal.PostAsync<PortalBookingResult>("/api/v1/portal/appointments", new PortalBookAppointmentRequest(
+            patient.Id, doctor, slot.StartsAt, AppointmentVisitType.New, IsTelehealth: false, "Knee pain", PayOnline: true));
+        var order = booked.Payment.ShouldNotBeNull("the training gateway takes online payments").OrderId;
+        await BookingPaidTwiceTests.SetSimulatorAsync(server, order, SimulatorTransactionStatus.Created);
+        return (portal, booked.Appointment, order);
+    }
+
+    /// <summary>The desk moves the booking to another day, before its payment went through.</summary>
+    private async Task<AppointmentDetail> MoveAsync(Guid appointmentId, int daysAhead)
+    {
+        var desk = await server.SignInAsync(Users.FrontOffice);
+        var slot = (await FreeSlotsAsync(desk, await DoctorIdAsync(server), daysAhead)).Single();
+        return await desk.PostAsync<AppointmentDetail>($"/api/v1/scheduling/appointments/{appointmentId}/reschedule",
+            new RescheduleAppointmentRequest(slot.StartsAt, null, null, "Patient asked for another day"));
+    }
+
+    /// <summary>The patient pays the order on the training gateway; the payment the gateway took.</summary>
+    private async Task<string> PayAsync(string orderId)
+    {
+        await BookingPaidTwiceTests.SetSimulatorAsync(server, orderId, SimulatorTransactionStatus.Captured);
+        await using var scope = server.Services.CreateAsyncScope();
+        return (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<SimulatorTransaction>().AsNoTracking()
+            .Where(t => t.ExternalId == orderId)
+            .Select(t => t.PaymentId)
+            .SingleAsync(Ct)).ShouldNotBeNull();
+    }
+
+    /// <summary>Razorpay's <c>order.paid</c> event for a payment on an order.</summary>
+    private static string OrderPaid(string orderId, string paymentId) => new JsonObject
+    {
+        ["entity"] = "event",
+        ["event"] = "order.paid",
+        ["payload"] = new JsonObject
+        {
+            ["payment"] = new JsonObject { ["entity"] = new JsonObject { ["id"] = paymentId, ["order_id"] = orderId, ["status"] = "captured" } },
+            ["order"] = new JsonObject { ["entity"] = new JsonObject { ["id"] = orderId, ["status"] = "paid" } },
+        },
+    }.ToJsonString();
+
+    private async Task<WebhookAck?> DeliverAsync(string body)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/billing/webhooks/payment-gateway")
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Add("X-Razorpay-Signature", Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(SimulatorSecret), Encoding.UTF8.GetBytes(body))));
+        request.Headers.Add("X-Razorpay-Event-Id", "evt" + Guid.NewGuid().ToString("N")[..20]);
+        using var response = await server.Anonymous(ownAddress: true).Http.SendAsync(request, Ct);
+        return response.StatusCode == HttpStatusCode.Unauthorized ? null : await ApiClient.ReadAsync<WebhookAck>(response, HttpMethod.Post, "webhook");
     }
 }
