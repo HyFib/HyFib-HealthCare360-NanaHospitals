@@ -19,6 +19,14 @@ export function noteAccess(encounter: Pick<EncounterDetail, 'status' | 'mayWrite
   return encounter.maySign === false && encounter.status === 'InProgress' ? 'scribe' : 'write';
 }
 
+/**
+ * Signing the note books its follow-up: an out-patient note does; a note of a stay, or an in-patient one, never does, so
+ * its follow-up date is neither checked nor warned about at signing (as the server has it).
+ */
+export function booksFollowUp(encounter: Pick<EncounterDetail, 'admissionId' | 'type'>): boolean {
+  return encounter.admissionId === null && encounter.type !== 'InPatient';
+}
+
 /** The follow-up date (YYYY-MM-DD) has passed on `today`: signing is refused, as the note would book no follow-up. */
 export function followUpPassed(followUp: string | null, today: string): boolean {
   return followUp !== null && followUp !== '' && followUp < today;
@@ -28,11 +36,14 @@ export function followUpPassed(followUp: string | null, today: string): boolean 
  * The sign dialog's line about the follow-up: whether signing books one. A follow-up is booked for a date after the day of
  * signing, so one that has passed, or is today, books none.
  */
-export function followUpSignLine(followUp: string | null, today: string): { ok: boolean; text: string } {
+export function followUpSignLine(followUp: string | null, today: string, books = true): { ok: boolean; text: string } {
   if (!followUp) {
     return { ok: true, text: 'No follow-up date' };
   }
   const day = formatDateOnly(followUp);
+  if (!books) {
+    return { ok: true, text: `Follow-up on ${day}` };
+  }
   if (followUpPassed(followUp, today)) {
     return { ok: false, text: `The follow-up date, ${day}, has passed: choose a new date, or take it off, to sign` };
   }

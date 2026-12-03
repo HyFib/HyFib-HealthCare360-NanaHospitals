@@ -160,6 +160,52 @@ public sealed class EncounterAuthorshipTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task The_consultant_supervising_a_resident_continues_the_residents_open_note_from_the_worklist()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var second = await server.SignInAsync(Users.SecondDoctor);
+        var third = await server.SignInAsync(Users.ThirdDoctor);
+        var consultant = await ClinicalSignOffTests.PractitionerAsync(doctor);
+        var resident = await ClinicalSignOffTests.PractitionerAsync(third);
+        var patient = await LabVerificationTests.RegisterPatientAsync(server);
+        var clinic = await ClinicAsync(admin);
+        var visit = await VisitAsync(frontOffice, patient.Id, clinic, consultant, issueToken: true);
+        var kind = await KindAsync(resident);
+        await SetKindAsync(resident, PractitionerKind.Resident);
+        try
+        {
+            var open = await third.PostAsync<EncounterDetail>(Encounters, ForVisit(patient.Id, visit.Id));
+
+            // The consultant the patient came to see continues the resident's note rather than start a second one.
+            (await QueueEntryAsync(doctor, clinic, visit.Id)).ConsultEncounterId.ShouldBe(open.Id);
+            (await QueueEntryAsync(second, clinic, visit.Id, consultant)).ConsultEncounterId.ShouldBeNull("another consultant, opening that doctor's queue, starts their own note");
+        }
+        finally
+        {
+            await SetKindAsync(resident, kind);
+        }
+    }
+
+    [Fact]
+    public async Task An_in_patient_note_whose_follow_up_date_has_passed_is_signed_as_it_books_no_follow_up()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));
+        var (patient, stay) = await ClinicalSignOffTests.AdmitAsync(admin, await ClinicalSignOffTests.PractitionerAsync(doctor));
+        var started = await doctor.PostAsync<EncounterDetail>(Encounters,
+            new StartEncounterRequest(patient.Id, null, stay.Id, EncounterType.InPatient, null, null, null, "Fever and cough"));
+        var written = await doctor.PutAsync<EncounterDetail>($"{Encounters}/{started.Id}", Note(started.Version, today.AddDays(2)));
+        await BackdateFollowUpAsync(written.Id, today.AddDays(-2));
+        var current = await doctor.GetAsync<EncounterDetail>($"{Encounters}/{written.Id}");
+
+        (await doctor.PostAsync<EncounterDetail>($"{Encounters}/{current.Id}/sign", new SignEncounterRequest(current.Version))).Status
+            .ShouldBe(EncounterStatus.Signed);
+    }
+
+    [Fact]
     public async Task On_a_shared_queue_each_doctor_continues_their_own_note_on_the_visit()
     {
         var admin = await server.SignInAsync(Users.HospitalAdmin);
@@ -169,9 +215,7 @@ public sealed class EncounterAuthorshipTests(HospitalServer server)
         var patient = await LabVerificationTests.RegisterPatientAsync(server);
 
         // The department's queue, a clinic of the test's own: the token is the department's, no doctor's.
-        var code = "WQ" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
-        var clinic = (await admin.PostAsync<JsonElement>("/api/v1/masters/departments", new SaveDepartmentRequest(
-            code, $"Shared clinic {code}", DepartmentKind.Clinical, null, null, null, null, null, 900, true, null))).GetProperty("id").GetGuid();
+        var clinic = await ClinicAsync(admin);
         var visit = await VisitAsync(frontOffice, patient.Id, clinic, null, issueToken: true);
         var first = await doctor.PostAsync<EncounterDetail>(Encounters, ForVisit(patient.Id, visit.Id));
 
@@ -305,8 +349,18 @@ public sealed class EncounterAuthorshipTests(HospitalServer server)
             patientId, VisitType.OutPatient, departmentId, practitionerId, null, PayerType.Self, null, ReferralSource.Self, null, "Palpitations",
             false, null, null, TokenPriority.Normal, IssueToken: issueToken, NotifyPatient: false));
 
-    private static async Task<WorklistQueueEntry> QueueEntryAsync(ApiClient doctor, Guid departmentId, Guid visitId) =>
-        (await doctor.GetAsync<EmrWorklist>($"/api/v1/emr/worklist?departmentId={departmentId}")).Queue.Single(q => q.VisitId == visitId);
+    /// <summary>A clinic of the test's own, whose queue no other test fills.</summary>
+    private static async Task<Guid> ClinicAsync(ApiClient admin)
+    {
+        var code = "WQ" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        return (await admin.PostAsync<JsonElement>("/api/v1/masters/departments", new SaveDepartmentRequest(
+            code, $"Shared clinic {code}", DepartmentKind.Clinical, null, null, null, null, null, 900, true, null))).GetProperty("id").GetGuid();
+    }
+
+    /// <summary>The visit's entry on the queue <paramref name="doctor"/> sees: their own, or <paramref name="ofPractitioner"/>'s.</summary>
+    private static async Task<WorklistQueueEntry> QueueEntryAsync(ApiClient doctor, Guid departmentId, Guid visitId, Guid? ofPractitioner = null) =>
+        (await doctor.GetAsync<EmrWorklist>($"/api/v1/emr/worklist?departmentId={departmentId}{(ofPractitioner is { } p ? $"&practitionerId={p}" : "")}"))
+            .Queue.Single(q => q.VisitId == visitId);
 
     private async Task<PractitionerKind> KindAsync(Guid practitionerId)
     {

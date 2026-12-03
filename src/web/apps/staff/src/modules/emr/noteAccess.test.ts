@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { followUpPassed, followUpSignLine, noteAccess } from './noteAccess';
+import { booksFollowUp, followUpPassed, followUpSignLine, noteAccess } from './noteAccess';
 
 describe('who writes and signs an open note', () => {
   it('lets its author or a covering doctor write and sign it', () => {
@@ -39,5 +39,15 @@ describe('the follow-up date when the note is signed', () => {
     const sameDay = followUpSignLine(today, today);
     expect(sameDay.ok).toBe(false);
     expect(sameDay.text).toContain('no follow-up visit is booked');
+  });
+
+  it('is not checked for a note of a stay or an in-patient note, which books no follow-up', () => {
+    expect(booksFollowUp({ admissionId: null, type: 'OutPatient' })).toBe(true);
+    expect(booksFollowUp({ admissionId: 'a1', type: 'OutPatient' })).toBe(false);
+    expect(booksFollowUp({ admissionId: null, type: 'InPatient' })).toBe(false);
+    expect(followUpSignLine('2026-10-03', today, false)).toEqual({
+      ok: true,
+      text: expect.stringMatching(/^Follow-up on /),
+    });
   });
 });

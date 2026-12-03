@@ -160,6 +160,16 @@ public static class EncounterFollowUpRule
             : null;
 
     /// <summary>
+    /// Whether signing <paramref name="encounter"/> books its follow-up (Engagement's EncounterHandlers): an out-patient note
+    /// does; a note of a stay, or an in-patient one, never does, so its follow-up date is not checked at signing.
+    /// </summary>
+    public static bool BooksFollowUp(Encounter encounter)
+    {
+        ArgumentNullException.ThrowIfNull(encounter);
+        return encounter.AdmissionId is null && encounter.Type != EncounterType.InPatient;
+    }
+
+    /// <summary>
     /// Why an open note may not be signed on <paramref name="today"/> with its follow-up date <paramref name="saved"/>: a date
     /// that has passed books no follow-up (the follow-up is booked for a date after the day of signing), and nobody would be
     /// told. The doctor chooses a new date, or takes it off. Null when the date is today or later, or there is none.

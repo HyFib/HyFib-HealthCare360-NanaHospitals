@@ -54,6 +54,19 @@ public sealed class EncounterService(
     }
 
     /// <summary>
+    /// Whether the signed-in doctor continues the open encounter <paramref name="encounterId"/> as their own work: they wrote
+    /// it, or cover for its author (the same stay's care team, a handover, or the consultant supervising a resident). The
+    /// worklist then opens it for them rather than start a second note on the visit.
+    /// </summary>
+    public async Task<bool> ContinuesAsync(Guid encounterId, CancellationToken ct)
+    {
+        var encounter = await db.Set<Encounter>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .FirstOrDefaultAsync(e => e.Id == encounterId, ct);
+        return encounter is { IsLocked: false }
+               && await Authorship.RightAsync(encounter, ct) is EncounterRight.Author or EncounterRight.Covering;
+    }
+
+    /// <summary>
     /// Starts an encounter. Started for a visit, it starts the visit and puts the visit's queue token in service in the same
     /// transaction (<see cref="VisitService.StartWithTokenAsync"/>): the worklist's <em>Start</em> is this one call. Another
     /// write to the visit, its token or its appointment saved between this one's reads and its save (the token started from
@@ -217,7 +230,8 @@ public sealed class EncounterService(
     public Task<Result<EncounterDetail>> SignAsync(Guid id, uint version, CancellationToken ct) =>
         ChangeAsync(id, version, async e =>
         {
-            if (!e.IsLocked && (await Authorship.SignRefusalAsync(e, ct) ?? EncounterFollowUpRule.SignRefusal(e.FollowUpDate, time.Today())) is { } refused)
+            if (!e.IsLocked
+                && (await Authorship.SignRefusalAsync(e, ct) ?? (EncounterFollowUpRule.BooksFollowUp(e) ? EncounterFollowUpRule.SignRefusal(e.FollowUpDate, time.Today()) : null)) is { } refused)
             {
                 return refused;
             }

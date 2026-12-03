@@ -70,7 +70,7 @@ import {
   FollowUpSection,
 } from '@/modules/emr/EncounterNote';
 import { useClinicalSummary } from '@/modules/emr/hooks';
-import { followUpPassed, followUpSignLine, noteAccess } from '@/modules/emr/noteAccess';
+import { booksFollowUp, followUpPassed, followUpSignLine, noteAccess } from '@/modules/emr/noteAccess';
 import { NoteComposer, NotesList } from '@/modules/emr/NotesPanel';
 import { OrderComposer, OrdersList } from '@/modules/emr/OrdersPanel';
 import { orderQueries } from '@/modules/emr/ordersApi';
@@ -324,7 +324,7 @@ function EncounterWorkspace({ encounter }: { encounter: EncounterDetail }) {
       return;
     }
     // A follow-up date that has passed books no follow-up: the server refuses to sign until it is moved or taken off.
-    if (followUpPassed(note.form.getValues('followUpDate'), today)) {
+    if (booksFollowUp(encounter) && followUpPassed(note.form.getValues('followUpDate'), today)) {
       notify.warning(
         'Choose a new follow-up date',
         'The follow-up date has passed, so signing would book no follow-up. Choose a new date, or take it off.',
@@ -694,6 +694,7 @@ function EncounterWorkspace({ encounter }: { encounter: EncounterDetail }) {
         unsignedNotes={unsignedNotes}
         followUp={note.form.getValues('followUpDate')}
         today={today}
+        booksFollowUp={booksFollowUp(encounter)}
         onClose={() => setSignOpen(false)}
       />
       <AmendDialog
@@ -728,6 +729,7 @@ function SignDialog({
   unsignedNotes,
   followUp,
   today,
+  booksFollowUp: books,
   onClose,
 }: {
   open: boolean;
@@ -737,6 +739,7 @@ function SignDialog({
   unsignedNotes: number;
   followUp: string | null;
   today: string;
+  booksFollowUp: boolean;
   onClose: () => void;
 }) {
   const styles = useStyles();
@@ -750,7 +753,7 @@ function SignDialog({
   );
   const errorCount = Object.keys(note.form.formState.errors).length;
   const placeholders = open ? notePlaceholders(note.form.getValues()) : [];
-  const followUpLine = followUpSignLine(followUp, today);
+  const followUpLine = followUpSignLine(followUp, today, books);
   return (
     <ConfirmDialog
       open={open}
