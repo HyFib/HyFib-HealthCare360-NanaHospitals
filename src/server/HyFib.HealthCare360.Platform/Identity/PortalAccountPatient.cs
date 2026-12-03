@@ -75,8 +75,9 @@ internal static class PortalAccountPatient
             return null;
         }
 
+        // Gone between the two reads (deleted, say): no name, and the account takes the masked number (AuthService).
         var name = await db.Database.SqlQuery<string>($"""SELECT p.full_name AS "Value" FROM patients.patients p WHERE p.id = {patientId}""")
-            .FirstAsync(ct);
-        return new PortalAccount(patientId, name);
+            .FirstOrDefaultAsync(ct);
+        return new PortalAccount(patientId, name ?? string.Empty);
     }
 }
