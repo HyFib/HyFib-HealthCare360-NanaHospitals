@@ -301,6 +301,7 @@ needs nothing of its own for any of this: every row of `platform.number_series` 
 | Billing | Receipt reversal | `billing.receiptreversal` | `{FAC}RR{YY}{SEQ:6}` | every year | per facility | 24 |
 | Billing | Refund | `billing.refund` | `{FAC}RF{YY}{SEQ:6}` | every year | per facility | 24 |
 | Billing | Refund not paid out | `billing.refundreversal` | `{FAC}RX{YY}{SEQ:6}` | every year | per facility | 24 |
+| Billing | Write-off | `billing.writeoff` | `{FAC}WO{YY}{SEQ:6}` | every year | per facility | 24 |
 | Blood bank | Blood bag | `blood-bag` | `{FAC}BB{YY}{SEQ:6}` | every year | per facility | 24 |
 | Blood bank | Blood donor | `blood-donor` | `{FAC}DN{SEQ:6}` | never | shared | 20 |
 | Blood bank | Blood request | `blood-request` | `{FAC}BR{YY}{SEQ:6}` | every year | per facility | 24 |
