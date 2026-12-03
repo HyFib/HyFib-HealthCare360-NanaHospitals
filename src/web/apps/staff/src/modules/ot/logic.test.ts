@@ -382,6 +382,23 @@ describe('OT store materials', () => {
     expect(issuableQuantity(item, 'LOT-Z')).toBe(7);
   });
 
+  it('counts every stock row of the chosen lot, one per supplier, and no other lot', () => {
+    const split: OtStoreItem = {
+      ...item,
+      available: 9,
+      batches: [
+        { batchId: 'b1', batchNumber: 'LOT-A', expiryDate: '2027-03-31', available: 2, mrp: 125000 },
+        { batchId: 'b3', batchNumber: ' lot-a ', expiryDate: '2027-03-31', available: 3, mrp: 125000 },
+        { batchId: 'b4', batchNumber: 'LOT-A', expiryDate: '2027-06-30', available: 1, mrp: 125000 },
+        { batchId: 'b5', batchNumber: 'LOT-A', expiryDate: '2027-03-31', available: 1, mrp: 128000 },
+        { batchId: 'b2', batchNumber: 'LOT-B', expiryDate: '2027-09-30', available: 2, mrp: 130000 },
+      ],
+    };
+    // Rows b1 and b3 are one lot, held from two suppliers: the store issues across them. Another expiry or MRP is another lot.
+    expect(issuableQuantity(split, 'LOT-A')).toBe(5);
+    expect(issuableQuantity(split, 'LOT-B')).toBe(2);
+  });
+
   it('follows the batch MRP unless the user typed a price', () => {
     expect(priceForBatch(null, null, 125000)).toBe(125000);
     expect(priceForBatch(125000, 125000, 130000)).toBe(130000);

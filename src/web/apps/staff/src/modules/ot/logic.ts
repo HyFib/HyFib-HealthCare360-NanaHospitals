@@ -533,9 +533,27 @@ export function batchForLot(item: Pick<OtStoreItem, 'batches'> | null, lotNumber
   return lot && item ? (item.batches.find((b) => b.batchNumber.trim().toUpperCase() === lot) ?? null) : null;
 }
 
-/** What the OT store can issue: a named lot is issued only from that batch, otherwise FEFO draws on all the stock. */
+/**
+ * Whether two listed batches are the same physical lot: the same batch number (case and spaces ignored), expiry and MRP.
+ * One lot may be held in several stock rows, one for each supplier it came from.
+ */
+function sameLot(a: OtStoreBatch, b: OtStoreBatch): boolean {
+  return (
+    a.batchNumber.trim().toUpperCase() === b.batchNumber.trim().toUpperCase() &&
+    (a.expiryDate ?? null) === (b.expiryDate ?? null) &&
+    a.mrp === b.mrp
+  );
+}
+
+/**
+ * What the OT store can issue: a named lot is issued only from that lot, from every stock row of it (the server issues
+ * across them), otherwise FEFO draws on all the stock.
+ */
 export function issuableQuantity(item: Pick<OtStoreItem, 'available' | 'batches'>, lotNumber: string): number {
-  return batchForLot(item, lotNumber)?.available ?? item.available;
+  const chosen = batchForLot(item, lotNumber);
+  return chosen
+    ? item.batches.filter((b) => sameLot(b, chosen)).reduce((sum, b) => sum + b.available, 0)
+    : item.available;
 }
 
 /**
