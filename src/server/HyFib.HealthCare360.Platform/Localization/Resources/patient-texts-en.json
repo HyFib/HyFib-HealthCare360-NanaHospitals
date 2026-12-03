@@ -361,6 +361,7 @@
   "message.payment.not_captured": "The payment has not been completed. Please try again or pay at the hospital.",
   "message.payment.not_started": "No online payment was started for this appointment.",
   "message.payment.order_mismatch": "This payment does not belong to this appointment.",
+  "message.payment.order_paid": "Another payment is already recorded on this order.",
   "message.payment.unavailable": "Online payment is not available right now. Please pay at the hospital.",
   "message.payment.amount": "Enter an amount greater than zero.",
   "message.payment.gateway_not_configured_counter": "No payment gateway is configured. Collect the payment at the counter.",

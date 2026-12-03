@@ -361,6 +361,7 @@
   "message.payment.not_captured": "भुगतान पूरा नहीं हुआ है। कृपया फिर कोशिश करें या अस्पताल में भुगतान करें।",
   "message.payment.not_started": "इस अपॉइंटमेंट के लिए कोई ऑनलाइन भुगतान शुरू नहीं किया गया था।",
   "message.payment.order_mismatch": "यह भुगतान इस अपॉइंटमेंट का नहीं है।",
+  "message.payment.order_paid": "इस ऑर्डर पर एक और भुगतान पहले से दर्ज है।",
   "message.payment.unavailable": "ऑनलाइन भुगतान अभी उपलब्ध नहीं है। कृपया अस्पताल में भुगतान करें।",
   "message.payment.amount": "शून्य से अधिक राशि दर्ज करें।",
   "message.payment.gateway_not_configured_counter": "ऑनलाइन भुगतान की व्यवस्था अभी उपलब्ध नहीं है। कृपया अस्पताल के काउंटर पर भुगतान करें।",

@@ -211,15 +211,42 @@ public sealed class AppointmentPaymentService(
 
     /// <summary>
     /// Whether money was taken on one of the booking's earlier orders (<see cref="OpenReplacedOrders"/>), recording it
-    /// as the booking's payment if so (<see cref="CheckReplacedOrderAsync"/>). Null when none was paid, or the gateway
-    /// could not say.
+    /// as the booking's payment if so (<see cref="Appointment.TakeReplacedOrderPayment"/>). Null when none was paid, or the
+    /// gateway could not say.
     /// </summary>
     private async Task<Result?> PaidOnEarlierOrderAsync(Appointment appointment, CancellationToken ct)
     {
+        if (Gateway is null)
+        {
+            return null;
+        }
+
         foreach (var order in OpenReplacedOrders(appointment))
         {
-            var checkedOrder = await CheckReplacedOrderAsync(appointment, order, ct);
-            if (checkedOrder.IsSuccess && appointment.PaymentStatus == AppointmentPaymentStatus.PaidOnline)
+            PaymentStatusResult status;
+            try
+            {
+                status = await Gateway.GetStatusAsync(order.OrderId, order.Provider ?? appointment.PaymentProvider, appointment.FacilityId, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Could not read the status of earlier gateway order {OrderId} of appointment {AppointmentId}", order.OrderId, appointment.Id);
+                continue;
+            }
+
+            if (status is not { Status: GatewayPaymentStatus.Captured, PaymentId: { } paymentId })
+            {
+                continue;
+            }
+
+            var now = time.GetUtcNow();
+            var taken = appointment.TakeReplacedOrderPayment(order, paymentId, status.AmountPaid ?? appointment.FeeAmount, PaidAt(status, now), now);
+            if (taken.IsFailure)
+            {
+                return taken.Error!;
+            }
+
+            if (appointment.PaymentStatus == AppointmentPaymentStatus.PaidOnline)
             {
                 return Result.Success();
             }
