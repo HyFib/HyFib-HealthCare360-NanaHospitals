@@ -39,6 +39,19 @@ public sealed class CampaignNotAfterTests
     }
 
     [Theory]
+    [InlineData(15, 29, false)] // 20:59 IST: the outbox may still send it
+    [InlineData(15, 44, false)] // 21:14 IST: one being sent at 21:00 has not had its say yet
+    [InlineData(15, 45, true)] // 21:15 IST
+    [InlineData(23, 0, true)] // 04:30 IST the next day
+    public void A_message_still_queued_after_the_window_closed_that_day_is_marked_not_sent(int utcHour, int utcMinute, bool expired)
+    {
+        // Queued at 20:55 IST (15:25 UTC); the outbox dropped it at 21:00, so its log must not say "queued" for ever.
+        var queued = new DateTimeOffset(2026, 12, 2, 15, 25, 0, TimeSpan.Zero);
+
+        CampaignService.HasExpired(queued, new DateTimeOffset(2026, 12, 2, utcHour, utcMinute, 0, TimeSpan.Zero)).ShouldBe(expired);
+    }
+
+    [Theory]
     [InlineData(4, 30, true)] // 10:00 IST
     [InlineData(15, 14, true)] // 20:44 IST: 16 minutes left
     [InlineData(15, 15, true)] // 20:45 IST: 15 minutes left

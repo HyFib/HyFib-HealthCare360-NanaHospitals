@@ -140,8 +140,12 @@ and `npx eslint apps/portal`.
   desk by the family member's code, in the portal by the account holder's own sign-in. A link without it gives the
   account nothing: no profile, no record, no name in the family page, and the number reaches nobody. The desk links made
   before the second code was asked for were never proved, so migration `20261202100000_ProveFamilyMembersNumber` ended
-  them, with the reason on each ("Share again at the front desk"); the family member is added again with both codes,
-  or in the portal with a code from the patient. A family link that follows its holder's change of number stays in force
+  them, with the reason on each ("Share again at the front desk") and a warning on the patient's audit trail
+  (`portal.family.ended`, one per link); the family member is added again with both codes, or in the portal with a code
+  from the patient. **Upgrade note:** after this upgrade the front office should look up those entries (Audit, action
+  `portal.family.ended`, summary "ended by the upgrade") and ask the families to be shared again. A link still in force
+  but never proved, which a server not yet upgraded could make during a rolling update, counts as no link: the panel
+  shows it as not in force, and the desk's new link replaces it. A family link that follows its holder's change of number stays in force
   (the new number was proved by the change's own code).
 * **Realtime topics follow the same rule (ID-6).** A portal token may follow a patient's topic on `/hubs/events`
   (`patient:{id}`, which says when the patient's vitals or alerts change) only for a record the portal shows the account
@@ -431,10 +435,9 @@ the record's preferred language, else English.
   as theirs (FO-7): an unverified number may be one typed wrong at the desk, whose holder would get the code and, with a
   UHID guessed, see the patient through a link while the number's own sign-in still waits for confirmation. The first
   answer is the same whether or not the UHID and the number match, so the page cannot be used to find out whose number
-  is whose. The code
-  field has no one-time-code autofill, because the code arrives on the relative's phone. The server stores codes
-  hashed, allows 5 tries per code and 10 minutes, and limits codes per account (5 an hour) and per number (3 in 15
-  minutes). Tries of one code, and code requests for one account or number, take turns (a PostgreSQL advisory lock
+  is whose. The code field has no one-time-code autofill, because the code arrives on the relative's phone. The server
+  stores codes hashed, allows 5 tries per code and 10 minutes, and limits codes per account (5 an hour) and per number
+  (3 in 15 minutes). Tries of one code, and code requests for one account or number, take turns (a PostgreSQL advisory lock
   held until each is saved), so requests sent together cannot get past these limits.
 * **Privacy notice.** `/privacy` covers the Digital Personal Data Protection Act 2023: what is used and why, who sees
   it, how long it is kept, and the rights to access, correct, withdraw consent and complain.

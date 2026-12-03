@@ -120,7 +120,9 @@ Consent is re-checked **at send time**, not only when the campaign is scheduled.
   only when it is queued (FO-8): each message lives until the window closes that day (`CampaignSendWindow.TimeLeft`),
   so one the outbox could not send in time (the internet down, a provider failing) is dropped at 21:00, never sent late
   at night; and no batch starts in the window's last 15 minutes (`CampaignDispatcher.LastBatchBefore`). A campaign still
-  sending carries on when the window opens the next morning.
+  sending carries on when the window opens the next morning. A message the outbox dropped at the close has its log
+  marked not sent (`Suppressed`, "Not sent: it could not go before the promotional window closed…") 15 minutes after,
+  so the campaign's delivery report does not count it as still queued.
 * It works under a cluster-wide advisory lock.
 * Each batch has up to 200 patients and runs in its own transaction, with at most 5 batches per campaign each minute.
 * Every message goes through `INotificationService`, the outbox, so it survives internet outages.
@@ -172,7 +174,7 @@ The staff app shows it as the *Communications* section of `/crm/patients/$patien
 | Method | Path | Permission | Body → Response |
 |---|---|---|---|
 | GET | `/responses` | feedback.read | filters `formId, departmentId, patientId, channel, sentiment, lowOnly, from, to` → `FeedbackResponseListItem` (average rating, sentiment, low flag, complaint number, `isAnonymous`; the comment is not included) |
-| GET | `/responses/{id}` | feedback.read | → `FeedbackResponseDetail`. A linked patient's UHID and name are shown, and the view is audited |
+| GET | `/responses/{id}` | feedback.read | → `FeedbackResponseDetail`. A linked patient's UHID and name are shown, and the view is audited. A restricted (VIP) patient's response opens only to staff who may open the record (403 `patient.restricted`, FO-3) |
 | POST | `/responses` | feedback.manage or crm.followups.manage | `StaffFeedbackRequest {formId, patientId, visitId, ratings, nps, comment, wantsCallback, contactPhone}` → 201. The channel is Staff, for example during a follow-up call |
 | POST | `/invitations` | feedback.manage or crm.followups.manage | `SendFeedbackLinkRequest {patientId, visitId, formId}` → 202 `{invitationId}`. Sends a personal link for one of the patient's visits here. The OP or IP form is chosen from the visit type |
 | GET | `/analytics` | feedback.read | `from, to, formId, departmentId` → `FeedbackAnalytics` |
@@ -416,7 +418,11 @@ changes come with an EF migration in `src/server/HyFib.HealthCare360.Server/Pers
   identify a form, never a person, and can be rotated.
 * Lists show masked mobile numbers, and the follow-up worklist names a restricted (VIP) patient the user may not open
   by initials (FO-3). Opening a follow-up, a linked feedback response, a linked complaint or the 360° view is audited as
-  patient-record access, and follow-ups and the 360° view apply the VIP restricted-record guard.
+  patient-record access, and follow-ups, linked feedback responses and the 360° view apply the VIP restricted-record
+  guard.
+* When a patient's death is recorded (`PatientDeceased`), their open follow-up calls are cancelled ("Closed when the
+  patient's death was recorded.", audited as `crm.followups_closed_at_death`), so the call centre does not ring the
+  family (FO-4).
 * A family member on a number the family shares, or seeing a patient through a family link, can withdraw the patient's
   messaging consent in the portal but not give it (FO-5): the sign-in says someone in the family holds the phone, not
   that the patient is the one asking.

@@ -67,7 +67,10 @@ Doctor OPD schedules, appointments, front-desk check-in and Online Doctor Appoin
   left open, a UPI request approved late), and Billing's webhook, re-check and settlement match then find it under the
   new booking: its own payment when nothing else paid it, a second payment refunded otherwise. The new booking starts a
   payment of its own, at its own fee. Billing refunds a payment recorded on the old booking all the same, when the new
-  booking does not carry it (`AdvanceService.SyncAppointmentAsync`).
+  booking does not carry it (`AdvanceService.SyncAppointmentAsync`). The portal's payment confirm and verify, asked about
+  the old booking, follow the move (`AppointmentPaymentService.CarrierAsync`) and answer for the new booking: a payment on
+  a carried order is recorded there (`TakeReplacedOrderPayment`), never refused as `payment.order_mismatch` or
+  `payment.not_started`, which would have the patient pay again.
 * The patient is read again under the patient's lock before anything is booked: a merge (`PatientsMerged`) and a
   recorded death (`PatientDeceased`) take the same lock in their own transaction, so a booking that waited for one finds
   the record merged (422 `patient.merged`) or the patient deceased (422 `patient.inactive`).
@@ -75,16 +78,19 @@ Doctor OPD schedules, appointments, front-desk check-in and Online Doctor Appoin
   whose chart the user may not open as the OPD queue does (`AppointmentPrivacy`, `PatientAccessGuard.WithheldChartsAsync`):
   a restricted (VIP) record by its initials ("R. K. S. (restricted)"), the UHID kept; a record in a sensitive category
   the user does not hold by its name. Either way the booking's own words (its reason and notes, a waitlist request's
-  notes) are left out, and nothing says why. A booking's details, and every action that answers with them (book,
-  reschedule, cancel, confirm, no-show) and the waitlist's add, book and cancel, are refused (403 `patient.restricted`)
-  before anything changes when the patient is restricted and the user may not open the record; the details leave out the
-  reason and notes when the chart is closed to the user. Check-in answers with numbers only, and is not refused.
+  notes) are left out, and nothing says why. Opening a booking's details is refused (403 `patient.restricted`) when the
+  patient is restricted and the user may not open the record. The front desk still books and manages a restricted
+  patient's bookings (book, reschedule, cancel, confirm, no-show; the waitlist's add, book and cancel; check-in), and
+  what those answer with is masked as the lists are: initials, and no reason or notes. The patients a doctor's leave,
+  block or schedule change strands are listed the same way, in the save's answer and the stranded lists.
 * **Merged records (FO-2).** When a duplicate record is merged into another, `PatientsMergedHandler` moves the
   duplicate's appointments and waitlist requests to the record kept, in the merge's transaction, under both records'
   booking locks. A patient never holds two bookings at one time: a duplicate's open booking that overlaps one the record
-  kept holds is cancelled (`Duplicate`, by the system, no message), and of the two the one paid online is kept when only
-  one is. A patient waits once for a doctor: the duplicate's open request for a doctor the record kept already waits for
-  is cancelled. Everything else moves as it is, history included. Audited as `scheduling.bookings_moved`.
+  kept holds (booked, confirmed, checked in or with the doctor) is cancelled (`Duplicate`, by the system, no message),
+  and of the two the one paid online is kept when only one is, unless the record kept's is already checked in or with
+  the doctor. A patient waits once for a doctor: of two open requests for one doctor, one a slot was offered on stays over
+  one still waiting; otherwise the duplicate's is cancelled. Onto a record whose patient has died, the duplicate's open
+  bookings and requests are cancelled, as at the death. Everything else moves as it is, history included. Audited as `scheduling.bookings_moved`.
 * **A patient who has died (FO-4).** Marking a patient deceased (`Patient.SetDeceased`: a death certificate, an expired
   discharge, or the record's own mark approved) raises `PatientDeceased`, and `PatientDeceasedHandler` cancels every open
   booking from the time of death on (`Other`, "Cancelled when the patient's death was recorded.", by the system, no

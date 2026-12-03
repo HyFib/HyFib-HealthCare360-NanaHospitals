@@ -59,6 +59,7 @@ internal sealed class CampaignDispatcher(
     private async Task DispatchAsync(CancellationToken ct)
     {
         var now = time.GetUtcNow();
+        await ExpireUnsentAsync(now, ct);
         if (!MayStartBatch(now))
         {
             return;
@@ -83,6 +84,17 @@ internal sealed class CampaignDispatcher(
                     break;
                 }
             }
+        }
+    }
+
+    /// <summary>Closes the logs of the messages the window's close left unsent (<see cref="CampaignService.ExpireUnsentAsync"/>), in a scope of its own.</summary>
+    private async Task ExpireUnsentAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var expired = await scope.ServiceProvider.GetRequiredService<CampaignService>().ExpireUnsentAsync(now, ct);
+        if (expired > 0)
+        {
+            logger.LogInformation("{Count} campaign message(s) could not go before the window closed and were marked not sent", expired);
         }
     }
 

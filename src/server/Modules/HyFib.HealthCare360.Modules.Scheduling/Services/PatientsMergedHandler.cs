@@ -13,12 +13,16 @@ namespace HyFib.HealthCare360.Modules.Scheduling.Services;
 /// The module's rules hold for the patient the merge makes one:
 /// <list type="bullet">
 /// <item>A patient never holds two bookings at the same time (<see cref="BookingRules.EnsureNoOverlap"/>). A booking of the
-/// duplicate still to come (booked or confirmed) that overlaps one the record kept holds is a duplicate booking: one of the
-/// two is cancelled (<see cref="CancellationReason.Duplicate"/>, by the system, with no message, since the patient keeps
-/// the other). The one paid online is kept when only one of them is; otherwise the duplicate's goes. A prepayment on the
+/// duplicate still to come (booked or confirmed) that overlaps one the record kept holds (booked, confirmed, checked in or
+/// with the doctor, as the booking rule counts them) is a duplicate booking: one of the two is cancelled
+/// (<see cref="CancellationReason.Duplicate"/>, by the system, with no message, since the patient keeps the other). The one
+/// paid online is kept when only one of them is, unless the record kept's is checked in or with the doctor; otherwise the
+/// duplicate's goes. A prepayment on the
 /// cancelled one is refunded as on any cancelled booking (Billing), and its freed seat is a seat like any other.</item>
-/// <item>A patient waits once for a doctor (<c>waitlist.duplicate</c>): an open request of the duplicate for a doctor the
-/// record kept already waits for is cancelled.</item>
+/// <item>A patient waits once for a doctor (<c>waitlist.duplicate</c>): of two open requests for one doctor, the one a slot
+/// was offered on stays over one still waiting; otherwise the duplicate's is cancelled.</item>
+/// <item>A record kept whose patient has died keeps nothing to come: the duplicate's open bookings and requests are cancelled
+/// as at the death (<see cref="PatientDeceasedHandler"/>).</item>
 /// <item>Everything else moves as it is: a booking keeps its time, seat, payment, reminders and visit; history (completed,
 /// cancelled, rescheduled, no-show, closed requests) moves too, so the record kept shows the whole of it.</item>
 /// </list>
@@ -46,9 +50,14 @@ internal sealed class PatientsMergedHandler(HospitalDbContext db, IAuditLogger a
 
         var now = time.GetUtcNow();
         var bookings = await db.Set<Appointment>().IgnoreQueryFilters().Where(a => a.PatientId == source).ToListAsync(ct);
+
+        // The kept record's bookings that hold a seat, as the booking rule counts them: one checked in or with the doctor
+        // clashes too, and is never the one cancelled.
         var keptOpen = await db.Set<Appointment>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-            .Where(a => a.PatientId == target && (a.Status == AppointmentStatus.Booked || a.Status == AppointmentStatus.Confirmed))
+            .Where(Appointment.HoldsSeatExpression)
+            .Where(a => a.PatientId == target)
             .ToListAsync(ct);
+        var keptDied = await db.Set<Patient>().IgnoreQueryFilters().Where(p => p.Id == target).Select(p => p.IsDeceased).FirstOrDefaultAsync(ct);
 
         // Moved first, so a booking cancelled below is the record kept's when other modules hear of it (Billing's refund).
         foreach (var booking in bookings)
@@ -59,15 +68,28 @@ internal sealed class PatientsMergedHandler(HospitalDbContext db, IAuditLogger a
         var cancelled = new List<Guid>();
         foreach (var booking in bookings.Where(b => b.IsOpen && !b.IsDeleted).OrderBy(b => b.StartsAt))
         {
-            var clash = keptOpen.FirstOrDefault(k => k.IsOpen && k.StartsAt < booking.EndsAt && booking.StartsAt < k.EndsAt);
+            // A record kept whose patient has died keeps no booking to come: the duplicate's go, as at the death (FO-4).
+            if (keptDied)
+            {
+                if (booking.Cancel(CancellationReason.Other, PatientDeceasedHandler.CancelledReason, CancellationSource.System, null, now).IsSuccess)
+                {
+                    cancelled.Add(booking.Id);
+                }
+
+                continue;
+            }
+
+            var clash = keptOpen.FirstOrDefault(k => k.Status != AppointmentStatus.Cancelled && k.StartsAt < booking.EndsAt && booking.StartsAt < k.EndsAt);
             if (clash is null)
             {
                 keptOpen.Add(booking);
                 continue;
             }
 
-            // Only one of the two is paid online: that one stays, so the patient is not refunded and charged again.
-            var keepDuplicates = booking.PaymentStatus == AppointmentPaymentStatus.PaidOnline && clash.PaymentStatus != AppointmentPaymentStatus.PaidOnline;
+            // Only one of the two is paid online: that one stays, so the patient is not refunded and charged again. A kept
+            // booking already checked in or with the doctor always stays.
+            var keepDuplicates = clash.IsOpen
+                                 && booking.PaymentStatus == AppointmentPaymentStatus.PaidOnline && clash.PaymentStatus != AppointmentPaymentStatus.PaidOnline;
             var loser = keepDuplicates ? clash : booking;
             if (loser.Cancel(CancellationReason.Duplicate, CancelledReason, CancellationSource.System, null, now).IsSuccess)
             {
@@ -82,20 +104,38 @@ internal sealed class PatientsMergedHandler(HospitalDbContext db, IAuditLogger a
         }
 
         var requests = await db.Set<WaitlistEntry>().IgnoreQueryFilters().Where(w => w.PatientId == source).ToListAsync(ct);
-        var waitedFor = (await db.Set<WaitlistEntry>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-                .Where(w => w.PatientId == target && (w.Status == WaitlistStatus.Waiting || w.Status == WaitlistStatus.Offered))
-                .Select(w => w.PractitionerId)
-                .ToListAsync(ct))
-            .ToHashSet();
+        var keptWaiting = await db.Set<WaitlistEntry>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(w => w.PatientId == target && (w.Status == WaitlistStatus.Waiting || w.Status == WaitlistStatus.Offered))
+            .ToListAsync(ct);
         var closedRequests = new List<Guid>();
         foreach (var request in requests.OrderBy(w => w.CreatedAt))
         {
-            if (request.IsOpen && !request.IsDeleted && !waitedFor.Add(request.PractitionerId) && request.Cancel(now).IsSuccess)
+            request.PatientId = target;
+            if (!request.IsOpen || request.IsDeleted)
             {
-                closedRequests.Add(request.Id);
+                continue;
             }
 
-            request.PatientId = target;
+            var other = keptWaiting.FirstOrDefault(w => w.IsOpen && w.PractitionerId == request.PractitionerId);
+            if (keptDied || other is not null)
+            {
+                // The patient waits once for a doctor. A slot already offered on the duplicate's request is the one kept,
+                // over a request still waiting; otherwise the duplicate's goes. A patient who has died waits for nobody.
+                var loser = !keptDied && request.Status == WaitlistStatus.Offered && other!.Status == WaitlistStatus.Waiting ? other : request;
+                if (loser.Cancel(now).IsSuccess)
+                {
+                    closedRequests.Add(loser.Id);
+                }
+
+                if (ReferenceEquals(loser, other))
+                {
+                    keptWaiting.Add(request);
+                }
+
+                continue;
+            }
+
+            keptWaiting.Add(request);
         }
 
         if (bookings.Count + requests.Count == 0)
