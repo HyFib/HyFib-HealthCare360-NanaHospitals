@@ -19,7 +19,7 @@ public sealed class SetupProgramTests
             using var error = new StringWriter();
             using var input = new StringReader("");
 
-            var code = SetupProgram.Run(["-Plan", SetupProgram.NoPause], output, error, input, folder.Path, FakePowerShell(tools.FullName));
+            var code = SetupProgram.Run(["-Plan", SetupProgram.NoPause], output, error, input, folder.Path, FakePowerShell(tools.FullName), _ => null);
 
             code.ShouldBe(7, error.ToString());
             output.ToString().ShouldContain("AN UNSIGNED BUILD");
@@ -50,7 +50,7 @@ public sealed class SetupProgramTests
             using var error = new StringWriter();
             using var input = new StringReader("");
 
-            SetupProgram.Run([SetupProgram.NoPause], output, error, input, folder.Path, FakePowerShell(tools.FullName)).ShouldBe(1);
+            SetupProgram.Run([SetupProgram.NoPause], output, error, input, folder.Path, FakePowerShell(tools.FullName), _ => null).ShouldBe(1);
 
             error.ToString().ShouldContain("does not match");
             File.Exists(Path.Combine(tools.FullName, "arguments.txt")).ShouldBeFalse();
@@ -72,7 +72,7 @@ public sealed class SetupProgramTests
             using var error = new StringWriter();
             using var input = new StringReader("\n");
 
-            SetupProgram.Run([], output, error, input, empty.FullName, "powershell.exe").ShouldBe(1);
+            SetupProgram.Run([], output, error, input, empty.FullName, "powershell.exe", _ => null).ShouldBe(1);
 
             error.ToString().ShouldContain("Extract All");
             output.ToString().ShouldContain("Press Enter to close this window.");
@@ -81,6 +81,32 @@ public sealed class SetupProgramTests
         finally
         {
             empty.Delete(recursive: true);
+        }
+    }
+
+    // Review DK-1: what the bundle holds runs as Administrator, so nothing runs from a folder others may change.
+    [Fact]
+    public void A_folder_others_may_change_runs_nothing_and_extracts_nothing()
+    {
+        using var folder = new BundleFolder();
+        folder.AddServerPackage();
+        var tools = Directory.CreateTempSubdirectory("hc360-setup-shell-");
+        try
+        {
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+            using var input = new StringReader("");
+
+            SetupProgram.Run([SetupProgram.NoPause], output, error, input, folder.Path, FakePowerShell(tools.FullName), _ => "Users may change it.")
+                .ShouldBe(1);
+
+            error.ToString().ShouldContain("Users may change it.");
+            File.Exists(Path.Combine(tools.FullName, "arguments.txt")).ShouldBeFalse();
+            Directory.Exists(HospitalBundle.Read(folder.Path).ServerFolder).ShouldBeFalse();
+        }
+        finally
+        {
+            tools.Delete(recursive: true);
         }
     }
 

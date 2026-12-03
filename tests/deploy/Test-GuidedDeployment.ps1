@@ -49,7 +49,7 @@ $functions = @('Get-DeploymentSteps', 'New-StepResult', 'New-DeploymentState', '
     'Find-PrerequisiteSums', 'Get-PrerequisiteCheckProblems', 'Get-BundledPostgresInstaller', 'Test-DesktopSignedManifest', 'Get-DesktopSignatureProblem',
     'Read-PreflightReport', 'Get-PreflightVerdict', 'Get-PreflightAttention', 'Test-ComputerNameReady', 'Get-ComputerNameChangeProblem',
     'Get-InstallGuardProblems', 'ConvertTo-RuntimeVersion', 'Get-PostInstallProblems', 'Get-AfterRestartProblems',
-    'Get-CertificateFingerprint', 'Format-Fingerprint', 'Set-TestServerSettings', 'New-WorkstationKitText')
+    'Get-CertificateFingerprint', 'Format-Fingerprint', 'Set-TestServerSettings', 'New-WorkstationKitText', 'New-KitAcl')
 foreach ($name in $functions) { . ([scriptblock]::Create((Get-FunctionText 'Invoke-HC360Deployment.ps1' $name))) }
 . ([scriptblock]::Create(((Get-FunctionText 'Install-HC360Server.ps1' 'Get-CertificateFingerprint') -replace '^function Get-CertificateFingerprint', 'function Get-InstallerFingerprint')))
 
@@ -326,6 +326,20 @@ try {
     Set-TestServerSettings $settingsPath
     $settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
     Assert ($settings.HealthCare360.SeedDemoData -eq $true -and $settings.HealthCare360.Security.EnforceMfa -eq $false) 'the sections are made where the file has none'
+
+    # Review DK-1: the kit, and the CA fingerprint it names, is installed as Administrator on every workstation.
+    Write-Host 'Only administrators may change the workstation kit'
+    $kitAcl = New-KitAcl
+    $kitRules = @($kitAcl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
+    $kitWrites = [System.Security.AccessControl.FileSystemRights]'Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
+    $kitTrusted = @('S-1-5-32-544', 'S-1-5-18')
+    Assert $kitAcl.AreAccessRulesProtected 'nothing is inherited from the folder above'
+    Assert ($kitAcl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544') 'Administrators own it'
+    Assert (@($kitRules | Where-Object { $kitTrusted -notcontains $_.IdentityReference.Value -and ($_.FileSystemRights -band $kitWrites) }).Count -eq 0) 'nobody else may change it'
+    Assert (@($kitRules | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-545' }).Count -eq 1) 'users may read it, to copy it'
+    $kitStep = Get-FunctionText 'Invoke-HC360Deployment.ps1' 'Invoke-KitStep'
+    $protectAt = $kitStep.IndexOf('Set-Acl -LiteralPath $KitDir -AclObject (New-KitAcl)')
+    Assert ($protectAt -ge 0 -and $protectAt -lt $kitStep.IndexOf('Copy-Item')) 'the kit step gives the kit folder those rights before it copies anything into it'
 
     Write-Host 'The workstation kit''s commands parse, and use only the installers'' own parameters'
     $fingerprint = 'AB12CD34' * 8

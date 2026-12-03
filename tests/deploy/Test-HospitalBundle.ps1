@@ -209,6 +209,12 @@ try {
     $text = Get-Content -LiteralPath (Join-Path $bundle 'START-HERE.txt') -Raw
     Assert ($text -match 'THIS IS AN UNSIGNED BUILD, NOT A RELEASE' -and $text -match 'Never for:\s+the hospital''s live server') 'an unsigned build says so, and that it never installs the live server'
     Assert ($text -match [regex]::Escape("Get-FileHash .\$($made.Name).zip -Algorithm SHA256") -and $text -match 'another way') 'it has the zip checked against the SHA-256 HyFib sent another way first'
+    # Review DK-1: what is extracted runs as Administrator, and every user may change a new folder in C:\.
+    $protect = $text.IndexOf('icacls C:\HC360-Release /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX"')
+    $owner = $text.IndexOf('icacls C:\HC360-Release /setowner "*S-1-5-32-544"')
+    $extract = $text.IndexOf('Expand-Archive')
+    Assert ($protect -ge 0 -and $owner -gt $protect -and $extract -gt $owner) 'it has C:\HC360-Release made for administrators alone, and owned by them, before the zip is extracted there'
+    Assert ($text -match 'In PowerShell as Administrator,\s+in the folder with the bundle''s zip') 'it has that done in PowerShell as Administrator'
     Assert ($text -match [regex]::Escape("prerequisites\$postgresFile")) 'it names the PostgreSQL installer the guided installer uses'
     Assert ($text -match 'NANA-THENI-GO-LIVE-CHECKLIST\.md') 'it points to the go-live checklist in the package'
     $guidedParameters = @((Get-ScriptAst $guided).ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })

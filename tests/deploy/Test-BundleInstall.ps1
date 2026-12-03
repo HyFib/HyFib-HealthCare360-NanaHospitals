@@ -226,6 +226,17 @@ try {
     Assert (Test-Path -LiteralPath $setup) "HC360-Setup is in the bundle: $(Split-Path -Leaf $setup)"
     $setupText = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($setup))
     Assert ($setupText.Contains('level="requireAdministrator"')) 'it has Windows ask for Administrator rights as it starts (its manifest)'
+    # Review DK-1: what the bundle holds runs as Administrator. In the runner's temporary folder, which its user may
+    # change, HC360-Setup runs nothing; in a folder made as START-HERE.txt says, for administrators alone, it goes on.
+    $ErrorActionPreference = 'Continue'
+    $refused = @(& $setup -Plan --no-pause 2>&1 | ForEach-Object { "$_" })
+    $refusedCode = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    Assert ($refusedCode -eq 1 -and @($refused | Where-Object { $_ -match 'not only by administrators' }).Count -eq 1) "it refuses a bundle folder others may change (exit code $refusedCode)"
+    Assert (-not (Test-Path -LiteralPath $serverPackage)) 'and extracts nothing there'
+    icacls.exe $BundleRoot /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' /Q | Out-Null
+    icacls.exe (Join-Path $BundleRoot '*') /reset /T /C /Q | Out-Null
+    icacls.exe $BundleRoot /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
     # -Plan is passed on to the guided installer, which lists its steps and changes nothing; --no-pause is HC360-Setup's own.
     $ErrorActionPreference = 'Continue'
     $planned = @(& $setup -Plan --no-pause 2>&1 | ForEach-Object { "$_" })

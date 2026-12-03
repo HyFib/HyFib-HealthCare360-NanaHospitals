@@ -100,14 +100,19 @@ internal sealed partial record HospitalBundle(string Folder, string Name, string
         }
     }
 
+    /// <summary>The folders the guided installer writes in the package's folder: its record and the workstation kit.</summary>
+    private static readonly string[] WrittenBesideThePackage = ["deployment-record", "workstation-kit"];
+
     /// <summary>
     /// Extracts the server package to <see cref="ServerFolder"/> unless it is there already, and says whether it did. It
-    /// goes to a folder of its own first, so an extraction that stops half way leaves nothing that looks whole.
+    /// goes to a folder of its own first, so an extraction that stops half way leaves nothing that looks whole. A copy
+    /// extracted before is used only while it holds just what the package does (<see cref="CheckExtracted"/>).
     /// </summary>
     public bool ExtractServerPackage()
     {
         if (File.Exists(GuidedInstaller))
         {
+            CheckExtracted();
             return false;
         }
 
@@ -146,6 +151,57 @@ internal sealed partial record HospitalBundle(string Folder, string Name, string
         Directory.Move(extracting, ServerFolder);
         return true;
     }
+
+    /// <summary>
+    /// Checks that <see cref="ServerFolder"/>, extracted before, holds what the package checked against SHA256SUMS.txt
+    /// holds, file for file, and nothing else but the guided installer's record and workstation kit: what is run from it as
+    /// Administrator is then what HyFib released.
+    /// </summary>
+    public void CheckExtracted()
+    {
+        var expected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var root = Path.GetFullPath(ServerFolder) + Path.DirectorySeparatorChar;
+        using (var zip = ZipFile.OpenRead(ServerZip))
+        {
+            foreach (var entry in zip.Entries.Where(e => !e.FullName.EndsWith('/')))
+            {
+                var path = Path.GetFullPath(Path.Combine(root, entry.FullName));
+                if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw Changed(entry.FullName);
+                }
+
+                var relative = Path.GetRelativePath(root, path);
+                expected.Add(relative);
+                if (!File.Exists(path) || new FileInfo(path).Length != entry.Length || !SameContent(entry, path))
+                {
+                    throw Changed(relative);
+                }
+            }
+        }
+
+        foreach (var path in Directory.EnumerateFiles(ServerFolder, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(ServerFolder, path);
+            var top = relative.Split(Path.DirectorySeparatorChar)[0];
+            if (!expected.Contains(relative) && !WrittenBesideThePackage.Contains(top, StringComparer.OrdinalIgnoreCase))
+            {
+                throw Changed(relative);
+            }
+        }
+    }
+
+    private static bool SameContent(ZipArchiveEntry entry, string path)
+    {
+        using var packed = entry.Open();
+        using var extracted = File.OpenRead(path);
+        return SHA256.HashData(packed).AsSpan().SequenceEqual(SHA256.HashData(extracted));
+    }
+
+    private InvalidOperationException Changed(string file) => new(
+        $"{ServerFolder} does not hold what {Path.GetFileName(ServerZip)} does ({file} was changed or added since it was extracted), " +
+        "so nothing is run from it. Move its deployment-record folder aside, delete the folder, and run HC360-Setup.exe again: it " +
+        "extracts the package afresh.");
 
     /// <summary>
     /// The guided installer's arguments: those HC360-Setup.exe was given, after <c>-Mode TestServer</c> for an unsigned

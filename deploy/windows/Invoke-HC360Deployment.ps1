@@ -767,6 +767,24 @@ function Invoke-AfterRestartStep {
     return (New-StepResult 'done' 'HC360 started with Windows; the database watchdog and the certificate probe each ended with result 0; no network card may be turned off to save power.')
 }
 
+# The workstation kit's rights: what is in it is installed as Administrator on every workstation, with the CA fingerprint
+# it names, so only administrators may change it, wherever -KitDir puts it. Users may read it, to copy it. Nothing is
+# inherited from the folder above, and Administrators own it.
+function New-KitAcl {
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $none = [System.Security.AccessControl.PropagationFlags]::None
+    foreach ($sid in @([System.Security.Principal.WellKnownSidType]::LocalSystemSid, [System.Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid)) {
+        $identity = New-Object System.Security.Principal.SecurityIdentifier($sid, $null)
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($identity, 'FullControl', $inherit, $none, 'Allow')))
+    }
+    $users = New-Object System.Security.Principal.SecurityIdentifier([System.Security.Principal.WellKnownSidType]::BuiltinUsersSid, $null)
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($users, 'ReadAndExecute', $inherit, $none, 'Allow')))
+    $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier([System.Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid, $null)))
+    return , $acl
+}
+
 function Invoke-KitStep {
     $fingerprint = $script:DeploymentState['CaFingerprint']
     if (-not $fingerprint) { return (New-StepResult 'failed' 'The hospital CA fingerprint is not in the record: run the install step again.') }
@@ -774,6 +792,9 @@ function Invoke-KitStep {
     if (-not $sums) { return (New-StepResult 'failed' 'SHA256SUMS.txt, and the packages beside it, are no longer beside the package.') }
     $source = Split-Path -Parent $sums
     New-Item -ItemType Directory -Force -Path $KitDir | Out-Null
+    # Made for administrators before anything goes into it; what an earlier run put there is reset to the folder's rights.
+    Set-Acl -LiteralPath $KitDir -AclObject (New-KitAcl)
+    if (Get-ChildItem -LiteralPath $KitDir -Force) { icacls.exe (Join-Path $KitDir '*') /reset /T /C /Q | Out-Null }
     $files = @(Get-ChildItem -LiteralPath $source -File | Where-Object { $_.Name -like 'HC360-Desktop-*' -or $_.Name -like 'HC360-LabAgent-*.zip' -or $_.Name -eq 'SHA256SUMS.txt' })
     foreach ($file in $files) { Copy-Item -LiteralPath $file.FullName -Destination $KitDir -Force }
     # Microsoft's WebView2 installer, for workstations without WebView2 (Install-HC360Desktop.ps1 finds it there), with the
