@@ -23,25 +23,46 @@ public static class MachinePolicy
     // the generic rights that include writing (GENERIC_WRITE, GENERIC_ALL).
     private const int Changes = 0x0116 | 0x10000 | 0x40000 | 0x80000 | 0x40000000 | 0x10000000;
 
+    /// <summary>The largest policy read: a policy is a few lines of settings.</summary>
+    public const int MaxLength = 1024 * 1024;
+
     /// <summary>
-    /// Whether the policy at <paramref name="path"/> is IT's (see <see cref="MachinePolicy"/>): false when its owner and
-    /// rights cannot be read, or off Windows.
+    /// The bytes of the policy at <paramref name="path"/> when it is IT's (see <see cref="MachinePolicy"/>); null when
+    /// there is none, it is not IT's, it is too long, or its owner and rights cannot be read, and off Windows. Its rights
+    /// are checked on the handle the bytes are read from, so the file read is the file checked, whatever happens to the
+    /// name meanwhile.
     /// </summary>
-    public static bool IsTrusted(string path)
+    public static byte[]? ReadIfTrusted(string path)
     {
-        if (!OperatingSystem.IsWindows())
+        if (!OperatingSystem.IsWindows() || !File.Exists(path))
         {
-            return false;
+            return null;
         }
 
         try
         {
-            return IsTrusted(new FileInfo(path).GetAccessControl());
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (!IsTrusted(stream.GetAccessControl()) || stream.Length > MaxLength)
+            {
+                return null;
+            }
+
+            using var bytes = new MemoryStream();
+            stream.CopyTo(bytes);
+            return bytes.ToArray();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            return false;
+            return null;
         }
+    }
+
+    /// <summary>A policy's text, from its bytes: UTF-8, with or without the byte order mark Windows PowerShell writes.</summary>
+    public static string Text(byte[] policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        var text = System.Text.Encoding.UTF8.GetString(policy);
+        return text.Length > 0 && text[0] == '﻿' ? text[1..] : text;
     }
 
     /// <summary>

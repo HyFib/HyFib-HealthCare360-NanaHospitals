@@ -128,13 +128,13 @@ internal sealed class DesktopSettings
     private static string PolicyPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "HyFib", "HC360Desktop", "policy.json");
 
-    public static DesktopSettings Load() => Load(SettingsPath, PolicyPath, MachinePolicy.IsTrusted);
+    public static DesktopSettings Load() => Load(SettingsPath, PolicyPath, MachinePolicy.ReadIfTrusted);
 
     /// <summary>
     /// This user's settings from <paramref name="settingsPath"/>, with the machine policy at <paramref name="policyPath"/>
-    /// over them when <paramref name="isItsPolicy"/> says IT wrote it (<see cref="MachinePolicy"/>).
+    /// over them when IT wrote it: <paramref name="readItsPolicy"/> gives its bytes then, else null (<see cref="MachinePolicy"/>).
     /// </summary>
-    internal static DesktopSettings Load(string settingsPath, string policyPath, Func<string, bool> isItsPolicy)
+    internal static DesktopSettings Load(string settingsPath, string policyPath, Func<string, byte[]?> readItsPolicy)
     {
         DesktopSettings settings;
         try
@@ -149,7 +149,7 @@ internal sealed class DesktopSettings
             settings = new DesktopSettings();
         }
 
-        settings.ApplyPolicy(policyPath, isItsPolicy);
+        settings.ApplyPolicy(policyPath, readItsPolicy);
         return settings;
     }
 
@@ -223,7 +223,7 @@ internal sealed class DesktopSettings
         File.Move(temp, SettingsPath, overwrite: true);
     }
 
-    private void ApplyPolicy(string policyPath, Func<string, bool> isItsPolicy)
+    private void ApplyPolicy(string policyPath, Func<string, byte[]?> readItsPolicy)
     {
         if (!File.Exists(policyPath))
         {
@@ -232,7 +232,7 @@ internal sealed class DesktopSettings
 
         // Any user may make a file in ProgramData: one that is not IT's names no server or CA, opens no DevTools and stops
         // no updates.
-        if (!isItsPolicy(policyPath))
+        if (readItsPolicy(policyPath) is not { } read)
         {
             Log.Warning(
                 "The machine policy {Path} is ignored: Administrators do not own it, or someone else may change it. Install-HC360Desktop.ps1 writes it as it must be",
@@ -242,7 +242,7 @@ internal sealed class DesktopSettings
 
         try
         {
-            var policy = JsonSerializer.Deserialize<DesktopPolicy>(File.ReadAllText(policyPath), Json);
+            var policy = JsonSerializer.Deserialize<DesktopPolicy>(MachinePolicy.Text(read), Json);
             if (policy is null)
             {
                 return;

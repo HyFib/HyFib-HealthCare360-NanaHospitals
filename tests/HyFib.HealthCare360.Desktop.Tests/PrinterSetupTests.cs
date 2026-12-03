@@ -26,7 +26,7 @@ public sealed class PrinterSetupTests : IDisposable
             File.WriteAllText(policyPath, policy);
         }
 
-        return new PrinterSetupStore(Path.Combine(_root, "Workstation"), policyPath, _ => true);
+        return new PrinterSetupStore(Path.Combine(_root, "Workstation"), policyPath, File.ReadAllBytes);
     }
 
     public void Dispose()

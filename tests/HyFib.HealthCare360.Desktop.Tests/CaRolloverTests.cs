@@ -163,7 +163,7 @@ public sealed class CaRolloverTests : IDisposable
         var policyPath = Path.Combine(folder, "policy.json");
         File.WriteAllText(settingsPath, JsonSerializer.Serialize(saved, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         File.WriteAllText(policyPath, JsonSerializer.Serialize(new { caFingerprint = policyFingerprint }));
-        return DesktopSettings.Load(settingsPath, policyPath, _ => true);
+        return DesktopSettings.Load(settingsPath, policyPath, File.ReadAllBytes);
     }
 
     private static SavedSettings Saved(

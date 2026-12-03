@@ -55,21 +55,24 @@ public static class DesktopUpdateLayout
     /// itself. A policy that cannot be read leaves it on, as HC360 Desktop does for the rest of the policy, and so does one
     /// that is not IT's (<see cref="MachinePolicy"/>): no user turns updates off for the computer.
     /// </summary>
-    public static bool AutoUpdateAllowed(string policyPath) => AutoUpdateAllowed(policyPath, MachinePolicy.IsTrusted);
+    public static bool AutoUpdateAllowed(string policyPath) => AutoUpdateAllowed(policyPath, MachinePolicy.ReadIfTrusted);
 
-    /// <summary><see cref="AutoUpdateAllowed(string)"/>, with <paramref name="isItsPolicy"/> saying whether a policy is IT's.</summary>
-    public static bool AutoUpdateAllowed(string policyPath, Func<string, bool> isItsPolicy)
+    /// <summary>
+    /// <see cref="AutoUpdateAllowed(string)"/>, with <paramref name="readItsPolicy"/> giving the policy's bytes when it is
+    /// IT's, else null.
+    /// </summary>
+    public static bool AutoUpdateAllowed(string policyPath, Func<string, byte[]?> readItsPolicy)
     {
-        ArgumentNullException.ThrowIfNull(isItsPolicy);
+        ArgumentNullException.ThrowIfNull(readItsPolicy);
         try
         {
-            if (!File.Exists(policyPath) || new FileInfo(policyPath).Length > 1024 * 1024 || !isItsPolicy(policyPath))
+            if (readItsPolicy(policyPath) is not { } read)
             {
                 return true;
             }
 
             // Windows PowerShell writes the policy with a byte order mark.
-            var bytes = File.ReadAllBytes(policyPath).AsMemory();
+            var bytes = read.AsMemory();
             using var policy = JsonDocument.Parse(bytes.Span.StartsWith("﻿"u8) ? bytes[3..] : bytes, new JsonDocumentOptions { AllowTrailingCommas = true });
             if (policy.RootElement.ValueKind != JsonValueKind.Object)
             {

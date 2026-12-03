@@ -73,8 +73,8 @@ public sealed class MachinePolicyTests : IDisposable
         Directory.CreateDirectory(_root);
         var path = Path.Combine(_root, "policy.json");
         File.WriteAllText(path, "{}");
-        MachinePolicy.IsTrusted(path).ShouldBeFalse("the user who wrote it may change it");
-        MachinePolicy.IsTrusted(Path.Combine(_root, "none.json")).ShouldBeFalse("there is none");
+        MachinePolicy.ReadIfTrusted(path).ShouldBeNull("the user who wrote it may change it");
+        MachinePolicy.ReadIfTrusted(Path.Combine(_root, "none.json")).ShouldBeNull("there is none");
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public sealed class MachinePolicyTests : IDisposable
             policyPath,
             """{ "serverUrl": "https://rogue:7360/", "caFingerprint": "AB12", "allowDevTools": true, "autoUpdate": false, "kiosk": true }""");
 
-        var settings = DesktopSettings.Load(settingsPath, policyPath, MachinePolicy.IsTrusted);
+        var settings = DesktopSettings.Load(settingsPath, policyPath, MachinePolicy.ReadIfTrusted);
 
         settings.ServerUrl.ShouldBe("https://hc360-srv:7360/");
         settings.ServerFixedByPolicy.ShouldBeFalse();
@@ -105,7 +105,7 @@ public sealed class MachinePolicyTests : IDisposable
         Directory.CreateDirectory(_root);
         var policyPath = Path.Combine(_root, "policy.json");
         File.WriteAllText(policyPath, """{ "printers": { "documents": { "printer": "Rogue" } } }""");
-        WorkstationFiles.ReadPolicy<WorkstationPrinters>(policyPath, "printers", new(System.Text.Json.JsonSerializerDefaults.Web), MachinePolicy.IsTrusted).ShouldBeNull();
-        WorkstationFiles.ReadPolicy<WorkstationPrinters>(policyPath, "printers", new(System.Text.Json.JsonSerializerDefaults.Web), _ => true).ShouldNotBeNull("IT's would");
+        WorkstationFiles.ReadPolicy<WorkstationPrinters>(policyPath, "printers", new(System.Text.Json.JsonSerializerDefaults.Web), MachinePolicy.ReadIfTrusted).ShouldBeNull();
+        WorkstationFiles.ReadPolicy<WorkstationPrinters>(policyPath, "printers", new(System.Text.Json.JsonSerializerDefaults.Web), File.ReadAllBytes).ShouldNotBeNull("IT's would");
     }
 }

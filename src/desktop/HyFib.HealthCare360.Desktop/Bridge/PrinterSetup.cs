@@ -57,7 +57,7 @@ internal sealed record PrinterSetupInfo(
 /// machine policy (<c>policy.json</c>); then HC360 shows them and refuses changes. Whatever is read, saved file or
 /// policy, is checked as a save is: a printer that is not valid or not installed is not used.
 /// </summary>
-internal sealed class PrinterSetupStore(string folder, string? policyPath, Func<string, bool>? isItsPolicy = null)
+internal sealed class PrinterSetupStore(string folder, string? policyPath, Func<string, byte[]?>? readItsPolicy = null)
 {
     public const int MaxNameLength = 260;
 
@@ -263,5 +263,5 @@ internal sealed class PrinterSetupStore(string folder, string? policyPath, Func<
 
     /// <summary>The <c>printers</c> entry of the machine policy, when IT set one.</summary>
     private WorkstationPrinters? ReadPolicy() =>
-        WorkstationFiles.ReadPolicy<WorkstationPrinters>(policyPath, "printers", Json, isItsPolicy ?? MachinePolicy.IsTrusted);
+        WorkstationFiles.ReadPolicy<WorkstationPrinters>(policyPath, "printers", Json, readItsPolicy ?? MachinePolicy.ReadIfTrusted);
 }

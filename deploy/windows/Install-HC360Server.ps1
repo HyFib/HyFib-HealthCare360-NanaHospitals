@@ -401,12 +401,42 @@ function Find-DesktopPackage([string] $PackagePath) {
     return $newest.FullName
 }
 
-# Whether $Owner is one the installer may leave a folder with: Administrators, SYSTEM, TrustedInstaller, or the
-# administrator running it. Anyone else could change the folder's rights back, whatever they are.
+# Whether $Owner is an account a folder of HC360's, and what is in it, may belong to: Administrators, SYSTEM, and service
+# accounts (TrustedInstaller, NT SERVICE\..., LOCAL SERVICE, NETWORK SERVICE), which nobody signs in as. Anything a user
+# made, an administrator's own account included, could have been made before the installer ran, by someone who can then
+# change its rights back.
 function Test-TrustedOwner([System.Security.Principal.SecurityIdentifier] $Owner) {
-    $trusted = @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464',
-        [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
-    return ($null -ne $Owner) -and ($trusted -contains $Owner.Value)
+    if ($null -eq $Owner) { return $false }
+    return ($Owner.Value -in @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-19', 'S-1-5-20')) -or $Owner.Value.StartsWith('S-1-5-80-')
+}
+
+# What in $Path, $Path included, someone else owns or may change by rights of its own (Test-TrustedOwner): what a user
+# could have put there before the installer protected it. Their full paths.
+function Get-ForeignItems([string] $Path) {
+    $writes = [System.Security.AccessControl.FileSystemRights]'Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
+    $items = @(Get-Item -LiteralPath $Path -Force) + @(Get-ChildItem -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue)
+    foreach ($item in $items) {
+        try { $acl = Get-Acl -LiteralPath $item.FullName }
+        catch { $item.FullName; continue }
+        if (-not (Test-TrustedOwner $acl.GetOwner([System.Security.Principal.SecurityIdentifier]))) { $item.FullName; continue }
+        $own = @($acl.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]) | Where-Object {
+                "$($_.AccessControlType)" -eq 'Allow' -and $_.IdentityReference.Value -ne 'S-1-3-4' -and -not (Test-TrustedOwner $_.IdentityReference) -and
+                ($_.FileSystemRights -band $writes) })
+        if ($own.Count -gt 0) { $item.FullName }
+    }
+}
+
+# %ProgramData%\HyFib, which holds HC360's folders: anyone may make a folder in ProgramData, and whoever owned this one
+# could put a folder of their own in place of HC360's. Made, or taken over, owned by Administrators: administrators and
+# SYSTEM may change it, users may read this folder alone (what is in it has rights of its own).
+function New-HyFibFolderAcl {
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetSecurityDescriptorSddlForm('O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;;0x1200a9;;;BU)')
+    return , $acl
+}
+function Set-HyFibFolderAcl([string] $Path = (Join-Path $env:ProgramData 'HyFib')) {
+    New-Item -ItemType Directory -Force -Path $Path | Out-Null
+    Set-Acl -LiteralPath $Path -AclObject (New-HyFibFolderAcl)
 }
 
 # The rights of a folder of HC360's: SYSTEM and Administrators may do anything, the service account may read it (and
@@ -425,16 +455,14 @@ function New-RestrictedAcl([string] $Account, [switch] $ServiceWrite) {
     return , $acl
 }
 
-# Gives $Path the rights of New-RestrictedAcl. A folder someone else made before the installer ran (anyone may make one
-# in ProgramData) is taken over first, with everything in it: Administrators own it all, and what is in it keeps no
-# rights of its own, only the folder's.
+# Gives $Path the rights of New-RestrictedAcl, once nothing in it belongs to, or may be changed by, anyone but
+# administrators and services (Get-ForeignItems). Otherwise the installer stops and takes none of it over: someone may have
+# made it before the installer ran (anyone may make folders in ProgramData). It is not moved aside either, as the data
+# folder holds the hospital's keys.
 function Set-RestrictedAcl([string] $Path, [switch] $ServiceWrite) {
-    if (-not (Test-TrustedOwner ((Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier])))) {
-        Write-Warning "$Path was made by someone else before the installer ran: Administrators take it over, with everything in it."
-        icacls.exe $Path /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "Administrators could not take $Path over (icacls exit code $LASTEXITCODE). Delete that folder, then run the installer again." }
-        icacls.exe $Path /reset /T /C /Q | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "The rights of what is in $Path could not be put back to the folder's (icacls exit code $LASTEXITCODE). Delete that folder, then run the installer again." }
+    $foreign = @(Get-ForeignItems $Path)
+    if ($foreign.Count -gt 0) {
+        throw ("{0} item(s) in {1}, the first {2}, belong to someone other than administrators and services, or may be changed by them, so the installer takes none of it over. If an administrator knows them to be HC360's (an installation made before this check, by an administrator's own account), have them run: icacls ""{1}"" /setowner *S-1-5-32-544 /T /C, then icacls ""{1}"" /reset /T /C. Otherwise move the folder aside. Then run the installer again." -f $foreign.Count, $Path, $foreign[0])
     }
     Set-Acl -LiteralPath $Path -AclObject (New-RestrictedAcl $ServiceAccount -ServiceWrite:$ServiceWrite)
 }
@@ -1061,6 +1089,9 @@ New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 robocopy $PackagePath $InstallDir /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:2 | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "Copying files failed (robocopy exit code $LASTEXITCODE)." }
 
+# %ProgramData%\HyFib first, where the data folder is unless -DataDir puts it elsewhere: see Set-HyFibFolderAcl.
+$hyFib = Join-Path $env:ProgramData 'HyFib'
+if ([System.IO.Path]::GetFullPath((Split-Path -Parent $DataDir)).TrimEnd('\') -eq [System.IO.Path]::GetFullPath($hyFib).TrimEnd('\')) { Set-HyFibFolderAcl $hyFib }
 foreach ($sub in @('', 'config', 'keys', 'certs', 'files', 'logs', 'backups', 'temp')) {
     New-Item -ItemType Directory -Force -Path (Join-Path $DataDir $sub) | Out-Null
 }

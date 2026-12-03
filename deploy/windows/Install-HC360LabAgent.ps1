@@ -53,12 +53,42 @@ $DataDir = Join-Path $env:ProgramData 'HyFib\HC360LabAgent'
 $ConfigPath = Join-Path $DataDir 'agent.json'
 
 function Write-Step([string] $Message) { Write-Host "==> $Message" -ForegroundColor Cyan }
-# Whether $Owner is one the installer may leave a folder with: Administrators, SYSTEM, TrustedInstaller, or the
-# administrator running it. Anyone else could change the folder's rights back, whatever they are.
+# Whether $Owner is an account a folder of HC360's, and what is in it, may belong to: Administrators, SYSTEM, and service
+# accounts (TrustedInstaller, NT SERVICE\..., LOCAL SERVICE, NETWORK SERVICE), which nobody signs in as. Anything a user
+# made, an administrator's own account included, could have been made before the installer ran, by someone who can then
+# change its rights back.
 function Test-TrustedOwner([System.Security.Principal.SecurityIdentifier] $Owner) {
-    $trusted = @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464',
-        [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
-    return ($null -ne $Owner) -and ($trusted -contains $Owner.Value)
+    if ($null -eq $Owner) { return $false }
+    return ($Owner.Value -in @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-19', 'S-1-5-20')) -or $Owner.Value.StartsWith('S-1-5-80-')
+}
+
+# What in $Path, $Path included, someone else owns or may change by rights of its own (Test-TrustedOwner): what a user
+# could have put there before the installer protected it. Their full paths.
+function Get-ForeignItems([string] $Path) {
+    $writes = [System.Security.AccessControl.FileSystemRights]'Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
+    $items = @(Get-Item -LiteralPath $Path -Force) + @(Get-ChildItem -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue)
+    foreach ($item in $items) {
+        try { $acl = Get-Acl -LiteralPath $item.FullName }
+        catch { $item.FullName; continue }
+        if (-not (Test-TrustedOwner $acl.GetOwner([System.Security.Principal.SecurityIdentifier]))) { $item.FullName; continue }
+        $own = @($acl.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]) | Where-Object {
+                "$($_.AccessControlType)" -eq 'Allow' -and $_.IdentityReference.Value -ne 'S-1-3-4' -and -not (Test-TrustedOwner $_.IdentityReference) -and
+                ($_.FileSystemRights -band $writes) })
+        if ($own.Count -gt 0) { $item.FullName }
+    }
+}
+
+# %ProgramData%\HyFib, which holds HC360's folders: anyone may make a folder in ProgramData, and whoever owned this one
+# could put a folder of their own in place of HC360's. Made, or taken over, owned by Administrators: administrators and
+# SYSTEM may change it, users may read this folder alone (what is in it has rights of its own).
+function New-HyFibFolderAcl {
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetSecurityDescriptorSddlForm('O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;;0x1200a9;;;BU)')
+    return , $acl
+}
+function Set-HyFibFolderAcl([string] $Path = (Join-Path $env:ProgramData 'HyFib')) {
+    New-Item -ItemType Directory -Force -Path $Path | Out-Null
+    Set-Acl -LiteralPath $Path -AclObject (New-HyFibFolderAcl)
 }
 
 # Only SYSTEM, Administrators and the agent's own service account; nothing inherited from the parent folder, and owned by
@@ -78,16 +108,20 @@ function New-AgentAcl([switch] $ServiceWrite) {
     return , $acl
 }
 
-# Gives $Path the rights of New-AgentAcl. A folder someone else made before the installer ran (anyone may make one in
-# ProgramData) is taken over first, with everything in it: Administrators own it all, and what is in it keeps no rights of
-# its own, only the folder's.
-function Set-AgentAcl([string] $Path, [switch] $ServiceWrite) {
-    if (-not (Test-TrustedOwner ((Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier])))) {
-        Write-Warning "$Path was made by someone else before the installer ran: Administrators take it over, with everything in it."
-        icacls.exe $Path /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "Administrators could not take $Path over (icacls exit code $LASTEXITCODE). Delete that folder, then run the installer again." }
-        icacls.exe $Path /reset /T /C /Q | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "The rights of what is in $Path could not be put back to the folder's (icacls exit code $LASTEXITCODE). Delete that folder, then run the installer again." }
+# Gives $Path the rights of New-AgentAcl, once nothing in it belongs to, or may be changed by, anyone but administrators
+# and services (Get-ForeignItems): someone may have made it before the installer ran, an agent.json with a server of their
+# own in it. Nothing of such a folder is taken over: with -PutAside it is renamed <name>.not-from-an-administrator-<time>
+# and a new one is made (the PC is then enrolled again); without, the installer stops.
+function Set-AgentAcl([string] $Path, [switch] $ServiceWrite, [switch] $PutAside) {
+    $foreign = @(Get-ForeignItems $Path)
+    if ($foreign.Count -gt 0) {
+        if (-not $PutAside) {
+            throw ("{0} item(s) in {1}, the first {2}, belong to someone other than administrators and services, or may be changed by them, so the installer takes none of it over. Delete the folder, then run the installer again." -f $foreign.Count, $Path, $foreign[0])
+        }
+        $aside = (Split-Path -Leaf $Path) + ".not-from-an-administrator-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+        Write-Warning ("{0} holds what someone other than administrators owns or may change ({1}): it is renamed {2}, nothing in it is used, and a new one is made." -f $Path, $foreign[0], $aside)
+        Rename-Item -LiteralPath $Path -NewName $aside
+        New-Item -ItemType Directory -Path $Path | Out-Null
     }
     Set-Acl -LiteralPath $Path -AclObject (New-AgentAcl -ServiceWrite:$ServiceWrite)
 }
@@ -154,9 +188,14 @@ if (-not [System.Diagnostics.EventLog]::SourceExists($EventSource)) {
     [System.Diagnostics.EventLog]::CreateEventSource($EventSource, 'Application')
 }
 
+# The configuration folder, made for administrators before anything is read from it: see Set-AgentAcl.
+Set-HyFibFolderAcl
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 Set-AgentAcl -Path $InstallDir
-Set-AgentAcl -Path $DataDir -ServiceWrite
+Set-AgentAcl -Path $DataDir -ServiceWrite -PutAside
+if (-not $enrol -and -not (Test-Path -LiteralPath $ConfigPath)) {
+    throw "The lab agent's configuration was not an administrator's, so it was put aside (above). Enrol this PC again: create a code in Administration > Devices, then run again with -ServerUrl, -CaFingerprint and -EnrolmentCode."
+}
 
 # ---------------------------------------------------------------- enrolment
 if ($enrol) {
