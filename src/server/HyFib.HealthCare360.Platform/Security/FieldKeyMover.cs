@@ -487,7 +487,8 @@ internal sealed class FieldKeyMover(
             // rewrote the file: a pass whose rows did not commit (a crash, a stop, saving paused, a copy recorded meanwhile)
             // rewrote it already, and the pass after it finds it on the current key. Its copy would otherwise stay on the
             // earlier key, marked as current, and be unreadable once that key is retired.
-            if (!string.Equals(file.CopyHash, QuickXorHash.Of(stored), StringComparison.Ordinal))
+            // One never copied has nothing to copy again, and its failed tries stay counted.
+            if (file.CopyHash is not null && !string.Equals(file.CopyHash, QuickXorHash.Of(stored), StringComparison.Ordinal))
             {
                 file.CopiedAt = null;
                 file.CopyHash = null;
