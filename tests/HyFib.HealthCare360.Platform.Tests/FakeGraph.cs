@@ -83,6 +83,17 @@ internal sealed class FakeGraph : HttpMessageHandler
     /// <summary>The delta lists each item before the folders it is in: Graph promises no order.</summary>
     public bool ChildrenFirst { get; set; }
 
+    /// <summary>Folders that are packages (OneNote notebooks): the delta gives them a <c>package</c> facet, not <c>folder</c>.</summary>
+    public HashSet<string> Packages { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Folders the app registration may not read: the delta leaves them out, and not what is in them.</summary>
+    public HashSet<string> Hidden { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>How many of Graph's next answers are 429 Too Many Requests, each asking to wait <see cref="ThrottleFor"/>.</summary>
+    public int Throttle { get; set; }
+
+    public TimeSpan ThrottleFor { get; set; } = TimeSpan.FromSeconds(1);
+
     /// <summary>Graph no longer takes the tokens it gave: the next request with one is refused (401).</summary>
     public void RevokeTokens()
     {
@@ -163,6 +174,15 @@ internal sealed class FakeGraph : HttpMessageHandler
         {
             forced.RequestMessage = request;
             return forced;
+        }
+
+        if (uri.Host == "graph.microsoft.com" && Throttle > 0)
+        {
+            Throttle--;
+            var throttled = Error(HttpStatusCode.TooManyRequests, "activityLimitReached", "The request has been throttled.");
+            throttled.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(ThrottleFor);
+            throttled.RequestMessage = request;
+            return throttled;
         }
 
         var response = uri.Host switch
@@ -390,7 +410,7 @@ internal sealed class FakeGraph : HttpMessageHandler
     private List<JsonObject> Everything() =>
     [
         RootItem(),
-        .. _folders.Order(StringComparer.Ordinal).Select(FolderItem),
+        .. _folders.Where(f => !Hidden.Contains(f)).Order(StringComparer.Ordinal).Select(FolderItem),
         .. Files.Keys.Order(StringComparer.Ordinal).Select(path => FileItem(path, inDelta: true)),
     ];
 
@@ -453,16 +473,17 @@ internal sealed class FakeGraph : HttpMessageHandler
         ["parentReference"] = new JsonObject { ["driveType"] = "business", ["driveId"] = DriveId },
     };
 
-    private static JsonObject FolderItem(string path)
+    private JsonObject FolderItem(string path)
     {
         var (folder, name) = Split(path);
-        return new JsonObject
+        var item = new JsonObject
         {
             ["id"] = IdOf(path),
             ["name"] = name,
-            ["folder"] = new JsonObject { ["childCount"] = 1 },
             ["parentReference"] = new JsonObject { ["driveType"] = "business", ["driveId"] = DriveId, ["id"] = IdOf(folder) },
         };
+        item[Packages.Contains(path) ? "package" : "folder"] = Packages.Contains(path) ? new JsonObject { ["type"] = "oneNote" } : new JsonObject { ["childCount"] = 1 };
+        return item;
     }
 
     /// <summary>A file as Graph gives it: in the delta, its folder by ID alone; elsewhere by its path too.</summary>

@@ -100,14 +100,16 @@ public static class DocumentCopyCheckCommand
     }
 
     /// <summary>
-    /// Whether the folder's changes, read from the start as a standby's first run reads them, list the file at
-    /// <paramref name="path"/>: up to <see cref="ListedTries"/> times, <paramref name="every"/> apart.
+    /// Whether the folder's changes list the file at <paramref name="path"/>: read from the start once, as a standby's first
+    /// run reads them, then from where that read left off, as its later runs do; up to <see cref="ListedTries"/> times,
+    /// <paramref name="every"/> apart.
     /// </summary>
     private static async Task<bool> ListedAsync(OneDriveFolder folder, string path, TimeSpan every, CancellationToken ct)
     {
+        var changes = await folder.ChangesAsync(null, ct);
         for (var tried = 1; ; tried++)
         {
-            if ((await folder.ChangesAsync(null, ct)).Files.Any(f => string.Equals(f.Path, path, StringComparison.Ordinal)))
+            if (changes.Files.Any(f => string.Equals(f.Path, path, StringComparison.Ordinal)))
             {
                 return true;
             }
@@ -118,6 +120,7 @@ public static class DocumentCopyCheckCommand
             }
 
             await Task.Delay(every, ct);
+            changes = await folder.ChangesAsync(changes.Next, ct);
         }
     }
 

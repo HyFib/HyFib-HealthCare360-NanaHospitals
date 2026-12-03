@@ -55,11 +55,16 @@ internal sealed record DocumentMirrorStatus(string Server, DateTimeOffset At, in
 /// fetches each document the standby lacks or holds otherwise, checks it by its QuickXorHash, writes it to the disk before
 /// going on, and tells the primary how it went. It takes only what HC360 stores, a <c>files/yyyy/MM/&lt;id&gt;.bin</c>:
 /// nothing else in the folder is written anywhere on the standby. A run that could not fetch everything looks again from
-/// the same point the next time; one that met files it could not place in a folder looks at the drive whole.
+/// the same point the next time; one that met files it could not place in a folder looks at the drive whole. Once a day
+/// (<see cref="WholeEvery"/>) a run looks at the drive whole too: a folder renamed or moved into the folder comes in
+/// Graph's delta without what is in it, and the documents in it would otherwise never be fetched.
 /// </summary>
 internal sealed partial class DocumentMirror(OneDriveFolder folder, DataDirectories directories, TimeProvider time, ILogger<DocumentMirror> logger)
 {
     public const string StatusFolder = "status";
+
+    /// <summary>How often a run reads the whole drive rather than what changed since the last.</summary>
+    public static readonly TimeSpan WholeEvery = TimeSpan.FromDays(1);
 
     private const string DocumentsPrefix = "files/";
 
@@ -71,12 +76,16 @@ internal sealed partial class DocumentMirror(OneDriveFolder folder, DataDirector
     public async Task<DocumentMirrorRun> RunAsync(string server, CancellationToken ct)
     {
         var state = ReadState();
+        var now = time.GetUtcNow();
+        var whole = state.Delta is null || state.WholeAt is not { } wholeAt || now - wholeAt >= WholeEvery;
+        var from = whole ? null : state.Delta;
+        var wholeAtNext = state.WholeAt;
         var (fetched, kept, failed) = (0, 0, 0);
         string? error = null;
-        var next = state.Delta;
+        var next = from;
         try
         {
-            var changes = await folder.ChangesAsync(state.Delta, ct);
+            var changes = await folder.ChangesAsync(from, ct);
             foreach (var file in changes.Files)
             {
                 if (!file.Path.StartsWith(DocumentsPrefix, StringComparison.Ordinal))
@@ -138,6 +147,7 @@ internal sealed partial class DocumentMirror(OneDriveFolder folder, DataDirector
             {
                 // A run that fetched everything looks from here next time; else from where it started, for what it missed.
                 next = changes.Next;
+                wholeAtNext = whole ? now : wholeAtNext;
             }
         }
         catch (OneDriveException e)
@@ -146,7 +156,7 @@ internal sealed partial class DocumentMirror(OneDriveFolder folder, DataDirector
             error = e.Message;
         }
 
-        await WriteStateAsync(new MirrorState(next, time.GetUtcNow()), ct);
+        await WriteStateAsync(new MirrorState(next, time.GetUtcNow(), next is null ? null : wholeAtNext), ct);
         var status = new DocumentMirrorStatus(server, time.GetUtcNow(), fetched, failed, error);
         try
         {
@@ -195,7 +205,7 @@ internal sealed partial class DocumentMirror(OneDriveFolder folder, DataDirector
     /// (<c>deltaLink</c>), which is not read: the run looks at the folder whole, and so fetches what a mirror that could not
     /// place the delta's files passed over.
     /// </summary>
-    private sealed record MirrorState(OneDriveDelta? Delta, DateTimeOffset? At);
+    private sealed record MirrorState(OneDriveDelta? Delta, DateTimeOffset? At, DateTimeOffset? WholeAt = null);
 
     private MirrorState ReadState()
     {

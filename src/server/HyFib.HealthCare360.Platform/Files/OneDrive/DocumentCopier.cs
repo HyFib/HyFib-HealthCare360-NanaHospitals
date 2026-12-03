@@ -73,12 +73,19 @@ internal sealed class DocumentCopier(
         }
         catch (OneDriveException e)
         {
-            if (e.Failure is not OneDriveFailure.Other)
+            // Graph asking HC360 to slow down is no outage: the saves after this one still try their copies.
+            if (e.Failure is not OneDriveFailure.Other && !e.Throttled)
             {
                 health.Failed(e.Failure, Clip(e.Message));
             }
 
             return new DocumentCopyResult(null, Clip(e.Message), e.Failure);
+        }
+        catch (OneDriveThrottledException) when (!ct.IsCancellationRequested)
+        {
+            return new DocumentCopyResult(null,
+                Clip($"Microsoft Graph asked HC360 to slow down, longer than the save could wait ({budget?.TotalSeconds:0} seconds): it is copied in the background."),
+                OneDriveFailure.Unreachable);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
