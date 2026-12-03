@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.Quality.Domain;
+using HyFib.HealthCare360.Modules.Quality.Domain.Audits;
 using HyFib.HealthCare360.Modules.Quality.Features.Capas;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Notifications;
@@ -57,7 +58,9 @@ public sealed class CapaService(
             return Error.Field("riskId", "Choose a risk of this facility.");
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Its own transaction, or the caller's (an audit saves the CAPA and its link to the finding together): the number is
+        // taken in the transaction that saves the CAPA.
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         if (incident is not null)
         {
             // Under the incident's lock, held to the commit: an incident closing meanwhile counts this action or is found closed.
@@ -94,7 +97,10 @@ public sealed class CapaService(
             }
         }
 
-        await transaction.CommitAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
 
         if (capa.OwnerUserId != currentUser.UserId)
         {
@@ -233,11 +239,26 @@ public sealed class CapaService(
         }
 
         var result = capa.Cancel(reason);
-        if (result.IsSuccess)
+        if (result.IsFailure)
         {
-            await db.SaveChangesAsync(ct);
+            return result;
         }
 
+        // An audit's non-compliance whose CAPA is cancelled has none again: while the audit is open the finding can be answered
+        // again, and a non-compliance needs another CAPA before the audit completes or closes. The audit's version moves, so a
+        // screen that still shows the CAPA is told to read it again.
+        if (capa.Source == CapaSource.Audit)
+        {
+            var audits = await db.Set<QualityAudit>().Include(a => a.Findings)
+                .Where(a => a.Findings.Any(f => f.CapaId == capa.Id))
+                .ToListAsync(ct);
+            foreach (var audit in audits.Where(a => a.CapaCancelled(capa.Id)))
+            {
+                db.Entry(audit).Property(nameof(IAuditable.UpdatedAt)).IsModified = true;
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
         return result;
     }
 

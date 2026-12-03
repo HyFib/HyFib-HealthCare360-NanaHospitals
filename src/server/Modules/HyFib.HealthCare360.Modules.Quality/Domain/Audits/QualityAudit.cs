@@ -194,12 +194,22 @@ public sealed class QualityAudit : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
-    /// <summary>Closes the audit once every CAPA it raised is verified (by someone other than its owner) or cancelled.</summary>
+    /// <summary>
+    /// Closes the audit once every CAPA it raised is verified (by someone other than its owner) or cancelled, and every
+    /// non-compliance still has one: a non-compliance whose CAPA was cancelled (<see cref="CapaCancelled"/>) waits for another.
+    /// </summary>
     public Result Close(IReadOnlyCollection<CapaStatus> capaStatuses, Guid userId, DateTimeOffset now)
     {
         if (Status != AuditStatus.Completed)
         {
             return Error.Rule("audit.not_completed", "Only a completed audit can be closed.");
+        }
+
+        var uncovered = Findings.Count(f => f.Result == FindingResult.NonCompliant && f.CapaId is null);
+        if (uncovered > 0)
+        {
+            return Error.Rule("audit.finding_without_capa",
+                $"{uncovered} non-compliance{(uncovered == 1 ? " has" : "s have")} no CAPA, as the one raised was cancelled. Raise another before the audit closes.");
         }
 
         var open = capaStatuses.Count(s => s is not (CapaStatus.Verified or CapaStatus.Cancelled));
@@ -214,6 +224,21 @@ public sealed class QualityAudit : AuditableEntity, IFacilityScoped
         ClosedByUserId = userId;
         return Result.Success();
     }
+
+    /// <summary>
+    /// The CAPA raised for a finding was cancelled: the finding has none again. While the audit is open the finding may be
+    /// answered again; a non-compliance needs another CAPA before the audit completes, or, once completed, before it closes.
+    /// Whether anything changed.
+    /// </summary>
+    public bool CapaCancelled(Guid capaId)
+    {
+        var linked = Findings.Where(f => f.CapaId == capaId).ToList();
+        linked.ForEach(f => f.CapaId = null);
+        return linked.Count > 0;
+    }
+
+    /// <summary>Whether a CAPA may be raised for a finding now: while the audit is open, or completed and waiting for its CAPAs.</summary>
+    public bool TakesCapas => Status is AuditStatus.Scheduled or AuditStatus.InProgress or AuditStatus.Completed;
 
     public Result Cancel(string reason)
     {

@@ -1,6 +1,7 @@
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Quality.Domain;
 using HyFib.HealthCare360.Modules.Quality.Domain.Hai;
 using HyFib.HealthCare360.Modules.Quality.Features.Hai;
@@ -15,6 +16,11 @@ namespace HyFib.HealthCare360.Modules.Quality.Services;
 /// urinary catheters, ventilation), the cases the infection control team reviews against the NHSN definitions, and the
 /// monthly rates per 1,000 device days. A verified culture with an organism, on a patient with the matching device (or
 /// after an operation), raises a suspected case and alerts the team (<see cref="ScanCulturesAsync"/>).
+/// <para>
+/// A case names its patient, so it opens, and is raised, reviewed or decided, only for a user who may open the patient's
+/// record: a restricted (VIP) record stays closed to the rest (403 <c>patient.restricted</c>), as the MvPI register's reports
+/// do; the list shows such a patient's UHID as "Restricted record".
+/// </para>
 /// </summary>
 public sealed class HaiService(
     HospitalDbContext db,
@@ -22,6 +28,7 @@ public sealed class HaiService(
     ICurrentUser currentUser,
     INotificationService notifications,
     IAuditLogger audit,
+    PatientAccessGuard guard,
     ISurgeryAndTransfusionFacts facts,
     IndicatorMeasures measures,
     TimeProvider time)
@@ -125,6 +132,11 @@ public sealed class HaiService(
             return Error.NotFound("HAI case", id);
         }
 
+        if (await guard.EnsureCanOpenAsync(c.PatientId, ct) is { IsFailure: true } refused)
+        {
+            return refused.Error!;
+        }
+
         await audit.PatientRecordAccessedAsync(c.PatientId, $"Viewed infection surveillance case {c.CaseNumber}", ct);
         return await DetailAsync(c, ct);
     }
@@ -141,6 +153,11 @@ public sealed class HaiService(
             return Error.NotFound(nameof(Patient), request.PatientId);
         }
 
+        if (await guard.EnsureCanOpenAsync(request.PatientId, ct) is { IsFailure: true } refused)
+        {
+            return refused.Error!;
+        }
+
         DeviceEpisode? episode = null;
         if (request.DeviceEpisodeId is { } episodeId)
         {
@@ -151,6 +168,10 @@ public sealed class HaiService(
             }
         }
 
+        var admissionId = episode?.AdmissionId ?? await CurrentAdmissionAsync(request.PatientId, ct);
+
+        // The case number is taken in the transaction that saves the case: a save that fails gives it back (no gap in the register).
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var row = new HaiCase
         {
             FacilityId = facilityId,
@@ -158,7 +179,7 @@ public sealed class HaiService(
             Type = request.Type,
             Origin = HaiCaseOrigin.Manual,
             PatientId = request.PatientId,
-            AdmissionId = episode?.AdmissionId ?? await CurrentAdmissionAsync(request.PatientId, ct),
+            AdmissionId = admissionId,
             DeviceEpisodeId = episode?.Id,
             EventOn = request.EventOn,
             Organism = Clean(request.Organism),
@@ -167,6 +188,11 @@ public sealed class HaiService(
         };
         db.Add(row);
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
         return await DetailAsync(row, ct);
     }
 
@@ -176,6 +202,11 @@ public sealed class HaiService(
         if (c is null)
         {
             return Error.NotFound("HAI case", id);
+        }
+
+        if (await guard.EnsureCanOpenAsync(c.PatientId, ct) is { IsFailure: true } refused)
+        {
+            return refused.Error!;
         }
 
         db.SetExpectedVersion(c, request.Version);
@@ -231,6 +262,11 @@ public sealed class HaiService(
             return Error.NotFound("HAI case", id);
         }
 
+        if (await guard.EnsureCanOpenAsync(c.PatientId, ct) is { IsFailure: true } refused)
+        {
+            return refused.Error!;
+        }
+
         db.SetExpectedVersion(c, request.Version);
         var now = time.GetUtcNow();
         var episode = c.DeviceEpisodeId is { } e ? await db.Set<DeviceEpisode>().AsNoTracking().FirstOrDefaultAsync(x => x.Id == e, ct) : null;
@@ -255,6 +291,11 @@ public sealed class HaiService(
         if (c is null)
         {
             return Error.NotFound("HAI case", id);
+        }
+
+        if (await guard.EnsureCanOpenAsync(c.PatientId, ct) is { IsFailure: true } refused)
+        {
+            return refused.Error!;
         }
 
         var since = QualityClock.StartOfDayUtc(c.EventOn.AddDays(-HaiCriteria.SsiImplantWindowDays));
@@ -385,9 +426,18 @@ public sealed class HaiService(
                     continue;
                 }
 
-                row.CaseNumber = await numbers.NextAsync(QualityNumberSeries.Hai, r.FacilityId, ct);
-                db.Add(row);
-                await db.SaveChangesAsync(ct);
+                // In the job's transaction (CultureAlertJob); a caller without one gets the number and the case saved together.
+                await using (var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null)
+                {
+                    row.CaseNumber = await numbers.NextAsync(QualityNumberSeries.Hai, r.FacilityId, ct);
+                    db.Add(row);
+                    await db.SaveChangesAsync(ct);
+                    if (transaction is not null)
+                    {
+                        await transaction.CommitAsync(ct);
+                    }
+                }
+
                 raised++;
                 await notifications.NotifyPermissionHoldersAsync(QualityPermissions.HaiManage, r.FacilityId, $"Possible {Name(type)}: {row.CaseNumber}",
                     $"{r.TestName} grew {r.Organism} on a patient {(type == HaiType.Ssi ? "after an operation" : "with a " + DeviceName(type))}. Review it against the definition.",
