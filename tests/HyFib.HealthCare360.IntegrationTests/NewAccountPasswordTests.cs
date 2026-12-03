@@ -6,6 +6,7 @@ using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.Platform.Settings;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,6 +40,28 @@ public sealed class NewAccountPasswordTests(HospitalServer server)
 
         using (server.AsLiveServer())
         {
+            // With neither SMS nor e-mail set up, there is no way to send a new account its password.
+            using (var unsendable = await hospitalAdmin.SendRawAsync(HttpMethod.Post, UsersPath, Request(name, nurse, facilityId, mobile)))
+            {
+                unsendable.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+                (await unsendable.Content.ReadAsStringAsync(Ct)).ShouldContain("Set up SMS or e-mail");
+            }
+
+            await SetSmsAsync(new { enabled = true, provider = "msg91" });
+            try
+            {
+                await MakeAndApproveAsync(hospitalAdmin, name, nurse, facilityId, mobile, phone);
+            }
+            finally
+            {
+                await SetSmsAsync(null);
+            }
+        }
+    }
+
+    private async Task MakeAndApproveAsync(ApiClient hospitalAdmin, string name, Guid nurse, Guid facilityId, string mobile, string phone)
+    {
+        {
             // A password the administrator chooses is known to them; an account with no number or address has nowhere to send one.
             using (var chosen = await hospitalAdmin.SendRawAsync(HttpMethod.Post, UsersPath, Request(name, nurse, facilityId, mobile) with { TemporaryPassword = "It-chosen-" + Guid.NewGuid().ToString("N") }))
             {
@@ -62,6 +85,15 @@ public sealed class NewAccountPasswordTests(HospitalServer server)
             var approvalId = created.ApprovalId.ShouldNotBeNull();
             (await PasswordsQueuedAsync(phone)).ShouldBe(0, "nobody knows a password of the account before it is approved");
 
+            // Its creator cannot have one sent to the numbers they gave by resetting it before the approver has seen them.
+            using (var reset = await hospitalAdmin.SendRawAsync(HttpMethod.Post, $"{UsersPath}/{created.UserId}/reset-password", new PasswordResetRequest(null, null)))
+            {
+                reset.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+                (await reset.Content.ReadAsStringAsync(Ct)).ShouldContain("user.new_account_unchecked");
+            }
+
+            (await PasswordsQueuedAsync(phone)).ShouldBe(0, "a reset sends nothing while the account's numbers wait for the approver");
+
             // The approver sees, in full, where it goes.
             var asked = await hospitalAdmin.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{approvalId}");
             asked.Details.ShouldContain(new ApprovalDetail("New account's mobile number", phone));
@@ -82,6 +114,21 @@ public sealed class NewAccountPasswordTests(HospitalServer server)
             (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking()
                     .CountAsync(e => e.Action == GrantApprovals.NewAccountPasswordAction && e.EntityId == created.UserId.ToString(), Ct))
                 .ShouldBe(1);
+        }
+    }
+
+    /// <summary>SMS switched on with a real provider (nothing is sent: the test server's outbox only queues), or set back.</summary>
+    private async Task SetSmsAsync(object? value)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var settings = scope.ServiceProvider.GetRequiredService<ISettingsService>();
+        if (value is null)
+        {
+            await settings.RemoveAsync("integrations.sms", null, CancellationToken.None);
+        }
+        else
+        {
+            await settings.SetAsync("integrations.sms", value, cancellationToken: Ct);
         }
     }
 

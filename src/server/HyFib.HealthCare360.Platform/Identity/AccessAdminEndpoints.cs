@@ -7,6 +7,7 @@ using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
+using HyFib.HealthCare360.Platform.Settings;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -73,8 +74,9 @@ public sealed record UpdateUserRequest(
     bool AllFacilities = false);
 
 /// <summary>
-/// A new account on a training or test server (demonstration data): its temporary password, chosen by the administrator or
-/// made by HC360, shown once. A hospital's live server shows it to nobody (<see cref="NewAccountResponse"/>).
+/// A new account on a training or test server (demonstration data): its temporary password, made by HC360 (or, through the
+/// API alone, given with the request, as the tests make accounts), shown once. A hospital's live server shows it to nobody
+/// (<see cref="NewAccountResponse"/>).
 /// </summary>
 /// <param name="ExpiresAt">When the temporary password stops working, unless the user has replaced it by then.</param>
 /// <param name="ApprovalId">The request for the user's roles and facilities, when they wait for a second administrator.</param>
@@ -276,10 +278,12 @@ internal static class AccessAdminEndpoints
     /// A new member of staff's account. On a hospital's live server nobody chooses or is shown its temporary password, which
     /// goes to the account's own mobile number or e-mail address (at least one is needed): when its roles wait for a second
     /// administrator, only once that administrator, shown the mobile number and e-mail address, approves them, and nobody can
-    /// sign in to the account before; otherwise at once. So the administrator who makes an account cannot take it over by
-    /// giving numbers of their own (ID-2), as with a reset (<see cref="ResetPassword"/>). On a training or test server
-    /// (demonstration data), the administrator may choose the temporary password and is shown it, and the account may have
-    /// neither (<see cref="TemporaryPasswordResponse"/>).
+    /// sign in to the account before (a reset is refused until then, <see cref="GrantApprovals.NewAccountUncheckedAsync"/>);
+    /// otherwise at once. So the administrator who makes an account cannot take it over by giving numbers of their own
+    /// (ID-2). The hospital needs SMS or e-mail set up to send it (<see cref="CredentialNotices.NewAccountUnreachableAsync"/>).
+    /// On a training or test server (demonstration data), the administrator is shown the temporary password (the API also
+    /// takes one given with the request, as the tests make accounts; the staff app lets HC360 make it), and the account may
+    /// have neither (<see cref="TemporaryPasswordResponse"/>).
     /// </summary>
     private static async Task<IResult> CreateUser(
         CreateUserRequest request,
@@ -293,6 +297,7 @@ internal static class AccessAdminEndpoints
         GrantApprovals grants,
         AccountApprovals accounts,
         INotificationService notifications,
+        ISettingsService settings,
         TimeProvider time,
         CancellationToken ct)
     {
@@ -319,6 +324,11 @@ internal static class AccessAdminEndpoints
         {
             return Error.Field("phone",
                 $"Enter {request.DisplayName.Trim()}'s own mobile number or e-mail address: the temporary password is sent there, and nobody is shown it.").ToProblem();
+        }
+
+        if (live && await CredentialNotices.NewAccountUnreachableAsync(settings, request.DisplayName.Trim(), request.Phone, request.Email, ct) is { } unreachable)
+        {
+            return Error.Rule("user.password_unsendable", unreachable).ToProblem();
         }
 
         var password = string.IsNullOrWhiteSpace(request.TemporaryPassword) ? GenerateTemporaryPassword() : request.TemporaryPassword;
@@ -463,6 +473,7 @@ internal static class AccessAdminEndpoints
         GrantApprovals grants,
         AccountApprovals accounts,
         INotificationService notifications,
+        ISettingsService settings,
         TimeProvider time,
         CancellationToken ct)
     {
@@ -582,6 +593,16 @@ internal static class AccessAdminEndpoints
         }
 
         var giveNow = widens && decision != GrantDecision.Ask;
+
+        // A new account whose numbers nobody else has checked yet (its first request withdrawn or refused): asked for again,
+        // the approver is shown them and approving sends its password; given at once, the password goes now.
+        var uncheckedAccount = widens && await grants.NewAccountUncheckedAsync(user.Id, ct);
+        if (uncheckedAccount && giveNow
+            && await CredentialNotices.NewAccountUnreachableAsync(settings, user.DisplayName, user.Phone, user.Email, ct) is { } unreachable)
+        {
+            return Error.Rule("user.password_unsendable", unreachable).ToProblem();
+        }
+
         if (giveNow)
         {
             user.Roles.AddRange(addRoles.Select(r => new UserRole { UserId = user.Id, RoleId = r }));
@@ -593,6 +614,10 @@ internal static class AccessAdminEndpoints
             }
 
             user.IsActive = user.IsActive || activate;
+            if (uncheckedAccount)
+            {
+                await grants.SendNewAccountPasswordAloneAsync(user, decision, ct);
+            }
         }
 
         // Deactivated, the user's sessions end. A facility taken away ends their sessions in it, at once too, and the Super
@@ -631,7 +656,7 @@ internal static class AccessAdminEndpoints
         ApprovalRequestDto? asked = null;
         if (asking)
         {
-            var requested = await grants.AskForUserAsync(user, addRoles, addFacilities, addAll, activate, request.Reason, ct);
+            var requested = await grants.AskForUserAsync(user, addRoles, addFacilities, addAll, activate, request.Reason, ct, newAccount: uncheckedAccount);
             if (requested.IsFailure)
             {
                 return requested.Error!.ToProblem();
@@ -702,6 +727,14 @@ internal static class AccessAdminEndpoints
         if (mayManage.IsFailure)
         {
             return mayManage.Error!.ToProblem();
+        }
+
+        // A new account's numbers are its creator's word until another administrator, shown them, approves its access: a reset
+        // before would send its password to them, to the creator's own phone if they gave it (ID-2).
+        if (await grants.NewAccountUncheckedAsync(user.Id, ct))
+        {
+            return Error.Rule("user.new_account_unchecked",
+                $"{user.DisplayName}'s account is new: its temporary password goes to its mobile number and e-mail address once another administrator, shown them, approves its access, and not before. If that request was withdrawn or refused, ask for the access again.").ToProblem();
         }
 
         var sendable = !string.IsNullOrWhiteSpace(user.Phone) || !string.IsNullOrWhiteSpace(user.Email);
