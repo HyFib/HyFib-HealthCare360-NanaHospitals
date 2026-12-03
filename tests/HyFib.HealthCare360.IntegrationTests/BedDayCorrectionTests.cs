@@ -14,6 +14,7 @@ using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using RoomCharge = HyFib.HealthCare360.Platform.Contracts.RoomCharge;
 using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
 
 namespace HyFib.HealthCare360.IntegrationTests;
@@ -124,6 +125,9 @@ public sealed class BedDayCorrectionTests(HospitalServer server)
             c => c.Quantity.ShouldBe(-1m), c => c.ServiceItemId.ShouldBe(general.BedServiceItemId!.Value), c => c.Status.ShouldNotBe(ChargeStatus.Cancelled));
         charges.Single(c => c.SourceReference == DailyChargeKeys.For(stay.Id, night, revision: 2)).ServiceItemId.ShouldBe(highDependency.BedServiceItemId!.Value);
         (await LedgerAsync(stay.Id, night, DailyChargeKind.Bed)).SourceReference.ShouldBe(DailyChargeKeys.For(stay.Id, night, revision: 2));
+
+        // The credit is room rent of the kind the night was charged as (a general ward's room), for the room-rent figures.
+        (await RoomsAsync(stay.Id, [DailyChargeKeys.CreditOf(first)])).ShouldHaveSingleItem().Room.ShouldBe(RoomCharge.Room);
     }
 
     [Fact]
@@ -177,6 +181,17 @@ public sealed class BedDayCorrectionTests(HospitalServer server)
         (await billing.GetAsync<PagedResult<ChargeDto>>($"/api/v1/billing/charges?admissionId={admissionId}&pageSize=200"))
         .Items.Where(c => c.Status != ChargeStatus.Cancelled && c.SourceModule == DailyChargeKeys.BedSource && BillingTime.LocalDate(c.ServiceDate) == day)
         .ToList();
+
+    /// <summary>The kind of room each charge of the stay under these keys was charged as.</summary>
+    private async Task<List<(string Reference, RoomCharge? Room)>> RoomsAsync(Guid admissionId, string[] references)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var rows = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Charge>().IgnoreQueryFilters().AsNoTracking()
+            .Where(c => c.AdmissionId == admissionId && references.Contains(c.SourceReference))
+            .Select(c => new { c.SourceReference, c.Room })
+            .ToListAsync(Ct);
+        return [.. rows.Select(r => (r.SourceReference, r.Room))];
+    }
 
     private async Task<BedDayCharge> LedgerAsync(Guid admissionId, DateOnly day, DailyChargeKind kind)
     {

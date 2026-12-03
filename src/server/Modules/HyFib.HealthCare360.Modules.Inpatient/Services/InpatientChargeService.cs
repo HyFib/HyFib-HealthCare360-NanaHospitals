@@ -197,8 +197,9 @@ public sealed class InpatientChargeService(
 
     /// <summary>
     /// Credits a day charge billing will not reverse, being on a finalized bill: one day back (a negative quantity) of the
-    /// charge it names (<see cref="ChargeRequest.ReturnOf"/>), so billing credits it at that charge's price, concession and
-    /// GST, on the stay's next bill. Under its own key, so another run finds it posted already.
+    /// charge it names (<see cref="ChargeRequest.ReturnOf"/>), as the same kind of room, on the stay's next bill. Billing
+    /// prices the credit from the charge it names (its concession and GST; its unit price is billing's to keep to the
+    /// charge's too). Under its own key, so another run finds it posted already.
     /// </summary>
     private async Task<Result> CreditDayAsync(Admission admission, BedDayCharge row, string reason, CancellationToken ct)
     {
@@ -217,6 +218,7 @@ public sealed class InpatientChargeService(
             ReturnOf = new ChargeSource(source, row.SourceReference),
             DepartmentId = admission.DepartmentId,
             ServiceDate = IndiaClock.StartOfDayUtc(row.ChargeDate),
+            Room = await RoomOfAsync(row, ct),
         }, ct);
         if (credited.IsFailure)
         {
@@ -225,6 +227,27 @@ public sealed class InpatientChargeService(
 
         logger.LogInformation("Day charge {Reference} ({Kind}) is on a finalized bill: credited ({Reason})", row.SourceReference, row.Kind, reason);
         return Result.Success();
+    }
+
+    /// <summary>
+    /// The kind of room a bed's day was charged as (<see cref="ChargeRequest.Room"/>), for its credit: as the stay's bed
+    /// assignment at that bed class recorded it, the one in place that day first. Null for a nursing day, which is no room.
+    /// </summary>
+    private async Task<RoomCharge?> RoomOfAsync(BedDayCharge row, CancellationToken ct)
+    {
+        if (row.Kind != DailyChargeKind.Bed)
+        {
+            return null;
+        }
+
+        var (from, to) = (IndiaClock.StartOfDayUtc(row.ChargeDate), IndiaClock.StartOfDayUtc(row.ChargeDate.AddDays(1)));
+        var criticalCare = await db.Set<BedAssignment>().AsNoTracking()
+            .Where(a => a.AdmissionId == row.AdmissionId && a.BedServiceItemId == row.ServiceItemId)
+            .OrderByDescending(a => a.FromAt < to && (a.ToAt == null || a.ToAt > from))
+            .ThenByDescending(a => a.FromAt)
+            .Select(a => a.IsCriticalCare)
+            .FirstOrDefaultAsync(ct);
+        return criticalCare ? RoomCharge.IntensiveCare : RoomCharge.Room;
     }
 
     public async Task<Result<ConsultantVisitDto>> RecordVisitAsync(Guid admissionId, RecordConsultantVisitRequest request, CancellationToken ct)

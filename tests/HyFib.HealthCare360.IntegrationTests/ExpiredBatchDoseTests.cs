@@ -24,7 +24,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// <summary>
 /// No dose is charted as given from a batch that had expired by the day it was given (PH-3, MAR half, review of 2 December
 /// 2026): neither an extra dose given now nor a dose on the round recorded as given. A dose from an in-date pack of the same
-/// medicine is charted as before. The batch is the one the nurse records, or the one the pharmacy issued the dose from.
+/// medicine is charted as before. The batch is the one the nurse records, or the one the pharmacy issued the dose from, and
+/// its number is matched whatever its case and on any item, as the pharmacy may issue another brand in the ordered one's place.
 /// </summary>
 public sealed class ExpiredBatchDoseTests(HospitalServer server)
 {
@@ -67,6 +68,31 @@ public sealed class ExpiredBatchDoseTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_batch_of_another_brand_or_written_in_small_letters_is_checked_too()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var storeKeeper = await server.SignInAsync(Users.HospitalAdmin);
+        var (_, stay) = await DischargeStays.AdmitAsync(server, frontOffice, doctor);
+        var paracetamol = (await doctor.GetAsync<List<PrescribableDrug>>("/api/v1/emr/drugs?search=Paracetamol")).Single(d => d.Code == "DRG-PCM500");
+        var order = await doctor.PostAsync<MedicationOrderDto>($"/api/v1/nursing/admissions/{stay.Id}/medication-orders", new AddMedicationOrderRequest(
+            DrugItemId: paracetamol.Id, DrugName: paracetamol.Name, GenericName: paracetamol.GenericName, Strength: paracetamol.Strength, Dose: "1 tab",
+            Route: "Oral", Frequency: "TDS", DurationDays: 3, StartAt: null, Instructions: null, IsControlledDrug: false, OrderedByPractitionerId: null));
+
+        // The pharmacy supplied another brand of paracetamol in its place, from a batch that has since expired.
+        var substitute = await MedicineAsync(storeKeeper, "Paracetamol 500 mg Tablet", "Paracetamol", "Tablet", "TAB");
+        var substituted = await BatchAsync(stay.Id, substitute, server.Today.AddDays(-1));
+        (await RefusalAsync(nurse, $"/api/v1/nursing/admissions/{stay.Id}/mar", Extra(order.Id, substituted))).Code.ShouldBe("medication.batch_expired");
+
+        // A batch number written in small letters, with spaces around it, is the same batch.
+        var expired = await BatchAsync(stay.Id, paracetamol.Id, server.Today.AddDays(-1));
+        var due = await FirstDueAsync(order.Id);
+        (await RefusalAsync(nurse, $"/api/v1/nursing/mar/{due.Id}/record", Given($" {expired.ToLowerInvariant()} ", due.Version))).Code
+            .ShouldBe("medication.batch_expired");
+    }
+
+    [Fact]
     public async Task A_dose_the_pharmacy_issued_is_not_charted_as_given_once_its_batch_has_expired()
     {
         var frontOffice = await server.SignInAsync(Users.FrontOffice);
@@ -78,7 +104,7 @@ public sealed class ExpiredBatchDoseTests(HospitalServer server)
 
         // The IP pharmacy stocks a new injection, in date when it is received.
         var store = (await storeKeeper.GetAsync<List<StoreDto>>("/api/v1/inventory/stores")).Single(s => s.Code == "IPPH").Id;
-        var pantoprazole = await MedicineAsync(storeKeeper);
+        var pantoprazole = await MedicineAsync(storeKeeper, "Pantoprazole 40 mg Injection", "Pantoprazole", "Injection", "VIAL");
         await ReceiveAsync(storeKeeper, store, pantoprazole, 10m);
 
         // Inj. Pantoprazole 40 mg IV once a day for 5 days, signed for the stay: on the chart, with no dose until it is supplied.
@@ -166,11 +192,11 @@ public sealed class ExpiredBatchDoseTests(HospitalServer server)
         return (dose.Id, dose.Version, dose.BatchNumber);
     }
 
-    /// <summary>A medicine of Schedule H (neither controlled nor high-alert), an injection counted by the vial.</summary>
-    private static async Task<Guid> MedicineAsync(ApiClient storeKeeper) =>
+    /// <summary>A medicine of Schedule H (neither controlled nor high-alert), of the test's own, counted by <paramref name="unit"/>.</summary>
+    private static async Task<Guid> MedicineAsync(ApiClient storeKeeper, string name, string generic, string form, string unit) =>
         (await storeKeeper.PostAsync<JsonElement>("/api/v1/inventory/items", new SaveItemRequest(
-            Code: $"IT-{Letters(10)}", Name: $"Pantoprazole 40 mg Injection {Letters(6)}", GenericName: "Pantoprazole", BrandName: null, Type: ItemType.Drug,
-            CategoryId: null, Strength: null, DosageForm: "Injection", PackSize: null, BaseUnit: "VIAL", PurchaseUnit: "VIAL", PurchaseUnitFactor: 1, HsnCode: "300490",
+            Code: $"IT-{Letters(10)}", Name: $"{name} {Letters(6)}", GenericName: generic, BrandName: null, Type: ItemType.Drug,
+            CategoryId: null, Strength: null, DosageForm: form, PackSize: null, BaseUnit: unit, PurchaseUnit: unit, PurchaseUnitFactor: 1, HsnCode: "300490",
             GstRate: 5m, Schedule: DrugSchedule.H, IsControlled: false, IsColdChain: false, VedClass: VedClass.Essential, ReorderLevel: 0, ReorderQuantity: 0,
             MinimumStock: 0, MaximumStock: 0, Manufacturer: "Test Pharma", Barcode: null, IsActive: true, Version: null)))
         .GetProperty("id").GetGuid();

@@ -598,8 +598,10 @@ says the least time between doses (`minIntervalHours`, 30 minutes to 72 hours) a
 (`maxDosesPer24Hours`): a ward order of one is not written without the least time (400 on `minIntervalHours`), nor an
 in-patient prescription line of one signed without it (clinical.md, *Clinical orders and e-prescribing*); the chart line
 of a prescription line takes both from it. A frequency that only mentions it in other words ("SOS 6 hourly", "Q6H PRN",
-"when required") is refused (400 on `frequency`): it is neither a schedule nor an order with limits, so the order is
-written as SOS or PRN alone, with its limits. No dose of the order is charted as given sooner than the least time after
+"as reqd", "on demand", or in Hindi or Tamil; clinical.md lists the words) is refused (400 on `frequency`): it is neither
+a schedule nor an order with limits, so the order is written as SOS or PRN alone, with its limits. Other text the round
+can't read ("alternate days", "weekly", "every 72 hours", "8 am and 4 pm") is accepted, and charted only when given: a
+regimen can be written in more ways than the round reads. No dose of the order is charted as given sooner than the least time after
 another, or before one already given (a dose recorded late), nor beyond the most in any 24 hours: given now as an extra
 dose, or charted for later and recorded as given then, it is refused with 422 `mar.prn_too_soon` or
 `mar.prn_daily_maximum`, the message saying when the last went and when the next may. The doses that judge it are those
@@ -615,9 +617,11 @@ were asked for has no limits and is not judged; a dose with no order is witnesse
 charted as given, an extra dose given now or a dose on the round recorded as given, is refused with 422
 `medication.batch_expired` ("Batch … of … expired on dd-MMM-yyyy. Give the dose from an in-date pack and record its
 batch number.") when its batch had expired before the day, in IST, it was given: the batch the nurse records, else the
-one the pharmacy issued the dose from, of the order's drug-master item, every stock row of that batch number in the
-facility having expired (a batch number may come from several suppliers). A medicine typed in with no drug-master item,
-a dose with no batch recorded, and a batch the stores do not have (the patient's own medicine) are not checked.
+one the pharmacy issued the dose from, every stock row of that batch number in the facility having expired. The number
+is matched trimmed and whatever its case, and on any item, not only the ordered one: the IP pharmacy may issue another
+brand in its place, and a batch number may come from several suppliers. A row of the number still in date, or with no
+expiry recorded, lets the dose through. An order of a medicine typed in with no drug-master item, a dose with no batch
+recorded, and a batch the stores do not have (the patient's own medicine) are not checked.
 
 **Ward lists and restricted records** (EHR-07; review IP-1). The lists a ward works from name many patients at once, so
 each asks `PatientAccessGuard.WithheldChartsAsync` which of them the user may not open: a restricted (VIP) record's name
@@ -680,9 +684,11 @@ charged at a bed class other than the one due is reversed and charged again at t
 again is charged again. Billing keeps a cancelled charge under its key, so a day charged again is posted under
 `{admissionId}:{yyyy-MM-dd}:{revision}` (revision 2 and up). A day billing will not reverse, being on a finalized bill
 already (`billing.charge_billed`), is credited there: one day back (quantity -1) naming the day's charge
-(`ChargeRequest.ReturnOf`), under `{its key}:credit`, so billing credits it at that charge's price, concession and GST
-on the stay's next bill, as it credits a return after a bill; a day neither reversed nor credited is left and tried
-again on the next run. A day the billing desk took off the bill (cancelled there, with a second person's approval) is
+(`ChargeRequest.ReturnOf`), under `{its key}:credit`, as the kind of room the day was charged as (`ChargeRequest.Room`,
+from the stay's bed assignment at that bed class), on the stay's next bill, as billing credits a return after a bill.
+Billing prices the credit from the original charge: its concession and GST, and its unit price once billing prices a
+return at the original's (until then, the tariff's for that day under the stay's plan now). A day neither reversed nor
+credited is left and tried again on the next run. A day the billing desk took off the bill (cancelled there, with a second person's approval) is
 waived: before a day is reversed the module reads billing's state of its charges (`IBillingStatusProvider.GetStatesAsync`),
 and a waived day is neither reversed nor charged again, whatever its bed class turns out to be.
 

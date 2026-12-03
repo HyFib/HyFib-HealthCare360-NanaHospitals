@@ -684,22 +684,25 @@ public sealed class MarService(
     }
 
     /// <summary>
-    /// Why a dose may not be charted as given from <paramref name="batch"/> of the order's item (PH-3, MAR half): every stock
-    /// row of the batch in the facility (one per supplier, since a batch number may come from several) had expired before
-    /// the day, in IST, the dose was given (<paramref name="at"/>). Null when it may: no item (a medicine typed in), no batch
-    /// recorded, a batch the stores do not have (the patient's own medicine), or one row of it still in date or with no
-    /// expiry recorded.
+    /// Why a dose of an order of a drug-master item (<paramref name="itemId"/>) may not be charted as given from
+    /// <paramref name="batch"/> (PH-3, MAR half): every stock row of that batch number in the facility had expired before the
+    /// day, in IST, the dose was given (<paramref name="at"/>). The number is matched whatever its case or the spaces around
+    /// it, and on any item: the IP pharmacy may issue another brand of the ordered drug in its place, and one batch number may
+    /// come from several suppliers. A row of another product that shares the number, still in date or with no expiry
+    /// recorded, lets the dose through. Null when it may be charted: no item (a medicine typed in), no batch recorded, a batch
+    /// the stores do not have (the patient's own medicine), or one row of the number in date.
     /// </summary>
     private async Task<Error?> ExpiredBatchAsync(Guid facilityId, Guid? itemId, string? batch, string drug, DateTimeOffset at, CancellationToken ct)
     {
-        if (itemId is not { } item || string.IsNullOrWhiteSpace(batch))
+        if (itemId is null || string.IsNullOrWhiteSpace(batch))
         {
             return null;
         }
 
         var number = batch.Trim();
+        var key = number.ToUpperInvariant();
         var expiries = await db.Set<StockBatch>().AsNoTracking()
-            .Where(b => b.FacilityId == facilityId && b.ItemId == item && b.BatchNumber == number)
+            .Where(b => b.FacilityId == facilityId && b.BatchNumber.Trim().ToUpper() == key)
             .Select(b => b.ExpiryDate)
             .ToListAsync(ct);
         var day = IndiaClock.LocalDate(at);
