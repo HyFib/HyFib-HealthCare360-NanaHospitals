@@ -74,11 +74,15 @@ public sealed record CounterInvoice(
 /// <param name="InvoiceNumber">The invoice the goods were sold on.</param>
 /// <param name="Tax">Taxable value and GST the return takes back, by rate.</param>
 /// <param name="PaidBack">Money paid back, by mode; the rest was set against the invoice's balance due.</param>
+/// <param name="RoundOff">
+/// The return's rounding: the invoice's rounding to the rupee, which the return of the last of it gives back with its lines
+/// (each line comes back at its own share, so its GST is what the line was charged).
+/// </param>
 public sealed record CounterReturn(
     string Number, DateTimeOffset At, string InvoiceNumber, Guid? PatientId, string? CustomerName, CounterBuyer? Buyer,
-    IReadOnlyList<CounterTaxLine> Tax, IReadOnlyList<CounterPayment> PaidBack)
+    IReadOnlyList<CounterTaxLine> Tax, IReadOnlyList<CounterPayment> PaidBack, decimal RoundOff = 0m)
 {
-    public decimal Total => Tax.Sum(t => t.Total);
+    public decimal Total => Tax.Sum(t => t.Total) + RoundOff;
 
     /// <summary>What was set against the invoice's balance due. Derived, so the figures always add up.</summary>
     public decimal AgainstDue => Total - PaidBack.Sum(p => p.Amount);

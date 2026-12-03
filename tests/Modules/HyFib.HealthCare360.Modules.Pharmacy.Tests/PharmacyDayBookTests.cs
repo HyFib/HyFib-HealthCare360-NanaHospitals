@@ -266,4 +266,44 @@ public sealed class PharmacyDayBookTests
     [Fact]
     public void Invoice_by_invoice_a_quiet_day_is_empty() =>
         PharmacyDayBook.Invoices(Today, [], [], new Dictionary<Guid, PharmacySale>()).IsEmpty.ShouldBeTrue();
+
+    [Theory]
+    [InlineData(37.02, 37.00, -0.02)]
+    [InlineData(99.50, 100.00, 0.50)]
+    public void A_full_return_of_a_rounded_invoice_carries_its_round_off_and_leaves_nothing_against_the_account(
+        double lineAmount, double invoiceAmount, double roundOff)
+    {
+        var line = (decimal)lineAmount;
+        var paid = (decimal)invoiceAmount;
+        var sale = Sale("NHPH260000099", line, 1, 12m, new SalePayment(PaymentMode.Cash, paid, null));
+        sale.RoundOff.ShouldBe((decimal)roundOff);
+        var plan = sale.PlanReturn([new ReturnInput(sale.Items[0].Id, 1, true)], Today).Value;
+        var returnedAt = Now.AddHours(1);
+        foreach (var l in plan.Lines)
+        {
+            l.Item.Return(l.Quantity, l.Refund).IsSuccess.ShouldBeTrue();
+        }
+
+        var applied = sale.ApplyReturn(plan.Refund, returnedAt, null).Value;
+        var saleReturn = new PharmacySaleReturn
+        {
+            ReturnNumber = "NHPR260000099",
+            SaleId = sale.Id,
+            ReturnedAt = returnedAt,
+            RefundAmount = plan.Refund,
+            RoundOff = plan.RoundOff,
+            CashRefund = applied.PaidBack.Sum(p => p.Amount),
+            RefundMode = PaymentMode.Cash,
+            Items = [new PharmacySaleReturnItem { SaleItemId = sale.Items[0].Id, RefundAmount = plan.Lines[0].Refund, Quantity = 1 }],
+        };
+
+        var credit = PharmacyDayBook.Invoices(Today, [], [saleReturn], new Dictionary<Guid, PharmacySale> { [sale.Id] = sale }).Returns.ShouldHaveSingleItem();
+
+        credit.ShouldSatisfyAllConditions(
+            c => c.RoundOff.ShouldBe((decimal)roundOff, "the invoice's round-off, back with the return"),
+            c => c.Tax.Sum(t => t.Total).ShouldBe(line, "the line at its own share, its GST as charged"),
+            c => c.Total.ShouldBe(paid),
+            c => c.PaidBack.Sum(p => p.Amount).ShouldBe(paid),
+            c => c.AgainstDue.ShouldBe(0m, "nothing left against the customer's account"));
+    }
 }

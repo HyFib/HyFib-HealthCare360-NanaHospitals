@@ -212,7 +212,7 @@ internal static class PharmacyDayBook
                 : [];
             return new CounterReturn(
                 r.ReturnNumber, r.ReturnedAt, sale?.InvoiceNumber ?? string.Empty, r.PatientId ?? sale?.PatientId, Clean(sale?.CustomerName),
-                sale is null ? null : Buyer(sale), tax, paidBack);
+                sale is null ? null : Buyer(sale), tax, paidBack, r.RoundOff);
         }).ToList();
 
         var collections = sales.Values.Where(s => s.Status != SaleStatus.Cancelled)

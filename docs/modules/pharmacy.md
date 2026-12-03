@@ -295,10 +295,10 @@ Money out of the pharmacy, and stock written off, are made only when a second pe
   everything still out gives back what is left of the invoice (paid and not paid back yet, and still due); no return
   gives back more than that. The credit note e-invoice sends the round-off as `RndOffAmt`, the day book carries it as
   the returns' round-off, and the return shows it; a return that gives nothing back (the last paisa of an invoice
-  rounded down) is no credit note. Before, a full return of an invoice rounded down asked for the lines' total, which no
-  payment could pay back, and failed at the approval (review finding PH-1). The Tally voucher of each return
-  (`CounterReturn`) has no round-off yet, so a return's ±paise show there as set against the account until Billing
-  posts it as the invoices' is posted.
+  rounded down) is no credit note, in the e-invoice register or the GST return. Before, a full return of an invoice rounded down asked for the lines' total, which no
+  payment could pay back, and failed at the approval (review finding PH-1). The per-invoice Tally credit note of
+  each return (`CounterReturn.RoundOff`) reverses it on the round-off ledger, as each invoice's voucher posts it, so
+  nothing of it is left against the customer's account.
 * **Who may act on an invoice.** Taking its balance, asking for its cancellation or a return of it goes through the
   patient guard as opening it does: a restricted patient's invoice only by whoever may open the record, since the
   request names the patient and lists the medicines.
@@ -375,7 +375,9 @@ whole course when it supplies the whole course), up to a week (`InpatientPharmac
 over a batch that does not last, and one named that does not is refused while what lasts covers the quantity (422
 `stock.batch_short_expiry`, naming the date). When nothing in the store lasts that long, the issue is not refused: it
 names the batches in date today and the date the supply must last to (422 `ip_issue.short_expiry`), and goes out with the
-pharmacist's reason (`shortExpiryReason`): what lasts first, the rest from those batches, earliest expiry first. The
+pharmacist's reason (`shortExpiryReason`): what lasts first, the rest from those batches, earliest expiry first, and
+only the doses due before they expire: with the line's course to go by, more than that is refused (422
+`ip_issue.short_expiry_exceeds`, saying how much may go now; `WardShelfLifeDays`' sibling `ShortDatedAllowance`). The
 reason is audited (`pharmacy.ip_issue_short_dated`), kept on each short-dated line (`ip_issue_lines.short_expiry_reason`)
 and printed on the ward slip with the expiry. `WardIndentDetail` gives each line's `minimumShelfLifeDays`, and the IP
 queue's lines their course, so the issue screens suggest what the server takes. The MAR's own expiry check at charting is

@@ -10,8 +10,8 @@ namespace HyFib.HealthCare360.Modules.Billing.Domain;
 /// <item>each invoice a sales voucher of the pharmacy's voucher type (<see cref="TallyVoucherTypes.Pharmacy"/>), numbered
 /// and referenced by the invoice: the money taken with it by mode, and what went on the customer's account, against income
 /// and output GST by GST rate, and round-off; a B2B invoice carries its buyer's GST details;</item>
-/// <item>each return a Credit Note numbered by the return: the reverse, the money paid back and what was set against the
-/// balance due;</item>
+/// <item>each return a Credit Note numbered by the return: the reverse, the money paid back, what was set against the
+/// balance due, and the return's round-off reversed on the round-off ledger;</item>
 /// <item>each invoice's balances paid on a day a Receipt (<see cref="CollectionNumber"/>).</item>
 /// </list>
 /// Narrations name the patient (<see cref="TallyVoucherBuilder.Narrate"/>), or a walk-in customer by the name given at
@@ -62,7 +62,7 @@ public static class TallyCounterInvoices
                 var entries = new TallyVoucherBuilder.EntryList();
                 Money(entries, credit.PaidBack, ledgers, map, day.Date);
                 entries.Debit(ledgers.OnAccount!, credit.AgainstDue);
-                Income(entries, credit.Tax, 0m, ledgers, map);
+                Income(entries, credit.Tax, credit.RoundOff, ledgers, map);
                 yield return WithBuyer(
                     entries.Reversed().ToVoucher(
                         TallyVoucherBuilder.CreditNoteType, day.Date, credit.Number,
