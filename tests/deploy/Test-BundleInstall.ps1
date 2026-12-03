@@ -227,16 +227,28 @@ try {
     $setupText = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($setup))
     Assert ($setupText.Contains('level="requireAdministrator"')) 'it has Windows ask for Administrator rights as it starts (its manifest)'
     # Review DK-1: what the bundle holds runs as Administrator. In the runner's temporary folder, which its user may
-    # change, HC360-Setup runs nothing; in a folder made as START-HERE.txt says, for administrators alone, it goes on.
+    # change, HC360-Setup runs nothing; in C:\HC360-Release made as START-HERE.txt says, for administrators alone, it goes on.
     $ErrorActionPreference = 'Continue'
     $refused = @(& $setup -Plan --no-pause 2>&1 | ForEach-Object { "$_" })
     $refusedCode = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-    Assert ($refusedCode -eq 1 -and @($refused | Where-Object { $_ -match 'not only by administrators' }).Count -eq 1) "it refuses a bundle folder others may change (exit code $refusedCode)"
+    Assert ($refusedCode -eq 1 -and @($refused | Where-Object { $_ -match 'not only by administrators|not administrators'' alone' }).Count -ge 1) "it refuses a bundle folder others may change (exit code $refusedCode)"
     Assert (-not (Test-Path -LiteralPath $serverPackage)) 'and extracts nothing there'
-    icacls.exe $BundleRoot /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' /Q | Out-Null
-    icacls.exe (Join-Path $BundleRoot '*') /reset /T /C /Q | Out-Null
-    icacls.exe $BundleRoot /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
+    # START-HERE.txt's step 1: the folder's whole rights replaced, then the bundle in it, owned by Administrators.
+    $release = 'C:\HC360-Release'
+    New-Item -ItemType Directory -Force -Path $release | Out-Null
+    $releaseAcl = New-Object System.Security.AccessControl.DirectorySecurity
+    $releaseAcl.SetSecurityDescriptorSddlForm('O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)')
+    Set-Acl -LiteralPath $release -AclObject $releaseAcl
+    Copy-Item -LiteralPath $bundle -Destination $release -Recurse -Force
+    icacls.exe $release /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
+    icacls.exe (Join-Path $release '*') /reset /T /C /Q | Out-Null
+    $bundle = Join-Path $release (Split-Path -Leaf $bundle)
+    $serverPackage = Join-Path $bundle $server
+    $deploy = Join-Path $serverPackage 'deploy'
+    $record = Join-Path $serverPackage 'deployment-record'
+    $statePath = Join-Path $record 'deployment-state.json'
+    $setup = Join-Path $bundle (Split-Path -Leaf $setup)
     # -Plan is passed on to the guided installer, which lists its steps and changes nothing; --no-pause is HC360-Setup's own.
     $ErrorActionPreference = 'Continue'
     $planned = @(& $setup -Plan --no-pause 2>&1 | ForEach-Object { "$_" })

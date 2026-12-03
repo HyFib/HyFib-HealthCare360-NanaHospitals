@@ -767,6 +767,48 @@ function Invoke-AfterRestartStep {
     return (New-StepResult 'done' 'HC360 started with Windows; the database watchdog and the certificate probe each ended with result 0; no network card may be turned off to save power.')
 }
 
+# Why the package this script runs from must not be used, or $null: what it holds runs as Administrator, so only
+# administrators may change it (review DK-1), as HC360-Setup.exe checks before it starts this script. $Folder is the
+# package's folder ($PSScriptRoot\..): it, and everything in it, must be owned by Administrators, SYSTEM or
+# TrustedInstaller, with no rights of anyone else's to change it. The folders above it must be owned so too, without
+# anyone else's right to delete, rename or re-own what is in them, and none of them, nor the package's folder, may be a
+# junction or link.
+function Get-ReleaseFolderProblem([string] $Folder) {
+    $trusted = @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+    $owners = @('S-1-3-0', 'S-1-3-4')
+    # Write, append, extended and other attributes, delete what is in it, delete, change rights, take ownership; generic.
+    $changes = 0x0002 -bor 0x0004 -bor 0x0010 -bor 0x0040 -bor 0x0100 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x40000000 -bor 0x10000000
+    # Delete what is in it, delete, change rights, take ownership; generic.
+    $replaces = 0x0040 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x40000000 -bor 0x10000000
+    function Get-Other($Item, [int] $Mask) {
+        try { $acl = Get-Acl -LiteralPath $Item }
+        catch { return "its rights cannot be read" }
+        $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier])
+        if ($trusted -notcontains $owner.Value) { return "its owner, $($owner.Value)" }
+        foreach ($rule in @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) {
+            if ("$($rule.AccessControlType)" -ne 'Allow' -or ($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly)) { continue }
+            $who = $rule.IdentityReference.Value
+            if ($trusted -contains $who -or $owners -contains $who) { continue }
+            if (([int] $rule.FileSystemRights -band $Mask) -ne 0) { return $who }
+        }
+        return $null
+    }
+    $full = [System.IO.Path]::GetFullPath($Folder).TrimEnd('\')
+    $items = @($full) + @(Get-ChildItem -LiteralPath $full -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    foreach ($item in $items) {
+        $who = Get-Other $item $changes
+        if ($who) { return "$item can be changed by someone other than administrators ($who), so what this script would run as Administrator could have been changed. Install nothing from it: make the folder for the bundle as START-HERE.txt says in step 1, extract the bundle's zip into it again, and run this from there." }
+    }
+    for ($above = Split-Path -Parent $full; $above; $above = Split-Path -Parent $above) {
+        if (Get-Other $above $replaces) { return "$above, a folder above the package, is not administrators' alone: someone else could put another folder in place of the package's. Install nothing from it: extract the bundle into a folder only administrators may change, as START-HERE.txt says in step 1." }
+        if ($above.Length -le 3) { break }
+    }
+    for ($at = $full; $at -and $at.Length -gt 3; $at = Split-Path -Parent $at) {
+        if (([System.IO.File]::GetAttributes($at) -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { return "$at is a junction or a link: install nothing through it. Extract the bundle into a folder of its own, as START-HERE.txt says in step 1." }
+    }
+    return $null
+}
+
 # The workstation kit's rights: what is in it is installed as Administrator on every workstation, with the CA fingerprint
 # it names, so only administrators may change it, wherever -KitDir puts it. Users may read it, to copy it. Nothing is
 # inherited from the folder above, and Administrators own it.
@@ -794,7 +836,14 @@ function Invoke-KitStep {
     New-Item -ItemType Directory -Force -Path $KitDir | Out-Null
     # Made for administrators before anything goes into it; what an earlier run put there is reset to the folder's rights.
     Set-Acl -LiteralPath $KitDir -AclObject (New-KitAcl)
-    if (Get-ChildItem -LiteralPath $KitDir -Force) { icacls.exe (Join-Path $KitDir '*') /reset /T /C /Q | Out-Null }
+    if (Get-ChildItem -LiteralPath $KitDir -Force) {
+        # What an earlier run left there: Administrators own it, and it keeps only the folder's rights. The step copies every
+        # file of the kit again after this.
+        icacls.exe (Join-Path $KitDir '*') /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { return (New-StepResult 'failed' "Administrators could not take over what is in $KitDir (icacls exit code $LASTEXITCODE). Delete that folder, then run this step again.") }
+        icacls.exe (Join-Path $KitDir '*') /reset /T /C /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { return (New-StepResult 'failed' "The rights of what is in $KitDir could not be reset (icacls exit code $LASTEXITCODE). Delete that folder, then run this step again.") }
+    }
     $files = @(Get-ChildItem -LiteralPath $source -File | Where-Object { $_.Name -like 'HC360-Desktop-*' -or $_.Name -like 'HC360-LabAgent-*.zip' -or $_.Name -eq 'SHA256SUMS.txt' })
     foreach ($file in $files) { Copy-Item -LiteralPath $file.FullName -Destination $KitDir -Force }
     # Microsoft's WebView2 installer, for workstations without WebView2 (Install-HC360Desktop.ps1 finds it there), with the
@@ -866,6 +915,14 @@ if ($Plan) {
     }
     return
 }
+
+# Before anything runs from the package: HC360-Setup.exe checks the bundle's folder the same way, and this covers the
+# package run by hand, as START-HERE.txt also says. The folder checked is the release's, with SHA256SUMS.txt (the
+# bundle's, with the installers in prerequisites\ it runs), else the package's.
+$releaseSums = Find-ReleaseSums $PSScriptRoot
+$releaseFolder = if ($releaseSums) { Split-Path -Parent $releaseSums } else { Join-Path $PSScriptRoot '..' }
+$folderProblem = Get-ReleaseFolderProblem $releaseFolder
+if ($folderProblem) { throw $folderProblem }
 
 New-Item -ItemType Directory -Force -Path $RecordDir, $EvidenceDir | Out-Null
 if ($Reset -and (Test-Path -LiteralPath $statePath)) {

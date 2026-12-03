@@ -74,7 +74,7 @@ public sealed class SetupProgramTests
 
             SetupProgram.Run([], output, error, input, empty.FullName, "powershell.exe", _ => null).ShouldBe(1);
 
-            error.ToString().ShouldContain("Extract All");
+            error.ToString().ShouldContain("START-HERE.txt says in step 1");
             output.ToString().ShouldContain("Press Enter to close this window.");
             input.ReadLine().ShouldBeNull();
         }

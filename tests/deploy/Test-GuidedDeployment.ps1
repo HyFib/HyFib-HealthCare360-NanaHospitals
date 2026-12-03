@@ -49,7 +49,7 @@ $functions = @('Get-DeploymentSteps', 'New-StepResult', 'New-DeploymentState', '
     'Find-PrerequisiteSums', 'Get-PrerequisiteCheckProblems', 'Get-BundledPostgresInstaller', 'Test-DesktopSignedManifest', 'Get-DesktopSignatureProblem',
     'Read-PreflightReport', 'Get-PreflightVerdict', 'Get-PreflightAttention', 'Test-ComputerNameReady', 'Get-ComputerNameChangeProblem',
     'Get-InstallGuardProblems', 'ConvertTo-RuntimeVersion', 'Get-PostInstallProblems', 'Get-AfterRestartProblems',
-    'Get-CertificateFingerprint', 'Format-Fingerprint', 'Set-TestServerSettings', 'New-WorkstationKitText', 'New-KitAcl')
+    'Get-CertificateFingerprint', 'Format-Fingerprint', 'Set-TestServerSettings', 'New-WorkstationKitText', 'New-KitAcl', 'Get-ReleaseFolderProblem')
 foreach ($name in $functions) { . ([scriptblock]::Create((Get-FunctionText 'Invoke-HC360Deployment.ps1' $name))) }
 . ([scriptblock]::Create(((Get-FunctionText 'Install-HC360Server.ps1' 'Get-CertificateFingerprint') -replace '^function Get-CertificateFingerprint', 'function Get-InstallerFingerprint')))
 
@@ -328,6 +328,21 @@ try {
     Assert ($settings.HealthCare360.SeedDemoData -eq $true -and $settings.HealthCare360.Security.EnforceMfa -eq $false) 'the sections are made where the file has none'
 
     # Review DK-1: the kit, and the CA fingerprint it names, is installed as Administrator on every workstation.
+    # Review: START-HERE.txt's way by hand runs the guided installer without HC360-Setup.exe, so it checks the release's
+    # folder itself before anything runs.
+    Write-Host 'The guided installer runs nothing from a folder others may change'
+    $userFolder = Join-Path ([System.IO.Path]::GetTempPath()) ('hc360-release-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $userFolder | Out-Null
+    try {
+        Set-Content -LiteralPath (Join-Path $userFolder 'SHA256SUMS.txt') -Value ''
+        $problem = Get-ReleaseFolderProblem $userFolder
+        Assert ($problem -match 'START-HERE\.txt') "a folder in the user's profile, which the user owns, is refused (found: $problem)"
+    }
+    finally { Remove-Item -LiteralPath $userFolder -Recurse -Force }
+    $guidedText = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\deploy\windows\Invoke-HC360Deployment.ps1') -Raw
+    $checkAt = $guidedText.IndexOf('$folderProblem = Get-ReleaseFolderProblem $releaseFolder')
+    Assert ($checkAt -gt 0 -and $checkAt -lt $guidedText.IndexOf('New-Item -ItemType Directory -Force -Path $RecordDir, $EvidenceDir')) 'it checks before it writes or runs anything'
+
     Write-Host 'Only administrators may change the workstation kit'
     $kitAcl = New-KitAcl
     $kitRules = @($kitAcl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))

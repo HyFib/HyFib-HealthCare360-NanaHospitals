@@ -37,8 +37,8 @@ internal sealed partial record HospitalBundle(string Folder, string Name, string
         if (!File.Exists(path))
         {
             throw new InvalidOperationException(
-                $"There is no bundle.json beside HC360-Setup.exe (in {folder}). Extract the whole hospital bundle zip first " +
-                "(right-click it, Extract All), then run HC360-Setup.exe from the folder that makes.");
+                $"There is no bundle.json beside HC360-Setup.exe (in {folder}). Extract the whole hospital bundle zip first, as " +
+                "START-HERE.txt says in step 1, into a folder made for administrators alone, then run HC360-Setup.exe from the folder that makes.");
         }
 
         using var document = JsonDocument.Parse(File.ReadAllBytes(path));

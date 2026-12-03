@@ -36,12 +36,12 @@ public sealed class BundleAccessTests
     [Fact]
     public void A_folder_for_administrators_alone_is_accepted()
     {
-        BundleAccess.WhoElseMayChange(ForAdministrators(), null).ShouldBeNull();
+        BundleAccess.WhoElseMayChange(ForAdministrators()).ShouldBeNull();
 
         var withCreatorOwner = ForAdministrators();
         withCreatorOwner.AddAccessRule(new FileSystemAccessRule(
             CreatorOwner, FileSystemRights.FullControl, Both, PropagationFlags.InheritOnly, AccessControlType.Allow));
-        BundleAccess.WhoElseMayChange(withCreatorOwner, null).ShouldBeNull("CREATOR OWNER applies to what administrators make in it");
+        BundleAccess.WhoElseMayChange(withCreatorOwner).ShouldBeNull("CREATOR OWNER applies to what administrators make in it");
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public sealed class BundleAccessTests
         // What a folder made in C:\ inherits: Authenticated Users may change what is in it.
         var security = ForAdministrators();
         security.AddAccessRule(new FileSystemAccessRule(AuthenticatedUsers, FileSystemRights.Modify, Both, PropagationFlags.None, AccessControlType.Allow));
-        BundleAccess.WhoElseMayChange(security, null).ShouldNotBeNull();
+        BundleAccess.WhoElseMayChange(security).ShouldNotBeNull();
     }
 
     [Theory]
@@ -63,7 +63,7 @@ public sealed class BundleAccessTests
     {
         var security = ForAdministrators();
         security.AddAccessRule(new FileSystemAccessRule(Users, rights, AccessControlType.Allow));
-        BundleAccess.WhoElseMayChange(security, null).ShouldNotBeNull();
+        BundleAccess.WhoElseMayChange(security).ShouldNotBeNull();
     }
 
     [Fact]
@@ -71,18 +71,92 @@ public sealed class BundleAccessTests
     {
         var security = ForAdministrators();
         security.SetOwner(Users);
-        BundleAccess.WhoElseMayChange(security, null).ShouldNotBeNull().ShouldStartWith("its owner");
+        BundleAccess.WhoElseMayChange(security).ShouldNotBeNull().ShouldStartWith("its owner");
     }
 
     [Fact]
-    public void The_administrator_running_it_may_own_and_change_it()
+    public void Even_the_administrator_running_it_may_not_own_it()
     {
+        // A bundle extracted without elevation, into the administrator's own profile, is theirs and not Administrators'.
         var me = WindowsIdentity.GetCurrent().User!;
         var security = ForAdministrators();
         security.SetOwner(me);
-        security.AddAccessRule(new FileSystemAccessRule(me, FileSystemRights.FullControl, Both, PropagationFlags.None, AccessControlType.Allow));
-        BundleAccess.WhoElseMayChange(security, me.Value).ShouldBeNull();
-        BundleAccess.WhoElseMayChange(security, null).ShouldNotBeNull("anyone else is someone else");
+        BundleAccess.WhoElseMayChange(security).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void A_bundle_whose_folders_are_the_user_running_it_is_refused()
+    {
+        // The test's own temporary folder, in the user's profile, which the user owns: what the running-administrator
+        // exception let through.
+        using var folder = new BundleFolder();
+        BundleAccess.Problem(folder.Path).ShouldNotBeNull().ShouldContain("START-HERE.txt");
+    }
+
+    // Review: a user who made C:\HC360-Release first could keep a right of their own on it, or have the right to delete
+    // folders in it, and put another bundle in place of the checked one after the check.
+    [Fact]
+    public void A_folder_above_that_someone_else_owns_is_refused()
+    {
+        var above = ForAdministrators();
+        above.SetOwner(Users);
+        BundleAccess.WhoElseMayReplace(above).ShouldNotBeNull().ShouldStartWith("its owner");
+    }
+
+    [Theory]
+    [InlineData(FileSystemRights.DeleteSubdirectoriesAndFiles)]
+    [InlineData(FileSystemRights.Delete)]
+    [InlineData(FileSystemRights.ChangePermissions)]
+    [InlineData(FileSystemRights.TakeOwnership)]
+    [InlineData(FileSystemRights.FullControl)]
+    public void A_folder_above_in_which_someone_else_may_replace_the_bundles_is_refused(FileSystemRights rights)
+    {
+        var above = ForAdministrators();
+        above.AddAccessRule(new FileSystemAccessRule(Users, rights, AccessControlType.Allow));
+        BundleAccess.WhoElseMayReplace(above).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void A_drive_root_where_users_may_only_make_folders_is_accepted()
+    {
+        // C:\ as Windows sets it up: Authenticated Users may make folders in it (that folder alone), and change what they
+        // make there (inherited only, by what they make).
+        var root = new DirectorySecurity();
+        root.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        root.AddAccessRule(new FileSystemAccessRule(Administrators, FileSystemRights.FullControl, Both, PropagationFlags.None, AccessControlType.Allow));
+        root.AddAccessRule(new FileSystemAccessRule(LocalSystem, FileSystemRights.FullControl, Both, PropagationFlags.None, AccessControlType.Allow));
+        root.AddAccessRule(new FileSystemAccessRule(Users, FileSystemRights.ReadAndExecute, Both, PropagationFlags.None, AccessControlType.Allow));
+        root.AddAccessRule(new FileSystemAccessRule(AuthenticatedUsers, FileSystemRights.AppendData, InheritanceFlags.None, PropagationFlags.None, AccessControlType.Allow));
+        root.AddAccessRule(new FileSystemAccessRule(AuthenticatedUsers, FileSystemRights.Modify, Both, PropagationFlags.InheritOnly, AccessControlType.Allow));
+        root.SetOwner(new SecurityIdentifier("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"));
+        BundleAccess.WhoElseMayReplace(root).ShouldBeNull();
+        BundleAccess.WhoElseMayChange(root).ShouldNotBeNull("the bundle's own folder must not let users make anything in it");
+    }
+
+    [Fact]
+    public void A_bundle_reached_through_a_junction_is_refused()
+    {
+        using var folder = new BundleFolder();
+        var link = folder.Path + "-link";
+        try
+        {
+            // A junction needs no privilege, unlike a symbolic link: mklink /J.
+            var made = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{folder.Path}\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            })!;
+            made.WaitForExit();
+            Directory.Exists(link).ShouldBeTrue();
+            BundleAccess.Problem(link).ShouldNotBeNull().ShouldContain("junction");
+        }
+        finally
+        {
+            if (Directory.Exists(link))
+            {
+                Directory.Delete(link);
+            }
+        }
     }
 
     [Fact]

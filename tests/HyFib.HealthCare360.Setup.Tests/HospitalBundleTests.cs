@@ -25,7 +25,7 @@ public sealed class HospitalBundleTests
         var empty = Directory.CreateTempSubdirectory("hc360-setup-");
         try
         {
-            Should.Throw<InvalidOperationException>(() => HospitalBundle.Read(empty.FullName)).Message.ShouldContain("Extract All");
+            Should.Throw<InvalidOperationException>(() => HospitalBundle.Read(empty.FullName)).Message.ShouldContain("START-HERE.txt says in step 1");
         }
         finally
         {
