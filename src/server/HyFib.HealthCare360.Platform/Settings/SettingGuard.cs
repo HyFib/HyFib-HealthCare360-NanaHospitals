@@ -247,7 +247,7 @@ public static class SettingGuard
 
         // ClinicalSignOff.EncounterAmendByAuthorSetting (the Clinical module): on unless set to false.
         ["clinical.encounters.amendByAuthorOnly"] = new SettingSwitch("An encounter written, signed and amended by its author",
-            "Whether another doctor writes or signs an open encounter only while covering for its author (on the stay's care team, or on a handover), and amends a signed one only when its author or the head of its department approves. Off, any doctor writes, signs or amends any encounter alone (the original of an amended one is still kept).",
+            "Whether another doctor writes or signs an open encounter only while covering for its author (on the stay's care team, on a handover, or as the consultant supervising the resident who wrote it), a scribe writes it but never signs it, and a signed one is amended only when its author or the head of its department approves. Off, any doctor writes, signs or amends any encounter alone (the original of an amended one is still kept).",
             DefaultOn: true),
 
         // ClinicalSignOff.CriticalResultCoveringSetting (the Clinical module): on unless set to false.
