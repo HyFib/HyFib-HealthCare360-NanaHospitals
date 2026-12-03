@@ -256,6 +256,7 @@ internal static class SaleEndpoints
             .ToListAsync(ct);
         return TypedResults.Ok(returns.Select(r => new SaleReturnDto(
             r.Id, r.ReturnNumber, r.ReturnedAt, r.Reason, r.RefundAmount, r.AdjustedAgainstDue, r.CashRefund, r.RefundMode,
-            r.Items.Select(i => new SaleReturnItemDto(i.SaleItemId, i.ItemName, i.BatchNumber, i.Quantity, i.RefundAmount, i.Restocked)).ToList())).ToList());
+            r.Items.Select(i => new SaleReturnItemDto(i.SaleItemId, i.ItemName, i.BatchNumber, i.Quantity, i.RefundAmount, i.Restocked)).ToList(),
+            r.RoundOff)).ToList());
     }
 }

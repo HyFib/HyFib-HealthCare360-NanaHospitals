@@ -41,7 +41,9 @@ public sealed class PharmacyRoundedReturnTests(HospitalServer server)
         // Approved, it is made: ₹37.00 back in cash, the tablet back on the shelf, nothing left on the invoice to give back.
         await MakerChecker.ApproveAsync(accountant, asked);
         var made = (await second.GetAsync<List<SaleReturnDto>>(Returns(sold.Id))).ShouldHaveSingleItem();
-        (made.RefundAmount, made.CashRefund, made.Items.ShouldHaveSingleItem().RefundAmount).ShouldBe((37.00m, 37.00m, 37.00m));
+        // The line comes back at its own ₹37.02, so the credit note reverses exactly the GST it was charged; the invoice's
+        // round-off comes back as the return's.
+        (made.RefundAmount, made.CashRefund, made.RoundOff, made.Items.ShouldHaveSingleItem().RefundAmount).ShouldBe((37.00m, 37.00m, -0.02m, 37.02m));
         var after = await second.GetAsync<PharmacySaleDetail>(Sale(sold.Id));
         (after.ReturnedAmount, after.RefundedAmount, after.Items.Single().ReturnedQuantity).ShouldBe((37.00m, 37.00m, 1m));
         var refund = after.Payments.Single(p => p.IsRefund);

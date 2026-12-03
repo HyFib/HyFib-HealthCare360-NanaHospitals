@@ -5,11 +5,11 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeServer, json, openScreen, paged, SCREEN_TESTS, SLOW, stubBrowserApis } from '@/test/appScreen';
 import type { PharmacySaleDetail, PharmacySaleListItem } from './api';
-import { returnRefunds } from './pricing';
+import { returnRoundOff } from './pricing';
 
 // A return of an invoice rounded to the rupee (review finding PH-1). The line came to ₹37.02 and the invoice to ₹37.00,
-// paid in cash: the return dialog asks for what the patient paid, ₹37.00, as the server plans it, and never the line's
-// ₹37.02, which no payment could pay back.
+// paid in cash: the return dialog asks for what the patient paid, ₹37.00, as the server plans it: the line at its own
+// ₹37.02, so its credit note reverses the GST it was charged, and the invoice's round-off of −₹0.02 with it.
 
 vi.mock('@hc360/core', async (importOriginal) => ({
   ...(await importOriginal<typeof Core>()),
@@ -152,25 +152,22 @@ describe('a return of an invoice rounded to the rupee', SCREEN_TESTS, () => {
       '1',
     );
 
-    expect(within(dialog).getByText(/Refund ₹37\.00/)).toBeInTheDocument();
-    expect(within(dialog).queryByText(/₹37\.02/)).not.toBeInTheDocument();
+    // The line at its own share, so its credit note reverses the GST it was charged; the round-off brings it to what was paid.
+    expect(within(dialog).getByText('₹37.02')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Refund ₹37\.00 \(round-off −₹0\.02\)/)).toBeInTheDocument();
     expect(within(dialog).getByText(/How it goes back: ₹37\.00 in cash\./)).toBeInTheDocument();
   });
 });
 
-describe('the refunds of a return worked out over the whole invoice (SalePricing.ReturnRefunds)', () => {
-  it('gives back what is left of the invoice when everything comes back, the line refunded most carrying the round-off', () => {
-    expect(returnRefunds([37.02], 37, true)).toEqual([37]);
-    expect(returnRefunds([20.01, 17.01], 37, true)).toEqual([19.99, 17.01]);
-    expect(returnRefunds([10, 26.98], 37, true)).toEqual([10, 27]);
+describe('the round-off of a return (SalePricing.ReturnRoundOff)', () => {
+  it('gives back what is left of the invoice when everything comes back, rounded up or down', () => {
+    expect(returnRoundOff(37.02, 37, true)).toBe(-0.02);
+    expect(returnRoundOff(99.5, 100, true)).toBe(0.5);
   });
 
-  it('never gives back more than is left, and keeps each line when within it', () => {
-    expect(returnRefunds([37.01], 37, false)).toEqual([37]);
-    expect(returnRefunds([0.3, 0.2], 0.4, false)).toEqual([0.2, 0.2]);
-    expect(returnRefunds([0.3, 0.2], 0.1, false)).toEqual([0, 0.1]);
-    expect(returnRefunds([12.5], 37, false)).toEqual([12.5]);
-    expect(returnRefunds([5], -1, true)).toEqual([0]);
-    expect(returnRefunds([], 10, true)).toEqual([]);
+  it('keeps the lines own shares within what is left, and never gives back more than is left', () => {
+    expect(returnRoundOff(12.5, 37, false)).toBe(0);
+    expect(returnRoundOff(37.01, 37, false)).toBe(-0.01);
+    expect(returnRoundOff(5, -1, true)).toBe(-5);
   });
 });

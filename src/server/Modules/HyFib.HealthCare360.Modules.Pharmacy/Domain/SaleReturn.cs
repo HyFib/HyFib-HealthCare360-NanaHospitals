@@ -16,6 +16,14 @@ public sealed class PharmacySaleReturn : AuditableEntity, IFacilityScoped
     public DateTimeOffset ReturnedAt { get; set; }
     public string Reason { get; set; } = string.Empty;
     public decimal RefundAmount { get; set; }
+
+    /// <summary>
+    /// The return's rounding (review finding PH-1): <see cref="RefundAmount"/> less its lines' own refunds. The lines come
+    /// back at their own shares, so the credit note reverses exactly the GST they were charged; the invoice's rounding to the
+    /// rupee comes back as the return's round-off, as the invoice carried it (<see cref="SalePricing.ReturnRoundOff"/>).
+    /// </summary>
+    public decimal RoundOff { get; set; }
+
     public decimal AdjustedAgainstDue { get; set; }
 
     /// <summary>What was paid back, in every mode (the name is older than refunds by card and UPI).</summary>
@@ -49,16 +57,19 @@ public sealed class PharmacySaleReturnItem : Entity
 public sealed record ReturnInput(Guid LineId, decimal Quantity, bool Restock);
 
 /// <summary>
-/// A line of a return as worked out: the refund due for it (with any of the invoice's round-off it carries, see
-/// <see cref="SalePricing.ReturnRefunds"/>), and whether it is restocked or written off (expired, or not restocked).
+/// A line of a return as worked out: its own share of the refund (<see cref="PharmacySaleItem.RefundFor"/>), and whether it
+/// is restocked or written off (expired, or not restocked).
 /// </summary>
 public sealed record SaleReturnPlanLine(PharmacySaleItem Item, decimal Quantity, decimal Refund, bool Restock, bool Expired);
 
 /// <summary>
 /// A return worked out before anything changes (<see cref="PharmacySale.PlanReturn"/>): the refund, what is set against the
 /// balance due, and how the rest goes back. It waits for a second person when it pays money out or writes stock off.
+/// <paramref name="Refund"/> is the lines' own shares with <paramref name="RoundOff"/>, the return's rounding to what is
+/// left of the invoice (<see cref="SalePricing.ReturnRoundOff"/>).
 /// </summary>
-public sealed record SaleReturnPlan(IReadOnlyList<SaleReturnPlanLine> Lines, decimal Refund, decimal AgainstDue, IReadOnlyList<RefundPart> PaidBack)
+public sealed record SaleReturnPlan(
+    IReadOnlyList<SaleReturnPlanLine> Lines, decimal Refund, decimal AgainstDue, IReadOnlyList<RefundPart> PaidBack, decimal RoundOff = 0m)
 {
     public decimal PaidBackAmount => PaidBack.Sum(p => p.Amount);
 

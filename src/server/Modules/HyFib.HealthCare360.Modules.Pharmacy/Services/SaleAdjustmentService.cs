@@ -445,15 +445,17 @@ public sealed class SaleAdjustmentService(
 
         var main = applied.Value.PaidBack.OrderByDescending(p => p.Amount).FirstOrDefault();
         saleReturn.RefundAmount = plan.Refund;
+        saleReturn.RoundOff = plan.RoundOff;
         saleReturn.AdjustedAgainstDue = applied.Value.AdjustedAgainstDue;
         saleReturn.CashRefund = applied.Value.PaidBack.Sum(p => p.Amount);
         saleReturn.RefundMode = main?.Mode ?? PaymentMode.Cash;
         saleReturn.RefundReference = main?.Reference;
         db.Add(saleReturn);
         var returnedOn = HospitalClock.ToLocalDate(now);
-        if (sale.BuyerGstin is not null && returnedOn <= GstCreditNotes.LastDay(HospitalClock.ToLocalDate(sale.SoldAt)))
+        if (sale.BuyerGstin is not null && plan.Refund > 0 && returnedOn <= GstCreditNotes.LastDay(HospitalClock.ToLocalDate(sale.SoldAt)))
         {
             // The return of a B2B sale is a credit note, an e-invoice too (GST rule 48(4)): its IRN is asked for once it is made.
+            // One that gives nothing back (the last paisa of an invoice rounded down) reduces nothing, and is not one.
             await einvoiceQueue.QueueAsync(PharmacyReturnEInvoiceSource.Key, saleReturn.Id, saleReturn.FacilityId, returnedOn, ct);
         }
 

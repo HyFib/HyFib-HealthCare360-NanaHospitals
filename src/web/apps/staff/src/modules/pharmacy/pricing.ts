@@ -102,36 +102,16 @@ export function refundFor(
 }
 
 /**
- * SalePricing.ReturnRefunds: the refunds of a return's lines, worked out over the whole invoice. The invoice was rounded to
- * the rupee and its lines were not: the lines of an invoice rounded down come to more than it charged, of one rounded up to
- * less. So a return of everything still out gives back `left`, what is left of the invoice (paid and not paid back yet,
- * and still due), its round-off with it; and no return gives back more than that. The difference is carried by the line
- * refunded most (the next ones too when it has too little), so the lines still add up to the return.
+ * SalePricing.ReturnRoundOff: the round-off of a return. The invoice was rounded to the rupee and its lines were not; each
+ * line comes back at its own share (so its credit note reverses exactly the GST it was charged), and the difference is the
+ * return's round-off. A return of everything still out gives back `left`, what is left of the invoice (paid and not paid
+ * back yet, and still due); no return gives back more than that.
  */
-export function returnRefunds(lineRefunds: readonly number[], left: number, everything: boolean): number[] {
-  const refunds: Dec[] = lineRefunds.map((r) => dec(r));
-  if (refunds.length === 0) {
-    return [];
-  }
-  const asked = sum(refunds);
+export function returnRoundOff(lines: number, left: number, everything: boolean): number {
+  const own = dec(lines);
   const cap = dec(left);
-  const wanted = everything ? cap : asked < cap ? asked : cap;
-  let difference = (wanted > 0n ? wanted : 0n) - asked;
-  const mostFirst = refunds
-    .map((_, i) => i)
-    .sort((a, b) => (refunds[b]! > refunds[a]! ? 1 : refunds[b]! < refunds[a]! ? -1 : a - b));
-  if (difference > 0n) {
-    refunds[mostFirst[0]!] = refunds[mostFirst[0]!]! + difference;
-  }
-  for (const i of mostFirst) {
-    if (difference >= 0n) {
-      break;
-    }
-    const taken = refunds[i]! < -difference ? refunds[i]! : -difference;
-    refunds[i] = refunds[i]! - taken;
-    difference += taken;
-  }
-  return refunds.map((r) => toNumber(r));
+  const wanted = everything ? cap : own < cap ? own : cap;
+  return toNumber((wanted > 0n ? wanted : 0n) - own);
 }
 
 /** One part of the money a cancellation or a return pays back: to the payment it came in by, in its mode. */

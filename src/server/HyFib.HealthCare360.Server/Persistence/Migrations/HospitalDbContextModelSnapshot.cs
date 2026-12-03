@@ -31333,6 +31333,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("schedule");
 
+                    b.Property<string>("ShortExpiryReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("short_expiry_reason");
+
                     b.Property<decimal>("UnitMrp")
                         .HasPrecision(18, 4)
                         .HasColumnType("numeric(18,4)")
@@ -32370,6 +32375,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<DateTimeOffset>("ReturnedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("returned_at");
+
+                    b.Property<decimal>("RoundOff")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("round_off");
 
                     b.Property<Guid>("SaleId")
                         .HasColumnType("uuid")
