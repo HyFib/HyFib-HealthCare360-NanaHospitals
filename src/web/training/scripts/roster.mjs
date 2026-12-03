@@ -109,6 +109,12 @@ function csvCell(value) {
  * The accounts for a roster: each person, then the administrator (unless `admin` is false). Throws, naming them, when
  * a department is not in departments.
  */
+/**
+ * How long a temporary password the roster makes signs in: 7 days, as a first roll-out takes a while. The administrator's
+ * and HR's (who look after staff accounts) do not expire: nobody in the portal could give them a new one.
+ */
+export const ROSTER_PASSWORD_MS = 7 * 24 * 60 * 60 * 1000;
+
 export async function makeAccounts(people, { departments, roleModules, modules, admin = true, now = Date.now() }) {
   const unknown = [...new Set(people.filter((p) => !departments[p.department]).map((p) => p.department))];
   if (unknown.length) {
@@ -142,6 +148,7 @@ export async function makeAccounts(people, { departments, roleModules, modules, 
     a.password = temporaryPassword(randomBytes(12));
     a.modules = videosForRoles(a.roles, roleModules, modules).required;
     a.created_at = now;
+    a.password_expires_at = a.is_admin || a.can_manage ? null : now + ROSTER_PASSWORD_MS;
   }
   await Promise.all(
     accounts.map(async (a) => {
@@ -155,7 +162,8 @@ export function usersSql(accounts, source) {
   const lines = [
     `-- HC360 training accounts: ${accounts.length}, made by src/web/training/scripts/roster.mjs from ${source}.`,
     '-- Load into D1 with: wrangler d1 execute hc360-training --remote --file users.sql',
-    '-- Each password is temporary (must_change = 1): the person chooses their own at their first sign-in.',
+    '-- Each password is temporary (must_change = 1): the person chooses their own at their first sign-in. It works for',
+    "-- 7 days from when this file was made (password_expires_at), except the administrator's and HR's.",
   ];
   for (const a of accounts) {
     const values = [
@@ -168,13 +176,14 @@ export function usersSql(accounts, source) {
       a.can_manage,
       a.password_hash,
       1,
+      a.password_expires_at ?? null,
       0,
       null,
       1,
       a.created_at,
     ];
     lines.push(
-      `INSERT INTO users (username, name, department, roles, is_admin, can_report, can_manage, password_hash, must_change, failed_count, locked_until, active, created_at) VALUES (${values.map(sql).join(', ')});`,
+      `INSERT INTO users (username, name, department, roles, is_admin, can_report, can_manage, password_hash, must_change, password_expires_at, failed_count, locked_until, active, created_at) VALUES (${values.map(sql).join(', ')});`,
     );
   }
   return `${lines.join('\n')}\n`;

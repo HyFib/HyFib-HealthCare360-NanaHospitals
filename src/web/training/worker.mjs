@@ -52,12 +52,25 @@ const SESSION_MS = 12 * 60 * 60 * 1000;
 /** A session's expiry moves on with use, written at most this often. */
 const SESSION_REFRESH_MS = 5 * 60 * 1000;
 /**
- * Wrong passwords (at sign-in, or at a password change) counted over the last 15 minutes (migrations/0003): from one
- * address to one account, the account locks for that address (so that someone guessing elsewhere cannot keep a person
- * out); to one account from every address, it locks for all; from one address to any accounts, or from everywhere, sign-in
- * waits. The address is Cloudflare's CF-Connecting-IP.
+ * Wrong passwords (at sign-in, or at a password change) counted over the last 15 minutes (migrations/0003), by address
+ * (Cloudflare's CF-Connecting-IP; an IPv6 address by its /64, which one computer may have all of):
+ * - `pair` from one address to one account lock that account for that address, so that someone guessing elsewhere
+ *   cannot keep the person out;
+ * - `account` to one account from any addresses lock it everywhere, except on a browser that has signed in to it before
+ *   (its known-device cookie), so that guessing from many addresses cannot keep the person out either;
+ * - `address` from one address to any user names slow that address to one password checked each `throttleMs`: a right
+ *   password still signs in, so a hospital's staff behind one address are never all kept out.
  */
-export const LIMITS = Object.freeze({ windowMs: 15 * 60 * 1000, pair: 5, account: 20, address: 50, everyone: 500 });
+export const LIMITS = Object.freeze({
+  windowMs: 15 * 60 * 1000,
+  pair: 5,
+  account: 20,
+  address: 50,
+  throttleMs: 10_000,
+});
+/** A browser that has signed in to an account is known to it for this long (known_devices, the cookie hc360d). */
+const DEVICE_MS = 180 * 24 * 60 * 60 * 1000;
+const DEVICE_COOKIE = 'hc360d';
 /** A temporary password from HR (a new account, or a reset) signs in for this long. */
 export const TEMPORARY_PASSWORD_MS = 72 * 60 * 60 * 1000;
 // 64 KB: a list of 100 people to add at once, with long names and four roles each, is more than 16 KB of JSON.
@@ -67,7 +80,11 @@ const SIGN_IN_FAILED =
   'Sign-in failed. Check your user name and password, and try again. After 5 wrong passwords in a row, the account is locked for 15 minutes.';
 const TOO_MANY = {
   error: 'too_many_attempts',
-  message: 'There have been too many wrong passwords. Wait 15 minutes, then try again.',
+  message: 'Many wrong passwords have come from this network. Wait 10 seconds, then try again.',
+};
+const ACCOUNT_LOCKED = {
+  error: 'locked',
+  message: 'There have been too many wrong passwords for this account. Wait 15 minutes, then try again.',
 };
 const PASSWORD_EXPIRED = {
   error: 'password_expired',
@@ -326,37 +343,90 @@ async function authenticate(cx) {
 
 const cleanUsername = (value) => (typeof value === 'string' ? value.trim().toLowerCase() : '');
 
-/** Where a request came from, as Cloudflare says (the same under node/server.mjs, behind the tunnel). */
-const clientAddress = (cx) => (cx.request.headers.get('CF-Connecting-IP') ?? '').trim().slice(0, 64) || 'unknown';
-
 /**
- * What the wrong passwords of the last 15 minutes allow for this user name from this address: 'ok', 'locked' (the
- * account, for this address or for all) or 'wait' (this address, or everyone, has tried too often). Read before any
- * password is checked, so that a locked account is not a password oracle.
+ * The address the limits count by: an IPv4 address as it is; an IPv6 address by its first 64 bits ("2001:db8:1:2::/64"),
+ * as a network gives each computer a /64 of its own; an IPv4 address written as IPv6 ("::ffff:1.2.3.4") as IPv4.
  */
-async function failureState(db, username, ip, now) {
-  const since = now - LIMITS.windowMs;
-  const row = await db
-    .prepare(
-      `SELECT COUNT(*) AS everyone,
-              COALESCE(SUM(ip = ?2), 0) AS address,
-              COALESCE(SUM(username = ?3), 0) AS account,
-              COALESCE(SUM(username = ?3 AND ip = ?2), 0) AS pair
-         FROM sign_in_failures WHERE at > ?1`,
-    )
-    .bind(since, ip, username)
-    .first();
-  if (row.address >= LIMITS.address || row.everyone >= LIMITS.everyone) return 'wait';
-  if (row.pair >= LIMITS.pair || row.account >= LIMITS.account) return 'locked';
-  return 'ok';
+export function addressKey(raw) {
+  const text = String(raw ?? '')
+    .trim()
+    .toLowerCase();
+  if (!text) return 'unknown';
+  if (!text.includes(':')) return text.slice(0, 64);
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(text);
+  if (mapped) return mapped[1];
+  const [head, tail = ''] = text.split('::');
+  const left = head ? head.split(':') : [];
+  const right = text.includes('::') ? (tail ? tail.split(':') : []) : [];
+  const groups = [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
+  if (groups.length !== 8 || !groups.every((g) => /^[0-9a-f]{1,4}$/.test(g))) return text.slice(0, 64);
+  return `${groups
+    .slice(0, 4)
+    .map((g) => g.replace(/^0+(?=.)/, ''))
+    .join(':')}::/64`;
 }
 
-/** A wrong password, counted (and failures older than a day forgotten). */
-const recordFailure = (db, username, ip, now) =>
-  db.batch([
-    db.prepare('INSERT INTO sign_in_failures (at, username, ip) VALUES (?, ?, ?)').bind(now, username, ip),
+let addressLogged = false;
+/**
+ * Where a request came from, as Cloudflare says (the same under node/server.mjs, behind the tunnel). The first one
+ * after a start is logged, to see that it is the person's address and not a proxy's (README.md, "Accounts").
+ */
+function clientAddress(cx) {
+  const raw = cx.request.headers.get('CF-Connecting-IP');
+  if (!addressLogged) {
+    addressLogged = true;
+    console.log(`training portal: the first sign-in since the start came from CF-Connecting-IP ${raw ?? '(none)'}`);
+  }
+  return addressKey(raw);
+}
+
+/**
+ * A password about to be checked, claimed before it is: the try is written as a failure first, and counted with every
+ * earlier one (lower ids), so that tries sent at once cannot all be checked. 'check' (check the password; the row stays,
+ * a wrong one, unless forgetClaim takes it back), or, the row taken back unchecked: 'locked' (this account, for this
+ * address or, unless `known`, for all) or 'wait' (this address has tried too often: one try in each LIMITS.throttleMs).
+ */
+async function claimAttempt(db, { username, ip, now, known }) {
+  const since = now - LIMITS.windowMs;
+  const [, inserted] = await db.batch([
     db.prepare('DELETE FROM sign_in_failures WHERE at < ?').bind(now - 24 * 60 * 60 * 1000),
+    db.prepare('INSERT INTO sign_in_failures (at, username, ip) VALUES (?, ?, ?) RETURNING id').bind(now, username, ip),
   ]);
+  const id = inserted.results[0].id;
+  const row = await db
+    .prepare(
+      `SELECT COALESCE(SUM(username = ?3 AND ip = ?2), 0) AS pair,
+              COALESCE(SUM(username = ?3), 0) AS account,
+              COALESCE(SUM(ip = ?2), 0) AS address,
+              MAX(CASE WHEN ip = ?2 AND id < ?4 THEN at END) AS previous
+         FROM sign_in_failures WHERE at > ?1 AND id <= ?4`,
+    )
+    .bind(since, ip, username, id)
+    .first();
+  let state = 'check';
+  if (row.pair > LIMITS.pair || (!known && row.account > LIMITS.account)) state = 'locked';
+  else if (!known && row.address > LIMITS.address && row.previous > now - LIMITS.throttleMs) state = 'wait';
+  if (state !== 'check') await forgetClaim(db, id).run();
+  return { state, id };
+}
+
+/** A claimed try that was not a wrong password (refused unchecked, or the right password), taken back. */
+const forgetClaim = (db, id) => db.prepare('DELETE FROM sign_in_failures WHERE id = ?').bind(id);
+
+/** The known-device cookie's token, when it is this account's and still good. */
+async function knownDevice(cx, username) {
+  const token = readCookie(cx.request.headers.get('Cookie'), DEVICE_COOKIE);
+  if (!token || !/^[A-Za-z0-9_-]{32,64}$/.test(token)) return null;
+  const row = await cx.env.DB.prepare(
+    'SELECT username FROM known_devices WHERE token_hash = ? AND username = ? AND expires_at > ?',
+  )
+    .bind(await sha256Hex(token), username, cx.now)
+    .first();
+  return row ? token : null;
+}
+
+const deviceCookie = (token) =>
+  `${DEVICE_COOKIE}=${token}; Max-Age=${DEVICE_MS / 1000}; Path=/training/api/login; HttpOnly; Secure; SameSite=Strict`;
 
 /** Statements that forget an account's wrong passwords: from every address, or (`ip`) from one. */
 const forgetFailures = (db, username, ip) =>
@@ -374,8 +444,9 @@ async function login(cx, _auth, body) {
     return failed();
   }
   const ip = clientAddress(cx);
-  const state = await failureState(db, username, ip, cx.now);
-  if (state === 'wait') return json(TOO_MANY, 429, { 'Retry-After': String(LIMITS.windowMs / 1000) });
+  const device = await knownDevice(cx, username);
+  const { state, id: claim } = await claimAttempt(db, { username, ip, now: cx.now, known: !!device });
+  if (state === 'wait') return json(TOO_MANY, 429, { 'Retry-After': String(LIMITS.throttleMs / 1000) });
   const user = await db
     .prepare(
       'SELECT id, password_hash, must_change, password_expires_at, locked_until, active FROM users WHERE username = ?',
@@ -386,29 +457,38 @@ async function login(cx, _auth, body) {
     user &&
     user.active &&
     !(user.locked_until > cx.now) &&
-    state === 'ok' &&
+    state === 'check' &&
     password &&
     password.length <= MAX_PASSWORD;
   // The same work whatever is wrong, so that the time taken does not tell an account that exists from one that does not.
   const matches = await verifyPassword(password.slice(0, MAX_PASSWORD), usable ? user.password_hash : DUMMY_HASH);
-  if (!usable || !matches) {
-    // A locked account's tries are not counted again: the lock ends 15 minutes after the last wrong password checked.
-    if (state === 'ok') await recordFailure(db, username, ip, cx.now);
-    return failed();
-  }
+  // A wrong password stays counted (claimAttempt wrote it); a locked account's tries were taken back unchecked, so the
+  // lock ends 15 minutes after the last wrong password checked.
+  if (!usable || !matches) return failed();
   if (user.must_change && user.password_expires_at != null && user.password_expires_at <= cx.now) {
+    await forgetClaim(db, claim).run();
     return json(PASSWORD_EXPIRED, 401);
   }
   const token = randomToken(32);
+  // This browser is known to the account from now on (or for longer): the lock of wrong passwords from many addresses
+  // does not keep it out.
+  const deviceToken = device ?? randomToken(32);
   await db.batch([
-    db.prepare('UPDATE users SET failed_count = 0, last_login_at = ? WHERE id = ?').bind(cx.now, user.id),
+    db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').bind(cx.now, user.id),
     forgetFailures(db, username, ip),
+    db.prepare('DELETE FROM known_devices WHERE expires_at <= ?').bind(cx.now),
+    db
+      .prepare(
+        `INSERT INTO known_devices (token_hash, username, created_at, expires_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (token_hash) DO UPDATE SET expires_at = excluded.expires_at`,
+      )
+      .bind(await sha256Hex(deviceToken), username, cx.now, cx.now + DEVICE_MS),
     db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(cx.now),
     db
       .prepare('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
       .bind(await sha256Hex(token), user.id, cx.now + SESSION_MS, cx.now),
   ]);
-  cx.cookies.push(sessionCookie(token));
+  cx.cookies.push(sessionCookie(token), deviceCookie(deviceToken));
   return json({ ok: true, mustChange: !!user.must_change });
 }
 
@@ -429,21 +509,13 @@ async function changePassword(cx, auth, body) {
   const next = normalizePassword(typeof body.newPassword === 'string' ? body.newPassword : '');
   const problem = passwordProblem(next, current, auth.user.username);
   if (problem) return json({ error: 'weak_password', message: problem }, 400);
-  // A locked account checks no password here either: a held session must not be a way round the lock.
+  // A locked account checks no password here either: a held session must not be a way round the lock. The session's
+  // browser counts as known to the account (it signed in), so only this address's lock holds it.
+  if (auth.lockedUntil > cx.now) return json(ACCOUNT_LOCKED, 403);
   const ip = clientAddress(cx);
-  const state = auth.lockedUntil > cx.now ? 'locked' : await failureState(db, auth.user.username, ip, cx.now);
-  if (state === 'wait') return json(TOO_MANY, 429, { 'Retry-After': String(LIMITS.windowMs / 1000) });
-  if (state === 'locked') {
-    return json(
-      {
-        error: 'locked',
-        message: 'After 5 wrong passwords in a row, the account is locked for 15 minutes. Try again later.',
-      },
-      403,
-    );
-  }
+  const { state, id: claim } = await claimAttempt(db, { username: auth.user.username, ip, now: cx.now, known: true });
+  if (state === 'locked') return json(ACCOUNT_LOCKED, 403);
   if (!(await verifyPassword(current.slice(0, MAX_PASSWORD), auth.passwordHash))) {
-    await recordFailure(db, auth.user.username, ip, cx.now);
     return json(
       { error: 'wrong_password', message: 'The current password is not right. Type the password you signed in with.' },
       400,
@@ -452,9 +524,10 @@ async function changePassword(cx, auth, body) {
   await db.batch([
     db
       .prepare(
-        'UPDATE users SET password_hash = ?, must_change = 0, password_expires_at = NULL, failed_count = 0, locked_until = NULL WHERE id = ?',
+        'UPDATE users SET password_hash = ?, must_change = 0, password_expires_at = NULL, locked_until = NULL WHERE id = ?',
       )
       .bind(await hashPassword(next), auth.user.id),
+    forgetClaim(db, claim),
     forgetFailures(db, auth.user.username),
     // Signed out everywhere else.
     db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').bind(auth.user.id, auth.tokenHash),
@@ -679,9 +752,10 @@ async function postProgress(cx, auth, body) {
   }
   const claim = unionSeconds(ranges);
   if (claim > 0) {
-    // Written first (pending), then checked against every other post, this one's rows left out: two posts at once each
-    // see the other, so together they cannot claim more than one could (a check before writing let both through). A post
-    // that fails the check is taken back; one that passes stops being pending, and only then counts as watched.
+    // Written first (pending), then checked against the posts accepted and those written before it (lower ids; a
+    // pending one written after it checks against this one): two posts at once cannot together claim more than one
+    // could (a check before writing let both through), and the first of them is not refused because of the second. A
+    // post that fails the check is taken back; one that passes stops being pending, and only then counts as watched.
     const inserted = await db.batch(
       ranges.map(([from, to]) =>
         db
@@ -691,14 +765,15 @@ async function postProgress(cx, auth, body) {
           .bind(auth.user.id, mod.id, from, to, cx.now),
       ),
     );
-    const mine = JSON.stringify(inserted.map((r) => r.results[0].id));
+    const ids = inserted.map((r) => r.results[0].id);
+    const mine = JSON.stringify(ids);
     const { results: posts } = await db
       .prepare(
         `SELECT at, SUM(to_s - from_s) AS seconds FROM views
-          WHERE user_id = ? AND at > ? AND id NOT IN (SELECT value FROM json_each(?))
+          WHERE user_id = ? AND at > ? AND id NOT IN (SELECT value FROM json_each(?)) AND (pending = 0 OR id < ?)
           GROUP BY at ORDER BY at DESC LIMIT 2000`,
       )
-      .bind(auth.user.id, cx.now - WINDOW_MS, mine)
+      .bind(auth.user.id, cx.now - WINDOW_MS, mine, Math.min(...ids))
       .all();
     const check = plausible({ now: cx.now, claim, posts, sessionStart: auth.signedInAt });
     if (!check.ok) {
@@ -714,8 +789,10 @@ async function postProgress(cx, auth, body) {
         422,
       );
     }
-    const [, { results: views }] = await db.batch([
+    const [, , { results: views }] = await db.batch([
       db.prepare('UPDATE views SET pending = 0 WHERE id IN (SELECT value FROM json_each(?))').bind(mine),
+      // A post that stopped half-way (the Worker ended between writing and checking) is never counted.
+      db.prepare('DELETE FROM views WHERE user_id = ? AND pending = 1 AND at < ?').bind(auth.user.id, cx.now - 60_000),
       db
         .prepare('SELECT from_s, to_s FROM views WHERE user_id = ? AND module = ? AND pending = 0')
         .bind(auth.user.id, mod.id),
@@ -930,7 +1007,7 @@ async function buildReport(cx) {
     db.prepare(
       'SELECT user_id, module, question_ids, answers, score, passed, started_at, submitted_at FROM attempts ORDER BY started_at, id',
     ),
-    db.prepare('SELECT user_id, module, MAX(at) AS last FROM views GROUP BY user_id, module'),
+    db.prepare('SELECT user_id, module, MAX(at) AS last FROM views WHERE pending = 0 GROUP BY user_id, module'),
   ]);
   const watched = new Map(progress.results.map((r) => [`${r.user_id} ${r.module}`, r.watched_seconds]));
   const viewed = new Set(views.results.map((r) => `${r.user_id} ${r.module}`));
@@ -1060,7 +1137,9 @@ async function reportPerson(cx, auth, _body, username) {
         'SELECT id, user_id, module, question_ids, answers, score, passed, started_at, submitted_at FROM attempts WHERE user_id = ? ORDER BY started_at, id',
       )
       .bind(row.id),
-    db.prepare('SELECT module, MAX(at) AS last FROM views WHERE user_id = ? GROUP BY module').bind(row.id),
+    db
+      .prepare('SELECT module, MAX(at) AS last FROM views WHERE user_id = ? AND pending = 0 GROUP BY module')
+      .bind(row.id),
   ]);
   const watched = new Map(progress.results.map((r) => [`${r.user_id} ${r.module}`, r.watched_seconds]));
   const lastWatched = new Map(views.results.map((r) => [r.module, r.last]));
@@ -1463,7 +1542,7 @@ async function resetPassword(cx, auth, body) {
   await db.batch([
     db
       .prepare(
-        'UPDATE users SET password_hash = ?, must_change = 1, password_expires_at = ?, failed_count = 0, locked_until = NULL WHERE id = ?',
+        'UPDATE users SET password_hash = ?, must_change = 1, password_expires_at = ?, locked_until = NULL WHERE id = ?',
       )
       .bind(await hashPassword(temporary), cx.now + TEMPORARY_PASSWORD_MS, row.id),
     forgetFailures(db, row.username),
@@ -1488,9 +1567,7 @@ async function setActive(cx, auth, body, active) {
   if (found instanceof Response) return found;
   const { row } = found;
   await db.batch([
-    db
-      .prepare('UPDATE users SET active = ?, failed_count = 0, locked_until = NULL WHERE id = ?')
-      .bind(active ? 1 : 0, row.id),
+    db.prepare('UPDATE users SET active = ?, locked_until = NULL WHERE id = ?').bind(active ? 1 : 0, row.id),
     forgetFailures(db, row.username),
     ...(active ? [] : [db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(row.id)]),
     eventRow(db, cx, auth, active ? 'activated' : 'deactivated', row),

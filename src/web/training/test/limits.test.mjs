@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { before, describe, test } from 'node:test';
 import { hashPassword } from '../lib/crypto.mjs';
-import worker, { LIMITS, TEMPORARY_PASSWORD_MS } from '../worker.mjs';
+import worker, { addressKey, LIMITS, TEMPORARY_PASSWORD_MS } from '../worker.mjs';
 import { makeEnv } from './harness.mjs';
 
 const ROLES = JSON.parse(readFileSync(new URL('../content/roles.json', import.meta.url), 'utf8'));
@@ -27,19 +27,25 @@ function addUser(username, { must = 0, expires = null, report = 0, manage = 0 } 
     .run(username, username.toUpperCase(), report, manage, hash, must, expires, Date.now() - 5 * HOUR);
 }
 
-async function send(method, path, { body, cookie, ip = '203.0.113.1' } = {}) {
+async function send(method, path, { body, cookie, device, ip = '203.0.113.1' } = {}) {
   const headers = { 'CF-Connecting-IP': ip };
-  if (cookie) headers.Cookie = `hc360t=${cookie}`;
+  const cookies = [cookie && `hc360t=${cookie}`, device && `hc360d=${device}`].filter(Boolean);
+  if (cookies.length) headers.Cookie = cookies.join('; ');
   const init = { method, headers };
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);
   }
   const response = await worker.fetch(new Request(`https://hc360.test/training/api${path}`, init), env);
-  const cookieSet = /hc360t=([^;]*)/.exec(response.headers.get('Set-Cookie') ?? '')?.[1];
-  return { status: response.status, data: await response.json(), cookie: cookieSet };
+  const set = response.headers.getSetCookie().join('\n');
+  return {
+    status: response.status,
+    data: await response.json(),
+    cookie: /hc360t=([^;]*)/.exec(set)?.[1],
+    device: /hc360d=([^;]*)/.exec(set)?.[1],
+  };
 }
-const signIn = (username, password, ip) => send('POST', '/login', { body: { username, password }, ip });
+const signIn = (username, password, ip, device) => send('POST', '/login', { body: { username, password }, ip, device });
 const failures = (where = '1 = 1', ...params) =>
   sqlite.prepare(`SELECT COUNT(*) AS n FROM sign_in_failures WHERE ${where}`).get(...params).n;
 
@@ -60,31 +66,65 @@ describe('sign-in limits beyond the one account (T-1)', () => {
     assert.equal(elsewhere.status, 200, 'the person, from the hospital');
   });
 
-  test('wrong passwords from many addresses lock the account everywhere', async () => {
+  test('wrong passwords from many addresses lock the account everywhere, but not on a browser it signed in on', async () => {
     addUser('spread.lab');
+    const { device } = await signIn('spread.lab', PASSWORD, '203.0.113.61');
+    assert.ok(device, 'a known-device cookie at sign-in');
     for (let i = 0; i < LIMITS.account; i++) await signIn('spread.lab', 'wrong guess', `192.0.2.${i + 1}`);
-    assert.equal((await signIn('spread.lab', PASSWORD, '203.0.113.60')).status, 401);
+    assert.equal((await signIn('spread.lab', PASSWORD, '203.0.113.60')).status, 401, 'a new browser');
+    assert.equal((await signIn('spread.lab', PASSWORD, '203.0.113.60', device)).status, 200, 'the known one');
+    assert.equal(
+      (await signIn('pair.lab', PASSWORD, '203.0.113.60', device)).status,
+      200,
+      'a cookie of another account is not',
+    );
   });
 
-  test('one address guessing at many user names is made to wait, the right password too', async () => {
+  test('wrong passwords from one address to many user names slow it down, and the right password still signs in', async () => {
     addUser('sprayed.lab');
     for (let i = 0; i < LIMITS.address; i++) await signIn(`nobody${i}.lab`, 'Password@2026', '198.51.100.99');
-    const refused = await signIn('sprayed.lab', PASSWORD, '198.51.100.99');
-    assert.equal(refused.status, 429);
-    assert.equal(refused.data.error, 'too_many_attempts');
     assert.equal(failures('username = ?', 'nobody0.lab'), 1, 'user names that no account has are counted too');
-    assert.equal((await signIn('sprayed.lab', PASSWORD, '203.0.113.70')).status, 200, 'other addresses are not');
+    // Within the throttle after the last checked wrong password: wait, unchecked.
+    const early = await signIn('sprayed.lab', PASSWORD, '198.51.100.99');
+    assert.equal(early.status, 429);
+    assert.equal(early.data.error, 'too_many_attempts');
+    sqlite.prepare('UPDATE sign_in_failures SET at = at - ? WHERE ip = ?').run(LIMITS.throttleMs, '198.51.100.99');
+    assert.equal(
+      (await signIn('sprayed.lab', PASSWORD, '198.51.100.99')).status,
+      200,
+      'then the right password signs in',
+    );
+    assert.equal((await signIn('sprayed.lab', PASSWORD, '203.0.113.70')).status, 200, 'and other addresses never wait');
   });
 
-  test('wrong passwords from everywhere together make every sign-in wait', async () => {
+  test('wrong passwords from many addresses never keep out the right password from another', async () => {
     addUser('quiet.lab');
     const insert = sqlite.prepare('INSERT INTO sign_in_failures (at, username, ip) VALUES (?, ?, ?)');
-    for (let i = 0; i < LIMITS.everyone; i++) insert.run(Date.now() - 1000, `x${i}`, `10.0.${i >> 8}.${i & 255}`);
-    assert.equal((await signIn('quiet.lab', PASSWORD, '203.0.113.80')).status, 429);
-    sqlite
-      .prepare('UPDATE sign_in_failures SET at = ? WHERE username LIKE ?')
-      .run(Date.now() - LIMITS.windowMs - 1, 'x%');
-    assert.equal((await signIn('quiet.lab', PASSWORD, '203.0.113.80')).status, 200, '15 minutes later');
+    for (let a = 0; a < 20; a++)
+      for (let i = 0; i < LIMITS.address; i++) insert.run(Date.now() - 1000, `x${a}.${i}`, `10.9.0.${a}`);
+    assert.equal((await signIn('quiet.lab', PASSWORD, '203.0.113.80')).status, 200);
+  });
+
+  test('an IPv6 address counts by its /64, which one computer may have all of', async () => {
+    assert.equal(addressKey('2001:db8:1:2::a'), '2001:db8:1:2::/64');
+    assert.equal(addressKey('2001:0db8:0001:0002:ffff:1:2:3'), '2001:db8:1:2::/64');
+    assert.equal(addressKey('::ffff:198.51.100.4'), '198.51.100.4');
+    assert.equal(addressKey('198.51.100.4'), '198.51.100.4');
+    assert.equal(addressKey(null), 'unknown');
+    addUser('v6.lab');
+    for (let i = 0; i < LIMITS.pair; i++) await signIn('v6.lab', 'wrong guess', `2001:db8:1:2::${i + 1}`);
+    assert.equal((await signIn('v6.lab', PASSWORD, '2001:db8:1:2:abcd::9')).status, 401, 'another address of the /64');
+    assert.equal((await signIn('v6.lab', PASSWORD, '2001:db8:1:3::1')).status, 200, 'another /64');
+  });
+
+  test('wrong passwords sent at once: no more are checked than the limit', async () => {
+    addUser('burst.lab');
+    const tries = await Promise.all(
+      Array.from({ length: 20 }, () => signIn('burst.lab', 'wrong guess', '198.51.100.120')),
+    );
+    assert.ok(tries.every((t) => t.status === 401));
+    assert.equal(failures('username = ?', 'burst.lab'), LIMITS.pair, 'the others were refused unchecked');
+    assert.equal((await signIn('burst.lab', PASSWORD, '198.51.100.120')).status, 401, 'and the address is locked out');
   });
 
   test('a new password that people often choose is refused', async () => {
@@ -187,7 +227,7 @@ describe('requests that race (T-3)', () => {
       ].map((range) => send('POST', '/progress', { body: { module: OWN, ranges: [range] }, cookie })),
     );
     const accepted = posts.filter((p) => p.status === 200).length;
-    assert.ok(accepted <= 1, `${accepted} posts of 60 seconds accepted`);
+    assert.equal(accepted, 1, `${accepted} posts of 60 seconds accepted: the first, and not the second`);
     const { s } = sqlite.prepare('SELECT COALESCE(SUM(to_s - from_s), 0) AS s FROM views WHERE user_id = ?').get(id);
     assert.ok(s <= 65, `${s} seconds kept`);
     const watched = sqlite.prepare('SELECT watched_seconds AS w FROM progress WHERE user_id = ?').get(id)?.w ?? 0;
