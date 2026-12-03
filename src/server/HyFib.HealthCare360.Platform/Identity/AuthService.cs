@@ -167,6 +167,8 @@ public sealed record AuthUser(
 /// What a sign-in, refresh or unlock answers. <paramref name="DraftKey"/> is the key the staff app encrypts the user's
 /// drafts with on the computer (SRS DED-10): the same in each of their sessions, and given only to a session that may be
 /// used, never to one that is locked or must first change its password or set up two-step verification.
+/// <paramref name="IdleMinutes"/> is the session's idle limit: unused that long, it ends. The apps keep a sign-out the
+/// server could not be told of for as long (a session nobody has used since cannot be taken up after it).
 /// </summary>
 public sealed record AuthResult(
     string? AccessToken,
@@ -175,7 +177,8 @@ public sealed record AuthResult(
     bool MfaRequired = false,
     Guid? ChallengeId = null,
     string? Restriction = null,
-    string? DraftKey = null);
+    string? DraftKey = null,
+    int? IdleMinutes = null);
 
 public sealed record OtpChallengeResponse(Guid ChallengeId, DateTimeOffset ExpiresAt, string MaskedPhone);
 
@@ -935,7 +938,7 @@ public sealed class AuthService(
         SetRefreshCookie(http, session.ClientType, next.Raw, next.Entity.ExpiresAt);
         var restriction = RestrictionFor(user, roles, session);
         var access = tokens.CreateAccessToken(Subject(user, roles, session, restriction));
-        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction));
+        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction), IdleMinutes: (int)IdleLimit(session).TotalMinutes);
     }
 
     public async Task<Result> LogoutAsync(HttpContext http, CancellationToken ct)
@@ -1017,7 +1020,7 @@ public sealed class AuthService(
 
         var restriction = RestrictionFor(user, roles);
         var access = tokens.CreateAccessToken(Subject(user, roles, session, restriction));
-        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction));
+        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction), IdleMinutes: (int)IdleLimit(session).TotalMinutes);
     }
 
     public async Task<Result<AuthResult>> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken ct)
@@ -1068,7 +1071,7 @@ public sealed class AuthService(
         var roles = RoleNames(user);
         var restriction = RestrictionFor(user, roles);
         var access = tokens.CreateAccessToken(Subject(user, roles, session, restriction));
-        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction));
+        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction), IdleMinutes: (int)IdleLimit(session).TotalMinutes);
     }
 
     // ---------------------------------------------------------------- idle lock screen
@@ -1194,7 +1197,7 @@ public sealed class AuthService(
             var roles = RoleNames(user);
             var restriction = RestrictionFor(user, roles);
             var access = tokens.CreateAccessToken(Subject(user, roles, session, restriction));
-            return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction));
+            return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction), IdleMinutes: (int)IdleLimit(session).TotalMinutes);
         }
 
         session.FailedUnlockAttempts++;
@@ -1282,7 +1285,7 @@ public sealed class AuthService(
         var roles = RoleNames(user);
         var restriction = RestrictionFor(user, roles);
         var access = tokens.CreateAccessToken(Subject(user, roles, session, restriction));
-        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction));
+        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction), IdleMinutes: (int)IdleLimit(session).TotalMinutes);
     }
 
     public async Task<Result> DisableMfaAsync(MfaDisableRequest request, CancellationToken ct)
@@ -1482,7 +1485,7 @@ public sealed class AuthService(
 
         SetRefreshCookie(http, clientType, refresh.Raw, refresh.Entity.ExpiresAt);
         var access = tokens.CreateAccessToken(Subject(user, roles, session, restriction));
-        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, facility?.Id, deviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction));
+        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, facility?.Id, deviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction), IdleMinutes: (int)IdleLimit(session).TotalMinutes);
     }
 
     private (string Raw, RefreshToken Entity) CreateRefreshToken(UserSession session, DateTimeOffset now)
@@ -1762,13 +1765,13 @@ public sealed class AuthService(
     }
 
     /// <summary>
-    /// Keeps a portal account on its patient while that record is still one the account is shown on its own number
-    /// (<see cref="PortalAccountPatient.StillShownAsync"/>). Once it is not (its number moved to another, say), points the
-    /// account at the patient the number finds now (<see cref="IPortalAccountResolver"/>), with that patient's name, or at
-    /// none, with the masked number, as a first sign-in would, so the tokens it is given stop naming a record that is no
-    /// longer its (the <c>pat</c> claim the real-time topics read). It does not move while its patient stays shown: an older
-    /// record on a shared number verified later, perhaps one in a protected category, does not take the account (review
-    /// ID-6). Staff accounts are left alone.
+    /// Keeps a portal account on its patient while that record is still one the account is shown on its own number, and
+    /// once it is not (its number moved to another, or another patient now shares the number of a record in a protected
+    /// category), points it at the patient the number finds now if the account is shown that one, else at the earliest
+    /// record it is shown, else at none (<see cref="PortalAccountPatient.FollowAsync"/>). So the tokens it is given name no
+    /// record that is no longer its to see (the <c>pat</c> claim the real-time topics read), and an older record on a shared
+    /// number verified later does not take the account (review ID-6). The account takes the patient's name from the number's
+    /// match, or the masked number. Staff accounts are left alone.
     /// </summary>
     private async Task FollowPortalPatientAsync(User user, CancellationToken ct)
     {
@@ -1777,19 +1780,14 @@ public sealed class AuthService(
             return;
         }
 
-        if (user.PatientId is { } current && await PortalAccountPatient.StillShownAsync(db, user.Phone, current, ct))
-        {
-            return;
-        }
-
-        var account = await portalAccounts.ResolveAsync(user.Phone, ct);
+        var account = await PortalAccountPatient.FollowAsync(db, portalAccounts, user.Phone, user.PatientId, ct);
         if (account?.PatientId == user.PatientId)
         {
             return;
         }
 
         user.PatientId = account?.PatientId;
-        user.DisplayName = account?.DisplayName ?? SharedKernel.Phone.Mask(user.Phone);
+        user.DisplayName = account is { DisplayName.Length: > 0 } ? account.DisplayName : SharedKernel.Phone.Mask(user.Phone);
     }
 
     /// <summary>

@@ -165,10 +165,11 @@ public sealed class EventsHub(
 
     /// <summary>
     /// The caller as the topic check sees them. A portal account's patient is the account's as it stands now, not the one
-    /// its token names: the patient it has while that record is still one it is shown on its own number
-    /// (<see cref="PortalAccountPatient.StillShownAsync"/>), else the one its number finds (<see cref="IPortalAccountResolver"/>,
-    /// as signing in does). A patient whose record has moved to another number since the token was issued is no longer the
-    /// account's to follow, and an older record on a shared number verified since does not take its place (review ID-6).
+    /// its token names (<see cref="PortalAccountPatient.FollowAsync"/>): the patient it has while that record is still one
+    /// it is shown on its own number, else one it is shown that its number finds (as signing in does), else none. A record
+    /// that has moved to another number since the token was issued, or in a protected category another patient now shares
+    /// the number of, is no longer the account's to follow, and an older record verified since does not take its place
+    /// (review ID-6).
     /// </summary>
     private async Task<ClaimsPrincipal?> SubscriberAsync(ClaimsPrincipal? user, CancellationToken ct)
     {
@@ -187,9 +188,8 @@ public sealed class EventsHub(
         Guid? patientId = null;
         if (account is { Phone: { Length: > 0 } phone })
         {
-            patientId = account.PatientId is { } kept && await PortalAccountPatient.StillShownAsync(db, phone, kept, ct)
-                ? kept
-                : (await services.GetRequiredService<IPortalAccountResolver>().ResolveAsync(phone, ct))?.PatientId;
+            patientId = (await PortalAccountPatient.FollowAsync(
+                db, services.GetRequiredService<IPortalAccountResolver>(), phone, account.PatientId, ct))?.PatientId;
         }
 
         List<Claim> claims = [.. user.Claims.Where(c => c.Type != HcClaims.Patient)];

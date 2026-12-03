@@ -71,7 +71,10 @@ public sealed class SessionHygieneTests(HospitalServer server)
         // Its own user reloads it: the app kept the session's last use on the computer, three minutes ago, and says so.
         using var restored = await RefreshAsync(cookie, "180");
 
-        (await restored.Content.ReadFromJsonAsync<AuthResult>(ApiClient.Json, Ct))!.Restriction.ShouldBeNull();
+        var result = (await restored.Content.ReadFromJsonAsync<AuthResult>(ApiClient.Json, Ct))!;
+        result.Restriction.ShouldBeNull();
+        // How long the app keeps a sign-out the server could not be told of: the session's idle limit.
+        result.IdleMinutes.ShouldBe(120);
         (await StatusOfAsync(client)).ShouldBe(HttpStatusCode.OK);
     }
 
@@ -222,6 +225,35 @@ public sealed class SessionHygieneTests(HospitalServer server)
         onStaffAddress.Http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", result.AccessToken);
         await using var hub = await LongPollingHub.ConnectAsync(onStaffAddress, "/hubs/events");
         (await hub.InvokeAsync(nameof(EventsHub.Subscribe), Topics.Patient(son.Id))).ShouldBeNull();
+        (await hub.InvokeAsync(nameof(EventsHub.Subscribe), Topics.Patient(mother.Id))).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task A_portal_account_leaves_a_protected_record_once_another_patient_shares_its_number()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var phone = "9" + string.Concat(Enumerable.Range(0, 9).Select(_ => (char)('0' + Random.Shared.Next(10))));
+
+        // The mother is alone on her number, with a record in a protected category: the account is hers.
+        var mother = await RegisterAsync(frontOffice, "Kamala", phone, new DateOnly(1952, 4, 2));
+        await MarkSensitiveAsync(mother.Id, SensitiveCategory.Hiv);
+        var (portal, cookie) = await server.SignInToPortalWithCookieAsync(phone);
+        PatientClaimOf(portal.Http.DefaultRequestHeaders.Authorization!.Parameter!).ShouldBe(mother.Id);
+
+        // Her son is registered with the same number, and confirms it: her record is no longer shown to the number, though
+        // hers is still the earliest verified record on it.
+        var son = await RegisterAsync(frontOffice, "Arun", phone, new DateOnly(1981, 9, 14));
+        await SetNumberVerifiedAsync(son.Id, true);
+
+        using var refreshed = await RefreshPortalAsync(cookie);
+        refreshed.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var result = (await refreshed.Content.ReadFromJsonAsync<AuthResult>(ApiClient.Json, Ct))!;
+        PatientClaimOf(result.AccessToken.ShouldNotBeNull()).ShouldBe(son.Id);
+        result.User!.PatientId.ShouldBe(son.Id);
+
+        var onStaffAddress = new ApiClient(new HttpClient(server.CreateHandler()) { BaseAddress = new Uri("http://localhost/") });
+        onStaffAddress.Http.DefaultRequestHeaders.Authorization = portal.Http.DefaultRequestHeaders.Authorization;
+        await using var hub = await LongPollingHub.ConnectAsync(onStaffAddress, "/hubs/events");
         (await hub.InvokeAsync(nameof(EventsHub.Subscribe), Topics.Patient(mother.Id))).ShouldNotBeNull();
     }
 
