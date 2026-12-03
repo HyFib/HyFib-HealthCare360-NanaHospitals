@@ -366,6 +366,13 @@ export function addressKey(raw) {
     .join(':')}::/64`;
 }
 
+/** An address for the log, without the part that names one computer: 198.51.100.x, or the IPv6 address's /64. */
+export function maskAddress(raw) {
+  if (!raw) return '(none)';
+  const key = addressKey(raw);
+  return key.includes(':') ? key : key.replace(/\.\d+$/, '.x');
+}
+
 let addressLogged = false;
 /**
  * Where a request came from, as Cloudflare says (the same under node/server.mjs, behind the tunnel). The first one
@@ -375,7 +382,7 @@ function clientAddress(cx) {
   const raw = cx.request.headers.get('CF-Connecting-IP');
   if (!addressLogged) {
     addressLogged = true;
-    console.log(`training portal: the first sign-in since the start came from CF-Connecting-IP ${raw ?? '(none)'}`);
+    console.log(`training portal: the first sign-in since the start came from CF-Connecting-IP ${maskAddress(raw)}`);
   }
   return addressKey(raw);
 }
@@ -426,7 +433,7 @@ async function knownDevice(cx, username) {
 }
 
 const deviceCookie = (token) =>
-  `${DEVICE_COOKIE}=${token}; Max-Age=${DEVICE_MS / 1000}; Path=/training/api/login; HttpOnly; Secure; SameSite=Strict`;
+  `${DEVICE_COOKIE}=${token}; Max-Age=${DEVICE_MS / 1000}; Path=/training/api; HttpOnly; Secure; SameSite=Strict`;
 
 /** Statements that forget an account's wrong passwords: from every address, or (`ip`) from one. */
 const forgetFailures = (db, username, ip) =>
@@ -509,6 +516,7 @@ async function changePassword(cx, auth, body) {
   const next = normalizePassword(typeof body.newPassword === 'string' ? body.newPassword : '');
   const problem = passwordProblem(next, current, auth.user.username);
   if (problem) return json({ error: 'weak_password', message: problem }, 400);
+  const device = await knownDevice(cx, auth.user.username);
   // A locked account checks no password here either: a held session must not be a way round the lock. The session's
   // browser counts as known to the account (it signed in), so only this address's lock holds it.
   if (auth.lockedUntil > cx.now) return json(ACCOUNT_LOCKED, 403);
@@ -529,6 +537,10 @@ async function changePassword(cx, auth, body) {
       .bind(await hashPassword(next), auth.user.id),
     forgetClaim(db, claim),
     forgetFailures(db, auth.user.username),
+    // Every other browser is no longer known to the account: only this one, if it was.
+    db
+      .prepare('DELETE FROM known_devices WHERE username = ? AND token_hash != ?')
+      .bind(auth.user.username, device ? await sha256Hex(device) : ''),
     // Signed out everywhere else.
     db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').bind(auth.user.id, auth.tokenHash),
   ]);
@@ -1546,6 +1558,7 @@ async function resetPassword(cx, auth, body) {
       )
       .bind(await hashPassword(temporary), cx.now + TEMPORARY_PASSWORD_MS, row.id),
     forgetFailures(db, row.username),
+    db.prepare('DELETE FROM known_devices WHERE username = ?').bind(row.username),
     db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(row.id),
     eventRow(db, cx, auth, 'password_reset', row),
   ]);
@@ -1569,7 +1582,12 @@ async function setActive(cx, auth, body, active) {
   await db.batch([
     db.prepare('UPDATE users SET active = ?, locked_until = NULL WHERE id = ?').bind(active ? 1 : 0, row.id),
     forgetFailures(db, row.username),
-    ...(active ? [] : [db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(row.id)]),
+    ...(active
+      ? []
+      : [
+          db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(row.id),
+          db.prepare('DELETE FROM known_devices WHERE username = ?').bind(row.username),
+        ]),
     eventRow(db, cx, auth, active ? 'activated' : 'deactivated', row),
   ]);
   return json({ username: row.username, active });

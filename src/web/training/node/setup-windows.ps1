@@ -702,10 +702,18 @@ foreach ($folder in $taskFolders) { Assert-NoLink $folder }
 # A database from before its folder of its own: copied there (new files, with the folder's rules), with its write-ahead
 # log, now that the portal is stopped; then the old one is removed.
 if ((Test-Path -LiteralPath $oldDatabase) -and -not (Test-Path -LiteralPath $database)) {
-    foreach ($suffix in '', '-wal', '-shm') {
-        if (Test-Path -LiteralPath "$oldDatabase$suffix") { Copy-Item -LiteralPath "$oldDatabase$suffix" -Destination "$database$suffix" }
+    # Copied under names of their own first, then renamed: the database and its log arrive together or not at all, and
+    # the old ones are removed only when all are in place.
+    $parts = @('', '-wal', '-shm' | Where-Object { Test-Path -LiteralPath "$oldDatabase$_" })
+    try {
+        foreach ($suffix in $parts) { Copy-Item -LiteralPath "$oldDatabase$suffix" -Destination "$database$suffix.moving" }
+        foreach ($suffix in $parts) { Rename-Item -LiteralPath "$database$suffix.moving" -NewName (Split-Path -Leaf "$database$suffix") }
     }
-    foreach ($suffix in '', '-wal', '-shm') { Remove-Item -LiteralPath "$oldDatabase$suffix" -Force -ErrorAction SilentlyContinue }
+    catch {
+        foreach ($suffix in $parts) { Remove-Item -LiteralPath "$database$suffix.moving", "$database$suffix" -Force -ErrorAction SilentlyContinue }
+        throw "The database could not be moved into $databaseDir, so it was left where it was: $($_.Exception.Message) Run this again."
+    }
+    foreach ($suffix in $parts) { Remove-Item -LiteralPath "$oldDatabase$suffix" -Force }
     Write-Done "The database moved to $databaseDir, the folder the portal's own account may change."
 }
 $env:HC360_TRAINING_DATA = $databaseDir

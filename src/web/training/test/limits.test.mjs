@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { before, describe, test } from 'node:test';
 import { hashPassword } from '../lib/crypto.mjs';
-import worker, { addressKey, LIMITS, TEMPORARY_PASSWORD_MS } from '../worker.mjs';
+import worker, { addressKey, LIMITS, maskAddress, TEMPORARY_PASSWORD_MS } from '../worker.mjs';
 import { makeEnv } from './harness.mjs';
 
 const ROLES = JSON.parse(readFileSync(new URL('../content/roles.json', import.meta.url), 'utf8'));
@@ -139,6 +139,47 @@ describe('sign-in limits beyond the one account (T-1)', () => {
       assert.equal(r.status, 400, weak);
       assert.equal(r.data.error, 'weak_password', weak);
     }
+  });
+});
+
+describe('browsers known to an account', () => {
+  const known = (username) =>
+    sqlite.prepare('SELECT COUNT(*) AS n FROM known_devices WHERE username = ?').get(username).n;
+
+  test('a password change keeps only its own browser; a reset and a deactivation forget them all', async () => {
+    addUser('devices.lab');
+    addUser('devices.hr', { manage: 1 });
+    const here = await signIn('devices.lab', PASSWORD, '203.0.113.140');
+    await signIn('devices.lab', PASSWORD, '203.0.113.141');
+    assert.equal(known('devices.lab'), 2);
+    const changed = await send('POST', '/change-password', {
+      body: { currentPassword: PASSWORD, newPassword: 'Harbour lamp 63 violet' },
+      cookie: here.cookie,
+      device: here.device,
+      ip: '203.0.113.140',
+    });
+    assert.equal(changed.status, 200, JSON.stringify(changed.data));
+    assert.equal(known('devices.lab'), 1, 'only the browser the change was made in');
+    const again = await signIn('devices.lab', 'Harbour lamp 63 violet', '203.0.113.140', here.device);
+    assert.equal(again.status, 200);
+
+    const hr = (await signIn('devices.hr', PASSWORD, '203.0.113.142')).cookie;
+    const reset = await send('POST', '/staff/reset-password', { body: { username: 'devices.lab' }, cookie: hr });
+    assert.equal(reset.status, 200);
+    assert.equal(known('devices.lab'), 0, 'a reset forgets every browser');
+    await signIn('devices.lab', reset.data.temporaryPassword, '203.0.113.140');
+    assert.equal(known('devices.lab'), 1);
+    assert.equal(
+      (await send('POST', '/staff/deactivate', { body: { username: 'devices.lab' }, cookie: hr })).status,
+      200,
+    );
+    assert.equal(known('devices.lab'), 0, 'and so does a deactivation');
+  });
+
+  test('the address logged is masked', () => {
+    assert.equal(maskAddress('198.51.100.27'), '198.51.100.x');
+    assert.equal(maskAddress('2001:db8:1:2:aaaa:bbbb:cccc:dddd'), '2001:db8:1:2::/64');
+    assert.equal(maskAddress(null), '(none)');
   });
 });
 

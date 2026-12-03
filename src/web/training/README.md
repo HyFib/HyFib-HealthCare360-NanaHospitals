@@ -111,9 +111,16 @@ there before its password is checked and counted with those before it, so tries 
   cannot keep the person out either.
 - 50 from one address, to any user names (those no account has included), slow that address down to one password
   checked every 10 seconds (429, "Wait 10 seconds"): the right password still signs in, so the staff of a hospital
-  behind one address are never all kept out, and nothing anyone else does keeps out a right password from elsewhere.
+  behind one address are never all kept out.
 
-The message never says which part was wrong. HR's **Reset password**, and **Activate**, clear the account's count. The
+Two ways remain for someone else to keep a person out for 15 minutes at a time: 20 wrong passwords from any addresses
+keep out every browser without the account's `hc360d` cookie (a first sign-in, a new browser or phone, a private
+window); and someone behind the same address (the hospital's network) can lock the account there with 5. HR clears
+either at once with **Reset password** (or **Deactivate**, then **Activate**), which also clears the account's count.
+A reset, a deactivation and a change of password make every other browser unknown to the account again (a change keeps
+the one it was made in).
+
+The message never says which part was wrong. The
 Worker logs the `CF-Connecting-IP` of the first sign-in after each start: it should be a person's address, not
 Cloudflare's. Behind the proxy to a computer of HyFib's own it is, as long as the tunnel's address is in the
 hyfib.com zone, as hc360.hyfib.com is (`scripts/deploy-config.mjs` refuses another).
@@ -291,7 +298,7 @@ $W dev --config wrangler.local.jsonc                                # http://127
 ## Tests
 
 ```bash
-node --test src/web/training/test/                 # the rules: 166 tests, about a minute
+node --test src/web/training/test/                 # the rules: 168 tests, about a minute
 node --test src/web/training/e2e/portal.e2e.mjs    # the portal under wrangler dev: 24 tests, about six minutes
 ```
 
