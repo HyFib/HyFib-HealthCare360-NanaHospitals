@@ -110,15 +110,17 @@ internal sealed class AdmissionEventHandlers(HospitalDbContext db, TimeProvider 
         }
 
         var requests = await db.Set<BloodRequest>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-            .Where(r => r.AdmissionId == admissionId && r.UnitsIssued == 0
-                        && r.Status != BloodRequestStatus.Issued && r.Status != BloodRequestStatus.Cancelled)
+            .Where(r => r.AdmissionId == admissionId && r.Status != BloodRequestStatus.Cancelled)
             .ToListAsync(cancellationToken);
 
-        // Blood asked for before the stay joined it at admission: it goes back to its visit, reservations and all, rather than
-        // being cancelled with a stay it was not asked for.
+        // Blood asked for before the stay joined it at admission: it goes back to its visit, reservations, issued units and
+        // all, rather than being cancelled with, or left on, a stay it was not asked for (a unit still on the ward can then be
+        // started, and its charges go to the visit, not to the closed stay).
         var askedBefore = requests.Where(r => BookedBefore(r.CreatedAt, admission)).ToList();
         askedBefore.ForEach(r => r.AdmissionId = null);
-        var cancelled = requests.Except(askedBefore).ToList();
+        var cancelled = requests.Except(askedBefore)
+            .Where(r => r.UnitsIssued == 0 && r.Status != BloodRequestStatus.Issued)
+            .ToList();
         if (cancelled.Count > 0)
         {
             var requestIds = cancelled.Select(r => r.Id).ToList();

@@ -527,30 +527,46 @@ export function otStoreProblem(error: unknown): OtStoreProblem | null {
   return code === 'stock.no_store' ? 'no-store' : code === 'stock.store_ambiguous' ? 'ambiguous' : null;
 }
 
-/** The listed batch whose lot is the one on the form (case and spaces ignored), if any. */
-export function batchForLot(item: Pick<OtStoreItem, 'batches'> | null, lotNumber: string): OtStoreBatch | null {
-  const lot = lotNumber.trim().toUpperCase();
-  return lot && item ? (item.batches.find((b) => b.batchNumber.trim().toUpperCase() === lot) ?? null) : null;
+/** A batch number as the store compares it: case and spaces ignored. */
+function lotKey(batchNumber: string): string {
+  return batchNumber.trim().toUpperCase();
 }
 
 /**
- * Whether two listed batches are the same physical lot: the same batch number (case and spaces ignored), expiry and MRP.
- * One lot may be held in several stock rows, one for each supplier it came from.
+ * The listed batch whose lot is the one on the form (case and spaces ignored) and, when the form has an expiry, whose
+ * expiry is that one: the store issues a named lot by its number and expiry.
+ */
+export function batchForLot(
+  item: Pick<OtStoreItem, 'batches'> | null,
+  lotNumber: string,
+  expiryDate: string | null = null,
+): OtStoreBatch | null {
+  const lot = lotKey(lotNumber);
+  return lot && item
+    ? (item.batches.find(
+        (b) => lotKey(b.batchNumber) === lot && (expiryDate === null || (b.expiryDate ?? null) === expiryDate),
+      ) ?? null)
+    : null;
+}
+
+/**
+ * Whether two listed batches are the same physical lot as the store issues it: the same batch number (case and spaces
+ * ignored) and expiry, whatever the MRP. One lot may be held in several stock rows, one for each supplier it came from.
  */
 function sameLot(a: OtStoreBatch, b: OtStoreBatch): boolean {
-  return (
-    a.batchNumber.trim().toUpperCase() === b.batchNumber.trim().toUpperCase() &&
-    (a.expiryDate ?? null) === (b.expiryDate ?? null) &&
-    a.mrp === b.mrp
-  );
+  return lotKey(a.batchNumber) === lotKey(b.batchNumber) && (a.expiryDate ?? null) === (b.expiryDate ?? null);
 }
 
 /**
  * What the OT store can issue: a named lot is issued only from that lot, from every stock row of it (the server issues
  * across them), otherwise FEFO draws on all the stock.
  */
-export function issuableQuantity(item: Pick<OtStoreItem, 'available' | 'batches'>, lotNumber: string): number {
-  const chosen = batchForLot(item, lotNumber);
+export function issuableQuantity(
+  item: Pick<OtStoreItem, 'available' | 'batches'>,
+  lotNumber: string,
+  expiryDate: string | null = null,
+): number {
+  const chosen = batchForLot(item, lotNumber, expiryDate);
   return chosen
     ? item.batches.filter((b) => sameLot(b, chosen)).reduce((sum, b) => sum + b.available, 0)
     : item.available;

@@ -4,6 +4,7 @@ using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Discharge;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.FrontOffice;
+using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.BloodBank;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Dialysis;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.OperationTheatre;
@@ -80,6 +81,85 @@ public sealed class SpecialtyCareStayTests(HospitalServer server)
 
         (await nurse.PostAsync<DischargeResult>(Complete(stay.Id), Discharged())).Status.ShouldBe(AdmissionStatus.Discharged);
         await CleanBedAsync(nurse, stay.Id);
+    }
+
+    [Fact]
+    public async Task Blood_asked_for_before_the_stay_goes_back_to_its_visit_with_its_issued_unit_when_the_stay_ends()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        await server.SignInAsync(HospitalServer.Users.SecondNurse);
+        var nurse = server.FromOwnAddress(await server.SignInAsync(HospitalServer.Users.Nurse));
+        var officer = await OfficerAsync();
+        var patient = await VisitAndQueuePrivacyTests.RegisterAsync(frontOffice, "Karthik", "Daycare" + Letters(8), isVip: false);
+
+        // At the day-care unit, before any admission: a unit asked for, released and issued.
+        var unitId = await UnitAsync(server, officer, BloodGroup.ONegative);
+        var request = await doctor.PostAsync<Created>($"{Bank}/requests", new CreateBloodRequestRequest(
+            patient.Id, AdmissionId: null, VisitId: null, BloodComponentType.PRBC, Units: 1, BloodRequestUrgency.Emergency,
+            "Thalassaemia major, pre-transfusion Hb 6.2 g/dl", RequiredBy: null, HaemoglobinGdl: 6.2m, PlateletCount: null));
+        await server.AuthoriseEmergencyReleaseAsync(request.Id, "Symptomatic anaemia, no time to cross-match");
+        var issue = await officer.PostAsync<BloodIssueDto>($"{Bank}/requests/{request.Id}/issues", new IssueBloodRequest(unitId, "Staff nurse Asha"));
+
+        // Admitted overnight, the blood joins the stay; the stay ends (here the admission is cancelled) with the unit still on
+        // the ward. The request goes back to where it came from, issued unit and all.
+        var stay = await BloodBedsideCheckTests.AdmitAsync(server, frontOffice, doctor, patient.Id);
+        (await doctor.GetAsync<BloodRequestDetail>($"{Bank}/requests/{request.Id}")).AdmissionId.ShouldBe(stay.Id);
+        await CancelAsync(frontOffice, nurse, stay.Id);
+        var after = await doctor.GetAsync<BloodRequestDetail>($"{Bank}/requests/{request.Id}");
+        (after.AdmissionId, after.Status).ShouldBe((null, BloodRequestStatus.Issued));
+
+        // So the unit can still be started, not refused for a stay that has ended.
+        (await StartAsync(frontOffice, nurse, patient.Id, patient.Uhid, issue)).Status.ShouldBe(TransfusionStatus.InProgress);
+    }
+
+    [Fact]
+    public async Task A_unit_of_a_request_of_no_stay_running_for_an_admitted_patient_holds_the_discharge()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        await server.SignInAsync(HospitalServer.Users.SecondNurse);
+        var nurse = server.FromOwnAddress(await server.SignInAsync(HospitalServer.Users.Nurse));
+        var officer = await OfficerAsync();
+        var (patientId, visit) = await EmergencyDepartmentTests.EmergencyVisitAsync(frontOffice);
+        var stay = await BloodBedsideCheckTests.AdmitAsync(server, frontOffice, doctor, patientId);
+        var uhid = (await frontOffice.GetAsync<PatientDetail>($"/api/v1/patients/{patientId}")).Uhid;
+
+        // Asked for on his casualty visit while he is in a bed: the request names the visit and no stay.
+        var unitId = await UnitAsync(server, officer, BloodGroup.ONegative);
+        var request = await doctor.PostAsync<Created>($"{Bank}/requests", new CreateBloodRequestRequest(
+            patientId, AdmissionId: null, VisitId: visit.Id, BloodComponentType.PRBC, Units: 1, BloodRequestUrgency.Emergency,
+            "Haemorrhage from a forearm wound", RequiredBy: null, HaemoglobinGdl: 6.4m, PlateletCount: null));
+        (await doctor.GetAsync<BloodRequestDetail>($"{Bank}/requests/{request.Id}")).AdmissionId.ShouldBeNull();
+        await server.AuthoriseEmergencyReleaseAsync(request.Id, "Haemorrhage, no time to cross-match");
+        var issue = await officer.PostAsync<BloodIssueDto>($"{Bank}/requests/{request.Id}/issues", new IssueBloodRequest(unitId, "Staff nurse Asha"));
+        (await StartAsync(frontOffice, nurse, patientId, uhid, issue)).Status.ShouldBe(TransfusionStatus.InProgress);
+
+        // The unit runs in his bed: the stay is not discharged under it.
+        await InitiateAndClearAsync(server, nurse, stay.Id);
+        (await RefusalAsync(nurse, HttpMethod.Post, Complete(stay.Id), Discharged()))
+            .ShouldBe((HttpStatusCode.UnprocessableEntity, "discharge.transfusion_running"));
+
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            await db.Set<Transfusion>().IgnoreQueryFilters().Where(t => t.IssueId == issue.Id)
+                .ExecuteUpdateAsync(t => t.SetProperty(x => x.Status, TransfusionStatus.Completed).SetProperty(x => x.EndedAt, DateTimeOffset.UtcNow), Ct);
+        }
+
+        (await nurse.PostAsync<DischargeResult>(Complete(stay.Id), Discharged())).Status.ShouldBe(AdmissionStatus.Discharged);
+        await CleanBedAsync(nurse, stay.Id);
+    }
+
+    /// <summary>Starts the issued unit at the bedside: the consent, the second nurse's witness, the wristband and the bag.</summary>
+    private async Task<TransfusionDto> StartAsync(ApiClient frontOffice, ApiClient nurse, Guid patientId, string uhid, BloodIssueDto issue)
+    {
+        await frontOffice.PostAsync<Created>($"/api/v1/patients/{patientId}/consents",
+            new CaptureConsentRequest(ConsentType.BloodTransfusion, null, true, "Ward sister", null, null, null, null));
+        var witness = await nurse.PostAsync<WitnessConfirmed>("/api/v1/auth/witness",
+            new { userName = HospitalServer.Users.SecondNurse, password = server.Password, code = (string?)null, purpose = "blood.bedside_check", patientId });
+        return await nurse.PostAsync<TransfusionDto>($"{Bank}/issues/{issue.Id}/transfusion",
+            new StartTransfusionRequest(uhid, issue.UnitNumber, witness.ConfirmationId, Vitals, null));
     }
 
     [Fact]

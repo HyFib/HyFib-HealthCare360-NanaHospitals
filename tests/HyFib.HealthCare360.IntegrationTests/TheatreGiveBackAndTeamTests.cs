@@ -1,12 +1,23 @@
 using System.Net;
+using System.Text.Json;
+using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Charges;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Common;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.OperationTheatre;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Features.Ot;
+using HyFib.HealthCare360.Modules.SpecialtyCare.Services;
+using HyFib.HealthCare360.Modules.SupplyChain.Domain;
+using HyFib.HealthCare360.Modules.SupplyChain.Features.Items;
+using HyFib.HealthCare360.Modules.SupplyChain.Features.Receipts;
+using HyFib.HealthCare360.Modules.SupplyChain.Features.Stores;
+using HyFib.HealthCare360.Modules.SupplyChain.Features.Vendors;
+using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.SharedKernel;
 using BillingChargeStatus = HyFib.HealthCare360.Modules.Billing.Domain.ChargeStatus;
 using OtChargeStatus = HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Common.ChargeStatus;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
 
 namespace HyFib.HealthCare360.IntegrationTests;
@@ -47,6 +58,65 @@ public sealed class TheatreGiveBackAndTeamTests(HospitalServer server)
             (await OtChargesAsync(billing, c.PatientId)).ShouldBeEmpty(call);
             (await doctor.GetAsync<SurgeryDetail>(c.Path)).Status.ShouldBe(call == "cancel" ? SurgeryStatus.Cancelled : SurgeryStatus.Postponed);
         }
+    }
+
+    [Fact]
+    public async Task A_store_implant_recorded_in_pre_op_goes_back_to_the_ot_store_when_the_operation_is_cancelled()
+    {
+        var cases = new TheatreCases(server);
+        var storeKeeper = await server.SignInAsync(Users.HospitalAdmin);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var billing = await server.SignInAsync(Users.Billing);
+        var name = $"Locking plate {Letters(6)}";
+        var item = await ItemAsync(storeKeeper, name);
+        var store = (await storeKeeper.GetAsync<List<StoreDto>>("/api/v1/inventory/stores")).Single(s => s.Code == "OTS").Id;
+        var lot = $"LP{Letters(8).ToUpperInvariant()}";
+        await ReceiveAsync(storeKeeper, store, item, lot);
+
+        // In pre-op the plate is issued from the OT store and charged; recording it writes the booking.
+        var c = await cases.InPreOpAsync(Laterality.Left, "Fixation of fracture of the left radius");
+        var before = (await doctor.GetAsync<SurgeryDetail>(c.Path)).Version;
+        await nurse.PostAsync<SurgeryMaterialDto>($"{c.Path}/materials", new AddSurgeryMaterialRequest(
+            MaterialKind.Implant, item, name, null, lot, null, null, 1m, 900m));
+        (await doctor.GetAsync<SurgeryDetail>(c.Path)).Version.ShouldNotBe(before);
+        (await AvailableAsync(nurse, name, lot)).ShouldBe(4m);
+        (await OtChargesAsync(billing, c.PatientId)).ShouldHaveSingleItem();
+
+        // Cancelled, the plate is back on the store's shelf and off the bill.
+        await doctor.PostAsync($"{c.Path}/cancel", new SurgeryReasonRequest("Swelling: fixation deferred by a week"));
+        (await AvailableAsync(nurse, name, lot)).ShouldBe(5m);
+        (await OtChargesAsync(billing, c.PatientId)).ShouldBeEmpty();
+        (await nurse.GetAsync<List<SurgeryMaterialDto>>($"{c.Path}/materials")).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_operation_whose_implant_charge_is_on_a_final_bill_is_not_cancelled_and_nothing_is_given_back()
+    {
+        var cases = new TheatreCases(server);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var c = await cases.InPreOpAsync(Laterality.Right);
+        var mesh = await nurse.PostAsync<SurgeryMaterialDto>($"{c.Path}/materials", Mesh());
+
+        // The billing desk has already put the mesh on a final bill.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            await db.Set<Charge>().IgnoreQueryFilters().Where(x => x.SourceModule == ChargeSources.Ot && x.PatientId == c.PatientId)
+                .ExecuteUpdateAsync(x => x.SetProperty(y => y.Status, BillingChargeStatus.Billed), TestContext.Current.CancellationToken);
+        }
+
+        using (var refused = await doctor.SendRawAsync(HttpMethod.Post, $"{c.Path}/cancel", new SurgeryReasonRequest("Chest infection")))
+        {
+            var text = await refused.Content.ReadAsStringAsync(Ct);
+            refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, text);
+            text.ShouldContain("surgery.charge_cancel_failed");
+            text.ShouldContain("Polypropylene mesh");
+        }
+
+        (await doctor.GetAsync<SurgeryDetail>(c.Path)).Status.ShouldBe(SurgeryStatus.InPreOp);
+        (await nurse.GetAsync<List<SurgeryMaterialDto>>($"{c.Path}/materials")).Single().Id.ShouldBe(mesh.Id);
     }
 
     [Fact]
@@ -103,6 +173,32 @@ public sealed class TheatreGiveBackAndTeamTests(HospitalServer server)
         (await billing.GetAsync<PagedResult<ChargeDto>>($"/api/v1/billing/charges?patientId={patientId}&pageSize=200")).Items
             .Where(c => c.SourceModule == ChargeSources.Ot && c.Status != BillingChargeStatus.Cancelled)
             .ToList();
+
+    private static async Task<Guid> ItemAsync(ApiClient storeKeeper, string name) =>
+        (await storeKeeper.PostAsync<JsonElement>("/api/v1/inventory/items", new SaveItemRequest(
+            Code: $"IT-{Letters(10)}", Name: name, GenericName: null, BrandName: "Synthes", Type: ItemType.Implant, CategoryId: null, Strength: null,
+            DosageForm: null, PackSize: "1 piece", BaseUnit: "PCS", PurchaseUnit: "PCS", PurchaseUnitFactor: 1, HsnCode: "9021", GstRate: 5m,
+            Schedule: DrugSchedule.None, IsControlled: false, IsColdChain: false, VedClass: VedClass.Vital, ReorderLevel: 0, ReorderQuantity: 0,
+            MinimumStock: 0, MaximumStock: 0, Manufacturer: "DePuy Synthes", Barcode: null, IsActive: true, Version: null,
+            Specification: "LCP plate, 6 holes, titanium", CeilingPrice: null)))
+        .GetProperty("id").GetGuid();
+
+    /// <summary>Five pieces of <paramref name="batch"/> received into the OT store.</summary>
+    private async Task ReceiveAsync(ApiClient storeKeeper, Guid storeId, Guid itemId, string batch)
+    {
+        var vendor = (await storeKeeper.GetAsync<PagedResult<VendorListItem>>("/api/v1/purchase/vendors?pageSize=100")).Items.Single(v => v.Code == "VEN-SBPD");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var line = new GoodsReceiptLineInput(itemId, null, batch, null, today.AddYears(3), 5m, 0m, 600m, 1_000m, 0m, null, AcceptShortExpiry: true);
+        await GoodsReceipts.IntoStockAsync(server, storeKeeper,
+            new CreateGoodsReceiptRequest(vendor.Id, storeId, null, $"INV-{Letters(10)}", today, today, null, [line], SendForApproval: true));
+    }
+
+    /// <summary>What the OT store can issue of the lot now.</summary>
+    private static async Task<decimal> AvailableAsync(ApiClient nurse, string name, string lot)
+    {
+        var item = (await nurse.GetAsync<List<OtStoreItem>>($"/api/v1/ot/store-items?search={Uri.EscapeDataString(name)}")).Single(i => i.Name == name);
+        return item.Batches.SingleOrDefault(b => b.BatchNumber == lot)?.Available ?? 0m;
+    }
 
     private static string Letters(int count) => string.Concat(Enumerable.Range(0, count).Select(_ => (char)('a' + Random.Shared.Next(26))));
 }

@@ -6,8 +6,8 @@ namespace HyFib.HealthCare360.Modules.SpecialtyCare.Tests.Ot;
 
 /// <summary>
 /// One physical lot may be held in several stock rows of the OT store, one for each supplier it came from. The implants and
-/// consumables dialog lists the lot once, with what all its rows hold, as the store issues a named lot across them; a row
-/// with another expiry or MRP is another lot.
+/// consumables dialog lists the lot once (batch number and expiry, as the store issues it, whatever the MRP), with what all
+/// its rows hold and the lowest MRP among them; a row with another expiry is another lot.
 /// </summary>
 public sealed class OtStoreLotTests
 {
@@ -22,16 +22,18 @@ public sealed class OtStoreLotTests
         [
             Row(item.Id, "LOT-A", expiry, 2, 1200m, receivedDaysAgo: 40),
             Row(item.Id, "lot-a ", expiry, 3, 1200m, receivedDaysAgo: 20),
-            Row(item.Id, "LOT-A", expiry, 1, 1300m, receivedDaysAgo: 10),
+            Row(item.Id, "LOT-A", expiry, 1, 1150m, receivedDaysAgo: 10),
+            Row(item.Id, "LOT-A", expiry.AddDays(10), 1, 1200m, receivedDaysAgo: 10),
             Row(item.Id, "LOT-B", Today.AddDays(120), 4, 1200m, receivedDaysAgo: 30),
             Row(item.Id, "LOT-C", Today.AddDays(150), 4, 1200m, receivedDaysAgo: 30),
         ];
 
         var listed = OtStoreLookup.ToItem(item, rows, Today);
 
-        listed.Batches.Select(b => (b.BatchNumber, b.Available, b.Mrp)).ShouldBe([("LOT-A", 5m, 1200m), ("LOT-A", 1m, 1300m), ("LOT-B", 4m, 1200m)]);
+        listed.Batches.Select(b => (b.BatchNumber, b.ExpiryDate, b.Available, b.Mrp))
+            .ShouldBe([("LOT-A", (DateOnly?)expiry, 6m, 1150m), ("LOT-A", expiry.AddDays(10), 1m, 1200m), ("LOT-B", Today.AddDays(120), 4m, 1200m)]);
         listed.Batches[0].BatchId.ShouldBe(rows[0].BatchId);
-        listed.Available.ShouldBe(14m);
+        listed.Available.ShouldBe(15m);
     }
 
     private static OtStoreBatchRow Row(Guid itemId, string number, DateOnly expiry, decimal onHand, decimal mrp, int receivedDaysAgo) =>

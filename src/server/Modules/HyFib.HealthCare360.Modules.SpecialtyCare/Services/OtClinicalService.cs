@@ -335,6 +335,17 @@ public sealed class OtClinicalService(
         };
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+        // The line is saved over the booking as it stands now, and the booking's row is written with it: a postponement or a
+        // cancellation saved at the same moment (which gives back every line it reads) either commits first, and the case is
+        // then found closed here, or finds its booking changed and is refused (409), so no line outlives the operation it was for.
+        var current = await db.Set<SurgeryBooking>().FirstAsync(b => b.Id == bookingId, ct);
+        if (current.Status is not (SurgeryStatus.InPreOp or SurgeryStatus.InProgress or SurgeryStatus.Completed))
+        {
+            return Error.Rule("surgery.materials_closed", "Implants and consumables are recorded from pre-op until the surgery is completed.");
+        }
+
+        db.GuardVersion(current, current.Version);
         db.Add(material);
 
         // Consignment or patient-supplied items have no SupplyItemId and are not issued from the OT store.

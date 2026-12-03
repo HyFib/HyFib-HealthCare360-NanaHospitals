@@ -54,7 +54,8 @@ internal static class OtStoreLookup
     /// <summary>
     /// Available quantity, nearest expiry, FEFO MRP and the first <see cref="BatchesPerItem"/> issuable lots (FEFO order). One
     /// physical lot may be held in several stock rows, one for each supplier it came from: it is listed once, by the batch
-    /// number, expiry and MRP its rows share, with what they hold together, as the store issues a named lot across them.
+    /// number and expiry its rows share (the store issues a named lot by these, across its rows, whatever their MRP), with what
+    /// they hold together and the lowest MRP among them, the most a unit of it is charged.
     /// </summary>
     public static OtStoreItem ToItem(OtStoreCandidate item, IEnumerable<OtStoreBatchRow> batches, DateOnly today)
     {
@@ -65,9 +66,9 @@ internal static class OtStoreLookup
             .ThenBy(b => b.ReceivedOn)
             .ToList();
         var lots = usable
-            .GroupBy(b => (Number: b.BatchNumber.Trim().ToUpperInvariant(), b.ExpiryDate, b.Mrp))
+            .GroupBy(b => (Number: b.BatchNumber.Trim().ToUpperInvariant(), b.ExpiryDate))
             .Take(BatchesPerItem)
-            .Select(lot => new OtStoreBatch(lot.First().BatchId, lot.First().BatchNumber, lot.Key.ExpiryDate, lot.Sum(b => b.OnHand - b.Reserved), lot.Key.Mrp))
+            .Select(lot => new OtStoreBatch(lot.First().BatchId, lot.First().BatchNumber, lot.Key.ExpiryDate, lot.Sum(b => b.OnHand - b.Reserved), lot.Min(b => b.Mrp)))
             .ToList();
         return new OtStoreItem(
             item.Id,

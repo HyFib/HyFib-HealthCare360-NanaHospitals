@@ -579,9 +579,9 @@ function AddMaterialDialog({ booking, onClose }: { booking: SurgeryDetail; onClo
       unitPrice: null,
     },
   });
-  const [kind, source, quantity, unitPrice, lotNumber] = useWatch({
+  const [kind, source, quantity, unitPrice, lotNumber, expiryDate] = useWatch({
     control: form.control,
-    name: ['kind', 'source', 'quantity', 'unitPrice', 'lotNumber'],
+    name: ['kind', 'source', 'quantity', 'unitPrice', 'lotNumber', 'expiryDate'],
   });
   const [picked, setPicked] = useState<OtStoreItem | null>(null);
   // The MRP last filled in as the price: choosing another batch updates it, unless the user typed a price of their own.
@@ -669,8 +669,8 @@ function AddMaterialDialog({ booking, onClose }: { booking: SurgeryDetail; onClo
 
   const amount = (quantity ?? 0) * (unitPrice ?? 0);
   const storePick = source === 'store' ? picked : null;
-  const chosenBatch = batchForLot(storePick, lotNumber);
-  const issuable = storePick ? issuableQuantity(storePick, lotNumber) : null;
+  const chosenBatch = batchForLot(storePick, lotNumber, expiryDate);
+  const issuable = storePick ? issuableQuantity(storePick, lotNumber, expiryDate) : null;
   const short = issuable !== null && (quantity ?? 0) > issuable;
 
   const guard = useUnsavedChanges({ dirty: form.formState.isDirty || picked !== null, busy: add.isPending, onClose });
