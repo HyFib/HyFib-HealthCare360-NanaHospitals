@@ -1,10 +1,16 @@
+using System.Buffers.Text;
+using System.Collections.Concurrent;
+using System.Reflection;
 using System.Security.Cryptography;
+using System.Text.Json;
 using HyFib.HealthCare360.Platform.Hosting;
+using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,8 +43,16 @@ public enum IdempotencyState
 public sealed class IdempotencyRecord
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
+
+    /// <summary>
+    /// Whose key it is: the signed-in user's id, the address of a caller not signed in, or
+    /// <see cref="IdempotencyMiddleware.AnonymousScope"/> for a request whose caller asked not to be known as its sender.
+    /// </summary>
     public string Scope { get; set; } = string.Empty;
+
     public string Key { get; set; } = string.Empty;
+
+    /// <summary>The request, hashed under a key the database does not hold (<see cref="IdempotencyMiddleware.KeyedHashPrefix"/>).</summary>
     public string RequestHash { get; set; } = string.Empty;
     public string Method { get; set; } = string.Empty;
     public string Path { get; set; } = string.Empty;
@@ -116,7 +130,11 @@ public static class IdempotencyEndpointConventions
 /// may or may not have changed anything. It is marked abandoned, and every retry gets 409 <see cref="OutcomeUnknownCode"/>,
 /// telling the user to check, until the record expires, or until the attempt, only slow, ends after all and records its
 /// answer. It is never run again.</item>
+/// <item>A refusal for too many requests (429) leaves nothing behind either: nothing ran.</item>
 /// </list>
+/// The store keeps no secret it need not: the request is hashed under a key the database does not hold, the answer to a
+/// request that gives the user's password again is not kept, and a request whose caller asked not to be known as its
+/// sender (an anonymous incident report) is not kept under the caller's id.
 /// </summary>
 public sealed class IdempotencyMiddleware(RequestDelegate next, ILogger<IdempotencyMiddleware> logger)
 {
@@ -159,8 +177,23 @@ public sealed class IdempotencyMiddleware(RequestDelegate next, ILogger<Idempote
 
     public const string UnreadableAnswerDetail = "Reload the screen to see the result.";
 
+    /// <summary>The scope of a record of a request whose caller asked not to be known as its sender (<see cref="AsksAnonymityAsync"/>).</summary>
+    internal const string AnonymousScope = "anonymous";
+
+    /// <summary>What a keyed request hash starts with (<see cref="RequestHash"/>); a record made before has a plain one, in hex.</summary>
+    internal const string KeyedHashPrefix = "k1.";
+
+    /// <summary>The purpose of the key the requests' hashes are made with (<see cref="IFieldProtector.DeriveKey"/>).</summary>
+    private const string RequestHashPurpose = "idempotency-request";
+
+    /// <summary>The property a request asks not to be known as its sender with (<see cref="AsksAnonymityAsync"/>).</summary>
+    private const string AnonymousFlag = "IsAnonymous";
+
     private const int MaxStoredBodyBytes = 256 * 1024;
     private const int MaxKeyLength = 128;
+
+    // Whether each request type has the flag (AsksAnonymityAsync), read once per type.
+    private static readonly ConcurrentDictionary<Type, bool> MayBeAnonymous = new();
 
     /// <summary>How long a retry made while the first attempt still runs is asked to wait, in seconds.</summary>
     private const string RetryAfterSeconds = "2";
@@ -181,6 +214,7 @@ public sealed class IdempotencyMiddleware(RequestDelegate next, ILogger<Idempote
         IDbContextFactory<HospitalDbContext> contextFactory,
         ICurrentUser currentUser,
         IFieldProtector protector,
+        StandbyMode standby,
         TimeProvider time)
     {
         if (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method) || HttpMethods.IsOptions(context.Request.Method)
@@ -199,21 +233,75 @@ public sealed class IdempotencyMiddleware(RequestDelegate next, ILogger<Idempote
         }
 
         await using var db = await contextFactory.CreateDbContextAsync(context.RequestAborted);
+
+        // While saving is paused (standby mode), the records are bookkeeping, as the alerts and acknowledgements they keep are:
+        // refused, every write the apps send (all carry a key) would be refused with them, an alert's acknowledgement
+        // included. A request that saves patient data is refused all the same, and its marker removed. Otherwise they wait
+        // for the standby as the saves they describe do, so that after a failover a retry finds the outcome of a save the
+        // standby has (StandbyMode).
+        using var bookkeeping = standby.SavingPaused ? db.CommitLocally() : null;
         await HandleAsync(context, key, new DatabaseIdempotencyStore(db), currentUser, protector, time);
     }
 
     /// <summary>The contract for a request carrying <paramref name="key"/>, with its records in <paramref name="store"/>.</summary>
     internal async Task HandleAsync(HttpContext context, string key, IIdempotencyStore store, ICurrentUser currentUser, IFieldProtector protector, TimeProvider time)
     {
-        var scope = currentUser.UserId?.ToString("N") ?? "anon:" + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
-        var requestHash = await HashRequestAsync(context.Request);
-        var keepsAnswer = context.GetEndpoint()?.Metadata.GetMetadata<NoStoredResponseMetadata>() is null;
+        var endpoint = context.GetEndpoint();
+        var requestHash = await HashRequestAsync(context.Request, protector);
+        var scope = await AsksAnonymityAsync(context.Request, endpoint)
+            ? AnonymousScope
+            : currentUser.UserId?.ToString("N") ?? "anon:" + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+        var keepsAnswer = endpoint?.Metadata.GetMetadata<NoStoredResponseMetadata>() is null && !GivesPasswordAgain(endpoint);
 
         if (await ClaimAsync(context, store, scope, key, requestHash, keepsAnswer, protector, time) is { } attempt)
         {
             await RunAsync(context, store, attempt, keepsAnswer, protector);
         }
     }
+
+    /// <summary>
+    /// Whether the request gives the user's password again (<see cref="ReauthenticateRequest"/>: ending every session, the
+    /// backup recovery key, retiring a data key). Its answer is not kept (as <see cref="NoStoredResponseMetadata"/>): what
+    /// such a request unlocks, a new recovery key, is shown once, and a day's copy in the store would be another. A retry
+    /// still never runs it again.
+    /// </summary>
+    private static bool GivesPasswordAgain(Endpoint? endpoint) =>
+        endpoint?.Metadata.GetMetadata<IAcceptsMetadata>()?.RequestType == typeof(ReauthenticateRequest);
+
+    /// <summary>
+    /// Whether the caller asks not to be known as its sender: its body is of a type with a <c>bool IsAnonymous</c> (an
+    /// incident report, feedback), sent as true. Its record is then kept under <see cref="AnonymousScope"/>, not the caller's
+    /// id: beside the answer's address (<see cref="IdempotencyRecord.Location"/>, the report's), the id would name the
+    /// reporter of an anonymous report, in the database and its backups. The key, new for each request and known only to
+    /// the client that sent it, still finds the record on a retry.
+    /// </summary>
+    private static async Task<bool> AsksAnonymityAsync(HttpRequest request, Endpoint? endpoint)
+    {
+        if (endpoint?.Metadata.GetMetadata<IAcceptsMetadata>()?.RequestType is not { } type || !MayBeAnonymous.GetOrAdd(type, HasAnonymousFlag))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var body = await JsonDocument.ParseAsync(request.Body, cancellationToken: request.HttpContext.RequestAborted);
+            return body.RootElement.ValueKind == JsonValueKind.Object
+                   && body.RootElement.EnumerateObject().Any(p => p.Value.ValueKind == JsonValueKind.True
+                                                                  && string.Equals(p.Name, AnonymousFlag, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (JsonException)
+        {
+            // The endpoint refuses it; there is no caller's wish to keep.
+            return false;
+        }
+        finally
+        {
+            request.Body.Position = 0;
+        }
+    }
+
+    private static bool HasAnonymousFlag(Type type) =>
+        type.GetProperty(AnonymousFlag, BindingFlags.Public | BindingFlags.Instance)?.PropertyType == typeof(bool);
 
     /// <summary>
     /// The marker of this request as the first attempt with its key, or null when the request was answered instead: as a
@@ -224,7 +312,7 @@ public sealed class IdempotencyMiddleware(RequestDelegate next, ILogger<Idempote
         IIdempotencyStore store,
         string scope,
         string key,
-        string requestHash,
+        RequestHash requestHash,
         bool keepsAnswer,
         IFieldProtector protector,
         TimeProvider time)
@@ -239,7 +327,7 @@ public sealed class IdempotencyMiddleware(RequestDelegate next, ILogger<Idempote
                 {
                     Scope = scope,
                     Key = key,
-                    RequestHash = requestHash,
+                    RequestHash = requestHash.Keyed,
                     Method = context.Request.Method,
                     Path = LoggedPath.Of(context),
                     State = IdempotencyState.InProgress,
@@ -256,7 +344,7 @@ public sealed class IdempotencyMiddleware(RequestDelegate next, ILogger<Idempote
                 continue;
             }
 
-            if (!string.Equals(existing.RequestHash, requestHash, StringComparison.Ordinal))
+            if (!requestHash.Matches(existing.RequestHash))
             {
                 await Results.Problem(
                     title: KeyReusedTitle,
@@ -337,9 +425,12 @@ public sealed class IdempotencyMiddleware(RequestDelegate next, ILogger<Idempote
             context.Response.Body = originalBody;
         }
 
-        if (context.Response.StatusCode >= 500)
+        if (context.Response.StatusCode is >= 500 or StatusCodes.Status429TooManyRequests)
         {
-            // Server errors are not stored: the client may retry and execute again.
+            // Server errors are not stored: the client may retry and execute again. Nor is a refusal for too many requests
+            // (the hospital-wide limit of a node of several, ClusterRateLimitFilter, answers it inside the endpoint): nothing
+            // ran, and the retry the answer asks for, after Retry-After with the same key, must run rather than be told the
+            // same for a day.
             await ForgetAsync(store, attempt);
         }
         else
@@ -468,21 +559,49 @@ public sealed class IdempotencyMiddleware(RequestDelegate next, ILogger<Idempote
         }
     }
 
-    private static async Task<string> HashRequestAsync(HttpRequest request)
+    /// <summary>The request's method, path, query and body, hashed both ways (<see cref="RequestHash"/>).</summary>
+    private static async Task<RequestHash> HashRequestAsync(HttpRequest request, IFieldProtector protector)
     {
         request.EnableBuffering();
-        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        sha.AppendData(System.Text.Encoding.UTF8.GetBytes($"{request.Method} {request.Path}{request.QueryString}\n"));
-
-        var buffer = new byte[16 * 1024];
-        int read;
-        while ((read = await request.Body.ReadAsync(buffer, request.HttpContext.RequestAborted)) > 0)
+        var key = protector.DeriveKey(RequestHashPurpose);
+        try
         {
-            sha.AppendData(buffer, 0, read);
-        }
+            using var keyed = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, key);
+            using var plain = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var head = System.Text.Encoding.UTF8.GetBytes($"{request.Method} {request.Path}{request.QueryString}\n");
+            keyed.AppendData(head);
+            plain.AppendData(head);
 
-        request.Body.Position = 0;
-        return Convert.ToHexString(sha.GetHashAndReset());
+            var buffer = new byte[16 * 1024];
+            int read;
+            while ((read = await request.Body.ReadAsync(buffer, request.HttpContext.RequestAborted)) > 0)
+            {
+                keyed.AppendData(buffer, 0, read);
+                plain.AppendData(buffer, 0, read);
+            }
+
+            request.Body.Position = 0;
+            return new RequestHash(KeyedHashPrefix + Base64Url.EncodeToString(keyed.GetHashAndReset()), Convert.ToHexString(plain.GetHashAndReset()));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    /// <summary>
+    /// A request as its record keeps it, to tell its retry from another request sent with the same key: an HMAC of its
+    /// method, path, query and body (<see cref="Keyed"/>) under a key derived from the hospital's data key, which the
+    /// database does not hold. A plain hash would not do: a request that gives a password again (ending every session,
+    /// the backup recovery key) would leave an unsalted SHA-256 of it in the database, its replicas and its backups, from
+    /// which the password is found offline as fast as guesses can be hashed. <see cref="Plain"/> is that plain hash, which
+    /// only records made before the hash was keyed hold (they are gone a day after the upgrade): a retry of one of those
+    /// is still answered as one, rather than refused as another request.
+    /// </summary>
+    private readonly record struct RequestHash(string Keyed, string Plain)
+    {
+        public bool Matches(string stored) =>
+            string.Equals(stored, stored.StartsWith(KeyedHashPrefix, StringComparison.Ordinal) ? Keyed : Plain, StringComparison.Ordinal);
     }
 }
 
