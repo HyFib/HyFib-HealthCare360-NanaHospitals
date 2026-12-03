@@ -32,8 +32,9 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// balance (SQH-9); an exemption from attendance waits for a second person, or for a new employee is shown to whoever approves
 /// their salary structure, and nobody edits or separates their own record (SQH-7); an employee's own tax declaration and
 /// computation are theirs whichever facility they are signed in at (SQH-24). Separation is recorded as it happened even when a
-/// payroll already approved paid days after the last working day: leave it paid stays debited, and HR are told what to recover;
-/// a rejoiner's new record takes their sign-in, so their own pay is kept from them there too.
+/// payroll already approved paid days after the last working day: leave it paid goes back to the balance like the rest, and HR
+/// are told what to recover (nothing of a month the last working day ends); a rejoiner's new record takes their sign-in, so
+/// their own pay is kept from them there too.
 /// </summary>
 public sealed class EmployeeRecordReviewTests(HospitalServer server)
 {
@@ -201,7 +202,7 @@ public sealed class EmployeeRecordReviewTests(HospitalServer server)
     }
 
     [Fact]
-    public async Task Separation_keeps_debited_the_leave_a_payroll_already_approved_paid_and_says_so()
+    public async Task Separation_gives_back_the_leave_a_payroll_already_approved_paid_and_says_to_recover_its_pay()
     {
         var admin = await server.SignInAsync(Users.HospitalAdmin);
         var manager = await server.SignInAsync(Users.HrManager);
@@ -224,25 +225,64 @@ public sealed class EmployeeRecordReviewTests(HospitalServer server)
 
         try
         {
-            // Leaving on Monday 10 March, before the leave: the separation is recorded as it happened. The leave is cancelled, but
-            // its three days stay debited (the payroll paid them as leave, and the full and final settlement recovers their pay), and
-            // HR are told so, and that March was paid in full.
+            // Leaving on Monday 10 March, before the leave: the separation is recorded as it happened. The leave is cancelled and its
+            // three days go back to the balance, as the leave register now says, for the full and final settlement to pay out. The
+            // payroll paid them with March, after the last working day: HR are told to recover their pay with the rest of March's.
             var version = (await admin.GetAsync<EmployeeDetail>($"{Employees}/{employee.Id}")).Version;
             var outcome = await admin.PostAsync<SeparationOutcome>($"{Employees}/{employee.Id}/separate",
                 new SeparateEmployeeRequest(new DateOnly(2098, 3, 10), SeparationReason.Resignation, null, version));
             (await admin.GetAsync<EmployeeDetail>($"{Employees}/{employee.Id}")).Status.ShouldBe(EmployeeStatus.Separated);
             (await admin.GetAsync<PagedResult<LeaveRequestDto>>($"{Leave}/requests?employeeId={employee.Id}")).Items.Single(r => r.Id == leave)
                 .Status.ShouldBe(Modules.HR.Domain.ApprovalStatus.Cancelled);
-            (await ClosingAsync(admin, employee.Id, 2098)).ShouldBe(7m);
+            (await ClosingAsync(admin, employee.Id, 2098)).ShouldBe(10m);
             outcome.Warnings.Count.ShouldBe(2);
             outcome.Warnings.ShouldContain(w => w.StartsWith("The payroll of March 2098 is already approved", StringComparison.Ordinal));
-            outcome.Warnings.ShouldContain(w => w.StartsWith("3 day(s) of Earned Leave from 17 Mar to 19 Mar 2098", StringComparison.Ordinal));
-            (await AuditAsync("leave.separation_paid_days_kept", leave)).Severity.ShouldBe(AuditSeverity.Warning);
+            outcome.Warnings.ShouldContain(w => w.StartsWith("3 day(s) of Earned Leave from 17 Mar to 19 Mar 2098", StringComparison.Ordinal)
+                                                && w.Contains("They are back in the balance, which the full and final settlement pays out. Recover their pay", StringComparison.Ordinal));
+            (await AuditAsync("leave.separation_paid_days", leave)).Severity.ShouldBe(AuditSeverity.Warning);
         }
         finally
         {
             await using var scope = server.Services.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<PayrollRun>().IgnoreQueryFilters().Where(r => r.Id == run.Id)
+                .ExecuteDeleteAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task Separation_on_a_months_last_day_names_only_the_approved_months_after_it()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var employee = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Monthend"));
+
+        // March and April 2097's payrolls are approved.
+        PayrollRun[] runs = [new() { Year = 2097, Month = 3, Status = PayrollRunStatus.Approved }, new() { Year = 2097, Month = 4, Status = PayrollRunStatus.Approved }];
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var facility = await db.Set<Employee>().IgnoreQueryFilters().Where(e => e.Id == employee.Id).Select(e => e.FacilityId).SingleAsync(Ct);
+            foreach (var run in runs)
+            {
+                run.FacilityId = facility;
+                db.Add(run);
+            }
+
+            await db.SaveChangesAsync(Ct);
+        }
+
+        try
+        {
+            // Leaving on 31 March: March paid no day after the last working day, so only April, paid in full, is left to recover.
+            var version = (await admin.GetAsync<EmployeeDetail>($"{Employees}/{employee.Id}")).Version;
+            var outcome = await admin.PostAsync<SeparationOutcome>($"{Employees}/{employee.Id}/separate",
+                new SeparateEmployeeRequest(new DateOnly(2097, 3, 31), SeparationReason.Resignation, null, version));
+            outcome.Warnings.ShouldHaveSingleItem().ShouldStartWith("The payroll of April 2097 is already approved");
+        }
+        finally
+        {
+            var ids = runs.Select(r => r.Id).ToList();
+            await using var scope = server.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<PayrollRun>().IgnoreQueryFilters().Where(r => ids.Contains(r.Id))
                 .ExecuteDeleteAsync(CancellationToken.None);
         }
     }

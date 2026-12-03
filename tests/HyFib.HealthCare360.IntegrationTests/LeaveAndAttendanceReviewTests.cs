@@ -9,6 +9,7 @@ using HyFib.HealthCare360.Modules.HR.Features.Rostering;
 using HyFib.HealthCare360.Modules.HR.Services;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Integrations;
+using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.SharedKernel;
@@ -25,8 +26,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// a night shift's missed out-punch corrected with the out-time only lands on the next morning (SQH-3); nobody decides a
 /// correction of their own attendance (SQH-21); HR apply and cancel only for their own facility's employees, and an employee's
 /// applications take turns; punches a terminal sends days late recompute their days. A correction waiting when its month's
-/// payroll is approved is not approved after it, nor is that month's attendance computed again; the nightly run catches up from
-/// the first day someone has no attendance on.
+/// payroll is approved is not approved after it, nor is that month's attendance computed again: punches sent late for it are
+/// kept, and the attendance managers told; the nightly run catches up from the first day someone has no attendance on.
 /// </summary>
 public sealed class LeaveAndAttendanceReviewTests(HospitalServer server)
 {
@@ -326,7 +327,8 @@ public sealed class LeaveAndAttendanceReviewTests(HospitalServer server)
             skipped.SkippedMonths.ShouldBe([day.ToString("MMMM yyyy", CultureInfo.InvariantCulture)]);
             (await DayAsync(admin, employee.Id, day)).Status.ShouldBe(AttendanceStatus.Absent);
 
-            // Punches a terminal sends late for that month are kept, and the integration log names the month left as it was.
+            // Punches a terminal sends late for that month are kept, the integration log names the month left as it was, and the
+            // attendance managers are told, so the arrears are not missed.
             var serial = "SET" + Random.Shared.NextInt64(1_000_000_000, 9_999_999_999).ToString(CultureInfo.InvariantCulture);
             var registered = await admin.PostAsync<DeviceKeyIssued>("/api/v1/hr/biometric-devices",
                 new SaveBiometricDeviceRequest(serial, $"Terminal {serial}", "Ward 5", null, "SpeedFace V5L", "10.20.30.97", true, null));
@@ -339,6 +341,11 @@ public sealed class LeaveAndAttendanceReviewTests(HospitalServer server)
                 result.Accepted.ShouldBe(1);
                 (await db.Set<IntegrationLog>().AsNoTracking().CountAsync(l => l.Operation == "punches.closed_month" && l.Reference == serial, Ct)).ShouldBe(1);
             }
+
+            (await admin.GetAsync<PagedResult<UserNotificationDto>>("/api/v1/notifications?pageSize=200")).Items
+                .Where(n => n.Title == $"Late punches from Terminal {serial} for a month already paid").ShouldHaveSingleItem()
+                .ShouldSatisfyAllConditions(n => n.Link.ShouldBe("/hr/attendance"), n => n.Severity.ShouldBe("warning"),
+                    n => n.Body!.ShouldContain($"The payroll of {day.ToString("MMMM yyyy", CultureInfo.InvariantCulture)} is approved"));
 
             (await DayAsync(admin, employee.Id, day)).Status.ShouldBe(AttendanceStatus.Absent);
 

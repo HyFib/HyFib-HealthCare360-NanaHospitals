@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Modules.HR.Domain.Statutory;
@@ -21,11 +22,12 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// What a payroll's approval pays (review of the HR fixes, 2 December 2026): the payslips are worked out again at approval,
 /// and a month whose figures changed after it was processed goes back to draft, whatever changed and however it raced the
 /// processing (SQH-1), a minimum wage among them; a TDS difference alone is approved as processed, but not in March nor in a
-/// leaver's last month; separation and a new joining date send a processed month back at once; nobody who made the month
-/// approves it, whoever processed it last (T3); the approval refuses a payee paid by bank transfer with no account in force
-/// (SQH-6), and "salary credited" reaches only those paid something.
+/// leaver's last month, nor after a PAN is taken off, nor when pay moved between basic and house rent; separation and a new
+/// joining date send a processed month back at once; nobody who made the month approves it, whoever processed it last (T3); the
+/// approval refuses a payee paid by bank transfer with no account in force (SQH-6), and "salary credited" reaches only those
+/// paid something.
 /// </summary>
-/// <remarks>Each test uses months of its own (January to October 2025) and puts them back as it found them.</remarks>
+/// <remarks>Each test uses months of its own (October 2024, January to October 2025) and puts them back as it found them.</remarks>
 public sealed class PayrollApprovalReviewTests(HospitalServer server)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -223,14 +225,15 @@ public sealed class PayrollApprovalReviewTests(HospitalServer server)
     }
 
     [Fact]
-    public async Task A_tax_declaration_saved_after_processing_changes_only_tds_and_the_month_is_approved_as_processed()
+    public async Task A_tax_declaration_saved_after_processing_changes_only_tds_and_the_month_is_approved_as_processed_but_not_after_a_pan_is_taken_off()
     {
         var admin = await server.SignInAsync(Users.HospitalAdmin);
         var manager = await server.SignInAsync(Users.HrManager);
 
         // ₹20,000 basic and ₹8,000 house rent a month: no tax on that alone, so no TDS in October as processed. (With a PAN: without
         // one, TDS is at least 20 % of the income, s.206AA, more than this pay, and every later month's payslip would be in error.)
-        var employee = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Declares") with { JoiningDate = new DateOnly(2025, 1, 1), Pan = Pan() });
+        var pan = Pan();
+        var employee = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Declares") with { JoiningDate = new DateOnly(2025, 1, 1), Pan = pan });
         await StructureAsync(admin, employee.Id, 20_000, new DateOnly(2025, 1, 1), null);
         var run = await RunAsync(admin, 2025, 10);
         try
@@ -252,6 +255,62 @@ public sealed class PayrollApprovalReviewTests(HospitalServer server)
             await manager.PostAsync($"{Payroll}/runs/{run}/reopen", new ReopenPayrollRequest("Declaration in"));
             await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{run}/process");
             Tds(await PayslipAsync(admin, run, employee)).ShouldNotBe(processed);
+
+            // The PAN is taken off after processing: only TDS changes again, but without a PAN it is at least 20 % of the income
+            // (s.206AA), a rule of its own rather than a projection the months left correct. Approval refuses it.
+            await SavePanAsync(admin, employee, string.Empty);
+            await server.ReleaseMinimumWageHoldsAsync(run);
+            (await TheatreCases.RefusalAsync(manager, HttpMethod.Post, $"{Payroll}/runs/{run}/approve", null))
+                .ShouldBe((HttpStatusCode.UnprocessableEntity, PayrollService.StaleCode));
+            (await StatusAsync(admin, run)).ShouldBe(PayrollRunStatus.Draft);
+        }
+        finally
+        {
+            // The PAN back: without it, the later months' TDS on the previous employer's salary would be more than this pay.
+            await SavePanAsync(admin, employee, pan);
+            await RemoveRunAsync(server, run);
+        }
+    }
+
+    [Fact]
+    public async Task Pay_moved_between_basic_and_house_rent_after_processing_is_not_a_tds_difference_alone()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var manager = await server.SignInAsync(Users.HrManager);
+
+        // From April 2024, ₹1,50,000 basic and ₹60,000 house rent (40 % of it) a month, under the old regime with ₹6,00,000 of rent
+        // paid in 2024-25: the HRA exemption is the least of the allowance, the rent less a tenth of basic, and 40 % of basic.
+        var employee = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Split") with { JoiningDate = new DateOnly(2024, 4, 1), Pan = Pan() });
+        await StructureAsync(admin, employee.Id, 150_000, new DateOnly(2024, 4, 1), null);
+        await admin.PutAsync($"/api/v1/hr/statutory/employees/{employee.Id}/tax-declarations/2024", new SaveTaxDeclarationRequest(
+            TaxRegime.Old, 600_000, false, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0, "Rent receipts", null));
+        var run = await RunAsync(admin, 2024, 10);
+        try
+        {
+            await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{run}/process");
+            var processed = await PayslipAsync(admin, run, employee);
+
+            // A revision committed while the month was being processed moves ₹10,000 of basic to house rent (₹1,40,000 basic, the
+            // HRA at 50 % of it), the gross the same: the exemption falls, so only TDS changes. Approval does not take that for a TDS
+            // difference the months left take up, since the payslip would pay the old split: the month goes back to draft.
+            await SplitAsync(employee.Id, 140_000, 50);
+            await server.ReleaseMinimumWageHoldsAsync(run);
+            using (var refused = await manager.SendRawAsync(HttpMethod.Post, $"{Payroll}/runs/{run}/approve"))
+            {
+                refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, await refused.Content.ReadAsStringAsync(Ct));
+                var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json, Ct);
+                problem.GetProperty("code").GetString().ShouldBe(PayrollService.StaleCode);
+                problem.GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain($"{employee.EmployeeCode} ");
+                problem.GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain("basic ₹1,50,000.00 then, ₹1,40,000.00 now");
+            }
+
+            (await StatusAsync(admin, run)).ShouldBe(PayrollRunStatus.Draft);
+
+            // Processed again, it pays the new split: the same gross, a different TDS.
+            await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{run}/process");
+            var again = await PayslipAsync(admin, run, employee);
+            again.GrossEarnings.ShouldBe(processed.GrossEarnings);
+            Tds(again).ShouldNotBe(Tds(processed));
         }
         finally
         {
@@ -366,6 +425,33 @@ public sealed class PayrollApprovalReviewTests(HospitalServer server)
     private static Task DeclareAsync(ApiClient hr, Guid employeeId, int year) =>
         hr.PutAsync($"/api/v1/hr/statutory/employees/{employeeId}/tax-declarations/{year}", new SaveTaxDeclarationRequest(
             TaxRegime.New, 0, false, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, PreviousEmployerSalary: 1_200_000, PreviousEmployerTds: 60_000, "Form 16 of the previous employer", null));
+
+    /// <summary>Saves the employee's record as it was made, with <paramref name="pan"/> for its PAN ("" takes it off).</summary>
+    private static async Task SavePanAsync(ApiClient hr, EmployeeCreated employee, string pan)
+    {
+        var record = await hr.GetAsync<EmployeeDetail>($"{Employees}/{employee.Id}");
+        var request = Employee("Declares") with { FirstName = record.FirstName, LastName = record.LastName, JoiningDate = record.JoiningDate, Pan = pan, Version = record.Version };
+        using var saved = await hr.SendRawAsync(HttpMethod.Put, $"{Employees}/{employee.Id}", request);
+        saved.StatusCode.ShouldBe(HttpStatusCode.NoContent, await saved.Content.ReadAsStringAsync(Ct));
+    }
+
+    /// <summary>
+    /// Sets the basic and the house rent's share of it in the employee's salary structure straight in the store, as a revision
+    /// committed while the month was being processed reaches the month without sending it back.
+    /// </summary>
+    private async Task SplitAsync(Guid employeeId, decimal basic, decimal houseRentPercent)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var structure = await db.Set<EmployeeSalaryStructure>().IgnoreQueryFilters().Where(s => s.EmployeeId == employeeId).Select(s => s.Id).SingleAsync(Ct);
+        var components = await db.Set<SalaryComponent>().Where(c => c.Code == SalaryComponent.BasicCode || c.Code == PayrollTaxContext.HouseRentCode)
+            .ToDictionaryAsync(c => c.Code, c => c.Id, Ct);
+        var (basicId, houseRentId) = (components[SalaryComponent.BasicCode], components[PayrollTaxContext.HouseRentCode]);
+        await db.Set<SalaryStructureLine>().Where(l => l.StructureId == structure && l.SalaryComponentId == basicId)
+            .ExecuteUpdateAsync(s => s.SetProperty(l => l.Value, basic), Ct);
+        await db.Set<SalaryStructureLine>().Where(l => l.StructureId == structure && l.SalaryComponentId == houseRentId)
+            .ExecuteUpdateAsync(s => s.SetProperty(l => l.Value, houseRentPercent), Ct);
+    }
 
     /// <summary>A salary structure of basic and house rent at 40 % of it, its professional-tax state <paramref name="state"/>, approved by the other HR user.</summary>
     private async Task StructureAsync(ApiClient hr, Guid employeeId, decimal basic, DateOnly from, string? state)
