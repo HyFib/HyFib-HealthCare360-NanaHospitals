@@ -31,7 +31,8 @@ export function ShortDatedDialog({
     >
       Nothing in the store lasts as long as this issue supplies.{' '}
       {lines.map((l) => `${l.itemName}: ${shortDatedText([l.batch])} expires sooner`).join('; ')}. It goes to the ward
-      with its expiry printed on the slip, and your reason is recorded.
+      with its expiry printed on the slip, and your reason is recorded. Send only the doses due before it expires: if
+      this is more, go back and lower the quantity.
     </ReasonDialog>
   );
 }

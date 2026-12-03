@@ -123,6 +123,39 @@ public sealed class WardIssueShelfLifeTests(HospitalServer server)
         }
     }
 
+    [Fact]
+    public async Task A_batch_named_from_what_lasts_leaves_the_rest_of_the_issue_to_the_short_dated_stock()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var pharmacist = await server.SignInAsync(HospitalServer.Users.Pharmacist);
+        var patient = await VisitAndQueuePrivacyTests.RegisterAsync(frontOffice, "Kavya", "Named" + Letters(8), isVip: false);
+        var admission = await AdmitAsync(frontOffice, doctor, patient.Id);
+        var store = (await admin.GetAsync<List<StoreDto>>("/api/v1/inventory/stores")).Single(s => s.Code == "IPPH").Id;
+
+        // Five tablets that last, and ten of a batch at its last day.
+        var medicine = await OwnMedicine.OnTheShelfAsync(server, pharmacist, tablets: 5m, storeId: store);
+        var endsToday = await ReceiveEndingTodayAsync(admin, store, medicine.ItemId);
+
+        // The first line names the lasting batch for all five; the second leaves five to FEFO, with the reason. The named
+        // line takes what lasts, so the second goes out from the batch ending today, not refused for want of lasting stock.
+        var issued = await pharmacist.PostAsync<IpIssueCreated>("/api/v1/pharmacy/ip-issues", new IpIssueRequest(
+            store, null, null, patient.Id, admission.Id, admission.VisitId,
+            [
+                new IpIssueLineInput(medicine.ItemId, 5m, medicine.Batch.BatchId, null, null, null, false),
+                new IpIssueLineInput(medicine.ItemId, 5m, null, null, null, null, false),
+            ],
+            false, "Doses due now; delivery tomorrow"));
+
+        var lines = (await pharmacist.GetAsync<IpIssueDetail>($"/api/v1/pharmacy/ip-issues/{issued.Id}")).Lines;
+        lines.Single(l => l.BatchNumber == medicine.Batch.BatchNumber).ShouldSatisfyAllConditions(
+            l => l.Quantity.ShouldBe(5m), l => l.ShortExpiryReason.ShouldBeNull());
+        lines.Single(l => l.BatchNumber == endsToday).ShouldSatisfyAllConditions(
+            l => l.Quantity.ShouldBe(5m), l => l.ShortExpiryReason.ShouldBe("Doses due now; delivery tomorrow"));
+        lines.Count.ShouldBe(2);
+    }
+
     private static string Day(DateOnly date) => HyFib.HealthCare360.Platform.Documents.DocumentFormat.Date(date);
 
     private async Task<AdmissionCreated> AdmitAsync(ApiClient frontOffice, ApiClient doctor, Guid patientId)

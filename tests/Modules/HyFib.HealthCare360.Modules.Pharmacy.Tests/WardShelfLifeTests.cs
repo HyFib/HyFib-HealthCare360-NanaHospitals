@@ -26,4 +26,19 @@ public sealed class WardShelfLifeTests
     [Fact]
     public void An_indent_or_a_direct_issue_lasts_to_the_end_of_tomorrow() =>
         InpatientPharmacyService.WardMinShelfLifeDays.ShouldBe(1);
+
+    [Theory]
+    [InlineData(7, 21, 0, 3)] // expires today: today's three doses
+    [InlineData(7, 21, 1, 6)] // tomorrow: two days' doses
+    [InlineData(2, 6, 5, 6)] // lasts the whole two-day course
+    [InlineData(5, 4, 0, 1)] // under a dose a day: today's, rounded up
+    public void Short_dated_stock_supplies_only_the_doses_due_before_it_expires(int courseDays, int courseQuantity, int daysLeft, int allowed)
+    {
+        var today = new DateOnly(2026, 12, 4);
+        InpatientPharmacyService.ShortDatedAllowance(courseDays, courseQuantity, today, today.AddDays(daysLeft)).ShouldBe(allowed);
+    }
+
+    [Fact]
+    public void Without_a_course_there_is_nothing_to_work_the_doses_out_from() =>
+        InpatientPharmacyService.ShortDatedAllowance(0, 0, new DateOnly(2026, 12, 4), new DateOnly(2026, 12, 4)).ShouldBeNull();
 }

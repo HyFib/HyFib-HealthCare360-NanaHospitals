@@ -76,6 +76,22 @@ public sealed class InpatientPharmacyService(
         return (int)Math.Clamp(covered, WardMinShelfLifeDays, Math.Min(courseDays, WardMaxShelfLifeDays));
     }
 
+    /// <summary>
+    /// How much of a course short-dated stock may supply (review finding PH-3): the doses due through the day it expires, at
+    /// the course's daily quantity (<paramref name="courseQuantity"/> over <paramref name="courseDays"/> days); null when the
+    /// line has no course to work it out from.
+    /// </summary>
+    public static decimal? ShortDatedAllowance(int courseDays, decimal courseQuantity, DateOnly today, DateOnly lastsThrough)
+    {
+        if (courseDays <= 0 || courseQuantity <= 0 || lastsThrough < today)
+        {
+            return null;
+        }
+
+        var days = Math.Min(lastsThrough.DayNumber - today.DayNumber + 1, courseDays);
+        return Math.Ceiling(courseQuantity * days / courseDays);
+    }
+
     /// <param name="FormOverride">
     /// A substitute of another dosage form or release issued for the prescription line, with the pharmacist's clinical reason
     /// and both presentations (audited at Critical); null otherwise.
@@ -623,6 +639,7 @@ public sealed class InpatientPharmacyService(
         var demands = new List<StockDemand>();
         var mustLastTo = new Dictionary<Guid, DateOnly>();
         var refusals = new List<string>();
+        var tooMuch = new List<string>();
         foreach (var group in planned.GroupBy(p => (p.Item.Id, Days: DaysFor(p))))
         {
             var (itemId, days) = group.Key;
@@ -663,6 +680,21 @@ public sealed class InpatientPharmacyService(
                 continue;
             }
 
+            // Short-dated stock goes out only for the doses due before it expires: with the line's course to go by, more than
+            // that is refused, saying how much may go now.
+            var course = group.Select(p => p.QueueLine).FirstOrDefault(q => q is { DurationDays: > 0, RequestedQuantity: > 0 });
+            var lastsThrough = shortDated.Max(b => b.ExpiryDate!.Value);
+            var fromLasting = Math.Min(lasting, requested);
+            if (course is not null
+                && ShortDatedAllowance(course.DurationDays, course.RequestedQuantity, today, lastsThrough) is { } allowance
+                && requested - fromLasting > allowance)
+            {
+                tooMuch.Add($"{name}: what is in date today lasts to {DocumentFormat.Date(lastsThrough)}, enough for {StockErrors.Format(allowance)} of the course's doses. Send at most {StockErrors.Format(fromLasting + allowance)} now, and the rest when stock that lasts comes in.");
+                continue;
+            }
+
+            // Batches named first, and what they take of the lasting stock is not shared out again: the lines left to FEFO
+            // get what lasts after them, then what is in date today.
             var lastingLeft = lasting;
             foreach (var p in group)
             {
@@ -670,10 +702,18 @@ public sealed class InpatientPharmacyService(
                 if (p.Input.BatchId is { } batchId)
                 {
                     var expiry = batches.FirstOrDefault(b => b.BatchId == batchId)?.ExpiryDate;
-                    demands.Add(new StockDemand(itemId, p.Input.Quantity, batchId, p.Key, expiry is null || expiry >= lastTo ? days : 0));
-                    continue;
-                }
+                    var lasts = expiry is null || expiry >= lastTo;
+                    if (lasts)
+                    {
+                        lastingLeft = Math.Max(lastingLeft - p.Input.Quantity, 0m);
+                    }
 
+                    demands.Add(new StockDemand(itemId, p.Input.Quantity, batchId, p.Key, lasts ? days : 0));
+                }
+            }
+
+            foreach (var p in group.Where(p => p.Input.BatchId is null))
+            {
                 var lastingPart = Math.Min(lastingLeft, p.Input.Quantity);
                 lastingLeft -= lastingPart;
                 if (lastingPart > 0)
@@ -691,7 +731,12 @@ public sealed class InpatientPharmacyService(
         if (refusals.Count > 0)
         {
             return Error.Rule("ip_issue.short_expiry",
-                $"{string.Join(" ", refusals)} To send it for the doses due before it expires, give the reason: the ward slip shows its expiry.");
+                $"{string.Join(" ", refusals)} Issue only the doses due before it expires, and give the reason: the ward slip shows its expiry.");
+        }
+
+        if (tooMuch.Count > 0)
+        {
+            return Error.Rule("ip_issue.short_expiry_exceeds", string.Join(" ", tooMuch));
         }
 
         return new ShelfLifePlan(demands, mustLastTo, reason);
