@@ -73,6 +73,80 @@ public sealed class QualityReviewFixTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task An_infection_surveillance_case_of_a_patient_in_a_sensitive_category_opens_only_to_who_may_open_the_chart()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.Admin);
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var quality = await server.SignInAsync(HospitalServer.Users.QualityManager);
+        var patient = await VisitAndQueuePrivacyTests.RegisterAsync(frontOffice, "Arun", "Hai" + Letters(8), isVip: false);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            await db.Set<Patient>().IgnoreQueryFilters().Where(p => p.Id == patient.Id)
+                .ExecuteUpdateAsync(p => p.SetProperty(x => x.SensitiveCategories, SensitiveCategory.Hiv), Ct);
+        }
+
+        // The case is clinical record (the organism, the infection): the quality team, who do not hold the category, neither
+        // raise nor open it, nor list the operations it may follow; who may open the chart does.
+        var raise = new RaiseHaiCaseRequest(HaiType.Ssi, patient.Id, null, Today, "Klebsiella pneumoniae", "Wound discharge on day 4");
+        (await RefusalAsync(quality, HttpMethod.Post, "/api/v1/quality/hai/cases", raise)).ShouldBe((HttpStatusCode.Forbidden, "patient.restricted"));
+        var raised = await admin.PostAsync<HaiCaseDetail>("/api/v1/quality/hai/cases", raise);
+        var path = $"/api/v1/quality/hai/cases/{raised.Id}";
+        using (var refused = await quality.SendRawAsync(HttpMethod.Get, path))
+        {
+            var body = await refused.Content.ReadAsStringAsync(Ct);
+            refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden, body);
+            body.ShouldNotContain("Klebsiella");
+            body.ShouldNotContain("HIV", Case.Insensitive);
+        }
+
+        (await RefusalAsync(quality, HttpMethod.Get, $"{path}/surgeries", null)).ShouldBe((HttpStatusCode.Forbidden, "patient.restricted"));
+        (await RefusalAsync(quality, HttpMethod.Put, path, new ReviewHaiCaseRequest([], Today, null, null, null, null, null, raised.Version)))
+            .ShouldBe((HttpStatusCode.Forbidden, "patient.restricted"));
+        (await admin.GetAsync<HaiCaseDetail>(path)).Organism.ShouldBe("Klebsiella pneumoniae");
+    }
+
+    [Fact]
+    public async Task A_completed_audit_whose_capa_was_cancelled_before_the_unlink_rule_offers_a_new_capa_and_then_closes_on_it()
+    {
+        var quality = await server.SignInAsync(HospitalServer.Users.QualityManager);
+        var ownerId = (await (await server.SignInAsync(HospitalServer.Users.SecondNurse)).GetAsync<AuthUser>("/api/v1/auth/me")).Id;
+        var qualityId = (await quality.GetAsync<AuthUser>("/api/v1/auth/me")).Id;
+        var audit = await AuditWithGapAsync(quality, qualityId, ownerId);
+        var finding = audit.Findings.Single(f => f.Result == FindingResult.NonCompliant);
+        audit = await quality.PostAsync<AuditDetail>($"{Audits}/{audit.Id}/complete", new CompleteAuditRequest(null, audit.Version));
+
+        // As data from before the rule: the CAPA cancelled, still linked to its finding.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            await db.Set<Capa>().IgnoreQueryFilters().Where(c => c.Id == finding.CapaId)
+                .ExecuteUpdateAsync(c => c.SetProperty(x => x.Status, CapaStatus.Cancelled), Ct);
+        }
+
+        // The finding shows no CAPA, so the screen offers another; the close says why it waits, and goes through once raised
+        // and verified.
+        audit = await quality.GetAsync<AuditDetail>($"{Audits}/{audit.Id}");
+        audit.Findings.Single(f => f.Id == finding.Id).CapaId.ShouldBeNull();
+        (await RefusalAsync(quality, HttpMethod.Post, $"{Audits}/{audit.Id}/close", new AuditStepRequest(audit.Version)))
+            .ShouldBe((HttpStatusCode.UnprocessableEntity, "audit.finding_without_capa"));
+        audit = await quality.GetAsync<AuditDetail>($"{Audits}/{audit.Id}");
+        audit = await quality.PostAsync<AuditDetail>($"{Audits}/{audit.Id}/findings/{finding.Id}/capa",
+            new RaiseFindingCapaRequest(CapaType.Corrective, "Refill the dispensers at every shift change", ownerId, Today.AddDays(7), audit.Version));
+        var capaId = audit.Findings.Single(f => f.Id == finding.Id).CapaId.ShouldNotBeNull();
+        capaId.ShouldNotBe(finding.CapaId!.Value);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            await db.Set<Capa>().IgnoreQueryFilters().Where(c => c.Id == capaId)
+                .ExecuteUpdateAsync(c => c.SetProperty(x => x.Status, CapaStatus.Verified), Ct);
+        }
+
+        audit = await quality.GetAsync<AuditDetail>($"{Audits}/{audit.Id}");
+        (await quality.PostAsync<AuditDetail>($"{Audits}/{audit.Id}/close", new AuditStepRequest(audit.Version))).Status.ShouldBe(AuditStatus.Closed);
+    }
+
+    [Fact]
     public async Task A_sentinel_event_still_within_its_30_days_is_left_out_of_the_rca_indicator_not_counted_as_missed()
     {
         var quality = await server.SignInAsync(HospitalServer.Users.QualityManager);

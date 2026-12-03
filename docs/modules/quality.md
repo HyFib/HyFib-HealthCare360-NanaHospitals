@@ -287,7 +287,7 @@ laboratory raises no event when it verifies a result, so the alert comes within 
 | POST | `/devices` | hai.devices or hai.manage | `InsertDeviceRequest {admissionId or admissionNumber, device, detail, insertedAt, notes}` → 201 |
 | POST | `/devices/{id}/remove` | hai.devices or hai.manage | `RemoveDeviceRequest {removedAt, reason, version}`; 422 `hai.device_removed` the second time |
 | GET | `/cases?status&type&from&to` | hai.manage | → `HaiCaseListItem[]` (UHID, whether the checklist meets the definition) |
-| GET | `/cases/{id}` | hai.manage | → `HaiCaseDetail` (the checklist, device eligibility and device day, days after the operation, what is missing); audited as PHI access. A case names its patient, so it opens, and is raised, reviewed, decided or its operations listed, only for a user who may open the patient's record: a restricted (VIP) record stays closed to the rest (403 `patient.restricted`), as the MvPI reports do; the list shows such a patient's UHID as "Restricted record" |
+| GET | `/cases/{id}` | hai.manage | → `HaiCaseDetail` (the checklist, device eligibility and device day, days after the operation, what is missing); audited as PHI access. A case is clinical record (organism, infection, operations), so it opens, and is raised, reviewed, decided or its operations listed, only for a user who may open the patient's chart: a restricted (VIP) record, or one in a sensitive category the user does not hold, stays closed (403 `patient.restricted`, naming no category) unless the infection control team breaks the glass; the list shows a VIP's UHID as "Restricted record" |
 | POST | `/cases` | hai.manage | `RaiseHaiCaseRequest {type, patientId, deviceEpisodeId, eventOn, organism, notes}` → 201 (a case the team raises) |
 | PUT | `/cases/{id}` | hai.manage | `ReviewHaiCaseRequest {criteriaMet[], eventOn, deviceEpisodeId, surgeryBookingId, surgeryReference, operatedOn, notes, version}` |
 | POST | `/cases/{id}/confirm` · `/rule-out` · `/reopen` | hai.manage | `DecideHaiCaseRequest {note, version}` |
@@ -311,7 +311,7 @@ Audit) with an owner and a due date; the owner does it, and its effectiveness is
 `audit.capas_open`) and every non-compliance still has one: **cancelling a non-compliance's CAPA unlinks it from the
 finding**, which while the audit is open can then be answered again, and which needs another CAPA before the audit
 completes, or, once completed, before it closes (422 `audit.finding_without_capa`; a completed audit takes the new CAPA).
-A finding linked to a CAPA cancelled before this rule is unlinked the next time the audit changes. An audit that raised
+A finding linked to a CAPA cancelled before this rule shows no CAPA (so it offers "Raise a CAPA") and is unlinked the next time the audit changes. The owner of a CAPA raised from an audit is notified once the CAPA and its link are committed. An audit that raised
 CAPAs cannot be cancelled. A finding, or a CAPA raised for one, is saved over the audit as the client last read it: the
 audit's version moves with every finding, so two auditors recording the same audit at once are told of each other (409)
 instead of the second overwriting the first, and a CAPA and its link to the finding are saved together. Compliance =

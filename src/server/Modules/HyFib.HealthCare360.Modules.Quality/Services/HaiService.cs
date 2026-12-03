@@ -17,9 +17,11 @@ namespace HyFib.HealthCare360.Modules.Quality.Services;
 /// monthly rates per 1,000 device days. A verified culture with an organism, on a patient with the matching device (or
 /// after an operation), raises a suspected case and alerts the team (<see cref="ScanCulturesAsync"/>).
 /// <para>
-/// A case names its patient, so it opens, and is raised, reviewed or decided, only for a user who may open the patient's
-/// record: a restricted (VIP) record stays closed to the rest (403 <c>patient.restricted</c>), as the MvPI register's reports
-/// do; the list shows such a patient's UHID as "Restricted record".
+/// A case is clinical record (the organism, the infection, the operations it may follow), so it opens, and is raised,
+/// reviewed or decided, only for a user who may open the patient's chart: a restricted (VIP) record, or one in a sensitive
+/// category the user does not hold, stays closed (403 <c>patient.restricted</c>, in the neutral wording of
+/// <see cref="PatientAccessGuard.EnsureCanOpenDocumentsAsync"/>, naming no category) unless the infection control team
+/// breaks the glass; the list shows a VIP's UHID as "Restricted record".
 /// </para>
 /// </summary>
 public sealed class HaiService(
@@ -132,7 +134,7 @@ public sealed class HaiService(
             return Error.NotFound("HAI case", id);
         }
 
-        if (await guard.EnsureCanOpenAsync(c.PatientId, ct) is { IsFailure: true } refused)
+        if (await guard.EnsureCanOpenDocumentsAsync(c.PatientId, ct) is { IsFailure: true } refused)
         {
             return refused.Error!;
         }
@@ -153,7 +155,7 @@ public sealed class HaiService(
             return Error.NotFound(nameof(Patient), request.PatientId);
         }
 
-        if (await guard.EnsureCanOpenAsync(request.PatientId, ct) is { IsFailure: true } refused)
+        if (await guard.EnsureCanOpenDocumentsAsync(request.PatientId, ct) is { IsFailure: true } refused)
         {
             return refused.Error!;
         }
@@ -204,7 +206,7 @@ public sealed class HaiService(
             return Error.NotFound("HAI case", id);
         }
 
-        if (await guard.EnsureCanOpenAsync(c.PatientId, ct) is { IsFailure: true } refused)
+        if (await guard.EnsureCanOpenDocumentsAsync(c.PatientId, ct) is { IsFailure: true } refused)
         {
             return refused.Error!;
         }
@@ -262,7 +264,7 @@ public sealed class HaiService(
             return Error.NotFound("HAI case", id);
         }
 
-        if (await guard.EnsureCanOpenAsync(c.PatientId, ct) is { IsFailure: true } refused)
+        if (await guard.EnsureCanOpenDocumentsAsync(c.PatientId, ct) is { IsFailure: true } refused)
         {
             return refused.Error!;
         }
@@ -293,7 +295,7 @@ public sealed class HaiService(
             return Error.NotFound("HAI case", id);
         }
 
-        if (await guard.EnsureCanOpenAsync(c.PatientId, ct) is { IsFailure: true } refused)
+        if (await guard.EnsureCanOpenDocumentsAsync(c.PatientId, ct) is { IsFailure: true } refused)
         {
             return refused.Error!;
         }

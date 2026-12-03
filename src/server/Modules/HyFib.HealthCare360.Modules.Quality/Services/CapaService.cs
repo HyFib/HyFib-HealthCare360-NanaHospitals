@@ -97,18 +97,35 @@ public sealed class CapaService(
             }
         }
 
-        if (transaction is not null)
+        if (transaction is null)
         {
-            await transaction.CommitAsync(ct);
+            // In the caller's transaction: the caller tells the owner once it has committed (NotifyOwnerAsync), so nobody is
+            // told of an action that is then rolled back.
+            return capa.Id;
         }
 
+        await transaction.CommitAsync(ct);
+        await NotifyOwnerAsync(capa, ct);
+        return capa.Id;
+    }
+
+    /// <summary>Tells a CAPA's owner it was assigned to them (not when they raised it themselves); after the CAPA is committed.</summary>
+    public async Task NotifyOwnerAsync(Guid capaId, CancellationToken ct)
+    {
+        var capa = await db.Set<CapaEntity>().AsNoTracking().FirstOrDefaultAsync(c => c.Id == capaId, ct);
+        if (capa is not null)
+        {
+            await NotifyOwnerAsync(capa, ct);
+        }
+    }
+
+    private async Task NotifyOwnerAsync(CapaEntity capa, CancellationToken ct)
+    {
         if (capa.OwnerUserId != currentUser.UserId)
         {
             await notifications.NotifyUsersAsync([capa.OwnerUserId], $"Action {capa.CapaNumber} assigned to you",
                 $"{capa.Type} action due {capa.DueDate:dd MMM yyyy}: {Shorten(capa.Action)}", "/quality/capas/mine", "quality", "info", ct);
         }
-
-        return capa.Id;
     }
 
     public async Task<Result> UpdateAsync(Guid id, UpdateCapaRequest request, CancellationToken ct)

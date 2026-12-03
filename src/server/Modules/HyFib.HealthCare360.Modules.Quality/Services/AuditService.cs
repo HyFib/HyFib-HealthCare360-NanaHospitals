@@ -215,6 +215,7 @@ public sealed class AuditService(
         if (transaction is not null)
         {
             await transaction.CommitAsync(ct);
+            await capas.NotifyOwnerAsync(created.Value, ct);
         }
 
         return await DetailAsync(audit, ct);
@@ -388,8 +389,10 @@ public sealed class AuditService(
         var names = await NamesAsync(capaRows.Values.Select(c => c.OwnerUserId).Append(a.LeadAuditorUserId), ct);
         var findings = a.Findings.OrderBy(f => f.Order).Select(f =>
         {
-            var capa = f.CapaId is { } c && capaRows.TryGetValue(c, out var row) ? row : null;
-            return new AuditFindingDto(f.Id, f.Order, f.ItemKey, f.ItemText, f.Reference, f.Result, f.Observation, f.CapaId, capa?.CapaNumber, capa?.Status,
+            // A CAPA cancelled before cancelling unlinked it (still linked on an audit not changed since) is shown as none: the
+            // finding then offers "Raise a CAPA", and raising one unlinks the cancelled one (RaiseCapaAsync).
+            var capa = f.CapaId is { } c && capaRows.TryGetValue(c, out var row) && row.Status != CapaStatus.Cancelled ? row : null;
+            return new AuditFindingDto(f.Id, f.Order, f.ItemKey, f.ItemText, f.Reference, f.Result, f.Observation, capa?.Id, capa?.CapaNumber, capa?.Status,
                 capa is null ? null : names.GetValueOrDefault(capa.OwnerUserId), capa?.DueDate);
         }).ToList();
         return new AuditDetail(a.Id, a.AuditNumber, a.TemplateId, a.Title, a.Chapter, a.DepartmentId, a.Area, a.ScheduledOn, a.LeadAuditorUserId,
