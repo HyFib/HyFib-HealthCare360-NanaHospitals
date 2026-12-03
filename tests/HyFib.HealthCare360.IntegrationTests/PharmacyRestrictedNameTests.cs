@@ -23,7 +23,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// prescription queue, the ward indents, the issues to the wards, the refill requests and the invoices name a restricted
 /// (VIP) patient by the initials, "R. K. S. (restricted)", to a pharmacist, who may not open the record, and in full to
 /// whoever may; the UHID and the numbers stay, so the patient is still served. An invoice's returns open as the invoice
-/// does, and an approval request asked on a restricted patient's invoice names them by the initials to whoever decides it.
+/// does, and so does acting on it (a return, a cancellation, a balance taken); an approval request asked on a restricted
+/// patient's invoice names them by the initials to whoever decides it.
 /// </summary>
 public sealed class PharmacyRestrictedNameTests(HospitalServer server)
 {
@@ -78,26 +79,44 @@ public sealed class PharmacyRestrictedNameTests(HospitalServer server)
     }
 
     [Fact]
-    public async Task A_return_asked_on_a_restricted_patients_invoice_names_them_by_the_initials_to_whoever_decides_it()
+    public async Task A_restricted_patients_invoice_is_acted_on_only_by_whoever_may_open_the_record_and_named_by_the_initials_to_whoever_decides()
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
-        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var seller = await server.SignInAsync(HospitalServer.Users.Admin);
+        var hospitalAdmin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var second = await server.SignInAsync(HospitalServer.Users.SecondPharmacist);
         var accountant = await server.SignInAsync(HospitalServer.Users.Accountant);
         var lastName = "Veiled" + Letters(8);
         var vip = await VisitAndQueuePrivacyTests.RegisterAsync(frontOffice, "Rajiv", lastName, isVip: true);
         var initials = $"R. {char.ToUpperInvariant(lastName[0])}. (restricted)";
 
-        // The administrator, who may open his record, sells him two strips; another pharmacist asks for one back in cash.
-        var medicine = await OwnMedicine.OnTheShelfAsync(server, admin);
-        var sold = await admin.PostAsync<PharmacySaleCreated>("/api/v1/pharmacy/sales/counter", new CounterSaleRequest(
+        // The system administrator sells him two strips.
+        var medicine = await OwnMedicine.OnTheShelfAsync(server, seller);
+        var net = Math.Round(medicine.Batch.Mrp * 2m, MidpointRounding.AwayFromZero);
+        var sold = await seller.PostAsync<PharmacySaleCreated>("/api/v1/pharmacy/sales/counter", new CounterSaleRequest(
             medicine.StoreId, vip.Id, null, null, null, [new CounterSaleLine(medicine.ItemId, 2m, medicine.Batch.BatchId)], 0m,
-            [new SalePayment(PaymentMode.Cash, Math.Round(medicine.Batch.Mrp * 2m, MidpointRounding.AwayFromZero), null)], false));
-        var line = (await admin.GetAsync<PharmacySaleDetail>($"/api/v1/pharmacy/sales/{sold.Id}")).Items.Single();
-        var asked = await second.PostAsync<ApprovalRequestDto>($"/api/v1/pharmacy/sales/{sold.Id}/returns",
-            new SaleReturnRequest([new SaleReturnLine(line.Id, 1m, true)], "Doctor reduced the dose"));
+            [new SalePayment(PaymentMode.Cash, net, null)], false));
+        var line = (await seller.GetAsync<PharmacySaleDetail>($"/api/v1/pharmacy/sales/{sold.Id}")).Items.Single();
 
-        // The accountant decides it from what the request says, and may not open his record: it names him by the initials.
+        // A pharmacist who may not open his record may not ask for a return or a cancellation of the invoice, or take its balance:
+        // each would name him, and list his medicines.
+        var refusals = new (string Path, object Body)[]
+        {
+            ($"/api/v1/pharmacy/sales/{sold.Id}/returns", new SaleReturnRequest([new SaleReturnLine(line.Id, 1m, true)], "Doctor reduced the dose")),
+            ($"/api/v1/pharmacy/sales/{sold.Id}/cancel", new PharmacyReasonRequest("Billed twice by mistake")),
+            ($"/api/v1/pharmacy/sales/{sold.Id}/payments", new CollectPaymentRequest(PaymentMode.Cash, 1m, null)),
+        };
+        foreach (var (path, body) in refusals)
+        {
+            using var refused = await second.SendRawAsync(HttpMethod.Post, path, body);
+            refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden, path);
+            (await refused.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json, Ct)).GetProperty("code").GetString().ShouldBe("patient.restricted", path);
+        }
+
+        // The hospital administrator, who may open it, asks for one strip back in cash; the accountant decides it from what the
+        // request says, and may not open his record: it names him by the initials.
+        var asked = await hospitalAdmin.PostAsync<ApprovalRequestDto>($"/api/v1/pharmacy/sales/{sold.Id}/returns",
+            new SaleReturnRequest([new SaleReturnLine(line.Id, 2m, true)], "Doctor stopped the medicine"));
         var read = await accountant.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{asked.Id}");
         foreach (var request in new[] { asked, read })
         {

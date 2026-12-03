@@ -69,6 +69,12 @@ public sealed class SaleAdjustmentService(
             return Error.NotFound(nameof(PharmacySale), saleId);
         }
 
+        var access = await OpenableAsync(sale, ct);
+        if (access.IsFailure)
+        {
+            return access;
+        }
+
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var cash = await cashLimit.CheckAsync(sale.FacilityId, sale.PatientId, request.Mode == PaymentMode.Cash ? request.Amount : 0m, "invoice",
             c => PharmacyCashReceipts.CashForSaleAsync(db, sale.Id, c), ct);
@@ -108,6 +114,13 @@ public sealed class SaleAdjustmentService(
         if (sale is null)
         {
             return Error.NotFound(nameof(PharmacySale), saleId);
+        }
+
+        // The request names the patient and lists their medicines: asked only by whoever may open the record, as the invoice is.
+        var access = await OpenableAsync(sale, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         if (sale.HandledBy(currentUser.UserId))
@@ -233,6 +246,12 @@ public sealed class SaleAdjustmentService(
         if (sale is null)
         {
             return Error.NotFound(nameof(PharmacySale), saleId);
+        }
+
+        var access = await OpenableAsync(sale, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         if (sale.Status == SaleStatus.Cancelled)
@@ -501,6 +520,13 @@ public sealed class SaleAdjustmentService(
 
     private static string Items(IEnumerable<(string Name, string Batch, decimal Quantity)> items) =>
         string.Join("; ", items.Select(i => $"{i.Name} × {StockErrors.Format(i.Quantity)} (batch {i.Batch})"));
+
+    /// <summary>
+    /// A registered patient's invoice is acted on only by whoever may open the patient's record (a restricted record:
+    /// <see cref="PatientAccessGuard.EnsureCanOpenAsync"/>), as the invoice itself opens; a walk-in customer's by anyone.
+    /// </summary>
+    private async Task<Result> OpenableAsync(PharmacySale sale, CancellationToken ct) =>
+        sale.PatientId is { } patientId ? await guard.EnsureCanOpenAsync(patientId, ct) : Result.Success();
 
     /// <summary>The patient or customer as the approval request names them: a restricted patient by the initials (<see cref="PharmacyPrivacy.PartyAsync"/>).</summary>
     private async Task<string> PartyAsync(PharmacySale sale, CancellationToken ct)
