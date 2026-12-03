@@ -3,6 +3,7 @@ using System.Text.Json;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Modules.Patients.Services;
+using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Server.Persistence.Migrations;
 using HyFib.HealthCare360.SharedKernel;
@@ -173,6 +174,16 @@ public sealed class FamilyMemberNumberTests(HospitalServer server)
         var proved = await LinkAsync(portalLink);
         proved.RevokedAt.ShouldBeNull();
         proved.AccountPhoneConfirmedAt.ShouldBe(proved.LinkedAt, "its account holder signed in with the number when the link was made");
+
+        // Each link ended is on the patient's audit trail, so the front office can find the families to share with again.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var events = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking()
+                .Where(e => e.Action == "portal.family.ended" && (e.EntityId == deskLink.ToString() || e.EntityId == portalLink.ToString()))
+                .ToListAsync(Ct);
+            var ended1 = events.ShouldHaveSingleItem();
+            (ended1.EntityId, ended1.PatientId, ended1.Severity).ShouldBe((deskLink.ToString(), (Guid?)patient.Id, AuditSeverity.Warning));
+        }
     }
 
     private async Task<Guid> AddUnprovedLinkAsync(Guid patientId, string accountPhone, FamilyLinkSource source = FamilyLinkSource.FrontDesk)

@@ -1,3 +1,5 @@
+using HyFib.HealthCare360.Modules.Engagement.Domain;
+using HyFib.HealthCare360.Modules.Engagement.Features.FollowUps;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Scheduling.Domain;
@@ -113,6 +115,30 @@ public sealed class DeceasedPatientBookingTests(HospitalServer server)
 
         var after = await WaitlistEntryAsync(server, entry.Id);
         (after.Status, after.OfferCount).ShouldBe((WaitlistStatus.Waiting, 0), "the slot is not offered to the family's phone");
+    }
+
+    [Fact]
+    public async Task Recording_the_death_closes_the_open_follow_up_calls()
+    {
+        var desk = await server.SignInAsync(Users.FrontOffice);
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var (patient, _) = await RegisterAsync(desk, "Rukkumani");
+        var due = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromMinutes(330)).DateTime).AddDays(5);
+        var call = await admin.PostAsync<Guid>("/api/v1/crm/follow-ups",
+            new CreateFollowUpRequest(patient.Id, null, FollowUpType.ChronicReview, due, null, FollowUpPriority.Normal, null));
+
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<PatientDeaths>().MarkDeceasedAsync(patient.Id, DateTimeOffset.UtcNow.AddHours(-1), "a death certificate", Ct);
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().SaveChangesAsync(Ct);
+        }
+
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var task = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<FollowUpTask>().IgnoreQueryFilters().AsNoTracking()
+                .SingleAsync(t => t.Id == call, Ct);
+            (task.Status, task.CancelReason).ShouldBe((FollowUpStatus.Cancelled, "Closed when the patient's death was recorded."));
+        }
     }
 
     private async Task<List<NotificationDelivery>> MessagesToAsync(string phone, DateTimeOffset since)

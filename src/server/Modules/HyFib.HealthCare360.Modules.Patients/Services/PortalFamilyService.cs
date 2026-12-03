@@ -65,7 +65,8 @@ public sealed class PortalFamilyService(
         return new PatientPortalAccessDto(PatientContacts.Phone(ownPhone, full), links
             .Select(l => new PortalFamilyLinkDto(
                 l.Id, PatientContacts.Phone(l.AccountPhone, full)!, l.Relation, l.Source, l.LinkedAt, DisplayNameOf(l.LinkedByUserId), l.ConsentGivenBy,
-                PatientContacts.Phone(l.CodeSentTo, full), l.RevokedAt, DisplayNameOf(l.RevokedByUserId), l.RevokedReason, l.IsActive))
+                PatientContacts.Phone(l.CodeSentTo, full), l.RevokedAt, DisplayNameOf(l.RevokedByUserId), l.RevokedReason,
+                l.IsActive && l.AccountPhoneConfirmedAt is not null))
             .ToList());
 
         string? DisplayNameOf(Guid? userId) => userId is { } id ? names.GetValueOrDefault(id) : null;
@@ -118,7 +119,10 @@ public sealed class PortalFamilyService(
                 "The patient is registered with this mobile number, so its portal account sees the record already.");
         }
 
-        if (await db.Set<PortalFamilyLink>().AnyAsync(l => l.PatientId == patientId && l.AccountPhone == accountPhone && l.RevokedAt == null, ct))
+        // Only a link in force sees the record: one never proved (left by a server not yet upgraded, in a rolling update) is
+        // replaced by the link these codes make.
+        if (await db.Set<PortalFamilyLink>().Where(PortalFamilyLink.InForce)
+                .AnyAsync(l => l.PatientId == patientId && l.AccountPhone == accountPhone, ct))
         {
             return Error.Conflict("portal.family_already_linked", "This mobile number can already see the record.");
         }
@@ -233,9 +237,26 @@ public sealed class PortalFamilyService(
                 "The patient's mobile number changed after the code was sent, so nothing was shared. Send a new code to the number they have now.");
         }
 
-        if (await db.Set<PortalFamilyLink>().AnyAsync(l => l.PatientId == patientId && l.AccountPhone == code.AccountPhone && l.RevokedAt == null, ct))
+        if (await db.Set<PortalFamilyLink>().Where(PortalFamilyLink.InForce)
+                .AnyAsync(l => l.PatientId == patientId && l.AccountPhone == code.AccountPhone, ct))
         {
             return Error.Conflict("portal.family_already_linked", "This mobile number can already see the record.");
+        }
+
+        // A link never proved for this number (a server not yet upgraded made it) ends: the one made now replaces it. Saved
+        // first, so the one link in force per number and patient is never two at once.
+        var unproved = await db.Set<PortalFamilyLink>()
+            .Where(l => l.PatientId == patientId && l.AccountPhone == code.AccountPhone && l.RevokedAt == null && l.AccountPhoneConfirmedAt == null)
+            .ToListAsync(ct);
+        foreach (var old in unproved)
+        {
+            old.Revoke("Replaced by a link whose family member's number was confirmed with a code sent to it.", currentUser.UserId, now);
+            Audit(old, "portal.family.ended", $"The portal account of {Phone.Mask(old.AccountPhone)} never proved its number; replaced by a link made with a code to it");
+        }
+
+        if (unproved.Count > 0)
+        {
+            await db.SaveChangesAsync(ct);
         }
 
         var link = new PortalFamilyLink
