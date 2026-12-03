@@ -34,7 +34,7 @@ The dashboard needs any of the four management permissions.
 | GET | `/mine` | incidents.report | own **named** reports → `MyIncidentItem[]` |
 | GET | `/` | incidents.manage | filters `status, type, severity, sentinelOnly, openOnly, departmentId, from, to`, `search`; sort `occurredAt, reportedAt, severity, number` → `IncidentListItem` (incl. open CAPA count). Severity sorts by harm (NearMiss → Death), not alphabetically: enums are stored as text |
 | GET | `/{id}` | incidents.manage | → `IncidentDetail` (next allowed statuses, involved staff names, investigation status, CAPAs, `involvesDevice`, `isDeviceRelated`, the MvPI reports raised from it, `closureAskedAt` and `downgradeAskedAt` while a sentinel event's closing or re-grading waits); writes a PHI-access audit entry when a patient is linked |
-| PUT | `/{id}` | incidents.manage | `UpdateIncidentRequest {type, severity, sentinelKind, flagAsSentinel, location, departmentId, patientId, involvedStaffUserIds, version, involvesDevice, reason?}` (re-grading; becoming sentinel alerts the team) → 204. Re-grading a sentinel event so it is no longer sentinel needs a `reason` and answers 202 with the approval (`quality.sentinel_downgrade`): nothing is saved until the quality manager approves |
+| PUT | `/{id}` | incidents.manage | `UpdateIncidentRequest {type, severity, sentinelKind, flagAsSentinel, location, departmentId, patientId, involvedStaffUserIds, version, involvesDevice, reason?}` (re-grading; becoming sentinel alerts the team) → 204. A closed incident re-graded as a sentinel event opens again (to UnderReview, its reopen count up, with the note "Reopened: re-graded as a sentinel event (…)"): its root-cause analysis is now due and closing it again waits for the quality manager, so it is never left closed as sentinel with neither. Re-grading a sentinel event so it is no longer sentinel needs a `reason` and answers 202 with the approval (`quality.sentinel_downgrade`): nothing is saved until the quality manager approves |
 | POST | `/{id}/transition` | incidents.manage | `TransitionIncidentRequest {status, note}` → 204; closing a sentinel event (on its completed RCA) answers 202 with the approval (`quality.sentinel_close`) and the incident stays where it is until approved |
 | POST | `/{id}/assign` | incidents.manage | `AssignIncidentRequest {userId}` (a Reported incident moves to UnderReview; the assignee is notified) |
 | GET | `/{id}/investigation` | incidents.manage | → `InvestigationDto` |
@@ -202,11 +202,11 @@ days, both inclusive; each one's numerator and denominator are below, and its ar
 | `CLABSI` · `CAUTI` · `VAP` | confirmed cases of the type, date of event in the period | central-line · urinary-catheter · ventilator days | per 1,000 |
 | `FALL-RATE` | falls recorded on the nursing chart | in-patient days | per 1,000 |
 | `PRESSURE-ULCER` | pressure injuries not present on admission | in-patient days | per 1,000 |
-| `SENTINEL-RCA` | sentinel events reported in the period with the RCA completed within 30 days of the report | sentinel events reported | % |
+| `SENTINEL-RCA` | sentinel events reported in the period with the RCA completed within 30 days of the report | sentinel events reported whose outcome is known: an event whose RCA is not complete while its 30 days have not ended is left out (Excluded, with the day they end), not counted as missed | % |
 | `RTN-ICU-48` | transfers out of critical care (`BedAssignment.IsCriticalCare`) followed by critical care again within 48 h | transfers out of critical care to a ward | % |
 | `RTN-OT-48` | urgent or emergency operations started within 48 h of the same patient's previous operation in the stay | operations completed | % |
 | `REINTUB-48` | extubations (planned or accidental end of a ventilator episode) followed by ventilation again within 48 h in the stay | extubations | % |
-| `TRANSF-RXN` | transfusion reactions (onset in the period) | units transfused at the bedside | % |
+| `TRANSF-RXN` | units transfused at the bedside in the period that caused a reaction, whenever it began (a delayed one is looked for up to 30 days on), each counted once | units transfused at the bedside | % (one population: a reaction to a unit with no bedside record, or given in another period, is listed as Excluded) |
 | `MORTALITY` | in-patients who died (`AdmissionStatus.Expired`) | discharges of every kind | % |
 | `LAMA-DAMA` | in-patients who left or were discharged against medical advice | discharges of every kind | % |
 | `DISCH-TAT` | minutes from starting the discharge to the patient leaving, planned discharges | planned discharges started in HC360 | average minutes |
@@ -222,7 +222,10 @@ surface up to 30 days, or 90 with an implant, after the operation), so recomputi
 
 **Monthly computation.** `IndicatorComputationJob` computes the month just ended for every active facility after 02:00 IST
 on each of the first 10 days of the next month (so documentation entered late is taken in); then the month's values stand
-until someone recomputes them. Job nodes only, under a cluster-wide advisory lock. A stored computed value carries
+until someone recomputes them. The measures whose records settle only weeks after the month (`SENTINEL-RCA`, whose events
+have 30 days for their RCA, and `TRANSF-RXN`, whose delayed reactions come days later) are computed once more on those days
+for the month before, by when every record of it has had its time (`IndicatorMeasures.SettlingMeasures`). Job nodes only,
+under a cluster-wide advisory lock. A stored computed value carries
 `isComputed` and `computedAt`, and the denominator note (patient days from N stays, device days from N episodes). A value
 the quality team **entered by hand** for the period (before the indicator was computed) is never overwritten
 (`KeptHandEntry`); a period with nothing to measure stores nothing; an indicator whose records are not in this
@@ -284,7 +287,7 @@ laboratory raises no event when it verifies a result, so the alert comes within 
 | POST | `/devices` | hai.devices or hai.manage | `InsertDeviceRequest {admissionId or admissionNumber, device, detail, insertedAt, notes}` → 201 |
 | POST | `/devices/{id}/remove` | hai.devices or hai.manage | `RemoveDeviceRequest {removedAt, reason, version}`; 422 `hai.device_removed` the second time |
 | GET | `/cases?status&type&from&to` | hai.manage | → `HaiCaseListItem[]` (UHID, whether the checklist meets the definition) |
-| GET | `/cases/{id}` | hai.manage | → `HaiCaseDetail` (the checklist, device eligibility and device day, days after the operation, what is missing); audited as PHI access |
+| GET | `/cases/{id}` | hai.manage | → `HaiCaseDetail` (the checklist, device eligibility and device day, days after the operation, what is missing); audited as PHI access. A case names its patient, so it opens, and is raised, reviewed, decided or its operations listed, only for a user who may open the patient's record: a restricted (VIP) record stays closed to the rest (403 `patient.restricted`), as the MvPI reports do; the list shows such a patient's UHID as "Restricted record" |
 | POST | `/cases` | hai.manage | `RaiseHaiCaseRequest {type, patientId, deviceEpisodeId, eventOn, organism, notes}` → 201 (a case the team raises) |
 | PUT | `/cases/{id}` | hai.manage | `ReviewHaiCaseRequest {criteriaMet[], eventOn, deviceEpisodeId, surgeryBookingId, surgeryReference, operatedOn, notes, version}` |
 | POST | `/cases/{id}/confirm` · `/rule-out` · `/reopen` | hai.manage | `DecideHaiCaseRequest {note, version}` |
@@ -305,7 +308,14 @@ compliant (with what was found) or not applicable. Completion needs every item a
 the next one. A non-compliance's **CAPA** is raised by the quality team (`quality.capa.manage`) in the CAPA register (source
 Audit) with an owner and a due date; the owner does it, and its effectiveness is verified by someone other than the owner
 (`capa.self_verification`). The audit **closes** only when every CAPA it raised is verified or cancelled (422
-`audit.capas_open`). An audit that raised CAPAs cannot be cancelled. Compliance = compliant ÷ items that apply.
+`audit.capas_open`) and every non-compliance still has one: **cancelling a non-compliance's CAPA unlinks it from the
+finding**, which while the audit is open can then be answered again, and which needs another CAPA before the audit
+completes, or, once completed, before it closes (422 `audit.finding_without_capa`; a completed audit takes the new CAPA).
+A finding linked to a CAPA cancelled before this rule is unlinked the next time the audit changes. An audit that raised
+CAPAs cannot be cancelled. A finding, or a CAPA raised for one, is saved over the audit as the client last read it: the
+audit's version moves with every finding, so two auditors recording the same audit at once are told of each other (409)
+instead of the second overwriting the first, and a CAPA and its link to the finding are saved together. Compliance =
+compliant ÷ items that apply.
 
 | Method | Path | Permission | Body → Response |
 |---|---|---|---|
@@ -369,6 +379,10 @@ notices: incident assigned (to the assignee), CAPA assigned or reassigned (to th
 | `quality.mvpi` | `{FAC}MDAE{YY}{SEQ:5}` (device adverse event report to MvPI) | yearly |
 | `quality.hai` | `{FAC}HAI{YY}{SEQ:4}` (infection surveillance case) | yearly |
 | `quality.audit` | `{FAC}AUD{YY}{SEQ:4}` (internal audit) | yearly |
+
+Every number is taken in the transaction that saves its record (an incident another module raises in that module's
+transaction, or one of its own when it has none), so a record refused or failing to save gives its number back: the
+registers have no gaps.
 
 ## Seed data (`QualitySeeder`, order 120, idempotent by code)
 Twenty-two monthly NABH indicators:
