@@ -47,7 +47,6 @@ import { usePermission } from '@/lib/permissions';
 import { PatientBannerWithFlags } from '@/modules/emr/PatientBannerWithFlags';
 import type { BatchStock } from '@/modules/inventory/api';
 import { sumNumbers } from '@/modules/inventory/decimal';
-import { usableQuantity } from '@/modules/inventory/fefo';
 import { formatQty, parseNumber } from '@/modules/inventory/format';
 import { workflowTone } from '@/modules/inventory/labels';
 import { LineTable } from '@/modules/inventory/LineTable';
@@ -72,6 +71,7 @@ import {
   planWardIssue,
   shortDatedText,
   suggestedQuantity,
+  wardUsableQuantity,
   type ShortDatedBatch,
   type WardIssuePlan,
 } from '@/modules/pharmacy/dispense';
@@ -182,7 +182,7 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
   const plans: LinePlan[] = openLines.map((line) => {
     const minDays = indentLineShelfLifeDays(line);
     const batches = stock.batches.get(line.itemId);
-    const usable = batches ? usableQuantity(batches, minDays) : null;
+    const usable = batches ? wardUsableQuantity(batches, minDays, line.remainingQuantity) : null;
     const suggested = usable === null ? line.remainingQuantity : suggestedQuantity(line.remainingQuantity, usable);
     const quantityText = quantities[line.id] ?? String(suggested);
     const quantity = parseNumber(quantityText) ?? 0;

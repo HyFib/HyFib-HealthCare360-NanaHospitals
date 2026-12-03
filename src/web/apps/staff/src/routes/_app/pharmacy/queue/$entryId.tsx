@@ -112,6 +112,7 @@ import {
   substitutionProblems,
   substitutionWithForm,
   suggestedQuantity,
+  wardUsableQuantity,
   wardShelfLifeDays,
   type BatchIssuePlan,
   type ShortDatedBatch,
@@ -383,7 +384,11 @@ function EntryScreen({
         ? wardShelfLifeDays(line.durationDays, line.requestedQuantity, issued)
         : dispensingShelfLifeDays(line.durationDays);
     const batches = item ? stock.batches.get(item.itemId) : undefined;
-    const usable = batches ? usableQuantity(batches, daysFor(line.remainingQuantity)) : null;
+    const usable = batches
+      ? entry.isInpatient
+        ? wardUsableQuantity(batches, daysFor(line.remainingQuantity), line.remainingQuantity)
+        : usableQuantity(batches, daysFor(line.remainingQuantity))
+      : null;
     const suggested = usable === null ? line.remainingQuantity : suggestedQuantity(line.remainingQuantity, usable);
     const quantityText = choice.quantity ?? String(suggested);
     const quantity = parseNumber(quantityText) ?? 0;

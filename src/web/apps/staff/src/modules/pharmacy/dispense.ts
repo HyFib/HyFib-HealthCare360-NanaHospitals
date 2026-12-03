@@ -139,6 +139,19 @@ export function shortDatedText(batches: readonly ShortDatedBatch[]): string {
     .join(', ');
 }
 
+/**
+ * What can go to the ward now for `wanted`: what lasts `minimumShelfLifeDays`, or, when that does not cover it, what is
+ * in date today, which goes out short-dated with a reason (planWardIssue).
+ */
+export function wardUsableQuantity(
+  batches: readonly FefoBatch[],
+  minimumShelfLifeDays: number,
+  wanted: number,
+): number {
+  const lasting = usableQuantity(batches, minimumShelfLifeDays);
+  return lasting >= wanted ? lasting : usableQuantity(batches, 0);
+}
+
 export interface WardIssuePlan extends BatchIssuePlan {
   /**
    * Batches that do not last the days the issue supplies, taken because nothing in the store lasts that long: the issue

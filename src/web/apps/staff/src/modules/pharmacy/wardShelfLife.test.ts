@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { indentLineShelfLifeDays, planBatchIssue, planWardIssue, wardShelfLifeDays } from './dispense';
+import {
+  indentLineShelfLifeDays,
+  planBatchIssue,
+  planWardIssue,
+  wardShelfLifeDays,
+  wardUsableQuantity,
+} from './dispense';
 
 // Issues to the ward (review finding PH-3): a batch lasts what the issue supplies, as the server asks
 // (InpatientPharmacyService.WardShelfLifeDays). An indent, daily or STAT, lasts to the end of tomorrow; against the
@@ -83,6 +89,11 @@ describe('an issue to the ward when nothing lasts that long', () => {
     ]);
     expect(short.problems).not.toEqual([]);
     expect(short.shortDated).toEqual([]);
+  });
+
+  it('suggests what is in date today when what lasts does not cover the quantity', () => {
+    expect(wardUsableQuantity([batch('ENDS-TODAY', 0, 50)], 1, 9)).toBe(50);
+    expect(wardUsableQuantity([batch('ENDS-TODAY', 0, 50), batch('LASTS', 30, 20)], 1, 9)).toBe(20);
   });
 
   it('needs nothing extra when everything lasts', () => {

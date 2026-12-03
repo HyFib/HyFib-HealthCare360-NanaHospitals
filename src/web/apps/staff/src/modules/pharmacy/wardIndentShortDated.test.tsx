@@ -75,7 +75,7 @@ describe('a STAT indent with only stock that expires today', SCREEN_TESTS, () =>
     expect(issue).toBeEnabled();
 
     await user.click(issue);
-    const ask = await screen.findByRole('dialog', { name: 'Issue short-dated stock?' }, SLOW);
+    const ask = await screen.findByRole('alertdialog', { name: 'Issue short-dated stock?' }, SLOW);
     await user.type(within(ask).getByRole('textbox'), 'STAT dose due now; delivery tomorrow');
     await user.click(within(ask).getByRole('button', { name: 'Issue with this reason' }));
 
