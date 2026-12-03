@@ -63,4 +63,30 @@ describe('a ward indent issued after the patient moved', SCREEN_TESTS, () => {
     expect(within(dialog).getByText(/The indent was raised from General Ward — Male \/ GW-07/)).toBeInTheDocument();
     expect(server.requests.filter((r) => r.method === 'GET' && r.path === STAY)).not.toHaveLength(0);
   });
+
+  it('does not say where to send them when the stay cannot be read, and labels the ward as raised', async () => {
+    server = fakeServer({
+      ...PHARMACY_ANSWERS,
+      ...WARD_ANSWERS,
+      'GET /api/v1/print/letterhead': { name: 'Nana Hospitals' },
+      'POST /api/v1/pharmacy/ip-issues': json(
+        { id: '0192a000-0000-7000-8000-00000000f9a1', number: 'IPI2600999', totalAmount: 120 },
+        201,
+      ),
+      [`GET ${STAY}`]: json({ title: 'Unavailable' }, 503),
+    });
+    const user = userEvent.setup();
+    openScreen(`/pharmacy/ward-indents/${RECORD_ID}`);
+
+    await user.click(await screen.findByRole('button', { name: /to the ward \(F9\)/ }, SLOW));
+    const dialog = await screen.findByRole('dialog', { name: 'Issued to the ward' }, SLOW);
+    expect(
+      await within(dialog).findByText(
+        /Raised from General Ward — Male \/ GW-07; the patient's current bed could not be checked/,
+        {},
+        SLOW,
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/^Send to/)).not.toBeInTheDocument();
+  });
 });
