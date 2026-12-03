@@ -78,18 +78,25 @@ Desktop, and the test server's removal.
 `.github/workflows/release.yml`) that runs in the `release-signing` environment. The key, `HC360_RELEASE_SIGNING_KEY`,
 is a secret of that environment, never of the repository: a repository secret is read by any workflow run on any
 branch, a pull request's included, whatever its copy of the workflow says. Environments are repository settings, which
-an administrator of the repository sets up once, before the key is made (`Sign-HC360Release.ps1 -NewKey` stores it in the
-environment, and stops if there is none):
+an administrator of the repository sets up once, before the key is made and **before any tag `v*` is pushed**: a workflow
+run that names an environment which is not there makes it, with no rules at all. `Sign-HC360Release.ps1 -NewKey` stores the
+key only in an environment set up as below, and stops otherwise:
 1. Settings › Environments › *New environment*: `release-signing`.
 2. *Required reviewers*: the people who approve a release (one is enough; tick *Prevent self-review*), so a tag waits for
-   one of them before anything is signed.
+   one of them before anything is signed. A reviewer approves only once they have checked that the run's commit is the
+   main commit meant for the release, and that CI passed on it.
 3. *Deployment branches and tags*: *Selected branches and tags*, with one rule of type *Tag*: `v*.*.*`. No branch.
 4. *Allow administrators to bypass configured protection rules*: off.
 5. The secret: run `tools\release\Sign-HC360Release.ps1 -NewKey` (docs/security/SECURITY.md, "Release signing key"),
    which stores the key as the environment's secret. A key already stored as a repository secret: store it in the
-   environment, then delete the repository secret (Settings › Secrets and variables › Actions).
+   environment, then delete the repository secret (Settings › Secrets and variables › Actions). A key made to replace it
+   (`HC360_RELEASE_SIGNING_KEY_NEXT`, docs/security/SECURITY.md, "Rotating it") goes in the environment too
+   (`-NewKey -SecretName HC360_RELEASE_SIGNING_KEY_NEXT`).
 6. Settings › Rules › Rulesets › *New tag ruleset*: target `v*.*.*`, restricting creation, update and deletion to the
    release managers, so that only they can push the tag that starts a release.
+7. Check that the organisation has no secret named `HC360_RELEASE_SIGNING_KEY` (the organisation's Settings › Secrets and
+   variables › Actions): one there would be given to every job of the repository, and the environment's would not keep the
+   key from them.
 The CI check, the build and the bundle run with no secret; the job that attaches the packages to the GitHub release is
 the only one that may write to the repository.
 
@@ -976,9 +983,14 @@ administrator can write; a user's own settings cannot turn them on, and `"disabl
 **The machine policy is IT's only when administrators own it.** Any Windows user may make a file in `%ProgramData%`, so
 HC360 Desktop and its updater take `%ProgramData%\HyFib\HC360Desktop\policy.json` only when Administrators, SYSTEM or
 TrustedInstaller own it and nobody else may change it; otherwise they ignore all of it and log why. The installer makes
-the folder (or takes it over) for administrators to change and users to read, and gives `policy.json` those rights, also
-when IT wrote it by hand: run the installer again after editing the policy by hand, or give it the same rights yourself.
-A `policy.json` someone else made before the installer ran is renamed `policy.not-from-an-administrator-<time>.json`.
+`%ProgramData%\HyFib` and the folder for administrators to change and users to read, and gives `policy.json` those
+rights when it writes it, or when an administrator wrote it by hand: run the installer again after editing the policy by
+hand, or give it the same rights yourself. The installer takes over nothing someone else made: a `HC360Desktop` folder
+another account owns is renamed `HC360Desktop.not-from-an-administrator-<time>` (its printers too, which are then set
+again) and made anew, and a `policy.json` another account owns is renamed `policy.not-from-an-administrator-<time>.json`.
+The server and lab agent installers do the same for `%ProgramData%\HyFib`; the lab agent's installer puts aside a
+configuration folder anyone else owns or may change (the PC is then enrolled again), and the server's installer stops,
+naming what it found, rather than take over or move its data folder, which holds the hospital's keys.
 
 **Tablets and browsers**:
 1. Download `https://HC360-SRV:7360/api/v1/system/ca-certificate`.
@@ -2333,8 +2345,9 @@ It refuses while the standby does not stream, as saving would pause at once. It 
 replication should be strict, so that HC360 can tell a pause, a suspension and a server never made strict apart.
 
 **Strict replication needs PostgreSQL itself, not PgBouncer in transaction pooling.** HC360's connection
-(`ConnectionStrings:Hospital`) must reach PostgreSQL directly, or through PgBouncer in session pooling mode: the same
-rule as for `ConnectionStrings:Signals` (section 10). HC360 lets some of its own bookkeeping, such as the record of a
+(`ConnectionStrings:Hospital`) must reach PostgreSQL directly, or through PgBouncer in session pooling mode. Section 10
+asks the same of `ConnectionStrings:Signals`, a connection string of its own, for another reason (its notifications); with
+strict replication, the main connection string must follow the rule too. HC360 lets some of its own bookkeeping, such as the record of a
 sign-in, commit without waiting for the standby, so that signing in goes on while saving is paused, and it does so with a
 setting of its database session (`synchronous_commit = local`). PgBouncer in transaction pooling would hand that
 session on to other saves, patient data included, which then would not wait for the standby either: a failover could
@@ -2698,7 +2711,8 @@ the **job lease**, so exactly one runs them at a time and another takes over if 
   the server signs in to the database"). If the nodes reach it through PgBouncer in transaction pooling, also set
   `ConnectionStrings:Signals` to PostgreSQL itself: PgBouncer in that mode does not pass on the notifications that keep
   the nodes' caches in step, and a node that cannot hear them reads everything from the database (it says so in its
-  log).
+  log). With strict replication, `ConnectionStrings:Hospital` must not go through PgBouncer in transaction pooling
+  either ("Strict replication needs PostgreSQL itself", section 9).
 - A **file share** for the keys and documents, on a server that is backed up and kept as secure as the Server Node.
   Give each node's computer account (`HOSPITAL\HC360-API1$`, …) *Modify* on it, and nobody else but Administrators: the
   service account, `NT SERVICE\HC360Server`, reaches the network as its computer.

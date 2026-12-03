@@ -75,6 +75,14 @@ Set-Content -LiteralPath (Join-Path $fakeGh 'gh.cmd') -Encoding ASCII -Value @(
     'exit /b %ERRORLEVEL%')
 Set-Content -LiteralPath (Join-Path $fakeGh 'fake-gh.ps1') -Encoding UTF8 -Value @'
 Add-Content -LiteralPath (Join-Path $PSScriptRoot 'calls.txt') -Value ($args -join ' ')
+if ($args[0] -eq 'api' -and $args[1] -like '*/deployment-branch-policies') {
+    '{"total_count":1,"branch_policies":[{"id":1,"name":"v*.*.*","type":"tag"}]}'
+    exit 0
+}
+if ($args[0] -eq 'api') {
+    '{"name":"release-signing","can_admins_bypass":false,"protection_rules":[{"type":"required_reviewers","prevent_self_review":true,"reviewers":[{"type":"User","reviewer":{"login":"release-manager"}}]},{"type":"branch_policy"}],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
+    exit 0
+}
 if ($args[0] -eq 'secret' -and $args[1] -eq 'list') {
     if ($env:HC360_TEST_GH_REFUSE) { [Console]::Error.WriteLine('HTTP 403: Resource not accessible by integration'); exit 1 }
     exit 0
@@ -277,6 +285,28 @@ try {
 }
 finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# Review: -NewKey stores the key only in an environment that keeps it to releases. GitHub makes an environment without
+# rules when a workflow names one that is not there, so its being there says nothing.
+Write-Host '-NewKey stores the key only in an environment kept to releases'
+$signerAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '..\..\tools\release\Sign-HC360Release.ps1'), [ref] $null, [ref] $null)
+$environmentCheck = @($signerAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-EnvironmentProblem' }, $true))
+Assert ($environmentCheck.Count -eq 1) 'Sign-HC360Release.ps1 checks the environment (Get-EnvironmentProblem)'
+if ($environmentCheck.Count -eq 1) {
+    . ([scriptblock]::Create($environmentCheck[0].Extent.Text))
+    $kept = '{"can_admins_bypass":false,"protection_rules":[{"type":"required_reviewers","reviewers":[{"type":"User"}]}],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
+    $tagOnly = '{"branch_policies":[{"name":"v*.*.*","type":"tag"}]}'
+    Assert ($null -eq (Get-EnvironmentProblem 'release-signing' $kept $tagOnly)) 'one with a required reviewer, the tag v*.*.* alone, and no administrators'' bypass'
+    $made = '{"can_admins_bypass":true,"protection_rules":[],"deployment_branch_policy":null}'
+    $problem = Get-EnvironmentProblem 'release-signing' $made '{"branch_policies":[]}'
+    Assert ($problem -match 'no required reviewers' -and $problem -match 'selected tags alone' -and $problem -match 'pass its rules by') "never one as GitHub makes it unasked (found: $problem)"
+    Assert ($null -ne (Get-EnvironmentProblem 'release-signing' ($kept -replace '"can_admins_bypass":false', '"can_admins_bypass":true') $tagOnly)) 'nor one administrators may pass by'
+    Assert ($null -ne (Get-EnvironmentProblem 'release-signing' $kept '{"branch_policies":[{"name":"v*.*.*","type":"tag"},{"name":"main","type":"branch"}]}')) 'nor one that admits a branch too'
+    Assert ($null -ne (Get-EnvironmentProblem 'release-signing' $kept '{"branch_policies":[{"name":"*","type":"tag"}]}')) 'nor one that admits any tag'
+    Assert ($null -ne (Get-EnvironmentProblem 'release-signing' ($kept -replace '"custom_branch_policies":true', '"custom_branch_policies":false') $tagOnly)) 'nor one open to every branch'
+    $signerText = $signerAst.Extent.Text
+    Assert ($signerText.IndexOf('Get-EnvironmentProblem $Environment') -lt $signerText.IndexOf("'secret', 'set'")) 'it checks before anything is stored'
 }
 
 # Review DK-5: the key was a repository secret, which a workflow run on any branch of the repository could read, and the

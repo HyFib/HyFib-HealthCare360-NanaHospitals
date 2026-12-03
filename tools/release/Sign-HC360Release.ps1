@@ -216,6 +216,30 @@ function Get-CopyDifferences([string[]] $Key, [string[]] $Copy) {
         })
 }
 
+# Why the environment the key goes to does not keep it to releases, or $null: GitHub's answers about it ($EnvironmentJson,
+# from repos/<repository>/environments/<name>) and its deployment rules ($PoliciesJson, from .../deployment-branch-policies).
+# It must wait for a required reviewer, admit only tags v*.*.* (no branch), and not let administrators pass its rules by.
+# A tag pushed before the environment had these rules would have made it without them, open to every run.
+function Get-EnvironmentProblem([string] $Name, [string] $EnvironmentJson, [string] $PoliciesJson) {
+    try {
+        $environment = $EnvironmentJson | ConvertFrom-Json
+        $policies = $PoliciesJson | ConvertFrom-Json
+    }
+    catch { return "GitHub's answer about the $Name environment could not be read." }
+    $problems = @()
+    $rules = @(if ($environment.PSObject.Properties.Name -contains 'protection_rules') { $environment.protection_rules })
+    if (@($rules | Where-Object { $_.type -eq 'required_reviewers' -and @($_.reviewers).Count -gt 0 }).Count -eq 0) { $problems += 'it has no required reviewers' }
+    $branchPolicy = if ($environment.PSObject.Properties.Name -contains 'deployment_branch_policy') { $environment.deployment_branch_policy } else { $null }
+    if (-not $branchPolicy -or $branchPolicy.custom_branch_policies -ne $true -or $branchPolicy.protected_branches -eq $true) { $problems += 'it does not admit selected tags alone' }
+    $admitted = @(if ($policies.PSObject.Properties.Name -contains 'branch_policies') { $policies.branch_policies })
+    if ($admitted.Count -ne 1 -or $admitted[0].name -ne 'v*.*.*' -or $admitted[0].type -ne 'tag') {
+        $problems += "it admits $(@($admitted | ForEach-Object { "$($_.type) $($_.name)" }) -join ', ') instead of the tag v*.*.* alone"
+    }
+    if (-not ($environment.PSObject.Properties.Name -contains 'can_admins_bypass') -or $environment.can_admins_bypass -ne $false) { $problems += 'administrators may pass its rules by' }
+    if ($problems.Count -eq 0) { return $null }
+    return "The $Name environment does not keep the key to releases: $($problems -join '; '). Set it up as docs/deployment/DEPLOYMENT.md (""The release signing environment"") says, then run this again. Nothing was made or stored."
+}
+
 if ($NewKey) {
     if ($Host.Name -ne 'ConsoleHost') { throw 'Run -NewKey in a PowerShell window (Windows PowerShell or PowerShell 7), not in an editor.' }
     $logging = Get-LoggingPolicyProblem
@@ -225,6 +249,11 @@ if ($NewKey) {
     $ghPath = $gh[0].Source
     $access = Invoke-Gh $ghPath @('secret', 'list', '--env', $Environment, '--repo', $Repository)
     if ($access.ExitCode -ne 0) { throw "GitHub CLI cannot manage the secrets of the $Environment environment of $Repository ($("$($access.Error)".Trim())). Make the environment first, as docs/deployment/DEPLOYMENT.md (""The release signing environment"") says, and run ""gh auth login"" as an administrator of the repository, then this again." }
+    $environmentInfo = Invoke-Gh $ghPath @('api', "repos/$Repository/environments/$Environment")
+    $policyInfo = Invoke-Gh $ghPath @('api', "repos/$Repository/environments/$Environment/deployment-branch-policies")
+    if ($environmentInfo.ExitCode -ne 0 -or $policyInfo.ExitCode -ne 0) { throw "GitHub CLI cannot read the $Environment environment of $Repository ($("$($environmentInfo.Error) $($policyInfo.Error)".Trim())). Make it as docs/deployment/DEPLOYMENT.md (""The release signing environment"") says, then run this again." }
+    $environmentProblem = Get-EnvironmentProblem $Environment $environmentInfo.Output $policyInfo.Output
+    if ($environmentProblem) { throw $environmentProblem }
 
     $parameters = New-Object System.Security.Cryptography.CngKeyCreationParameters
     $parameters.ExportPolicy = [System.Security.Cryptography.CngExportPolicies]::AllowPlaintextExport
