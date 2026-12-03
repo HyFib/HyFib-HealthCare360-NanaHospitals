@@ -20,9 +20,12 @@ stays on, with a wired connection; the videos are about 1.5 GB and each person s
 ## What you need
 
 - **Node.js 22.16 or newer** (it has SQLite built in; the portal needs `statement.columns()`, new in 22.16, and refuses
-  to start on an older one): <https://nodejs.org> (LTS).
+  to start on an older one): <https://nodejs.org> (LTS). On Windows, installed for all users in Program Files, as its
+  installer does: `setup-windows.ps1` does not use one in a person's own folders (nvm, fnm, scoop), nor nvm's link at
+  `C:\Program Files\nodejs`, as anyone who can change it could run code as the start-up tasks.
 - **cloudflared**:
-  <https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/> (Windows: the `.msi`).
+  <https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/> (Windows: the `.msi`, which
+  installs it in Program Files; the same rule).
 - A **Cloudflare login** that can manage the **hyfib.com** zone (only in the browser, in step 4; no token is stored here).
 - This repository (`git clone`, or **Code › Download ZIP** of `main`), and the **video package** (the six zip parts).
 
@@ -53,14 +56,18 @@ for one): copy the zips to a folder on `C:` first. It:
    videos unzipped before in `C:\hc360-training\videos`, checks that every module's video is there, then makes
    `C:\hc360-training\Videos by department`: a folder per department with its videos in the order to watch them,
    captions beside them (see "1. The videos");
-6. brings the database up to date and puts the accounts in;
-7. registers scheduled tasks (Task Scheduler, folder **HyFib\Training**) that run the portal and the tunnel as SYSTEM
-   from Windows' start-up, whether or not anyone signs in, and start each again 10 seconds after it stops; a backup of
-   the database every night at 02:30 (the newest 30 kept); and keeps the computer from sleeping on mains power;
+6. brings the database, `C:\hc360-training\database\training.sqlite`, up to date and puts the accounts in;
+7. registers scheduled tasks (Task Scheduler, folder **HyFib\Training**) that run from Windows' start-up, whether or not
+   anyone signs in, and start each again 10 seconds after it stops: the portal as **LOCAL SERVICE** and the tunnel as
+   SYSTEM; a backup of the database every night at 02:30 (the newest 30 kept) as **NETWORK SERVICE**; and keeps the
+   computer from sleeping on mains power. The portal answers the internet, so it runs with an identity of its own (its
+   task SID) and no privileges, and may change only the database and its logs, and read only its copy and the videos:
+   it cannot read the tunnel's credentials or the accounts' files;
 8. checks the portal on this computer, then through the tunnel at `https://training-origin.hyfib.com/training`.
 
 `C:\hc360-training` and `C:\hc360-accounts` are made private to SYSTEM, the Administrators and you. The logs are in
-`C:\hc360-training\logs`. Then do step 5 below (the Demo site run), once.
+`C:\hc360-training\logs` (the portal's in `logs\portal`, the backup's in `logs\backup`). A database the script set up
+before, at `C:\hc360-training\training.sqlite`, is moved into `database` by its next run. Then do step 5 below (the Demo site run), once.
 
 Run the script again at any time, without `-ZipFolder` and `-Roster`: after a `git pull` it copies the new version,
 backs up the database, applies the new migrations and starts the portal again. A later run changes nothing at
@@ -199,7 +206,9 @@ node src/web/training/node/server.mjs --backup "D:\backups\training-$(Get-Date -
 ```
 
 and keep the copies off this computer (`setup-windows.ps1` does it every night, into `C:\hc360-training\backups` or
-`-BackupDir`). To restore, stop the portal and put a copy back as `training.sqlite`.
+`-BackupDir`: a share there must let the computer's own account write, as NETWORK SERVICE reaches it as the computer).
+To restore, stop the portal and put a copy back as `training.sqlite` (with `setup-windows.ps1`,
+`C:\hc360-training\database\training.sqlite`), then run the script again.
 
 ## Updating
 

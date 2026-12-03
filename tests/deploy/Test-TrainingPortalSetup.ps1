@@ -1,10 +1,12 @@
 ﻿<#
 .SYNOPSIS
     Runs the training portal's Windows setup (src/web/training/node/setup-windows.ps1) on this machine as a person
-    runs it, without the tunnel, and checks what it set up: the portal running as SYSTEM from a start-up task and
-    answering as the Worker does, an account from the staff list signing in and watching a video, the portal back
-    after it is killed, the nightly backup, an update that keeps the accounts and leaves a tunnel set up before as it
-    was, and the removal. First, from the script itself, when a later run changes nothing at Cloudflare.
+    runs it, without the tunnel, and checks what it set up: the portal running as LOCAL SERVICE, with a SID of its own
+    and no privilege but passing through folders, from a start-up task, and answering as the Worker does; what it may
+    open; an account from the staff list signing in and watching a video, the portal back after it is killed, the
+    nightly backup as NETWORK SERVICE, an update that keeps the accounts (and moves a database from before its folder of
+    its own) and leaves a tunnel set up before as it was, and the removal. First, from the script itself: when a later
+    run changes nothing at Cloudflare, the task SIDs, and which Node.js and cloudflared the tasks may run.
 
 .DESCRIPTION
     The video package is made here (a few bytes for each module, in two zip parts, as training/pipeline/package.mjs
@@ -98,6 +100,19 @@ function Wait-Answer([int] $Seconds) {
     return $false
 }
 
+# A task's account as a SID, whichever way Task Scheduler names it.
+function ConvertTo-Sid([string] $Account) {
+    if ($Account -match '^S-1-') { return $Account }
+    return (New-Object System.Security.Principal.NTAccount $Account).Translate([System.Security.Principal.SecurityIdentifier]).Value
+}
+
+# The rules a folder or file has for a SID: its rights, or $null.
+function Get-RightsOf([string] $Path, [string] $Sid) {
+    $rules = @((Get-Acl -LiteralPath $Path).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $Sid })
+    if (-not $rules.Count) { return $null }
+    return ($rules | ForEach-Object { [string] $_.FileSystemRights }) -join '; '
+}
+
 # Callers count it with @(Get-PortalProcess): PowerShell unrolls what a function returns, so one process comes back as
 # one object, and none as nothing, which Windows PowerShell's strict mode cannot count.
 function Get-PortalProcess {
@@ -129,6 +144,35 @@ Assert ($null -eq (Get-SetUpTunnel $record $idFile 'hc360-training' 'training-or
 [System.IO.File]::WriteAllText($idFile, 'not JSON')
 Assert ($null -eq (Get-SetUpTunnel $record $idFile 'hc360-training' 'training-origin.hyfib.com')) 'credentials it cannot read: set up again'
 
+Write-Host 'The task SIDs, as Task Scheduler works them out'
+$functions = @{}
+foreach ($found in $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) { $functions[$found.Name] = $found }
+foreach ($name in 'Get-TaskSid', 'Get-ProgramFilesFolder', 'Test-AdminOnlyProgram') {
+    if (-not $functions.ContainsKey($name)) { throw "setup-windows.ps1 no longer defines $name." }
+    . ([scriptblock]::Create($functions[$name].Extent.Text))
+}
+$sids = @{}
+foreach ($name in 'HC360 training portal', 'HC360 training backup') {
+    $sids[$name] = Get-TaskSid $taskPath $name
+    $shown = [regex]::Match((& schtasks.exe /showsid /tn "$taskPath$name" | Out-String), 'S-1-5-87(-\d+){5}').Value
+    Assert ($sids[$name] -eq $shown) "'$name': $($sids[$name]), as schtasks /showsid says ($shown)"
+}
+
+# The start-up tasks run Node.js and cloudflared: only from Program Files, reached through no link, where only an
+# administrator may change them (nvm for Windows makes C:\Program Files\nodejs a link into the user's AppData).
+Write-Host 'The tasks run programs from Program Files only'
+$inProgramFiles = Get-ChildItem -LiteralPath $env:ProgramFiles -Filter '*.exe' -File -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 1
+Assert ($inProgramFiles -and (Test-AdminOnlyProgram $inProgramFiles.FullName)) "a program in Program Files ($(if ($inProgramFiles) { $inProgramFiles.FullName }))"
+$own = Join-Path $work 'own-node'
+New-Item -ItemType Directory -Force -Path $own | Out-Null
+[System.IO.File]::WriteAllText((Join-Path $own 'node.exe'), 'not a program')
+Assert (-not (Test-AdminOnlyProgram (Join-Path $own 'node.exe'))) 'not one in a folder of its own outside Program Files'
+Assert (-not (Test-AdminOnlyProgram "$($env:ProgramFiles)-not\node.exe")) 'nor in a folder whose name only starts the same'
+$link = Join-Path $env:ProgramFiles ('hc360-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Junction -Path $link -Target $own | Out-Null
+try { Assert (-not (Test-AdminOnlyProgram (Join-Path $link 'node.exe'))) 'nor through a link in Program Files (as nvm makes)' }
+finally { [System.IO.Directory]::Delete($link) }
+
 # ------------------------------------------------------------------------------------------------- the fixtures
 
 $modules = Get-Content -LiteralPath (Join-Path $training 'content\modules.json') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -156,14 +200,22 @@ try {
     $portalTask = Get-ScheduledTask -TaskPath $taskPath -TaskName 'HC360 training portal' -ErrorAction SilentlyContinue
     Assert ($null -ne $portalTask) "the task 'HC360 training portal' is registered"
     if ($portalTask) {
-        Assert ($portalTask.Principal.UserId -match 'SYSTEM') "it runs as SYSTEM ($($portalTask.Principal.UserId))"
+        Assert ((ConvertTo-Sid $portalTask.Principal.UserId) -eq 'S-1-5-19') "it runs as LOCAL SERVICE ($($portalTask.Principal.UserId))"
+        Assert ([string] $portalTask.Principal.ProcessTokenSidType -eq 'Unrestricted') "with its own SID ($($portalTask.Principal.ProcessTokenSidType))"
+        $privileges = @($portalTask.Principal.RequiredPrivilege)
+        Assert ($privileges.Count -eq 1 -and $privileges[0] -eq 'SeChangeNotifyPrivilege') "and no privilege but passing through folders ($($privileges -join ', '))"
         Assert (@($portalTask.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskBootTrigger' }).Count -eq 1) 'it starts with Windows'
         $repeating = @($portalTask.Triggers | Where-Object { $_.Repetition -and $_.Repetition.Interval -eq 'PT5M' })
         Assert ($repeating.Count -eq 1 -and [string]::IsNullOrEmpty($repeating[0].Repetition.Duration)) 'and every 5 minutes, for as long as Windows runs, if its launcher ended'
         Assert ($portalTask.Settings.Priority -eq 4) "at a normal program's priority ($($portalTask.Settings.Priority))"
         Assert ($portalTask.Settings.ExecutionTimeLimit -eq 'PT0S') "with no time limit ($($portalTask.Settings.ExecutionTimeLimit))"
     }
-    Assert ($null -ne (Get-ScheduledTask -TaskPath $taskPath -TaskName 'HC360 training backup' -ErrorAction SilentlyContinue)) "the task 'HC360 training backup' is registered"
+    $backupTask = Get-ScheduledTask -TaskPath $taskPath -TaskName 'HC360 training backup' -ErrorAction SilentlyContinue
+    Assert ($null -ne $backupTask) "the task 'HC360 training backup' is registered"
+    if ($backupTask) {
+        Assert ((ConvertTo-Sid $backupTask.Principal.UserId) -eq 'S-1-5-20') "as NETWORK SERVICE ($($backupTask.Principal.UserId))"
+        Assert ((@($backupTask.Principal.RequiredPrivilege) -join ',') -eq 'SeChangeNotifyPrivilege') 'with no privilege but passing through folders'
+    }
     Assert ($null -eq (Get-ScheduledTask -TaskPath $taskPath -TaskName 'HC360 training tunnel' -ErrorAction SilentlyContinue)) 'no tunnel task with -SkipTunnel'
 
     $acl = Get-Acl -LiteralPath $data
@@ -171,11 +223,30 @@ try {
     Assert ($acl.AreAccessRulesProtected -and $who.Count -eq 3 -and $who -contains 'S-1-5-18' -and $who -contains 'S-1-5-32-544') "the data folder is SYSTEM's, the Administrators' and the runner's only ($($who -join ', '))"
     Assert ((Get-Acl -LiteralPath $accounts).AreAccessRulesProtected) 'so is the accounts folder'
 
+    Write-Host "What the portal's task and the backup's may open"
+    $portalSid = $sids['HC360 training portal']
+    $backupSid = $sids['HC360 training backup']
+    foreach ($place in @($data, $accounts, (Join-Path $data 'cloudflared'), (Join-Path $data 'logs'), (Join-Path $data 'backups'), (Join-Path $data 'start-tunnel.cmd'), (Join-Path $data 'backup.ps1'))) {
+        if (Test-Path -LiteralPath $place) { Assert ($null -eq (Get-RightsOf $place $portalSid)) "the portal: nothing in $place" }
+    }
+    foreach ($place in @($data, $accounts, (Join-Path $data 'logs'), (Join-Path $data 'start-portal.cmd'))) {
+        Assert ($null -eq (Get-RightsOf $place $backupSid)) "the backup: nothing in $place"
+    }
+    Assert ((Get-RightsOf (Join-Path $data 'database') $portalSid) -match 'Modify') 'the portal changes the database'
+    Assert ((Get-RightsOf (Join-Path $data 'logs\portal') $portalSid) -match 'Modify') 'and its own logs'
+    foreach ($place in 'app', 'videos', 'Videos by department', 'start-portal.cmd') {
+        $rights = Get-RightsOf (Join-Path $data $place) $portalSid
+        Assert ($rights -match 'ReadAndExecute' -and $rights -notmatch 'Modify|Write|FullControl') "and reads $place ($rights)"
+    }
+    Assert ((Get-RightsOf (Join-Path $data 'backups') $backupSid) -match 'Modify') 'the backup changes the backups'
+    Assert ((Get-RightsOf (Join-Path $data 'database') $backupSid) -match 'Modify') 'and the database'
+    Assert (Test-Path -LiteralPath (Join-Path $data 'database\training.sqlite')) 'which is in a folder of its own'
+
     $processes = @(Get-PortalProcess)
     Assert ($processes.Count -eq 1) "one portal process runs ($($processes.Count))"
     if ($processes.Count -eq 1) {
-        $owner = Invoke-CimMethod -InputObject $processes[0] -MethodName GetOwner
-        Assert ($owner.User -eq 'SYSTEM') "as SYSTEM ($($owner.Domain)\$($owner.User))"
+        $owner = Invoke-CimMethod -InputObject $processes[0] -MethodName GetOwnerSid
+        Assert ($owner.Sid -eq 'S-1-5-19') "as LOCAL SERVICE ($($owner.Sid))"
     }
 
     Write-Host 'A folder per department, with its videos as links to the one copy of each'
@@ -230,7 +301,7 @@ try {
         $info = Get-ScheduledTaskInfo -TaskPath $taskPath -TaskName 'HC360 training backup'
         $running = (Get-ScheduledTask -TaskPath $taskPath -TaskName 'HC360 training backup').State -eq 'Running'
     } while (($running -or $info.LastRunTime -eq $lastRun) -and (Get-Date) -lt $deadline)
-    Assert ($info.LastTaskResult -eq 0) "the task ran as SYSTEM and succeeded (result $($info.LastTaskResult))"
+    Assert ($info.LastTaskResult -eq 0) "the task ran as NETWORK SERVICE and succeeded (result $($info.LastTaskResult))"
     $copies = @(Get-ChildItem -LiteralPath (Join-Path $data 'backups') -Filter 'training-*.sqlite' -File -ErrorAction SilentlyContinue)
     Assert ($copies.Count -eq 1 -and $copies[0].Length -gt 0) "a copy of the database in backups ($($copies.Count))"
 
@@ -238,8 +309,14 @@ try {
     # A tunnel set up before, here a stand-in task: this update, with -SkipTunnel, must leave it as it is.
     Register-ScheduledTask -TaskName 'HC360 training tunnel' -TaskPath $taskPath -Action (New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c exit 0') `
         -Trigger (New-ScheduledTaskTrigger -Once -At (Get-Date).AddDays(30)) -Principal (New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount) -Force | Out-Null
+    # And a database from before it had a folder of its own, where an earlier version of the setup kept it.
+    $portalTask | Disable-ScheduledTask | Out-Null
+    $portalTask | Stop-ScheduledTask
+    foreach ($process in (Get-PortalProcess)) { Stop-Process -Id $process.ProcessId -Force; Wait-Process -Id $process.ProcessId -Timeout 15 -ErrorAction SilentlyContinue }
+    foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $data 'database') -Filter 'training.sqlite*' -File)) { Move-Item -LiteralPath $file.FullName -Destination $data }
     $code = Invoke-Setup @()
     Assert ($code -eq 0) "the setup finished again (exit code $code)"
+    Assert ((Test-Path -LiteralPath (Join-Path $data 'database\training.sqlite')) -and -not (Test-Path -LiteralPath (Join-Path $data 'training.sqlite'))) 'the database from before is moved into its folder'
     $standIn = Get-ScheduledTask -TaskPath $taskPath -TaskName 'HC360 training tunnel' -ErrorAction SilentlyContinue
     Assert ($standIn -and $standIn.State -ne 'Disabled') "a tunnel task from before is left as it was ($(if ($standIn) { $standIn.State } else { 'gone' }))"
     $before = @(Get-ChildItem -LiteralPath (Join-Path $data 'backups') -Filter '*-before-update.sqlite' -File -ErrorAction SilentlyContinue)
@@ -261,6 +338,10 @@ try {
     Assert (-not (Test-Path -LiteralPath (Split-Path -Parent $stale))) 'nothing of the older package is left'
     Assert (-not (Test-Path -LiteralPath (Join-Path $data 'videos-incoming')) -and -not (Test-Path -LiteralPath (Join-Path $data 'videos-replaced'))) 'nor of the unzipping'
     Assert (Test-Path -LiteralPath (Join-Path $data 'Videos by department\OP\README.txt')) 'and the folders by department are made again'
+    # The new videos were unzipped elsewhere and moved in, so they must have been opened to the portal again.
+    $session = Get-SessionCookie (Invoke-Json '/training/api/login' @{ username = 'training.admin'; password = $newPassword })
+    $video = Invoke-Request "/training/videos/$($ids[0]).mp4" @('-H', 'Range: bytes=0-4', '-H', "Cookie: hc360t=$session")
+    Assert ($video.Status -eq 206 -and $video.Body -eq 'video') "the portal plays a video of the new package: $($video.Status) '$($video.Body)'"
 
     Write-Host 'What the setup refuses'
     $ErrorActionPreference = 'Continue'
@@ -307,7 +388,7 @@ finally {
     }
     Assert (@(Get-PortalProcess).Count -eq 0) 'no portal process runs'
     Assert ((Invoke-Request '/training').Status -eq 0) 'nothing answers on the port'
-    Assert (Test-Path -LiteralPath (Join-Path $data 'training.sqlite')) 'the database stays'
+    Assert (Test-Path -LiteralPath (Join-Path $data 'database\training.sqlite')) 'the database stays'
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }
 
