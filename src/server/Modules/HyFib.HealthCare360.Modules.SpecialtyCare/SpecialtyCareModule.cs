@@ -28,6 +28,7 @@ public sealed class SpecialtyCareModule : IModule
     {
         SpecialtyCareRealtimeTopics.Register(services);
         services.AddScoped<SpecialtyChargeService>();
+        services.AddScoped<SurgeryMaterialReturns>();
         services.AddScoped<SurgeryService>();
         services.AddWitnessPurpose(SurgeryService.ConsentWaiverWitness);
         services.AddScoped<HyFib.HealthCare360.Modules.Patients.Domain.IDowntimePackSource, Features.DowntimePack.DowntimePackOtList>();

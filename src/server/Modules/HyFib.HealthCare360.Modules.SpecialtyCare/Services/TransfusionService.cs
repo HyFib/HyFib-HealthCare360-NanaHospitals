@@ -69,6 +69,11 @@ public sealed class TransfusionService(
             return patient.Error!;
         }
 
+        if (await SpecialtyLookups.EnsureEncounterAsync(db, request.PatientId, request.AdmissionId, request.VisitId, ct) is { IsFailure: true } encounter)
+        {
+            return encounter.Error!;
+        }
+
         var (admissionId, visitId) = await SpecialtyLookups.EncounterAsync(db, request.PatientId, request.AdmissionId, request.VisitId, ct);
         var bloodRequest = new BloodRequest
         {

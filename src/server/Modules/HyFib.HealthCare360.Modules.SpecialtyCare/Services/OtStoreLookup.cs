@@ -51,7 +51,11 @@ internal static class OtStoreLookup
     public static bool IsIssuable(OtStoreBatchRow batch, DateOnly today) =>
         !batch.IsBlocked && batch.OnHand > batch.Reserved && (batch.ExpiryDate is null || batch.ExpiryDate >= today);
 
-    /// <summary>Available quantity, nearest expiry, FEFO MRP and the first <see cref="BatchesPerItem"/> issuable batches (FEFO order).</summary>
+    /// <summary>
+    /// Available quantity, nearest expiry, FEFO MRP and the first <see cref="BatchesPerItem"/> issuable lots (FEFO order). One
+    /// physical lot may be held in several stock rows, one for each supplier it came from: it is listed once, by the batch
+    /// number, expiry and MRP its rows share, with what they hold together, as the store issues a named lot across them.
+    /// </summary>
     public static OtStoreItem ToItem(OtStoreCandidate item, IEnumerable<OtStoreBatchRow> batches, DateOnly today)
     {
         var usable = batches
@@ -59,6 +63,11 @@ internal static class OtStoreLookup
             .OrderBy(b => b.ExpiryDate is null)
             .ThenBy(b => b.ExpiryDate)
             .ThenBy(b => b.ReceivedOn)
+            .ToList();
+        var lots = usable
+            .GroupBy(b => (Number: b.BatchNumber.Trim().ToUpperInvariant(), b.ExpiryDate, b.Mrp))
+            .Take(BatchesPerItem)
+            .Select(lot => new OtStoreBatch(lot.First().BatchId, lot.First().BatchNumber, lot.Key.ExpiryDate, lot.Sum(b => b.OnHand - b.Reserved), lot.Key.Mrp))
             .ToList();
         return new OtStoreItem(
             item.Id,
@@ -71,7 +80,7 @@ internal static class OtStoreLookup
             usable.Sum(b => b.OnHand - b.Reserved),
             usable.Count == 0 ? null : usable[0].ExpiryDate,
             usable.Count == 0 ? null : usable[0].Mrp,
-            usable.Take(BatchesPerItem).Select(b => new OtStoreBatch(b.BatchId, b.BatchNumber, b.ExpiryDate, b.OnHand - b.Reserved, b.Mrp)).ToList(),
+            lots,
             item.Brand,
             item.Specification,
             item.CeilingPrice);

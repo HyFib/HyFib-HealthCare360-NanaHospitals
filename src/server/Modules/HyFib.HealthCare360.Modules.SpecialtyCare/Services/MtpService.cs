@@ -70,9 +70,14 @@ internal sealed class MtpService(
     public Task<Guid?> PatientOfAsync(Guid id, CancellationToken ct) =>
         db.Set<MtpCase>().AsNoTracking().Where(c => c.Id == id).Select(c => (Guid?)c.PatientId).FirstOrDefaultAsync(ct);
 
-    /// <summary>Opens a case with the consent and the opinion, or corrects them (<paramref name="id"/>) before the termination.</summary>
+    /// <summary>
+    /// Opens a case with the consent and the opinion, or corrects them (<paramref name="id"/>) before the termination. A new case's
+    /// serial number is taken in the transaction that saves it: a case refused or failing to save gives its number back, so the
+    /// register (Form II) has no gap.
+    /// </summary>
     public async Task<Result<MtpCaseDto>> SaveAsync(Guid? id, SaveMtpCaseRequest request, CancellationToken ct)
     {
+        await using var transaction = id is null && db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         MtpCase? mtp;
         if (id is { } existing)
         {
@@ -94,6 +99,11 @@ internal sealed class MtpService(
             if (await SpecialtyLookups.EnsurePatientAsync(db, request.PatientId, ct) is { IsFailure: true } invalid)
             {
                 return invalid.Error!;
+            }
+
+            if (await SpecialtyLookups.EnsureEncounterAsync(db, request.PatientId, request.AdmissionId, null, ct) is { IsFailure: true } encounter)
+            {
+                return encounter.Error!;
             }
 
             var gender = await db.Set<Patient>().AsNoTracking().Where(p => p.Id == request.PatientId).Select(p => p.Gender).FirstAsync(ct);
@@ -154,6 +164,11 @@ internal sealed class MtpService(
 
         await guard.FlagAsync(mtp.PatientId, SensitiveCategory.Mtp, $"an MTP case ({mtp.SerialNumber})", ct);
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
         return await ToDtoAsync(mtp, ct);
     }
 

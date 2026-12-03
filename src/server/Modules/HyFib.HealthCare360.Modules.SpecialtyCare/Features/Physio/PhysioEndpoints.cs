@@ -48,8 +48,13 @@ internal static class PhysioEndpoints
             .RequirePermission(SpecialtyCarePermissions.PhysioTreatment);
     }
 
+    /// <summary>
+    /// Referrals, most urgent first. A patient whose chart the user may not open is not named when restricted (VIP), and what
+    /// was ordered and why is left out for either (<see cref="WorkListPrivacy"/>); the UHID, the priority and the therapist stay.
+    /// </summary>
     private static async Task<IResult> ListReferrals(
-        [AsParameters] PageQuery query, PhysioReferralStatus? status, bool? openOnly, HospitalDbContext db, IFieldProtector protector, TimeProvider time, CancellationToken ct)
+        [AsParameters] PageQuery query, PhysioReferralStatus? status, bool? openOnly, HospitalDbContext db, IFieldProtector protector, PatientAccessGuard guard,
+        TimeProvider time, CancellationToken ct)
     {
         var page = query.ToRequest();
         var referrals = db.Set<PhysioReferral>().AsNoTracking();
@@ -78,10 +83,16 @@ internal static class PhysioEndpoints
 
         var today = time.Today();
         var names = await SpecialtyLookups.PractitionerNamesAsync(db, result.Items.Select(i => i.r.ReferredByPractitionerId), ct);
-        return TypedResults.Ok(result.Map(i => new PhysioReferralListItem(
-            i.r.Id, i.r.PatientId, i.Uhid, i.FullName, i.Gender, i.DateOfBirth is { } dob ? Age.Format(dob, today) : null, i.r.ServiceName, i.r.Reason,
-            i.r.SessionsOrdered, i.r.Priority, i.r.Status, i.r.ReferredAt, i.r.ReferredByPractitionerId,
-            i.r.ReferredByPractitionerId is { } by ? names.GetValueOrDefault(by) : null, i.r.AssignedTherapistName, i.r.AdmissionId is not null)));
+        var withheld = await guard.WithheldChartsAsync([.. result.Items.Select(i => i.r.PatientId).Distinct()], ct);
+        return TypedResults.Ok(result.Map(i =>
+        {
+            var why = WorkListPrivacy.Of(withheld, i.r.PatientId);
+            return new PhysioReferralListItem(
+                i.r.Id, i.r.PatientId, i.Uhid, WorkListPrivacy.Name(i.FullName, why), i.Gender, i.DateOfBirth is { } dob ? Age.Format(dob, today) : null,
+                why is { } closed ? WorkListPrivacy.Text(closed) : i.r.ServiceName, why is null ? i.r.Reason : null, i.r.SessionsOrdered, i.r.Priority, i.r.Status,
+                i.r.ReferredAt, i.r.ReferredByPractitionerId, i.r.ReferredByPractitionerId is { } by ? names.GetValueOrDefault(by) : null, i.r.AssignedTherapistName,
+                i.r.AdmissionId is not null);
+        }));
     }
 
     private static async Task<IResult> GetReferral(
@@ -119,8 +130,11 @@ internal static class PhysioEndpoints
             referral.Version));
     }
 
-    /// <summary>Sessions for one local day (default today) — the physiotherapist's worklist.</summary>
-    private static async Task<IResult> Worklist(DateOnly? date, PhysioSessionStatus? status, HospitalDbContext db, TimeProvider time, CancellationToken ct)
+    /// <summary>
+    /// Sessions for one local day (default today) — the physiotherapist's worklist. A restricted (VIP) patient whose chart the user
+    /// may not open is not named, as on the bed board (<see cref="WorkListPrivacy"/>).
+    /// </summary>
+    private static async Task<IResult> Worklist(DateOnly? date, PhysioSessionStatus? status, HospitalDbContext db, PatientAccessGuard guard, TimeProvider time, CancellationToken ct)
     {
         var (start, end) = SpecialtyClock.RangeUtc(date ?? time.Today(), date ?? time.Today());
         var rows = await (
@@ -133,7 +147,10 @@ internal static class PhysioEndpoints
                 select new PhysioWorklistItem(s.Id, s.ReferralId, s.PatientId, p.Uhid, p.FullName, s.SessionNumber, t != null ? t.SessionsPlanned : null,
                     s.ScheduledAt, s.Status, s.TherapistName, s.Version))
             .ToListAsync(ct);
-        return TypedResults.Ok(rows);
+        var withheld = await guard.WithheldChartsAsync([.. rows.Select(r => r.PatientId).Distinct()], ct);
+        return TypedResults.Ok(rows.Select(r => WorkListPrivacy.Of(withheld, r.PatientId) is { } why
+            ? r with { PatientName = WorkListPrivacy.Name(r.PatientName, why) }
+            : r).ToList());
     }
 
     private static PhysioSessionDto ToDto(PhysioSession s) => new(

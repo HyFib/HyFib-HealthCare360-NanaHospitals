@@ -47,10 +47,22 @@ internal sealed class SurgeryOrderHandler(HospitalDbContext db, INumberSeries nu
         });
     }
 
+    /// <summary>
+    /// Cancels the booking of a cancelled order. A case in pre-op with implants or consumables already recorded is left to the
+    /// OT desk, whose cancel gives them back (their charges withdrawn, the store's stock returned), which the order's save
+    /// cannot do: the case stays on the OT list in pre-op (holding a stay's discharge), so it is not forgotten.
+    /// </summary>
     public async Task HandleAsync(ServiceOrderCancelled domainEvent, CancellationToken cancellationToken)
     {
         var booking = await db.Set<SurgeryBooking>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .FirstOrDefaultAsync(b => b.OrderItemId == domainEvent.OrderItemId, cancellationToken);
-        booking?.Cancel($"Order cancelled: {domainEvent.Reason}");
+        if (booking is null
+            || await db.Set<SurgeryMaterial>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                .AnyAsync(m => m.SurgeryBookingId == booking.Id && m.SupersededAt == null, cancellationToken))
+        {
+            return;
+        }
+
+        booking.Cancel($"Order cancelled: {domainEvent.Reason}");
     }
 }

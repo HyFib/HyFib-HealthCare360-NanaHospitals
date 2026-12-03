@@ -748,7 +748,7 @@ public sealed class SurgeryBooking : AuditableEntity, IFacilityScoped
 
     public SurgerySlot? ToSlot() =>
         TheatreId is { } theatre && SurgeonId is { } surgeon && ScheduledStart is { } start && ScheduledEnd is { } end
-            ? new SurgerySlot(Id, theatre, surgeon, PatientId, AnaesthetistId, start, end)
+            ? new SurgerySlot(Id, theatre, surgeon, PatientId, AnaesthetistId, start, end, [.. AssistantIds], NurseId)
             : null;
 
     private static ProcedureSide Side(Laterality laterality) => laterality switch

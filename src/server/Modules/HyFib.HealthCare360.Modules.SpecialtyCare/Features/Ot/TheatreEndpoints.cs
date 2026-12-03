@@ -110,8 +110,12 @@ internal static class TheatreEndpoints
         return TypedResults.Ok(await reports.UtilisationAsync(start, end, theatreId, sessionMinutes, ct));
     }
 
-    /// <summary>Device recall: every patient who received an implant with the given lot or serial number (audited).</summary>
-    private static async Task<IResult> TraceImplants(string? lot, string? serial, HospitalDbContext db, IAuditLogger audit, CancellationToken ct)
+    /// <summary>
+    /// Device recall: every patient who received an implant with the given lot or serial number (audited). As in patient search,
+    /// a restricted (VIP) patient the user may not open is named by initials; the UHID stays, so the patient can be traced.
+    /// </summary>
+    private static async Task<IResult> TraceImplants(
+        string? lot, string? serial, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
     {
         var lotNumber = string.IsNullOrWhiteSpace(lot) ? null : lot.Trim().ToUpperInvariant();
         var serialNumber = string.IsNullOrWhiteSpace(serial) ? null : serial.Trim().ToUpperInvariant();
@@ -138,8 +142,9 @@ internal static class TheatreEndpoints
             Severity = AuditSeverity.Warning,
         }, ct);
 
+        var hidden = await guard.HiddenNamesAsync(rows.Select(r => r.PatientId), ct);
         return TypedResults.Ok(rows.Select(r => new ImplantTraceItem(
-            r.Id, r.SurgeryBookingId, r.BookingNumber, r.PatientId, r.Uhid, r.FullName, Phone.Mask(r.Phone), r.ItemName, r.Manufacturer, r.LotNumber,
-            r.SerialNumber, r.CreatedAt)).ToList());
+            r.Id, r.SurgeryBookingId, r.BookingNumber, r.PatientId, r.Uhid, hidden.Contains(r.PatientId) ? PatientNames.Restricted(r.FullName) : r.FullName,
+            Phone.Mask(r.Phone), r.ItemName, r.Manufacturer, r.LotNumber, r.SerialNumber, r.CreatedAt)).ToList());
     }
 }

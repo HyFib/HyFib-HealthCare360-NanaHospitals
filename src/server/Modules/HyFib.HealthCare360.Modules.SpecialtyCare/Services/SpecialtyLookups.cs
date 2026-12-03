@@ -52,6 +52,23 @@ internal static class SpecialtyLookups
             : await db.Set<Practitioner>().AsNoTracking().Where(p => list.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.DisplayName, ct);
     }
 
+    /// <summary>
+    /// The admission and the visit a caller named, each checked to be the patient's (of this facility): an encounter of another
+    /// patient is refused, so the work, its charges and its discharge hold never land on someone else's stay or visit. The
+    /// screens take them from the patient; this stops a caller of the API naming the wrong one.
+    /// </summary>
+    public static async Task<Result> EnsureEncounterAsync(HospitalDbContext db, Guid patientId, Guid? admissionId, Guid? visitId, CancellationToken ct)
+    {
+        if (admissionId is { } stay && !await db.Set<AdmissionRecord>().AsNoTracking().AnyAsync(a => a.Id == stay && a.PatientId == patientId, ct))
+        {
+            return Error.Field("admissionId", "Choose an admission of this patient.");
+        }
+
+        return visitId is { } visit && !await db.Set<Visit>().AsNoTracking().AnyAsync(v => v.Id == visit && v.PatientId == patientId, ct)
+            ? Error.Field("visitId", "Choose a visit of this patient.")
+            : Result.Success();
+    }
+
     /// <summary>The patient's current admission (from the PatientAdmitted projection), used to route charges to the IP bill.</summary>
     public static Task<AdmissionRecord?> ActiveAdmissionAsync(HospitalDbContext db, Guid patientId, CancellationToken ct) =>
         db.Set<AdmissionRecord>().AsNoTracking()

@@ -8,8 +8,9 @@ namespace HyFib.HealthCare360.Modules.SpecialtyCare.Services;
 
 /// <summary>
 /// Keeps the local admission projection in step with Inpatient (by id only), so OT, blood and IP dialysis charges
-/// land on the running IP bill, brings the patient's waiting surgeries into the stay, and tidies up work that cannot
-/// continue once the admission ends (discharge or cancellation).
+/// land on the running IP bill, brings the patient's work booked before the stay into it (waiting surgeries, open blood
+/// requests and units still on the ward, dialysis sessions still to come), and tidies up work that cannot continue once
+/// the admission ends (discharge or cancellation).
 /// </summary>
 internal sealed class AdmissionEventHandlers(HospitalDbContext db, TimeProvider time) :
     IDomainEventHandler<PatientAdmitted>,
@@ -42,13 +43,36 @@ internal sealed class AdmissionEventHandlers(HospitalDbContext db, TimeProvider 
                         && (b.Status == SurgeryStatus.Requested || b.Status == SurgeryStatus.Scheduled || b.Status == SurgeryStatus.Postponed))
             .ToListAsync(cancellationToken);
         waiting.ForEach(b => b.AdmissionId = domainEvent.AdmissionId);
+
+        // Blood asked for before the admission (in casualty, at the OPD) is the stay's from now on, as long as it is still
+        // being worked on or a unit of it is still on the ward: what it is charged from now goes to the running IP bill, and a
+        // unit being transfused holds the discharge (TransfusionDischargeHolds) under the stay's lock. Its visit is kept, so it
+        // can be given back if the stay ends first (CloseAsync), and its consent still counts from when it was asked for.
+        var issues = db.Set<BloodIssue>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]);
+        var transfusions = db.Set<Transfusion>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]);
+        var requests = await db.Set<BloodRequest>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(r => r.PatientId == domainEvent.PatientId && r.FacilityId == domainEvent.FacilityId && r.AdmissionId == null
+                        && r.Status != BloodRequestStatus.Cancelled
+                        && (r.Status != BloodRequestStatus.Issued
+                            || issues.Any(i => i.RequestId == r.Id && i.ReturnedAt == null
+                                               && !transfusions.Any(t => t.IssueId == i.Id && t.Status != TransfusionStatus.InProgress))))
+            .ToListAsync(cancellationToken);
+        requests.ForEach(r => r.AdmissionId = domainEvent.AdmissionId);
+
+        // Dialysis booked for the days of the stay (or running as the patient is admitted) is IP dialysis: charged to the stay.
+        var from = SpecialtyClock.ToLocalDate(domainEvent.AdmittedAt);
+        var sessions = await db.Set<DialysisSession>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(s => s.PatientId == domainEvent.PatientId && s.FacilityId == domainEvent.FacilityId && s.AdmissionId == null
+                        && (s.Status == DialysisSessionStatus.InProgress || (s.Status == DialysisSessionStatus.Scheduled && s.ScheduledDate >= from)))
+            .ToListAsync(cancellationToken);
+        sessions.ForEach(s => s.AdmissionId = domainEvent.AdmissionId);
     }
 
     /// <summary>
     /// On discharge: close the projection; cancel surgeries still waiting that were booked during the stay (a new
     /// admission gets a new booking) and give back those booked before it; cancel open blood requests without issued units
-    /// and free their reserved units for others; detach future dialysis sessions from the closed admission so they bill as
-    /// out-patient sessions.
+    /// made during the stay and free their reserved units for others, and give back those asked for before it; detach future
+    /// dialysis sessions from the closed admission so they bill as out-patient sessions (one booked before the stay keeps its visit).
     /// </summary>
     public Task HandleAsync(PatientDischarged domainEvent, CancellationToken cancellationToken) =>
         CloseAsync(domainEvent.AdmissionId, domainEvent.DischargedAt, "Patient discharged before surgery", "Patient discharged", cancellationToken);
@@ -89,14 +113,20 @@ internal sealed class AdmissionEventHandlers(HospitalDbContext db, TimeProvider 
             .Where(r => r.AdmissionId == admissionId && r.UnitsIssued == 0
                         && r.Status != BloodRequestStatus.Issued && r.Status != BloodRequestStatus.Cancelled)
             .ToListAsync(cancellationToken);
-        if (requests.Count > 0)
+
+        // Blood asked for before the stay joined it at admission: it goes back to its visit, reservations and all, rather than
+        // being cancelled with a stay it was not asked for.
+        var askedBefore = requests.Where(r => BookedBefore(r.CreatedAt, admission)).ToList();
+        askedBefore.ForEach(r => r.AdmissionId = null);
+        var cancelled = requests.Except(askedBefore).ToList();
+        if (cancelled.Count > 0)
         {
-            var requestIds = requests.Select(r => r.Id).ToList();
+            var requestIds = cancelled.Select(r => r.Id).ToList();
             var reserved = await db.Set<BloodComponent>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
                 .Where(c => c.ReservedForRequestId != null && requestIds.Contains(c.ReservedForRequestId.Value) && c.Status == BloodUnitStatus.Reserved)
                 .ToListAsync(cancellationToken);
             reserved.ForEach(c => c.ReleaseReservation(now));
-            requests.ForEach(r => r.Cancel(bloodReason, now));
+            cancelled.ForEach(r => r.Cancel(bloodReason, now));
         }
 
         var sessions = await db.Set<DialysisSession>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
@@ -105,7 +135,13 @@ internal sealed class AdmissionEventHandlers(HospitalDbContext db, TimeProvider 
         foreach (var session in sessions)
         {
             session.AdmissionId = null;
-            session.VisitId = null;
+            if (!BookedBefore(session.CreatedAt, admission))
+            {
+                session.VisitId = null;
+            }
         }
     }
+
+    /// <summary>Whether the work was booked before the stay began, and so only joined it at admission.</summary>
+    private static bool BookedBefore(DateTimeOffset bookedAt, AdmissionRecord? admission) => admission is not null && bookedAt < admission.AdmittedAt;
 }
