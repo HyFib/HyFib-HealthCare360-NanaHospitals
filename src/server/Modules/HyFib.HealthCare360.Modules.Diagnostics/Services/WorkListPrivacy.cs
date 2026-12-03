@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 
 namespace HyFib.HealthCare360.Modules.Diagnostics.Services;
 
@@ -28,7 +29,8 @@ namespace HyFib.HealthCare360.Modules.Diagnostics.Services;
 /// matched and whom it showed; a refresh of the same view by the same user records nothing new (<see cref="RepeatWindow"/>).
 /// </summary>
 internal sealed class WorkListPrivacy(
-    PatientAccessGuard guard, IAuditLogger audit, IClusterStore store, IMemoryCache cache, ICurrentUser user, TimeProvider time)
+    PatientAccessGuard guard, IAuditLogger audit, IClusterStore store, IMemoryCache cache, ICurrentUser user, TimeProvider time,
+    ILogger<WorkListPrivacy> logger)
 {
     /// <summary>What a restricted (VIP) record's name reads, as on the bed board and the doctor's worklist.</summary>
     public const string RestrictedName = "Restricted patient";
@@ -68,7 +70,8 @@ internal sealed class WorkListPrivacy(
         string action, string list, string? term, object? filters, int? page, long matched, IEnumerable<Guid?> shown, CancellationToken ct)
     {
         var patients = shown.OfType<Guid>().Distinct().Order().ToList();
-        if (user.UserId is { } userId && !await FirstViewAsync(RepeatKey(userId, action, term, filters, page, patients), ct))
+        var view = user.UserId is { } userId ? RepeatKey(userId, action, term, filters, page, patients) : null;
+        if (view is not null && await RecordedAsync(view, ct))
         {
             return;
         }
@@ -77,6 +80,10 @@ internal sealed class WorkListPrivacy(
         {
             Details = new { term, filters, page, matched, shown = patients },
         }, ct);
+        if (view is not null)
+        {
+            await RememberAsync(view);
+        }
     }
 
     /// <inheritdoc cref="ListedAsync(string, string, string?, object?, int?, long, IEnumerable{Guid?}, CancellationToken)"/>
@@ -86,7 +93,8 @@ internal sealed class WorkListPrivacy(
 
     /// <summary>
     /// The key of one user's view of a list: who, which list, the search, the filters, the page and the patients shown, in any
-    /// order. A hash, so the store keeps nothing of the search or the patients.
+    /// order. A hash, so the store keeps nothing of the search or the patients. It is not keyed: what it hashes is in the
+    /// view's own audit entry, in the same database, already.
     /// </summary>
     internal static string RepeatKey(Guid userId, string action, string? term, object? filters, int? page, IEnumerable<Guid> patients)
     {
@@ -95,28 +103,46 @@ internal sealed class WorkListPrivacy(
     }
 
     /// <summary>
-    /// True for the first of a user's same views in <see cref="RepeatWindow"/> on any server (<see cref="IClusterStore"/>).
-    /// Once this server knows of one it asks the store no more until the window is over. Should the store fail, the view is
-    /// recorded: a duplicate in the trail is better than a view missing from it.
+    /// Whether the user's same view was recorded within <see cref="RepeatWindow"/>, by this server or another
+    /// (<see cref="IClusterStore"/>). Should the store fail, it was not: a duplicate in the trail is better than a view
+    /// missing from it.
     /// </summary>
-    private async Task<bool> FirstViewAsync(string key, CancellationToken ct)
+    private async Task<bool> RecordedAsync(string view, CancellationToken ct)
     {
-        var now = time.GetUtcNow();
-        if (cache.TryGetValue(key, out DateTimeOffset until) && now < until)
+        if (cache.TryGetValue(view, out DateTimeOffset until) && time.GetUtcNow() < until)
         {
-            return false;
+            return true;
         }
 
-        cache.Set(key, now + RepeatWindow, RepeatWindow);
         try
         {
-            return await store.TryAddAsync(key, RepeatWindow, ct);
+            return await store.GetCountAsync(view, ct) > 0;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            cache.Remove(key);
-            return true;
+            logger.LogWarning(ex, "Could not learn whether a work list view was recorded already; it is recorded again");
+            return false;
         }
+    }
+
+    /// <summary>
+    /// Remembers a view once its entry is written, and never before: a request that fails or is cancelled on the way (a
+    /// screen's refetch cancels the one still running) leaves the next view to be recorded. Once this server knows of one
+    /// it asks the store no more until the window is over. Should the store fail, another server may record it again.
+    /// </summary>
+    private async Task RememberAsync(string view)
+    {
+        var until = time.GetUtcNow() + RepeatWindow;
+        try
+        {
+            until = (await store.IncrementAsync(view, RepeatWindow, CancellationToken.None)).WindowEndsAt;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Could not share that a work list view was recorded; another server may record it again");
+        }
+
+        cache.Set(view, until, RepeatWindow);
     }
 }
 

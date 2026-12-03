@@ -381,7 +381,9 @@ radiology and cardiology study lists and reporting worklists, and the modality w
   `radiology.reporting_worklist.searched`, `radiology.modality_worklist.searched`, `cardiology.studies.searched`,
   `cardiology.reporting_worklist.searched`). The screens fetch their lists again every minute and on live events, so the
   same view by the same user (the same list, search, filters and page, showing the same patients) is recorded once in 15
-  minutes, on any server (`IClusterStore`); a new search, page or patient on the page records a new entry.
+  minutes, on any server (`IClusterStore`); a new search, page or patient on the page records a new entry. A view counts
+  only once its entry is written, so a request that fails or is cancelled on the way (a refetch cancels the one still
+  running) leaves the next view to be recorded; should the store not answer, the view is recorded again.
 
 The PCPNDT Form F register is not one of these lists. It is statutory: the register and its export for the Appropriate
 Authority name every woman in full, with her husband or father and the result, whatever her record, to the holders of
