@@ -57,6 +57,11 @@ export interface AuthResult {
    * and not given while the session is locked or must first change its password or set up two-step verification.
    */
   draftKey?: string | null;
+  /**
+   * The session's idle limit, in minutes: unused that long, the server ends it. A sign-out the server could not be told
+   * of is kept as long (`SIGN_OUT_PENDING`).
+   */
+  idleMinutes?: number | null;
 }
 
 export type SessionStatus = 'unknown' | 'authenticated' | 'anonymous';
@@ -365,8 +370,8 @@ async function authFetch(
  * and the session stays open on the server: the next reload on this computer would take it up again, unlocked. So the
  * sign-out is kept on this computer until the server has it: before this app takes up any session again (a refresh, a
  * page opening, another window's), the server is told first, and while it cannot be told no session is taken up. Signing
- * in replaces the cookie, after which there is nothing left to tell. It is kept with when it was made, and kept only as
- * long as the session could still be taken up (`SIGN_OUT_PENDING_KEPT_MS`).
+ * in replaces the cookie, after which there is nothing left to tell. It is kept with when it was made, and only as long
+ * as the session could still be taken up: its idle limit.
  */
 const SIGN_OUT_PENDING = 'hc360:sign-out-pending';
 
@@ -374,26 +379,56 @@ const SIGN_OUT_PENDING = 'hc360:sign-out-pending';
 const SIGN_OUT_WAIT_MS = 8_000;
 
 /**
- * How long a sign-out the server has not had is kept: the server's idle limit (`Security:SessionIdleMinutes`, 120 minutes
- * by default; the portal's is 20). Nobody has used the session since it was signed out, so by then the server ends it at
- * its next refresh; before then, the page that opens reports no use, and a staff session comes back locked.
+ * How long a sign-out the server has not had is kept: the session's idle limit, as the server gave it with the session
+ * (`AuthResult.idleMinutes`: `Security:SessionIdleMinutes` for staff, `PortalSessionIdleMinutes` for the portal, as the
+ * hospital set them). Nobody has used the session since it was signed out, so by then the server ends it at its next
+ * refresh; before then, the page that opens reports no use, and a staff session comes back locked. Where no limit was
+ * given (a session taken up from an older server), a day: longer than a session lasts.
  */
-const SIGN_OUT_PENDING_KEPT_MS = 120 * 60_000;
+const SIGN_OUT_PENDING_FALLBACK_MS = 24 * 3600_000;
 
-/** When a sign-out the server has not had was made, where the browser keeps nothing (private mode, storage blocked or full). */
-let signOutPendingHere: number | null = null;
+/** The idle limit of the session this page last held, in milliseconds, as the server gave it. */
+let idleLimitMs: number | null = null;
+
+/** A sign-out the server has not had: when it was made, and how long it is kept. */
+interface PendingSignOut {
+  at: number;
+  keep: number;
+}
+
+/** Where the browser keeps nothing (private mode, storage blocked or full): this page still knows. */
+let signOutPendingHere: PendingSignOut | null = null;
+
+function stillPending(pending: PendingSignOut | null, now: number): boolean {
+  return pending !== null && now - pending.at < pending.keep;
+}
+
+function storedSignOut(): PendingSignOut | null {
+  const kept = localStorage.getItem(SIGN_OUT_PENDING);
+  if (kept === null) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(kept) as Partial<PendingSignOut> | number;
+    // An older page kept the time alone.
+    return typeof parsed === 'number'
+      ? { at: parsed, keep: SIGN_OUT_PENDING_FALLBACK_MS }
+      : { at: Number(parsed.at), keep: Number(parsed.keep) || SIGN_OUT_PENDING_FALLBACK_MS };
+  } catch {
+    return { at: Number.NaN, keep: 0 };
+  }
+}
 
 function signOutPending(): boolean {
   const now = Date.now();
   if (signOutPendingHere !== null) {
-    if (now - signOutPendingHere < SIGN_OUT_PENDING_KEPT_MS) {
+    if (stillPending(signOutPendingHere, now)) {
       return true;
     }
     signOutPendingHere = null;
   }
   try {
-    const at = Number(localStorage.getItem(SIGN_OUT_PENDING) ?? Number.NaN);
-    if (now - at < SIGN_OUT_PENDING_KEPT_MS) {
+    if (stillPending(storedSignOut(), now)) {
       return true;
     }
     // None, or older than the session could still be taken up, or not one this app kept.
@@ -406,14 +441,15 @@ function signOutPending(): boolean {
 
 function keepSignOutPending(pending: boolean): void {
   signOutPendingHere = null;
+  const signOut: PendingSignOut = { at: Date.now(), keep: idleLimitMs ?? SIGN_OUT_PENDING_FALLBACK_MS };
   try {
     if (pending) {
-      localStorage.setItem(SIGN_OUT_PENDING, String(Date.now()));
+      localStorage.setItem(SIGN_OUT_PENDING, JSON.stringify(signOut));
     } else {
       localStorage.removeItem(SIGN_OUT_PENDING);
     }
   } catch {
-    signOutPendingHere = pending ? Date.now() : null;
+    signOutPendingHere = pending ? signOut : null;
   }
 }
 
@@ -492,6 +528,9 @@ function otpHeaders({ language, headers }: OtpOptions): Record<string, string> |
 }
 
 function accept(result: AuthResult): AuthResult {
+  if (result.idleMinutes) {
+    idleLimitMs = result.idleMinutes * 60_000;
+  }
   if (result.accessToken) {
     useSession.getState().setAuth(result);
     scheduleRefresh();

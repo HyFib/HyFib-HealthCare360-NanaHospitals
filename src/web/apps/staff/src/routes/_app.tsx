@@ -4,6 +4,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Outlet, redirect, useNavigate, useRouter } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { AppShell } from '@/shell/AppShell';
+import { FacilityMovedNotice } from '@/shell/FacilityMovedNotice';
+import { facilityChanged } from '@/shell/facilitySwitch';
 import { LockScreen } from '@/shell/LockScreen';
 import { RestrictedSession } from '@/shell/RestrictedSession';
 import { useLockSync } from '@/shell/lockSync';
@@ -52,14 +54,15 @@ function AppLayout() {
     }
   }, [status, navigate, router, queryClient]);
 
-  // The session moved to another facility, here or in another of the app's windows: what was fetched for the previous one
-  // goes before the frame opens again in the new one (below), so no screen shows the previous facility's data as the new
-  // one's. A store subscription runs as the session changes, before anything renders it.
+  // The session moved to another facility, here or in another of the app's windows (review W-7). What no screen shows
+  // goes, to be fetched for the new facility when opened; what is on screen stays, with what was typed in it, and the user
+  // is told (the window that switched has started afresh at the home screen already).
   useEffect(
     () =>
       useSession.subscribe((state, previous) => {
         if (state.user && previous.user && state.user.facilityId !== previous.user.facilityId) {
-          queryClient.clear();
+          queryClient.removeQueries({ type: 'inactive' });
+          facilityChanged(state.user.facilityName);
         }
       }),
     [queryClient],
@@ -74,16 +77,17 @@ function AppLayout() {
     return <RestrictedSession restriction={user.restriction} />;
   }
 
-  // No live updates reach a locked screen: the server refuses the connection until it is unlocked. The frame is the
-  // facility's: when the session moves to another, the connection opens again with the new facility's claims (review W-7),
-  // in each of the app's windows.
+  // No live updates reach a locked screen: the server refuses the connection until it is unlocked. When the session moves
+  // to another facility, the connection opens again with the new facility's claims (review W-7), in each of the app's
+  // windows, and nothing below it is mounted again.
   return (
     <RealtimeProvider
-      key={user.facilityId ?? 'no-facility'}
+      connectionKey={user.facilityId ?? 'no-facility'}
       accessTokenFactory={() => useSession.getState().accessToken ?? ''}
       enabled={status === 'authenticated' && !locked}
     >
       <AppShell>
+        <FacilityMovedNotice />
         <Outlet />
       </AppShell>
       <LockScreen />

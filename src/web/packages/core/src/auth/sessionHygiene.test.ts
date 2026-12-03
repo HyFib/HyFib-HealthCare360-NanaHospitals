@@ -142,13 +142,25 @@ describe('signing out while the server cannot be reached (W-1)', () => {
     expect(api.paths()).toEqual(['logout']);
   });
 
-  it('drops a sign-out older than the server keeps an unused session, and asks for its session as usual', async () => {
-    localStorage.setItem(PENDING, String(Date.now() - 121 * 60_000));
-    const api = server({ refresh: () => answer(401, { code: 'auth.session_ended' }) });
+  it("is kept for the session's idle limit, as the server gave it, and dropped after it", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T09:00:00Z'));
+    const page = await openPage();
+    // A hospital that keeps unused sessions for eight hours.
+    page.useSession.getState().setAuth({ accessToken: 't1', expiresAt: null, user: asha });
+    page.auth.apply({ accessToken: 't1', expiresAt: null, user: asha, idleMinutes: 480 });
+    const api = server({ logout: offline, refresh: () => answer(401, { code: 'auth.session_ended' }) });
+    await page.auth.logout();
 
+    // Seven hours on the session could still be taken up: the server is told first.
+    vi.setSystemTime(new Date('2026-12-02T16:00:00Z'));
     expect(await (await openPage()).auth.restore()).toBe(false);
+    expect(api.paths()).toEqual(['logout', 'logout']);
 
-    expect(api.paths()).toEqual(['refresh']);
+    // Past its idle limit the server has ended it anyway: the page asks for its session as usual.
+    vi.setSystemTime(new Date('2026-12-02T17:01:00Z'));
+    expect(await (await openPage()).auth.restore()).toBe(false);
+    expect(api.paths()).toEqual(['logout', 'logout', 'refresh']);
     expect(localStorage.getItem(PENDING)).toBeNull();
   });
 

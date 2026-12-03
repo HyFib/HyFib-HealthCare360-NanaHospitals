@@ -30,6 +30,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { flushSync } from 'react-dom';
 import { api } from '@/lib/api';
 import { wipeOfflineCopy } from '@/lib/offline/wipe';
+import { switchingFacilityHere } from './facilitySwitch';
 
 const useStyles = makeStyles({
   header: { display: 'flex', flexDirection: 'column', padding: '8px 12px 6px', maxWidth: '280px' },
@@ -72,11 +73,12 @@ export function UserMenu({ onLock }: { onLock: () => void }) {
     try {
       const switched = await api.post<AuthResult>('/api/v1/auth/switch-facility', { facilityId });
       // The window starts afresh in the facility now worked in: it leaves the screen first, so nothing on it is fetched
-      // again under the new facility, then drops what it fetched, and then takes up the new tokens. The app's frame is keyed
-      // on the facility, so the live-update connection opens again then, carrying the new facility's claims (review W-7),
-      // here and in the app's other windows, which take up the new tokens at once.
+      // again under the new facility, then drops what it fetched, and then takes up the new tokens. The live-update
+      // connection opens again then, carrying the new facility's claims (review W-7), here and in the app's other windows,
+      // which take up the new tokens at once and keep their screens.
       await navigate({ to: '/', ignoreBlocker: true });
       queryClient.clear();
+      switchingFacilityHere();
       flushSync(() => auth.switchedFacility(switched));
       document.getElementById('main')?.focus();
     } catch (error) {

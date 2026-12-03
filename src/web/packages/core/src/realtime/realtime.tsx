@@ -29,6 +29,8 @@ export class RealtimeClient {
   private readonly topics = new Map<string, number>();
   private readonly handlers = new Set<Handler>();
   private startPromise: Promise<void> | null = null;
+  /** A stop under way: a start waits for it, so the connection it closes is not taken for one dropped. */
+  private stopping: Promise<void> | null = null;
   private stopped = false;
   /** Events may have been missed: the connection closed, or a start failed, since it was last connected. */
   private missedEvents = false;
@@ -68,8 +70,9 @@ export class RealtimeClient {
   }
 
   start(): Promise<void> {
-    this.stopped = false;
     this.startPromise ??= (async () => {
+      await this.stopping;
+      this.stopped = false;
       try {
         useConnection.getState().setRealtime('connecting');
         await this.connection.start();
@@ -100,7 +103,15 @@ export class RealtimeClient {
       clearTimeout(this.resyncTimer);
       this.resyncTimer = null;
     }
-    await this.connection.stop();
+    const stopping = this.connection.stop();
+    this.stopping = stopping;
+    try {
+      await stopping;
+    } finally {
+      if (this.stopping === stopping) {
+        this.stopping = null;
+      }
+    }
   }
 
   subscribe(topic: string): () => void {
@@ -178,15 +189,19 @@ const RealtimeContext = createContext<RealtimeClient | null>(null);
 
 /**
  * `accessTokenFactory` is called on every (re)connect and must return the *current* token (read it from the
- * session store, as the shell does); it is captured once when the provider mounts.
+ * session store, as the shell does); it is captured once when the provider mounts. A change of `connectionKey` (the
+ * session's facility, say) stops the connection and opens it again with the token as it is then, so it carries the new
+ * claims; the screens below stay as they are, with what was typed in them, and keep what they follow.
  */
 export function RealtimeProvider({
   accessTokenFactory,
   enabled,
+  connectionKey,
   children,
 }: {
   accessTokenFactory: () => string;
   enabled: boolean;
+  connectionKey?: string;
   children: ReactNode;
 }) {
   const queryClient = useQueryClient();
@@ -200,7 +215,7 @@ export function RealtimeProvider({
     }
     void client.start();
     return () => void client.stop();
-  }, [client, enabled]);
+  }, [client, enabled, connectionKey]);
 
   return <RealtimeContext.Provider value={client}>{children}</RealtimeContext.Provider>;
 }
