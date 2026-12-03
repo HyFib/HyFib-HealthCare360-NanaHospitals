@@ -52,13 +52,18 @@ public static class DesktopUpdateLayout
     /// <summary>
     /// Whether IT allows HC360 Desktop to update itself on this computer: yes, unless the machine policy says
     /// <c>"autoUpdate": false</c> (Install-HC360Desktop.ps1 -NoAutoUpdate), for computers whose software IT distributes
-    /// itself. A policy that cannot be read leaves it on, as HC360 Desktop does for the rest of the policy.
+    /// itself. A policy that cannot be read leaves it on, as HC360 Desktop does for the rest of the policy, and so does one
+    /// that is not IT's (<see cref="MachinePolicy"/>): no user turns updates off for the computer.
     /// </summary>
-    public static bool AutoUpdateAllowed(string policyPath)
+    public static bool AutoUpdateAllowed(string policyPath) => AutoUpdateAllowed(policyPath, MachinePolicy.IsTrusted);
+
+    /// <summary><see cref="AutoUpdateAllowed(string)"/>, with <paramref name="isItsPolicy"/> saying whether a policy is IT's.</summary>
+    public static bool AutoUpdateAllowed(string policyPath, Func<string, bool> isItsPolicy)
     {
+        ArgumentNullException.ThrowIfNull(isItsPolicy);
         try
         {
-            if (!File.Exists(policyPath) || new FileInfo(policyPath).Length > 1024 * 1024)
+            if (!File.Exists(policyPath) || new FileInfo(policyPath).Length > 1024 * 1024 || !isItsPolicy(policyPath))
             {
                 return true;
             }

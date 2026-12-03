@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using HyFib.HealthCare360.WindowsInterop.Trust;
+using HyFib.HealthCare360.WindowsInterop.Updates;
 using Serilog;
 
 namespace HyFib.HealthCare360.Desktop.Services;
@@ -127,10 +128,13 @@ internal sealed class DesktopSettings
     private static string PolicyPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "HyFib", "HC360Desktop", "policy.json");
 
-    public static DesktopSettings Load() => Load(SettingsPath, PolicyPath);
+    public static DesktopSettings Load() => Load(SettingsPath, PolicyPath, MachinePolicy.IsTrusted);
 
-    /// <summary>This user's settings from <paramref name="settingsPath"/>, with the machine policy at <paramref name="policyPath"/> over them.</summary>
-    internal static DesktopSettings Load(string settingsPath, string policyPath)
+    /// <summary>
+    /// This user's settings from <paramref name="settingsPath"/>, with the machine policy at <paramref name="policyPath"/>
+    /// over them when <paramref name="isItsPolicy"/> says IT wrote it (<see cref="MachinePolicy"/>).
+    /// </summary>
+    internal static DesktopSettings Load(string settingsPath, string policyPath, Func<string, bool> isItsPolicy)
     {
         DesktopSettings settings;
         try
@@ -145,7 +149,7 @@ internal sealed class DesktopSettings
             settings = new DesktopSettings();
         }
 
-        settings.ApplyPolicy(policyPath);
+        settings.ApplyPolicy(policyPath, isItsPolicy);
         return settings;
     }
 
@@ -219,10 +223,20 @@ internal sealed class DesktopSettings
         File.Move(temp, SettingsPath, overwrite: true);
     }
 
-    private void ApplyPolicy(string policyPath)
+    private void ApplyPolicy(string policyPath, Func<string, bool> isItsPolicy)
     {
         if (!File.Exists(policyPath))
         {
+            return;
+        }
+
+        // Any user may make a file in ProgramData: one that is not IT's names no server or CA, opens no DevTools and stops
+        // no updates.
+        if (!isItsPolicy(policyPath))
+        {
+            Log.Warning(
+                "The machine policy {Path} is ignored: Administrators do not own it, or someone else may change it. Install-HC360Desktop.ps1 writes it as it must be",
+                policyPath);
             return;
         }
 

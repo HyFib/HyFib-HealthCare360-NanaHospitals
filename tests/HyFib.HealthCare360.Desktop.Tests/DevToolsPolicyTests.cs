@@ -35,6 +35,6 @@ public sealed class DevToolsPolicyTests : IDisposable
             File.WriteAllText(policyPath, policy);
         }
 
-        DesktopSettings.Load(settings, policyPath).AllowDevTools.ShouldBe(open);
+        DesktopSettings.Load(settings, policyPath, _ => true).AllowDevTools.ShouldBe(open);
     }
 }

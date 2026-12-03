@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using HyFib.HealthCare360.WindowsInterop.Updates;
 using System.Text.RegularExpressions;
 using Serilog;
 
@@ -39,7 +40,7 @@ internal sealed record ScannerSetupInfo(
 /// whose notes on who may change it apply here too): <c>%ProgramData%\HyFib\HC360Desktop\Workstation\scanner.json</c>, or
 /// a <c>scanner</c> entry in the machine policy, which IT may set to fix it.
 /// </summary>
-internal sealed partial class ScannerSetupStore(string folder, string? policyPath)
+internal sealed partial class ScannerSetupStore(string folder, string? policyPath, Func<string, bool>? isItsPolicy = null)
 {
     public static readonly int[] BaudRates = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200];
 
@@ -160,7 +161,8 @@ internal sealed partial class ScannerSetupStore(string folder, string? policyPat
 
     private static BridgeException Invalid(string message) => new("bad_request", message);
 
-    private WorkstationScanner? ReadPolicy() => WorkstationFiles.ReadPolicy<WorkstationScanner>(policyPath, "scanner", Json);
+    private WorkstationScanner? ReadPolicy() =>
+        WorkstationFiles.ReadPolicy<WorkstationScanner>(policyPath, "scanner", Json, isItsPolicy ?? MachinePolicy.IsTrusted);
 
     [GeneratedRegex("^COM([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6])$", RegexOptions.IgnoreCase)]
     private static partial Regex ComPortPattern();

@@ -14,7 +14,10 @@
     - Copies HC360 Desktop to Program Files and creates Start menu (and optionally desktop) shortcuts.
     - Registers hc360:// links so other applications can open HC360 screens.
     - Optionally writes a machine policy that pins the server and its CA fingerprint (no setup questions for staff),
-      turns on kiosk mode and starts HC360 at sign-in (queue TVs, registration kiosks).
+      turns on kiosk mode and starts HC360 at sign-in (queue TVs, registration kiosks). Its folder,
+      %ProgramData%\HyFib\HC360Desktop, is made (or taken over) for administrators to change and users to read, always,
+      and HC360 Desktop takes a policy.json only when Administrators, SYSTEM or TrustedInstaller own it and nobody else
+      may change it.
     - Prepares the folder where HC360 keeps this computer's printers (Printers on this computer), so the printers set
       there are the same for every Windows account on the computer.
     - Sets up self-update from the Server Node (SRS DED-18): installs the updater beside HC360 Desktop
@@ -119,6 +122,63 @@ function Read-MachinePolicy([string] $Path) {
     return $policy
 }
 
+# Whether $Owner is one a file or folder IT relies on may have: Administrators, SYSTEM or TrustedInstaller. Anyone else
+# could change its rights back, whatever they are. HC360 Desktop takes a policy.json only with one of these owners.
+function Test-TrustedOwner([System.Security.Principal.SecurityIdentifier] $Owner) {
+    $trusted = @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+    return ($null -ne $Owner) -and ($trusted -contains $Owner.Value)
+}
+
+# Whether an administrator wrote the machine policy at $Path: a policy.json anyone else made (anyone may make files in
+# ProgramData) is not IT's.
+function Test-PolicyOwner([string] $Path) {
+    try { return (Test-TrustedOwner ((Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier]))) }
+    catch { return $false }
+}
+
+# The rights of %ProgramData%\HyFib\HC360Desktop, which holds IT's machine policy: SYSTEM and Administrators may do
+# anything, users may read, nothing is inherited from the folder above, and Administrators own it. The folders in it that
+# every user writes to (printers, staged updates) add that themselves.
+function New-MachineFolderAcl {
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $none = [System.Security.AccessControl.PropagationFlags]::None
+    foreach ($sid in @([System.Security.Principal.WellKnownSidType]::LocalSystemSid, [System.Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid)) {
+        $identity = New-Object System.Security.Principal.SecurityIdentifier($sid, $null)
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($identity, 'FullControl', $inherit, $none, 'Allow')))
+    }
+    $users = New-Object System.Security.Principal.SecurityIdentifier([System.Security.Principal.WellKnownSidType]::BuiltinUsersSid, $null)
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($users, 'ReadAndExecute', $inherit, $none, 'Allow')))
+    $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier([System.Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid, $null)))
+    return , $acl
+}
+
+# Gives $Path the rights of New-MachineFolderAcl. A folder someone else made before the installer ran is taken over
+# first, with everything in it: Administrators own it all, and what is in it keeps no rights of its own, only the folder's.
+function Set-MachineFolderAcl([string] $Path) {
+    if (-not (Test-PolicyOwner $Path)) {
+        Write-Warning "$Path was made by someone else before the installer ran: Administrators take it over, with everything in it."
+        icacls.exe $Path /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Administrators could not take $Path over (icacls exit code $LASTEXITCODE). Delete that folder, then run the installer again." }
+        icacls.exe $Path /reset /T /C /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "The rights of what is in $Path could not be put back to the folder's (icacls exit code $LASTEXITCODE). Delete that folder, then run the installer again." }
+    }
+    Set-Acl -LiteralPath $Path -AclObject (New-MachineFolderAcl)
+}
+
+# The machine policy's rights: everyone may read it, only administrators may change it, and Administrators own it, as
+# HC360 Desktop requires of a policy it takes.
+function New-PolicyAcl {
+    $acl = New-Object System.Security.AccessControl.FileSecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule('BUILTIN\Administrators', 'FullControl', 'Allow')))
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule('NT AUTHORITY\SYSTEM', 'FullControl', 'Allow')))
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule('BUILTIN\Users', 'Read', 'Allow')))
+    $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier([System.Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid, $null)))
+    return , $acl
+}
+
 # The folder of the HC360 Desktop package to install: -PackagePath when it is given; otherwise the folder this script is
 # in, as the release's HC360-Desktop-<version>-win-x64.zip extracts it (the script beside HC360Desktop.exe, in a folder
 # of any name), else a "desktop" folder beside that folder. The full path, or $null when that folder holds no
@@ -172,6 +232,19 @@ $PackagePath = $package
 if ($ServerUrl -and $ServerUrl -notmatch '^https://') { throw 'The server address must start with https://' }
 if ($StartPath -and ($StartPath -notmatch '^/' -or $StartPath -match '^//|://')) { throw 'StartPath must be an app path such as /display/queue' }
 $policyPath = Join-Path $env:ProgramData 'HyFib\HC360Desktop\policy.json'
+
+# ---------------------------------------------------------------- the machine folder
+# It holds IT's machine policy, so only administrators may change it: made, or taken over, before anything is read from
+# it. A policy.json someone else wrote there is not IT's, and HC360 Desktop would not take it: it is put aside, not kept.
+$machineDir = Split-Path -Parent $policyPath
+New-Item -ItemType Directory -Force -Path $machineDir | Out-Null
+$plantedPolicy = (Test-Path -LiteralPath $policyPath) -and -not (Test-PolicyOwner $policyPath)
+Set-MachineFolderAcl $machineDir
+if ($plantedPolicy) {
+    $aside = "policy.not-from-an-administrator-$(Get-Date -Format 'yyyyMMdd-HHmmss').json"
+    Write-Warning "$policyPath was not written by an administrator, so it is not IT's machine policy: it is renamed $aside, and not used."
+    Rename-Item -LiteralPath $policyPath -NewName $aside
+}
 $policy = Read-MachinePolicy $policyPath
 
 # ---------------------------------------------------------------- WebView2 runtime
@@ -240,21 +313,16 @@ Set-ItemProperty -Path "$protocol\shell\open\command" -Name '(default)' -Value "
 # ---------------------------------------------------------------- machine policy
 if ($ServerUrl -or $CaFingerprint -or $Kiosk -or $StartPath -or $NoAutoUpdate) {
     Write-Step 'Writing the machine policy'
-    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $policyPath) | Out-Null
     if ($ServerUrl) { $policy.serverUrl = $ServerUrl.TrimEnd('/') + '/' }
     if ($CaFingerprint) { $policy.caFingerprint = ($CaFingerprint -replace '[\s:]', '').ToUpperInvariant() }
     if ($Kiosk) { $policy.kiosk = $true; $policy.disableDevTools = $true }
     if ($StartPath) { $policy.startPath = $StartPath }
     if ($NoAutoUpdate) { $policy.autoUpdate = $false }
     $policy | ConvertTo-Json -Depth 10 | Set-Content -Path $policyPath -Encoding UTF8
-    # Everyone may read the policy; only administrators may change it.
-    $acl = New-Object System.Security.AccessControl.FileSecurity
-    $acl.SetAccessRuleProtection($true, $false)
-    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule('BUILTIN\Administrators', 'FullControl', 'Allow')))
-    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule('NT AUTHORITY\SYSTEM', 'FullControl', 'Allow')))
-    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule('BUILTIN\Users', 'Read', 'Allow')))
-    Set-Acl -Path $policyPath -AclObject $acl
 }
+# Everyone may read the policy; only administrators may change it, and Administrators own it, as HC360 Desktop requires.
+# Set again for a policy written before, by hand or by an older installer.
+if (Test-Path -LiteralPath $policyPath) { Set-Acl -LiteralPath $policyPath -AclObject (New-PolicyAcl) }
 
 # ---------------------------------------------------------------- this computer's printers
 # HC360 Desktop saves the printers of this computer (labels, wristbands, receipts, documents) for whoever is signed in

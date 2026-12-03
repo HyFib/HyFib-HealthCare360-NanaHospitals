@@ -72,7 +72,7 @@ public sealed class ScannerSetupTests : IDisposable
             File.WriteAllText(policyPath, policy);
         }
 
-        return new ScannerSetupStore(Path.Combine(_root, "Workstation"), policyPath);
+        return new ScannerSetupStore(Path.Combine(_root, "Workstation"), policyPath, _ => true);
     }
 
     public void Dispose()

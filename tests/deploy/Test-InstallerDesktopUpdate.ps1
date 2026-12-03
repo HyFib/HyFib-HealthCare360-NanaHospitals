@@ -47,6 +47,75 @@ function Get-FunctionText([string] $Script, [string] $Name) {
 . ([scriptblock]::Create((Get-FunctionText 'Install-HC360Desktop.ps1' 'Find-WebView2Installer')))
 . ([scriptblock]::Create((Get-FunctionText 'Install-HC360Desktop.ps1' 'Get-WebView2InstallerProblem')))
 
+# Review DK-2, DK-3 and DK-9: the folders the installers protect. Each installer is a script of its own, so each one's
+# functions are taken in a scope of their own.
+$writes = [System.Security.AccessControl.FileSystemRights]'Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
+function Get-Writers($Acl) {
+    @($Acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) |
+            Where-Object { $_.IdentityReference.Value -notin @('S-1-5-32-544', 'S-1-5-18') -and ($_.FileSystemRights -band $writes) } |
+            ForEach-Object { "$($_.IdentityReference.Value):$($_.FileSystemRights)" })
+}
+$elevated = (New-Object System.Security.Principal.WindowsPrincipal ([System.Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole(
+    [System.Security.Principal.WindowsBuiltInRole]::Administrator)
+
+Write-Host 'The server installer''s folders: Administrators own them, and a folder made before it ran is taken over (DK-9)'
+& {
+    $ServiceAccount = 'NT AUTHORITY\LOCAL SERVICE'
+    foreach ($name in 'Test-TrustedOwner', 'New-RestrictedAcl', 'Set-RestrictedAcl') { . ([scriptblock]::Create((Get-FunctionText 'Install-HC360Server.ps1' $name))) }
+    $acl = New-RestrictedAcl $ServiceAccount -ServiceWrite
+    Assert ($acl.AreAccessRulesProtected -and $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544') 'nothing inherited, and Administrators own it'
+    Assert (@(Get-Writers (New-RestrictedAcl $ServiceAccount)).Count -eq 0) 'without -ServiceWrite, only administrators and SYSTEM may change it'
+    Assert (Test-TrustedOwner (New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544'))) 'Administrators are an owner it leaves as it is'
+    Assert (-not (Test-TrustedOwner (New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-545')))) 'Users are not'
+    if (-not $elevated) {
+        Write-Host '  skip  taking a folder over: it needs administrator rights (CI has them)' -ForegroundColor Yellow
+    }
+    else {
+        $planted = Join-Path ([System.IO.Path]::GetTempPath()) ('hc360-planted-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $planted | Out-Null
+        try {
+            # As a user who made the folder first would leave it: owned by them, a file in it they may change.
+            Set-Content -LiteralPath (Join-Path $planted 'appsettings.json') -Value '{}'
+            icacls.exe (Join-Path $planted 'appsettings.json') /grant '*S-1-5-32-545:(M)' /Q | Out-Null
+            icacls.exe $planted /setowner '*S-1-5-32-545' /T /Q | Out-Null
+            Set-RestrictedAcl -Path $planted -ServiceWrite 3>$null
+            $folder = Get-Acl -LiteralPath $planted
+            $file = Get-Acl -LiteralPath (Join-Path $planted 'appsettings.json')
+            Assert ($folder.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544') 'Administrators own the folder'
+            Assert ($file.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544') 'and what was in it'
+            Assert (@($file.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier])).Count -eq 0) 'which keeps no rights of its own, only the folder''s'
+            Assert (@(Get-Writers $file | Where-Object { $_ -like 'S-1-5-32-545:*' }).Count -eq 0) 'so Users may not change it'
+        }
+        finally { Remove-Item -LiteralPath $planted -Recurse -Force }
+    }
+}
+
+Write-Host 'The lab agent may save its configuration, the hospital CA''s rollover in it (DK-2)'
+& {
+    $ServiceAccount = 'NT AUTHORITY\LOCAL SERVICE'
+    foreach ($name in 'Test-TrustedOwner', 'New-AgentAcl') { . ([scriptblock]::Create((Get-FunctionText 'Install-HC360LabAgent.ps1' $name))) }
+    $acl = New-AgentAcl -ServiceWrite
+    $service = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-19' })
+    Assert ($service.Count -eq 1 -and ($service[0].FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::Modify) -eq [System.Security.AccessControl.FileSystemRights]::Modify) 'its service account may change what is in its configuration folder'
+    Assert ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544') 'Administrators own it'
+    Assert (@(Get-Writers (New-AgentAcl)).Count -eq 0) 'its program folder: only administrators and SYSTEM may change it'
+    $installer = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\deploy\windows\Install-HC360LabAgent.ps1') -Raw
+    Assert ($installer -match 'Set-AgentAcl -Path \$DataDir -ServiceWrite' -and $installer -match 'Set-AgentAcl -Path \$InstallDir\r?\n') 'the installer gives the configuration folder, not the program folder, -ServiceWrite'
+}
+
+Write-Host 'HC360 Desktop''s machine folder and policy are administrators'' (DK-3)'
+& {
+    foreach ($name in 'Test-TrustedOwner', 'New-MachineFolderAcl', 'New-PolicyAcl') { . ([scriptblock]::Create((Get-FunctionText 'Install-HC360Desktop.ps1' $name))) }
+    foreach ($acl in @((New-MachineFolderAcl), (New-PolicyAcl))) {
+        Assert ($acl.AreAccessRulesProtected -and $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544') "$($acl.GetType().Name): nothing inherited, and Administrators own it"
+        Assert (@(Get-Writers $acl).Count -eq 0) "$($acl.GetType().Name): only administrators and SYSTEM may change it (found: $(Get-Writers $acl))"
+    }
+    $installer = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\deploy\windows\Install-HC360Desktop.ps1') -Raw
+    $protectAt = $installer.IndexOf('Set-MachineFolderAcl $machineDir')
+    Assert ($protectAt -ge 0 -and $protectAt -lt $installer.IndexOf('$policy = Read-MachinePolicy $policyPath')) 'the installer protects the folder before it reads a policy from it'
+    Assert ($installer -match 'if \(Test-Path -LiteralPath \$policyPath\) \{ Set-Acl -LiteralPath \$policyPath -AclObject \(New-PolicyAcl\) \}') 'and gives any policy there the policy''s rights, whether or not it wrote it this time'
+}
+
 Write-Host 'Installing again with -NoAutoUpdate keeps the rest of the machine policy'
 $policyFile = Join-Path ([System.IO.Path]::GetTempPath()) ('hc360-policy-' + [guid]::NewGuid().ToString('N') + '.json')
 try {
