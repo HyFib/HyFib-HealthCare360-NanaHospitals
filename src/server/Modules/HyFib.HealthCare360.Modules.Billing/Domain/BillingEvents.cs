@@ -4,9 +4,10 @@ namespace HyFib.HealthCare360.Modules.Billing.Domain;
 // Platform.Contracts.
 
 /// <summary>
-/// A payment settled the patient's share of a bill in full — by any route: counter, POS, gateway, IP or patient advance
-/// adjustment — or the bill was born settled (payer covers it all). A credit note or write-off clearing the due does not
-/// count: nothing was collected. Drives doctor-fee accrual for facilities that accrue on payment.
+/// The patient's share of a bill is settled in full, whatever settled it: a payment by any route (counter, POS, gateway),
+/// an IP or patient advance adjusted against it, the payer's cover of a bill born settled, or a credit note or write-off
+/// clearing what was due. Raised on each move to Paid, so a bill that owes again and is settled again raises it again.
+/// Drives doctor-fee accrual for facilities that accrue on payment.
 /// </summary>
 public sealed record BillPaid(Guid BillId, Guid FacilityId) : DomainEvent;
 
