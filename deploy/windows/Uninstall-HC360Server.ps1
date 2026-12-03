@@ -2,8 +2,8 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    Removes the HC360 Server service, its scheduled tasks, firewall rules and program files. Hospital data is KEPT unless
-    -RemoveData is given and confirmed by typing the facility code.
+    Removes the HC360 Server service, its scheduled tasks, its firewall rules (the network lab analysers' rule included)
+    and its program files. Hospital data is KEPT unless -RemoveData is given and confirmed by typing DELETE HOSPITAL DATA.
 
 .EXAMPLE
     .\Uninstall-HC360Server.ps1
@@ -36,7 +36,11 @@ if ($service) {
 foreach ($task in 'HC360 disk encryption check', 'HC360 database watchdog', 'HC360 certificate probe') {
     Get-ScheduledTask -TaskName $task -TaskPath '\HyFib\' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false
 }
-Get-NetFirewallRule -Group 'HyFib HealthCare360' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+# Every firewall group Install-HC360Server.ps1 makes rules in (tests/deploy/Test-InstallerFirewall.ps1 checks the list
+# against the installer): HC360's own ports, and the ports network lab analysers connect to (-LabPorts).
+foreach ($group in 'HyFib HealthCare360', 'HyFib HealthCare360 lab analysers') {
+    Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+}
 
 if ((Test-Path $InstallDir) -and $PSCmdlet.ShouldProcess($InstallDir, 'Remove program files')) {
     Remove-Item -Path $InstallDir -Recurse -Force
