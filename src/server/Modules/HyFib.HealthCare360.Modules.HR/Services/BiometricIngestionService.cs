@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Text;
 using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Platform.Integrations;
+using HyFib.HealthCare360.Platform.Notifications;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace HyFib.HealthCare360.Modules.HR.Services;
@@ -23,6 +25,7 @@ public sealed class BiometricIngestionService(
     TimeProvider time,
     IIntegrationLogger integrationLog,
     AttendanceService attendance,
+    INotificationService notifications,
     ILogger<BiometricIngestionService> logger)
 {
     public const string IntegrationName = "biometric";
@@ -169,11 +172,11 @@ public sealed class BiometricIngestionService(
     /// Punches dated yesterday or earlier (a terminal off line sends its backlog late) recompute their days now. The nightly run
     /// computes only the two days before its own date, so those days would stay absent, each a day's loss of pay. A punch also
     /// recomputes the day before its date: a night shift's morning out-punch belongs to it. Days of a month whose payroll is
-    /// approved are not computed again; the integration log names them (<c>punches.closed_month</c>). The punches are already
-    /// saved, so this runs to its end even if the terminal hangs up, and a failure is logged (<c>punches.recompute_failed</c>,
-    /// with the days to compute by hand) rather than refusing punches that are kept. Where the caller's transaction is open (a
-    /// terminal HC360 reads, under the job's lock), the recompute runs in a savepoint: its failure is rolled back alone, and the
-    /// punches stay.
+    /// approved are not computed again: the integration log names them (<c>punches.closed_month</c>) and the attendance managers
+    /// are told, to settle any difference with arrears. The punches are already saved, so this runs to its end even if the
+    /// terminal hangs up, and a failure is logged (<c>punches.recompute_failed</c>, with the days to compute by hand) rather than
+    /// refusing punches that are kept. Where the caller's transaction is open (a terminal HC360 reads, under the job's lock), the
+    /// recompute runs in a savepoint: its failure is rolled back alone, and the punches stay.
     /// </summary>
     private async Task RecomputeLateDaysAsync(BiometricDevice device, PunchSource source, IReadOnlyList<(Guid EmployeeId, DateOnly Date)> punches)
     {
@@ -184,39 +187,41 @@ public sealed class BiometricIngestionService(
             return;
         }
 
+        var first = late.Min(p => p.Date);
         var to = late.Max(p => p.Date);
-        var from = late.Min(p => p.Date).AddDays(-1);
+        var from = first.AddDays(-1);
         var earliest = to.AddDays(-(AttendanceService.MaxRangeDays - 1));
         from = from < earliest ? earliest : from;
         const string savepoint = "late_punches";
-        var transaction = db.Database.CurrentTransaction;
+
+        // The transaction holding the savepoint, while it is held: a savepoint that could not be made is not rolled back to.
+        IDbContextTransaction? saved = null;
         try
         {
-            if (transaction is not null)
+            if (db.Database.CurrentTransaction is { } transaction)
             {
                 await transaction.CreateSavepointAsync(savepoint, CancellationToken.None);
+                saved = transaction;
             }
 
-            var closed = await attendance.ClosedMonthNamesAsync(device.FacilityId, late.Min(p => p.Date), to, CancellationToken.None);
+            var closed = await attendance.ClosedMonthNamesAsync(device.FacilityId, first, to, CancellationToken.None);
             await attendance.ComputeAsync(device.FacilityId, from, to, [.. late.Select(p => p.EmployeeId).Distinct()], CancellationToken.None);
-            if (transaction is not null)
-            {
-                await transaction.ReleaseSavepointAsync(savepoint, CancellationToken.None);
-            }
-
             if (closed.Count > 0)
             {
-                await integrationLog.LogAsync(new IntegrationLogEntry(IntegrationName, ProviderName(source), "punches.closed_month", IntegrationDirection.Inbound, true,
-                    Reference: device.SerialNumber,
-                    Response: $"Punches of {from:dd MMM yyyy} to {to:dd MMM yyyy} were kept, but the payroll of {string.Join(", ", closed)} is approved, so the attendance of those days is left as it is. Settle any difference with arrears.",
-                    FacilityId: device.FacilityId), CancellationToken.None);
+                await TellClosedMonthsAsync(device, source, first, to, closed);
+            }
+
+            if (saved is not null)
+            {
+                await saved.ReleaseSavepointAsync(savepoint, CancellationToken.None);
+                saved = null;
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            if (transaction is not null)
+            if (saved is not null)
             {
-                await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None);
+                await saved.RollbackToSavepointAsync(savepoint, CancellationToken.None);
             }
 
             db.ChangeTracker.Clear();
@@ -225,6 +230,31 @@ public sealed class BiometricIngestionService(
                 Reference: device.SerialNumber,
                 Error: $"Punches received late were kept, but the attendance of {from:dd MMM yyyy} to {to:dd MMM yyyy} was not computed again. Compute those days under HR → Attendance.",
                 FacilityId: device.FacilityId), CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// Punches of <paramref name="from"/> to <paramref name="to"/> came late for months whose payroll is approved: the integration
+    /// log names them, and the attendance managers are told, as for a terminal gone quiet, so the arrears are not missed. Telling
+    /// them is not worth undoing the recompute for: a failure to tell them is logged, and goes no further.
+    /// </summary>
+    private async Task TellClosedMonthsAsync(BiometricDevice device, PunchSource source, DateOnly from, DateOnly to, IReadOnlyList<string> months)
+    {
+        var paid = string.Join(", ", months);
+        await integrationLog.LogAsync(new IntegrationLogEntry(IntegrationName, ProviderName(source), "punches.closed_month", IntegrationDirection.Inbound, true,
+            Reference: device.SerialNumber,
+            Response: $"Punches of {from:dd MMM yyyy} to {to:dd MMM yyyy} were kept, but the payroll of {paid} is approved, so the attendance of those days is left as it is. Settle any difference with arrears.",
+            FacilityId: device.FacilityId), CancellationToken.None);
+        try
+        {
+            await notifications.NotifyPermissionHoldersAsync(HRPermissions.AttendanceManage, device.FacilityId,
+                $"Late punches from {device.Name} for a month already paid",
+                $"{device.Name} sent punches of {from:dd MMM yyyy} to {to:dd MMM yyyy} late. The payroll of {paid} is approved, so the attendance of those days was left as it is: check the punches of those days and settle any difference with arrears in a later payroll.",
+                "/hr/attendance", "hr", "warning", CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "The attendance managers were not told of late punches from terminal {Serial} for {Months}", device.SerialNumber, paid);
         }
     }
 
