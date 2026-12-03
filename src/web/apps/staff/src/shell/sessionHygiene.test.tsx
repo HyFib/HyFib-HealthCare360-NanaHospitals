@@ -152,5 +152,8 @@ describe('switching facility', SCREEN_TESTS, () => {
     expect(frames.mounted).toBe(1);
     expect(screen.getByRole('searchbox', { name: 'Search patients' })).toHaveValue('Asha');
     expect(screen.getByText(`Now working in ${MUMBAI.name}`)).toBeInTheDocument();
+    expect(screen.getByText(/Anything you save on this screen is now recorded in/)).toHaveTextContent(
+      `Anything you save on this screen is now recorded in ${MUMBAI.name}. Go to the home screen to start again there.`,
+    );
   });
 });

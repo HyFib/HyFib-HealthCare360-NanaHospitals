@@ -31,8 +31,8 @@ export function FacilityMovedNotice() {
     <MessageBar intent="warning" politeness="assertive">
       <MessageBarBody>
         <MessageBarTitle>Now working in {movedTo}</MessageBarTitle>
-        The facility was changed in another HC360 window. This screen was opened in the previous facility: save or
-        finish what is on it, then go to the home screen.
+        The facility was changed to {movedTo} in another HC360 window. Anything you save on this screen is now recorded
+        in {movedTo}. Go to the home screen to start again there.
       </MessageBarBody>
       <MessageBarActions>
         <Button onClick={() => void navigate({ to: '/' })}>Go to the home screen</Button>

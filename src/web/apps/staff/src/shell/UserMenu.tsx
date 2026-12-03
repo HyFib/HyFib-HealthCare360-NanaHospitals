@@ -30,7 +30,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { flushSync } from 'react-dom';
 import { api } from '@/lib/api';
 import { wipeOfflineCopy } from '@/lib/offline/wipe';
-import { switchingFacilityHere } from './facilitySwitch';
+import { notSwitchingFacilityHere, switchingFacilityHere } from './facilitySwitch';
 
 const useStyles = makeStyles({
   header: { display: 'flex', flexDirection: 'column', padding: '8px 12px 6px', maxWidth: '280px' },
@@ -79,7 +79,12 @@ export function UserMenu({ onLock }: { onLock: () => void }) {
       await navigate({ to: '/', ignoreBlocker: true });
       queryClient.clear();
       switchingFacilityHere();
-      flushSync(() => auth.switchedFacility(switched));
+      try {
+        flushSync(() => auth.switchedFacility(switched));
+      } catch (error) {
+        notSwitchingFacilityHere();
+        throw error;
+      }
       document.getElementById('main')?.focus();
     } catch (error) {
       notify.error(error, 'Could not switch facility');

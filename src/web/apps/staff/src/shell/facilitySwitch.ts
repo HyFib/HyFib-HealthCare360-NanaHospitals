@@ -14,6 +14,11 @@ export function switchingFacilityHere(): void {
   switchingHere = true;
 }
 
+/** The switch here failed before the session took it up: a later one from another window is told as usual. */
+export function notSwitchingFacilityHere(): void {
+  switchingHere = false;
+}
+
 /** The facility the session moved to in another window, while this window's screen was opened in the previous one. */
 export const useFacilityMoved = create<{ movedTo: string | null }>(() => ({ movedTo: null }));
 

@@ -250,6 +250,7 @@ public sealed class SessionHygieneTests(HospitalServer server)
         var result = (await refreshed.Content.ReadFromJsonAsync<AuthResult>(ApiClient.Json, Ct))!;
         PatientClaimOf(result.AccessToken.ShouldNotBeNull()).ShouldBe(son.Id);
         result.User!.PatientId.ShouldBe(son.Id);
+        result.User.DisplayName.ShouldStartWith("Arun");
 
         var onStaffAddress = new ApiClient(new HttpClient(server.CreateHandler()) { BaseAddress = new Uri("http://localhost/") });
         onStaffAddress.Http.DefaultRequestHeaders.Authorization = portal.Http.DefaultRequestHeaders.Authorization;

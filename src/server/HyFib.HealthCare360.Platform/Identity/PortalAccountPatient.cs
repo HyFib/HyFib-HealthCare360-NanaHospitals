@@ -32,7 +32,7 @@ internal static class PortalAccountPatient
             return account;
         }
 
-        return await EarliestShownAsync(db, phone, ct) is { } earliest ? new PortalAccount(earliest, string.Empty) : null;
+        return await EarliestShownAsync(db, phone, ct);
     }
 
     /// <summary>
@@ -56,9 +56,10 @@ internal static class PortalAccountPatient
             ) AS "Value"
             """).SingleAsync(ct);
 
-    /// <summary>The earliest registered record the account of <paramref name="phone"/> is shown (as <see cref="StillShownAsync"/>), if any.</summary>
-    private static Task<Guid?> EarliestShownAsync(HospitalDbContext db, string phone, CancellationToken ct) =>
-        db.Database.SqlQuery<Guid?>($"""
+    /// <summary>The earliest registered record the account of <paramref name="phone"/> is shown (as <see cref="StillShownAsync"/>), if any, with its name.</summary>
+    private static async Task<PortalAccount?> EarliestShownAsync(HospitalDbContext db, string phone, CancellationToken ct)
+    {
+        var id = await db.Database.SqlQuery<Guid?>($"""
             SELECT p.id AS "Value" FROM patients.patients p
             WHERE p.phone = {phone} AND p.is_active AND NOT p.is_deleted AND p.merged_into_patient_id IS NULL
               AND p.phone_verified_at IS NOT NULL AND p.phone_verified_number = p.phone
@@ -69,4 +70,13 @@ internal static class PortalAccountPatient
             ORDER BY p.registered_at, p.id
             LIMIT 1
             """).FirstOrDefaultAsync(ct);
+        if (id is not { } patientId)
+        {
+            return null;
+        }
+
+        var name = await db.Database.SqlQuery<string>($"""SELECT p.full_name AS "Value" FROM patients.patients p WHERE p.id = {patientId}""")
+            .FirstAsync(ct);
+        return new PortalAccount(patientId, name);
+    }
 }
