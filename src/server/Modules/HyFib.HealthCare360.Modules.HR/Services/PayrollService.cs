@@ -749,9 +749,10 @@ public sealed class PayrollService(
 
     /// <summary>
     /// How a payslip worked out again differs from the one processed, compared as the payslip keeps them (two decimals): what it
-    /// pays and costs (gross, deductions, TDS, net, the employer's PF and ESI), its loss of pay, and how it compares with the
-    /// minimum wage (the minimum, the shortfall, whether there is one to compare with), whose hold is decided at approval from
-    /// these: "net ₹28,000.00 then, ₹27,250.00 now".
+    /// pays and costs (gross, deductions, TDS, net, the employer's PF and ESI), its loss of pay, how it compares with the minimum
+    /// wage (the minimum, the shortfall, whether there is one to compare with), whose hold is decided at approval from these, and
+    /// what the TDS of this month and the next ones reads from it: the standard gross, basic and HRA (the month's, or a full
+    /// month's), and whether TDS was worked out without a PAN (s.206AA). "net ₹28,000.00 then, ₹27,250.00 now".
     /// </summary>
     private static List<string> Differences(Payslip processed, Payslip now)
     {
@@ -759,6 +760,7 @@ public sealed class PayrollService(
         foreach (var (what, then, current) in new[]
                  {
                      ("gross", processed.GrossEarnings, now.GrossEarnings),
+                     ("standard gross", processed.StandardGross, now.StandardGross),
                      ("deductions", processed.TotalDeductions, now.TotalDeductions),
                      ("TDS", processed.Tds, now.Tds),
                      ("net", processed.NetPay, now.NetPay),
@@ -771,6 +773,26 @@ public sealed class PayrollService(
             {
                 differences.Add($"{what} ₹{Money.FormatInr(Saved(then))} then, ₹{Money.FormatInr(Saved(current))} now");
             }
+        }
+
+        // Pay moved between basic and HRA with the gross the same changes the HRA exemption (old regime), and the basic and HRA the
+        // later months' TDS reads from this payslip: the month's amounts, or a full month's when those are the same (none paid).
+        foreach (var (what, code) in new[] { ("basic", SalaryComponent.BasicCode), ("HRA", PayrollTaxContext.HouseRentCode) })
+        {
+            var (then, current) = (Earned(processed, code), Earned(now, code));
+            if (then.Amount != current.Amount)
+            {
+                differences.Add($"{what} ₹{Money.FormatInr(then.Amount)} then, ₹{Money.FormatInr(current.Amount)} now");
+            }
+            else if (then.FullAmount != current.FullAmount)
+            {
+                differences.Add($"{what} for a full month ₹{Money.FormatInr(then.FullAmount)} then, ₹{Money.FormatInr(current.FullAmount)} now");
+            }
+        }
+
+        if (WithoutPan(processed) != WithoutPan(now))
+        {
+            differences.Add(WithoutPan(now) ? "TDS without a PAN (s.206AA) now, not then" : "TDS without a PAN (s.206AA) then, not now");
         }
 
         if (Saved(processed.LopDays) != Saved(now.LopDays))
@@ -795,16 +817,26 @@ public sealed class PayrollService(
     /// Whether a payslip worked out again differs from the one processed in its TDS alone, and so is approved as processed: its
     /// TDS differs (a tax declaration saved since, or an earlier month's payslips worked out again), and everything else is as
     /// processed: gross, the deductions other than TDS, net plus TDS (the net moves by the TDS and by nothing else), the
-    /// employer's PF and ESI, the loss of pay and the minimum-wage comparison. TDS is the year's tax spread over its months
-    /// (s.192): the months left in the year take up a difference in this one. Not in March, the year's last month, nor in the
-    /// month an employee leaves in: no month is left to take it up, so the payslip is worked out again.
+    /// employer's PF and ESI, the loss of pay, the minimum-wage comparison, and what the TDS projection reads from the month's
+    /// pay: the standard gross, basic and HRA (the month's and a full month's: pay moved between them with the gross the same
+    /// changes only TDS, through the HRA exemption, yet the payslip would pay the old split), the employee's PF and the
+    /// professional tax. TDS is the year's tax spread over its months (s.192): the months left in the year take up a difference
+    /// in this one. Not in March, the year's last month, nor in the month an employee leaves in: no month is left to take it up,
+    /// so the payslip is worked out again. Nor when a PAN was added or taken off since: without one, TDS is at least 20 % of the
+    /// income (s.206AA), a rule of its own, not a projection the months left correct.
     /// </summary>
     private static bool TdsOnly(PayrollRun run, Employee employee, Payslip processed, Payslip now) =>
         run.Month != 3
         && !(employee.LeavingDate is { } leaving && leaving.Year == run.Year && leaving.Month == run.Month)
+        && WithoutPan(processed) == WithoutPan(now)
         && Saved(processed.Tds) != Saved(now.Tds)
         && Saved(processed.GrossEarnings) == Saved(now.GrossEarnings)
+        && Saved(processed.StandardGross) == Saved(now.StandardGross)
+        && Earned(processed, SalaryComponent.BasicCode) == Earned(now, SalaryComponent.BasicCode)
+        && Earned(processed, PayrollTaxContext.HouseRentCode) == Earned(now, PayrollTaxContext.HouseRentCode)
         && Saved(processed.TotalDeductions - processed.Tds) == Saved(now.TotalDeductions - now.Tds)
+        && Saved(processed.EmployeePf) == Saved(now.EmployeePf)
+        && Saved(processed.ProfessionalTax) == Saved(now.ProfessionalTax)
         && Saved(processed.NetPay + processed.Tds) == Saved(now.NetPay + now.Tds)
         && Saved(processed.EmployerPf) == Saved(now.EmployerPf)
         && Saved(processed.EmployerEsi) == Saved(now.EmployerEsi)
@@ -812,6 +844,16 @@ public sealed class PayrollService(
         && Saved(processed.MinimumWageShortfall) == Saved(now.MinimumWageShortfall)
         && Saved(processed.MinimumWage) == Saved(now.MinimumWage)
         && processed.MinimumWageUnchecked == now.MinimumWageUnchecked;
+
+    /// <summary>The month's and a full month's amount of the earning <paramref name="code"/> on the payslip, as it keeps them (two decimals).</summary>
+    private static (decimal Amount, decimal FullAmount) Earned(Payslip payslip, string code)
+    {
+        var lines = payslip.Lines.Where(l => l.Kind == SalaryComponentKind.Earning && l.Code == code).ToList();
+        return (Saved(lines.Sum(l => l.Amount)), Saved(lines.Sum(l => l.FullAmount)));
+    }
+
+    /// <summary>Whether the payslip's TDS was worked out without a PAN, at least 20 % of the income (s.206AA): its warning says so.</summary>
+    private static bool WithoutPan(Payslip payslip) => payslip.Warnings.Contains(PayrollTaxContext.WithoutPanWarning);
 
     private static decimal Saved(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
 

@@ -19,6 +19,12 @@ public sealed class PayrollTaxContext
 {
     public const string HouseRentCode = "HRA";
 
+    /// <summary>
+    /// The warning on a payslip whose TDS was worked out without a PAN, at least 20 % of the income (s.206AA). Approval reads it on
+    /// the payslip processed to tell a PAN added or taken off since then.
+    /// </summary>
+    public const string WithoutPanWarning = "No PAN on record: TDS is at least 20% of the income (s.206AA).";
+
     private PayrollTaxContext(int financialYear, IReadOnlyDictionary<Guid, YearToDate> yearToDate, IReadOnlyDictionary<Guid, TaxDeclaration> declarations,
         IReadOnlySet<Guid> esiCovered)
     {
@@ -113,7 +119,7 @@ public sealed class PayrollTaxContext
             employee.PanCipher is not null);
         if (projection.WithoutPan)
         {
-            warnings.Add("No PAN on record: TDS is at least 20% of the income (s.206AA).");
+            warnings.Add(WithoutPanWarning);
         }
 
         return projection.ThisMonth;
