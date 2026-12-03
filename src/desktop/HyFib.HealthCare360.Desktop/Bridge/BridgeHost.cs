@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using HyFib.HealthCare360.Desktop.Services;
@@ -40,6 +41,10 @@ internal sealed class BridgeHost(
     public void Attach()
     {
         webView.WebMessageReceived += OnWebMessageReceived;
+
+        // The device secret goes into the staff app's sign-in on its way to the server, never to the page (DeviceSignIn).
+        webView.AddWebResourceRequestedFilter(new Uri(serverOrigin, DeviceSignIn.Path).AbsoluteUri, CoreWebView2WebResourceContext.All);
+        webView.WebResourceRequested += OnWebResourceRequested;
         _networkChanged = status => PostEvent("network.changed", status);
         network.Changed += _networkChanged;
 
@@ -54,6 +59,7 @@ internal sealed class BridgeHost(
     public void Detach()
     {
         webView.WebMessageReceived -= OnWebMessageReceived;
+        webView.WebResourceRequested -= OnWebResourceRequested;
         if (_networkChanged is not null)
         {
             network.Changed -= _networkChanged;
@@ -85,6 +91,32 @@ internal sealed class BridgeHost(
     }
 
     private bool IsTrustedSource(string source) => IsTrustedSource(source, serverOrigin);
+
+    /// <summary>Adds the device secret to the staff app's sign-in when it names this workstation (<see cref="DeviceSignIn"/>).</summary>
+    private void OnWebResourceRequested(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
+    {
+        var request = e.Request;
+        if (!Uri.TryCreate(request.Uri, UriKind.Absolute, out var uri)
+            || !DeviceSignIn.IsSignIn(request.Method, uri, serverOrigin)
+            || request.Content is not { } content)
+        {
+            return;
+        }
+
+        try
+        {
+            using var body = new MemoryStream();
+            content.CopyTo(body);
+            if (DeviceSignIn.WithSecret(body.ToArray(), settings.DeviceId, settings.DeviceSecret) is { } signed)
+            {
+                request.Content = new MemoryStream(signed);
+            }
+        }
+        catch (IOException ex)
+        {
+            Log.Warning(ex, "The sign-in request could not be read; it goes without this workstation's device secret");
+        }
+    }
 
     /// <summary>
     /// Only the staff app's pages may use the bridge (printers, device identity, notifications). The patient portal and
@@ -152,7 +184,9 @@ internal sealed class BridgeHost(
                 return new
                 {
                     deviceId = settings.DeviceId,
-                    deviceSecret = settings.DeviceSecret,
+                    // Never the secret itself, which page script could take elsewhere: it goes into the sign-in on its way
+                    // to the server (DeviceSignIn). Null keeps the answer's shape for the staff app.
+                    deviceSecret = (string?)null,
                     deviceName = settings.DeviceName ?? Environment.MachineName,
                     machineName = Environment.MachineName,
                     appVersion = DesktopSettings.AppVersion,
@@ -221,7 +255,8 @@ internal sealed class BridgeHost(
             }
 
             case "shell.openExternal":
-                OpenExternal(String(parameters, "url"));
+                // The staff app waits for nothing: the person at the screen may say no.
+                OpenExternal(String(parameters, "url"), settings.Kiosk);
                 return null;
 
             case "notifications.show":
@@ -249,15 +284,21 @@ internal sealed class BridgeHost(
         }
     }
 
-    /// <summary>Opens web, mail and phone links in the user's default apps; anything else is refused.</summary>
-    internal static void OpenExternal(string? url)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http" or "mailto" or "tel"))
-        {
-            throw new BridgeException("not_allowed", "Only web, email and phone links can be opened.");
-        }
+    /// <summary>
+    /// Opens a web, mail or phone link in the user's default apps once the person at the screen says yes, and says whether
+    /// it did; anything else is refused, and everything on a kiosk (<see cref="ExternalLinks"/>).
+    /// </summary>
+    internal static bool OpenExternal(string? url, bool kiosk) =>
+        ExternalLinks.Open(url, kiosk, AskToOpen, uri => Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }));
 
-        Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+    private static bool AskToOpen(string question)
+    {
+        var owner = System.Windows.Application.Current?.Windows.OfType<System.Windows.Window>().FirstOrDefault(w => w.IsActive)
+            ?? System.Windows.Application.Current?.MainWindow;
+        var answer = owner is null
+            ? System.Windows.MessageBox.Show(question, "HealthCare360", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question, System.Windows.MessageBoxResult.No)
+            : System.Windows.MessageBox.Show(owner, question, "HealthCare360", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question, System.Windows.MessageBoxResult.No);
+        return answer == System.Windows.MessageBoxResult.Yes;
     }
 
     private static JsonElement Required(JsonElement? parameters) =>
