@@ -74,6 +74,7 @@ public sealed class StrandedPatientNotifier(
     ISettingsService settings,
     IOutbox outbox,
     IAuditLogger audit,
+    PatientAccessGuard guard,
     TimeProvider time,
     ILogger<StrandedPatientNotifier> logger)
 {
@@ -653,12 +654,24 @@ public sealed class StrandedPatientNotifier(
                 passed ? null : notice.NotToldReason, passed, passed ? null : notice.TellAt);
         }).ToList();
 
+        // A restricted (VIP) patient the user may not open is named by initials, as the appointment lists name them (FO-3).
+        var masked = await AppointmentPrivacy.ForUserAsync(
+            guard, patients, p => p.PatientId, (p, why) => p with { PatientName = AppointmentPrivacy.Name(p.PatientName, why) }, ct);
+
         var sms = await SmsRoutesAsync([.. stranded.Select(s => s.Slot.FacilityId).Distinct()], ct);
         var blocked = sms.Values.FirstOrDefault(r => !r.Sends);
         var waiting = stranded.Count(s => StrandedBookings.StillToCome(s.Slot, now) && status[s.Affected.Id].Tellable);
         return new StrandedPatients(
-            list.ExceptionId, list.ScheduleId, blocked is null, blocked?.Note, patients, page.Page, page.Take, stranded.Count, waiting, list.PractitionerId);
+            list.ExceptionId, list.ScheduleId, blocked is null, blocked?.Note, masked, page.Page, page.Take, stranded.Count, waiting, list.PractitionerId);
     }
+
+    /// <summary>
+    /// The bookings a schedule change strands, as the user who made it may see them: a restricted (VIP) patient they may not
+    /// open is named by initials (FO-3), as in the lists of stranded patients.
+    /// </summary>
+    internal Task<IReadOnlyList<AffectedAppointment>> ForUserAsync(IReadOnlyList<AffectedAppointment> affected, CancellationToken ct) =>
+        AppointmentPrivacy.ForUserAsync(
+            guard, affected, a => a.PatientId, (a, why) => a with { PatientName = AppointmentPrivacy.Name(a.PatientName, why) }, ct);
 
     /// <summary>Whose list it is: a leave's or block's, a weekly session's, or the doctor's extra sessions'.</summary>
     private readonly record struct ListOf(Guid? ExceptionId = null, Guid? ScheduleId = null, Guid? PractitionerId = null);

@@ -58,16 +58,13 @@ internal static class WaitlistEndpoints
         }));
     }
 
-    /// <summary>Adds a patient whose record the user may open (<see cref="PatientAccessGuard.EnsureCanOpenAsync"/>): the request comes back with its details.</summary>
+    /// <summary>
+    /// Adds any patient, a restricted one too: the request comes back as the list shows it (<see cref="AppointmentPrivacy"/>),
+    /// a restricted patient the user may not open by initials and without the request's notes.
+    /// </summary>
     private static async Task<IResult> Add(
         AddToWaitlistRequest request, WaitlistService waitlist, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct)
     {
-        var access = await guard.EnsureCanOpenAsync(request.PatientId, ct);
-        if (access.IsFailure)
-        {
-            return access.Error!.ToProblem();
-        }
-
         var result = await waitlist.AddAsync(
             new WaitlistCommand(
                 request.PatientId, request.PractitionerId, request.PreferredFrom, request.PreferredTo, request.PreferredSession,
@@ -85,16 +82,10 @@ internal static class WaitlistEndpoints
             $"/api/v1/scheduling/waitlist/{dto.Id}", withheld.TryGetValue(dto.PatientId, out var why) ? AppointmentPrivacy.Mask(dto, why) : dto);
     }
 
-    private static async Task<IResult> Cancel(Guid id, WaitlistService waitlist, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct)
+    private static async Task<IResult> Cancel(Guid id, WaitlistService waitlist, HospitalDbContext db, CancellationToken ct)
     {
         var entry = await db.Set<WaitlistEntry>().FirstOrDefaultAsync(w => w.Id == id, ct);
-        if (entry is null)
-        {
-            return Error.NotFound(nameof(WaitlistEntry), id).ToProblem();
-        }
-
-        var access = await guard.EnsureCanOpenAsync(entry.PatientId, ct);
-        return access.IsFailure ? access.Error!.ToProblem() : (await waitlist.CancelAsync(entry, ct)).ToNoContent();
+        return entry is null ? Error.NotFound(nameof(WaitlistEntry), id).ToProblem() : (await waitlist.CancelAsync(entry, ct)).ToNoContent();
     }
 
     private static async Task<IResult> Book(
@@ -114,12 +105,6 @@ internal static class WaitlistEndpoints
         if (entry is null)
         {
             return Error.NotFound(nameof(WaitlistEntry), id).ToProblem();
-        }
-
-        var access = await guard.EnsureCanOpenAsync(entry.PatientId, ct);
-        if (access.IsFailure)
-        {
-            return access.Error!.ToProblem();
         }
 
         if (!entry.IsOpen)

@@ -236,7 +236,8 @@ public sealed class ScheduleService(HospitalDbContext db, ICurrentUser currentUs
 
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return new Stranded([.. affected.DistinctBy(b => b.Affected.Id).OrderBy(b => b.Affected.StartsAt).Select(b => b.Affected)], toTell, tellAt);
+        var shown = await stranded.ForUserAsync([.. affected.DistinctBy(b => b.Affected.Id).OrderBy(b => b.Affected.StartsAt).Select(b => b.Affected)], ct);
+        return new Stranded(shown, toTell, tellAt);
     }
 
     /// <summary>What a change strands, and how many patients it is to tell, and when.</summary>

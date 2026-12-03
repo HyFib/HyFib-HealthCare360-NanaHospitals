@@ -95,7 +95,11 @@ internal static class FeedbackResponseEndpoints
             x.Response.Nps, x.Response.Sentiment, x.Response.IsLowScore, x.Response.Comment is not null, x.Response.PatientId is null, x.ComplaintNumber)));
     }
 
-    private static async Task<IResult> Get(Guid id, HospitalDbContext db, IAuditLogger audit, CancellationToken ct)
+    /// <summary>
+    /// A feedback response. One linked to a patient names them, so it opens as the patient's record does
+    /// (<see cref="PatientAccessGuard.EnsureCanOpenAsync"/>): a restricted (VIP) patient's only to staff allowed to open it.
+    /// </summary>
+    private static async Task<IResult> Get(Guid id, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
     {
         var row = await (
                 from r in db.Set<FeedbackResponse>().AsNoTracking()
@@ -122,6 +126,12 @@ internal static class FeedbackResponseEndpoints
         var response = row.Response;
         if (response.PatientId is { } patientId)
         {
+            var access = await guard.EnsureCanOpenAsync(patientId, ct);
+            if (access.IsFailure)
+            {
+                return access.Error!.ToProblem();
+            }
+
             await audit.PatientRecordAccessedAsync(patientId, "Viewed patient feedback", ct);
         }
 
