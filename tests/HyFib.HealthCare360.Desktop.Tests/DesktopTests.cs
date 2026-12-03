@@ -150,6 +150,20 @@ public sealed class FingerprintCheckTests
     [Fact]
     public void With_nothing_to_compare_a_person_compares_it_with_the_server() =>
         SetupWindow.CheckFingerprint(Presented, null, null).ShouldBe(FingerprintVerdict.Unverified);
+
+    // Review DK-8: anyone on the network can announce a fingerprint, so a match with the announcement is no tick.
+    [Theory]
+    [InlineData(nameof(FingerprintVerdict.MatchesAnnouncement))]
+    [InlineData(nameof(FingerprintVerdict.Unverified))]
+    public void Only_IT_verifies_a_fingerprint(string verdict)
+    {
+        var text = SetupWindow.VerdictText(Enum.Parse<FingerprintVerdict>(verdict));
+        text.ShouldStartWith("Not verified yet");
+        text.ShouldNotContain("✔");
+    }
+
+    [Fact]
+    public void IT_policy_verifies_it() => SetupWindow.VerdictText(FingerprintVerdict.MatchesPolicy).ShouldStartWith("✔");
 }
 
 public sealed class ServerTrustTests

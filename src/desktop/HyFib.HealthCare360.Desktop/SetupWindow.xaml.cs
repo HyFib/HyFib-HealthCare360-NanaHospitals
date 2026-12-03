@@ -186,19 +186,26 @@ public partial class SetupWindow : Window
 
         // Decided afresh for every server: a confirmation given for an earlier one never carries over.
         var verdict = CheckFingerprint(_fingerprint!, _settings.PolicyCaFingerprint, announcedFingerprint);
-        FingerprintMatch.Text = verdict switch
-        {
-            FingerprintVerdict.MatchesPolicy => "✔ Matches the fingerprint set by your IT department.",
-            FingerprintVerdict.ContradictsPolicy => "✖ Does NOT match the fingerprint set by your IT department. Do not continue; contact IT.",
-            FingerprintVerdict.MatchesAnnouncement => "✔ Matches the fingerprint the server announced on the network.",
-            FingerprintVerdict.ContradictsAnnouncement =>
-                "✖ Does NOT match the fingerprint the server announced on the network, so the connection may be intercepted. Do not continue; contact IT.",
-            _ => string.Empty,
-        };
+        FingerprintMatch.Text = VerdictText(verdict);
         FingerprintConfirmed.IsChecked = verdict == FingerprintVerdict.MatchesPolicy;
         FingerprintConfirmed.IsEnabled = verdict is FingerprintVerdict.Unverified or FingerprintVerdict.MatchesAnnouncement;
         ShowStep(2);
     }
+
+    /// <summary>
+    /// What setup says of the fingerprint. Only IT's policy verifies it: what a server announced on the network anyone
+    /// there could have announced, so a match with it is no tick, and a person still compares the fingerprint.
+    /// </summary>
+    internal static string VerdictText(FingerprintVerdict verdict) => verdict switch
+    {
+        FingerprintVerdict.MatchesPolicy => "✔ Matches the fingerprint set by your IT department.",
+        FingerprintVerdict.ContradictsPolicy => "✖ Does NOT match the fingerprint set by your IT department. Do not continue; contact IT.",
+        FingerprintVerdict.MatchesAnnouncement =>
+            "Not verified yet. The server announced the same fingerprint on the network, but anyone on the network can announce one: compare it with the fingerprint IT gave you, or the one shown on the server.",
+        FingerprintVerdict.ContradictsAnnouncement =>
+            "✖ Does NOT match the fingerprint the server announced on the network, so the connection may be intercepted. Do not continue; contact IT.",
+        _ => "Not verified yet: compare it with the fingerprint IT gave you, or the one shown on the server.",
+    };
 
     /// <summary>
     /// IT's pinned fingerprint decides when there is one; otherwise the server's own announcement on the network is
