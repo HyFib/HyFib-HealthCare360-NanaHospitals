@@ -10,11 +10,13 @@ namespace HyFib.HealthCare360.Modules.Patients.Services;
 /// was put in its category (a report-ready message for a blood count released just before a reactive HIV result on the same
 /// accession), or before another patient registered with the number, would otherwise still go, and a report's PDF is made
 /// only as it goes, with every result released by then (DX-2). So such a message to the patient's own number is withheld
-/// when the rule now keeps the record from it.
+/// when the rule now keeps the record from it. So is one to a number that is no longer the patient's own (changed since it
+/// was queued, a family's phone the record once had) when the record is in a protected category and the number is another
+/// patient's.
 /// <para>
-/// Only the messages the modules hold to the rule are decided again (<see cref="CareMessages"/>); others carry a code or a
-/// link, or news the hospital sends whatever the number (a breach notice). Nor is a message to anyone other than the
-/// patient (a critical result to the doctor) withheld: it is not sent to the patient's number.
+/// Only the messages the modules hold to the rule are decided again (<see cref="CareMessages"/>); others carry a sign-in
+/// code, or news the hospital sends whatever the number (a breach notice). Nor is a message to a number that is no other
+/// patient's (a critical result to the doctor's phone) withheld.
 /// </para>
 /// </summary>
 internal sealed class PatientNumberCheck(HospitalDbContext db) : IPatientNumberCheck
@@ -39,6 +41,9 @@ internal sealed class PatientNumberCheck(HospitalDbContext db) : IPatientNumberC
 
         // Scheduling: AppointmentNotifier, StrandedPatientNotifier.
         "appointment.confirmed", "appointment.reminder", "appointment.cancelled", "appointment.waitlist", "appointment.doctor_unavailable",
+
+        // VirtualCare: TelehealthLinkSender.
+        "telehealth.link",
     };
 
     public async Task<bool> WithholdsAsync(Guid patientId, string number, string templateKey, CancellationToken cancellationToken)
@@ -48,15 +53,22 @@ internal sealed class PatientNumberCheck(HospitalDbContext db) : IPatientNumberC
             return false;
         }
 
-        var phone = await db.Set<Patient>().IgnoreQueryFilters().AsNoTracking()
+        var patient = await db.Set<Patient>().IgnoreQueryFilters().AsNoTracking()
             .Where(p => p.Id == patientId)
-            .Select(p => p.Phone)
+            .Select(p => new { p.Phone, p.SensitiveCategories })
             .FirstOrDefaultAsync(cancellationToken);
-        if (Phone.Normalize(phone) is not { } own || !string.Equals(own, Phone.Normalize(number), StringComparison.Ordinal))
+        if (patient is null || Phone.Normalize(number) is not { } to)
         {
             return false;
         }
 
-        return await SharedNumbers.HiddenFromNumberAsync(db, patientId, cancellationToken);
+        if (string.Equals(Phone.Normalize(patient.Phone), to, StringComparison.Ordinal))
+        {
+            return await SharedNumbers.HiddenFromNumberAsync(db, patientId, cancellationToken);
+        }
+
+        // No longer the patient's own number: a protected record's news does not go to another patient's.
+        return patient.SensitiveCategories != SensitiveCategory.None
+            && await db.Set<Patient>().AnyAsync(p => p.Id != patientId && p.Phone == to && p.IsActive && p.MergedIntoPatientId == null, cancellationToken);
     }
 }
