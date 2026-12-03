@@ -12,7 +12,8 @@
       restart on failure. Registers its Event Log source.
     - With -EnrolmentCode: enrols this PC with the server. The server must present a certificate from the hospital CA
       whose fingerprint you give (the server installer prints it). The device secret is protected for this PC, and the
-      configuration folder can be read only by SYSTEM, Administrators and the agent's service account.
+      configuration folder can be read only by SYSTEM, Administrators and the agent's service account, which may change
+      it, so that it saves the hospital CA's rollover (CA-ROLLOVER.md).
     - Starts the service.
     Then, in HC360: Lab setup > Analysers > Connection, choose "Serial port through a lab agent", this agent and the COM
     port.
@@ -52,9 +53,18 @@ $DataDir = Join-Path $env:ProgramData 'HyFib\HC360LabAgent'
 $ConfigPath = Join-Path $DataDir 'agent.json'
 
 function Write-Step([string] $Message) { Write-Host "==> $Message" -ForegroundColor Cyan }
+# Whether $Owner is one the installer may leave a folder with: Administrators, SYSTEM, TrustedInstaller, or the
+# administrator running it. Anyone else could change the folder's rights back, whatever they are.
+function Test-TrustedOwner([System.Security.Principal.SecurityIdentifier] $Owner) {
+    $trusted = @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464',
+        [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+    return ($null -ne $Owner) -and ($trusted -contains $Owner.Value)
+}
 
-# Only SYSTEM, Administrators and the agent's own service account; nothing inherited from the parent folder.
-function Set-AgentAcl([string] $Path) {
+# Only SYSTEM, Administrators and the agent's own service account; nothing inherited from the parent folder, and owned by
+# Administrators. -ServiceWrite lets the agent change what is in the folder: the configuration folder, where it saves the
+# hospital CA's rollover in agent.json (CA-ROLLOVER.md), writing a new file beside it and putting it in its place.
+function New-AgentAcl([switch] $ServiceWrite) {
     $acl = New-Object System.Security.AccessControl.DirectorySecurity
     $acl.SetAccessRuleProtection($true, $false)
     $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
@@ -62,8 +72,24 @@ function Set-AgentAcl([string] $Path) {
     foreach ($identity in @('NT AUTHORITY\SYSTEM', 'BUILTIN\Administrators')) {
         $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($identity, 'FullControl', $inherit, $none, 'Allow')))
     }
-    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($ServiceAccount, 'ReadAndExecute', $inherit, $none, 'Allow')))
-    Set-Acl -Path $Path -AclObject $acl
+    $rights = if ($ServiceWrite) { 'Modify' } else { 'ReadAndExecute' }
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($ServiceAccount, $rights, $inherit, $none, 'Allow')))
+    $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier([System.Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid, $null)))
+    return , $acl
+}
+
+# Gives $Path the rights of New-AgentAcl. A folder someone else made before the installer ran (anyone may make one in
+# ProgramData) is taken over first, with everything in it: Administrators own it all, and what is in it keeps no rights of
+# its own, only the folder's.
+function Set-AgentAcl([string] $Path, [switch] $ServiceWrite) {
+    if (-not (Test-TrustedOwner ((Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier])))) {
+        Write-Warning "$Path was made by someone else before the installer ran: Administrators take it over, with everything in it."
+        icacls.exe $Path /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Administrators could not take $Path over (icacls exit code $LASTEXITCODE). Delete that folder, then run the installer again." }
+        icacls.exe $Path /reset /T /C /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "The rights of what is in $Path could not be put back to the folder's (icacls exit code $LASTEXITCODE). Delete that folder, then run the installer again." }
+    }
+    Set-Acl -LiteralPath $Path -AclObject (New-AgentAcl -ServiceWrite:$ServiceWrite)
 }
 
 function Stop-Agent {
@@ -130,7 +156,7 @@ if (-not [System.Diagnostics.EventLog]::SourceExists($EventSource)) {
 
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 Set-AgentAcl -Path $InstallDir
-Set-AgentAcl -Path $DataDir
+Set-AgentAcl -Path $DataDir -ServiceWrite
 
 # ---------------------------------------------------------------- enrolment
 if ($enrol) {

@@ -401,7 +401,17 @@ function Find-DesktopPackage([string] $PackagePath) {
     return $newest.FullName
 }
 
-function Set-RestrictedAcl([string] $Path, [switch] $ServiceWrite) {
+# Whether $Owner is one the installer may leave a folder with: Administrators, SYSTEM, TrustedInstaller, or the
+# administrator running it. Anyone else could change the folder's rights back, whatever they are.
+function Test-TrustedOwner([System.Security.Principal.SecurityIdentifier] $Owner) {
+    $trusted = @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464',
+        [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+    return ($null -ne $Owner) -and ($trusted -contains $Owner.Value)
+}
+
+# The rights of a folder of HC360's: SYSTEM and Administrators may do anything, the service account may read it (and
+# change what is in it with -ServiceWrite), nothing is inherited from the folder above, and Administrators own it.
+function New-RestrictedAcl([string] $Account, [switch] $ServiceWrite) {
     $acl = New-Object System.Security.AccessControl.DirectorySecurity
     $acl.SetAccessRuleProtection($true, $false)
     $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
@@ -410,8 +420,23 @@ function Set-RestrictedAcl([string] $Path, [switch] $ServiceWrite) {
         $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($identity, 'FullControl', $inherit, $none, 'Allow')))
     }
     $rights = if ($ServiceWrite) { 'Modify' } else { 'ReadAndExecute' }
-    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($ServiceAccount, $rights, $inherit, $none, 'Allow')))
-    Set-Acl -Path $Path -AclObject $acl
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($Account, $rights, $inherit, $none, 'Allow')))
+    $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier([System.Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid, $null)))
+    return , $acl
+}
+
+# Gives $Path the rights of New-RestrictedAcl. A folder someone else made before the installer ran (anyone may make one
+# in ProgramData) is taken over first, with everything in it: Administrators own it all, and what is in it keeps no
+# rights of its own, only the folder's.
+function Set-RestrictedAcl([string] $Path, [switch] $ServiceWrite) {
+    if (-not (Test-TrustedOwner ((Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier])))) {
+        Write-Warning "$Path was made by someone else before the installer ran: Administrators take it over, with everything in it."
+        icacls.exe $Path /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Administrators could not take $Path over (icacls exit code $LASTEXITCODE). Delete that folder, then run the installer again." }
+        icacls.exe $Path /reset /T /C /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "The rights of what is in $Path could not be put back to the folder's (icacls exit code $LASTEXITCODE). Delete that folder, then run the installer again." }
+    }
+    Set-Acl -LiteralPath $Path -AclObject (New-RestrictedAcl $ServiceAccount -ServiceWrite:$ServiceWrite)
 }
 
 # ---------------------------------------------------------------- site settings (hc360.settings.json)
