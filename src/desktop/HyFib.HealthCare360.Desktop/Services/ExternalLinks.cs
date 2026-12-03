@@ -16,6 +16,22 @@ internal static class ExternalLinks
     /// </summary>
     public static bool Open(string? url, bool kiosk, Func<string, bool> confirm, Action<Uri> start)
     {
+        var uri = Openable(url, kiosk);
+        if (!confirm(Question(uri)))
+        {
+            return false;
+        }
+
+        start(uri);
+        return true;
+    }
+
+    /// <summary>
+    /// <paramref name="url"/> as a link that may be opened once the person says yes; refused (<see cref="BridgeException"/>
+    /// <c>not_allowed</c>) when it is not a web, mail or phone link, or on a kiosk.
+    /// </summary>
+    public static Uri Openable(string? url, bool kiosk)
+    {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http" or "mailto" or "tel"))
         {
             throw new BridgeException("not_allowed", "Only web, email and phone links can be opened.");
@@ -26,13 +42,7 @@ internal static class ExternalLinks
             throw new BridgeException("not_allowed", "Links to other sites do not open on this computer: it is set up as a kiosk.");
         }
 
-        if (!confirm(Question(uri)))
-        {
-            return false;
-        }
-
-        start(uri);
-        return true;
+        return uri;
     }
 
     /// <summary>What the person at the screen is asked, naming where the link goes.</summary>
@@ -40,9 +50,13 @@ internal static class ExternalLinks
     {
         "mailto" => $"Write an email to {Target(uri)} in your email app?",
         "tel" => $"Call {Target(uri)}?",
-        _ => $"Open this page, which is not part of HealthCare360, in your web browser?\n\n{uri.AbsoluteUri}",
+        _ => $"Open this page, which is not part of HealthCare360, in your web browser?\n\n{Plain(uri.AbsoluteUri)}",
     };
 
-    // The address or number after "mailto:" or "tel:", without what follows it (a subject, say).
-    private static string Target(Uri uri) => Uri.UnescapeDataString(uri.OriginalString[(uri.Scheme.Length + 1)..].Split('?')[0]);
+    // The address or number after "mailto:" or "tel:", without what follows it (a subject, say), and without control or
+    // direction characters, which could make the question show another address than the one opened.
+    private static string Target(Uri uri) => Plain(Uri.UnescapeDataString(uri.OriginalString[(uri.Scheme.Length + 1)..].Split('?')[0]));
+
+    private static string Plain(string text) =>
+        new([.. text.Where(c => char.GetUnicodeCategory(c) is not (System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format))]);
 }

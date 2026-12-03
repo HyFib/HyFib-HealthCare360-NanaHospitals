@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using HyFib.HealthCare360.Desktop.Services;
@@ -43,7 +42,7 @@ internal sealed class BridgeHost(
         webView.WebMessageReceived += OnWebMessageReceived;
 
         // The device secret goes into the staff app's sign-in on its way to the server, never to the page (DeviceSignIn).
-        webView.AddWebResourceRequestedFilter(new Uri(serverOrigin, DeviceSignIn.Path).AbsoluteUri, CoreWebView2WebResourceContext.All);
+        webView.AddWebResourceRequestedFilter(SignInAddress, CoreWebView2WebResourceContext.All);
         webView.WebResourceRequested += OnWebResourceRequested;
         _networkChanged = status => PostEvent("network.changed", status);
         network.Changed += _networkChanged;
@@ -60,6 +59,7 @@ internal sealed class BridgeHost(
     {
         webView.WebMessageReceived -= OnWebMessageReceived;
         webView.WebResourceRequested -= OnWebResourceRequested;
+        webView.RemoveWebResourceRequestedFilter(SignInAddress, CoreWebView2WebResourceContext.All);
         if (_networkChanged is not null)
         {
             network.Changed -= _networkChanged;
@@ -92,29 +92,33 @@ internal sealed class BridgeHost(
 
     private bool IsTrustedSource(string source) => IsTrustedSource(source, serverOrigin);
 
-    /// <summary>Adds the device secret to the staff app's sign-in when it names this workstation (<see cref="DeviceSignIn"/>).</summary>
+    private string SignInAddress => new Uri(serverOrigin, DeviceSignIn.Path).AbsoluteUri;
+
+    /// <summary>
+    /// Adds the device secret to the staff app's sign-in when it names this workstation (<see cref="DeviceSignIn"/>): only
+    /// from a page of the staff app (<see cref="IsTrustedSource(string)"/>), not the patient portal or the API docs, which
+    /// share its address on a server from before they moved. Whatever goes wrong, the request goes as the page sent it.
+    /// </summary>
     private void OnWebResourceRequested(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
     {
-        var request = e.Request;
-        if (!Uri.TryCreate(request.Uri, UriKind.Absolute, out var uri)
-            || !DeviceSignIn.IsSignIn(request.Method, uri, serverOrigin)
-            || request.Content is not { } content)
-        {
-            return;
-        }
-
         try
         {
-            using var body = new MemoryStream();
-            content.CopyTo(body);
-            if (DeviceSignIn.WithSecret(body.ToArray(), settings.DeviceId, settings.DeviceSecret) is { } signed)
+            var request = e.Request;
+            if (!Uri.TryCreate(request.Uri, UriKind.Absolute, out var uri)
+                || !DeviceSignIn.IsSignIn(request.Method, uri, serverOrigin)
+                || !IsTrustedSource(webView.Source))
             {
-                request.Content = new MemoryStream(signed);
+                return;
+            }
+
+            if (DeviceSignIn.Rewrite(request.Content, settings.DeviceId, settings.DeviceSecret) is { } body)
+            {
+                request.Content = body;
             }
         }
-        catch (IOException ex)
+        catch (Exception ex)
         {
-            Log.Warning(ex, "The sign-in request could not be read; it goes without this workstation's device secret");
+            Log.Error(ex, "The sign-in request could not be given this workstation's device secret; it goes as the page sent it");
         }
     }
 
@@ -255,9 +259,25 @@ internal sealed class BridgeHost(
             }
 
             case "shell.openExternal":
-                // The staff app waits for nothing: the person at the screen may say no.
-                OpenExternal(String(parameters, "url"), settings.Kiosk);
+            {
+                // Refused at once when it may not open (not a web, mail or phone link, or a kiosk); otherwise the question
+                // is asked after this call, not in it, and the staff app waits for nothing: the person may say no.
+                var url = String(parameters, "url");
+                var kiosk = settings.Kiosk;
+                ExternalLinks.Openable(url, kiosk);
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+                {
+                    try
+                    {
+                        OpenExternal(url, kiosk);
+                    }
+                    catch (BridgeException)
+                    {
+                        // Checked above.
+                    }
+                });
                 return null;
+            }
 
             case "notifications.show":
                 tray.Show(String(parameters, "title") ?? "HealthCare360", String(parameters, "body") ?? string.Empty);
@@ -291,7 +311,28 @@ internal sealed class BridgeHost(
     internal static bool OpenExternal(string? url, bool kiosk) =>
         ExternalLinks.Open(url, kiosk, AskToOpen, uri => Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }));
 
+    private static bool _asking;
+
+    // One question at a time: a page that asks again while one is shown gets no second, and no answer.
     private static bool AskToOpen(string question)
+    {
+        if (_asking)
+        {
+            return false;
+        }
+
+        _asking = true;
+        try
+        {
+            return Ask(question);
+        }
+        finally
+        {
+            _asking = false;
+        }
+    }
+
+    private static bool Ask(string question)
     {
         var owner = System.Windows.Application.Current?.Windows.OfType<System.Windows.Window>().FirstOrDefault(w => w.IsActive)
             ?? System.Windows.Application.Current?.MainWindow;

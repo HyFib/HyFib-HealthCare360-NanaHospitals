@@ -36,6 +36,23 @@ public sealed class ExternalLinksTests
     }
 
     [Fact]
+    public void The_question_shows_no_direction_or_control_characters()
+    {
+        // U+202E turns the text after it around, so "moc.live@" would read as "evil.com" backwards.
+        Open("mailto:lab%E2%80%AE%0D@hospital.example", kiosk: false, answer: false);
+        _asked.ShouldHaveSingleItem().ShouldContain("lab@hospital.example");
+        _asked[0].ShouldNotContain("\u202E");
+    }
+
+    [Fact]
+    public void Openable_refuses_at_once_what_may_not_open()
+    {
+        ExternalLinks.Openable("https://example.com/", kiosk: false).AbsoluteUri.ShouldBe("https://example.com/");
+        Should.Throw<BridgeException>(() => ExternalLinks.Openable("https://example.com/", kiosk: true));
+        Should.Throw<BridgeException>(() => ExternalLinks.Openable("file:///C:/x", kiosk: false));
+    }
+
+    [Fact]
     public void A_kiosk_opens_none()
     {
         Should.Throw<BridgeException>(() => Open("https://example.com/", kiosk: true, answer: true)).Code.ShouldBe("not_allowed");

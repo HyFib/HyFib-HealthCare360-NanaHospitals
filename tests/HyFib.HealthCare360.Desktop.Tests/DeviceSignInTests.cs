@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text;
 using System.Text.Json;
 using HyFib.HealthCare360.Desktop.Bridge;
@@ -50,6 +51,50 @@ public sealed class DeviceSignInTests
     {
         DeviceSignIn.WithSecret(Body($$"""{"deviceId":"{{Device}}"}"""), null, "the-secret").ShouldBeNull();
         DeviceSignIn.WithSecret(Body($$"""{"deviceId":"{{Device}}"}"""), Device, null).ShouldBeNull();
+    }
+
+    // Review: a key given twice made JsonObject throw ArgumentException, past the handler, to the crash dialog.
+    [Fact]
+    public void A_key_given_twice_goes_as_it_is() =>
+        DeviceSignIn.WithSecret(Body($$"""{"deviceId":"{{Device}}","deviceId":"{{Device}}"}"""), Device, "the-secret").ShouldBeNull();
+
+    [Fact]
+    public void A_body_nested_too_deep_goes_as_it_is()
+    {
+        var deep = new string('[', 2000) + new string(']', 2000);
+        DeviceSignIn.WithSecret(Body(deep), Device, "the-secret").ShouldBeNull();
+        var deepObject = $$"""{"deviceId":"{{Device}}","x":{{deep}}}""";
+        DeviceSignIn.WithSecret(Body(deepObject), Device, "the-secret").ShouldBeNull();
+    }
+
+    [Fact]
+    public void Without_an_enrolment_the_body_is_not_read()
+    {
+        using var content = new MemoryStream(Body($$"""{"deviceId":"{{Device}}"}"""));
+        DeviceSignIn.Rewrite(content, null, "the-secret").ShouldBeNull();
+        DeviceSignIn.Rewrite(content, Device, "").ShouldBeNull();
+        content.Position.ShouldBe(0, "the request keeps its body as the page sent it");
+        DeviceSignIn.Rewrite(null, Device, "the-secret").ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_body_read_but_not_changed_is_given_back_whole()
+    {
+        var original = Body("""{"userName":"asha","password":"pw"}""");
+        using var content = new MemoryStream(original);
+        using var body = DeviceSignIn.Rewrite(content, Device, "the-secret").ShouldNotBeNull();
+        using var copy = new MemoryStream();
+        body.CopyTo(copy);
+        copy.ToArray().ShouldBe(original);
+    }
+
+    [Fact]
+    public void A_body_naming_this_workstation_is_given_back_with_the_secret()
+    {
+        using var content = new MemoryStream(Body($$"""{"deviceId":"{{Device}}"}"""));
+        using var body = DeviceSignIn.Rewrite(content, Device, "the-secret").ShouldNotBeNull();
+        using var json = JsonDocument.Parse(body);
+        json.RootElement.GetProperty("deviceSecret").GetString().ShouldBe("the-secret");
     }
 
     [Theory]

@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -37,25 +38,42 @@ internal static class DeviceSignIn
             return null;
         }
 
-        JsonObject? request;
         try
         {
-            request = JsonNode.Parse(body) as JsonObject;
+            if (JsonNode.Parse(body) is not JsonObject request
+                || request["deviceId"] is not JsonValue named
+                || !named.TryGetValue<string>(out var text)
+                || !Guid.TryParse(text, out var asked)
+                || asked != id)
+            {
+                return null;
+            }
+
+            request["deviceSecret"] = secret;
+            return JsonSerializer.SerializeToUtf8Bytes(request);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
+        {
+            // Not JSON, a key twice, nested too deep: the request goes as it is, and the server answers it.
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The sign-in request's new body (<paramref name="content"/> with the secret, by <see cref="WithSecret"/>), or null to
+    /// leave it untouched. Without an enrolment the body is not even read. Once read, it is always given back, changed or
+    /// not, as a stream WebView2 reads from the start.
+    /// </summary>
+    public static Stream? Rewrite(Stream? content, Guid? deviceId, string? secret)
+    {
+        if (content is null || deviceId is null || string.IsNullOrEmpty(secret))
         {
             return null;
         }
 
-        if (request?["deviceId"] is not JsonValue named
-            || !named.TryGetValue<string>(out var text)
-            || !Guid.TryParse(text, out var asked)
-            || asked != id)
-        {
-            return null;
-        }
-
-        request["deviceSecret"] = secret;
-        return JsonSerializer.SerializeToUtf8Bytes(request);
+        using var read = new MemoryStream();
+        content.CopyTo(read);
+        var original = read.ToArray();
+        return new MemoryStream(WithSecret(original, deviceId, secret) ?? original);
     }
 }
