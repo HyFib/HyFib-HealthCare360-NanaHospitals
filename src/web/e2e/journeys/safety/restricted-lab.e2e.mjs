@@ -2,6 +2,8 @@ import { evidence, expect, test } from '../../lib/fixtures.mjs';
 import { labTestReceived } from './helpers.mjs';
 
 // diagnostics-03: a lab user who may not open a restricted record must not be able to change its results either.
+// Refused is 403, as the product refuses the sheet today, or a 404 that does not even say the record exists.
+const REFUSED = [403, 404];
 
 test('diagnostics-03: a lab user refused the restricted record cannot enter a result on it', async ({
   api,
@@ -15,7 +17,7 @@ test('diagnostics-03: a lab user refused the restricted record cannot enter a re
   const lab = await api('lab');
   await test.step('the lab user is refused the result sheet', async () => {
     const sheet = await lab.fetch('GET', `/api/v1/lab/orders/${made.orderId}`);
-    expect(sheet.status()).toBe(403);
+    expect(REFUSED).toContain(sheet.status());
     const page = await staff('lab');
     await page.goto(`/lab/orders/${made.orderId}`);
     await expect(page.getByText(/restricted|not allowed|do not have permission/i).first()).toBeVisible();
@@ -27,7 +29,7 @@ test('diagnostics-03: a lab user refused the restricted record cannot enter a re
       entries: [{ resultId: made.resultId, value: '99', remarks: null, organism: null }],
     });
     await evidence('enter-status.json', { status: entered.status(), body: await entered.text() });
-    expect(entered.status()).toBe(403);
+    expect(REFUSED, `entering answered ${entered.status()}`).toContain(entered.status());
     const after = db.one(`select status, value_text from diagnostics.lab_results where id = :'r'`, {
       r: made.resultId,
     });
