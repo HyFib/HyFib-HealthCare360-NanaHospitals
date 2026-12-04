@@ -5031,6 +5031,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("discharge_approved_by");
 
+                    b.Property<decimal?>("DischargeApprovedDues")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("discharge_approved_dues");
+
                     b.Property<DateTimeOffset?>("DischargeInitiatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("discharge_initiated_at");

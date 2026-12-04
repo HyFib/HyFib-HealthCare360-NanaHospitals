@@ -63,6 +63,21 @@ export interface IpAccountDetail {
   payerPlanId?: string | null;
   /** The payer and plan waiting for a second person, if any. */
   pendingPlan?: PendingStayPlan | null;
+  /** The dues management's standing approval to discharge with dues was given for: it covers no more. */
+  dischargeApprovedDues?: number | null;
+  /** The package asked for the stay and waiting for a second person, if any. */
+  pendingPackage?: PendingStayPackage | null;
+}
+
+/** A package asked for a stay, waiting for someone who may approve discounts. */
+export interface PendingStayPackage {
+  approvalId: string;
+  packageId: string;
+  packageCode: string | null;
+  packageName: string | null;
+  packagePrice: number | null;
+  requestedBy: string;
+  requestedAt: string;
 }
 
 /** Who pays for a stay, under which policy, and the plan that prices its services. */
@@ -159,6 +174,8 @@ export interface InsuranceEstimate {
   coPayPercent: number;
   payerShare: number;
   patientShare: number;
+  /** The approval applies under another policy of the patient with the payer than the stay's (a renewal, a second policy). */
+  note?: string | null;
 }
 
 export interface RunningBill {
@@ -204,6 +221,10 @@ export interface ClearanceDto {
   hasFinalBill: boolean;
   patientDue: number;
   depositBalance: number;
+  /**
+   * Management's approval to discharge with dues stands and covers what the stay owes now. One given for less than the stay
+   * has come to owe since does not, and may be given again.
+   */
   dischargeWithDuesApproved: boolean;
   /** Every service is on a finalized interim bill: a final bill would hold nothing, so none is needed. */
   billedOnInterimBills: boolean;
@@ -211,6 +232,8 @@ export interface ClearanceDto {
   returnsToCreditCount?: number;
   returnsToCreditAmount?: number;
   finalBillId?: string | null;
+  /** The dues the standing approval to discharge with dues was given for, if one stands. */
+  dischargeApprovedDues?: number | null;
 }
 
 export interface IpAccountFilters {
@@ -265,8 +288,16 @@ export const ipApi = {
   /** Nothing when saved; the request when a plan other than the payer's waits for a second person. */
   update: (id: string, request: UpdateIpAccountRequest) =>
     api.put<ApprovalRequestDto | undefined>(`/api/v1/billing/ip-accounts/${id}`, request),
-  assignPackage: (id: string, packageId: string | null, version: number) =>
-    api.put<void>(`/api/v1/billing/ip-accounts/${id}/package`, { packageId, version }),
+  /**
+   * Takes the stay's package off at once (`null`, nothing comes back); a package chosen is a concession and waits for someone
+   * who may approve discounts (`billing.ip_package`), the stay unchanged until then: the request comes back (202).
+   */
+  assignPackage: (id: string, packageId: string | null, version: number, reason?: string) =>
+    api.put<ApprovalRequestDto | undefined>(`/api/v1/billing/ip-accounts/${id}/package`, {
+      packageId,
+      version,
+      ...(reason ? { reason } : {}),
+    }),
   createInterimBill: (id: string, upTo: string | null) =>
     api.post<BillDetail>(`/api/v1/billing/ip-accounts/${id}/interim-bills`, { upTo }),
   prepareFinalBill: (id: string) => api.post<BillDetail>(`/api/v1/billing/ip-accounts/${id}/final-bill`),

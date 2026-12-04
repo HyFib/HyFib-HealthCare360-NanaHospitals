@@ -125,6 +125,28 @@ export function PosSaleDialog({
     mutationFn: (note?: string) => billingApi.cancelPosSale(saleId!, note),
     onSuccess: (cancelled) => queryClient.setQueryData(billingQueries.posSale(cancelled.id).queryKey, cancelled),
   });
+  // The server cannot follow the sale (its answer carries an error, e.g. the terminal integration changed): the counter
+  // must not be held by it. If the customer paid, the cashier records it from the slip on this sale, so it is recorded
+  // once: the sale's own receipt, which a later answer from the terminal does not record again.
+  const stuck = pending && (!!sale.error || !!cancel.error);
+  const [slipReference, setSlipReference] = useState('');
+  const [approvalCode, setApprovalCode] = useState('');
+  const recordSlip = useMutation({
+    mutationFn: () =>
+      billingApi.recordPosSaleFromSlip(saleId!, {
+        slipReference: slipReference.trim(),
+        approvalCode: approvalCode.trim() || null,
+      }),
+    onSuccess: (recorded) => {
+      queryClient.setQueryData(billingQueries.posSale(recorded.id).queryKey, recorded);
+      void refresh();
+      onApproved(recorded);
+    },
+  });
+  const canRecordFromSlip =
+    !!current &&
+    !current.receiptId &&
+    (stuck || isTerminalSaleUnconfirmed(current.status) || current.status === 'Lapsed');
 
   const finish = () => {
     if (current?.status === 'Approved') {
@@ -144,7 +166,7 @@ export function PosSaleDialog({
   return (
     <Dialog
       open={open}
-      onOpenChange={(_, data) => !data.open && !pending && !start.isPending && finish()}
+      onOpenChange={(_, data) => !data.open && (!pending || stuck) && !start.isPending && finish()}
       modalType="alert"
     >
       <DialogSurface style={{ maxWidth: 480 }}>
@@ -194,6 +216,43 @@ export function PosSaleDialog({
                 {isTerminalSaleUnconfirmed(current.status) && (
                   <ClearUnconfirmedSale onClear={(note) => cancel.mutate(note)} pending={cancel.isPending} />
                 )}
+                {stuck && (
+                  <MessageBar intent="warning">
+                    <MessageBarBody>
+                      <MessageBarTitle>HC360 cannot follow this sale</MessageBarTitle>
+                      Check the terminal's screen and the slip. If the customer paid, record it from the slip below; if
+                      not, close this and take the payment again.
+                    </MessageBarBody>
+                  </MessageBar>
+                )}
+                {canRecordFromSlip && (
+                  <form
+                    id="pos-record-slip"
+                    className={styles.body}
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      if (slipReference.trim().length >= 4 && !recordSlip.isPending) {
+                        recordSlip.mutate();
+                      }
+                    }}
+                  >
+                    <Field
+                      label="Slip reference"
+                      required
+                      hint="The RRN or transaction number printed on the terminal's slip. Recorded on this sale, so it is never recorded twice."
+                    >
+                      <Input
+                        value={slipReference}
+                        onChange={(_, data) => setSlipReference(data.value)}
+                        maxLength={40}
+                      />
+                    </Field>
+                    <Field label="Approval code" hint="If the slip shows one.">
+                      <Input value={approvalCode} onChange={(_, data) => setApprovalCode(data.value)} maxLength={20} />
+                    </Field>
+                    <ActionError error={recordSlip.error} />
+                  </form>
+                )}
                 {current.status === 'Approved' && current.receiptId && (
                   <Caption1 className={styles.muted}>The receipt has been recorded.</Caption1>
                 )}
@@ -231,6 +290,17 @@ export function PosSaleDialog({
                 Cancel on the terminal
               </Button>
             )}
+            {canRecordFromSlip && (
+              <Button
+                type="submit"
+                form="pos-record-slip"
+                appearance={stuck ? 'primary' : 'secondary'}
+                disabled={slipReference.trim().length < 4 || recordSlip.isPending}
+              >
+                Record from the slip
+              </Button>
+            )}
+            {stuck && <Button onClick={onClose}>Close</Button>}
             {current && !pending && current.status !== 'Approved' && (
               <Button onClick={tryAgain} disabled={busy}>
                 Try again

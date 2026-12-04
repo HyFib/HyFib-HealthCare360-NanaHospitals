@@ -68,7 +68,7 @@ public sealed class PayerTermsTests
         StayPlanApprovals.AtOnce(selfPay, selfPay with { TariffPlanId = Staff }, General).ShouldBeFalse("a concession waits");
 
         var cashless = new StayPayerTerms(PayerType.Insurance, Insurer, Policy, Star);
-        StayPlanApprovals.AtOnce(selfPay, cashless, Star).ShouldBeTrue("cash converted to cashless, on the insurer's plan");
+        StayPlanApprovals.AtOnce(selfPay, cashless, Star).ShouldBeFalse("cash converted to cashless is another kind of payer: it waits, as for a visit");
         StayPlanApprovals.AtOnce(selfPay, cashless with { TariffPlanId = General }, Star).ShouldBeFalse("a new payer keeping the old plan waits");
 
         var approved = selfPay with { TariffPlanId = Staff };

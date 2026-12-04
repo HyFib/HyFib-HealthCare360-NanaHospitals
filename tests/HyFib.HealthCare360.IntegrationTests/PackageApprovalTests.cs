@@ -212,13 +212,9 @@ public sealed class PackageApprovalTests(HospitalServer server)
         return (service.Id, service.Code);
     }
 
-    /// <summary>The billing desk puts the stay on the package.</summary>
-    private static async Task AssignAsync(ApiClient billing, IpAccountDetail account, Guid packageId)
-    {
-        var current = await billing.GetAsync<IpAccountDetail>($"{AccountsPath}/{account.Id}");
-        using var response = await billing.SendRawAsync(HttpMethod.Put, $"{AccountsPath}/{account.Id}/package", new AssignPackageRequest(packageId, current.Version));
-        response.StatusCode.ShouldBe(HttpStatusCode.NoContent, await response.Content.ReadAsStringAsync(Ct));
-    }
+    /// <summary>The billing desk asks to put the stay on the package, and the accountant approves it (a package is a concession).</summary>
+    private Task<IpAccountDetail> AssignAsync(ApiClient billing, IpAccountDetail account, Guid packageId) =>
+        server.AssignStayPackageAsync(billing, account.Id, packageId);
 
     /// <summary>The package price billing weighs the stay's services against (its package against actuals).</summary>
     private static async Task<decimal> PackagePriceAsync(ApiClient billing, IpAccountDetail account) =>

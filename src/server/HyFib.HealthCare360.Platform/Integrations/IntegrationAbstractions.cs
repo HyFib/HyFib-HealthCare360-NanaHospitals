@@ -212,7 +212,12 @@ public enum PosTransactionStatus
     Lapsed,
 }
 
-public sealed record PosTransactionResult(string TransactionId, PosTransactionStatus Status, string? ApprovalCode, string? CardLast4, string? Rrn, string? Message);
+/// <param name="TerminalUnusable">
+/// The sale could not be asked about because its terminal cannot be reached as configured now (taken out of the settings,
+/// an unusable address, the service refusing the call): the status says nothing of the sale, which stays as it was.
+/// </param>
+public sealed record PosTransactionResult(
+    string TransactionId, PosTransactionStatus Status, string? ApprovalCode, string? CardLast4, string? Rrn, string? Message, bool TerminalUnusable = false);
 
 /// <summary>
 /// Every call names the facility whose terminal settings apply (null: the signed-in facility), because the background
@@ -221,6 +226,12 @@ public sealed record PosTransactionResult(string TransactionId, PosTransactionSt
 public interface IPosTerminal
 {
     string Provider { get; }
+
+    /// <summary>
+    /// The provider the facility's POS settings name now (<c>none</c> when POS is off or the provider unknown), worked out
+    /// without calling a terminal: a sale started with another one is not asked about.
+    /// </summary>
+    Task<string> ConfiguredProviderAsync(Guid? facilityId, CancellationToken cancellationToken);
 
     Task<PosTransactionResult> StartSaleAsync(PosSaleRequest request, Guid? facilityId, CancellationToken cancellationToken);
 
