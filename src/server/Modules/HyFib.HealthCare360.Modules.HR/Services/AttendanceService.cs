@@ -7,8 +7,11 @@ namespace HyFib.HealthCare360.Modules.HR.Services;
 /// holidays, approved leave and regularisations, allocates punches to days (night shifts!) and runs the pure
 /// <see cref="AttendanceCalculator"/>. Idempotent: re-running for a range recomputes it. Days of a month whose payroll is
 /// approved, paid or locked are never changed: that month's pay is settled, so a day recomputed now (late punches, the nightly
-/// catch-up, a recompute by hand) would only make the attendance disagree with the pay. Works without a signed-in user (nightly
-/// job), so the facility is always explicit.
+/// catch-up, a recompute by hand) would only make the attendance disagree with the pay. Each batch of employees is written in a
+/// transaction that holds the months' payroll locks (<see cref="PayrollRunLocks.LockMonthsAsync"/>) and reads which months are
+/// closed under them, so a payroll approved while a long compute runs is either seen, and its month left alone, or waits for
+/// the batch, whose changed loss of pay sends the processed payroll back to draft (finance-01, review of 4 December 2026).
+/// Works without a signed-in user (nightly job), so the facility is always explicit.
 /// </summary>
 public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
 {
@@ -27,8 +30,6 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
         {
             return 0;
         }
-
-        var closed = await ClosedMonthsAsync(facilityId, from, to, ct);
 
         var employeesQuery = db.Set<Employee>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
             .Where(e => e.FacilityId == facilityId && !e.IsAttendanceExempt && e.JoiningDate <= to && (e.LeavingDate == null || e.LeavingDate >= from));
@@ -58,7 +59,7 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
         var written = 0;
         foreach (var batch in employees.Chunk(EmployeeBatchSize))
         {
-            written += await ComputeBatchAsync(facilityId, batch, from, to, shifts, holidays, leaveTypes, closed, ct);
+            written += await ComputeBatchAsync(facilityId, batch, from, to, shifts, holidays, leaveTypes, ct);
             db.ChangeTracker.Clear();
         }
 
@@ -138,9 +139,14 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
         IReadOnlyDictionary<Guid, ShiftTimes> shifts,
         IReadOnlySet<DateOnly> holidays,
         IReadOnlyDictionary<Guid, LeaveType> leaveTypes,
-        IReadOnlySet<int> closedMonths,
         CancellationToken ct)
     {
+        // The months' payroll locks, then which of them are closed, read under the locks: a payroll approved a moment ago is
+        // seen, and one approved from now on waits until this batch commits (the caller's transaction, if it has one).
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        await PayrollRunLocks.LockMonthsAsync(db, facilityId, from, to, ct);
+        var closedMonths = await ClosedMonthsAsync(facilityId, from, to, ct);
+
         var ids = batch.Select(e => e.Id).ToList();
         var planFrom = from.AddDays(-1);
         var planTo = to.AddDays(1);
@@ -244,6 +250,11 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
         }
 
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
         return written;
     }
 
