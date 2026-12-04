@@ -2090,8 +2090,10 @@ CI runs these checks on every pull request and on main. A pull request cannot me
     `package.json`. Held now:
     - body-parser at 2.4.0 under cdxgen 12.9.0 (GHSA-27r3-jxmh-p828; cdxgen's server mode, which the release does not
       run, is where it is used);
-    - tar at 7.5.21 under cdxgen 12.9.0 (GHSA-25mm-r35j-6hgm, in 7.5.22 and every later 7.x, fixed only in tar 8; cdxgen
-      reads the lockfile without installing anything, so it unpacks no tarball);
+    - tar at 8.1.2 under cdxgen 12.9.0, the one hold outside its major version: every 7.x has high advisories
+      (GHSA-25mm-r35j-6hgm, and from 3 December 2026 GHSA-mhqm-9wj8-w7r4, GHSA-7c32-79xj-j3jp and fifteen others), fixed
+      only in tar 8.0.2, and cdxgen 12.9.3 still pins 7.5.22. cdxgen calls only `x` (extract), which tar 8 keeps, and
+      reads the lockfile without installing anything, so it unpacks no tarball; CI's SBOM job checks each file it makes;
     - ws at 8.23.0 under wrangler 4.156.2 (GHSA-37g9-w4hg-h9qr, in 8.0.0 to 8.22.x; miniflare pins 8.21.0).
   - Moderate and low ones wait for the tool's next update. On 1 December 2026 these were four moderate advisories
     under cdxgen 12.9.0, all through glob 13 and minimatch 10, whose fixes are in their next major versions:
