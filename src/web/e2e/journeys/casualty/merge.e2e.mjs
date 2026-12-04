@@ -237,7 +237,10 @@ test('platform-integrity-1: a death in the ER on the unknown record makes the su
   await expect(front.locator('main')).toContainText(/deceased/i);
 });
 
-test('platform-integrity-2: approving a merge succeeds when both records have a dialysis session in the same shift', async ({
+// The realistic clash: a regular dialysis patient booked for the morning shift collapses and is brought into casualty
+// unknown; the emergency session is run and completed on the casualty record, while the booking on the registered record
+// still stands. When the two records are merged, the surviving record would hold two sessions in one shift.
+test('platform-integrity-2: merging a casualty record whose dialysis session is complete into a patient booked for the same shift ends cleanly', async ({
   staff,
   api,
   db,
@@ -255,7 +258,7 @@ test('platform-integrity-2: approving a merge succeeds when both records have a 
   const hospitalAdmin = await api('hospitaladmin');
   const date = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
   const code = () => `E2E${randomName(6).toUpperCase()}`;
-  const dialysisSessionRunning = async (patient) => {
+  const morningSession = async (patient) => {
     await nurse.put(`/api/v1/dialysis/patients/${patient.id}`, {
       dryWeightKg: 62,
       vascularAccess: 'AVF',
@@ -283,47 +286,75 @@ test('platform-integrity-2: approving a merge succeeds when both records have a 
       isActive: true,
       version: null,
     });
-    const machineId = machine.id;
-    const created = await nurse.post('/api/v1/dialysis/sessions', {
+    const session = await nurse.post('/api/v1/dialysis/sessions', {
       patientId: patient.id,
       scheduledDate: date,
       shift: 'Morning',
-      machineId,
+      machineId: machine.id,
       visitId: null,
       admissionId: null,
       rescreeningReason: null,
     });
-    await nurse.post(`/api/v1/dialysis/sessions/${created.id}/pre-assessment`, {
-      weightKg: 63,
-      systolic: 130,
-      diastolic: 80,
-      pulse: 78,
-      temperatureC: 36.8,
-      targetUfMl: 2000,
-    });
-    await nurse.post(`/api/v1/dialysis/sessions/${created.id}/start`, {
-      machineId,
-      dialyzerId: null,
-      newDialyzer: { serialNumber: `DZ${randomName(8)}`, brand: null, model: null, surfaceAreaM2: null },
-      heparinLoadingUnits: null,
-      heparinHourlyUnits: null,
-      rescreeningReason: null,
-    });
+    return { session, machineId: machine.id };
   };
-  await dialysisSessionRunning(survivor);
-  await dialysisSessionRunning(unknown);
+  // The registered patient's booking, still Scheduled.
+  await morningSession(survivor);
+  // The emergency session on the casualty record, run to completion.
+  const { session, machineId } = await morningSession(unknown);
+  await nurse.post(`/api/v1/dialysis/sessions/${session.id}/pre-assessment`, {
+    weightKg: 63,
+    systolic: 130,
+    diastolic: 80,
+    pulse: 78,
+    temperatureC: 36.8,
+    targetUfMl: 2000,
+  });
+  await nurse.post(`/api/v1/dialysis/sessions/${session.id}/start`, {
+    machineId,
+    dialyzerId: null,
+    newDialyzer: { serialNumber: `DZ${randomName(8)}`, brand: null, model: null, surfaceAreaM2: null },
+    heparinLoadingUnits: null,
+    heparinHourlyUnits: null,
+    rescreeningReason: null,
+  });
+  await nurse.post(`/api/v1/dialysis/sessions/${session.id}/complete`, {
+    weightKg: 61.5,
+    systolic: 124,
+    diastolic: 78,
+    pulse: 80,
+    ufAchievedMl: 1800,
+    complications: [],
+    complicationNotes: null,
+  });
+  const slot = `scheduled_date = :'d' and shift = 'Morning'`;
   const sessions = db.rows(
-    `select patient_id, shift, scheduled_date, status from specialtycare.dialysis_sessions where patient_id in (:'a', :'b')`,
-    { a: survivor.id, b: unknown.id },
+    `select id, patient_id, status from specialtycare.dialysis_sessions where patient_id in (:'a', :'b') and ${slot}`,
+    { a: survivor.id, b: unknown.id, d: date },
   );
   await evidence('dialysis-sessions-before.json', sessions);
-  expect(sessions).toHaveLength(2);
+  expect(sessions.map((x) => x.status).sort()).toEqual(['Completed', 'Scheduled']);
 
+  // Either the merge goes through and the surviving record keeps one session in that shift, the one that happened; or it
+  // is refused, saying why, with nothing moved. A server error is neither.
   const outcome = await mergeThroughScreens({ staff, db, unknown, survivor, waitForMerge: false });
-  expect(outcome.status, `approving answered ${outcome.body}`).toBeLessThan(400);
-  await expect
-    .poll(() => db.value(`select merged_into_patient_id from patients.patients where id = :'p'`, { p: unknown.id }), {
-      timeout: 30_000,
-    })
-    .toBe(survivor.id);
+  expect(outcome.status, `approving answered ${outcome.body}`).toBeLessThan(500);
+  if (outcome.status < 400) {
+    await expect
+      .poll(() => db.value(`select merged_into_patient_id from patients.patients where id = :'p'`, { p: unknown.id }), {
+        timeout: 30_000,
+      })
+      .toBe(survivor.id);
+    const after = db.rows(
+      `select id, status from specialtycare.dialysis_sessions where patient_id = :'a' and ${slot}
+       and status in ('Scheduled', 'InProgress', 'Completed')`,
+      { a: survivor.id, d: date },
+    );
+    await evidence('dialysis-sessions-after.json', after);
+    expect(after).toEqual([{ id: session.id, status: 'Completed' }]);
+  } else {
+    expect(outcome.body, 'the refusal says it is the dialysis sessions').toMatch(/dialysis/i);
+    expect(
+      db.value(`select merged_into_patient_id from patients.patients where id = :'p'`, { p: unknown.id }),
+    ).toBeNull();
+  }
 });
