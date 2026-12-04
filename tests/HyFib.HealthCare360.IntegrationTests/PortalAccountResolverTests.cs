@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Http.Json;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Platform.Contracts;
@@ -26,8 +28,8 @@ public sealed class PortalAccountResolverTests(HospitalServer server)
         var mother = await RegisterAsync(frontOffice, "Lakshmi", Gender.Female, mobile);
         var son = await RegisterAsync(frontOffice, "Arjun", Gender.Male, mobile);
 
-        // A mother and her son on one number (the desk confirms they are two people), both entered from the paper forms of a
-        // downtime: the same moment, and the number verified on both.
+        // A mother and her son on one number (the desk confirms they are two people when the duplicate check holds the second),
+        // both entered from the paper forms of a downtime: the same moment, and the number verified on both.
         var paperTime = DateTimeOffset.UtcNow.AddDays(-3);
         string phone;
         await using (var scope = server.Services.CreateAsyncScope())
@@ -55,13 +57,35 @@ public sealed class PortalAccountResolverTests(HospitalServer server)
         }
     }
 
-    private static Task<PatientCreated> RegisterAsync(ApiClient frontOffice, string firstName, Gender gender, string mobile) =>
-        frontOffice.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
+    /// <summary>
+    /// Registers a family member on <paramref name="mobile"/> as the desk does: a record the duplicate check holds (another of
+    /// the family on the same number, or anyone else who looks alike in the shared test database) is confirmed as somebody
+    /// else, against the records shown and with a reason.
+    /// </summary>
+    private static async Task<PatientCreated> RegisterAsync(ApiClient frontOffice, string firstName, Gender gender, string mobile)
+    {
+        var request = new RegisterPatientRequest(
             Title: null, FirstName: TestPatients.FirstName(firstName), MiddleName: null, LastName: "Portal" + string.Concat(Enumerable.Range(0, 8).Select(_ => (char)('a' + Random.Shared.Next(26)))), Gender: gender,
             DateOfBirth: new DateOnly(1960, 1, 1).AddDays(Random.Shared.Next(3650)), AgeYears: null, AgeMonths: null,
             Phone: mobile, AlternatePhone: null, Email: null, Address: null, BloodGroup: null, MaritalStatus: null,
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: null, AbhaAddress: null, AadhaarNumber: null, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true));
+            ConfirmedNotDuplicate: false);
+        using var held = await frontOffice.SendRawAsync(HttpMethod.Post, "/api/v1/patients", request);
+        if (held.StatusCode != HttpStatusCode.Conflict)
+        {
+            return await ApiClient.ReadAsync<PatientCreated>(held, HttpMethod.Post, "/api/v1/patients");
+        }
+
+        var shown = (await held.Content.ReadFromJsonAsync<Problem>(ApiClient.Json, Ct)).ShouldNotBeNull().Data.ShouldNotBeNull();
+        return await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", request with
+        {
+            ConfirmedNotDuplicate = true,
+            NotDuplicateReason = "Another of the family, on the family's one phone",
+            NotDuplicateOf = [.. shown.Select(c => c.Id)],
+        });
+    }
+
+    private sealed record Problem(string Code, List<DuplicateCandidate>? Data);
 }
