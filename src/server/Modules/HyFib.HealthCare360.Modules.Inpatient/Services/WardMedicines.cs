@@ -20,5 +20,6 @@ internal sealed class WardMedicines(HospitalDbContext db, TimeProvider time) : I
               && (o.EndAt == null || o.EndAt > now)
               && (a.Status == AdmissionStatus.Admitted || a.Status == AdmissionStatus.DischargeInitiated)
         orderby o.StartAt
-        select new WardMedicine(o.Id, o.DrugItemId, o.DrugName, o.GenericName, o.Strength, o.Route, o.Dose, o.Frequency);
+        select new WardMedicine(o.Id, o.DrugItemId, o.DrugName, o.GenericName, o.Strength, o.Route, o.Dose, o.Frequency, o.MinIntervalHours,
+            o.MaxDosesPer24Hours);
 }

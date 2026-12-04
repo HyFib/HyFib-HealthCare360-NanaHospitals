@@ -66,7 +66,8 @@ public sealed record SafetyDrug(
     string? PrescriptionNumber = null,
     string? DosageForm = null,
     string? ControlledSchedule = null,
-    bool IsDispensed = false)
+    bool IsDispensed = false,
+    decimal? MinIntervalHours = null)
 {
     public IReadOnlyList<string> Components { get; } = DrugNames.Components(GenericName, DrugName);
 

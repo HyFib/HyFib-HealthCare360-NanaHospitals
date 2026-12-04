@@ -92,7 +92,7 @@ public static class DoseCheck
         // The limit is per day, so a weekly or one-off dose counts once on the day it is taken.
         var perDay = drug.Frequency is DoseFrequency.Weekly or DoseFrequency.STAT
             ? 1m
-            : DoseCalculator.DosesPerDay(drug.Frequency, drug.CustomFrequency, drug.DosesPerDay);
+            : DoseCalculator.DosesPerDay(drug.Frequency, drug.CustomFrequency, drug.DosesPerDay, drug.MinIntervalHours);
         var perAdministration = PerAdministrationMg(drug, components.Count);
 
         return components
@@ -125,7 +125,7 @@ public static class DoseCheck
     private static bool IsDailySchedule(SafetyDrug drug) => drug.Frequency switch
     {
         DoseFrequency.Weekly or DoseFrequency.STAT => false,
-        DoseFrequency.Custom => DoseCalculator.DosesPerDay(drug.Frequency, drug.CustomFrequency, drug.DosesPerDay) is not { } perDay || perDay >= 1m,
+        DoseFrequency.Custom => DoseCalculator.DosesPerDay(drug.Frequency, drug.CustomFrequency, drug.DosesPerDay, drug.MinIntervalHours) is not { } perDay || perDay >= 1m,
         _ => true,
     };
 

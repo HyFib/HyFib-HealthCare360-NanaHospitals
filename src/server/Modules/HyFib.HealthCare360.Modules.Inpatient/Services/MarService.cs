@@ -276,13 +276,15 @@ public sealed class MarService(
         }
 
         return await safetyCheck.CheckAsync(admission.PatientId, new WardMedicine(Guid.CreateVersion7(), request.DrugItemId, request.DrugName.Trim(),
-                Clean(request.GenericName), Clean(request.Strength), Clean(request.Route), request.Dose.Trim(), request.Frequency.Trim()),
+                Clean(request.GenericName), Clean(request.Strength), Clean(request.Route), request.Dose.Trim(), request.Frequency.Trim(),
+                request.MinIntervalHours, request.MaxDosesPer24Hours),
             request.OrderedByPractitionerId ?? currentUser.PractitionerId, ct);
     }
 
     /// <summary>The order as the prescribing safety check reads it.</summary>
     private static WardMedicine Proposed(MedicationOrder order) =>
-        new(order.Id, order.DrugItemId, order.DrugName, order.GenericName, order.Strength, order.Route, order.Dose, order.Frequency);
+        new(order.Id, order.DrugItemId, order.DrugName, order.GenericName, order.Strength, order.Route, order.Dose, order.Frequency,
+            order.MinIntervalHours, order.MaxDosesPer24Hours);
 
     /// <summary>The refusal of a ward order a blocking safety alert stops, with every alert for the form to show, as an e-prescription's.</summary>
     private static Error SafetyBlock(MedicationSafetyResult safety) =>
