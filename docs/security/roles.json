@@ -4,8 +4,8 @@
   "totals": {
     "roles": 32,
     "permissions": 290,
-    "guardedEndpoints": 1782,
-    "approvalKinds": 92
+    "guardedEndpoints": 1783,
+    "approvalKinds": 94
   },
   "security": {
     "enforceMfa": true,
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1782,
+      "endpoints": 1783,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -238,7 +238,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1284,
+      "endpoints": 1285,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -476,7 +476,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 319,
+      "endpoints": 320,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -510,7 +510,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 227,
+      "endpoints": 228,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -537,7 +537,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 174,
+      "endpoints": 175,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1602,12 +1602,12 @@
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 6
+      "endpoints": 7
     },
     {
       "name": "billing.discounts.approve",
       "area": "Billing",
-      "description": "Approve discounts above a user's limit, a stay billed on another plan than its payer's, a visit's payer changed to another kind or a lower price, and discharges with dues; set discount limits",
+      "description": "Approve discounts above a user's limit, a stay moved to another kind of payer or billed on another plan than its payer's, a stay or an out-patient bill billed at a package, a visit's payer changed to another kind or a lower price, and discharges with dues; set discount limits",
       "defaultRoles": [
         "Accountant",
         "HospitalAdmin"
@@ -1686,7 +1686,7 @@
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 24
+      "endpoints": 25
     },
     {
       "name": "billing.refunds.approve",
@@ -3135,7 +3135,7 @@
     {
       "name": "inventory.drug_class.approve",
       "area": "Inventory",
-      "description": "Approve a drug made less strictly handled: no longer controlled or high-alert, or a lower schedule (not your own)",
+      "description": "Approve a drug made less strictly handled (no longer controlled or high-alert, or a lower schedule) or an item taken off the cold chain (not your own)",
       "defaultRoles": [
         "HospitalAdmin",
         "Pharmacist"
@@ -4706,6 +4706,11 @@
       "approvePermission": "admin.system.manage"
     },
     {
+      "kind": "billing.bill_package",
+      "title": "Bill billed at a package",
+      "approvePermission": "billing.discounts.approve"
+    },
+    {
       "kind": "billing.charge_cancel",
       "title": "Charge cancelled",
       "approvePermission": "billing.discounts.approve"
@@ -4731,8 +4736,13 @@
       "approvePermission": "masters.prices.approve"
     },
     {
+      "kind": "billing.ip_package",
+      "title": "Stay billed at a package",
+      "approvePermission": "billing.discounts.approve"
+    },
+    {
       "kind": "billing.ip_plan",
-      "title": "Stay billed on another plan",
+      "title": "Stay billed to another payer or plan",
       "approvePermission": "billing.discounts.approve"
     },
     {
@@ -4861,6 +4871,11 @@
       "approvePermission": "crm.campaigns.approve"
     },
     {
+      "kind": "hr.attendance_exempt",
+      "title": "Attendance exemption",
+      "approvePermission": "hr.payroll.approve"
+    },
+    {
       "kind": "hr.bank_details",
       "title": "Salary bank account or payment mode",
       "approvePermission": "hr.payroll.approve"
@@ -4982,7 +4997,7 @@
     },
     {
       "kind": "inventory.drug_class",
-      "title": "Drug classification",
+      "title": "Drug classification or cold chain",
       "approvePermission": "inventory.drug_class.approve"
     },
     {
