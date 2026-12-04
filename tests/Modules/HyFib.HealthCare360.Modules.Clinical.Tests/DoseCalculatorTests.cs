@@ -17,6 +17,9 @@ public sealed class DoseCalculatorTests
     [InlineData("1", 1, AmountUnit.Count)]
     [InlineData("5 ml", 5, AmountUnit.Ml)]
     [InlineData("2 puffs", 2, AmountUnit.Other)]
+    [InlineData("1,500 mg", 1500, AmountUnit.Mg)]
+    [InlineData("1,000mg", 1000, AmountUnit.Mg)]
+    [InlineData("1 tab after food", 1, AmountUnit.Count)]
     public void Doses_are_parsed(string dose, double value, AmountUnit unit)
     {
         var parsed = DoseCalculator.ParseDose(dose).ShouldNotBeNull();
@@ -28,6 +31,15 @@ public sealed class DoseCalculatorTests
     [InlineData("")]
     [InlineData("one tablet")]
     [InlineData("as directed")]
+    [InlineData("15 mg/kg")]
+    [InlineData("15mg/kg")]
+    [InlineData("15 mg per kg")]
+    [InlineData("500 mg/5 ml")]
+    [InlineData("1-2 tabs")]
+    [InlineData("1 to 2 tabs")]
+    [InlineData("2 x 500 mg")]
+    [InlineData("1,50 mg")]
+    [InlineData("1,5 tab")]
     public void Unreadable_doses_return_null(string dose) => DoseCalculator.ParseDose(dose).ShouldBeNull();
 
     [Theory]

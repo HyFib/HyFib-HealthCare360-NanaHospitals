@@ -29,8 +29,19 @@ public static partial class DoseCalculator
 {
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
-    [GeneratedRegex(@"^(?<num>\d+(?:\.\d+)?)(?:\s*/\s*(?<den>\d+))?\s*(?<unit>[a-zµ]+)?")]
+    /// <summary>
+    /// A number (with optional thousands grouping, "1,500"), an optional fraction denominator ("1/2") and an optional unit.
+    /// </summary>
+    [GeneratedRegex(@"^(?<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?:\s*/\s*(?<den>\d+))?\s*(?<unit>[a-zµ]+)?")]
     private static partial Regex DosePattern();
+
+    /// <summary>
+    /// Text after the dose that changes what the number means: a per-unit ("mg/kg", "mg per kg", "500 mg/5 ml"), a
+    /// range ("1-2 tabs", "1 to 2 tabs"), a multiplier ("2 x 500 mg") or more digits ("1,50 mg"). Such a dose is not read
+    /// at all, because reading only its start ("15 mg" of "15 mg/kg") lets an overdose pass the maximum-dose check.
+    /// </summary>
+    [GeneratedRegex(@"^\s*(?:[/,.\-–\d]|per\b|x\s*\d|to\s*\d)")]
+    private static partial Regex AmbiguousRemainder();
 
     [GeneratedRegex(@"^\s*(\d+(?:\.\d+)?)(\s*-\s*\d+(?:\.\d+)?){1,3}\s*$")]
     private static partial Regex TimesOfDayPattern();
@@ -58,7 +69,13 @@ public static partial class DoseCalculator
             return null;
         }
 
-        var value = decimal.Parse(match.Groups["num"].Value, Invariant);
+        var unitText = match.Groups["unit"].Success ? match.Groups["unit"].Value : string.Empty;
+        if (AmbiguousRemainder().IsMatch(text[match.Length..]) || unitText is "x" or "to")
+        {
+            return null;
+        }
+
+        var value = decimal.Parse(match.Groups["num"].Value.Replace(",", string.Empty, StringComparison.Ordinal), Invariant);
         if (match.Groups["den"].Success)
         {
             var denominator = decimal.Parse(match.Groups["den"].Value, Invariant);
@@ -70,8 +87,7 @@ public static partial class DoseCalculator
             value /= denominator;
         }
 
-        var unit = match.Groups["unit"].Success ? match.Groups["unit"].Value : string.Empty;
-        return unit switch
+        return unitText switch
         {
             "mg" => new DoseAmount(value, AmountUnit.Mg),
             "g" or "gm" or "gram" or "grams" => new DoseAmount(value * 1000m, AmountUnit.Mg),

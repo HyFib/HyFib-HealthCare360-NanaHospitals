@@ -124,11 +124,18 @@ export function parseDose(dose: string | null | undefined): DoseAmount | null {
     return null;
   }
   const text = replaceVulgarFractions(dose.trim().toLowerCase());
-  const match = /^(\d+(?:\.\d+)?)(?:\s*\/\s*(\d+))?\s*([a-zµ]+)?/.exec(text);
+  // A number (with optional thousands grouping, "1,500"), an optional fraction denominator and an optional unit.
+  const match = /^(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?:\s*\/\s*(\d+))?\s*([a-zµ]+)?/.exec(text);
   if (!match) {
     return null;
   }
-  let value = Number(match[1]);
+  // Text after the dose that changes what the number means ("mg/kg", "1-2 tabs", "2 x 500 mg", "1,50 mg") makes the
+  // dose unreadable, as on the server: reading only its start would understate it.
+  const rest = text.slice(match[0].length);
+  if (/^\s*(?:[/,.\-–\d]|per\b|x\s*\d|to\s*\d)/.test(rest) || match[3] === 'x' || match[3] === 'to') {
+    return null;
+  }
+  let value = Number(match[1]!.replaceAll(',', ''));
   if (match[2] !== undefined) {
     const denominator = Number(match[2]);
     if (denominator === 0) {

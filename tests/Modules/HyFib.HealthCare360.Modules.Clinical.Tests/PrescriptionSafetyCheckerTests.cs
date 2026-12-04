@@ -201,6 +201,23 @@ public sealed class PrescriptionSafetyCheckerTests
     }
 
     [Fact]
+    public void A_thousands_separated_overdose_is_blocked()
+    {
+        // "1,500 mg" QID is 6000 mg/day; it used to be read as 1 tablet of 500 mg (2000 mg/day) and passed.
+        Check([Drug("Paracetamol 500", "Paracetamol", "500 mg", "1,500 mg", DoseFrequency.QID)])
+            .Alerts.Single(a => a.Kind == SafetyAlertKind.MaxDose).Message.ShouldContain("6000 mg/day");
+    }
+
+    [Fact]
+    public void A_weight_based_dose_is_reported_unverified_not_passed()
+    {
+        // "15 mg/kg" used to be read as 15 mg, so a 60 kg patient's 3600 mg/day passed as 60 mg/day.
+        var alert = Check([Drug("Paracetamol 500", "Paracetamol", "500 mg", "15 mg/kg", DoseFrequency.QID)]).Alerts.ShouldHaveSingleItem();
+
+        alert.Kind.ShouldBe(SafetyAlertKind.DoseUnverified);
+    }
+
+    [Fact]
     public void Daily_methotrexate_is_blocked_but_weekly_is_allowed()
     {
         var daily = Check([Drug("Folitrax 7.5", "Methotrexate", "7.5 mg", "1 tab", DoseFrequency.OD)]).Alerts.ShouldHaveSingleItem();
