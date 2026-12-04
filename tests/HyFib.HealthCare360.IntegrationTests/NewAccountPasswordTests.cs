@@ -47,16 +47,54 @@ public sealed class NewAccountPasswordTests(HospitalServer server)
                 (await unsendable.Content.ReadAsStringAsync(Ct)).ShouldContain("Set up SMS or e-mail");
             }
 
-            await SetSmsAsync(new { enabled = true, provider = "msg91" });
             try
             {
-                await MakeAndApproveAsync(hospitalAdmin, name, nurse, facilityId, mobile, phone);
+                // SMS on for the hospital but switched off at the account's facility: the facility's setting is the one its
+                // messages go by.
+                await SetSmsAsync(new { enabled = true, provider = "msg91" }, facility: null);
+                await SetSmsAsync(new { enabled = false, provider = "msg91" }, facilityId);
+                using (var off = await hospitalAdmin.SendRawAsync(HttpMethod.Post, UsersPath, Request(name, nurse, facilityId, mobile)))
+                {
+                    off.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+                    (await off.Content.ReadAsStringAsync(Ct)).ShouldContain("Set up SMS or e-mail");
+                }
+
+                // SMS set up for the facility alone is enough. The account is asked for by an administrator whose name has
+                // braces in it, which the audit's summary writes as it is.
+                await SetSmsAsync(null, facility: null);
+                await SetSmsAsync(new { enabled = true, provider = "msg91" }, facilityId);
+                await RenameAsync(Users.HospitalAdmin, "Hospital Admin {IT}");
+                var braced = await server.SignInFromDeviceAsync(Users.HospitalAdmin, server.Desktop.Id, server.Desktop.Secret);
+                await MakeAndApproveAsync(braced, name, nurse, facilityId, mobile, phone);
             }
             finally
             {
-                await SetSmsAsync(null);
+                await RenameAsync(Users.HospitalAdmin, null);
+                await SetSmsAsync(null, facility: null);
+                await SetSmsAsync(null, facilityId);
             }
         }
+    }
+
+    private string? _nameBefore;
+
+    /// <summary>A seeded account's display name changed for the test (null puts back the one it had).</summary>
+    private async Task RenameAsync(string userName, string? displayName)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var user = await db.Set<User>().SingleAsync(u => u.UserName == userName, CancellationToken.None);
+        if (displayName is not null)
+        {
+            _nameBefore ??= user.DisplayName;
+            user.DisplayName = displayName;
+        }
+        else if (_nameBefore is not null)
+        {
+            user.DisplayName = _nameBefore;
+        }
+
+        await db.SaveChangesAsync(CancellationToken.None);
     }
 
     private async Task MakeAndApproveAsync(ApiClient hospitalAdmin, string name, Guid nurse, Guid facilityId, string mobile, string phone)
@@ -117,18 +155,21 @@ public sealed class NewAccountPasswordTests(HospitalServer server)
         }
     }
 
-    /// <summary>SMS switched on with a real provider (nothing is sent: the test server's outbox only queues), or set back.</summary>
-    private async Task SetSmsAsync(object? value)
+    /// <summary>
+    /// SMS for the hospital (<paramref name="facility"/> null) or a facility, switched on or off with a real provider (nothing
+    /// is sent: the test server's outbox only queues), or the setting taken away (null).
+    /// </summary>
+    private async Task SetSmsAsync(object? value, Guid? facility)
     {
         await using var scope = server.Services.CreateAsyncScope();
         var settings = scope.ServiceProvider.GetRequiredService<ISettingsService>();
         if (value is null)
         {
-            await settings.RemoveAsync("integrations.sms", null, CancellationToken.None);
+            await settings.RemoveAsync("integrations.sms", facility, CancellationToken.None);
         }
         else
         {
-            await settings.SetAsync("integrations.sms", value, cancellationToken: Ct);
+            await settings.SetAsync("integrations.sms", value, facility, cancellationToken: Ct);
         }
     }
 

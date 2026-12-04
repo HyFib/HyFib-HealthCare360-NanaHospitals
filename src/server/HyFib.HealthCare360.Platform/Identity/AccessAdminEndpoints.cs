@@ -326,7 +326,8 @@ internal static class AccessAdminEndpoints
                 $"Enter {request.DisplayName.Trim()}'s own mobile number or e-mail address: the temporary password is sent there, and nobody is shown it.").ToProblem();
         }
 
-        if (live && await CredentialNotices.NewAccountUnreachableAsync(settings, request.DisplayName.Trim(), request.Phone, request.Email, ct) is { } unreachable)
+        if (live && await CredentialNotices.NewAccountUnreachableAsync(
+                settings, request.DefaultFacilityId, request.DisplayName.Trim(), request.Phone, request.Email, ct) is { } unreachable)
         {
             return Error.Rule("user.password_unsendable", unreachable).ToProblem();
         }
@@ -598,7 +599,7 @@ internal static class AccessAdminEndpoints
         // the approver is shown them and approving sends its password; given at once, the password goes now.
         var uncheckedAccount = widens && await grants.NewAccountUncheckedAsync(user.Id, ct);
         if (uncheckedAccount && giveNow
-            && await CredentialNotices.NewAccountUnreachableAsync(settings, user.DisplayName, user.Phone, user.Email, ct) is { } unreachable)
+            && await CredentialNotices.NewAccountUnreachableAsync(settings, user.DefaultFacilityId, user.DisplayName, user.Phone, user.Email, ct) is { } unreachable)
         {
             return Error.Rule("user.password_unsendable", unreachable).ToProblem();
         }

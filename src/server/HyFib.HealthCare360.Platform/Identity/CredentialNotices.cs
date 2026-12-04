@@ -93,12 +93,14 @@ internal static class CredentialNotices
     /// Why a new account on a hospital's live server cannot be sent its temporary password, or null when it can: its
     /// password goes only to its holder's own mobile number by SMS or e-mail address by e-mail, so the hospital needs SMS
     /// for the one or e-mail for the other set up (switched on, with a real provider, under Administration › Integrations).
+    /// Read as the message is sent (<see cref="QueueTemporaryPassword"/>): for the account's default facility, whose own
+    /// setting, switched on or off, comes before the hospital's.
     /// </summary>
     public static async Task<string?> NewAccountUnreachableAsync(
-        ISettingsService settings, string displayName, string? phone, string? email, CancellationToken ct)
+        ISettingsService settings, Guid? facilityId, string displayName, string? phone, string? email, CancellationToken ct)
     {
-        var sms = await ChannelOnAsync(settings, "integrations.sms", ct);
-        var mail = await ChannelOnAsync(settings, "integrations.email", ct);
+        var sms = await ChannelOnAsync(settings, "integrations.sms", facilityId, ct);
+        var mail = await ChannelOnAsync(settings, "integrations.email", facilityId, ct);
         if (!sms && !mail)
         {
             return "Set up SMS or e-mail under Administration › Integrations first: a new account's temporary password goes to its holder's own mobile number or e-mail address, and nobody is shown it.";
@@ -115,9 +117,9 @@ internal static class CredentialNotices
     }
 
     /// <summary>The integration is switched on with a provider other than the training simulator.</summary>
-    private static async Task<bool> ChannelOnAsync(ISettingsService settings, string key, CancellationToken ct)
+    private static async Task<bool> ChannelOnAsync(ISettingsService settings, string key, Guid? facilityId, CancellationToken ct)
     {
-        if (await settings.GetAsync<JsonElement?>(key, cancellationToken: ct) is not { ValueKind: JsonValueKind.Object } value)
+        if (await settings.GetAsync<JsonElement?>(key, facilityId, ct) is not { ValueKind: JsonValueKind.Object } value)
         {
             return false;
         }
