@@ -16,7 +16,7 @@ public sealed class PurchaseOrderTests
     private static PurchaseOrder ApprovedOrder()
     {
         var order = Order();
-        order.Submit(Now).IsSuccess.ShouldBeTrue();
+        order.Submit(null, Now).IsSuccess.ShouldBeTrue();
         order.Approve(Guid.CreateVersion7(), Now).IsSuccess.ShouldBeTrue();
         return order;
     }
@@ -27,7 +27,7 @@ public sealed class PurchaseOrderTests
         var buyer = Guid.CreateVersion7();
         var order = Order();
         order.CreatedBy = buyer;
-        order.Submit(Now).IsSuccess.ShouldBeTrue();
+        order.Submit(null, Now).IsSuccess.ShouldBeTrue();
         order.Approve(buyer, Now).Error!.Code.ShouldBe("po.approve_own");
         order.Approve(Guid.CreateVersion7(), Now).IsSuccess.ShouldBeTrue();
 
@@ -67,12 +67,12 @@ public sealed class PurchaseOrderTests
         var order = Order();
         order.Approve(null, Now).Error!.Code.ShouldBe("po.not_submitted");
 
-        order.Submit(Now).IsSuccess.ShouldBeTrue();
+        order.Submit(null, Now).IsSuccess.ShouldBeTrue();
         order.ReturnToDraft("Rate for syringes is above contract").IsSuccess.ShouldBeTrue();
         order.Status.ShouldBe(PurchaseOrderStatus.Draft);
         order.ReviewNote.ShouldBe("Rate for syringes is above contract");
 
-        order.Submit(Now).IsSuccess.ShouldBeTrue();
+        order.Submit(null, Now).IsSuccess.ShouldBeTrue();
         order.Approve(Guid.CreateVersion7(), Now).IsSuccess.ShouldBeTrue();
         order.MarkSent(Now).IsSuccess.ShouldBeTrue();
         order.Status.ShouldBe(PurchaseOrderStatus.Sent);
@@ -83,7 +83,7 @@ public sealed class PurchaseOrderTests
     {
         var order = new PurchaseOrder();
 
-        order.Submit(Now).Error!.Code.ShouldBe("po.empty");
+        order.Submit(null, Now).Error!.Code.ShouldBe("po.empty");
     }
 
     [Fact]

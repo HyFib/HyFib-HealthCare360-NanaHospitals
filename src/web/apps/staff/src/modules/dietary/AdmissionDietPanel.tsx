@@ -11,8 +11,15 @@ import {
   Text,
   tokens,
 } from '@fluentui/react-components';
-import { CheckmarkRegular, EditRegular, FoodRegular, StopRegular, WarningRegular } from '@fluentui/react-icons';
-import { formatDateOnly, formatDateTime } from '@hc360/core';
+import {
+  ArrowUndoRegular,
+  CheckmarkRegular,
+  EditRegular,
+  FoodRegular,
+  StopRegular,
+  WarningRegular,
+} from '@fluentui/react-icons';
+import { formatDateOnly, formatDateTime, todayIso } from '@hc360/core';
 import { DataTable, EmptyState, ErrorState, StatusBadge, useNotify } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -20,7 +27,14 @@ import { usePermission } from '@/lib/permissions';
 import { ReasonDialog } from '@/modules/inpatient/ReasonDialog';
 import { DIET_SOURCE_LABEL, dietaryApi, dietaryKeys, dietaryQueries, type DietOrderDto } from './api';
 import { DietOrderDialog, type DietAdmission } from './DietOrderDialog';
-import { describeSlots, PREFERENCE_LABEL } from './rules';
+import {
+  describeSlots,
+  dietInForce,
+  gainsDaysFrom,
+  isScheduledChange,
+  PREFERENCE_LABEL,
+  stopDescription,
+} from './rules';
 
 const useStyles = makeStyles({
   current: {
@@ -47,7 +61,11 @@ export function AdmissionDietPanel({ admission, canOrder }: { admission: DietAdm
   const orders = useQuery(dietaryQueries.admissionOrders(admission.admissionId));
   const [editing, setEditing] = useState<'new' | DietOrderDto | null>(null);
   const [stopping, setStopping] = useState<DietOrderDto | null>(null);
-  const current = orders.data?.find((o) => o.status === 'Active') ?? null;
+  const [withdrawing, setWithdrawing] = useState<DietOrderDto | null>(null);
+  const today = todayIso();
+  // The diet served today; a change from a later day waits beside it until then.
+  const { current, next } = dietInForce(orders.data ?? [], today);
+  const dietOf = (o: DietOrderDto) => o.dietName ?? o.dietCode ?? 'Another diet';
 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: dietaryKeys.all });
   const review = useMutation({
@@ -63,6 +81,23 @@ export function AdmissionDietPanel({ admission, canOrder }: { admission: DietAdm
     onSuccess: () => {
       notify.success('Diet stopped', 'Meals not yet served were cancelled.');
       setStopping(null);
+      refresh();
+    },
+  });
+  // A change withdrawn before its day: the order before it stays in force on the days the change would have had.
+  const keptOnWithdrawal = (withdrawn: DietOrderDto) => gainsDaysFrom(orders.data ?? [], withdrawn);
+  const withdrawingKept = withdrawing ? keptOnWithdrawal(withdrawing) : null;
+  const withdraw = useMutation({
+    mutationFn: ({ order, reason }: { order: DietOrderDto; reason: string }) => dietaryApi.stopOrder(order.id, reason),
+    onSuccess: (_, { order }) => {
+      const kept = keptOnWithdrawal(order);
+      notify.success(
+        'Change withdrawn',
+        kept
+          ? `${dietOf(kept)} stays in force from ${formatDateOnly(order.startDate)} as well.`
+          : `${dietOf(order)} will not start on ${formatDateOnly(order.startDate)}.`,
+      );
+      setWithdrawing(null);
       refresh();
     },
   });
@@ -95,9 +130,15 @@ export function AdmissionDietPanel({ admission, canOrder }: { admission: DietAdm
                 <Button size="small" icon={<EditRegular />} onClick={() => setEditing(current)}>
                   Change diet
                 </Button>
-                <Button size="small" icon={<StopRegular />} onClick={() => setStopping(current)}>
-                  Stop
-                </Button>
+                {isScheduledChange(current, today) ? (
+                  <Button size="small" icon={<ArrowUndoRegular />} onClick={() => setWithdrawing(current)}>
+                    Withdraw
+                  </Button>
+                ) : (
+                  <Button size="small" icon={<StopRegular />} onClick={() => setStopping(current)}>
+                    Stop
+                  </Button>
+                )}
               </div>
             )}
           </div>
@@ -105,7 +146,9 @@ export function AdmissionDietPanel({ admission, canOrder }: { admission: DietAdm
             <MessageBar intent="warning">
               <MessageBarBody>
                 <MessageBarTitle>Needs a dietitian's review</MessageBarTitle>
-                Created from a clinical order with a default diet. Confirm or change it.
+                {current.source === 'ClinicalOrder' && next && current.endDate
+                  ? `Created from a clinical order. ${dietOf(next)} is scheduled from ${formatDateOnly(next.startDate)} and replaces it then: confirm that change still stands, or withdraw it.`
+                  : 'Created from a clinical order with a default diet. Confirm or change it.'}
               </MessageBarBody>
             </MessageBar>
           )}
@@ -125,9 +168,25 @@ export function AdmissionDietPanel({ admission, canOrder }: { admission: DietAdm
           )}
           {current.instructions && <Text>Kitchen: {current.instructions}</Text>}
           <Caption1 className={styles.muted}>
-            From {formatDateOnly(current.startDate)} · ordered by{' '}
+            From {formatDateOnly(current.startDate)}
+            {current.endDate ? ` until ${formatDateOnly(current.endDate)}` : ''} · ordered by{' '}
             {current.orderedByName ?? DIET_SOURCE_LABEL[current.source]} ({DIET_SOURCE_LABEL[current.source]})
           </Caption1>
+          {next && (
+            <MessageBar intent="info">
+              <MessageBarBody>
+                From {formatDateOnly(next.startDate)} the diet changes to {dietOf(next)}; meals until then are served as
+                above.
+              </MessageBarBody>
+              {canManage && (
+                <MessageBarActions>
+                  <Button size="small" icon={<ArrowUndoRegular />} onClick={() => setWithdrawing(next)}>
+                    Withdraw change
+                  </Button>
+                </MessageBarActions>
+              )}
+            </MessageBar>
+          )}
         </section>
       ) : orders.data && orders.data.length > 0 ? (
         <MessageBar intent="info" style={{ marginBottom: 12 }}>
@@ -181,7 +240,13 @@ export function AdmissionDietPanel({ admission, canOrder }: { admission: DietAdm
               width: 150,
               render: (o) => (
                 <span>
-                  <StatusBadge status={o.status} tone={o.status === 'Active' ? 'success' : 'informative'} />
+                  {isScheduledChange(o, today) ? (
+                    <Badge size="small" appearance="tint" color="informative">
+                      Scheduled
+                    </Badge>
+                  ) : (
+                    <StatusBadge status={o.status} tone={o.status === 'Active' ? 'success' : 'informative'} />
+                  )}
                   {o.needsReview && (
                     <Badge size="small" appearance="tint" color="warning" style={{ marginLeft: 4 }}>
                       Review
@@ -207,8 +272,10 @@ export function AdmissionDietPanel({ admission, canOrder }: { admission: DietAdm
       <ReasonDialog
         open={stopping !== null}
         title="Stop this diet?"
-        description="Meals not yet served are cancelled. Order a new diet when the patient can eat again."
-        placeholder="e.g. Nil by mouth for surgery tomorrow; discharged"
+        description={stopDescription(
+          next ? `${dietOf(next)} still starts on ${formatDateOnly(next.startDate)}.` : null,
+        )}
+        placeholder="e.g. Diet no longer needed; patient eats home food"
         confirmLabel="Stop diet"
         destructive
         busy={stop.isPending}
@@ -217,6 +284,28 @@ export function AdmissionDietPanel({ admission, canOrder }: { admission: DietAdm
         onCancel={() => {
           setStopping(null);
           stop.reset();
+        }}
+      />
+      <ReasonDialog
+        open={withdrawing !== null}
+        title={
+          withdrawing
+            ? `Withdraw the change to ${dietOf(withdrawing)} from ${formatDateOnly(withdrawing.startDate)}?`
+            : 'Withdraw this change?'
+        }
+        description={
+          withdrawingKept
+            ? `${dietOf(withdrawingKept)} stays in force on that day and after, until another change.`
+            : 'The change will not start. Order a diet for the days after if the patient needs one.'
+        }
+        placeholder="e.g. Surgery postponed"
+        confirmLabel="Withdraw change"
+        busy={withdraw.isPending}
+        error={withdraw.error}
+        onConfirm={(reason) => withdrawing && withdraw.mutate({ order: withdrawing, reason })}
+        onCancel={() => {
+          setWithdrawing(null);
+          withdraw.reset();
         }}
       />
     </div>

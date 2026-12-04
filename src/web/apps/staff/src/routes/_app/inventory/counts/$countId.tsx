@@ -434,7 +434,17 @@ function CountSheet({ count }: { count: CountDetail }) {
           isFlagged={(p) => p.counted !== null && p.counted < 0}
           columns={[
             { key: 'item', header: 'Item', render: (p) => <Text weight="semibold">{p.line.itemName}</Text> },
-            { key: 'batch', header: 'Batch', render: (p) => <Text font="monospace">{p.line.batchNumber}</Text> },
+            {
+              key: 'batch',
+              header: 'Batch',
+              // The same lot from two suppliers is two lines, told apart by the supplier.
+              render: (p) => (
+                <span>
+                  <Text font="monospace">{p.line.batchNumber}</Text>
+                  {p.line.supplier && <Caption1 block>{p.line.supplier}</Caption1>}
+                </span>
+              ),
+            },
             { key: 'exp', header: 'Expiry', render: (p) => <ExpiryText date={p.line.expiryDate} /> },
             { key: 'book', header: 'Book qty', align: 'end', render: (p) => formatQty(p.line.systemQuantity) },
             {
@@ -446,7 +456,7 @@ function CountSheet({ count }: { count: CountDetail }) {
                   <Input
                     type="number"
                     min={0}
-                    aria-label={`Counted quantity of ${p.line.itemName} batch ${p.line.batchNumber}`}
+                    aria-label={`Counted quantity of ${p.line.itemName} batch ${p.line.batchNumber}${p.line.supplier ? ` from ${p.line.supplier}` : ''}`}
                     value={entryOf(p.line).counted}
                     onChange={(_, d) => setEntry(p.line, { counted: d.value })}
                   />

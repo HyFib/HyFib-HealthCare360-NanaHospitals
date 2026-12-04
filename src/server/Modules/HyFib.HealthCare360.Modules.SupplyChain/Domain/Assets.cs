@@ -115,21 +115,40 @@ public sealed class Asset : AuditableEntity, IFacilityScoped
 
     /// <summary>
     /// Applies a calibration certificate (AST-05). Only the latest certificate counts: it sets the next calibration date,
-    /// and a failed one takes the equipment out of use. A certificate older than the latest on file (entered late) joins
-    /// the history but changes neither, so it cannot move the due date back or retire equipment that has passed since.
+    /// and a failed one takes the equipment out of use and holds it there (<see cref="MayReturnToService"/>) until a later
+    /// certificate passes it. That certificate returns it to use, unless a breakdown ticket on it is still open. A
+    /// certificate older than the latest on file (entered late) joins the history but changes nothing, so it cannot move
+    /// the due date back, retire equipment that has passed since or release equipment that has failed since.
     /// </summary>
-    /// <param name="latestOnFile">Date of the latest certificate already recorded for this asset, if any.</param>
-    public Result RecordCalibration(CalibrationRecord certificate, DateOnly? latestOnFile)
+    /// <param name="latestOnFile">The latest certificate already recorded for this asset, if any (its date and result).</param>
+    /// <param name="openTicket">Whether a breakdown ticket on the asset is still open.</param>
+    public Result RecordCalibration(CalibrationRecord certificate, (DateOnly CalibratedOn, CalibrationResult Outcome)? latestOnFile, bool openTicket)
     {
-        if (latestOnFile is { } latest && certificate.CalibratedOn < latest)
+        ArgumentNullException.ThrowIfNull(certificate);
+        if (latestOnFile is { } latest && certificate.CalibratedOn < latest.CalibratedOn)
         {
             return Result.Success();
         }
 
         NextCalibrationDue = certificate.NextDueDate;
         RequiresCalibration = true;
-        return certificate.Outcome == CalibrationResult.Fail && IsInService ? MarkUnderMaintenance() : Result.Success();
+        if (certificate.Outcome == CalibrationResult.Fail)
+        {
+            return IsInService ? MarkUnderMaintenance() : Result.Success();
+        }
+
+        // A pass (or an adjustment that brought it within limits) lifts the hold a failed calibration placed.
+        return latestOnFile?.Outcome == CalibrationResult.Fail && Status == AssetStatus.UnderMaintenance && !openTicket
+            ? ReturnToService()
+            : Result.Success();
     }
+
+    /// <summary>
+    /// Whether equipment under maintenance may go back into use when its last open breakdown ticket is resolved: not while
+    /// the latest calibration certificate on file failed it, which only a passing calibration clears.
+    /// </summary>
+    /// <param name="latestCalibration">The result of the latest calibration certificate on file, if any.</param>
+    public static bool MayReturnToService(CalibrationResult? latestCalibration) => latestCalibration != CalibrationResult.Fail;
 
     /// <summary>Moves between InUse and Idle (parked equipment); maintenance and retirement use their own flows.</summary>
     public Result SetOperational(bool inUse)

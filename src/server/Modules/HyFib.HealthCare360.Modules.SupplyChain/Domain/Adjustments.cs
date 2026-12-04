@@ -21,8 +21,9 @@ public enum AdjustmentStatus
 
 /// <summary>
 /// Stock correction with a reason that changes stock only after approval (INV-07 stock audit). The approver must
-/// be a different person from the requester (segregation of duties for write-offs). Expiry write-offs post as
-/// <see cref="StockMovementType.ExpiryWriteOff"/>, everything else as <see cref="StockMovementType.Adjustment"/>.
+/// be a different person from the requester and, for a count's variances, from everyone who entered its counts
+/// (segregation of duties for write-offs). Expiry write-offs post as <see cref="StockMovementType.ExpiryWriteOff"/>,
+/// everything else as <see cref="StockMovementType.Adjustment"/>.
 /// </summary>
 public sealed class StockAdjustment : AuditableEntity, IFacilityScoped
 {
@@ -79,7 +80,11 @@ public sealed class StockAdjustment : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
-    public Result Approve(Guid? approverId, DateTimeOffset now)
+    /// <param name="countedBy">
+    /// For a count's variances, everyone who entered its counts (<see cref="PhysicalStockCount.CountedByUserIds"/>): makers
+    /// of the variances, who may not approve them.
+    /// </param>
+    public Result Approve(Guid? approverId, DateTimeOffset now, IReadOnlyCollection<Guid>? countedBy = null)
     {
         if (Status != AdjustmentStatus.PendingApproval)
         {
@@ -89,6 +94,12 @@ public sealed class StockAdjustment : AuditableEntity, IFacilityScoped
         if (approverId is not null && approverId == RequestedByUserId)
         {
             return Error.Forbidden("adjustment.self_approval", "An adjustment must be approved by someone other than the person who raised it.");
+        }
+
+        if (approverId is { } approver && countedBy?.Contains(approver) == true)
+        {
+            return Error.Forbidden("adjustment.self_approval",
+                "You entered counts on the stock count these variances come from, so someone else must approve them.");
         }
 
         Status = AdjustmentStatus.Approved;
@@ -158,9 +169,16 @@ public sealed class PhysicalStockCount : AuditableEntity, IFacilityScoped
     public Guid? CategoryFilterId { get; set; }
     public string? Remarks { get; set; }
     public Guid? AdjustmentId { get; private set; }
+
+    /// <summary>
+    /// Everyone who entered counts on the sheet: makers of its variances, who may not approve them
+    /// (<see cref="StockAdjustment.Approve"/>). Kept through a recount after a rejection.
+    /// </summary>
+    public List<Guid> CountedByUserIds { get; private set; } = [];
+
     public List<StockCountLine> Lines { get; set; } = [];
 
-    public Result RecordCount(Guid lineId, decimal countedQuantity, string? remarks)
+    public Result RecordCount(Guid lineId, decimal countedQuantity, string? remarks, Guid? countedBy)
     {
         if (Status != StockCountStatus.InProgress)
         {
@@ -180,6 +198,11 @@ public sealed class PhysicalStockCount : AuditableEntity, IFacilityScoped
 
         line.CountedQuantity = countedQuantity;
         line.Remarks = string.IsNullOrWhiteSpace(remarks) ? line.Remarks : remarks.Trim();
+        if (countedBy is { } counter && !CountedByUserIds.Contains(counter))
+        {
+            CountedByUserIds.Add(counter);
+        }
+
         return Result.Success();
     }
 

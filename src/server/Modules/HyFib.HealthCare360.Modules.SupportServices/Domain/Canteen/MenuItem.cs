@@ -76,6 +76,20 @@ public sealed class MenuItem : AuditableEntity, IFacilityScoped
     }
 }
 
+/// <summary>
+/// An item's stock at the end of a past day, the day-end report's closing stock (CAN-04), worked back from its stock now.
+/// A bill takes stock off directly, with no movement of its own, so what was sold after the day goes back on; what came
+/// in after it comes off: the signed receipts, corrections and wastage, and the stock a cancelled bill gave back.
+/// </summary>
+public static class CanteenClosingStock
+{
+    /// <param name="stockNow">The item's stock on hand now.</param>
+    /// <param name="soldAfter">Units on the bills of the days after, cancelled ones included (each took the stock off).</param>
+    /// <param name="returnedAfter">Units cancelled bills gave back after the day.</param>
+    /// <param name="movedAfter">Signed movements after the day: receipts positive, wastage negative, corrections either way.</param>
+    public static int AtEndOfDay(int stockNow, int soldAfter, int returnedAfter, int movedAfter) => stockNow + soldAfter - returnedAfter - movedAfter;
+}
+
 public enum StockMovementKind
 {
     Receipt = 0,

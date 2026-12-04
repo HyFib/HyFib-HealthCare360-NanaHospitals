@@ -57,6 +57,8 @@ internal sealed class WasteService(
             }
         }
 
+        // The bar code and the bag are kept together or not at all: a save that fails leaves no gap in the waste register.
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var bag = new WasteBag
         {
             FacilityId = facility,
@@ -72,6 +74,11 @@ internal sealed class WasteService(
         };
         db.Add(bag);
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
         return Dto(bag, now);
     }
 
@@ -143,6 +150,10 @@ internal sealed class WasteService(
         }
 
         var now = time.GetUtcNow();
+
+        // The number, the handover and the bags it takes are kept together or not at all: a bag refused below, or a save that
+        // fails, leaves no gap in the handover register (Form IV is reported from it).
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var handover = new WasteHandover
         {
             FacilityId = facility,
@@ -182,6 +193,11 @@ internal sealed class WasteService(
         }
 
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
         return HandoverDto(handover, bags, now);
     }
 

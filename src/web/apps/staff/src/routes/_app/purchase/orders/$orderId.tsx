@@ -210,9 +210,11 @@ function OrderView({ order: o }: { order: PurchaseOrderDetail }) {
                 <Button icon={<ArrowUndoRegular />} onClick={() => setAction('return')}>
                   Return for correction
                 </Button>
-                <Button appearance="primary" icon={<CheckmarkRegular />} onClick={() => setAction('approve')}>
-                  Approve
-                </Button>
+                {!o.yourPart && (
+                  <Button appearance="primary" icon={<CheckmarkRegular />} onClick={() => setAction('approve')}>
+                    Approve
+                  </Button>
+                )}
               </>
             )}
             {canManage && o.status === 'Approved' && (
@@ -239,6 +241,13 @@ function OrderView({ order: o }: { order: PurchaseOrderDetail }) {
       {o.status === 'Submitted' && !canApprove && (
         <MessageBar intent="info">
           <MessageBarBody>Waiting for approval by a purchase approver.</MessageBarBody>
+        </MessageBar>
+      )}
+      {o.status === 'Submitted' && canApprove && o.yourPart && (
+        <MessageBar intent="info">
+          <MessageBarBody>
+            You {o.yourPart} this order, so another purchase approver must approve it (maker-checker).
+          </MessageBarBody>
         </MessageBar>
       )}
       <div className={styles.layout}>

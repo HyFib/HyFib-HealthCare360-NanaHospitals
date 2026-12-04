@@ -345,14 +345,18 @@ public sealed record ItemPricing(decimal? CeilingPrice, string? CeilingNotificat
 /// less strict waits for a second person (<see cref="Services.DrugClassApprovals"/>): one person unticking "controlled"
 /// would otherwise switch off the NDPS register and the witness at the bedside at once. Made stricter, it applies at once.
 /// The Telemedicine Practice Guidelines' list is part of it: moved to a list that lets the medicine into more
-/// teleconsultations (from no list to List B, from List A to List O), it waits for the pharmacist too.
+/// teleconsultations (from no list to List B, from List A to List O), it waits for the pharmacist too. So does taking any
+/// item off the cold chain (insulin, vaccines, reagents kept at 2–8 °C): its stock is then no longer held when its
+/// refrigerator goes out of range, so one person could otherwise free stock a temperature excursion may have spoiled.
 /// </summary>
-public sealed record DrugSafetyClass(DrugSchedule Schedule, bool IsControlled, bool IsHighAlert, TelemedicineList? TelemedicineList = null)
+/// <param name="IsColdChain">Kept at 2–8 °C. False on a request asked for before the cold chain was part of the class.</param>
+public sealed record DrugSafetyClass(
+    DrugSchedule Schedule, bool IsControlled, bool IsHighAlert, TelemedicineList? TelemedicineList = null, bool IsColdChain = false)
 {
     public static DrugSafetyClass Of(Item item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        return new(item.Schedule, item.IsControlled, item.IsHighAlert, item.TelemedicineList);
+        return new(item.Schedule, item.IsControlled, item.IsHighAlert, item.TelemedicineList, item.IsColdChain);
     }
 
     /// <summary>Whether <paramref name="next"/> handles the drug less strictly than this in any way.</summary>
@@ -360,16 +364,21 @@ public sealed record DrugSafetyClass(DrugSchedule Schedule, bool IsControlled, b
     {
         ArgumentNullException.ThrowIfNull(next);
         return (IsControlled && !next.IsControlled) || (IsHighAlert && !next.IsHighAlert) || Strictness(next.Schedule) < Strictness(Schedule)
-               || TelemedicineLists.Strictness(next.TelemedicineList) < TelemedicineLists.Strictness(TelemedicineList);
+               || TelemedicineLists.Strictness(next.TelemedicineList) < TelemedicineLists.Strictness(TelemedicineList)
+               || (IsColdChain && !next.IsColdChain);
     }
 
     public void ApplyTo(Item item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        (item.Schedule, item.IsControlled, item.IsHighAlert, item.TelemedicineList) = (Schedule, IsControlled, IsHighAlert, TelemedicineList);
+        (item.Schedule, item.IsControlled, item.IsHighAlert, item.TelemedicineList, item.IsColdChain) =
+            (Schedule, IsControlled, IsHighAlert, TelemedicineList, IsColdChain);
     }
 
-    /// <summary>The class in words, for the approval and the audit trail: "Schedule H1, controlled (NDPS), high-alert".</summary>
+    /// <summary>
+    /// The class in words, for the approval and the audit trail: "Schedule H1, controlled (NDPS), high-alert", with "kept at
+    /// 2–8 °C (cold chain)" for a cold-chain item.
+    /// </summary>
     public string Words()
     {
         List<string> parts = [Schedule switch
@@ -383,6 +392,11 @@ public sealed record DrugSafetyClass(DrugSchedule Schedule, bool IsControlled, b
         if (TelemedicineList is { } list)
         {
             parts.Add(TelemedicineLists.Words(list));
+        }
+
+        if (IsColdChain)
+        {
+            parts.Add("kept at 2–8 °C (cold chain)");
         }
 
         return string.Join(", ", parts);

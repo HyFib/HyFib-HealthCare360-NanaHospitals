@@ -12,9 +12,13 @@ namespace HyFib.HealthCare360.Modules.SupportServices.Services;
 // ignore events they cannot act on, so a dietary concern never blocks a clinical order, a discharge or a merge.
 
 /// <summary>
-/// A clinician's diet order (ServiceOrderPlaced, category Dietary) becomes the admission's diet order. The service code
-/// is matched to a diet type ("DIET-DIABETIC" → DIABETIC); without a match the order starts as a normal diet flagged for
-/// the dietitian, and preferences/allergies are carried over from the previous order when there is one.
+/// A clinician's diet order (ServiceOrderPlaced, category Dietary) becomes the admission's diet order from today. The
+/// service code is matched to a diet type ("DIET-DIABETIC" → DIABETIC); without a match the order starts as a normal diet
+/// flagged for the dietitian, and preferences/allergies are carried over from the previous order when there is one. A
+/// change already scheduled for a later day still starts then (<see cref="DietSchedule"/>): a feeding order ends the day
+/// before it and is flagged for the dietitian, who confirms the change or withdraws it. Nil by mouth is the other way
+/// round: it replaces the changes scheduled after it, which never start, so a patient made nil by mouth tonight is not
+/// fed tomorrow on a soft diet ordered earlier; it is flagged so the dietitian plans the feeding again.
 /// </summary>
 internal sealed class DietServiceOrderPlacedHandler(HospitalDbContext db, MealPlanService mealPlans, TimeProvider time) : IDomainEventHandler<ServiceOrderPlaced>
 {
@@ -52,7 +56,6 @@ internal sealed class DietServiceOrderPlacedHandler(HospitalDbContext db, MealPl
             .OrderByDescending(o => o.CreatedAt)
             .ToListAsync(cancellationToken);
         var previous = current.FirstOrDefault();
-        current.ForEach(o => o.Supersede(today, now));
 
         var instructions = string.IsNullOrWhiteSpace(domainEvent.ClinicalNotes) ? domainEvent.ServiceName : domainEvent.ClinicalNotes;
         var order = new DietOrder
@@ -73,14 +76,22 @@ internal sealed class DietServiceOrderPlacedHandler(HospitalDbContext db, MealPl
             Source = DietOrderSource.ClinicalOrder,
             ServiceOrderItemId = domainEvent.OrderItemId,
             OrderedByPractitionerId = domainEvent.OrderingPractitionerId,
-            NeedsReview = matched is null || previous is null,
         };
+
+        // A feeding order ends before a change scheduled for a later day, and the dietitian looks; nil by mouth replaces
+        // those changes, and the dietitian plans the feeding again.
+        var supplanted = DietSchedule.Fit(current, order, today, now, dietType.IsNilByMouth);
+        order.NeedsReview = matched is null || previous is null || order.EndDate is not null || supplanted.Count > 0;
         db.Add(order);
-        await mealPlans.ReconcileAdmissionAsync(admission.Id, [order], today, now, cancellationToken);
+        await mealPlans.ReplanAdmissionAsync(admission.Id, now, cancellationToken);
     }
 }
 
-/// <summary>The clinical diet order was cancelled: its diet order stops and the remaining planned meals are cancelled.</summary>
+/// <summary>
+/// The clinical diet order was cancelled: its diet order stops and its meals not yet served are cancelled, and the orders
+/// it replaced when it was written are in force again, flagged for the dietitian's review (<see cref="DietSchedule.Restore"/>).
+/// Before, the stay was left with no diet, and no meals, until someone ordered one.
+/// </summary>
 internal sealed class DietServiceOrderCancelledHandler(HospitalDbContext db, MealPlanService mealPlans, TimeProvider time) : IDomainEventHandler<ServiceOrderCancelled>
 {
     public async Task HandleAsync(ServiceOrderCancelled domainEvent, CancellationToken cancellationToken)
@@ -93,10 +104,30 @@ internal sealed class DietServiceOrderCancelledHandler(HospitalDbContext db, Mea
         }
 
         var now = time.GetUtcNow();
+        var today = IndiaClock.LocalDate(now);
+        var stay = await db.Set<DietOrder>().Where(o => o.AdmissionId == order.AdmissionId).ToListAsync(cancellationToken);
         var reason = $"Clinical order cancelled: {domainEvent.Reason}";
-        order.Stop(null, reason.Length <= 300 ? reason : reason[..300], IndiaClock.LocalDate(now), now);
-        await mealPlans.ReconcileAdmissionAsync(order.AdmissionId, [], IndiaClock.LocalDate(now), now, cancellationToken);
+
+        // An order that has already ended (a later change in force) gives nothing back: the change stands.
+        if (order.Stop(null, reason.Length <= 300 ? reason : reason[..300], today, now).IsSuccess)
+        {
+            DietSchedule.Restore(stay, order, today);
+        }
+
+        await mealPlans.ReplanAdmissionAsync(order.AdmissionId, now, cancellationToken);
     }
+}
+
+/// <summary>
+/// A transfer (PatientTransferred): the patient's meals still to be served after the move go to the new ward and bed,
+/// so the pantry does not take them to the old bed, whose next patient may be on another diet or allergic to them. Handled
+/// again, it finds the meals already there. The hourly plan takes any meal planned before to where the patient is now
+/// as well (<see cref="MealPlanner.Reconcile"/>).
+/// </summary>
+internal sealed class DietPatientTransferredHandler(MealPlanService mealPlans) : IDomainEventHandler<PatientTransferred>
+{
+    public Task HandleAsync(PatientTransferred domainEvent, CancellationToken cancellationToken) =>
+        mealPlans.RelocateAsync(domainEvent.AdmissionId, domainEvent.ToBedId, domainEvent.ToWardId, domainEvent.TransferredAt, cancellationToken);
 }
 
 /// <summary>Discharge (DIET-01): the diet order completes and meals planned after the discharge time are cancelled.</summary>

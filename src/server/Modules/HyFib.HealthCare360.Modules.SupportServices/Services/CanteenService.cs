@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.HR.Services;
+using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.SupportServices.Domain.Canteen;
@@ -331,11 +332,16 @@ public sealed class CanteenService(
     {
         var sales = await db.Set<CanteenSale>().AsNoTracking().Include(s => s.Lines).Where(s => s.BusinessDate == date).ToListAsync(ct);
         var menu = await db.Set<MenuItem>().AsNoTracking().ToDictionaryAsync(m => m.Id, ct);
-        return BuildDailySummary(date, sales, menu);
+        return BuildDailySummary(date, sales, menu, await ClosingStockAsync(date, menu.Values.Where(m => m.TrackStock).ToList(), ct));
     }
 
-    /// <summary>The day-end report from the day's bills; cancelled bills are only counted. The HSN/SAC summary uses the codes on the bills.</summary>
-    internal static DailySalesSummary BuildDailySummary(DateOnly date, IReadOnlyList<CanteenSale> sales, IReadOnlyDictionary<Guid, MenuItem> menu)
+    /// <summary>
+    /// The day-end report from the day's bills; cancelled bills are only counted. The HSN/SAC summary uses the codes on the
+    /// bills. A stock-tracked item's closing stock is its stock at the end of the day (<paramref name="closingStock"/>),
+    /// not its stock now, which a past day's report would otherwise show.
+    /// </summary>
+    internal static DailySalesSummary BuildDailySummary(
+        DateOnly date, IReadOnlyList<CanteenSale> sales, IReadOnlyDictionary<Guid, MenuItem> menu, IReadOnlyDictionary<Guid, int> closingStock)
     {
         var completed = sales.Where(s => s.Status == CanteenSaleStatus.Completed).ToList();
         var items = completed.SelectMany(s => s.Lines)
@@ -344,7 +350,7 @@ public sealed class CanteenService(
             {
                 var item = menu.GetValueOrDefault(g.Key);
                 return new ItemConsumption(g.Key, g.First().ItemName, item?.Category, g.Sum(l => l.Quantity), g.Sum(l => l.LineTotal),
-                    item is { TrackStock: true } ? item.StockOnHand : null);
+                    item is { TrackStock: true } && closingStock.TryGetValue(g.Key, out var closing) ? closing : null);
             })
             .OrderByDescending(i => i.QuantitySold)
             .ToList();
@@ -372,6 +378,35 @@ public sealed class CanteenService(
             items.GroupBy(i => i.Category?.ToString() ?? "Other").Select(g => new AmountByKey(g.Key, g.Count(), g.Sum(i => i.Amount))).OrderBy(a => a.Key, StringComparer.Ordinal).ToList(),
             items,
             byHsnSac);
+    }
+
+    /// <summary>
+    /// Each stock-tracked item's stock at the end of <paramref name="date"/> (<see cref="CanteenClosingStock"/>), worked back
+    /// from its stock now through the bills, cancellations and stock movements after the day. Today's is the stock now.
+    /// </summary>
+    private async Task<Dictionary<Guid, int>> ClosingStockAsync(DateOnly date, IReadOnlyCollection<MenuItem> tracked, CancellationToken ct)
+    {
+        var dayEnd = IndiaClock.StartOfDayUtc(date.AddDays(1));
+        var moved = await db.Set<CanteenStockMovement>().AsNoTracking()
+            .Where(m => m.MovedAt >= dayEnd)
+            .GroupBy(m => m.MenuItemId)
+            .Select(g => new { g.Key, Quantity = g.Sum(m => m.Quantity) })
+            .ToDictionaryAsync(g => g.Key, g => g.Quantity, ct);
+        var sold = await db.Set<CanteenSale>().AsNoTracking()
+            .Where(s => s.BusinessDate > date)
+            .SelectMany(s => s.Lines)
+            .GroupBy(l => l.MenuItemId)
+            .Select(g => new { g.Key, Quantity = g.Sum(l => l.Quantity) })
+            .ToDictionaryAsync(g => g.Key, g => g.Quantity, ct);
+        var returned = await db.Set<CanteenSale>().AsNoTracking()
+            .Where(s => s.Status == CanteenSaleStatus.Cancelled && s.CancelledAt >= dayEnd)
+            .SelectMany(s => s.Lines)
+            .GroupBy(l => l.MenuItemId)
+            .Select(g => new { g.Key, Quantity = g.Sum(l => l.Quantity) })
+            .ToDictionaryAsync(g => g.Key, g => g.Quantity, ct);
+        return tracked.ToDictionary(
+            m => m.Id,
+            m => CanteenClosingStock.AtEndOfDay(m.StockOnHand, sold.GetValueOrDefault(m.Id), returned.GetValueOrDefault(m.Id), moved.GetValueOrDefault(m.Id)));
     }
 
     internal static CanteenSaleDto ToDto(CanteenSale s) => new(

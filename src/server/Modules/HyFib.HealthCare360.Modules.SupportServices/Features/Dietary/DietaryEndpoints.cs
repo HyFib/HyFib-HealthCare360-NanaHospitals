@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.SupportServices.Domain.Dietary;
 using HyFib.HealthCare360.Modules.SupportServices.Services;
 
@@ -52,12 +53,19 @@ internal static class DietaryEndpoints
 
     /// <summary>
     /// Active orders by default (the dietitian's round list); filter by ward, status or orders needing review. Orders
-    /// come from the whole facility, so no single patient's record is opened here.
+    /// come from the whole facility, so no single patient's record is opened here. An order a later one replaced from a
+    /// day that has come is no longer listed as active, though the hourly job may not have closed it yet.
     /// </summary>
     private static async Task<IResult> ListOrders(
-        DietOrderStatus? status, Guid? wardId, bool? needsReview, DietOrderService orders, HospitalDbContext db, CancellationToken ct)
+        DietOrderStatus? status, Guid? wardId, bool? needsReview, DietOrderService orders, HospitalDbContext db, TimeProvider time, CancellationToken ct)
     {
         var query = db.Set<DietOrder>().AsNoTracking().Where(o => o.Status == (status ?? DietOrderStatus.Active));
+        if ((status ?? DietOrderStatus.Active) == DietOrderStatus.Active)
+        {
+            var today = time.Today();
+            query = query.Where(o => o.EndDate == null || o.EndDate >= today);
+        }
+
         if (needsReview == true)
         {
             query = query.Where(o => o.NeedsReview);

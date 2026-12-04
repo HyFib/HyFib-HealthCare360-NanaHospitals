@@ -92,7 +92,12 @@ internal static class AdjustmentEndpoints
         }
 
         var storeName = await db.Set<Store>().Where(s => s.Id == a.StoreId).Select(s => s.Name).FirstOrDefaultAsync(ct) ?? string.Empty;
-        var userIds = new[] { a.RequestedByUserId, a.DecidedByUserId }.OfType<Guid>().ToList();
+
+        // Who entered a count's counts made its variances, as the requester did: the approver sees them, and may be none of them.
+        var counters = a.PhysicalCountId is { } countId
+            ? await db.Set<PhysicalStockCount>().AsNoTracking().Where(c => c.Id == countId).Select(c => c.CountedByUserIds).FirstOrDefaultAsync(ct) ?? []
+            : [];
+        var userIds = new[] { a.RequestedByUserId, a.DecidedByUserId }.OfType<Guid>().Concat(counters).Distinct().ToList();
         var users = await db.Set<User>().AsNoTracking().Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
         return TypedResults.Ok(new AdjustmentDetail(
             a.Id, a.Number, a.StoreId, storeName, a.Reason, a.Status, a.Remarks, a.NetValue, a.RequestedAt,
@@ -100,7 +105,8 @@ internal static class AdjustmentEndpoints
             a.DecidedByUserId is { } decidedBy ? users.GetValueOrDefault(decidedBy) : null, a.RejectReason, a.PhysicalCountId,
             a.Lines.OrderBy(l => l.ItemName).Select(l => new AdjustmentLineDto(
                 l.Id, l.ItemId, l.ItemName, l.BatchId, l.BatchNumber, l.ExpiryDate, l.SystemQuantity, l.QuantityChange, l.UnitCost, l.Value)).ToList(),
-            a.Version));
+            a.Version,
+            [.. counters.Select(c => users.GetValueOrDefault(c)).OfType<string>()]));
     }
 
     private static async Task<IResult> ListCounts([AsParameters] PageQuery query, Guid? storeId, StockCountStatus? status, HospitalDbContext db, CancellationToken ct)
@@ -135,11 +141,22 @@ internal static class AdjustmentEndpoints
         }
 
         var storeName = await db.Set<Store>().Where(s => s.Id == c.StoreId).Select(s => s.Name).FirstOrDefaultAsync(ct) ?? string.Empty;
+
+        // The same lot bought from two suppliers is two rows, so two lines alike but for the supplier, who tells them apart.
+        var batchIds = c.Lines.Select(l => l.BatchId).Distinct().ToList();
+        var suppliers = await (
+                from b in db.Set<StockBatch>().AsNoTracking()
+                join v in db.Set<Vendor>() on b.VendorId equals (Guid?)v.Id
+                where batchIds.Contains(b.Id)
+                select new { b.Id, v.Name })
+            .ToDictionaryAsync(x => x.Id, x => x.Name, ct);
         return TypedResults.Ok(new CountDetail(
             c.Id, c.Number, c.StoreId, storeName, c.Status, c.StartedAt, c.SubmittedAt, c.ItemTypeFilter, c.CategoryFilterId, c.Remarks, c.AdjustmentId,
-            c.Lines.OrderBy(l => l.ItemName).ThenBy(l => l.ExpiryDate).Select(l => new CountLineDto(
-                l.Id, l.ItemId, l.ItemName, l.BatchId, l.BatchNumber, l.ExpiryDate, l.SystemQuantity, l.CountedQuantity, l.VarianceQuantity,
-                l.UnitCost, l.Remarks)).ToList(),
+            c.Lines.OrderBy(l => l.ItemName).ThenBy(l => l.ExpiryDate).ThenBy(l => l.BatchNumber, StringComparer.Ordinal)
+                .ThenBy(l => suppliers.GetValueOrDefault(l.BatchId), StringComparer.Ordinal)
+                .Select(l => new CountLineDto(
+                    l.Id, l.ItemId, l.ItemName, l.BatchId, l.BatchNumber, l.ExpiryDate, l.SystemQuantity, l.CountedQuantity, l.VarianceQuantity,
+                    l.UnitCost, l.Remarks, suppliers.GetValueOrDefault(l.BatchId))).ToList(),
             c.Version));
     }
 }

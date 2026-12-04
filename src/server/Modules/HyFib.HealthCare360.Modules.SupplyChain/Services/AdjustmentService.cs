@@ -82,7 +82,9 @@ public sealed class AdjustmentService(HospitalDbContext db, INumberSeries number
             return Error.NotFound(nameof(StockAdjustment), id);
         }
 
-        var approved = adjustment.Approve(currentUser.UserId, time.GetUtcNow());
+        // A count's variances are made by whoever entered its counts as much as by whoever submitted it.
+        var count = adjustment.PhysicalCountId is { } countId ? await db.Set<PhysicalStockCount>().FirstOrDefaultAsync(c => c.Id == countId, ct) : null;
+        var approved = adjustment.Approve(currentUser.UserId, time.GetUtcNow(), count?.CountedByUserIds);
         if (approved.IsFailure)
         {
             return approved;
@@ -102,11 +104,7 @@ public sealed class AdjustmentService(HospitalDbContext db, INumberSeries number
             }
         }
 
-        if (adjustment.PhysicalCountId is { } countId)
-        {
-            var count = await db.Set<PhysicalStockCount>().FirstOrDefaultAsync(c => c.Id == countId, ct);
-            count?.MarkAdjusted();
-        }
+        count?.MarkAdjusted();
 
         var saved = await stock.SaveAsync(ct);
         if (saved.IsFailure)
@@ -215,7 +213,7 @@ public sealed class AdjustmentService(HospitalDbContext db, INumberSeries number
         db.GuardVersion(count, request.Version);
         foreach (var entry in request.Lines)
         {
-            var recorded = count.RecordCount(entry.LineId, entry.CountedQuantity, entry.Remarks);
+            var recorded = count.RecordCount(entry.LineId, entry.CountedQuantity, entry.Remarks, currentUser.UserId);
             if (recorded.IsFailure)
             {
                 return recorded;

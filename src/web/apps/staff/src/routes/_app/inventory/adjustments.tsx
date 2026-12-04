@@ -337,6 +337,8 @@ function AdjustmentDrawer({ adjustmentId, onClose }: { adjustmentId: string; onC
   });
   const a = adjustment.data;
   const ownRequest = Boolean(a && me && a.requestedBy === me);
+  // Whoever entered a count's counts made its variances too (maker-checker).
+  const counted = Boolean(a && me && a.countedBy?.includes(me));
   const pending = a?.status === 'PendingApproval';
   const selfApprovalRefused = isApiError(approve.error) && approve.error.code === 'adjustment.self_approval';
 
@@ -376,14 +378,22 @@ function AdjustmentDrawer({ adjustmentId, onClose }: { adjustmentId: string; onC
                 </Text>
               </Detail>
               {a.remarks && <Detail label="Remarks">{a.remarks}</Detail>}
+              {a.countedBy && a.countedBy.length > 0 && <Detail label="Counted by">{a.countedBy.join(', ')}</Detail>}
               {a.rejectReason && <Detail label="Rejected because">{a.rejectReason}</Detail>}
             </DetailGrid>
-            {pending && canApprove && (ownRequest || selfApprovalRefused) && (
+            {pending && canApprove && (ownRequest || counted || selfApprovalRefused) && (
               <MessageBar intent="warning" layout="multiline" icon={<ShieldCheckmarkRegular />}>
                 <MessageBarBody>
                   <MessageBarTitle>Another person must approve this</MessageBarTitle>
-                  You raised this adjustment, so you cannot approve it yourself. Write-offs need a second person
-                  (segregation of duties). Ask another approver to open it from Stock adjustments.
+                  {ownRequest
+                    ? 'You raised this adjustment, so you cannot approve it yourself.'
+                    : counted
+                      ? 'You entered counts on the stock count these variances come from, so you cannot approve them yourself.'
+                      : isApiError(approve.error)
+                        ? approve.error.userMessage
+                        : 'You cannot approve this adjustment yourself.'}{' '}
+                  Write-offs need a second person (segregation of duties). Ask another approver to open it from Stock
+                  adjustments.
                 </MessageBarBody>
               </MessageBar>
             )}
@@ -451,7 +461,7 @@ function AdjustmentDrawer({ adjustmentId, onClose }: { adjustmentId: string; onC
             <Button
               appearance="primary"
               icon={<CheckmarkRegular />}
-              disabled={ownRequest || selfApprovalRefused}
+              disabled={ownRequest || counted || selfApprovalRefused}
               onClick={() => setConfirmApprove(true)}
             >
               Approve and change stock

@@ -83,6 +83,10 @@ public sealed record PurchaseOrderLineDto(
     decimal PendingQuantity,
     decimal ReceivedFreeQuantity);
 
+/// <param name="YourPart">
+/// What the reader did as one of the order's makers ("raised", "changed" or "submitted"), so that someone else must approve
+/// it; null when they did none of these.
+/// </param>
 public sealed record PurchaseOrderDetail(
     Guid Id,
     string Number,
@@ -112,7 +116,8 @@ public sealed record PurchaseOrderDetail(
     decimal RoundOff,
     decimal NetAmount,
     IReadOnlyList<PurchaseOrderLineDto> Lines,
-    uint Version);
+    uint Version,
+    string? YourPart = null);
 
 public sealed record DocumentCreated(Guid Id, string Number);
 

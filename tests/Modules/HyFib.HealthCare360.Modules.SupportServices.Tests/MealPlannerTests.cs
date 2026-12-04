@@ -14,8 +14,9 @@ public sealed class MealPlannerTests
         new(orderId ?? Guid.NewGuid(), Admission, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), code, code, nilByMouth, slots, FoodPreference.Vegetarian,
             ["No onion"], null, null, Guid.NewGuid(), "GWM-03");
 
-    private static PlannedMealSnapshot Meal(Guid orderId, MealSlot slot, MealDeliveryStatus status = MealDeliveryStatus.Planned, DateOnly? date = null) =>
-        new(Guid.NewGuid(), orderId, Admission, date ?? Today, slot, status);
+    private static PlannedMealSnapshot Meal(
+        Guid orderId, MealSlot slot, MealDeliveryStatus status = MealDeliveryStatus.Planned, DateOnly? date = null, DietForPlanning? at = null) =>
+        new(Guid.NewGuid(), orderId, Admission, date ?? Today, slot, status, at?.WardId, at?.BedLabel);
 
     [Fact]
     public void Every_round_of_the_diet_is_planned_for_a_future_day()
@@ -38,7 +39,7 @@ public sealed class MealPlannerTests
     public void Regenerating_an_up_to_date_plan_changes_nothing()
     {
         var diet = Diet();
-        PlannedMealSnapshot[] existing = [.. MealSlots.Split(diet.Slots).Select(s => Meal(diet.DietOrderId, s))];
+        PlannedMealSnapshot[] existing = [.. MealSlots.Split(diet.Slots).Select(s => Meal(diet.DietOrderId, s, at: diet))];
 
         MealPlanner.Reconcile(Today, [diet], existing, At(5)).IsEmpty.ShouldBeTrue();
     }
@@ -89,6 +90,35 @@ public sealed class MealPlannerTests
         var cancelledDinner = Meal(diet.DietOrderId, MealSlot.Dinner, MealDeliveryStatus.Cancelled);
 
         MealPlanner.Reconcile(Today, [diet], [cancelledDinner], At(10)).ToAdd.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_round_cancelled_when_its_order_changed_is_planned_again_once_the_order_is_back_in_force()
+    {
+        // A soft diet's meals were cancelled when a clinical nil-by-mouth order replaced it; that order was cancelled.
+        var soft = Diet(slots: MealSlot.Lunch | MealSlot.Dinner, code: "SOFT");
+        var lunch = Meal(soft.DietOrderId, MealSlot.Lunch, MealDeliveryStatus.Cancelled) with { CancelledForDietChange = true };
+        var dinner = Meal(soft.DietOrderId, MealSlot.Dinner, MealDeliveryStatus.Cancelled) with { CancelledForDietChange = true };
+
+        var changes = MealPlanner.Reconcile(Today, [soft], [lunch, dinner], At(14));
+
+        changes.ToRestore.Select(r => (r.MealId, r.Slot)).ShouldBe([(dinner.Id, MealSlot.Dinner)], "lunch has been served by now");
+        changes.ToAdd.ShouldBeEmpty("the order keeps one meal per round");
+        changes.IsEmpty.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_round_cancelled_when_its_order_changed_is_not_restored_while_another_meal_has_it()
+    {
+        var soft = Diet(slots: MealSlot.Dinner, code: "SOFT");
+        var normal = Diet(slots: MealSlot.Dinner);
+        var cancelled = Meal(soft.DietOrderId, MealSlot.Dinner, MealDeliveryStatus.Cancelled) with { CancelledForDietChange = true };
+        var planned = Meal(normal.DietOrderId, MealSlot.Dinner);
+
+        var changes = MealPlanner.Reconcile(Today, [normal, soft], [cancelled, planned], At(10));
+
+        changes.ToRestore.ShouldBeEmpty();
+        changes.ToAdd.ShouldBeEmpty();
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Globalization;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
@@ -8,8 +9,12 @@ namespace HyFib.HealthCare360.Modules.SupportServices.Services;
 
 /// <summary>
 /// Diet orders from doctors, dietitians and nurses (DIET-01) and from clinical orders. A new order supersedes the
-/// admission's current one and today's (and an already planned tomorrow's) meal plan is reconciled in the same
-/// transaction, so a switch to nil-by-mouth before surgery cancels the next meal immediately.
+/// admission's current one from its first day and today's (and an already planned tomorrow's) meal plan is reconciled in
+/// the same transaction, so a switch to nil-by-mouth before surgery cancels the next meal immediately, while a change
+/// from tomorrow leaves the rest of today's meals as they were. A change already scheduled is never lost to a later
+/// feeding order (<see cref="DietSchedule"/>): an order before it ends the day before it, one from its day is refused, and a
+/// change withdrawn before its day gives the days back to the diet it was to replace. Nil by mouth replaces the changes
+/// scheduled after it, and waits for the dietitian's review.
 /// </summary>
 public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealPlans, ICurrentUser currentUser, TimeProvider time)
 {
@@ -42,7 +47,18 @@ public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealP
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var current = await db.Set<DietOrder>().Where(o => o.AdmissionId == admission.Id && o.Status == DietOrderStatus.Active).ToListAsync(ct);
-        current.ForEach(o => o.Supersede(start, now));
+
+        // A change already scheduled from that day would be replaced without anyone deciding so ("nil by mouth from the
+        // day of surgery" lost to a diet ordered for the same day): it is withdrawn first, on purpose, or the day changed.
+        // Nil by mouth replaces it, as it replaces every change scheduled after it (below).
+        if (!dietType.IsNilByMouth && DietSchedule.ScheduledOn(current, start, today) is { } scheduled)
+        {
+            var scheduledDiet = await db.Set<DietType>().AsNoTracking().Where(t => t.Id == scheduled.DietTypeId).Select(t => t.Name).FirstOrDefaultAsync(ct);
+            return Error.Rule("diet.change_scheduled", string.Create(CultureInfo.InvariantCulture,
+                $"A change to {scheduledDiet ?? "another diet"} is already scheduled from {start:dd-MM-yyyy}. ")
+                + "Withdraw that change first if this order is to replace it, or start this one on another day.");
+        }
+
         var order = new DietOrder
         {
             FacilityId = admission.FacilityId,
@@ -62,10 +78,19 @@ public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealP
             OrderedByPractitionerId = request.OrderedByPractitionerId ?? currentUser.PractitionerId,
             OrderedByName = orderedBy ?? currentUser.DisplayName,
         };
+
+        // It replaces the orders before it from its first day, and ends the day before a change scheduled after it. Nil by
+        // mouth replaces the changes scheduled after it too, so the patient is not fed when one comes due, and the dietitian
+        // then plans the feeding again.
+        if (DietSchedule.Fit(current, order, today, now, dietType.IsNilByMouth).Count > 0)
+        {
+            order.NeedsReview = true;
+        }
+
         db.Add(order);
         await db.SaveChangesAsync(ct);
 
-        await ReplanAsync(admission.Id, [order], now, ct);
+        await mealPlans.ReplanAdmissionAsync(admission.Id, now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return await GetAsync(order.Id, ct);
@@ -80,13 +105,20 @@ public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealP
         }
 
         var now = time.GetUtcNow();
-        var stopped = order.Stop(currentUser.UserId, reason, time.Today(), now);
+        var today = time.Today();
+        var stay = await db.Set<DietOrder>().Where(o => o.AdmissionId == order.AdmissionId && o.Status == DietOrderStatus.Active).ToListAsync(ct);
+        var stopped = order.Stop(currentUser.UserId, reason, today, now);
         if (stopped.IsFailure)
         {
             return stopped.Error!;
         }
 
-        await ReplanAsync(order.AdmissionId, [], now, ct);
+        // A change withdrawn before its day: the diet it was to replace stays in force on the days it would have had, until
+        // the next change still scheduled. Without that, the stay had no diet, and no meals, from the withdrawn change's day.
+        DietSchedule.Withdraw(stay, order, today);
+
+        // Another order of the stay may still be in force today (one this order was to replace from tomorrow): its meals stay.
+        await mealPlans.ReplanAdmissionAsync(order.AdmissionId, now, ct);
         await db.SaveChangesAsync(ct);
         return await GetAsync(order.Id, ct);
     }
@@ -146,18 +178,6 @@ public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealP
                 r.Order.CalorieTargetKcal, r.Order.MealSlots, MealSlots.Split(r.Order.MealSlots), r.Order.StartDate, r.Order.EndDate, r.Order.Status,
                 r.Order.Source, r.Order.OrderedByName, r.Order.NeedsReview, r.Order.CreatedAt, r.Order.StoppedAt, r.Order.StopReason))
             .ToList();
-    }
-
-    /// <summary>Reconciles today's plan and, if the kitchen already planned it, tomorrow's.</summary>
-    private async Task ReplanAsync(Guid admissionId, IReadOnlyCollection<DietOrder> activeOrders, DateTimeOffset now, CancellationToken ct)
-    {
-        var today = IndiaClock.LocalDate(now);
-        await mealPlans.ReconcileAdmissionAsync(admissionId, activeOrders, today, now, ct);
-        var tomorrow = today.AddDays(1);
-        if (await db.Set<PlannedMeal>().AnyAsync(m => m.PlanDate == tomorrow, ct))
-        {
-            await mealPlans.ReconcileAdmissionAsync(admissionId, activeOrders, tomorrow, now, ct);
-        }
     }
 
     /// <summary>Who ordered the diet: dietitians and nurses are told apart from doctors by their practitioner record.</summary>

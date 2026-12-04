@@ -265,6 +265,9 @@ export interface BatchStock {
    * hold, if it has one (`blockReason` names both), stays until it is released too.
    */
   coldChainHold?: string | null;
+  /** Who the row's stock was bought from: the same lot from two suppliers is two rows, told apart by it. */
+  vendorId?: string | null;
+  supplier?: string | null;
 }
 
 export interface LedgerRow {
@@ -607,6 +610,8 @@ export interface AdjustmentDetail {
   physicalCountId: string | null;
   lines: AdjustmentLineDto[];
   version: number;
+  /** For a count's variances, who entered its counts: makers of the variances, as the requester is, who may not approve them. */
+  countedBy?: string[] | null;
 }
 
 export interface CreateAdjustmentRequest {
@@ -641,6 +646,8 @@ export interface CountLineDto {
   varianceQuantity: number | null;
   unitCost: number;
   remarks: string | null;
+  /** Who the batch row was bought from: the same lot from two suppliers is two lines, alike but for it. */
+  supplier?: string | null;
 }
 
 export interface CountDetail {
@@ -928,8 +935,9 @@ export const inventoryApi = {
     id
       ? (await api.put<void>(`${BASE}/stores/${id}`, body), id)
       : (await api.post<{ id: string }>(`${BASE}/stores`, body)).id,
-  blockBatch: (batchId: string, reason: string, recall = false) =>
-    api.post<void>(`${BASE}/stock/batches/${batchId}/block`, { reason, recall }),
+  /** `wholeLot` holds every row of the lot in the store (the same number and expiry), whichever supplier it came from. */
+  blockBatch: (batchId: string, reason: string, recall = false, wholeLot = false) =>
+    api.post<void>(`${BASE}/stock/batches/${batchId}/block`, { reason, recall, wholeLot }),
   /** A quality hold is released at once (null); a recall waits for a second person, and the request comes back. */
   unblockBatch: async (batchId: string, reason: string | null = null) =>
     (await api.post<ApprovalRequestDto | undefined>(`${BASE}/stock/batches/${batchId}/unblock`, { reason })) ?? null,

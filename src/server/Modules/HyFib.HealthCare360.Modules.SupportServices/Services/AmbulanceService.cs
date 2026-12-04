@@ -156,9 +156,16 @@ internal sealed class AmbulanceService(
             trip.PatientName = request.PatientName!.Trim();
         }
 
+        // The number and the trip are kept together or not at all: a save that fails leaves no gap in the trip register.
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         trip.Number = await numbers.NextAsync(SupportServicesNumberSeries.AmbulanceTrip, facility, ct);
         db.Add(trip);
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
         return await DtoAsync(trip, ct);
     }
 
