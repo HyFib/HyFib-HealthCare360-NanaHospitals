@@ -767,24 +767,52 @@ function Invoke-AfterRestartStep {
     return (New-StepResult 'done' 'HC360 started with Windows; the database watchdog and the certificate probe each ended with result 0; no network card may be turned off to save power.')
 }
 
+# The path Windows reaches $Folder by, through any substituted drive, link or mount point (GetFinalPathNameByHandle,
+# without its \\?\), or $null when it cannot tell.
+function Get-FinalPath([string] $Folder) {
+    if (-not ('HC360.FinalPath' -as [type])) {
+        Add-Type -Namespace HC360 -Name FinalPath -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+public static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, uint share, System.IntPtr security, uint disposition, uint flags, System.IntPtr template);
+[System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+public static extern uint GetFinalPathNameByHandleW(Microsoft.Win32.SafeHandles.SafeFileHandle file, char[] path, uint length, uint flags);
+'@
+    }
+    $handle = [HC360.FinalPath]::CreateFileW($Folder, 0x80, 7, [System.IntPtr]::Zero, 3, 0x02000000, [System.IntPtr]::Zero)
+    try {
+        if ($handle.IsInvalid) { return $null }
+        $buffer = New-Object char[] 32768
+        $length = [HC360.FinalPath]::GetFinalPathNameByHandleW($handle, $buffer, [uint32] $buffer.Length, 0)
+        if ($length -eq 0 -or $length -ge $buffer.Length) { return $null }
+        $path = New-Object string ($buffer, 0, [int] $length)
+        if ($path.StartsWith('\\?\UNC\')) { return '\\' + $path.Substring(8) }
+        if ($path.StartsWith('\\?\')) { return $path.Substring(4) }
+        return $path
+    }
+    finally { $handle.Dispose() }
+}
+
 # Why the package this script runs from must not be used, or $null: what it holds runs as Administrator, so only
 # administrators may change it (review DK-1), as HC360-Setup.exe checks before it starts this script. $Folder is the
-# package's folder ($PSScriptRoot\..): it, and everything in it, must be owned by Administrators, SYSTEM or
-# TrustedInstaller, with no rights of anyone else's to change it. The folders above it must be owned so too, without
-# anyone else's right to delete, rename or re-own what is in them, and none of them, nor the package's folder, may be a
-# junction or link.
+# release's folder: on a fixed disk of this computer, reached by its own path (no substituted drive, link or mount point),
+# and it, and everything in it, owned by Administrators, SYSTEM, TrustedInstaller or the administrator running this, with
+# no rights of anyone else's to change it, and no junction or link in it. A bundle's folder (with bundle.json) holds only
+# what the bundle lists, and the folders extracted from its zips. The folders above it must be owned by Administrators,
+# SYSTEM or TrustedInstaller, without anyone else's right to delete, rename or re-own what is in them.
 function Get-ReleaseFolderProblem([string] $Folder) {
     $trusted = @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+    $runningAs = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $owners = @('S-1-3-0', 'S-1-3-4')
     # Write, append, extended and other attributes, delete what is in it, delete, change rights, take ownership; generic.
     $changes = 0x0002 -bor 0x0004 -bor 0x0010 -bor 0x0040 -bor 0x0100 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x40000000 -bor 0x10000000
     # Delete what is in it, delete, change rights, take ownership; generic.
     $replaces = 0x0040 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x40000000 -bor 0x10000000
-    function Get-Other($Item, [int] $Mask) {
+    $instead = 'Install nothing from it: extract the bundle as START-HERE.txt says in step 1, into a new folder in C:\HC360-Release, and run this from there.'
+    function Get-Other([string] $Item, [int] $Mask, [string[]] $MayOwn) {
         try { $acl = Get-Acl -LiteralPath $Item }
         catch { return "its rights cannot be read" }
         $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier])
-        if ($trusted -notcontains $owner.Value) { return "its owner, $($owner.Value)" }
+        if ($MayOwn -notcontains $owner.Value) { return "its owner, $($owner.Value)" }
         foreach ($rule in @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) {
             if ("$($rule.AccessControlType)" -ne 'Allow' -or ($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly)) { continue }
             $who = $rule.IdentityReference.Value
@@ -793,18 +821,47 @@ function Get-ReleaseFolderProblem([string] $Folder) {
         }
         return $null
     }
+    function Test-Link([string] $Item) { return ([int] [System.IO.File]::GetAttributes($Item) -band [int] [System.IO.FileAttributes]::ReparsePoint) -ne 0 }
+
     $full = [System.IO.Path]::GetFullPath($Folder).TrimEnd('\')
-    $items = @($full) + @(Get-ChildItem -LiteralPath $full -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-    foreach ($item in $items) {
-        $who = Get-Other $item $changes
-        if ($who) { return "$item can be changed by someone other than administrators ($who), so what this script would run as Administrator could have been changed. Install nothing from it: make the folder for the bundle as START-HERE.txt says in step 1, extract the bundle's zip into it again, and run this from there." }
+    $root = [System.IO.Path]::GetPathRoot($full)
+    if ($full.StartsWith('\\') -or -not $root -or "$((New-Object System.IO.DriveInfo $root).DriveType)" -ne 'Fixed') { return "$full is not on a fixed disk of this computer. $instead" }
+    for ($at = $full; $at.Length -gt 3; $at = Split-Path -Parent $at) {
+        if (Test-Link $at) { return "$at is a junction or a link: the folder checked could be another than the one run from. $instead" }
     }
+    if ((Get-FinalPath $full) -ne $full) { return "$full is reached through a substituted drive, a link or a mount point: the folder checked could be another than the one run from. $instead" }
+
+    $pending = New-Object System.Collections.Generic.Stack[string]
+    $pending.Push($full)
+    while ($pending.Count -gt 0) {
+        $item = $pending.Pop()
+        if ($item -ne $full -and (Test-Link $item)) { return "$item is a junction or a link: a folder of the release may be none. $instead" }
+        $who = Get-Other $item $changes ($trusted + $runningAs)
+        if ($who) { return "$item can be changed by someone other than administrators ($who), so what this script would run as Administrator could have been changed. $instead" }
+        if (Test-Path -LiteralPath $item -PathType Container) { foreach ($child in @(Get-ChildItem -LiteralPath $item -Force)) { $pending.Push($child.FullName) } }
+    }
+
+    $manifest = Join-Path $full 'bundle.json'
+    if (Test-Path -LiteralPath $manifest -PathType Leaf) {
+        $listed = @('bundle.json', 'SHA256SUMS.txt', 'START-HERE.txt', 'prerequisites\SHA256SUMS.txt')
+        try { $listed += @((Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json).Files | ForEach-Object { "$($_.File)" -replace '/', '\' }) }
+        catch { return "$manifest cannot be read: the bundle is not whole. $instead" }
+        $extracted = @($listed | Where-Object { $_ -notmatch '\\' -and $_ -like '*.zip' } | ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_) })
+        foreach ($entry in @(Get-ChildItem -LiteralPath $full -Force)) {
+            if ($entry.PSIsContainer -and ($extracted -contains $entry.Name -or $extracted -contains ($entry.Name -replace '\.extracting$', ''))) { continue }
+            if ($entry.PSIsContainer -and $entry.Name -eq 'prerequisites') {
+                foreach ($inside in @(Get-ChildItem -LiteralPath $entry.FullName -Force)) {
+                    if ($inside.PSIsContainer -or $listed -notcontains "prerequisites\$($inside.Name)") { return "$($inside.FullName) is not a file of the bundle (bundle.json does not list it): someone may have put it there. $instead" }
+                }
+                continue
+            }
+            if ($entry.PSIsContainer -or $listed -notcontains $entry.Name) { return "$($entry.FullName) is not a file of the bundle (bundle.json does not list it): someone may have put it there. $instead" }
+        }
+    }
+
     for ($above = Split-Path -Parent $full; $above; $above = Split-Path -Parent $above) {
-        if (Get-Other $above $replaces) { return "$above, a folder above the package, is not administrators' alone: someone else could put another folder in place of the package's. Install nothing from it: extract the bundle into a folder only administrators may change, as START-HERE.txt says in step 1." }
+        if (Get-Other $above $replaces $trusted) { return "$above, a folder above the release's, is not administrators' alone: someone else could put another folder in place of it. $instead" }
         if ($above.Length -le 3) { break }
-    }
-    for ($at = $full; $at -and $at.Length -gt 3; $at = Split-Path -Parent $at) {
-        if (([System.IO.File]::GetAttributes($at) -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { return "$at is a junction or a link: install nothing through it. Extract the bundle into a folder of its own, as START-HERE.txt says in step 1." }
     }
     return $null
 }
@@ -833,16 +890,22 @@ function Invoke-KitStep {
     $sums = Find-ReleaseSums $PSScriptRoot
     if (-not $sums) { return (New-StepResult 'failed' 'SHA256SUMS.txt, and the packages beside it, are no longer beside the package.') }
     $source = Split-Path -Parent $sums
-    New-Item -ItemType Directory -Force -Path $KitDir | Out-Null
-    # Made for administrators before anything goes into it; what an earlier run put there is reset to the folder's rights.
-    Set-Acl -LiteralPath $KitDir -AclObject (New-KitAcl)
-    if (Get-ChildItem -LiteralPath $KitDir -Force) {
-        # What an earlier run left there: Administrators own it, and it keeps only the folder's rights. The step copies every
-        # file of the kit again after this.
-        icacls.exe (Join-Path $KitDir '*') /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
-        if ($LASTEXITCODE -ne 0) { return (New-StepResult 'failed' "Administrators could not take over what is in $KitDir (icacls exit code $LASTEXITCODE). Delete that folder, then run this step again.") }
-        icacls.exe (Join-Path $KitDir '*') /reset /T /C /Q | Out-Null
-        if ($LASTEXITCODE -ne 0) { return (New-StepResult 'failed' "The rights of what is in $KitDir could not be reset (icacls exit code $LASTEXITCODE). Delete that folder, then run this step again.") }
+    # A new folder, made with administrators' rights in one step: a kit folder there already (an earlier run's, or one
+    # someone else made at -KitDir) is renamed aside, never adopted, and a link there is refused.
+    if (Test-Path -LiteralPath $KitDir) {
+        if (([int] [System.IO.File]::GetAttributes($KitDir) -band [int] [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+            return (New-StepResult 'failed' "$KitDir is a junction or a link: the kit goes into no folder through one. Remove it (rmdir), then run this step again.")
+        }
+        $aside = (Split-Path -Leaf $KitDir) + ".previous-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+        Write-Host "    The kit folder there already is renamed $aside; the kit is made afresh."
+        Rename-Item -LiteralPath $KitDir -NewName $aside
+    }
+    $kitParent = Split-Path -Parent $KitDir
+    if (-not (Test-Path -LiteralPath $kitParent)) { New-Item -ItemType Directory -Force -Path $kitParent | Out-Null }
+    if ($PSVersionTable.PSEdition -eq 'Core') { $null = [System.IO.FileSystemAclExtensions]::Create((New-Object System.IO.DirectoryInfo $KitDir), (New-KitAcl)) }
+    else { $null = [System.IO.Directory]::CreateDirectory($KitDir, (New-KitAcl)) }
+    if (@(Get-ChildItem -LiteralPath $KitDir -Force).Count -gt 0) {
+        return (New-StepResult 'failed' "$KitDir was not empty once made: someone else made it meanwhile. Run this step again.")
     }
     $files = @(Get-ChildItem -LiteralPath $source -File | Where-Object { $_.Name -like 'HC360-Desktop-*' -or $_.Name -like 'HC360-LabAgent-*.zip' -or $_.Name -eq 'SHA256SUMS.txt' })
     foreach ($file in $files) { Copy-Item -LiteralPath $file.FullName -Destination $KitDir -Force }

@@ -1,6 +1,8 @@
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using Microsoft.Win32.SafeHandles;
 
 namespace HyFib.HealthCare360.Setup;
 
@@ -9,7 +11,7 @@ namespace HyFib.HealthCare360.Setup;
 /// as Administrator: the guided installer, the PostgreSQL installer, and the steps that set the database's passwords. A
 /// folder that other users may change (such as one made in C:\, where every signed-in user may change new folders) lets
 /// any of them change those files first; and a folder above it that they own, or may delete things in, lets them put
-/// another folder in its place after the check. START-HERE.txt has the bundle extracted into a folder made for
+/// another folder in its place after the check. START-HERE.txt has the bundle extracted into a new folder in one made for
 /// administrators alone; HC360-Setup.exe checks that it was, before it reads anything from it.
 /// </summary>
 internal static class BundleAccess
@@ -30,13 +32,13 @@ internal static class BundleAccess
     private const int Replaces = 0x0040 | 0x10000 | 0x40000 | 0x80000 | 0x40000000 | 0x10000000;
 
     private const string Instead =
-        "Install nothing from this folder. Make the folder for the bundle as START-HERE.txt says in step 1 (its rights replaced, " +
-        "for administrators alone, in a folder of the drive itself such as C:\\HC360-Release), extract the bundle's zip into it, and " +
-        "run HC360-Setup.exe from there.";
+        "Install nothing from this folder. Extract the bundle as START-HERE.txt says in step 1, into a new folder in " +
+        "C:\\HC360-Release (a folder of the computer's own disk, for administrators alone), and run HC360-Setup.exe from there.";
 
     /// <summary>
-    /// What is wrong with the rights of <paramref name="folder"/>, everything in it and the folders above it, as a message
-    /// that says what to do, or null when only administrators can change any of it. Off Windows there are no such rights.
+    /// What is wrong with where <paramref name="folder"/> is and with the rights of it, everything in it and the folders
+    /// above it, as a message that says what to do, or null when only administrators can change any of it. Off Windows
+    /// there are no such rights.
     /// </summary>
     public static string? Problem(string folder)
     {
@@ -47,6 +49,15 @@ internal static class BundleAccess
 
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
 
+        // A share, a mapped or substituted drive, or a removable disk: the folders above it are not this computer's, or
+        // are not what their drive letter says.
+        if (full.StartsWith(@"\\", StringComparison.Ordinal)
+            || Path.GetPathRoot(full) is not { } root
+            || new DriveInfo(root).DriveType != DriveType.Fixed)
+        {
+            return $"{full} is not on a fixed disk of this computer. {Instead}";
+        }
+
         // A junction or link on the way would make the folder checked another than the one run from.
         for (var at = new DirectoryInfo(full); at.Parent is not null; at = at.Parent)
         {
@@ -56,15 +67,35 @@ internal static class BundleAccess
             }
         }
 
-        foreach (var item in new[] { full }.Concat(Directory.EnumerateFileSystemEntries(full, "*", SearchOption.AllDirectories)))
+        if (!string.Equals(FinalPath(full), full, StringComparison.OrdinalIgnoreCase))
         {
-            FileSystemSecurity security = Directory.Exists(item)
-                ? new DirectoryInfo(item).GetAccessControl()
-                : new FileInfo(item).GetAccessControl();
-            if (WhoElseMayChange(security) is { } who)
+            return $"{full} is reached through a substituted drive, a link or a mount point, so the folder checked could be another than the one run from. {Instead}";
+        }
+
+        var runningAs = WindowsIdentity.GetCurrent().User?.Value;
+        var pending = new Stack<string>([full]);
+        while (pending.TryPop(out var item))
+        {
+            var info = new DirectoryInfo(item);
+            var isFolder = info.Exists;
+            if (isFolder && info.Attributes.HasFlag(FileAttributes.ReparsePoint) && item != full)
+            {
+                return $"{item} is a junction or a link: a folder of the bundle may be none. {Instead}";
+            }
+
+            FileSystemSecurity security = isFolder ? info.GetAccessControl() : new FileInfo(item).GetAccessControl();
+            if (WhoElseMayChange(security, runningAs) is { } who)
             {
                 return $"{item} can be changed by {who}, not only by administrators, so what HC360-Setup.exe would run as " +
                     $"Administrator could have been changed. {Instead}";
+            }
+
+            if (isFolder)
+            {
+                foreach (var child in Directory.EnumerateFileSystemEntries(item))
+                {
+                    pending.Push(child);
+                }
             }
         }
 
@@ -82,10 +113,12 @@ internal static class BundleAccess
 
     /// <summary>
     /// Who other than Administrators, SYSTEM and TrustedInstaller may change an item with <paramref name="security"/>: its
-    /// owner, when that is someone else, or the first other account its rights let change it; null when nobody.
+    /// owner, when that is someone else, or the first other account its rights let change it; null when nobody. An owner
+    /// that is <paramref name="runningAs"/>, the administrator running HC360-Setup.exe, is accepted: files they extract
+    /// are theirs when User Account Control is off. Their rights are not: a folder of their own (their profile) is refused.
     /// </summary>
     [SupportedOSPlatform("windows")]
-    public static string? WhoElseMayChange(FileSystemSecurity security) => WhoElse(security, Changes);
+    public static string? WhoElseMayChange(FileSystemSecurity security, string? runningAs = null) => WhoElse(security, Changes, runningAs);
 
     /// <summary>
     /// Who other than Administrators, SYSTEM and TrustedInstaller could put another folder in place of one in a folder with
@@ -94,14 +127,14 @@ internal static class BundleAccess
     /// in C:\, is not such a right.
     /// </summary>
     [SupportedOSPlatform("windows")]
-    public static string? WhoElseMayReplace(FileSystemSecurity security) => WhoElse(security, Replaces);
+    public static string? WhoElseMayReplace(FileSystemSecurity security) => WhoElse(security, Replaces, null);
 
     [SupportedOSPlatform("windows")]
-    private static string? WhoElse(FileSystemSecurity security, int rights)
+    private static string? WhoElse(FileSystemSecurity security, int rights, string? runningAs)
     {
         ArgumentNullException.ThrowIfNull(security);
         var owner = security.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
-        if (owner is null || !Trusted.Contains(owner.Value))
+        if (owner is null || !(Trusted.Contains(owner.Value) || string.Equals(owner.Value, runningAs, StringComparison.Ordinal)))
         {
             return owner is null ? "its owner" : $"its owner, {Name(owner)}";
         }
@@ -122,6 +155,34 @@ internal static class BundleAccess
         return null;
     }
 
+    /// <summary>
+    /// The path Windows reaches <paramref name="folder"/> by, through any substituted drive, link or mount point, as
+    /// GetFinalPathNameByHandle gives it (without its \\?\); null when it cannot tell.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    internal static string? FinalPath(string folder)
+    {
+        using var handle = NativeMethods.CreateFileW(
+            folder, NativeMethods.FileReadAttributes, NativeMethods.ShareAll, IntPtr.Zero, NativeMethods.OpenExisting,
+            NativeMethods.BackupSemantics, IntPtr.Zero);
+        if (handle.IsInvalid)
+        {
+            return null;
+        }
+
+        var buffer = new char[32768];
+        var length = NativeMethods.GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Length, 0);
+        if (length == 0 || length >= buffer.Length)
+        {
+            return null;
+        }
+
+        var path = new string(buffer, 0, (int)length);
+        return path.StartsWith(@"\\?\UNC\", StringComparison.Ordinal) ? @"\\" + path[8..]
+            : path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path[4..]
+            : path;
+    }
+
     [SupportedOSPlatform("windows")]
     private static string Name(SecurityIdentifier sid)
     {
@@ -133,5 +194,22 @@ internal static class BundleAccess
         {
             return sid.Value;
         }
+    }
+
+    private static class NativeMethods
+    {
+        public const uint FileReadAttributes = 0x80;
+        public const uint ShareAll = 0x7;
+        public const uint OpenExisting = 3;
+        public const uint BackupSemantics = 0x02000000;
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        public static extern SafeFileHandle CreateFileW(
+            string fileName, uint desiredAccess, uint shareMode, IntPtr securityAttributes, uint creationDisposition, uint flags, IntPtr template);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        public static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, [Out] char[] path, uint length, uint flags);
     }
 }

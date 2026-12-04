@@ -72,6 +72,73 @@ internal sealed partial record HospitalBundle(string Folder, string Name, string
         return null;
     }
 
+    /// <summary>The files of the bundle's own making, beside those bundle.json lists.</summary>
+    private static readonly string[] BundleOwnFiles = ["bundle.json", "SHA256SUMS.txt", "START-HERE.txt", Path.Combine("prerequisites", "SHA256SUMS.txt")];
+
+    /// <summary>
+    /// Checks that the bundle's folder holds only what bundle.json lists, with the checksum files and START-HERE.txt beside
+    /// them: an installer someone added to prerequisites\ would run as Administrator. The folders extracted from the
+    /// bundle's zips (the server package, which <see cref="CheckExtracted"/> checks file for file, and HC360 Desktop's for a
+    /// trial workstation, which HC360-Setup.exe runs nothing from) are expected too.
+    /// </summary>
+    public void CheckOnlyListed()
+    {
+        using var document = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(Folder, "bundle.json")));
+        if (!document.RootElement.TryGetProperty("Files", out var files) || files.ValueKind != JsonValueKind.Array)
+        {
+            throw new InvalidOperationException("bundle.json lists no files: the bundle is not whole. Extract its zip again, as START-HERE.txt says in step 1.");
+        }
+
+        var listed = new HashSet<string>(BundleOwnFiles, StringComparer.OrdinalIgnoreCase);
+        foreach (var file in files.EnumerateArray())
+        {
+            if (file.ValueKind == JsonValueKind.Object && file.TryGetProperty("File", out var name) && name.GetString() is { Length: > 0 } text)
+            {
+                listed.Add(text.Replace('/', Path.DirectorySeparatorChar));
+            }
+        }
+
+        var extracted = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ServerPackage, ServerPackage + ".extracting" };
+        foreach (var zip in listed.Where(f => !f.Contains(Path.DirectorySeparatorChar) && f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)))
+        {
+            extracted.Add(Path.GetFileNameWithoutExtension(zip));
+        }
+
+        foreach (var entry in Directory.EnumerateFileSystemEntries(Folder))
+        {
+            var name = Path.GetFileName(entry);
+            if (Directory.Exists(entry))
+            {
+                if (extracted.Contains(name))
+                {
+                    continue;
+                }
+
+                if (!string.Equals(name, "prerequisites", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw NotListed(name);
+                }
+
+                foreach (var inside in Directory.EnumerateFileSystemEntries(entry))
+                {
+                    var relative = Path.Combine("prerequisites", Path.GetFileName(inside));
+                    if (Directory.Exists(inside) || !listed.Contains(relative))
+                    {
+                        throw NotListed(relative);
+                    }
+                }
+            }
+            else if (!listed.Contains(name))
+            {
+                throw NotListed(name);
+            }
+        }
+    }
+
+    private InvalidOperationException NotListed(string name) => new(
+        $"{Path.Combine(Folder, name)} is not a file of the bundle (bundle.json does not list it), so nothing is run from this folder: " +
+        "someone may have put it there. Extract the bundle's zip again, into a new folder, as START-HERE.txt says in step 1.");
+
     /// <summary>
     /// Checks the server package against the release's SHA256SUMS.txt, before anything runs from it. The guided installer
     /// checks every file of the release again, and has the operator compare the values with the ones HyFib sent.
@@ -184,7 +251,8 @@ internal sealed partial record HospitalBundle(string Folder, string Name, string
         {
             var relative = Path.GetRelativePath(ServerFolder, path);
             var top = relative.Split(Path.DirectorySeparatorChar)[0];
-            if (!expected.Contains(relative) && !WrittenBesideThePackage.Contains(top, StringComparer.OrdinalIgnoreCase))
+            if (!expected.Contains(relative) && !WrittenBesideThePackage.Contains(top, StringComparer.OrdinalIgnoreCase)
+                && !top.StartsWith("workstation-kit.previous-", StringComparison.OrdinalIgnoreCase))
             {
                 throw Changed(relative);
             }

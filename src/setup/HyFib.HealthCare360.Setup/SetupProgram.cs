@@ -37,6 +37,7 @@ internal static class SetupProgram
             output.WriteLine(bundle.Signed
                 ? "HyFib's signed release: it installs the hospital's live server."
                 : "AN UNSIGNED BUILD, NOT A RELEASE: it installs a test server, never the hospital's live server.");
+            bundle.CheckOnlyListed();
             bundle.CheckServerPackage();
             output.WriteLine($"{Path.GetFileName(bundle.ServerZip)} matches its SHA-256 in SHA256SUMS.txt.");
             output.WriteLine(bundle.ExtractServerPackage()

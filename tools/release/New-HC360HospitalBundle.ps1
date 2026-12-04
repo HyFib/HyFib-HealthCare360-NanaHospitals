@@ -218,26 +218,31 @@ function New-StartHereText([string] $BundleName, [string] $Version, [string] $Ru
     }
     foreach ($line in @(
             '',
-            '1. Check the bundle before anything else, on the computer it was copied to. In PowerShell as Administrator,',
-            '   in the folder with the bundle''s zip:',
+            '1. Check the bundle before anything else, on the computer it was copied to. In Windows PowerShell as',
+            '   Administrator, in the folder with the bundle''s zip:',
             "     Get-FileHash .\$BundleName.zip -Algorithm SHA256",
             '   The SHA-256 must be the one HyFib sent you another way: an e-mail from a known HyFib address, or read out',
-            '   by phone. Then make C:\HC360-Release a folder only administrators may change (every user may change a new',
-            '   folder in C:\, and what is in this one runs as Administrator): its rights are replaced whole, also when it',
-            '   is there already, and what is in it keeps only the folder''s. Tell Windows the zip is checked, so that it does',
-            '   not block the scripts in it, extract it there, and make Administrators the owner of all of it:',
-            '     New-Item -ItemType Directory -Force -Path C:\HC360-Release',
+            '   by phone. Then extract it, in the same window, into a new folder of its own in C:\HC360-Release, a folder',
+            '   only administrators may change: every user may change a new folder in C:\, and what is in this one runs as',
+            '   Administrator. C:\HC360-Release is made with those rights, or, there already, must belong to Administrators;',
+            '   the new folder is named after the bundle and the time, so nobody can have made it first:',
+            '     $release = ''C:\HC360-Release''',
             '     $acl = New-Object System.Security.AccessControl.DirectorySecurity',
             '     $acl.SetSecurityDescriptorSddlForm(''O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)'')',
-            '     Set-Acl -LiteralPath C:\HC360-Release -AclObject $acl',
-            '     icacls C:\HC360-Release\* /reset /T /C',
+            '     if (-not (Test-Path -LiteralPath $release)) { $null = [System.IO.Directory]::CreateDirectory($release, $acl) }',
+            '     if (((Get-Item -LiteralPath $release -Force).Attributes -band ''ReparsePoint'') -or (Get-Acl -LiteralPath $release).GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne ''S-1-5-32-544'') { throw ''C:\HC360-Release is not the Administrators'''' own folder. Rename it aside, restart the computer or sign the other users out, then start step 1 again.'' }',
+            "     `$target = Join-Path `$release ('$BundleName-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))",
+            '     if (Test-Path -LiteralPath $target) { throw "$target is there already. Rename it aside, restart the computer or sign the other users out, then start step 1 again." }',
+            '     Set-Acl -LiteralPath $release -AclObject $acl',
             "     Unblock-File .\$BundleName.zip",
-            "     Expand-Archive .\$BundleName.zip -DestinationPath C:\HC360-Release",
-            '     icacls C:\HC360-Release /setowner "*S-1-5-32-544" /T /C',
-            '   (In a new folder the first icacls finds nothing to do.) HC360-Setup.exe and the guided installer install',
-            '   nothing from a folder anyone but administrators owns or may change, nor from one inside such a folder.',
+            "     Expand-Archive .\$BundleName.zip -DestinationPath `$target",
+            "     `$bundle = Join-Path `$target '$BundleName'",
+            '     $bundle',
+            '   The last line shows the bundle''s folder. Unblock-File tells Windows the zip is checked, so that it does not',
+            '   block the scripts in it. HC360-Setup.exe and the guided installer install nothing from a folder anyone but',
+            '   administrators owns or may change, from one inside such a folder, or with files in it the bundle does not list.',
             '',
-            "2. The server. In File Explorer, open C:\HC360-Release\$BundleName and double-click",
+            "2. The server. In File Explorer, open the bundle's folder that step 1 showed and double-click",
             "   $SetupFile, and let it make changes to this computer. It checks the server package against",
             '   SHA256SUMS.txt, extracts it beside itself, and starts the guided installer, which asks before each step:')) { $lines.Add($line) }
     if ($Signed) {
@@ -249,12 +254,12 @@ function New-StartHereText([string] $BundleName, [string] $Version, [string] $Ru
     foreach ($line in @(
             '   If Windows says it protected your PC, the zip was not unblocked in step 1: choose More info, then Run anyway.',
             '   For other settings, run it in PowerShell as Administrator, with them:',
-            "     cd C:\HC360-Release\$BundleName")) { $lines.Add($line) }
+            '     cd $bundle')) { $lines.Add($line) }
     if ($Signed) { $lines.Add("     .\$SetupFile -ConcurrentUsers 60 -SecondaryBackupDir 'F:\HC360-Backups'") }
     else { $lines.Add("     .\$SetupFile -ConcurrentUsers 60") }
     foreach ($line in @(
             '   Or the same by hand, in PowerShell as Administrator:',
-            "     cd C:\HC360-Release\$BundleName",
+            '     cd $bundle',
             "     Expand-Archive .\$server.zip -DestinationPath .\$server",
             "     cd .\$server\deploy",
             '     Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned',

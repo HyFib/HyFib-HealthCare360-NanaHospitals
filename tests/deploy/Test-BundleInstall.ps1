@@ -234,16 +234,18 @@ try {
     $ErrorActionPreference = 'Stop'
     Assert ($refusedCode -eq 1 -and @($refused | Where-Object { $_ -match 'not only by administrators|not administrators'' alone' }).Count -ge 1) "it refuses a bundle folder others may change (exit code $refusedCode)"
     Assert (-not (Test-Path -LiteralPath $serverPackage)) 'and extracts nothing there'
-    # START-HERE.txt's step 1: the folder's whole rights replaced, then the bundle in it, owned by Administrators.
+    # START-HERE.txt's step 1: C:\HC360-Release made with administrators' rights in one step (or Administrators' already),
+    # and the bundle in a new folder of its own there, named after it and the time.
     $release = 'C:\HC360-Release'
-    New-Item -ItemType Directory -Force -Path $release | Out-Null
     $releaseAcl = New-Object System.Security.AccessControl.DirectorySecurity
     $releaseAcl.SetSecurityDescriptorSddlForm('O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)')
+    if (-not (Test-Path -LiteralPath $release)) { $null = [System.IO.Directory]::CreateDirectory($release, $releaseAcl) }
+    Assert ((Get-Acl -LiteralPath $release).GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544') 'C:\HC360-Release is the Administrators'''
     Set-Acl -LiteralPath $release -AclObject $releaseAcl
-    Copy-Item -LiteralPath $bundle -Destination $release -Recurse -Force
-    icacls.exe $release /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
-    icacls.exe (Join-Path $release '*') /reset /T /C /Q | Out-Null
-    $bundle = Join-Path $release (Split-Path -Leaf $bundle)
+    $target = Join-Path $release ((Split-Path -Leaf $bundle) + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    New-Item -ItemType Directory -Path $target | Out-Null
+    Copy-Item -LiteralPath $bundle -Destination $target -Recurse
+    $bundle = Join-Path $target (Split-Path -Leaf $bundle)
     $serverPackage = Join-Path $bundle $server
     $deploy = Join-Path $serverPackage 'deploy'
     $record = Join-Path $serverPackage 'deployment-record'
@@ -433,6 +435,8 @@ finally {
         Save-Evidence (Join-Path $env:TEMP 'install-postgresql.log') 'install-postgresql.log'
         foreach ($log in @(Get-ChildItem -LiteralPath $env:TEMP -Filter 'bitrock_installer*.log' -ErrorAction SilentlyContinue)) { Save-Evidence $log.FullName $log.Name }
     }
+    # The bundle copied into C:\HC360-Release for the test; the runner is thrown away after, but the test leaves nothing.
+    if (Test-Path -LiteralPath 'C:\HC360-Release') { Remove-Item -LiteralPath 'C:\HC360-Release' -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 if ($script:failures) {

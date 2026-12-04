@@ -209,4 +209,64 @@ public sealed class BundleAccessTests
 
         bundle.ExtractServerPackage().ShouldBeFalse();
     }
+
+    // Review: a user could make the bundle's folder first, with a file of their own in it, which the extraction keeps.
+    [Fact]
+    public void A_bundle_holding_only_what_it_lists_is_accepted()
+    {
+        using var folder = new BundleFolder();
+        folder.AddServerPackage();
+        File.WriteAllText(folder.In("START-HERE.txt"), "start");
+        Directory.CreateDirectory(folder.In("prerequisites"));
+        File.WriteAllText(folder.In("prerequisites", "postgresql-17.6-1-windows-x64.exe"), "MZ");
+        File.WriteAllText(folder.In("prerequisites", "SHA256SUMS.txt"), "");
+        var bundle = HospitalBundle.Read(folder.Path);
+        bundle.ExtractServerPackage().ShouldBeTrue();
+        Directory.CreateDirectory(folder.In($"HC360-Desktop-{folder.Version}-{folder.Runtime}"));
+
+        Should.NotThrow(bundle.CheckOnlyListed);
+    }
+
+    [Theory]
+    [InlineData("version.dll")]
+    [InlineData("prerequisites/VCRUNTIME140.dll")]
+    [InlineData("prerequisites/sub/x.exe")]
+    [InlineData("other/x.exe")]
+    public void A_file_the_bundle_does_not_list_is_refused(string planted)
+    {
+        using var folder = new BundleFolder();
+        folder.AddServerPackage();
+        var path = folder.In([.. planted.Split('/')]);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "MZ");
+
+        Should.Throw<InvalidOperationException>(HospitalBundle.Read(folder.Path).CheckOnlyListed).Message.ShouldContain("not a file of the bundle");
+    }
+
+    [Fact]
+    public void HC360_Setup_runs_nothing_from_a_bundle_with_a_file_it_does_not_list()
+    {
+        using var folder = new BundleFolder();
+        folder.AddServerPackage();
+        File.WriteAllText(folder.In("version.dll"), "MZ");
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        SetupProgram.Run([SetupProgram.NoPause], output, error, new StringReader(""), folder.Path, "powershell.exe", _ => null).ShouldBe(1);
+
+        error.ToString().ShouldContain("version.dll");
+        Directory.Exists(HospitalBundle.Read(folder.Path).ServerFolder).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void The_folder_is_checked_where_Windows_finds_it()
+    {
+        using var folder = new BundleFolder();
+        BundleAccess.FinalPath(folder.Path).ShouldNotBeNull();
+        BundleAccess.FinalPath(Path.Combine(folder.Path, "none")).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_bundle_on_a_share_is_refused() =>
+        BundleAccess.Problem(@"\\localhost\C$\HC360-Release\HC360-Hospital-1.0.0-win-x64").ShouldNotBeNull().ShouldContain("not on a fixed disk");
 }

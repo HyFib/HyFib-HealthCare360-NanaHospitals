@@ -49,7 +49,7 @@ $functions = @('Get-DeploymentSteps', 'New-StepResult', 'New-DeploymentState', '
     'Find-PrerequisiteSums', 'Get-PrerequisiteCheckProblems', 'Get-BundledPostgresInstaller', 'Test-DesktopSignedManifest', 'Get-DesktopSignatureProblem',
     'Read-PreflightReport', 'Get-PreflightVerdict', 'Get-PreflightAttention', 'Test-ComputerNameReady', 'Get-ComputerNameChangeProblem',
     'Get-InstallGuardProblems', 'ConvertTo-RuntimeVersion', 'Get-PostInstallProblems', 'Get-AfterRestartProblems',
-    'Get-CertificateFingerprint', 'Format-Fingerprint', 'Set-TestServerSettings', 'New-WorkstationKitText', 'New-KitAcl', 'Get-ReleaseFolderProblem')
+    'Get-CertificateFingerprint', 'Format-Fingerprint', 'Set-TestServerSettings', 'New-WorkstationKitText', 'New-KitAcl', 'Get-ReleaseFolderProblem', 'Get-FinalPath')
 foreach ($name in $functions) { . ([scriptblock]::Create((Get-FunctionText 'Invoke-HC360Deployment.ps1' $name))) }
 . ([scriptblock]::Create(((Get-FunctionText 'Install-HC360Server.ps1' 'Get-CertificateFingerprint') -replace '^function Get-CertificateFingerprint', 'function Get-InstallerFingerprint')))
 
@@ -337,6 +337,15 @@ try {
         Set-Content -LiteralPath (Join-Path $userFolder 'SHA256SUMS.txt') -Value ''
         $problem = Get-ReleaseFolderProblem $userFolder
         Assert ($problem -match 'START-HERE\.txt') "a folder in the user's profile, which the user owns, is refused (found: $problem)"
+        Assert ($null -ne (Get-FinalPath $userFolder)) 'Windows tells where it finds the folder'
+        $link = "$userFolder-link"
+        cmd.exe /c mklink /J "$link" "$userFolder" | Out-Null
+        try {
+            $problem = Get-ReleaseFolderProblem $link
+            Assert ($problem -match 'junction or a link') "a folder reached through a junction is refused (found: $problem)"
+        }
+        finally { if (Test-Path -LiteralPath $link) { [System.IO.Directory]::Delete($link) } }
+        Assert ((Get-ReleaseFolderProblem '\\localhost\C$\HC360-Release') -match 'not on a fixed disk') 'and one on a share'
     }
     finally { Remove-Item -LiteralPath $userFolder -Recurse -Force }
     $guidedText = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\deploy\windows\Invoke-HC360Deployment.ps1') -Raw
@@ -353,8 +362,11 @@ try {
     Assert (@($kitRules | Where-Object { $kitTrusted -notcontains $_.IdentityReference.Value -and ($_.FileSystemRights -band $kitWrites) }).Count -eq 0) 'nobody else may change it'
     Assert (@($kitRules | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-545' }).Count -eq 1) 'users may read it, to copy it'
     $kitStep = Get-FunctionText 'Invoke-HC360Deployment.ps1' 'Invoke-KitStep'
-    $protectAt = $kitStep.IndexOf('Set-Acl -LiteralPath $KitDir -AclObject (New-KitAcl)')
-    Assert ($protectAt -ge 0 -and $protectAt -lt $kitStep.IndexOf('Copy-Item')) 'the kit step gives the kit folder those rights before it copies anything into it'
+    $protectAt = $kitStep.IndexOf('[System.IO.Directory]::CreateDirectory($KitDir, (New-KitAcl))')
+    Assert ($protectAt -ge 0 -and $protectAt -lt $kitStep.IndexOf('Copy-Item')) 'the kit step makes the kit folder with those rights before it copies anything into it'
+    # Review: a kit folder there already, someone else's at a -KitDir of theirs, is never adopted: it is renamed aside.
+    Assert ($kitStep -match 'Rename-Item -LiteralPath \$KitDir' -and $kitStep -notmatch '/setowner' -and $kitStep -notmatch '/reset') 'a kit folder there already is renamed aside, not taken over'
+    Assert ($kitStep -match 'ReparsePoint') 'and a link there is refused'
 
     Write-Host 'The workstation kit''s commands parse, and use only the installers'' own parameters'
     $fingerprint = 'AB12CD34' * 8
