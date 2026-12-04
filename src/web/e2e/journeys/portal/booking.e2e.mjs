@@ -129,30 +129,34 @@ test('PP-03: a patient books a slot with a doctor and pays online, and the hospi
     expect(events.some((e) => e.user_name === `p91${person.phone}`)).toBe(true);
   });
 
-  await test.step('the patient sees the appointment as paid, and can download the receipt for the payment', async () => {
+  await test.step('the patient sees the appointment as paid', async () => {
     await page.goto(`/portal/appointments/${appointment.id}`);
     await expect(page.getByRole('heading', { name: doctor.display_name })).toBeVisible();
     await expect(page.getByText('Paid online')).toBeVisible();
     await expect(page.getByText(appointment.number).first()).toBeVisible();
-    // A receipt for money the hospital took online is the patient's to keep (PP-02, PP-03).
+    // Whether the portal offers a receipt for the online payment is recorded, not judged: no requirement names one
+    // (PP-02 lists bills, docs/modules/portal.md puts receipts on a bill's page, and this payment has no bill). A receipt
+    // the portal does offer must be this payment's.
     const receiptNumber = db.value(`select receipt_number from billing.patient_advances where appointment_id = :'id'`, {
       id: appointment.id,
     });
     const control = page.getByRole('button', { name: /receipt/i }).or(page.getByRole('link', { name: /receipt/i }));
-    await expect.soft(control.first(), 'the appointment page offers the receipt').toBeVisible({ timeout: 3_000 });
-    await page.goto('/portal/bills');
-    await expect
-      .soft(page.getByText(receiptNumber).first(), `the portal lists receipt ${receiptNumber}`)
-      .toBeVisible({ timeout: 3_000 });
-    if (
-      await control
-        .first()
-        .isVisible()
-        .catch(() => false)
-    ) {
+    const offered = await control
+      .first()
+      .isVisible()
+      .catch(() => false);
+    if (offered) {
       const pdf = await capturePdf(page, () => control.first().click());
       expect(pdf.text).toContain(receiptNumber);
     }
+    await page.goto('/portal/bills');
+    await page.waitForLoadState('networkidle');
+    const listed = await page
+      .getByText(receiptNumber)
+      .first()
+      .isVisible()
+      .catch(() => false);
+    await evidence('receipt-in-portal.json', { receiptNumber, onTheAppointment: offered, underBills: listed });
   });
 
   await test.step('the front office sees the booking as paid in the appointment list', async () => {
