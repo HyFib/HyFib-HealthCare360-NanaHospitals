@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Pharmacy.Domain;
 using HyFib.HealthCare360.Modules.SupplyChain.Domain;
 using HyFib.HealthCare360.Platform.Identity;
@@ -66,16 +67,21 @@ public sealed record RecallTrace(
 /// counter sale, ward issue), or used on in an operation (an implant or a consumable, from the modules that record them:
 /// <see cref="IRecallTraceSource"/>), with what came back, and the stores still holding it: the list the pharmacy works
 /// through to call patients back. It shows patients' names and phone numbers, so every run is audited with who ran it and
-/// what for.
+/// what for. A restricted (VIP) record the user may not open reads "Restricted patient", with the phone masked to its last
+/// four digits: the UHID stays, so the call goes through whoever may open the record (authz-privacy-01, review of
+/// 4 December 2026).
 /// </summary>
 internal static class RecallTraceEndpoints
 {
+    /// <summary>What a restricted (VIP) record's name reads, as on the bed board and the work lists.</summary>
+    public const string RestrictedName = "Restricted patient";
+
     public static void Map(IEndpointRouteBuilder app) =>
         app.MapGet("/api/v1/pharmacy/recalls/trace", Trace).WithTags("Pharmacy").RequirePermission(PharmacyPermissions.Registers);
 
     private static async Task<IResult> Trace(
         Guid itemId, string batchNumber, HospitalDbContext db, IEnumerable<IRecallTraceSource> sources, IAuditLogger audit, ICurrentUser user,
-        TimeProvider time, CancellationToken ct)
+        PatientAccessGuard guard, TimeProvider time, CancellationToken ct)
     {
         var batch = batchNumber?.Trim().ToUpperInvariant() ?? string.Empty;
         if (batch.Length is 0 or > 40)
@@ -148,11 +154,17 @@ internal static class RecallTraceEndpoints
                 u.SerialNumber, u.Clinician);
         });
 
-        var rows = sold.Concat(issued)
+        var traced = sold.Concat(issued)
             .Select(r => new RecallTraceRow(r.Source, r.At, r.Document, r.StoreName ?? string.Empty, r.PatientId, r.Uhid, r.PatientName ?? "Walk-in customer",
                 r.Phone, r.Quantity, r.Returned, r.Quantity - r.Returned))
             .Concat(operated)
             .OrderBy(r => r.At)
+            .ToList();
+        var withheld = await guard.WithheldChartsAsync([.. traced.Select(r => r.PatientId).OfType<Guid>().Distinct()], ct);
+        var rows = traced
+            .Select(r => r.PatientId is { } id && withheld.TryGetValue(id, out var why) && why == ChartWithholding.Restricted
+                ? r with { PatientName = RestrictedName, Phone = r.Phone is null ? null : Phone.Mask(r.Phone) }
+                : r)
             .ToList();
 
         var stock = await (
