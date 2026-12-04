@@ -21,7 +21,7 @@ public sealed class IdempotencyPasswordHashCleanupTests(HospitalServer server)
         string[] gavePassword =
         [
             $"/api/v1/auth/sessions/{Guid.NewGuid()}/end", "/api/v1/auth/sessions/end-others", "/api/v1/admin/sessions/end-all",
-            "/api/v1/admin/backup/recovery-key", "/api/v1/admin/system/keys/data/k-2026/retire",
+            "/api/v1/admin/backups/recovery-key", "/api/v1/admin/system/keys/data/k-2026/retire",
         ];
         await using (var setup = server.Services.CreateAsyncScope())
         {
