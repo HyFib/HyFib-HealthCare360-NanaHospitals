@@ -21,10 +21,16 @@ const option = (name, fallback) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : fallback;
 };
-if (!journey || !/^\d+$/.test(slotText ?? '')) {
-  console.error(
-    'Usage: node e2e/run.mjs <journey> <slot> [--runs 2] [--start 1] [--files a.e2e.mjs,b.e2e.mjs] [--keep]',
-  );
+const USAGE = 'Usage: node e2e/run.mjs <journey> <slot> [--runs 2] [--start 1] [--files a.e2e.mjs,b.e2e.mjs] [--keep]';
+// Anything else is refused: a second file given after a space, not a comma, would otherwise be dropped unseen, and the
+// summary would go on showing that file's earlier outcome.
+const unknown = [];
+for (let i = 2; i < args.length; i++) {
+  if (['--runs', '--start', '--files'].includes(args[i])) i += 1;
+  else if (args[i] !== '--keep') unknown.push(args[i]);
+}
+if (!journey || !/^\d+$/.test(slotText ?? '') || unknown.length) {
+  console.error(unknown.length ? `Not understood: ${unknown.join(' ')}\n${USAGE}` : USAGE);
   process.exit(2);
 }
 const slot = Number(slotText);
@@ -37,6 +43,11 @@ const files = (
     .filter((f) => f.endsWith('.e2e.mjs'))
     .sort()
 ).map((f) => join(dir, f));
+const missing = files.filter((f) => !existsSync(f));
+if (missing.length) {
+  console.error(`No such file in journeys/${journey}: ${missing.map((f) => basename(f)).join(', ')}`);
+  process.exit(2);
+}
 const RESULTS = join(process.env.E2E_RESULTS ?? join(ROOT, 'results'), journey);
 const MAX_STARTUPS = Number(process.env.E2E_STARTUPS ?? 2);
 
