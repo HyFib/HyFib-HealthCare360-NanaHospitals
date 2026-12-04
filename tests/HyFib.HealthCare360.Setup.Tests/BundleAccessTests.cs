@@ -90,7 +90,7 @@ public sealed class BundleAccessTests
         // The test's own temporary folder, in the user's profile, which the user owns: what the running-administrator
         // exception let through.
         using var folder = new BundleFolder();
-        BundleAccess.Problem(folder.Path).ShouldNotBeNull().ShouldContain("START-HERE.txt");
+        BundleAccess.Problem(folder.Path).ShouldNotBeNull().ShouldContain("can be changed by");
     }
 
     // Review: a user who made C:\HC360-Release first could keep a right of their own on it, or have the right to delete
@@ -168,7 +168,7 @@ public sealed class BundleAccessTests
         security.AddAccessRule(new FileSystemAccessRule(Users, FileSystemRights.Modify, Both, PropagationFlags.None, AccessControlType.Allow));
         directory.SetAccessControl(security);
 
-        BundleAccess.Problem(folder.Path).ShouldNotBeNull().ShouldContain("START-HERE.txt");
+        BundleAccess.Problem(folder.Path).ShouldNotBeNull().ShouldContain("can be changed by");
     }
 
     [Fact]
@@ -262,8 +262,34 @@ public sealed class BundleAccessTests
     public void The_folder_is_checked_where_Windows_finds_it()
     {
         using var folder = new BundleFolder();
-        BundleAccess.FinalPath(folder.Path).ShouldNotBeNull();
+        BundleAccess.FinalPath(folder.Path).ShouldNotBeNull().ToUpperInvariant().ShouldBe(BundleAccess.LongPath(folder.Path).ToUpperInvariant(), "a temporary folder, short names and all, is reached by its own path");
         BundleAccess.FinalPath(Path.Combine(folder.Path, "none")).ShouldBeNull();
+    }
+
+    // Review: short (8.3) names, as in CI's RUNNER~1, are written out before the paths are compared.
+    [Fact]
+    public void Short_names_are_written_out()
+    {
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        BundleAccess.LongPath(programFiles.ToUpperInvariant().Replace("PROGRAM FILES", "PROGRA~1", StringComparison.Ordinal))
+            .ToUpperInvariant().ShouldBe(programFiles.ToUpperInvariant());
+    }
+
+    // Review: an administrator's own account is accepted as an owner only when its programs never run split; then an
+    // unelevated program of theirs cannot have made the item.
+    [Fact]
+    public void The_running_administrators_own_files_count_only_without_a_split_token()
+    {
+        var me = WindowsIdentity.GetCurrent().User!.Value;
+        var security = ForAdministrators();
+        security.SetOwner(new SecurityIdentifier(me));
+        BundleAccess.WhoElseMayChange(security, me).ShouldBeNull("given as the administrator running it");
+        BundleAccess.WhoElseMayChange(security, null).ShouldNotBeNull("otherwise");
+        using var identity = WindowsIdentity.GetCurrent();
+        if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+        {
+            BundleAccess.RunsUnsplit().ShouldBeFalse("a program not running as an administrator never counts, though its token is not split either");
+        }
     }
 
     [Fact]

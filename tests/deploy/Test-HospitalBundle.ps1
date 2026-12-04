@@ -216,7 +216,7 @@ try {
     $sddl = 'O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)'
     $replace = $text.IndexOf("`$acl.SetSecurityDescriptorSddlForm('$sddl')")
     $createdAt = $text.IndexOf('[System.IO.Directory]::CreateDirectory($release, $acl)')
-    $owned = $text.IndexOf(".Value -ne 'S-1-5-32-544') { throw")
+    $owned = $text.IndexOf("GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne 'S-1-5-32-544'")
     $fresh = $text.IndexOf("if (Test-Path -LiteralPath `$target) { throw")
     $extract = $text.IndexOf('Expand-Archive')
     Assert ($replace -ge 0 -and $createdAt -gt $replace -and $owned -gt $createdAt -and $fresh -gt $owned -and $extract -gt $fresh) 'it makes C:\HC360-Release with its rights in one step, refuses one that is not Administrators'' or a new folder that is there already, and only then extracts'
@@ -224,6 +224,10 @@ try {
     Assert ($text -match 'Expand-Archive \.\\\S+\.zip -DestinationPath \$target') 'and extracts there'
     Assert ($text -notmatch '/setowner' -and $text -notmatch '/reset' -and $text -notmatch '/inheritance:r') 'it takes nothing over, and relies on no icacls'
     Assert ($text -match 'Rename it aside, restart the computer or sign the other users out, then start step 1 again') 'and says what to do when it refuses'
+    # Review: a C:\HC360-Release made by main's earlier START-HERE.txt inherits C:\'s Authenticated Users: Modify, and a
+    # DELETE handle opened under it outlives any change of rights: such a folder is refused, not given new rights.
+    Assert ($text -match '-not \$rights\.AreAccessRulesProtected' -and $text -match "-notin @\('S-1-5-32-544', 'S-1-5-18'\) -and \(\[int\] \`$_\.FileSystemRights -band 0x500D0156\)") 'it refuses a C:\HC360-Release that inherits rights, or lets anyone but administrators and SYSTEM change or delete it'
+    Assert ($text -notmatch 'Set-Acl -LiteralPath \$release') 'and gives an existing one no new rights'
     $parsed = New-Object System.Security.AccessControl.DirectorySecurity
     $parsed.SetSecurityDescriptorSddlForm($sddl)
     Assert ($parsed.AreAccessRulesProtected -and $parsed.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544') 'those rights: nothing inherited, owned by Administrators'

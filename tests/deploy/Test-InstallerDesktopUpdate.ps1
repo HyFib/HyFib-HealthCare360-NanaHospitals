@@ -83,7 +83,7 @@ foreach ($installer in 'Install-HC360Server.ps1', 'Install-HC360LabAgent.ps1', '
     }
 }
 
-$common = @('Get-ServiceSid', 'Get-TrustedSids', 'Test-TrustedOwner', 'Get-ForeignItems', 'Set-AdoptedOwner', 'Test-ReparsePoint', 'Get-AdministratorSids',
+$common = @('Get-ServiceSid', 'Get-TrustedSids', 'Test-TrustedOwner', 'Get-ForeignItems', 'Set-AdoptedOwner', 'Test-ReparsePoint', 'Get-AdministratorSids', 'Get-UnsplitAdministratorSids',
     'New-ProtectedDirectory', 'Test-MadeHere', 'New-AdministratorsAcl')
 
 Write-Host 'The server installer: Administrators own its folders, and it takes over nothing someone else made (DK-9)'
@@ -153,10 +153,21 @@ Write-Host 'The server installer: Administrators own its folders, and it takes o
             $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
             Set-Content -LiteralPath (Join-Path $made 'hc360.settings.json') -Value '{}'
             icacls.exe (Join-Path $made 'hc360.settings.json') /setowner "*$me" /Q | Out-Null
-            Assert (@(Get-ForeignItems $made).Count -eq 0) 'a file the administrator''s own account owns, in a folder an HC360 installer protected, is not foreign'
-            Assert (@($script:Adopted) -contains (Join-Path $made 'hc360.settings.json')) 'it is taken as an earlier installation''s'
-            Assert ((Initialize-ServerFolder $made) -eq $false) 'an installer run again goes on'
-            Assert ((Get-Acl -LiteralPath (Join-Path $made 'hc360.settings.json')).GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544') 'and Administrators own it from then on'
+            if ((Get-UnsplitAdministratorSids) -contains $me) {
+                Write-Host '    (this administrator''s programs never run split: User Account Control off, or the built-in Administrator)'
+                Assert (@(Get-ForeignItems $made).Count -eq 0) 'a file the administrator''s own account owns, in a folder an HC360 installer protected, is not foreign'
+                Assert (@($script:Adopted) -contains (Join-Path $made 'hc360.settings.json')) 'it is taken as an earlier installation''s'
+                Assert ((Initialize-ServerFolder $made) -eq $false) 'an installer run again goes on'
+                Assert ((Get-Acl -LiteralPath (Join-Path $made 'hc360.settings.json')).GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544') 'and Administrators own it from then on'
+            }
+            else {
+                # Review: with a split token an unelevated program of this administrator could have made the file, keeping
+                # the right to change its rights: it is not taken as an earlier installation's.
+                Write-Host '    (this administrator''s programs run split, unelevated and elevated: User Account Control on)'
+                Assert (@(Get-ForeignItems $made) -contains (Join-Path $made 'hc360.settings.json')) 'a file the administrator''s own account owns is foreign, as an unelevated program of theirs could have made it'
+                Assert (@($script:Adopted).Count -eq 0) 'and nothing is adopted'
+                icacls.exe (Join-Path $made 'hc360.settings.json') /setowner '*S-1-5-32-544' /Q | Out-Null
+            }
             Set-RestrictedAcl -Path $made -ServiceWrite -Everything
             Assert ((Get-Acl -LiteralPath $made).GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544') 'a folder made now gets its rights, and Administrators own all of it'
         }
@@ -210,7 +221,7 @@ Write-Host 'The lab agent may save its configuration, the hospital CA''s rollove
 
 Write-Host 'HC360 Desktop''s machine folder and policy are administrators'', and a planted one is never adopted (DK-3)'
 & {
-    foreach ($name in 'Test-TrustedOwner', 'Test-PolicyOwner', 'New-MachineFolderAcl', 'Set-MachineFolderAcl', 'New-PolicyAcl', 'Test-ReparsePoint', 'Get-AdministratorSids', 'New-ProtectedDirectory', 'Test-MadeHere') {
+    foreach ($name in 'Test-TrustedOwner', 'Test-PolicyOwner', 'New-MachineFolderAcl', 'Set-MachineFolderAcl', 'New-PolicyAcl', 'Test-ReparsePoint', 'Get-AdministratorSids', 'Get-UnsplitAdministratorSids', 'New-ProtectedDirectory', 'Test-MadeHere') {
         . ([scriptblock]::Create((Get-FunctionText 'Install-HC360Desktop.ps1' $name)))
     }
     foreach ($acl in @((New-MachineFolderAcl), (New-PolicyAcl))) {

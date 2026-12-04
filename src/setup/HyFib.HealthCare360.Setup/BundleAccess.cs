@@ -67,12 +67,12 @@ internal static class BundleAccess
             }
         }
 
-        if (!string.Equals(FinalPath(full), full, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(FinalPath(full), LongPath(full), StringComparison.OrdinalIgnoreCase))
         {
             return $"{full} is reached through a substituted drive, a link or a mount point, so the folder checked could be another than the one run from. {Instead}";
         }
 
-        var runningAs = WindowsIdentity.GetCurrent().User?.Value;
+        var runningAs = RunsUnsplit() ? WindowsIdentity.GetCurrent().User?.Value : null;
         var pending = new Stack<string>([full]);
         while (pending.TryPop(out var item))
         {
@@ -114,8 +114,9 @@ internal static class BundleAccess
     /// <summary>
     /// Who other than Administrators, SYSTEM and TrustedInstaller may change an item with <paramref name="security"/>: its
     /// owner, when that is someone else, or the first other account its rights let change it; null when nobody. An owner
-    /// that is <paramref name="runningAs"/>, the administrator running HC360-Setup.exe, is accepted: files they extract
-    /// are theirs when User Account Control is off. Their rights are not: a folder of their own (their profile) is refused.
+    /// that is <paramref name="runningAs"/>, the administrator running HC360-Setup.exe when their programs never run split
+    /// (<see cref="RunsUnsplit"/>), is accepted: files they extract are theirs when User Account Control is off. Their
+    /// rights are not: a folder of their own (their profile) is refused.
     /// </summary>
     [SupportedOSPlatform("windows")]
     public static string? WhoElseMayChange(FileSystemSecurity security, string? runningAs = null) => WhoElse(security, Changes, runningAs);
@@ -153,6 +154,32 @@ internal static class BundleAccess
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Whether HC360-Setup.exe runs with a token elevated by default (TokenElevationType 1: User Account Control off, or the
+    /// built-in Administrator unfiltered), the only case where an item its account owns shows that an administrator made it.
+    /// When the account's programs run split, an unelevated one of them could have made an item that keeps the account the
+    /// right to change its rights.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    internal static bool RunsUnsplit()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator)
+            && NativeMethods.GetTokenInformation(identity.Token, TokenElevationType, out var type, sizeof(int), out _)
+            && type == 1;
+    }
+
+    private const int TokenElevationType = 18;
+
+    /// <summary><paramref name="path"/> in its long form, short (8.3) names such as RUNNER~1 written out.</summary>
+    [SupportedOSPlatform("windows")]
+    internal static string LongPath(string path)
+    {
+        var buffer = new char[32768];
+        var length = NativeMethods.GetLongPathNameW(path, buffer, (uint)buffer.Length);
+        return length == 0 || length >= buffer.Length ? path : new string(buffer, 0, (int)length);
     }
 
     /// <summary>
@@ -211,5 +238,14 @@ internal static class BundleAccess
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         public static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, [Out] char[] path, uint length, uint flags);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        public static extern uint GetLongPathNameW(string shortPath, [Out] char[] longPath, uint length);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool GetTokenInformation(IntPtr token, int informationClass, out int information, int length, out int returned);
     }
 }

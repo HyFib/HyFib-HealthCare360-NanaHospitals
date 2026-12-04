@@ -165,7 +165,7 @@ function Set-MachineFolderAcl([string] $Path) {
         if (-not (Test-ReparsePoint $Path)) {
             $acl = Get-Acl -LiteralPath $Path
             $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier])
-            $keep = (Test-TrustedOwner $owner) -or ($acl.AreAccessRulesProtected -and (Get-AdministratorSids) -contains $owner.Value)
+            $keep = (Test-TrustedOwner $owner) -or ($acl.AreAccessRulesProtected -and (Get-UnsplitAdministratorSids) -contains $owner.Value)
         }
         if (-not $keep) {
             $aside = (Split-Path -Leaf $Path) + ".not-from-an-administrator-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
@@ -229,6 +229,26 @@ function Get-AdministratorSids {
     return $script:AdministratorSids
 }
 
+# The accounts among Get-AdministratorSids whose own files show that an administrator made them: those whose programs
+# always run with full rights, so that no program of theirs runs unelevated and could make a file theirs while keeping
+# the right to change its rights. That is every administrator when User Account Control is off (EnableLUA 0), and else
+# the built-in Administrator when Admin Approval Mode does not filter it (FilterAdministratorToken 0). An administrator
+# whose programs run split, unelevated and elevated, is not among them: what an unelevated program of theirs made is no
+# administrator's doing.
+function Get-UnsplitAdministratorSids {
+    if (-not (Test-Path -LiteralPath variable:script:UnsplitAdministratorSids)) {
+        $policy = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -ErrorAction SilentlyContinue
+        $lua = 1
+        $filter = 0
+        if ($policy -and $policy.PSObject.Properties.Name -contains 'EnableLUA') { $lua = [int] $policy.EnableLUA }
+        if ($policy -and $policy.PSObject.Properties.Name -contains 'FilterAdministratorToken') { $filter = [int] $policy.FilterAdministratorToken }
+        $builtIn = @(Get-CimInstance -ClassName Win32_UserAccount -Filter 'LocalAccount=True' -ErrorAction SilentlyContinue |
+                Where-Object { $_.SID -like 'S-1-5-21-*-500' } | ForEach-Object { $_.SID })
+        $script:UnsplitAdministratorSids = @(Get-AdministratorSids | Where-Object { $lua -eq 0 -or ($filter -eq 0 -and $builtIn -contains $_) })
+    }
+    return $script:UnsplitAdministratorSids
+}
+
 # Makes the folder $Path with $Acl in one step, so that nothing can be put in it, nor its rights changed, before it has
 # them. Its parent must be there.
 function New-ProtectedDirectory([string] $Path, $Acl) {
@@ -237,10 +257,11 @@ function New-ProtectedDirectory([string] $Path, $Acl) {
 }
 
 # Whether $Path, made by New-ProtectedDirectory just now, is the folder made: not a junction someone else put there in
-# the meantime, and owned by Administrators or the administrator running this.
+# the meantime, and owned by Administrators, or by the administrator running this when their programs never run split
+# (Get-UnsplitAdministratorSids).
 function Test-MadeHere([string] $Path) {
     if (Test-ReparsePoint $Path) { return $false }
-    return (Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier]).Value -in @('S-1-5-32-544', [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+    return (Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier]).Value -in (@('S-1-5-32-544') + @(Get-UnsplitAdministratorSids))
 }
 
 # Administrators and SYSTEM alone, nothing inherited, owned by Administrators: a folder of HC360's while it is made.
@@ -271,7 +292,7 @@ function Set-HyFibFolderAcl([string] $Path = (Join-Path $env:ProgramData 'HyFib'
         else {
             $owner = (Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier])
             if (Test-TrustedOwner $owner) { }
-            elseif ((Get-AdministratorSids) -contains $owner.Value) { Write-Warning "$Path belongs to $($owner.Value), a local administrator's own account: taken as an earlier installation's, and Administrators own it from now on." }
+            elseif ((Get-UnsplitAdministratorSids) -contains $owner.Value) { Write-Warning "$Path belongs to $($owner.Value), a local administrator's own account: taken as an earlier installation's, and Administrators own it from now on." }
             else { $problem = "belongs to $($owner.Value), not to administrators" }
         }
         if ($problem) {
@@ -354,7 +375,7 @@ Set-MachineFolderAcl $machineDir
 if (Test-Path -LiteralPath $policyPath) {
     $policyOwner = $null
     if (-not (Test-ReparsePoint $policyPath)) { $policyOwner = (Get-Acl -LiteralPath $policyPath).GetOwner([System.Security.Principal.SecurityIdentifier]) }
-    if ($null -ne $policyOwner -and -not (Test-TrustedOwner $policyOwner) -and (Get-AdministratorSids) -contains $policyOwner.Value) {
+    if ($null -ne $policyOwner -and -not (Test-TrustedOwner $policyOwner) -and (Get-UnsplitAdministratorSids) -contains $policyOwner.Value) {
         # Written by hand by an administrator's own account (User Account Control off): IT's, and Administrators own it.
         Write-Warning "$policyPath belongs to $($policyOwner.Value), a local administrator's own account: taken as IT's, and Administrators own it from now on."
         Set-Acl -LiteralPath $policyPath -AclObject (New-PolicyAcl)
