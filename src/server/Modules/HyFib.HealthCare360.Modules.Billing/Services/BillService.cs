@@ -4,6 +4,7 @@ using HyFib.HealthCare360.Modules.Billing.Services.EventHandlers;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Downtime;
 using HyFib.HealthCare360.Modules.Patients.Services;
+using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Numbering;
 using HyFib.HealthCare360.Platform.Realtime;
 
@@ -28,7 +29,8 @@ public sealed class BillService(
     ICurrentUser currentUser,
     TimeProvider time,
     DowntimeNumberService downtimeNumbers,
-    LateEntryQueue lateEntries)
+    LateEntryQueue lateEntries,
+    PackageChoiceApprovals packageChoices)
 {
     public async Task<Result<Guid>> CreateOpDraftAsync(CreateBillRequest request, CancellationToken ct)
     {
@@ -152,9 +154,11 @@ public sealed class BillService(
     /// Bills an OP draft at a package (MB-02, OPB), or no longer (<c>null</c>). The package is one line at its price, and
     /// the services it includes are absorbed up to its caps (<see cref="OpPackageCover"/>); choosing another package
     /// replaces the line. The package must be active, for out-patient visits, and priced for the bill's tariff plan or
-    /// for any plan.
+    /// for any plan. A package is a concession, so choosing one is asked for and a second person decides
+    /// (<see cref="PackageChoiceApprovals"/>): the request is returned, and the draft is unchanged until it is approved.
+    /// Taking the package off, which bills every service at its own price again, is made at once.
     /// </summary>
-    public async Task<Result> SetPackageAsync(Guid billId, SetBillPackageRequest request, CancellationToken ct)
+    public async Task<Result<ApprovalRequestDto?>> SetPackageAsync(Guid billId, SetBillPackageRequest request, CancellationToken ct)
     {
         var bill = await BillQueries.LoadAsync(db, billId, ct);
         if (bill is null)
@@ -175,29 +179,120 @@ public sealed class BillService(
         db.GuardVersion(bill, request.Version);
         if (bill.PackageId == request.PackageId)
         {
-            return Result.Success();
+            return Result<ApprovalRequestDto?>.Ok(null);
         }
 
-        Package? package = null;
-        if (request.PackageId is { } packageId)
+        var package = request.PackageId is { } packageId ? await BillPackageAsync(bill, packageId, ct) : null;
+        if (package is { IsFailure: true } refused)
         {
-            package = await db.Set<Package>().AsNoTracking().FirstOrDefaultAsync(p => p.Id == packageId && p.IsActive, ct);
-            if (package is null)
-            {
-                return Error.Field("packageId", "Choose an active package.");
-            }
-
-            if (!package.CanBill(BillType.OutPatient))
-            {
-                return Error.Field("packageId", $"{package.Name} is a package for in-patient stays.");
-            }
-
-            if (package.TariffPlanId is { } planId && planId != bill.TariffPlanId)
-            {
-                return Error.Field("packageId", $"{package.Name} is priced for another tariff plan than this bill's.");
-            }
+            return refused.Error!;
         }
 
+        if (package is { Value: { } chosen })
+        {
+            // Asked for on the draft as the desk read it: a stale screen is refused rather than asked over.
+            if (bill.Version != request.Version)
+            {
+                return Error.ConcurrencyConflict;
+            }
+
+            // A package is a concession: the approver reads why it is asked for.
+            if (request.Reason?.Trim() is not { Length: >= 5 })
+            {
+                return Error.Rule("billing.package_reason", "Say why the package is asked for, in a few words (at least 5 characters): the approver reads it.");
+            }
+
+            var asked = await packageChoices.AskForBillAsync(bill, chosen, request.Reason?.Trim(), ct);
+            return asked.IsSuccess ? asked.Value : asked.Error!;
+        }
+
+        var removed = await StagePackageAsync(bill, null, ct);
+        if (removed.IsFailure)
+        {
+            return removed.Error!;
+        }
+
+        await db.SaveChangesAsync(ct);
+        await PublishAsync(bill, ct);
+        return Result<ApprovalRequestDto?>.Ok(null);
+    }
+
+    /// <summary>
+    /// Bills an approved OP draft at the package asked, in the approval's transaction (the approval saves), if the bill is
+    /// still a draft, its package still the one the request replaces, and the package still one that may price it.
+    /// </summary>
+    internal async Task<Result<string>> PackageApprovedAsync(ApprovalRequest request, CancellationToken ct)
+    {
+        var asked = ApprovalPayload.Read<BillPackagePayload>(request.Payload);
+        var bill = await BillQueries.LoadAsync(db, asked.BillId, ct);
+        if (bill is null)
+        {
+            return Error.Rule("billing.bill_gone", "The draft bill was discarded, so nothing was set.");
+        }
+
+        if (bill.Status != BillStatus.Draft)
+        {
+            return Error.Rule("billing.bill_not_draft", $"Bill {bill.BillNumber} was finalized after this was asked for, so nothing was set.");
+        }
+
+        if (bill.PackageId != asked.Replaced)
+        {
+            return Error.Rule(TariffApprovals.ChangedCode, "The draft bill's package changed after this was asked for, so nothing was set. Ask again.");
+        }
+
+        var package = await BillPackageAsync(bill, asked.PackageId, ct);
+        if (package.IsFailure)
+        {
+            return Error.Rule(package.Error!.Code, package.Error.Message + " Nothing was set.");
+        }
+
+        var staged = await StagePackageAsync(bill, package.Value, ct);
+        if (staged.IsFailure)
+        {
+            return staged.Error!;
+        }
+
+        var words = $"draft bill billed at package {package.Value.Code} {package.Value.Name} (₹{Money.FormatInr(package.Value.Price)})";
+        audit.Add(new AuditEntry(AuditCategories.Data, "billing.bill.package_changed",
+            $"{words} (asked for by {request.RequestedByName}, approved by {currentUser.DisplayName ?? currentUser.UserName})")
+        {
+            EntityType = nameof(Bill),
+            EntityId = bill.Id.ToString(),
+            PatientId = bill.PatientId,
+            Severity = AuditSeverity.Warning,
+            Details = new { replaced = asked.Replaced, package = asked.PackageId, package.Value.Price, approval = request.Id, requestedBy = request.RequestedBy },
+        });
+        return words;
+    }
+
+    /// <summary>The package asked for an OP draft, when it may price it: in use, for out-patient visits, and priced for the bill's plan or any.</summary>
+    private async Task<Result<Package>> BillPackageAsync(Bill bill, Guid packageId, CancellationToken ct)
+    {
+        var package = await db.Set<Package>().AsNoTracking().FirstOrDefaultAsync(p => p.Id == packageId && p.IsActive, ct);
+        if (package is null)
+        {
+            return Error.Field("packageId", "Choose an active package.");
+        }
+
+        if (!package.CanBill(BillType.OutPatient))
+        {
+            return Error.Field("packageId", $"{package.Name} is a package for in-patient stays.");
+        }
+
+        if (package.TariffPlanId is { } planId && planId != bill.TariffPlanId)
+        {
+            return Error.Field("packageId", $"{package.Name} is priced for another tariff plan than this bill's.");
+        }
+
+        return package;
+    }
+
+    /// <summary>
+    /// Bills the OP draft at <paramref name="package"/> (or none): the old package line is cancelled, the new one added at the
+    /// package's price, and what the package absorbs worked out again. Does not save.
+    /// </summary>
+    private async Task<Result> StagePackageAsync(Bill bill, Package? package, CancellationToken ct)
+    {
         // The package line exists only on this draft: changing or removing the package cancels it.
         var now = time.GetUtcNow();
         foreach (var old in await db.Set<Charge>().Where(c => c.BillId == bill.Id && c.SourceModule == ChargeService.PackageSource).ToListAsync(ct))
@@ -245,8 +340,6 @@ public sealed class BillService(
         }
 
         await OpPackageCover.ApplyAsync(db, bill, ct);
-        await db.SaveChangesAsync(ct);
-        await PublishAsync(bill, ct);
         return Result.Success();
     }
 
@@ -346,6 +439,23 @@ public sealed class BillService(
             return Error.Rule("billing.discount_pending", "A discount on this bill is awaiting approval.");
         }
 
+        // A package asked for the bill, or for the stay a final bill is of, holds it up as a discount does: finalized meanwhile,
+        // the bill would be billed without it, or the approval made over a bill that can no longer change.
+        if (bill.Type == BillType.OutPatient && await packageChoices.WaitingAsync(PackageChoiceApprovals.BillKind, nameof(Bill), bill.Id, ct))
+        {
+            return Error.Rule("billing.package_pending", "A package for this bill is waiting for approval. Wait for its decision, or withdraw it, before finalizing the bill.");
+        }
+
+        // An interim bill too: the package, once approved, bills on the final bill the services it covers, those this interim
+        // bill would have billed already among them.
+        if (bill.Type == BillType.InPatient && bill.IpAccountId is { } packageAccount
+            && await packageChoices.WaitingAsync(PackageChoiceApprovals.StayKind, nameof(IpAccount), packageAccount, ct))
+        {
+            return Error.Rule("billing.package_pending", bill.IsFinalBill
+                ? "A package for this stay is waiting for approval. Wait for its decision, or withdraw it, before finalizing the final bill."
+                : "A package for this stay is waiting for approval: a package stay is billed on its final bill. Wait for its decision, or withdraw it, before finalizing an interim bill.");
+        }
+
         var totals = bill.Recalculate();
         var authority = await discounts.AuthorityAsync(ct);
         if (DiscountPolicy.RequiresApproval(totals.UserDiscount, totals.DiscountBase, authority, bill.ApprovedDiscountAmount))
@@ -357,6 +467,26 @@ public sealed class BillService(
             && await db.Set<Charge>().AnyAsync(c => c.AdmissionId == admissionId && c.Status == ChargeStatus.Unbilled && c.BillId == null, ct))
         {
             return Error.Rule("billing.final_bill_stale", "New services were charged after this final bill was prepared. Refresh the final bill first.");
+        }
+
+        // A final bill is split for the payer terms the stay had when it was prepared. Moved onto another payer since, or onto
+        // another policy of it, or approved otherwise since, the draft would bill (and a claim would follow) terms the stay no
+        // longer has: another payer's, or a policy and approval that are not the ones that apply now.
+        if (bill.IsFinalBill && bill.IpAccountId is { } accountId
+            && await db.Set<IpAccount>().AsNoTracking().FirstOrDefaultAsync(a => a.Id == accountId, ct) is { } stayOfBill)
+        {
+            if ((stayOfBill.PayerType, stayOfBill.PayerId) != (bill.PayerType, bill.PayerId))
+            {
+                return Error.Rule("billing.final_bill_payer_changed",
+                    "The stay's payer changed after this final bill was prepared. Prepare the final bill again, so it is split for the payer the stay has now.");
+            }
+
+            var stayTerms = await coverage.ForAccountAsync(stayOfBill, ct);
+            if ((stayTerms.PolicyId, stayTerms.PreAuthorizationId) != (bill.PolicyId, bill.PreAuthorizationId))
+            {
+                return Error.Rule("billing.final_bill_payer_changed",
+                    "The stay's policy or its approval changed after this final bill was prepared. Prepare the final bill again, so it is split as they stand now.");
+            }
         }
 
         // A return is billed where the charge it returns stands when it is billed (ReturnCredits.Place): an interim bill that
@@ -445,7 +575,9 @@ public sealed class BillService(
     /// becomes a refund request that a second person must approve. Not while a claim is open on it or it has a live IRN,
     /// nor once anything was recorded against it (a credit note or write-off, a debit note, an insurer's settlement or
     /// deduction, a rejected claim's included: <see cref="Bill.AdjustedSinceFinalized"/>), as the cancellation reverses
-    /// the whole bill in the books and the GST returns while those stay. Nor, for an in-patient bill, while a return of one
+    /// the whole bill in the books and the GST returns while those stay. Nor once the GSTR-1 of the bill's month is recorded as
+    /// filed with the bill in it (<c>billing.bill_in_filed_return</c>): the bill would drop out of every return, so it is
+    /// corrected with a credit note, which the next return reports. Nor, for an in-patient bill, while a return of one
     /// of its services is credited on another bill (<c>billing.bill_return_credited_elsewhere</c>): the service would be billed
     /// again while that credit stands. A return still on a draft follows its service instead (<see cref="ReturnCredits.Place"/>).
     /// </summary>
@@ -467,6 +599,15 @@ public sealed class BillService(
         {
             return Error.Rule("einvoice.active",
                 "This bill has an IRN. Cancel the IRN on the portal within 24 hours and record it in the e-invoice register, or issue a credit note.");
+        }
+
+        // A bill in a GSTR-1 already filed is in that return as issued: cancelled, it would drop out of every return. It is
+        // corrected with a credit note, which the next return reports.
+        if (await FiledReturnHoldingAsync(bill, ct) is { } filed)
+        {
+            return Error.Rule("billing.bill_in_filed_return",
+                $"Bill {bill.BillNumber} is in GSTR-1 for {GstFilingService.Words((filed.Year, filed.Month))}, filed on {filed.FiledOn:d MMM yyyy} (ARN {filed.Arn}). " +
+                "Correct it with a credit note instead: the next GSTR-1 reports it.");
         }
 
         // Cancelling frees the bill's services to be billed again (on the stay's final bill, to a payer the stay has moved onto
@@ -529,7 +670,7 @@ public sealed class BillService(
         var toRefund = bill.RefundableAmount - await refunds.OutstandingForBillAsync(bill.Id, ct);
         if (toRefund > 0)
         {
-            await refunds.StageRequestAsync(bill.FacilityId, RefundPurpose.Bill, bill.PatientId, bill.Id, null, toRefund, $"Bill {bill.BillNumber} cancelled: {reason}", ct);
+            await refunds.StageRequestAsync(bill.FacilityId, RefundPurpose.Bill, bill.PatientId, bill.Id, bill.IpAccountId, toRefund, $"Bill {bill.BillNumber} cancelled: {reason}", ct);
         }
 
         audit.Add(new AuditEntry(AuditCategories.Data, "billing.bill.cancelled", $"Cancelled bill {bill.BillNumber}: {reason}")
@@ -552,6 +693,32 @@ public sealed class BillService(
         Error.Rule("billing.bill_return_credited_elsewhere",
             $"{credited.Description} came back and was credited on bill {credited.BillNumber}. Cancelling bill {bill.BillNumber} would bill the service again " +
             "while that credit stands: correct this bill with a credit note instead, or cancel that bill first.");
+
+    /// <summary>
+    /// The GSTR-1 recorded as filed, by the bill's facility's GSTIN, for the month the bill was finalized in, when the bill is
+    /// in it; null when none is, the facility has no GSTIN, or the bill was entered from paper after the filing was recorded
+    /// (it is reported as an amendment in a later return instead).
+    /// </summary>
+    private async Task<GstReturnFiling?> FiledReturnHoldingAsync(Bill bill, CancellationToken ct)
+    {
+        if (bill.FinalizedAt is not { } finalized)
+        {
+            return null;
+        }
+
+        var own = await db.Set<Facility>().AsNoTracking().IgnoreQueryFilters().Where(f => f.Id == bill.FacilityId).Select(f => f.Gstin).FirstOrDefaultAsync(ct);
+        if (Gstin.Normalize(own) is not { } gstin)
+        {
+            return null;
+        }
+
+        var date = BillingTime.LocalDate(finalized);
+        var filing = await db.Set<GstReturnFiling>().AsNoTracking()
+            .FirstOrDefaultAsync(f => f.Gstin == gstin && f.ReturnType == GstReturnFiling.Gstr1 && f.Year == date.Year && f.Month == date.Month, ct);
+
+        // A paper bill entered after the filing was recorded was never in it.
+        return filing is null || (bill.EnteredFromPaperAt is { } entered && entered >= filing.RecordedAt) ? null : filing;
+    }
 
     /// <summary>Deletes a draft: its charges return to the unbilled pool (ad-hoc services are cancelled).</summary>
     public async Task<Result> DiscardDraftAsync(Guid billId, uint version, CancellationToken ct)

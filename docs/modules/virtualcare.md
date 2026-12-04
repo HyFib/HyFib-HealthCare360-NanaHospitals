@@ -7,7 +7,7 @@ Telehealth video consultations (WebRTC signalling, waiting room, chat) and Remot
 | Project | `src/server/Modules/HyFib.HealthCare360.Modules.VirtualCare` (layer 5, references Patients and Scheduling) |
 | Schema | `virtualcare` — `telehealth_sessions`, `telehealth_participants`, `telehealth_messages`, `rpm_programs`, `rpm_enrollments`, `rpm_devices`, `rpm_readings`, `rpm_thresholds`, `rpm_alerts` |
 | Requirements | TEL-01..06, RPM-01..05 |
-| Tests | `tests/Modules/HyFib.HealthCare360.Modules.VirtualCare.Tests` (join tokens, who goes straight back into a running call and whose waiting entry a browser takes over (`TelehealthRejoinTests`), a guest's name, judged character by character (`TelehealthGuestNameTests`), the server's list of who is admitted (`AdmittedPeopleTests`), the limit on failed guest joins (`GuestJoinLimiterTests`), session state machine, thresholds, units, adherence, FHIR and device parsers, device keys, ICE settings, alerts, the escalation clock and levels of unacknowledged critical alerts (`RpmEscalationTests`), who of the care team an alert can page and what it records when it cannot (`CareTeamPagingTests`), permissions, prescription notice channels); end to end, `TeleconsultationJourneyTests`, `TelehealthGuestRejoinTests` (a second guest with the same link waits, sent nothing of the call, while the first is admitted, and is declined; a guest admitted by mistake is removed and does not come straight back; a guest admitted by mistake sets up video only with the doctor, and each admission is audited with who let whom in; a guest removed as his browser comes back, or as his screen catches up, is told he is out of the call and given none of its chat (the hub's group join held at that moment, `TelehealthGroupJoins`); an Admit and a Decline of one person never both apply; the same browser joining again while it waits keeps its one entry, which the connection it left behind never takes out of the waiting room, and goes into the call with its credential when the doctor admits the entry at that moment; failed joins lock the link whatever connection they come from, but never keep the admitted patient out), `RpmAlertJourneyTests` (an alert sent to the care team by SMS and WhatsApp, and a failed send tried again), `RpmAlertEscalationTests` (an unacknowledged critical alert climbing once per level, each to someone new, driven through the job, and an acknowledged one not; a resolved alert and a paused enrolment not; two servers climbing at the same moment climbing once; another facility's own time and people; a reading saved as the job climbs its alert kept; the escalation page's own template and its fall back; an alert that pages nobody saying why and telling the alert handlers at once, a member with no mobile number named and told in-app), `DeviceReadingSharingTests` (readings shared with another provider through the FHIR API, and moved by a merge of duplicate records), and `AbdmExportTests` and `AbdmDataFlowTests` (home readings as ABDM wellness records, a month at a time) in `tests/HyFib.HealthCare360.IntegrationTests` |
+| Tests | `tests/Modules/HyFib.HealthCare360.Modules.VirtualCare.Tests` (join tokens, who goes straight back into a running call and whose waiting entry a browser takes over (`TelehealthRejoinTests`), a guest's name, judged character by character (`TelehealthGuestNameTests`), the server's list of who is admitted (`AdmittedPeopleTests`), the limit on failed guest joins (`GuestJoinLimiterTests`), session state machine, thresholds, units, adherence, FHIR and device parsers, device keys, ICE settings, alerts, the escalation clock and levels of unacknowledged critical alerts (`RpmEscalationTests`), a restricted patient's alert notices (`RpmRestrictedNoticeTests`), which hub calls a locked or ended session may make (`TelehealthSessionGateTests`), who of the care team an alert can page and what it records when it cannot (`CareTeamPagingTests`), readings measured before a device was assigned to the patient (`RpmDeviceReassignmentTests`), what the lists show of a patient whose chart the user may not open and how a family member is named (`WorkListPrivacyTests`), permissions, prescription notice channels); end to end, `TeleconsultationJourneyTests`, `TelehealthGuestRejoinTests` (a second guest with the same link waits, sent nothing of the call, while the first is admitted, and is declined; a guest admitted by mistake is removed and does not come straight back; a guest admitted by mistake sets up video only with the doctor, and each admission is audited with who let whom in; a guest removed as his browser comes back, or as his screen catches up, is told he is out of the call and given none of its chat (the hub's group join held at that moment, `TelehealthGroupJoins`); an Admit and a Decline of one person never both apply; the same browser joining again while it waits keeps its one entry, which the connection it left behind never takes out of the waiting room, and goes into the call with its credential when the doctor admits the entry at that moment; failed joins lock the link whatever connection they come from, but never keep the admitted patient out), `RpmAlertJourneyTests` (an alert sent to the care team by SMS and WhatsApp, and a failed send tried again), `RpmAlertEscalationTests` (an unacknowledged critical alert climbing once per level, each to someone new, driven through the job, and an acknowledged one not; a resolved alert and a paused enrolment not; two servers climbing at the same moment climbing once; another facility's own time and people; a reading saved as the job climbs its alert kept; the escalation page's own template and its fall back; an alert that pages nobody saying why and telling the alert handlers at once, a member with no mobile number named and told in-app), `DeviceReadingSharingTests` (readings shared with another provider through the FHIR API, and moved by a merge of duplicate records), `RpmDeviceReassignmentTests` (a reading queued on a device before it went to another patient not filed or alerted as theirs), `DeviceSilenceSweepTests` (a device silent for days alerting however many are merely quiet), `VirtualCareWorkListPrivacyTests` (the lists for a restricted and a sensitive-category patient, the administrator and break-the-glass, a cancellation answered without the details, a restricted patient's alert notices without name or reading, a second enrolment refused without the name, a start refused before anything starts and an end after break-the-glass ran out answered without the details), `TelehealthFamilyMemberTests` (a family member on a number of their own joining as a guest by their own name, removed from the call, and the patient joining as the patient), `TelehealthHubSessionTests` (a doctor's call over a WebSocket after the screen locks, still signalling but taking no new action, and after sign-out, only leaving; a portal account following a session's topic by the patients its number reaches, not its token's patient), and `AbdmExportTests` and `AbdmDataFlowTests` (home readings as ABDM wellness records, a month at a time) in `tests/HyFib.HealthCare360.IntegrationTests` |
 
 ## Telehealth
 
@@ -118,12 +118,20 @@ Telehealth video consultations (WebRTC signalling, waiting room, chat) and Remot
 ### Signalling hub — `/hubs/telehealth`
 
 The hub accepts anonymous connections (guests have no JWT) and authorises every method. SignalR sends the JWT as
-`access_token` for staff and portal users.
+`access_token` for staff and portal users. The token is checked when the connection opens, and a WebSocket outlives the
+session it was opened in, so every call of a staff or portal connection checks that session again (`TelehealthSessionGate`,
+a hub filter, with the API's `ISessionValidator`; review ID-5). A session that ended (signed out, revoked, expired) may
+call only `Leave`: anything else is refused, "Your session has ended. Sign in again." A locked screen may take no new
+action (join, admit, decline, chat, `Refresh`): "Your screen is locked. Unlock it to go on." The call it is already in
+keeps running: the media goes between the browsers, and `SendOffer`, `SendAnswer`, `SendIceCandidate`, `ChangeMediaMode`,
+`ReportQuality` and `Leave` still pass, so a doctor's screen locking mid-consultation does not cut the patient off. The hub
+is not closed when the token expires (`CloseOnAuthenticationExpiration`), which would cut a consultation every few minutes.
+A guest has no session and is not checked so.
 
 | Method (client → server) | Who | Effect |
 |---|---|---|
 | `JoinAsClinician(sessionId)` → `TelehealthJoinResult` | staff with `telehealth.consult` at the session's facility | joins the room; sees who is waiting; PHI access audited |
-| `JoinAsPatient(sessionId)` → `TelehealthJoinResult` | portal user with `portal.access` whose `PortalPatientScope` covers the patient | waiting room (re-admitted automatically to a running call after a reconnect, as the same user) |
+| `JoinAsPatient(sessionId)` → `TelehealthJoinResult` | portal user with `portal.access` whose `PortalPatientScope` covers the patient | on the account's own number (the patient, or family sharing it): waiting room, re-admitted automatically to a running call after a reconnect, as the same user. A family member who reaches the patient only through a family link, from a number of their own, joins as a `Guest` under their own account's name followed by "(family member)", never the patient's, waits for the doctor every time, and can be removed from the call |
 | `JoinAsGuest(sessionId, token, rejoinToken, name)` → `TelehealthJoinResult` | holder of the SMS/WhatsApp link | waiting room under the `name` they give (refused without one: "Please enter your name…"), unless `rejoinToken` is this browser's credential and the doctor admitted it (re-admitted to a running call, checked before the lock on failed joins); a browser still waiting takes over its entry; the answer carries the credential to keep; sees only the name they gave; failed new joins limited per link and per address (5 / 20, 15 minutes), and a connection refused 5 times is closed |
 | `Admit(sessionId, participantId?)` | clinician | admits one/all waiting, each only while still waiting (conditional update); starts the clock; refused while the patient's consent to a video consultation is not on record and the call is not yet under way. Each person admitted is audited `telehealth.participant_admitted` (warning: who admitted whom, the name they gave, role, joined and admitted at, `othersInCall`). The call screen always names the people it admits |
 | `Decline(sessionId, participantId, admitted)` | clinician | `admitted: false`: turns away one person still waiting (conditional update; left time recorded, `declined` sent to their screen, waiting room cleared if empty), audited `telehealth.participant_declined`. `admitted: true` ("Remove from call"): removes a guest in the call (every seat of their browser left, credential cleared, connections out of the room and sent `declined` with `removed`), audited `telehealth.participant_removed`. Each refuses a person no longer where the doctor's screen showed them |
@@ -151,20 +159,26 @@ Presence is stored with connection ids, so with the Redis backplane any API node
 or chat message is saved before it is pushed; a push that cannot be sent (Redis away, SCAL-02) is logged and the
 request or hub call that saved it still succeeds (REL-03), so nobody sends a chat message twice.
 
+A session's topic on `/hubs/events`, `tele:{sessionId}` (`VirtualCareRealtimeTopics`), is followed by staff with a
+telehealth permission at the session's facility, and by a portal account whose number reaches the session's patient now
+(`PortalPatientScope.CanAccessAsync`), as `JoinAsPatient` checks it, not by the patient the account's token was issued for:
+that patient may no longer be the account's (a family link revoked, a number changed), and the account may reach others
+(review ID-6, `TelehealthHubSessionTests`).
+
 ### Endpoints — `/api/v1/telehealth`
 
 | Method | Path | Permission | Request → Response |
 |---|---|---|---|
 | GET | `/config` | `telehealth.sessions.read` or `portal.access` | → `TelehealthConfig { iceServers[], earlyJoinMinutes, hubPath }` |
-| GET | `/sessions?date&to&practitionerId&status&mine` | `telehealth.sessions.read` | ≤ 31 days → `TelehealthSessionListItem[]` |
+| GET | `/sessions?date&to&practitionerId&status&mine` | `telehealth.sessions.read` | ≤ 31 days → `TelehealthSessionListItem[]`; a patient whose chart the caller may not open as on the doctor's worklist (see [Lists and restricted records](#lists-and-restricted-records)) |
 | GET | `/sessions/{id}` | `telehealth.sessions.read` | → `TelehealthSessionDetail` (participants with quality, who is admitted to a call in progress (`admitted`: `AdmittedPerson { participantId, role, displayName, admittedAt, inCall, leftAt }`), message count, link info); guard + PHI audit |
 | POST | `/sessions` | `telehealth.sessions.manage` | `CreateTelehealthSessionRequest` (appointmentId **or** patientId + practitionerId + scheduledStartAt, durationMinutes 5–120, sendLink) → 201 `TelehealthLinkIssued { sessionId, joinUrl, expiresAt, sent }` |
-| POST | `/sessions/{id}/start` | `telehealth.consult` | → `TelehealthSessionDetail` (visit created, appointment InConsultation); 422 `telehealth.consent_required` without the patient's consent to a video consultation |
+| POST | `/sessions/{id}/start` | `telehealth.consult` | → `TelehealthSessionDetail` (visit created, appointment InConsultation); 422 `telehealth.consent_required` without the patient's consent to a video consultation; 403 `patient.restricted` (naming no category) before anything is started, for a doctor who may not open the patient's chart: they could neither join the call nor write its notes |
 | POST | `/sessions/{id}/end` | `telehealth.consult` | `EndTelehealthSessionRequest` (qualityNotes) → `TelehealthSessionDetail` |
-| POST | `/sessions/{id}/cancel` | `telehealth.sessions.manage` | `CancelTelehealthSessionRequest` (reason) → `TelehealthSessionDetail` |
+| POST | `/sessions/{id}/cancel` | `telehealth.sessions.manage` | `CancelTelehealthSessionRequest` (reason) → `TelehealthSessionDetail`; end and cancel answer 204 instead to a caller who may not open the patient's chart (the change is made, its details not shown): the front desk cancelling from the list, or a doctor ending a call after their break-the-glass ran out, whose screen then reads the consultation again |
 | POST | `/sessions/{id}/resend-link` | `telehealth.sessions.manage` | → `TelehealthLinkIssued` (old link stops working) |
 | POST | `/sessions/{id}/recording-consent` | `telehealth.consult` | `RecordingConsentRequest { granted }` → 204 |
-| POST | `/sessions/{id}/telehealth-consent` | `telehealth.consult` | `TelehealthConsentRequest { notes }` (what the patient was told and agreed to, by voice; required, ≤ 800) → `TelehealthSessionDetail`; adds a `Telehealth` consent unless one is in force; chart access checked |
+| POST | `/sessions/{id}/telehealth-consent` | `telehealth.consult` | `TelehealthConsentRequest { notes }` (what the patient was told and agreed to, by voice; required, ≤ 800) → `TelehealthSessionDetail`; adds a `Telehealth` consent unless one is in force; 403 `patient.restricted` first, and nothing recorded, for a doctor who may not open the patient's chart |
 | GET | `/sessions/{id}/messages` | `telehealth.sessions.read` | → `TelehealthMessageDto[]` (PHI audit) |
 | POST | `/sessions/{id}/messages` | `telehealth.consult` | `PostTelehealthMessageRequest { text }` → 201 `TelehealthMessageDto` |
 
@@ -210,9 +224,9 @@ Permission `portal.access`, scoped by `PortalPatientScope`.
 | GET | `/dashboard` | `rpm.read` | → `RpmDashboard` (active/paused enrolments, open/critical alerts, silent devices, readings last 24 h, enrolments without a reading today) |
 | GET | `/programs?activeOnly` | `rpm.read` | → `RpmProgramDto[]` |
 | POST / PUT | `/programs`, `/programs/{id}` | `rpm.manage` | `SaveRpmProgramRequest` → 201 `{ id }` / 204 |
-| GET | `/enrollments?status&programId&practitionerId&search` | `rpm.read` | → `PagedResult<RpmEnrollmentListItem>` (critical alerts first) |
+| GET | `/enrollments?status&programId&practitionerId&search` | `rpm.read` | → `PagedResult<RpmEnrollmentListItem>` (critical alerts first; a patient whose chart the caller may not open as on the doctor's worklist) |
 | GET | `/enrollments/{id}` | `rpm.read` | → `RpmEnrollmentDetail` (care team: each member's `isPrimary`, `isActive`, `hasMobile`, so the screen shows who alerts cannot page; thresholds, devices, open alerts); guard + PHI audit |
-| POST | `/enrollments` | `rpm.manage` | `EnrollPatientRequest` (patientId, programId, careTeamPractitionerIds, primaryPractitionerId, startDate, goals, notes) → 201 `{ id }` |
+| POST | `/enrollments` | `rpm.manage` | `EnrollPatientRequest` (patientId, programId, careTeamPractitionerIds, primaryPractitionerId, startDate, goals, notes) → 201 `{ id }`; 409 `rpm.already_enrolled` "This patient is already enrolled in {programme}." (not by name: whoever enrols may not open a restricted patient's record) |
 | PUT | `/enrollments/{id}` | `rpm.manage` | `UpdateEnrollmentRequest` (care team, status, statusReason — required to withdraw, goals, notes, **version**) → 204 |
 | DELETE | `/enrollments/{id}` | `rpm.manage` | only while it has no readings or alerts → 204 |
 | PUT | `/enrollments/{id}/thresholds` | `rpm.manage` | `SetThresholdsRequest { thresholds[{ type, min, max, criticalMin, criticalMax }], version }` → 204 |
@@ -225,13 +239,16 @@ Permission `portal.access`, scoped by `PortalPatientScope`.
 | POST | `/devices/{id}/rotate-key` | `rpm.manage` | → `DeviceKeyIssued` |
 | POST | `/devices/{id}/assign` | `rpm.manage` | `AssignDeviceRequest { enrollmentId? }` (null = unassign) → 204 |
 | POST | `/devices/{id}/deactivate` | `rpm.manage` | → 204 (key stops working) |
-| GET | `/alerts?status&severity&enrollmentId&patientId` | `rpm.read` | active by default, critical first → `PagedResult<RpmAlertDto>` (with `escalationLevel`, `escalatedAt`, `escalations`, `pagingGap`, `nobodyPaged`) |
+| GET | `/alerts?status&severity&enrollmentId&patientId` | `rpm.read` | active by default, critical first → `PagedResult<RpmAlertDto>` (with `escalationLevel`, `escalatedAt`, `escalations`, `pagingGap`, `nobodyPaged`); an alert of a patient whose chart the caller may not open without its reading, message or notes |
 | POST | `/alerts/{id}/acknowledge` | `rpm.alerts.manage` | `AlertActionRequest { notes }` → 204 |
 | POST | `/alerts/{id}/resolve` | `rpm.alerts.manage` | `AlertActionRequest { notes }` → 204 |
 | POST | `/ingest` | anonymous, `RequireRateLimiting(RateLimitPolicies.Device)` (120 a minute per device key), header `X-Device-Key` | see below → `IngestResult { accepted, duplicates, rejected[], alertsRaised }` |
 
 **Device ingestion (`POST /api/v1/rpm/ingest`).** Unknown or wrong keys get the same 401; bodies over 1 MB are
-refused. Bodies accepted (≤ 500 readings):
+refused. A reading the device measured before it was assigned to the patient (`RpmDevice.MeasuredForCurrentPatient`,
+to the second) is rejected: a device given to another patient keeps its key, and a store-and-forward device sends what
+it queued, so it was someone else's (enter it by hand if it was this patient's). Assigning a device again to the
+enrolment it already reports for keeps the time it was assigned. Bodies accepted (≤ 500 readings):
 
 ```json
 { "readings": [ { "type": "SystolicBp", "value": 128, "unit": "mmHg", "measuredAt": "2026-09-26T08:15:00+05:30" },
@@ -257,7 +274,12 @@ enrolment ([interop.md](interop.md#abdm-health-records-ehr-08)).
 **Alert routing (RPM-03).** New or escalated alerts: SMS/WhatsApp `rpm.alert` to the active care-team practitioners with
 a mobile number (first name + UHID only), queued in the outbox in the ingestion transaction; in-app notification to every
 holder of `rpm.alerts.manage` in the facility after commit. A send that fails is tried again until it goes, for 6 hours,
-and the alert stays open in the queue meanwhile (`RpmAlertJourneyTests`).
+and the alert stays open in the queue meanwhile (`RpmAlertJourneyTests`). Every alert handler reads the in-app notices,
+whoever may open the record, so a restricted (VIP) patient, or one merged into a restricted record
+(`PatientAccessGuard.RestrictedPatientsAsync`), is named there only `Restricted patient (<UHID>)`, and the notice carries
+no reading: its body is `Restricted record` (`RpmAlertNotices`); the alert shows the reading to whoever may open the
+record. The escalation notices below do the same. The care team's pages still name the patient by first name and UHID
+(`RpmRestrictedNoticeTests`, `VirtualCareWorkListPrivacyTests`).
 
 **Who could not be paged (RPM-03).** Paging no longer skips anyone in silence (`CareTeamPaging`). The alert records why
 the care team was not all paged (`pagingGap`): `Nobody was paged by SMS: no care team on file.`, `… nobody in the care team
@@ -300,7 +322,8 @@ Notification templates with the key `rpm.alert_escalation`, for example
 `HC360 RPM: {{patient}} {{reading}}, unacknowledged {{minutes}} min, last at {{time}}.` On a channel where it is not set up
 (or switched off) the page goes in the care team's `rpm.alert` with the reading alone, as the care team was paged; whether
 that template is registered with the operator or approved by Meta is the hospital's to check, not something HC360 knows.
-The in-app notice reads `Critical alert not acknowledged: <first name> (<UHID>)`, its body saying how long and to whom.
+The in-app notice reads `Critical alert not acknowledged: <first name> (<UHID>)`, its body saying how long and to whom;
+for a restricted patient `Critical alert not acknowledged: Restricted patient (<UHID>)`, with no reading.
 
 A job that was stopped climbs straight to the level due. Each level is recorded on the alert (`escalations`) and audited
 (`rpm.alert_escalated`, Critical, with the level, how long, how many were paged and told, and who could not be reached; the
@@ -326,6 +349,16 @@ level its age calls for. The demo seed's critical alerts are stored as already e
 never pages whatever the time of day. If a hospital does not want the burst on upgrade, it acknowledges or resolves what is
 open first.
 
+## Lists and restricted records
+
+The video consultation list, the monitoring worklist and the alert queue show a patient whose chart the caller may not
+open (`PatientAccessGuard.WithheldChartsAsync`) as the doctor's worklist and the bed board do (EHR-07,
+`WorkListPrivacy`): a restricted (VIP) record as "Restricted patient"; a record in a sensitive category the caller does
+not hold by name. Either way an alert's reading goes (`readingType`, `value`, `unit` and `notes` empty, `message`
+"Restricted record" or "Confidential record"); the UHID, times, status, kind and severity stay, so the work is seen and
+done. Opening the consultation, the enrolment, its readings or trends follows the chart's rule as before,
+break-the-glass included (`VirtualCareWorkListPrivacyTests`).
+
 ## Events handled
 
 | Event | Effect |
@@ -350,11 +383,13 @@ No events are raised. Real time: `telehealth.changed` on `Topics.Facility(facili
 
 ## Background job
 
-`VirtualCareJobs` (only when `PlatformOptions.RunsJobs`). Every minute: climbs the escalation levels due of critical alerts
-nobody acknowledged (`VirtualCareMonitor.EscalateUnacknowledgedAsync`, across facilities, each level claimed in the
-database, above). Every 15 minutes: marks unstarted sessions `Missed` one hour after their end; raises a `DeviceSilence`
-alert once per silence for assigned devices of active enrolments with no contact for `rpm.deviceSilenceHours`, nudges the
-patient and notifies the care team in-app.
+`VirtualCareJobs` (only when `PlatformOptions.RunsJobs`). Every minute: climbs the escalation levels due of critical
+alerts nobody acknowledged (`VirtualCareMonitor.EscalateUnacknowledgedAsync`, across facilities, each level claimed in
+the database, above). Every 15 minutes: marks unstarted sessions `Missed` one hour after their end; raises a
+`DeviceSilence` alert once per silence for assigned devices of active enrolments with no contact for
+`rpm.deviceSilenceHours`, nudges the patient and notifies the care team in-app. Each facility's threshold is applied in
+the query, the longest silent first, at most 200 a round (the rest at the next round), so devices merely quiet for a
+while never fill the batch and keep a real silence from alerting (`DeviceSilenceSweepTests`).
 
 Audit: `rpm.alert_escalated` (Critical) for each level an unacknowledged critical alert climbs, beside the alert's own data
 audit.

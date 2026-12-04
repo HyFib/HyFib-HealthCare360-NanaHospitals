@@ -2,17 +2,27 @@ using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Hosting;
 using HyFib.HealthCare360.Platform.Networking;
+using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
+using HyFib.HealthCare360.Platform.Settings;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace HyFib.HealthCare360.Platform.Identity;
 
 /// <summary>Roles and facilities given to a user, and the user reactivated, as asked for.</summary>
 /// <param name="AllFacilities">Every facility given, those added later included (<see cref="User.AllFacilities"/>).</param>
-public sealed record UserGrantPayload(Guid UserId, IReadOnlyList<Guid> RoleIds, IReadOnlyList<Guid> FacilityIds, bool Activate, bool AllFacilities = false);
+/// <param name="NewAccount">
+/// An account just created on a hospital's live server, which nobody can sign in to yet: approved, its temporary password is
+/// made and sent to <paramref name="Phone"/> and <paramref name="Email"/>, the account's own mobile number and e-mail address
+/// as its creator gave them and the approver saw them (<see cref="GrantApprovals.AskForUserAsync"/>). Nobody is shown it.
+/// </param>
+public sealed record UserGrantPayload(
+    Guid UserId, IReadOnlyList<Guid> RoleIds, IReadOnlyList<Guid> FacilityIds, bool Activate, bool AllFacilities = false, bool NewAccount = false,
+    string? Phone = null, string? Email = null);
 
 /// <summary>Permissions added to a role, as asked for.</summary>
 public sealed record RoleGrantPayload(Guid RoleId, IReadOnlyList<string> Permissions);
@@ -62,8 +72,12 @@ internal sealed class GrantLatch
 /// </summary>
 internal sealed class GrantApprovals(
     HospitalDbContext db, ICurrentUser current, IPermissionService permissions, PermissionRegistry registry, IAuditLogger audit, IApprovals approvals,
-    GrantLatch latch, TimeProvider time)
+    GrantLatch latch, PasswordHashing hashing, INotificationService notifications, ISessionValidator sessions, IOptions<PlatformOptions> platform,
+    ISettingsService settings, TimeProvider time)
 {
+    /// <summary>The audit entry of a new account's temporary password, sent once its access is approved.</summary>
+    public const string NewAccountPasswordAction = "user.temporary_password_sent";
+
     public const string UserGrantKind = "identity.user_grant";
     public const string RoleGrantKind = "identity.role_grant";
 
@@ -168,10 +182,14 @@ internal sealed class GrantApprovals(
 
     /// <summary>
     /// Asks a second person to give <paramref name="user"/> these roles and facilities, or all facilities
-    /// (<paramref name="allFacilities"/>), or to reactivate them.
+    /// (<paramref name="allFacilities"/>), or to reactivate them. For an account just created on a live server
+    /// (<paramref name="newAccount"/>), the approver also sees, in full, the mobile number and e-mail address its creator gave,
+    /// where its temporary password goes once it is approved: nobody can sign in to the account before, and nobody is shown
+    /// the password, so the creator cannot take over the account they made by giving numbers of their own (ID-2).
     /// </summary>
     public async Task<Result<ApprovalRequestDto>> AskForUserAsync(
-        User user, IReadOnlyList<Guid> roleIds, IReadOnlyList<Guid> facilityIds, bool allFacilities, bool activate, string? reason, CancellationToken ct)
+        User user, IReadOnlyList<Guid> roleIds, IReadOnlyList<Guid> facilityIds, bool allFacilities, bool activate, string? reason, CancellationToken ct,
+        bool newAccount = false)
     {
         var roleNames = await db.Set<Role>().IgnoreQueryFilters().Where(r => roleIds.Contains(r.Id)).OrderBy(r => r.Name).Select(r => r.Name).ToListAsync(ct);
         var facilityNames = await db.Set<Facility>().IgnoreQueryFilters().Where(f => facilityIds.Contains(f.Id)).OrderBy(f => f.Name).Select(f => f.Name).ToListAsync(ct);
@@ -204,6 +222,15 @@ internal sealed class GrantApprovals(
         }
 
         details.Add(new("Roles held now", held.Count == 0 ? "None" : string.Join(", ", held)));
+        if (newAccount)
+        {
+            parts.Add("a new account, its temporary password sent to the mobile number and e-mail address given for it");
+            details.Add(new("New account's mobile number", user.Phone ?? "None"));
+            details.Add(new("New account's e-mail address", user.Email ?? "None"));
+            details.Add(new("What approving does",
+                "The new account gets these roles and facilities, and its temporary password is sent to this mobile number and e-mail address: nobody is shown it, you included. Check they are the holder's own."));
+        }
+
         var facility = current.FacilityId ?? user.DefaultFacilityId ?? facilityIds.FirstOrDefault();
         if (facility == Guid.Empty)
         {
@@ -213,7 +240,9 @@ internal sealed class GrantApprovals(
         return await approvals.RequestAsync(
             UserGrantKind,
             new ApprovalSubject(nameof(User), user.Id, user.Version, facility, null),
-            new UserGrantPayload(user.Id, [.. roleIds.Distinct()], allFacilities ? [] : [.. facilityIds.Distinct()], activate, allFacilities),
+            new UserGrantPayload(
+                user.Id, [.. roleIds.Distinct()], allFacilities ? [] : [.. facilityIds.Distinct()], activate, allFacilities, newAccount,
+                newAccount ? user.Phone : null, newAccount ? user.Email : null),
             $"Access for {user.DisplayName}: {string.Join("; ", parts)}",
             details,
             string.IsNullOrWhiteSpace(reason) ? NoReason : reason,
@@ -277,6 +306,39 @@ internal sealed class GrantApprovals(
         return new PendingUserGrant(request.Id, asked.RoleIds, asked.FacilityIds, asked.Activate, request.RequestedByName, request.RequestedAt, asked.AllFacilities);
     }
 
+    /// <summary>
+    /// Whether this is a new account made on a hospital's live server whose mobile number and e-mail address nobody else has
+    /// checked yet: its access was asked for as a new account's (<see cref="UserGrantPayload.NewAccount"/>), and no temporary
+    /// password has been sent it since (<see cref="NewAccountPasswordAction"/>). Until one is, only a second administrator,
+    /// shown the numbers, has one sent (approving its access, asked for again if a request was withdrawn or refused): a reset
+    /// is refused, or the administrator who made the account, giving numbers of their own, would be sent its password (ID-2).
+    /// </summary>
+    public async Task<bool> NewAccountUncheckedAsync(Guid userId, CancellationToken ct)
+    {
+        var asked = await db.Set<ApprovalRequest>().IgnoreQueryFilters().AsNoTracking()
+            .Where(r => r.Kind == UserGrantKind && r.SubjectId == userId)
+            .Select(r => r.Payload)
+            .ToListAsync(ct);
+        if (!asked.Any(p => ApprovalPayload.Read<UserGrantPayload>(p).NewAccount))
+        {
+            return false;
+        }
+
+        var entity = userId.ToString();
+        return !await db.Set<AuditEvent>().AsNoTracking()
+            .AnyAsync(e => e.Category == AuditCategories.Security && e.Action == NewAccountPasswordAction && e.EntityId == entity, ct);
+    }
+
+    /// <summary>
+    /// Makes an unchecked new account's temporary password and sends it to the account's own mobile number and e-mail address
+    /// when its access is given at once, by someone nobody else may check (a hospital setting up with one approver), audited.
+    /// Returns where it went, masked.
+    /// </summary>
+    internal Task<IReadOnlyList<string>> SendNewAccountPasswordAloneAsync(User user, GrantDecision decision, CancellationToken ct) =>
+        QueueNewAccountPasswordAsync(user,
+            to => $"Temporary password of the new account {user.UserName} sent to their {to}, its access given by {current.DisplayName ?? current.UserName} alone",
+            new { decision = decision.ToString() }, ct);
+
     /// <summary>The permissions waiting to be added to this role, if any.</summary>
     public async Task<PendingRoleGrant?> PendingForRoleAsync(Guid roleId, CancellationToken ct)
     {
@@ -310,6 +372,19 @@ internal sealed class GrantApprovals(
         if (!user.IsActive && !asked.Activate)
         {
             return Error.Rule("access.user_inactive", $"{user.UserName} was deactivated after this was asked for, so nothing was given.");
+        }
+
+        // A new account's temporary password goes where the approver saw it would: changed since, it is asked for again.
+        if (asked.NewAccount && (!string.Equals(user.Phone, asked.Phone, StringComparison.Ordinal) || !string.Equals(user.Email, asked.Email, StringComparison.Ordinal)))
+        {
+            return Error.Rule("approval.stale",
+                $"{user.DisplayName}'s mobile number or e-mail address changed after this was asked for, so nothing was given. Ask again, for the account as it is now.");
+        }
+
+        if (asked.NewAccount
+            && await CredentialNotices.NewAccountUnreachableAsync(settings, user.DefaultFacilityId, user.DisplayName, user.Phone, user.Email, ct) is { } unreachable)
+        {
+            return Error.Rule("user.password_unsendable", $"Nothing was given. {unreachable}");
         }
 
         var mayManage = await AccessAdminEndpoints.EnsureMayManageAsync(user.Id, db, current, permissions, ct);
@@ -356,7 +431,44 @@ internal sealed class GrantApprovals(
         });
         db.AfterCommit(() => permissions.Invalidate(user.Id));
         var facilitiesGiven = allFacilities ? "all facilities" : Count(added.Count, "facility", "facilities");
-        return $"{Count(roles.Count, "role")}, {facilitiesGiven}{(reactivated ? ", reactivated" : string.Empty)}";
+        var sent = asked.NewAccount ? await SendNewAccountPasswordAsync(user, request, ct) : null;
+        return $"{Count(roles.Count, "role")}, {facilitiesGiven}{(reactivated ? ", reactivated" : string.Empty)}{sent}";
+    }
+
+    /// <summary>
+    /// Makes an approved new account's temporary password, in the approval's transaction, and sends it to the account's own
+    /// mobile number and e-mail address, as the approver saw them: nobody is shown it, the approver included. Returns how the
+    /// approval's outcome says where it went.
+    /// </summary>
+    private async Task<string> SendNewAccountPasswordAsync(User user, ApprovalRequest request, CancellationToken ct)
+    {
+        var sentTo = await QueueNewAccountPasswordAsync(user,
+            to => $"Temporary password of the new account {user.UserName} sent to their {to}, asked for by {request.RequestedByName}, approved by {current.DisplayName ?? current.UserName}",
+            new { approval = request.Id, requestedBy = request.RequestedBy }, ct);
+        return $"; temporary password sent to the {string.Join(" and ", sentTo)} given for the account (nobody was shown it)";
+    }
+
+    /// <summary>
+    /// Makes the new account's temporary password, in the caller's transaction, sends it to the account's own numbers and
+    /// audits it (<see cref="NewAccountPasswordAction"/>, which ends <see cref="NewAccountUncheckedAsync"/>).
+    /// <paramref name="summary"/> makes the audit's summary from where it went, masked; it is never parsed as a format, so
+    /// names with braces in them ("Admin {IT}") are written as they are.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> QueueNewAccountPasswordAsync(User user, Func<string, string> summary, object details, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var (password, ended) = await AccountApprovals.ResetPasswordAsync(db, user, hashing, platform, now, ct);
+        var sentTo = CredentialNotices.QueueTemporaryPassword(notifications, user, password, user.TemporaryPasswordExpiresAt!.Value, now);
+        audit.Add(new AuditEntry(AuditCategories.Security, NewAccountPasswordAction,
+            Fit(summary(string.Join(" and ", sentTo)), 1000))
+        {
+            EntityType = nameof(User),
+            EntityId = user.Id.ToString(),
+            Severity = AuditSeverity.Warning,
+            Details = new { details, sentTo },
+        });
+        db.AfterCommit(() => AccountApprovals.Invalidate(sessions, ended));
+        return sentTo;
     }
 
     /// <summary>

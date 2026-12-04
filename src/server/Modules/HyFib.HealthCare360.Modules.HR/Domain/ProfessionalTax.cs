@@ -60,15 +60,59 @@ public sealed record ProfessionalTaxSchedule(
     }
 }
 
+/// <summary>
+/// An employee's time on the rolls in the half-year a half-yearly professional tax is levied for (April–September or
+/// October–March), up to the end of the month being paid or their last working day, whichever is sooner.
+/// </summary>
+/// <param name="Months">The months of the half-year they were on the rolls in, up to this one: what a month's pay is projected over
+/// when HC360 has no earlier payslip of the half-year.</param>
+/// <param name="Days">Their days on the rolls in the half-year.</param>
+/// <param name="LeavesThisMonth">Their last working day is in the month being paid.</param>
+/// <param name="EarlierMonths">The months of the half-year before the one being paid.</param>
+public sealed record HalfYearService(int Months, int Days, bool LeavesThisMonth, IReadOnlyList<int> EarlierMonths)
+{
+    /// <summary>The service of someone who joined on <paramref name="joiningDate"/> (and leaves on <paramref name="leavingDate"/>) in the half-year of the month paid.</summary>
+    public static HalfYearService Of(int year, int month, DateOnly joiningDate, DateOnly? leavingDate)
+    {
+        var months = ProfessionalTaxCalculator.HalfYearMonths(year, month);
+        var start = new DateOnly(months[0].Year, months[0].Month, 1);
+        var monthEnd = new DateOnly(year, month, DateTime.DaysInMonth(year, month));
+        var from = joiningDate > start ? joiningDate : start;
+        var to = leavingDate is { } left && left < monthEnd ? left : monthEnd;
+        var served = to < from ? 0 : months.Count(m => new DateOnly(m.Year, m.Month, DateTime.DaysInMonth(m.Year, m.Month)) >= from && new DateOnly(m.Year, m.Month, 1) <= to);
+        return new HalfYearService(
+            served,
+            to < from ? 0 : to.DayNumber - from.DayNumber + 1,
+            leavingDate is { } leaving && leaving.Year == year && leaving.Month == month,
+            [.. months.Take(months.Count - 1).Select(m => m.Month)]);
+    }
+}
+
 /// <summary>Pure professional-tax rules.</summary>
 public static class ProfessionalTaxCalculator
 {
+    /// <summary>
+    /// A half-yearly professional tax is levied on those who hold their appointment for at least sixty days in the half-year
+    /// (the Tamil Nadu municipal and panchayat profession tax): fewer days pay none for it.
+    /// </summary>
+    public const int HalfYearlyMinimumDays = 60;
+
     /// <summary>
     /// Tax for <paramref name="month"/>. Monthly states use that month's gross (with the February amount where
     /// defined). Half-yearly states charge only in their deduction months, on the half-year's income
     /// (<paramref name="halfYearIncome"/>; when unknown, the month's gross × 6 is used as a projection).
     /// </summary>
-    public static decimal Compute(ProfessionalTaxSchedule? schedule, int month, decimal monthlyGross, decimal? halfYearIncome = null)
+    public static decimal Compute(ProfessionalTaxSchedule? schedule, int month, decimal monthlyGross, decimal? halfYearIncome = null) =>
+        Compute(schedule, month, monthlyGross, halfYearIncome, service: null);
+
+    /// <summary>
+    /// Tax for <paramref name="month"/>, a half-yearly tax judged on the employee's own time on the rolls in the half-year
+    /// (<paramref name="service"/>): none for fewer than <see cref="HalfYearlyMinimumDays"/> days; collected in the half-year's
+    /// deduction month, or in a leaver's last month when no deduction month of the half-year has come yet (they are not paid in
+    /// the one to come); on the half-year's income, or, with no earlier payslip of the half-year, the month's gross over the
+    /// months they were on the rolls in it, not six. Without <paramref name="service"/>, as the overload without it.
+    /// </summary>
+    public static decimal Compute(ProfessionalTaxSchedule? schedule, int month, decimal monthlyGross, decimal? halfYearIncome, HalfYearService? service)
     {
         if (schedule is null || schedule.Bands.Count == 0 || monthlyGross <= 0)
         {
@@ -77,12 +121,18 @@ public static class ProfessionalTaxCalculator
 
         if (schedule.Frequency == ProfessionalTaxFrequency.HalfYearly)
         {
-            if (!schedule.DeductionMonths.Contains(month))
+            var leaving = service is { LeavesThisMonth: true } && !service.EarlierMonths.Any(schedule.DeductionMonths.Contains);
+            if (!schedule.DeductionMonths.Contains(month) && !leaving)
             {
                 return 0;
             }
 
-            return BandFor(schedule, halfYearIncome ?? monthlyGross * 6)?.Amount ?? 0;
+            if (service is { Days: < HalfYearlyMinimumDays })
+            {
+                return 0;
+            }
+
+            return BandFor(schedule, halfYearIncome ?? (monthlyGross * (service?.Months ?? 6)))?.Amount ?? 0;
         }
 
         var band = BandFor(schedule, monthlyGross);

@@ -303,11 +303,14 @@ Points we would most like checked:
 | 50 | `message.payment.not_captured` | The payment has not been completed. Please try again or pay at the hospital. | भुगतान पूरा नहीं हुआ है। कृपया फिर कोशिश करें या अस्पताल में भुगतान करें। | |
 | 51 | `message.payment.not_started` | No online payment was started for this appointment. | इस अपॉइंटमेंट के लिए कोई ऑनलाइन भुगतान शुरू नहीं किया गया था। | |
 | 52 | `message.payment.order_mismatch` | This payment does not belong to this appointment. | यह भुगतान इस अपॉइंटमेंट का नहीं है। | |
+| 52a | `message.payment.order_paid` | Another payment is already recorded on this order. | इस ऑर्डर पर एक और भुगतान पहले से दर्ज है। | |
 | 53 | `message.payment.unavailable` | Online payment is not available right now. Please pay at the hospital. | ऑनलाइन भुगतान अभी उपलब्ध नहीं है। कृपया अस्पताल में भुगतान करें। | |
 | 54 | `message.payment.amount` | Enter an amount greater than zero. | शून्य से अधिक राशि दर्ज करें। | |
 | 55 | `message.portal.account_required` | Sign in to the patient portal first. | पहले रोगी पोर्टल में साइन इन करें। | |
 | 56 | `message.portal.patient_denied` | This record is not linked to your mobile number. | यह रिकॉर्ड आपके मोबाइल नंबर से जुड़ा नहीं है। | |
 | 57 | `message.portal.whatsapp_not_holder` | WhatsApp messages can be switched on or off only by signing in with the patient's own mobile number. | WhatsApp संदेश केवल रोगी के अपने मोबाइल नंबर से साइन इन करके ही चालू या बंद किए जा सकते हैं। | |
+| 57a | `message.portal.consent_patient_only` | Only the patient can switch these messages on, signed in with a mobile number that is theirs alone. They can also ask at the hospital. | ये संदेश केवल रोगी ही चालू कर सकते हैं, उस मोबाइल नंबर से साइन इन करके जो केवल उनका अपना हो। वे अस्पताल में भी कह सकते हैं। | |
+| 57b | `message.portal.nominee_patient_only` | Only the patient can name or change their nominee, signed in with a mobile number that is theirs alone. They can also do it at the hospital. | नामांकित व्यक्ति को केवल रोगी ही चुन या बदल सकते हैं, उस मोबाइल नंबर से साइन इन करके जो केवल उनका अपना हो। वे यह अस्पताल में भी कर सकते हैं। | |
 | 58 | `message.portal.family_already_linked` | This family member is already in your family. | यह सदस्य पहले से आपके परिवार में जुड़ा है। | |
 | 59 | `message.portal.family_already_sees` | This mobile number can already see the record. | यह मोबाइल नंबर पहले से ही यह रिकॉर्ड देख सकता है। | |
 | 60 | `message.portal.family_code_expired` | This code can no longer be used. Ask for a new one. | यह कोड अब इस्तेमाल नहीं किया जा सकता। नया कोड माँगें। | |

@@ -31,6 +31,9 @@ public sealed record AdjustmentLineDto(
     decimal UnitCost,
     decimal Value);
 
+/// <param name="CountedBy">
+/// For a count's variances, who entered its counts: makers of the variances, as the requester is, who may not approve them.
+/// </param>
 public sealed record AdjustmentDetail(
     Guid Id,
     string Number,
@@ -47,7 +50,8 @@ public sealed record AdjustmentDetail(
     string? RejectReason,
     Guid? PhysicalCountId,
     IReadOnlyList<AdjustmentLineDto> Lines,
-    uint Version);
+    uint Version,
+    IReadOnlyList<string>? CountedBy = null);
 
 /// <param name="ItemType">Count only one kind of item (cycle count), e.g. drugs this week, surgicals next.</param>
 public sealed record StartCountRequest(Guid StoreId, ItemType? ItemType, Guid? CategoryId, string? Remarks);
@@ -77,6 +81,9 @@ public sealed record CountListItem(
     int CountedLines,
     Guid? AdjustmentId);
 
+/// <param name="Supplier">
+/// Who the batch row's stock was bought from: the same lot from two suppliers is two rows, and two lines alike but for it.
+/// </param>
 public sealed record CountLineDto(
     Guid Id,
     Guid ItemId,
@@ -88,7 +95,8 @@ public sealed record CountLineDto(
     decimal? CountedQuantity,
     decimal? VarianceQuantity,
     decimal UnitCost,
-    string? Remarks);
+    string? Remarks,
+    string? Supplier = null);
 
 public sealed record CountDetail(
     Guid Id,

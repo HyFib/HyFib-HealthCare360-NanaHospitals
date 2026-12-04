@@ -167,6 +167,9 @@ internal sealed class LinenService(HospitalDbContext db, INumberSeries numbers, 
             }
         }
 
+        // The number, the movement and the counts it changes are kept together or not at all: a save that fails (another
+        // count changed meanwhile) leaves no gap in the linen register.
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var movement = new LinenMovement
         {
             FacilityId = facility,
@@ -186,6 +189,11 @@ internal sealed class LinenService(HospitalDbContext db, INumberSeries numbers, 
         };
         db.Add(movement);
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
         return Dto(movement);
     }
 

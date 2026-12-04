@@ -91,16 +91,19 @@ internal static class AbdmEndpoints
 
         // Checking a patient's ABHA with ABDM at the desk (AbhaVerificationService): a code to the mobile number linked to
         // the ABHA on the record, which the patient reads out. Identity checks need the identity permission, as Aadhaar's do.
+        // A check shows who the ABHA belongs to, so each follows the rule of the patient's record (restricted records, for
+        // the record kept too), refusing with nothing about the patient.
         abdm.MapGet("/patients/{patientId:guid}/abha-checks", async (Guid patientId, AbhaVerificationService service, CancellationToken ct) =>
-                TypedResults.Ok(await service.ListAsync(patientId, ct)))
+                (await service.ListAsync(patientId, ct)).ToOk())
             .RequirePermission(PatientsPermissions.Read);
         abdm.MapPost("/patients/{patientId:guid}/abha-checks", async (Guid patientId, AbhaVerificationStart input, AbhaVerificationService service, CancellationToken ct) =>
                 (await service.StartAsync(patientId, input, ct)).ToOk())
             .RequirePermission(PatientsPermissions.IdentityVerify)
             .WithValidation<AbhaVerificationStart>();
-        // The hospital as HIU (ABDM M3): asking the patient to share their records at other providers.
+        // The hospital as HIU (ABDM M3): asking the patient to share their records at other providers. Each of these follows
+        // the chart's rule (restricted records and sensitive categories, for the record kept too), refusing with no category.
         abdm.MapGet("/patients/{patientId:guid}/consent-requests", async (Guid patientId, AbdmConsentRequestService service, CancellationToken ct) =>
-                TypedResults.Ok(await service.ListAsync(patientId, ct)))
+                (await service.ListAsync(patientId, ct)).ToOk())
             .RequirePermission(InteropPermissions.AbdmRecordsRequest);
         abdm.MapPost("/patients/{patientId:guid}/consent-requests", async (Guid patientId, AbdmConsentRequestInput input, AbdmConsentRequestService service, CancellationToken ct) =>
                 (await service.RequestAsync(patientId, input, ct)).ToOk())
@@ -113,7 +116,7 @@ internal static class AbdmEndpoints
                 (await service.RequestAsync(patientId, artefactId, ct)).ToOk())
             .RequirePermission(InteropPermissions.AbdmRecordsRequest);
         abdm.MapGet("/patients/{patientId:guid}/received-records", async (Guid patientId, AbdmHealthInformationService service, CancellationToken ct) =>
-                TypedResults.Ok(await service.ListAsync(patientId, ct)))
+                (await service.ListAsync(patientId, ct)).ToOk())
             .RequirePermission(InteropPermissions.AbdmRecordsRequest);
         abdm.MapGet("/patients/{patientId:guid}/received-records/{recordId:guid}", async (Guid patientId, Guid recordId, AbdmHealthInformationService service, CancellationToken ct) =>
                 (await service.ReadAsync(patientId, recordId, ct)).ToOk())

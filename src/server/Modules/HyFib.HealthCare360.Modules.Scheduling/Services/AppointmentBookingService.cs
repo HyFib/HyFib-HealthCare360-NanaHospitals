@@ -336,6 +336,22 @@ public sealed class AppointmentBookingService(
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await AdvisoryLocks.AcquireAsync(db, [AdvisoryLocks.SlotKey(command.PractitionerId, command.StartsAt), AdvisoryLocks.PatientKey(command.PatientId)], ct);
 
+        // Read again under the patient's lock, which a merge and a recorded death take too (PatientsMergedHandler,
+        // PatientDeceasedHandler): one saved while this booking waited is seen now, so nothing is booked for a record merged
+        // away or a patient who has died.
+        var standing = await db.Set<Patient>().AsNoTracking().Where(p => p.Id == patient.Id)
+            .Select(p => new { p.MergedIntoPatientId, p.IsDeceased, p.IsActive })
+            .FirstAsync(ct);
+        if (standing.MergedIntoPatientId is not null)
+        {
+            return Error.Rule("patient.merged", "This record was merged into another UHID. Book with the surviving record.");
+        }
+
+        if (standing.IsDeceased || !standing.IsActive)
+        {
+            return Error.Rule("patient.inactive", "Appointments cannot be booked for inactive or deceased patients.");
+        }
+
         // The doctor's schedule lock, shared, before the slot is worked out: a leave or a change to the doctor's sessions,
         // which takes it alone, and this booking take turns. A booking made after the leave sees no slot; one made before it
         // is there when the leave reads who it strands, and its patient is told. A reschedule frees the old doctor's slot,
@@ -414,6 +430,11 @@ public sealed class AppointmentBookingService(
 
         if (replacing is not null)
         {
+            // The orders the booking had before its current one that no payment was found on go with it to the new booking
+            // (Appointment.MarkRescheduled): loaded here, they are the booking's ReplacedOrders.
+            await db.Set<ReplacedPaymentOrder>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                .Where(o => o.AppointmentId == replacing.Id && o.GatewayPaymentId == null)
+                .LoadAsync(ct);
             var moved = replacing.MarkRescheduled(appointment, rescheduleReason, currentUser.UserId, now);
             if (moved.IsFailure)
             {

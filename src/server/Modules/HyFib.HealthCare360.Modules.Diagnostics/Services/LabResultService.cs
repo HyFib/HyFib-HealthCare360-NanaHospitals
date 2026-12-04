@@ -162,8 +162,10 @@ internal sealed class LabResultService(
         // sample's own result sheet, with the critical call, QC override and tube-number notice asked for there.
         if (request.Bulk)
         {
+            var fromAssigned = await CalculatedFromAssignedAsync(toVerify, ct);
             var notNormal = toVerify
-                .Select(r => (Result: r, Reasons: BulkVerification.WhyNotNormal(r, HasTubeNumberNotice(r, noticedTubes), calls[r.Id])))
+                .Select(r => (Result: r, Reasons: BulkVerification.WhyNotNormal(
+                    r, HasTubeNumberNotice(r, noticedTubes), calls[r.Id], calculatedFromAssigned: fromAssigned.Contains(r.Id))))
                 .Where(r => r.Reasons.Count > 0)
                 .ToList();
             if (notNormal.Count > 0)
@@ -534,6 +536,28 @@ internal sealed class LabResultService(
         result.CarriesTubeNumberNotice || (result.Status == LabResultStatus.Entered && result.SampleId is { } tube && noticedTubes.Contains(tube));
 
     /// <summary>
+    /// The results among <paramref name="results"/> that HC360 calculated, waiting for a person, from a result a lab user
+    /// put on its test by hand from the unmatched results (<see cref="AssignedResults.CalculatedFromAssigned"/>): read from
+    /// the database, so a line the caller holds on its own still knows of the inputs on its order and tube.
+    /// </summary>
+    private async Task<HashSet<Guid>> CalculatedFromAssignedAsync(IReadOnlyCollection<LabResult> results, CancellationToken ct)
+    {
+        var calculated = results.Where(r => r.Status == LabResultStatus.Entered && r.SampleId is not null && CalculatedResults.IsCalculated(r)).ToList();
+        var tubes = calculated.Select(r => r.SampleId).Distinct().ToList();
+        if (tubes.Count == 0)
+        {
+            return [];
+        }
+
+        var onTubes = await db.Set<LabResult>().AsNoTracking()
+            .Where(r => tubes.Contains(r.SampleId))
+            .Select(r => new { r.LabOrderId, r.SampleId, r.TestCode, r.HeldReasons })
+            .ToListAsync(ct);
+        var assigned = onTubes.Where(r => AssignedResults.AssignedByHand(r.HeldReasons)).Select(r => (r.LabOrderId, r.SampleId, r.TestCode)).ToList();
+        return calculated.Where(r => AssignedResults.CalculatedFromAssigned(r, assigned)).Select(r => r.Id).ToHashSet();
+    }
+
+    /// <summary>
     /// The results among <paramref name="results"/> that changed since the verifier saw them (L5): still to verify, and a
     /// version <paramref name="shown"/> names for one is not the version it has now (or none is named). The version is the
     /// row's concurrency token, which moves on with every change to the result. A verified result is not signed off again,
@@ -613,6 +637,7 @@ internal sealed class LabResultService(
             .Where(i => itemIds.Contains(i.Id))
             .ToDictionaryAsync(i => i.Id, i => i.TestName, ct);
         var noticedTubes = await NoticedTubesAsync(results.Select(r => r.SampleId), ct);
+        var fromAssigned = await CalculatedFromAssignedAsync(results, ct);
 
         return results
             .OrderBy(r => itemNames.GetValueOrDefault(r.LabOrderItemId))
@@ -633,6 +658,8 @@ internal sealed class LabResultService(
                 {
                     IsCalculated = CalculatedResults.IsCalculated(r),
                     TubeNumberNotice = HasTubeNumberNotice(r, noticedTubes),
+                    AssignedFromUnmatched = r.AssignedFromUnmatched,
+                    CalculatedFromAssigned = fromAssigned.Contains(r.Id),
                     Formula = ResultFormulas.For(r.TestCode)?.Expression,
                     SuggestedValue = ResultFormulas.SuggestedValue(r.TestCode),
                     Told = CriticalCalls.ToldOtherValue(r, calls[r.Id])?.Finding,

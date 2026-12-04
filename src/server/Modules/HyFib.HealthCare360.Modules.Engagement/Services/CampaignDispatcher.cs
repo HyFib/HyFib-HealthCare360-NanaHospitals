@@ -10,7 +10,10 @@ namespace HyFib.HealthCare360.Modules.Engagement.Services;
 /// <summary>
 /// Sends due campaigns in batches through <see cref="INotificationService"/> (so delivery survives internet outages via
 /// the outbox). Runs every minute on job nodes only, inside the TRAI promotional window, under a cluster-wide
-/// advisory lock; each batch commits with its recipients, so a crash never double-sends or loses a batch.
+/// advisory lock; each batch commits with its recipients, so a crash never double-sends or loses a batch. Each message
+/// lives only until the window closes (<see cref="CampaignSendWindow.TimeLeft"/>), and no batch is started in the window's
+/// last <see cref="LastBatchBefore"/>: its messages could not all go in time, and would be dropped rather than wait for
+/// the next morning. A campaign still sending carries on when the window opens again.
 /// </summary>
 internal sealed class CampaignDispatcher(
     IServiceScopeFactory scopeFactory,
@@ -23,6 +26,12 @@ internal sealed class CampaignDispatcher(
     private const int BatchSize = 200;
     private const int MaxBatchesPerTick = 5;
     private const int MaxCampaignsPerTick = 5;
+
+    /// <summary>How much of the window must be left to start a batch.</summary>
+    internal static readonly TimeSpan LastBatchBefore = TimeSpan.FromMinutes(15);
+
+    /// <summary>Whether a batch may be started at <paramref name="now"/>: inside the window, with enough of it left for its messages to go.</summary>
+    internal static bool MayStartBatch(DateTimeOffset now) => CampaignSendWindow.TimeLeft(EngagementClock.ToLocal(now)) >= LastBatchBefore;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -50,7 +59,8 @@ internal sealed class CampaignDispatcher(
     private async Task DispatchAsync(CancellationToken ct)
     {
         var now = time.GetUtcNow();
-        if (!CampaignSendWindow.IsOpen(EngagementClock.ToLocal(now)))
+        await ExpireUnsentAsync(now, ct);
+        if (!MayStartBatch(now))
         {
             return;
         }
@@ -74,6 +84,17 @@ internal sealed class CampaignDispatcher(
                     break;
                 }
             }
+        }
+    }
+
+    /// <summary>Closes the logs of the messages the window's close left unsent (<see cref="CampaignService.ExpireUnsentAsync"/>), in a scope of its own.</summary>
+    private async Task ExpireUnsentAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var expired = await scope.ServiceProvider.GetRequiredService<CampaignService>().ExpireUnsentAsync(now, ct);
+        if (expired > 0)
+        {
+            logger.LogInformation("{Count} campaign message(s) could not go before the window closed and were marked not sent", expired);
         }
     }
 
@@ -104,7 +125,13 @@ internal sealed class CampaignDispatcher(
             return false;
         }
 
+        // Batches of one tick can take a while: the window is asked again for each, so none starts too late in it.
         var now = time.GetUtcNow();
+        if (!MayStartBatch(now))
+        {
+            return false;
+        }
+
         if (campaign.Status == CampaignStatus.Scheduled)
         {
             campaign.BeginSending(now);

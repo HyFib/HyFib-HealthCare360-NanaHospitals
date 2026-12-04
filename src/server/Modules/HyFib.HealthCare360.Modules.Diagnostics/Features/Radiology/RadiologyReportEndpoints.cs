@@ -24,16 +24,23 @@ internal static class RadiologyReportEndpoints
         report.MapGet("/print", Print).RequireAnyPermission(readers);
         report.MapGet("/document", Document).RequireAnyPermission(readers);
         report.MapGet("/pdf", Pdf).RequireAnyPermission(readers);
-        report.MapPut("/", async (Guid id, SaveRadiologyReportRequest r, RadiologyReportService s, CancellationToken ct) => (await s.SaveDraftAsync(id, r, ct)).ToOk())
+        // Each answers with the report as written, so it is written only by a user who may open the study (as the report
+        // itself opens): RadiologyEndpoints.ChangeAsync.
+        report.MapPut("/", (Guid id, SaveRadiologyReportRequest r, RadiologyReportService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                RadiologyEndpoints.ChangeAsync(id, db, guard, () => s.SaveDraftAsync(id, r, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyReportsWrite).WithValidation<SaveRadiologyReportRequest>().FirstSaveCreates();
         // Submitting and signing name the version read, so a report changed meanwhile is not signed unseen (REL-04).
-        report.MapPost("/submit", async (Guid id, SubmitReportRequest r, RadiologyReportService s, CancellationToken ct) => (await s.SubmitAsync(id, r.Version, ct)).ToOk())
+        report.MapPost("/submit", (Guid id, SubmitReportRequest r, RadiologyReportService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                RadiologyEndpoints.ChangeAsync(id, db, guard, () => s.SubmitAsync(id, r.Version, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyReportsWrite).WithValidation<SubmitReportRequest>();
-        report.MapPost("/verify", async (Guid id, SignReportRequest r, RadiologyReportService s, CancellationToken ct) => (await s.VerifyAsync(id, r, ct)).ToOk())
+        report.MapPost("/verify", (Guid id, SignReportRequest r, RadiologyReportService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                RadiologyEndpoints.ChangeAsync(id, db, guard, () => s.VerifyAsync(id, r, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyReportsVerify).WithValidation<SignReportRequest>();
-        report.MapPost("/release", async (Guid id, RadiologyReportService s, CancellationToken ct) => (await s.ReleaseAsync(id, ct)).ToOk())
+        report.MapPost("/release", (Guid id, RadiologyReportService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                RadiologyEndpoints.ChangeAsync(id, db, guard, () => s.ReleaseAsync(id, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyReportsVerify);
-        report.MapPost("/addenda", async (Guid id, AddAddendumRequest r, RadiologyReportService s, CancellationToken ct) => (await s.AddAddendumAsync(id, r, ct)).ToOk())
+        report.MapPost("/addenda", (Guid id, AddAddendumRequest r, RadiologyReportService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                RadiologyEndpoints.ChangeAsync(id, db, guard, () => s.AddAddendumAsync(id, r, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyReportsVerify).WithValidation<AddAddendumRequest>();
     }
 

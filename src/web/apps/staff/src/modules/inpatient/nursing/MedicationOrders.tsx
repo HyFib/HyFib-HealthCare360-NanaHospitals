@@ -64,10 +64,12 @@ import {
   type SafetyAlert,
   type SignDecision,
 } from '@/modules/emr/safety';
+import { mentionsWhenRequired } from '@/modules/emr/dosing';
 import { SafetyReview } from '@/modules/emr/SafetyReview';
 import {
   COMMON_FREQUENCIES,
   COMMON_ROUTES,
+  isWhenRequired,
   nursingApi,
   nursingKeys,
   nursingQueries,
@@ -206,7 +208,9 @@ export function MedicationOrders({ admissionId }: { admissionId: string }) {
                 {o.source === 'Pharmacy' && o.status === 'Active' ? (
                   <Caption1 block>Issued by the pharmacy: no dose until the doctor orders it</Caption1>
                 ) : (
-                  o.isAsNeeded && <Caption1 block>Only when needed (not scheduled)</Caption1>
+                  o.isAsNeeded && (
+                    <Caption1 block>Only when needed (not scheduled){o.limits ? `: ${o.limits}` : ''}</Caption1>
+                  )
                 )}
               </span>
             ),
@@ -501,10 +505,29 @@ const orderSchema = z
     mode: z.enum(['Verbal', 'Telephone']).nullable(),
     readBack: z.boolean(),
     emergency: z.boolean(),
+    minIntervalHours: z.number().min(0.5, 'At least 30 minutes.').max(72, 'At most 72 hours.').nullable(),
+    maxDosesPer24Hours: z.number().int('Use a whole number.').min(1, 'At least 1.').max(48, 'At most 48.').nullable(),
   })
   .superRefine((v, ctx) => {
     if (v.later && !fromIstInput(v.startAt)) {
       ctx.addIssue({ code: 'custom', path: ['startAt'], message: 'Enter the start time.' });
+    }
+    // "SOS 6 hourly" or "Q6H PRN" is neither a schedule nor an order with limits: SOS (or PRN) alone, with its limits.
+    if (!isWhenRequired(v.frequency) && mentionsWhenRequired(v.frequency)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['frequency'],
+        message:
+          'For a medicine given only when required, write SOS (or PRN) alone and give the least hours between doses.',
+      });
+    }
+    // Given only when required, the order says how soon the next dose may go (review MAR-1).
+    if (isWhenRequired(v.frequency) && v.minIntervalHours === null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['minIntervalHours'],
+        message: 'Enter the least hours between doses: the next dose goes no sooner.',
+      });
     }
   });
 
@@ -545,9 +568,12 @@ function AddOrderDialog({ admissionId, onClose }: { admissionId: string; onClose
       mode: null,
       readBack: false,
       emergency: false,
+      minIntervalHours: null,
+      maxDosesPer24Hours: null,
     },
   });
   const later = useWatch({ control: form.control, name: 'later' });
+  const whenRequired = isWhenRequired(useWatch({ control: form.control, name: 'frequency' }));
   const drugItemId = useWatch({ control: form.control, name: 'drugItemId' });
   const orderedBy = useWatch({ control: form.control, name: 'orderedByPractitionerId' });
   const isControlledDrug = useWatch({ control: form.control, name: 'isControlledDrug' });
@@ -596,6 +622,8 @@ function AddOrderDialog({ admissionId, onClose }: { admissionId: string; onClose
     readBack: verbal && v.readBack,
     emergency: verbal && v.emergency,
     overrideReason,
+    minIntervalHours: isWhenRequired(v.frequency) ? v.minIntervalHours : null,
+    maxDosesPer24Hours: isWhenRequired(v.frequency) ? v.maxDosesPer24Hours : null,
   });
 
   const check = useMutation({
@@ -780,6 +808,28 @@ function AddOrderDialog({ admissionId, onClose }: { admissionId: string; onClose
                   hint={myPractitionerId ? 'Blank: you' : 'The doctor who gave the order'}
                 />
               </FormGrid>
+              {whenRequired && (
+                <FormGrid columns={2} minColumnWidth={180}>
+                  <NumberField
+                    control={form.control}
+                    name="minIntervalHours"
+                    label="Least hours between doses"
+                    required
+                    min={0.5}
+                    max={72}
+                    step={0.5}
+                    hint="The next dose goes no sooner"
+                  />
+                  <NumberField
+                    control={form.control}
+                    name="maxDosesPer24Hours"
+                    label="Most doses in 24 hours"
+                    min={1}
+                    max={48}
+                    hint="Blank: as many as the hours between doses allow"
+                  />
+                </FormGrid>
+              )}
               {verbal && (
                 <div
                   style={{

@@ -92,7 +92,7 @@ public sealed class AssetMaintenanceTests
     {
         var asset = new Asset { AssetTag = "NHAS000002" };
 
-        asset.RecordCalibration(Calibration(Today, CalibrationResult.Pass, Today.AddDays(365)), latestOnFile: null).IsSuccess.ShouldBeTrue();
+        asset.RecordCalibration(Calibration(Today, CalibrationResult.Pass, Today.AddDays(365)), latestOnFile: null, openTicket: false).IsSuccess.ShouldBeTrue();
 
         asset.NextCalibrationDue.ShouldBe(Today.AddDays(365));
         asset.RequiresCalibration.ShouldBeTrue();
@@ -106,8 +106,8 @@ public sealed class AssetMaintenanceTests
         var parked = new Asset { AssetTag = "NHAS000004" };
         parked.SetOperational(inUse: false).IsSuccess.ShouldBeTrue();
 
-        inUse.RecordCalibration(Calibration(Today, CalibrationResult.Fail, Today.AddDays(30)), latestOnFile: Today.AddDays(-365)).IsSuccess.ShouldBeTrue();
-        parked.RecordCalibration(Calibration(Today, CalibrationResult.Fail, Today.AddDays(30)), latestOnFile: null).IsSuccess.ShouldBeTrue();
+        inUse.RecordCalibration(Calibration(Today, CalibrationResult.Fail, Today.AddDays(30)), latestOnFile: (Today.AddDays(-365), CalibrationResult.Pass), openTicket: false).IsSuccess.ShouldBeTrue();
+        parked.RecordCalibration(Calibration(Today, CalibrationResult.Fail, Today.AddDays(30)), latestOnFile: null, openTicket: false).IsSuccess.ShouldBeTrue();
 
         inUse.Status.ShouldBe(AssetStatus.UnderMaintenance);
         inUse.NextCalibrationDue.ShouldBe(Today.AddDays(30));
@@ -120,7 +120,7 @@ public sealed class AssetMaintenanceTests
         var asset = new Asset { AssetTag = "NHAS000005" };
         asset.Condemn(Today.AddDays(-1)).IsSuccess.ShouldBeTrue();
 
-        asset.RecordCalibration(Calibration(Today, CalibrationResult.Fail, Today.AddDays(30)), latestOnFile: null).IsSuccess.ShouldBeTrue();
+        asset.RecordCalibration(Calibration(Today, CalibrationResult.Fail, Today.AddDays(30)), latestOnFile: null, openTicket: false).IsSuccess.ShouldBeTrue();
 
         asset.Status.ShouldBe(AssetStatus.Condemned);
     }
@@ -129,11 +129,11 @@ public sealed class AssetMaintenanceTests
     public void An_older_certificate_entered_later_moves_neither_the_due_date_nor_the_status()
     {
         var asset = new Asset { AssetTag = "NHAS000006" };
-        asset.RecordCalibration(Calibration(Today, CalibrationResult.Pass, Today.AddDays(180)), latestOnFile: null).IsSuccess.ShouldBeTrue();
+        asset.RecordCalibration(Calibration(Today, CalibrationResult.Pass, Today.AddDays(180)), latestOnFile: null, openTicket: false).IsSuccess.ShouldBeTrue();
 
         // Last quarter's certificates, typed in from the backlog after today's.
-        asset.RecordCalibration(Calibration(Today.AddDays(-90), CalibrationResult.Pass, Today.AddDays(90)), latestOnFile: Today).IsSuccess.ShouldBeTrue();
-        asset.RecordCalibration(Calibration(Today.AddDays(-91), CalibrationResult.Fail, Today.AddDays(-60)), latestOnFile: Today).IsSuccess.ShouldBeTrue();
+        asset.RecordCalibration(Calibration(Today.AddDays(-90), CalibrationResult.Pass, Today.AddDays(90)), latestOnFile: (Today, CalibrationResult.Pass), openTicket: false).IsSuccess.ShouldBeTrue();
+        asset.RecordCalibration(Calibration(Today.AddDays(-91), CalibrationResult.Fail, Today.AddDays(-60)), latestOnFile: (Today, CalibrationResult.Pass), openTicket: false).IsSuccess.ShouldBeTrue();
 
         asset.NextCalibrationDue.ShouldBe(Today.AddDays(180));
         asset.Status.ShouldBe(AssetStatus.InUse);
@@ -143,10 +143,10 @@ public sealed class AssetMaintenanceTests
     public void A_certificate_dated_the_same_day_as_the_latest_counts_as_the_latest()
     {
         var asset = new Asset { AssetTag = "NHAS000007" };
-        asset.RecordCalibration(Calibration(Today, CalibrationResult.Pass, Today.AddDays(365)), latestOnFile: null).IsSuccess.ShouldBeTrue();
+        asset.RecordCalibration(Calibration(Today, CalibrationResult.Pass, Today.AddDays(365)), latestOnFile: null, openTicket: false).IsSuccess.ShouldBeTrue();
 
         // The recheck the same afternoon failed.
-        asset.RecordCalibration(Calibration(Today, CalibrationResult.Fail, Today.AddDays(7)), latestOnFile: Today).IsSuccess.ShouldBeTrue();
+        asset.RecordCalibration(Calibration(Today, CalibrationResult.Fail, Today.AddDays(7)), latestOnFile: (Today, CalibrationResult.Pass), openTicket: false).IsSuccess.ShouldBeTrue();
 
         asset.NextCalibrationDue.ShouldBe(Today.AddDays(7));
         asset.Status.ShouldBe(AssetStatus.UnderMaintenance);

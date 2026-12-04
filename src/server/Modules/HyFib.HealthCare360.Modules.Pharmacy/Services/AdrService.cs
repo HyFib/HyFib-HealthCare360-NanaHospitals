@@ -28,6 +28,9 @@ internal sealed class AdrService(HospitalDbContext db, INumberSeries numbers, IC
             return Error.Field("learnedOn", "The hospital learned of the reaction on or after it started, and not in the future.");
         }
 
+        // A new report's number is taken in the transaction the report, and the incident it raises, are saved in: a report
+        // refused after its number was taken (its details do not hold together) or not saved leaves no gap in the register.
+        await using var transaction = id is null && db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         AdrReport? report;
         if (id is { } existing)
         {
@@ -83,7 +86,6 @@ internal sealed class AdrService(HospitalDbContext db, INumberSeries numbers, IC
 
         // A new report raises an incident in the Quality register in the same save (NABH: ADRs are reported incidents), unless
         // it was reported there already and its number given.
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.SaveChangesAsync(ct);
         if (report.IncidentNumber is null)
         {
@@ -101,7 +103,11 @@ internal sealed class AdrService(HospitalDbContext db, INumberSeries numbers, IC
             await db.SaveChangesAsync(ct);
         }
 
-        await transaction.CommitAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
         return Dto(report, patient, today);
     }
 

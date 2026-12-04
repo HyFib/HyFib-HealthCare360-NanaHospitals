@@ -84,7 +84,7 @@ public sealed class IndicatorMeasures(HospitalDbContext db, ISurgeryAndTransfusi
             "Extubations followed by ventilation again within 48 hours", "Extubations (planned or unplanned)",
             IndicatorUnit.Percent, 5, IndicatorDirection.LowerIsBetter, "COP"),
         new("TRANSF-RXN", "Transfusion reaction rate", "Surgical care",
-            "Transfusion reactions (onset in the period)", "Units transfused (started at the bedside)",
+            "Units transfused (started at the bedside) that caused a transfusion reaction", "Units transfused (started at the bedside)",
             IndicatorUnit.Percent, 0.5m, IndicatorDirection.LowerIsBetter, "COP"),
         new("MORTALITY", "Hospital mortality rate", "Outcomes",
             "Deaths of in-patients", "Discharges of every kind, deaths included",
@@ -104,6 +104,19 @@ public sealed class IndicatorMeasures(HospitalDbContext db, ISurgeryAndTransfusi
     ];
 
     public static MeasureDefinition? Find(string code) => Catalogue.FirstOrDefault(m => m.Code == code);
+
+    /// <summary>The days a sentinel event's root-cause analysis has (SENTINEL-RCA).</summary>
+    public static readonly TimeSpan RcaWindow = TimeSpan.FromDays(30);
+
+    /// <summary>How long after a transfusion a reaction to it is looked for (a delayed haemolytic reaction comes days later).</summary>
+    public static readonly TimeSpan ReactionWindow = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// The measures whose records are known in full only some time after the period ends: a sentinel event's root-cause analysis
+    /// has 30 days, and a delayed reaction to a transfusion is reported days later. The monthly computation computes their month
+    /// once more the next month, when every record has had its time (<see cref="IndicatorComputationJob"/>).
+    /// </summary>
+    public static IReadOnlySet<string> SettlingMeasures { get; } = new HashSet<string>(StringComparer.Ordinal) { "SENTINEL-RCA", "TRANSF-RXN" };
 
     public Task<MeasureResult> ComputeAsync(string code, MeasurePeriod p, CancellationToken ct) => code switch
     {
@@ -359,13 +372,21 @@ public sealed class IndicatorMeasures(HospitalDbContext db, ISurgeryAndTransfusi
             return Unavailable("the blood bank");
         }
 
+        // One population: the units started at the bedside in the period, each counted once in the numerator when it caused a
+        // reaction, whenever the reaction began (a delayed one comes days later). A reaction to a unit with no bedside record,
+        // or started in another period, is listed but not counted here.
         var transfusions = await facts.TransfusionsAsync(p.FacilityId, p.Start, p.End, ct);
-        var reactions = await facts.TransfusionReactionsAsync(p.FacilityId, p.Start, p.End, ct);
-        var records = reactions.Select(r => new MeasureRecord(MeasureRole.Numerator, "Transfusion reaction", $"Unit {r.UnitNumber}", r.PatientId, r.OnsetAt, null,
-                $"{r.Severity}, {r.Type}"))
-            .Concat(transfusions.Select(t => new MeasureRecord(MeasureRole.Denominator, "Transfusion", $"Unit {t.UnitNumber}", t.PatientId, t.StartedAt, null, null)))
+        var reactions = await facts.TransfusionReactionsAsync(p.FacilityId, p.Start, p.End + ReactionWindow, ct);
+        var reacted = reactions.ToLookup(r => (r.UnitNumber, r.PatientId));
+        var records = transfusions.Select(t => reacted[(t.UnitNumber, t.PatientId)].FirstOrDefault() is { } reaction
+                ? new MeasureRecord(MeasureRole.Numerator, "Transfusion", $"Unit {t.UnitNumber}", t.PatientId, t.StartedAt, null, $"Reaction: {reaction.Severity}, {reaction.Type}")
+                : new MeasureRecord(MeasureRole.Denominator, "Transfusion", $"Unit {t.UnitNumber}", t.PatientId, t.StartedAt, null, null))
             .ToList();
-        return new MeasureResult(reactions.Count, transfusions.Count, Cap(records));
+        var started = transfusions.Select(t => (t.UnitNumber, t.PatientId)).ToHashSet();
+        records.AddRange(reactions.Where(r => p.Contains(r.OnsetAt) && !started.Contains((r.UnitNumber, r.PatientId)))
+            .Select(r => new MeasureRecord(MeasureRole.Excluded, "Transfusion reaction", $"Unit {r.UnitNumber}", r.PatientId, r.OnsetAt, null,
+                $"{r.Severity}, {r.Type}: the unit was not started at the bedside in this period, so the reaction counts with the period it was given in, if it was recorded")));
+        return new MeasureResult(records.Count(r => r.Role == MeasureRole.Numerator), transfusions.Count, Cap(records));
     }
 
     // ------------------------------------------------------------------ infections
@@ -495,13 +516,26 @@ public sealed class IndicatorMeasures(HospitalDbContext db, ISurgeryAndTransfusi
                           let completed = investigations.Where(v => v.IncidentId == i.Id).Select(v => v.CompletedAt).FirstOrDefault()
                           select new { i.PatientId, i.IncidentNumber, i.ReportedAt, Completed = completed })
             .ToListAsync(ct);
+        // An event whose 30 days have not ended and whose analysis is not yet complete has no outcome yet: it is left out, not
+        // counted as missed, until its time is up (the monthly computation computes the month again the next month).
+        var now = time.GetUtcNow();
         var records = rows.Select(r =>
         {
-            var inTime = r.Completed is { } done && done - r.ReportedAt <= TimeSpan.FromDays(30);
-            return new MeasureRecord(inTime ? MeasureRole.Numerator : MeasureRole.Denominator, "Sentinel event", r.IncidentNumber, r.PatientId, r.ReportedAt, null,
-                r.Completed is { } c ? $"RCA completed after {(int)Math.Ceiling((c - r.ReportedAt).TotalDays)} days" : "RCA not completed");
+            if (r.Completed is { } done)
+            {
+                return new MeasureRecord(done - r.ReportedAt <= RcaWindow ? MeasureRole.Numerator : MeasureRole.Denominator, "Sentinel event", r.IncidentNumber,
+                    r.PatientId, r.ReportedAt, null, $"RCA completed after {(int)Math.Ceiling((done - r.ReportedAt).TotalDays)} days");
+            }
+
+            var due = r.ReportedAt + RcaWindow;
+            return now < due
+                ? new MeasureRecord(MeasureRole.Excluded, "Sentinel event", r.IncidentNumber, r.PatientId, r.ReportedAt, null,
+                    $"RCA not completed yet; its 30 days end on {QualityClock.LocalDate(due):dd MMM yyyy}")
+                : new MeasureRecord(MeasureRole.Denominator, "Sentinel event", r.IncidentNumber, r.PatientId, r.ReportedAt, null, "RCA not completed within 30 days");
         }).ToList();
-        return new MeasureResult(records.Count(r => r.Role == MeasureRole.Numerator), records.Count, Cap(records));
+        var open = records.Count(r => r.Role == MeasureRole.Excluded);
+        return new MeasureResult(records.Count(r => r.Role == MeasureRole.Numerator), records.Count - open, Cap(records),
+            open == 0 ? null : $"{open} sentinel event(s) whose 30 days for the root-cause analysis have not ended are left out until they end.");
     }
 
     // ------------------------------------------------------------------ discharges, stays and beds

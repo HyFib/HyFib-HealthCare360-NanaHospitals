@@ -61,8 +61,9 @@ public sealed class RealtimeLatencyTests(HospitalServer server)
         await using var board = await LongPollingHub.ConnectAsync(admin, HubPath);
         (await board.InvokeAsync(nameof(EventsHub.Subscribe), Topics.Beds(facilityId))).ShouldBeNull();
 
+        // Sent with the version the bed was shown at, as the bed board sends it.
         var elapsed = await TimeAsync(
-            () => admin.PostAsync<BedDto>($"/api/v1/beds/{bed.Id}/cleaning", new BedNoteRequest("Spill on the mattress")),
+            () => admin.PostAsync<BedDto>($"/api/v1/beds/{bed.Id}/cleaning", new SendForCleaningRequest("Spill on the mattress", bed.Version)),
             board,
             e => e.Name == "beds.changed" && e.Payload.GetProperty("bedId").GetGuid() == bed.Id);
 

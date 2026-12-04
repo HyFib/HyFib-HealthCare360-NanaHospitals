@@ -24,8 +24,10 @@ internal sealed class StockBatchConfiguration : IEntityTypeConfiguration<StockBa
         b.HasOne<Item>().WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Store>().WithMany().HasForeignKey(x => x.StoreId).OnDelete(DeleteBehavior.Restrict);
 
-        // One row per physical batch in a store: re-receipts of the same batch/expiry/MRP top it up.
-        b.HasIndex(x => new { x.StoreId, x.ItemId, x.BatchNumber, x.ExpiryDate, x.Mrp }).IsUnique().AreNullsDistinct(false);
+        // One row per physical batch in a store and supplier it was bought from: re-receipts of the same batch/expiry/MRP from
+        // the same supplier top it up; the same lot from another supplier is a row of its own, which keeps that supplier.
+        b.HasIndex(x => new { x.StoreId, x.ItemId, x.BatchNumber, x.ExpiryDate, x.Mrp, x.VendorId }).IsUnique().AreNullsDistinct(false)
+            .HasDatabaseName("ux_stock_batches_batch_supplier");
         b.HasIndex(x => new { x.StoreId, x.ItemId, x.ExpiryDate });
         b.HasIndex(x => x.ExpiryDate);
     }

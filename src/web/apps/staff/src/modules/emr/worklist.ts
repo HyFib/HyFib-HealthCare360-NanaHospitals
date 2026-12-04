@@ -1,6 +1,6 @@
 import type { WardRoundPatient } from '@/modules/inpatient/api';
 import type { AppointmentStatus } from '@/modules/scheduling/api';
-import type { WorklistAppointment } from './api';
+import type { WorklistAppointment, WorklistQueueEntry } from './api';
 
 /**
  * The doctor's worklist (EMR-01): its three lists — today's queue, the appointments and the ward round — and the
@@ -14,6 +14,19 @@ export function parseWorklistView(value: unknown): WorklistView | undefined {
   return typeof value === 'string' && (WORKLIST_VIEWS as readonly string[]).includes(value)
     ? (value as WorklistView)
     : undefined;
+}
+
+// ---------------------------------------------------------------------------------------------------- consulting
+
+/**
+ * The note Start or Continue opens on a queue entry or a booking: the signed-in doctor's own note on the visit, or none,
+ * when they start their own, even while a colleague's note on the visit is open (only its author, or a doctor covering
+ * for them, writes that one). An older server sends only the visit's latest note, which is opened as before.
+ */
+export function consultEncounterId(
+  entry: Pick<WorklistQueueEntry | WorklistAppointment, 'encounterId' | 'consultEncounterId'>,
+): string | null {
+  return entry.consultEncounterId === undefined ? entry.encounterId : entry.consultEncounterId;
 }
 
 // ---------------------------------------------------------------------------------------------------- appointments

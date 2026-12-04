@@ -740,6 +740,52 @@ function sameFormatMessage(other: OtherFormat, change: FormatChange): string {
   return `${other.name} uses ${other.format}. With the facility ${codes} in place of {FAC}, the two can make the same numbers. ${fix}`;
 }
 
+/** Whether two formats have the same parts in the same order, the running number's padding aside. */
+function paddingAlone(format: string, other: string): boolean {
+  const parts = parseFormat(format);
+  const otherParts = parseFormat(other);
+  return (
+    parts.length === otherParts.length &&
+    parts.every((part, i) => {
+      const otherPart = otherParts[i];
+      return (
+        otherPart !== undefined &&
+        part.kind === otherPart.kind &&
+        (part.kind === 'sequence' || part.text === otherPart.text)
+      );
+    })
+  );
+}
+
+/**
+ * Why a changed format can make numbers this series has issued already, in the server's words, or null. The numbers so
+ * far keep the format they were made in ({FAC} in front of a stored format without it, for a series that must carry
+ * it), and the count goes on from them, but a new format that can make the same numbers makes them again: OP bills
+ * counted every year as {FAC}OB{YY}{SEQ:6}, changed to start again every month as {FAC}OB{YY}{MM}{SEQ:4}, make bill
+ * 110001 of the year again on 1 November. Changing only the running number's padding never can, when the format in use
+ * contains the date of its period.
+ */
+function issuedNumbersMessage(change: FormatChange): string | null {
+  if (change.format === change.currentFormat) {
+    return null;
+  }
+  const issued =
+    change.facilityCodeReason && !hasFacilityCode(change.currentFormat)
+      ? `{FAC}${change.currentFormat}`
+      : change.currentFormat;
+  if (
+    (paddingAlone(issued, change.format) && resetProblem(issued, change.currentResetPolicy) === null) ||
+    !alike(change.format, change.facilityCode, issued, change.facilityCode)
+  ) {
+    return null;
+  }
+  const fix = 'Change the letters, - or / so that new numbers can be told apart from those already issued.';
+  return hasFacilityCode(issued) === hasFacilityCode(change.format) &&
+    canMakeSameNumbers(issued, null, change.format, null)
+    ? `This series has issued numbers in ${issued}, which can make the same numbers: the two differ only in digits, dates or the length of the running number. ${fix}`
+    : `This series has issued numbers in ${issued}. With the facility code ${change.facilityCode} in place of {FAC}, the two can make the same numbers. ${fix}`;
+}
+
 /**
  * Everything that stops the change from being saved, by field (empty when it can be saved). The format is checked in
  * full when it or the reset changes; only the next number otherwise. A locked series' format cannot change at all.
@@ -771,6 +817,10 @@ export function checkChange(change: FormatChange): FormatErrors {
     const same = sameFormatAs(change);
     if (same) {
       add('format', sameFormatMessage(same, change));
+    }
+    const issued = issuedNumbersMessage(change);
+    if (issued) {
+      add('format', issued);
     }
   }
 
@@ -860,6 +910,12 @@ export function formatChecks(change: FormatChange): FormatCheck[] {
       ? { ok: false, text: sameFormatMessage(same, change) }
       : { ok: true, text: 'Different from the other number formats.' },
   );
+  if (change.format !== change.currentFormat) {
+    const issued = issuedNumbersMessage(change);
+    checks.push(
+      issued ? { ok: false, text: issued } : { ok: true, text: 'Cannot make a number this series has already issued.' },
+    );
+  }
   return checks;
 }
 

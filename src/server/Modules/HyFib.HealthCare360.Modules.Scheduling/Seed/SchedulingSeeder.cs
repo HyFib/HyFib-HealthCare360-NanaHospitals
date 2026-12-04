@@ -154,6 +154,10 @@ internal sealed class SchedulingSeeder(IOptions<PlatformOptions> options, INumbe
         var today = time.Today();
         var busy = doctors.ToDictionary(d => d.Id, _ => new List<BusyInterval>());
 
+        // The appointment numbers are taken in the transaction that saves the bookings, as everywhere else: a failed save
+        // gives them back rather than leaving a gap in the register.
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+
         // (doctor, patient, day offset, preferred slot index, channel, visit type, video, reason, outcome)
         var plan = new (int Doctor, int Patient, int Day, int Slot, AppointmentChannel Channel, AppointmentVisitType Type, bool Video, string Reason, AppointmentStatus Outcome)[]
         {
@@ -222,5 +226,9 @@ internal sealed class SchedulingSeeder(IOptions<PlatformOptions> options, INumbe
         }
 
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
     }
 }

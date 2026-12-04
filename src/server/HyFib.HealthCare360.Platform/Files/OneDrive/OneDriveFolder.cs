@@ -34,6 +34,9 @@ public sealed class OneDriveException(OneDriveFailure failure, string message, E
 {
     public OneDriveFailure Failure { get; } = failure;
 
+    /// <summary>Microsoft Graph asked HC360 to slow down (429, or 503 with a time to wait): OneDrive answers, so no outage.</summary>
+    public bool Throttled { get; init; }
+
     /// <summary>It passes by itself: try again later.</summary>
     public bool Passes => Failure is OneDriveFailure.Unreachable;
 }
@@ -41,8 +44,21 @@ public sealed class OneDriveException(OneDriveFailure failure, string message, E
 /// <summary>A file in the folder, as Microsoft Graph gives it: its path in the folder, its size and its QuickXorHash.</summary>
 public sealed record OneDriveFile(string Path, long Size, string? QuickXorHash);
 
-/// <summary>The files added or changed in the folder since the last look, and the link to look from next time.</summary>
-public sealed record OneDriveChanges(IReadOnlyList<OneDriveFile> Files, string DeltaLink);
+/// <summary>A folder of the drive as Graph's delta last gave it: its name, and the ID of the folder it is in.</summary>
+public sealed record OneDriveFolderEntry(string Name, string ParentId);
+
+/// <summary>
+/// Where Graph's delta of the drive was left (<see cref="OneDriveFolder.ChangesAsync"/>): the link to look from next time,
+/// the ID of the drive's root, and the drive's folders as at that link, by ID. The delta gives no item's path, only the ID
+/// of the folder it is in, and a folder renamed or moved comes without what is in it, so a file is placed through these.
+/// </summary>
+public sealed record OneDriveDelta(string Link, string RootId, IReadOnlyDictionary<string, OneDriveFolderEntry> Folders);
+
+/// <summary>
+/// The files added or changed in the folder since the last look, where to look from next time, and how many changed files
+/// of the drive could not be placed, as a folder above them is not among those known: any of them may be the folder's.
+/// </summary>
+public sealed record OneDriveChanges(IReadOnlyList<OneDriveFile> Files, OneDriveDelta Next, int Unplaced);
 
 /// <summary>
 /// The document copy's folder in OneDrive for work or school (<see cref="DocumentCopyOptions"/>), through Microsoft
@@ -55,6 +71,20 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
 
     /// <summary>How long one request may take: a 25 MB document over a slow line.</summary>
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromMinutes(5);
+
+    /// <summary>What the delta gives of each item: enough to place it by its folder's ID, and to tell a file from a folder.</summary>
+    private const string DeltaSelect = "id,name,size,file,folder,package,parentReference,deleted";
+
+    /// <summary>
+    /// How long a request asked to wait (429 Too Many Requests, 503 with <c>Retry-After</c>) is waited for before it is sent
+    /// again, at most, and how many times: Graph asks it, and pages of the delta already read are not read again.
+    /// </summary>
+    internal static readonly TimeSpan LongestThrottleWait = TimeSpan.FromSeconds(10);
+
+    private const int ThrottledTries = 3;
+
+    /// <summary>Deeper than any OneDrive path (400 characters): a chain of folders longer than this goes round in a loop.</summary>
+    private const int MaxDepth = 200;
 
     public bool Enabled => options.Value.DocumentCopy.Enabled;
 
@@ -109,11 +139,11 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
 
             using var download = await RawSendAsync(new HttpRequestMessage(HttpMethod.Get, target), ct);
             await ThrowUnlessOkAsync(download, path, ct);
-            return await download.Content.ReadAsByteArrayAsync(ct);
+            return await ReadBytesAsync(download, ct);
         }
 
         await ThrowUnlessOkAsync(response, path, ct);
-        return await response.Content.ReadAsByteArrayAsync(ct);
+        return await ReadBytesAsync(response, ct);
     }
 
     /// <summary>The files directly in the folder at <paramref name="path"/>, page by page; none when it is not there.</summary>
@@ -140,13 +170,13 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
             var page = await ReadJsonAsync(response, ct);
             foreach (var item in page["value"] as JsonArray ?? [])
             {
-                if (item?["file"] is not null)
+                if (item is JsonObject { } child && child["file"] is not null && Text(child["name"]) is { Length: > 0 } name)
                 {
-                    files.Add(File(item, $"{path.TrimEnd('/')}/{item["name"]!.GetValue<string>()}"));
+                    files.Add(File(child, $"{path.TrimEnd('/')}/{name}"));
                 }
             }
 
-            next = page["@odata.nextLink"]?.GetValue<string>();
+            next = Text(page["@odata.nextLink"]);
         }
 
         return files;
@@ -166,15 +196,36 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
     }
 
     /// <summary>
-    /// The files in the folder added or changed since <paramref name="deltaLink"/> (all of them, with none): Graph's delta
-    /// of the drive, which it gives for the whole drive alone, page by page, kept to the folder here.
+    /// The files in the folder added or changed since <paramref name="from"/> (all of them, with none), and where to look
+    /// from next time: Graph's delta of the drive, which it gives for the whole drive alone, page by page, kept to the
+    /// folder here. Graph's delta gives an item's folder by its ID alone, never its path ("The parentReference property on
+    /// items won't include a value for path ... When using delta you should always track items by id": Microsoft Learn,
+    /// driveItem: delta), so the drive's folders are kept, by ID, with the link, and each file is placed through them once
+    /// every page is read. When Graph no longer takes the link (410 Gone: kept too long, or Graph's own state changed), the
+    /// drive is looked at whole again, as Graph asks.
     /// </summary>
-    public async Task<OneDriveChanges> ChangesAsync(string? deltaLink, CancellationToken ct)
+    public async Task<OneDriveChanges> ChangesAsync(OneDriveDelta? from, CancellationToken ct)
+    {
+        if (from is not null && await ReadChangesAsync(from, ct) is { } changes)
+        {
+            return changes;
+        }
+
+        return await ReadChangesAsync(null, ct)
+            ?? throw new OneDriveException(OneDriveFailure.Other, "Microsoft Graph refused to list the drive's changes from the start (410 Gone).");
+    }
+
+    /// <summary>The changes since <paramref name="from"/>, or the whole drive; null when Graph no longer takes the link (410 Gone).</summary>
+    private async Task<OneDriveChanges?> ReadChangesAsync(OneDriveDelta? from, CancellationToken ct)
     {
         var copy = options.Value.DocumentCopy;
-        var next = deltaLink ?? $"{Graph(copy)}/drives/{Uri.EscapeDataString(copy.DriveId!)}/root/delta?$select=name,size,file,parentReference,deleted";
-        var files = new List<OneDriveFile>();
-        var prefix = "/" + copy.Folder.Trim('/') + "/";
+        var rootId = from?.RootId ?? await RootIdAsync(ct);
+        var folders = from is null
+            ? new Dictionary<string, OneDriveFolderEntry>(StringComparer.Ordinal)
+            : new Dictionary<string, OneDriveFolderEntry>(from.Folders, StringComparer.Ordinal);
+        var files = new Dictionary<string, DeltaFile>(StringComparer.Ordinal);
+        var unreadable = 0;
+        var next = from?.Link ?? $"{Graph(copy)}/drives/{Uri.EscapeDataString(copy.DriveId!)}/root/delta?$select={DeltaSelect}";
         while (true)
         {
             var url = next;
@@ -184,38 +235,143 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
             }
 
             using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, url), ct);
+            if (response.StatusCode == HttpStatusCode.Gone)
+            {
+                return null;
+            }
+
             await ThrowUnlessOkAsync(response, "the folder's changes", ct);
             var page = await ReadJsonAsync(response, ct);
             foreach (var item in page["value"] as JsonArray ?? [])
             {
-                if (item is null || item["deleted"] is not null || item["file"] is null)
+                // The latest state of each item counts: one may come more than once.
+                if (!Take(item, rootId, folders, files))
                 {
-                    continue;
-                }
-
-                var parent = item["parentReference"]?["path"]?.GetValue<string>();
-                var at = parent?.IndexOf("root:", StringComparison.Ordinal) ?? -1;
-                if (at < 0)
-                {
-                    continue;
-                }
-
-                var folder = Uri.UnescapeDataString(parent![(at + "root:".Length)..]) + "/";
-                if (folder.StartsWith(prefix, StringComparison.Ordinal))
-                {
-                    files.Add(File(item, folder[prefix.Length..] + item["name"]!.GetValue<string>()));
+                    unreadable++;
                 }
             }
 
-            if (page["@odata.nextLink"]?.GetValue<string>() is { } more)
+            if (Text(page["@odata.nextLink"]) is { } more)
             {
                 next = more;
                 continue;
             }
 
-            return new OneDriveChanges(files, page["@odata.deltaLink"]?.GetValue<string>()
-                ?? throw new OneDriveException(OneDriveFailure.Other, "Microsoft Graph ended the folder's changes without a link for the next look."));
+            var link = Text(page["@odata.deltaLink"])
+                ?? throw new OneDriveException(OneDriveFailure.Other, "Microsoft Graph ended the folder's changes without a link for the next look.");
+            if (!IsGraphUrl(copy, link))
+            {
+                throw new OneDriveException(OneDriveFailure.Other, $"Microsoft Graph gave a link for the next look outside {new Uri(Graph(copy)).Host}: it is not kept.");
+            }
+
+            var inFolder = copy.Folder.Trim('/').Split('/');
+            var placed = new List<OneDriveFile>();
+            // Read from a link, a file in a folder not known may be one moved in, or a folder kept wrongly: counted, so the
+            // caller looks at the drive whole. Read whole, the drive gave every folder it lets HC360 see: a file whose folder
+            // it did not give is behind a folder HC360 may not read, and no document of HC360's.
+            var unplaced = from is null ? 0 : unreadable;
+            foreach (var file in files.Values)
+            {
+                if (FoldersOf(file.ParentId, rootId, folders) is not { } names)
+                {
+                    unplaced += from is null ? 0 : 1;
+                }
+                else if (names.Count >= inFolder.Length && names.Take(inFolder.Length).SequenceEqual(inFolder, StringComparer.OrdinalIgnoreCase))
+                {
+                    // OneDrive's names are told apart regardless of case, as Graph found the folder when HC360 put files in it.
+                    placed.Add(new OneDriveFile(string.Join('/', names.Skip(inFolder.Length).Append(file.Name)), file.Size, file.QuickXorHash));
+                }
+            }
+
+            placed.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
+            return new OneDriveChanges(placed, new OneDriveDelta(link, rootId, folders), unplaced);
         }
+    }
+
+    /// <summary>A file as the delta gives it: its name, the ID of its folder, its size and QuickXorHash.</summary>
+    private sealed record DeltaFile(string Name, string ParentId, long Size, string? QuickXorHash);
+
+    /// <summary>
+    /// Takes one item of the delta into the folders and files known: a deleted one out, a folder or file in, in its latest
+    /// state; anything else (a notebook, a shortcut to another drive) is no document of HC360's. False for an item that
+    /// cannot be read: it may have been a document.
+    /// </summary>
+    private static bool Take(JsonNode? node, string rootId, Dictionary<string, OneDriveFolderEntry> folders, Dictionary<string, DeltaFile> files)
+    {
+        if (node is not JsonObject item || Text(item["id"]) is not { Length: > 0 } id)
+        {
+            return false;
+        }
+
+        if (item["deleted"] is not null)
+        {
+            // OneDrive for work or school gives a deleted item without its name: its ID is enough.
+            folders.Remove(id);
+            files.Remove(id);
+            return true;
+        }
+
+        var parentId = Text((item["parentReference"] as JsonObject)?["id"]);
+        if (id == rootId || item["root"] is not null || (item["folder"] is not null && parentId is null))
+        {
+            // The drive's root: every path starts below it.
+            return true;
+        }
+
+        if (parentId is null || Text(item["name"]) is not { Length: > 0 } name)
+        {
+            return item["folder"] is null && item["package"] is null && item["file"] is null;
+        }
+
+        // A package (a OneNote notebook) holds items as a folder does.
+        if (item["folder"] is not null || item["package"] is not null)
+        {
+            folders[id] = new OneDriveFolderEntry(name, parentId);
+            files.Remove(id);
+            return true;
+        }
+
+        if (item["file"] is JsonObject file)
+        {
+            files[id] = new DeltaFile(name, parentId, Number(item["size"]) ?? 0, Text((file["hashes"] as JsonObject)?["quickXorHash"]));
+            folders.Remove(id);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The names of the folders from the drive's root down to the folder <paramref name="folderId"/>, that folder's last;
+    /// null when one on the way is not among <paramref name="folders"/>.
+    /// </summary>
+    private static List<string>? FoldersOf(string folderId, string rootId, IReadOnlyDictionary<string, OneDriveFolderEntry> folders)
+    {
+        var names = new List<string>();
+        for (var at = folderId; at != rootId;)
+        {
+            if (names.Count > MaxDepth || !folders.TryGetValue(at, out var folder))
+            {
+                return null;
+            }
+
+            names.Add(folder.Name);
+            at = folder.ParentId;
+        }
+
+        names.Reverse();
+        return names;
+    }
+
+    /// <summary>The ID of the drive's root, which the folders at the top name as theirs.</summary>
+    private async Task<string> RootIdAsync(CancellationToken ct)
+    {
+        var copy = options.Value.DocumentCopy;
+        using var response = await SendAsync(
+            () => new HttpRequestMessage(HttpMethod.Get, $"{Graph(copy)}/drives/{Uri.EscapeDataString(copy.DriveId!)}/root?$select=id"), ct);
+        await ThrowUnlessOkAsync(response, "the drive's root", ct);
+        return Text((await ReadJsonAsync(response, ct))["id"]) is { Length: > 0 } id
+            ? id
+            : throw new OneDriveException(OneDriveFailure.Other, "Microsoft Graph gave the drive's root without its ID.");
     }
 
     private static string Graph(DocumentCopyOptions copy) => copy.GraphHost.TrimEnd('/') + "/v1.0";
@@ -232,22 +388,66 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
         return $"{Graph(copy)}/drives/{Uri.EscapeDataString(copy.DriveId!)}/root:/{string.Join('/', names.Select(Uri.EscapeDataString))}{rest}";
     }
 
-    /// <summary>Sends with a token; once more with a new one when Graph refuses the token kept.</summary>
+    /// <summary>
+    /// Sends with a token; once more with a new one when Graph refuses the token kept; and again, after the time Graph asks
+    /// (at most <see cref="LongestThrottleWait"/>, up to <see cref="ThrottledTries"/> times), when it asks HC360 to slow down.
+    /// </summary>
     private async Task<HttpResponseMessage> SendAsync(Func<HttpRequestMessage> build, CancellationToken ct)
     {
-        for (var attempt = 0; ; attempt++)
+        var refreshed = false;
+        for (var throttled = 0; ;)
         {
             var request = build();
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await tokens.GetAsync(refresh: attempt > 0, ct));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await tokens.GetAsync(refresh: refreshed, ct));
             var response = await RawSendAsync(request, ct);
-            if (response.StatusCode == HttpStatusCode.Unauthorized && attempt == 0)
+            if (response.StatusCode == HttpStatusCode.Unauthorized && !refreshed)
             {
                 response.Dispose();
+                refreshed = true;
+                continue;
+            }
+
+            if (ThrottledFor(response) is { } wait && wait <= LongestThrottleWait && ++throttled < ThrottledTries)
+            {
+                response.Dispose();
+                try
+                {
+                    await Task.Delay(wait, ct);
+                }
+                catch (OperationCanceledException e)
+                {
+                    throw new OneDriveThrottledException(e, ct);
+                }
+
                 continue;
             }
 
             return response;
         }
+    }
+
+    /// <summary>How long Graph asks to wait before the request is sent again; null when it does not ask.</summary>
+    private static TimeSpan? ThrottledFor(HttpResponseMessage response)
+    {
+        if (response.StatusCode is not (HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable))
+        {
+            return null;
+        }
+
+        var retryAfter = response.Headers.RetryAfter;
+        if (retryAfter?.Delta is { } delta)
+        {
+            return delta;
+        }
+
+        if (retryAfter?.Date is { } date)
+        {
+            var left = date - DateTimeOffset.UtcNow;
+            return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+        }
+
+        // A 503 without a time to wait is Graph down, not asking to slow down.
+        return response.StatusCode == HttpStatusCode.TooManyRequests ? TimeSpan.FromSeconds(1) : null;
     }
 
     private async Task<HttpResponseMessage> RawSendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -273,14 +473,24 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
             return;
         }
 
-        var body = await response.Content.ReadAsStringAsync(ct);
+        string body;
+        try
+        {
+            body = await response.Content.ReadAsStringAsync(ct);
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException || (e is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            // The refusal broke off before its reason: the status says enough.
+            body = string.Empty;
+        }
+
         string? code = null;
         string? message = null;
         try
         {
-            var error = JsonNode.Parse(body)?["error"];
-            code = error?["code"]?.GetValue<string>();
-            message = error?["message"]?.GetValue<string>();
+            var error = JsonNode.Parse(body) is JsonObject answer ? answer["error"] as JsonObject : null;
+            code = Text(error?["code"]);
+            message = Text(error?["message"]);
         }
         catch (JsonException)
         {
@@ -300,15 +510,19 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
             _ => OneDriveFailure.Other,
         };
         var said = string.Join(": ", new[] { code, message }.Where(s => !string.IsNullOrWhiteSpace(s)));
-        throw new OneDriveException(failure, $"Microsoft Graph refused {what} ({status}{(said.Length > 0 ? ", " + said : string.Empty)}).");
+        throw new OneDriveException(failure, $"Microsoft Graph refused {what} ({status}{(said.Length > 0 ? ", " + said : string.Empty)}).")
+        {
+            Throttled = ThrottledFor(response) is not null,
+        };
     }
 
-    private static async Task<JsonNode> ReadJsonAsync(HttpResponseMessage response, CancellationToken ct)
+    private static async Task<JsonObject> ReadJsonAsync(HttpResponseMessage response, CancellationToken ct)
     {
+        var text = await ReadBodyAsync(response, (content, token) => content.ReadAsStringAsync(token), ct);
         try
         {
-            return JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))
-                ?? throw new OneDriveException(OneDriveFailure.Other, "Microsoft Graph answered with nothing.");
+            return JsonNode.Parse(text) as JsonObject
+                ?? throw new OneDriveException(OneDriveFailure.Other, "Microsoft Graph answered with something other than a JSON object.");
         }
         catch (JsonException e)
         {
@@ -316,6 +530,36 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
         }
     }
 
-    private static OneDriveFile File(JsonNode item, string path) =>
-        new(path, item["size"]?.GetValue<long>() ?? 0, item["file"]?["hashes"]?["quickXorHash"]?.GetValue<string>());
+    private static Task<byte[]> ReadBytesAsync(HttpResponseMessage response, CancellationToken ct) =>
+        ReadBodyAsync(response, (content, token) => content.ReadAsByteArrayAsync(token), ct);
+
+    /// <summary>
+    /// Reads an answer's body, which comes after its status: a connection that breaks off meanwhile is OneDrive out of
+    /// reach, as one that breaks off before the status is, never an error that fails the save that waits for the copy.
+    /// </summary>
+    private static async Task<T> ReadBodyAsync<T>(HttpResponseMessage response, Func<HttpContent, CancellationToken, Task<T>> read, CancellationToken ct)
+    {
+        try
+        {
+            return await read(response.Content, ct);
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException || (e is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            throw new OneDriveException(OneDriveFailure.Unreachable,
+                $"Microsoft Graph ({response.RequestMessage?.RequestUri?.Host}) broke off its answer: {e.Message}", e);
+        }
+    }
+
+    private static OneDriveFile File(JsonObject item, string path) =>
+        new(path, Number(item["size"]) ?? 0, Text(((item["file"] as JsonObject)?["hashes"] as JsonObject)?["quickXorHash"]));
+
+    /// <summary>A text Graph gave; null when it gave none, or something else.</summary>
+    private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    /// <summary>A whole number Graph gave; null when it gave none, or something else.</summary>
+    private static long? Number(JsonNode? node) => node is JsonValue value && value.TryGetValue<long>(out var number) ? number : null;
 }
+
+/// <summary>A request given up while it waited, as Graph asked, to be sent again: the caller's time ran out, not OneDrive.</summary>
+internal sealed class OneDriveThrottledException(OperationCanceledException inner, CancellationToken token)
+    : OperationCanceledException("Microsoft Graph asked HC360 to slow down, and the time to wait ran out.", inner, token);

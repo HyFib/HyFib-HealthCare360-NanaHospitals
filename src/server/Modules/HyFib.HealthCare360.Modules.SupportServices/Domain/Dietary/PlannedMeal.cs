@@ -47,6 +47,9 @@ public sealed class PlannedMeal : Entity, IFacilityScoped
     public string? Remarks { get; set; }
     public uint Version { get; set; }
 
+    /// <summary>Why the planner cancels a meal whose order changed or stopped; such a meal is planned again if the order comes back in force.</summary>
+    public const string DietChangedReason = "Diet order changed or stopped.";
+
     public Result RecordDelivery(MealDeliveryStatus outcome, string? remarks, Guid? userId, string? userName, DateTimeOffset now)
     {
         var check = MealDeliveryRules.Validate(Status, outcome);
@@ -69,6 +72,40 @@ public sealed class PlannedMeal : Entity, IFacilityScoped
         {
             Status = MealDeliveryStatus.Cancelled;
             Remarks = reason;
+        }
+    }
+
+    /// <summary>
+    /// A meal cancelled because its order changed (<see cref="DietChangedReason"/>) is to be served after all: its order is
+    /// in force for the round again. It goes to where the patient lies now, as the order has it now.
+    /// </summary>
+    public void Restore(DietForPlanning diet)
+    {
+        if (Status != MealDeliveryStatus.Cancelled || Remarks != DietChangedReason)
+        {
+            return;
+        }
+
+        Status = MealDeliveryStatus.Planned;
+        Remarks = null;
+        WardId = diet.WardId;
+        BedLabel = diet.BedLabel;
+        DietTypeId = diet.DietTypeId;
+        DietCode = diet.DietCode;
+        DietName = diet.DietName;
+        Preference = diet.Preference;
+        Restrictions = diet.Restrictions.ToList();
+        AllergyNotes = diet.AllergyNotes;
+        Instructions = diet.Instructions;
+    }
+
+    /// <summary>The patient moved to another bed: a meal still to be served goes there. Served and cancelled meals stay as they were.</summary>
+    public void MoveTo(Guid? wardId, string? bedLabel)
+    {
+        if (Status == MealDeliveryStatus.Planned)
+        {
+            WardId = wardId;
+            BedLabel = bedLabel;
         }
     }
 }

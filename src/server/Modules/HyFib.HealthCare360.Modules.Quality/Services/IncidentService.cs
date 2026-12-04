@@ -116,11 +116,30 @@ public sealed class IncidentService(
         db.SetExpectedVersion(incident, request.Version);
         var wasSentinel = incident.IsSentinel;
         Apply(incident, request);
+
+        // A closed incident re-graded as a sentinel event opens again: its root-cause analysis is now due, and closing it again
+        // waits for the quality manager, as any sentinel event's closing does. It is never left closed with neither.
+        var reopened = incident.IsSentinel && !wasSentinel && incident.Status == IncidentStatus.Closed;
+        if (reopened)
+        {
+            var progress = await ProgressAsync(incident.Id, ct);
+            var moved = incident.MoveTo(IncidentStatus.UnderReview, $"Reopened: re-graded as a sentinel event ({incident.SentinelReason})", progress, time.GetUtcNow());
+            if (moved.IsFailure)
+            {
+                return moved.Error!;
+            }
+        }
+
         await db.SaveChangesAsync(ct);
 
         if (incident.IsSentinel && !wasSentinel)
         {
             await EscalateAsync(new IncidentReceipt(incident.Id, incident.IncidentNumber, true, incident.Severity, incident.Type), incident.FacilityId, incident.Location, ct);
+        }
+
+        if (reopened)
+        {
+            await realtime.ToFacilityAsync(incident.FacilityId, "quality.incident.changed", new { incident.Id, incident.Status }, ct);
         }
 
         return (ApprovalRequestDto?)null;

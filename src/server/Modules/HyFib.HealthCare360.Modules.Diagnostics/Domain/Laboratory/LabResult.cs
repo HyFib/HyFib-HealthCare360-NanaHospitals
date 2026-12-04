@@ -145,8 +145,23 @@ public sealed class LabResult : AuditableEntity, IFacilityScoped
     /// </summary>
     public bool CarriesTubeNumberNotice => HeldReasons.Any(AutoValidationPolicy.IsTubeNumberNotice);
 
+    /// <summary>
+    /// True when a lab user put the analyser's result on this test from the unmatched results (the reasons in
+    /// <see cref="HeldReasons"/>, <see cref="AssignedResults"/>): a person, not the tube number, chose where it went, and the
+    /// analyser may have named another patient for it. Like the tube-number notice, it is verified only on its own sheet,
+    /// never in bulk. A value typed in again replaces the analyser's, and why a person chose the test goes with it; the
+    /// doubt about the sample (another patient named, a tube number that does not check) stays, so this stays true.
+    /// </summary>
+    public bool AssignedFromUnmatched => AssignedResults.AssignedByHand(HeldReasons);
+
     /// <summary>An analyser result left for a person: why the auto-validation rules did not verify it.</summary>
     public void HoldForReview(IEnumerable<string> reasons) => HeldReasons = [.. reasons];
+
+    /// <summary>
+    /// Adds why a person verifies this result to the reasons it holds, keeping those it holds already: a result put on its
+    /// test by hand keeps the notice about its tube's number that its entry kept, with why a person chose the test.
+    /// </summary>
+    public void AddHeldReasons(IEnumerable<string> reasons) => HeldReasons = [.. HeldReasons, .. reasons.Where(r => !HeldReasons.Contains(r))];
 
     /// <summary>
     /// The analyser that gave the value withdrew it (posted in error, deleted), before it was verified: the value stops
@@ -306,9 +321,11 @@ public sealed class LabResult : AuditableEntity, IFacilityScoped
             ? sent[..Math.Min(sent.Length, InstrumentValueLength)]
             : null;
 
-        // Why the analyser's run may belong to another tube stays: the doubt is about the tube, not about the value, so a
-        // value typed in again does not settle it. The other reasons were about the value that is gone.
-        HeldReasons = [.. HeldReasons.Where(AutoValidationPolicy.IsTubeNumberNotice)];
+        // Why the analyser's run may belong to another tube or patient stays: the tube-number notice, and the doubt an
+        // analyser's message put on the test by hand raised (it named another patient for the sample, or was given a tube
+        // number that does not check). The doubt is about the tube, not about the value, so a value typed in again does not
+        // settle it. The other reasons were about the value that is gone, why a person chose the test for it among them.
+        HeldReasons = [.. HeldReasons.Where(r => AutoValidationPolicy.IsTubeNumberNotice(r) || AssignedResults.IsSampleDoubt(r))];
     }
 }
 

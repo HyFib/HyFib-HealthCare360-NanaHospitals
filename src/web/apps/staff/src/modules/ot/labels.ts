@@ -201,6 +201,8 @@ export const conflictLabel: Record<ConflictKind, string> = {
   Surgeon: 'The surgeon is already operating',
   Anaesthetist: 'The anaesthetist is already allocated',
   Patient: 'The patient already has a surgery',
+  Assistant: 'An assisting surgeon is already in another operation',
+  Nurse: 'The assisting nurse is already in another operation',
 };
 
 export const countCategoryLabel: Record<CountCategory, string> = {

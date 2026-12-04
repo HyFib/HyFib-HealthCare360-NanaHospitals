@@ -8,6 +8,7 @@ import type {
   DiagnosticKind,
   OrderPriority,
   PatientClass,
+  RecordPrivacy,
   ReportLetterhead,
   ReportPatient,
   ReportSignatory,
@@ -426,7 +427,7 @@ export type SaveReferralLabRequest = Omit<ReferralLabDto, 'id' | 'version'> & { 
 
 // ------------------------------------------------------------------------------------------------ orders
 
-export interface LabOrderListItem {
+export interface LabOrderListItem extends RecordPrivacy {
   id: string;
   accessionNumber: string;
   patientId: string;
@@ -598,7 +599,7 @@ export interface LabTatReport {
 
 // ------------------------------------------------------------------------------------------------ samples
 
-export interface PendingCollectionItem {
+export interface PendingCollectionItem extends RecordPrivacy {
   sampleId: string;
   barcode: string;
   labOrderId: string;
@@ -682,7 +683,7 @@ export interface SampleRejected {
   recollectionBarcode: string | null;
 }
 
-export interface SampleLookup {
+export interface SampleLookup extends RecordPrivacy {
   id: string;
   barcode: string;
   status: SampleStatus;
@@ -711,7 +712,7 @@ export interface UnpaidTest {
 
 // ------------------------------------------------------------------------------------------------ results
 
-export interface WorklistItem {
+export interface WorklistItem extends RecordPrivacy {
   sampleId: string;
   barcode: string;
   labOrderId: string;
@@ -781,6 +782,17 @@ export interface ResultSheetLine {
    * waiting on that tube is flagged, a value HC360 calculated from it too. Verified on the sample's own sheet, never in bulk.
    */
   tubeNumberNotice?: boolean;
+  /**
+   * A lab user put an analyser's result on this test from the unmatched results (why is in `heldReasons`: the analyser
+   * may have named another patient for the sample, a doubt that stays when a value is entered again). Verified on the
+   * sample's own sheet, never in bulk.
+   */
+  assignedFromUnmatched?: boolean;
+  /**
+   * HC360 calculated this value from a result a lab user put on its test by hand from the unmatched results (that
+   * result's `heldReasons` say why). Verified on the sample's own sheet, never in bulk.
+   */
+  calculatedFromAssigned?: boolean;
   /** HC360 calculated the value from other results of the order and sample: never verified automatically. */
   isCalculated?: boolean;
   /** The formula that fills this test ("Total protein − Albumin"); null for one that is measured. */
@@ -882,7 +894,7 @@ export interface VerificationOutcome {
  * A result an analyser sent that could not go on a sample's test, kept for the lab to assign to the right test or to
  * discard with a reason. The patient is known only when the barcode is a sample of this facility.
  */
-export interface UnmatchedResultDto {
+export interface UnmatchedResultDto extends RecordPrivacy {
   id: string;
   instrumentCode: string;
   sampleBarcode: string | null;
@@ -933,7 +945,7 @@ export interface CriticalCallRequiredResult {
 
 // ------------------------------------------------------------------------------------------------ reports
 
-export interface LabReportListItem {
+export interface LabReportListItem extends RecordPrivacy {
   id: string;
   reportNumber: string;
   labOrderId: string;
@@ -1149,7 +1161,7 @@ export interface QcStatusRow {
 
 // ------------------------------------------------------------------------------------------------ outsourcing
 
-export interface OutsourcedItem {
+export interface OutsourcedItem extends RecordPrivacy {
   itemId: string;
   labOrderId: string;
   accessionNumber: string;

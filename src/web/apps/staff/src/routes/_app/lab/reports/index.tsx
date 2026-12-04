@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { labQueries, REPORT_STATUSES, type LabReportListItem, type LabReportStatus } from '@/modules/lab/api';
 import { ReportStatusBadge } from '@/modules/lab/badges';
 import { DateRangeFields } from '@/modules/lab/common/DateRangeFields';
+import { RecordPrivacyBadge } from '@/modules/lab/common/RecordPrivacyBadge';
 import { searchDate, searchOneOf, searchPage, searchText } from '@/modules/lab/common/search';
 import { reportStatusLabel } from '@/modules/lab/labels';
 import { useLabLive } from '@/modules/lab/useLabLive';
@@ -130,6 +131,7 @@ function LabReportsPage() {
                 <span className={styles.cell}>
                   <Text weight="semibold">{report.patientName}</Text>
                   <Caption1 className={styles.muted}>{report.uhid}</Caption1>
+                  <RecordPrivacyBadge isRestricted={report.isRestricted} isConfidential={report.isConfidential} />
                 </span>
               ),
             },

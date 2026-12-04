@@ -562,7 +562,10 @@ public enum AbdmHealthInformationStatus
     /// <summary>Every page the provider announced has arrived.</summary>
     Received,
 
-    /// <summary>The gateway or consent manager refused it, or it was never answered.</summary>
+    /// <summary>
+    /// The gateway or consent manager refused it, it was never answered, or not every page arrived within a day
+    /// (<c>AbdmHealthInformationService.TransferDeadline</c>): what did arrive is kept.
+    /// </summary>
     Failed,
 }
 

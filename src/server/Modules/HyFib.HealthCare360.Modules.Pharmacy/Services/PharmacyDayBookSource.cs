@@ -124,7 +124,8 @@ internal sealed record PharmacyCollection(PaymentMode Mode, decimal Amount);
 /// and its refund, so it never reaches the books.</item>
 /// <item>Returns booked that day: the GST is carved out of each line's refund at the line's rate, as the return's credit
 /// note to a registered buyer tells the Invoice Registration Portal; a return after the time to reduce the sale's GST
-/// (CGST Act s.34(2)) takes back the value alone. Money paid back counts by the mode it went back in (the refunds of the
+/// (CGST Act s.34(2)) takes back the value alone. Each line comes back at its own share, and the invoice's rounding to the
+/// rupee comes back as the returns' round-off, as the invoices carried it. Money paid back counts by the mode it went back in (the refunds of the
 /// day: a return of a sale paid by card and in cash goes back in both); what was set against
 /// a balance due comes off the account.</item>
 /// <item>Balances on account paid later, by mode.</item>
@@ -160,7 +161,7 @@ internal static class PharmacyDayBook
                     : GstCalculator.FromInclusive(i.RefundAmount, rate, interStateItems?.Contains(i.SaleItemId) == true);
                 return (rate, split.Taxable, split.Cgst, split.Sgst, split.Igst);
             })),
-            0m,
+            returns.Sum(r => r.RoundOff),
             paidBack is not null
                 ? ByMode(paidBack.Select(p => (p.Mode, p.Amount)))
                 : ByMode(returns.Where(r => r.CashRefund > 0).Select(r => (r.RefundMode == PaymentMode.Credit ? PaymentMode.Cash : r.RefundMode, r.CashRefund))));
@@ -211,7 +212,7 @@ internal static class PharmacyDayBook
                 : [];
             return new CounterReturn(
                 r.ReturnNumber, r.ReturnedAt, sale?.InvoiceNumber ?? string.Empty, r.PatientId ?? sale?.PatientId, Clean(sale?.CustomerName),
-                sale is null ? null : Buyer(sale), tax, paidBack);
+                sale is null ? null : Buyer(sale), tax, paidBack, r.RoundOff);
         }).ToList();
 
         var collections = sales.Values.Where(s => s.Status != SaleStatus.Cancelled)

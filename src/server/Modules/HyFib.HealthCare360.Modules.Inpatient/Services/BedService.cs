@@ -64,7 +64,11 @@ public sealed class BedService(HospitalDbContext db, IRealtimePublisher realtime
             return Task.FromResult(result);
         }, ct);
 
-    public Task<Result<BedDto>> MarkForCleaningAsync(Guid bedId, string? notes, CancellationToken ct) =>
+    /// <summary>
+    /// Sends a bed no patient is in for cleaning (<see cref="Bed.MarkForCleaning"/>), as the bed board showed it
+    /// (<paramref name="version"/>): a board shown before the bed was taken, or changed otherwise, is refused.
+    /// </summary>
+    public Task<Result<BedDto>> MarkForCleaningAsync(Guid bedId, string? notes, uint version, CancellationToken ct) =>
         ChangeAsync(bedId, (bed, now) =>
         {
             var result = bed.MarkForCleaning(notes ?? "Cleaning requested", now);
@@ -74,7 +78,7 @@ public sealed class BedService(HospitalDbContext db, IRealtimePublisher realtime
             }
 
             return Task.FromResult(result);
-        }, ct);
+        }, ct, version);
 
     public async Task<Result<HousekeepingTaskDto>> StartCleaningAsync(Guid taskId, CancellationToken ct)
     {
@@ -138,12 +142,18 @@ public sealed class BedService(HospitalDbContext db, IRealtimePublisher realtime
         }
     }
 
-    private async Task<Result<BedDto>> ChangeAsync(Guid bedId, Func<Bed, DateTimeOffset, Task<Result>> change, CancellationToken ct)
+    /// <param name="expectedVersion">The version of the bed the change was asked of; null to take it as it is now.</param>
+    private async Task<Result<BedDto>> ChangeAsync(Guid bedId, Func<Bed, DateTimeOffset, Task<Result>> change, CancellationToken ct, uint? expectedVersion = null)
     {
         var bed = await db.Set<Bed>().FirstOrDefaultAsync(b => b.Id == bedId, ct);
         if (bed is null)
         {
             return Error.NotFound(nameof(Bed), bedId);
+        }
+
+        if (expectedVersion is { } version)
+        {
+            db.SetExpectedVersion(bed, version);
         }
 
         var result = await change(bed, time.GetUtcNow());
@@ -152,7 +162,15 @@ public sealed class BedService(HospitalDbContext db, IRealtimePublisher realtime
             return result.Error!;
         }
 
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException) when (expectedVersion is not null)
+        {
+            return Error.Conflict("bed.changed", $"Bed {bed.Label} was changed from another desk since the bed board showed it. Refresh the bed board and try again.");
+        }
+
         await InpatientRealtime.BedChangedAsync(realtime, bed, ct);
         return await BedOperations.ToDtoAsync(db, bed, ct);
     }
@@ -161,11 +179,15 @@ public sealed class BedService(HospitalDbContext db, IRealtimePublisher realtime
 /// <summary>Bed steps shared by admission, transfer, discharge and bed management.</summary>
 internal static class BedOperations
 {
-    /// <summary>Moves an occupied bed to Cleaning and queues its housekeeping task.</summary>
+    /// <summary>
+    /// Releases the stay's bed to Cleaning and queues its housekeeping task (<see cref="Bed.Release"/>); a bed already being
+    /// cleaned has its task.
+    /// </summary>
     public static Result Release(HospitalDbContext db, Bed bed, HousekeepingTrigger trigger, Guid? admissionId, string reason, DateTimeOffset now)
     {
-        var released = bed.Release(reason, now);
-        if (released.IsSuccess)
+        var alreadyCleaning = bed.Status == BedStatus.Cleaning;
+        var released = bed.Release(reason, now, admissionId);
+        if (released.IsSuccess && !alreadyCleaning)
         {
             QueueCleaning(db, bed, trigger, admissionId, null, now);
         }

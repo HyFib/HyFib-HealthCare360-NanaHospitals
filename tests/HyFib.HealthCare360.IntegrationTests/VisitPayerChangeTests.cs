@@ -4,6 +4,8 @@ using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Bills;
 using HyFib.HealthCare360.Modules.Billing.Features.Charges;
 using HyFib.HealthCare360.Modules.Billing.Features.Insurance;
+using HyFib.HealthCare360.Modules.Billing.Features.Payments;
+using HyFib.HealthCare360.Modules.Billing.Features.Shifts;
 using HyFib.HealthCare360.Modules.Billing.Features.Tariffs;
 using HyFib.HealthCare360.Modules.Billing.Services;
 using HyFib.HealthCare360.Modules.Patients.Domain;
@@ -24,7 +26,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// A visit's payer changed after registration (BIL-OP; MAKER-CHECKER.md, gap B): the visit's unbilled services are priced
 /// again on the new payer's plan. The change is made at once when the payer stays of the same kind and no service gets
 /// cheaper; to another kind of payer, or to a plan that prices a service lower, it waits for someone who approves
-/// discounts, never the asker. A visit whose bill is drafted or final keeps its payer. The service, the two companies and
+/// discounts, never the asker. A visit whose bill is drafted or final keeps its payer; a bill cancelled, its money refunded
+/// or not, holds nothing back. The service, the two companies and
 /// their plans are this test's own: the dear company's plan prices the service at ₹1,200, the cheap one's at ₹800.
 /// </summary>
 public sealed class VisitPayerChangeTests(HospitalServer server)
@@ -115,6 +118,60 @@ public sealed class VisitPayerChangeTests(HospitalServer server)
         var nurse = await server.SignInAsync(Users.Nurse);
         using var forbidden = await nurse.SendRawAsync(HttpMethod.Post, PayerPath(otherVisit), new ChangeVisitPayerRequest(PayerType.Self, null, null, other.Version));
         forbidden.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    /// <summary>
+    /// A bill cancelled and its money refunded (Refunded) bills nothing any more, as a cancelled one does: the visit's payer
+    /// may change. It was taken as a final bill, and the visit kept its payer for good.
+    /// </summary>
+    [Fact]
+    public async Task A_visit_whose_bill_was_cancelled_and_refunded_may_change_payer()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var billing = await server.SignInAsync(Users.Billing);
+        var accountant = await server.SignInAsync(Users.Accountant);
+        var hospitalAdmin = await server.SignInAsync(Users.HospitalAdmin);
+        var (_, _, dear) = await CompaniesAsync();
+
+        // A self-paying visit's ₹600 bill is paid, cancelled, and its money refunded.
+        var bill = await MakerCheckerTests.FinalizedBillAsync(frontOffice, billing);
+        await OpenShiftAsync(billing);
+        await billing.PostAsync<ReceiptDto>("/api/v1/billing/receipts", new CollectPaymentRequest(
+            bill.Id, [new PaymentLineInput(PaymentMode.Upi, bill.DueAmount, "UTR" + Letters(9), null, null, null, null, null)], null));
+        bill = await billing.GetAsync<BillDetail>($"/api/v1/billing/bills/{bill.Id}");
+        bill = await hospitalAdmin.PostAsync<BillDetail>($"/api/v1/billing/bills/{bill.Id}/cancel", new CancelBillRequest("Billed under the wrong payer", bill.Version));
+        await PayRefundAsync(billing, accountant, bill.Refunds.ShouldHaveSingleItem().Id);
+        (await billing.GetAsync<BillDetail>($"/api/v1/billing/bills/{bill.Id}")).Status.ShouldBe(BillStatus.Refunded);
+
+        // The visit moves to the company: another kind of payer, so it is asked for, not refused as billed.
+        await server.VerifiedPolicyAsync(bill.PatientId, dear);
+        var visitId = bill.VisitId.ShouldNotBeNull();
+        var view = await billing.GetAsync<VisitPayerView>(PayerPath(visitId));
+        var asked = await AskedAsync(billing, visitId, new ChangeVisitPayerRequest(PayerType.Corporate, dear, "Employer pays", view.Version));
+        asked.Kind.ShouldBe("billing.visit_payer");
+        await billing.PostAsync<ApprovalRequestDto>($"/api/v1/approvals/{asked.Id}/withdraw", new WithdrawApprovalRequest(asked.Version));
+    }
+
+    private static async Task OpenShiftAsync(ApiClient cashier)
+    {
+        using var current = await cashier.SendRawAsync(HttpMethod.Get, "/api/v1/billing/shifts/current");
+        current.EnsureSuccessStatusCode();
+        if (current.StatusCode == HttpStatusCode.NoContent)
+        {
+            await cashier.PostAsync<ShiftDto>("/api/v1/billing/shifts/open", new OpenShiftRequest("OP billing", 0m));
+        }
+    }
+
+    /// <summary>The accountant approves the refund and the desk pays it out by bank transfer.</summary>
+    private static async Task PayRefundAsync(ApiClient billing, ApiClient accountant, Guid refundId)
+    {
+        using (var approve = await accountant.SendRawAsync(HttpMethod.Post, $"/api/v1/billing/refunds/{refundId}/approve", new ApproveRefundRequest(null)))
+        {
+            approve.StatusCode.ShouldBe(HttpStatusCode.NoContent, await approve.Content.ReadAsStringAsync(Ct));
+        }
+
+        using var pay = await billing.SendRawAsync(HttpMethod.Post, $"/api/v1/billing/refunds/{refundId}/pay", new PayRefundRequest(PaymentMode.NetBanking, "NEFT" + Letters(10)));
+        pay.StatusCode.ShouldBe(HttpStatusCode.NoContent, await pay.Content.ReadAsStringAsync(Ct));
     }
 
     private static string PayerPath(Guid visitId) => $"/api/v1/billing/visits/{visitId}/payer";

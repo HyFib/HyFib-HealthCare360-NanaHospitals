@@ -404,8 +404,9 @@ function RunView({ run }: { run: PayrollRunDto }) {
         }
         onCancel={() => setPending(null)}
       >
-        The payslips and manual inputs of {monthLabel(run.year, run.month)} are removed. Deductions posted by other
-        modules are kept and come back when the payroll is created again.
+        The payslips and inputs of {monthLabel(run.year, run.month)} are removed. A payroll holding a deduction or an
+        earning another module posted (canteen credit, leave encashment) is not deleted: those are not posted again, so
+        process it again instead.
       </ConfirmDialog>
       <ConfirmDialog
         open={pending === 'bankFile'}

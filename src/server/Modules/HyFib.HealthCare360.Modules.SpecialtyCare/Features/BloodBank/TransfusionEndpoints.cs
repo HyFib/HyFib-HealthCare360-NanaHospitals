@@ -70,11 +70,13 @@ internal static class TransfusionEndpoints
 
     /// <summary>
     /// Requests, emergencies first. <c>oneOfficer</c>: those with a unit issued on one officer's checks where the facility has
-    /// no second officer, open or closed, for the medical officer's review.
+    /// no second officer, open or closed, for the medical officer's review. As on the bed board, a restricted (VIP) patient
+    /// whose chart the user may not open is not named (<see cref="WorkListPrivacy"/>); the UHID, the component and the blood
+    /// group stay, so the blood is still issued.
     /// </summary>
     private static async Task<IResult> ListRequests(
         [AsParameters] PageQuery query, BloodRequestStatus? status, bool? openOnly, Guid? patientId, bool? oneOfficer, HospitalDbContext db,
-        IFieldProtector protector, CancellationToken ct)
+        IFieldProtector protector, PatientAccessGuard guard, CancellationToken ct)
     {
         var page = query.ToRequest();
         var requests = db.Set<BloodRequest>().AsNoTracking();
@@ -117,7 +119,8 @@ internal static class TransfusionEndpoints
                     AwaitingSecondSample = r.SecondSampleRequired && r.RegroupedAt == null,
                 })
             .ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(result);
+        var withheld = await guard.WithheldChartsAsync([.. result.Items.Select(r => r.PatientId).Distinct()], ct);
+        return TypedResults.Ok(result.Map(r => r with { PatientName = WorkListPrivacy.Name(r.PatientName, WorkListPrivacy.Of(withheld, r.PatientId)) }));
     }
 
     private static async Task<IResult> GetRequest(
@@ -221,7 +224,13 @@ internal static class TransfusionEndpoints
             .ToList());
     }
 
-    private static async Task<IResult> ListReactions([AsParameters] PageQuery query, ReactionStatus? status, HospitalDbContext db, TimeProvider time, CancellationToken ct)
+    /// <summary>
+    /// Reactions, newest first. A patient whose chart the user may not open is not named when restricted (VIP), and what the
+    /// reaction was in words (the signs, the vitals, the actions taken, the findings and a lowering's reason) is left out for
+    /// either (<see cref="WorkListPrivacy"/>); its type, severity, imputability and state stay, so the investigation is followed.
+    /// </summary>
+    private static async Task<IResult> ListReactions(
+        [AsParameters] PageQuery query, ReactionStatus? status, HospitalDbContext db, PatientAccessGuard guard, TimeProvider time, CancellationToken ct)
     {
         var page = query.ToRequest();
         var reactions = db.Set<TransfusionReaction>().AsNoTracking();
@@ -244,17 +253,24 @@ internal static class TransfusionEndpoints
                 .Select(a => new { a.SubjectId, a.Id })
                 .ToListAsync(ct))
             .GroupBy(a => a.SubjectId).ToDictionary(g => g.Key, g => (Guid?)g.First().Id);
-        return TypedResults.Ok(result.Map(x => new TransfusionReactionDto(
-            x.r.Id, x.r.IssueId, x.r.RequestId, x.r.PatientId, x.Uhid, x.FullName, x.r.UnitNumber, x.r.ReportedAt, x.r.ReportedByName, x.r.OnsetAt,
-            x.r.Symptoms, x.r.Vitals, x.r.TransfusionStopped, x.r.VolumeTransfusedMl, x.r.ActionsTaken, x.r.Severity, x.r.Type, x.r.Status,
-            x.r.InvestigationFindings, x.r.ReportedToHaemovigilance, x.r.ClosedAt, x.r.ClosedByName)
+        var withheld = await guard.WithheldChartsAsync([.. result.Items.Select(x => x.r.PatientId).Distinct()], ct);
+        return TypedResults.Ok(result.Map(x =>
         {
-            Imputability = x.r.Imputability,
-            LoweredByName = x.r.LoweredByName,
-            LowerRequestedByName = x.r.LowerRequestedByName,
-            LowerReason = x.r.LowerReason,
-            LowerPendingApprovalId = waiting.GetValueOrDefault(x.r.Id),
-            Version = x.r.Version,
+            var why = WorkListPrivacy.Of(withheld, x.r.PatientId);
+            var open = why is null;
+            return new TransfusionReactionDto(
+                x.r.Id, x.r.IssueId, x.r.RequestId, x.r.PatientId, x.Uhid, WorkListPrivacy.Name(x.FullName, why), x.r.UnitNumber, x.r.ReportedAt,
+                x.r.ReportedByName, x.r.OnsetAt, open ? x.r.Symptoms : [], open ? x.r.Vitals : null, x.r.TransfusionStopped, x.r.VolumeTransfusedMl,
+                open ? x.r.ActionsTaken : null, x.r.Severity, x.r.Type, x.r.Status, open ? x.r.InvestigationFindings : null, x.r.ReportedToHaemovigilance,
+                x.r.ClosedAt, x.r.ClosedByName)
+            {
+                Imputability = x.r.Imputability,
+                LoweredByName = x.r.LoweredByName,
+                LowerRequestedByName = x.r.LowerRequestedByName,
+                LowerReason = open ? x.r.LowerReason : null,
+                LowerPendingApprovalId = waiting.GetValueOrDefault(x.r.Id),
+                Version = x.r.Version,
+            };
         }));
     }
 

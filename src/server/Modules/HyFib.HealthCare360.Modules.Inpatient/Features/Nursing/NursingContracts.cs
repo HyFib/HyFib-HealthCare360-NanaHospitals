@@ -37,7 +37,12 @@ public sealed record HandoverDto(
     string? AcknowledgedByName);
 
 /// <param name="CarePlan">The stay's active care-plan problems, with their last evaluation, for the receiving shift.</param>
-public sealed record WardHandoverItem(HandoverDto Handover, string Uhid, string PatientName, string? BedLabel, IReadOnlyList<CarePlanProblemDto>? CarePlan = null);
+/// <summary>
+/// A patient on the ward's handover sheet. <paramref name="Withheld"/>: the user may not open the patient's chart, so the
+/// handover comes without its SBAR and pending tasks, and without the care plan (the name too, for a restricted record).
+/// </summary>
+public sealed record WardHandoverItem(
+    HandoverDto Handover, string Uhid, string PatientName, string? BedLabel, IReadOnlyList<CarePlanProblemDto>? CarePlan = null, bool Withheld = false);
 
 public sealed record AddHandoverRequest(string Situation, string? Background, string? Assessment, string? Recommendation, string? PendingTasks);
 

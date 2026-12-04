@@ -39,9 +39,13 @@ internal static class InpatientEndpoints
             .RequirePermission(PharmacyPermissions.IpIssue).WithValidation<WardReturnRequest>();
     }
 
-    /// <summary>Open indents first — STAT before routine, oldest first — so the IP counter works the list top-down.</summary>
+    /// <summary>
+    /// Open indents first — STAT before routine, oldest first — so the IP counter works the list top-down. A restricted (VIP)
+    /// patient the reader may not open is named by the initials (<see cref="PharmacyPrivacy"/>).
+    /// </summary>
     private static async Task<IResult> ListIndents(
-        [AsParameters] PageQuery query, WardIndentStatus? status, Guid? admissionId, bool? includeClosed, HospitalDbContext db, IFieldProtector protector, CancellationToken ct)
+        [AsParameters] PageQuery query, WardIndentStatus? status, Guid? admissionId, bool? includeClosed, HospitalDbContext db, IFieldProtector protector,
+        PatientAccessGuard guard, CancellationToken ct)
     {
         var page = query.ToRequest();
         var indents = db.Set<WardIndent>().AsNoTracking();
@@ -76,7 +80,8 @@ internal static class InpatientEndpoints
                     db.Set<User>().Where(u => u.Id == i.RaisedByUserId).Select(u => u.DisplayName).FirstOrDefault(),
                     i.Lines.Count))
             .ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(result);
+        var hidden = await PharmacyPrivacy.HiddenAsync(guard, result.Items.Select(i => (Guid?)i.PatientId), ct);
+        return TypedResults.Ok(result.Map(i => i with { PatientName = PharmacyPrivacy.Name(i.PatientName, i.PatientId, hidden) }));
     }
 
     private static async Task<IResult> GetIndent(
@@ -113,16 +118,19 @@ internal static class InpatientEndpoints
         var stock = storeId is { } store
             ? await InventoryQueries.AvailabilityAsync(db, store, indent.Lines.Select(l => l.ItemId).ToList(), today, ct)
             : new Dictionary<Guid, StockAvailability>();
+
         return TypedResults.Ok(new WardIndentDetail(
             indent.Id, indent.Number, patient, indent.AdmissionId, indent.VisitId, indent.WardName, indent.BedLabel, indent.Urgency, indent.Status,
             indent.RaisedAt, raisedBy, indent.PrescriptionId, indent.Remarks, indent.CancelReason,
             indent.Lines.OrderBy(l => l.ItemName).Select(l => new WardIndentLineDto(
-                l.Id, l.ItemId, l.ItemName, l.RequestedQuantity, l.IssuedQuantity, l.RemainingQuantity, l.Remarks, stock.GetValueOrDefault(l.ItemId)?.Available)).ToList(),
+                l.Id, l.ItemId, l.ItemName, l.RequestedQuantity, l.IssuedQuantity, l.RemainingQuantity, l.Remarks, stock.GetValueOrDefault(l.ItemId)?.Available,
+                InpatientPharmacyService.WardMinShelfLifeDays)).ToList(),
             indent.Version));
     }
 
+    /// <summary>Issues to the wards, newest first; a restricted (VIP) patient the reader may not open is named by the initials (<see cref="PharmacyPrivacy"/>).</summary>
     private static async Task<IResult> ListIssues(
-        [AsParameters] PageQuery query, Guid? admissionId, Guid? patientId, HospitalDbContext db, CancellationToken ct)
+        [AsParameters] PageQuery query, Guid? admissionId, Guid? patientId, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct)
     {
         var page = query.ToRequest();
         var issues = db.Set<IpIssue>().AsNoTracking();
@@ -150,7 +158,8 @@ internal static class InpatientEndpoints
                     i.Id, i.Number, i.PatientId, p.FullName, p.Uhid, i.AdmissionId, i.WardIndentId, i.IssuedAt, i.TotalAmount, i.Lines.Count,
                     db.Set<User>().Where(u => u.Id == i.IssuedByUserId).Select(u => u.DisplayName).FirstOrDefault()))
             .ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(result);
+        var hidden = await PharmacyPrivacy.HiddenAsync(guard, result.Items.Select(i => (Guid?)i.PatientId), ct);
+        return TypedResults.Ok(result.Map(i => i with { PatientName = PharmacyPrivacy.Name(i.PatientName, i.PatientId, hidden) }));
     }
 
     private static async Task<IResult> GetIssue(
@@ -185,7 +194,8 @@ internal static class InpatientEndpoints
             issue.Id, issue.Number, issue.StoreId, patient, issue.AdmissionId, issue.WardIndentId, issue.QueueEntryId, issue.IssuedAt, issuedBy,
             issue.TotalAmount,
             issue.Lines.OrderBy(l => l.ItemName).Select(l => new IpIssueLineDto(
-                l.Id, l.ItemId, l.ItemName, l.BatchNumber, l.ExpiryDate, l.Quantity, l.UnitMrp, l.Amount, l.ReturnedQuantity, l.ChargeId, l.UnitPrice)).ToList(),
+                l.Id, l.ItemId, l.ItemName, l.BatchNumber, l.ExpiryDate, l.Quantity, l.UnitMrp, l.Amount, l.ReturnedQuantity, l.ChargeId, l.UnitPrice,
+                l.ShortExpiryReason)).ToList(),
             returns.Select(r => new WardReturnDto(
                 r.Id, r.Number, r.ReturnedAt, r.Reason, r.CreditAmount,
                 r.Lines.Select(l => new WardReturnLineDto(l.IpIssueLineId, l.ItemName, l.BatchNumber, l.Quantity, l.CreditAmount, l.Restocked, l.ChargeReversal)).ToList()))

@@ -119,7 +119,7 @@ public static class PortalLinkRules
     public const string NoAddressCode = "portal.link_no_address";
     public const string InactiveCode = "portal.link_inactive";
     public const string NoMobileCode = "portal.link_no_mobile";
-    public const string SensitiveCode = "portal.link_sensitive";
+    public const string DeskOnlyCode = "portal.link_desk_only";
     public const string WhatsAppStoppedCode = "portal.link_whatsapp_stopped";
     public const string ThrottledCode = "portal.link_throttled";
 
@@ -132,8 +132,13 @@ public static class PortalLinkRules
     public static Error NoMobile { get; } = Error.Rule(NoMobileCode,
         "The patient has no Indian mobile number on record. Add it to the registration first.");
 
-    public static Error Sensitive { get; } = Error.Rule(SensitiveCode,
-        "This record is in a protected category. Give portal access at the front desk after checking that the number is the patient's own.");
+    /// <summary>
+    /// A record in a protected category (<see cref="MayHaveLinks"/>). The refusal says only what to do, and its code names
+    /// nothing either: the desk is not told that the record is in a protected category, let alone which (as the chart's own
+    /// refusal, C-2).
+    /// </summary>
+    public static Error DeskOnly { get; } = Error.Rule(DeskOnlyCode,
+        "A portal link is not sent for this record. Give portal access at the front desk after checking that the number is the patient's own.");
 
     public static Error WhatsAppStopped { get; } = Error.Rule(WhatsAppStoppedCode,
         "This number replied STOP on WhatsApp, so the link can't be sent there. Send it by SMS.");
@@ -158,7 +163,7 @@ public static class PortalLinkRules
         ArgumentNullException.ThrowIfNull(patient);
         return !IsInUse(patient) ? Inactive
             : !SharedKernel.Phone.IsIndianMobile(patient.Phone) ? NoMobile
-            : patient.SensitiveCategories != SensitiveCategory.None ? Sensitive
+            : patient.SensitiveCategories != SensitiveCategory.None ? DeskOnly
             : null;
     }
 

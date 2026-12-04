@@ -193,6 +193,42 @@ public sealed class Breach : AuditableEntity
     public bool IsCertInReportOverdue(DateTimeOffset now) =>
         CertInReportDueAt is { } due && CertInReportedAt is null && Status != BreachStatus.Closed && now > due;
 
+    /// <summary>
+    /// Whether the time the hospital became aware is fixed: once the Board or CERT-In has been told. Their deadlines (72 and
+    /// 6 hours) run from it and what they were told gives it, so moving it later would move the register's deadlines away
+    /// from what they were.
+    /// </summary>
+    public bool IsAwareAtFixed => BoardInformedAt is not null || CertInReportedAt is not null;
+
+    /// <summary>
+    /// Changes when the hospital became aware: not to a time in the future, and not once it is fixed
+    /// (<see cref="IsAwareAtFixed"/>). The same minute is no change, as the form gives the time to the minute.
+    /// </summary>
+    public Result ChangeAwareAt(DateTimeOffset at, DateTimeOffset now)
+    {
+        if (ToTheMinute(at) == ToTheMinute(AwareAt))
+        {
+            return Result.Success();
+        }
+
+        if (at > now)
+        {
+            return Error.Field("awareAt", "The time the hospital became aware cannot be in the future.");
+        }
+
+        if (IsAwareAtFixed)
+        {
+            return Error.Field("awareAt", BoardInformedAt is not null
+                ? "The time the hospital became aware cannot change once the Board has been told: the deadline for its report runs from it."
+                : "The time the hospital became aware cannot change once CERT-In has been told: the deadline for its report runs from it.");
+        }
+
+        AwareAt = at;
+        return Result.Success();
+    }
+
+    private static DateTimeOffset ToTheMinute(DateTimeOffset at) => new(at.UtcTicks - (at.UtcTicks % TimeSpan.TicksPerMinute), TimeSpan.Zero);
+
     /// <summary>The incident was reported to CERT-In.</summary>
     public Result RecordCertInReported(DateTimeOffset at, string? reference, DateTimeOffset now)
     {

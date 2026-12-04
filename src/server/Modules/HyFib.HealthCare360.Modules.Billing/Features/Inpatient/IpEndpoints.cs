@@ -5,7 +5,14 @@ using HyFib.HealthCare360.Modules.Patients.Services;
 
 namespace HyFib.HealthCare360.Modules.Billing.Features.Inpatient;
 
-/// <summary>/api/v1/billing/ip-accounts — in-patient billing (IPB-01..08): running bill, packages, interim/final bills, settlement, clearance.</summary>
+/// <summary>
+/// /api/v1/billing/ip-accounts — in-patient billing (IPB-01..08): running bill, packages, interim/final bills, settlement,
+/// clearance. A stay's account names the patient, the services they had and what they owe, so it is opened as the patient's
+/// bills are: a restricted (VIP) patient's stay only by those who may open the record
+/// (<see cref="PatientAccessGuard.EnsureCanOpenAsync"/>), checked before anything is read or changed, and each look at it or
+/// change to it is recorded as access to the record. The list names a restricted patient by initials to anyone else, and each
+/// list or search is recorded as PHI access, as a patient search is.
+/// </summary>
 internal static class IpEndpoints
 {
     private static readonly string[] Readers = [BillingPermissions.IpManage, BillingPermissions.ChargesRead];
@@ -30,7 +37,14 @@ internal static class IpEndpoints
     }
 
     private static async Task<IResult> List(
-        [AsParameters] PageQuery query, IpAccountStatus? status, HospitalDbContext db, IFieldProtector protector, TimeProvider time, CancellationToken ct)
+        [AsParameters] PageQuery query,
+        IpAccountStatus? status,
+        HospitalDbContext db,
+        IFieldProtector protector,
+        PatientAccessGuard guard,
+        IAuditLogger audit,
+        TimeProvider time,
+        CancellationToken ct)
     {
         var page = query.ToRequest();
         var accounts = db.Set<IpAccount>().AsNoTracking();
@@ -63,82 +77,183 @@ internal static class IpEndpoints
             })
             .ToPagedResultAsync(page, ct);
         var summaries = await PatientQueries.SummariesAsync(db, result.Items.Select(a => a.PatientId), BillingTime.Today(time), fullContacts: false, ct);
+
+        // A list of stays shows names and UHIDs: who listed or searched them, and whom they were shown, is PHI access.
+        await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, "ip_account.searched",
+            page.SearchTerm is null ? "Listed in-patient accounts" : $"Searched in-patient accounts for \"{page.SearchTerm}\"")
+        {
+            Details = new
+            {
+                term = page.SearchTerm,
+                status,
+                page = page.Page,
+                matched = result.TotalCount,
+                shown = result.Items.Select(a => a.PatientId).Distinct(),
+            },
+        }, ct);
+
+        // A restricted (VIP) patient's name shows only to those who may open the record, as initials otherwise (R-3); a
+        // patient merged into a restricted record is judged by the record kept. The UHID stays, as in patient search.
+        var hidden = await guard.HiddenNamesAsync(result.Items.Select(a => a.PatientId), ct);
         return TypedResults.Ok(result.Map(a =>
         {
             var patient = summaries.GetValueOrDefault(a.PatientId);
+            var name = patient?.FullName is { } fullName && hidden.Contains(a.PatientId) ? PatientNames.Restricted(fullName) : patient?.FullName;
             return new IpAccountListItem(
-                a.Id, a.AdmissionId, a.AdmissionNumber, a.PatientId, patient?.Uhid, patient?.FullName, a.PayerType, a.PayerName, a.Status, a.AdmittedAt,
+                a.Id, a.AdmissionId, a.AdmissionNumber, a.PatientId, patient?.Uhid, name, a.PayerType, a.PayerName, a.Status, a.AdmittedAt,
                 a.DischargedAt, a.EstimatedAmount, a.DepositBalance, a.HasPackage);
         }));
     }
 
-    private static async Task<IResult> Get(Guid id, IpBillingService ip, CancellationToken ct) => (await ip.DetailAsync(id, ct)).ToOk();
+    private static async Task<IResult> Get(Guid id, IpBillingService ip, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        await ReadAsync(id, db, guard, audit, stay => $"Viewed the IP account of admission {stay.AdmissionNumber}", () => ip.DetailAsync(id, ct), ct);
 
-    private static async Task<IResult> GetByAdmission(Guid admissionId, HospitalDbContext db, IpBillingService ip, CancellationToken ct)
+    private static async Task<IResult> GetByAdmission(
+        Guid admissionId, IpBillingService ip, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
     {
         var id = await db.Set<IpAccount>().Where(a => a.AdmissionId == admissionId).Select(a => (Guid?)a.Id).FirstOrDefaultAsync(ct);
-        return id is null ? Error.NotFound(nameof(IpAccount), admissionId).ToProblem() : (await ip.DetailAsync(id.Value, ct)).ToOk();
+        return id is null
+            ? Error.NotFound(nameof(IpAccount), admissionId).ToProblem()
+            : await ReadAsync(id.Value, db, guard, audit, stay => $"Viewed the IP account of admission {stay.AdmissionNumber}", () => ip.DetailAsync(id.Value, ct), ct);
     }
 
-    private static async Task<IResult> Update(Guid id, UpdateIpAccountRequest request, IpBillingService ip, CancellationToken ct)
+    private static async Task<IResult> Update(
+        Guid id, UpdateIpAccountRequest request, IpBillingService ip, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
     {
+        var (stay, refused) = await OpenAsync(id, db, guard, ct);
+        if (stay is null)
+        {
+            return refused!;
+        }
+
         var updated = await ip.UpdateAsync(id, request, ct);
         if (updated.IsFailure)
         {
             return updated.Error!.ToProblem();
         }
 
-        // Another plan than the payer's waits for a second person: the request is returned, as asked for.
+        await audit.PatientRecordAccessedAsync(stay.PatientId, $"Changed the payer or estimate of admission {stay.AdmissionNumber}", ct);
+
+        // Another kind of payer, or another plan than the payer's, waits for a second person: the request is returned, as asked for.
         return updated.Value is { } approval ? TypedResults.Accepted($"/api/v1/approvals/{approval.Id}", approval) : TypedResults.NoContent();
     }
 
-    private static async Task<IResult> RunningBill(Guid id, IpBillingService ip, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
+    private static async Task<IResult> RunningBill(Guid id, IpBillingService ip, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        await ReadAsync(id, db, guard, audit, _ => "Viewed IP running bill", () => ip.RunningBillAsync(id, ct), ct);
+
+    private static async Task<IResult> PackageStatus(Guid id, IpBillingService ip, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        await ReadAsync(id, db, guard, audit, stay => $"Viewed the package of admission {stay.AdmissionNumber} against its services", () => ip.PackageStatusAsync(id, ct), ct);
+
+    private static async Task<IResult> AssignPackage(
+        Guid id, AssignPackageRequest request, IpBillingService ip, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
     {
-        var patientId = await db.Set<IpAccount>().Where(a => a.Id == id).Select(a => (Guid?)a.PatientId).FirstOrDefaultAsync(ct);
-        if (patientId is null)
+        var (stay, refused) = await OpenAsync(id, db, guard, ct);
+        if (stay is null)
         {
-            return Error.NotFound(nameof(IpAccount), id).ToProblem();
+            return refused!;
         }
 
-        var access = await guard.EnsureCanOpenAsync(patientId.Value, ct);
-        if (access.IsFailure)
+        var assigned = await ip.AssignPackageAsync(id, request, ct);
+        if (assigned.IsFailure)
         {
-            return access.Error!.ToProblem();
+            return assigned.Error!.ToProblem();
         }
 
-        var bill = await ip.RunningBillAsync(id, ct);
-        if (bill.IsSuccess)
-        {
-            await audit.PatientRecordAccessedAsync(patientId.Value, "Viewed IP running bill", ct);
-        }
-
-        return bill.ToOk();
+        // A package chosen is a concession, and waits for a second person: the request is returned, as for a visit's payer.
+        // Taking it off is made at once.
+        await audit.PatientRecordAccessedAsync(stay.PatientId, assigned.Value is null
+            ? $"Took the package off admission {stay.AdmissionNumber}"
+            : $"Asked to bill admission {stay.AdmissionNumber} at a package", ct);
+        return assigned.Value is { } approval ? TypedResults.Accepted($"/api/v1/approvals/{approval.Id}", approval) : TypedResults.NoContent();
     }
 
-    private static async Task<IResult> PackageStatus(Guid id, IpBillingService ip, CancellationToken ct) => (await ip.PackageStatusAsync(id, ct)).ToOk();
-
-    private static async Task<IResult> AssignPackage(Guid id, AssignPackageRequest request, IpBillingService ip, CancellationToken ct) =>
-        (await ip.AssignPackageAsync(id, request, ct)).ToNoContent();
-
     private static async Task<IResult> CreateInterimBill(
-        Guid id, CreateInterimBillRequest request, IpBillingService ip, HospitalDbContext db, TimeProvider time, IEInvoiceRegister einvoices,
-        CancellationToken ct) =>
-        await CreatedBillAsync(await ip.CreateInterimBillAsync(id, request, ct), db, time, einvoices, ct);
+        Guid id, CreateInterimBillRequest request, IpBillingService ip, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time,
+        IEInvoiceRegister einvoices, CancellationToken ct) =>
+        await ChangeAsync(id, db, guard, audit, stay => $"Drafted an interim bill of admission {stay.AdmissionNumber}",
+            async () => await CreatedBillAsync(await ip.CreateInterimBillAsync(id, request, ct), db, time, einvoices, ct), ct);
 
     private static async Task<IResult> PrepareFinalBill(
-        Guid id, IpBillingService ip, HospitalDbContext db, TimeProvider time, IEInvoiceRegister einvoices, CancellationToken ct) =>
-        await CreatedBillAsync(await ip.PrepareFinalBillAsync(id, ct), db, time, einvoices, ct);
+        Guid id, IpBillingService ip, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time, IEInvoiceRegister einvoices,
+        CancellationToken ct) =>
+        await ChangeAsync(id, db, guard, audit, stay => $"Prepared the final bill of admission {stay.AdmissionNumber}",
+            async () => await CreatedBillAsync(await ip.PrepareFinalBillAsync(id, ct), db, time, einvoices, ct), ct);
 
-    private static async Task<IResult> Settle(Guid id, IpBillingService ip, CancellationToken ct) => (await ip.SettleAsync(id, ct)).ToOk();
+    private static async Task<IResult> Settle(Guid id, IpBillingService ip, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        await ChangeAsync(id, db, guard, audit, stay => $"Settled admission {stay.AdmissionNumber} with its advance",
+            async () => (await ip.SettleAsync(id, ct)).ToOk(), ct);
 
-    private static async Task<IResult> Clearance(Guid id, IpBillingService ip, CancellationToken ct) => (await ip.ClearanceAsync(id, ct)).ToOk();
+    private static async Task<IResult> Clearance(Guid id, IpBillingService ip, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        await ReadAsync(id, db, guard, audit, stay => $"Viewed the discharge clearance of admission {stay.AdmissionNumber}", () => ip.ClearanceAsync(id, ct), ct);
 
-    private static async Task<IResult> ApproveDischargeWithDues(Guid id, ApproveDischargeWithDuesRequest request, IpBillingService ip, CancellationToken ct) =>
-        (await ip.ApproveDischargeWithDuesAsync(id, request.Reason, request.Version, ct)).ToNoContent();
+    private static async Task<IResult> ApproveDischargeWithDues(
+        Guid id, ApproveDischargeWithDuesRequest request, IpBillingService ip, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit,
+        CancellationToken ct) =>
+        await ChangeAsync(id, db, guard, audit, stay => $"Approved discharging admission {stay.AdmissionNumber} with dues",
+            async () => (await ip.ApproveDischargeWithDuesAsync(id, request.Reason, request.Version, ct)).ToNoContent(), ct);
 
     private static async Task<IResult> CreatedBillAsync(
         Result<Guid> created, HospitalDbContext db, TimeProvider time, IEInvoiceRegister einvoices, CancellationToken ct) =>
         created.IsSuccess
             ? TypedResults.Created($"/api/v1/billing/bills/{created.Value}", await BillQueries.DetailAsync(db, created.Value, time, einvoices, ct))
             : created.Error!.ToProblem();
+
+    /// <summary>
+    /// The stay an endpoint acts on, read before anything of it is: not found (404), or a restricted (VIP) patient's whose
+    /// record the user may not open (403 <c>patient.restricted</c>, which says nothing of the stay), is refused.
+    /// </summary>
+    private static async Task<(Stay? Stay, IResult? Refused)> OpenAsync(Guid id, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct)
+    {
+        var stay = await db.Set<IpAccount>().Where(a => a.Id == id).Select(a => new Stay(a.PatientId, a.AdmissionNumber)).FirstOrDefaultAsync(ct);
+        if (stay is null)
+        {
+            return (null, Error.NotFound(nameof(IpAccount), id).ToProblem());
+        }
+
+        var access = await guard.EnsureCanOpenAsync(stay.PatientId, ct);
+        return access.IsFailure ? (null, access.Error!.ToProblem()) : (stay, null);
+    }
+
+    /// <summary>Reads what a user who may open the stay asked for, recorded as access to the patient's record once read.</summary>
+    private static async Task<IResult> ReadAsync<T>(
+        Guid id, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, Func<Stay, string> what, Func<Task<Result<T>>> read, CancellationToken ct)
+    {
+        var (stay, refused) = await OpenAsync(id, db, guard, ct);
+        if (stay is null)
+        {
+            return refused!;
+        }
+
+        var result = await read();
+        if (result.IsSuccess)
+        {
+            await audit.PatientRecordAccessedAsync(stay.PatientId, what(stay), ct);
+        }
+
+        return result.ToOk();
+    }
+
+    /// <summary>
+    /// Makes a change a user who may open the stay asked for, checked before the change (a stay the user may not see is not
+    /// changed either), recorded as access to the patient's record once made.
+    /// </summary>
+    private static async Task<IResult> ChangeAsync(
+        Guid id, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, Func<Stay, string> what, Func<Task<IResult>> change, CancellationToken ct)
+    {
+        var (stay, refused) = await OpenAsync(id, db, guard, ct);
+        if (stay is null)
+        {
+            return refused!;
+        }
+
+        var result = await change();
+        if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 })
+        {
+            await audit.PatientRecordAccessedAsync(stay.PatientId, what(stay), ct);
+        }
+
+        return result;
+    }
+
+    private sealed record Stay(Guid PatientId, string AdmissionNumber);
 }

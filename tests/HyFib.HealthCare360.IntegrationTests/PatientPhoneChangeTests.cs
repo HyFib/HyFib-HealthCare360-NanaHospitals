@@ -376,7 +376,7 @@ public sealed class PatientPhoneChangeTests(HospitalServer server)
         staff.GetAsync<PatientPortalAccessDto>($"/api/v1/patients/{patientId}/portal-family");
 
     private Task ShareAsync(ApiClient staff, Guid patientId, string accountPhone) =>
-        server.LinkFamilyAtDeskAsync(staff, patientId, new LinkFamilyMemberRequest(accountPhone, FamilyRelation.Other, "Patient", true));
+        FamilyDeskLinks.LinkAsync(server, staff, patientId, new LinkFamilyMemberRequest(accountPhone, FamilyRelation.Other, "Patient", true));
 
     /// <summary>The change waiting for its code, or null (204).</summary>
     private static async Task<PhoneChangeDto?> PendingAsync(ApiClient staff, Guid patientId)
@@ -392,7 +392,9 @@ public sealed class PatientPhoneChangeTests(HospitalServer server)
         var normalized = Phone.Normalize(newPhone)!;
         var before = DateTimeOffset.UtcNow.AddSeconds(-1);
         var sent = await staff.PostAsync<PhoneChangeDto>(ChangePath(patientId), new RequestPhoneChangeRequest(newPhone));
-        var code = (await SmsAsync(normalized, before)).ShouldHaveSingleItem().Values["code"];
+
+        // Only the change's code: a family link made at the desk just before sends the number a code of its own.
+        var code = (await SmsAsync(normalized, before)).Where(d => d.TemplateKey == PatientPhoneChangeService.Template).ShouldHaveSingleItem().Values["code"];
         return await staff.PostAsync<PhoneChangeConfirmed>($"{ChangePath(patientId)}/{sent.ChangeId}/confirm", new ConfirmPhoneChangeRequest(code));
     }
 

@@ -7,6 +7,7 @@ using HyFib.HealthCare360.Platform.Features;
 using HyFib.HealthCare360.Platform.Hosting;
 using HyFib.HealthCare360.Platform.Http;
 using HyFib.HealthCare360.Platform.Integrations;
+using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
 using HyFib.HealthCare360.SharedKernel;
@@ -462,7 +463,7 @@ internal static class SettingsEndpoints
             return Error.Field("key", "Use letters, digits, dots, dashes or underscores.").ToProblem();
         }
 
-        if ((TrainingDatabase.Problem(key) ?? AuditRetention.SettingProblem(key)) is { } serverSet)
+        if ((TrainingDatabase.Problem(key) ?? AuditRetention.SettingProblem(key) ?? OutboxHolds.SettingProblem(key)) is { } serverSet)
         {
             return Error.Field("key", serverSet).ToProblem();
         }

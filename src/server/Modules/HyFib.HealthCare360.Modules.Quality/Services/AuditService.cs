@@ -133,8 +133,15 @@ public sealed class AuditService(
             return Error.Field("leadAuditorUserId", "Choose an active staff member as lead auditor.");
         }
 
+        // The audit number is taken in the transaction that saves the audit: a save that fails gives it back.
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var audit = await NewAuditAsync(facilityId, template, request.ScheduledOn, request.LeadAuditorUserId, request.DepartmentId, request.Area, request.Recurrence, ct);
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
         if (audit.LeadAuditorUserId != currentUser.UserId)
         {
             await notifications.NotifyUsersAsync([audit.LeadAuditorUserId], $"Audit {audit.AuditNumber} scheduled",
@@ -158,24 +165,31 @@ public sealed class AuditService(
             return audit.Record(request.ItemKey, request.Result, request.Observation);
         }, ct);
 
+    /// <summary>
+    /// Raises a CAPA for a non-compliance, while the audit is open, or once completed for one whose CAPA was cancelled. The CAPA
+    /// and its link to the finding are saved together, over the audit as the client last read it (a finding saved meanwhile
+    /// by another auditor is a conflict), so a finding never gets two CAPAs nor a CAPA no finding names.
+    /// </summary>
     public async Task<Result<AuditDetail>> RaiseCapaAsync(Guid id, Guid findingId, RaiseFindingCapaRequest request, CancellationToken ct)
     {
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var audit = await Load(id, tracking: true, ct);
         if (audit is null)
         {
             return Error.NotFound("Audit", id);
         }
 
-        db.SetExpectedVersion(audit, request.Version);
+        db.GuardVersion(audit, request.Version);
+        await UnlinkCancelledCapasAsync(audit, ct);
         var finding = audit.Findings.FirstOrDefault(f => f.Id == findingId);
         if (finding is null)
         {
             return Error.NotFound("Audit finding", findingId);
         }
 
-        if (audit.Status is not (AuditStatus.Scheduled or AuditStatus.InProgress))
+        if (!audit.TakesCapas)
         {
-            return Error.Rule("audit.not_open", "CAPAs are raised while the audit is open.");
+            return Error.Rule("audit.not_open", "CAPAs are raised while the audit is open, or completed and waiting for its CAPAs.");
         }
 
         if (finding.Result != FindingResult.NonCompliant)
@@ -198,6 +212,12 @@ public sealed class AuditService(
 
         finding.CapaId = created.Value;
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+            await capas.NotifyOwnerAsync(created.Value, ct);
+        }
+
         return await DetailAsync(audit, ct);
     }
 
@@ -215,12 +235,15 @@ public sealed class AuditService(
         }
 
         db.SetExpectedVersion(audit, request.Version);
+        await UnlinkCancelledCapasAsync(audit, ct);
         var completed = audit.Complete(request.Summary, time.GetUtcNow());
         if (completed.IsFailure)
         {
             return completed.Error!;
         }
 
+        // The next audit's number is taken in the transaction that saves it with this one's completion.
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         if (QualityAudit.Next(audit.ScheduledOn, audit.Recurrence) is { } next)
         {
             var template = await db.Set<AuditTemplate>().AsNoTracking().FirstOrDefaultAsync(t => t.Id == audit.TemplateId, ct);
@@ -232,6 +255,11 @@ public sealed class AuditService(
         }
 
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
         return await DetailAsync(audit, ct);
     }
 
@@ -249,6 +277,7 @@ public sealed class AuditService(
         }
 
         db.SetExpectedVersion(audit, request.Version);
+        await UnlinkCancelledCapasAsync(audit, ct);
         var capaIds = audit.Findings.Where(f => f.CapaId != null).Select(f => f.CapaId!.Value).ToList();
         var statuses = await db.Set<Capa>().AsNoTracking().Where(c => capaIds.Contains(c.Id)).Select(c => c.Status).ToListAsync(ct);
         var closed = audit.Close(statuses, userId, time.GetUtcNow());
@@ -309,7 +338,10 @@ public sealed class AuditService(
             return Error.Forbidden("audit.not_auditor", "Only the lead auditor or the quality team records this audit.");
         }
 
-        db.SetExpectedVersion(audit, version);
+        // A finding is saved over the audit as the client last read it: the audit's row is written too, so two auditors
+        // recording the same audit at once are told of each other (409) instead of the second silently overwriting the first.
+        db.GuardVersion(audit, version);
+        await UnlinkCancelledCapasAsync(audit, ct);
         var result = change(audit, time.GetUtcNow());
         if (result.IsFailure)
         {
@@ -318,6 +350,22 @@ public sealed class AuditService(
 
         await db.SaveChangesAsync(ct);
         return await DetailAsync(audit, ct);
+    }
+
+    /// <summary>
+    /// A finding whose CAPA was cancelled has none (<see cref="QualityAudit.CapaCancelled"/>). Cancelling a CAPA unlinks it at
+    /// once; this also unlinks one cancelled before that rule, the next time the audit changes.
+    /// </summary>
+    private async Task UnlinkCancelledCapasAsync(QualityAudit audit, CancellationToken ct)
+    {
+        var linked = audit.Findings.Where(f => f.CapaId != null).Select(f => f.CapaId!.Value).ToList();
+        if (linked.Count == 0)
+        {
+            return;
+        }
+
+        var cancelled = await db.Set<Capa>().AsNoTracking().Where(c => linked.Contains(c.Id) && c.Status == CapaStatus.Cancelled).Select(c => c.Id).ToListAsync(ct);
+        cancelled.ForEach(capaId => audit.CapaCancelled(capaId));
     }
 
     private async Task<bool> MayRecordAsync(QualityAudit audit, CancellationToken ct) =>
@@ -341,8 +389,10 @@ public sealed class AuditService(
         var names = await NamesAsync(capaRows.Values.Select(c => c.OwnerUserId).Append(a.LeadAuditorUserId), ct);
         var findings = a.Findings.OrderBy(f => f.Order).Select(f =>
         {
-            var capa = f.CapaId is { } c && capaRows.TryGetValue(c, out var row) ? row : null;
-            return new AuditFindingDto(f.Id, f.Order, f.ItemKey, f.ItemText, f.Reference, f.Result, f.Observation, f.CapaId, capa?.CapaNumber, capa?.Status,
+            // A CAPA cancelled before cancelling unlinked it (still linked on an audit not changed since) is shown as none: the
+            // finding then offers "Raise a CAPA", and raising one unlinks the cancelled one (RaiseCapaAsync).
+            var capa = f.CapaId is { } c && capaRows.TryGetValue(c, out var row) && row.Status != CapaStatus.Cancelled ? row : null;
+            return new AuditFindingDto(f.Id, f.Order, f.ItemKey, f.ItemText, f.Reference, f.Result, f.Observation, capa?.Id, capa?.CapaNumber, capa?.Status,
                 capa is null ? null : names.GetValueOrDefault(capa.OwnerUserId), capa?.DueDate);
         }).ToList();
         return new AuditDetail(a.Id, a.AuditNumber, a.TemplateId, a.Title, a.Chapter, a.DepartmentId, a.Area, a.ScheduledOn, a.LeadAuditorUserId,

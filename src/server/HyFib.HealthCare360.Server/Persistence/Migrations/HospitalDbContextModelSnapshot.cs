@@ -5031,6 +5031,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("discharge_approved_by");
 
+                    b.Property<decimal?>("DischargeApprovedDues")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("discharge_approved_dues");
+
                     b.Property<DateTimeOffset?>("DischargeInitiatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("discharge_initiated_at");
@@ -13266,6 +13271,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_deleted");
 
+                    b.Property<decimal?>("MinIntervalHours")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("min_interval_hours");
+
                     b.Property<Guid>("PrescriptionId")
                         .HasColumnType("uuid")
                         .HasColumnName("prescription_id");
@@ -21324,7 +21334,7 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.HasIndex("UserId")
                         .IsUnique()
                         .HasDatabaseName("ix_employees_user_id")
-                        .HasFilter("user_id IS NOT NULL AND is_deleted = false");
+                        .HasFilter("user_id IS NOT NULL AND status <> 'Separated' AND is_deleted = false");
 
                     b.HasIndex("FacilityId", "BiometricPin")
                         .IsUnique()
@@ -22200,6 +22210,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<Guid?>("ProcessedByUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("processed_by_user_id");
+
+                    b.PrimitiveCollection<List<Guid>>("ProcessedByUserIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("processed_by_user_ids");
 
                     b.Property<string>("ReopenReason")
                         .HasMaxLength(500)
@@ -25366,6 +25381,15 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<DateTimeOffset?>("LastDispensedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_dispensed_at");
+
+                    b.Property<int?>("MaxDosesPer24Hours")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_doses_per24hours");
+
+                    b.Property<decimal?>("MinIntervalHours")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("min_interval_hours");
 
                     b.Property<string>("Mode")
                         .IsRequired()
@@ -29540,6 +29564,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.HasIndex("Phone")
                         .HasDatabaseName("ix_patients_phone");
 
+                    b.HasIndex("PhotoFileId")
+                        .HasDatabaseName("ix_patients_photo_file_id")
+                        .HasFilter("photo_file_id IS NOT NULL");
+
                     b.HasIndex("RegisteredAt")
                         .HasDatabaseName("ix_patients_registered_at");
 
@@ -30069,6 +30097,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
 
+                    b.Property<string>("MemberCodeHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("member_code_hash");
+
                     b.Property<Guid?>("PatientId")
                         .HasColumnType("uuid")
                         .HasColumnName("patient_id");
@@ -30108,6 +30141,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("account_phone");
+
+                    b.Property<DateTimeOffset?>("AccountPhoneConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("account_phone_confirmed_at");
 
                     b.Property<string>("CodeSentTo")
                         .HasMaxLength(20)
@@ -31333,6 +31370,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("schedule");
 
+                    b.Property<string>("ShortExpiryReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("short_expiry_reason");
+
                     b.Property<decimal>("UnitMrp")
                         .HasPrecision(18, 4)
                         .HasColumnType("numeric(18,4)")
@@ -32370,6 +32412,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<DateTimeOffset>("ReturnedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("returned_at");
+
+                    b.Property<decimal>("RoundOff")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("round_off");
 
                     b.Property<Guid>("SaleId")
                         .HasColumnType("uuid")
@@ -43131,6 +43178,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("category_filter_id");
 
+                    b.PrimitiveCollection<List<Guid>>("CountedByUserIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("counted_by_user_ids");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -43470,6 +43522,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("discount_amount");
 
+                    b.PrimitiveCollection<List<Guid>>("EditedByUserIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("edited_by_user_ids");
+
                     b.Property<DateOnly?>("ExpectedDeliveryDate")
                         .HasColumnType("date")
                         .HasColumnName("expected_delivery_date");
@@ -43560,6 +43617,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<DateTimeOffset?>("SubmittedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("submitted_at");
+
+                    b.PrimitiveCollection<List<Guid>>("SubmittedByUserIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("submitted_by_user_ids");
 
                     b.Property<decimal>("TaxableAmount")
                         .HasPrecision(18, 2)
@@ -44205,11 +44267,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.HasIndex("StoreId", "ItemId", "ExpiryDate")
                         .HasDatabaseName("ix_stock_batches_store_id_item_id_expiry_date");
 
-                    b.HasIndex("StoreId", "ItemId", "BatchNumber", "ExpiryDate", "Mrp")
+                    b.HasIndex("StoreId", "ItemId", "BatchNumber", "ExpiryDate", "Mrp", "VendorId")
                         .IsUnique()
-                        .HasDatabaseName("ix_stock_batches_store_id_item_id_batch_number_expiry_date_mrp");
+                        .HasDatabaseName("ux_stock_batches_batch_supplier");
 
-                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("StoreId", "ItemId", "BatchNumber", "ExpiryDate", "Mrp"), false);
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("StoreId", "ItemId", "BatchNumber", "ExpiryDate", "Mrp", "VendorId"), false);
 
                     b.ToTable("stock_batches", "supplychain", t =>
                         {
@@ -51364,7 +51426,8 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
 
                     b.HasIndex("Name")
                         .IsUnique()
-                        .HasDatabaseName("ix_roles_name");
+                        .HasDatabaseName("ix_roles_name")
+                        .HasFilter("is_deleted = false");
 
                     b.ToTable("roles", "identity");
                 });

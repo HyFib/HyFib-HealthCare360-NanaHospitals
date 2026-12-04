@@ -47,6 +47,11 @@ internal static class AdmissionEndpoints
             .RequirePermission(InpatientPermissions.AdmissionsRead);
     }
 
+    /// <summary>
+    /// The admissions, newest first. A restricted (VIP) patient the user may not open is named "Restricted patient", as on
+    /// the bed board (<see cref="WardPrivacy"/>). The list names and ages patients: who listed or searched it, and whom it
+    /// showed, is PHI access, as a visit list is.
+    /// </summary>
     private static async Task<IResult> List(
         [AsParameters] PageQuery query,
         AdmissionStatus? status,
@@ -57,6 +62,8 @@ internal static class AdmissionEndpoints
         DateOnly? to,
         HospitalDbContext db,
         IFieldProtector protector,
+        PatientAccessGuard guard,
+        IAuditLogger audit,
         TimeProvider time,
         CancellationToken ct)
     {
@@ -137,10 +144,14 @@ internal static class AdmissionEndpoints
                 })
             .ToPagedResultAsync(page, ct);
 
+        var patients = result.Items.Select(a => a.PatientId).Distinct().ToList();
+        var withheld = await guard.WithheldChartsAsync(patients, ct);
+        await audit.WriteAsync(WardPrivacy.Viewed("inpatient.admissions.searched",
+            page.SearchTerm is null ? "Listed admissions" : $"Searched admissions for \"{page.SearchTerm}\"", "Ward", wardId, patients, withheld), ct);
         return TypedResults.Ok(result.Map(a => new AdmissionListItem(
-            a.Id, a.AdmissionNumber, a.PatientId, a.Uhid, a.FullName, a.Gender, a.DateOfBirth is { } dob ? Age.Format(dob, today) : null, a.Status, a.Type,
-            a.AdmittedAt, a.DischargedAt, a.WardId, a.WardName, a.BedId, a.BedLabel, a.ConsultantPractitionerId, a.ConsultantName,
-            LengthOfStay.Days(a.AdmittedAt, a.DischargedAt ?? now), a.PayerType, a.IsMlc)));
+            a.Id, a.AdmissionNumber, a.PatientId, a.Uhid, WardPrivacy.SearchName(a.FullName, withheld, a.PatientId), a.Gender,
+            a.DateOfBirth is { } dob ? Age.Format(dob, today) : null, a.Status, a.Type, a.AdmittedAt, a.DischargedAt, a.WardId, a.WardName, a.BedId, a.BedLabel,
+            a.ConsultantPractitionerId, a.ConsultantName, LengthOfStay.Days(a.AdmittedAt, a.DischargedAt ?? now), a.PayerType, a.IsMlc)));
     }
 
     private static async Task<IResult> Get(
@@ -187,6 +198,13 @@ internal static class AdmissionEndpoints
     }
 
     /// <summary>
+    /// A view of a stay that is not the admission itself (its beds, its day charges, its consultants' visits), as
+    /// <see cref="WardPrivacy.OpenStayAsync"/> allows it: the refusal, or null when allowed.
+    /// </summary>
+    private static async Task<IResult?> OpenStayAsync(Guid admissionId, string what, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        await WardPrivacy.OpenStayAsync(db, guard, audit, admissionId, what, ct) is { IsFailure: true } refused ? refused.Error!.ToProblem() : null;
+
+    /// <summary>
     /// The wristband of a patient in a bed. The allergy mark comes from the chart here rather than from what the person
     /// printing may see, so a band printed at the admission desk carries it too; only the mark is shared, not the
     /// allergies. A restricted record needs the same access as the admission, and the read is audited.
@@ -231,8 +249,9 @@ internal static class AdmissionEndpoints
             band.WardName, band.BedLabel, NoKnownAllergiesStatement.StatusOf(allergic, noKnownAllergies)));
     }
 
-    private static async Task<IResult> BedHistory(Guid id, HospitalDbContext db, CancellationToken ct) =>
-        TypedResults.Ok(await (
+    private static async Task<IResult> BedHistory(Guid id, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        await OpenStayAsync(id, "the bed history", db, guard, audit, ct)
+        ?? TypedResults.Ok(await (
                 from s in db.Set<BedAssignment>().AsNoTracking()
                 join b in db.Set<Bed>() on s.BedId equals b.Id
                 join w in db.Set<Ward>() on s.WardId equals w.Id
@@ -242,8 +261,9 @@ internal static class AdmissionEndpoints
             .ToListAsync(ct));
 
     /// <summary>Bed and nursing day charges this module has posted (for billing reconciliation).</summary>
-    private static async Task<IResult> Charges(Guid id, HospitalDbContext db, CancellationToken ct) =>
-        TypedResults.Ok(await (
+    private static async Task<IResult> Charges(Guid id, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        await OpenStayAsync(id, "the day charges", db, guard, audit, ct)
+        ?? TypedResults.Ok(await (
                 from c in db.Set<BedDayCharge>().AsNoTracking()
                 join s in db.Set<ServiceItem>() on c.ServiceItemId equals s.Id into services
                 from s in services.DefaultIfEmpty()
@@ -252,8 +272,20 @@ internal static class AdmissionEndpoints
                 select new DailyChargeDto(c.ChargeDate, c.Kind, c.ServiceItemId, s != null ? s.Code : null, c.SourceReference, c.ChargeId, c.PostedAt, c.CancelledAt))
             .ToListAsync(ct));
 
-    private static async Task<IResult> Visits(Guid id, HospitalDbContext db, CancellationToken ct)
+    /// <summary>
+    /// The consultants' visits of the stay. Their notes are clinical text: for a patient whose chart is closed to the user (a
+    /// sensitive category the user does not hold) the visits are listed without them, as the ward's lists leave such text out.
+    /// </summary>
+    private static async Task<IResult> Visits(Guid id, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
     {
+        var opened = await WardPrivacy.OpenStayAsync(db, guard, audit, id, "the consultants' visits", ct);
+        if (opened.IsFailure)
+        {
+            return opened.Error!.ToProblem();
+        }
+
+        var closedChart = await WardPrivacy.ClosedChartAsync(guard, opened.Value, ct);
+
         var rows = await (
                 from v in db.Set<ConsultantVisit>().AsNoTracking()
                 join p in db.Set<Practitioner>() on v.PractitionerId equals p.Id into practitioners
@@ -262,7 +294,11 @@ internal static class AdmissionEndpoints
                 orderby v.VisitedAt descending
                 select new { Visit = v, Name = p != null ? p.DisplayName : null })
             .ToListAsync(ct);
-        return TypedResults.Ok(rows.Select(r => InpatientChargeService.ToDto(r.Visit, r.Name)).ToList());
+        return TypedResults.Ok(rows.Select(r =>
+        {
+            var visit = InpatientChargeService.ToDto(r.Visit, r.Name);
+            return closedChart ? visit with { Notes = null } : visit;
+        }).ToList());
     }
 
     private static async Task<IResult> ForPatient(Guid patientId, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time, CancellationToken ct)

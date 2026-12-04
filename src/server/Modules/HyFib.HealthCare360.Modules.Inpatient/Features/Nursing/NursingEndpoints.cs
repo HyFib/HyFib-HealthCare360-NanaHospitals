@@ -4,6 +4,7 @@ using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.CarePlan;
 using HyFib.HealthCare360.Modules.Inpatient.Services;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 
 namespace HyFib.HealthCare360.Modules.Inpatient.Features.Nursing;
 
@@ -168,9 +169,15 @@ internal static class NursingEndpoints
         return TypedResults.Ok(ToDto(handover));
     }
 
-    /// <summary>The ward's handover sheet for a duty date (default: the current duty date), optionally one shift.</summary>
+    /// <summary>
+    /// The ward's handover sheet for a duty date (default: the current duty date), optionally one shift. A patient whose chart
+    /// the user may not open is on it as the ward round shows them (<see cref="WardPrivacy"/>): the bed, the UHID and who
+    /// handed over when, without the SBAR, the pending tasks or the care plan, which the patient's own handover tab shows to
+    /// whoever may open the chart.
+    /// </summary>
     private static async Task<IResult> WardHandovers(
-        Guid wardId, DateOnly? dutyDate, NursingShift? shift, HospitalDbContext db, IAuditLogger audit, TimeProvider time, CancellationToken ct)
+        Guid wardId, DateOnly? dutyDate, NursingShift? shift, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time,
+        CancellationToken ct)
     {
         var date = dutyDate ?? NursingShifts.DutyDate(time.GetUtcNow());
         var handovers = db.Set<ShiftHandover>().AsNoTracking().Where(h => h.WardId == wardId && h.DutyDate == date);
@@ -190,15 +197,21 @@ internal static class NursingEndpoints
             .Take(500)
             .ToListAsync(ct);
 
-        await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, "ward.handovers.viewed", $"Viewed the ward handover sheet for {date:yyyy-MM-dd}")
-        {
-            EntityType = nameof(Ward),
-            EntityId = wardId.ToString(),
-        }, ct);
-        var carePlans = (await CarePlanQueries.ForAdmissionsAsync(db, rows.Select(r => r.Handover.AdmissionId).Distinct().ToList(), true, time.GetUtcNow(), ct))
-            .ToLookup(p => p.AdmissionId);
-        return TypedResults.Ok(rows.Select(r => new WardHandoverItem(ToDto(r.Handover), r.Uhid, r.FullName, r.BedLabel, carePlans[r.Handover.AdmissionId].ToList())).ToList());
+        var patients = rows.Select(r => r.Handover.PatientId).Distinct().ToList();
+        var withheld = await guard.WithheldChartsAsync(patients, ct);
+        await audit.WriteAsync(WardPrivacy.Viewed("ward.handovers.viewed", $"Viewed the ward handover sheet for {date:yyyy-MM-dd}", nameof(Ward), wardId,
+            patients, withheld), ct);
+        var shownStays = rows.Where(r => !withheld.ContainsKey(r.Handover.PatientId)).Select(r => r.Handover.AdmissionId).Distinct().ToList();
+        var carePlans = (await CarePlanQueries.ForAdmissionsAsync(db, shownStays, true, time.GetUtcNow(), ct)).ToLookup(p => p.AdmissionId);
+        return TypedResults.Ok(rows.Select(r => withheld.ContainsKey(r.Handover.PatientId)
+                ? new WardHandoverItem(Withheld(ToDto(r.Handover)), r.Uhid, WardPrivacy.Name(r.FullName, withheld, r.Handover.PatientId), r.BedLabel, [], Withheld: true)
+                : new WardHandoverItem(ToDto(r.Handover), r.Uhid, r.FullName, r.BedLabel, carePlans[r.Handover.AdmissionId].ToList()))
+            .ToList());
     }
+
+    /// <summary>A handover as a ward sheet shows it to a user who may not open the patient's chart: who and when, no SBAR.</summary>
+    private static HandoverDto Withheld(HandoverDto h) =>
+        h with { Situation = string.Empty, Background = null, Assessment = null, Recommendation = null, PendingTasks = null };
 
     // ------------------------------------------------------------------ intake / output
 

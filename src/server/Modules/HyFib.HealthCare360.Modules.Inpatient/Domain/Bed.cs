@@ -57,9 +57,32 @@ public sealed class Bed : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
-    /// <summary>The patient left the bed (discharge, transfer out or cancelled admission); it must be cleaned before reuse.</summary>
-    public Result Release(string reason, DateTimeOffset now)
+    /// <summary>
+    /// The patient left the bed (discharge, transfer out or cancelled admission); it must be cleaned before reuse. A bed sent
+    /// for cleaning while <paramref name="admissionId"/>'s patient was still in it, before <see cref="MarkForCleaning"/>
+    /// refused that, is still the stay's bed: the stay releases it all the same, so it can end or move. Being cleaned
+    /// already, it stays so; cleaned and back in service meanwhile, it is cleaned again, as the patient leaves it now.
+    /// </summary>
+    public Result Release(string reason, DateTimeOffset now, Guid? admissionId = null)
     {
+        // Another stay's bed now (sent for cleaning with this stay's patient in it, then cleaned and given to someone else):
+        // this stay has nothing to release, and the other patient's bed is left as it is.
+        if (admissionId is not null && CurrentAdmissionId is not null && CurrentAdmissionId != admissionId)
+        {
+            return Error.Rule("bed.other_stay", $"Bed {Label} is another patient's now: this stay does not release it.");
+        }
+
+        if (Status != BedStatus.Occupied && admissionId is not null && CurrentAdmissionId == admissionId)
+        {
+            var cleaned = Status == BedStatus.Cleaning ? Result.Success() : MoveTo(BedStatus.Cleaning, reason, now);
+            if (cleaned.IsSuccess)
+            {
+                CurrentAdmissionId = null;
+            }
+
+            return cleaned;
+        }
+
         if (Status != BedStatus.Occupied)
         {
             return Error.Rule("bed.not_occupied", $"Bed {Label} is not occupied.");
@@ -74,12 +97,23 @@ public sealed class Bed : AuditableEntity, IFacilityScoped
         return moved;
     }
 
-    public Result MarkForCleaning(string? reason, DateTimeOffset now) => MoveTo(BedStatus.Cleaning, reason, now);
+    /// <summary>
+    /// Sends a bed no patient is in for cleaning. A bed a patient is in goes for cleaning when they leave it, through
+    /// <see cref="Release"/>: sent for cleaning while they are in it, the stay could no longer be discharged, transferred or
+    /// cancelled, and the bed could be given to someone else.
+    /// </summary>
+    public Result MarkForCleaning(string? reason, DateTimeOffset now) =>
+        Status == BedStatus.Occupied || CurrentAdmissionId is not null
+            ? Error.Rule("bed.occupied", $"A patient is in bed {Label}. It goes for cleaning when they leave it: on their discharge, transfer or cancelled admission.")
+            : MoveTo(BedStatus.Cleaning, reason, now);
 
+    /// <summary>The bed is clean and back in service; not while it is still the bed of a stay (<see cref="Release"/> first).</summary>
     public Result CompleteCleaning(DateTimeOffset now) =>
-        Status == BedStatus.Cleaning
-            ? MoveTo(BedStatus.Vacant, null, now)
-            : Error.Rule("bed.not_cleaning", $"Bed {Label} is not waiting for cleaning.");
+        Status != BedStatus.Cleaning
+            ? Error.Rule("bed.not_cleaning", $"Bed {Label} is not waiting for cleaning.")
+            : CurrentAdmissionId is not null
+                ? Error.Rule("bed.in_use", $"Bed {Label} is still the bed of a patient's stay. It is back in service once the patient's discharge or transfer releases it.")
+                : MoveTo(BedStatus.Vacant, null, now);
 
     public Result Reserve(Guid patientId, DateTimeOffset until, string? note, DateTimeOffset now)
     {

@@ -152,18 +152,43 @@ internal static class PortalPrivacyEndpoints
         return TypedResults.Ok(new { nominee = await nominees.GetAsync(patientId, ct) });
     }
 
+    /// <summary>The refusal of a nominee named or changed from a portal account that does not identify the patient (FO-5).</summary>
+    internal const string NomineePatientOnlyCode = "portal.nominee_patient_only";
+
+    internal const string NomineePatientOnlyMessage =
+        "Only the patient can name or change their nominee, signed in with a mobile number that is theirs alone. They can also do it at the hospital.";
+
+    /// <summary>
+    /// Names or changes the nominee (DPDP Act s14): the patient's own choice of who exercises their rights when they cannot,
+    /// so only the patient makes it, signed in with a verified number that is theirs alone
+    /// (<see cref="PortalPatientScope.SignInIdentifiesAsync"/>). A number a family shares, or a family link, says only that
+    /// someone in the family holds the phone.
+    /// </summary>
     private static async Task<IResult> SaveNominee(PortalNomineeRequest r, PortalPatientScope scope, NomineeService nominees, CancellationToken ct)
     {
         var access = await scope.EnsureAccessAsync(r.PatientId, ct);
-        return access.IsFailure
-            ? access.Error!.ToProblem()
-            : (await nominees.SaveAsync(r.PatientId, new SaveNomineeRequest(r.Name, r.Relationship, r.Phone, r.Email, r.Version), DataRequestChannel.Portal, ct)).ToNoContent();
+        if (access.IsFailure)
+        {
+            return access.Error!.ToProblem();
+        }
+
+        return await scope.SignInIdentifiesAsync(r.PatientId, ct)
+            ? (await nominees.SaveAsync(r.PatientId, new SaveNomineeRequest(r.Name, r.Relationship, r.Phone, r.Email, r.Version), DataRequestChannel.Portal, ct)).ToNoContent()
+            : Error.Rule(NomineePatientOnlyCode, NomineePatientOnlyMessage).ToProblem();
     }
 
+    /// <summary>Removes the nominee: the patient's own choice too (<see cref="SaveNominee"/>).</summary>
     private static async Task<IResult> RemoveNominee(Guid patientId, PortalPatientScope scope, NomineeService nominees, CancellationToken ct)
     {
         var access = await scope.EnsureAccessAsync(patientId, ct);
-        return access.IsFailure ? access.Error!.ToProblem() : (await nominees.RemoveAsync(patientId, ct)).ToNoContent();
+        if (access.IsFailure)
+        {
+            return access.Error!.ToProblem();
+        }
+
+        return await scope.SignInIdentifiesAsync(patientId, ct)
+            ? (await nominees.RemoveAsync(patientId, ct)).ToNoContent()
+            : Error.Rule(NomineePatientOnlyCode, NomineePatientOnlyMessage).ToProblem();
     }
 
     private static async Task<IResult> Notices(Guid? patientId, PortalPatientScope scope, BreachService breaches, CancellationToken ct)

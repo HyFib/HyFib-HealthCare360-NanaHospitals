@@ -42,6 +42,9 @@ public sealed class HealthCheckupService(
     /// <summary>The Patients module keeps a visit's cancel reason to 300 characters.</summary>
     private const int MaxVisitCancelReason = 300;
 
+    /// <summary>Where a corporate batch goes back to when one employee's booking is refused (<see cref="BookCorporateAsync"/>).</summary>
+    private const string BatchBookingSavepoint = "corporate_booking";
+
     private static readonly ServiceCategory[] DiagnosticCategories = [ServiceCategory.Laboratory, ServiceCategory.Radiology, ServiceCategory.Cardiology];
 
     // ------------------------------------------------------------------ packages
@@ -243,12 +246,24 @@ public sealed class HealthCheckupService(
         foreach (var patientId in request.PatientIds.Distinct())
         {
             var allowed = await access.EnsureCanRecordAsync(patientId, ct);
-            var booking = allowed.IsFailure
-                ? allowed.Error!
-                : await BookCoreAsync(facilityId, patientId, package, request.ScheduledDate, null, request.Notes, batch, ct);
+            if (allowed.IsFailure)
+            {
+                skipped.Add(new BatchSkip(patientId, allowed.Error!.Message));
+                continue;
+            }
+
+            // A booking refused once it has taken its numbers (the booking's, and its tests' order's) gives them back, while the
+            // batch goes on: the registers keep no number of a booking that was never made.
+            await transaction.CreateSavepointAsync(BatchBookingSavepoint, ct);
+            var booking = await BookCoreAsync(facilityId, patientId, package, request.ScheduledDate, null, request.Notes, batch, ct);
             if (booking.IsFailure)
             {
+                await transaction.RollbackToSavepointAsync(BatchBookingSavepoint, ct);
                 skipped.Add(new BatchSkip(patientId, booking.Error!.Message));
+            }
+            else
+            {
+                await transaction.ReleaseSavepointAsync(BatchBookingSavepoint, ct);
             }
         }
 
@@ -464,6 +479,27 @@ public sealed class HealthCheckupService(
         b.Itinerary.OrderBy(i => i.Sequence)
             .Select(i => new ItineraryItemDto(i.Id, i.Sequence, i.DepartmentId, i.DepartmentName, i.Description, i.Status, i.CompletedAt, i.Notes)).ToList(),
         b.Version);
+
+    /// <summary>
+    /// A booking as a list shows it (the day's bookings, a corporate batch): for a patient whose chart the user may not open
+    /// (<paramref name="withheld"/>), a restricted (VIP) one by initials, and either way without the doctor's summary and
+    /// recommendations or the notes of the booking and its stops (<see cref="ListPrivacy"/>). The package, the stops and the
+    /// UHID stay, so the desk still checks the patient in and walks them through the day.
+    /// </summary>
+    public static BookingDto ToListDto(PackageBooking b, string? uhid, string? patientName, IReadOnlyDictionary<Guid, ChartWithholding> withheld)
+    {
+        var booking = ToDto(b, uhid, ListPrivacy.Name(withheld, b.PatientId, patientName));
+        return withheld.ContainsKey(b.PatientId)
+            ? booking with
+            {
+                Notes = null,
+                Summary = null,
+                Recommendations = null,
+                CancelReason = null,
+                Itinerary = [.. booking.Itinerary.Select(i => i with { Notes = null })],
+            }
+            : booking;
+    }
 
     public static PackageDto ToDto(HealthPackage p) => new(
         p.Id, p.Code, p.Name, p.Description, p.Gender, p.MinAgeYears, p.MaxAgeYears, p.Price, p.ServiceItemId, p.IsActive,

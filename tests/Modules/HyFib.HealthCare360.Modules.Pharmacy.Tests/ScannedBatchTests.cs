@@ -27,6 +27,20 @@ public sealed class ScannedBatchTests
     }
 
     [Fact]
+    public void A_lot_kept_in_a_row_per_supplier_offers_all_it_has_to_sell()
+    {
+        // One lot (batch number, expiry and MRP) bought from two suppliers: two rows; another MRP of it is another lot.
+        var first = Batch("AB1234", new DateOnly(2027, 9, 30), 5);
+        var second = Batch("ab1234", new DateOnly(2027, 9, 30), 7, reserved: 2);
+        var repriced = Batch("AB1234", new DateOnly(2027, 9, 30), 40, mrp: 27m);
+        var held = Batch("AB1234", new DateOnly(2027, 9, 30), 9, blocked: true);
+
+        var scanned = SaleEndpoints.Scanned("AB1234", [first, repriced, second, held]);
+
+        scanned.ShouldBe(new ScannedBatch("AB1234", first.BatchId, new DateOnly(2027, 9, 30), 25m, 10, null));
+    }
+
+    [Fact]
     public void A_batch_that_cannot_be_handed_out_says_why()
     {
         SaleEndpoints.Scanned("AB1234", [Batch("XY9", null, 10)]).ShouldSatisfyAllConditions(

@@ -105,7 +105,7 @@ public sealed class CanteenTaxInvoiceTests
         var sales = new[] { Bill(tea.ToBillLine(2), water.ToBillLine(1)), Bill(meals.ToBillLine(1), coconut.ToBillLine(1), jar.ToBillLine(1)), cancelled, beforeCodes };
         var menu = new[] { tea, meals, water, jar, coconut }.ToDictionary(m => m.Id);
 
-        var report = CanteenService.BuildDailySummary(Today, sales, menu);
+        var report = CanteenService.BuildDailySummary(Today, sales, menu, new Dictionary<Guid, int>());
 
         report.ByHsnSac.ShouldBe(
         [
@@ -125,5 +125,5 @@ public sealed class CanteenTaxInvoiceTests
 
     [Fact]
     public void A_day_without_sales_has_an_empty_hsn_summary() =>
-        CanteenService.BuildDailySummary(Today, [], new Dictionary<Guid, MenuItem>()).ByHsnSac.ShouldBeEmpty();
+        CanteenService.BuildDailySummary(Today, [], new Dictionary<Guid, MenuItem>(), new Dictionary<Guid, int>()).ByHsnSac.ShouldBeEmpty();
 }

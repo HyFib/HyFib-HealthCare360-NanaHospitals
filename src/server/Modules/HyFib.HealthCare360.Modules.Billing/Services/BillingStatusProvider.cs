@@ -52,27 +52,28 @@ internal sealed class BillingStatusProvider(HospitalDbContext db, ChargeRefusals
     /// leaving with it. Each stay whose account is not closed counts its unbilled services (a final bill not yet finalized included:
     /// a reserved charge is still unbilled) and the patient's due on its bills (<see cref="DischargeClearanceRules.Evaluate"/>);
     /// dues on finalized or part-paid bills of a closed stay and of the outpatient department count too. A stay's approval is its IP
-    /// account's "discharge with dues" approval; an outpatient bill has none, and a stay that still owes without one is not approved.
+    /// account's "discharge with dues" approval, for no less than the stay owes now (<see cref="AdmissionBillingPosition.ApprovalCoversDues"/>);
+    /// an outpatient bill has none, and a stay that still owes without one is not approved.
     /// </summary>
     public async Task<PatientBillStanding> GetBillStandingAsync(Guid patientId, CancellationToken cancellationToken)
     {
-        var accounts = await db.Set<IpAccount>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+        var openStays = await db.Set<IpAccount>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
             .Where(a => a.PatientId == patientId && a.Status != IpAccountStatus.Closed && a.Status != IpAccountStatus.Cancelled)
-            .Select(a => new { a.AdmissionId, a.DischargeWithDuesApproved })
+            .Select(a => a.AdmissionId)
             .ToListAsync(cancellationToken);
         var outstanding = 0m;
         var approved = true;
-        foreach (var account in accounts)
+        foreach (var admissionId in openStays)
         {
-            var owed = DischargeClearanceRules.Evaluate(await PositionAsync(db, account.AdmissionId, cancellationToken)).Outstanding;
+            var position = await PositionAsync(db, admissionId, cancellationToken);
+            var owed = DischargeClearanceRules.Evaluate(position).Outstanding;
             if (owed > 0)
             {
                 outstanding += owed;
-                approved &= account.DischargeWithDuesApproved;
+                approved &= position.ApprovalCoversDues;
             }
         }
 
-        var openStays = accounts.Select(a => a.AdmissionId).ToList();
         var due = await db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
             .Where(b => b.PatientId == patientId && (b.Status == BillStatus.Finalized || b.Status == BillStatus.PartiallyPaid) && b.DueAmount > 0
                         && (b.AdmissionId == null || !openStays.Contains(b.AdmissionId.Value)))
@@ -138,6 +139,8 @@ internal sealed class BillingStatusProvider(HospitalDbContext db, ChargeRefusals
     /// Unbilled services, final bill and patient dues of an admission. A charge reserved by a draft bill still counts as
     /// unbilled: only a finalized bill clears a service. Returns of what a final bill a payer or a package shared charged,
     /// come back after it, are not unbilled services: they wait to be credited on that bill (<see cref="ReturnCredits"/>).
+    /// With management's approval to discharge with dues, the dues it was given for, which it covers no more than while the
+    /// patient is admitted.
     /// </summary>
     internal static async Task<AdmissionBillingPosition> PositionAsync(HospitalDbContext db, Guid admissionId, CancellationToken ct)
     {
@@ -161,12 +164,81 @@ internal sealed class BillingStatusProvider(HospitalDbContext db, ChargeRefusals
 
         var account = await db.Set<IpAccount>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .Where(a => a.AdmissionId == admissionId)
-            .Select(a => new { Balance = a.DepositReceived - a.DepositAdjusted - a.DepositRefunded, a.DischargeWithDuesApproved })
+            .Select(a => new
+            {
+                Balance = a.DepositReceived - a.DepositAdjusted - a.DepositRefunded,
+                a.DischargeWithDuesApproved,
+                a.DischargeApprovedDues,
+                a.PackageId,
+                Admitted = a.Status == IpAccountStatus.Open || a.Status == IpAccountStatus.DischargeInitiated,
+            })
             .FirstOrDefaultAsync(ct);
+        var owed = await UnbilledOwedAsync(db, admissionId, unbilled, account?.PackageId, ct);
 
+        // The approval is held to its amount while the patient is admitted, as it is withdrawn only then: once the patient has
+        // left it has served its purpose (IpAccount.RecheckDischargeWithDues).
         return new AdmissionBillingPosition(
             unbilledCount, unbilledAmount, hasCharges, bills.Any(b => b.IsFinalBill), bills.Sum(b => b.DueAmount),
-            account?.Balance ?? 0m, account?.DischargeWithDuesApproved ?? false, returns.Count, -returns.Sum(c => c.NetAmount));
+            account?.Balance ?? 0m, account?.DischargeWithDuesApproved ?? false, returns.Count, -returns.Sum(c => c.NetAmount),
+            account is { DischargeWithDuesApproved: true, Admitted: true } ? account.DischargeApprovedDues : null, owed);
+    }
+
+    /// <summary>
+    /// What the patient will owe for the stay's services not on a finalized bill, as their bills will make the patient owe it
+    /// (<see cref="AdmissionBillingPosition.UnbilledOwed"/>): those a draft bill holds, at what that draft makes the patient
+    /// owe (its package cover and payer share applied); the others at their own net amounts, with the stay's package applied
+    /// while no draft final bill has applied it: the services it covers count as its price, once, never both. So the dues of a
+    /// package stay are the same before its final bill is drafted, with its package charge, and after.
+    /// </summary>
+    private static async Task<decimal> UnbilledOwedAsync(HospitalDbContext db, Guid admissionId, IQueryable<Charge> unbilled, Guid? packageId, CancellationToken ct)
+    {
+        var drafts = await db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(b => b.AdmissionId == admissionId && b.Status == BillStatus.Draft)
+            .Select(b => new { b.Id, b.IsFinalBill, b.PatientAmount })
+            .ToListAsync(ct);
+        var draftIds = drafts.Select(d => d.Id).ToList();
+        var free = await unbilled.AsNoTracking()
+            .Where(c => c.BillId == null || !draftIds.Contains(c.BillId.Value))
+            .Select(c => new
+            {
+                c.Id,
+                c.ServiceItemId,
+                c.Category,
+                c.Quantity,
+                c.UnitPrice,
+                c.GrossAmount,
+                c.NetAmount,
+                c.DiscountPercent,
+                c.IsDiscountAllowed,
+                c.TaxRate,
+                c.ServiceDate,
+                c.SourceModule,
+            })
+            .ToListAsync(ct);
+        var onDrafts = drafts.Sum(d => d.PatientAmount);
+        var package = packageId is { } id && !drafts.Any(d => d.IsFinalBill)
+            ? await db.Set<Package>().AsNoTracking().Include(p => p.Inclusions).FirstOrDefaultAsync(p => p.Id == id, ct)
+            : null;
+        if (package is null)
+        {
+            return Money.Round(onDrafts + free.Sum(c => c.NetAmount));
+        }
+
+        // As the final bill will bill them: the services at their own prices less what the package covers, and the package
+        // once, at its charge where it is posted, else at its price.
+        var services = free.Where(c => c.SourceModule != ChargeService.PackageSource).ToList();
+        var packageCharge = free.FirstOrDefault(c => c.SourceModule == ChargeService.PackageSource);
+        var covered = PackageCalculator.Allocate(package.Price, package.Rules(), services
+                .Select(c => new PackageUsage(c.Id, c.ServiceItemId, c.Category, c.Quantity, c.UnitPrice, c.GrossAmount, c.ServiceDate)))
+            .Lines.ToDictionary(l => l.Key, l => l.Covered);
+        var lines = services
+            .Select(c => new BillLineInput(c.GrossAmount, covered.GetValueOrDefault(c.Id), c.DiscountPercent, 0m, c.IsDiscountAllowed, c.TaxRate, true))
+            .ToList();
+        lines.Add(packageCharge is { } charged
+            ? new BillLineInput(charged.GrossAmount, 0m, charged.DiscountPercent, 0m, charged.IsDiscountAllowed, charged.TaxRate, true)
+            : new BillLineInput(package.Price, 0m, 0m, 0m, false,
+                await db.Set<ServiceItem>().Where(s => s.Id == package.ServiceItemId).Select(s => s.TaxRate).FirstOrDefaultAsync(ct), true));
+        return Money.Round(onDrafts + BillTotalsCalculator.Calculate(lines, BillDiscountInput.None, SplitTerms.SelfPay).PatientAmount);
     }
 
     internal static ChargeBillingState ToState(ChargeStatus status, BillStatus? billStatus) => status switch

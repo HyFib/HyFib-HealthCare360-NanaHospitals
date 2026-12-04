@@ -4,6 +4,8 @@
  * array. Requests send the combination as its numeric mask, which the server's enum converter accepts.
  */
 
+import { addDays } from '@/modules/inpatient/time';
+
 export type MealSlot = 'EarlyMorning' | 'Breakfast' | 'MidMorning' | 'Lunch' | 'Evening' | 'Dinner' | 'Bedtime';
 
 export const MEAL_SLOTS: readonly MealSlot[] = [
@@ -128,6 +130,89 @@ export const COMMON_RESTRICTIONS = [
 ];
 
 export const MAX_RESTRICTIONS = 10;
+
+/** What the panel needs of a diet order to tell which one the kitchen serves. */
+export interface DietOrderSpan {
+  status: string;
+  startDate: string;
+  endDate: string | null;
+}
+
+/**
+ * The stay's diet today and the change waiting for a later day. An order changed from a later day stays active until the
+ * day before the change (its end date) and the change waits for its first day, so both are active until then. `current`
+ * is the active order in force today, else the next one waiting for its day; `next` is a change waiting after `current`.
+ * Dates are "yyyy-MM-dd" (IST), as the server sends them.
+ */
+export function dietInForce<T extends DietOrderSpan>(
+  orders: readonly T[],
+  today: string,
+): { current: T | null; next: T | null } {
+  const active = orders.filter((o) => o.status === 'Active' && (o.endDate === null || o.endDate >= today));
+  const waiting = active
+    .filter((o) => isScheduledChange(o, today))
+    .sort((a, b) => a.startDate.localeCompare(b.startDate));
+  const inForce = active.find((o) => o.startDate <= today) ?? null;
+  if (inForce) {
+    return { current: inForce, next: waiting[0] ?? null };
+  }
+  return { current: waiting[0] ?? null, next: waiting[1] ?? null };
+}
+
+/** A change waiting for its first day (active, from a day after today): it is withdrawn, not stopped. */
+export function isScheduledChange(order: DietOrderSpan, today: string): boolean {
+  return order.status === 'Active' && order.startDate > today;
+}
+
+/**
+ * What a new order from `start` meets among the stay's changes already scheduled, as the server decides it. A feeding
+ * order does not replace them: one scheduled from that very day refuses it (`clash`), and the first one scheduled after
+ * it still starts then, the new order ending the day before it (`endsBefore`). Nil by mouth replaces every change
+ * scheduled on or after its first day (`replaces`): they never start, so a patient kept fasting is not fed when one of
+ * them comes due, and the dietitian plans the feeding again.
+ */
+export function scheduledAround<T extends DietOrderSpan>(
+  orders: readonly T[],
+  start: string,
+  today: string,
+  nilByMouth = false,
+): { clash: T | null; endsBefore: T | null; replaces: T[] } {
+  const waiting = orders
+    .filter((o) => isScheduledChange(o, today))
+    .sort((a, b) => a.startDate.localeCompare(b.startDate));
+  if (nilByMouth) {
+    return { clash: null, endsBefore: null, replaces: waiting.filter((o) => o.startDate >= start) };
+  }
+  return {
+    clash: waiting.find((o) => o.startDate === start) ?? null,
+    endsBefore: waiting.find((o) => o.startDate > start) ?? null,
+    replaces: [],
+  };
+}
+
+/**
+ * The order a change withdrawn before its day gives its days to, as the server decides it: the active order ending the
+ * day before the change starts (the diet in force, or an earlier change still scheduled). None when nothing ends then.
+ */
+export function gainsDaysFrom<T extends DietOrderSpan>(orders: readonly T[], withdrawn: DietOrderSpan): T | null {
+  const dayBefore = addDays(withdrawn.startDate, -1);
+  return orders.find((o) => o !== withdrawn && o.status === 'Active' && o.endDate === dayBefore) ?? null;
+}
+
+/**
+ * What stopping a diet does, for the Stop dialog: it ends now, so the meals still to come today are cancelled. Nil by
+ * mouth from a later day ("surgery tomorrow") is a change from that day, not a stop, or today's meals are lost too.
+ * `scheduled` says what still starts on its day, when a change is scheduled.
+ */
+export function stopDescription(scheduled: string | null): string {
+  return [
+    'Meals not yet served, today’s included, are cancelled. Order a new diet when the patient can eat again.',
+    scheduled,
+    'For nil by mouth from a later day, use Change diet and choose that day.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
 
 /** Free text or chips → clean restriction list: trimmed, no blanks, no duplicates (case-insensitive), at most 10. */
 export function normalizeRestrictions(values: readonly string[]): string[] {

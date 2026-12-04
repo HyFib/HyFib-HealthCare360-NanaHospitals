@@ -6,6 +6,7 @@ using HyFib.HealthCare360.Modules.Clinical.Features.Diagnoses;
 using HyFib.HealthCare360.Modules.Clinical.Features.Encounters;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
+using HyFib.HealthCare360.Modules.Patients.Services;
 
 namespace HyFib.HealthCare360.IntegrationTests;
 
@@ -64,7 +65,9 @@ public sealed class SensitiveRecordTests(HospitalServer server)
             closed.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
             var problem = await closed.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json, Ct);
             problem.GetProperty("code").GetString().ShouldBe("patient.restricted");
-            problem.GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain("termination of pregnancy");
+
+            // The nurse is refused because she may not know the record's categories: the refusal does not name them.
+            problem.GetProperty("detail").GetString().ShouldBe(PatientAccessGuard.ChartRefusal);
         }
 
         await nurse.PostAsync<BreakGlassGrant>($"/api/v1/patients/{patient.Id}/break-glass", new BreakGlassRequest("Collapsed in the ward, needs the full history"));

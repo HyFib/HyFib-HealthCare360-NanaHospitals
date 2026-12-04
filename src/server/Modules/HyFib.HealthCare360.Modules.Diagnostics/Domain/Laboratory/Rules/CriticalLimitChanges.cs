@@ -62,6 +62,33 @@ internal static class CriticalLimitChanges
         return found;
     }
 
+    /// <summary>
+    /// The critical limits of <paramref name="ranges"/> that results of the test stop being read against when its results
+    /// change from <paramref name="from"/> to <paramref name="to"/>, in words; empty when none do. A number is read against
+    /// the critical low and high limits only, and an answer, a text or a culture against the critical answers only, so a
+    /// change between a number and any of the others leaves the limits there unread: a call nobody makes, as when the
+    /// limits are taken away (DX-6).
+    /// </summary>
+    public static IReadOnlyList<string> UnreadAfterTypeChange(LabResultType from, LabResultType to, IReadOnlyCollection<ReferenceRange> ranges, int decimals)
+    {
+        if ((from == LabResultType.Numeric) == (to == LabResultType.Numeric))
+        {
+            return [];
+        }
+
+        if (from == LabResultType.Numeric)
+        {
+            return
+            [
+                .. ranges.Select(r => r.CriticalLow).OfType<decimal>().Distinct().Order().Select(low => $"critical low {Number(low, decimals)}"),
+                .. ranges.Select(r => r.CriticalHigh).OfType<decimal>().Distinct().Order().Select(high => $"critical high {Number(high, decimals)}"),
+            ];
+        }
+
+        var answers = ranges.SelectMany(r => r.CriticalValues).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return answers.Count == 0 ? [] : [$"critical {(answers.Count == 1 ? "answer" : "answers")} {string.Join(", ", answers)}"];
+    }
+
     private static bool HasCritical(ReferenceRange range) =>
         range.CriticalLow is not null || range.CriticalHigh is not null || range.CriticalValues.Count > 0;
 

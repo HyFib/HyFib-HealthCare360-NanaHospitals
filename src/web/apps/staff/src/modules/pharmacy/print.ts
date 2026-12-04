@@ -217,19 +217,30 @@ export function buildLabelsHtml(labels: readonly DrugLabel[], hospitalName: stri
   return printDocument(body, { title: 'Medicine labels', pageSize: 'Label50x25', styles: LABEL_STYLES });
 }
 
-/** A5 slip for medicines sent to the ward (charged to the IP account). */
-export function buildIpIssueSlipHtml(
-  issue: IpIssueDetail,
-  letterhead: Letterhead,
-  ward?: { wardName?: string | null; bedLabel?: string | null },
-): string {
+/** Where the slip says the medicines go: the stay's ward and bed, or the indent's as raised when the stay was not read. */
+export interface SlipWard {
+  wardName?: string | null;
+  bedLabel?: string | null;
+  /** The ward and bed the indent was raised from, not checked against the stay (review finding PH-4). */
+  asRaised?: boolean;
+}
+
+/**
+ * A5 slip for medicines sent to the ward (charged to the IP account). A line sent short-dated (review finding PH-3) says
+ * when it expires and why it went, so the ward uses it first and not after.
+ */
+export function buildIpIssueSlipHtml(issue: IpIssueDetail, letterhead: Letterhead, ward?: SlipWard): string {
   const rows = issue.lines
     .map(
       (
         l,
         index,
       ) => `<tr><td>${index + 1}</td><td>${escapeHtml(l.itemName)}</td><td>${escapeHtml(l.batchNumber)}</td><td>${escapeHtml(formatExpiry(l.expiryDate))}</td>
-        <td class="right">${escapeHtml(formatQty(l.quantity))}</td><td class="right">${escapeHtml(formatInr(l.unitMrp))}</td><td class="right">${escapeHtml(formatInr(l.unitPrice ?? l.unitMrp))}</td><td class="right">${escapeHtml(formatInr(l.amount))}</td></tr>`,
+        <td class="right">${escapeHtml(formatQty(l.quantity))}</td><td class="right">${escapeHtml(formatInr(l.unitMrp))}</td><td class="right">${escapeHtml(formatInr(l.unitPrice ?? l.unitMrp))}</td><td class="right">${escapeHtml(formatInr(l.amount))}</td></tr>${
+          l.shortExpiryReason
+            ? `<tr><td></td><td colspan="7"><b>Short-dated: expires ${escapeHtml(formatExpiry(l.expiryDate))}. Use it before then.</b> ${escapeHtml(l.shortExpiryReason)}</td></tr>`
+            : ''
+        }`,
     )
     .join('');
   const template = templateFor(letterhead, 'other');
@@ -238,7 +249,7 @@ export function buildIpIssueSlipHtml(
     <h2 class="center" style="margin-top:6px">Ward issue slip</h2>
     <table class="meta">
       <tr><td>Issue</td><td><b>${escapeHtml(issue.number)}</b></td><td>Date</td><td>${escapeHtml(formatDateTime(issue.issuedAt))}</td></tr>
-      <tr><td>Patient</td><td>${escapeHtml(issue.patient.fullName)} (${escapeHtml(issue.patient.uhid)})</td><td>Ward / bed</td><td>${escapeHtml([ward?.wardName, ward?.bedLabel].filter(Boolean).join(' / ') || '—')}</td></tr>
+      <tr><td>Patient</td><td>${escapeHtml(issue.patient.fullName)} (${escapeHtml(issue.patient.uhid)})</td><td>${ward?.asRaised ? 'Ward / bed as raised' : 'Ward / bed'}</td><td>${escapeHtml([ward?.wardName, ward?.bedLabel].filter(Boolean).join(' / ') || '—')}</td></tr>
     </table>
     <div class="rule"></div>
     <table class="lines"><tr><th>#</th><th>Medicine</th><th>Batch</th><th>Expiry</th><th class="right">Qty</th><th class="right">MRP</th><th class="right">Rate</th><th class="right">Amount</th></tr>${rows}</table>
@@ -286,10 +297,6 @@ export async function printLabels(labels: readonly DrugLabel[], hospitalName: st
   });
 }
 
-export async function printIpIssueSlip(
-  issue: IpIssueDetail,
-  letterhead: Letterhead,
-  ward?: { wardName?: string | null; bedLabel?: string | null },
-): Promise<void> {
+export async function printIpIssueSlip(issue: IpIssueDetail, letterhead: Letterhead, ward?: SlipWard): Promise<void> {
   await printHtml(buildIpIssueSlipHtml(issue, letterhead, ward), { pageSize: 'A5' });
 }

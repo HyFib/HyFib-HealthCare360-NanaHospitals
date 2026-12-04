@@ -101,6 +101,19 @@ export function refundFor(
   return toNumber(divRound(mul(dec(lineNet), returning), quantity, 2));
 }
 
+/**
+ * SalePricing.ReturnRoundOff: the round-off of a return. The invoice was rounded to the rupee and its lines were not; each
+ * line comes back at its own share (so its credit note reverses exactly the GST it was charged), and the difference is the
+ * return's round-off. A return of everything still out gives back `left`, what is left of the invoice (paid and not paid
+ * back yet, and still due); no return gives back more than that.
+ */
+export function returnRoundOff(lines: number, left: number, everything: boolean): number {
+  const own = dec(lines);
+  const cap = dec(left);
+  const wanted = everything ? cap : own < cap ? own : cap;
+  return toNumber((wanted > 0n ? wanted : 0n) - own);
+}
+
 /** One part of the money a cancellation or a return pays back: to the payment it came in by, in its mode. */
 export interface RefundPart {
   paymentId: string;

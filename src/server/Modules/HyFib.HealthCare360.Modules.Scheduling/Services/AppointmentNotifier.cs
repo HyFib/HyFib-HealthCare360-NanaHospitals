@@ -12,7 +12,8 @@ namespace HyFib.HealthCare360.Modules.Scheduling.Services;
 /// Patient messages about appointments (OA-04): confirmation, cancellation, 24 h / 2 h reminders and waitlist offers,
 /// by SMS and WhatsApp. Messages are queued in the caller's unit of work (outbox), so they are sent only if the
 /// booking commits, and they expire at the appointment time — a reminder delivered after an internet outage but
-/// after the appointment would only confuse the patient.
+/// after the appointment would only confuse the patient. None goes for a patient who has died, or for a record merged
+/// into another or no longer in use.
 /// </summary>
 public sealed class AppointmentNotifier(HospitalDbContext db, INotificationService notifications, ISettingsService settings, TimeProvider time)
 {
@@ -119,9 +120,16 @@ public sealed class AppointmentNotifier(HospitalDbContext db, INotificationServi
     {
         var patient = await db.Set<Patient>().AsNoTracking()
             .Where(p => p.Id == patientId)
-            .Select(p => new { p.Id, p.FullName, p.Phone, p.Email, p.PreferredLanguage })
+            .Select(p => new { p.Id, p.FullName, p.Phone, p.Email, p.PreferredLanguage, p.IsDeceased, p.IsActive, p.MergedIntoPatientId })
             .FirstOrDefaultAsync(ct);
         if (patient is null || (patient.Phone is null && patient.Email is null))
+        {
+            return null;
+        }
+
+        // No reminder, offer or notice about a booking goes to the family of a patient who has died, nor in the name of a
+        // record merged into another or no longer in use: their bookings ended or moved with the record.
+        if (patient.IsDeceased || !patient.IsActive || patient.MergedIntoPatientId is not null)
         {
             return null;
         }

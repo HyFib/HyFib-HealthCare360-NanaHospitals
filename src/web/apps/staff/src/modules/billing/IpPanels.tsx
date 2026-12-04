@@ -53,6 +53,7 @@ import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { askedForApproval } from '@/modules/admin/api';
 import { PendingGrantNotice } from '@/modules/admin/PendingGrantNotice';
+import { approvalKeys } from '@/modules/approvals/api';
 import { insuranceQueries } from '@/modules/insurance/api';
 import { PAYER_CATEGORY_LABEL, PREAUTH_STATUS_LABEL, preAuthTone } from '@/modules/insurance/labels';
 import { billingQueries } from './api';
@@ -243,7 +244,11 @@ export function IpBillsPanel({ account }: { account: IpAccountDetail }) {
 
 // ------------------------------------------------------------------ package
 
-/** Package vs actuals (IPB-04): what the package absorbs, the excess billed separately and the hospital's gain or loss. */
+/**
+ * Package vs actuals (IPB-04): what the package absorbs, the excess billed separately and the hospital's gain or loss. A
+ * package chosen is a concession: someone who may approve discounts decides it, and the stay's services are billed at their
+ * own prices until then; taking the package off is made at once.
+ */
 export function IpPackagePanel({ account }: { account: IpAccountDetail }) {
   const styles = useStyles();
   const notify = useNotify();
@@ -253,13 +258,30 @@ export function IpPackagePanel({ account }: { account: IpAccountDetail }) {
   const status = useQuery(ipQueries.packageStatus(account.id));
   const packages = useQuery({ ...mastersQueries.packages(), enabled: canManage });
   const [choice, setChoice] = useState<string | null | undefined>(undefined);
+  // Why the package is asked for: the approver reads it.
+  const [reason, setReason] = useState('');
+  const [reasonShort, setReasonShort] = useState(false);
 
   const assign = useMutation({
-    mutationFn: (packageId: string | null) => ipApi.assignPackage(account.id, packageId, account.version),
-    onSuccess: (_, packageId) => {
-      notify.success(packageId ? 'Package assigned' : 'Package removed', 'The draft final bill was prepared again.');
+    mutationFn: (packageId: string | null) =>
+      packageId
+        ? ipApi.assignPackage(account.id, packageId, account.version, reason.trim())
+        : ipApi.assignPackage(account.id, null, account.version),
+    onSuccess: (result, packageId) => {
       setChoice(undefined);
+      setReason('');
+      setReasonShort(false);
       void queryClient.invalidateQueries({ queryKey: ipKeys.account(account.id) });
+      if (packageId) {
+        const asked = askedForApproval(result);
+        notify.success(
+          'Asked for approval',
+          `${asked?.summary ?? 'The package'} waits for someone who may approve discounts; until then the stay's services are billed at their own prices.`,
+        );
+        void queryClient.invalidateQueries({ queryKey: approvalKeys.all });
+        return;
+      }
+      notify.success('Package removed', 'The draft final bill was prepared again.');
       void refresh();
     },
   });
@@ -355,26 +377,47 @@ export function IpPackagePanel({ account }: { account: IpAccountDetail }) {
           </div>
         ) : (
           <Text className={styles.muted}>
-            Assign a package (for example a normal delivery or a fixed-price surgery) to bill the stay at the package
+            Ask for a package (for example a normal delivery or a fixed-price surgery) to bill the stay at the package
             price.
           </Text>
         )}
+        <PendingPackageNotice account={account} />
       </Section>
       <ConfirmDialog
         open={choice !== undefined}
-        title={choice ? `Assign ${chosenName ?? 'this package'}?` : 'Remove the package?'}
-        confirmLabel={choice ? 'Assign package' : 'Remove package'}
+        title={choice ? `Bill the stay at ${chosenName ?? 'this package'}?` : 'Remove the package?'}
+        confirmLabel={choice ? 'Ask for approval' : 'Remove package'}
         destructive={choice === null}
         busy={assign.isPending}
-        onConfirm={() => assign.mutate(choice ?? null)}
+        onConfirm={() => {
+          if (choice && reason.trim().length < 5) {
+            setReasonShort(true);
+            return;
+          }
+          assign.mutate(choice ?? null);
+        }}
         onCancel={() => {
           setChoice(undefined);
+          setReason('');
+          setReasonShort(false);
           assign.reset();
         }}
       >
         {choice
-          ? 'The stay is billed at the package price; services beyond its inclusions are billed separately.'
+          ? "The stay would be billed at the package price, and services beyond its inclusions separately. A package is a concession: someone who may approve discounts decides it, and the stay's services are billed at their own prices until then."
           : 'Every service of the stay is billed item by item again.'}
+        {choice && (
+          <Field
+            label="Reason"
+            required
+            hint="At least 5 characters. The approver reads it before deciding."
+            validationMessage={
+              reasonShort && reason.trim().length < 5 ? 'Describe the reason in a few words.' : undefined
+            }
+          >
+            <Textarea value={reason} onChange={(_, d) => setReason(d.value)} maxLength={300} rows={2} />
+          </Field>
+        )}
         <ActionError error={assign.error} />
       </ConfirmDialog>
     </div>
@@ -479,23 +522,47 @@ export function IpPayerPanel({ account }: { account: IpAccountDetail }) {
   );
 }
 
+/** The package a stay waits to be billed at, against the one in use (a package is a concession, decided by a second person). */
+function PendingPackageNotice({ account }: { account: IpAccountDetail }) {
+  const pending = account.pendingPackage;
+  if (!pending) {
+    return null;
+  }
+  const asked = [pending.packageCode, pending.packageName].filter(Boolean).join(' ') || 'A package';
+  const price = pending.packagePrice != null ? ` (${formatInr(pending.packagePrice)})` : '';
+  return (
+    <PendingGrantNotice
+      approvalId={pending.approvalId}
+      what={`Billed at ${asked}${price} (now ${account.packageName ?? 'no package'})`}
+      requestedBy={pending.requestedBy}
+      requestedAt={pending.requestedAt}
+      decides={
+        account.packageName
+          ? `Someone who may approve discounts decides it; until then the stay stays on ${account.packageName}.`
+          : "Someone who may approve discounts decides it; until then the stay's services are billed at their own prices."
+      }
+    />
+  );
+}
+
 /** The payer and plan a stay waits to be billed on, against those in use. */
 function PendingPlanNotice({ account }: { account: IpAccountDetail }) {
   const pending = account.pendingPlan;
   if (!pending) {
     return null;
   }
-  const payer =
-    pending.asked.payerType !== account.payerType || pending.asked.payerId !== account.payerId
-      ? `, paid by ${PAYER_TYPE_LABEL[pending.asked.payerType]}`
-      : '';
+  const payerChanges = pending.asked.payerType !== account.payerType || pending.asked.payerId !== account.payerId;
+  const what =
+    payerChanges && pending.asked.tariffPlanId === account.tariffPlanId
+      ? `Paid by ${PAYER_TYPE_LABEL[pending.asked.payerType]} (now ${PAYER_TYPE_LABEL[account.payerType]}), on ${account.tariffPlanName ?? 'no plan'}`
+      : `Billed on ${pending.tariffPlanName ?? 'another plan'}${payerChanges ? `, paid by ${PAYER_TYPE_LABEL[pending.asked.payerType]}` : ''} (now ${account.tariffPlanName ?? 'no plan'})`;
   return (
     <PendingGrantNotice
       approvalId={pending.approvalId}
-      what={`Billed on ${pending.tariffPlanName ?? 'another plan'}${payer} (now ${account.tariffPlanName ?? 'no plan'})`}
+      what={what}
       requestedBy={pending.requestedBy}
       requestedAt={pending.requestedAt}
-      decides="Someone who may approve discounts decides it; until then the stay is billed on its plan in use."
+      decides="Someone who may approve discounts decides it; until then the stay keeps its payer and plan in use."
     />
   );
 }
@@ -534,8 +601,11 @@ function IpPayerDialog({ account, onClose }: { account: IpAccountDetail; onClose
   const valid = parsedEstimate.ok && (!needsPayer || payerId !== '');
   const samePayer = payerType === account.payerType && (needsPayer ? payerId || null : null) === account.payerId;
   const changesPricing = !samePayer || tariffPlanId !== initialPlan;
-  // A plan other than the payer's waits for a second person, unless it is the stay's own plan and the payer stays.
-  const mayWait = tariffPlanId !== '' && !(tariffPlanId === account.tariffPlanId && samePayer);
+  // Another kind of payer (staff or charity, whose plans are concessions, as much as cash converted to cashless) waits for
+  // a second person, as a visit's payer does; so does a plan other than the payer's, unless it is the stay's own plan and
+  // the payer stays.
+  const changesKind = payerType !== account.payerType;
+  const mayWait = changesKind || (tariffPlanId !== '' && !(tariffPlanId === account.tariffPlanId && samePayer));
 
   const save = useMutation({
     mutationFn: () =>
@@ -555,7 +625,7 @@ function IpPayerDialog({ account, onClose }: { account: IpAccountDetail; onClose
       if (asked) {
         notify.success(
           'Asked for approval',
-          `${asked.summary}. Someone who may approve discounts decides it; until then the stay is billed on its plan in use.`,
+          `${asked.summary}. Someone who may approve discounts decides it; until then the stay keeps its payer and plan in use.`,
         );
       } else {
         notify.success(
@@ -627,9 +697,11 @@ function IpPayerDialog({ account, onClose }: { account: IpAccountDetail; onClose
               <Field
                 label="Tariff"
                 hint={
-                  mayWait
-                    ? "A plan other than the payer's waits for someone who may approve discounts."
-                    : "Default for the payer uses the payer's tariff."
+                  changesKind
+                    ? 'Another kind of payer waits for someone who may approve discounts.'
+                    : mayWait
+                      ? "A plan other than the payer's waits for someone who may approve discounts."
+                      : "Default for the payer uses the payer's tariff."
                 }
               >
                 <Select value={tariffPlanId} onChange={(_, d) => setTariffPlanId(d.value)}>
@@ -655,7 +727,13 @@ function IpPayerDialog({ account, onClose }: { account: IpAccountDetail; onClose
                 />
               )}
               {mayWait && (
-                <Field label="Reason for another plan, for the approver">
+                <Field
+                  label={
+                    changesKind
+                      ? 'Reason for another payer, for the approver'
+                      : 'Reason for another plan, for the approver'
+                  }
+                >
                   <Textarea value={reason} onChange={(_, d) => setReason(d.value)} maxLength={500} rows={2} />
                 </Field>
               )}
@@ -840,6 +918,7 @@ export function IpDischargePanel({ account }: { account: IpAccountDetail }) {
                 <MessageBarBody>
                   <MessageBarTitle>Discharge with dues approved</MessageBarTitle>
                   {account.dischargeApprovalReason}
+                  {c.dischargeApprovedDues != null && ` (for dues up to ${formatInr(c.dischargeApprovedDues)})`}
                 </MessageBarBody>
               </MessageBar>
             )}
@@ -987,7 +1066,7 @@ export function IpDischargePanel({ account }: { account: IpAccountDetail }) {
         title="Approve discharge with dues?"
         description={
           c
-            ? `${formatInr(c.outstanding)} is outstanding. The patient may leave; the dues stay on the account and are recorded against your name.`
+            ? `${formatInr(c.outstanding)} is outstanding. The patient may leave; the dues stay on the account and are recorded against your name. The approval covers this much: if the stay's charges leave it owing more, it is withdrawn and the discharge waits for a new one.`
             : undefined
         }
         confirmLabel="Approve discharge"

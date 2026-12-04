@@ -3,7 +3,7 @@ import { expectNoAxeViolations } from '@hc360/ui/testing';
 import { screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeServer, openScreen, SCREEN_TESTS, SLOW, stubBrowserApis } from '../appScreen';
+import { fakeServer, openScreen, paged, SCREEN_TESTS, SLOW, stubBrowserApis } from '../appScreen';
 import { ASHA, BILLING_ANSWERS, DRAFT_ID } from './fixtures/billing';
 
 // The OP billing counter, whole (shell included) with canned data, checked with axe-core for WCAG 2.2 A and AA problems
@@ -46,6 +46,8 @@ describe('OP billing', SCREEN_TESTS, () => {
   });
 
   it('a draft bill being made', async () => {
+    // A package asked for the draft would wait here for a second person; none is waiting.
+    server = fakeServer({ ...BILLING_ANSWERS, 'GET /api/v1/approvals': paged([]) });
     openScreen(`/billing/op?patientId=${ASHA.id}&billId=${DRAFT_ID}`);
     expect(await screen.findByText('Draft bill', {}, SLOW)).toBeInTheDocument();
     expect((await screen.findAllByText('Complete blood count', {}, SLOW)).length).toBeGreaterThan(0);

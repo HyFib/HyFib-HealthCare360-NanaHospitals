@@ -14,13 +14,16 @@ namespace HyFib.HealthCare360.Modules.Clinical.Services;
 /// <summary>
 /// Physician-desktop encounters (EMR-02..07): start from a visit or admission (optionally from a speciality template),
 /// edit the SOAP note, sign it, and amend signed notes with an attested reason. Internal referrals notify the
-/// referred doctor in-app when the note is signed.
+/// referred doctor in-app when the note is signed. An encounter is its author's: a doctor starts one in their own name,
+/// and another doctor writes or signs it only while covering for its author (maker-checker, slice 15,
+/// <see cref="EncounterAuthorship"/>).
 /// </summary>
 public sealed class EncounterService(
     HospitalDbContext db,
     ClinicalAccess access,
     VisitService visits,
     IAdmissionDirectory admissions,
+    IStayCareTeams careTeams,
     ICurrentUser currentUser,
     INotificationService notifications,
     ISettingsService settings,
@@ -33,6 +36,44 @@ public sealed class EncounterService(
 
     /// <summary>How many times a start is tried when another write to its visit, token or appointment, or another start of the doctor's note on the visit, is saved first.</summary>
     private const int StartAttempts = 3;
+
+    private EncounterAuthorship? _authorship;
+
+    /// <summary>Who writes and signs an open encounter (maker-checker, slice 15).</summary>
+    private EncounterAuthorship Authorship => _authorship ??= new EncounterAuthorship(db, careTeams, currentUser, settings, time);
+
+    /// <summary>
+    /// Why the signed-in user may not write the open <paramref name="encounter"/>, or a diagnosis on it: it is another
+    /// doctor's, and they are not covering for its author (<see cref="EncounterAuthorship"/>). Null when they may, and for a
+    /// signed encounter, which has the amendment's own rule.
+    /// </summary>
+    public Task<Error?> WriteRefusalAsync(Encounter encounter, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(encounter);
+        return encounter.IsLocked ? Task.FromResult<Error?>(null) : Authorship.WriteRefusalAsync(encounter, ct);
+    }
+
+    /// <summary>
+    /// Which of the open encounters <paramref name="encounterIds"/> the signed-in doctor continues as their own work: they
+    /// wrote it, or cover for its author (the same stay's care team, a handover, or the consultant supervising a resident),
+    /// by the rule a single note's rights follow (<see cref="EncounterAuthorship.RightsAsync"/>), read for all of them at once.
+    /// The worklist then opens such a note rather than start a second one on the visit.
+    /// </summary>
+    public async Task<IReadOnlySet<Guid>> ContinuableAsync(IReadOnlyCollection<Guid> encounterIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(encounterIds);
+        if (encounterIds.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var open = (await db.Set<Encounter>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                .Where(e => encounterIds.Contains(e.Id)).ToListAsync(ct))
+            .Where(e => !e.IsLocked)
+            .ToList();
+        var rights = await Authorship.RightsAsync(open, ct);
+        return open.Where(e => rights[e.Id] is EncounterRight.Author or EncounterRight.Covering).Select(e => e.Id).ToHashSet();
+    }
 
     /// <summary>
     /// Starts an encounter. Started for a visit, it starts the visit and puts the visit's queue token in service in the same
@@ -77,6 +118,15 @@ public sealed class EncounterService(
         if ((request.PractitionerId ?? currentUser.PractitionerId) is not { } practitionerId)
         {
             return Error.Rule("practitioner.required", "Your user account is not linked to a doctor. Choose the treating practitioner.");
+        }
+
+        // A doctor's note is in their own name, whatever the hospital's sign-off settings. Only an account not linked to a
+        // doctor (a scribe, or a nurse or therapist with a practitioner record) names the treating doctor, whose note it is and
+        // who signs it.
+        if (currentUser.PractitionerId is { } own && practitionerId != own && await Authorship.IsDoctorAsync(ct))
+        {
+            return Error.Forbidden("encounter.own_name",
+                "A doctor starts an encounter in their own name. Leave the treating doctor out, or ask that doctor to start it.");
         }
 
         // An encounter of a stay is the patient's own: orders and prescriptions made in it take the stay from it.
@@ -164,12 +214,37 @@ public sealed class EncounterService(
         return await DetailAsync(encounter, ct);
     }
 
+    /// <summary>
+    /// Edits the open note: by its author, a doctor covering for them, or a scribe (<see cref="EncounterAuthorship"/>). A
+    /// follow-up date set or moved is between today and two years ahead; one left as it was is kept, however old the note.
+    /// </summary>
     public Task<Result<EncounterDetail>> UpdateAsync(Guid id, UpdateEncounterRequest request, CancellationToken ct) =>
-        ChangeAsync(id, request.Version, e => Task.FromResult(e.Update(request.ToContent())), ct);
+        ChangeAsync(id, request.Version, async e =>
+        {
+            // A signed note is refused as such by Update: it changes only through an amendment.
+            if (!e.IsLocked
+                && (await Authorship.WriteRefusalAsync(e, ct) ?? EncounterFollowUpRule.Refusal(e.FollowUpDate, request.FollowUpDate, time.Today())) is { } refused)
+            {
+                return refused;
+            }
 
+            return e.Update(request.ToContent());
+        }, ct);
+
+    /// <summary>
+    /// Signs the open note as the signed-in doctor: its author, or a doctor covering for them, and never in another's name
+    /// from an account not linked to a doctor (<see cref="EncounterAuthorship"/>). A follow-up date that has passed by the
+    /// day of signing books no follow-up, so the doctor chooses a new one, or takes it off, first.
+    /// </summary>
     public Task<Result<EncounterDetail>> SignAsync(Guid id, uint version, CancellationToken ct) =>
         ChangeAsync(id, version, async e =>
         {
+            if (!e.IsLocked
+                && (await Authorship.SignRefusalAsync(e, ct) ?? (EncounterFollowUpRule.BooksFollowUp(e) ? EncounterFollowUpRule.SignRefusal(e.FollowUpDate, time.Today()) : null)) is { } refused)
+            {
+                return refused;
+            }
+
             var result = e.Sign(currentUser.UserId, currentUser.PractitionerId, time.GetUtcNow());
             if (result.IsSuccess)
             {
@@ -213,11 +288,21 @@ public sealed class EncounterService(
                 return Error.Field("reason", "Give a reason for the amendment.");
             }
 
+            if (EncounterFollowUpRule.Refusal(encounter.FollowUpDate, request.FollowUpDate, time.Today()) is { } badDate)
+            {
+                return badDate;
+            }
+
             var asked = await AskAmendAsync(encounter, request, ct);
             return asked.IsFailure ? asked.Error! : new EncounterAmendOutcome(null, asked.Value);
         }
 
-        var amended = await ChangeAsync(id, request.Version, e => Task.FromResult(e.Amend(request.ToContent(), request.Reason, currentUser.UserId, time.GetUtcNow())), ct);
+        // The follow-up date is checked only where the amendment sets or moves it: an old note's date, long past, stays as
+        // it was, and so does the follow-up it booked.
+        var amended = await ChangeAsync(id, request.Version, e => Task.FromResult(
+            EncounterFollowUpRule.Refusal(e.FollowUpDate, request.FollowUpDate, time.Today()) is { } refused
+                ? refused
+                : e.Amend(request.ToContent(), request.Reason, currentUser.UserId, time.GetUtcNow())), ct);
         return amended.IsFailure ? amended.Error! : new EncounterAmendOutcome(amended.Value, null);
     }
 
@@ -269,6 +354,13 @@ public sealed class EncounterService(
             return Error.Rule("approval.stale", "The encounter changed after this amendment was asked for, so nothing was changed. Ask again.");
         }
 
+        // A follow-up date the amendment moves was checked when it was asked for; by now it may have passed.
+        if (EncounterFollowUpRule.Refusal(encounter.FollowUpDate, asked.Request.FollowUpDate, time.Today()) is not null)
+        {
+            return Error.Rule("encounter.follow_up_passed",
+                "The follow-up date this amendment sets has passed since it was asked for, so nothing was changed. Ask again with a new date.");
+        }
+
         var approver = currentUser.DisplayName ?? currentUser.UserName ?? "the approver";
         var amended = encounter.Amend(asked.Request.ToContent(), $"{asked.Request.Reason.Trim()} (approved by {approver})", request.RequestedBy, time.GetUtcNow());
         if (amended.IsFailure)
@@ -304,12 +396,24 @@ public sealed class EncounterService(
         return await db.Set<Department>().IgnoreQueryFilters().AnyAsync(d => d.Id == departmentId && d.HeadPractitionerId == approver, ct);
     }
 
+    /// <summary>
+    /// The encounter as the API gives it, with who signed it and who amended it last as the print names them (the doctor
+    /// signing may be one covering for its author). Its <see cref="Encounter.Amendments"/> must be loaded.
+    /// </summary>
     public async Task<Result<EncounterDetail>> DetailAsync(Encounter encounter, CancellationToken ct)
     {
-        var practitioners = await PrintQueries.PractitionerNamesAsync(db, [encounter.PractitionerId], ct);
+        var practitioners = await PrintQueries.PractitionerNamesAsync(db, [encounter.PractitionerId, encounter.SignedByPractitionerId], ct);
         var departments = await PrintQueries.DepartmentNamesAsync(db, [encounter.DepartmentId], ct);
+        var latest = encounter.Amendments.OrderByDescending(a => a.AmendedAt).FirstOrDefault();
+        var right = encounter.IsLocked ? EncounterRight.None : await Authorship.RightAsync(encounter, ct);
         return EncounterMapping.ToDetail(encounter, practitioners.GetValueOrDefault(encounter.PractitionerId),
-            encounter.DepartmentId is { } d ? departments.GetValueOrDefault(d) : null);
+            encounter.DepartmentId is { } d ? departments.GetValueOrDefault(d) : null) with
+        {
+            SignedByName = encounter.SignedByPractitionerId is { } signer ? practitioners.GetValueOrDefault(signer) : null,
+            AmendedByName = latest is null ? null : await PrintQueries.UserNameAsync(db, latest.AmendedByUserId, ct),
+            MayWrite = right != EncounterRight.None,
+            MaySign = right is EncounterRight.Unrestricted or EncounterRight.Author or EncounterRight.Covering,
+        };
     }
 
     private async Task<Result<EncounterDetail>> ChangeAsync(Guid id, uint version, Func<Encounter, Task<Result>> change, CancellationToken ct)

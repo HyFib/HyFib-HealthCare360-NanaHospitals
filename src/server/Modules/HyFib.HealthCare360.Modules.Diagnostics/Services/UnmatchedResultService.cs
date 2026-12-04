@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory;
+using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory.Rules;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.UnmatchedResults;
 
 namespace HyFib.HealthCare360.Modules.Diagnostics.Services;
@@ -6,8 +7,9 @@ namespace HyFib.HealthCare360.Modules.Diagnostics.Services;
 /// <summary>
 /// The lab's unmatched analyser results (INT-LAB, LIS-04): results an analyser sent that could not go on an open test,
 /// kept by <see cref="InstrumentResultSink"/>. A lab user assigns one to the right sample's test, where it is recorded as
-/// an entered result with the analyser's reading and waits for a person to verify it (never auto-validated, since a
-/// person chose where it goes), or discards it with a reason. Both are audited.
+/// an entered result with the analyser's reading and waits for a person to verify it on its sample's own result sheet
+/// (never auto-validated, nor verified in bulk, since a person chose where it goes: <see cref="AssignedResults"/>), or
+/// discards it with a reason. Both are audited.
 /// </summary>
 internal sealed class UnmatchedResultService(
     HospitalDbContext db,
@@ -17,38 +19,30 @@ internal sealed class UnmatchedResultService(
     LabResultService results,
     CriticalValueNotifier critical,
     DiagnosticsLookups lookups,
+    WorkListPrivacy privacy,
     DiagnosticsRealtime realtime,
     IAuditLogger audit,
     ICurrentUser currentUser,
     TimeProvider time)
 {
-    /// <summary>Stored on a result assigned by hand, and shown to whoever verifies it.</summary>
-    internal const string AssignedReason = "A lab user put this analyser result on the test from the unmatched results, so a person verifies it.";
+    /// <summary>Stored on a result assigned by hand, and shown to whoever verifies it (<see cref="AssignedResults.AssignedReason"/>).</summary>
+    internal const string AssignedReason = AssignedResults.AssignedReason;
+
+    /// <summary>Stored as well on a patient mismatch assigned by hand (<see cref="AssignedResults.PatientMismatchReason"/>).</summary>
+    internal const string PatientMismatchReason = AssignedResults.PatientMismatchReason;
+
+    /// <summary>Stored as well on a mistyped tube number's result assigned by hand (<see cref="AssignedResults.MistypedTubeNumberReason"/>).</summary>
+    internal const string MistypedTubeNumberReason = AssignedResults.MistypedTubeNumberReason;
+
+    /// <summary>Why a result assigned by hand waits for a person (<see cref="AssignedResults.HeldReasons"/>).</summary>
+    internal static IReadOnlyList<string> HeldReasons(UnmatchedLabResult unmatched) => AssignedResults.HeldReasons(unmatched);
 
     /// <summary>
-    /// Stored as well on a result kept as a patient mismatch and assigned by hand, followed by what the analyser sent: the
-    /// pathologist verifying it sees that the analyser named another patient, and whom.
+    /// The facility's results waiting to be matched (or those assigned or discarded), newest first. A sample's patient whose
+    /// chart the user may not open is shown as the bed board shows them (<see cref="WorkListPrivacy"/>). A patient mismatch's
+    /// detail names the sample's patient: for a restricted one, their name and UHID are taken out of it, and what the
+    /// analyser sent, whom it named among it, stays for the lab to judge the mismatch (<see cref="WithoutSamplePatient"/>).
     /// </summary>
-    internal const string PatientMismatchReason = "The analyser named another patient for the sample:";
-
-    /// <summary>
-    /// Stored as well on a result kept for a mistyped tube number and assigned by hand, followed by the number the analyser
-    /// sent: the pathologist verifying it sees that a person, not the tube number, chose the tube.
-    /// </summary>
-    internal const string MistypedTubeNumberReason = "The analyser sent a tube number whose check digit does not match, so a person chose the tube:";
-
-    /// <summary>
-    /// Why a result assigned by hand waits for a person: always that a person chose where it goes, and a patient mismatch or
-    /// a mistyped tube number.
-    /// </summary>
-    internal static IReadOnlyList<string> HeldReasons(UnmatchedLabResult unmatched) => unmatched.Reason switch
-    {
-        UnmatchedResultReason.PatientMismatch => [AssignedReason, $"{PatientMismatchReason} {unmatched.Detail}"],
-        UnmatchedResultReason.MistypedTubeNumber => [AssignedReason, $"{MistypedTubeNumberReason} {unmatched.SampleBarcode} was typed on the analyser."],
-        _ => [AssignedReason],
-    };
-
-    /// <summary>The facility's results waiting to be matched (or those assigned or discarded), newest first.</summary>
     public async Task<PagedResult<UnmatchedResultDto>> ListAsync(PageRequest page, UnmatchedResultStatus status, CancellationToken ct)
     {
         var rows = db.Set<UnmatchedLabResult>().AsNoTracking().Where(u => u.Status == status);
@@ -65,16 +59,33 @@ internal sealed class UnmatchedResultService(
             ? []
             : await db.Set<LabResult>().AsNoTracking().Where(r => resultIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.TestName, ct);
         var users = await lookups.UserNamesAsync(paged.Items.Select(u => u.ResolvedBy), ct);
+        var withheld = await privacy.WithheldAsync(paged.Items.Select(u => u.PatientId), ct);
+        await privacy.ListedAsync("lab.unmatched.searched", "the unmatched analyser results", page.SearchTerm, new { status }, page.Page,
+            paged.TotalCount, paged.Items.Select(u => u.PatientId), ct);
         return paged.Map(u =>
         {
             var patient = u.PatientId is { } patientId ? patients.GetValueOrDefault(patientId) : null;
             return new UnmatchedResultDto(
-                u.Id, u.InstrumentCode, u.SampleBarcode, u.SampleId, u.PatientId, patient?.Uhid, patient?.FullName, u.LabResultId,
-                u.LabResultId is { } resultId ? tests.GetValueOrDefault(resultId) : null, u.ChannelCode, u.Value, u.InstrumentUnit,
-                u.InstrumentFlags, u.InstrumentStatus, u.InstrumentComment, u.ResultedAt, u.ReceivedAt, u.Reason, u.Detail, u.Status,
-                u.AssignedResultId, u.DiscardReason, u.ResolvedBy is { } by ? users.GetValueOrDefault(by) : null, u.ResolvedAt);
+                u.Id, u.InstrumentCode, u.SampleBarcode, u.SampleId, u.PatientId, patient?.Uhid, withheld.Name(u.PatientId, patient?.FullName),
+                u.LabResultId, u.LabResultId is { } resultId ? tests.GetValueOrDefault(resultId) : null, u.ChannelCode, u.Value, u.InstrumentUnit,
+                u.InstrumentFlags, u.InstrumentStatus, u.InstrumentComment, u.ResultedAt, u.ReceivedAt, u.Reason,
+                withheld.IsRestricted(u.PatientId) ? WithoutSamplePatient(u) : u.Detail, u.Status, u.AssignedResultId, u.DiscardReason,
+                u.ResolvedBy is { } by ? users.GetValueOrDefault(by) : null, u.ResolvedAt)
+            {
+                IsRestricted = withheld.IsRestricted(u.PatientId),
+                IsConfidential = withheld.IsConfidential(u.PatientId),
+            };
         });
     }
+
+    /// <summary>
+    /// The detail of a result kept for a restricted sample patient, as the list shows it to a user who may not open the
+    /// record: a patient mismatch's without the sample's patient's name and UHID (<see cref="InstrumentResultSink.WithoutSamplePatient"/>),
+    /// "Restricted record" for one not worded as a mismatch is, and any other reason's as it is: it names no patient.
+    /// </summary>
+    internal static string WithoutSamplePatient(UnmatchedLabResult unmatched) => unmatched.Reason == UnmatchedResultReason.PatientMismatch
+        ? InstrumentResultSink.WithoutSamplePatient(unmatched.Detail) ?? WorkListPrivacy.RestrictedText
+        : unmatched.Detail;
 
     /// <summary>
     /// Puts the analyser's result on a test of a sample in the lab, through the result entry path: interpreted against
@@ -141,7 +152,9 @@ internal sealed class UnmatchedResultService(
             return recorded;
         }
 
-        target.HoldForReview(HeldReasons(unmatched));
+        // Why a person chose the test goes beside the notice about the tube's number that the entry kept (DX-8): that doubt is
+        // about the tube, and a value put on it by hand does not settle it.
+        target.AddHeldReasons(HeldReasons(unmatched));
         var sample = context.Sample(target.SampleId)?.Barcode;
         audit.Add(new AuditEntry(AuditCategories.Clinical, "lab.unmatched.assigned",
             $"Put {unmatched.InstrumentCode}'s {unmatched.ChannelCode} result {unmatched.Value} on {target.TestName} of sample {sample}")

@@ -113,6 +113,15 @@ public sealed class StockBatch : AuditableEntity, IFacilityScoped
 
     public decimal QuantityAvailable => QuantityOnHand - QuantityReserved;
 
+    /// <summary>
+    /// A row of the same lot in the same store: the same item, number, expiry and MRP, bought from another supplier (each
+    /// supplier's stock of a lot is a row of its own, so it keeps its supplier and goods receipt), or this row itself. On
+    /// the shelf they are one lot.
+    /// </summary>
+    public bool IsSameLot(StockBatch other) =>
+        other is not null && StoreId == other.StoreId && ItemId == other.ItemId && BatchNumber == other.BatchNumber
+        && ExpiryDate == other.ExpiryDate && Mrp == other.Mrp;
+
     /// <summary>Expired once the expiry day has passed (the expiry day itself is still usable).</summary>
     public bool IsExpired(DateOnly today) => ExpiryDate is { } expiry && expiry < today;
 

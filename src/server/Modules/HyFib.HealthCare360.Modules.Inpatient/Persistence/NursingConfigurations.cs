@@ -76,6 +76,7 @@ internal sealed class MedicationOrderConfiguration : IEntityTypeConfiguration<Me
         b.Property(x => x.Route).HasMaxLength(32);
         b.Property(x => x.Frequency).HasMaxLength(32);
         b.Property(x => x.Instructions).HasMaxLength(500);
+        b.Property(x => x.MinIntervalHours).HasPrecision(5, 2);
         b.Property(x => x.StopReason).HasMaxLength(300);
         b.Property(x => x.EnteredByName).HasMaxLength(200);
         b.Property(x => x.CountersignedByName).HasMaxLength(200);

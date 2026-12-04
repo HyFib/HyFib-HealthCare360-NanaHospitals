@@ -74,6 +74,7 @@ import {
   adminQueries,
   askedForApproval,
   type PasswordResetResponse,
+  type UserCreatedResponse,
   type UserDetail,
   type UserListItem,
 } from '@/modules/admin/api';
@@ -137,6 +138,8 @@ function UsersPage() {
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [pending, setPending] = useState<{ user: UserListItem; action: RowAction } | null>(null);
   const [tempPassword, setTempPassword] = useState<TemporaryPassword | null>(null);
+  // A new account on the hospital's live server: where its temporary password went, or goes once approved, never what.
+  const [newAccount, setNewAccount] = useState<NewAccount | null>(null);
   // Where a reset sent the temporary password: the administrator is told where, never what.
   const [sent, setSent] = useState<{ name: string; sentTo: string[]; expiresAt: string } | null>(null);
   const roles = useQuery(adminQueries.roles());
@@ -391,7 +394,11 @@ function UsersPage() {
           onClose={() => setEditing(null)}
           onCreated={(created) => {
             setEditing(null);
-            setTempPassword(created);
+            if ('password' in created) {
+              setTempPassword(created);
+            } else {
+              setNewAccount(created);
+            }
           }}
         />
       )}
@@ -446,6 +453,48 @@ function UsersPage() {
             </DialogContent>
             <DialogActions>
               <Button appearance="primary" onClick={() => setSent(null)}>
+                Done
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
+      </Dialog>
+
+      <Dialog open={newAccount !== null} onOpenChange={(_, d) => !d.open && setNewAccount(null)}>
+        <DialogSurface>
+          <DialogBody>
+            <DialogTitle>Account made for {newAccount?.name}</DialogTitle>
+            <DialogContent style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {newAccount?.sent ? (
+                <Text>
+                  A temporary password was sent to their {newAccount.sentTo.join(' and ')}
+                  {newAccount.expiresAt ? `. It stops working after ${formatDateTime(newAccount.expiresAt)}.` : '.'}
+                </Text>
+              ) : (
+                <Text>
+                  Their roles wait for another administrator who may approve grants, who also sees where the temporary
+                  password goes. Once they approve, it is sent to their {newAccount?.sentTo.join(' and ')}. Nobody can
+                  sign in to the account before then.
+                </Text>
+              )}
+              <MessageBar intent="info" layout="multiline">
+                <MessageBarBody>
+                  <MessageBarTitle>Not shown to you</MessageBarTitle>
+                  It goes only to the account&apos;s own mobile number and e-mail address. They choose their own
+                  password when they sign in with it.
+                </MessageBarBody>
+              </MessageBar>
+              {newAccount?.linkAwaitingApproval && (
+                <MessageBar intent="info" layout="multiline">
+                  <MessageBarBody>
+                    Their link to the doctor waits for another administrator who may approve grants: until then they do
+                    not sign as that doctor.
+                  </MessageBarBody>
+                </MessageBar>
+              )}
+            </DialogContent>
+            <DialogActions>
+              <Button appearance="primary" onClick={() => setNewAccount(null)}>
                 Done
               </Button>
             </DialogActions>
@@ -605,20 +654,33 @@ const userSchema = z.object({
   allFacilities: z.boolean(),
   facilityIds: z.array(z.string()),
   practitionerId: z.string().nullable(),
-  temporaryPassword: z.string().max(128),
   isActive: z.boolean(),
   reason: z.string().trim().max(500, 'Keep the reason under 500 characters.'),
 });
 
 type UserForm = z.infer<typeof userSchema>;
 
-/** A temporary password just given out: shown once, with when it stops working. */
+/** A temporary password just given out on a training or test server: shown once, with when it stops working. */
 interface TemporaryPassword {
   name: string;
   password: string;
   expiresAt: string | null;
   /** The new user's roles wait for a second administrator's approval. */
   awaitingApproval?: boolean;
+  /** The new user's link to a practitioner waits for a second administrator's approval. */
+  linkAwaitingApproval?: boolean;
+}
+
+/**
+ * A new account on the hospital's live server: nobody is shown its temporary password. It went to the account's own
+ * mobile number and e-mail address (`sent`), or goes there once another administrator approves its roles.
+ */
+interface NewAccount {
+  name: string;
+  /** Where the temporary password went, or goes, masked: "mobile +91******3210". */
+  sentTo: string[];
+  sent: boolean;
+  expiresAt: string | null;
   /** The new user's link to a practitioner waits for a second administrator's approval. */
   linkAwaitingApproval?: boolean;
 }
@@ -630,7 +692,7 @@ function UserDrawer({
 }: {
   userId: string | null;
   onClose: () => void;
-  onCreated: (created: TemporaryPassword) => void;
+  onCreated: (created: TemporaryPassword | NewAccount) => void;
 }) {
   const styles = useStyles();
   const notify = useNotify();
@@ -695,7 +757,7 @@ function UserDrawerForm({
   roles: { id: string; name: string; description: string | null }[];
   isSelf: boolean;
   onClose: () => void;
-  onCreated: (created: TemporaryPassword) => void;
+  onCreated: (created: TemporaryPassword | NewAccount) => void;
   onSaved: (asked: { summary: string } | null) => void;
   styles: ReturnType<typeof useStyles>;
 }) {
@@ -720,7 +782,6 @@ function UserDrawerForm({
           ? [facilityId]
           : [],
       practitionerId: user?.practitionerId ?? null,
-      temporaryPassword: '',
       isActive: user?.isActive ?? true,
       reason: '',
     },
@@ -742,37 +803,34 @@ function UserDrawerForm({
         practitionerId: values.practitionerId,
         reason: values.reason || null,
       };
+      // HC360 makes the temporary password: on the hospital's live server it goes to the account's own mobile number and
+      // e-mail address, shown to nobody; a training server shows it once.
       return user
         ? api.put(`/api/v1/admin/users/${user.id}`, { ...common, isActive: values.isActive, version: user.version })
-        : api.post<{
-            userId: string;
-            temporaryPassword: string;
-            expiresAt: string;
-            approvalId: string | null;
-            practitionerLinkApprovalId?: string | null;
-          }>('/api/v1/admin/users', {
-            ...common,
-            userName: values.userName,
-            temporaryPassword: values.temporaryPassword || null,
-          });
+        : api.post<UserCreatedResponse>('/api/v1/admin/users', { ...common, userName: values.userName });
     },
     onSuccess: (result, values) => {
-      if (!user && result && typeof result === 'object' && 'temporaryPassword' in result) {
+      if (!user && result && typeof result === 'object' && 'userId' in result) {
         void queryClient.invalidateQueries({ queryKey: ['admin'] });
         void queryClient.invalidateQueries({ queryKey: ['approvals'] });
-        const created = result as {
-          temporaryPassword: string;
-          expiresAt: string;
-          approvalId?: string | null;
-          practitionerLinkApprovalId?: string | null;
-        };
-        onCreated({
-          name: values.displayName,
-          password: created.temporaryPassword,
-          expiresAt: created.expiresAt,
-          awaitingApproval: Boolean(created.approvalId),
-          linkAwaitingApproval: Boolean(created.practitionerLinkApprovalId),
-        });
+        const created = result as UserCreatedResponse;
+        onCreated(
+          'temporaryPassword' in created
+            ? {
+                name: values.displayName,
+                password: created.temporaryPassword,
+                expiresAt: created.expiresAt,
+                awaitingApproval: Boolean(created.approvalId),
+                linkAwaitingApproval: Boolean(created.practitionerLinkApprovalId),
+              }
+            : {
+                name: values.displayName,
+                sentTo: created.sentTo,
+                sent: created.sent,
+                expiresAt: created.expiresAt,
+                linkAwaitingApproval: Boolean(created.practitionerLinkApprovalId),
+              },
+        );
       } else {
         onSaved(askedForApproval(result));
       }
@@ -849,9 +907,11 @@ function UserDrawerForm({
               label="Email"
               type="email"
               hint={
-                user && !isSelf
-                  ? 'A reset sends the temporary password here. A change waits for another administrator.'
-                  : undefined
+                !user
+                  ? "Their own. On the hospital's live server the temporary password goes to their mobile number and e-mail address, and nobody is shown it."
+                  : !isSelf
+                    ? 'A reset sends the temporary password here. A change waits for another administrator.'
+                    : undefined
               }
             />
             <TextField
@@ -860,9 +920,11 @@ function UserDrawerForm({
               label="Mobile"
               type="tel"
               hint={
-                user && !isSelf
-                  ? 'A reset sends the temporary password here. A change waits for another administrator.'
-                  : undefined
+                !user
+                  ? 'Their own. The live server needs a mobile number, an e-mail address or both, to send the temporary password to.'
+                  : !isSelf
+                    ? 'A reset sends the temporary password here. A change waits for another administrator.'
+                    : undefined
               }
             />
             <Controller
@@ -953,16 +1015,6 @@ function UserDrawerForm({
               label="Reason, for the approver"
               hint="Why they need the roles you add. Added roles wait for another administrator who may approve grants."
             />
-            {!user && (
-              <TextField
-                control={form.control}
-                name="temporaryPassword"
-                label="Temporary password"
-                type="password"
-                autoComplete="new-password"
-                hint="Leave blank to generate a strong one. The user must change it at first sign-in."
-              />
-            )}
             {user && (
               <Controller
                 control={form.control}

@@ -26,7 +26,8 @@ public sealed class ReturnCreditService(
     IEInvoiceQueue einvoices,
     IAuditLogger audit,
     ICurrentUser currentUser,
-    TimeProvider time)
+    TimeProvider time,
+    DoctorFeeService fees)
 {
     /// <summary>
     /// The returns waiting to be credited on <paramref name="bill"/>: credits of its stay (a final bill) or its visit (an
@@ -521,6 +522,13 @@ public sealed class ReturnCreditService(
         }
 
         db.Entry(bill).State = EntityState.Modified;
+
+        // What came back comes off the doctors' shares of the lines that charged it, pro rata.
+        if (issued.Count > 0)
+        {
+            await fees.FollowCreditsAsync(bill, ct);
+        }
+
         foreach (var note in issued.Where(n => n.Lines.Count > 0 && !timeBarred && bill.TaxAmount != 0m && bill.PayerId is not null))
         {
             // A credit note on a B2B bill is an e-invoice too (GST rule 48(4)): its IRN is asked for once it is issued.

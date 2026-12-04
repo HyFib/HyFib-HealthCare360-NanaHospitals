@@ -13,6 +13,12 @@ public enum TransferRequestStatus
 
     Declined,
     Cancelled,
+
+    /// <summary>
+    /// An urgent move whose acceptance was never recorded, closed when the stay ended (a discharge, a death, a cancelled
+    /// admission): nothing is left for the receiving ward to accept, so it leaves the open list and is told of no more.
+    /// </summary>
+    StayEnded,
 }
 
 /// <summary>
@@ -137,8 +143,27 @@ public sealed class TransferRequest : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
+    /// <summary>
+    /// The stay ended with this urgent move's acceptance still to be recorded: it is closed, saying why, with no
+    /// acceptance (nobody accepted it). Only an urgent move waiting for its acceptance is closed so; a request still pending
+    /// is cancelled (<see cref="Cancel"/>).
+    /// </summary>
+    public Result CloseForStayEnd(string reason, DateTimeOffset now)
+    {
+        if (Status != TransferRequestStatus.MovedAwaitingAcceptance)
+        {
+            return Error.Rule("transfer.not_awaiting_acceptance", $"This transfer request is {Describe(Status)}.");
+        }
+
+        DecidedAt = now;
+        DecisionNote = $"Closed with no acceptance recorded: {reason.Trim()}.";
+        Status = TransferRequestStatus.StayEnded;
+        return Result.Success();
+    }
+
     public static string Describe(TransferRequestStatus status) => status switch
     {
+        TransferRequestStatus.StayEnded => "closed when the stay ended, with no acceptance recorded",
         TransferRequestStatus.Pending => "waiting for the receiving ward",
         TransferRequestStatus.Completed => "accepted and the patient moved",
         TransferRequestStatus.MovedAwaitingAcceptance => "moved and waiting for the receiving ward's acceptance",

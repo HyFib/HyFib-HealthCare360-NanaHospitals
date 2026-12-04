@@ -111,6 +111,21 @@ order), in its own transaction: a check-in under either UHID at that moment is e
 waits with `patient.merge_open_visits` as above, or waits until the merge commits. The approver never gets the
 database's refusal as a conflict that says nothing.
 
+The merge raises `PatientsMerged` in its transaction, and every module moves the duplicate's work to the record kept.
+Scheduling moves its appointments and waitlist requests (FO-2): the patient keeps one booking at any one time (a
+duplicate's booking at the same time as one of the record kept is cancelled as a duplicate booking) and waits once for a
+doctor; see [scheduling.md](scheduling.md#booking-rules-and-concurrency).
+
+## A patient who has died
+
+A patient is marked deceased by a death certificate, an expired discharge, or the record's own mark (`IsDeceased` on
+the record's edit, which a second person approves). Each goes through `Patient.SetDeceased`, which raises
+`PatientDeceased` in the same transaction when a living patient is marked (FO-4): Scheduling cancels the bookings from
+the time of death on and closes the waitlist requests, with no message to the family
+([scheduling.md](scheduling.md#booking-rules-and-concurrency)). Taking the mark back (a certificate made on the wrong
+patient) raises nothing and restores nothing: the desk books again. New visits and bookings for a deceased patient are
+refused, as before.
+
 ## Endpoints
 
 | Method | Path | Permission | Request → Response |
@@ -139,8 +154,11 @@ database's refusal as a conflict that says nothing.
   LAMA/DAMA and consent forms) are not checked there: those screens are served by their own modules under their own rules
   (the VIP-only serve rule), so a lab technician or the insurance desk can still upload for a patient in a sensitive category. The staff app hides the attach form when the documents answer `patient.restricted`.
 - The refusal of the documents is one neutral text, "This record is restricted: only staff allowed to open it can see this.",
-  naming no category, document or role (the chart's own message, which names the category, is unchanged). The
-  break-the-glass sentence is added, and `breakGlassAvailable` is true, only for a user who holds `patients.break_glass`.
+  naming no category, document or role. The break-the-glass sentence is added to it, and `breakGlassAvailable` is true,
+  only for a user who holds `patients.break_glass`. The chart's own refusal is neutral too ("This is a restricted record.
+  Request emergency access (break-the-glass) if it is clinically necessary."): it never names the record's category, and
+  neither does a screen that leaves something out for that reason (the patient's journey card says only that the record
+  is restricted).
 - Who can break the glass: doctors and nurses by default (`patients.break_glass`, audited as critical). The front office and
   the insurance desk cannot, so for them documents of a restricted or sensitive record stay hidden.
 - `GET /api/v1/front-office/visitor-passes` shows a restricted (VIP) patient's name as initials ("R. K. S. (restricted)")

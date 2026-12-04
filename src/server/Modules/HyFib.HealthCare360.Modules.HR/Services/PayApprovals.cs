@@ -10,7 +10,9 @@ namespace HyFib.HealthCare360.Modules.HR.Services;
 /// revision), an additional earning, a loss-of-pay or TDS override (either way: an override replaces what attendance and
 /// the approved structure say). What lowers it is made at once: a deduction added. A deduction removed waits when another
 /// module posted it (canteen credit, an advance) or another person entered it; one's own entry is taken back at once.
-/// Earnings and overrides already in a run are removed at once: the pay then follows attendance and the approved structure.
+/// Earnings and overrides already in a run are removed at once: the pay then follows attendance and the approved structure. An
+/// earning another module posted (a leave encashment, whose days are debited) is not taken off by itself
+/// (<see cref="PayrollInputService.PostedEarningCode"/>).
 /// </summary>
 public static class PayChangeRule
 {
@@ -101,6 +103,13 @@ public sealed class PayApprovals(
                     ? $"The structure in force since {latest:dd MMM yyyy} closes the day before; every payroll from {request.EffectiveFrom:MMM yyyy} pays this one."
                     : $"Every payroll from {request.EffectiveFrom:MMM yyyy} pays this structure (the employee has none yet)."),
         ];
+        // A new employee's exemption from attendance is made with the record (a later one waits for its own approval): it reaches
+        // pay only through a salary structure, so the one who approves the structure sees it and approves the pay with it.
+        if (await db.Set<Employee>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking().AnyAsync(e => e.Id == employeeId && e.IsAttendanceExempt, ct))
+        {
+            details.Add(new("Attendance", "Exempt from attendance: paid for every day on the rolls, with loss of pay only for unpaid leave."));
+        }
+
         if (request.Notes is { Length: > 0 } notes)
         {
             details.Add(new("Notes", notes.Trim()));
@@ -301,7 +310,7 @@ public sealed class PayApprovals(
             return Error.Rule("approval.stale", "The deduction changed after this was asked for, so nothing was changed. Ask again.");
         }
 
-        var run = await OpenRunAsync(payload.RunId, ct);
+        var run = await PayrollRunLocks.OpenForInputsAsync(db, payload.RunId, Approved, ct);
         if (run.IsFailure)
         {
             return run.Error!;
@@ -322,7 +331,8 @@ public sealed class PayApprovals(
             return own;
         }
 
-        var run = await OpenRunAsync(runId, ct);
+        // The month is locked and, if processed, sent back to draft: approved now, the change is paid once it is processed again.
+        var run = await PayrollRunLocks.OpenForInputsAsync(db, runId, Approved, ct);
         if (run.IsFailure)
         {
             return run.Error!;
@@ -359,16 +369,8 @@ public sealed class PayApprovals(
         return Result.Success();
     }
 
-    private async Task<Result<PayrollRun>> OpenRunAsync(Guid runId, CancellationToken ct)
-    {
-        var run = await db.Set<PayrollRun>().AsNoTracking().FirstOrDefaultAsync(r => r.Id == runId, ct);
-        if (run is null)
-        {
-            return Error.Rule("payroll.gone", "The payroll no longer exists, so nothing was changed.");
-        }
-
-        return run.IsEditable ? run : Error.Rule("payroll.not_editable", $"Payroll {run.Month:00}/{run.Year} is already approved, so nothing was changed.");
-    }
+    private static Error Approved(PayrollRun run) =>
+        Error.Rule("payroll.not_editable", $"Payroll {run.Month:00}/{run.Year} is already approved, so nothing was changed.");
 
     private void Audit(string action, string entityType, Guid entityId, string summary, ApprovalRequest request, object details)
     {

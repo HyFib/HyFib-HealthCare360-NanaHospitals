@@ -126,7 +126,11 @@ const SCREENS: Screen[] = [
   {
     name: 'OP billing, a draft bill',
     path: `/billing/op?patientId=${ASHA.id}&billId=${DRAFT_ID}`,
-    answers: BILLING_ANSWERS,
+    answers: {
+      ...BILLING_ANSWERS,
+      // A package asked for the draft would wait here for a second person; none is waiting.
+      'GET /api/v1/approvals': paged([]),
+    },
     ready: (page) => page.getByRole('combobox', { name: 'Bill at a package' }),
   },
   {

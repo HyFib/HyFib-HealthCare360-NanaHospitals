@@ -33,6 +33,11 @@ internal static class FollowUpEndpoints
             (await followUps.SendReminderAsync(id, ct)).ToNoContent());
     }
 
+    /// <summary>
+    /// The call worklist. As on the OPD queue, a restricted (VIP) patient the user may not open is named by initials
+    /// (<see cref="PatientNames.Restricted"/>), the UHID kept so the task can still be told apart; opening the task is
+    /// refused to them (<see cref="Get"/>).
+    /// </summary>
     private static async Task<IResult> List(
         [AsParameters] PageQuery query,
         FollowUpStatus? status,
@@ -45,6 +50,7 @@ internal static class FollowUpEndpoints
         DateOnly? dueFrom,
         DateOnly? dueTo,
         HospitalDbContext db,
+        PatientAccessGuard guard,
         ICurrentUser user,
         TimeProvider time,
         CancellationToken ct)
@@ -108,8 +114,11 @@ internal static class FollowUpEndpoints
             .OrderByDescending(r => r.Task.Priority == FollowUpPriority.High).ThenBy(r => r.Task.DueDate).ThenBy(r => r.Task.CreatedAt)
             .ToPagedResultAsync(page, ct);
 
+        var withheld = await guard.WithheldChartsAsync([.. result.Items.Select(r => r.Task.PatientId).Distinct()], ct);
         return TypedResults.Ok(result.Map(r => new FollowUpListItem(
-            r.Task.Id, r.Task.PatientId, r.Uhid, r.FullName, r.Phone is null ? null : Phone.Mask(r.Phone), r.Task.Type, r.Task.DueDate, r.Task.Status,
+            r.Task.Id, r.Task.PatientId, r.Uhid,
+            withheld.TryGetValue(r.Task.PatientId, out var why) && why == ChartWithholding.Restricted ? PatientNames.Restricted(r.FullName) : r.FullName,
+            r.Phone is null ? null : Phone.Mask(r.Phone), r.Task.Type, r.Task.DueDate, r.Task.Status,
             r.Task.Priority, r.Task.AssigneeUserId, r.Task.Attempts, r.Task.Outcome, r.Task.IsOverdue(today), r.Task.ReminderSentAt)));
     }
 

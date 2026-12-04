@@ -81,10 +81,26 @@ internal static class FormFEndpoints
         return problem ?? await document!.ToPdfAsync(renderer, ct);
     }
 
-    private static async Task<IResult> Register(int? year, int? month, FormFService forms, TimeProvider time, CancellationToken ct)
+    /// <summary>
+    /// The month's register on the screen. It is statutory, so it names every woman in full to the holders of its permission,
+    /// as the MTP register does (<see cref="FormFService.RegisterAsync"/>); whoever looked, and whom it showed, is recorded
+    /// as PHI access every time, as for the MTP register.
+    /// </summary>
+    private static async Task<IResult> Register(int? year, int? month, FormFService forms, IAuditLogger audit, TimeProvider time, CancellationToken ct)
     {
         var (y, m) = Month(year, month, time);
-        return m is < 1 or > 12 ? Error.Field("month", "Choose a month from 1 to 12.").ToProblem() : TypedResults.Ok(await forms.RegisterAsync(y, m, ct));
+        if (m is < 1 or > 12)
+        {
+            return Error.Field("month", "Choose a month from 1 to 12.").ToProblem();
+        }
+
+        var register = await forms.RegisterAsync(y, m, ct);
+        await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, "radiology.form_f.register.viewed",
+            string.Create(CultureInfo.InvariantCulture, $"Viewed the PCPNDT Form F register ({y}-{m:00}, {register.Rows.Count} forms)"))
+        {
+            Details = new { shown = register.Rows.Select(r => r.PatientId).Distinct() },
+        }, ct);
+        return TypedResults.Ok(register);
     }
 
     private static async Task<IResult> Export(int? year, int? month, FormFService forms, IAuditLogger audit, TimeProvider time, CancellationToken ct)

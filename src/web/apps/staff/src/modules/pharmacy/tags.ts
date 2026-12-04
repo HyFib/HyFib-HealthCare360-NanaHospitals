@@ -129,6 +129,26 @@ export function isExactScan(row: Pick<PharmacyStockRow, 'code' | 'barcode' | 'sc
   );
 }
 
+/**
+ * Whether a scanned tag's batch is the lot a bill line already sells: the same batch number, expiry and MRP. One lot can be
+ * kept in several stock rows (one per supplier), and the stock takes a short row on from the others of its lot, so two rows
+ * of one lot are one batch on the bill. A line whose batch is not known here is not the same lot.
+ */
+export function sameLot(
+  batch: { batchNumber: string; expiryDate: string | null; mrp: number } | null | undefined,
+  scanned: ScannedBatch | null | undefined,
+): boolean {
+  if (!batch || !scanned?.batchId) {
+    return false;
+  }
+  return (
+    batch.batchNumber.trim().toUpperCase() === scanned.batchNumber.trim().toUpperCase() &&
+    batch.expiryDate === scanned.expiryDate &&
+    scanned.mrp !== null &&
+    Math.round(batch.mrp * 10000) === Math.round(scanned.mrp * 10000)
+  );
+}
+
 /** What to tell the pharmacist about a scanned tag's batch: null when it was picked. */
 export function scannedBatchProblem(scanned: ScannedBatch | null | undefined): string | null {
   if (!scanned) {

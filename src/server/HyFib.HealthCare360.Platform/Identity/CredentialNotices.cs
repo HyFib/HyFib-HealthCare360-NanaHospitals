@@ -1,7 +1,10 @@
+using System.Text.Json;
 using HyFib.HealthCare360.Platform.Documents;
+using HyFib.HealthCare360.Platform.Integrations;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
+using HyFib.HealthCare360.Platform.Settings;
 using HyFib.HealthCare360.SharedKernel;
 
 namespace HyFib.HealthCare360.Platform.Identity;
@@ -60,19 +63,17 @@ internal static class CredentialNotices
     public static IReadOnlyList<string> QueueTemporaryPassword(INotificationService notifications, User user, string password, DateTimeOffset expiresAt, DateTimeOffset at)
     {
         List<NotificationChannel> channels = [];
-        List<string> sentTo = [];
         if (!string.IsNullOrWhiteSpace(user.Phone))
         {
             channels.Add(NotificationChannel.Sms);
-            sentTo.Add($"mobile {Phone.Mask(user.Phone)}");
         }
 
         if (!string.IsNullOrWhiteSpace(user.Email))
         {
             channels.Add(NotificationChannel.Email);
-            sentTo.Add($"e-mail {Masking.MaskEmail(user.Email)}");
         }
 
+        var sentTo = TemporaryPasswordGoesTo(user);
         notifications.Queue(
             TemporaryPasswordTemplateKey,
             new NotificationRecipient(user.Phone, user.Email, null, user.DisplayName),
@@ -86,6 +87,78 @@ internal static class CredentialNotices
             expiresIn: expiresAt - at,
             facilityId: user.DefaultFacilityId);
         return sentTo;
+    }
+
+    /// <summary>
+    /// Why a new account on a hospital's live server cannot be sent its temporary password, or null when it can: its
+    /// password goes only to its holder's own mobile number by SMS or e-mail address by e-mail, so the hospital needs SMS
+    /// for the one or e-mail for the other set up (switched on, with a real provider, under Administration › Integrations).
+    /// Read as the message is sent (<see cref="QueueTemporaryPassword"/>): for the account's default facility, whose own
+    /// setting, switched on or off, comes before the hospital's.
+    /// </summary>
+    public static async Task<string?> NewAccountUnreachableAsync(
+        ISettingsService settings, Guid? facilityId, string displayName, string? phone, string? email, CancellationToken ct)
+    {
+        var sms = await ChannelOnAsync(settings, "integrations.sms", facilityId, ct);
+        var mail = await ChannelOnAsync(settings, "integrations.email", facilityId, ct);
+        if (!sms && !mail)
+        {
+            return "Set up SMS or e-mail under Administration › Integrations first: a new account's temporary password goes to its holder's own mobile number or e-mail address, and nobody is shown it.";
+        }
+
+        if ((sms && !string.IsNullOrWhiteSpace(phone)) || (mail && !string.IsNullOrWhiteSpace(email)))
+        {
+            return null;
+        }
+
+        return sms
+            ? $"Enter {displayName}'s own mobile number: e-mail is not set up (Administration › Integrations), so the temporary password can go only by SMS."
+            : $"Enter {displayName}'s own e-mail address: SMS is not set up (Administration › Integrations), so the temporary password can go only by e-mail.";
+    }
+
+    /// <summary>The integration is switched on with a provider other than the training simulator.</summary>
+    private static async Task<bool> ChannelOnAsync(ISettingsService settings, string key, Guid? facilityId, CancellationToken ct)
+    {
+        if (await settings.GetAsync<JsonElement?>(key, facilityId, ct) is not { ValueKind: JsonValueKind.Object } value)
+        {
+            return false;
+        }
+
+        var enabled = false;
+        string? provider = null;
+        foreach (var property in value.EnumerateObject())
+        {
+            if (string.Equals(property.Name, "enabled", StringComparison.OrdinalIgnoreCase))
+            {
+                enabled = property.Value.ValueKind == JsonValueKind.True;
+            }
+            else if (string.Equals(property.Name, "provider", StringComparison.OrdinalIgnoreCase) && property.Value.ValueKind == JsonValueKind.String)
+            {
+                provider = property.Value.GetString()?.Trim();
+            }
+        }
+
+        return enabled && !string.IsNullOrEmpty(provider) && !TrainingSimulators.IsSimulator(provider);
+    }
+
+    /// <summary>
+    /// Where a temporary password for the account goes, masked, as an administrator is told it: "mobile +91******3210" and
+    /// "e-mail a***@example.com", whichever the account has.
+    /// </summary>
+    public static IReadOnlyList<string> TemporaryPasswordGoesTo(User user)
+    {
+        List<string> to = [];
+        if (!string.IsNullOrWhiteSpace(user.Phone))
+        {
+            to.Add($"mobile {Phone.Mask(user.Phone)}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(user.Email))
+        {
+            to.Add($"e-mail {Masking.MaskEmail(user.Email)}");
+        }
+
+        return to;
     }
 
     /// <summary>

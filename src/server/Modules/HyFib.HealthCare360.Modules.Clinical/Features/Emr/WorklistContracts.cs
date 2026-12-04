@@ -25,6 +25,13 @@ public sealed record WorklistQueueEntry(
     bool HasActiveAllergies,
     bool HasCriticalAlerts)
 {
+    /// <summary>
+    /// The note Start or Continue opens: the signed-in doctor's own note on the visit (their latest), or null when they have
+    /// none and start their own, even while a colleague's note on the visit is open (<see cref="EncounterId"/>, the visit's
+    /// latest note, which its status shows). For an account that writes for a doctor (a scribe, a nurse), the visit's latest.
+    /// </summary>
+    public Guid? ConsultEncounterId { get; init; }
+
     /// <summary>A restricted (VIP) record the user may not open: named "Restricted patient", without the complaint.</summary>
     public bool IsRestricted { get; init; }
 
@@ -60,6 +67,9 @@ public sealed record WorklistAppointment(
     bool HasActiveAllergies,
     bool HasCriticalAlerts)
 {
+    /// <summary>The note Start or Continue opens, as on the queue (<see cref="WorklistQueueEntry.ConsultEncounterId"/>).</summary>
+    public Guid? ConsultEncounterId { get; init; }
+
     /// <summary>A restricted (VIP) record the user may not open: named "Restricted patient", without the reason.</summary>
     public bool IsRestricted { get; init; }
 

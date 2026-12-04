@@ -34,6 +34,8 @@ export interface ReceiveReportTarget {
   testName: string;
   patientId: string;
   patientName: string;
+  /** Shown beside the name, so the outside report is checked against it (a restricted patient's name reads "Restricted patient"). */
+  uhid?: string | null;
   referralLabName?: string | null;
 }
 
@@ -86,6 +88,7 @@ export function ReceiveReportDialog({ target, onClose }: { target: ReceiveReport
               Receive external report
               <Caption1 block className={styles.muted}>
                 {target.testName} · {target.patientName}
+                {target.uhid ? ` · UHID ${target.uhid}` : ''}
                 {target.referralLabName ? ` · from ${target.referralLabName}` : ''}
               </Caption1>
             </DialogTitle>

@@ -38,6 +38,24 @@ public sealed class CancelPosSaleRequestValidator : AbstractValidator<CancelPosS
     public CancelPosSaleRequestValidator() => RuleFor(x => x.Note).SafeText(200);
 }
 
+/// <summary>
+/// A sale HC360 cannot follow, recorded from the terminal's slip: the slip's reference (RRN or transaction number) and,
+/// when the slip shows them, the approval code and the card's last four digits.
+/// </summary>
+public sealed record RecordPosSaleFromSlipRequest(string SlipReference, string? ApprovalCode, string? CardLast4);
+
+public sealed class RecordPosSaleFromSlipRequestValidator : AbstractValidator<RecordPosSaleFromSlipRequest>
+{
+    public RecordPosSaleFromSlipRequestValidator()
+    {
+        RuleFor(x => x.SlipReference).NotEmpty().WithMessage("Enter the reference printed on the slip (RRN or transaction number).")
+            .MinimumLength(4).WithMessage("Enter the reference printed on the slip (RRN or transaction number).")
+            .SafeText(40);
+        RuleFor(x => x.ApprovalCode).SafeText(20);
+        RuleFor(x => x.CardLast4).Matches("^[0-9]{4}$").When(x => !string.IsNullOrEmpty(x.CardLast4)).WithMessage("The card's last four digits.");
+    }
+}
+
 /// <summary>Payment link for a bill (defaults to its balance) or an advance for an admission (amount required).</summary>
 public sealed record CreatePaymentLinkRequest(Guid? BillId, Guid? IpAccountId, decimal? Amount, bool SendSms = true, bool SendWhatsApp = false);
 

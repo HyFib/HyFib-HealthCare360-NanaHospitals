@@ -47,6 +47,13 @@ public enum SalaryCalculationType
 public sealed class SalaryComponent : AuditableEntity
 {
     public const string BasicCode = "BASIC";
+
+    /// <summary>
+    /// Leave encashed in service, paid with the month's salary: taxable, and kept out of the PF and ESI wages (docs/modules/hr.md,
+    /// leave encashment).
+    /// </summary>
+    public const string LeaveEncashmentCode = "LEAVE_ENC";
+
     public const string PfCode = "PF";
     public const string EsiCode = "ESI";
     public const string ProfessionalTaxCode = "PT";

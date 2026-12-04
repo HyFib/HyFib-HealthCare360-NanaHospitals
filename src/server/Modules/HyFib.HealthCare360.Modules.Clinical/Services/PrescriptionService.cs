@@ -77,6 +77,13 @@ public sealed class PrescriptionService(
             return Error.Field("visitId", "This visit does not belong to the patient.");
         }
 
+        // An in-patient prescription goes on a stay: the medication chart takes it from the stay, and the IP pharmacy issues it
+        // on the stay. One with none would be signed and then neither charted nor issued (the OP counter refuses it too).
+        if (request.IsInpatient && admissionId is null)
+        {
+            return InpatientWithoutStay();
+        }
+
         // The stay the prescription goes on (and the pharmacy issues and charges to) is the patient's own, here, still going on:
         // checked under the stay's lock, which a discharge takes too, so a discharge at the same moment is seen or waits.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -223,7 +230,15 @@ public sealed class PrescriptionService(
         return await ToDtoAsync(prescription, ct);
     }
 
-    /// <summary>Repeat prescription (ERX-05): a new draft with the same medicines, for the current doctor to review and sign.</summary>
+    /// <summary>
+    /// Repeat prescription (ERX-05): a new draft with the same medicines, for the current doctor to review and sign. An
+    /// in-patient repeat is the prescription written again on the stay: it is charted and issued there (and refused once the
+    /// stay has ended), and a restricted antibiotic's first-dose window carries over within the stay as it does for any
+    /// re-order. It goes on the source's encounter and visit only while that visit still goes on (<see cref="CarriesVisit"/>):
+    /// one written again in the same teleconsultation keeps the telemedicine rules, and one made after the visit is over (an
+    /// out-patient repeat months later, perhaps by another doctor, even if that visit was never closed) is a prescription of
+    /// its own, on no old encounter or visit.
+    /// </summary>
     public async Task<Result<PrescriptionDto>> RepeatAsync(Guid id, CancellationToken ct)
     {
         var loaded = await LoadAsync(id, ct);
@@ -233,10 +248,46 @@ public sealed class PrescriptionService(
         }
 
         var source = loaded.Value;
+        var (encounterId, visitId) = await CarriedAsync(source, ct);
         return await CreateAsync(new CreatePrescriptionRequest(
-            source.PatientId, null, null, null, source.IsInpatient, currentUser.PractitionerId ?? source.PractitionerId, source.Notes, source.Advice,
-            source.RefillsAllowed, source.Items.OrderBy(i => i.Sequence).Select(ToRequest).ToList()), ct);
+            source.PatientId, encounterId, visitId, source.AdmissionId, source.IsInpatient, currentUser.PractitionerId ?? source.PractitionerId,
+            source.Notes, source.Advice, source.RefillsAllowed, source.Items.OrderBy(i => i.Sequence).Select(ToRequest).ToList()), ct);
     }
+
+    /// <summary>
+    /// The encounter and visit a repeat or refill goes on: the source's while its visit still goes on
+    /// (<see cref="CarriesVisit"/>), else none, as before repeats kept them. A visit that is over is not reopened by a
+    /// prescription made later: its free treatment, its teleconsultation and its stewardship window are that visit's, not the
+    /// new prescription's.
+    /// </summary>
+    private async Task<(Guid? EncounterId, Guid? VisitId)> CarriedAsync(Prescription source, CancellationToken ct)
+    {
+        var visitId = source.VisitId ?? (source.EncounterId is { } encounterId
+            ? await db.Set<Encounter>().AsNoTracking().Where(e => e.Id == encounterId).Select(e => e.VisitId).FirstOrDefaultAsync(ct)
+            : null);
+        if (visitId is not { } id)
+        {
+            return (null, null);
+        }
+
+        var visit = await db.Set<Visit>().AsNoTracking().Where(v => v.Id == id).Select(v => new { v.Type, v.Status, v.VisitedAt }).FirstOrDefaultAsync(ct);
+        return visit is not null && CarriesVisit(visit.Type, visit.Status, visit.VisitedAt, time.GetUtcNow()) ? (source.EncounterId, source.VisitId) : (null, null);
+    }
+
+    /// <summary>
+    /// Whether a repeat or refill goes on its source's visit (review C-1): while the visit is open (checked in, or in
+    /// consultation, as an in-patient stay's visit is until the discharge), and an out-patient or telehealth visit only on the
+    /// day, in India, it began. Those two can stay open for good (a teleconsultation's visit is never completed, and an
+    /// out-patient one is closed only at the queue or the desk), so one open from an earlier day is over in all but name.
+    /// An in-patient stay's visit, and an emergency, day-care or health check-up visit, are closed by their own flows.
+    /// </summary>
+    public static bool CarriesVisit(VisitType type, VisitStatus status, DateTimeOffset visitedAt, DateTimeOffset now) =>
+        status is VisitStatus.Open or VisitStatus.InProgress
+        && (type is not (VisitType.OutPatient or VisitType.Telehealth) || ClinicalClock.LocalDate(visitedAt) == ClinicalClock.LocalDate(now));
+
+    /// <summary>The refusal of an in-patient prescription that names no stay.</summary>
+    private static Error InpatientWithoutStay() =>
+        Error.Field("admissionId", "An in-patient prescription is written on the patient's admission. Choose the admission, or write it as an out-patient prescription.");
 
     /// <summary>
     /// Authorised refill (ERX-05): consumes one refill of a signed prescription and issues it as a new signed
@@ -244,7 +295,8 @@ public sealed class PrescriptionService(
     /// checks run again because allergies or other medicines may have changed. A prescription with a controlled drug
     /// (Schedule H1 or X, or NDPS, as the drug master says now) is not refilled: the doctor writes a new one. A blocking
     /// alert found at refill is overridden only by the doctor who wrote the prescription, signed in as themselves; anyone
-    /// else's refill is refused and the doctor is told (another doctor repeats it as their own prescription instead).
+    /// else's refill is refused and the doctor is told (another doctor repeats it as their own prescription instead). The refill
+    /// goes on the prescription's own encounter, visit and stay, as a repeat does: an in-patient one only while its stay goes on.
     /// </summary>
     public async Task<Result<SignPrescriptionResult>> RefillAsync(Guid id, RefillPrescriptionRequest request, CancellationToken ct)
     {
@@ -255,6 +307,10 @@ public sealed class PrescriptionService(
         }
 
         var source = loaded.Value;
+        if (source.IsInpatient && source.AdmissionId is null)
+        {
+            return InpatientWithoutStay();
+        }
 
         // A refill is issued as it stands, so a medicine typed in without its generic name, before a prescription had to
         // name it, can't be named here: the doctor repeats the prescription as a draft and names it there.
@@ -279,13 +335,47 @@ public sealed class PrescriptionService(
                 + "Repeat the prescription as a new draft, enter the generic name and sign that.");
         }
 
+        // An in-patient line given only when required, written before its least time between doses was asked for, can't be
+        // given it here either: the doctor repeats the prescription and enters it there (review MAR-1).
+        if ((source.IsInpatient || source.AdmissionId is not null) && Prescription.WithoutLeastInterval(items) is { } unlimited)
+        {
+            return Error.Rule("prescription.prn_interval_missing",
+                $"{unlimited.DrugName} is given only when required and has no least time between doses on prescription {source.PrescriptionNumber}, "
+                + "and a refill can't be edited. Repeat the prescription as a new draft, enter the least time between doses and sign that.");
+        }
+
+        // Nor one whose frequency says so only in words ("Q6H PRN"), which sets the ward no limits.
+        if ((source.IsInpatient || source.AdmissionId is not null) && Prescription.WhenRequiredInWords(items) is { } worded)
+        {
+            return Error.Rule(Prescription.PrnFreeTextCode,
+                $"The frequency of {worded.DrugName} on prescription {source.PrescriptionNumber}, \"{worded.CustomFrequency}\", says it is given only "
+                + "when required but sets the ward no limits, and a refill can't be edited. Repeat the prescription as a new draft, "
+                + "choose SOS with the least time between doses and sign that.");
+        }
+
+        // An in-patient refill is issued on its stay only while the stay goes on, checked under the stay's lock as a new
+        // prescription is (a discharge at the same moment is seen or waits).
+        var facilityId = currentUser.FacilityId ?? source.FacilityId;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (source.AdmissionId is { } stayId)
+        {
+            await EncounterLocks.LockAsync(db, [stayId], ct);
+            if (await ClinicalStays.RefusalAsync(admissions, stayId, source.PatientId, facilityId, mustGoOn: true, "prescribed", ct) is { } endedStay)
+            {
+                return endedStay;
+            }
+        }
+
+        var (encounterId, visitId) = await CarriedAsync(source, ct);
         var refill = new Prescription
         {
-            FacilityId = currentUser.FacilityId ?? source.FacilityId,
+            FacilityId = facilityId,
             PatientId = source.PatientId,
+            EncounterId = encounterId,
+            VisitId = visitId,
+            AdmissionId = source.AdmissionId,
             PractitionerId = source.PractitionerId,
-            IsInpatient = source.IsInpatient,
+            IsInpatient = source.IsInpatient || source.AdmissionId is not null,
             PrescribedAt = time.GetUtcNow(),
             Notes = source.Notes,
             Advice = source.Advice,
@@ -378,7 +468,7 @@ public sealed class PrescriptionService(
         p.CancelledAt, p.CancelReason,
         p.Items.OrderBy(i => i.Sequence).Select(i => new PrescriptionItemDto(i.Id, i.Sequence, i.DrugItemId, i.DrugName, i.GenericName, i.Strength,
             i.DosageForm, i.Route, i.Dose, i.Frequency, i.CustomFrequency, i.FrequencyText, i.DosesPerDay, i.DurationDays, i.Quantity, i.Instructions,
-            i.IsControlledDrug, i.ControlledSchedule)).ToList(),
+            i.IsControlledDrug, i.ControlledSchedule, i.MinIntervalHours)).ToList(),
         p.Version,
         p.IsDigitallySigned,
         p.DigitallySignedAt,
@@ -735,10 +825,14 @@ public sealed class PrescriptionService(
 
     internal static PrescriptionItem ToItem(PrescriptionItemRequest r)
     {
-        var dosesPerDay = DoseCalculator.DosesPerDay(r.Frequency, r.CustomFrequency, r.DosesPerDay);
+        // A medicine given only when required is counted at the most it may be given in 24 hours: its stated most, or as many
+        // as its least time between doses allows (MAR-1). The least time is kept for no other medicine.
+        var minInterval = DoseCalculator.IsWhenRequired(r.Frequency, r.CustomFrequency) && r.MinIntervalHours is > 0 ? r.MinIntervalHours : null;
+        var dosesPerDay = DoseCalculator.DosesPerDay(r.Frequency, r.CustomFrequency, r.DosesPerDay, minInterval);
         var quantity = r.Quantity is > 0
             ? r.Quantity.Value
-            : DoseCalculator.QuantityToDispense(r.Dose, r.Strength, r.Frequency, r.CustomFrequency, r.DosesPerDay, r.DurationDays) ?? 0m;
+            : DoseCalculator.QuantityToDispense(r.Dose, r.Strength, r.Frequency, r.CustomFrequency, minInterval is null ? r.DosesPerDay : dosesPerDay,
+                r.DurationDays) ?? 0m;
         return new PrescriptionItem
         {
             DrugItemId = r.DrugItemId,
@@ -751,6 +845,7 @@ public sealed class PrescriptionService(
             Frequency = r.Frequency,
             CustomFrequency = r.Frequency == DoseFrequency.Custom ? Clean(r.CustomFrequency) : null,
             DosesPerDay = dosesPerDay is { } perDay ? Math.Round(perDay, 4) : null,
+            MinIntervalHours = minInterval,
             DurationDays = r.Frequency == DoseFrequency.STAT ? 1 : r.DurationDays,
             Quantity = quantity,
             Instructions = Clean(r.Instructions),
@@ -759,9 +854,10 @@ public sealed class PrescriptionService(
         };
     }
 
+    /// <summary>A line as a request again, to repeat or refill it: its least time between doses goes with it (MAR-1).</summary>
     private static PrescriptionItemRequest ToRequest(PrescriptionItem i) => new(
         i.DrugItemId, i.DrugName, i.GenericName, i.Strength, i.DosageForm, i.Route, i.Dose, i.Frequency, i.CustomFrequency, i.DosesPerDay,
-        i.DurationDays, i.Quantity, i.Instructions, i.IsControlledDrug, i.ControlledSchedule);
+        i.DurationDays, i.Quantity, i.Instructions, i.IsControlledDrug, i.ControlledSchedule, i.MinIntervalHours);
 
     /// <summary>144-bit random URL-safe token printed as the QR verification code.</summary>
     private static string NewVerificationToken() =>

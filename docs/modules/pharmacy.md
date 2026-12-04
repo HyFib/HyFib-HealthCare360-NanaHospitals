@@ -171,10 +171,10 @@ blocked, expired or used up is warned about, not picked. Scanners that type like
 ### Counter sales, payments, returns, stock — `/sales`, `/stock` (PH-02, PH-04)
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/stock?storeId&search&inStockOnly&take` | Counter staff | → `PharmacyStockRow[]` (schedule, controlled, Rx-only, cold chain, available, MRP, nearest expiry): the first `take` matching items by name (30 unless given, at most 100); with `inStockOnly`, the first `take` the store can sell. A pharmacy tag's barcode as `search` (`PCM500#AB1234`) finds the item by its exact code and adds `scanned` (the batch it names, or why it cannot be handed out) |
+| GET | `/stock?storeId&search&inStockOnly&take` | Counter staff | → `PharmacyStockRow[]` (schedule, controlled, Rx-only, cold chain, available, MRP, nearest expiry): the first `take` matching items by name (30 unless given, at most 100); with `inStockOnly`, the first `take` the store can sell. A pharmacy tag's barcode as `search` (`PCM500#AB1234`) finds the item by its exact code and adds `scanned` (the batch it names, or why it cannot be handed out); a lot kept in a stock row per supplier (the same batch number, expiry and MRP) offers what all its rows have, and a bill line selling one row of a lot takes a tag of another row of it as the same batch |
 | GET | `/stock/batches?storeId&itemId&includeEmpty` | Counter staff | → `BatchStock[]` (FEFO order) |
 | GET | `/sales?page&from&to&status&type&storeId&withDues` | `pharmacy.sales` or `pharmacy.returns` | → paged `PharmacySaleListItem` |
-| GET | `/sales/{id}` · `/sales/{id}/returns` | same | → `PharmacySaleDetail` (GST invoice: HSN, batch, expiry, CGST/SGST, round-off, payments, each refund with the payment it paid back; `pending`: a cancellation or return waiting for approval; `ownSale`: the reader sold it or took its payment) · `SaleReturnDto[]` |
+| GET | `/sales/{id}` · `/sales/{id}/returns` | same | → `PharmacySaleDetail` (GST invoice: HSN, batch, expiry, CGST/SGST, round-off, payments, each refund with the payment it paid back; `pending`: a cancellation or return waiting for approval; `ownSale`: the reader sold it or took its payment) · `SaleReturnDto[]`. A registered patient's invoice, and its returns, open as the patient's record does (403 `patient.restricted`), each read recorded as access to it |
 | POST | `/sales/safety-check` | `pharmacy.sales` | `CounterSaleSafetyCheckRequest` (patientId?, itemIds) → 200 `DispensingSafetyCheckResponse` (checked, isBlocked, alerts): the allergy and interaction check the sale will get (below), before it is made; nothing is saved. A patient goes through `PatientAccessGuard` |
 | POST | `/sales/counter` | `pharmacy.sales` | `CounterSaleRequest` (storeId, patientId? or customerName/customerPhone, prescription? {prescriberName, prescriberRegistrationNumber, prescriptionDate, reference}, lines[itemId, quantity, batchId?], discountPercent, payments, confirmControlledDrugs, buyer? {gstin, legalName, deliveryState?, address?}, paper? {number, at}, safetyOverrideReason?) → 201 `PharmacySaleCreated` (with `safetyAlerts`). 422 `pharmacy.safety_block` (data: the findings) when the allergy and interaction check stops it (below). The outside prescription is kept as presented, its date with it (`PharmacySaleDetail.prescriptionDate`, printed on the invoice beside its reference), so the sale is matched to the paper it was made against; a date after today is refused (400 `prescription.prescriptionDate`). Cash is held to the Income-tax Act's limit with the billing counters' (422 `payments.cash_limit`, see `docs/modules/billing.md`): an invoice is one transaction, and a patient's cash counts with what they paid at billing that day |
 | POST | `/sales/{id}/payments` | `pharmacy.sales` | `CollectPaymentRequest` (mode, amount, reference, terminalSaleId?) → 204 (`payment.exceeds_due`, `payments.cash_limit`) |
@@ -196,7 +196,7 @@ back-entry window (`downtime.backEntryHours.pharmacySale`, 72 hours, at most 14 
 (422 `backentry.late`). The invoice then takes the number as its invoice number and the time as `soldAt`, its payments,
 the day book is dated at the time on the paper, and `enteredFromPaperAt` records when it was entered (`PharmacySaleDetail.enteredFromPaperAt`; the entry is audited as `patients.entered_from_paper`
 against the sale). Stock moves when the sale is entered, from the batches handed over: the stock ledger shows the entry
-time, not the paper's. The controlled-drug register is dated the same way, when the line is written: a bound register is
+time, not the paper's. The controlled-drug register is dated the same way, when the stock moved: a bound register is
 in order, and each line's running balance is the stock after its own movement, so a line dated at the paper's time would
 sit among movements made since and carry a balance that does not follow from them. The line's `remarks` say "Entered from
 the paper sale of 10 Nov 2026 22:30 IST, invoice …", with the paper's time and the invoice. A counter sale made on paper whose prescription reference is the number of an open OP queue entry
@@ -288,6 +288,20 @@ Money out of the pharmacy, and stock written off, are made only when a second pe
 * **What the approver reads.** The invoice and who sold it, the patient or customer, the items and quantities, the
   amount, how the money goes back ("₹400.00 in cash, ₹600.00 back to the card (RRN or approval code …)"), what comes off
   the balance due, whether the stock goes back or is written off, and the reason.
+* **The refund of a rounded invoice** (`SalePricing.ReturnRoundOff`). The invoice is rounded to the rupee and its lines
+  are not, so the lines of about half of all invoices come to a few paise more than the invoice (₹37.02 against ₹37.00),
+  and of the rest to less. Each line comes back at its own share, so the credit note reverses exactly the GST the line
+  was charged; the difference is the return's own round-off (`sale_returns.round_off`). A return that brings back
+  everything still out gives back what is left of the invoice (paid and not paid back yet, and still due); no return
+  gives back more than that. The credit note e-invoice sends the round-off as `RndOffAmt`, the day book carries it as
+  the returns' round-off, and the return shows it; a return that gives nothing back (the last paisa of an invoice
+  rounded down) is no credit note, in the e-invoice register or the GST return. Before, a full return of an invoice rounded down asked for the lines' total, which no
+  payment could pay back, and failed at the approval (review finding PH-1). The per-invoice Tally credit note of
+  each return (`CounterReturn.RoundOff`) reverses it on the round-off ledger, as each invoice's voucher posts it, so
+  nothing of it is left against the customer's account.
+* **Who may act on an invoice.** Taking its balance, asking for its cancellation or a return of it goes through the
+  patient guard as opening it does: a restricted patient's invoice only by whoever may open the record, since the
+  request names the patient and lists the medicines.
 * **Back the way it came** (`SaleRefunds`). Each refund is a payment of the sale naming the payment it pays back
   (`refund_of_payment_id`), in that payment's mode and with its reference: cash from the till only for money that came in
   as cash, a card payment back to the card, UPI by UPI. A cancellation pays every payment back whole. A return pays back
@@ -354,6 +368,32 @@ charge it again; more than is left (a replacement ampoule) is the indent's own. 
 prescription and its doctor. A medicine the prescription does not carry is issued on the indent alone, and the MAR
 charts it on the chart's line of that drug, if any (`docs/modules/inpatient.md`, *What the pharmacy issues*).
 
+**A batch that lasts** (review finding PH-3). FEFO, or a batch named, with a minimum shelf life sized to what the issue
+supplies: an issue against an indent, daily or STAT, and a direct issue supply the doses due now and last to the end of
+tomorrow; an issue against the in-patient prescription lasts the days its quantity covers of the line's course (the
+whole course when it supplies the whole course), up to a week (`InpatientPharmacyService.WardShelfLifeDays`). FEFO passes
+over a batch that does not last, and one named that does not is refused while what lasts covers the quantity (422
+`stock.batch_short_expiry`, naming the date). When nothing in the store lasts that long, the issue is not refused: it
+names the batches in date today and the date the supply must last to (422 `ip_issue.short_expiry`), and goes out with the
+pharmacist's reason (`shortExpiryReason`): what lasts first, the rest from those batches, earliest expiry first, and
+only the doses due before they expire: on an issue against the prescription in the queue, which supplies days of its
+course, more than the course's doses through the expiry is refused (422 `ip_issue.short_expiry_exceeds`, saying how much
+may go now; `ShortDatedAllowance`). An indent, daily or STAT, and a direct issue are not capped, since a first or loading
+dose can be more than a day's average: the refusal and the reason dialog ask for the doses due now only. The
+reason is audited (`pharmacy.ip_issue_short_dated`), kept on each short-dated line (`ip_issue_lines.short_expiry_reason`)
+and printed on the ward slip with the expiry. `WardIndentDetail` gives each line's `minimumShelfLifeDays`, and the IP
+queue's lines their course, so the issue screens suggest what the server takes. The MAR's own expiry check at charting is
+the in-patient module's.
+
+**Where the medicines go** (review finding PH-4). The ward and bed an indent carries are the ones the ward gave when it
+raised it, and the patient may have moved since. So the indent screen reads the stay's ward and bed at issue time, from
+the admission (`GET /api/v1/inpatient/admissions/{id}`, for staff who may read admissions, as the IP pharmacist may): the
+issued dialog says where to send the medicines, warns when the patient has moved, and the ward slip names the stay's bed.
+When the stay cannot be read, the dialog says the indent's ward and bed and that the current bed could not be checked,
+and the slip labels them "as raised"; the list of indents labels them "when raised". Each read is the admission's detail,
+recorded as a view of it. The pharmacy does not reference Inpatient, and `IAdmissionDirectory` gives no ward or bed, so the server keeps
+the indent's words as given.
+
 **Charges** go through `IChargePoster`, which is implemented by Billing and idempotent on SourceModule + SourceReference:
 * Each issue line is posted at its price (`UnitPriceOverride` = the line's `unitPrice`) with
   `SourceModule = "pharmacy.ip"` and `SourceReference = <issue line id>`. Service `PHARM-MED` (drugs), `PHARM-IMPL`
@@ -372,15 +412,18 @@ charts it on the chart's line of that drug, if any (`docs/modules/inpatient.md`,
 ### Registers — `/registers` (PH-06 statutory)
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/registers/controlled?page&storeId&itemId&schedule&from&to` | `pharmacy.registers` | → paged `ControlledRegisterRow` (Schedule H1/X and NDPS; per item and store in posting order: movement, quantity in/out, running balance, batch/expiry, patient name/UHID/address, prescriber and registration number, prescription and document number, recorded by, remarks) |
-| GET | `/registers/controlled/export?…` | `pharmacy.registers` | → CSV (UTF-8 BOM, IST times, formula-injection-safe cells); the export is audited |
-| GET | `/registers/schedule-h?page&storeId&from&to` | `pharmacy.registers` | → paged `ScheduleHRegisterRow` (Schedule H supplies from sales and IP issues, with patient, prescriber and prescription; H1 lines are in the controlled register) |
+| GET | `/registers/controlled?page&storeId&itemId&schedule&from&to` | `pharmacy.registers` | → paged `ControlledRegisterRow` (Schedule H1/X and NDPS; per item and store in posting order: movement, quantity in/out, running balance, batch/expiry, patient name/UHID/address, prescriber and registration number, prescription and document number, recorded by, remarks); each page read is audited (`pharmacy.register.viewed`), and a restricted patient the reader may not open is named by the initials without the address |
+| GET | `/registers/controlled/export?…` | `pharmacy.registers` | → CSV (UTF-8 BOM, IST times, formula-injection-safe cells), every name and address in full (the register the inspector is given); the export is audited |
+| GET | `/registers/schedule-h?page&storeId&from&to` | `pharmacy.registers` | → paged `ScheduleHRegisterRow` (Schedule H supplies from sales and IP issues, with patient, prescriber and prescription; H1 lines are in the controlled register); each page read audited, a restricted patient by the initials as above |
 | GET | `/registers/schedule-h/export?…` | `pharmacy.registers` | → CSV, audited |
 
 The controlled-drug register holds exactly one line per stock-ledger movement (unique `ledger_entry_id`). Pharmacy
-documents write their own lines with the patient and prescriber. A line is dated when it is written: a sale entered from
-paper after a downtime is written when it is entered, and its `remarks` carry the paper's time and the invoice (the
-invoice, the GST return and the day book keep the paper's date). `remarks` are shown on the register page, in its CSV, and
+documents write their own lines with the patient and prescriber. A line is dated as its stock moved: at its stock-ledger
+row's time, which the stock service stamps under the item's lock (as the lines of other modules' movements are dated), so
+the register runs in the order its balances were taken. A time taken before the lock would put two sales of one drug made
+at the same moment in the other order, and a correct narcotic count would differ from the register's last balance (review
+finding PH-2). A sale entered from paper after a downtime is written when it is entered, and its `remarks` carry the
+paper's time and the invoice (the invoice, the GST return and the day book keep the paper's date). `remarks` are shown on the register page, in its CSV, and
 on the NDPS accounts (Form 3H, Form 3E and the Form 3H CSV). Everything else arrives through
 `ControlledStockMoved` (see Events): GRN, transfers, adjustments, write-offs, OT consumption.
 
@@ -502,6 +545,18 @@ Refill rules. Authorised on the original OP prescription only, at most 12 refill
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
 | GET | `/api/v1/pharmacy/dashboard?storeId` | any of `pharmacy.queue.read`, `pharmacy.sales`, `pharmacy.ip.issue` | → `PharmacyDashboard` (pending OP/IP entries, partly dispensed, pending ward indents and refills, today's sales/amount/refunds by payment mode, near-expiry (90 days) batches and MRP value, average OP wait) |
+
+### Restricted patients in the pharmacy's lists
+The lists follow the restricted-record rules (SECURITY.md, Restricted records; review finding IP-1), as patient search and
+the OPD queue do (`PharmacyPrivacy`, over `PatientAccessGuard.HiddenNamesAsync`). The prescription queue, the ward indents,
+the issues to the wards, the staff refill requests and the invoices name a restricted (VIP) patient by the initials,
+"R. K. S. (restricted)", to a reader who may not open the record (the pharmacist, by default), and in full to one who may
+(`patients.restricted.read`, or break-the-glass running for that patient); the UHID and the prescription, indent, issue,
+request and invoice numbers stay, so the patient is still served. Opening any of them goes through the patient guard. A
+record in a sensitive category keeps its name, as on the bed board: these lists carry nothing of the chart. A cancellation
+or return asked on an invoice, and a ward return asked on an issue, name a restricted patient by the initials in the
+approval request's summary and details, whoever asked, since whoever decides it reads them later
+(`PatientAccessGuard.RestrictedPatientsAsync`).
 
 ## Events
 

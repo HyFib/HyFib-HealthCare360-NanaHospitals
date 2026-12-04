@@ -36,6 +36,10 @@ public sealed record WardIndentListItem(
     string? RaisedBy,
     int LineCount);
 
+/// <param name="MinimumShelfLifeDays">
+/// How many days a batch issued for the line must last: an issue against an indent supplies the doses due now, so to the end
+/// of tomorrow (<see cref="InpatientPharmacyService.WardMinShelfLifeDays"/>).
+/// </param>
 public sealed record WardIndentLineDto(
     Guid Id,
     Guid ItemId,
@@ -44,7 +48,8 @@ public sealed record WardIndentLineDto(
     decimal IssuedQuantity,
     decimal RemainingQuantity,
     string? Remarks,
-    decimal? Available);
+    decimal? Available,
+    int MinimumShelfLifeDays = 1);
 
 public sealed record WardIndentDetail(
     Guid Id,
@@ -82,6 +87,11 @@ public sealed record IpIssueLineInput(
     string? FormOverrideReason = null);
 
 /// <summary>Issue to one admitted patient: against a ward indent, an in-patient prescription, or directly.</summary>
+/// <param name="ShortExpiryReason">
+/// Why a line goes out from a batch that does not last the days the issue supplies (review finding PH-3), allowed only when
+/// nothing in the store lasts that long: without it such an issue is refused (422 <c>ip_issue.short_expiry</c>, naming the
+/// batches and the date). Audited, and shown on the issue and the ward slip.
+/// </param>
 public sealed record IpIssueRequest(
     Guid StoreId,
     Guid? WardIndentId,
@@ -90,7 +100,8 @@ public sealed record IpIssueRequest(
     Guid? AdmissionId,
     Guid? VisitId,
     IReadOnlyList<IpIssueLineInput> Lines,
-    bool ConfirmControlledDrugs);
+    bool ConfirmControlledDrugs,
+    string? ShortExpiryReason = null);
 
 public sealed record IpIssueCreated(Guid Id, string Number, decimal TotalAmount);
 
@@ -118,7 +129,8 @@ public sealed record IpIssueLineDto(
     decimal Amount,
     decimal ReturnedQuantity,
     Guid? ChargeId,
-    decimal UnitPrice);
+    decimal UnitPrice,
+    string? ShortExpiryReason = null);
 
 public sealed record WardReturnLineDto(Guid IpIssueLineId, string ItemName, string BatchNumber, decimal Quantity, decimal CreditAmount, bool Restocked, ChargeReversal ChargeReversal);
 
@@ -185,6 +197,7 @@ public sealed class IpIssueRequestValidator : AbstractValidator<IpIssueRequest>
             line.RuleFor(l => l.SubstitutionReason).SafeText(300);
             line.RuleFor(l => l.FormOverrideReason).OverrideReason("issuing another dosage form or release");
         });
+        RuleFor(x => x.ShortExpiryReason).SafeText(300);
     }
 }
 

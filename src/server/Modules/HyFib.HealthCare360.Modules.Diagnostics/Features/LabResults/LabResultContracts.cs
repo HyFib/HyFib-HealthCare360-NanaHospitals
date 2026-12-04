@@ -22,7 +22,14 @@ public sealed record WorklistItem(
     int Entered,
     int Verified,
     int Critical,
-    IReadOnlyList<string> Tests);
+    IReadOnlyList<string> Tests)
+{
+    /// <summary>A restricted (VIP) record the user may not open: the name reads "Restricted patient" (<c>WorkListPrivacy</c>).</summary>
+    public bool IsRestricted { get; init; }
+
+    /// <summary>A record in a sensitive category the user does not hold: the name stays, the clinical text is left out.</summary>
+    public bool IsConfidential { get; init; }
+}
 
 public sealed record SusceptibilityDto(string Antibiotic, SusceptibilityInterpretation Interpretation, string? Mic);
 
@@ -79,6 +86,19 @@ public sealed record ResultSheetLine(
 
     /// <summary>The analyser's result came for a tube whose number may have been mistyped (a notice is in <see cref="HeldReasons"/>): never verified in bulk.</summary>
     public bool TubeNumberNotice { get; init; }
+
+    /// <summary>
+    /// A lab user put an analyser's result on this test from the unmatched results (why is in <see cref="HeldReasons"/>: the
+    /// analyser may have named another patient for the sample, a doubt that stays when a value is entered again): verified
+    /// on the sample's own sheet, never in bulk.
+    /// </summary>
+    public bool AssignedFromUnmatched { get; init; }
+
+    /// <summary>
+    /// HC360 calculated this value from a result a lab user put on its test by hand from the unmatched results (that
+    /// result's reasons say why): verified on the sample's own sheet, never in bulk.
+    /// </summary>
+    public bool CalculatedFromAssigned { get; init; }
 
     /// <summary>The formula that fills this analyte ("Total protein − Albumin"); null for one that is measured.</summary>
     public string? Formula { get; init; }
@@ -169,7 +189,17 @@ public sealed record CriticalCallDto(
     string? Notes,
     Guid? LabResultId,
     Guid? ImagingStudyId,
-    Guid? CardiologyStudyId);
+    Guid? CardiologyStudyId)
+{
+    /// <summary>
+    /// A restricted (VIP) record the user may not open: the name reads "Restricted patient", the finding "Restricted record",
+    /// and the notes are left out (<c>WorkListPrivacy</c>).
+    /// </summary>
+    public bool IsRestricted { get; init; }
+
+    /// <summary>A record in a sensitive category the user does not hold: the name and the finding stay, as the department's pages show them; the notes go.</summary>
+    public bool IsConfidential { get; init; }
+}
 
 /// <summary>Shared by lab, radiology and cardiology sign-off requests.</summary>
 public sealed class CriticalCallDetailsValidator : AbstractValidator<CriticalCallDetails>

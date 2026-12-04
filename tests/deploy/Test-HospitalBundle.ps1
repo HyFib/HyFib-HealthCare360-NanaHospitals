@@ -209,6 +209,30 @@ try {
     $text = Get-Content -LiteralPath (Join-Path $bundle 'START-HERE.txt') -Raw
     Assert ($text -match 'THIS IS AN UNSIGNED BUILD, NOT A RELEASE' -and $text -match 'Never for:\s+the hospital''s live server') 'an unsigned build says so, and that it never installs the live server'
     Assert ($text -match [regex]::Escape("Get-FileHash .\$($made.Name).zip -Algorithm SHA256") -and $text -match 'another way') 'it has the zip checked against the SHA-256 HyFib sent another way first'
+    # Review DK-1: what is extracted runs as Administrator, and every user may change a new folder in C:\. The bundle goes
+    # into a new folder named after it and the time, in a C:\HC360-Release made with administrators' rights in one step, or
+    # Administrators' already; nothing there before is taken over (a user could have made the bundle's folder first, with
+    # a DLL in it that HC360-Setup.exe would load).
+    $sddl = 'O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)'
+    $replace = $text.IndexOf("`$acl.SetSecurityDescriptorSddlForm('$sddl')")
+    $createdAt = $text.IndexOf('[System.IO.Directory]::CreateDirectory($release, $acl)')
+    $owned = $text.IndexOf("GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne 'S-1-5-32-544'")
+    $fresh = $text.IndexOf("if (Test-Path -LiteralPath `$target) { throw")
+    $extract = $text.IndexOf('Expand-Archive')
+    Assert ($replace -ge 0 -and $createdAt -gt $replace -and $owned -gt $createdAt -and $fresh -gt $owned -and $extract -gt $fresh) 'it makes C:\HC360-Release with its rights in one step, refuses one that is not Administrators'' or a new folder that is there already, and only then extracts'
+    Assert ($text -match [regex]::Escape("Join-Path `$release ('$($made.Name)-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))")) 'into a folder named after the bundle and the time'
+    Assert ($text -match 'Expand-Archive \.\\\S+\.zip -DestinationPath \$target') 'and extracts there'
+    Assert ($text -notmatch '/setowner' -and $text -notmatch '/reset' -and $text -notmatch '/inheritance:r') 'it takes nothing over, and relies on no icacls'
+    Assert ($text -match 'Rename it aside, restart the computer or sign the other users out, then start step 1 again') 'and says what to do when it refuses'
+    # Review: a C:\HC360-Release made by main's earlier START-HERE.txt inherits C:\'s Authenticated Users: Modify, and a
+    # DELETE handle opened under it outlives any change of rights: such a folder is refused, not given new rights.
+    Assert ($text -match '-not \$rights\.AreAccessRulesProtected' -and $text -match "-notin @\('S-1-5-32-544', 'S-1-5-18'\) -and \(\[int\] \`$_\.FileSystemRights -band 0x500D0156\)") 'it refuses a C:\HC360-Release that inherits rights, or lets anyone but administrators and SYSTEM change or delete it'
+    Assert ($text -notmatch 'Set-Acl -LiteralPath \$release') 'and gives an existing one no new rights'
+    $parsed = New-Object System.Security.AccessControl.DirectorySecurity
+    $parsed.SetSecurityDescriptorSddlForm($sddl)
+    Assert ($parsed.AreAccessRulesProtected -and $parsed.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544') 'those rights: nothing inherited, owned by Administrators'
+    Assert (@($parsed.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -notin @('S-1-5-32-544', 'S-1-5-18') -and ($_.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]'Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership') }).Count -eq 0) 'and only administrators and SYSTEM may change it'
+    Assert ($text -match 'In Windows PowerShell as\s+Administrator, in the folder with the bundle''s zip') 'it has that done in Windows PowerShell as Administrator, whose .NET makes a folder with its rights in one step'
     Assert ($text -match [regex]::Escape("prerequisites\$postgresFile")) 'it names the PostgreSQL installer the guided installer uses'
     Assert ($text -match 'NANA-THENI-GO-LIVE-CHECKLIST\.md') 'it points to the go-live checklist in the package'
     $guidedParameters = @((Get-ScriptAst $guided).ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })

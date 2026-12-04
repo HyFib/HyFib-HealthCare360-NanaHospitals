@@ -91,14 +91,15 @@ public sealed class PosTerminalRouterTests
     }
 
     [Fact]
-    public async Task Status_checks_without_configuration_decline_the_same_transaction()
+    public async Task Status_checks_without_configuration_keep_the_same_transaction_waiting()
     {
         Configure(new PosSettings { Enabled = false, Provider = "pinelabs" });
 
         var result = await Router().GetStatusAsync("OPD-1:987654:50000", null, Ct);
 
+        // POS switched off says nothing of whether the customer paid on the terminal: the sale is not declined for good.
         result.TransactionId.ShouldBe("OPD-1:987654:50000");
-        result.Status.ShouldBe(PosTransactionStatus.Declined);
-        result.Message.ShouldBe("Card/UPI POS is disabled.");
+        result.Status.ShouldBe(PosTransactionStatus.AwaitingCustomer);
+        result.Message.ShouldNotBeNull().ShouldStartWith("Card/UPI POS is disabled.");
     }
 }

@@ -4,22 +4,21 @@ on:
   push:
     tags: ['v*.*.*']
   # A change to the release itself (this workflow, the publish script or the release tools) is tried before it merges:
-  # the same build, tests, patch-window check and SBOMs, on the pull request's code. Nothing is signed or published, and
-  # the signing key is never given to it (the steps that use it run only for a tag).
+  # the same build, tests, patch-window check, SBOMs and hospital bundle, on the pull request's code. Nothing is signed or
+  # published: the signing job runs only for a tag, and the signing key is a secret of the release-signing environment,
+  # which admits tags alone (below, and docs/deployment/DEPLOYMENT.md, "The release signing environment").
   pull_request:
     paths:
       - .github/workflows/release.yml
       - deploy/windows/Publish-HC360.ps1
       - tools/release/**
   # Run by hand (Actions > Release > Run workflow) on any branch or tag, it builds the same way and keeps the hospital
-  # bundle, unsigned like a pull request's, for a test server: the signing key is used only for a tag's push.
+  # bundle, unsigned like a pull request's, for a test server: only a tag's push is signed.
   workflow_dispatch:
 
-# contents: write attaches the packages to the release. actions: read lets the CI check below read the workflow runs
-# (the job's own GITHUB_TOKEN; no new secret).
+# Each job asks for what it needs (below): by default it may only read the repository.
 permissions:
-  contents: write
-  actions: read
+  contents: read
 
 # A pull request's build takes over an hour on Windows, and each push to it starts one: a newer push stops the older
 # build, which it supersedes. A tag's build, which publishes, is never stopped.
@@ -27,11 +26,21 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# The release signing key is never in a job that runs a branch's or a pull request's build. Four jobs:
+# - package builds, tests and packages, with no secret: any run.
+# - sign signs HC360 Desktop's package in the release-signing environment, whose secret HC360_RELEASE_SIGNING_KEY is the
+#   key: a tag's push only, and the environment admits only tags v*.*.* and waits for a reviewer's approval.
+# - bundle makes the hospital bundle: signed for a tag, an unsigned build for any other run.
+# - release attaches the packages to the GitHub release: a tag's push only, the one job that may write.
 jobs:
   package:
     name: Build, test and package
     runs-on: windows-latest
-    # Actions are pinned to commits (Dependabot proposes updates): this job can write to the repository's releases.
+    # actions: read lets the CI check below read the workflow runs (the job's own GITHUB_TOKEN; no new secret).
+    permissions:
+      contents: read
+      actions: read
+    # Actions are pinned to commits (Dependabot proposes updates).
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -102,36 +111,6 @@ jobs:
         shell: pwsh
         run: ./deploy/windows/Publish-HC360.ps1 -Configuration Release
 
-      # HC360 Desktop updates itself from the Server Node only with a package HyFib signed (SRS DED-18). The key is the
-      # HC360_RELEASE_SIGNING_KEY secret, which the script reads from its environment; without it the script builds the
-      # package unsigned and says so in the job summary. tests/deploy/Test-ReleaseSigning.ps1 tests it with a throwaway key.
-      - name: Sign the HC360 Desktop package
-        id: sign
-        if: github.event_name == 'push'
-        shell: pwsh
-        env:
-          HC360_RELEASE_SIGNING_KEY: ${{ secrets.HC360_RELEASE_SIGNING_KEY }}
-        run: ./tools/release/Sign-HC360Release.ps1 -ArtifactsDir artifacts
-
-      # No release is made unsigned. HC360 Desktop can update itself only from a version that trusts the key, so the first
-      # version a workstation installs must already be signed: a key added later reaches each workstation only when
-      # someone reinstalls it by hand. Setting the key up, once: docs/security/SECURITY.md, "Release signing key".
-      - name: Refuse to release an unsigned HC360 Desktop
-        if: github.event_name == 'push' && steps.sign.outputs.signed != 'true'
-        shell: pwsh
-        run: throw 'The HC360 Desktop package is not signed, because the HC360_RELEASE_SIGNING_KEY secret is not set. Set the release signing key up as docs/security/SECURITY.md ("Release signing key") says, merge its public key into ReleaseKeys.cs, and tag that commit.'
-
-      # Signed, the package must verify with the keys built into this release, as the server and the workstations check
-      # it: a key not yet added to ReleaseKeys.cs fails the release instead of shipping a package no workstation takes.
-      - name: Check the signature with the release keys HC360 trusts
-        if: github.event_name == 'push' && steps.sign.outputs.signed == 'true'
-        shell: pwsh
-        env:
-          DESKTOP_PACKAGE: ${{ steps.sign.outputs.package }}
-        run: |
-          & artifacts/server/HyFib.HealthCare360.Server.exe desktop verify --package $env:DESKTOP_PACKAGE
-          if ($LASTEXITCODE -ne 0) { throw 'The signed HC360 Desktop package does not verify with the release keys built into this version (ReleaseKeys.cs).' }
-
       # SRS SEC-11: no release while an advisory is past its patch window, or is reported but not recorded in
       # .github/security-advisories.json (docs/security/SECURITY.md, "Patching security advisories"). The NuGet audit
       # already ran in every restore of the publish; npm's runs here, on the lockfile.
@@ -149,8 +128,8 @@ jobs:
 
       # The SBOMs (CycloneDX) of what this release ships, beside the packages and in SHA256SUMS.txt: one per package (the
       # server's with the staff app and portal it serves) and one per web app (.github/scripts/sbom.mjs; the tools at their
-      # pinned versions; docs/security/SECURITY.md, "SBOMs"). HC360 Desktop's manifest and signature, made after the
-      # packages were listed, go into SHA256SUMS.txt here too, so every file the release attaches can be checked
+      # pinned versions; docs/security/SECURITY.md, "SBOMs"). They go into SHA256SUMS.txt here, and HC360 Desktop's manifest
+      # and signature in the bundle job, once signed, so every file the release attaches can be checked
       # (docs/deployment/DEPLOYMENT.md, section 1).
       - name: Make the SBOMs
         shell: pwsh
@@ -161,9 +140,128 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'cdxgen could not be installed.' }
           node .github/scripts/sbom.mjs --output artifacts
           if ($LASTEXITCODE -ne 0) { throw 'The SBOMs could not be made.' }
-          Get-ChildItem artifacts -File | Where-Object { $_.Name -like '*.cdx.json' -or $_.Name -like '*.manifest.json' -or $_.Name -like '*.manifest.sig' } | ForEach-Object {
+          Get-ChildItem artifacts -File | Where-Object { $_.Name -like '*.cdx.json' } | ForEach-Object {
             '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
           } | Add-Content artifacts/SHA256SUMS.txt -Encoding ascii
+
+      # The packages, for the jobs after this one: kept with this run for 7 days, as the signing job waits for a reviewer.
+      - name: Keep the packages for signing, the bundle and the release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-packages
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    name: Sign HC360 Desktop
+    needs: package
+    # A tag's push only. The key is the HC360_RELEASE_SIGNING_KEY secret of the release-signing environment, not of the
+    # repository: no other job can read it, and the environment (the repository's settings) admits only tags v*.*.* and
+    # waits for a reviewer, so a branch or a pull request never reaches it, whatever its copy of this file says.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    environment: release-signing
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      # The tag's own signing script.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Take the packages the package job made
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-packages
+          path: artifacts
+
+      # HC360 Desktop updates itself from the Server Node only with a package HyFib signed (SRS DED-18). The key is the
+      # HC360_RELEASE_SIGNING_KEY secret, which the script reads from its environment; without it the script builds the
+      # package unsigned and says so in the job summary. tests/deploy/Test-ReleaseSigning.ps1 tests it with a throwaway key.
+      - name: Sign the HC360 Desktop package
+        id: sign
+        shell: pwsh
+        env:
+          HC360_RELEASE_SIGNING_KEY: ${{ secrets.HC360_RELEASE_SIGNING_KEY }}
+        run: ./tools/release/Sign-HC360Release.ps1 -ArtifactsDir artifacts
+
+      # No release is made unsigned. HC360 Desktop can update itself only from a version that trusts the key, so the first
+      # version a workstation installs must already be signed: a key added later reaches each workstation only when
+      # someone reinstalls it by hand. Setting the key up, once: docs/security/SECURITY.md, "Release signing key".
+      - name: Refuse to release an unsigned HC360 Desktop
+        if: steps.sign.outputs.signed != 'true'
+        shell: pwsh
+        run: throw 'The HC360 Desktop package is not signed, because the release-signing environment has no HC360_RELEASE_SIGNING_KEY secret. Set the release signing key up as docs/security/SECURITY.md ("Release signing key") and docs/deployment/DEPLOYMENT.md ("The release signing environment") say, merge its public key into ReleaseKeys.cs, and tag that commit.'
+
+      # Signed, the package must verify with the keys built into this release, as the server and the workstations check
+      # it: a key not yet added to ReleaseKeys.cs fails the release instead of shipping a package no workstation takes.
+      - name: Check the signature with the release keys HC360 trusts
+        if: steps.sign.outputs.signed == 'true'
+        shell: pwsh
+        env:
+          DESKTOP_PACKAGE: ${{ steps.sign.outputs.package }}
+        run: |
+          & artifacts/server/HyFib.HealthCare360.Server.exe desktop verify --package $env:DESKTOP_PACKAGE
+          if ($LASTEXITCODE -ne 0) { throw 'The signed HC360 Desktop package does not verify with the release keys built into this version (ReleaseKeys.cs).' }
+
+      # HC360 Desktop's manifest and signature, for the bundle and the release.
+      - name: Keep the signature
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-signature
+          path: |
+            artifacts/*.manifest.json
+            artifacts/*.manifest.sig
+          if-no-files-found: error
+          retention-days: 7
+
+  bundle:
+    name: Hospital bundle
+    needs: [package, sign]
+    # After the signing job for a tag; without it (skipped) for any other run, whose bundle is an unsigned build.
+    if: >-
+      always() && needs.package.result == 'success'
+      && (needs.sign.result == 'success' || (github.event_name != 'push' && needs.sign.result == 'skipped'))
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Take the packages the package job made
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-packages
+          path: artifacts
+
+      - name: Take HC360 Desktop's signature
+        if: needs.sign.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-signature
+          path: artifacts
+
+      # HC360 Desktop's manifest and signature go into SHA256SUMS.txt, so every file the release attaches can be checked
+      # (docs/deployment/DEPLOYMENT.md, section 1). Kept for the release job.
+      - name: List the signature in SHA256SUMS.txt
+        if: needs.sign.result == 'success'
+        shell: pwsh
+        run: |
+          Get-ChildItem artifacts -File | Where-Object { $_.Name -like '*.manifest.json' -or $_.Name -like '*.manifest.sig' } | ForEach-Object {
+            '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
+          } | Add-Content artifacts/SHA256SUMS.txt -Encoding ascii
+
+      - name: Keep SHA256SUMS.txt for the release
+        if: needs.sign.result == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-sums
+          path: artifacts/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
 
       # The hospital bundle (tools/release/New-HC360HospitalBundle.ps1; docs/deployment/DEPLOYMENT.md, section 1): the
       # packages with EnterpriseDB's PostgreSQL installer and Microsoft's WebView2 installer, each kept only signed by its
@@ -205,8 +303,35 @@ jobs:
             ''
           ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
 
+  release:
+    name: Attach the packages to the GitHub release
+    needs: [sign, bundle]
+    # A tag's push only, once it is signed and its bundle made: the one job that may write to the repository's releases.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Take the packages the package job made
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-packages
+          path: artifacts
+
+      - name: Take HC360 Desktop's signature
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-signature
+          path: artifacts
+
+      # With the signature listed, from the bundle job.
+      - name: Take SHA256SUMS.txt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-sums
+          path: artifacts
+
       - name: Attach packages to the GitHub release
-        if: github.event_name == 'push'
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           # A version with a label (v1.0.0-rc.1) is a release candidate: GitHub marks it a pre-release.

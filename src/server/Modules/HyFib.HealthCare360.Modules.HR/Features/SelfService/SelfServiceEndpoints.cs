@@ -30,7 +30,7 @@ internal static class SelfServiceEndpoints
             await WithEmployeeAsync(current, ct, async id => TypedResults.Ok(await LeaveEndpoints.FirstAsync(
                 db.Set<LeaveRequest>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking().Where(l => l.EmployeeId == id), db, 100, ct))));
         me.MapPost("/leave/requests", async (ApplyLeaveRequest r, CurrentEmployee current, LeaveService leave, CancellationToken ct) =>
-                await WithEmployeeAsync(current, ct, async id => (await leave.ApplyAsync(id, r, ct)).ToCreated(requestId => $"/api/v1/hr/me/leave/requests/{requestId}")))
+                await WithEmployeeAsync(current, ct, async id => (await leave.ApplyAsync(id, r, onBehalf: false, ct)).ToCreated(requestId => $"/api/v1/hr/me/leave/requests/{requestId}")))
             .WithValidation<ApplyLeaveRequest>();
         me.MapPost("/leave/requests/{requestId:guid}/cancel", async (Guid requestId, CancelLeaveRequest r, CurrentEmployee current, LeaveService leave, CancellationToken ct) =>
                 await WithEmployeeAsync(current, ct, async id => (await leave.CancelAsync(requestId, r.Reason, id, ct)).ToNoContent()))
@@ -40,7 +40,7 @@ internal static class SelfServiceEndpoints
             await WithEmployeeAsync(current, ct, async id => TypedResults.Ok(await AttendanceEndpoints.FirstRegularisationsAsync(
                 db.Set<AttendanceRegularisation>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking().Where(r => r.EmployeeId == id), db, 100, ct))));
         me.MapPost("/attendance/regularisations", async (RequestRegularisationRequest r, CurrentEmployee current, RegularisationService service, CancellationToken ct) =>
-                await WithEmployeeAsync(current, ct, async id => (await service.RequestAsync(id, r, ct)).ToCreated(requestId => $"/api/v1/hr/me/attendance/regularisations/{requestId}")))
+                await WithEmployeeAsync(current, ct, async id => (await service.RequestAsync(id, r, onBehalf: false, ct)).ToCreated(requestId => $"/api/v1/hr/me/attendance/regularisations/{requestId}")))
             .WithValidation<RequestRegularisationRequest>();
         me.MapPost("/attendance/regularisations/{requestId:guid}/cancel", async (Guid requestId, CurrentEmployee current, RegularisationService service, CancellationToken ct) =>
             await WithEmployeeAsync(current, ct, async id => (await service.CancelOwnAsync(requestId, id, ct)).ToNoContent()));

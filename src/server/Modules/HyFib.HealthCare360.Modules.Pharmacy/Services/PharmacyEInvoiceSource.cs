@@ -56,8 +56,10 @@ internal sealed class PharmacyEInvoiceSource(HospitalDbContext db) : IEInvoiceSo
 /// <summary>
 /// The pharmacy's returns of B2B sales, for Billing's e-invoice register: a return is a credit note (CGST Act s.34(1)(b),
 /// goods returned) and, from an e-invoicing hospital to a registered buyer, an e-invoice too (GST rule 48(4)). It goes to
-/// the portal as a <c>CRN</c> naming the sale's invoice, each medicine at the taxable value and GST carved out of its
-/// refund at the sale line's rate, as the pharmacy's day book carves them for the accounts. A return made after the time
+/// the portal as a <c>CRN</c> naming the sale's invoice, each medicine at the taxable value and GST carved out of its own
+/// share of the refund at the sale line's rate, as the pharmacy's day book carves them for the accounts, so it reverses
+/// exactly the GST the line was charged; the return's round-off goes as <c>RndOffAmt</c>, as the invoice's did. A return
+/// that gives nothing back reduces nothing, and is not one. A return made after the time
 /// to reduce the sale's GST (<see cref="GstCreditNotes.LastDay"/>) is not reported: it lowers no GST.
 /// </summary>
 internal sealed class PharmacyReturnEInvoiceSource(HospitalDbContext db) : IEInvoiceSource
@@ -73,7 +75,7 @@ internal sealed class PharmacyReturnEInvoiceSource(HospitalDbContext db) : IEInv
         var returns = await (
                 from r in db.Set<PharmacySaleReturn>().AsNoTracking()
                 join s in db.Set<PharmacySale>() on r.SaleId equals s.Id
-                where r.FacilityId == facilityId && s.BuyerGstin != null && r.ReturnedAt >= start && r.ReturnedAt < end
+                where r.FacilityId == facilityId && s.BuyerGstin != null && r.RefundAmount > 0 && r.ReturnedAt >= start && r.ReturnedAt < end
                 select new { r.Id, r.ReturnNumber, r.ReturnedAt, s.SoldAt, s.BuyerGstin, s.BuyerLegalName, r.RefundAmount, s.InvoiceNumber })
             .ToListAsync(cancellationToken);
         return returns
@@ -94,7 +96,7 @@ internal sealed class PharmacyReturnEInvoiceSource(HospitalDbContext db) : IEInv
         var sale = await db.Set<PharmacySale>().AsNoTracking().Include(s => s.Items).FirstOrDefaultAsync(s => s.Id == saleReturn.SaleId, cancellationToken);
         var returnedOn = HospitalClock.ToLocalDate(saleReturn.ReturnedAt);
         var soldOn = sale is null ? returnedOn : HospitalClock.ToLocalDate(sale.SoldAt);
-        if (sale?.BuyerGstin is not { } gstin || returnedOn > GstCreditNotes.LastDay(soldOn))
+        if (sale?.BuyerGstin is not { } gstin || saleReturn.RefundAmount <= 0 || returnedOn > GstCreditNotes.LastDay(soldOn))
         {
             return null;
         }
@@ -115,7 +117,7 @@ internal sealed class PharmacyReturnEInvoiceSource(HospitalDbContext db) : IEInv
         return new EInvoiceDocument(
             Key, saleReturn.Id, saleReturn.FacilityId, saleReturn.ReturnNumber, returnedOn,
             new EInvoiceBuyer(gstin, sale.BuyerLegalName ?? string.Empty, sale.BuyerAddress, null, null), sale.PlaceOfSupply ?? string.Empty, items,
-            0m, saleReturn.RefundAmount, IsCancelled: false, Type: EInvoiceDocumentTypes.CreditNote,
+            saleReturn.RoundOff, saleReturn.RefundAmount, IsCancelled: false, Type: EInvoiceDocumentTypes.CreditNote,
             Preceding: new EInvoicePreceding(PharmacyEInvoiceSource.Key, sale.Id, sale.InvoiceNumber, soldOn));
     }
 }

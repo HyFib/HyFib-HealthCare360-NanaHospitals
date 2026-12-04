@@ -123,8 +123,12 @@ internal static class PortalAppointmentEndpoints
 
         var appointment = booked.Value;
 
-        // The patient agreed on the booking screen to be seen by video: on their consents, so the doctor may admit them.
-        if (request.IsTelehealth && !await TelehealthConsents.OnRecordAsync(db, request.PatientId, ct))
+        // The patient agreed on the booking screen to be seen by video: on their consents, so the doctor may admit them. Only
+        // the patient gives it (FO-5): signed in with a verified number that is theirs alone. Booked by a family member on a
+        // shared number or through a family link, the consultation is booked as asked, and the doctor takes the patient's own
+        // consent by voice at the start of the call (TelehealthConsents).
+        if (request.IsTelehealth && !await TelehealthConsents.OnRecordAsync(db, request.PatientId, ct)
+            && await patients.SignInIdentifiesAsync(request.PatientId, ct))
         {
             await TelehealthConsents.GrantAsync(
                 db, allSettings, request.PatientId, user.UserId, appointment.FacilityId,
@@ -275,6 +279,8 @@ internal static class PortalAppointmentEndpoints
             return Error.NotFound(nameof(Appointment), id).ToProblem();
         }
 
+        // A booking moved before its payment went through: the payment is the new booking's (FO-6).
+        appointment = await payments.CarrierAsync(appointment, ct);
         var result = await payments.ConfirmAsync(appointment, request.OrderId.Trim(), request.PaymentId.Trim(), request.Signature.Trim(), ct);
         if (result.IsFailure)
         {
@@ -307,6 +313,7 @@ internal static class PortalAppointmentEndpoints
             return Error.NotFound(nameof(Appointment), id).ToProblem();
         }
 
+        appointment = await payments.CarrierAsync(appointment, ct);
         var alreadyPaid = appointment.PaymentStatus == AppointmentPaymentStatus.PaidOnline;
         var result = await payments.VerifyWithGatewayAsync(appointment, ct);
         if (result.IsFailure)

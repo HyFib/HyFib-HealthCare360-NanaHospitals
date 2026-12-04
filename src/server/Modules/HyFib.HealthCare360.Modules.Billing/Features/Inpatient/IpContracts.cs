@@ -19,6 +19,12 @@ public sealed record IpAccountListItem(
     decimal DepositBalance,
     bool HasPackage);
 
+/// <param name="PendingPlan">The payer and plan asked for the stay, waiting for a second person.</param>
+/// <param name="DischargeApprovedDues">
+/// The dues management's standing approval to discharge with dues was given for: it covers the dues up to this much
+/// (null with no approval, or one recorded before the amount was kept).
+/// </param>
+/// <param name="PendingPackage">The package asked for the stay, waiting for a second person.</param>
 public sealed record IpAccountDetail(
     Guid Id,
     Guid AdmissionId,
@@ -54,7 +60,9 @@ public sealed record IpAccountDetail(
     uint Version,
     string? FreeTreatmentReason = null,
     Guid? PayerPlanId = null,
-    PendingStayPlan? PendingPlan = null);
+    PendingStayPlan? PendingPlan = null,
+    decimal? DischargeApprovedDues = null,
+    PendingStayPackage? PendingPackage = null);
 
 /// <summary>
 /// Changes the payer/tariff of an admission (for example cash converted to cashless mid-stay). With
@@ -73,7 +81,8 @@ public sealed record UpdateIpAccountRequest(
     uint Version,
     string? Reason = null);
 
-public sealed record AssignPackageRequest(Guid? PackageId, uint Version);
+/// <remarks><c>Reason</c> goes with the approval request a package choice raises; the approver reads it.</remarks>
+public sealed record AssignPackageRequest(Guid? PackageId, uint Version, string? Reason = null);
 
 public sealed class AssignPackageRequestValidator : AbstractValidator<AssignPackageRequest>
 {
@@ -81,6 +90,7 @@ public sealed class AssignPackageRequestValidator : AbstractValidator<AssignPack
     {
         RuleFor(x => x.PackageId).OptionalId();
         RuleFor(x => x.Version).SeenVersion();
+        RuleFor(x => x.Reason).SafeText(300);
     }
 }
 
@@ -119,7 +129,8 @@ public sealed record PackageStatus(
     decimal Variance,
     IReadOnlyList<PackageLineStatus> Lines);
 
-public sealed record InsuranceEstimate(Guid? PayerId, string? PayerName, decimal? CoverageLimit, decimal CoPayPercent, decimal PayerShare, decimal PatientShare);
+/// <param name="Note">What the desk should know of the approval: one under another policy of the patient with the payer than the stay's.</param>
+public sealed record InsuranceEstimate(Guid? PayerId, string? PayerName, decimal? CoverageLimit, decimal CoPayPercent, decimal PayerShare, decimal PatientShare, string? Note = null);
 
 /// <summary>The IP running bill (IPB-02): every service so far by category and by day, with deposits and estimates.</summary>
 public sealed record RunningBill(
@@ -170,8 +181,18 @@ public sealed record ApproveDischargeWithDuesRequest(string Reason, uint Version
 /// Returns that came back after a final bill a payer or a package shared, waiting to be credited on it
 /// (<paramref name="FinalBillId"/>) rather than billed; they hold nothing up.
 /// </param>
+/// <param name="DischargeWithDuesApproved">
+/// Management's approval to discharge with dues stands and covers what the stay owes now. One given for less than the stay
+/// has come to owe (a receipt reversed, a part-paid bill cancelled since) does not: the stay is not cleared, and the
+/// approval may be given again for the dues as they are.
+/// </param>
+/// <param name="ReturnsToCreditCount">
+/// Returns that came back after a final bill a payer or a package shared, waiting to be credited on it
+/// (<paramref name="FinalBillId"/>) rather than billed; they hold nothing up.
+/// </param>
 /// <param name="ReturnsToCreditAmount">What those returns came to as charged, GST included.</param>
 /// <param name="FinalBillId">The stay's finalized final bill, if it has one.</param>
+/// <param name="DischargeApprovedDues">The dues the standing approval to discharge with dues was given for, if one stands.</param>
 public sealed record ClearanceDto(
     bool Cleared,
     decimal Outstanding,
@@ -185,7 +206,8 @@ public sealed record ClearanceDto(
     bool BilledOnInterimBills,
     int ReturnsToCreditCount = 0,
     decimal ReturnsToCreditAmount = 0m,
-    Guid? FinalBillId = null);
+    Guid? FinalBillId = null,
+    decimal? DischargeApprovedDues = null);
 
 public sealed class UpdateIpAccountRequestValidator : AbstractValidator<UpdateIpAccountRequest>
 {

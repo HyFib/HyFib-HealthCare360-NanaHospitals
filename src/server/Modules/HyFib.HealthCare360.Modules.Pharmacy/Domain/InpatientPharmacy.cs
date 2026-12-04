@@ -193,6 +193,13 @@ public sealed class IpIssueLine : Entity
     public Guid? QueueLineId { get; set; }
     public Guid? PrescriptionLineId { get; set; }
 
+    /// <summary>
+    /// Why the line went to the ward from a batch that does not last the days the issue supplies (review finding PH-3): no
+    /// stock in the store lasted that long, and the pharmacist gave this reason for a batch in date today. The ward slip and
+    /// the issue show its expiry; null for a batch that lasts.
+    /// </summary>
+    public string? ShortExpiryReason { get; set; }
+
     /// <summary>Charge id returned by billing (null until posted).</summary>
     public Guid? ChargeId { get; set; }
 

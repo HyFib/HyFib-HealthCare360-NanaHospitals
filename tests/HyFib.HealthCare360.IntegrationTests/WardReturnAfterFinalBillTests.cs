@@ -346,14 +346,28 @@ public sealed class WardReturnAfterFinalBillTests(HospitalServer server)
         var (interim, paid) = await InterimBillPaidAsync(billing, account);
         var value = interim.Lines.Single(l => l.Description == injection).NetAmount;
 
-        // A package that absorbs consumables up to ₹10,000 is assigned afterwards.
+        // A package that absorbs consumables up to ₹10,000 is assigned afterwards. The desk can no longer ask for one once an
+        // interim bill is finalized (billing.interim_billed); a stay given its package before that rule still bills this way.
         var item = await server.CreateServiceAsync(admin, new SaveServiceItemRequest(
             $"SV-{Letters(8)}", "Pneumonia care", null, ServiceCategory.Package, null, 9000m, 0m, null, true, false, null, true, null));
         var package = await server.SavePackageAsync(admin, new SavePackageRequest(
             $"PKG-{Letters(8)}", "Pneumonia care", item.Id, 9000m, 3, null, PackageUse.InPatient, null, true,
             [new PackageInclusionInput(null, ServiceCategory.Consumable, null, 10_000m, "Consumables")], null));
+        using (var refused = await billing.SendRawAsync(HttpMethod.Put, $"/api/v1/billing/ip-accounts/{account.Id}/package", new AssignPackageRequest(package.Id, account.Version)))
+        {
+            refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+            (await refused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("billing.interim_billed");
+        }
+
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<IpAccount>().IgnoreQueryFilters()
+                .Where(a => a.Id == account.Id).ExecuteUpdateAsync(
+                    u => u.SetProperty(a => a.PackageId, package.Id).SetProperty(a => a.PackageAssignedAt, DateTimeOffset.UtcNow),
+                    TestContext.Current.CancellationToken);
+        }
+
         account = await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/{account.Id}");
-        await billing.PutAsync($"/api/v1/billing/ip-accounts/{account.Id}/package", new AssignPackageRequest(package.Id, account.Version));
 
         await PharmacyPostsAsync(admission, account, $"Returned: {injection}", -1m, "pharmacy.ip.return", Guid.NewGuid().ToString(), returnOfIssueLine: issue);
         var final = await billing.PostAsync<BillDetail>($"/api/v1/billing/ip-accounts/{account.Id}/final-bill");
@@ -663,9 +677,8 @@ public sealed class WardReturnAfterFinalBillTests(HospitalServer server)
         // keeps the concession its issue had, so the patient is refunded what the patient paid.
         await server.VerifiedPolicyAsync(account.PatientId, company.Id);
         var current = await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/{account.Id}");
-        await billing.PutAsync($"/api/v1/billing/ip-accounts/{account.Id}", new UpdateIpAccountRequest(
-            current.EstimatedAmount, PayerType.Corporate, company.Id, null, null, RepriceUnbilledCharges: true, Notes: null, current.Version));
-        (await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/{account.Id}")).TariffPlanId.ShouldBe(planId);
+        (await server.UpdateStayAsync(billing, account.Id, new UpdateIpAccountRequest(
+            current.EstimatedAmount, PayerType.Corporate, company.Id, null, null, RepriceUnbilledCharges: true, Notes: null, current.Version))).TariffPlanId.ShouldBe(planId);
 
         await using (var scope = server.Services.CreateAsyncScope())
         {
@@ -1100,9 +1113,8 @@ public sealed class WardReturnAfterFinalBillTests(HospitalServer server)
     {
         await server.VerifiedPolicyAsync(account.PatientId, companyId);
         var current = await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/{account.Id}");
-        await billing.PutAsync($"/api/v1/billing/ip-accounts/{account.Id}", new UpdateIpAccountRequest(
-            current.EstimatedAmount, PayerType.Corporate, companyId, null, null, RepriceUnbilledCharges: false, Notes: null, current.Version));
-        (await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/{account.Id}")).PayerId.ShouldBe(companyId);
+        (await server.UpdateStayAsync(billing, account.Id, new UpdateIpAccountRequest(
+            current.EstimatedAmount, PayerType.Corporate, companyId, null, null, RepriceUnbilledCharges: false, Notes: null, current.Version))).PayerId.ShouldBe(companyId);
     }
 
     /// <summary>The draft self-pay bill of a stay that is neither its final bill nor finalized: the one that holds the returns.</summary>

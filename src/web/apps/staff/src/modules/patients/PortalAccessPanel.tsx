@@ -58,6 +58,7 @@ import {
   shareFormSchema,
   shareServerErrors,
   toLinkRequest,
+  wrongCodes,
   type ShareFormValues,
 } from './portalAccess';
 import { PortalLinksSection } from './PortalLinksSection';
@@ -302,17 +303,24 @@ export function ShareForm({
     defaultValues: shareFormDefaults(),
   });
   const agreedBy = useWatch({ control: form.control, name: 'agreedBy' });
-  // Step two: the code sent to the patient's own number, entered as the patient reads it out (MAKER-CHECKER.md, slice 14).
+  // Step two: the code sent to the patient's own number, entered as the patient reads it out (MAKER-CHECKER.md, slice 14),
+  // and the code sent to the family member's number, entered as they read it out: it proves the number typed is theirs.
   const [sent, setSent] = useState<{ code: FamilyDeskCodeSent; request: LinkFamilyMemberRequest } | null>(null);
   const [code, setCode] = useState('');
+  const [memberCode, setMemberCode] = useState('');
   const [codeProblem, setCodeProblem] = useState<string | null>(null);
+  const [memberCodeProblem, setMemberCodeProblem] = useState<string | null>(null);
+  const [confirmProblem, setConfirmProblem] = useState<string | null>(null);
 
   const save = useMutation({
     mutationFn: (request: LinkFamilyMemberRequest) => portalFamilyApi.sendCode(patientId, request),
     onSuccess: (result, request) => {
       setSent({ code: result, request });
       setCode('');
+      setMemberCode('');
       setCodeProblem(null);
+      setMemberCodeProblem(null);
+      setConfirmProblem(null);
     },
     onError: (error) => {
       const { fields, other } = shareServerErrors(error);
@@ -328,7 +336,13 @@ export function ShareForm({
       if (!sent) {
         throw new Error('No code was sent.');
       }
-      return portalFamilyApi.confirm(patientId, sent.code.codeId, code.trim(), sent.request.consentGivenBy);
+      return portalFamilyApi.confirm(
+        patientId,
+        sent.code.codeId,
+        code.trim(),
+        memberCode.trim(),
+        sent.request.consentGivenBy,
+      );
     },
     onSuccess: () => {
       notify.success(
@@ -339,14 +353,23 @@ export function ShareForm({
       onClose();
     },
     onError: (error) => {
-      if (isApiError(error) && error.isValidation) {
-        setCodeProblem(
-          'That is not the code sent to the patient. Check it with the patient; a few wrong tries spend it.',
-        );
-      } else if (isApiError(error)) {
-        setCodeProblem(error.userMessage);
+      setCodeProblem(null);
+      setMemberCodeProblem(null);
+      setConfirmProblem(null);
+      const wrong = wrongCodes(error);
+      if (wrong) {
+        if (wrong.patient) {
+          setCodeProblem(
+            'That is not the code sent to the patient. Check it with the patient; a few wrong tries spend both codes.',
+          );
+        }
+        if (wrong.member) {
+          setMemberCodeProblem(
+            'That is not the code sent to the family member’s number. If no SMS reached them, the number may be wrong: cancel and check it.',
+          );
+        }
       } else {
-        setCodeProblem('Please try again.');
+        setConfirmProblem(isApiError(error) ? error.userMessage : 'Please try again.');
       }
     },
   });
@@ -358,25 +381,26 @@ export function ShareForm({
   });
 
   if (sent) {
+    const ready = code.trim() !== '' && memberCode.trim() !== '';
     return (
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (code.trim()) {
+          if (ready) {
             confirm.mutate();
           }
         }}
         noValidate
       >
         <DialogBody>
-          <DialogTitle>Enter the patient’s code</DialogTitle>
+          <DialogTitle>Enter the two codes</DialogTitle>
           <DialogContent className={styles.form}>
             <MessageBar intent="info" layout="multiline">
               <MessageBarBody>
-                <MessageBarTitle>Code sent to the patient’s own number</MessageBarTitle>A code went by SMS to{' '}
-                {sent.code.sentTo}, the patient’s registered mobile number. Ask the patient to read it out. Nothing is
-                shared with {formatPhone(sent.request.accountPhone)} until it is entered. It works until{' '}
-                {formatDateTime(sent.code.expiresAt)}.
+                <MessageBarTitle>Codes sent to both numbers</MessageBarTitle>A code went by SMS to {sent.code.sentTo},
+                the patient’s registered mobile number, and another to {sent.code.memberSentTo}, the family member’s.
+                Ask each of them to read out their own. Nothing is shared with {formatPhone(sent.request.accountPhone)}{' '}
+                until both are entered. They work until {formatDateTime(sent.code.expiresAt)}.
               </MessageBarBody>
             </MessageBar>
             <Field
@@ -393,18 +417,41 @@ export function ShareForm({
                 maxLength={10}
               />
             </Field>
+            <Field
+              label="Code from the family member’s SMS"
+              required
+              hint={`Sent to ${sent.code.memberSentTo}, the number they will sign in with.`}
+              validationMessage={memberCodeProblem ?? undefined}
+              validationState={memberCodeProblem ? 'error' : 'none'}
+            >
+              <Input
+                value={memberCode}
+                onChange={(_, data) => setMemberCode(data.value)}
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={10}
+              />
+            </Field>
+            {confirmProblem && (
+              <MessageBar intent="error" layout="multiline" politeness="assertive">
+                <MessageBarBody>
+                  <MessageBarTitle>The records were not shared</MessageBarTitle>
+                  {confirmProblem}
+                </MessageBarBody>
+              </MessageBar>
+            )}
           </DialogContent>
           <DialogActions>
             <Button onClick={guard.requestClose} disabled={confirm.isPending}>
               Cancel
             </Button>
             <Button onClick={() => save.mutate(sent.request)} disabled={save.isPending || confirm.isPending}>
-              Send a new code
+              Send new codes
             </Button>
             <Button
               type="submit"
               appearance="primary"
-              disabled={!code.trim() || confirm.isPending}
+              disabled={!ready || confirm.isPending}
               icon={confirm.isPending ? <Spinner size="tiny" aria-hidden /> : undefined}
             >
               Share
@@ -433,8 +480,9 @@ export function ShareForm({
           </Text>
           {ownPhone ? (
             <Caption1 block>
-              A code goes by SMS to the patient’s own number, {formatPhone(ownPhone)}: the patient reads it out to you
-              before anything is shared.
+              A code goes by SMS to the patient’s own number, {formatPhone(ownPhone)}, and another to the family
+              member’s number: each reads theirs out to you before anything is shared, so a number typed wrong shares
+              nothing.
             </Caption1>
           ) : (
             <MessageBar intent="warning" layout="multiline">
@@ -522,7 +570,7 @@ export function ShareForm({
             disabled={!form.formState.isValid || save.isPending || !ownPhone}
             icon={save.isPending ? <Spinner size="tiny" aria-hidden /> : undefined}
           >
-            Send code to the patient
+            Send the codes
           </Button>
         </DialogActions>
       </DialogBody>

@@ -91,6 +91,8 @@ internal sealed class MvpiService(
             return Error.Field("incidentId", "Choose an incident of this facility's register.");
         }
 
+        // A new report's number is taken in the transaction that saves it: a report refused or failing to save gives it back.
+        await using var transaction = id is null && db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         MvpiReport? report;
         if (id is { } existing)
         {
@@ -138,6 +140,11 @@ internal sealed class MvpiService(
         }
 
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
         return await DtoAsync(report, ct);
     }
 
@@ -196,11 +203,17 @@ internal sealed class MvpiService(
         }
 
         var report = followUp.Value;
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         report.Number = await numbers.NextAsync(QualityNumberSeries.Mvpi, original.FacilityId, ct);
         report.ReportedBy = currentUser.UserId;
         report.ReporterName = currentUser.DisplayName ?? currentUser.UserName ?? "Staff";
         db.Add(report);
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
         return await DtoAsync(report, ct);
     }
 

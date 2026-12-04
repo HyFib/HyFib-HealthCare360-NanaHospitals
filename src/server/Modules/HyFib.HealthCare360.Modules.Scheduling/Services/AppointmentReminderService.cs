@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Scheduling.Domain;
 using HyFib.HealthCare360.Platform.Hosting;
 using Microsoft.Extensions.Hosting;
@@ -78,11 +79,13 @@ internal sealed class AppointmentReminderRunner(
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
 
-        // Left out of the batch, not just unsent: never claimed, they would fill every pass's batch and starve the rest.
+        // Left out of the batch, not just unsent: never claimed, they would fill every pass's batch and starve the rest. So are
+        // the bookings of a patient who has died (their family gets no reminder), and of a record no longer in use.
         var away = await StrandedLookup.StrandedBetweenAsync(db, now, dayAhead, ct);
+        var notPatients = db.Set<Patient>().Where(p => p.IsDeceased || !p.IsActive || p.MergedIntoPatientId != null).Select(p => p.Id);
         var due = await db.Set<Appointment>().AsNoTracking()
             .Where(a => (a.Status == AppointmentStatus.Booked || a.Status == AppointmentStatus.Confirmed)
-                        && a.StartsAt > now && a.StartsAt <= dayAhead && !away.Contains(a.Id)
+                        && a.StartsAt > now && a.StartsAt <= dayAhead && !away.Contains(a.Id) && !notPatients.Contains(a.PatientId)
                         && (!reminders.Any(r => r.AppointmentId == a.Id && r.Kind == AppointmentReminder.DayBefore)
                             || (a.StartsAt <= twoHoursAhead && !reminders.Any(r => r.AppointmentId == a.Id && r.Kind == AppointmentReminder.TwoHoursBefore))))
             .OrderBy(a => a.StartsAt)

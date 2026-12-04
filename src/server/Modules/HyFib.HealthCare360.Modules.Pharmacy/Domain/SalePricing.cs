@@ -110,4 +110,18 @@ public static class SalePricing
             ? lineNet - alreadyRefunded
             : Money.Round(lineNet * returnQuantity / lineQuantity);
     }
+
+    /// <summary>
+    /// The round-off of a return (review finding PH-1). The invoice was rounded to the rupee and its lines were not
+    /// (<see cref="Total"/>): the lines of an invoice rounded down come to more than it charged, of one rounded up to less.
+    /// Each line comes back at its own share (<see cref="RefundFor"/>), so its credit note reverses exactly the GST the line
+    /// was charged; the difference is the return's own round-off. A return of everything still out gives back
+    /// <paramref name="left"/>, what is left of the invoice, so the last return carries the invoice's round-off; no return
+    /// gives back more than that.
+    /// </summary>
+    /// <param name="lines">The lines' own refunds added up.</param>
+    /// <param name="left">What is left of the invoice to give back: paid and not paid back yet, and still due.</param>
+    /// <param name="everything">The return brings back every unit of the invoice still out.</param>
+    public static decimal ReturnRoundOff(decimal lines, decimal left, bool everything) =>
+        Math.Max(everything ? left : Math.Min(lines, left), 0m) - lines;
 }

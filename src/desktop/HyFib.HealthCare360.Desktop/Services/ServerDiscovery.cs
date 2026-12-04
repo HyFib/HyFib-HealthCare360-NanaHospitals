@@ -21,14 +21,19 @@ internal sealed record DiscoveredServer(
     string? CaFingerprint,
     bool OnThisComputer = false)
 {
-    /// <summary>Addresses to try, most stable first: the machine name survives DHCP changes, IPs are a fallback.</summary>
+    /// <summary>
+    /// Addresses to try, most stable first: the machine name survives DHCP changes, IPs are a fallback. What a server
+    /// announced makes no address when it is not one (anyone on the network may announce anything): it is left out.
+    /// </summary>
     public IEnumerable<Uri> CandidateUris()
     {
-        yield return new Uri($"https://{HostName}:{Port}/");
-        yield return new Uri($"https://{HostName}.local:{Port}/");
-        foreach (var address in Addresses.Where(a => a.AddressFamily == AddressFamily.InterNetwork))
+        var hosts = ServerAdvertisement.IsHostName(HostName) ? [HostName, HostName + ".local"] : Array.Empty<string>();
+        foreach (var host in hosts.Concat(Addresses.Where(a => a.AddressFamily == AddressFamily.InterNetwork).Select(a => a.ToString())))
         {
-            yield return new Uri($"https://{address}:{Port}/");
+            if (Port is > 0 and <= 65535 && Uri.TryCreate($"https://{host}:{Port}/", UriKind.Absolute, out var uri))
+            {
+                yield return uri;
+            }
         }
     }
 
@@ -136,6 +141,11 @@ internal static class ServerDiscovery
 
             var target = Normalize(srv.Target.ToString());
             var host = txt.HostName ?? (target.EndsWith(".local", StringComparison.OrdinalIgnoreCase) ? target[..^6] : target);
+            if (!ServerAdvertisement.IsHostName(host))
+            {
+                Log.Information("Ignored the announcement {Instance}: its host {Host} is not a machine name", instance, host);
+                continue;
+            }
 
             servers.Add(new DiscoveredServer(
                 instance,

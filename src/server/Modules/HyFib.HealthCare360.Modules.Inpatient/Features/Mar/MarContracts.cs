@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Platform.Contracts;
+using DoseCalculator = HyFib.HealthCare360.Modules.Clinical.Domain.Safety.DoseCalculator;
 
 namespace HyFib.HealthCare360.Modules.Inpatient.Features.Mar;
 
@@ -44,7 +45,10 @@ public sealed record MedicationOrderDto(
     bool DosesHeld = false,
     bool CanCountersign = false,
     uint Version = 0,
-    WardAntimicrobialRequest? Stewardship = null);
+    WardAntimicrobialRequest? Stewardship = null,
+    decimal? MinIntervalHours = null,
+    int? MaxDosesPer24Hours = null,
+    string? Limits = null);
 
 /// <summary>
 /// A medicine put on the ward's chart. A doctor writing in their own name (<paramref name="OrderedByPractitionerId"/> their
@@ -54,7 +58,9 @@ public sealed record MedicationOrderDto(
 /// high-alert or controlled medicine to be given before the doctor countersigns it. A medicine picked from the drug master
 /// (<paramref name="DrugItemId"/>) takes its flags from it; one typed in is handled as high-alert. The order gets the
 /// prescribing safety check; <paramref name="OverrideReason"/> (at least 10 characters) is the clinical reason for writing
-/// it over a blocking alert, audited at Critical.
+/// it over a blocking alert, audited at Critical. A medicine given only when required (SOS, PRN) names the least time
+/// between doses (<paramref name="MinIntervalHours"/>) and may name the most doses in 24 hours
+/// (<paramref name="MaxDosesPer24Hours"/>): no dose is charted as given beyond them (MAR-1).
 /// </summary>
 public sealed record AddMedicationOrderRequest(
     Guid? DrugItemId,
@@ -73,7 +79,9 @@ public sealed record AddMedicationOrderRequest(
     MedicationOrderMode? Mode = null,
     bool ReadBack = false,
     bool Emergency = false,
-    string? OverrideReason = null);
+    string? OverrideReason = null,
+    decimal? MinIntervalHours = null,
+    int? MaxDosesPer24Hours = null);
 
 /// <summary>A prescriber stops the order at once; anyone else asks for the stop, which the doctor countersigns.</summary>
 public sealed record StopMedicationOrderRequest(string Reason);
@@ -87,7 +95,11 @@ public sealed record ConfirmStopRequest(uint Version);
 /// <summary>The doctor declines the stop a nurse asked for: the order goes on.</summary>
 public sealed record DeclineStopRequest(string Reason, uint Version);
 
-/// <summary>A verbal or telephone order, or a nurse's stop, waiting for the doctor's countersignature, with its patient and bed.</summary>
+/// <summary>
+/// A verbal or telephone order, or a nurse's stop, waiting for the doctor's countersignature, with its patient and bed.
+/// <paramref name="Withheld"/>: the user may not open the patient's chart, so the order comes without its medicine (and the
+/// name too, for a restricted record).
+/// </summary>
 public sealed record AwaitingCountersignatureItem(
     MedicationOrderDto Order,
     Guid AdmissionId,
@@ -96,7 +108,8 @@ public sealed record AwaitingCountersignatureItem(
     string PatientName,
     Guid? WardId,
     string? WardName,
-    string? BedLabel);
+    string? BedLabel,
+    bool Withheld = false);
 
 /// <summary>A medicine of the drug master for the ward's order form: its flags decide whether its doses are witnessed.</summary>
 public sealed record WardDrugDto(Guid Id, string Code, string Name, string? GenericName, string? Strength, string? DosageForm, bool IsControlled, bool IsHighAlert);
@@ -150,7 +163,9 @@ public sealed record RecordAdministrationRequest(
 
 /// <summary>
 /// A dose on the ward's round. <paramref name="Notes"/> are the dose's own (an extra dose's reason, what to confirm first);
-/// <paramref name="Instructions"/> are its order's ("after food", "confirm the dose with the doctor").
+/// <paramref name="Instructions"/> are its order's ("after food", "confirm the dose with the doctor"). <paramref name="Withheld"/>:
+/// the user may not open the patient's chart, so the dose comes without its medicine, dose, route, notes and instructions (and
+/// the name too, for a restricted record).
 /// </summary>
 public sealed record WardMarItem(
     Guid EntryId,
@@ -169,7 +184,8 @@ public sealed record WardMarItem(
     bool NeedsWitness = false,
     string? HeldBecause = null,
     string? Notes = null,
-    string? Instructions = null);
+    string? Instructions = null,
+    bool Withheld = false);
 
 public sealed record ScheduleResult(Guid MedicationOrderId, int DosesAdded);
 
@@ -183,6 +199,8 @@ public sealed class AddMedicationOrderRequestValidator : AbstractValidator<AddMe
         RuleFor(x => x.Dose).NotEmpty().MaximumLength(64);
         RuleFor(x => x.Route).MaximumLength(32);
         RuleFor(x => x.Frequency).NotEmpty().MaximumLength(32);
+        RuleFor(x => x.Frequency).Must(f => DoseSchedule.IsWhenRequired(f) || !DoseCalculator.MentionsWhenRequired(f))
+            .WithMessage("For a medicine given only when required, write SOS (or PRN) alone and give the least time between doses.");
         RuleFor(x => x.DurationDays).InclusiveBetween(1, 90);
         RuleFor(x => x.Instructions).SafeText(500);
         RuleFor(x => x.StartAt)
@@ -196,6 +214,15 @@ public sealed class AddMedicationOrderRequestValidator : AbstractValidator<AddMe
         RuleFor(x => x.OverrideReason).SafeText(1000);
         RuleFor(x => x.OverrideReason).Must(r => r!.Trim().Length >= 10).When(x => !string.IsNullOrWhiteSpace(x.OverrideReason))
             .WithMessage("Give the clinical reason for ordering it anyway (at least 10 characters).");
+        RuleFor(x => x.MinIntervalHours).NotNull().When(x => DoseSchedule.IsWhenRequired(x.Frequency))
+            .WithMessage("Enter the least time between doses: a medicine given only when required says how soon the next dose may go.");
+        RuleFor(x => x.MinIntervalHours).InclusiveBetween(0.5m, 72m).When(x => x.MinIntervalHours is not null)
+            .WithMessage("The least time between doses is from 30 minutes to 72 hours.");
+        RuleFor(x => x.MaxDosesPer24Hours).InclusiveBetween(1, 48).When(x => x.MaxDosesPer24Hours is not null);
+        RuleFor(x => x.MinIntervalHours).Null().When(x => !DoseSchedule.IsWhenRequired(x.Frequency))
+            .WithMessage("Only a medicine given when required (SOS, PRN) has a least time between doses.");
+        RuleFor(x => x.MaxDosesPer24Hours).Null().When(x => !DoseSchedule.IsWhenRequired(x.Frequency))
+            .WithMessage("Only a medicine given when required (SOS, PRN) has a most doses in 24 hours.");
     }
 }
 

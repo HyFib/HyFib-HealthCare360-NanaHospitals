@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useSession } from '../auth/session';
+import { auth } from '../auth/session';
 import { createApiClient } from './client';
 import { forgetKey, forgetRememberedKeys, rememberedKey, rememberKey, requestFingerprint } from './rememberedKeys';
 
@@ -71,7 +71,11 @@ describe('remembered keys', () => {
     expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull();
   });
 
-  it('forgets one key once its write is answered, and every key at sign-out', () => {
+  it('forgets one key once its write is answered, and every key when its user signs out', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status: 204 })),
+    );
     rememberKey('f1', 'key-1');
     rememberKey('f2', 'key-2');
 
@@ -79,7 +83,7 @@ describe('remembered keys', () => {
     expect(rememberedKey('f1')).toBeUndefined();
     expect(rememberedKey('f2')).toBe('key-2');
 
-    useSession.getState().clear();
+    await auth.logout();
     expect(rememberedKey('f2')).toBeUndefined();
     expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull();
   });

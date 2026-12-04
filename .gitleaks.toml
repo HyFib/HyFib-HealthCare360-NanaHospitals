@@ -29,6 +29,7 @@ regexes = [
   '''^Lnk_0123456789abcdefgh$''', # src/web/apps/portal/src/modules/signIn/linkPage.test.tsx (a made-up portal link token)
   '''^wJalrXUtnFEMI/K7MDENG$''', # src/web/apps/staff/src/modules/admin/settingsForms.test.ts (the start of the example secret key in AWS's documentation, standing in for an off-site store key)
   '''^Night-Shift-Ward-42-Kettle$''', # tests/deploy/Test-TrainingPortalSetup.ps1 (a made-up password the test's throwaway training account changes to, on a CI runner)
+  '''^KX7P-M3QD-9TRW$''', # tests/HyFib.HealthCare360.Platform.Tests/TemporaryPasswordTests.cs (a made-up temporary password the generator's test draws)
 ]
 
 [[allowlists]]

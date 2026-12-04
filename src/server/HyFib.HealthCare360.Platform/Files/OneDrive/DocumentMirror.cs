@@ -51,14 +51,20 @@ internal sealed record DocumentMirrorStatus(string Server, DateTimeOffset At, in
 /// folder filled from that second copy continuously"), so that a failover finds the documents with the database. HC360
 /// does not run on the standby: the server's <c>documents mirror</c> command does this, every minute, by a scheduled
 /// task <c>Enable-HC360DocumentCopy.ps1 -Standby</c> sets up. Each run reads what changed in the folder since the last
-/// (Graph's delta), fetches each document the standby lacks or holds otherwise, checks it by its QuickXorHash, writes it
-/// to the disk before going on, and tells the primary how it went. It takes only what HC360 stores, a
-/// <c>files/yyyy/MM/&lt;id&gt;.bin</c>: nothing else in the folder is written anywhere on the standby. A run that could
-/// not fetch everything looks again from the same point the next time.
+/// (Graph's delta, with the drive's folders by ID through which each file is placed: <see cref="OneDriveFolder.ChangesAsync"/>),
+/// fetches each document the standby lacks or holds otherwise, checks it by its QuickXorHash, writes it to the disk before
+/// going on, and tells the primary how it went. It takes only what HC360 stores, a <c>files/yyyy/MM/&lt;id&gt;.bin</c>:
+/// nothing else in the folder is written anywhere on the standby. A run that could not fetch everything looks again from
+/// the same point the next time; one that met files it could not place in a folder looks at the drive whole. Once a day
+/// (<see cref="WholeEvery"/>) a run looks at the drive whole too: a folder renamed or moved into the folder comes in
+/// Graph's delta without what is in it, and the documents in it would otherwise never be fetched.
 /// </summary>
 internal sealed partial class DocumentMirror(OneDriveFolder folder, DataDirectories directories, TimeProvider time, ILogger<DocumentMirror> logger)
 {
     public const string StatusFolder = "status";
+
+    /// <summary>How often a run reads the whole drive rather than what changed since the last.</summary>
+    public static readonly TimeSpan WholeEvery = TimeSpan.FromDays(1);
 
     private const string DocumentsPrefix = "files/";
 
@@ -70,12 +76,16 @@ internal sealed partial class DocumentMirror(OneDriveFolder folder, DataDirector
     public async Task<DocumentMirrorRun> RunAsync(string server, CancellationToken ct)
     {
         var state = ReadState();
+        var now = time.GetUtcNow();
+        var whole = state.Delta is null || state.WholeAt is not { } wholeAt || now - wholeAt >= WholeEvery;
+        var from = whole ? null : state.Delta;
+        var wholeAtNext = state.WholeAt;
         var (fetched, kept, failed) = (0, 0, 0);
         string? error = null;
-        var next = state.DeltaLink;
+        var next = from;
         try
         {
-            var changes = await folder.ChangesAsync(state.DeltaLink, ct);
+            var changes = await folder.ChangesAsync(from, ct);
             foreach (var file in changes.Files)
             {
                 if (!file.Path.StartsWith(DocumentsPrefix, StringComparison.Ordinal))
@@ -125,10 +135,19 @@ internal sealed partial class DocumentMirror(OneDriveFolder folder, DataDirector
                 fetched++;
             }
 
-            // A run that fetched everything looks from here next time; else from where it started, for what it missed.
-            if (failed == 0)
+            if (changes.Unplaced > 0)
             {
-                next = changes.DeltaLink;
+                // Any of them may be a document: the drive is looked at whole next time, which gives every folder again.
+                failed += changes.Unplaced;
+                error = $"Microsoft Graph listed {changes.Unplaced} changed file(s) in OneDrive in a folder it did not give, so the standby cannot tell " +
+                        "whether they are documents: it looks at the whole folder again next time.";
+                next = null;
+            }
+            else if (failed == 0)
+            {
+                // A run that fetched everything looks from here next time; else from where it started, for what it missed.
+                next = changes.Next;
+                wholeAtNext = whole ? now : wholeAtNext;
             }
         }
         catch (OneDriveException e)
@@ -137,7 +156,7 @@ internal sealed partial class DocumentMirror(OneDriveFolder folder, DataDirector
             error = e.Message;
         }
 
-        await WriteStateAsync(new MirrorState(next, time.GetUtcNow()), ct);
+        await WriteStateAsync(new MirrorState(next, time.GetUtcNow(), next is null ? null : wholeAtNext), ct);
         var status = new DocumentMirrorStatus(server, time.GetUtcNow(), fetched, failed, error);
         try
         {
@@ -181,15 +200,21 @@ internal sealed partial class DocumentMirror(OneDriveFolder folder, DataDirector
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private sealed record MirrorState(string? DeltaLink, DateTimeOffset? At);
+    /// <summary>
+    /// Where the delta was left, with the drive's folders. A state written before the folders were kept holds a link alone
+    /// (<c>deltaLink</c>), which is not read: the run looks at the folder whole, and so fetches what a mirror that could not
+    /// place the delta's files passed over.
+    /// </summary>
+    private sealed record MirrorState(OneDriveDelta? Delta, DateTimeOffset? At, DateTimeOffset? WholeAt = null);
 
     private MirrorState ReadState()
     {
         try
         {
-            return File.Exists(StateFile)
-                ? JsonSerializer.Deserialize<MirrorState>(File.ReadAllText(StateFile, Encoding.UTF8), Json) ?? new MirrorState(null, null)
-                : new MirrorState(null, null);
+            var state = File.Exists(StateFile)
+                ? JsonSerializer.Deserialize<MirrorState>(File.ReadAllText(StateFile, Encoding.UTF8), Json)
+                : null;
+            return state is { Delta: { Link.Length: > 0, RootId.Length: > 0, Folders: not null } } ? state : new MirrorState(null, state?.At);
         }
         catch (JsonException e)
         {

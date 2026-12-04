@@ -42,8 +42,12 @@ internal static class DialysisSessionEndpoints
             .RequirePermission(SpecialtyCarePermissions.DialysisSessions);
     }
 
-    /// <summary>Day board: machines grouped by sero category with their sessions, unassigned sessions and patients due but not booked.</summary>
-    private static async Task<IResult> Board(DateOnly? date, DialysisShift? shift, HospitalDbContext db, TimeProvider time, CancellationToken ct)
+    /// <summary>
+    /// Day board: machines grouped by sero category with their sessions, unassigned sessions and patients due but not booked. As on
+    /// the bed board, a restricted (VIP) patient whose chart the user may not open is not named (<see cref="WorkListPrivacy"/>);
+    /// the UHID, the machine and the shift stay, so the session is still run.
+    /// </summary>
+    private static async Task<IResult> Board(DateOnly? date, DialysisShift? shift, HospitalDbContext db, PatientAccessGuard guard, TimeProvider time, CancellationToken ct)
     {
         var day = date ?? time.Today();
         var sessions = await Rows(db, db.Set<DialysisSession>().AsNoTracking()
@@ -61,10 +65,13 @@ internal static class DialysisSessionEndpoints
                 select new { d.PatientId, p.Uhid, p.FullName, d.SeroStatus, d.Shift, d.ScheduleDays, d.SeroTestedOn })
             .ToListAsync(ct);
         var weekday = DialysisPatientProfile.ToWeekday(day.DayOfWeek);
+        var withheld = await guard.WithheldChartsAsync([.. sessions.Select(s => s.PatientId).Concat(profiles.Select(p => p.PatientId)).Distinct()], ct);
+        sessions = [.. sessions.Select(s => Masked(s, withheld))];
         var due = profiles
             .Where(p => p.ScheduleDays.Contains(weekday) && !booked.Contains((p.PatientId, p.Shift)))
             .OrderBy(p => p.Shift).ThenBy(p => p.FullName)
-            .Select(p => new DialysisDuePatient(p.PatientId, p.Uhid, p.FullName, p.SeroStatus, p.Shift, SeroSegregation.IsRescreeningDue(p.SeroStatus, p.SeroTestedOn, time.Today())))
+            .Select(p => new DialysisDuePatient(p.PatientId, p.Uhid, WorkListPrivacy.Name(p.FullName, WorkListPrivacy.Of(withheld, p.PatientId)), p.SeroStatus, p.Shift,
+                SeroSegregation.IsRescreeningDue(p.SeroStatus, p.SeroTestedOn, time.Today())))
             .ToList();
 
         return TypedResults.Ok(new DialysisBoard(
@@ -76,8 +83,10 @@ internal static class DialysisSessionEndpoints
             due));
     }
 
+    /// <summary>Sessions, newest day first; a restricted (VIP) patient whose chart the user may not open is not named, as on the board.</summary>
     private static async Task<IResult> List(
-        [AsParameters] PageQuery query, DateOnly? from, DateOnly? to, DialysisSessionStatus? status, Guid? patientId, HospitalDbContext db, CancellationToken ct)
+        [AsParameters] PageQuery query, DateOnly? from, DateOnly? to, DialysisSessionStatus? status, Guid? patientId, HospitalDbContext db,
+        PatientAccessGuard guard, CancellationToken ct)
     {
         var page = query.ToRequest();
         var sessions = db.Set<DialysisSession>().AsNoTracking();
@@ -109,9 +118,15 @@ internal static class DialysisSessionEndpoints
                                            || db.Set<Patient>().Any(p => p.Id == s.PatientId && (p.Uhid == number || EF.Functions.ILike(p.FullName, like, QueryExtensions.LikeEscape))));
         }
 
-        return TypedResults.Ok(await Rows(db, sessions.OrderByDescending(s => s.ScheduledDate)
-            .ThenBy(SqlOrdering.Rank<DialysisSession, DialysisShift>(s => s.Shift))).ToPagedResultAsync(page, ct));
+        var result = await Rows(db, sessions.OrderByDescending(s => s.ScheduledDate)
+            .ThenBy(SqlOrdering.Rank<DialysisSession, DialysisShift>(s => s.Shift))).ToPagedResultAsync(page, ct);
+        var withheld = await guard.WithheldChartsAsync([.. result.Items.Select(s => s.PatientId).Distinct()], ct);
+        return TypedResults.Ok(result.Map(s => Masked(s, withheld)));
     }
+
+    /// <summary>The session as a work list shows it to the user (<see cref="WorkListPrivacy"/>).</summary>
+    private static DialysisSessionListItem Masked(DialysisSessionListItem session, IReadOnlyDictionary<Guid, ChartWithholding> withheld) =>
+        WorkListPrivacy.Of(withheld, session.PatientId) is { } why ? session with { PatientName = WorkListPrivacy.Name(session.PatientName, why) } : session;
 
     private static async Task<IResult> Get(Guid id, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time, CancellationToken ct)
     {

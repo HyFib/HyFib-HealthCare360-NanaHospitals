@@ -101,17 +101,36 @@ public sealed class CommunicationConsentService(HospitalDbContext db, ICurrentUs
         return Result.Success();
     }
 
+    /// <summary>The refusal of consent given from a portal account that does not identify the patient (FO-5).</summary>
+    public const string PatientOnlyCode = "portal.consent_patient_only";
+
+    public const string PatientOnlyMessage =
+        "Only the patient can switch these messages on, signed in with a mobile number that is theirs alone. They can also ask at the hospital.";
+
     /// <summary>The patient's own choices from the portal; only actual changes are recorded.</summary>
     /// <param name="marketing">Marketing messages on or off; null leaves the choice as it is.</param>
     /// <param name="updates">Updates by SMS and WhatsApp on or off; null leaves the choice as it is.</param>
     /// <param name="whatsApp">WhatsApp on or off for the patient's number; null leaves it as it is.</param>
     /// <param name="accountPhone">The number the portal user signed in with: only its holder changes its WhatsApp choice.</param>
+    /// <param name="grantsAllowed">
+    /// Whether consent may be given here, not only withdrawn: false from a portal account whose sign-in does not identify the
+    /// patient (a number the family shares, or a family link: <c>PortalPatientScope.SignInIdentifiesAsync</c>). Consent under
+    /// the DPDP Act is the patient's own to give; withdrawing it stays as easy as giving it, from any account that sees them.
+    /// </param>
     public async Task<Result> SetPreferencesAsync(
-        Guid patientId, bool? marketing, bool? updates, string via, CancellationToken ct, bool? whatsApp = null, string? accountPhone = null)
+        Guid patientId, bool? marketing, bool? updates, string via, CancellationToken ct, bool? whatsApp = null, string? accountPhone = null,
+        bool grantsAllowed = true)
     {
         if (!await db.Set<Patient>().AnyAsync(p => p.Id == patientId, ct))
         {
             return Error.NotFound(nameof(Patient), patientId);
+        }
+
+        // Asked before anything changes, so a refused request changes nothing at all (FO-5).
+        if (!grantsAllowed
+            && ((marketing == true && !await HasActiveConsentAsync(patientId, ct)) || (updates == true && !await HasTransactionalConsentAsync(patientId, ct))))
+        {
+            return Error.Rule(PatientOnlyCode, PatientOnlyMessage);
         }
 
         // DPDP Act s.9(3): no marketing to a child, whoever switches it on.

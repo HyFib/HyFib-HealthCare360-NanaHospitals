@@ -10,8 +10,9 @@ namespace HyFib.HealthCare360.Modules.Billing.Services;
 /// Insurance/corporate claims (INS-05..07, MB-03): raised on the payer share of a finalized bill with ICD/procedure
 /// coding and documents; settlements are recorded as payer receipts (mode Insurance) and deductions reduce the bill's
 /// payer balance, which drives the receivable ageing. What the hospital gives up on a claim (the insurer's deductions, or
-/// the whole unpaid claim when it is rejected) is written off at once only up to the facility's threshold; above it the
-/// write-off waits for someone else who approves insurance write-offs (MAKER-CHECKER.md, slice 12).
+/// the whole unpaid claim when it is rejected) is written off at once only while the claim's write-offs together stay
+/// within the facility's threshold; a write-off that takes them above it waits for someone else who approves insurance
+/// write-offs (MAKER-CHECKER.md, slice 12). A bill has one live claim.
 /// </summary>
 public sealed class ClaimService(
     HospitalDbContext db,
@@ -28,9 +29,9 @@ public sealed class ClaimService(
     public const string WriteOffKind = "insurance.claim_writeoff";
 
     /// <summary>
-    /// The amount (₹) up to which a claim's write-off (deductions on a settlement, or the unpaid claim on a rejection) is
-    /// posted at once; a larger one waits for approval. Below 0 acts as 0. Loosening it waits for a second administrator
-    /// (SettingGuard).
+    /// The amount (₹) up to which a claim's write-offs (deductions on its settlements, or the unpaid claim on a rejection),
+    /// together, are posted at once; a write-off that takes them above it waits for approval. Below 0 acts as 0. Loosening
+    /// it waits for a second administrator (SettingGuard).
     /// </summary>
     public const string WriteOffApprovalAboveSetting = "billing.claimWriteOff.approvalAbove";
 
@@ -43,6 +44,14 @@ public sealed class ClaimService(
     /// <summary>The facility's write-off threshold (<see cref="WriteOffApprovalAboveSetting"/>).</summary>
     public async Task<decimal> WriteOffApprovalAboveAsync(Guid? facilityId, CancellationToken ct) =>
         Math.Max(await settings.GetAsync<decimal?>(WriteOffApprovalAboveSetting, facilityId, ct) ?? DefaultWriteOffApprovalAbove, 0m);
+
+    /// <summary>
+    /// Whether writing off <paramref name="now"/> more on a claim that has written off <paramref name="before"/> waits for a
+    /// second person: the threshold is of what the claim writes off in all, so a deduction split over tranches (or
+    /// settlements) below it one by one waits as the whole would. Nothing written off now waits for nothing.
+    /// </summary>
+    internal static bool WriteOffWaits(decimal before, decimal now, decimal approvalAbove) =>
+        now > 0m && ClaimWriteOffs.NeedsApproval(Math.Max(before, 0m) + now, approvalAbove);
 
     /// <summary>When a write-off of each of these claims was asked for and still waits.</summary>
     public Task<IReadOnlyDictionary<Guid, DateTimeOffset>> WriteOffsAskedAsync(IReadOnlyCollection<Guid> claimIds, CancellationToken ct) =>
@@ -77,16 +86,36 @@ public sealed class ClaimService(
             return Error.Field("claimedAmount", $"Claim between ₹1 and ₹{Money.FormatInr(bill.PayerOutstanding)}.");
         }
 
+        // The claim is the bill's payer's, so it takes the bill's policy and pre-auth only when they are that payer's. A stay's
+        // bill finalized before its pre-auth was matched to its payer can name the pre-auth of the insurer the stay had
+        // before: the claim takes neither that pre-auth nor the TPA, codes and documents that come with it.
+        var policy = bill.PolicyId is { } policyId
+            ? await db.Set<PatientPolicy>().AsNoTracking().Where(p => p.Id == policyId && p.PayerId == payerId)
+                .Select(p => new { p.Id, p.TpaId }).FirstOrDefaultAsync(ct)
+            : null;
         var preAuth = bill.PreAuthorizationId is { } preAuthId
             ? await db.Set<PreAuthorization>().AsNoTracking().Include(p => p.Procedures).FirstOrDefaultAsync(p => p.Id == preAuthId, ct)
             : null;
-        var tpaId = preAuth?.TpaId ?? (bill.PolicyId is { } policyId
-            ? await db.Set<PatientPolicy>().Where(p => p.Id == policyId).Select(p => p.TpaId).FirstOrDefaultAsync(ct)
-            : null);
+        if (preAuth is not null && !IsPayersPreAuth(preAuth.PayerId, preAuth.PolicyId, payerId, policy?.Id))
+        {
+            preAuth = null;
+        }
+
+        var tpaId = preAuth?.TpaId ?? policy?.TpaId;
         var verified = await VerifiedCodingAsync(bill.PatientId, bill.AdmissionId, bill.VisitId, ct);
         var (diagnosisCodes, procedureCodes) = InitialCoding(verified, preAuth);
 
         await using var transaction = await db.BeginOwnedTransactionAsync(ct);
+
+        // Two desks raising a claim on the bill at once both passed the check above. The bill's claim lock takes them one
+        // after the other, and the second, looking again once the first has committed, finds its claim: a bill has one live
+        // claim, whose settlement the bill's payer balance caps.
+        await LockClaimsOfBillAsync(db, bill.Id, ct);
+        if (await db.Set<InsuranceClaim>().AnyAsync(c => c.BillId == bill.Id && c.Status != ClaimStatus.Rejected, ct))
+        {
+            return Error.Conflict("insurance.claim_exists", "A claim already exists for this bill.");
+        }
+
         var claim = new InsuranceClaim
         {
             FacilityId = bill.FacilityId,
@@ -95,8 +124,8 @@ public sealed class ClaimService(
             PatientId = bill.PatientId,
             PayerId = payerId,
             TpaId = tpaId,
-            PolicyId = bill.PolicyId,
-            PreAuthorizationId = bill.PreAuthorizationId,
+            PolicyId = policy?.Id,
+            PreAuthorizationId = preAuth?.Id,
             ClaimedAmount = claimed,
             DiagnosisCodes = Clean(request.DiagnosisCodes) ?? diagnosisCodes,
             ProcedureCodes = Clean(request.ProcedureCodes) ?? procedureCodes,
@@ -109,6 +138,29 @@ public sealed class ClaimService(
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return claim.Id;
+    }
+
+    /// <summary>
+    /// Whether a claim of <paramref name="payerId"/>, on a bill under <paramref name="policyId"/> (one of that payer's
+    /// policies, or none), takes a pre-auth of <paramref name="preAuthPayerId"/> under <paramref name="preAuthPolicyId"/>:
+    /// only the payer's own, and under the bill's policy when the bill names one. Another insurer's pre-auth (one the stay
+    /// had before it moved to this payer) is not this claim's.
+    /// </summary>
+    internal static bool IsPayersPreAuth(Guid preAuthPayerId, Guid preAuthPolicyId, Guid payerId, Guid? policyId) =>
+        preAuthPayerId == payerId && (policyId is null || preAuthPolicyId == policyId);
+
+    /// <summary>
+    /// Holds the raising of claims on <paramref name="billId"/> until the caller's transaction ends (a PostgreSQL advisory
+    /// lock keyed by the bill, the same on every server), so two claims on one bill are raised one after the other.
+    /// </summary>
+    internal static async Task LockClaimsOfBillAsync(HospitalDbContext db, Guid billId, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("Lock a bill's claims inside the transaction that raises the claim.");
+        }
+
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"insurance.claim:" + billId.ToString("N")}, 0))", ct);
     }
 
     public async Task<Result> UpdateCodingAsync(Guid id, UpdateClaimCodingRequest request, CancellationToken ct)
@@ -170,7 +222,7 @@ public sealed class ClaimService(
         var settledOn = request.SettledOn ?? BillingTime.Today(time);
         var deducted = deductions.Sum(d => Money.Round(d.Amount));
         var bill = await db.Set<Bill>().FirstAsync(b => b.Id == claim.BillId, ct);
-        var waits = ClaimWriteOffs.NeedsApproval(deducted, await WriteOffApprovalAboveAsync(claim.FacilityId, ct));
+        var waits = WriteOffWaits(claim.DeductionAmount, deducted, await WriteOffApprovalAboveAsync(claim.FacilityId, ct));
         await using var transaction = await db.BeginOwnedTransactionAsync(ct);
         if (!waits || request.Amount > 0)
         {
@@ -230,7 +282,7 @@ public sealed class ClaimService(
         }
 
         var writtenOff = claim.Outstanding;
-        if (!ClaimWriteOffs.NeedsApproval(writtenOff, await WriteOffApprovalAboveAsync(claim.FacilityId, ct)))
+        if (!WriteOffWaits(claim.DeductionAmount, writtenOff, await WriteOffApprovalAboveAsync(claim.FacilityId, ct)))
         {
             var rejected = await PostRejectionAsync(claim, request.Reason, null, ct);
             if (rejected.IsFailure)
@@ -314,7 +366,9 @@ public sealed class ClaimService(
             .. extra,
             new("Why it waits", threshold == 0m
                 ? "Every insurance write-off is approved by a second person"
-                : $"More than ₹{Money.FormatInr(threshold)}, the most the desk writes off alone"),
+                : claim.DeductionAmount > 0m
+                    ? $"With the ₹{Money.FormatInr(claim.DeductionAmount)} already written off on this claim, more than ₹{Money.FormatInr(threshold)}, the most the desk writes off alone"
+                    : $"More than ₹{Money.FormatInr(threshold)}, the most the desk writes off alone"),
         ];
         return await approvals.RequestAsync(
             WriteOffKind,

@@ -94,8 +94,36 @@ gets each question's stem and options only, and the explanations only after the 
 
 **Accounts.** HR (in the portal, below) gives each person a user name (`kavya.op`) and a temporary password (`K7QH-M3XP-9RTD`). At the first
 sign-in the portal asks for a new password, and refuses everything else until it has one: at least 10 characters, not
-the temporary one, and without the person's user name or name. Five wrong passwords in a row lock the account for 15
-minutes; the message never says which part was wrong. A sign-in lasts 12 hours from the last use.
+the temporary one, without the person's user name or name, and not one that people often choose (`Password@2026`,
+`Nana#Hospital1`, only digits: `lib/accounts.mjs`, `isCommonPassword`). A temporary password HR gives in the portal
+works for 3 days (72 hours), and one the roster script makes for 7 days from when it was made (a first roll-out takes
+longer); after that, sign-in says so and HR gives a new one. The roster's passwords for the administrator and for HR
+(who look after staff accounts) do not expire: nobody in the portal could give them a new one. A sign-in lasts 12 hours from the last use.
+
+Wrong passwords, at sign-in and at a password change, are counted over the last 15 minutes by the address they come
+from (Cloudflare's `CF-Connecting-IP`; an IPv6 address by its /64), in the table `sign_in_failures`. A try is written
+there before its password is checked and counted with those before it, so tries sent at once cannot all be checked:
+
+- 5 to one account from one address lock that account **for that address**: someone guessing from elsewhere cannot keep
+  the person out. While it is locked, no password is checked, not even by a password change in a session already open.
+- 20 to one account from any addresses lock it everywhere, except in a browser that has signed in to that account
+  before (the cookie `hc360d`, kept 180 days, its token's hash in `known_devices`), so guessing from many addresses
+  cannot keep the person out either.
+- 50 from one address, to any user names (those no account has included), slow that address down to one password
+  checked every 10 seconds (429, "Wait 10 seconds"): the right password still signs in, so the staff of a hospital
+  behind one address are never all kept out.
+
+Two ways remain for someone else to keep a person out for 15 minutes at a time: 20 wrong passwords from any addresses
+keep out every browser without the account's `hc360d` cookie (a first sign-in, a new browser or phone, a private
+window); and someone behind the same address (the hospital's network) can lock the account there with 5. HR clears
+either at once with **Reset password** (or **Deactivate**, then **Activate**), which also clears the account's count.
+A reset, a deactivation and a change of password make every other browser unknown to the account again (a change keeps
+the one it was made in).
+
+The message never says which part was wrong. The
+Worker logs the `CF-Connecting-IP` of the first sign-in after each start: it should be a person's address, not
+Cloudflare's. Behind the proxy to a computer of HyFib's own it is, as long as the tunnel's address is in the
+hyfib.com zone, as hc360.hyfib.com is (`scripts/deploy-config.mjs` refuses another).
 
 ## How it is made
 
@@ -270,7 +298,7 @@ $W dev --config wrangler.local.jsonc                                # http://127
 ## Tests
 
 ```bash
-node --test src/web/training/test/                 # the rules: 142 tests, about two seconds
+node --test src/web/training/test/                 # the rules: 168 tests, about a minute
 node --test src/web/training/e2e/portal.e2e.mjs    # the portal under wrangler dev: 24 tests, about six minutes
 ```
 
@@ -289,6 +317,10 @@ progress for and take the quiz of every required or optional video of theirs and
 required videos) and `optional`; every required video passed and an optional one failed is complete, and only optional
 videos passed is at 0; the report, its CSV and a person's page; the statistics of a video counting every attempt; the
 staff routes' two counts; and `/api/curriculum` and its page for HR, the administrator and no learner.
+`test/limits.test.mjs` runs it the same way (`test/harness.mjs`, where each call to the database takes a turn of the
+event loop, as a round trip to D1 does, so that requests sent at once interleave): the sign-in limits by address and
+user name, a locked account's password change, the expiry of HR's temporary passwords, and two quiz starts, or two
+progress posts, sent at once.
 
 The end-to-end test runs `wrangler dev` with `wrangler.local.jsonc`, a local D1 and R2 in a temporary folder, the
 migrations, accounts made by `roster.mjs` from a small roster, and three real videos from `training/out`. Chromium signs

@@ -99,9 +99,12 @@ function portalLinks(patch: Partial<PatientPortalLinksDto> = {}): PatientPortalL
 
 describe('ShareForm', () => {
   beforeEach(() => {
-    vi.mocked(portalFamilyApi.sendCode)
-      .mockReset()
-      .mockResolvedValue({ codeId: 'c1', sentTo: '+91******0001', expiresAt: '2026-11-08T10:10:00Z' });
+    vi.mocked(portalFamilyApi.sendCode).mockReset().mockResolvedValue({
+      codeId: 'c1',
+      sentTo: '+91******0001',
+      expiresAt: '2026-11-08T10:10:00Z',
+      memberSentTo: '+91******2233',
+    });
     vi.mocked(portalFamilyApi.confirm).mockReset().mockResolvedValue({ id: 'new' });
     Object.values(notify).forEach((spy) => spy.mockClear());
   });
@@ -109,11 +112,20 @@ describe('ShareForm', () => {
   function renderForm(ownPhone: string | null = '+919800000001') {
     const onClose = vi.fn();
     renderWithProviders(<ShareForm patientId="p1" ownPhone={ownPhone} onClose={onClose} />);
-    return { onClose, send: screen.getByRole('button', { name: 'Send code to the patient' }) };
+    return { onClose, send: screen.getByRole('button', { name: 'Send the codes' }) };
   }
 
-  it('sends a code to the patient’s own number, and shares only once the patient’s code is entered', async () => {
-    // MAKER-CHECKER.md, slice 14: no link until the code sent to the patient's registered number comes back.
+  async function sendCodes(user: ReturnType<typeof userEvent.setup>, send: HTMLElement) {
+    await user.type(screen.getByRole('textbox', { name: /^Family member’s mobile number/ }), '9811122233');
+    await user.selectOptions(screen.getByRole('combobox', { name: /^The patient is their/ }), 'Spouse');
+    await user.click(screen.getByRole('checkbox', { name: /checked the identity documents/ }));
+    await waitFor(() => expect(send).toBeEnabled());
+    await user.click(send);
+  }
+
+  it('sends a code to the patient’s number and one to the family member’s, and shares only once both are entered', async () => {
+    // MAKER-CHECKER.md, slice 14: no link until the code sent to the patient's registered number comes back; and none
+    // until the family member's comes back too, so a number typed wrong shares nothing with whoever holds it (FO-1).
     const user = userEvent.setup();
     const { onClose, send } = renderForm();
     expect(send).toBeDisabled();
@@ -133,8 +145,12 @@ describe('ShareForm', () => {
       consentGivenBy: 'Ravi Kumar, guardian',
       identityChecked: true,
     });
-    expect(await screen.findByText('Code sent to the patient’s own number')).toBeInTheDocument();
-    expect(screen.getByText(/A code went by SMS to \+91\*{6}0001/)).toBeInTheDocument();
+    expect(await screen.findByText('Codes sent to both numbers')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /A code went by SMS to \+91\*{6}0001, the patient’s registered mobile number, and another to \+91\*{6}2233/,
+      ),
+    ).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
     expect(notify.success).not.toHaveBeenCalled();
     await expectNoAxeViolations(document.body);
@@ -142,17 +158,19 @@ describe('ShareForm', () => {
     const share = screen.getByRole('button', { name: 'Share' });
     expect(share).toBeDisabled();
     await user.type(screen.getByRole('textbox', { name: /^Code from the patient’s SMS/ }), '482913');
+    expect(share).toBeDisabled();
+    await user.type(screen.getByRole('textbox', { name: /^Code from the family member’s SMS/ }), '715264');
     await user.click(share);
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(portalFamilyApi.confirm).toHaveBeenCalledWith('p1', 'c1', '482913', 'Ravi Kumar, guardian');
+    expect(portalFamilyApi.confirm).toHaveBeenCalledWith('p1', 'c1', '482913', '715264', 'Ravi Kumar, guardian');
     expect(notify.success).toHaveBeenCalledWith(
       'Records shared',
       '+91 98111 22233 sees the patient’s records the next time they open the patient portal.',
     );
   });
 
-  it('explains a wrong code and keeps the dialog open', async () => {
+  it('explains a wrong patient’s code and keeps the dialog open', async () => {
     const user = userEvent.setup();
     const { onClose, send } = renderForm();
     vi.mocked(portalFamilyApi.confirm).mockRejectedValueOnce(
@@ -162,15 +180,56 @@ describe('ShareForm', () => {
         errors: { code: ['The code is incorrect.'] },
       }),
     );
-    await user.type(screen.getByRole('textbox', { name: /^Family member’s mobile number/ }), '9811122233');
-    await user.selectOptions(screen.getByRole('combobox', { name: /^The patient is their/ }), 'Spouse');
-    await user.click(screen.getByRole('checkbox', { name: /checked the identity documents/ }));
-    await waitFor(() => expect(send).toBeEnabled());
-    await user.click(send);
+    await sendCodes(user, send);
     await user.type(await screen.findByRole('textbox', { name: /^Code from the patient’s SMS/ }), '000000');
+    await user.type(screen.getByRole('textbox', { name: /^Code from the family member’s SMS/ }), '715264');
     await user.click(screen.getByRole('button', { name: 'Share' }));
 
     expect(await screen.findByText(/That is not the code sent to the patient/)).toBeInTheDocument();
+    expect(screen.queryByText(/That is not the code sent to the family member’s number/)).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('says a family member’s code that does not match may mean the number is wrong', async () => {
+    const user = userEvent.setup();
+    const { onClose, send } = renderForm();
+    vi.mocked(portalFamilyApi.confirm).mockRejectedValueOnce(
+      new ApiError({
+        status: 400,
+        title: 'Please correct the highlighted fields.',
+        errors: { memberCode: ['The code is incorrect.'] },
+      }),
+    );
+    await sendCodes(user, send);
+    await user.type(await screen.findByRole('textbox', { name: /^Code from the patient’s SMS/ }), '482913');
+    await user.type(screen.getByRole('textbox', { name: /^Code from the family member’s SMS/ }), '000000');
+    await user.click(screen.getByRole('button', { name: 'Share' }));
+
+    expect(
+      await screen.findByText(/If no SMS reached them, the number may be wrong: cancel and check it/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/That is not the code sent to the patient\./)).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('shows why the codes no longer work', async () => {
+    const user = userEvent.setup();
+    const { onClose, send } = renderForm();
+    vi.mocked(portalFamilyApi.confirm).mockRejectedValueOnce(
+      new ApiError({
+        status: 422,
+        title: 'Not allowed',
+        code: 'portal.family_code_expired',
+        detail: 'This code can no longer be used. Send a new one.',
+      }),
+    );
+    await sendCodes(user, send);
+    await user.type(await screen.findByRole('textbox', { name: /^Code from the patient’s SMS/ }), '482913');
+    await user.type(screen.getByRole('textbox', { name: /^Code from the family member’s SMS/ }), '715264');
+    await user.click(screen.getByRole('button', { name: 'Share' }));
+
+    expect(await screen.findByText('This code can no longer be used. Send a new one.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send new codes' })).toBeEnabled();
     expect(onClose).not.toHaveBeenCalled();
   });
 
@@ -380,13 +439,13 @@ describe('Links to the portal', () => {
     expect(dialog).toHaveTextContent('This number replied STOP on WhatsApp, so the link goes by SMS.');
   });
 
-  it('says why no link can be sent for a record in a protected category', async () => {
+  it('says why no link can be sent for a record whose portal access is given at the desk', async () => {
     readLinks.mockResolvedValue(
       portalLinks({
         cannotSend: {
-          code: 'portal.link_sensitive',
+          code: 'portal.link_desk_only',
           message:
-            'This record is in a protected category. Give portal access at the front desk after checking that the number is the patient’s own.',
+            'A portal link is not sent for this record. Give portal access at the front desk after checking that the number is the patient’s own.',
         },
       }),
     );
@@ -394,7 +453,7 @@ describe('Links to the portal', () => {
 
     const button = await screen.findByRole('button', { name: 'Send portal link' });
     expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription(/This record is in a protected category/);
+    expect(button).toHaveAccessibleDescription(/A portal link is not sent for this record/);
   });
 
   it('shows the links but no send button to staff who do not register patients', async () => {

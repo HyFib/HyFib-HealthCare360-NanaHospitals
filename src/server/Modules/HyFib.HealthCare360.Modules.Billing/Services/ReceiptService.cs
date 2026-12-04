@@ -297,6 +297,32 @@ public sealed class ReceiptService(
         return cashLimit.CheckAsync(facilityId, patientId, cash, "bill", c => BillingCashReceipts.CashTakenAsync(db, r => r.BillId == billId, c), receivedAt, ct);
     }
 
+    /// <summary>
+    /// The cash limit (<see cref="CashLimit"/>, s.269ST) for money a gateway took online by <paramref name="method"/> and
+    /// recorded later, as at its capture (<see cref="RecordExternalAsync"/>): a payment from a wallet counts as cash, for the
+    /// bill or admission it was paid for (on its own when it was for neither), in the payment itself and from the patient in
+    /// the day it was taken. Any other method takes no cash. Inside the transaction that records the money.
+    /// </summary>
+    internal async Task<Result> CheckOnlineCashAsync(
+        Guid facilityId, Guid patientId, Guid? billId, Guid? ipAccountId, decimal amount, string? method, DateTimeOffset receivedAt, CancellationToken ct)
+    {
+        var cash = BillingCashReceipts.CashIn([new PaymentLineData(PaymentMode.PaymentGateway, amount, method)]);
+        if (cash <= 0m)
+        {
+            return Result.Success();
+        }
+
+        var bill = billId is { } paidBill
+            ? await db.Set<Bill>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).FirstOrDefaultAsync(b => b.Id == paidBill, ct)
+            : null;
+        var account = bill is null && ipAccountId is { } paidAccount
+            ? await db.Set<IpAccount>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).FirstOrDefaultAsync(a => a.Id == paidAccount, ct)
+            : null;
+        return bill is not null || account is not null
+            ? await CheckCashLimitAsync(facilityId, patientId, bill, account, cash, receivedAt, ct)
+            : await cashLimit.CheckAsync(facilityId, patientId, cash, "payment", _ => Task.FromResult(0m), receivedAt, ct);
+    }
+
     /// <summary>Adjusts part of the IP advance against a bill (no money moves; journal in Tally). The caller saves.</summary>
     internal async Task<Result<Receipt>> AdjustAdvanceAsync(Bill bill, IpAccount account, decimal amount, CancellationToken ct)
     {

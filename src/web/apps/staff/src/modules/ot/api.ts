@@ -81,7 +81,7 @@ export type IncidentHarm = (typeof INCIDENT_HARMS)[number];
 export const MATERIAL_KINDS = ['Implant', 'Consumable'] as const;
 export type MaterialKind = (typeof MATERIAL_KINDS)[number];
 
-export type ConflictKind = 'Theatre' | 'Surgeon' | 'Anaesthetist' | 'Patient';
+export type ConflictKind = 'Theatre' | 'Surgeon' | 'Anaesthetist' | 'Patient' | 'Assistant' | 'Nurse';
 
 // ---------------------------------------------------------------- theatres, calendar, utilisation
 

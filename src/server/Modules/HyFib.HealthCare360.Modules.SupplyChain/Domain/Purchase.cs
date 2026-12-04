@@ -104,9 +104,9 @@ public enum PurchaseOrderStatus
 }
 
 /// <summary>
-/// Purchase order to a vendor. Lifecycle: Draft → Submitted → Approved (by a holder of <c>purchase.approve</c>)
-/// → Sent → PartiallyReceived → Closed, or Cancelled before any receipt. Amounts exclude GST per line and GST is
-/// split CGST/SGST or IGST from the vendor's and facility's GSTIN state codes.
+/// Purchase order to a vendor. Lifecycle: Draft → Submitted → Approved (by a holder of <c>purchase.approve</c> who
+/// neither raised, changed nor submitted it) → Sent → PartiallyReceived → Closed, or Cancelled before any receipt.
+/// Amounts exclude GST per line and GST is split CGST/SGST or IGST from the vendor's and facility's GSTIN state codes.
 /// </summary>
 public sealed class PurchaseOrder : AuditableEntity, IFacilityScoped
 {
@@ -125,6 +125,19 @@ public sealed class PurchaseOrder : AuditableEntity, IFacilityScoped
     public string? Remarks { get; set; }
     public PurchaseOrderStatus Status { get; private set; }
     public DateTimeOffset? SubmittedAt { get; private set; }
+
+    /// <summary>
+    /// Everyone who submitted the order for approval, again after it was returned too: makers, who may not approve it. A
+    /// resubmission by someone else does not take an earlier submitter off it.
+    /// </summary>
+    public List<Guid> SubmittedByUserIds { get; private set; } = [];
+
+    /// <summary>
+    /// Everyone who changed the draft (vendor, store, lines, rates or terms) after it was raised: makers too, who may not
+    /// approve it. An edit by someone else does not take a maker off it.
+    /// </summary>
+    public List<Guid> EditedByUserIds { get; private set; } = [];
+
     public Guid? ApprovedByUserId { get; private set; }
     public DateTimeOffset? ApprovedAt { get; private set; }
 
@@ -167,7 +180,29 @@ public sealed class PurchaseOrder : AuditableEntity, IFacilityScoped
         (NetAmount, RoundOff) = GstCalculator.RoundToRupee(TaxableAmount + CgstAmount + SgstAmount + IgstAmount);
     }
 
-    public Result Submit(DateTimeOffset now)
+    /// <summary>Records that <paramref name="userId"/> changed the draft, which makes them one of its makers.</summary>
+    public void RecordEdit(Guid? userId)
+    {
+        if (userId is { } id && !EditedByUserIds.Contains(id))
+        {
+            EditedByUserIds.Add(id);
+        }
+    }
+
+    /// <summary>
+    /// What <paramref name="userId"/> did as one of the order's makers ("raised", "changed" or "submitted"), or null when
+    /// they are none of them and may approve it.
+    /// </summary>
+    public string? MakerPart(Guid? userId) => userId switch
+    {
+        null => null,
+        { } id when id == CreatedBy => "raised",
+        { } id when EditedByUserIds.Contains(id) => "changed",
+        { } id when SubmittedByUserIds.Contains(id) => "submitted",
+        _ => null,
+    };
+
+    public Result Submit(Guid? userId, DateTimeOffset now)
     {
         if (Status != PurchaseOrderStatus.Draft)
         {
@@ -187,6 +222,11 @@ public sealed class PurchaseOrder : AuditableEntity, IFacilityScoped
         Recalculate();
         Status = PurchaseOrderStatus.Submitted;
         SubmittedAt = now;
+        if (userId is { } submitter && !SubmittedByUserIds.Contains(submitter))
+        {
+            SubmittedByUserIds.Add(submitter);
+        }
+
         ReviewNote = null;
         return Result.Success();
     }
@@ -198,10 +238,11 @@ public sealed class PurchaseOrder : AuditableEntity, IFacilityScoped
             return Error.Rule("po.not_submitted", "Only submitted purchase orders can be approved.");
         }
 
-        // Maker-checker (R-7): the person who raised the order does not also approve it.
-        if (userId is not null && userId == CreatedBy)
+        // Maker-checker (R-7): whoever raised the order, changed its draft or submitted it does not also approve it. One
+        // who holds both permissions could otherwise rewrite another's draft (vendor, rates, quantities) and approve it.
+        if (MakerPart(userId) is { } part)
         {
-            return Error.Rule("po.approve_own", "You raised this purchase order, so someone else must approve it.");
+            return Error.Rule("po.approve_own", $"You {part} this purchase order, so someone else must approve it.");
         }
 
         Status = PurchaseOrderStatus.Approved;

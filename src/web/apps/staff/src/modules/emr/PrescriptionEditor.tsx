@@ -49,6 +49,7 @@ import {
   directionsText,
   frequencyOptionLabel,
   INSTRUCTION_PRESETS,
+  isWhenRequired,
   quantityUnit,
   ROUTES,
   type DoseFrequency,
@@ -66,6 +67,7 @@ import {
   favouriteFromLine,
   fromCurrentMedication,
   hasRxContent,
+  inpatientRxFormSchema,
   rxFormSchema,
   sameRxContent,
   toRequestBody,
@@ -273,6 +275,56 @@ function LineRow({
                 </Field>
               )}
             />
+          )}
+          {isWhenRequired(line.frequency, line.customFrequency) && (
+            // Given only when required: how soon the next dose may go, and how many at most in 24 hours (review MAR-1).
+            <>
+              <Controller
+                control={control}
+                name={`lines.${index}.minIntervalHours`}
+                render={({ field }) => (
+                  <Field
+                    hint="Least hours between doses"
+                    validationMessage={errors?.minIntervalHours?.message}
+                    validationState={errors?.minIntervalHours ? 'error' : 'none'}
+                  >
+                    <Input
+                      type="number"
+                      min={0.5}
+                      max={72}
+                      step={0.5}
+                      aria-label={`${name} least hours between doses`}
+                      placeholder="Hours apart"
+                      value={field.value === null ? '' : String(field.value)}
+                      onChange={(_, d) => field.onChange(d.value === '' ? null : Number(d.value))}
+                      onBlur={field.onBlur}
+                    />
+                  </Field>
+                )}
+              />
+              <Controller
+                control={control}
+                name={`lines.${index}.maxPer24Hours`}
+                render={({ field }) => (
+                  <Field
+                    hint="Most doses in 24 hours"
+                    validationMessage={errors?.maxPer24Hours?.message}
+                    validationState={errors?.maxPer24Hours ? 'error' : 'none'}
+                  >
+                    <Input
+                      type="number"
+                      min={1}
+                      max={24}
+                      aria-label={`${name} most doses in 24 hours`}
+                      placeholder="Most in 24 h"
+                      value={field.value === null ? '' : String(field.value)}
+                      onChange={(_, d) => field.onChange(d.value === '' ? null : Number(d.value))}
+                      onBlur={field.onBlur}
+                    />
+                  </Field>
+                )}
+              />
+            </>
           )}
         </div>
         <Controller
@@ -484,6 +536,8 @@ function LineRow({
               durationDays: line.durationDays,
               route: line.route,
               instructions: line.instructions,
+              minIntervalHours: line.minIntervalHours,
+              maxPer24Hours: line.maxPer24Hours,
             })}
           </Caption1>
           {line.isControlledDrug && (
@@ -539,7 +593,10 @@ export function PrescriptionEditor({
   const canSign = usePermission('clinical.prescriptions.sign');
   const [current, setCurrent] = useState<PrescriptionDto | null>(initialDraft);
   const [defaults] = useState<RxFormValues>(() => (initialDraft ? toRxFormValues(initialDraft) : emptyRxForm()));
-  const form = useForm<RxFormValues>({ resolver: zodResolver(rxFormSchema), defaultValues: defaults });
+  const form = useForm<RxFormValues>({
+    resolver: zodResolver(isInpatient ? inpatientRxFormSchema : rxFormSchema),
+    defaultValues: defaults,
+  });
   const { fields, append, remove } = useFieldArray({ control: form.control, name: 'lines' });
   const lines = useWatch({ control: form.control, name: 'lines' });
   const draft = useFormDraft(form, `emr-rx:${encounterId ?? initialDraft?.id ?? patientId}`);

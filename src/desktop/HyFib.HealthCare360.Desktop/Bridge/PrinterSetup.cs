@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using HyFib.HealthCare360.WindowsInterop.Updates;
 using Serilog;
 
 namespace HyFib.HealthCare360.Desktop.Bridge;
@@ -56,7 +57,7 @@ internal sealed record PrinterSetupInfo(
 /// machine policy (<c>policy.json</c>); then HC360 shows them and refuses changes. Whatever is read, saved file or
 /// policy, is checked as a save is: a printer that is not valid or not installed is not used.
 /// </summary>
-internal sealed class PrinterSetupStore(string folder, string? policyPath)
+internal sealed class PrinterSetupStore(string folder, string? policyPath, Func<string, byte[]?>? readItsPolicy = null)
 {
     public const int MaxNameLength = 260;
 
@@ -261,5 +262,6 @@ internal sealed class PrinterSetupStore(string folder, string? policyPath)
     private static BridgeException Invalid(string message) => new("bad_request", message);
 
     /// <summary>The <c>printers</c> entry of the machine policy, when IT set one.</summary>
-    private WorkstationPrinters? ReadPolicy() => WorkstationFiles.ReadPolicy<WorkstationPrinters>(policyPath, "printers", Json);
+    private WorkstationPrinters? ReadPolicy() =>
+        WorkstationFiles.ReadPolicy<WorkstationPrinters>(policyPath, "printers", Json, readItsPolicy ?? MachinePolicy.ReadIfTrusted);
 }

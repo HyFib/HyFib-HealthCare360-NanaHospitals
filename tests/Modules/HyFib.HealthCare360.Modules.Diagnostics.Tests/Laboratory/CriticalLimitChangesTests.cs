@@ -62,6 +62,39 @@ public sealed class CriticalLimitChangesTests
         Loosened(inForce, [Answers(["Negative"], ["positive for p. falciparum"])]).ShouldBeEmpty("answers are compared as the lab reads them");
     }
 
+    /// <summary>
+    /// DX-6: a number is read against the critical low and high limits only, and an answer, a text or a culture against the
+    /// critical answers only. A test changed from one to the other keeps its limits, unread: a call nobody makes.
+    /// </summary>
+    [Fact]
+    public void A_result_type_that_does_not_read_the_critical_limits_in_force_leaves_them_unread()
+    {
+        ReferenceRange[] numbers = [Range(3.5m, 5.1m, criticalLow: 2.5m, criticalHigh: 6.5m), Range(3.4m, 4.7m, criticalLow: 2.5m, criticalHigh: 6.0m, from: 0, to: 365)];
+        ReferenceRange[] answers = [Answers(["Non-reactive"], ["Reactive", "Weakly reactive"]), Answers(["Non-reactive"], ["reactive"], gender: Gender.Female)];
+
+        CriticalLimitChanges.UnreadAfterTypeChange(LabResultType.Numeric, LabResultType.Text, numbers, decimals: 1)
+            .ShouldBe(["critical low 2.5", "critical high 6.0", "critical high 6.5"]);
+        CriticalLimitChanges.UnreadAfterTypeChange(LabResultType.Numeric, LabResultType.Options, numbers, decimals: 1).ShouldNotBeEmpty();
+        CriticalLimitChanges.UnreadAfterTypeChange(LabResultType.Options, LabResultType.Numeric, answers, decimals: 1)
+            .ShouldBe(["critical answers Reactive, Weakly reactive"]);
+        CriticalLimitChanges.UnreadAfterTypeChange(LabResultType.Culture, LabResultType.Numeric, [Answers([], ["Salmonella Typhi"])], decimals: 1)
+            .ShouldBe(["critical answer Salmonella Typhi"]);
+    }
+
+    [Fact]
+    public void A_result_type_that_reads_the_same_limits_or_a_test_with_none_to_lose_leaves_nothing_unread()
+    {
+        ReferenceRange[] answers = [Answers(["Non-reactive"], ["Reactive"])];
+
+        CriticalLimitChanges.UnreadAfterTypeChange(LabResultType.Options, LabResultType.Text, answers, decimals: 1).ShouldBeEmpty("both read the answers");
+        CriticalLimitChanges.UnreadAfterTypeChange(LabResultType.Text, LabResultType.Culture, answers, decimals: 1).ShouldBeEmpty();
+        CriticalLimitChanges.UnreadAfterTypeChange(LabResultType.Numeric, LabResultType.Numeric, [Range(3.5m, 5.1m, 2.5m, 6.5m)], decimals: 1).ShouldBeEmpty();
+        CriticalLimitChanges.UnreadAfterTypeChange(LabResultType.Numeric, LabResultType.Text, [Range(3.5m, 5.1m)], decimals: 1)
+            .ShouldBeEmpty("a reference interval is not a critical limit");
+        CriticalLimitChanges.UnreadAfterTypeChange(LabResultType.Options, LabResultType.Numeric, [Answers(["Negative"])], decimals: 1).ShouldBeEmpty();
+        CriticalLimitChanges.UnreadAfterTypeChange(LabResultType.Numeric, LabResultType.Text, [], decimals: 1).ShouldBeEmpty();
+    }
+
     private static IReadOnlyList<string> Loosened(IReadOnlyCollection<ReferenceRange> inForce, IReadOnlyCollection<ReferenceRange> asked) =>
         CriticalLimitChanges.Loosened(inForce, asked, decimals: 1);
 }

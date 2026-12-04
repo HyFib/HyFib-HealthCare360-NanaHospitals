@@ -40,10 +40,11 @@ internal static class ChartEndpoints
 
     /// <summary>
     /// <c>overdue</c> = incomplete charts past their due date; <c>retentionDue</c> = archived charts whose retention period has
-    /// ended (candidates for review before destruction; medico-legal charts never appear).
+    /// ended (candidates for review before destruction; medico-legal charts never appear). A patient whose chart the user may
+    /// not open is listed by UHID, a restricted (VIP) one by initials, without the paper file's note (<see cref="ListPrivacy"/>).
     /// </summary>
     private static async Task<IResult> List([AsParameters] PageQuery query, MedicalRecordStatus? status, bool? overdue, bool? retentionDue,
-        Guid? assignedPractitionerId, HospitalDbContext db, IFieldProtector protector, TimeProvider time, CancellationToken ct)
+        Guid? assignedPractitionerId, HospitalDbContext db, IFieldProtector protector, PatientAccessGuard guard, TimeProvider time, CancellationToken ct)
     {
         var page = query.ToRequest();
         var today = time.Today();
@@ -88,10 +89,12 @@ internal static class ChartEndpoints
                     Open = m.Deficiencies.Count(d => d.ResolvedAt == null),
                 })
             .ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(result.Map(x => new MedicalRecordDto(x.Chart.Id, x.Chart.PatientId, x.Uhid, x.FullName, x.Chart.EncounterId, x.Chart.AdmissionId,
-            x.Chart.VisitId, x.Chart.AdmittedAt, x.Chart.DischargedAt, x.Chart.Status, x.Chart.AssignedPractitionerId, x.Chart.DueDate,
-            x.Chart.DueDate is { } due && due < today && x.Chart.Status is MedicalRecordStatus.Incomplete or MedicalRecordStatus.Deficient, x.Chart.IsMlc,
-            x.Chart.CompletedAt, x.Chart.ArchivedAt, x.Chart.ArchiveLocation, x.Chart.RetainUntil, x.Open, [], x.Chart.Version, MedicalRecordService.Paper(x.Chart))));
+        var withheld = await guard.WithheldChartsAsync([.. result.Items.Select(x => x.Chart.PatientId).Distinct()], ct);
+        return TypedResults.Ok(result.Map(x => new MedicalRecordDto(x.Chart.Id, x.Chart.PatientId, x.Uhid, ListPrivacy.Name(withheld, x.Chart.PatientId, x.FullName),
+            x.Chart.EncounterId, x.Chart.AdmissionId, x.Chart.VisitId, x.Chart.AdmittedAt, x.Chart.DischargedAt, x.Chart.Status, x.Chart.AssignedPractitionerId,
+            x.Chart.DueDate, x.Chart.DueDate is { } due && due < today && x.Chart.Status is MedicalRecordStatus.Incomplete or MedicalRecordStatus.Deficient,
+            x.Chart.IsMlc, x.Chart.CompletedAt, x.Chart.ArchivedAt, x.Chart.ArchiveLocation, x.Chart.RetainUntil, x.Open, [], x.Chart.Version,
+            MedicalRecordService.Paper(x.Chart) is { } paper && withheld.ContainsKey(x.Chart.PatientId) ? paper with { Note = null } : MedicalRecordService.Paper(x.Chart))));
     }
 
     private static async Task<IResult> Create(CreateMedicalRecordRequest request, MedicalRecordService charts, CancellationToken ct) =>
@@ -124,10 +127,11 @@ internal static class ChartEndpoints
 
     /// <summary>
     /// <c>copyOverdue</c> = copies for the patient or a legal authority still waiting past their 72 hours (MCI Regulations
-    /// 2002, reg. 1.3.2), the longest-waiting first.
+    /// 2002, reg. 1.3.2), the longest-waiting first. A patient whose chart the user may not open is listed by UHID, a
+    /// restricted (VIP) one by initials, without the request's details (<see cref="ListPrivacy"/>).
     /// </summary>
     private static async Task<IResult> ListRequests([AsParameters] PageQuery query, RecordRequestStatus? status, bool? copyOverdue, HospitalDbContext db,
-        TimeProvider time, CancellationToken ct)
+        PatientAccessGuard guard, TimeProvider time, CancellationToken ct)
     {
         var today = time.Today();
         var now = time.GetUtcNow();
@@ -155,7 +159,8 @@ internal static class ChartEndpoints
         var page = await rows.ToPagedResultAsync(query.ToRequest(), ct);
         var ids = page.Items.Select(x => x.Request.Id).ToList();
         var files = (await db.Set<RecordCopyFile>().AsNoTracking().Where(f => ids.Contains(f.RecordRequestId)).ToListAsync(ct)).ToLookup(f => f.RecordRequestId);
-        return TypedResults.Ok(page.Map(x => MedicalRecordService.ToDto(x.Request, x.Uhid, x.FullName, today, now, files[x.Request.Id])));
+        var withheld = await guard.WithheldChartsAsync([.. page.Items.Select(x => x.Request.PatientId).Distinct()], ct);
+        return TypedResults.Ok(page.Map(x => MedicalRecordService.ToDto(x.Request, x.Uhid, x.FullName, today, now, files[x.Request.Id], withheld)));
     }
 
     private static async Task<IResult> CreateRequest(CreateRecordRequestRequest request, MedicalRecordService charts, CancellationToken ct) =>

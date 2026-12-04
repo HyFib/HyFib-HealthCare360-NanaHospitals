@@ -112,8 +112,13 @@ internal static class DialysisSetupEndpoints
         return id is null ? TypedResults.Created($"/api/v1/dialysis/machines/{machine.Id}", new { machine.Id }) : TypedResults.NoContent();
     }
 
+    /// <summary>
+    /// The unit's patients. A patient whose chart the user may not open is not named when restricted (VIP), and their diagnosis,
+    /// access site and anticoagulation notes are left out (<see cref="WorkListPrivacy"/>); the schedule, the access type, the
+    /// dry weight and the infection status stay, so the sessions are still booked on the right machines.
+    /// </summary>
     private static async Task<IResult> ListProfiles([AsParameters] PageQuery query, bool? includeInactive, SeroStatus? sero, HospitalDbContext db, IFieldProtector protector,
-        TimeProvider time, CancellationToken ct)
+        PatientAccessGuard guard, TimeProvider time, CancellationToken ct)
     {
         var page = query.ToRequest();
         var profiles = db.Set<DialysisPatientProfile>().AsNoTracking().Where(p => includeInactive == true || p.IsActive);
@@ -137,7 +142,14 @@ internal static class DialysisSetupEndpoints
 
         var today = time.Today();
         var names = await SpecialtyLookups.PractitionerNamesAsync(db, result.Items.Select(r => r.d.NephrologistId), ct);
-        return TypedResults.Ok(result.Map(r => ToDto(r.d, r.Uhid, r.FullName, r.Gender, r.DateOfBirth, names, today)));
+        var withheld = await guard.WithheldChartsAsync([.. result.Items.Select(r => r.d.PatientId).Distinct()], ct);
+        return TypedResults.Ok(result.Map(r =>
+        {
+            var profile = ToDto(r.d, r.Uhid, r.FullName, r.Gender, r.DateOfBirth, names, today);
+            return WorkListPrivacy.Of(withheld, r.d.PatientId) is { } why
+                ? profile with { PatientName = WorkListPrivacy.Name(r.FullName, why), PrimaryDiagnosis = null, AnticoagulationNotes = null, AccessSite = null }
+                : profile;
+        }));
     }
 
     private static async Task<IResult> GetProfile(Guid patientId, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time, CancellationToken ct)

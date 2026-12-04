@@ -23,6 +23,12 @@ public enum EscalationStatus
 
     /// <summary>Closed unanswered because the vital signs that raised it were marked entered in error: no response is due.</summary>
     EnteredInError,
+
+    /// <summary>
+    /// Closed with no response recorded because the stay ended (a death, a discharge a doctor made over it, a patient who left
+    /// or absconded, an admission cancelled): there is no patient on the ward to answer it for.
+    /// </summary>
+    StayEnded,
 }
 
 /// <summary>
@@ -205,6 +211,27 @@ public sealed class EarlyWarningEscalation : AuditableEntity, IFacilityScoped
 
         Status = EscalationStatus.EnteredInError;
         Response = $"Closed: the vital signs that raised it were entered in error ({reason.Trim()}).";
+        if (Response.Length > 1000)
+        {
+            Response = Response[..999] + "…";
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Closes an escalation nobody answered because its stay ended (<paramref name="reason"/>: how): it leaves the ward's open
+    /// list and is not reminded of. One already answered stays as it was. Returns whether it was closed.
+    /// </summary>
+    public bool CloseForStayEnd(string reason)
+    {
+        if (Status != EscalationStatus.Open)
+        {
+            return false;
+        }
+
+        Status = EscalationStatus.StayEnded;
+        Response = $"Closed with no response recorded: {reason.Trim()}.";
         if (Response.Length > 1000)
         {
             Response = Response[..999] + "…";

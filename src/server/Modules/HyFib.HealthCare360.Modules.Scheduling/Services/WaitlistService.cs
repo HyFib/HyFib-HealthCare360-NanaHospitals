@@ -159,8 +159,12 @@ public sealed class WaitlistService(
         var calendar = HospitalCalendar.India;
         var date = calendar.DateOf(freed.StartsAt);
         var localTime = calendar.TimeOf(freed.StartsAt);
+
+        // Only a patient who can be booked is offered the slot: not one who has died (the offer would go to the family), nor
+        // a record merged into another or no longer in use.
+        var notBookable = db.Set<Patient>().Where(p => p.IsDeceased || !p.IsActive || p.MergedIntoPatientId != null).Select(p => p.Id);
         var candidates = await db.Set<WaitlistEntry>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-            .Where(w => w.PractitionerId == freed.PractitionerId && w.PatientId != freed.PatientId
+            .Where(w => w.PractitionerId == freed.PractitionerId && w.PatientId != freed.PatientId && !notBookable.Contains(w.PatientId)
                         && (w.Status == WaitlistStatus.Waiting || w.Status == WaitlistStatus.Offered)
                         && w.PreferredFrom <= date && w.PreferredTo >= date && w.IsTelehealth == freed.IsTelehealth)
             .OrderBy(w => w.OfferCount)

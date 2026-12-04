@@ -5,7 +5,9 @@ namespace HyFib.HealthCare360.Modules.Patients.Features.Patients;
 /// <summary>
 /// Family members on other mobile numbers in the patient portal (PP-01): staff share a patient's records with a family
 /// member's account at the front desk, and in the portal an account holder adds a family member, both with a code sent to
-/// the patient's own number (the desk enters it as the patient reads it out). Both sides can end a link.
+/// the patient's own number (the desk enters it as the patient reads it out). The desk also sends a code to the family
+/// member's number and enters it as they read it out, so a number typed wrong shares nothing; in the portal the account
+/// holder signed in with their number by a code already. Both sides can end a link.
 /// </summary>
 internal static class PortalFamilyEndpoints
 {

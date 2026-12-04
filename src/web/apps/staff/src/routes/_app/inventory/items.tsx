@@ -490,24 +490,38 @@ function ItemEditor({
   });
   // The version the form was filled from, not a newer one read since (REL-04).
   const [loadedVersion] = useState(item?.version ?? null);
-  const [schedule, isControlled, isHighAlert, type, baseUnit, purchaseUnit, ceilingPrice, gstRate, telemedicineChoice] =
-    useWatch({
-      control: form.control,
-      name: [
-        'schedule',
-        'isControlled',
-        'isHighAlert',
-        'type',
-        'baseUnit',
-        'purchaseUnit',
-        'ceilingPrice',
-        'gstRate',
-        'telemedicineList',
-      ],
-    });
+  const [
+    schedule,
+    isControlled,
+    isHighAlert,
+    type,
+    baseUnit,
+    purchaseUnit,
+    ceilingPrice,
+    gstRate,
+    telemedicineChoice,
+    isColdChain,
+  ] = useWatch({
+    control: form.control,
+    name: [
+      'schedule',
+      'isControlled',
+      'isHighAlert',
+      'type',
+      'baseUnit',
+      'purchaseUnit',
+      'ceilingPrice',
+      'gstRate',
+      'telemedicineList',
+      'isColdChain',
+    ],
+  });
   const telemedicineList = toTelemedicineList(type, schedule, isControlled, telemedicineChoice);
-  // An existing drug handled less strictly keeps its class until a pharmacist approves the change (maker-checker).
-  const weakened = item !== null && weakensClass(item, { schedule, isControlled, isHighAlert, telemedicineList });
+  // An existing drug handled less strictly, or an item taken off the cold chain, keeps its class until a pharmacist
+  // approves the change (maker-checker).
+  const weakened =
+    item !== null && weakensClass(item, { schedule, isControlled, isHighAlert, telemedicineList, isColdChain });
+  const kind = type === 'Drug' ? 'drug' : 'item';
   // A ceiling raised or removed, or another GST rate, waits for someone who approves prices (maker-checker).
   const loosened =
     item !== null &&
@@ -770,7 +784,7 @@ function ItemEditor({
             {item?.pendingClass && (
               <MessageBar intent="info" layout="multiline">
                 <MessageBarBody>
-                  {`${item.pendingClass.requestedBy} asked on ${formatDateTime(item.pendingClass.requestedAt)} for this drug to be handled less strictly; it stays as it is until a pharmacist approves it in Approvals.`}
+                  {`${item.pendingClass.requestedBy} asked on ${formatDateTime(item.pendingClass.requestedAt)} for this ${kind} to be handled less strictly; it stays as it is until a pharmacist approves it in Approvals.`}
                 </MessageBarBody>
               </MessageBar>
             )}
@@ -778,8 +792,10 @@ function ItemEditor({
               <>
                 <MessageBar intent="warning" layout="multiline">
                   <MessageBarBody>
-                    This drug would be handled less strictly. The rest of the item is saved at once; its classification
-                    waits for a pharmacist to approve it.
+                    {item?.isColdChain && !isColdChain
+                      ? `This ${kind} would be taken off the cold chain: a refrigerator's temperature excursion would no longer hold its stock. `
+                      : `This ${kind} would be handled less strictly. `}
+                    The rest of the item is saved at once; its classification waits for a pharmacist to approve it.
                   </MessageBarBody>
                 </MessageBar>
                 <TextAreaField

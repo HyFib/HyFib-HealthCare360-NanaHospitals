@@ -336,7 +336,8 @@ public sealed class GoodsReceiptService(
 
     /// <summary>
     /// Makes an approved rate variance known: it changes nothing itself, the receipt is entered against it. The checker may not
-    /// be whoever raised the order: they agreed its rates, and a higher one is not theirs to accept.
+    /// be one of the order's makers (<see cref="PurchaseOrder.MakerPart"/>): whoever raised it, changed its draft (its rates
+    /// among them) or submitted it agreed its rates, and a higher one is not theirs to accept.
     /// </summary>
     internal async Task<Result<string>> ApplyRateVarianceAsync(ApprovalRequest approval, CancellationToken ct)
     {
@@ -347,10 +348,10 @@ public sealed class GoodsReceiptService(
             return Error.NotFound(nameof(PurchaseOrder), asked.PurchaseOrderId);
         }
 
-        if (order.CreatedBy is { } raiser && raiser == currentUser.UserId)
+        if (order.MakerPart(currentUser.UserId) is { } part)
         {
             return Error.Forbidden("grn.rate_variance_raiser",
-                $"You raised purchase order {order.Number}: someone else who approves purchases accepts a cost above the one it was approved at.");
+                $"You {part} purchase order {order.Number}: someone else who approves purchases accepts a cost above the one it was approved at.");
         }
 
         if (!order.IsReceivable)

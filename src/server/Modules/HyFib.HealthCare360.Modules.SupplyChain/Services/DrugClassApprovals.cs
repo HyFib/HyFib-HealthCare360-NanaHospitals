@@ -10,11 +10,12 @@ public sealed record DrugClassPayload(Guid ItemId, DrugSafetyClass Replaced, Dru
 public sealed record PendingDrugClass(Guid ApprovalId, DrugSafetyClass Asked, string RequestedBy, DateTimeOffset RequestedAt);
 
 /// <summary>
-/// A drug handled less strictly (no longer controlled, no longer high-alert, or on a lower schedule) is changed only when
-/// two people agree (maker-checker): whoever keeps the item master asks, and someone else who holds
-/// <see cref="SupplyChainPermissions.DrugClassApprove"/> (a pharmacist) decides. The rest of the item is saved at once, and
-/// the drug keeps its class until then. Made stricter, a class applies at once (<see cref="DrugSafetyClass"/>). The class
-/// is copied onto the ward's medicine orders when they are made, so the change reaches orders made after it.
+/// A drug handled less strictly (no longer controlled, no longer high-alert, on a lower schedule or a more open telemedicine
+/// list), or any item taken off the cold chain, is changed only when two people agree (maker-checker): whoever keeps the
+/// item master asks, and someone else who holds <see cref="SupplyChainPermissions.DrugClassApprove"/> (a pharmacist)
+/// decides. The rest of the item is saved at once, and the item keeps its class until then. Made stricter, a class applies
+/// at once (<see cref="DrugSafetyClass"/>). The class is copied onto the ward's medicine orders when they are made, so the
+/// change reaches orders made after it.
 /// </summary>
 public sealed class DrugClassApprovals(HospitalDbContext db, ICurrentUser current, IAuditLogger audit, IApprovals approvals, TimeProvider time)
 {
@@ -122,6 +123,11 @@ public sealed class DrugClassApprovals(HospitalDbContext db, ICurrentUser curren
             effects.Add("it is sold without a prescription");
         }
 
+        if (from.IsColdChain && !to.IsColdChain)
+        {
+            effects.Add("it is no longer kept at 2–8 °C: when a refrigerator holding it goes out of range, its stock there is no longer held for a decision");
+        }
+
         if (TelemedicineLists.Strictness(to.TelemedicineList) < TelemedicineLists.Strictness(from.TelemedicineList))
         {
             effects.Add(to.TelemedicineList switch
@@ -148,12 +154,15 @@ public sealed class DrugClassApprovals(HospitalDbContext db, ICurrentUser curren
     private static string Fit(string text, int length) => text.Length <= length ? text : text[..(length - 1)] + "…";
 }
 
-/// <summary>A drug handled less strictly: whoever keeps the item master asks, another who may approve it (a pharmacist) decides.</summary>
+/// <summary>
+/// A drug handled less strictly, or any item (a reagent too) taken off the cold chain: whoever keeps the item master asks,
+/// another who may approve it (a pharmacist) decides.
+/// </summary>
 internal sealed class DrugClassApproval(DrugClassApprovals classes) : IApprovalAction
 {
     public string Kind => DrugClassApprovals.Kind;
 
-    public string Title => "Drug classification";
+    public string Title => "Drug classification or cold chain";
 
     public string ApprovePermission => SupplyChainPermissions.DrugClassApprove;
 

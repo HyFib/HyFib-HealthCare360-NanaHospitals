@@ -21,6 +21,13 @@ public static class BillingNumberSeries
     public static NumberSeriesDefinition CreditNote { get; } =
         new("billing.creditnote", "Credit note", "Billing", "{FAC}CN{YY}{SEQ:6}", NumberResetPolicy.Yearly, MaxLength: 24) { GstDocument = true };
 
+    /// <summary>
+    /// A due written off as bad debt. It credits the bill in the books but is no GST credit note (it takes no GST off), so it
+    /// is numbered apart: the credit notes' series that GSTR-1 table 13 reports then has no numbers taken by write-offs.
+    /// </summary>
+    public static NumberSeriesDefinition WriteOff { get; } =
+        new("billing.writeoff", "Write-off", "Billing", "{FAC}WO{YY}{SEQ:6}", NumberResetPolicy.Yearly, MaxLength: 24);
+
     /// <summary>A supplementary invoice raising what a bill charged (CGST Act s.34(3)), a GST debit note.</summary>
     public static NumberSeriesDefinition DebitNote { get; } =
         new("billing.debitnote", "Debit note", "Billing", "{FAC}DB{YY}{SEQ:6}", NumberResetPolicy.Yearly, MaxLength: 24) { GstDocument = true };
@@ -47,5 +54,5 @@ public static class BillingNumberSeries
         new("doctorfees.payout", "Doctor payout", "Doctor fees", "{FAC}DP{YY}{SEQ:5}", NumberResetPolicy.Yearly, MaxLength: 24);
 
     internal static IEnumerable<NumberSeriesDefinition> All { get; } =
-        [OpBill, IpBill, Receipt, Refund, CreditNote, DebitNote, ReceiptReversal, RefundReversal, PaymentDispute, InsuranceClaim, PreAuthorisation, DoctorPayout];
+        [OpBill, IpBill, Receipt, Refund, CreditNote, WriteOff, DebitNote, ReceiptReversal, RefundReversal, PaymentDispute, InsuranceClaim, PreAuthorisation, DoctorPayout];
 }

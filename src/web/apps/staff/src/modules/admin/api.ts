@@ -65,6 +65,35 @@ export interface PasswordResetResponse {
   expiresAt: string;
 }
 
+/** A new account on a training or test server: its temporary password, shown once. */
+export interface TemporaryPasswordResponse {
+  userId: string;
+  temporaryPassword: string;
+  expiresAt: string;
+  /** The request for the user's roles and facilities, when they wait for a second administrator. */
+  approvalId?: string | null;
+  practitionerLinkApprovalId?: string | null;
+}
+
+/**
+ * A new account on the hospital's live server. Nobody is shown its temporary password: it goes to the account's own
+ * mobile number and e-mail address, at once (`sent`), or once a second administrator approves its roles (`approvalId`),
+ * who sees them in full; nobody can sign in to the account before.
+ */
+export interface NewAccountResponse {
+  userId: string;
+  /** Where it went, or goes once approved, masked: "mobile +91******3210". */
+  sentTo: string[];
+  sent: boolean;
+  /** When it stops working, once sent. */
+  expiresAt: string | null;
+  approvalId?: string | null;
+  practitionerLinkApprovalId?: string | null;
+}
+
+/** What adding a user answers: a training server shows the temporary password, the live server shows nobody. */
+export type UserCreatedResponse = TemporaryPasswordResponse | NewAccountResponse;
+
 /** Access asked for a user, waiting for a second administrator who may approve grants. */
 export interface PendingUserGrant {
   approvalId: string;
@@ -112,7 +141,6 @@ export interface SaveUserRequest {
   facilityIds: string[];
   defaultFacilityId: string | null;
   practitionerId: string | null;
-  temporaryPassword?: string | null;
   isActive?: boolean;
   version?: number;
   /** Why the user needs the roles added, for the administrator who approves them. */

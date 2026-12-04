@@ -151,7 +151,7 @@ internal static class PurchaseEndpoints
         return TypedResults.Ok(result);
     }
 
-    private static async Task<IResult> GetOrder(Guid id, HospitalDbContext db, CancellationToken ct)
+    private static async Task<IResult> GetOrder(Guid id, HospitalDbContext db, ICurrentUser currentUser, CancellationToken ct)
     {
         var o = await db.Set<PurchaseOrder>().AsNoTracking().Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == id, ct);
         if (o is null)
@@ -168,6 +168,7 @@ internal static class PurchaseEndpoints
             o.Lines.OrderBy(l => l.ItemName).Select(l => new PurchaseOrderLineDto(
                 l.Id, l.ItemId, l.ItemName, l.PurchaseUnit, l.Quantity, l.FreeQuantity, l.Rate, l.DiscountPercent, l.GstRate, l.TaxableAmount, l.CgstAmount,
                 l.SgstAmount, l.IgstAmount, l.LineTotal, l.ReceivedQuantity, l.PendingQuantity, l.ReceivedFreeQuantity)).ToList(),
-            o.Version));
+            o.Version,
+            o.MakerPart(currentUser.UserId)));
     }
 }

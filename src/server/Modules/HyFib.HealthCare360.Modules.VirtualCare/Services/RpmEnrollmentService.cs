@@ -48,7 +48,8 @@ public sealed class RpmEnrollmentService(HospitalDbContext db, ICurrentUser curr
             e => e.PatientId == patient.Id && e.ProgramId == program.Id && (e.Status == RpmEnrollmentStatus.Active || e.Status == RpmEnrollmentStatus.Paused), ct);
         if (duplicate)
         {
-            return Error.Conflict("rpm.already_enrolled", $"{patient.FullName} is already enrolled in {program.Name}.");
+            // Not by name: whoever enrols may not open a restricted patient's record.
+            return Error.Conflict("rpm.already_enrolled", $"This patient is already enrolled in {program.Name}.");
         }
 
         var today = time.Today();

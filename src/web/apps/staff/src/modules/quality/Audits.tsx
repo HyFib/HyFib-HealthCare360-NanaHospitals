@@ -304,6 +304,9 @@ function AuditBody({
   const close = useMutation({ mutationFn: () => auditApi.close(a.id, a.version), onSuccess: refresh });
   const error = complete.error ?? close.error;
   const open = a.status === 'Scheduled' || a.status === 'InProgress';
+  // A completed audit still takes a CAPA for a non-compliance whose CAPA was cancelled: it closes only once each has one.
+  const takesCapas = open || a.status === 'Completed';
+  const uncovered = a.findings.filter((f) => f.result === 'NonCompliant' && !f.capaId).length;
 
   return (
     <DialogBody>
@@ -323,7 +326,7 @@ function AuditBody({
               audit={a}
               finding={f}
               editable={open && a.canRecord}
-              canPlanCapa={canPlanCapa && open}
+              canPlanCapa={canPlanCapa && takesCapas}
               onSaved={refresh}
               onPlan={() => setPlanning(f)}
             />
@@ -347,6 +350,8 @@ function AuditBody({
               <MessageBarTitle>Please note</MessageBarTitle>
               The audit closes when every CAPA it raised is verified effective by someone other than its owner (on the
               corrective actions page).
+              {uncovered > 0 &&
+                ` ${uncovered === 1 ? 'One non-compliance has' : `${uncovered} non-compliances have`} no CAPA, as the one raised was cancelled: raise another for ${uncovered === 1 ? 'it' : 'each'} first.`}
             </MessageBarBody>
           </MessageBar>
         )}

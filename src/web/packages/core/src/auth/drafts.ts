@@ -152,6 +152,19 @@ export function clearDrafts(userId: string | null | undefined = current?.userId)
 }
 
 /**
+ * Whether the user has drafts here: typed since the app started, open, or kept on the computer, sealed. Signing out
+ * removes them (`clearDrafts`), so the app asks first, saying so, even when no form on the screen has changes: a form
+ * left earlier was told its draft is kept (review W-6).
+ */
+export function hasDrafts(userId: string | null | undefined): boolean {
+  if (!userId) {
+    return false;
+  }
+  const prefix = draftStorageKey(userId, '');
+  return [...memory.keys()].some((storageKey) => storageKey.startsWith(prefix)) || storedKeys(prefix).length > 0;
+}
+
+/**
  * Goes through the drafts other users left on the computer. Those older than `DRAFT_KEPT_DAYS` go, and so do any an older
  * HC360 kept unencrypted (clinical text nobody else may read, and which only its own user's key could seal again). Those
  * an older HC360 kept sealed without a time are given this one, so they go `DRAFT_KEPT_DAYS` from now.

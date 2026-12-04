@@ -1,0 +1,93 @@
+using HyFib.HealthCare360.Modules.Inpatient.Domain;
+
+namespace HyFib.HealthCare360.Modules.Inpatient.Tests;
+
+/// <summary>
+/// A medicine ordered only when required (SOS, PRN) is given no sooner than its order's least time between doses, and no more
+/// often in 24 hours than its order allows (MAR-1, review of 2 December 2026). An order without limits, a scheduled one and a
+/// dose with no order are not judged here.
+/// </summary>
+public sealed class PrnLimitsTests
+{
+    private static readonly DateTimeOffset Morning = IndiaClock.AtLocal(new DateOnly(2026, 12, 2), new TimeOnly(8, 0));
+
+    private static MedicationOrder Sos(decimal? hours = 6m, int? max = 4) =>
+        new() { DrugName = "Paracetamol 650 mg Tablet", Dose = "650 mg", Frequency = "SOS", MinIntervalHours = hours, MaxDosesPer24Hours = max };
+
+    [Fact]
+    public void A_dose_sooner_than_the_least_time_between_doses_is_refused_and_says_when_the_next_may_go()
+    {
+        var refused = PrnLimits.Refusal(Sos(), [Morning], Morning.AddHours(4));
+
+        refused!.Code.ShouldBe(PrnLimits.TooSoonCode);
+        refused.Message.ShouldContain("08:00");
+        refused.Message.ShouldContain("6 hours");
+        refused.Message.ShouldContain("14:00");
+    }
+
+    [Fact]
+    public void A_dose_once_the_least_time_has_passed_is_given() =>
+        PrnLimits.Refusal(Sos(), [Morning], Morning.AddHours(6)).ShouldBeNull();
+
+    [Fact]
+    public void A_dose_recorded_late_between_two_others_keeps_the_interval_both_ways() =>
+        PrnLimits.Refusal(Sos(), [Morning, Morning.AddHours(8)], Morning.AddHours(5))!.Code.ShouldBe(PrnLimits.TooSoonCode);
+
+    [Fact]
+    public void A_dose_beyond_the_most_in_24_hours_is_refused_and_says_when_the_next_may_go()
+    {
+        // Four-hourly at the least, four doses in 24 hours at the most: 07:00 is five hours after the 02:00 dose, but the fifth.
+        DateTimeOffset[] given = [Morning, Morning.AddHours(6), Morning.AddHours(12), Morning.AddHours(18)];
+
+        var refused = PrnLimits.Refusal(Sos(hours: 4), given, Morning.AddHours(23));
+
+        refused!.Code.ShouldBe(PrnLimits.DailyMaximumCode);
+        refused.Message.ShouldContain("4 doses in 24 hours");
+        refused.Message.ShouldContain("08:00", Case.Sensitive, "the first of them drops out of the 24 hours at 08:00 the next morning");
+        PrnLimits.Refusal(Sos(hours: 4), given, Morning.AddHours(24)).ShouldBeNull("the 08:00 dose is more than 24 hours before");
+    }
+
+    [Fact]
+    public void A_dose_recorded_late_that_would_put_a_later_24_hours_over_the_most_is_refused()
+    {
+        DateTimeOffset[] given = [Morning.AddHours(6), Morning.AddHours(12), Morning.AddHours(18), Morning.AddHours(24)];
+
+        PrnLimits.Refusal(Sos(hours: null), given, Morning.AddHours(2))!.Code.ShouldBe(PrnLimits.DailyMaximumCode);
+    }
+
+    [Theory]
+    [InlineData("TDS")]
+    [InlineData("STAT")]
+    [InlineData("As directed")]
+    public void An_order_that_is_not_given_when_required_is_not_judged(string frequency)
+    {
+        var order = Sos();
+        order.Frequency = frequency;
+
+        PrnLimits.Refusal(order, [Morning], Morning.AddMinutes(30)).ShouldBeNull();
+    }
+
+    [Fact]
+    public void An_order_without_limits_is_not_judged() =>
+        PrnLimits.Refusal(Sos(hours: null, max: null), [Morning, Morning.AddMinutes(10)], Morning.AddMinutes(20)).ShouldBeNull();
+
+    [Fact]
+    public void A_dose_two_days_apart_is_kept_two_days_apart() =>
+        PrnLimits.Refusal(Sos(hours: 48, max: null), [Morning], Morning.AddHours(30))!.Code.ShouldBe(PrnLimits.TooSoonCode);
+
+    [Theory]
+    [InlineData(6, 24)]
+    [InlineData(24, 24)]
+    [InlineData(48, 48)]
+    [InlineData(72, 72)]
+    public void The_doses_that_judge_one_are_those_of_24_hours_or_of_the_least_time_either_side(double hours, double reach) =>
+        PrnLimits.Reach(Sos(hours: (decimal)hours)).ShouldBe(TimeSpan.FromHours(reach), "the chart reads the doses given this far either side");
+
+    [Theory]
+    [InlineData(4, 6)]
+    [InlineData(5, 5)]
+    [InlineData(7, 4)]
+    [InlineData(0.5, 48)]
+    public void The_most_doses_in_24_hours_an_interval_allows(double hours, int doses) =>
+        PrnLimits.MostIn24Hours((decimal)hours).ShouldBe(doses);
+}

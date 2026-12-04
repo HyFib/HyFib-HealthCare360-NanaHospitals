@@ -18,9 +18,12 @@ import {
   requiredCallLabel,
   reviewHints,
   selectRange,
+  ASSIGNED_BY_HAND_HINT,
+  CALCULATED_FROM_ASSIGNED_HINT,
   TUBE_NUMBER_HINT,
 } from './flags';
 import bulkVerification from './bulkVerification.json';
+import numericResults from './numericResults.json';
 import unitSpellings from './unitSpellings.json';
 
 function range(partial: Partial<ReferenceRangeDto>): ReferenceRangeDto {
@@ -132,6 +135,19 @@ describe('numeric parsing', () => {
     expect(parseNumericResult('12..5')).toBeNull();
     expect(parseNumericResult('')).toBeNull();
     expect(parseNumericResult('1e5')).toBeNull();
+  });
+
+  // DX-5: the server's NumericResultTests read the same cases, so the screen previews what the server stores. A decimal comma
+  // ("3,5") used to be read as digit grouping, 35, and flagged against the interval as that.
+  it.each(numericResults.read.map((c) => [c.text, c] as const))(
+    'reads %j as the server does',
+    (_, { text, comparator, value }) => {
+      expect(parseNumericResult(text)).toEqual({ comparator, value });
+    },
+  );
+
+  it.each(numericResults.refused)('does not read %j as a number, as the server does not', (text) => {
+    expect(parseNumericResult(text)).toBeNull();
   });
 
   it('refuses a long run of digits that is not a number at once', () => {
@@ -266,6 +282,12 @@ describe('line interpretation while typing', () => {
       deltaExceeded: false,
     });
     expect(interpretLine(pending, { value: 'high' }, context).invalid).toMatch(/number/);
+    // A decimal comma is not read as digits: the technician is told how to write the number.
+    expect(interpretLine(pending, { value: '3,5' }, context)).toMatchObject({
+      flag: null,
+      invalid:
+        'Write decimals with a point (3.5, not 3,5), and commas only between groups of digits (1,20,000 or 120,000).',
+    });
     // Clearing a value that was never saved is not a change.
     expect(interpretLine(pending, { value: '' }, context)).toMatchObject({ flag: null, invalid: null, dirty: false });
     // Clearing a saved value is a change without a flag.
@@ -367,6 +389,47 @@ describe('verification hints', () => {
     expect(isReadyForBulkVerify(noticed, normal)).toBe(false);
     expect(isReadyForBulkVerify({ ...noticed, tubeNumberNotice: false }, normal)).toBe(true);
     expect(isReadyForBulkVerify({ ...noticed, tubeNumberNotice: undefined }, normal)).toBe(true);
+  });
+
+  // DX-1: a lab user put the analyser's value on this test from the unmatched results, perhaps over the analyser's word that
+  // it was another patient's. However normal, the pathologist reads why on the sample's own sheet: never in bulk.
+  it('never lets a result put on its test by hand from the unmatched results be verified in bulk, and says why', () => {
+    const normal = { flag: 'Normal' as const, deltaExceeded: false, invalid: null, dirty: false };
+    const assigned = line({
+      status: 'Entered',
+      value: '4.2',
+      flag: 'Normal',
+      instrumentCode: 'EM360',
+      instrumentStatus: 'F',
+      assignedFromUnmatched: true,
+      heldReasons: [
+        'A lab user put this analyser result on the test from the unmatched results, so a person verifies it.',
+        'The analyser named another patient for the sample: EM360 sent sample 1000000005 for VERMA RAVI.',
+      ],
+    });
+
+    expect(reviewHints(assigned, normal)).toEqual([ASSIGNED_BY_HAND_HINT]);
+    expect(isReadyForBulkVerify(assigned, normal)).toBe(false);
+    expect(isReadyForBulkVerify({ ...assigned, assignedFromUnmatched: false }, normal)).toBe(true);
+    expect(isReadyForBulkVerify({ ...assigned, assignedFromUnmatched: undefined }, normal)).toBe(true);
+  });
+
+  // Review item 5: a globulin HC360 worked from an albumin put on its test by hand carries that doubt with it.
+  it('never lets a value calculated from a result put on its test by hand be verified in bulk, and says why', () => {
+    const normal = { flag: 'Normal' as const, deltaExceeded: false, invalid: null, dirty: false };
+    const calculated = line({
+      status: 'Entered',
+      value: '3.1',
+      flag: 'Normal',
+      isCalculated: true,
+      calculatedFromAssigned: true,
+      heldReasons: ['Calculated by HC360: Total protein − Albumin = 7.2 − 4.1 = 3.1 g/dL.'],
+    });
+
+    expect(reviewHints(calculated, normal)).toEqual([CALCULATED_FROM_ASSIGNED_HINT]);
+    expect(isReadyForBulkVerify(calculated, normal)).toBe(false);
+    expect(isReadyForBulkVerify({ ...calculated, calculatedFromAssigned: false }, normal)).toBe(true);
+    expect(isReadyForBulkVerify({ ...calculated, calculatedFromAssigned: undefined }, normal)).toBe(true);
   });
 
   it('holds a normal value the analyser flagged, did not report as final, sent in another unit or commented on', () => {

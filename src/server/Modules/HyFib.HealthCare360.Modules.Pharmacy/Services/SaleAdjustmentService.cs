@@ -45,7 +45,8 @@ public sealed class SaleAdjustmentService(
     IOutbox outbox,
     IAuditLogger audit,
     ICurrentUser currentUser,
-    TimeProvider time)
+    TimeProvider time,
+    PatientAccessGuard guard)
 {
     /// <summary>A same-day invoice cancelled, its money paid back and its stock put back.</summary>
     public const string CancelKind = "pharmacy.sale_cancel";
@@ -66,6 +67,12 @@ public sealed class SaleAdjustmentService(
         if (sale is null)
         {
             return Error.NotFound(nameof(PharmacySale), saleId);
+        }
+
+        var access = await OpenableAsync(sale, ct);
+        if (access.IsFailure)
+        {
+            return access;
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -107,6 +114,13 @@ public sealed class SaleAdjustmentService(
         if (sale is null)
         {
             return Error.NotFound(nameof(PharmacySale), saleId);
+        }
+
+        // The request names the patient and lists their medicines: asked only by whoever may open the record, as the invoice is.
+        var access = await OpenableAsync(sale, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         if (sale.HandledBy(currentUser.UserId))
@@ -232,6 +246,12 @@ public sealed class SaleAdjustmentService(
         if (sale is null)
         {
             return Error.NotFound(nameof(PharmacySale), saleId);
+        }
+
+        var access = await OpenableAsync(sale, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         if (sale.Status == SaleStatus.Cancelled)
@@ -374,7 +394,7 @@ public sealed class SaleAdjustmentService(
         var writtenOff = new List<(StockMovement Movement, StockMovementType Type)>();
         foreach (var line in plan.Lines)
         {
-            var returned = line.Item.Return(line.Quantity);
+            var returned = line.Item.Return(line.Quantity, line.Refund);
             if (returned.IsFailure)
             {
                 return returned.Error!;
@@ -425,15 +445,17 @@ public sealed class SaleAdjustmentService(
 
         var main = applied.Value.PaidBack.OrderByDescending(p => p.Amount).FirstOrDefault();
         saleReturn.RefundAmount = plan.Refund;
+        saleReturn.RoundOff = plan.RoundOff;
         saleReturn.AdjustedAgainstDue = applied.Value.AdjustedAgainstDue;
         saleReturn.CashRefund = applied.Value.PaidBack.Sum(p => p.Amount);
         saleReturn.RefundMode = main?.Mode ?? PaymentMode.Cash;
         saleReturn.RefundReference = main?.Reference;
         db.Add(saleReturn);
         var returnedOn = HospitalClock.ToLocalDate(now);
-        if (sale.BuyerGstin is not null && returnedOn <= GstCreditNotes.LastDay(HospitalClock.ToLocalDate(sale.SoldAt)))
+        if (sale.BuyerGstin is not null && plan.Refund > 0 && returnedOn <= GstCreditNotes.LastDay(HospitalClock.ToLocalDate(sale.SoldAt)))
         {
             // The return of a B2B sale is a credit note, an e-invoice too (GST rule 48(4)): its IRN is asked for once it is made.
+            // One that gives nothing back (the last paisa of an invoice rounded down) reduces nothing, and is not one.
             await einvoiceQueue.QueueAsync(PharmacyReturnEInvoiceSource.Key, saleReturn.Id, saleReturn.FacilityId, returnedOn, ct);
         }
 
@@ -501,10 +523,18 @@ public sealed class SaleAdjustmentService(
     private static string Items(IEnumerable<(string Name, string Batch, decimal Quantity)> items) =>
         string.Join("; ", items.Select(i => $"{i.Name} × {StockErrors.Format(i.Quantity)} (batch {i.Batch})"));
 
+    /// <summary>
+    /// A registered patient's invoice is acted on only by whoever may open the patient's record (a restricted record:
+    /// <see cref="PatientAccessGuard.EnsureCanOpenAsync"/>), as the invoice itself opens; a walk-in customer's by anyone.
+    /// </summary>
+    private async Task<Result> OpenableAsync(PharmacySale sale, CancellationToken ct) =>
+        sale.PatientId is { } patientId ? await guard.EnsureCanOpenAsync(patientId, ct) : Result.Success();
+
+    /// <summary>The patient or customer as the approval request names them: a restricted patient by the initials (<see cref="PharmacyPrivacy.PartyAsync"/>).</summary>
     private async Task<string> PartyAsync(PharmacySale sale, CancellationToken ct)
     {
         var patient = sale.PatientId is { } patientId ? await PharmacyLookups.PatientAsync(db, patientId, ct) : null;
-        return patient is not null ? $"{patient.Name} ({patient.Uhid})" : sale.CustomerName ?? "Walk-in customer";
+        return patient is not null ? await PharmacyPrivacy.PartyAsync(guard, patient, ct) : sale.CustomerName ?? "Walk-in customer";
     }
 
     private async Task<string> InvoiceWordsAsync(PharmacySale sale, CancellationToken ct)

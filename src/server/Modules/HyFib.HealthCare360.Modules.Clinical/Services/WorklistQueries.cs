@@ -11,31 +11,92 @@ namespace HyFib.HealthCare360.Modules.Clinical.Services;
 /// Builds the physician desktop worklist (EMR-01) for one practitioner and day, within the current facility. As on the bed
 /// board and the ward round, restricted (VIP) patients are not named, and their clinical text is left out, for users who
 /// may not open restricted records; a patient in a sensitive category the user does not hold keeps their name and loses
-/// the clinical text (<see cref="WorklistRestriction"/>).
+/// the clinical text (<see cref="WorklistRestriction"/>). Start or Continue on a queue entry or a booking opens the
+/// signed-in doctor's own note on the visit (<see cref="WorklistQueueEntry.ConsultEncounterId"/>), never a colleague's.
 /// </summary>
 public sealed class WorklistQueries(HospitalDbContext db, PatientAccessGuard guard, TimeProvider time)
 {
     private const int ListLimit = 50;
 
-    public async Task<EmrWorklist> BuildAsync(DateOnly date, Guid? practitionerId, Guid? departmentId, CancellationToken ct)
+    /// <summary>
+    /// The worklist of <paramref name="practitionerId"/> (or the department's) on <paramref name="date"/>, as the signed-in
+    /// user sees it: <paramref name="viewerPractitionerId"/> is their practitioner record, whose own notes Start and Continue
+    /// open. <paramref name="continues"/> says whether they continue another doctor's open note as their own work (covering
+    /// for its author, or supervising the resident who wrote it): when they have no note of their own on a visit, Start and
+    /// Continue then open that note rather than start a second one.
+    /// </summary>
+    public async Task<EmrWorklist> BuildAsync(
+        DateOnly date, Guid? practitionerId, Guid? departmentId, Guid? viewerPractitionerId, Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlySet<Guid>>>? continues,
+        CancellationToken ct)
     {
         departmentId ??= practitionerId is { } pid
             ? await db.Set<Practitioner>().Where(p => p.Id == pid).Select(p => p.DepartmentId).FirstOrDefaultAsync(ct)
             : null;
 
+        var viewer = await ViewingDoctorAsync(viewerPractitionerId, ct);
         var worklist = new EmrWorklist(
             date,
             practitionerId,
             departmentId,
-            await QueueAsync(date, practitionerId, departmentId, ct),
-            await AppointmentsAsync(date, practitionerId, departmentId, ct),
+            await QueueAsync(date, practitionerId, departmentId, viewer, ct),
+            await AppointmentsAsync(date, practitionerId, departmentId, viewer, ct),
             practitionerId is { } p1 ? await OpenEncountersAsync(p1, ct) : [],
             practitionerId is { } p2 ? await UnsignedNotesAsync(p2, ct) : [],
             practitionerId is { } p3 ? await DraftPrescriptionsAsync(p3, ct) : [],
             practitionerId is { } p4 ? await ResultsAsync(p4, ct) : [],
             practitionerId is { } p5 ? await DeficienciesAsync(p5, ct) : []);
+        if (viewer is not null && continues is not null)
+        {
+            worklist = await WithCoveredNotesAsync(worklist, continues, ct);
+        }
+
         return await WithRestrictedRecordsMaskedAsync(worklist, ct);
     }
+
+    /// <summary>
+    /// The signed-in user's doctor (a consultant, resident or visiting doctor in the practitioner list), whose own note on a
+    /// visit Start or Continue opens; null for an account that writes for a doctor (a scribe, a nurse), which continues the
+    /// visit's latest note as before.
+    /// </summary>
+    private async Task<Guid?> ViewingDoctorAsync(Guid? viewerPractitionerId, CancellationToken ct)
+    {
+        if (viewerPractitionerId is not { } practitionerId)
+        {
+            return null;
+        }
+
+        var kind = await db.Set<Practitioner>().AsNoTracking().IgnoreQueryFilters().Where(p => p.Id == practitionerId)
+            .Select(p => (PractitionerKind?)p.Kind).FirstOrDefaultAsync(ct);
+        return kind is { } k && PractitionerKinds.IsDoctor(k) ? practitionerId : null;
+    }
+
+    /// <summary>
+    /// The visits where the viewing doctor has no note of their own and the visit's open note is one they continue (covering
+    /// for its author, or supervising the resident who wrote it): Start and Continue open that note.
+    /// </summary>
+    private static async Task<EmrWorklist> WithCoveredNotesAsync(EmrWorklist worklist, Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlySet<Guid>>> continues, CancellationToken ct)
+    {
+        var candidates = worklist.Queue.Where(q => q.ConsultEncounterId is null && q.EncounterStatus == EncounterStatus.InProgress).Select(q => q.EncounterId)
+            .Concat(worklist.Appointments.Where(a => a.ConsultEncounterId is null && a.EncounterStatus == EncounterStatus.InProgress).Select(a => a.EncounterId))
+            .OfType<Guid>()
+            .Distinct()
+            .ToList();
+        if (candidates.Count == 0)
+        {
+            return worklist;
+        }
+
+        var covered = await continues(candidates, ct);
+
+        return worklist with
+        {
+            Queue = [.. worklist.Queue.Select(q => q.ConsultEncounterId is null && q.EncounterId is { } id && covered.Contains(id) ? q with { ConsultEncounterId = id } : q)],
+            Appointments = [.. worklist.Appointments.Select(a => a.ConsultEncounterId is null && a.EncounterId is { } id && covered.Contains(id) ? a with { ConsultEncounterId = id } : a)],
+        };
+    }
+
+    /// <summary>The note Start or Continue opens: the viewing doctor's own on the visit, or for a scribe the visit's latest.</summary>
+    private static Guid? ConsultEncounter(Guid? viewer, Guid? own, Guid? latest) => viewer is null ? latest : own;
 
     private async Task<EmrWorklist> WithRestrictedRecordsMaskedAsync(EmrWorklist worklist, CancellationToken ct)
     {
@@ -43,7 +104,7 @@ public sealed class WorklistQueries(HospitalDbContext db, PatientAccessGuard gua
         return withheld.Count == 0 ? worklist : WorklistRestriction.Mask(worklist, withheld);
     }
 
-    private async Task<List<WorklistQueueEntry>> QueueAsync(DateOnly date, Guid? practitionerId, Guid? departmentId, CancellationToken ct)
+    private async Task<List<WorklistQueueEntry>> QueueAsync(DateOnly date, Guid? practitionerId, Guid? departmentId, Guid? viewer, CancellationToken ct)
     {
         if (departmentId is null && practitionerId is null)
         {
@@ -51,6 +112,7 @@ public sealed class WorklistQueries(HospitalDbContext db, PatientAccessGuard gua
         }
 
         var now = time.GetUtcNow();
+        var viewerId = viewer ?? Guid.Empty;
         var tokens = db.Set<QueueToken>().AsNoTracking().Where(t => t.TokenDate == date && t.Status != TokenStatus.Cancelled);
         if (departmentId is not null)
         {
@@ -80,6 +142,8 @@ public sealed class WorklistQueries(HospitalDbContext db, PatientAccessGuard gua
                     v.IsFollowUp,
                     Encounter = db.Set<Encounter>().Where(e => e.VisitId == t.VisitId).OrderByDescending(e => e.StartedAt)
                         .Select(e => new { e.Id, e.Status }).FirstOrDefault(),
+                    OwnEncounterId = db.Set<Encounter>().Where(e => e.VisitId == t.VisitId && e.PractitionerId == viewerId).OrderByDescending(e => e.StartedAt)
+                        .Select(e => (Guid?)e.Id).FirstOrDefault(),
                     HasAllergies = db.Set<Allergy>().Any(a => a.PatientId == t.PatientId && a.Status == AllergyStatus.Active),
                     HasCriticalAlerts = db.Set<PatientAlert>().Any(a => a.PatientId == t.PatientId && a.IsActive && a.Severity == AlertSeverity.Critical),
                 })
@@ -90,31 +154,38 @@ public sealed class WorklistQueries(HospitalDbContext db, PatientAccessGuard gua
                 r.Token.Id, r.Token.Label, r.Token.Status, r.Token.Priority, r.Token.VisitId, r.Token.PatientId, r.Uhid, r.FullName, r.Gender,
                 r.DateOfBirth is { } dob ? Age.Format(dob, date) : null, r.ChiefComplaint, r.IsFollowUp, r.Token.IssuedAt,
                 (int)Math.Max(0, ((r.Token.CalledAt ?? now) - r.Token.IssuedAt).TotalMinutes), r.Encounter?.Id, r.Encounter?.Status,
-                r.HasAllergies, r.HasCriticalAlerts))
+                r.HasAllergies, r.HasCriticalAlerts)
+        {
+            ConsultEncounterId = ConsultEncounter(viewer, r.OwnEncounterId, r.Encounter?.Id),
+        })
             .ToList();
     }
 
-    private async Task<List<WorklistAppointment>> AppointmentsAsync(DateOnly date, Guid? practitionerId, Guid? departmentId, CancellationToken ct)
+    private async Task<List<WorklistAppointment>> AppointmentsAsync(DateOnly date, Guid? practitionerId, Guid? departmentId, Guid? viewer, CancellationToken ct)
     {
         if (departmentId is null && practitionerId is null)
         {
             return [];
         }
 
-        var rows = await Appointments(date, practitionerId, departmentId).Take(200).ToListAsync(ct);
+        var rows = await Appointments(date, practitionerId, departmentId, viewer ?? Guid.Empty).Take(200).ToListAsync(ct);
         return rows.Select(r => new WorklistAppointment(
                 r.Appointment.Id, r.Appointment.Number, r.Appointment.StartsAt, r.Appointment.EndsAt, r.Appointment.Status, r.Appointment.VisitType,
                 r.Appointment.IsTelehealth, r.Appointment.Reason, r.Appointment.PatientId, r.Uhid, r.FullName, r.Gender,
                 r.DateOfBirth is { } dob ? Age.Format(dob, date) : null, r.Appointment.PractitionerId, r.PractitionerName, r.Appointment.VisitId,
-                r.Appointment.CheckedInAt, r.TokenLabel, r.EncounterId, r.EncounterStatus, r.HasAllergies, r.HasCriticalAlerts))
+                r.Appointment.CheckedInAt, r.TokenLabel, r.EncounterId, r.EncounterStatus, r.HasAllergies, r.HasCriticalAlerts)
+        {
+            ConsultEncounterId = ConsultEncounter(viewer, r.OwnEncounterId, r.EncounterId),
+        })
             .ToList();
     }
 
     /// <summary>
     /// The doctor's bookings for the day, or the department's when no doctor is chosen, in slot order. Cancelled and
-    /// rescheduled bookings are left out (the replacement booking is listed).
+    /// rescheduled bookings are left out (the replacement booking is listed). <paramref name="viewerId"/> is the signed-in
+    /// doctor, whose own note on each booking's visit is read beside the visit's latest one.
     /// </summary>
-    internal IQueryable<AppointmentRow> Appointments(DateOnly date, Guid? practitionerId, Guid? departmentId)
+    internal IQueryable<AppointmentRow> Appointments(DateOnly date, Guid? practitionerId, Guid? departmentId, Guid viewerId = default)
     {
         var (from, to) = ClinicalClock.RangeUtc(date, date);
         var appointments = db.Set<Appointment>().AsNoTracking()
@@ -141,6 +212,8 @@ public sealed class WorklistQueries(HospitalDbContext db, PatientAccessGuard gua
                        .OrderByDescending(t => t.IssuedAt).Select(t => t.Label).FirstOrDefault(),
                    EncounterId = encounter != null ? encounter.Id : null,
                    EncounterStatus = encounter != null ? encounter.Status : null,
+                   OwnEncounterId = db.Set<Encounter>().Where(e => a.VisitId != null && e.VisitId == a.VisitId && e.PractitionerId == viewerId)
+                       .OrderByDescending(e => e.StartedAt).Select(e => (Guid?)e.Id).FirstOrDefault(),
                    HasAllergies = db.Set<Allergy>().Any(x => x.PatientId == a.PatientId && x.Status == AllergyStatus.Active),
                    HasCriticalAlerts = db.Set<PatientAlert>().Any(x => x.PatientId == a.PatientId && x.IsActive && x.Severity == AlertSeverity.Critical),
                };
@@ -204,6 +277,7 @@ internal sealed record AppointmentRow
     public string? TokenLabel { get; init; }
     public Guid? EncounterId { get; init; }
     public EncounterStatus? EncounterStatus { get; init; }
+    public Guid? OwnEncounterId { get; init; }
     public bool HasAllergies { get; init; }
     public bool HasCriticalAlerts { get; init; }
 }

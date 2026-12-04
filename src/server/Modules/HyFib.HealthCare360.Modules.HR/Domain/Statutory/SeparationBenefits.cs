@@ -35,7 +35,7 @@ public static class Gratuity
                 $"{years} year(s) and {remainder} day(s) of service: gratuity needs five years' continuous service.");
         }
 
-        var qualifying = years + (remainder > 182 ? 1 : 0);
+        var qualifying = years + (MoreThanSixMonths(joined, lastWorkingDay, years) ? 1 : 0);
         if (years == 4 && worked >= 240 && qualifying < 5)
         {
             qualifying = 5;
@@ -46,6 +46,14 @@ public static class Gratuity
         return new GratuityResult(true, years, remainder, qualifying, monthlyWages, formula, amount, formula > Ceiling, law,
             $"₹{Money.FormatInr(monthlyWages)} × 15/26 × {qualifying} year(s)" + (formula > Ceiling ? ", capped at ₹20,00,000." : "."));
     }
+
+    /// <summary>
+    /// Whether the service after the last of <paramref name="completedYears"/> completed years, to and including the last working
+    /// day, is more than six calendar months: six months are 181 to 184 days, depending on the months, so they are counted as
+    /// months from the anniversary of joining, not as 182 days.
+    /// </summary>
+    public static bool MoreThanSixMonths(DateOnly joined, DateOnly lastWorkingDay, int completedYears) =>
+        lastWorkingDay.AddDays(1) > joined.AddYears(completedYears).AddMonths(6);
 
     /// <summary>Completed years of service and the days after the last completed year (to and including the last working day).</summary>
     public static (int Years, int Days) Service(DateOnly joined, DateOnly lastWorkingDay)

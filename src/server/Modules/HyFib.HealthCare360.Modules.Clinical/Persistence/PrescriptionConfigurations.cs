@@ -56,6 +56,7 @@ internal sealed class PrescriptionItemConfiguration : IEntityTypeConfiguration<P
         b.Property(x => x.Dose).HasMaxLength(64);
         b.Property(x => x.CustomFrequency).HasMaxLength(64);
         b.Property(x => x.DosesPerDay).HasPrecision(9, 4);
+        b.Property(x => x.MinIntervalHours).HasPrecision(5, 2);
         b.Property(x => x.Quantity).HasPrecision(10, 2);
         b.Property(x => x.Instructions).HasMaxLength(500);
         b.Property(x => x.ControlledSchedule).HasMaxLength(8);

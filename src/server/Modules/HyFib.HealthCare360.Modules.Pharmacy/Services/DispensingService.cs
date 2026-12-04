@@ -429,8 +429,9 @@ public sealed class DispensingService(
                 p.HandedOver, p.Substitution, p.Request.SubstitutionReason?.Trim(), p.Request.PrescriberConsent));
         }
 
-        // The register is dated when the line is written, with the balance after the movement made now: a sale entered from
-        // paper keeps the paper's time in its remark, not in the line's date, or the running balance would be out of order.
+        // The register is dated as the stock moved, at the ledger row's time stamped under the item's lock, with the balance
+        // after that movement: a sale entered from paper keeps the paper's time in its remark, not in the line's date, or the
+        // running balance would be out of order.
         register.Record(sale.FacilityId, issued.Value.Movements, StockMovementType.Dispense, inward: false, reference,
             PharmacyLookups.Party(patient, null, sale.PrescriberName, sale.PrescriberRegistrationNumber, sale.PrescriptionNumber), items, now);
 
@@ -664,8 +665,9 @@ public sealed class DispensingService(
             await einvoices.QueueAsync(PharmacyEInvoiceSource.Key, sale.Id, sale.FacilityId, HospitalClock.ToLocalDate(sale.SoldAt), ct);
         }
 
-        // The register is dated when the line is written, with the balance after the movement made now: a sale entered from
-        // paper keeps the paper's time in its remark, not in the line's date, or the running balance would be out of order.
+        // The register is dated as the stock moved, at the ledger row's time stamped under the item's lock, with the balance
+        // after that movement: a sale entered from paper keeps the paper's time in its remark, not in the line's date, or the
+        // running balance would be out of order.
         register.Record(sale.FacilityId, issued.Value.Movements, StockMovementType.Sale, inward: false, reference,
             PharmacyLookups.Party(patient, customerName, sale.PrescriberName, sale.PrescriberRegistrationNumber, sale.PrescriptionNumber), items, now);
 

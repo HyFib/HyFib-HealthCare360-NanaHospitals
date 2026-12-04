@@ -67,7 +67,7 @@ import {
 } from '@/modules/pharmacy/counter';
 import { controlledItems, itemsFromErrorData, planBatchIssue } from '@/modules/pharmacy/dispense';
 import { MedicineSearch } from '@/modules/pharmacy/MedicineSearch';
-import { scannedBatchProblem } from '@/modules/pharmacy/tags';
+import { sameLot, scannedBatchProblem } from '@/modules/pharmacy/tags';
 import { NOT_A_PAPER_SALE, paperSaleOf, paperSaleProblemsOf, type PaperSaleEntry } from '@/modules/pharmacy/paperSale';
 import { PaperSaleFields } from '@/modules/pharmacy/PaperSaleFields';
 import { PaymentPanel } from '@/modules/pharmacy/PaymentPanel';
@@ -302,8 +302,15 @@ function CounterSalePage() {
     const scannedBatchId = row.scanned?.batchId ?? null;
     const existing = cart.find((l) => l.item.itemId === row.itemId);
     if (existing) {
-      // One line sells one batch: a tag of another batch is not added to a line that already has one.
-      if (scannedBatchId && existing.batchId && existing.batchId !== scannedBatchId) {
+      // One line sells one batch: a tag of another batch is not added to a line that already has one. Another stock row
+      // of the line's own lot (the same batch number, expiry and MRP, from another supplier) is the same batch.
+      const lineBatch = stock.batches.get(row.itemId)?.find((b) => b.batchId === existing.batchId);
+      if (
+        scannedBatchId &&
+        existing.batchId &&
+        existing.batchId !== scannedBatchId &&
+        !sameLot(lineBatch, row.scanned)
+      ) {
         notify.warning(
           `${row.name} is already on the bill with another batch`,
           `Batch ${row.scanned?.batchNumber} was not added. Sell it on its own bill, or change the line's batch first.`,

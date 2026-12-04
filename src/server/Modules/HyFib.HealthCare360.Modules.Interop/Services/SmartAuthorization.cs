@@ -3,6 +3,7 @@ using System.Text;
 using HyFib.HealthCare360.Modules.Interop.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Platform.Identity;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -204,7 +205,15 @@ internal sealed class SmartAuthorization(HospitalDbContext db, IPermissionServic
 
     /// <summary>
     /// Exchanges an authorization code (RFC 6749 §4.1.3 with PKCE): the client and redirect URI it was issued for, the
-    /// verifier of its challenge, unexpired and unused. A code presented twice revokes the token it was exchanged for.
+    /// verifier of its challenge, unexpired and unused. A code presented twice, by the client it was issued to with the
+    /// redirect URI and verifier it was issued for, revokes the token it was exchanged for. Those are checked first:
+    /// someone holding only an intercepted code (a public app's client id is no secret) is refused, and cannot so end the
+    /// app's token.
+    /// <para>
+    /// The code is claimed by one conditional update (unused, so used now) in the transaction that issues the token: of two
+    /// exchanges of it at once, the second's update waits for the first to commit and then claims nothing, so it is refused
+    /// as a code used before and revokes the token the first was issued, as a third exchange later would. Never two tokens.
+    /// </para>
     /// </summary>
     public async Task<(SmartTokenIssued? Issued, OAuthError? Error)> RedeemCodeAsync(SmartClient client, string? code, string? redirectUri, string? verifier, CancellationToken ct)
     {
@@ -221,30 +230,63 @@ internal sealed class SmartAuthorization(HospitalDbContext db, IPermissionServic
             return (null, OAuthError.InvalidGrant("The code is not valid for this client."));
         }
 
-        if (issued.RedeemedAt is not null)
+        if (issued.RedirectUri != redirectUri || !SecretTokens.FixedTimeEquals(Challenge(verifier), issued.CodeChallenge))
         {
-            // RFC 6749 §4.1.2: a code used twice may have been stolen, so what it was exchanged for stops working.
-            await db.Set<SmartAccessToken>().Where(t => t.Id == issued.TokenId && t.RevokedAt == null)
-                .ExecuteUpdateAsync(t => t.SetProperty(x => x.RevokedAt, now), ct);
-            return (null, OAuthError.InvalidGrant("The code was used before."));
+            return (null, OAuthError.InvalidGrant("The redirect_uri or code_verifier does not match the code."));
         }
 
-        if (issued.ExpiresAt <= now || issued.RedirectUri != redirectUri
-            || !SecretTokens.FixedTimeEquals(Challenge(verifier), issued.CodeChallenge))
+        if (issued.RedeemedAt is not null)
         {
-            return (null, OAuthError.InvalidGrant("The code has expired, or the redirect_uri or code_verifier does not match it."));
+            return (null, await UsedBeforeAsync(issued.Id, now, ct));
+        }
+
+        if (issued.ExpiresAt <= now)
+        {
+            return (null, OAuthError.InvalidGrant("The code has expired."));
+        }
+
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        var codeId = issued.Id;
+        if (await db.Set<SmartAuthorizationCode>().Where(c => c.Id == codeId && c.RedeemedAt == null)
+                .ExecuteUpdateAsync(c => c.SetProperty(x => x.RedeemedAt, now), ct) == 0)
+        {
+            // Another exchange of the code claimed it at this moment, and has committed: it was used before.
+            var refusal = await UsedBeforeAsync(codeId, now, ct);
+            await CommitAsync(transaction, ct);
+            return (null, refusal);
         }
 
         issued.RedeemedAt = now;
         if (!await MayReadAsync(issued.UserId, issued.FacilityId, ct))
         {
-            await db.SaveChangesAsync(ct);
+            await CommitAsync(transaction, ct);
             return (null, OAuthError.InvalidGrant("The staff member who authorized the app may no longer read FHIR at this facility."));
         }
 
         var token = await IssueAsync(client, "authorization_code", issued.UserId, issued.FacilityId, issued.PatientId,
             SmartScopes.ParseStored(issued.Scopes), issued.LaunchPatient, ct, issued);
+        await CommitAsync(transaction, ct);
         return (token, null);
+    }
+
+    /// <summary>
+    /// RFC 6749 §4.1.2: a code used twice may have been stolen, so the token it was exchanged for (as committed) stops
+    /// working, and the exchange is refused.
+    /// </summary>
+    private async Task<OAuthError> UsedBeforeAsync(Guid codeId, DateTimeOffset now, CancellationToken ct)
+    {
+        var tokenId = await db.Set<SmartAuthorizationCode>().AsNoTracking().Where(c => c.Id == codeId).Select(c => c.TokenId).FirstOrDefaultAsync(ct);
+        await db.Set<SmartAccessToken>().Where(t => t.Id == tokenId && t.RevokedAt == null)
+            .ExecuteUpdateAsync(t => t.SetProperty(x => x.RevokedAt, now), ct);
+        return OAuthError.InvalidGrant("The code was used before.");
+    }
+
+    private static async Task CommitAsync(IDbContextTransaction? transaction, CancellationToken ct)
+    {
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
     }
 
     private async Task<SmartTokenIssued> IssueAsync(

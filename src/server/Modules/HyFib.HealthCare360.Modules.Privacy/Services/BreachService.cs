@@ -114,7 +114,7 @@ public sealed class BreachService(
             return Error.Field("awareAt", "The time the hospital became aware cannot be in the future.");
         }
 
-        var breach = new Breach();
+        var breach = new Breach { AwareAt = request.AwareAt };
         Apply(breach, request);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         breach.BreachNumber = await numbers.NextAsync(PrivacyNumberSeries.Breach, null, ct);
@@ -151,9 +151,11 @@ public sealed class BreachService(
                 return Error.Rule("privacy.breach_closed", "A closed breach cannot be changed.");
             }
 
-            if (request.AwareAt > time.GetUtcNow())
+            // Once the Board or CERT-In has been told it stays: their deadlines run from it.
+            var aware = breach.ChangeAwareAt(request.AwareAt, time.GetUtcNow());
+            if (aware.IsFailure)
             {
-                return Error.Field("awareAt", "The time the hospital became aware cannot be in the future.");
+                return aware;
             }
 
             db.SetExpectedVersion(breach, version);
@@ -652,11 +654,11 @@ public sealed class BreachService(
             breach.CertInReference, breach.IsCertInReportOverdue(time.GetUtcNow()));
     }
 
+    /// <summary>The request's details, but when the hospital became aware, which is set as the breach is recorded and changed only by <see cref="Breach.ChangeAwareAt"/>.</summary>
     private static void Apply(Breach breach, SaveBreachRequest request)
     {
         breach.Title = request.Title.Trim();
         breach.Description = request.Description.Trim();
-        breach.AwareAt = request.AwareAt;
         breach.OccurredFrom = request.OccurredFrom;
         breach.OccurredTo = request.OccurredTo;
         breach.Nature = [.. (request.Nature ?? []).Distinct().Select(n => n.ToString())];

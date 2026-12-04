@@ -65,28 +65,63 @@ export interface ParsedNumber {
 }
 
 /**
- * Parses a numeric result like the server: "12.5", "-2.5", "1,20,000" (Indian digit grouping), "<0.01", "≥ 600".
- * Returns null when the text is not a number.
+ * Parses a numeric result like the server (ResultInterpreter.TryParseNumeric): "12.5", "-2.5", "<0.01", "≥ 600", and
+ * digits grouped by commas the Indian way ("1,20,000", "1,23,456.7") or the Western way ("120,000", "123,456.7"). A
+ * comma anywhere else is not grouping: a decimal comma ("0,3", "3,5") or a slip ("12,34") is not a number, and neither is
+ * a space between digits, so neither is ever read as 3 or 35. Both are tested against numericResults.json. Returns null
+ * when the text is not a number.
  */
 export function parseNumericResult(raw: string | null | undefined): ParsedNumber | null {
   if (!raw) {
     return null;
   }
-  let text = raw.replace(/\s/g, '').replace(/,/g, '').replace(/≤/g, '<=').replace(/≥/g, '>=');
+  let text = raw.trim().replace(/≤/g, '<=').replace(/≥/g, '>=');
   let comparator: ParsedNumber['comparator'] = null;
   for (const candidate of ['<=', '>=', '<', '>'] as const) {
     if (text.startsWith(candidate)) {
       comparator = candidate;
-      text = text.slice(candidate.length);
+      text = text.slice(candidate.length).trimStart();
       break;
     }
   }
-  // Digits, then a point and more digits if any: written so a long string that is not a number fails in linear time.
-  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text)) {
+  let sign = '';
+  if (text.startsWith('-') || text.startsWith('+')) {
+    sign = text.charAt(0);
+    text = text.slice(1).trimStart();
+  }
+  const point = text.indexOf('.');
+  const whole = point < 0 ? text : text.slice(0, point);
+  const fraction = point < 0 ? '' : text.slice(point + 1);
+  // Checked part by part, each in linear time, so a long string that is not a number fails fast.
+  if ((whole === '' && fraction === '') || !/^\d*$/.test(fraction) || !isWholeNumber(whole)) {
     return null;
   }
-  const value = Number(text);
+  const value = Number(`${sign}${whole.replaceAll(',', '') || '0'}${fraction ? `.${fraction}` : ''}`);
   return Number.isFinite(value) ? { comparator, value } : null;
+}
+
+/**
+ * The digits before the decimal point: none (".5"), plain digits, or digits grouped by commas the Indian way (one or two
+ * digits, then groups of two, then a last group of three: 1,23,456) or the Western way (one to three digits, then groups
+ * of three: 123,456). A grouped number does not start with 0: "0,300" is a decimal comma, not three hundred.
+ */
+function isWholeNumber(whole: string): boolean {
+  if (!whole.includes(',')) {
+    return /^\d*$/.test(whole);
+  }
+  const groups = whole.split(',');
+  if (
+    groups.some((group) => !/^\d+$/.test(group)) ||
+    groups[0]!.startsWith('0') ||
+    groups[groups.length - 1]!.length !== 3
+  ) {
+    return false;
+  }
+  const first = groups[0]!.length;
+  const between = groups.slice(1, -1);
+  const western = first <= 3 && between.every((group) => group.length === 3);
+  const indian = first <= 2 && between.every((group) => group.length === 2);
+  return western || indian;
 }
 
 function isSexSpecific(range: ReferenceRangeDto): boolean {
@@ -345,7 +380,12 @@ export function interpretLine(
   if (type === 'Numeric') {
     const parsed = parseNumericResult(value);
     if (!parsed) {
-      return { ...base, invalid: 'Enter a number, for example 12.5, <0.01 or >600.' };
+      return {
+        ...base,
+        invalid: value.includes(',')
+          ? 'Write decimals with a point (3.5, not 3,5), and commas only between groups of digits (1,20,000 or 120,000).'
+          : 'Enter a number, for example 12.5, <0.01 or >600.',
+      };
     }
     const limits: NumericLimits | null = range
       ? { low: range.low, high: range.high, criticalLow: range.criticalLow, criticalHigh: range.criticalHigh }
@@ -475,12 +515,26 @@ type ReviewedLine = Pick<
   | 'instrumentStatus'
   | 'instrumentComment'
   | 'tubeNumberNotice'
+  | 'assignedFromUnmatched'
+  | 'calculatedFromAssigned'
   | 'told'
 >;
 
 /** Why a result for a tube whose number may have been mistyped is never ready for bulk verification. */
 export const TUBE_NUMBER_HINT =
   "Tube number may be mistyped: check the patient's name on the analyser against the tube's label";
+
+/**
+ * Why a result whose test a lab user gave an analyser's result from the unmatched results is never ready for bulk
+ * verification: a person chose the tube, perhaps over the analyser's word that it was another patient's (the reasons say
+ * which). That doubt stays when a value is entered again.
+ */
+export const ASSIGNED_BY_HAND_HINT =
+  'An analyser result was put on this test by hand from the unmatched results: read why before verifying';
+
+/** Why a value HC360 calculated from a result put on its test by hand is never ready for bulk verification either. */
+export const CALCULATED_FROM_ASSIGNED_HINT =
+  'Calculated from a result put on its test by hand from the unmatched results: read why on that result before verifying';
 
 /**
  * Why a pathologist should look at a result before verifying it (the same facts that stop auto-validation, the
@@ -494,6 +548,12 @@ export function reviewHints(
   const hints: string[] = [];
   if (line.tubeNumberNotice) {
     hints.push(TUBE_NUMBER_HINT);
+  }
+  if (line.assignedFromUnmatched) {
+    hints.push(ASSIGNED_BY_HAND_HINT);
+  }
+  if (line.calculatedFromAssigned) {
+    hints.push(CALCULATED_FROM_ASSIGNED_HINT);
   }
   if (interpretation.invalid) {
     hints.push(interpretation.invalid);

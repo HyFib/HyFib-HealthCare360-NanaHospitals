@@ -27,6 +27,7 @@ import { PriorityBadge } from '@/modules/lab/badges';
 import { DiagnosticReportBadge } from '@/modules/lab/common/DiagnosticReportBadge';
 import { DateRangeFields } from '@/modules/lab/common/DateRangeFields';
 import { useDiagnosticsLive } from '@/modules/lab/common/live';
+import { RecordPrivacyBadge } from '@/modules/lab/common/RecordPrivacyBadge';
 import { searchDate, searchOneOf, searchPage, searchText } from '@/modules/lab/common/search';
 import {
   CARDIOLOGY_PERMISSIONS,
@@ -202,6 +203,7 @@ function CardiologyStudiesPage() {
                 <span className={styles.cell}>
                   <span className={styles.row}>
                     <Text weight="semibold">{study.patientName}</Text>
+                    <RecordPrivacyBadge isRestricted={study.isRestricted} isConfidential={study.isConfidential} />
                     <PriorityBadge priority={study.priority} />
                   </span>
                   <Caption1 className={styles.muted}>

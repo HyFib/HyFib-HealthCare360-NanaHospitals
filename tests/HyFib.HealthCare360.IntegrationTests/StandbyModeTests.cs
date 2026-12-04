@@ -103,19 +103,25 @@ public sealed class StandbyModeTests
 
             // A save already waiting when the standby went: PostgreSQL commits it here when its wait is given up, and says so.
             // A row lock takes a transaction id, so its commit waits for the standby; it is a query, so it is not refused.
+            // Only this save's wait is watched and given up. The server's own work can be waiting for the standby too (and is
+            // given up when its command times out, even between the two reads of the count): each such save is committed here
+            // alone as well, and counted, as it should. So the count rises by this save at least.
+            int savedHereOnly;
             await using (var scope = hospital.Services.CreateAsyncScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
                 await using var transaction = await db.Database.BeginTransactionAsync(Ct);
+                var backend = await db.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").SingleAsync(Ct);
                 await db.Database.ExecuteSqlRawAsync("SELECT id FROM identity.users ORDER BY id LIMIT 1 FOR UPDATE", Ct);
                 var commit = transaction.CommitAsync(Ct);
-                await WaitUntilAsync(async () => await CountAsync(superuser, "SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'SyncRep'") > 0,
-                    "the commit waits for the standby");
-                await ExecuteAsync(superuser, "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE wait_event = 'SyncRep'");
+                var waiting = $"FROM pg_stat_activity WHERE pid = {backend} AND wait_event = 'SyncRep'";
+                await WaitUntilAsync(async () => await CountAsync(superuser, $"SELECT count(*) {waiting}") > 0, "the commit waits for the standby");
+                savedHereOnly = mode.SavedHereOnly.Count;
+                await ExecuteAsync(superuser, $"SELECT pg_cancel_backend(pid) {waiting}");
                 await commit;
             }
 
-            mode.SavedHereOnly.Count.ShouldBe(1, "the save PostgreSQL committed on this server alone is counted");
+            mode.SavedHereOnly.Count.ShouldBeGreaterThanOrEqualTo(savedHereOnly + 1, "the save PostgreSQL committed on this server alone is counted");
             (await admin.GetAsync<SystemHealthReport>(Health)).Warnings.ShouldContain(w => w.Code == "replication.saved_here_only" && w.Severity == "critical");
 
             // Strict replication suspended (Enable-HC360Replication.ps1 -Asynchronous): saves go on, and System health warns.

@@ -75,7 +75,8 @@ public sealed record StopDietOrderRequest(string Reason);
 
 public sealed record GenerateMealPlanRequest(DateOnly? Date);
 
-public sealed record MealPlanResult(DateOnly Date, int MealsAdded, int MealsCancelled, int MealsPlanned, int ChargesPosted);
+/// <param name="MealsMoved">Meals still to be served taken to the ward and bed the patient moved to.</param>
+public sealed record MealPlanResult(DateOnly Date, int MealsAdded, int MealsCancelled, int MealsPlanned, int ChargesPosted, int MealsMoved = 0);
 
 public sealed record PlannedMealDto(
     Guid Id,

@@ -87,7 +87,11 @@ internal static class OrderEndpoints
     private static async Task<IResult> CancelItem(Guid itemId, CancelOrderRequest request, ClinicalOrderService orders, CancellationToken ct) =>
         (await orders.CancelItemAsync(itemId, request.Reason, ct)).ToOk();
 
-    /// <summary>For services performed at the bedside or in clinic (procedures); diagnostics update their lines through reports.</summary>
+    /// <summary>
+    /// For the work no department closes on the order: procedures at the bedside or in clinic, operations, diets and
+    /// consultations (<see cref="ClinicalOrderService.ClinicianClosedCategories"/>). Diagnostics complete their lines through
+    /// released reports; any other line is refused (422 <c>order_item.department_closes</c>).
+    /// </summary>
     private static async Task<IResult> UpdateItemStatus(Guid itemId, UpdateOrderItemStatusRequest request, ClinicalOrderService orders, CancellationToken ct) =>
         (await orders.UpdateItemStatusAsync(itemId, request.Status, request.ResultReference, ct)).ToOk();
 }

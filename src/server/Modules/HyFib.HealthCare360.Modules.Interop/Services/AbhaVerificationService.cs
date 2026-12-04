@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using HyFib.HealthCare360.Modules.Interop.Abdm;
 using HyFib.HealthCare360.Modules.Interop.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using Microsoft.Extensions.Logging;
 
 namespace HyFib.HealthCare360.Modules.Interop.Services;
@@ -51,11 +52,18 @@ public sealed record AbhaVerificationView(
 /// year of birth by the matching rule of <see cref="Demographics"/>, exact on the year unless the record's date of birth
 /// is estimated). The record is not changed: what differs is shown, and the desk corrects the record if the patient
 /// agrees. At most three codes to a patient in fifteen minutes, three tries at each, ten minutes each.
+/// <para>
+/// A check shows who the ABHA belongs to (name, ABHA address, gender, year of birth), so starting one, entering its code
+/// and listing a patient's checks follow the rule of the patient's record (EHR-07): a restricted (VIP) record, or one
+/// merged into a restricted record, only for staff who may open it (<see cref="PatientAccessGuard.EnsureCanOpenRecordKeptAsync"/>),
+/// with a refusal that names nothing about the patient.
+/// </para>
 /// </summary>
 internal sealed partial class AbhaVerificationService(
     HospitalDbContext db,
     AbhaClient abha,
     IFieldProtector protector,
+    PatientAccessGuard guard,
     IAuditLogger audit,
     TimeProvider time,
     ILogger<AbhaVerificationService> log)
@@ -65,6 +73,11 @@ internal sealed partial class AbhaVerificationService(
 
     public async Task<Result<AbhaVerificationView>> StartAsync(Guid patientId, AbhaVerificationStart input, CancellationToken ct)
     {
+        if ((await guard.EnsureCanOpenRecordKeptAsync(patientId, ct)).Error is { } denied)
+        {
+            return denied;
+        }
+
         var patient = await db.Set<Patient>().AsNoTracking().FirstOrDefaultAsync(p => p.Id == patientId, ct);
         if (patient is null)
         {
@@ -136,6 +149,11 @@ internal sealed partial class AbhaVerificationService(
         if (check is null)
         {
             return Error.NotFound("abdm.abha_check_not_found", "That ABHA check was not found.");
+        }
+
+        if ((await guard.EnsureCanOpenRecordKeptAsync(check.PatientId, ct)).Error is { } denied)
+        {
+            return denied;
         }
 
         if (check.Status != AbhaVerificationStatus.CodeSent)
@@ -214,12 +232,20 @@ internal sealed partial class AbhaVerificationService(
     }
 
     /// <summary>The patient's last five checks, newest first.</summary>
-    public async Task<IReadOnlyList<AbhaVerificationView>> ListAsync(Guid patientId, CancellationToken ct) =>
-        [.. (await db.Set<AbdmAbhaVerification>().AsNoTracking()
+    public async Task<Result<IReadOnlyList<AbhaVerificationView>>> ListAsync(Guid patientId, CancellationToken ct)
+    {
+        if ((await guard.EnsureCanOpenRecordKeptAsync(patientId, ct)).Error is { } denied)
+        {
+            return denied;
+        }
+
+        var checks = await db.Set<AbdmAbhaVerification>().AsNoTracking()
             .Where(v => v.PatientId == patientId)
             .OrderByDescending(v => v.CreatedAt)
             .Take(5)
-            .ToListAsync(ct)).Select(View)];
+            .ToListAsync(ct);
+        return Result<IReadOnlyList<AbhaVerificationView>>.Ok([.. checks.Select(View)]);
+    }
 
     /// <summary>A year of birth from ABDM's date: <c>dd-MM-yyyy</c>, <c>yyyy-MM-dd</c> or the year alone.</summary>
     public static int? YearOf(string? dob) =>

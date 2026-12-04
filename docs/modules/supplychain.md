@@ -24,7 +24,7 @@ are local (IST) calendar dates through `HospitalClock` / `TimeProvider`.
 | `inventory.indents.raise` | Raise (and cancel own) indents | StoreKeeper, HospitalAdmin, Nurse, Pharmacist |
 | `inventory.indents.issue` | Approve (reserve), issue, reject and close indents | StoreKeeper, HospitalAdmin |
 | `inventory.transfers` | Dispatch, receive and cancel transfers | StoreKeeper, HospitalAdmin, Pharmacist |
-| `inventory.adjustments.approve` | Approve/reject adjustments and write-offs (never your own), and a transfer received short (neither the receiver nor the dispatcher) | HospitalAdmin |
+| `inventory.adjustments.approve` | Approve/reject adjustments and write-offs (never your own, nor a count's variances you entered counts for), and a transfer received short (neither the receiver nor the dispatcher) | HospitalAdmin |
 | `inventory.recall.release` | Approve a batch held on a recall, or a batch held after a cold-chain excursion, released for use (not one's own request) | Pharmacist, HospitalAdmin |
 | `inventory.counts` | Physical stock counts; raise adjustments | StoreKeeper, HospitalAdmin |
 | `purchase.manage` | Vendors, requisitions, purchase orders | StoreKeeper, HospitalAdmin, PurchaseOfficer |
@@ -71,10 +71,10 @@ Failures return problem details that carry the error `code`: 400 validation, 404
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
 | GET | `/?storeId&page&type&belowReorder` | `inventory.stock.read` | → paged `StockSummaryRow` (on hand, reserved, available, expired, nearest expiry, value at cost, below-reorder flag, blocked quantity, on order). Available is usable stock: not reserved, not expired, not in a blocked batch. The flag is the reorder report's rule (`ReorderCalculator.IsDue`): active, with a level, and usable stock plus what is still due on the store's approved, sent or part-received purchase orders at or under the level. Filtered with `belowReorder=true`, an item with no stock left in the store is listed too, as the report lists it |
-| GET | `/batches?storeId&itemId&includeEmpty` | Batch readers | → `BatchStock[]` in FEFO order. `blockReason` names every hold on a batch (its own, and a cold-chain excursion's); `coldChainHold` is the cold-chain one alone |
+| GET | `/batches?storeId&itemId&includeEmpty` | Batch readers | → `BatchStock[]` in FEFO order. `blockReason` names every hold on a batch (its own, and a cold-chain excursion's); `coldChainHold` is the cold-chain one alone; `vendorId` and `supplier` tell apart the rows of a lot bought from two suppliers |
 | GET | `/ledger?page&storeId&itemId&from&to&movement` | `inventory.stock.read` | → paged `LedgerRow` (stock card with the running balance; IST dates) |
 | GET | `/reservations?storeId&itemId` | Batch readers | → `ReservationRow[]` |
-| POST | `/batches/{id}/block` | `inventory.items.manage` or `inventory.adjustments.approve` | `BlockBatchRequest` (reason, recall) → 204. A quality hold, or with `recall` a manufacturer's or regulator's recall: never allocated while held. Applies at once. It is the batch's own hold, kept apart from a cold-chain excursion's (`StockBatch.ColdChainHoldReason`): placed on a batch held after an excursion, it never erases or replaces that hold |
+| POST | `/batches/{id}/block` | `inventory.items.manage` or `inventory.adjustments.approve` | `BlockBatchRequest` (reason, recall, wholeLot) → 204. A quality hold, or with `recall` a manufacturer's or regulator's recall: never allocated while held. Applies at once. A recall, and a hold with `wholeLot`, holds every row of the lot in the store (the item's batch number, whatever the row's supplier, expiry or MRP, the empty rows too), each audited; the batch drawer offers the whole lot for a hold and always takes it for a recall. The lot is matched by its number alone, as the recall trace finds it: a recall notice names the number, and the same item's number on a row with another expiry or MRP is the same lot entered otherwise. Stock of a held lot that comes in later (a goods receipt or transfer from any supplier, or a return) is held with it, with its reason, a recall staying a recall, and audited (`StockService.ReceiveAsync`, `SplitLotTests`); a cold-chain hold is not carried over. It is the batch's own hold, kept apart from a cold-chain excursion's (`StockBatch.ColdChainHoldReason`): placed on a batch held after an excursion, it never erases or replaces that hold |
 | POST | `/batches/{id}/unblock` | `inventory.items.manage` or `inventory.adjustments.approve` | `UnblockBatchRequest` (reason) → 204 for a quality hold, released at once; **202** `ApprovalRequestDto` for a recall (`inventory.recall_release`): the batch stays held until someone else who holds `inventory.recall.release` approves, with the batch, the store, what is on hand and the recall in words. The approval is refused as stale if the hold changed meanwhile, and audited `stock_batch.recall_released` with both names; when a cold-chain discard with stock left still holds the batch, the recall is released and the outcome and the audit say "recall released, still held: …". Refused (422 `stock.cold_chain_hold`) while any cold-chain excursion's hold on the batch waits for its decision, whatever its own hold is; a recall's release is then neither asked for nor approved (the approval fails with the same code). A batch decided discard after an excursion is refused while the discarded stock is on it (422 `stock.cold_chain_discarded`); once it is written off (the discard spent, below), the batch is released with the rest, and so is fresh stock of the same lot received into it later. `/block` and `/unblock` (and the recall's approval) change the batch under its (store, item) lock, as stock movements and a cold-chain quarantine do |
 
 ### Reports — `/api/v1/inventory/reports`
@@ -103,7 +103,7 @@ Failures return problem details that carry the error `code`: 400 validation, 404
 |---|---|---|---|
 | GET | `/?page&status&storeId` · `/{id}` | `inventory.transfers` or `inventory.stock.read` | → paged `TransferListItem` · `TransferDetail` |
 | POST | `/` | `inventory.transfers` | `DispatchTransferRequest` (fromStoreId, toStoreId, remarks, lines[itemId, quantity, batchId?]) → 201 `DocumentCreated`; stock leaves the source (in transit) |
-| POST | `/{id}/receive` | `inventory.transfers` | `ReceiveTransferRequest` (lines[lineId, receivedQuantity] counted short, note) → 204 when every line is counted in full: the same batch, expiry and MRP booked in at the destination. Never by whoever dispatched it (403 `transfer.receive_own`); never more than was sent (422 `transfer.over_received`). A line counted short → **202** `ApprovalRequestDto` (`inventory.transfer_shortfall`): nothing moves until someone who holds `inventory.adjustments.approve`, neither the receiver (`approval.self`) nor the dispatcher (403 `transfer.shortfall_own`, the request stays waiting), approves. Approved, over the transfer as counted (`approval.stale`), it books in what was sent and writes the shortfall off the receiving store's batch as an `Adjustment` ("short on receipt"), records the counted quantity on the line, and audits `inventory.transfer_shortfall_accepted` with both names |
+| POST | `/{id}/receive` | `inventory.transfers` | `ReceiveTransferRequest` (lines[lineId, receivedQuantity] counted short, note) → 204 when every line is counted in full: the same batch, expiry, MRP, supplier, goods receipt and receipt date booked in at the destination (as a one-step transfer does), so a purchase return from the receiving store goes to the supplier who sold it. Never by whoever dispatched it (403 `transfer.receive_own`); never more than was sent (422 `transfer.over_received`). A line counted short → **202** `ApprovalRequestDto` (`inventory.transfer_shortfall`): nothing moves until someone who holds `inventory.adjustments.approve`, neither the receiver (`approval.self`) nor the dispatcher (403 `transfer.shortfall_own`, the request stays waiting), approves. Approved, over the transfer as counted (`approval.stale`), it books in what was sent and writes the shortfall off the receiving store's batch as an `Adjustment` ("short on receipt"), records the counted quantity on the line, and audits `inventory.transfer_shortfall_accepted` with both names |
 | POST | `/{id}/cancel` | `inventory.transfers` | `InventoryReasonRequest` → 204; returns stock to the exact source batches |
 
 ### A store's own reorder levels — `/api/v1/inventory/stores/{storeId}/levels` (INV-08)
@@ -125,10 +125,10 @@ before and after.
 | GET | `/adjustments?page&status&storeId&reason` · `/adjustments/{id}` | any of `inventory.counts`, `inventory.adjustments.approve`, `inventory.stock.read` | → paged `AdjustmentListItem` · `AdjustmentDetail` |
 | POST | `/adjustments` | `inventory.counts` or `inventory.adjustments.approve` | `CreateAdjustmentRequest` (storeId, reason, remarks, lines[batchId, quantityChange ±]) → 201 `DocumentCreated` |
 | POST | `/adjustments/expired-write-off?storeId` | same | → 201 `DocumentCreated` (every expired batch in the store) |
-| POST | `/adjustments/{id}/approve` · `/reject` | `inventory.adjustments.approve` | — · `InventoryReasonRequest` → 204. Self-approval is refused |
-| GET | `/counts?page&storeId&status` · `/counts/{id}` | as adjustments | → paged `CountListItem` · `CountDetail` |
+| POST | `/adjustments/{id}/approve` · `/reject` | `inventory.adjustments.approve` | — · `InventoryReasonRequest` → 204. Self-approval is refused (403 `adjustment.self_approval`): never by whoever raised it, nor, for a count's variances, by anyone who entered counts on the sheet (`PhysicalStockCount.CountedByUserIds`; `AdjustmentDetail.countedBy` names them) |
+| GET | `/counts?page&storeId&status` · `/counts/{id}` | as adjustments | → paged `CountListItem` · `CountDetail` (each line's `supplier`: the same lot bought from two suppliers is two lines, alike but for it; the printed sheet shows it too) |
 | POST | `/counts` | `inventory.counts` | `StartCountRequest` (storeId, itemType?, categoryId?, remarks) → 201 `DocumentCreated` (freezes the book quantities) |
-| PUT | `/counts/{id}/lines` | `inventory.counts` | `RecordCountsRequest` (lines) → 204 |
+| PUT | `/counts/{id}/lines` | `inventory.counts` | `RecordCountsRequest` (lines) → 204; whoever enters counts is kept as one of the sheet's counters, through a recount too |
 | POST | `/counts/{id}/submit` · `/cancel` | `inventory.counts` | → 200 `{adjustmentId}` (variance adjustment awaiting approval; null when nothing differs) · 204 |
 
 ### Vendors, requisitions and purchase orders — `/api/v1/purchase` (INV-03, tag Purchase)
@@ -141,10 +141,10 @@ before and after.
 | POST | `/requisitions/from-reorder?storeId` | `purchase.manage` | → 201 `DocumentCreated` (from the reorder report: its first 300 items, most critical first, each for the suggested purchase units and at least one) |
 | POST | `/requisitions/{id}/approve` · `/reject` | `purchase.approve` | — · `InventoryReasonRequest` → 204 |
 | POST | `/requisitions/{id}/cancel` | `purchase.manage` | `InventoryReasonRequest` → 204 |
-| GET | `/orders?page&status&vendorId&storeId&from&to` · `/orders/{id}` | as requisitions | → paged `PurchaseOrderListItem` · `PurchaseOrderDetail` (CGST/SGST or IGST per line) |
-| POST · PUT | `/orders` · `/orders/{id}` | `purchase.manage` | `SavePurchaseOrderRequest` (vendorId, storeId, requisitionId?, expectedDeliveryDate, paymentTermsDays, remarks, lines[itemId, quantity, freeQuantity, rate, discountPercent, gstRate], version) → 201 `DocumentCreated` · 204 |
-| POST | `/orders/{id}/submit` · `/send` · `/close` | `purchase.manage` | → 204 (`close` takes `InventoryReasonRequest`) |
-| POST | `/orders/{id}/approve` · `/return` | `purchase.approve` | — · `InventoryReasonRequest` → 204 |
+| GET | `/orders?page&status&vendorId&storeId&from&to` · `/orders/{id}` | as requisitions | → paged `PurchaseOrderListItem` · `PurchaseOrderDetail` (CGST/SGST or IGST per line; `yourPart`: `raised`, `changed` or `submitted` when the reader is one of the order's makers, who may not approve it) |
+| POST · PUT | `/orders` · `/orders/{id}` | `purchase.manage` | `SavePurchaseOrderRequest` (vendorId, storeId, requisitionId?, expectedDeliveryDate, paymentTermsDays, remarks, lines[itemId, quantity, freeQuantity, rate, discountPercent, gstRate], version) → 201 `DocumentCreated` · 204; whoever changes a draft is kept as one of its makers (`PurchaseOrder.EditedByUserIds`) |
+| POST | `/orders/{id}/submit` · `/send` · `/close` | `purchase.manage` | → 204 (`close` takes `InventoryReasonRequest`); whoever submits is kept as a maker (`SubmittedByUserIds`), an earlier submitter too when the order was sent back and someone else resubmits it |
+| POST | `/orders/{id}/approve` · `/return` | `purchase.approve` | — · `InventoryReasonRequest` → 204. Maker-checker: never by whoever raised the order, changed its draft or submitted it (422 `po.approve_own`, naming which). The hospital administrator holds both `purchase.manage` and `purchase.approve`, so an order the administrator rewrote or submitted is approved by someone else, though a store keeper raised it |
 | POST | `/orders/{id}/cancel` | `purchase.manage` or `purchase.approve` | `InventoryReasonRequest` → 204 |
 
 ### Goods receipt — `/api/v1/purchase/grns`
@@ -161,7 +161,11 @@ GRN checks: duplicate vendor invoice (unique vendor + invoice number unless canc
 must be valid on the receipt date for drug items; an expired batch is refused; a batch expiring within 90 days
 needs `acceptShortExpiry`; a drug's or an implant's batch needs the MRP printed on its pack (`grn.mrp_required`: an
 implant's MRP is the most its bill may charge, NPPA); rate ≤ MRP; purchase units are converted to base units, free goods
-lower the unit cost, and re-receipt of the same batch number/expiry/MRP averages the cost.
+lower the unit cost, and re-receipt of the same batch number/expiry/MRP from the same supplier averages the cost. The same lot from
+another supplier is a batch of its own (one row per store, item, lot, expiry, MRP and supplier), which keeps that supplier
+and goods receipt for purchase returns. On the shelf it is one lot: an issue pinned to one row (a scanned strip, a picked
+batch) takes what that row lacks from the lot's other usable rows, and their reservations for the same document, unless the
+picked row itself is held or expired, when the issue is refused (`StockBatch.IsSameLot`, `SplitLotTests`).
 
 **A receipt against a purchase order is checked against it.** When `purchaseOrderId` is given, every line must name a
 line of that order for the same item (`purchaseOrderLineId`; otherwise `grn.order_line_mismatch`, 422: an item the
@@ -186,8 +190,8 @@ raising it waits for a second administrator, like the other limits that let mone
 characters; `grn.no_rate_variance` when no line is above the order, `grn.duplicate_invoice` when the invoice is already
 in). The approver sees each line's order and invoice rate, discount, quantities and net unit cost, and what the receipt
 costs above the order in all. It is decided by someone who holds `purchase.approve` (the permission that approves
-purchase orders) and is neither the one who asked nor the one who raised the order (`approval.self`,
-`grn.rate_variance_raiser`, 403: the request stays waiting); `approval.stale` if the order's rates or quantities changed or
+purchase orders) and is neither the one who asked nor one of the order's makers, who raised it, changed its draft (its
+rates among them) or submitted it (`approval.self`, `grn.rate_variance_raiser`, 403, naming which: the request stays waiting); `approval.stale` if the order's rates or quantities changed or
 it can no longer receive. The approval is bound to that receipt: the vendor, invoice number and order, and every line's
 quantities, free quantities, rates and discounts as asked, the quantities already received or entered against the order line
 and the net unit cost and amount above the order that were judged, so a different quantity or rate, or another invoice, is
@@ -289,8 +293,8 @@ printer the server writes the tag (`asset-tags`); otherwise the tag page prints.
 | GET | `/{assetId}/pm-visits` | Asset readers | → `PmVisitDto[]` |
 | GET | `/tickets?page&status&priority&assetId&openOnly` · `/tickets/{id}` | Asset readers | → paged `TicketListItem` · `TicketDetail` |
 | POST | `/tickets` | Asset readers (ward staff report breakdowns) | `ReportBreakdownRequest` (assetId, issue, priority?, assetDown) → 201 `DocumentCreated`; priority defaults from asset criticality; `assetDown` puts the asset under maintenance and alerts biomedical engineering |
-| POST | `/tickets/{id}/assign` · `/start` · `/resolve` · `/close` · `/reopen` | `assets.maintenance` | `AssignTicketRequest` · — · `ResolveTicketRequest` (resolution, rootCause, cost, downtimeMinutes) · — · — → 204 |
-| GET · POST | `/{assetId}/calibrations` | Asset readers · `assets.maintenance` | → `CalibrationDto[]` · `RecordCalibrationRequest` (calibratedOn, agency, certificateNumber, certificateFileId, nextDueDate, outcome, remarks) → 201; only the latest certificate counts (`Asset.RecordCalibration`, unit-tested): it sets the asset's next calibration date, and a failed one puts the asset under maintenance. An older certificate entered later changes neither |
+| POST | `/tickets/{id}/assign` · `/start` · `/resolve` · `/close` · `/reopen` | `assets.maintenance` | `AssignTicketRequest` · — · `ResolveTicketRequest` (resolution, rootCause, cost, downtimeMinutes) · — · — → 204. Resolving the asset's last open ticket returns it to use, unless its latest calibration failed: a repair is not a calibration |
+| GET · POST | `/{assetId}/calibrations` | Asset readers · `assets.maintenance` | → `CalibrationDto[]` · `RecordCalibrationRequest` (calibratedOn, agency, certificateNumber, certificateFileId, nextDueDate, outcome, remarks) → 201; only the latest certificate counts (`Asset.RecordCalibration`, unit-tested): it sets the asset's next calibration date, and a failed one puts the asset under maintenance and holds it there: only a later passing (or adjusted) certificate returns it to use, and then only when no breakdown ticket on it is open. An older certificate entered later changes nothing |
 
 ### Cold chain — `/api/v1/inventory/cold-chain` (PH-04, INV-04)
 | Method | Path | Permission | Request → response |
@@ -514,7 +518,7 @@ the pricing's waits beside it in Approvals. A new item's pricing applies at once
   day itself is usable. An optional minimum shelf life skips batches that expire before a course ends. A
   scanned batch is used first.
 * **Invariants**: `0 ≤ quantity_reserved ≤ quantity_on_hand` on every batch, enforced in the domain and by the check
-  constraint `ck_stock_batches_quantities`. A batch is identified by (store, item, batch number, expiry, MRP).
+  constraint `ck_stock_batches_quantities`. A batch is identified by (store, item, batch number, expiry, MRP, supplier).
 * **Concurrency**: movements of one item in one store are serialised with a transaction-scoped
   `pg_advisory_xact_lock`. Keys are taken in sorted order, so two transfers never deadlock. This keeps the ledger's
   running balance (`balance_after`, `batch_balance_after`) exact, and the statutory registers built on it. Batch
@@ -544,10 +548,10 @@ because the advisory locks need a transaction; without one it throws `InvalidOpe
 | `GetAvailableAsync(storeId, itemIds)` | Quantity FEFO could issue now, per item |
 | `PlanAsync(storeId, itemId, qty, options)` | FEFO preview, no locks and no changes |
 | `IssueAsync(StockIssueRequest)` | Outward movement (Issue, Sale, Dispense, Consumption, TransferOut): scanned batch or FEFO, optional partial, shelf-life rule, consumes the document's own reservations first → `StockIssueResult` (movements per batch with MRP, cost, GST rate, ledger id, `RequiresRegister`; shortfalls) |
-| `ReceiveAsync(StockReceipt, movement, reference, counterpartStoreId)` | Inward (Grn, TransferIn, Opening, Return): tops up the matching batch or creates it. A cold-chain item received into a store while an excursion is open on one of its units is held under that excursion; an empty batch whose cold-chain holds are all decided and none keeps it (a discard written off) is no longer held for the stock coming in |
+| `ReceiveAsync(StockReceipt, movement, reference, counterpartStoreId)` | Inward (Grn, TransferIn, Opening, Return): tops up the matching batch (same lot, expiry, MRP and supplier) or creates it. A cold-chain item received into a store while an excursion is open on one of its units is held under that excursion; an empty batch whose cold-chain holds are all decided and none keeps it (a discard written off) is no longer held for the stock coming in |
 | `ReturnToBatchAsync(batchId, qty, Return/TransferIn, reference, counterpart)` | Put stock back into the batch it came from (held under an open excursion as above) |
 | `AdjustBatchAsync(batchId, delta, Adjustment/ExpiryWriteOff, reference)` | Approved correction |
-| `TransferAsync(from, to, lines, reference, consumeReservations)` | One-step store-to-store move (same batch/expiry/MRP) |
+| `TransferAsync(from, to, lines, reference, consumeReservations)` | One-step store-to-store move (same batch/expiry/MRP, supplier, goods receipt and receipt date) |
 | `ReserveAsync(...)` / `ReleaseReservationsAsync(module, referenceId, lineId?)` | Set stock aside for a document / release it |
 | `ResolveStoreAsync(facilityId, StoreType)` | The facility's single active store of a type (for example the OT store) |
 | `ConsumeAsync(StockConsumption)` | Stock used on a patient or in a procedure (see below) |
@@ -631,7 +635,10 @@ it **less strict** in any of these ways waits for a second person (`inventory.dr
 
 * no longer controlled;
 * no longer high-alert;
-* a lower schedule (X above H1 above H above the rest).
+* a lower schedule (X above H1 above H above the rest);
+* off the cold chain (any item, a reagent too): its stock would no longer be held when its refrigerator goes out of range,
+  so one person could otherwise free stock a temperature excursion may have spoiled. Put on the cold chain, it applies at
+  once.
 
 The rest of the item is saved at once, and `PUT /items/{id}` answers 202 with the request (`classChangeReason` is the
 reason the approver reads). Until it is approved, the drug keeps its class: its register entries, the witness at the
@@ -664,11 +671,11 @@ orders made after it.
 ## Tables (schema `supplychain`)
 
 `item_categories`, `items` (trigram index on name), `stores` (unique facility + code), `vendors`, `stock_batches`
-(check constraint above; unique store + item + batch + expiry + MRP with nulls not distinct; `is_recalled`), `stock_ledger`,
-`stock_reservations`, `purchase_requisitions`/`_lines`, `purchase_orders`/`_lines`, `goods_receipts`/`_lines` (unique
+(check constraint above; unique store + item + batch + expiry + MRP + supplier with nulls not distinct, `ux_stock_batches_batch_supplier`; `is_recalled`), `stock_ledger`,
+`stock_reservations`, `purchase_requisitions`/`_lines`, `purchase_orders`/`_lines` (`submitted_by_user_ids` and `edited_by_user_ids`, the order's makers besides its creator; an order waiting for approval at the upgrade that added them keeps whoever saved it last, its submitter), `goods_receipts`/`_lines` (unique
 vendor + vendor invoice number, filter `status <> 'Cancelled'`), `indents`, `indent_lines`, `indent_issues`,
 `indent_issue_lines`, `stock_transfers`/`_lines` (lines carry `received_quantity` when counted short), `store_item_levels`
-(unique store + item), `vendor_debit_notes`/`vendor_debit_note_lines`, `vendor_payable_adjustments`, `stock_adjustments`/`_lines`, `stock_counts`/`_lines`, `assets`
+(unique store + item), `vendor_debit_notes`/`vendor_debit_note_lines`, `vendor_payable_adjustments`, `stock_adjustments`/`_lines`, `stock_counts`/`_lines` (`counted_by_user_ids`, who entered counts), `assets`
 (unique tag), `asset_contracts`, `pm_plans`, `pm_visits`, `maintenance_tickets`, `calibration_records`,
 `condemnation_requests`, `cold_storage_units` (unique facility + code), `temperature_readings` (unique unit + time for
 logger readings; `while_out_of_use`: taken while the unit was out of use), `cold_chain_excursions` (`stock_moved_out`: what had left the store when it was found in readings sent late; `out_of_use_reason`, `out_of_use_by_user_id`, `out_of_use_by_name`: set when it ended because its unit was taken out of use), `cold_chain_batch_holds` (unique excursion + batch; `spent_at`: when a discard's stock was gone); `cold_storage_units.out_of_use_from` and `out_of_use_until` (when the unit was last taken out of use and put back in use, to the second: readings taken between are kept marked `while_out_of_use` and hold nothing); `stock_batches.cold_chain_hold_reason` (the batch's cold-chain hold, apart from its own `block_reason`). Items carry `ceiling_notification`; goods receipt lines the `ceiling_price`

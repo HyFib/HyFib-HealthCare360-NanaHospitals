@@ -518,7 +518,7 @@ export interface PortalFamilyLinkDto {
   linkedByName: string | null;
   /** Front desk: who agreed, the patient or their guardian. */
   consentGivenBy: string | null;
-  /** Portal: the patient's number the code went to. */
+  /** The patient's number the code went to (read out at the desk, or passed on in the portal). */
   codeSentTo: string | null;
   revokedAt: string | null;
   revokedByName: string | null;
@@ -562,7 +562,7 @@ export interface PortalLinkDto {
   revokedReason: string | null;
 }
 
-/** Why no link can be sent now, by code (`portal.link_sensitive`, `portal.link_no_mobile`…) and in words. */
+/** Why no link can be sent now, by code (`portal.link_desk_only`, `portal.link_no_mobile`…) and in words. */
 export interface PortalLinkRefusal {
   code: string;
   message: string;
@@ -884,28 +884,35 @@ export const documentApi = {
   remove: (documentId: string) => api.delete<void>(`/api/v1/patients/documents/${documentId}`),
 };
 
-/** The code went to the patient's own number (`sentTo`, masked); nothing is shared until it is entered. */
+/**
+ * One code went to the patient's own number (`sentTo`, masked) and one to the family member's (`memberSentTo`, masked);
+ * nothing is shared until both are entered.
+ */
 export interface FamilyDeskCodeSent {
   codeId: string;
   sentTo: string;
   expiresAt: string;
+  memberSentTo: string;
 }
 
 /**
- * Sharing the patient's records with a family member's portal account needs `patients.consents`, and a code sent by SMS
- * to the patient's own registered number that the desk enters as the patient reads it out (MAKER-CHECKER.md, slice 14):
- * no link exists until then. Sending answers 422 `portal.family_same_number` for the patient's own number,
- * `portal.family_no_patient_phone` when the patient has no mobile number, `portal.family_code_throttled` after several
- * codes, and 409 `portal.family_already_linked`. Confirming answers 400 for a wrong code (five tries), 422
- * `portal.family_code_expired`, and 409 `portal.family_number_changed` when the patient's number changed since. Ending
- * answers 422 `portal.family_link_ended` when it has already ended.
+ * Sharing the patient's records with a family member's portal account needs `patients.consents`, a code sent by SMS to
+ * the patient's own registered number that the desk enters as the patient reads it out (MAKER-CHECKER.md, slice 14), and
+ * a code sent to the family member's number that the desk enters as they read it out, which proves the number typed is
+ * theirs: no link exists until both come back. Sending answers 422 `portal.family_same_number` for the patient's own
+ * number, `portal.family_no_patient_phone` when the patient has no mobile number, `portal.family_code_throttled` after
+ * several codes, and 409 `portal.family_already_linked`. Confirming answers 400 for a wrong code (five tries for the
+ * pair; the wrong one is named, `code` or `memberCode`), 422 `portal.family_code_expired`, and 409
+ * `portal.family_number_changed` when the patient's number changed since. Ending answers 422 `portal.family_link_ended`
+ * when it has already ended.
  */
 export const portalFamilyApi = {
   sendCode: (patientId: string, request: LinkFamilyMemberRequest) =>
     api.post<FamilyDeskCodeSent>(`/api/v1/patients/${patientId}/portal-family`, request),
-  confirm: (patientId: string, codeId: string, code: string, consentGivenBy: string) =>
+  confirm: (patientId: string, codeId: string, code: string, memberCode: string, consentGivenBy: string) =>
     api.post<{ id: string }>(`/api/v1/patients/${patientId}/portal-family/codes/${codeId}/confirm`, {
       code,
+      memberCode,
       consentGivenBy,
     }),
   revoke: (linkId: string, reason: string) =>
@@ -915,8 +922,8 @@ export const portalFamilyApi = {
 /**
  * Sending a link to the patient portal to the patient's registered number needs `patients.register`. A new link replaces
  * the one sent before. The server answers 422 with `portal.link_no_address` (the portal is off or has no public
- * address), `portal.link_inactive`, `portal.link_no_mobile`, `portal.link_sensitive` (a protected category: portal
- * access is given at the desk), `portal.link_whatsapp_stopped` (WhatsApp alone, to a number that replied STOP) and
+ * address), `portal.link_inactive`, `portal.link_no_mobile`, `portal.link_desk_only` (portal access is given at the
+ * desk; it names no reason), `portal.link_whatsapp_stopped` (WhatsApp alone, to a number that replied STOP) and
  * `portal.link_throttled` (3 links in 24 hours).
  */
 export const portalLinkApi = {

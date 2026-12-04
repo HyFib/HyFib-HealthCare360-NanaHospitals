@@ -365,6 +365,10 @@ export function AdHocDoseDialog({
                   <option value="">A dose with no order (witnessed)</option>
                 </Select>
               </Field>
+              {order?.limits && (
+                // The order's limits (review MAR-1): the server refuses a dose given sooner, or beyond the most, and says when.
+                <Caption1>Given when required, {order.limits}.</Caption1>
+              )}
               {!order && (
                 <Field
                   label="Medicine name"

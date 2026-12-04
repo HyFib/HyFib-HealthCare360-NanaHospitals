@@ -68,10 +68,18 @@ public sealed class PortalLinkTests
 
         var refusal = PortalLinkRules.WhyNotSend(patient)!;
 
-        refusal.Code.ShouldBe("portal.link_sensitive");
+        refusal.Code.ShouldBe("portal.link_desk_only");
         refusal.Message.ShouldBe(
-            "This record is in a protected category. Give portal access at the front desk after checking that the number is the patient's own.");
+            "A portal link is not sent for this record. Give portal access at the front desk after checking that the number is the patient's own.");
         PortalLinkRules.MayHaveLinks(patient).ShouldBeFalse();
+
+        // The desk is told what to do, not why: neither the words nor the code say the record is in a protected category.
+        foreach (var said in new[] { refusal.Message, refusal.Code })
+        {
+            said.ShouldNotContain("categor", Case.Insensitive);
+            said.ShouldNotContain("sensitive", Case.Insensitive);
+            said.ShouldNotContain("protected", Case.Insensitive);
+        }
     }
 
     [Fact]

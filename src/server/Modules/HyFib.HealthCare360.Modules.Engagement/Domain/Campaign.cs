@@ -203,6 +203,15 @@ public static class CampaignSendWindow
         return time >= Opens && time < Closes;
     }
 
+    /// <summary>
+    /// How long is left of today's window at local <paramref name="localTime"/>; zero outside it. A campaign message is
+    /// queued with this as its lifetime, so one the outbox could not send in time (the internet down, a provider failing) is
+    /// dropped when the window closes, never sent late at night (FO-8): the window is checked when a message goes, not only
+    /// when it is queued.
+    /// </summary>
+    public static TimeSpan TimeLeft(DateTime localTime) =>
+        IsOpen(localTime) ? DateOnly.FromDateTime(localTime).ToDateTime(Closes) - localTime : TimeSpan.Zero;
+
     /// <summary>The first local time at or after <paramref name="localTime"/> when sending is allowed.</summary>
     public static DateTime NextOpening(DateTime localTime)
     {

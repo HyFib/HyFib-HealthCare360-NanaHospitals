@@ -33,7 +33,9 @@ internal sealed class RoleConfiguration : IEntityTypeConfiguration<Role>
         b.ToTable("roles", "identity");
         b.Property(x => x.Name).HasMaxLength(64);
         b.Property(x => x.Description).HasMaxLength(256);
-        b.HasIndex(x => x.Name).IsUnique();
+
+        // Among the roles in use: a deleted role stays (soft-deleted) for its history, and its name may be given again.
+        b.HasIndex(x => x.Name).IsUnique().HasFilter("is_deleted = false");
         b.HasMany(x => x.Permissions).WithOne().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
     }
 }

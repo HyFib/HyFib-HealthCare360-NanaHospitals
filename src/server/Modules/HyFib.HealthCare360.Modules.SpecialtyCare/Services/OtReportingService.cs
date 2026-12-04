@@ -5,8 +5,11 @@ using HyFib.HealthCare360.Modules.SpecialtyCare.Features.Ot;
 
 namespace HyFib.HealthCare360.Modules.SpecialtyCare.Services;
 
-/// <summary>OT calendar by theatre/day/week or by surgeon (OT-01) and utilisation metrics (OT-07).</summary>
-public sealed class OtReportingService(HospitalDbContext db, TimeProvider time)
+/// <summary>
+/// OT calendar by theatre/day/week or by surgeon (OT-01) and utilisation metrics (OT-07). As on the OT list, a patient whose
+/// chart the user may not open is not named when restricted (VIP), and the operation of either is left out (<see cref="WorkListPrivacy"/>).
+/// </summary>
+public sealed class OtReportingService(HospitalDbContext db, PatientAccessGuard guard, TimeProvider time)
 {
     /// <summary>Default planned OT session per theatre per day (8 hours) used as the utilisation denominator.</summary>
     public const int DefaultMinutesPerDay = 480;
@@ -29,11 +32,16 @@ public sealed class OtReportingService(HospitalDbContext db, TimeProvider time)
         var today = time.Today();
         var rows = (await ProjectAsync(scheduled, ct)).Concat(await ProjectAsync(awaiting, ct)).ToList();
         var names = await SpecialtyLookups.PractitionerNamesAsync(db, rows.SelectMany(r => new[] { r.SurgeonId, r.AnaesthetistId }), ct);
-        var items = rows.Select(r => new OtCalendarBooking(
-                r.Id, r.BookingNumber, r.PatientId, r.Uhid, r.FullName, r.Gender, r.DateOfBirth is { } dob ? Age.Format(dob, today) : null,
-                r.ProcedureName, r.Laterality, r.Priority, r.Status, r.TheatreId, r.ScheduledStart, r.ScheduledEnd, r.SurgeonId,
-                r.SurgeonId is { } s ? names.GetValueOrDefault(s) : null, r.AnaesthetistId is { } a ? names.GetValueOrDefault(a) : null,
-                r.AnaesthesiaType, r.SignInDone, r.TimeOutDone, r.SignOutDone))
+        var withheld = await guard.WithheldChartsAsync([.. rows.Select(r => r.PatientId).Distinct()], ct);
+        var items = rows.Select(r =>
+            {
+                var why = WorkListPrivacy.Of(withheld, r.PatientId);
+                return new OtCalendarBooking(
+                    r.Id, r.BookingNumber, r.PatientId, r.Uhid, WorkListPrivacy.Name(r.FullName, why), r.Gender, r.DateOfBirth is { } dob ? Age.Format(dob, today) : null,
+                    why is { } closed ? WorkListPrivacy.Text(closed) : r.ProcedureName, r.Laterality, r.Priority, r.Status, r.TheatreId, r.ScheduledStart,
+                    r.ScheduledEnd, r.SurgeonId, r.SurgeonId is { } s ? names.GetValueOrDefault(s) : null,
+                    r.AnaesthetistId is { } a ? names.GetValueOrDefault(a) : null, r.AnaesthesiaType, r.SignInDone, r.TimeOutDone, r.SignOutDone);
+            })
             .ToList();
 
         var onBoard = items.Where(i => i.Status is not (SurgeryStatus.Requested or SurgeryStatus.Postponed)).ToList();

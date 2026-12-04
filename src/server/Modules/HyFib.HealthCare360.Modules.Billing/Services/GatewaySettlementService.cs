@@ -615,7 +615,8 @@ public sealed class GatewaySettlementService(
     /// a settlement whose exceptions were never raised (or of one in <paramref name="rematched"/>), else only the lines
     /// that still do not match. Saves; a clash with a concurrent run (a webhook raising the same exception) is retried
     /// with the exceptions read again, and only once the exceptions are saved is the settlement marked as raised, so a
-    /// run that fails is made up by the next fetch. Returns the exceptions opened, by facility.
+    /// run that fails is made up by the next fetch. Each attempt is a transaction of its own, so the numbers of the
+    /// chargeback cases a failed attempt opened are not lost. Returns the exceptions opened, by facility.
     /// </summary>
     internal async Task<IReadOnlyDictionary<Guid, int>> RaiseExceptionsAsync(
         IReadOnlyCollection<GatewaySettlement> settlements, IReadOnlySet<Guid>? rematched, CancellationToken ct)
@@ -627,6 +628,9 @@ public sealed class GatewaySettlementService(
 
         for (var attempt = 1; ; attempt++)
         {
+            // Each attempt in a transaction of its own: a chargeback case it opens takes its number in it, so an attempt that
+            // clashes and is not saved gives its numbers back with the rest of it, and the next attempt takes them again.
+            await using var transaction = await db.BeginOwnedTransactionAsync(ct);
             var opened = await StageExceptionsAsync(settlements, rematched, ct);
             if (await SaveExceptionsAsync(ct))
             {
@@ -636,6 +640,7 @@ public sealed class GatewaySettlementService(
                 }
 
                 await db.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
                 return opened.GroupBy(d => d.FacilityId).ToDictionary(g => g.Key, g => g.Count());
             }
 

@@ -204,12 +204,89 @@ export function parseCustomFrequency(text: string | null | undefined): number | 
   }
 }
 
-/** Administrations per day; null for SOS (no fixed schedule) and unreadable custom text. */
+const WHEN_REQUIRED = new Set(['SOS', 'PRN', 'ASNEEDED', 'ASREQUIRED']);
+
+/**
+ * A medicine given only when required: SOS, or a custom frequency written for it ("PRN", "as needed", "as required"), as
+ * the server reads it. Not "as directed": the doctor directs each dose.
+ */
+export function isWhenRequired(frequency: DoseFrequency, customFrequency?: string | null): boolean {
+  if (frequency === 'SOS') {
+    return true;
+  }
+  return frequency === 'Custom' && WHEN_REQUIRED.has((customFrequency ?? '').replace(/[\s._-]/g, '').toUpperCase());
+}
+
+/**
+ * The text's letters and digits, upper-case, with no spaces, punctuation, accents or (in Hindi and Tamil) vowel signs, as
+ * the server compacts it. Decomposed first, so a Hindi letter with a dot below compacts alike however it was typed.
+ */
+function compact(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[^\p{L}\p{Nd}]/gu, '')
+    .toUpperCase();
+}
+
+/**
+ * The words of a medicine given only when required, compacted, as the server has them: in English ("as reqd"; "as
+ * req" alone is AS_REQ, as ASREQ would also find "as requested"), and in Hindi and Tamil as the printed directions say SOS and as doctors write it ("need", "if
+ * needed").
+ */
+/** "as req" or "as req." as words of their own: not "as requested". */
+const AS_REQ = /\bas\W*req\b/i;
+
+const WHEN_REQUIRED_WORDS = [
+  'SOS',
+  'PRN',
+  'ASNEEDED',
+  'ASREQUIRED',
+  'ASREQD',
+  'WHENNEEDED',
+  'WHENREQUIRED',
+  'WHENEVER',
+  'IFNEEDED',
+  'IFREQUIRED',
+  'IFNECESSARY',
+  'ASNECESSARY',
+  'NEEDBASED',
+  'ONDEMAND',
+  ...['आवश्यकता', 'ज़रूरत', 'தேவைப்படும்போது', 'தேவைப்பட்டால்', 'தேவையானால்', 'தேவைக்கேற்ப'].map(compact),
+];
+
+/**
+ * Whether free text names a medicine given only when required ("SOS 6 hourly", "Q6H PRN", "PRN for pain", "when
+ * required", "आवश्यकता होने पर"), as the server reads it. Such text is refused as a frequency: the prescriber chooses SOS
+ * and gives its limits.
+ */
+export function mentionsWhenRequired(text: string | null | undefined): boolean {
+  const letters = compact(text ?? '');
+  return (letters.length > 0 && WHEN_REQUIRED_WORDS.some((word) => letters.includes(word))) || AS_REQ.test(text ?? '');
+}
+
+/** The most doses a least time between doses allows in any 24 hours: 6 four-hourly, 5 five-hourly, 4 seven-hourly. */
+export function mostDosesIn24Hours(minIntervalHours: number): number {
+  return ceilSafe(24 / minIntervalHours);
+}
+
+/**
+ * Administrations per day; null for unreadable custom text. A medicine given only when required counts at the most it may
+ * be given in 24 hours: its own most, or what its least time between doses allows, whichever is fewer (null with neither).
+ */
 export function dosesPerDay(
   frequency: DoseFrequency,
   customFrequency?: string | null,
   explicitPerDay?: number | null,
+  minIntervalHours?: number | null,
 ): number | null {
+  if (isWhenRequired(frequency, customFrequency)) {
+    const most = explicitPerDay !== null && explicitPerDay !== undefined && explicitPerDay > 0 ? explicitPerDay : null;
+    const byInterval =
+      minIntervalHours !== null && minIntervalHours !== undefined && minIntervalHours > 0
+        ? mostDosesIn24Hours(minIntervalHours)
+        : null;
+    return most !== null && byInterval !== null ? Math.min(most, byInterval) : (most ?? byInterval);
+  }
   if (explicitPerDay !== null && explicitPerDay !== undefined && explicitPerDay > 0) {
     return explicitPerDay;
   }
@@ -335,6 +412,20 @@ export interface DirectionsInput {
   durationDays?: number | null;
   route?: string | null;
   instructions?: string | null;
+  /** For a medicine given only when required: the least hours between doses and the most doses in 24 hours. */
+  minIntervalHours?: number | null;
+  maxPer24Hours?: number | null;
+}
+
+/** "6 hours", "1 hour", "30 minutes", "1 hour 30 minutes". */
+export function hoursText(hours: number): string {
+  const minutes = Math.round(hours * 60);
+  const [h, m] = [Math.floor(minutes / 60), minutes % 60];
+  const whole = h === 1 ? '1 hour' : `${h} hours`;
+  if (h === 0) {
+    return `${m} minutes`;
+  }
+  return m === 0 ? whole : `${whole} ${m} minutes`;
 }
 
 /** One-line directions: "1 tab · twice a day (BD) · 5 days · after food". */
@@ -344,6 +435,14 @@ export function directionsText(line: DirectionsInput): string {
       ? line.customFrequency?.trim() || 'as directed'
       : `${frequencyMeaning[line.frequency].toLowerCase()} (${line.frequency})`;
   const parts = [line.dose.trim(), frequency];
+  if (isWhenRequired(line.frequency, line.customFrequency)) {
+    if (line.minIntervalHours) {
+      parts.push(`at least ${hoursText(line.minIntervalHours)} apart`);
+    }
+    if (line.maxPer24Hours) {
+      parts.push(`at most ${line.maxPer24Hours} in 24 hours`);
+    }
+  }
   if (line.frequency !== 'STAT') {
     const duration = durationText(line.durationDays);
     if (duration) {

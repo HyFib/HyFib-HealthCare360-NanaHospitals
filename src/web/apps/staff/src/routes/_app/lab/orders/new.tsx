@@ -4,21 +4,13 @@ import {
   Divider,
   makeStyles,
   MessageBar,
-  MessageBarActions,
   MessageBarBody,
   MessageBarTitle,
   Spinner,
   Text,
   tokens,
 } from '@fluentui/react-components';
-import {
-  CheckmarkCircleRegular,
-  DeleteRegular,
-  DocumentArrowLeftRegular,
-  DropRegular,
-  InfoRegular,
-  SaveRegular,
-} from '@fluentui/react-icons';
+import { CheckmarkCircleRegular, DeleteRegular, DropRegular, InfoRegular, SaveRegular } from '@fluentui/react-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { formatInr, formatRelative, useHotkey } from '@hc360/core';
 import {
@@ -42,7 +34,7 @@ import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { searchDoctors } from '@/lib/lookups';
 import { usePermission } from '@/lib/permissions';
-import { useFormDraft } from '@/lib/useFormDraft';
+import { usePatientFormDraft } from '@/lib/patientFormDraft';
 import {
   CONTAINER_TYPES,
   LAB_PERMISSIONS,
@@ -204,7 +196,13 @@ function OrderForm({ initialPatient }: { initialPatient: OrderValues['patient'] 
     resolver: zodResolver(schema),
     defaultValues: { ...EMPTY, patient: initialPatient },
   });
-  const draft = useFormDraft(form, 'lab-order-new');
+  // Kept and offered for the patient chosen on the form only (review W-4).
+  const draft = usePatientFormDraft(form, 'lab-order-new', (savedAt, ofPatient) => (
+    <>
+      An order{ofPatient ? ' for this patient' : ''} that was not placed ({formatRelative(savedAt)}) was found on this
+      computer.
+    </>
+  ));
   const [tests, source] = useWatch({ control: form.control, name: ['tests', 'source'] });
   const total = tests.reduce((sum, test) => sum + (test.price ?? 0), 0);
   const unpriced = tests.filter((test) => test.price === null).length;
@@ -332,20 +330,7 @@ function OrderForm({ initialPatient }: { initialPatient: OrderValues['patient'] 
         ]}
       />
 
-      {draft.saved && (
-        <MessageBar intent="info" icon={<DocumentArrowLeftRegular />}>
-          <MessageBarBody>
-            An order that was not placed ({formatRelative(new Date(draft.saved.savedAt).toISOString())}) was found on
-            this computer.
-          </MessageBarBody>
-          <MessageBarActions>
-            <Button onClick={draft.restore}>Restore it</Button>
-            <Button appearance="subtle" onClick={draft.discard}>
-              Discard
-            </Button>
-          </MessageBarActions>
-        </MessageBar>
-      )}
+      {draft.offer}
 
       <form onSubmit={(event) => void submit(event)} noValidate>
         <div className={styles.layout}>

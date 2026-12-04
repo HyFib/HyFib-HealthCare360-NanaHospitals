@@ -2,11 +2,13 @@ import { formatDateTime } from '@hc360/core';
 import { describe, expect, it } from 'vitest';
 import {
   answerHint,
+  artefactStatusText,
   auditCutoffMonth,
   auditPeriodMeaning,
   auditTrailKeptText,
   auditYearsError,
   availableCorrectionFields,
+  awareAtFixedReason,
   breachClock,
   breachListClock,
   breachPeopleText,
@@ -314,6 +316,40 @@ describe('the 72-hour clock', () => {
 
   it('allows an extension only beyond the usual 72 hours', () => {
     expect(extensionMinimum('2026-10-01T04:30:00Z')).toBe('2026-10-04T04:30:00.000Z');
+  });
+
+  it('fixes when the hospital became aware once the Board or CERT-In has been told', () => {
+    expect(awareAtFixedReason({ boardInformedAt: null, certInReportedAt: null })).toBeNull();
+    expect(awareAtFixedReason({ boardInformedAt: '2026-10-01T06:00:00Z', certInReportedAt: null })).toMatch(
+      /Board has been told/,
+    );
+    expect(awareAtFixedReason({ boardInformedAt: null, certInReportedAt: '2026-10-01T05:00:00Z' })).toMatch(
+      /CERT-In has been told/,
+    );
+  });
+});
+
+describe('a consent manager artefact on the patient consents', () => {
+  const now = Date.parse('2026-12-02T06:30:00Z');
+  const artefact = (patch: Partial<Parameters<typeof artefactStatusText>[0]> = {}) => ({
+    status: 'Active',
+    inForce: false,
+    validFrom: '2026-12-09T00:00:00Z',
+    validUntil: '2027-03-09T00:00:00Z',
+    ...patch,
+  });
+
+  it('shows one whose validity has not begun by the day it begins, not as active', () => {
+    expect(artefactStatusText(artefact(), now)).toBe('From 9 Dec');
+    expect(artefactStatusText(artefact({ validFrom: '2027-01-15T00:00:00Z' }), now)).toBe('From 15 Jan 2027');
+  });
+
+  it('shows one in force as in force, and one that ended as it ended', () => {
+    expect(artefactStatusText(artefact({ inForce: true, validFrom: '2026-11-01T00:00:00Z' }), now)).toBe('In force');
+    expect(artefactStatusText(artefact({ status: 'Withdrawn' }), now)).toBe('Withdrawn');
+    expect(
+      artefactStatusText(artefact({ validFrom: '2026-09-01T00:00:00Z', validUntil: '2026-12-01T00:00:00Z' }), now),
+    ).toBe('Expired');
   });
 });
 

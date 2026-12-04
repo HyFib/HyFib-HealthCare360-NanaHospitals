@@ -75,6 +75,31 @@ public sealed class AnalyserPatientMismatchTests
             .ShouldBe([UnmatchedResultService.AssignedReason]);
     }
 
+    /// <summary>
+    /// Review of the masked work lists (nit a): for a restricted sample patient the unmatched list showed "Restricted record"
+    /// in place of the whole detail, so the lab could not judge the mismatch. Only the sample's patient's name and UHID go;
+    /// what the analyser sent, and whom it named, stay.
+    /// </summary>
+    [Fact]
+    public void A_restricted_sample_patients_name_and_uhid_are_taken_out_of_a_mismatch_and_the_analysers_word_stays()
+    {
+        var byUhid = Mismatch(new("NAN26000999", "SHARMA RAVI KUMAR"), AnalyserPatientId.AnotherPatient)!;
+        var byName = Mismatch(new(null, "VERMA MEERA"), AnalyserPatientId.NoPatient)!;
+
+        InstrumentResultSink.WithoutSamplePatient(byUhid)
+            .ShouldBe($"EM360 sent sample {Barcode} for patient NAN26000999 (SHARMA RAVI KUMAR), not the sample's patient, whose record is restricted.");
+        InstrumentResultSink.WithoutSamplePatient(byName)
+            .ShouldBe($"EM360 sent sample {Barcode} for VERMA MEERA, not the sample's patient, whose record is restricted.");
+        InstrumentResultSink.WithoutSamplePatient("Something else entirely.").ShouldBeNull();
+
+        UnmatchedResultService.WithoutSamplePatient(Kept(UnmatchedResultReason.PatientMismatch, byName)).ShouldNotContain(Name);
+        UnmatchedResultService.WithoutSamplePatient(Kept(UnmatchedResultReason.PatientMismatch, byName)).ShouldNotContain(Uhid);
+        UnmatchedResultService.WithoutSamplePatient(Kept(UnmatchedResultReason.PatientMismatch, "Worded otherwise."))
+            .ShouldBe(WorkListPrivacy.RestrictedText, "a mismatch not worded as one is hidden whole");
+        UnmatchedResultService.WithoutSamplePatient(Kept(UnmatchedResultReason.UnknownSample, "No sample of EM360's facility has the barcode 000000999."))
+            .ShouldBe("No sample of EM360's facility has the barcode 000000999.", "it names no patient");
+    }
+
     private static UnmatchedLabResult Kept(UnmatchedResultReason reason, string detail) => new()
     {
         FacilityId = Guid.CreateVersion7(),

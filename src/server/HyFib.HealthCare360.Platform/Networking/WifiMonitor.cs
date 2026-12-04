@@ -372,7 +372,7 @@ internal sealed class WifiMonitor(
     /// does not report it again. A cable's event keeps no WiFi sample: on a server without WiFi it would chart a WiFi that
     /// is not there.
     /// </summary>
-    private async Task PersistAsync(WifiConnectionInfo? current, DateTimeOffset now, List<WifiEvent> events, CancellationToken ct)
+    internal async Task PersistAsync(WifiConnectionInfo? current, DateTimeOffset now, List<WifiEvent> events, CancellationToken ct)
     {
         if (current is null && events.Count == 0)
         {
@@ -381,6 +381,11 @@ internal sealed class WifiMonitor(
 
         await using var scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+
+        // The sample, the audit entries and the on-call messages are bookkeeping: they commit here at once, and go on while
+        // saving is paused for the standby (StandbyMode). A cable pulled is often why the standby is away: refused, its SMS
+        // to IT on-call would be lost with the sample.
+        using var bookkeeping = db.CommitLocally();
 
         if (current is not null || events.Exists(e => !CableEventDetector.IsCable(e.Kind)))
         {

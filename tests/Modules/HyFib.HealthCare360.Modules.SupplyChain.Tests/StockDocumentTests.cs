@@ -181,13 +181,13 @@ public sealed class StockDocumentTests
         count.Lines.AddRange([counted, skipped]);
 
         count.Submit(new Dictionary<Guid, decimal>(), Now).Error!.Code.ShouldBe("count.nothing_counted");
-        count.RecordCount(counted.Id, -1, null).Error!.Code.ShouldBe("count.negative");
-        count.RecordCount(counted.Id, 95, "two strips damaged").IsSuccess.ShouldBeTrue();
+        count.RecordCount(counted.Id, -1, null, null).Error!.Code.ShouldBe("count.negative");
+        count.RecordCount(counted.Id, 95, "two strips damaged", null).IsSuccess.ShouldBeTrue();
 
         count.Submit(new Dictionary<Guid, decimal> { [counted.BatchId] = 98 }, Now).IsSuccess.ShouldBeTrue();
         counted.VarianceQuantity.ShouldBe(-3);
         skipped.VarianceQuantity.ShouldBeNull();
-        count.RecordCount(counted.Id, 96, null).Error!.Code.ShouldBe("count.closed");
+        count.RecordCount(counted.Id, 96, null, null).Error!.Code.ShouldBe("count.closed");
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using System.Text;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Services;
+using HyFib.HealthCare360.Modules.Patients.Services;
 
 namespace HyFib.HealthCare360.Modules.Billing.Features.Gateway;
 
@@ -24,6 +25,8 @@ internal static class GatewayEndpoints
         pos.MapGet("/{id:guid}", PollSale).RequireAnyPermission(BillingPermissions.PaymentsCollect, BillingPermissions.Deposits);
         pos.MapPost("/{id:guid}/cancel", CancelSale).RequireAnyPermission(BillingPermissions.PaymentsCollect, BillingPermissions.Deposits)
             .WithOptionalValidation<CancelPosSaleRequest>();
+        pos.MapPost("/{id:guid}/record-from-slip", RecordFromSlip).RequireAnyPermission(BillingPermissions.PaymentsCollect, BillingPermissions.Deposits)
+            .WithValidation<RecordPosSaleFromSlipRequest>();
 
         var links = app.MapGroup("/api/v1/billing/payment-links").WithTags("Billing - Payment gateway");
         links.MapPost("/", CreateLink).RequireAnyPermission(BillingPermissions.PaymentsCollect, BillingPermissions.Deposits).WithValidation<CreatePaymentLinkRequest>();
@@ -49,6 +52,33 @@ internal static class GatewayEndpoints
 
     private static async Task<IResult> CancelSale(Guid id, CancelPosSaleRequest? request, PosService pos, CancellationToken ct) =>
         (await pos.CancelAsync(id, request?.Note, ct)).ToOk();
+
+    /// <summary>
+    /// A sale HC360 cannot follow, recorded from the slip as its own receipt (<see cref="PosService.RecordFromSlipAsync"/>). It
+    /// names the patient and what they paid for, so it is taken only by those who may open the patient's record, and recorded
+    /// as access to it.
+    /// </summary>
+    private static async Task<IResult> RecordFromSlip(
+        Guid id, RecordPosSaleFromSlipRequest request, PosService pos, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
+    {
+        var patientId = await db.Set<PosTransaction>().Where(s => s.Id == id).Select(s => s.PatientId).FirstOrDefaultAsync(ct);
+        if (patientId is { } known)
+        {
+            var access = await guard.EnsureCanOpenAsync(known, ct);
+            if (access.IsFailure)
+            {
+                return access.Error!.ToProblem();
+            }
+        }
+
+        var recorded = await pos.RecordFromSlipAsync(id, request, ct);
+        if (recorded.IsSuccess && patientId is { } paid)
+        {
+            await audit.PatientRecordAccessedAsync(paid, "Recorded a card/UPI payment from the terminal's slip", ct);
+        }
+
+        return recorded.ToOk();
+    }
 
     private static async Task<IResult> CreateLink(CreatePaymentLinkRequest request, PaymentGatewayService gateway, CancellationToken ct) =>
         (await gateway.CreateLinkAsync(request, ct)).ToCreated(o => $"/api/v1/billing/payment-links/{o.Id}");

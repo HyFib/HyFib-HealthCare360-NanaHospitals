@@ -88,8 +88,8 @@ const STRICTNESS: Partial<Record<DrugSchedule, number>> = { X: 3, H1: 2, H: 1 };
 
 /**
  * DrugSafetyClass.IsWeakenedBy: whether a drug's new classification handles it less strictly in any way (no longer
- * controlled, no longer high-alert, a lower schedule, or a telemedicine list that lets it into more teleconsultations).
- * On an existing drug that waits for a pharmacist's approval.
+ * controlled, no longer high-alert, a lower schedule, or a telemedicine list that lets it into more teleconsultations),
+ * or any item is taken off the cold chain. On an existing item that waits for a pharmacist's approval.
  */
 export function weakensClass(
   before: {
@@ -97,12 +97,14 @@ export function weakensClass(
     isControlled: boolean;
     isHighAlert: boolean;
     telemedicineList?: TelemedicineList | null;
+    isColdChain?: boolean;
   },
   after: {
     schedule: DrugSchedule;
     isControlled: boolean;
     isHighAlert: boolean;
     telemedicineList?: TelemedicineList | null;
+    isColdChain?: boolean;
   },
 ): boolean {
   return (
@@ -110,7 +112,8 @@ export function weakensClass(
     (before.isHighAlert && !after.isHighAlert) ||
     (STRICTNESS[after.schedule] ?? 0) < (STRICTNESS[before.schedule] ?? 0) ||
     TELEMEDICINE_STRICTNESS[after.telemedicineList ?? 'Unlisted'] <
-      TELEMEDICINE_STRICTNESS[before.telemedicineList ?? 'Unlisted']
+      TELEMEDICINE_STRICTNESS[before.telemedicineList ?? 'Unlisted'] ||
+    (Boolean(before.isColdChain) && after.isColdChain === false)
   );
 }
 

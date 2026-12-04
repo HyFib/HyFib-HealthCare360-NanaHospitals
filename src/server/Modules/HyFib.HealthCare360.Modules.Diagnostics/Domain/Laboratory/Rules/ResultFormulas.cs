@@ -166,6 +166,28 @@ internal static class ResultFormulas
     public static ResultFormula? For(string code) => ByCode.GetValueOrDefault(code);
 
     /// <summary>
+    /// The analytes the result of <paramref name="code"/> is worked from, with those the calculated ones among them are
+    /// worked from (the A/G ratio reads the globulin, so the total protein too); empty for an analyte that is measured.
+    /// </summary>
+    public static IReadOnlySet<string> WorkedFrom(string code)
+    {
+        var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var reading = new Stack<string>([code]);
+        while (reading.TryPop(out var next))
+        {
+            foreach (var input in For(next)?.Inputs ?? [])
+            {
+                if (codes.Add(input.Code))
+                {
+                    reading.Push(input.Code);
+                }
+            }
+        }
+
+        return codes;
+    }
+
+    /// <summary>
     /// A value the result sheet offers for a person to confirm before it is saved (the FiO2: <see cref="RoomAirFiO2"/>),
     /// or null. HC360 never stores it, nor calculates from it, until a person enters it.
     /// </summary>

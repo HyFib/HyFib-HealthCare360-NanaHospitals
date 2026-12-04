@@ -71,7 +71,9 @@ internal sealed class EmployeeConfiguration : IEntityTypeConfiguration<Employee>
 
         b.HasIndex(x => x.EmployeeCode).IsUnique();
         b.HasIndex(x => new { x.FacilityId, x.BiometricPin }).IsUnique().HasFilter("biometric_pin IS NOT NULL AND " + HrSchema.NotDeleted);
-        b.HasIndex(x => x.UserId).IsUnique().HasFilter("user_id IS NOT NULL AND " + HrSchema.NotDeleted);
+        // One current record per sign-in: a separated record keeps its link (its own pay and record are kept from the user), and a
+        // rejoiner's new record takes the same sign-in.
+        b.HasIndex(x => x.UserId).IsUnique().HasFilter("user_id IS NOT NULL AND status <> 'Separated' AND " + HrSchema.NotDeleted);
         b.HasIndex(x => x.PractitionerId).IsUnique().HasFilter("practitioner_id IS NOT NULL AND " + HrSchema.NotDeleted);
         b.HasIndex(x => new { x.FacilityId, x.Status });
         b.HasIndex(x => x.DepartmentId);

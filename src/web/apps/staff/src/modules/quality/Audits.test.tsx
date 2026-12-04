@@ -157,4 +157,23 @@ describe('an internal audit', () => {
     expect(await screen.findByText(/1 non-compliance has no CAPA/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Raise a CAPA for item 1' })).not.toBeInTheDocument();
   });
+
+  it('takes another CAPA on a completed audit whose non-compliance lost its CAPA, and says why it waits', async () => {
+    vi.mocked(api.get).mockResolvedValue(
+      audit({
+        status: 'Completed',
+        completionGaps: ['1 non-compliance has no CAPA'],
+        findings: [
+          finding(1, { result: 'NonCompliant', observation: 'Dispensers empty' }),
+          finding(2, { result: 'Compliant' }),
+        ],
+      }),
+    );
+    render(wrap(<AuditDialog auditId="a1" canPlanCapa onClose={() => {}} />));
+
+    expect(await screen.findByRole('button', { name: 'Raise a CAPA for item 1' })).toBeInTheDocument();
+    expect(screen.getByText(/One non-compliance has no CAPA, as the one raised was cancelled/)).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'Finding for item 1' })).not.toBeInTheDocument();
+    await expectNoAxeViolations();
+  });
 });

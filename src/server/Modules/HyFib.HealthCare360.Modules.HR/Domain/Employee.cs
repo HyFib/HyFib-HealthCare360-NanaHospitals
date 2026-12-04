@@ -176,6 +176,12 @@ public sealed class Employee : AuditableEntity, IFacilityScoped
     /// <summary>Call once the employee code is allocated; lets other modules (canteen credit, user provisioning) react.</summary>
     public void MarkJoined() => Raise(new EmployeeJoined(Id, EmployeeCode, FacilityId, UserId));
 
+    /// <summary>
+    /// Separates the employee from <paramref name="lastWorkingDay"/>. The practitioner link is let go: a practitioner is linked by
+    /// one employee record at most, so a clinician who rejoins is linked by their new record, whose council registrations are
+    /// the ones read for their prescribing (<see cref="PractitionerId"/>). The sign-in link stays: it keeps the separated
+    /// employee from settling their own dues.
+    /// </summary>
     public Result Separate(DateOnly lastWorkingDay, SeparationReason reason, string? note)
     {
         if (IsSeparated)
@@ -192,6 +198,7 @@ public sealed class Employee : AuditableEntity, IFacilityScoped
         LeavingDate = lastWorkingDay;
         SeparationReason = reason;
         SeparationNote = Clean(note);
+        PractitionerId = null;
         Raise(new EmployeeSeparated(Id, EmployeeCode, FacilityId, UserId, lastWorkingDay, reason));
         return Result.Success();
     }

@@ -8,7 +8,9 @@ namespace HyFib.HealthCare360.Modules.Interop.Services;
 /// <summary>
 /// Hourly, erases the records received from other providers through ABDM whose consent has passed its erase date
 /// (<see cref="AbdmHealthInformationService.EraseExpiredAsync"/>); they are no longer shown from that moment, and gone
-/// within the hour. Runs once at start-up to catch up after downtime. Skipped on API-only nodes.
+/// within the hour. It also closes the transfers still waiting a day after they were asked for, dropping their keys and
+/// telling the consent manager (<see cref="AbdmHealthInformationService.CloseStalledAsync"/>). Runs once at start-up to
+/// catch up after downtime. Skipped on API-only nodes.
 /// </summary>
 internal sealed class AbdmReceivedRecordEraser(
     IServiceScopeFactory scopeFactory,
@@ -32,10 +34,17 @@ internal sealed class AbdmReceivedRecordEraser(
             try
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
-                var erased = await scope.ServiceProvider.GetRequiredService<AbdmHealthInformationService>().EraseExpiredAsync(stoppingToken);
+                var transfers = scope.ServiceProvider.GetRequiredService<AbdmHealthInformationService>();
+                var erased = await transfers.EraseExpiredAsync(stoppingToken);
                 if (erased > 0)
                 {
                     logger.LogInformation("Erased {Count} record(s) received through ABDM past their consent's erase date", erased);
+                }
+
+                var closed = await transfers.CloseStalledAsync(stoppingToken);
+                if (closed > 0)
+                {
+                    logger.LogInformation("Closed {Count} ABDM transfer(s) still waiting a day after they were asked for", closed);
                 }
 
                 heartbeats.Beat(nameof(AbdmReceivedRecordEraser));

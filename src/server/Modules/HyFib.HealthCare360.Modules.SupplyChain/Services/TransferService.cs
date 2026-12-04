@@ -11,8 +11,8 @@ namespace HyFib.HealthCare360.Modules.SupplyChain.Services;
 
 /// <summary>
 /// Two-step stock transfers between stores (INV-06, PH-04): dispatch (transfer-out, goods in transit) and receipt
-/// (transfer-in with the same batch, expiry and MRP). Cancelling an in-transit transfer returns the stock to the
-/// exact source batches.
+/// (transfer-in with the same batch, expiry and MRP, supplier, goods receipt and receipt date, as a one-step transfer
+/// carries them). Cancelling an in-transit transfer returns the stock to the exact source batches.
 /// </summary>
 public sealed class TransferService(
     HospitalDbContext db, INumberSeries numbers, StockService stock, ICurrentUser currentUser, TimeProvider time, IApprovals approvals, IAuditLogger audit)
@@ -248,13 +248,22 @@ public sealed class TransferService(
         await using var transaction = inApproval ? null : await db.Database.BeginTransactionAsync(ct);
         var reference = new StockReference(ReferenceModule, transfer.Id, transfer.Number);
 
+        // The stock arrives as the batch it left: bought from the same supplier on the same receipt, which a purchase return
+        // (debit note) from the receiving store is checked against, and received on the same day, which FEFO breaks ties by.
+        var sourceIds = transfer.Lines.Select(l => l.SourceBatchId).Distinct().ToList();
+        var sources = await db.Set<StockBatch>().AsNoTracking()
+            .Where(b => sourceIds.Contains(b.Id))
+            .Select(b => new { b.Id, b.VendorId, b.GoodsReceiptId, b.ReceivedOn })
+            .ToDictionaryAsync(b => b.Id, ct);
+
         // Every line's (store, item) lock in one ordered pass, as a cold-chain quarantine takes them: two never deadlock.
         await stock.LockAsync(transfer.Lines.Select(l => (transfer.ToStoreId, l.ItemId)), ct);
         foreach (var line in transfer.Lines)
         {
+            var source = sources.GetValueOrDefault(line.SourceBatchId);
             var moved = await stock.ReceiveAsync(
                 new StockReceipt(transfer.ToStoreId, line.ItemId, line.BatchNumber, line.ExpiryDate, line.ManufactureDate, line.Quantity, line.Mrp,
-                    line.PurchaseRate, line.GstRate),
+                    line.PurchaseRate, line.GstRate, source?.VendorId, source?.GoodsReceiptId, source?.ReceivedOn),
                 StockMovementType.TransferIn, reference, transfer.FromStoreId, ct);
             if (moved.IsFailure)
             {

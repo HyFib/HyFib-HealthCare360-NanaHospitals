@@ -30,7 +30,19 @@ import { safeRedirect } from '@/lib/redirect';
 import { BrandMark, LogoMark } from '@/shell/BrandMark';
 
 interface LoginSearch {
+  /** The screen to go to once signed in. */
   redirect?: string;
+  /**
+   * Whose screen `redirect` is, when the app knows: the user whose session ended on it. Anyone else signing in goes to the
+   * home screen instead, so the next person on a shared computer does not land on the previous user's patient, and is not
+   * recorded as having opened their chart (review W-3).
+   */
+  for?: string;
+}
+
+/** Where a sign-in goes: the screen asked for, unless it was another user's; then home. */
+function signedInDestination(search: LoginSearch, userId: string | undefined): string {
+  return search.for && search.for !== userId ? '/' : safeRedirect(search.redirect);
 }
 
 interface SystemInfo {
@@ -43,12 +55,13 @@ interface SystemInfo {
 export const Route = createFileRoute('/login')({
   validateSearch: (search: Record<string, unknown>): LoginSearch => ({
     redirect: typeof search.redirect === 'string' ? search.redirect : undefined,
+    for: typeof search.for === 'string' ? search.for : undefined,
   }),
   beforeLoad: async ({ search }) => {
     const { status } = useSession.getState();
     const signedIn = status === 'authenticated' || (status === 'unknown' && (await auth.restore()));
     if (signedIn) {
-      throw redirect({ href: safeRedirect(search.redirect) });
+      throw redirect({ href: signedInDestination(search, useSession.getState().user?.id) });
     }
   },
   component: LoginPage,
@@ -107,7 +120,7 @@ const useStyles = makeStyles({
 function LoginPage() {
   const styles = useStyles();
   const navigate = useNavigate();
-  const { redirect: target } = Route.useSearch();
+  const search = Route.useSearch();
   const reachable = useConnection((s) => s.serverReachable && s.browserOnline);
 
   const info = useQuery({
@@ -134,7 +147,8 @@ function LoginPage() {
   // The verifier of the password the server accepted, while the second step is still to come; never the password.
   const passwordVerifier = useRef<ReturnType<typeof prepareOfflineSecret> | null>(null);
 
-  const finish = () => void navigate({ href: safeRedirect(target), replace: true });
+  const finish = () =>
+    void navigate({ href: signedInDestination(search, useSession.getState().user?.id), replace: true });
 
   /** Signed in: the password opens the offline copy from the locked screen should HC360 be down later on. */
   const keepPasswordVerifier = (result: AuthResult, prepared: ReturnType<typeof prepareOfflineSecret> | null) => {

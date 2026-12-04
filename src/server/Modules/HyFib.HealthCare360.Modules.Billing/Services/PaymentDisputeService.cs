@@ -184,8 +184,11 @@ public sealed class PaymentDisputeService(
             return (WebhookEventOutcome.Failed, read.Problem ?? $"The gateway did not give dispute {disputeId}.");
         }
 
+        // A case opened from the dispute takes its number in the transaction that saves it.
+        await using var transaction = await db.BeginOwnedTransactionAsync(ct);
         var (followed, note) = await FollowGatewayDisputeAsync(dispute, read.Provider, ct);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return (followed is null ? WebhookEventOutcome.Ignored : WebhookEventOutcome.Processed, note);
     }
 
@@ -254,8 +257,12 @@ public sealed class PaymentDisputeService(
     {
         try
         {
+            // A case opened from the dispute takes its number in the transaction that saves it: one that clashes with a case
+            // the webhook opened at the same moment is rolled back with its number.
+            await using var transaction = await db.BeginOwnedTransactionAsync(ct);
             await FollowGatewayDisputeAsync(dispute, provider, ct);
             await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
             return true;
         }
         catch (DbUpdateException ex)
@@ -376,7 +383,9 @@ public sealed class PaymentDisputeService(
             return Error.Conflict("billing.dispute_open", $"A chargeback on this payment of receipt {receipt.ReceiptNumber} is open already.");
         }
 
+        // The case number is taken in the transaction that saves the case: a notice refused, or a case not saved, leaves no gap.
         var described = (Result?)null;
+        await using var transaction = await db.BeginOwnedTransactionAsync(ct);
         var dispute = await OpenAsync(receipt, payment, PaymentDisputeSource.Notice, request.Amount, payment.ExternalId ?? payment.Reference, UserName(),
             d => described = d.Describe(request.ReasonCode, request.Reason, request.RespondBy), ct);
         if (described is { IsFailure: true })
@@ -385,6 +394,7 @@ public sealed class PaymentDisputeService(
         }
 
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return (await ToDtosAsync([dispute], ct))[0];
     }
 

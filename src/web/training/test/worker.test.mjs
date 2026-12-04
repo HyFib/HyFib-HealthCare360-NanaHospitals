@@ -2,12 +2,12 @@
 // an in-memory SQLite (node:sqlite) standing in for D1 and a few bytes standing in for R2. The migrations are the real
 // ones. The end-to-end test (e2e/portal.e2e.mjs) runs the same Worker under wrangler dev.
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
 import { before, describe, test } from 'node:test';
 import { sha256Hex } from '../lib/crypto.mjs';
 import { parseCsv } from '../scripts/roster.mjs';
 import worker from '../worker.mjs';
+import { makeEnv } from './harness.mjs';
 
 const content = (name) => JSON.parse(readFileSync(new URL(`../content/${name}`, import.meta.url), 'utf8'));
 const MODULES = new Map(content('modules.json').map((m) => [m.id, m]));
@@ -17,73 +17,7 @@ const DEPARTMENTS = content('departments.json');
 
 // ---------------------------------------------------------------------------------------------------- D1 and R2
 
-class Statement {
-  constructor(db, sql, params = []) {
-    Object.assign(this, { db, sql, params });
-  }
-  bind(...params) {
-    return new Statement(this.db, this.sql, params);
-  }
-  prepared() {
-    return this.db.prepare(this.sql);
-  }
-  async first() {
-    return this.prepared().get(...this.params) ?? null;
-  }
-  async all() {
-    return { results: this.prepared().all(...this.params), meta: {} };
-  }
-  async run() {
-    const { changes } = this.prepared().run(...this.params);
-    return { results: [], meta: { changes: Number(changes) } };
-  }
-}
-
-/** The part of D1's interface the Worker uses; a batch is one transaction. */
-function d1(sqlite) {
-  const db = {
-    prepare: (sql) => new Statement(sqlite, sql),
-    async batch(statements) {
-      const out = [];
-      sqlite.exec('BEGIN');
-      try {
-        for (const s of statements) {
-          const stmt = s.prepared();
-          if (stmt.columns().length) out.push({ results: stmt.all(...s.params), meta: {} });
-          else out.push({ results: [], meta: { changes: Number(stmt.run(...s.params).changes) } });
-        }
-        sqlite.exec('COMMIT');
-      } catch (error) {
-        sqlite.exec('ROLLBACK');
-        throw error;
-      }
-      return out;
-    },
-  };
-  return db;
-}
-
-const VIDEO_BYTES = new TextEncoder().encode('not really a video, but bytes');
-const videos = {
-  async head() {
-    return { size: VIDEO_BYTES.length, httpEtag: '"v"' };
-  },
-  async get() {
-    return { body: new Response(VIDEO_BYTES).body, size: VIDEO_BYTES.length, httpEtag: '"v"' };
-  },
-};
-
-const sqlite = new DatabaseSync(':memory:');
-const migrations = new URL('../migrations/', import.meta.url);
-for (const file of readdirSync(migrations).sort()) sqlite.exec(readFileSync(new URL(file, migrations), 'utf8'));
-const env = {
-  DB: d1(sqlite),
-  VIDEOS: videos,
-  ASSETS: {
-    // The pages of ui/, as the static assets serve them: their address is their body.
-    fetch: async (target) => new Response(`page ${new URL(target instanceof Request ? target.url : target).pathname}`),
-  },
-};
+const { sqlite, env } = makeEnv();
 
 // -------------------------------------------------------------------------------------------------------- people
 

@@ -9,8 +9,10 @@ namespace HyFib.HealthCare360.Modules.Quality.Services.Indicators;
 /// The monthly computation of the NABH indicators HC360 computes. After 02:00 IST on each of the first
 /// <see cref="RefreshDays"/> days of a month it computes the month just ended for every facility, so documentation entered
 /// late in the first days of the month (a discharge, a device removal, a confirmed infection) is taken in; then the
-/// month's values stand until someone recomputes them. Runs only on job-running nodes, under a cluster-wide lock; a
-/// missed or repeated run is harmless.
+/// month's values stand until someone recomputes them. The measures whose records settle only weeks after the month
+/// (<see cref="IndicatorMeasures.SettlingMeasures"/>: a sentinel event's 30 days for its root-cause analysis, a delayed
+/// transfusion reaction) are computed once more for the month before, by when every record of it has had its time. Runs
+/// only on job-running nodes, under a cluster-wide lock; a missed or repeated run is harmless.
 /// </summary>
 internal sealed class IndicatorComputationJob(
     IServiceScopeFactory scopeFactory,
@@ -77,6 +79,8 @@ internal sealed class IndicatorComputationJob(
         foreach (var facilityId in facilities)
         {
             stored += (await computation.ComputeAsync(facilityId, month, null, ct)).Count(r => r.Outcome == ComputeOutcome.Stored);
+            stored += (await computation.ComputeAsync(facilityId, month.AddMonths(-1), null, IndicatorMeasures.SettlingMeasures, ct))
+                .Count(r => r.Outcome == ComputeOutcome.Stored);
         }
 
         await transaction.CommitAsync(ct);

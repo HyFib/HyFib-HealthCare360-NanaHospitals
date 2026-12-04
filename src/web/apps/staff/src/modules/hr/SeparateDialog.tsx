@@ -79,13 +79,19 @@ function Body({ onClose, employee }: { onClose: () => void; employee: EmployeeDe
   const onValid = async (values: Values) => {
     setBusy(true);
     try {
-      await hrApi.separate(employee.id, {
+      const outcome = await hrApi.separate(employee.id, {
         lastWorkingDay: values.lastWorkingDay,
         reason: values.reason,
         note: values.note.trim() || null,
         version: employee.version,
       });
-      notify.success('Employee separated', `${employee.fullName}'s record is kept for statutory retention.`);
+      // A payroll already approved paid days after the last working day: the full and final settlement recovers them.
+      const warnings = outcome?.warnings ?? [];
+      if (warnings.length > 0) {
+        notify.warning('Employee separated', warnings.join(' '));
+      } else {
+        notify.success('Employee separated', `${employee.fullName}'s record is kept for statutory retention.`);
+      }
       void queryClient.invalidateQueries({ queryKey: hrKeys.all });
       onClose();
     } catch (error) {

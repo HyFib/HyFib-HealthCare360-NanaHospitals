@@ -7,7 +7,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { toOptions, useDepartments } from '@/lib/lookups';
 import { hrApi, hrKeys, hrQueries } from '@/modules/hr/api';
-import { formatDays, needsAttention } from '@/modules/hr/attendance';
+import { formatDays, needsAttention, skippedMonthsNote } from '@/modules/hr/attendance';
 import { HR_PERMISSIONS as P } from '@/modules/hr/labels';
 import { ATTENDANCE_NAV } from '@/modules/hr/nav';
 import {
@@ -69,7 +69,13 @@ function SummaryPage() {
   const compute = useMutation({
     mutationFn: () => hrApi.computeAttendance(from, to),
     onSuccess: (result) => {
-      notify.success('Month recomputed', `${result.employeeDays} employee-days for ${monthLabel(year, month)}.`);
+      const detail = `${result.employeeDays} employee-days for ${monthLabel(year, month)}.`;
+      const skipped = skippedMonthsNote(result.skippedMonths);
+      if (skipped) {
+        notify.warning('Month recomputed', `${detail} ${skipped}`);
+      } else {
+        notify.success('Month recomputed', detail);
+      }
       void queryClient.invalidateQueries({ queryKey: hrKeys.attendance });
     },
     onError: (error) => notify.error(error, 'Could not compute attendance'),

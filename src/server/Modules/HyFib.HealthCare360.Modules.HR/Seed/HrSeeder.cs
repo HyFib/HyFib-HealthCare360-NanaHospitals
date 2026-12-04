@@ -62,9 +62,9 @@ internal sealed class HrSeeder(IOptions<PlatformOptions> options, INumberSeries 
     /// <summary>
     /// The seeded earnings the Code on Social Security 2020 leaves out of wages: house rent, conveyance and overtime
     /// (s.2(88)(f), (d) and (h)). Leave encashment is kept out too: the Supreme Court held it is not basic wages for
-    /// provident fund (Manipal Academy of Higher Education v. Provident Fund Commissioner, 2008); a hospital that treats it
-    /// otherwise for ESI changes the pay head's wage treatment. The others (medical, special, night duty, arrears,
-    /// incentive) count as wages: the definition does not leave them out.
+    /// provident fund (Manipal Academy of Higher Education v. Provident Fund Commissioner, 2008); the ESI wage leaves it out by
+    /// its code (<see cref="PayrollCalculator"/>). The others (medical, special, night duty, arrears, incentive) count as wages:
+    /// the definition does not leave them out.
     /// </summary>
     internal static readonly IReadOnlySet<string> ExcludedFromWages = new HashSet<string>(StringComparer.Ordinal) { "HRA", "CONV", "OT", LeaveEncashmentService.ComponentCode };
 
@@ -265,13 +265,18 @@ internal sealed class HrSeeder(IOptions<PlatformOptions> options, INumberSeries 
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>A handful of staff with salary structures so payroll and attendance screens have data in demos.</summary>
+    /// <summary>
+    /// A handful of staff with salary structures so payroll and attendance screens have data in demos. Their codes are allocated
+    /// in the transaction that saves them, so a failed save leaves no gap in the employee number series.
+    /// </summary>
     private async Task SeedDemoEmployeesAsync(HospitalDbContext db, Guid facilityId, CancellationToken ct)
     {
         if (await db.Set<Employee>().AnyAsync(ct))
         {
             return;
         }
+
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
 
         var designations = await db.Set<Designation>().ToDictionaryAsync(d => d.Code, d => d.Id, ct);
         var departments = await db.Set<Department>().Where(d => d.FacilityId == facilityId).ToDictionaryAsync(d => d.Code, d => d.Id, ct);
@@ -322,5 +327,9 @@ internal sealed class HrSeeder(IOptions<PlatformOptions> options, INumberSeries 
         }
 
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
     }
 }

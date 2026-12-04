@@ -31,6 +31,8 @@ const notify = vi.hoisted(() => ({ success: vi.fn(), info: vi.fn(), warning: vi.
 vi.mock('@hc360/ui', async (importOriginal) => ({ ...(await importOriginal<typeof Ui>()), useNotify: () => notify }));
 const permissions = vi.hoisted(() => ({ opCreate: true }));
 vi.mock('@/lib/permissions', () => ({ usePermission: () => permissions.opCreate }));
+// The requests waiting for approval come from the approvals inbox, outside the panel.
+vi.mock('@/modules/approvals/PendingApprovals', () => ({ PendingApprovals: () => null }));
 
 const GENERAL = 'plan-general';
 
@@ -107,11 +109,15 @@ describe('packagesForOpBill', () => {
 });
 
 describe('BillPackagePanel', () => {
-  it('bills a draft at the package chosen, after saying what that does', async () => {
+  it('asks a second person to bill a draft at the package chosen, after saying what that does, and leaves the draft as it is', async () => {
     const user = userEvent.setup();
     const onChanged = vi.fn();
-    const priced = bill({ package: cataract, patientAmount: 5800, version: 8 });
-    vi.mocked(billingApi.setPackage).mockResolvedValue(priced);
+    const asked = {
+      id: 'approval-1',
+      kind: 'billing.bill_package',
+      summary: 'Draft out-patient bill billed at package CATARACT Cataract surgery (one eye) (₹5,000.00)',
+    };
+    vi.mocked(billingApi.setPackage).mockResolvedValue(asked as unknown as BillDetail);
     render(wrap(<BillPackagePanel bill={bill()} onChanged={onChanged} />));
 
     const picker = await screen.findByRole('combobox', { name: 'Bill at a package' });
@@ -123,12 +129,25 @@ describe('BillPackagePanel', () => {
 
     await user.selectOptions(picker, 'cataract');
     const dialog = await screen.findByRole('alertdialog', { name: 'Bill at Cataract surgery (one eye)?' });
-    expect(dialog).toHaveTextContent('₹5,000.00 is billed for the package');
-    await user.click(within(dialog).getByRole('button', { name: 'Apply package' }));
+    expect(dialog).toHaveTextContent('₹5,000.00 would be billed for the package');
+    expect(dialog).toHaveTextContent(
+      'someone who may approve discounts decides it, and the bill is charged in full until then',
+    );
+    // The approver reads why: without a reason nothing is asked.
+    await user.click(within(dialog).getByRole('button', { name: 'Ask for approval' }));
+    expect(within(dialog).getByText('Describe the reason in a few words.')).toBeInTheDocument();
+    expect(billingApi.setPackage).not.toHaveBeenCalled();
+    await user.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Day-care cataract, agreed at OPD.');
+    await user.click(within(dialog).getByRole('button', { name: 'Ask for approval' }));
 
-    await waitFor(() => expect(onChanged).toHaveBeenCalledWith(priced));
-    expect(billingApi.setPackage).toHaveBeenCalledWith('bill-1', 'cataract', 7);
-    expect(notify.success).toHaveBeenCalledWith('Package applied', "The patient's share is now ₹5,800.00.");
+    await waitFor(() =>
+      expect(notify.success).toHaveBeenCalledWith(
+        'Asked for approval',
+        `${asked.summary}. Someone who may approve discounts decides it; until then the bill is charged in full.`,
+      ),
+    );
+    expect(billingApi.setPackage).toHaveBeenCalledWith('bill-1', 'cataract', 7, 'Day-care cataract, agreed at OPD.');
+    expect(onChanged).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   });
 

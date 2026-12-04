@@ -17,6 +17,18 @@ import {
 import { CheckmarkRegular, ChevronDownRegular } from '@fluentui/react-icons';
 import { formatInr } from '@hc360/core';
 import type { BatchStock } from '@/modules/inventory/api';
+
+/**
+ * A batch row as the stock may describe it: one lot can be kept in a row per supplier, and the stock names the supplier of
+ * each row where it knows it. Optional: older servers do not send it.
+ */
+type BatchRow = BatchStock & { supplier?: string | null };
+
+/** " · from Medisupply Traders", or nothing when the supplier is not known. */
+function supplierText(batch: BatchRow | undefined): string {
+  const supplier = batch?.supplier?.trim();
+  return supplier ? ` · from ${supplier}` : '';
+}
 import { batchProblem, batchProblemText, type BatchAllocation } from '@/modules/inventory/fefo';
 import { expiryLabel, formatExpiry, formatQty } from '@/modules/inventory/format';
 
@@ -62,7 +74,7 @@ export function BatchPick({
           <Tooltip
             key={a.batchId}
             relationship="description"
-            content={`Batch ${a.batchNumber} · ${batch ? expiryLabel(batch.daysToExpiry) : formatExpiry(a.expiryDate)}${batch && showMrp ? ` · MRP ${formatInr(batch.mrp)}` : ''}`}
+            content={`Batch ${a.batchNumber} · ${batch ? expiryLabel(batch.daysToExpiry) : formatExpiry(a.expiryDate)}${batch && showMrp ? ` · MRP ${formatInr(batch.mrp)}` : ''}${supplierText(batch)}`}
           >
             <Badge appearance="outline" color="informative" className={styles.chip}>
               {a.batchNumber} · {formatExpiry(a.expiryDate)} · {formatQty(a.quantity, unit)}
@@ -111,6 +123,7 @@ export function BatchPick({
                 >
                   {b.batchNumber} · exp {formatExpiry(b.expiryDate)}
                   {showMrp ? ` · MRP ${formatInr(b.mrp)}` : ''}
+                  {supplierText(b)}
                 </MenuItem>
               );
             })}

@@ -24,22 +24,34 @@ internal static class RadiologyEndpoints
         var studies = app.MapGroup("/api/v1/radiology/studies").WithTags("Radiology");
         studies.MapGet("/", List).RequireAnyPermission(readers);
         studies.MapGet("/{id:guid}", Get).RequireAnyPermission(readers);
-        studies.MapPost("/{id:guid}/schedule", async (Guid id, ScheduleStudyRequest r, ImagingService s, CancellationToken ct) => (await s.ScheduleAsync(id, r, ct)).ToOk())
+
+        // Each change answers with the study as its page shows it, so it is made only for a user who may open the study.
+        studies.MapPost("/{id:guid}/schedule", (Guid id, ScheduleStudyRequest r, ImagingService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, db, guard, () => s.ScheduleAsync(id, r, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist).WithValidation<ScheduleStudyRequest>();
-        studies.MapPost("/{id:guid}/arrive", async (Guid id, ImagingService s, CancellationToken ct) => (await s.ArriveAsync(id, ct)).ToOk())
+        studies.MapPost("/{id:guid}/arrive", (Guid id, ImagingService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, db, guard, () => s.ArriveAsync(id, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist);
-        studies.MapPost("/{id:guid}/start", async (Guid id, ImagingService s, CancellationToken ct) => (await s.StartAsync(id, ct)).ToOk())
+        studies.MapPost("/{id:guid}/start", (Guid id, ImagingService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, db, guard, () => s.StartAsync(id, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist);
-        studies.MapPost("/{id:guid}/acquire", async (Guid id, AcquireStudyRequest r, ImagingService s, CancellationToken ct) => (await s.AcquireAsync(id, r, ct)).ToOk())
+        studies.MapPost("/{id:guid}/acquire", (Guid id, AcquireStudyRequest r, ImagingService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, db, guard, () => s.AcquireAsync(id, r, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist).WithValidation<AcquireStudyRequest>();
-        studies.MapPost("/{id:guid}/repeats", async (Guid id, RecordRepeatRequest r, ImagingService s, CancellationToken ct) => (await s.RecordRepeatAsync(id, r, ct)).ToOk())
+        studies.MapPost("/{id:guid}/repeats", (Guid id, RecordRepeatRequest r, ImagingService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, db, guard, () => s.RecordRepeatAsync(id, r, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist).WithValidation<RecordRepeatRequest>();
-        studies.MapPost("/{id:guid}/cancel", async (Guid id, CancelStudyRequest r, ImagingService s, CancellationToken ct) => (await s.CancelAsync(id, r.Reason, ct)).ToOk())
+        studies.MapPost("/{id:guid}/cancel", (Guid id, CancelStudyRequest r, ImagingService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, db, guard, () => s.CancelAsync(id, r.Reason, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist).WithValidation<CancelStudyRequest>();
-        studies.MapPost("/{id:guid}/reconcile", async (Guid id, ImagingService s, CancellationToken ct) => (await s.ReconcileAsync(id, ct)).ToOk())
+        studies.MapPost("/{id:guid}/reconcile", (Guid id, ImagingService s, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct) =>
+                ChangeAsync(id, db, guard, () => s.ReconcileAsync(id, ct), ct))
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist);
-        studies.MapGet("/{id:guid}/ai-findings", async (Guid id, ImagingService s, CancellationToken ct) => TypedResults.Ok(await s.AiFindingsAsync(id, ct)))
+        studies.MapGet("/{id:guid}/ai-findings", AiFindings)
             .RequireAnyPermission(DiagnosticsPermissions.RadiologyReportsWrite, DiagnosticsPermissions.RadiologyReportsVerify);
+        // The AI engine posts its finding for every study it reads, a restricted record's too: it triages the reporting worklist
+        // and raises the urgent alert, so a VIP's study is not left without them. The answer is the finding it posted, and the
+        // engine holds the images already; its account needs no restricted-read, which would open every chart to a machine.
         studies.MapPost("/{id:guid}/ai-findings", async (Guid id, SubmitAiFindingRequest r, ImagingService s, CancellationToken ct) =>
                 (await s.SubmitAiFindingAsync(id, r, ct)).ToCreated(f => $"/api/v1/radiology/studies/{id}/ai-findings"))
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist).WithValidation<SubmitAiFindingRequest>();
@@ -51,8 +63,7 @@ internal static class RadiologyEndpoints
             .RequireAnyPermission(DiagnosticsPermissions.RadiologyReportsWrite, DiagnosticsPermissions.RadiologyReportsVerify);
         radiology.MapPost("/pacs/reconcile", async (ImagingService s, CancellationToken ct) => (await s.ReconcileRecentAsync(ct)).ToOk())
             .RequirePermission(DiagnosticsPermissions.RadiologyWorklist);
-        radiology.MapPost("/ai-findings/{findingId:guid}/review", async (Guid findingId, ReviewAiFindingRequest r, ImagingService s, CancellationToken ct) =>
-                (await s.ReviewAiFindingAsync(findingId, r, ct)).ToOk())
+        radiology.MapPost("/ai-findings/{findingId:guid}/review", ReviewAiFinding)
             .RequireAnyPermission(DiagnosticsPermissions.RadiologyReportsWrite, DiagnosticsPermissions.RadiologyReportsVerify)
             .WithValidation<ReviewAiFindingRequest>();
         radiology.MapGet("/tat", async (DateOnly? from, DateOnly? to, Modality? modality, ImagingService s, CancellationToken ct) =>
@@ -69,6 +80,7 @@ internal static class RadiologyEndpoints
         Guid? patientId,
         HospitalDbContext db,
         DiagnosticsLookups lookups,
+        WorkListPrivacy privacy,
         MergedRecords merged,
         IFieldProtector protector,
         TimeProvider time,
@@ -108,12 +120,15 @@ internal static class RadiologyEndpoints
         }
 
         var paged = await studies.OrderByUrgency(s => s.Priority).ThenBy(s => s.ScheduledAt ?? s.OrderedAt).ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(await ToListItemsAsync(paged, db, lookups, time, ct));
+        await privacy.ListedAsync("radiology.studies.searched", "imaging studies", page.SearchTerm, new { from, to, status, modality, patientId },
+            page.Page, paged.TotalCount, paged.Items.Select(s => s.PatientId), ct);
+        return TypedResults.Ok(await ToListItemsAsync(paged, db, lookups, privacy, time, ct));
     }
 
     /// <summary>Studies waiting for a radiologist: urgent AI triage and STAT first, then the oldest acquisitions.</summary>
     private static async Task<IResult> ReportingWorklist(
-        [AsParameters] PageQuery query, Modality? modality, HospitalDbContext db, DiagnosticsLookups lookups, TimeProvider time, CancellationToken ct)
+        [AsParameters] PageQuery query, Modality? modality, HospitalDbContext db, DiagnosticsLookups lookups, WorkListPrivacy privacy, TimeProvider time,
+        CancellationToken ct)
     {
         var page = query.ToRequest();
         var studies = db.Set<ImagingStudy>().AsNoTracking()
@@ -128,7 +143,9 @@ internal static class RadiologyEndpoints
             .ThenByUrgency(s => s.Priority)
             .ThenBy(s => s.AcquiredAt)
             .ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(await ToListItemsAsync(paged, db, lookups, time, ct));
+        await privacy.ListedAsync("radiology.reporting_worklist.searched", "the radiology reporting worklist", page.SearchTerm, new { modality },
+            page.Page, paged.TotalCount, paged.Items.Select(s => s.PatientId), ct);
+        return TypedResults.Ok(await ToListItemsAsync(paged, db, lookups, privacy, time, ct));
     }
 
     /// <summary>
@@ -140,6 +157,59 @@ internal static class RadiologyEndpoints
         var found = await ReportStudyLookup.Radiology(db.Set<RadiologyReport>().AsNoTracking(), db.Set<ImagingStudy>().AsNoTracking(), reportId)
             .FirstOrDefaultAsync(ct);
         return found is null ? Error.NotFound("Radiology report", reportId).ToProblem() : TypedResults.Ok(found);
+    }
+
+    /// <summary>
+    /// A change to an imaging study or its report, made and answered only for a user who may open the patient's record
+    /// (EHR-07), as the study and its report open: the answer is the study or the report as their pages show them, and
+    /// writing into a restricted record reveals it. The change itself is recorded by the data audit.
+    /// </summary>
+    internal static async Task<IResult> ChangeAsync<T>(
+        Guid studyId, HospitalDbContext db, PatientAccessGuard guard, Func<Task<Result<T>>> change, CancellationToken ct)
+    {
+        var patientId = await db.Set<ImagingStudy>().AsNoTracking().Where(s => s.Id == studyId).Select(s => (Guid?)s.PatientId).FirstOrDefaultAsync(ct);
+        if (patientId is null)
+        {
+            return Error.NotFound(nameof(ImagingStudy), studyId).ToProblem();
+        }
+
+        var access = await guard.EnsureCanOpenAsync(patientId.Value, ct);
+        return access.IsFailure ? access.Error!.ToProblem() : (await change()).ToOk();
+    }
+
+    /// <summary>
+    /// The AI engine's findings on a study (IMG-05): what it found, how sure it was, whether it is urgent, and who reviewed
+    /// it with their note. They are the patient's clinical record, so they open as the study does: only for a user who may
+    /// open the patient's record (EHR-07), and every look is audited as a look at the record.
+    /// </summary>
+    private static async Task<IResult> AiFindings(
+        Guid id, ImagingService service, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
+    {
+        var study = await db.Set<ImagingStudy>().AsNoTracking().Where(s => s.Id == id).Select(s => new { s.PatientId, s.AccessionNumber }).FirstOrDefaultAsync(ct);
+        if (study is null)
+        {
+            return Error.NotFound(nameof(ImagingStudy), id).ToProblem();
+        }
+
+        var access = await guard.EnsureCanOpenAsync(study.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!.ToProblem();
+        }
+
+        var findings = await service.AiFindingsAsync(id, ct);
+        await audit.PatientRecordAccessedAsync(study.PatientId, $"Viewed the AI findings of imaging study {study.AccessionNumber}", ct);
+        return TypedResults.Ok(findings);
+    }
+
+    /// <summary>A radiologist's review of an AI finding, made only for a user who may open the study's patient's record.</summary>
+    private static async Task<IResult> ReviewAiFinding(
+        Guid findingId, ReviewAiFindingRequest request, ImagingService service, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct)
+    {
+        var studyId = await db.Set<ImagingAiFinding>().AsNoTracking().Where(f => f.Id == findingId).Select(f => (Guid?)f.ImagingStudyId).FirstOrDefaultAsync(ct);
+        return studyId is null
+            ? Error.NotFound(nameof(ImagingAiFinding), findingId).ToProblem()
+            : await ChangeAsync(studyId.Value, db, guard, () => service.ReviewAiFindingAsync(findingId, request, ct), ct);
     }
 
     private static async Task<IResult> Get(Guid id, ImagingService service, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
@@ -161,11 +231,15 @@ internal static class RadiologyEndpoints
     }
 
     /// <summary>
-    /// The facility's DICOM modality worklist for one day as JSON, exactly as the worklist server offers it to modalities
-    /// (for checking what a modality should see).
+    /// The facility's DICOM modality worklist for one day as JSON, as the worklist server offers it to modalities (for
+    /// checking what a modality should see), with each patient's age as the lists show it. The modalities get the patients'
+    /// names and dates of birth, which go into the images; a person who may not open a patient's chart sees the patient as
+    /// the bed board shows them (<see cref="WorkListPrivacy"/>): "Restricted patient", no date of birth, the age, the UHID,
+    /// the accession number and the procedure kept. The list is recorded as PHI access.
     /// </summary>
     private static async Task<IResult> ModalityWorklist(
-        DateOnly? date, string? station, Modality? modality, IModalityWorklistSource source, ICurrentUser user, TimeProvider time, CancellationToken ct)
+        DateOnly? date, string? station, Modality? modality, IModalityWorklistSource source, HospitalDbContext db, DiagnosticsLookups lookups,
+        WorkListPrivacy privacy, ICurrentUser user, TimeProvider time, CancellationToken ct)
     {
         if (user.FacilityId is not { } facilityId)
         {
@@ -179,14 +253,34 @@ internal static class RadiologyEndpoints
 
         var day = date ?? DiagnosticsTime.Today(time);
         string[] codes = modality is { } m ? [DicomConventions.ModalityCode(m)] : [];
-        return TypedResults.Ok(await source.FindAsync(new ModalityWorklistQuery(facilityId, day, day, codes, station), ct));
+        var items = await source.FindAsync(new ModalityWorklistQuery(facilityId, day, day, codes, station), ct);
+        var studyIds = items.Select(i => i.StudyId).ToList();
+        var patientOf = await db.Set<ImagingStudy>().AsNoTracking().Where(s => studyIds.Contains(s.Id))
+            .ToDictionaryAsync(s => s.Id, s => s.PatientId, ct);
+        var patients = await lookups.PatientsAsync([.. patientOf.Values.Distinct()], ct);
+        var withheld = await privacy.WithheldAsync(patientOf.Values, ct);
+        await privacy.ListedAsync("radiology.modality_worklist.searched", "the modality worklist", null, new { date = day, station, modality }, null,
+            items.Count, patientOf.Values, ct);
+        var today = DiagnosticsTime.Today(time);
+        return TypedResults.Ok(items
+            .Select(i =>
+            {
+                var patientId = patientOf.GetValueOrDefault(i.StudyId);
+                return ModalityWorklistCheckItem.From(i, patients.GetValueOrDefault(patientId)?.AgeOn(today), withheld.IsRestricted(patientId));
+            })
+            .ToList());
     }
 
+    /// <summary>
+    /// The page's studies as the lists show them; a patient whose chart the user may not open is shown as the bed board shows
+    /// them (<see cref="WorkListPrivacy"/>): the UHID, the age and sex, the accession number and the study stay.
+    /// </summary>
     private static async Task<PagedResult<ImagingStudyListItem>> ToListItemsAsync(
-        PagedResult<ImagingStudy> paged, HospitalDbContext db, DiagnosticsLookups lookups, TimeProvider time, CancellationToken ct)
+        PagedResult<ImagingStudy> paged, HospitalDbContext db, DiagnosticsLookups lookups, WorkListPrivacy privacy, TimeProvider time, CancellationToken ct)
     {
         var ids = paged.Items.Select(s => s.Id).ToList();
         var patients = await lookups.PatientsAsync(paged.Items.Select(s => s.PatientId).Distinct().ToList(), ct);
+        var withheld = await privacy.WithheldAsync(paged.Items.Select(s => s.PatientId), ct);
         var reports = await db.Set<RadiologyReport>().AsNoTracking().Where(r => ids.Contains(r.ImagingStudyId))
             .Select(r => new { r.ImagingStudyId, r.Status, r.IsCriticalFinding }).ToDictionaryAsync(r => r.ImagingStudyId, ct);
         var urgent = await db.Set<ImagingAiFinding>().AsNoTracking()
@@ -199,9 +293,13 @@ internal static class RadiologyEndpoints
             var patient = patients.GetValueOrDefault(s.PatientId);
             var report = reports.GetValueOrDefault(s.Id);
             return new ImagingStudyListItem(
-                s.Id, s.AccessionNumber, s.PatientId, patient?.Uhid ?? string.Empty, patient?.FullName ?? string.Empty, patient?.Gender ?? Gender.Unknown,
-                patient?.AgeOn(today), s.PatientClass, s.StudyName, s.Modality, s.BodyPart, s.Priority, s.Status, s.OrderedAt, s.ScheduledAt, s.Room,
-                urgent.Contains(s.Id), report?.Status, report?.IsCriticalFinding ?? false);
+                s.Id, s.AccessionNumber, s.PatientId, patient?.Uhid ?? string.Empty, withheld.Name(s.PatientId, patient?.FullName ?? string.Empty),
+                patient?.Gender ?? Gender.Unknown, patient?.AgeOn(today), s.PatientClass, s.StudyName, s.Modality, s.BodyPart, s.Priority, s.Status,
+                s.OrderedAt, s.ScheduledAt, s.Room, urgent.Contains(s.Id), report?.Status, report?.IsCriticalFinding ?? false)
+            {
+                IsRestricted = withheld.IsRestricted(s.PatientId),
+                IsConfidential = withheld.IsConfidential(s.PatientId),
+            };
         });
     }
 }

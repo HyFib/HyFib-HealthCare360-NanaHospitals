@@ -150,6 +150,11 @@ public sealed class DialysisService(
             return patient.Error!;
         }
 
+        if (await SpecialtyLookups.EnsureEncounterAsync(db, request.PatientId, request.AdmissionId, request.VisitId, ct) is { IsFailure: true } encounter)
+        {
+            return encounter.Error!;
+        }
+
         var profile = await ActiveProfileAsync(request.PatientId, ct);
         if (profile.IsFailure)
         {

@@ -11,6 +11,10 @@ public sealed record DowntimeAllergy(string Allergen, AllergySeverity Severity, 
 
 /// <param name="DueTimes">Scheduled doses not yet documented in the window (and earlier ones still due), oldest first.</param>
 /// <param name="DosesHeld">No dose is given until a doctor countersigns the order or decides a nurse's stop.</param>
+/// <param name="Limits">
+/// For a medicine given only when required, its order's limits in words ("at least 6 hours apart, at most 4 doses in 24
+/// hours"; review MAR-1), which the nurse keeps to on paper as the chart does; null when it has none.
+/// </param>
 public sealed record DowntimeMedication(
     Guid OrderId,
     string DrugName,
@@ -21,7 +25,8 @@ public sealed record DowntimeMedication(
     bool IsHighAlert,
     bool IsControlledDrug,
     bool DosesHeld,
-    IReadOnlyList<DateTimeOffset> DueTimes);
+    IReadOnlyList<DateTimeOffset> DueTimes,
+    string? Limits = null);
 
 public sealed record DowntimeNews2(int Score, News2Response Response, bool IsComplete, DateTimeOffset RecordedAt);
 
@@ -212,7 +217,8 @@ public sealed class DowntimePrintService(
             var patientAllergies = allergies[a.PatientId].Select(x => new DowntimeAllergy(x.Allergen, x.Severity, x.Reaction)).ToList();
             var stayDoses = doses[a.Id].ToList();
             var medications = orders[a.Id].Select(o => new DowntimeMedication(o.Id, o.DrugName, o.Dose, o.Route, o.Frequency, o.IsAsNeeded, o.IsHighAlert,
-                o.IsControlledDrug, o.DosesHeld, stayDoses.Where(d => d.MedicationOrderId == o.Id).Select(d => d.ScheduledAt).ToList())).ToList();
+                o.IsControlledDrug, o.DosesHeld, stayDoses.Where(d => d.MedicationOrderId == o.Id).Select(d => d.ScheduledAt).ToList(),
+                DoseSchedule.IsWhenRequired(o.Frequency) ? PrnLimits.Describe(o.MinIntervalHours, o.MaxDosesPer24Hours) : null)).ToList();
             var tasks = new List<string>();
             tasks.AddRange(escalations[a.Id].Select(e => $"{e.Summary}: escalated at {IndiaClock.LocalTime(e.VitalsRecordedAt):HH\\:mm}, waiting for a response"));
             tasks.AddRange(transfers[a.Id].Select(t => t.Status == TransferRequestStatus.Pending

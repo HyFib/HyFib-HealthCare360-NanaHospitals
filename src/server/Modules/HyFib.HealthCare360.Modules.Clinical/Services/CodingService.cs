@@ -14,6 +14,7 @@ namespace HyFib.HealthCare360.Modules.Clinical.Services;
 public sealed class CodingService(
     HospitalDbContext db,
     ClinicalAccess access,
+    IAdmissionDirectory admissions,
     ICurrentUser currentUser,
     TimeProvider time,
     Catalogue.IcdClassificationProvider classification)
@@ -29,6 +30,12 @@ public sealed class CodingService(
         if (allowed.IsFailure)
         {
             return allowed.Error!;
+        }
+
+        // The episode coded is the patient's own: its diagnoses are read by the coding's patient's rights (suggestions).
+        if (await EpisodeRefusalAsync(request, ct) is { } notTheirs)
+        {
+            return notTheirs;
         }
 
         var existing = await Codings()
@@ -55,6 +62,15 @@ public sealed class CodingService(
         return await ToDtoAsync(coding, ct);
     }
 
+    /// <summary>
+    /// Why the episode a new coding names (its stay, encounter or visit) is another patient's; null when each is the
+    /// patient's own (<see cref="ClinicalStays.OtherPatientsEpisodeAsync"/>). A coding's suggestions read the diagnoses of
+    /// its episode by its patient's rights, so another patient's episode would show that patient's diagnoses to whoever may
+    /// open this one.
+    /// </summary>
+    private Task<Error?> EpisodeRefusalAsync(CreateCodingRequest request, CancellationToken ct) =>
+        ClinicalStays.OtherPatientsEpisodeAsync(db, admissions, request.PatientId, request.AdmissionId, request.EncounterId, request.VisitId, ct);
+
     /// <summary>Pending coding record for an admission (created when the patient is discharged). The caller saves.</summary>
     public async Task<EncounterCoding> EnsureForAdmissionAsync(Guid admissionId, Guid patientId, Guid facilityId, Guid? visitId, DateOnly episodeDate, CancellationToken ct)
     {
@@ -72,12 +88,22 @@ public sealed class CodingService(
         return coding;
     }
 
+    /// <summary>
+    /// Codes the episode. Coding reads and writes the chart's diagnoses, so the chart's guard applies and the access is
+    /// recorded in the PHI access audit, as opening the coding is.
+    /// </summary>
     public async Task<Result<CodingDto>> SaveAsync(Guid id, SaveCodingRequest request, CancellationToken ct)
     {
         var coding = await Codings().Include(c => c.Entries).FirstOrDefaultAsync(c => c.Id == id, ct);
         if (coding is null)
         {
             return Error.NotFound(nameof(EncounterCoding), id);
+        }
+
+        var opened = await access.OpenAsync(coding.PatientId, "Coded the episode", ct);
+        if (opened.IsFailure)
+        {
+            return opened.Error!;
         }
 
         var recorded = coding.Entries.Select(e => (e.Kind, e.Code)).ToHashSet();
@@ -99,12 +125,19 @@ public sealed class CodingService(
         return await ToDtoAsync(coding, ct);
     }
 
+    /// <summary>A second coder verifies the codes, which they read: the chart's guard applies, and the access is audited.</summary>
     public async Task<Result<CodingDto>> VerifyAsync(Guid id, uint version, CancellationToken ct)
     {
         var coding = await Codings().Include(c => c.Entries).FirstOrDefaultAsync(c => c.Id == id, ct);
         if (coding is null)
         {
             return Error.NotFound(nameof(EncounterCoding), id);
+        }
+
+        var opened = await access.OpenAsync(coding.PatientId, "Verified the coding", ct);
+        if (opened.IsFailure)
+        {
+            return opened.Error!;
         }
 
         db.SetExpectedVersion(coding, version);
@@ -118,7 +151,11 @@ public sealed class CodingService(
         return await ToDtoAsync(coding, ct);
     }
 
-    /// <summary>Diagnoses documented for the episode (encounters and the discharge summary) as coding suggestions.</summary>
+    /// <summary>
+    /// Diagnoses documented for the episode (encounters and the discharge summary) as coding suggestions: the chart's
+    /// diagnoses, opened under the chart's guard and recorded in the PHI access audit as reading the chart is. Only the
+    /// coding's patient's are read, whatever episode an older coding names.
+    /// </summary>
     public async Task<Result<IReadOnlyList<CodingSuggestion>>> SuggestionsAsync(Guid id, CancellationToken ct)
     {
         var coding = await Codings().AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct);
@@ -127,12 +164,18 @@ public sealed class CodingService(
             return Error.NotFound(nameof(EncounterCoding), id);
         }
 
+        var opened = await access.OpenAsync(coding.PatientId, "Viewed coding suggestions", ct);
+        if (opened.IsFailure)
+        {
+            return opened.Error!;
+        }
+
         var encounterIds = await db.Set<Encounter>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-            .Where(e => (coding.AdmissionId != null && e.AdmissionId == coding.AdmissionId) || e.Id == coding.EncounterId)
+            .Where(e => e.PatientId == coding.PatientId && ((coding.AdmissionId != null && e.AdmissionId == coding.AdmissionId) || e.Id == coding.EncounterId))
             .Select(e => (Guid?)e.Id)
             .ToListAsync(ct);
         var suggestions = await db.Set<Diagnosis>().AsNoTracking()
-            .Where(d => encounterIds.Contains(d.EncounterId) && d.Type != DiagnosisType.Differential)
+            .Where(d => d.PatientId == coding.PatientId && encounterIds.Contains(d.EncounterId) && d.Type != DiagnosisType.Differential)
             .OrderByDescending(d => d.IsPrimary).ThenByDescending(d => d.Type == DiagnosisType.Final)
             .Select(d => new CodingSuggestion(d.IcdCode, d.Title, d.Type, d.IsPrimary, "Encounter diagnosis"))
             .ToListAsync(ct);
@@ -140,7 +183,7 @@ public sealed class CodingService(
         if (coding.AdmissionId is { } admissionId)
         {
             var summaryCodes = await db.Set<DischargeSummary>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-                .Where(s => s.AdmissionId == admissionId).Select(s => s.DiagnosisCodes).FirstOrDefaultAsync(ct) ?? [];
+                .Where(s => s.AdmissionId == admissionId && s.PatientId == coding.PatientId).Select(s => s.DiagnosisCodes).FirstOrDefaultAsync(ct) ?? [];
             var titles = await db.Set<IcdCode>().Where(c => summaryCodes.Contains(c.Code)).ToDictionaryAsync(c => c.Code, c => c.Title, ct);
             suggestions.AddRange(summaryCodes.Select(code => new CodingSuggestion(code, titles.GetValueOrDefault(code, code), DiagnosisType.Final, false, "Discharge summary")));
         }

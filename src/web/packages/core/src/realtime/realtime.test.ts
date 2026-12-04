@@ -71,6 +71,36 @@ describe('RealtimeClient', () => {
 
   afterEach(() => vi.useRealTimers());
 
+  it('opens again with what it follows when started as its stop goes on, without taking the stop for a drop', async () => {
+    await client.start();
+    client.subscribe('beds:f1');
+
+    // The session moved to another facility: the connection is stopped and opened again at once (RealtimeProvider).
+    const stopping = client.stop();
+    await client.start();
+    await stopping;
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(connection.start).toHaveBeenCalledTimes(2);
+    expect(connection.state).toBe('Connected');
+    expect(connection.invoke).toHaveBeenLastCalledWith('Subscribe', 'beds:f1');
+    expect(refreshed).not.toHaveBeenCalled();
+  });
+
+  it('stays stopped when stopped while a start waits for an earlier stop', async () => {
+    await client.start();
+
+    // The facility changed (stop, then start), and the screen locked before the start went on: the lock's stop wins.
+    const switching = client.stop();
+    const restarting = client.start();
+    const locking = client.stop();
+    await Promise.all([switching, restarting, locking]);
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(connection.start).toHaveBeenCalledTimes(1);
+    expect(connection.state).toBe('Disconnected');
+  });
+
   it('does not refresh on the first connection', async () => {
     await client.start();
 

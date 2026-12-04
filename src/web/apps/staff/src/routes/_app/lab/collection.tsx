@@ -20,6 +20,7 @@ import { useRef, useState } from 'react';
 import { LAB_SECTIONS, labQueries, type LabSection, type PendingCollectionItem } from '@/modules/lab/api';
 import { PatientClassBadge, PriorityBadge, TubeChip } from '@/modules/lab/badges';
 import { CollectDialog, type CollectTarget } from '@/modules/lab/CollectDialog';
+import { RecordPrivacyBadge } from '@/modules/lab/common/RecordPrivacyBadge';
 import { searchOneOf, searchPage, searchText } from '@/modules/lab/common/search';
 import { ORDER_PRIORITIES, PATIENT_CLASSES, type OrderPriority, type PatientClass } from '@/modules/lab/common/types';
 import { patientClassLabel, priorityLabel, sectionLabel, specimenLabel } from '@/modules/lab/labels';
@@ -303,6 +304,7 @@ function CollectionPage() {
                     <Caption1>
                       {first.age ?? '—'} / {first.gender.charAt(0)}
                     </Caption1>
+                    <RecordPrivacyBadge isRestricted={first.isRestricted} isConfidential={first.isConfidential} />
                     <PriorityBadge
                       priority={stat ? 'Stat' : group.tubes.some((t) => t.priority === 'Urgent') ? 'Urgent' : 'Routine'}
                     />

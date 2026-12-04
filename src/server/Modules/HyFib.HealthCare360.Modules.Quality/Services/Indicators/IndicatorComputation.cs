@@ -27,10 +27,19 @@ public sealed record ComputedIndicator(Guid IndicatorId, string Code, string Nam
 /// </summary>
 public sealed class IndicatorComputation(HospitalDbContext db, IndicatorMeasures measures, TimeProvider time)
 {
-    public async Task<IReadOnlyList<ComputedIndicator>> ComputeAsync(Guid facilityId, DateOnly anyDayInPeriod, Guid? onlyIndicatorId, CancellationToken ct)
+    public Task<IReadOnlyList<ComputedIndicator>> ComputeAsync(Guid facilityId, DateOnly anyDayInPeriod, Guid? onlyIndicatorId, CancellationToken ct) =>
+        ComputeAsync(facilityId, anyDayInPeriod, onlyIndicatorId, onlyMeasures: null, ct);
+
+    /// <summary>
+    /// The facility's computed indicators for the period containing <paramref name="anyDayInPeriod"/>: one of them
+    /// (<paramref name="onlyIndicatorId"/>), those computed by the given measures (<paramref name="onlyMeasures"/>), or all.
+    /// </summary>
+    public async Task<IReadOnlyList<ComputedIndicator>> ComputeAsync(
+        Guid facilityId, DateOnly anyDayInPeriod, Guid? onlyIndicatorId, IReadOnlyCollection<string>? onlyMeasures, CancellationToken ct)
     {
         var indicators = await db.Set<QualityIndicator>()
-            .Where(i => i.IsActive && i.ComputedBy != null && (onlyIndicatorId == null || i.Id == onlyIndicatorId))
+            .Where(i => i.IsActive && i.ComputedBy != null && (onlyIndicatorId == null || i.Id == onlyIndicatorId)
+                        && (onlyMeasures == null || onlyMeasures.Contains(i.ComputedBy)))
             .OrderBy(i => i.SortOrder)
             .ToListAsync(ct);
         var today = time.LocalToday();

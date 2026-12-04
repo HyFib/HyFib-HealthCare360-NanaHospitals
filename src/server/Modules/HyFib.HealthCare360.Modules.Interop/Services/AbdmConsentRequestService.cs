@@ -68,12 +68,19 @@ public sealed record AbdmConsentRequestView(
 /// </list>
 /// A fetched artefact's records are then asked for, received and erased by <see cref="AbdmHealthInformationService"/>;
 /// a revocation or expiry erases what was received under it.
+/// <para>
+/// What staff ask and read here follows the chart's rule (EHR-07), as the records asked for join the patient's clinical
+/// record: a restricted (VIP) record, or one in a sensitive category, only for those who may open the chart, for the
+/// patient and for the record kept when it was merged (<see cref="PatientAccessGuard.EnsureCanOpenDocumentsOfRecordKeptAsync"/>).
+/// The refusal names no category.
+/// </para>
 /// </summary>
 internal sealed class AbdmConsentRequestService(
     HospitalDbContext db,
     AbdmGatewayConfiguration configuration,
     IAbdmGatewayClient gateway,
     AbdmHealthInformationService records,
+    PatientAccessGuard guard,
     IValidator<AbdmConsentRequestInput> validator,
     ICurrentUser user,
     IAuditLogger audit,
@@ -110,6 +117,11 @@ internal sealed class AbdmConsentRequestService(
 
     public async Task<Result<AbdmConsentRequestView>> RequestAsync(Guid patientId, AbdmConsentRequestInput input, CancellationToken ct)
     {
+        if ((await guard.EnsureCanOpenDocumentsOfRecordKeptAsync(patientId, ct)).Error is { } denied)
+        {
+            return denied;
+        }
+
         var patient = await db.Set<Patient>().AsNoTracking().FirstOrDefaultAsync(p => p.Id == patientId, ct);
         if (patient is null)
         {
@@ -196,6 +208,11 @@ internal sealed class AbdmConsentRequestService(
     /// </summary>
     public async Task<Result<AbdmConsentRequestView>> RetryAsync(Guid patientId, Guid id, CancellationToken ct)
     {
+        if ((await guard.EnsureCanOpenDocumentsOfRecordKeptAsync(patientId, ct)).Error is { } denied)
+        {
+            return denied;
+        }
+
         var failed = await db.Set<AbdmConsentRequest>().AsNoTracking().FirstOrDefaultAsync(r => r.Id == id && r.PatientId == patientId, ct);
         if (failed is null)
         {
@@ -219,9 +236,14 @@ internal sealed class AbdmConsentRequestService(
             : Error.Rule(StaleTermsCode, $"{valid.Errors[0].ErrorMessage} Ask with new dates.");
     }
 
-    /// <summary>The patient's consent requests, newest first, with their artefacts.</summary>
-    public async Task<IReadOnlyList<AbdmConsentRequestView>> ListAsync(Guid patientId, CancellationToken ct)
+    /// <summary>The patient's consent requests, newest first, with their artefacts (the providers who hold their records).</summary>
+    public async Task<Result<IReadOnlyList<AbdmConsentRequestView>>> ListAsync(Guid patientId, CancellationToken ct)
     {
+        if ((await guard.EnsureCanOpenDocumentsOfRecordKeptAsync(patientId, ct)).Error is { } denied)
+        {
+            return denied;
+        }
+
         var requests = await db.Set<AbdmConsentRequest>().AsNoTracking()
             .Where(r => r.PatientId == patientId)
             .OrderByDescending(r => r.CreatedAt)
@@ -232,7 +254,7 @@ internal sealed class AbdmConsentRequestService(
             .Where(a => ids.Contains(a.ConsentRequestEntityId))
             .ToListAsync(ct);
         var transfers = await TransfersAsync([.. artefacts.Select(a => a.Id)], ct);
-        return [.. requests.Select(r => View(r, artefacts.Where(a => a.ConsentRequestEntityId == r.Id), transfers))];
+        return Result<IReadOnlyList<AbdmConsentRequestView>>.Ok([.. requests.Select(r => View(r, artefacts.Where(a => a.ConsentRequestEntityId == r.Id), transfers))]);
     }
 
     /// <summary>The consent manager has the request (or refused it).</summary>
