@@ -53,7 +53,9 @@ Each difference is a place where the journeys cannot speak for the hospital:
 ## Setting up
 
 You need PostgreSQL's server binaries (`/usr/lib/postgresql/<n>/bin`, or set `E2E_PG_BIN`), `redis-server`, libfaketime
-(`apt-get install faketime`), `pdftotext` (poppler-utils), Chromium, and the .NET SDK. From the repository's root:
+(`apt-get install faketime`), `pdftotext` and `pdftoppm` (poppler-utils), Python 3 with OpenCV for the QR codes the
+OPD journey reads (`apt-get install python3-opencv`, or set `E2E_PYLIB` to a folder that holds `cv2`), Chromium, and
+the .NET SDK. From the repository's root:
 
 ```bash
 export E2E_ROOT=/var/tmp/hc360-e2e     # the instances; the postgres user must be able to reach it
@@ -93,10 +95,25 @@ To work on a file against a running instance:
 
 ```bash
 node e2e/stack.mjs up opd 1
-E2E_INSTANCE=opd npx playwright test -c e2e/playwright.config.mjs journeys/opd/consultation.e2e.mjs
+E2E_INSTANCE=opd npx playwright test -c e2e/playwright.config.mjs journeys/opd/walkin.e2e.mjs
 node e2e/stack.mjs fresh opd                    # empty again, the clock back at now
 node e2e/stack.mjs down opd
 ```
+
+## The journeys
+
+| Journey     | Files                                                                             | What it covers                                                                                                                                                                                                                                                                                                                                                   |
+| ----------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `opd`       | `journey`, `walkin`, `returning`, `booking-checkin`                               | The release-1 out-patient journey: registration, appointment, check-in, consultation and e-prescription, the OP bill, a lab test from order to verified report, dispensing with its invoice, and the patient's record. Also walk-ins, a returning patient, the duplicate warning, and "Check in now" after a desk booking (PMS-01, PMS-03, FO-01, FO-02, FO-04). |
+| `portal`    | `signin`, `signin-expiry`, `signin-limits`, `booking`, `documents`                | Sign-in by mobile code, the code's expiry and its limits (PP-01, SEC-06). Booking with online payment, rescheduling and cancelling (PP-03). Released reports and prescriptions with their PDFs, and another patient's records refused (PP-02).                                                                                                                   |
+| `casualty`  | `journey`, `dispositions`, `merge`                                                | An unknown patient from arrival through triage, the medico-legal case, ER orders and charges to a bed. Discharge, LAMA and a death in casualty. Merging the unknown record into the registered patient.                                                                                                                                                          |
+| `inpatient` | `ip-journey`, `bed-days`, `insurance`, `mar`                                      | The release-1 in-patient journey: admission, bed, advance, transfer, charges, bed days, discharge summary and discharge bill. Bed days around midnight (IPB-03, WB-05). The insurance journey from payer admission to claim (INS-01..07). The medication administration record and ward indents (PH-03).                                                         |
+| `safety`    | `prescribing`, `restricted`, `restricted-lab`, `roles`, `idempotency`, `midnight` | Checks before a prescription is signed (ERX-02, ERX-06). Restricted records and break-the-glass (EHR-07). What each role is refused. Double clicks and retries (DED-08). The hospital day at midnight.                                                                                                                                                           |
+| `smoke`     | `smoke`, `portal-and-clock`                                                       | The harness itself.                                                                                                                                                                                                                                                                                                                                              |
+
+Some tests fail today on purpose. Each pins a defect that the functional test or the code review of 4 December 2026
+found, and passes once that defect is fixed, whatever form the fix takes. `docs/reviews/FUNCTIONAL-E2E-2026-12-04.md`
+lists them.
 
 ## Writing a journey
 
@@ -137,3 +154,5 @@ importing `test` and `expect` from `lib/fixtures.mjs`:
 - The seed starts the day with patients at each stage (registered, waiting, admitted). Read what you need from the
   database instead of assuming it.
 - Mobile numbers are fictional, in the 90000 series the load tests use.
+- The portal gives one address five sign-in codes in 15 minutes. `lib/stack.mjs` leaves that limit as it is, because
+  SEC-06 is tested, and every test signs in from the same address. Keep a file to five codes.
