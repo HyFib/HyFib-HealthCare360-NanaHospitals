@@ -292,7 +292,8 @@ public sealed class PosService(
             sale.Lapse(now, PosUnconfirmed.LapsedMessage(sale.CreatedAt));
         }
 
-        var exception = lapsed ? await RaiseLapsedAsync(sale, ct) : null;
+        // A sale the cashier recorded from the slip is not money no record holds: it lapses without an exception.
+        var exception = lapsed && sale.ReceiptId is null ? await RaiseLapsedAsync(sale, ct) : null;
         var isNew = exception is not null && db.Entry(exception).State == EntityState.Added;
         try
         {
@@ -306,7 +307,7 @@ public sealed class PosService(
             return false;
         }
 
-        if (lapsed)
+        if (lapsed && sale.ReceiptId is null)
         {
             await AfterLapsedAsync(sale, isNew, ct);
         }
@@ -346,6 +347,14 @@ public sealed class PosService(
     {
         sale.MarkUnconfirmed(PosUnconfirmed.UnconfirmedMessage("The terminal neither finished the sale nor confirmed HC360's cancel."));
         sale.Lapse(now, PosUnconfirmed.LapsedMessage(sale.CreatedAt));
+        if (sale.ReceiptId is not null)
+        {
+            // Recorded from the slip by the cashier: the money has its receipt, and nobody will ask the terminal again.
+            sale.Message = PosUnconfirmed.Clip($"{RecordedFromSlipPrefix}; the terminal never confirmed it.");
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+
         var exception = await RaiseLapsedAsync(sale, ct, neverFinished: true);
         var isNew = db.Entry(exception).State == EntityState.Added;
         await db.SaveChangesAsync(ct);
@@ -479,7 +488,9 @@ public sealed class PosService(
             }
 
             sale.Apply(status, time.GetUtcNow());
+            var tell = await KeepNotPaidAfterSlipAsync(sale, ct);
             await db.SaveChangesAsync(ct);
+            await (tell?.Invoke() ?? Task.CompletedTask);
         }
 
         if (sale.Owner is null && sale.Status == PosTransactionStatus.Approved && sale.ReceiptId is null && !await TryRecordAsync(sale, ct))
@@ -540,7 +551,9 @@ public sealed class PosService(
         }
 
         sale.Apply(cancelled, time.GetUtcNow());
+        var tell = await KeepNotPaidAfterSlipAsync(sale, ct);
         await db.SaveChangesAsync(ct);
+        await (tell?.Invoke() ?? Task.CompletedTask);
         if (sale.Owner is null && sale.Status == PosTransactionStatus.Approved && sale.ReceiptId is null)
         {
             // The customer completed the payment before the cancel reached the terminal: the money is ours to record.
@@ -572,6 +585,120 @@ public sealed class PosService(
         logger.LogWarning("Terminal sale {TransactionId} could not be asked about: its terminal cannot be reached as configured", sale.TransactionId);
         return Error.Rule("pos.terminal_unavailable",
             $"{answer.Message} HC360 cannot follow this sale: check the terminal's screen and the slip, and if the customer paid, record the payment from the slip.".Trim());
+    }
+
+    private const string RecordedFromSlipPrefix = "Recorded from the slip by the cashier";
+
+    /// <summary>
+    /// Records a sale HC360 cannot follow (its terminal cannot be asked, another provider, an answer lost) from the terminal's
+    /// slip, as the sale's own receipt: the payment line carries the sale's transaction id, as the terminal's approval would,
+    /// so the sale and its receipt are one. The sale keeps being followed: if the terminal later approves it, it is recorded
+    /// already (<see cref="TryRecordAsync"/> and the receipt's own dedupe both refuse a second receipt); if it later declines,
+    /// cancels or times out, the receipt may be wrong, and the accountants are told (<see cref="KeepNotPaidAfterSlipAsync"/>).
+    /// </summary>
+    public async Task<Result<PosSaleDto>> RecordFromSlipAsync(Guid id, RecordPosSaleFromSlipRequest request, CancellationToken ct)
+    {
+        var sale = await db.Set<PosTransaction>().FirstOrDefaultAsync(s => s.Id == id && s.Owner == null, ct);
+        if (sale is null)
+        {
+            return Error.NotFound(nameof(PosTransaction), id);
+        }
+
+        if (sale.ReceiptId is not null)
+        {
+            // Recorded already (from the slip, or from the terminal's approval): nothing is recorded twice.
+            return await ToDtoAsync(sale, ct);
+        }
+
+        if (sale.IsAwaitingProvider)
+        {
+            return Error.Rule("pos.sale_sending", "This sale is still being sent to the terminal. Wait a minute, then check the terminal's screen.");
+        }
+
+        if (sale.Status == PosTransactionStatus.Approved)
+        {
+            return Error.Rule("pos.sale_approved", "The terminal approved this sale: HC360 records its receipt itself. Do not record it from the slip.");
+        }
+
+        if (sale.IsComplete && sale.Status != PosTransactionStatus.Lapsed)
+        {
+            return Error.Rule("pos.sale_not_paid", $"The terminal reported this sale {StatusWords(sale.Status)}: there is no payment to record. Take the payment again.");
+        }
+
+        if (sale.Purpose is not { } purpose || sale.PatientId is not { } patientId)
+        {
+            return Error.Rule("pos.sale_unknown", "This terminal sale is not one of Billing's.");
+        }
+
+        var reference = request.SlipReference.Trim();
+        var approval = string.IsNullOrWhiteSpace(request.ApprovalCode) ? null : request.ApprovalCode.Trim();
+        await using var transaction = await db.BeginOwnedTransactionAsync(ct);
+        var shift = sale.ShiftId is { } shiftId ? await db.Set<CashierShift>().FirstOrDefaultAsync(s => s.Id == shiftId, ct) : null;
+        var receipt = await receipts.RecordExternalAsync(new ExternalPayment(
+            sale.FacilityId, purpose, patientId, sale.BillId, sale.IpAccountId, sale.Mode, sale.Amount, sale.TransactionId, reference,
+            request.CardLast4 ?? sale.CardLast4, ReceiptSource.PosTerminal, shift), ct);
+        if (receipt.Error is { } refused)
+        {
+            return refused;
+        }
+
+        sale.ReceiptId = receipt.Value.Id;
+        sale.Rrn ??= reference.Length > 32 ? reference[..32] : reference;
+        sale.ApprovalCode ??= approval;
+        sale.Message = PosUnconfirmed.Clip($"{RecordedFromSlipPrefix} (reference {reference}); HC360 keeps asking the terminal and tells the accountants if it reports the sale not paid.");
+        await discrepancies.ClearAsync(DiscrepancyKind.UnrecordedPayment, sale.TransactionId, $"Recorded from the slip on receipt {receipt.Value.ReceiptNumber}.", ct);
+        audit.Add(new AuditEntry(
+            AuditCategories.Data, "billing.pos.recorded_from_slip",
+            $"Terminal {sale.TerminalId}: sale of ₹{Money.FormatInr(sale.Amount)} recorded from the slip (reference {reference}) on receipt {receipt.Value.ReceiptNumber}")
+        {
+            PatientId = sale.PatientId,
+            EntityType = nameof(PosTransaction),
+            EntityId = sale.Id.ToString(),
+            Severity = AuditSeverity.Warning,
+        });
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return await ToDtoAsync(sale, ct);
+    }
+
+    /// <summary>
+    /// A sale the cashier recorded from the slip that the terminal now reports not paid (declined, cancelled, timed out): the
+    /// receipt may record money that never came. Kept in the exceptions for the accountants, with the receipt. Staged; the
+    /// caller saves, then runs what is returned (the accountants' alert, for a new exception) once the save has committed.
+    /// </summary>
+    private async Task<Func<Task>?> KeepNotPaidAfterSlipAsync(PosTransaction sale, CancellationToken ct)
+    {
+        if (sale.ReceiptId is not { } receiptId || !sale.IsComplete || sale.Status is PosTransactionStatus.Approved or PosTransactionStatus.Lapsed)
+        {
+            return null;
+        }
+
+        var isNew = await db.Set<GatewayDiscrepancy>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .AllAsync(d => !(d.Kind == DiscrepancyKind.AmountMismatch && d.Key == sale.TransactionId), ct);
+        await discrepancies.RaiseAsync(
+            DiscrepancyKind.AmountMismatch, sale.TransactionId, sale.FacilityId,
+            $"A sale of ₹{Money.FormatInr(sale.Amount)} on card/UPI terminal {sale.TerminalId} was recorded from the slip, but the terminal now reports it {StatusWords(sale.Status)}: the receipt may record money that never came. Check it against the settlement: if it did not settle, refund or reverse the receipt; if it did, mark this resolved with a note.",
+            d =>
+            {
+                d.BillId = sale.BillId;
+                d.IpAccountId = sale.IpAccountId;
+                d.ReceiptId = receiptId;
+                d.RecordedAmount = sale.Amount;
+                d.GatewayAmount = 0m;
+                d.GatewayAt = sale.CompletedAt ?? sale.CreatedAt;
+            },
+            ct);
+        logger.LogWarning("Terminal sale {TransactionId}, recorded from the slip, is now reported {Status}", sale.TransactionId, sale.Status);
+        if (!isNew)
+        {
+            return null;
+        }
+
+        var words = StatusWords(sale.Status);
+        return () => AfterSaveAsync("alert the accountants", sale, () => notifications.NotifyPermissionHoldersAsync(
+            BillingPermissions.GatewayReconcile, sale.FacilityId, "Card/UPI sale recorded from the slip, reported not paid",
+            $"A sale of ₹{Money.FormatInr(sale.Amount)} on terminal {sale.TerminalId} was recorded from the slip, but the terminal now reports it {words}. Check it in Gateway reconciliation.",
+            "/billing/reconciliation", "billing", "warning", ct));
     }
 
     /// <summary>
@@ -729,7 +856,9 @@ public sealed class PosService(
                 return;
             }
 
+            var tell = await KeepNotPaidAfterSlipAsync(sale, ct);
             await db.SaveChangesAsync(ct);
+            await (tell?.Invoke() ?? Task.CompletedTask);
             if (sale.Owner is null && sale.IsComplete && sale.Status != PosTransactionStatus.Approved)
             {
                 await realtime.ToFacilityAsync(sale.FacilityId, "billing.pos.changed", new { sale.Id, sale.Status, sale.BillId }, ct);
@@ -768,6 +897,12 @@ public sealed class PosService(
     /// </summary>
     private async Task<bool> TryRecordAsync(PosTransaction sale, CancellationToken ct)
     {
+        if (sale.ReceiptId is not null)
+        {
+            // Already recorded: by an earlier answer, or by the cashier from the slip (RecordFromSlipAsync).
+            return true;
+        }
+
         if (sale.Purpose is not { } purpose || sale.PatientId is not { } patientId)
         {
             // Only a counter's own sale has neither, and the counter records it as its payment (UseAsync).

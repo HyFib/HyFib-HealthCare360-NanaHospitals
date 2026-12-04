@@ -4,7 +4,7 @@
   "totals": {
     "roles": 32,
     "permissions": 290,
-    "guardedEndpoints": 1781,
+    "guardedEndpoints": 1782,
     "approvalKinds": 93
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1781,
+      "endpoints": 1782,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -238,7 +238,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1283,
+      "endpoints": 1284,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -476,7 +476,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 318,
+      "endpoints": 319,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -510,7 +510,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 226,
+      "endpoints": 227,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -537,7 +537,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 173,
+      "endpoints": 174,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1602,7 +1602,7 @@
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 6
+      "endpoints": 7
     },
     {
       "name": "billing.discounts.approve",
@@ -1686,7 +1686,7 @@
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 23
+      "endpoints": 24
     },
     {
       "name": "billing.refunds.approve",

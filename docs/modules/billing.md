@@ -341,6 +341,7 @@ case, and its Tally journal reads "taken back by a chargeback" rather than "mone
 | POST | `/pos/sales` | `payments.collect` / `deposits` | `StartPosSaleRequest(billId? \| ipAccountId?, amount?, terminalId, channel)` → `PosSaleDto` |
 | GET | `/pos/sales/{id}` | same | → `PosSaleDto` (polls the terminal; an approved sale records the receipt once, keyed on the terminal transaction id). A sale the counter stops polling is followed by `PosRecheckJob` (below) |
 | POST | `/pos/sales/{id}/cancel` | same | optional body `CancelPosSaleRequest(note)` → `PosSaleDto`. For a sale whose upload answer was lost (`Unconfirmed`) it is the cashier's confirmation that the terminal shows no sale: `note` is required (400) and audited (below) |
+| POST | `/pos/sales/{id}/record-from-slip` | same | `RecordPosSaleFromSlipRequest(slipReference, approvalCode?, cardLast4?)` → `PosSaleDto` with its `receiptId`. For a sale HC360 cannot follow (its poll or cancel answers with an error, its answer was lost, or it lapsed) that the slip shows paid: the receipt is the sale's own (its payment line carries the sale's transaction id, as the terminal's approval would), so it is recorded once. Asked again, it answers the same receipt. 422 `pos.sale_approved` (the terminal approved it: HC360 records it), `pos.sale_not_paid` (declined, cancelled or timed out), `pos.sale_sending`. Restricted-record rule on the sale's patient; audited `billing.pos.recorded_from_slip` and recorded as access ([below](#a-sale-recorded-from-the-slip)) |
 | POST | `/payment-links` | `payments.collect` / `deposits` | `CreatePaymentLinkRequest` → 201 `GatewayOrderDto` (SMS/WhatsApp template `payment.link`) |
 | GET | `/payment-links?billId&ipAccountId&status` (paged) | `payments.collect` / `charges.read` | → `PagedResult<GatewayOrderDto>` (`paidAt` = when the gateway took the payment; `lastError` = why it failed, expired or was cancelled, or why its paid receipt could not be recorded yet; `paymentId`) |
 | POST | `/payment-links/{id}/refresh` | `payments.collect` / `deposits` | → `GatewayOrderDto` (asks the gateway for the real status: records a captured payment, or marks the order `Failed`, `Expired` or `Cancelled`; for a paid order whose receipt could not be recorded, it tries again) |
@@ -401,8 +402,23 @@ used, the service refusing the status or cancel call with a client error other t
 `PosTransactionResult.TerminalUnusable`): the poll and the cancel answer 422 `pos.terminal_unavailable` with why, the
 sale stays as it was (nothing is known of the payment), and the re-check keeps it open until the end of its window. A
 timeout (408), a rate limit (429), a server error or a lost connection is still asked about again. The counter dialogs (Billing's and the pharmacy's and canteen's) are never held by a sale whose poll or
-cancel answers with an error: they offer "Close and check the slip", to record the payment from the slip if the customer
-paid (`PosStuckSaleTests`, `PosTerminalUnusableTests`).
+cancel answers with an error: they can be closed, and Billing's offers "Record from the slip" for a customer who paid
+([below](#a-sale-recorded-from-the-slip)); the pharmacy's and canteen's say to type the slip reference on the counter's
+own payment (`PosStuckSaleTests`, `PosTerminalUnusableTests`).
+
+#### A sale recorded from the slip
+When HC360 cannot follow a sale the slip shows paid, the counter records it from the slip on the sale itself
+(`POST /pos/sales/{id}/record-from-slip`), never as a separate counter payment: a counter payment carries the slip number
+as its reference, and once the terminal could be asked again the re-check would record the terminal's approval as a
+second receipt (an excess on a paid bill, or a second advance). The sale's own receipt stops that twice over: the sale
+holds it (`ReceiptId`), so the re-check and the counter's poll never record it again, and its payment line carries the
+sale's transaction id, which the receipt dedupe keys on. The sale is still followed while it can be: the terminal's later
+approval leaves the receipt as it is; a later decline, cancel or time-out means the receipt may record money that never
+came, so an `AmountMismatch` exception is raised for the accountants with the receipt (recorded ₹X, the terminal ₹0), and
+holders of `billing.gateway.reconcile` are alerted once the change has committed. A sale whose answer was lost, recorded
+from the slip, clears its `UnrecordedPayment` exception and lapses at the end of its window without raising one; a sale the
+terminal never finishes does the same at the end of the re-check's window (`PosStuckSaleTests`). The Billing counter's
+dialog offers "Record from the slip" (the slip reference, and the approval code when the slip shows one) for such a sale.
 
 Only the terminal's own answer declines, cancels or times out a sale that reached it. A status poll or a cancel that gets
 no answer HC360 can read says nothing of whether the customer paid, so the sale is reported still waiting

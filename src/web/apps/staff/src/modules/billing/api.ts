@@ -1146,6 +1146,9 @@ export const billingApi = {
     api.post<PosSaleDto>('/api/v1/billing/pos/sales', request, options),
   cancelPosSale: (id: string, note?: string) =>
     api.post<PosSaleDto>(`/api/v1/billing/pos/sales/${id}/cancel`, note ? { note } : undefined),
+  /** A sale HC360 cannot follow, recorded from the terminal's slip as the sale's own receipt (never a second one). */
+  recordPosSaleFromSlip: (id: string, slip: { slipReference: string; approvalCode: string | null }) =>
+    api.post<PosSaleDto>(`/api/v1/billing/pos/sales/${id}/record-from-slip`, { ...slip, cardLast4: null }),
   createPaymentLink: (request: CreatePaymentLinkRequest, options: WriteOptions = {}) =>
     api.post<GatewayOrderDto>('/api/v1/billing/payment-links', request, options),
   refreshPaymentLink: (id: string) => api.post<GatewayOrderDto>(`/api/v1/billing/payment-links/${id}/refresh`),

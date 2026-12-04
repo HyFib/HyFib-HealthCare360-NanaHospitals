@@ -13,7 +13,7 @@ vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof BillingApi>();
   return {
     ...actual,
-    billingApi: { ...actual.billingApi, startPosSale: vi.fn(), cancelPosSale: vi.fn() },
+    billingApi: { ...actual.billingApi, startPosSale: vi.fn(), cancelPosSale: vi.fn(), recordPosSaleFromSlip: vi.fn() },
     billingQueries: {
       ...actual.billingQueries,
       posSale: (id: string) => ({ queryKey: ['billing', 'pos', id], queryFn: () => getSale(id) }),
@@ -54,7 +54,7 @@ function sale(patch: Partial<PosSaleDto>): PosSaleDto {
   };
 }
 
-function renderDialog(onClose = vi.fn()) {
+function renderDialog(onClose = vi.fn(), onApproved = vi.fn()) {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <FluentProvider theme={webLightTheme}>
@@ -64,7 +64,7 @@ function renderDialog(onClose = vi.fn()) {
           defaultAmount={1250}
           maxAmount={1250}
           onClose={onClose}
-          onApproved={vi.fn()}
+          onApproved={onApproved}
         />
       </FluentProvider>
     </QueryClientProvider>,
@@ -162,7 +162,7 @@ describe('PosSaleDialog with a sale HC360 cannot follow', () => {
     vi.mocked(billingApi.startPosSale).mockReset();
   });
 
-  it('lets the cashier close it and check the slip when the poll answers with an error', async () => {
+  it('records it from the slip on the sale itself when the poll answers with an error, or lets the cashier close it', async () => {
     const waiting = sale({
       status: 'AwaitingCustomer',
       transactionId: 'OPD-1:987654:125000',
@@ -173,13 +173,32 @@ describe('PosSaleDialog with a sale HC360 cannot follow', () => {
     getSale.mockRejectedValue(
       new Error("Terminal 'OPD-1' is not configured any more, so the sale on it cannot be checked."),
     );
+    const recorded = {
+      ...waiting,
+      receiptId: 'r1',
+      message: 'Recorded from the slip by the cashier (reference 612345678901).',
+    };
+    vi.mocked(billingApi.recordPosSaleFromSlip).mockResolvedValue(recorded);
     const onClose = vi.fn();
-    renderDialog(onClose);
+    const onApproved = vi.fn();
+    renderDialog(onClose, onApproved);
 
     await sendToTerminal();
 
     expect(await screen.findByText('HC360 cannot follow this sale', {}, { timeout: 10_000 })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Close and check the slip' }));
-    expect(onClose).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
+    const record = screen.getByRole('button', { name: 'Record from the slip' });
+    expect(record).toBeDisabled();
+    await userEvent.type(screen.getByRole('textbox', { name: /Slip reference/ }), '612345678901');
+    await userEvent.click(record);
+
+    await waitFor(() =>
+      expect(billingApi.recordPosSaleFromSlip).toHaveBeenCalledWith('p1', {
+        slipReference: '612345678901',
+        approvalCode: null,
+      }),
+    );
+    await waitFor(() => expect(onApproved).toHaveBeenCalledWith(recorded));
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
