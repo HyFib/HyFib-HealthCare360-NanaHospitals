@@ -26,6 +26,12 @@ public sealed record NumberFormatChange
     /// </summary>
     public IReadOnlyCollection<string> EarlierFormats { get; init; } = [];
 
+    /// <summary>
+    /// Every reset policy the series had since its first audited change (each change's from and to): when they and the
+    /// policies now are one, its count started again only at that policy's boundaries.
+    /// </summary>
+    public IReadOnlyCollection<NumberResetPolicy> EarlierResetPolicies { get; init; } = [];
+
     /// <summary>The last number issued in the current period (0 if none yet).</summary>
     public long LastNumber { get; init; }
 
@@ -607,17 +613,23 @@ public static class NumberFormatRules
     }
 
     /// <summary>
-    /// Why the changed format can make numbers this series issued in a format it used before the one in use, or null. Its
-    /// count may have started again since (a format changed back after one that started again every month), so no format
-    /// that can make the same numbers is allowed, the running number's padding alone included: OP bills counted every year
-    /// as A, changed to B and later back to A, would make A's numbers of the year again from B's count.
+    /// Why the changed format can make numbers this series issued in a format it used before the one in use, or null. A
+    /// format that can make the same numbers is refused, as for the format in use, with one exception: going back to an
+    /// earlier format, or one that differs from it only in the running number's padding, when the series' count has
+    /// started again only at the boundaries of one reset policy all along (never, for a series that never starts again)
+    /// and that format contains the date of its period. The count then only went up within each period (a next number set
+    /// must be above the last issued), so it is above every number the earlier format issued in the current period, and
+    /// the earlier periods' numbers have other dates. Changed from a yearly A to a monthly B and back to A, B's count started
+    /// again every month and would make A's numbers of the year again: refused.
     /// </summary>
     private static string? EarlierNumbersMessage(NumberFormatChange change)
     {
+        var policies = change.EarlierResetPolicies.Append(change.CurrentResetPolicy).Append(change.ResetPolicy).ToHashSet();
         foreach (var format in change.EarlierFormats)
         {
             var issued = NumberSeriesService.WithFacilityCode(change.Series, format);
-            if (!Alike(change.Format, change.FacilityCode, issued, change.FacilityCode))
+            if (!Alike(change.Format, change.FacilityCode, issued, change.FacilityCode)
+                || (policies.Count == 1 && PaddingAlone(issued, change.Format) && ResetProblem(issued, change.ResetPolicy) is null))
             {
                 continue;
             }

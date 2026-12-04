@@ -64,6 +64,7 @@ public sealed class NumberIssuedNumbersTests
             CurrentFormat = "{FAC}OB/{YY}{MM}/{SEQ:4}",
             CurrentResetPolicy = NumberResetPolicy.Monthly,
             EarlierFormats = [OpBill.DefaultFormat],
+            EarlierResetPolicies = [NumberResetPolicy.Yearly, NumberResetPolicy.Monthly],
         };
 
         NumberFormatRules.Check(back)[NumberFormatRules.FormatField].ShouldBe([
@@ -75,6 +76,29 @@ public sealed class NumberIssuedNumbersTests
 
         // A format none of them can make the numbers of is allowed.
         NumberFormatRules.Check(back with { Format = "{FAC}OB-{YY}-{SEQ:6}" }).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Going_back_to_an_earlier_format_is_allowed_while_the_count_never_started_again()
+    {
+        // Risks counted on and on as {FAC}RSK{SEQ:4}, then as {FAC}/RSK/{SEQ:4} from a higher number: the count only went up,
+        // so back to the first format every number is above those it issued, and so is one padded more.
+        var risk = new NumberSeriesDefinition("quality.risk", "Risk", "Quality", "{FAC}RSK{SEQ:4}", NumberResetPolicy.Never, MaxLength: 20);
+        var undo = Change(risk, risk.DefaultFormat) with
+        {
+            CurrentFormat = "{FAC}/RSK/{SEQ:4}",
+            EarlierFormats = [risk.DefaultFormat],
+            EarlierResetPolicies = [NumberResetPolicy.Never],
+        };
+
+        NumberFormatRules.Check(undo).ShouldBeEmpty();
+        NumberFormatRules.Check(undo with { Format = "{FAC}RSK{SEQ:5}" }).ShouldBeEmpty();
+
+        // A different format that can make the earlier one's numbers from lower running numbers is still refused:
+        // {YY}{SEQ:2} makes RSK2601, as {SEQ:4} did with risk 2601.
+        NumberFormatRules.Check(undo with { Format = "{FAC}RSK{YY}{SEQ:2}" })[NumberFormatRules.FormatField].ShouldBe([
+            "This series issued numbers in {FAC}RSK{SEQ:4} before, which can make the same numbers: the two differ only in digits, dates or the length of the running number. Change the letters, - or / so that new numbers can be told apart from those already issued.",
+        ]);
     }
 
     [Theory]
