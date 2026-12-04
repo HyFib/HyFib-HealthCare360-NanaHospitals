@@ -1370,8 +1370,25 @@ internal static class AccessAdminEndpoints
     private static DateTimeOffset TemporaryPasswordExpiry(IOptions<PlatformOptions> options, TimeProvider time) =>
         time.GetUtcNow() + TimeSpan.FromHours(Math.Max(1, options.Value.Security.TemporaryPasswordHours));
 
-    internal static string GenerateTemporaryPassword() =>
-        $"{SecretTokens.NewReadableCode(4)}-{SecretTokens.NewReadableCode(4)}-{SecretTokens.NewReadableCode(4)}";
+    /// <summary>
+    /// A random temporary password the password policy accepts. A random code matches the breached-password set by chance
+    /// about once in a million (<see cref="BreachedPasswords"/>), and the policy would then refuse it and fail the request, so
+    /// such a code is drawn again.
+    /// </summary>
+    internal static string GenerateTemporaryPassword() => GenerateTemporaryPassword(
+        () => $"{SecretTokens.NewReadableCode(4)}-{SecretTokens.NewReadableCode(4)}-{SecretTokens.NewReadableCode(4)}");
+
+    internal static string GenerateTemporaryPassword(Func<string> draw)
+    {
+        string password;
+        do
+        {
+            password = draw();
+        }
+        while (PasswordPolicy.IsKnownToAttackers(password));
+
+        return password;
+    }
 
     /// <summary>Roles and facilities as a user's audit entries list them: by id and name, in order of name.</summary>
     private sealed record GrantNames(IReadOnlyDictionary<Guid, string> RoleNames, IReadOnlyDictionary<Guid, string> FacilityNames)
