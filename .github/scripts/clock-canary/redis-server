@@ -1,0 +1,13 @@
+#!/bin/sh
+# redis-server on the real clock, for the clock canary (docs/testing/CLOCK-CANARY.md): the canary puts this folder first on
+# the tests' PATH. Under libfaketime, Redis's allocator (jemalloc) calls clock_gettime while libfaketime itself is starting,
+# libfaketime gives up on the recursion, and Redis never listens. Redis keeps time for rate-limit windows and connections
+# only, nothing dated by the calendar.
+unset LD_PRELOAD FAKETIME
+for candidate in /usr/bin/redis-server /usr/local/bin/redis-server; do
+  if [ -x "$candidate" ]; then
+    exec "$candidate" "$@"
+  fi
+done
+echo "redis-server: not installed" >&2
+exit 127
